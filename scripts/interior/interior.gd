@@ -758,7 +758,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % source_word(s.types[i])}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
@@ -865,6 +865,12 @@ static func room_here(s: Node, local: Vector3) -> String:
 ## The room of a part as people say it; walkable hull is a corridor.
 static func place_name(type: String) -> String:
 	return "CORRIDOR" if Defs.family(type) == "hull" else part_name(type).to_upper()
+
+
+## What gives a ship its batteries, by its one name everywhere: a shuttle's is
+## the POWER CORE (vision, 18 Dec; "CORE" alone is always the team's).
+static func source_word(type: String) -> String:
+	return "POWER CORE" if type.begins_with("core") else "REACTOR"
 
 
 static func module_label(type: String) -> String:

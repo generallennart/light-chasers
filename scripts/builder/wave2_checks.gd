@@ -52,18 +52,29 @@ static func _charges(cells: Array, add: Callable) -> void:
 			ch.append(i)
 	if not ch.is_empty():
 		_blast(cells, ch, Defs.CHARGE_RADIUS, func(d): return Defs.CHARGE_DAMAGE * ShipSystems.charge_share(d),
-			"If %s, it takes the %%s with it." % ("this charge goes off" if ch.size() == 1 else "these charges go off"), add)
+			"If %s, it takes the %%s with it." % ("this charge goes off" if ch.size() == 1 else "these charges go off"), add, _nearest_cell)
+
+
+## From middle to middle, as an array's blast counts.
+static func _middles(e: Array, src: Array) -> float:
+	return DesignLib.centre_of(e).distance_to(DesignLib.centre_of(src))
+
+
+## To the nearest cell of the part, as a charge counts (ShipSystems.part_gap).
+static func _nearest_cell(e: Array, src: Array) -> float:
+	var at := DesignLib.centre_of(src)
+	return DesignLib.covered(e).map(func(q: Vector3i) -> float: return Vector3(q).distance_to(at)).min()
 
 
 ## Marks the cockpit or reactor that would not survive all of from going off.
-static func _blast(cells: Array, from: Array, reach: float, dmg: Callable, text: String, add: Callable) -> void:
+static func _blast(cells: Array, from: Array, reach: float, dmg: Callable, text: String, add: Callable, far := _middles) -> void:
 	for i in cells.size():
 		if not (cells[i][0] in Defs.BRAINS or Defs.family(cells[i][0]) == "reactor"):
 			continue
 		var sum := 0.0
 		var near := []
 		for j in from:
-			var d := DesignLib.centre_of(cells[i]).distance_to(DesignLib.centre_of(cells[j]))
+			var d: float = far.call(cells[i], cells[j])
 			if d <= reach:
 				sum += float(dmg.call(d))
 				near.append(j)

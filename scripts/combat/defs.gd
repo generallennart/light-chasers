@@ -307,6 +307,7 @@ static func part_hp(t: String) -> float:
 ## 2.7 m/s2 a Ranger pulls sideways. At 0.1 (6 m/s2) 67 of 72 hit a Ranger that
 ## dodged (QA round 33); at 0.02 12 of 18 missed, and one that sits still is hit.
 const BOMB_TURNS := 0.02
+const PROBE_SPEED := 46.0  # m/s; at 70 only 8 of 42 got away from QA's pilot, at 46 about half
 const PROBE_TURNS := 0.016   # rad/s; a pilot who breaks away within a second escapes about half of them (vision 24 Dec)
 const BOMB_KEEP := 200.0   # m a bot keeps from its target while it carries bombs: thrown from nearer, nobody can dodge
 const BOMB_NEAR := 130.0   # m under which it holds the bombs back
@@ -416,11 +417,11 @@ const WEAPONS := {
 		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
-	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
+	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": PROBE_SPEED,
 		"charge": 20.0, "range": 500.0, "turns": PROBE_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "look": "probe", "size": [0.22, 0.8]},
 	# Hacking probe II: reaches the 3 parts nearest where it sticks, armoured (harder to shoot down).
-	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
+	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": PROBE_SPEED,
 		"charge": 24.0, "range": 500.0, "turns": PROBE_TURNS, "fuel": 1.5, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "look": "probe2", "size": [0.3, 1.0]},
 }

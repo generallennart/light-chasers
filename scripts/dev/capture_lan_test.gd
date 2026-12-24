@@ -35,7 +35,7 @@ func _until(what: Callable, secs: float) -> bool:
 
 func _end(why: String) -> void:
 	print("CAPTURE %s %s" % ["HOST" if host else "CLIENT", "PASS" if why == "" else "FAIL: " + why])
-	await _wait(6.0 if host else 3.0)   # the other side reads the last state first; the client quits while there is a match
+	await _wait(14.0 if host else 3.0)   # the other side reads the last state first; the client quits while there is a match
 	get_tree().quit(0 if why == "" else 1)
 
 
@@ -118,6 +118,7 @@ func _host() -> void:
 		s.set_meta("built_by", 1 - theirs)
 	if arena.economy:
 		await _wait(6.0)
+		arena.economy.store().store(id).clear()   # a room keeps one kind: whatever lies there already may take both rooms
 		for m in ["ferrite", "volatiles"]:
 			print("CAPTURE host puts %d %s into the wreck's hold" % [arena.economy.store().put(s, m, 90.0), m])
 	if not await _until(func(): return Hulk.needs(s).is_empty(), 60.0):
@@ -422,7 +423,7 @@ func _client() -> void:
 	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 20.0):
 		await _end("its two pieces are not here (%d)" % arena.scraps.size())
 		return
-	var off := _off_host()
+	var off := await _off_least()
 	# As somebody who joins now: nothing known, the ship long gone; ask.
 	for p in arena.scraps.duplicate():
 		Scrap.drop(arena, p)
@@ -431,7 +432,7 @@ func _client() -> void:
 	if not await _until(func(): return arena.scraps.size() == 2, 3.0):
 		await _end("a late joiner is not told of the pieces")
 		return
-	var late := _off_host()
+	var late := await _off_least()
 	print("CAPTURE pieces: %.2f m from where the host has them, told late %.2f m" % [off, late])
 	if off > 1.0 or late > 1.0:
 		await _end("the pieces are elsewhere than on the host")
@@ -440,6 +441,18 @@ func _client() -> void:
 
 
 ## Metres between a piece here and where the host has it (its wreck list).
+## The host's list is up to a second old when it is read here and the pieces
+## drift: the least of three seconds is the real difference, on a slow machine too.
+func _off_least() -> float:
+	var least := INF
+	for i in 30:
+		least = minf(least, _off_host())
+		if least < 0.5:
+			break
+		await _wait(0.1)
+	return least
+
+
 func _off_host() -> float:
 	var worst := 0.0
 	for p in arena.scraps:

@@ -162,6 +162,10 @@ func _have_one(what: String) -> void:
 		BayDrones.start(arena, s, _bay(s, what))
 
 
+func _exit_tree() -> void:
+	Net.players.erase(OWNER)
+
+
 func _all_well() -> bool:
 	var s := my_ship()
 	return s != null and s.fires.is_empty() and s.breaches.values().all(func(v): return float(v) >= 1.0)
@@ -171,6 +175,7 @@ func _all_well() -> bool:
 func _let_boarder_in() -> void:
 	_have_one("drones_watch")
 	var s := my_ship()
+	Net.players[OWNER] = "Boarder"   # the name over its head
 	arena.crew[OWNER] = {"team": FOE, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0,
 		"carry": 0, "item": {}, "last_ship": 0, "cool": 0.0, "home": -1}
 	for k in s.doors:
@@ -209,6 +214,7 @@ func _start_theirs() -> void:
 ## Aboard an enemy ship, as far from its cockpit as it goes.
 func _put_theirs() -> void:
 	arena.crew.erase(OWNER)
+	Net.players.erase(OWNER)
 	var s := my_ship()
 	var p: Vector3 = s.global_position + s.global_basis.x * 120.0
 	var t := spawn("them", FOE, TENDER, tut.world(Vector3.ZERO), s.rotation.y, true)
@@ -297,12 +303,21 @@ func _pose_start() -> void:
 
 
 ## Until s's drone does `job`, then close to it (and to `other`).
+func _pose_mend() -> void:
+	var s := my_ship()
+	await until(func(): return str(_drone(s, "drones").get("job", "")) == "fire", 60.0)
+	var a: Vector3 = _drone(s, "drones").get("at", Vector3.ZERO)
+	var b: Vector3 = Interior.tile_center(s.fires.keys()[0]) if not s.fires.is_empty() else a
+	await _look_down(s, a.lerp(b, 0.5), Vector3(2.4, 3.4, 0).rotated(Vector3.UP, TAU / 3.0))   # from the corridor
+
+
 func _pose_watch() -> void:
 	var s := my_ship()
 	await until(func(): return str(_drone(s, "drones_watch").get("job", "")) == "shoot", 60.0)
 	var a: Vector3 = _drone(s, "drones_watch").get("at", Vector3.ZERO)
 	var b: Vector3 = arena.avatar_pos[OWNER][1]
-	await _cam_in(s, a.lerp(b, 0.4), (a - b).normalized().rotated(Vector3.UP, -1.6), 4.5)   # both from the side
+	# From behind the drone, a little aside: the boarder it shoots at faces you.
+	await _look_down(s, a.lerp(b, 0.3), (a - b).normalized().rotated(Vector3.UP, 0.75) * maxf(a.distance_to(b), 3.0) * 1.35 + Vector3.UP * 3.8)
 
 
 ## Steeper than sheet_cam: over a room's walls onto what stands in it.
@@ -367,11 +382,11 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "DRONE BAYS",
 			"text": "A drone bay holds %d drones on racks and does nothing by itself. Somebody carries it a **battery** and starts one. One drone at a time." % BayDrones.BODIES},
 		_with_still(_battery_step("battery", "Walk to the **reactor** and hold {USE} to take a battery."),
-			"bays/bay", [340, 250, 1060, 655], _pose_bay, []),
+			"bays/bay", [300, 60, 1100, 510], _pose_bay, []),
 		_with_still(_start_step("start", "drones", "MENDING DRONE BAY", "Carry it to the **mending bay** and hold {USE} for %d s." % int(BayDrones.START)),
-			"bays/start", [430, 304, 1170, 720], _pose_start, ["keys"]),
-		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_out": [{"to": "bays/mend", "box": [440, 220, 960, 512]}], "sheet_post": sheet_cam_off,
-			"sheet_pre": func(): await _pose_drone(my_ship(), "drones", "fire", func(): return Interior.tile_center(my_ship().fires.keys()[0]) if not my_ship().fires.is_empty() else Vector3.ZERO, 5.0), "quiet": ["job_fire", "job_seat"],
+			"bays/start", [296, 200, 1106, 656], _pose_start, ["keys"]),
+		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_out": [{"to": "bays/mend", "box": [296, 100, 1106, 556]}], "sheet_post": sheet_cam_off,
+			"sheet_pre": _pose_mend, "quiet": ["job_fire", "job_seat"],
 			"text": "A room now burns and another has a hole. **Hands off**: the drone puts out the fire, then closes the hole. Half as fast as you, but you are free to fight.",
 			"check": func():
 				if _all_well():
@@ -381,7 +396,7 @@ func steps() -> Array:
 			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [560, 250, 1056, 529]}], "sheet_post": sheet_cam_off,
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [310, 56, 1062, 479]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": _pose_watch,
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
@@ -393,7 +408,7 @@ func steps() -> Array:
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
 			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR, 40.0), "limit": 60.0},
-		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [370, 262, 1180, 718]}], "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
+		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [296, 262, 1110, 720]}], "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
 			"sheet_pre": func():
 				await until(func(): return float(_drone(them(), "drones_watch").get("hp", 999.0)) < BayDrones.HP.watch * 0.7, 60.0)
 				await _pose_drone(them(), "drones_watch", "shoot", func(): return my_local(), 5.0),

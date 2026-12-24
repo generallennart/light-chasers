@@ -20,6 +20,35 @@ func _ready() -> void:
 	var g: Node = rules.galaxy
 	for s in g.data.systems:
 		for f in s.features:
+			if "--cool-kind=torn" in args and f.get("torn", false):
+				var c: Vector3 = f.shards[0][0]
+				await _views(g, s, func(): return [[c + c.normalized() * 26000.0 + Vector3.UP * 5000.0, c], [c * 0.6 + c.cross(Vector3.UP).normalized() * 18000.0, c]])
+				get_tree().quit(0)
+				return
+			if "--cool-kind=ring" in args and f.has("arm") and f.arm.has("ring"):
+				var gate: Vector3 = s.jumps.values()[0]
+				var hole: Vector4 = f.arm.holes[0]
+				var inward := -Vector3(hole.x, 0, hole.y).normalized()
+				await _views(g, s, func(): return [[gate * 0.97, gate * 0.5], [Vector3(hole.x, 0, hole.y) - inward * float(f.arm.ring) * 0.25, Vector3.ZERO]])
+				get_tree().quit(0)
+				return
+			if "--cool-kind=soot" in args and f.kind == "soot":
+				# From outside, at its edge, deep in it, and the map.
+				var sc: Vector3 = f.pos
+				var so := (sc.cross(Vector3.UP)).normalized()
+				await _views(g, s, func(): return [[sc + so * float(f.radius) * 1.7 + Vector3.UP * 3000.0, sc], [sc + so * float(f.radius) * 0.95, sc], [sc, sc + so * 5000.0]])
+				return
+			if "--cool-kind=void" in args and VoidSight.here(s):
+				await _void(g, s)
+				return
+			if "--cool-kind=dark_knot" in args and f.kind == "dark_knot":
+				await _lens(g, s, f)
+				return
+			if "--cool-kind=charged_belt" in args and f.kind == "charged_belt":
+				await _charged(g, s, f)
+				return
+	for s in g.data.systems:
+		for f in s.features:
 			if f.kind == "cosmic_string" and f.get("gates", []).size() == 2:
 				await _string(g, s, f, args)
 				return
@@ -63,7 +92,7 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	for k in (spots.call() as Array).size():
 		var one: Array = spots.call()[k]
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
-		for i in 50:   # the camera settles, the thing itself moves on
+		for i in (50 if k > 0 else 700):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
 			s.look_at(sy.offset + (one[1] as Vector3), Vector3.UP)
 			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": ((one[1] as Vector3) - (one[0] as Vector3)).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
@@ -84,6 +113,13 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 		for c in hidden:
 			c.visible = true
 		hidden.clear()
+	# And the system map, as if your team had been everywhere in it.
+	g.known[0][int(sy.id)] = 1
+	rules._hud.shot_sys = int(sy.id)
+	rules._hud.map_mode = 1
+	for i in 12:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s_map.jpg" % to, 0.92)
 	get_tree().quit(0)
 	return true
 
@@ -112,6 +148,108 @@ func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
 			await get_tree().physics_frame
 	var ok: bool = a.alive and Supply.charged(a) > 0.95
 	print("COOL DONE plate %s" % ("ok" if ok else "FAILED"))
+	get_tree().quit(0 if ok else 1)
+
+
+## The starless void in pictures: two enemies cruise far off (24 and 60 km), one
+## sits dark 900 m ahead; my own ship at rest, then the system map.
+func _void(g: Node, sy: Dictionary) -> void:
+	var R := Gen.radius_of(sy)
+	var at := Vector3(R * 0.72, 0, 0)
+	var foes: Array = []
+	for one in [Vector3(R * 0.72 - 24000.0, 1500, -9000), Vector3(R * 0.72 - 60000.0, -2000, 14000), at + Vector3(-900, 60, 150)]:
+		var id: int = rules.arena.spawn_ship_at(1, "Dart", {}, sy.offset + (one as Vector3), 0.0, int(sy.id))
+		await get_tree().physics_frame
+		g.place(rules.arena.ships[id], sy.id, sy.offset + (one as Vector3))
+		foes.append([rules.arena.ships[id], one])
+	get_tree().physics_frame.connect(func():
+		for k in 2:   # they cross in front of you again and again
+			var f: Node = foes[k][0]
+			f.cruise_state = 2
+			f.velocity = Vector3(60, 0, 900 if k == 0 else -1800)
+			if absf((f.global_position - sy.offset - (foes[k][1] as Vector3)).z) > (2500.0 if k == 0 and (foes[k][1] as Vector3).distance_to(at) > 8000.0 and (foes[k][1] as Vector3).distance_to(at) < 20000.0 else 15000.0):
+				f.global_position = sy.offset + (foes[k][1] as Vector3) - Vector3(0, 0, 9000 if k == 0 else -9000)
+		foes[2][0].velocity = Vector3.ZERO)
+	# The second view: at cruise yourself (the plate says so), one of them close by.
+	var mine: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var fast := [false]
+	get_tree().process_frame.connect(func():
+		if fast[0]:
+			mine.cruise_state = 2
+			mine.velocity = -mine.global_basis.z * 700.0
+			foes[0][1] = mine.global_position - sy.offset + Vector3(-3500, 300, 0))
+	await _views(g, sy, func():
+		if mine.global_position.distance_to(sy.offset + at + Vector3(-9000, 0, 0)) < 1500.0:
+			fast[0] = true
+		return [[at, at + Vector3(-5000, 0, 0)], [at + Vector3(-9000, 0, 0), at + Vector3(-15000, 0, 0)]])
+
+
+## The dark matter lens: a scout holds still in its middle, an enemy flies on the
+## far side of the system. Who sees whom before, during and after.
+func _lens(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var at: Vector3 = f.pos
+	var away := (-at).normalized()
+	if await _views(g, sy, func(): return [[at + away.cross(Vector3.UP) * float(f.radius) * 3.5, at], [at - away * float(f.radius) * 2.2, at], [at, at + away * 9000.0]]):
+		return
+	var ids: Array = []
+	for one in [[0, at + Vector3(400, 0, 300)], [1, away * Gen.radius_of(sy) * 0.75]]:
+		var id: int = rules.arena.spawn_ship_at(one[0], "Dart", {}, sy.offset + (one[1] as Vector3), 0.0, int(sy.id))
+		await get_tree().physics_frame
+		g.place(rules.arena.ships[id], sy.id, sy.offset + (one[1] as Vector3))
+		ids.append(id)
+	var a: Node = rules.arena.ships[ids[0]]
+	var b: Node = rules.arena.ships[ids[1]]
+	print("COOL lens in %s (%s), %.0f km from the centre, enemy %.0f km off, gates %s km off" % [sy.name, sy.type, at.length() / 1000.0, a.global_position.distance_to(b.global_position) / 1000.0, sy.jumps.values().map(func(j): return roundi(at.distance_to(j) / 1000.0))])
+	var saw: Array = []
+	for k in 12:
+		for i in 60:
+			await get_tree().physics_frame
+		if k == 8:
+			g.place(a, sy.id, sy.offset + at + away * float(f.radius) * 1.5)
+		saw.append([ids[1] in g.contacts.get(0, []), ids[0] in g.contacts.get(1, [])])
+		print("COOL t %d  I see it %s, it sees me %s, %.0f m from the middle at %.0f m/s  %s" % [k + 1, saw[k][0], saw[k][1], a.global_position.distance_to(sy.offset + at), a.velocity.length(), BodyWarn.plate_line(g, a, sy)])
+	var ok: bool = not saw[1][0] and saw[1][1] and saw[7] == [true, true] and saw[11] == [false, false]
+	print("COOL DONE lens %s" % ("ok" if ok else "FAILED"))
+	get_tree().quit(0 if ok else 1)
+
+
+## Two ships with empty batteries and full shields, one in the charged belt and
+## one outside it: 45 s of quiet, then a shot, which stops the belt's filling
+## for ten seconds. What the belt gives is the difference.
+func _charged(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var mid := (float(f.inner) + float(f.radius)) * 0.5
+	var half := (float(f.radius) - float(f.inner)) * 0.5
+	if await _views(g, sy, func(): return [[Vector3(mid * 1.7, half * 0.25, mid * 0.4), Vector3(mid * 0.2, 0, 0)], [Vector3(mid, 0, 0), Vector3(mid * 0.7, 0, mid * 0.7)], [Vector3(mid + half * 1.3, 0, 0), Vector3(mid, 0, mid * 0.5)]]):
+		return
+	var who := "Vanguard"
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cool-ship="):
+			who = x.trim_prefix("--cool-ship=")
+	var two: Array = []
+	for at in [Vector3(mid, 0, 0), Vector3(mid + half * 1.2, 0, 0)]:
+		var a: Node = rules.arena.ships[rules.arena.spawn_ship_at(8, who, {}, sy.offset + at, 0.0, int(sy.id))]
+		for k in 3:
+			await get_tree().physics_frame
+		g.place(a, sy.id, sy.offset + at)
+		two.append(a)
+	for i in 120:   # generators up (pirates have a crew without a player)
+		await get_tree().physics_frame
+	for a in two:
+		for i in a.store.size():
+			a.store[i] = 0.0
+	print("COOL charged belt %.0f to %.0f km of %.0f, %.1f km high at most, star %.1f km" % [float(f.inner) / 1000.0, float(f.radius) / 1000.0, Gen.radius_of(sy) / 1000.0, half * CloudShape.BELT_FLAT / 500.0, float(Gen.star_of(sy).r) / 1000.0])
+	var more: Array = []
+	for k in 13:
+		var c0 := Supply.charged(two[0])
+		more.append(c0 - Supply.charged(two[1]))
+		print("COOL t %d  %s charged %.2f, outside %.2f  shields %.0f of %.0f, outside %.0f  %s" % [k * 5, who, c0, c0 - more[k], two[0].shield_hp, two[0].shield_max, two[1].shield_hp, BodyWarn.charged_line(two[0])])
+		if k == 5:
+			for a in two:
+				a.set_meta("last_fire", Defs.game_time())
+		for i in 300:
+			await get_tree().physics_frame
+	var ok: bool = two[0].alive and more[5] > 0.1 and more[7] - more[5] < 0.03 and two[0].shield_max > 0.0 and two[0].shield_hp < two[1].shield_hp * 0.5
+	print("COOL DONE charged %s" % ("ok" if ok else "FAILED"))
 	get_tree().quit(0 if ok else 1)
 
 

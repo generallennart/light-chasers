@@ -1543,6 +1543,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			if is_instance_valid(s):
 				n = s.get_meta("bangs", 1)
 				s.remove_meta("bangs")
+				_label_to_seat(arena, s, "helm", bang_words(s, arena))
 			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	s.set_meta("last_harm", CHARGE_HARM)
@@ -1582,6 +1583,17 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		blast_people(o, local, arena)
 		if o != s:
 			o._check_destroyed(arena)
+
+
+## What one bang of our charges broke, for the pilot who set it off (QA round 41).
+static func bang_words(s: Node, arena: Node) -> String:
+	var took := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		var n: int = o.get_meta("bang_rooms", 0) if is_instance_valid(o) and o != s else 0
+		if n > 0:
+			took.append("%d %s of %s" % [n, "room" if n == 1 else "rooms", o.display_name()])
+	return "CHARGES WENT OFF: " + (", ".join(took) + " broken" if not took.is_empty() else "no ship close enough")
 
 
 const ARRAY_BLEW := "BEAM ARRAY BLEW UP: "
@@ -1653,6 +1665,7 @@ static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
 	var def: Dictionary = Defs.MODULES[s.types[i]]
 	if def.get("explosive", false):
 		charge_blast(s, i, arena)
+		s._ruin(i, s.max_hp[i], arena)   # a charge that went off is gone, nobody mends it on the way
 	if def.get("array", false):
 		array_piece_lost(s, i, arena)
 
@@ -2298,11 +2311,10 @@ const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
-## A carbon star's dust is soot (one name everywhere: label, plate, note).
-static func dust_note(soot := false) -> String:
-	return DUST_NOTE.replace("dust", "soot") if soot else DUST_NOTE
+static func dust_note() -> String:
+	return DUST_NOTE
 static func is_dust_note(n: String) -> bool:
-	return n == dust_note() or n == dust_note(true)
+	return n == DUST_NOTE
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -2356,7 +2368,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		elif d == 0:
 			s.remove_meta("dust_brake")
 	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note(str(g.system(g.ship_system(s)).get("type", "")) == "carbon_star")
+		s.jump_note = dust_note()
 	return true
 
 

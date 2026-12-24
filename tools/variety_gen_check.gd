@@ -156,7 +156,7 @@ func _init() -> void:
 					continue
 				if not Gen._belt_open(s):
 					print("FAIL seed %d %s belt shuts a gate off" % [seed, s.type]); fails += 1
-				if f.arcs.size() < 3 or float(f.radius) > Gen.radius_of(s) * 0.86:
+				if f.arcs.size() < (1 if f.get("torn", false) else 3) or float(f.radius) > Gen.radius_of(s) * 0.86:
 					print("FAIL seed %d %s belt openings %d, outer %.2f R" % [seed, s.type, f.arcs.size(), float(f.radius) / Gen.radius_of(s)]); fails += 1
 				var out_ore := 0
 				for r in s.rocks:
