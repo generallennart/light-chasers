@@ -4457,7 +4457,7 @@ func scene_sawed() -> void:
 			cut_n = lost
 		elif on < 0.0:
 			cut_n = lost
-		if on > 0.0 and how in ["back", "side", "turn", "right"] and now_s() - on > 0.8:   # a boost needs a way: back off, sideways, or nose round first
+		if on > 0.0 and how in ["back", "side", "turn", "right"] and now_s() - on > float(_qa_opt("late", "0.8")):   # a boost needs a way: back off, sideways, or nose round first
 			if ctl().pilot_locked():
 				await click(MOUSE_BUTTON_RIGHT)
 			away = now_s()
