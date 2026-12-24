@@ -264,20 +264,23 @@ func _throw_solve(done: Callable) -> void:
 	for k in 12:
 		if done.call():
 			return
-		await until(func(): aim_step(_drone_at()); return nose_off(_drone_at()) < 0.03 or done.call(), 12.0)
+		if not _locked_on("drone"):
+			await _lock_solve("drone")
+		await until(func(): return nose_off(_drone_at()) < 0.03 or done.call(), 12.0)
 		var had := _mine.size()
 		button(MOUSE_BUTTON_LEFT, true)
 		button(MOUSE_BUTTON_LEFT, false)
-		await until(func(): aim_step(_drone_at()); return _mine.size() > had or done.call(), 3.0)
+		await until(func(): return _mine.size() > had or done.call(), 3.0)
 		await until(func(): return _mine.is_empty() or done.call(), 12.0)
 
 
 func _dodge_solve() -> void:
+	await _lock_solve("foe")
 	for k in 8:
 		await until(func(): return _coming() > 0 or _dodges > 0, 20.0)
-		key(KEY_X, true)
+		key(KEY_D, true)
 		await until(func(): return _coming() == 0 or _dodges > 0, 12.0)
-		key(KEY_X, false)
+		key(KEY_D, false)
 		if _dodges > 0:
 			return
 
@@ -287,21 +290,22 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "BOMBS",
 			"text": "Slow, and they go **through any shield**. A **fire bomb** lights the room it hits, a **breach bomb** tears a hole in it. Nothing here can kill you."},
 		{"id": "throw", "enter": func(): _put_target(false),
-			"text": "Point your nose at the hull and {LMB}. It sits still: the bomb hits, and a room burns.",
+			"text": "{RMB} locks on to the hull, {LMB} throws. It sits still: the bomb hits, and a room burns.",
 			"check": func():
 				if _hits > 0:
 					_ever.hit += 1
 				return _hits > 0,
 			"marker": _drone_at, "label": "HULL",
-			"hint": "Hold the nose on it while you throw. The bomb needs three seconds to get there.",
+			"hint": "A bomb turns a little toward the ship you locked. Not locked, it only flies straight.",
 			"solve": func(): await _throw_solve(func(): return _hits > 0), "limit": 60.0},
-		{"id": "away", "enter": func(): _put_target(true),
-			"text": "Throw again. This one **slides away** as soon as it sees the bomb. Throw when a ship sits still or is busy.",
+		{"id": "away", "enter": func(): _put_target(true), "sheet": 0.0, "sheet_out": [{"box": [370, 200, 910, 504]}],
+			"sheet_pre": func(): await until(func(): return not _mine.is_empty() and _slid > 9.0, 40.0),
+			"text": "Lock on and throw again. This one **slides away** as soon as it sees the bomb. Throw when a ship sits still or is busy.",
 			"check": func(): return _misses > 0,
 			"marker": _drone_at, "label": "HULL",
 			"solve": func(): await _throw_solve(func(): return _misses > 0), "limit": 60.0},
-		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0,
-			"text": "Now one is thrown at **you**. When the warning shows, slide out of its way: hold {Z} or {X} until it is past.",
+		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0, "sheet_out": [{"box": [335, 150, 935, 540]}],
+			"text": "Now one is thrown at **you**. Lock on to the bomber ({RMB}). When the warning shows, hold {A} or {D}: you circle out of its way.",
 			"sheet_pre": func(): await until(func(): return _coming() > 0, 30.0); await wait(1.2),
 			"check": func(): return _dodges > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
@@ -312,7 +316,7 @@ func _steps_all() -> Array:
 			"check": func(): return _struck > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
 			"solve": func(): await until(func(): return _struck > 0, 30.0), "limit": 60.0},
-		{"id": "seal", "sheet": 0.6,
+		{"id": "seal", "sheet": 1.5, "sheet_out": [{"box": [370, 200, 910, 504]}],
 			"text": "It tore a **hole**: the air streams out. Stand up ({MAN}), walk there and hold {FIX} until it is sealed.",
 			"check": func(): return _sealed_by_hand,
 			"marker": func(): return my_ship().to_global(Interior.tile_center(_hole())) if _hole() != null else null, "label": "HOLE",
@@ -338,5 +342,5 @@ func _steps_all() -> Array:
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
 			"solve": func(): await until(func(): return _stopped > 0 and _struck > 0, 60.0), "limit": 90.0},
 		{"id": "end", "card": true, "title": "BOMBS",
-			"text": "Throw them when a ship sits still or is busy. See the warning: slide away. Point defence and a bomb ward stop them, and what gets through your crew puts out and seals."},
+			"text": "Throw them when a ship sits still or is busy. See the warning: break sideways at once. Point defence and a bomb ward stop them, and what gets through your crew puts out and seals."},
 	]
