@@ -74,7 +74,7 @@ func _look(to: String) -> void:
 	rules.galaxy.known[int(arena.crew[peer].team)][int(_s.id)] = 1
 	var sun: Vector3 = (-_at.origin).normalized()
 	var side := sun.cross(Vector3.UP).normalized()
-	for q: Array in [["night", -3000.0, 0.0], ["pass", 900.0, 900.0], ["near", 800.0, 0.0], ["far", 14000.0, 0.0]]:
+	for q: Array in [["far", 14000.0, 0.0], ["near", 800.0, 0.0], ["pass", 900.0, 900.0], ["night", -3000.0, 0.0]]:
 		var from: Vector3 = _at.origin + (sun * 0.8 + side * 0.6).normalized() * float(q[1])
 		var aim: Vector3 = _at.origin + side * float(q[2])
 		for k in 8:

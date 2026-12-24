@@ -2489,7 +2489,7 @@ func _solids() -> Array:
 	var ga := GiantAsteroid.of(sy)
 	if not ga.is_empty():
 		for b in GiantAsteroid.hulls(GiantAsteroid.at(ga)):
-			out.append([b[0] + sy.offset, float(b[1]) * 0.85])
+			out.append([b[0] + sy.offset, float(b[1]) * 0.85, true])   # (its own name is not behind them)
 	return out
 
 
@@ -2714,7 +2714,7 @@ func _declutter_labels() -> void:
 		var thing := body   # a far system's beacon hangs near you: its system is far behind
 		if l.has_meta("label_last"):
 			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
-		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
+		var seen := not hidden_behind(cam.global_position, thing, solids if not l.has_meta("own_hulls") else solids.filter(func(so): return so.size() < 3)) and not (thing != body and _behind_hole(cam.global_position, thing))
 		if not seen and (l.has_meta("label_last") or not " · " in l.text or l.text.get_slice(" · ", 0) in SMALL_NAMES):
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
@@ -2774,7 +2774,7 @@ func _declutter_labels() -> void:
 			continue
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0)
-		if hazard or plain_disc:
+		if hazard or plain_disc or it[1].has_meta("steps_aside"):   # (a landmark keeps its name when you aim at it)
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
 			for kk in range(0, 7):
