@@ -587,6 +587,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 			var col2: Array = layout.get(t, [])
 			if not col2.is_empty() and (reach.is_empty() or reach.has(t)) and not found.has(col2[0]):
 				add.call(col2[0], t, "HULL BREACH")
+	_foe_near = false
 	for p in arena.crew:
 		# A boarder one of yours sees: where to run. One in your own view
 		# needs no arrow, and of one nobody sees the place is not told.
@@ -597,10 +598,11 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 		var at: Vector3 = arena.avatar_pos[p][1]
 		var there := cam.unproject_position(s.interior.global_transform * at)
 		if not cam.is_position_behind(s.interior.global_transform * at) and get_viewport_rect().grow(-40.0).has_point(there) and Interior.line_of_sight(s, here, at):
+			_foe_near = true
 			continue
 		add.call(-int(p), Interior.tile_of(at), "BOARDER")
 		found[-int(p)][3] = at
-	if not "job_seat" in quiet and _cockpit_empty(s):
+	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
 			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and int(keys.get("man", -1)) != i and _can_reach(s, i, reach) and not found.has(i):
 				add.call(i, s.cells[i], "COCKPIT")
@@ -638,6 +640,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 	return n
 
 
+var _foe_near := false   # an enemy in your view: no word on where to sit (and none over their name)
 var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
 
@@ -796,7 +799,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					# cap stood there from two rooms away).
 					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE %s: take a battery" % Interior.source_word(s.types[i])
 	# 4. A free station.
-	if pick < 0 and not "job_seat" in quiet:
+	if pick < 0 and not "job_seat" in quiet and not _foe_near:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
 			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach):
@@ -1552,7 +1555,7 @@ func _cap_text(at: Vector2, txt: String, sz: int, col: Color) -> void:
 	var cap := Rect2(x, at.y - sz + 1.0, kw + 10.0, sz + 3.0)
 	draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
 	draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
-	draw_string(_font, Vector2(x + 5.0, at.y - 1.0), p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, sz - 3, Color.WHITE)
+	Clarity.key_string(self, _font, Vector2(x + 5.0, at.y - 1.0), p[1], sz - 3, Color.WHITE)
 	if p[2] != "":
 		_text_at(Vector2(cap.end.x + 8.0, at.y), p[2], sz, col)
 

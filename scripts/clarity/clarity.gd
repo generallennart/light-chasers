@@ -490,6 +490,34 @@ static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
 static var target_bracket := Rect2()
 static var target_bracket_frame := -10
+## A key's name in its cap. A lone I reads as a line, so it gets its serifs
+## (weapons, 24 Dec: the cloak's key).
+static func key_string(ci: CanvasItem, font: Font, at: Vector2, text: String, fs: int, col: Color) -> void:
+	ci.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	for bar: Rect2 in key_serifs(font, text, fs):
+		ci.draw_rect(Rect2(at.x + bar.position.x, roundf(at.y + bar.position.y), bar.size.x, bar.size.y), col)
+
+
+## The serifs of a lone I at the end of `text`, from its baseline's start.
+static func key_serifs(font: Font, text: String, fs: int) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if text != "I" and not text.ends_with(" I"):
+		return out
+	var full := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w := font.get_string_size("I", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var wide := maxf(roundf(fs * 0.46), 5.0)
+	var thick := maxf(roundf(fs * 0.1), 1.0)
+	for y: float in [-fs * 0.714, -thick]:
+		out.append(Rect2(full - (w + wide) * 0.5, y, wide, thick))
+	return out
+
+
+## A plate covers what is behind it whole: a bracket's corner that INCOMING
+## lies on is not drawn at all, no ends stick out of it (vision, 24 Dec).
+static func corner_covered(a: Vector2, b: Vector2) -> bool:
+	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(Rect2(a, Vector2.ZERO).expand(b))
+
+
 static func bracket_now() -> Rect2:
 	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
 static var gun_bears_frame := -10
@@ -865,4 +893,6 @@ static func panel_env(world: World3D) -> Environment:
 static func target_word(s: Node) -> String:
 	if s == null or s.get("_hulk") == null:
 		return "TARGET"
+	if FieldPost.is_post(s):
+		return "SILENT"   # no scrap: rebuild its reactor and it is yours
 	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

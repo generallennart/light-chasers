@@ -340,6 +340,8 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
 				var arm := Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k))
+				if Clarity.corner_covered(corner, corner - Vector2(cx * k, cy * k)):
+					continue
 				var faint: bool = Clarity.under_hud(arm) or Clarity.incoming_now.intersects(arm) or _names_placed.any(func(n: Rect2) -> bool: return n.intersects(arm))
 				var cdark := Color(dark, dark.a * 0.3) if faint else dark
 				var ccol := Color(col, col.a * 0.3) if faint else col

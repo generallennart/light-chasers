@@ -59,6 +59,13 @@ var aim_gun3 := Vector3.FORWARD
 var aim_gun4 := Vector3.FORWARD
 ## Ship the crew has locked (0 = none) and the declared tile on it (-1 = whole ship).
 var target_id := 0
+var bots_left := false:   # synced: the host's "bots_gone", so clients count nobody at its seats either
+	set(v):
+		bots_left = v
+		if v:
+			set_meta("bots_gone", true)
+		else:
+			remove_meta("bots_gone")
 var target_module := -1
 ## Reactor fuel. Firing and shield regeneration burn it; crew refill it by
 ## working at the reactor. Small ships make the pilot leave the seat for this.
@@ -651,6 +658,9 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 	if _tank:
 		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
+	for big in ["SawArt", "GrinderArt"]:
+		if has_node(big):
+			LineGhost.swap(get_node(big), on)
 
 
 static func _set_layers(n: Node, mask: int) -> void:
@@ -938,7 +948,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -2156,15 +2166,18 @@ func _unpack_online() -> void:
 ## an enemy or a storm knocked out for a few seconds.
 func offline_summary(which := "") -> String:
 	var n := {}
-	for i in types.size():
-		if hp[i] > 0.0 and not is_online(i):
-			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control"))):
-				continue
-			n[types[i]] = n.get(types[i], 0) + 1
+	for i in offline_parts(which):
+		n[types[i]] = n.get(types[i], 0) + 1
 	var out := []
 	for t in n:
 		out.append(("%dx %s" % [n[t], Clarity.part_name(t)]) if n[t] > 1 else Clarity.part_name(t))
 	return ", ".join(out)
+
+
+## The parts that are off now; `which`: only those off by "ion", "hacked" or "control".
+func offline_parts(which := "") -> Array:
+	return range(types.size()).filter(func(i): return hp[i] > 0.0 and not is_online(i) \
+		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control")))))
 
 
 ## Player line for parts switched off by Command Points: names the parts and
@@ -2519,6 +2532,8 @@ func _shield_hit() -> void:
 func _hurt(i: int, amount: float, arena: Node) -> void:
 	if ghost[i] or has_meta("covered"):
 		return   # covered: a crew member is still under the loading cover (nobody is shot under it)
+	if wreck >= 0.0 and FieldPost.is_post(self):
+		FieldPost.count_hit(self, amount)
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return

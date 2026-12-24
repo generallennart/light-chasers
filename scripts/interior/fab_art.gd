@@ -12,6 +12,7 @@ const STROKE := 0.2         # travel of the press head
 const HEAD_UP := 0.94        # its lower face when open (above the bed)
 const BED := 0.58         # the whole machine stays under the wall tops (1.5 m)
 const GLOW := Color(1.0, 0.62, 0.28)
+const STRANGE := Color(0.94, 0.96, 1.0)   # strange matter as a thing: near-black, split by bare white cracks, as the ship it takes. Violet is the antimatter warhead's (vision 24 Dec)
 const VIOLET := Color(0.5, 0.2, 1.0)   # strange matter: the machine shines while it holds any
 
 
@@ -198,31 +199,36 @@ static func item(kind: String) -> Node3D:
 			root.set_meta("h", 0.12)
 		"strange_matter":
 			# A shard that shines by itself, held in a steel claw.
-			var vm := _shine(VIOLET, 1.1)
-			RoomArt._cyl(b, Vector3(0, 0.05, 0), 0.11, 0.26, vm, Vector3(0.25, 0, 0.12), 0.02, 4)
-			RoomArt._cyl(b, Vector3(0.05, -0.02, 0.04), 0.07, 0.16, vm, Vector3(-0.3, 0.6, -0.35), 0.01, 4)
+			var vm := _shine(STRANGE, 1.0)
+			var black := _metal(Color(0.05, 0.05, 0.06), 0.3)
+			RoomArt._cyl(b, Vector3(0, 0.05, 0), 0.115, 0.26, black, Vector3(0.25, 0, 0.12), 0.02, 4)
+			RoomArt._cyl(b, Vector3(0.05, -0.02, 0.04), 0.075, 0.16, black, Vector3(-0.3, 0.6, -0.35), 0.01, 4)
+			for y in [-0.03, 0.05, 0.12]:
+				RoomArt._cyl(b, Vector3(0.02 * y * 10.0, y, 0.02), 0.13 - y * 0.45, 0.02, vm, Vector3(0.6 - y * 4.0, y * 9.0, 0.35), -1.0, 4)
 			RoomArt._cyl(b, Vector3(0, -0.1, 0), 0.16, 0.06, _metal(Color(0.2, 0.21, 0.24), 0.5), Vector3.ZERO, -1.0, 6)
 			root.set_meta("h", 0.34)
 		"strange_warhead":
-			# A long missile body with a shining nose and band, fins behind.
-			var shell := _metal(Color(0.3, 0.27, 0.38), 0.35)
+			# A long missile body split by white cracks, fins behind.
+			var shell := _metal(Color(0.08, 0.085, 0.10), 0.35)
 			var side := Vector3(PI / 2.0, 0, 0)
 			RoomArt._cyl(b, Vector3.ZERO, 0.13, 0.62, shell, side, -1.0, 12)
-			RoomArt._cyl(b, Vector3(0, 0, 0.41), 0.13, 0.2, _shine(VIOLET, 1.1), side, 0.01, 12)
-			RoomArt._cyl(b, Vector3(0, 0, 0.1), 0.137, 0.07, _shine(VIOLET, 1.1), side, -1.0, 12)
+			RoomArt._cyl(b, Vector3(0, 0, 0.41), 0.13, 0.2, shell, side, 0.01, 12)
+			var crack := _shine(STRANGE, 1.0)
+			for q: Array in [[0.32, 0.5, 0.1], [0.20, -0.45, 0.5], [0.08, 0.35, -0.55], [-0.06, -0.3, 0.25]]:
+				RoomArt._cyl(b, Vector3(0, 0, q[0]), 0.139, 0.022, crack, side + Vector3(q[1], 0, q[2]), -1.0, 12)
 			for a in 2:
 				RoomArt._box(b, Vector3(0, 0, -0.27), Vector3(0.42, 0.02, 0.14), shell, Vector3(0, 0, PI / 4.0 + a * PI / 2.0))
 			root.set_meta("h", 0.32)
 		"strange_seed":
 			# A dark ball in a cage of three rings.
-			RoomArt._sphere(b, Vector3.ZERO, 0.13, _shine(Color(0.16, 0.05, 0.3), 0.6))
+			RoomArt._sphere(b, Vector3.ZERO, 0.13, _metal(Color(0.04, 0.04, 0.05), 0.25))
 			for rot in [Vector3.ZERO, Vector3(PI / 2.0, 0, 0), Vector3(0, 0, PI / 2.0)]:
 				var ring := TorusMesh.new()
 				ring.inner_radius = 0.18
 				ring.outer_radius = 0.215
 				ring.rings = 24
 				ring.ring_segments = 8
-				RoomArt._mesh(b, ring, Vector3.ZERO, _shine(VIOLET, 1.1) if rot == Vector3.ZERO else _metal(Color(0.62, 0.63, 0.66), 0.35), rot)
+				RoomArt._mesh(b, ring, Vector3.ZERO, _shine(STRANGE, 1.0) if rot == Vector3.ZERO else _metal(Color(0.62, 0.63, 0.66), 0.35), rot)
 			root.set_meta("h", 0.44)
 		"plate":
 			# A thick hexagon plate, pale and polished with a dark seam and

@@ -134,6 +134,8 @@ static func two_hands(kind: String) -> bool:
 static func make(kind: String) -> Node3D:
 	if kind in FabArt.ITEMS:
 		return FabArt.item(kind)   # the same thing in your hands and in the tray
+	if kind in GoodsArt.ITEMS:
+		return GoodsArt.item(kind)
 	var name: String = {"cell": "cell", "battery": "cell", "extinguisher": "extinguisher", "repair_tool": "repair_tool",
 		"shell": "ammo_shell", "rocket": "ammo_rocket", "core": "core"}.get(kind, "crate")
 	var tint := Color(0, 0, 0, 0)
