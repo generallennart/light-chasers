@@ -36,9 +36,11 @@ const CATEGORIES := [
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "refinery", "fabricator", "dock", "yard"]],
 ]
-const HIDDEN_PARTS := ["vault"]
+## Not in the part list. The Storage block does what four Storage cells do
+## (vision 24 Dec); ships saved with one keep it.
+const HIDDEN_PARTS := ["vault", "storage_l"]
 ## Small headings inside a tab, over the first part of each kind.
 const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS", "halberd": "BEAM", "drones_fight": "DRONES"}
 const PART_NAMES := DesignLib.PART_NAMES
@@ -185,7 +187,7 @@ const PART_HELP := {
 	"wedge": "A triangular half-cell for corners (F turns it). Soaks a hit like armour.",
 	"nose": "A pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
 	"storage_l": "Holds 16 squares of cargo, each one kind of thing. Line several up for a hold.",
-	"thruster_l": "Big thruster: pushes nearly as hard as three Thrusters, but never boosts. Needs 2 clear cells behind.",
+	"thruster_l": "Big thruster: pushes harder than three Thrusters on the same floor, but never boosts. Needs 2 clear cells behind.",
 	"shield": "A bubble of 200 HP, 6 cells out, 45 degrees each side of its facing: only what sits behind the bubble is covered. Works through hull. Breaks under focus and stays down 8 s.",
 	"shield_l": "Big shield: 700 HP bubble 11.5 cells out, 80 degrees each side of its facing. Must sit on the OUTER hull with nothing in front of its face.",
 	"laser_lite": "Cheap and a bit wild. Half damage on shields, armour shrugs it off.",

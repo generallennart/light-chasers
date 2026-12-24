@@ -123,7 +123,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 10 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "10 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 8 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "8 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -435,7 +435,7 @@ func _run() -> void:
 		orphan.target = 999999
 		fly.call(orphan, 3.0)
 		_check(orphan.vel.is_equal_approx(held), "%s whose target is gone takes no other" % bn)
-		_check(load("res://scripts/builder/ship_builder.gd").weapon_effect(bn).contains("teers a little toward the part you aimed at; a sharp turn shakes it off"), "%s says so on its card" % bn)
+		_check(load("res://scripts/builder/ship_builder.gd").weapon_effect(bn).contains("teers a little: a sharp turn shakes it off"), "%s says so on its card" % bn)
 		var ball := MeshInstance3D.new()
 		ball.mesh = SphereMesh.new()
 		arena.add_child(ball)
