@@ -309,6 +309,10 @@ func _run() -> void:
 			await gunner()
 		"lock_cam":
 			await lock_cam()
+		"volleys":
+			await volleys()
+		"lock_around":
+			await lock_around()
 		"kill_cam":
 			await kill_cam()
 		"lock_clip":
@@ -1098,7 +1102,8 @@ func _physics_process(_delta: float) -> void:
 	if foe == null:
 		return
 	var b: Basis = ship().los_basis(Vector3.ZERO, _pin.dir, Vector3.FORWARD)
-	ship().global_transform = Transform3D(b * Basis(Vector3.UP, _pin.yaw), _pin.at)
+	var mine: Basis = ship().los_basis(Vector3.ZERO, _pin.nose, Vector3.FORWARD) if _pin.has("nose") else b
+	ship().global_transform = Transform3D(mine * Basis(Vector3.UP, _pin.yaw), _pin.at)
 	foe.global_transform = Transform3D(b, _pin.at + _pin.dir * _pin.dist)
 	for s in [ship(), foe]:
 		s.velocity = Vector3.ZERO
@@ -1121,6 +1126,29 @@ func _own_size() -> float:
 func _own_rect() -> Rect2:
 	var r = ctl()._pilot_hud._ship_rect(ship(), ctl()._pilot_hud._view())
 	return r if r != null else Rect2()
+
+
+## Does the hull itself (each part's outline, not the box round the ship) lie
+## over this piece of the screen? A tilted ship's box has big empty corners.
+func _hull_over(area: Rect2) -> bool:
+	if not _own_rect().intersects(area):
+		return false
+	var hud = ctl()._pilot_hud
+	var v: Array = hud._view()
+	var zone := PackedVector2Array([area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y)])
+	var s = ship()
+	for i in s.cells.size():
+		if s.hp[i] <= 0.0:
+			continue
+		var h: Vector3 = Vector3(s.sizes[i]) * s.CELL * 0.5
+		var pts := PackedVector2Array()
+		for k in 8:
+			var p = hud._project(v, s.global_transform * AABB(s.cell_pos(i) - h, h * 2.0).get_endpoint(k))
+			if p != null:
+				pts.append(p)
+		if pts.size() == 8 and not Geometry2D.intersect_polygons(Geometry2D.convex_hull(pts), zone).is_empty():
+			return true
+	return false
 
 
 func lock_cam() -> void:
@@ -1156,6 +1184,8 @@ func lock_cam() -> void:
 	for d in ([150.0, 200.0, 250.0, 350.0] if "--lock-near" in OS.get_cmdline_user_args() else [150.0, 200.0, 250.0, 350.0, 500.0, 660.0, 900.0]):
 		for yaw in [0.0, PI / 2.0]:
 			cases.append(["%dm_%s" % [d, "side" if yaw > 0.0 else "nose"], Vector3.FORWARD, d, yaw])
+	if in_m > 75.0:
+		cases.append(["75m_nose", Vector3.FORWARD, 75.0, 0.0])   # the lift over the gun bar
 	cases.append(["close_nose", Vector3.FORWARD, near, 0.0])
 	cases.append(["close_side", Vector3.FORWARD, near, PI / 2.0])
 	for d in [150.0, 500.0]:
@@ -1183,17 +1213,46 @@ func lock_cam() -> void:
 		_pin.merge({"dir": c[1], "dist": c[2], "yaw": c[3]}, true)
 		await wait(0.4)   # it comes into sight
 		await click(MOUSE_BUTTON_RIGHT)
-		await wait(2.0)
-		var there := 2.0   # s until the camera has arrived (40 deg/s: a target behind you takes longest)
-		while ctl().get("_back") == true and there < 9.0:
-			await wait(0.1)
-			there += 0.1
+		# On the way there too: your ship in the picture and never behind the
+		# gun bar (0.4 s to get clear of it), and there within 2.6 s.
+		var there := 0.0
+		var arrived := -1.0
+		var behind_bar := 0
+		var off := 0
+		var at0: Vector2 = _own_rect().get_center()
+		var jump := 0.0   # px your ship moved per s just as the camera came to rest: a jerk
+		var moving := false
+		var rested := 0.0
+		while there < 2.0 or (arrived < 0.0 and there < 9.0):
+			await get_tree().process_frame
+			there += get_process_delta_time()
+			var now_at: Rect2 = _own_rect()
+			if there > 0.4 and _hull_over(ctl()._volley_bar.get_global_rect().grow_side(SIDE_TOP, 8.0)):
+				behind_bar += 1
+			if not Rect2(Vector2.ZERO, vs).grow(6.0).encloses(now_at):
+				off += 1
+			var going: bool = ctl().get("_back") == true
+			rested = 0.0 if going or _just_faded() else rested + get_process_delta_time()
+			if moving and rested > 0.0 and rested < 0.6:
+				jump = maxf(jump, now_at.get_center().distance_to(at0) / maxf(get_process_delta_time(), 0.001))
+			moving = moving or going
+			at0 = now_at.get_center()
+			if going:
+				arrived = -1.0
+			elif arrived < 0.0 and there > 0.2:
+				arrived = there
 		await wait(0.3)
 		var pair: bool = ctl().get("_pair") == true
 		var own: Rect2 = _own_rect()
 		var why := []
-		if there > 7.0:
+		if arrived < 0.0 or arrived > 2.6:
 			why.append("the camera takes too long to arrive")
+		if behind_bar > 0:
+			why.append("own ship behind the gun bar on the way, %d frames" % behind_bar)
+		if jump > vs.y * 0.3:
+			why.append("the picture jerks (%d px/s) as the camera comes to rest" % jump)
+		if off > 0:
+			why.append("own ship cut off on the way, %d frames" % off)
 		if not ctl().pilot_locked():
 			print("LOCK CAM FAIL: no lock (%s): foe visible %s, target %s, notice '%s'" % [c[0], arena.ships[_pin.foe].visible, ship().target_id, ctl()._notice.text])
 			return
@@ -1221,13 +1280,13 @@ func lock_cam() -> void:
 		if ctl()._split._holders[1].visible and ctl()._split._rects[1].intersects(own):
 			why.append("target window over your own ship")
 		var bar: Rect2 = ctl()._volley_bar.get_global_rect()
-		if own.intersects(bar.grow_side(SIDE_TOP, 20.0)):
+		if _hull_over(bar.grow_side(SIDE_TOP, 20.0)):
 			why.append("volley bar over your own ship")
 		if mark.size.x > 0.0 and own.intersects(Clarity.target_label_rect):
 			why.append("target name on your own ship")
 		if not why.is_empty():
 			bad += 1
-		report(c[0], {"view": "pair" if pair else "far", "there_s": snappedf(there, 0.1), "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
+		report(c[0], {"view": "pair" if pair else "far", "there_s": snappedf(arrived, 0.1), "rest_px": roundi(jump), "own_px": roundi(own.size.x), "size_vs_free": snappedf(_own_size() / free, 0.01), "own_at": str((own.get_center() / vs).snapped(Vector2(0.01, 0.01))), "mark": str(Rect2i(mark)), "bad": why})
 		await shot(c[0])
 	# A fight that hovers at the switch: no two switches within 4 s.
 	var never: bool = giant and in_m == 0.0
@@ -1297,14 +1356,7 @@ func kill_cam() -> void:
 	_pin_start()
 	var spot := _rocky_spot()   # bright rocks sweeping past are what flashes
 	if "--kill-rocks" in args:   # the worst case for flashes: a dense belt all round (looks only)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 3
-		var more := []
-		while more.size() < 110:
-			var a := rng.randf_range(0.0, TAU)
-			var far := rng.randf_range(80.0, 330.0)
-			more.append([spot[0] + Vector3(cos(a) * far, rng.randf_range(-0.35, 0.35) * far, sin(a) * far), rng.randf_range(7.0, 15.0)])
-		WorldArt.populate_rocks(arena, more, "common", 3)
+		_belt(spot[0])
 	var foes := []
 	for id in arena.ships:
 		if arena.ships[id].team != ship().team:
@@ -1322,6 +1374,8 @@ func kill_cam() -> void:
 		_pin = {"foe": foes.pop_front(), "at": spot[0], "dir": spot[1], "dist": 600.0 if "--kill-far" in args else 75.0,
 			"yaw": 0.0}
 		await wait(2.0)
+		while ctl().get("_back") == true:   # letting go of the last one: the camera is still on its way
+			await get_tree().process_frame
 		if not await _kill_case(how):
 			bad += 1
 	print("KILL CAM %s" % ("PASS" if bad == 0 else "FAIL (%d)" % bad))
@@ -1353,7 +1407,7 @@ func _kill_case(how: String) -> bool:
 		lt += ldt
 		if near and lt > 0.2 and not pressed:
 			pressed = true
-			swinging = ctl().get("_back") == true
+			swinging = ctl().get("_back") == true or ctl()._split._fade.visible
 			old = arena._proj_nodes.keys()
 			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, true))
 		if pressed and lt > 0.8:
@@ -1370,11 +1424,12 @@ func _kill_case(how: String) -> bool:
 						why.append("the shot does not go for the locked ship")
 		_pin.yaw = yaw * clampf((lt - 1.0) / 1.8, 0.0, 1.0)   # (after the shot: fixed guns point ahead)
 		var lq2 := lcam.global_basis.get_rotation_quaternion()
-		lock_worst = maxf(lock_worst, rad_to_deg(lq.angle_to(lq2)) / maxf(ldt, 0.001))
+		if not _just_faded():
+			lock_worst = maxf(lock_worst, rad_to_deg(lq.angle_to(lq2)) / maxf(ldt, 0.001))
 		lq = lq2
 		ldt = get_process_delta_time()
 	if near and ctl().has_method("pair_blend") and not swinging:
-		why.append("no camera swing to fire in")
+		why.append("no change of view to fire in")
 	if near and (shot_after < 0.0 or shot_after > 0.6):
 		why.append("the guns waited for the camera")
 	if lock_worst > 44.0:
@@ -1432,7 +1487,7 @@ func _kill_case(how: String) -> bool:
 					shot_at.queue_free()
 					shot_at = null
 		var q2 := cam.global_basis.get_rotation_quaternion()
-		var w := rad_to_deg(q.angle_to(q2)) / maxf(dt, 0.001)
+		var w := rad_to_deg(q.angle_to(q2)) / maxf(dt, 0.001) if not _just_faded() else 0.0
 		q = q2
 		var n2: Vector3 = -ship().global_basis.z
 		var by := rad_to_deg(nose.angle_to(n2))
@@ -1454,7 +1509,7 @@ func _kill_case(how: String) -> bool:
 		if int(t * 2.0) != int((t - dt) * 2.0):
 			line.append(roundi(sec))
 			sec = 0.0
-	if over > 0.0:
+	if over > 1.5:   # (deg/s; frame times at 4 fps are not exact)
 		why.append("the camera turns too fast")
 	if held_turn > 8.0:
 		why.append("the held key turned the ship")
@@ -1471,6 +1526,106 @@ func _kill_case(how: String) -> bool:
 		why.append("your ship cut off in %d frames" % cut)
 	report(how, {"lock_deg_s": roundi(lock_worst), "shot_after_s": snappedf(shot_after, 0.01), "volley": "%d/%d hit" % [hits.x, hits.y], "worst_deg_s": roundi(worst), "over": snappedf(over, 0.1), "deg_s_per_half_s": line, "left_wreck_s": snappedf(left_at, 0.1), "held_key_turned_deg": roundi(held_turn), "ship_turned_deg": roundi(turned), "bad": why})
 	return why.is_empty()
+
+
+## The new view was just put under the old one, which fades out: no turn.
+func _just_faded() -> bool:
+	return ctl().get("cut_frame") != null and Engine.get_process_frames() - ctl().cut_frame <= 2
+
+
+## A dense belt round a place (looks only).
+func _belt(at: Vector3) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var more := []
+	while more.size() < 110:
+		var a := rng.randf_range(0.0, TAU)
+		var far := rng.randf_range(80.0, 330.0)
+		more.append([at + Vector3(cos(a) * far, rng.randf_range(-0.35, 0.35) * far, sin(a) * far), rng.randf_range(7.0, 15.0)])
+	WorldArt.populate_rocks(arena, more, "common", 3)
+
+
+## Hits of single volleys at a locked ship that holds still 75 m ahead, each
+## fired 0.3 s after the lock click (so into the camera's swing), or with
+## --settled once the camera rests. --volleys=N (20). To compare two builds.
+func volleys() -> void:
+	var n := 20
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--volleys="):
+			n = int(a.trim_prefix("--volleys="))
+	var settled := "--settled" in OS.get_cmdline_user_args()
+	_pin_start()
+	_pin.dist = 75.0
+	if "--kill-rocks" in OS.get_cmdline_user_args():
+		var spot := _rocky_spot()
+		_belt(spot[0])
+		_pin.merge({"at": spot[0], "dir": spot[1]}, true)
+	await wait(2.0)
+	var foe = arena.ships[_pin.foe]
+	var shots := 0
+	var hits := 0
+	var off := 0.0
+	var fired := 0.0
+	var line := []
+	for k in n:
+		Supply.fill_all(ship())
+		while ship().seat_full_charge("helm") < 1.0:
+			await get_tree().process_frame
+		for i in foe.hp.size():
+			foe.hp[i] = foe.max_hp[i] if "max_hp" in foe else foe.hp[i]
+		await click(MOUSE_BUTTON_RIGHT)
+		await wait(2.5 if settled else 0.3)
+		var old: Array = arena._proj_nodes.keys()
+		Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, true))
+		var t := 0.0
+		var got := Vector2i.ZERO
+		var mine := 0
+		var was: Dictionary = ctl()._fx._batch
+		while t < 1.6:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if t > 0.3:
+				Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, false))
+			for id in arena._proj_nodes:
+				if not old.has(id) and int(arena._proj_nodes[id].get_meta("owner", 0)) == ship().ship_id:
+					old.append(id)
+					mine += 1
+					fired += 1.0
+					off += rad_to_deg((arena._proj_nodes[id].get_meta("vel") as Vector3).angle_to(foe.global_position - ship().global_position))
+			var b: Dictionary = ctl()._fx._batch
+			if not b.is_empty() and not is_same(b, was):
+				got = got.max(Vector2i(b.hits, b.shots))
+		shots += got.y
+		hits += got.x
+		line.append("%d/%d" % [got.x, got.y])
+		print("[playtest] volley %d: %d/%d hit, %d fired, fps %d" % [k + 1, got.x, got.y, mine, Engine.get_frames_per_second()])
+		await click(MOUSE_BUTTON_RIGHT)   # let go: the next lock swings again
+	report("volleys", {"hits": hits, "shots": shots, "off_nose_deg": snappedf(off / maxf(fired, 1.0), 0.01), "each": " ".join(line)})
+
+
+## Clip: locking on to a target 50 deg off, behind you and above you, among
+## rocks. --no-fade: the camera turns all the way instead of fading over.
+func lock_around() -> void:
+	_pin_start()
+	var spot := _rocky_spot()
+	_belt(spot[0])
+	if "--no-fade" in OS.get_cmdline_user_args():
+		ctl().fade_angle = 999.0
+	var d: Vector3 = spot[1]
+	for c in [["50 deg off", d.rotated(Vector3.UP, 0.87)], ["behind", (-d + Vector3.UP * 0.1).normalized()], ["above", (Vector3.UP + d * 0.05).normalized()]]:
+		if ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+		_pin = {"foe": _pin.foe, "at": spot[0], "dir": d, "dist": 2000.0, "yaw": 0.0}
+		await wait(3.5)
+		_pin.dir = c[1]
+		_pin.nose = d   # you keep looking ahead
+		_pin.dist = 150.0
+		await wait(1.0)
+		print("[playtest] lock %s, frame %d" % [c[0], Engine.get_process_frames()])
+		await click(MOUSE_BUTTON_RIGHT)
+		await wait(5.0)
+		if "--lock-one" in OS.get_cmdline_user_args():
+			return
 
 
 ## A shot of another enemy, 200 m out and coming at you (only what the HUD's

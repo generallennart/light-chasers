@@ -563,6 +563,7 @@ const PLANETS := {
 	"lava":  {"name": "Lava world", "solid": true, "r": [800.0, 1800.0], "art": 3, "heat": true},
 	"gas":   {"name": "Gas giant", "solid": false, "r": [2400.0, 4200.0], "art": 0},
 	"moon":  {"name": "Moon", "solid": true, "r": [250.0, 520.0], "art": 6},
+	"dwarf": {"name": "Dwarf planet", "solid": true, "r": [450.0, 600.0], "art": 6},   # only landing_sites.gd puts one
 	"ice_giant": {"name": "Ice giant", "solid": false, "r": [1800.0, 2800.0], "art": 0},
 	"iron":  {"name": "Iron world", "solid": true, "r": [700.0, 1500.0], "art": 1},
 	"strange_planet": {"name": "Strange planet", "solid": true, "r": [150.0, 320.0], "art": 4, "strange": true},
