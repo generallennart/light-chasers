@@ -377,7 +377,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a cockpit deep inside, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -394,11 +394,11 @@ const REDOUBT := {
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
-			"~ # h h h h h # # ",
+			". . + + # + + . . ",
+			"~ # h h # h h # # ",
 			"Sl+ h R + h m Sr+ ",
 			"+ + h + + h i + + ",
-			"+ + h h h h h + + ",
+			"+ + h h h H h + + ",
 			"TrB QaQad + QbQbTl",
 			"+ + QaQa+ + QbQb+ ",
 			". T h j + h h T . ",

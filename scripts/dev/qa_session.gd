@@ -2945,6 +2945,8 @@ func scene_menddrone() -> void:
 		else:
 			if not ctl().pilot_locked():
 				await click(MOUSE_BUTTON_RIGHT)
+			if "--qa-shoot" in OS.get_cmdline_user_args() and s.seat_full_charge("helm") >= 1.0:
+				await click(MOUSE_BUTTON_LEFT)
 			await get_tree().physics_frame
 			await tick("mend")
 	qa("mend_end", {"do": how, "secs": roundi(now_s() - t0), "alive": alive_on_ship(), "hp": roundi(float(me().get("hp", -1.0))), "ship_hp": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "closed": gone, "still_open": live.keys().map(func(k): return [k[0], str(k[1]), snappedf(now_s() - t0 - live[k], 0.1)]), "drone_secs": jobs, "drones_lost": lost, "broken": range(s.types.size()).filter(func(i): return s.hp[i] <= 0.0).size() if is_instance_valid(s) else -1, "foe_up": is_instance_valid(foe) and foe.alive})
