@@ -7441,6 +7441,42 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it takes aim for %.2f s before the first shot" % aimed)
 	if crew[9402].hp > 80.0:
 		fails.append("drones: the watch drone never shot the boarder")
+	# Its turn is heard by the one it means, lower close by, not a deck away.
+	var turn: Dictionary = s.house_drones[watch].duplicate()
+	avatar_pos[9403] = [s.ship_id, turn.at, 0.0]
+	var loud := [BayDrones.turn_db(self, s, turn, 9402), BayDrones.turn_db(self, s, turn, 9403)]
+	avatar_pos[9403] = [s.ship_id, turn.at + Vector3(0, Interior.WALL_H * 1.5, 0), 0.0]
+	loud.append(BayDrones.turn_db(self, s, turn, 9403))
+	avatar_pos.erase(9403)
+	if loud != [0.0, -8.0, -INF]:
+		fails.append("drones: its turn is heard at %s dB" % [loud])
+	# Losing somebody for a blink does not sound it again, another person or a later look does.
+	var due := []
+	for t in [[9402, 50.0], [9402, 50.13], [9403, 50.2], [9403, 50.2 + BayDrones.AIM]]:
+		due.append(BayDrones.turn_due(s, 9999, t[0], t[1]))
+	if due != [true, false, true, true]:
+		fails.append("drones: its turn sounds %s" % [due])
+	# It keeps its distance; somebody who walks into it makes it step back, and
+	# the one it hunts can be told so until it has lost them.
+	var apart := (turn.at as Vector3).distance_to(avatar_pos[9402][1])
+	if apart < BayDrones.TOO_NEAR:
+		fails.append("drones: it shoots from %.1f m" % apart)
+	if BayDrones.hunts(s, 9402) != [watch] or not BayDrones.hunts(s, 1).is_empty():
+		fails.append("drones: it hunts 9402, it says %s, and me: %s" % [BayDrones.hunts(s, 9402), BayDrones.hunts(s, 1)])
+	avatar_pos[9402][1] = Interior.open_spot(s, Interior.tile_of(turn.at), turn.at)
+	for k in 60:
+		BayDrones.step(self, s, dt)
+		crew[9402].hp = 100.0
+	apart = (s.house_drones[watch].at as Vector3).distance_to(avatar_pos[9402][1])
+	if apart < BayDrones.TOO_NEAR:
+		fails.append("drones: walked into, it stands %.1f m away after %.1f s" % [apart, 60 * dt])
+	var gone: Array = avatar_pos[9402]
+	avatar_pos.erase(9402)
+	for k in ceili(BayDrones.FORGETS / dt) + 2:
+		BayDrones.step(self, s, dt)
+	if not BayDrones.hunts(s, 9402).is_empty():
+		fails.append("drones: it still hunts somebody who left the ship")
+	avatar_pos[9402] = gone
 	if BayDrones.guards(s) != 1:
 		fails.append("drones: a watch drone does not count as crew to be cleared")
 	BayDrones.hurt(self, s, watch, BayDrones.HP.watch - 1.0, 9402)
