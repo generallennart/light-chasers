@@ -284,7 +284,11 @@ func _cam_in(s: Node, at: Vector3, from: Vector3, dist: float) -> void:
 
 func _pose_bay() -> void:
 	var s := my_ship()
-	await _cam_in(s, s.cell_pos(_bay(s, "drones")), Vector3(-1.0, 0, 1.0), 4.2)
+	var at: Vector3 = s.cell_pos(_bay(s, "drones"))
+	for k in 6:   #TMP
+		await _look_down(s, at, Vector3(1.6, 3.4, 0).rotated(Vector3.UP, k * PI / 3))
+		await wait(0.1)
+		get_viewport().get_texture().get_image().save_png("/tmp/ang/bay%d.png" % k)
 
 
 func _pose_start() -> void:
@@ -296,6 +300,22 @@ func _pose_start() -> void:
 
 
 ## Until s's drone does `job`, then close to it (and to `other`).
+func _pose_watch() -> void:
+	var s := my_ship()
+	await until(func(): return str(_drone(s, "drones_watch").get("job", "")) == "shoot", 60.0)
+	var a: Vector3 = _drone(s, "drones_watch").get("at", Vector3.ZERO)
+	var b: Vector3 = arena.avatar_pos[OWNER][1]
+	await _cam_in(s, a.lerp(b, 0.4), (a - b).normalized().rotated(Vector3.UP, -1.6), 4.5)   # both from the side
+
+
+## Steeper than sheet_cam: over a room's walls onto what stands in it.
+func _look_down(s: Node, at: Vector3, off: Vector3) -> void:
+	await _cam_in(s, at, off, 4.0)
+	var x: Transform3D = s.interior.global_transform
+	_sheet_pin.xf = Transform3D(Basis.IDENTITY, x * (at + off)).looking_at(x * at, Vector3.UP)
+	await frames(3)
+
+
 func _pose_drone(s: Node, what: String, job: String, other: Callable, dist: float) -> void:
 	await until(func(): return str(_drone(s, what).get("job", "")) == job, 60.0)
 	var a: Vector3 = _drone(s, what).get("at", Vector3.ZERO)
@@ -365,7 +385,7 @@ func steps() -> Array:
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
 		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [296, 250, 856, 565]}], "sheet_post": sheet_cam_off,
-			"sheet_pre": func(): await _pose_drone(my_ship(), "drones_watch", "shoot", func(): return arena.avatar_pos[OWNER][1] if arena.avatar_pos.has(OWNER) else Vector3.ZERO, 6.0),
+			"sheet_pre": _pose_watch,
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
 			"marker": func(): return _drone_world(my_ship(), "drones_watch"), "label": "WATCH DRONE",
