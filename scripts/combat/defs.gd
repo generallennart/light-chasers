@@ -222,7 +222,7 @@ const MODULES := {
 	# Strange warhead launcher: one slow, homing missile that ERASES the ship
 	# it reaches (no wreck) and leaves a strangelet cloud. Shields and point
 	# defence stop it; it is very expensive to load.
-	"strange_launcher": {"hp": 260.0, "color": Color("9575cd"), "weapon": "strange_warhead", "family": "rocket",
+	"strange_launcher": {"hp": 260.0, "color": Color("d8dce4"), "weapon": "strange_warhead", "family": "rocket",
 		"cp": 12, "size": Vector3i(2, 1, 3)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},

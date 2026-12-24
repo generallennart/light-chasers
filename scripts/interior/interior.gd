@@ -1873,7 +1873,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		root.add_child(seat)
 		machine["seed_stand"] = seat
 	if Defs.family(type) == "teleporter":
-		var pad := TelePad.make(ship.team, type == "teleporter_l")
+		var pad := TelePad.make(type == "teleporter_l")
 		pad.position = floor_center
 		for q in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
 			_clear_units(machine, node, floor_center + q * TelePad.CORNER, 0.4)
