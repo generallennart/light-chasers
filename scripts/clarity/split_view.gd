@@ -1574,6 +1574,7 @@ func _simple_marks(font: Font) -> void:
 	lock_line = []
 	var pack_marks := {}
 	var pack_far := {}
+	var pack_team := {}
 	for id in order:
 		var o = arena.ships[id]
 		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
@@ -1584,8 +1585,9 @@ func _simple_marks(font: Font) -> void:
 				_marks_at.append(mark)
 				if ShipPack.may(o, mine, locked) and not (_holders[1].visible and _rects[1].grow(16.0).has_point(oe[0])):
 					pack_marks[id] = mark
+					pack_team[id] = o.team
 					pack_far[id] = o.global_position.distance_to(mine.global_position)
-	pack.find(pack_marks, pack_far, shooters, Defs.game_time())
+	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
 		var s = arena.ships[id]
 		if not Clarity.here(s):

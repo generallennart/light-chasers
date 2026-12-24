@@ -1,0 +1,85 @@
+class_name HelmLines
+extends RefCounted
+## What a ship says while nobody sits at its helm (specs/no-automation-screen-
+## plan.md, section 4; vision 24 Dec): what it does by itself, how long the
+## cockpit's battery lasts, and what goes off because nobody is there. The
+## numbers are the rule's own (Autopilot); states only, the one order is the
+## battery at the end.
+
+const SOON := 60.0        # s: the time turns amber
+const KINDS := 2          # so many kinds of part are named, the rest counted
+
+
+static func clock(secs: float) -> String:
+	var n := ceili(secs)
+	return "%d:%02d" % [n / 60, n % 60]
+
+
+## The helm's row on the ship bar: "AUTOPILOT 4:10"; "" = nothing flies it.
+static func row(s: Node) -> String:
+	return "AUTOPILOT " + clock(Autopilot.left(s)) if Autopilot.state(s) in ["distance", "course"] else ""
+
+
+static func soon(s: Node) -> bool:
+	return Autopilot.state(s) in ["distance", "course"] and Autopilot.left(s) < SOON
+
+
+## [[words, amber], ...] for who walks about aboard ship s. `quiet`: another
+## plate has an order already, so none is given here.
+static func lines(arena: Node, s: Node, quiet: bool) -> Array:
+	var out := []
+	var place: String = SeatSwap.place(s, "helm").to_lower()
+	match Autopilot.state(s):
+		"distance":
+			var to = arena.ships.get(s.target_id)
+			out.append(["AUTOPILOT HOLDS %d m%s: %s of energy" % [roundi(s.hold_range), " TO " + CrewLine.called(to).to_upper() if to != null else "", clock(Autopilot.left(s))], soon(s)])
+		"course":
+			out.append(["AUTOPILOT KEEPS COURSE: %s of energy" % clock(Autopilot.left(s)), soon(s)])
+		"waits":
+			var who: Array = Outside.crew_of(arena, s)
+			out.append(["THE SHIP WAITS FOR %s" % (who[0].name if who.size() == 1 else "%d OUTSIDE" % who.size() if who.size() > 1 else "WHO IS OUTSIDE"), false])
+		"drifts":
+			out.append(["NO ENERGY: the ship drifts" + ("" if quiet else ". Bring a battery to the " + place), true])
+		"":
+			return out
+	var next: Array = Autopilot.off_next(s)
+	if not next.is_empty():
+		out.append(["%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))], false])
+	elif Autopilot.off_in(s) <= 0.0:
+		var off := off_now(s)
+		if not off.is_empty():
+			out.append([parts(s, off) + " OFF: nobody at the helm", false])
+	return out
+
+
+## What would run with somebody at the helm and does not.
+static func off_now(s: Node) -> Array:
+	var then: PackedByteArray = s.online_plan(true)
+	return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and not s.is_online(i) and then[i] == 1 \
+		and not s.types[i] in Defs.BRAINS and not ShipSystems.disabled(s, i) and CrewDrones.worked(s, i))
+
+
+## What goes off once the pilot who sits there now stands up.
+static func off_then(s: Node) -> Array:
+	var then: PackedByteArray = s.online_plan(false)
+	return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and s.is_online(i) and then[i] != 1 \
+		and not s.types[i] in Defs.BRAINS and CrewDrones.worked(s, i) and s.seat_of[i] != "helm")
+
+
+## "SHIELD", "2 SHIELDS AND 1 POINT DEFENCE", "2 SHIELDS, 1 GUN AND 3 MORE".
+static func parts(s: Node, which: Array) -> String:
+	var n := {}
+	for i: int in which:
+		var f := Defs.family(s.types[i])
+		var one: String = {"shield": "SHIELD", "pd": "POINT DEFENCE", "thruster": "THRUSTER", "medbay": "MEDBAY"}.get(f, "GUN" if Defs.MODULES[s.types[i]].has("weapon") else ShipInterior.part_name(s.types[i]))
+		n[one] = int(n.get(one, 0)) + 1
+	var said := n.keys()
+	if said.size() == 1 and n[said[0]] == 1:
+		return said[0]
+	var bits: Array = said.slice(0, KINDS).map(func(k): return "%d %s%s" % [n[k], k, "" if n[k] == 1 or k == "POINT DEFENCE" or k.ends_with("S") else "S"])
+	var more := 0
+	for k: String in said.slice(KINDS):
+		more += n[k]
+	if more > 0:
+		bits.append("%d MORE" % more)
+	return bits[0] if bits.size() == 1 else ", ".join(bits.slice(0, -1)) + " AND " + bits[-1]

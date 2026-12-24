@@ -782,6 +782,7 @@ func _step_rock(ship: Node, s: Dictionary, local: Vector3, delta: float) -> void
 		ship.set_meta("rock_hit", t0)
 		if own < v * RockRing.RIDE:
 			ship.set_meta("last_harm", "was hit by rock from a white hole")
+			arena.board_heard.rpc("rock_crash", ship.ship_id, ship.to_local(s.offset).normalized() * ship.radius * 0.7, 0, 0.0, 6.0)   # over -19 dB: a danger (vision)
 			_hit_facing(ship, s.offset, RockRing.HIT_PARTS, RockRing.HIT * clampf(1.0 - own / v, 1.0, RockRing.HIT_AGAINST), BLAST_FLOOR)
 			if not ship.alive:
 				return
@@ -1314,6 +1315,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		if absf(local.length() - front) < SHELL_THICK and clock() > float(_shell_cd.get(ship.ship_id, -99.0)):
 			_shell_cd[ship.ship_id] = clock() + 20.0
 			ship.set_meta("last_harm", "was torn by the shock shell")
+			arena.board_heard.rpc("hull_wave", ship.ship_id, Vector3.ZERO, 0, 0.0)
 			_hit_random(ship, 3, 70.0)
 			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
 	if "strangelets" in effects(s) and not bench_no_wind and in_strange_wind(s, local):
@@ -2216,6 +2218,7 @@ func _merger(s: Dictionary) -> void:
 		var d: float = (ship.global_position - s.offset).length()
 		var k := clampf(1.0 - d / R, 0.1, 1.0)
 		ship.set_meta("last_harm", "was torn by gravitational waves")
+		arena.board_heard.rpc("hull_wave", ship.ship_id, Vector3.ZERO, 0, 0.0, lerpf(-6.0, 0.0, k))
 		_hit_random(ship, maxi(1, int(GW_PARTS * k)), GW_DAMAGE * k)
 		arena.log_event("gw_hit", {"ship": ship.display_name(), "team": ship.team, "k": k})
 

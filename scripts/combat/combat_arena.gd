@@ -535,6 +535,10 @@ func _ready() -> void:
 		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
 		wc.arena = self
 		add_child(wc)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--news-clip=")):
+		var nc: Node = load("res://scripts/dev/news_clip.gd").new()
+		nc.arena = self
+		add_child(nc)
 	if "--silent-clip" in OS.get_cmdline_user_args():
 		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
 		qc.arena = self
@@ -1842,6 +1846,8 @@ func _step_drone_returns(s: Node, delta: float) -> void:
 	if not s.alive or Respawn.is_base(s) or Respawn.fighting(self, s) or Respawn.station(s).why != "" \
 			or crew.values().any(func(c): return int(c.get("rs", {}).get("to", 0)) == s.ship_id):
 		s.set_meta("drone_back_t", 0.0)
+		if s.crew_back != -1:
+			s.crew_back = -1
 		return
 	if bought:
 		var bt: float = float(s.get_meta("drone_back_t", 0.0)) + delta
@@ -1850,6 +1856,9 @@ func _step_drone_returns(s: Node, delta: float) -> void:
 			s.drones_lost -= 1
 			log_event("crew_drone_back", {"ship": s.display_name(), "left": s.drones_lost})
 		s.set_meta("drone_back_t", bt)
+		var secs := ceili(Respawn.queue_time(s) - bt) if s.drones_lost > 0 else -1
+		if s.crew_back != secs:
+			s.crew_back = secs
 		return
 	if s.has_meta("bots_gone"):
 		s.remove_meta("bots_gone")
@@ -6246,7 +6255,7 @@ func _boost_sounds() -> void:
 ## Spacewalk airlocks are only heard in the rooms around them.
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
-const WHOLE_SHIP := ["sp_throat"]
+const WHOLE_SHIP := ["sp_throat", "hull_wave"]
 const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
@@ -6605,13 +6614,14 @@ func _charge_sounds() -> void:
 	if hold <= 0.0:
 		return
 	var n := ticks_at(hold)
-	if hold >= Defs.DETONATE_HOLD:   # armed: one a second, until they go off
-		_armed_for += get_process_delta_time()
-		n += int(_armed_for)
+	var is_armed: bool = hold >= Defs.DETONATE_HOLD
+	if is_armed:   # the four a second it has reached, harder and higher, until they go off (vision: never slower while the danger grows)
+		_armed_for += get_physics_process_delta_time()   # (called once a physics tick)
+		n += 1 + int(_armed_for * 4.0)
 	else:
 		_armed_for = 0.0
 	if n > _ticked:
-		_charge_tick(s, c.get("seat", "") == "helm")
+		_charge_tick(s, c.get("seat", "") == "helm", "charge_armed" if is_armed else "charge_tick")
 	_ticked = n
 
 
@@ -6638,9 +6648,9 @@ func _charge_plate(s: Node) -> bool:
 	return s.team != crew[me].get("team", s.team) or WalkHud.charge_alarm(s, avatar_pos[me][1])
 
 
-func _charge_tick(s: Node, pilot: bool) -> void:
+func _charge_tick(s: Node, pilot: bool, snd: String) -> void:
 	if pilot:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
+		Sfx.ui(snd, float(Sfx.MIX[snd][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
 		return
 	var ear := _ear_in(s)
 	var at := ear
@@ -6650,7 +6660,7 @@ func _charge_tick(s: Node, pilot: bool) -> void:
 			at = s.cell_pos(i)
 			near = ear.distance_to(at)
 	var own: bool = s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)
-	Sfx.through_hull("charge_tick", s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
+	Sfx.through_hull(snd, s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
 
 
 ## Every peer (from ShipSystems' DEFUSED effect): a boarder made charge i dead.
@@ -8882,7 +8892,9 @@ func _crew_test_hired(fails: Array) -> void:
 	if not Respawn.fighting(self, s) and Respawn.station(s).why == "":
 		for k in int(Respawn.queue_time(s) * 20.0) + 40:
 			_step_drone_returns(s, 0.05)
-		if s.drones_lost != 0 or s.crew_drones != 1:
+			if k == 20 and (CrewDrones.back_in(s) != ceili(Respawn.queue_time(s) - 1.05) or CrewDrones.health(s, 0) > 0.0):
+				fails.append("hired: a second in the queue the chip says %d s, health %.1f" % [CrewDrones.back_in(s), CrewDrones.health(s, 0)])
+		if s.drones_lost != 0 or s.crew_drones != 1 or CrewDrones.back_in(s) != -1:
 			fails.append("hired: the medbay does not bring it back (%d lost)" % s.drones_lost)
 	else:
 		fails.append("hired: the test ship has no quiet medbay (%s, fighting %s)" % [Respawn.station(s), Respawn.fighting(self, s)])
@@ -9041,7 +9053,7 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 		fails.append("empty helm: it flew %s, after 20 s %s; %.0f s of energy, then %.0f" % [v, s.velocity, had, Autopilot.left(s)])
 	s.store[cock] = 0.0
 	fly.call(20.0)
-	if s.velocity.distance_to(v) > 1.0 or Autopilot.state(s) != "drifts" or Autopilot.left(s) != 0.0:
+	if s.velocity.distance_to(v) > 1.0 or Autopilot.state(s) != "drifts" or Autopilot.left(s) != 0.0 or Autopilot.why_changed(s) != "no energy":
 		fails.append("empty helm: no energy, it %s at %s" % [Autopilot.state(s), s.velocity])
 	# Locked on: the distance. The enemy is gone: the movement of that moment.
 	Supply.charge(s, 1.0)
@@ -9054,8 +9066,8 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	s.target_id = 0
 	s.velocity = Vector3(10, 0, 0)
 	fly.call(1.0)
-	if [one, Autopilot.state(s)] != ["distance", "course"]:
-		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s" % [one, Autopilot.state(s)])
+	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
+		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
 	# Nobody aboard: it stops.
 	crew[1].walk = 0
 	fly.call(20.0)

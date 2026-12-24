@@ -133,7 +133,7 @@ func _ready() -> void:
 	me.online = on0
 	me.types[spare] = types0[spare]
 	me.hp[brains[0]] = hp0[brains[0]]
-	if got != brains[0] or not told.contains("the BRIDGE: it is "):
+	if got != brains[0] or not told.contains(", the BRIDGE is BROKEN"):
 		return _end("a lost bridge reads '%s' (%d)" % [told, got])
 	if _n.sign == 0 or _n.name == 0 or _n.big == 0 or _n.plate == 0:
 		return _end("saw %s" % _n)

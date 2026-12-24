@@ -109,6 +109,9 @@ var helm_manned := false
 var helm_empty_for := 0.0
 ## What the ship does with nobody at the helm, synced: Autopilot.STATES.
 var auto_state := 0
+## ... and what ended its hold since the pilot left, synced: Autopilot.LOST.
+var auto_lost := 0
+var auto_name := ""   # ... the target it held, by name
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
 ## byte per weapon, so big ships stay under the network packet size.
@@ -987,7 +990,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state", ":auto_lost", ":auto_name", ":crew_hp", ":crew_back"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1850,6 +1853,8 @@ var crew_drones := -1
 var drones_lost := 0
 var hand_seats := PackedStringArray()
 var crew_jobs := PackedStringArray()
+var crew_hp := PackedByteArray()   # health of each in percent, 0 = dead
+var crew_back := -1                # s until the next dead one is back, -1 = nothing counts
 var crew_sits: Array = []   # host: the gun each of them sits at, "" = on its feet
 var hand_foe := 0
 var drone_rack := {}
@@ -2343,9 +2348,10 @@ func offline_note(seat: String = "") -> String:
 		if gone >= 0:
 			# A full crew was told to fetch six more people when a hit took the
 			# command deck and the cockpit was left to do its work (24 Dec).
-			cure = "%s the %s: it is %s" % [need, _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN"]
-		else:
-			cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+			# Counted, not listed: in a list the bridge read as one more system that is off.
+			var n := offline_parts("control").size()
+			return "OFF: %d system%s, the %s is %s%s" % [n, "" if n == 1 else "s", _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN", "   (P: what stays on)" if seat == "helm" else ""]
+		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
 	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
 
 

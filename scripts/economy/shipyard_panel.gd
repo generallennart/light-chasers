@@ -648,17 +648,17 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if here != null and CrewDrones.on(here) and here.team == me.team and CrewDrones.room(here) > 0:
 		_t(r.position + Vector2(0, 14), "CREWMATES", DIM, 13)
+		y -= 4
 		_draw_crewmates(Rect2(r.position.x, y, r.size.x, 26), here)
-		# Three short lines in this column, so that TAKE A SHIP keeps its place.
+		# Short lines in this column, so that TAKE A SHIP keeps its place.
 		var card := CrewDrones.CARD.rsplit(". ", true, 1)
 		var words := [[card[0] + ".", DIM], [card[1] + " Lost with the ship, no money back.", DIM]]
-		var danger := " ".join(CrewDrones.alone(arena, here))
-		if danger != "":
-			words.append([danger, TEXT])
+		for line: String in CrewDrones.alone(arena, here):
+			words.append([line, TEXT])
 		for w: Array in words:
-			_t(Vector2(r.position.x + 10, y + 41), w[0], w[1], 12)
-			y += 15
-		y += 53
+			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
+			y += 13
+		y += 47
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	for id in ids:
 		var s = arena.ships[id]
@@ -702,7 +702,7 @@ func _draw_crewmates(b: Rect2, s: Node) -> void:
 		if gap > 0.0 and missing == "":
 			missing = "%d short" % ceili(gap)
 	if why == "" and econ().docked_base(s) == null:
-		why = "dock at your base to buy one"
+		why = "dock at your base to hire one"
 	if why != "":
 		_t(b.position + Vector2(208, 18), why, DIM, 12)
 		return
@@ -713,7 +713,7 @@ func _draw_crewmates(b: Rect2, s: Node) -> void:
 	if missing != "":
 		_t(Vector2(x, b.position.y + 18), missing, WARN, 12)
 	else:
-		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "BUY ONE", func(): econ().request_crew_drone.rpc_id(1))
+		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "HIRE ONE", func(): econ().request_crew_drone.rpc_id(1))
 
 
 func _draw_queue(r: Rect2, team: int) -> void:

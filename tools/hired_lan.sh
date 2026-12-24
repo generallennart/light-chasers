@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LAN guard: hiring an NPC crewmate (scripts/dev/hired_lan_test.gd). Host
+# LAN guard: buying a crewmate, leaving the helm (scripts/dev/hired_lan_test.gd). Host
 # and client on this machine, headless. Usage: tools/hired_lan.sh [godot-binary]
 set -uo pipefail
 GODOT="${1:-godot}"

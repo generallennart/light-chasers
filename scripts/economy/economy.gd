@@ -1928,9 +1928,9 @@ func request_crew_drone() -> void:
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	var why := CrewDrones.refusal(s)
 	if s == null or s.team != c.team or not CrewDrones.on(s):
-		_tell(peer, "Board your ship to buy crewmates for it")
+		_tell(peer, "Board your ship to hire crewmates for it")
 	elif docked_base(s) == null:
-		_tell(peer, "Dock at your base to buy a crewmate")
+		_tell(peer, "Dock at your base to hire a crewmate")
 	elif why != "":
 		_tell(peer, "%s: %s" % [s.display_name(), why])
 	elif not team_can_pay(s.team, CrewDrones.cost()):

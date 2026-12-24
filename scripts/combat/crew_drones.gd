@@ -168,6 +168,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	seats.sort()
 	if PackedStringArray(seats) != s.hand_seats:
 		s.hand_seats = PackedStringArray(seats)
+	_tell_health(arena, s)
 	# A gun manned again has no husk at it.
 	if Array(s.drones_down).any(func(q): return q in seats):
 		s.drones_down = PackedStringArray(Array(s.drones_down).filter(func(q): return not q in seats))
@@ -207,6 +208,30 @@ static func _keep_jobs(arena: Node, s: Node) -> void:
 	for n in jobs.size():
 		if jobs[n].begins_with(GONE):
 			s.crew_sits[n] = ""
+
+
+## Health of crewmate n, 0 (dead) to 1, at its gun or on its feet. Every peer.
+static func health(s: Node, n: int) -> float:
+	return s.crew_hp[n] / 100.0 if n >= 0 and n < s.crew_hp.size() else 0.0
+
+
+## Seconds until the medbay has the next dead one back; -1 = nothing counts
+## (nobody is dead, a fight, no working medbay). Every peer.
+static func back_in(s: Node) -> int:
+	return s.crew_back
+
+
+static func _tell_health(arena: Node, s: Node) -> void:
+	var now := PackedByteArray()
+	for n in s.crew_jobs.size():
+		var hp: float = 0.0
+		if s.house_drones.has(-1 - n):
+			hp = float(s.house_drones[-1 - n].hp) / BayDrones.HP.crew
+		elif s.crew_sits[n] != "":
+			hp = arena.drone_health(s, s.crew_sits[n]) / Defs.DRONE_HP
+		now.append(clampi(ceili(hp * 100.0), 0, 100))
+	if now != s.crew_hp:
+		s.crew_hp = now
 
 
 ## What crewmate n may be told to do, CARRY first. Every peer.
@@ -394,10 +419,10 @@ const HOLD := 3
 static func alone(arena: Node, s: Node) -> Array:
 	if not on(s) or alive(s) >= HOLD or s.house_drones.keys().any(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)):
 		return []
-	var cure := ["Three defend it."] if room(s) >= HOLD else ["A watch drone guards it."]
+	var cure := ["Three crewmates defend it."] if room(s) >= HOLD else ["A watch drone guards it."]
 	if room(s) < HOLD and Defs.MODULES.drones_watch.get("hidden", false):
 		cure = []   # no cure is named that nobody can build
-	return ["Boarders can take it with no player aboard."] + cure
+	return ["Boarders can take a ship with no player aboard."] + cure
 
 
 # --- Words, for every screen ----------------------------------------------------------
@@ -422,5 +447,5 @@ static func empty_line(s: Node, seat: String) -> String:
 	if s.crew_drones > 0:
 		return "One of your crewmates can sit here: click on it and choose"
 	if s.crew_drones < room(s):
-		return "A crewmate can man it: buy one at your base's shipyard"
+		return "A crewmate can man it: hire one at your base's shipyard"
 	return ""
