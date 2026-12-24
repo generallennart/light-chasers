@@ -225,6 +225,14 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: Builder test, to its end (mouse, cards, checks, saving; with and without the later parts) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          for X in "" "--all-parts"; do
+            timeout 900 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-driver opengl3 --path . -- --builder --builder-selftest $X > /tmp/bt.log 2>&1
+            grep -aE "BUILDER TEST|TEST STOPPED" -A5 /tmp/bt.log | tail -8
+            grep -aq "BUILDER TEST PASS" /tmp/bt.log || exit 1
+          done
       - name: Every script loads (also those only a lesson or a tool opens)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 godot --headless --path . -- --load-all-test | tee /tmp/la.log; grep -q "LOAD ALL TEST PASS" /tmp/la.log

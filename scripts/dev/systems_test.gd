@@ -1006,7 +1006,7 @@ func _pilot_scatter() -> void:
 			added[who] = a.helm_scatter()
 			arena._projectiles.clear()
 			var lines := []
-			for round_ in 4:
+			for round_ in 12:
 				for i in a.types.size():
 					var def: Dictionary = Defs.MODULES[a.types[i]]
 					if a.seat_of[i] != "helm" or not def.has("weapon") or Defs.WEAPONS[def.weapon].has("kind") or Defs.WEAPONS[def.weapon].type == Defs.Dmg.ROCKET:

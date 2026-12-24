@@ -53,12 +53,12 @@ const PLANS := {
 	"mining": ["xxx", "xxx", "xxx", "x.x", ".s.", "..."],
 	"medbay": ["x.xx.x", ".s....", "..xx..", "..xx..", "......", "x....x"],   # the respawn bed in the middle: in sight whichever way you look (QA round 51); the healing bed on a wall
 	"medbay_s": ["x.x", "s..", "x..", "x..", "...", "x.x"],   # 1x2: the one bed is the respawn bed
-	"pod": ["x.x", ".s.", "...", "x.x", "...", "x.x"],
+	"pod": ["x..", ".s.", "x.x", "x.x", "...", "..x"],   # the pod on one side of the middle, its battery post on the other (PodStand)
 	"deep_scanner": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
 	"o2": ["x..", ".s.", "..."],
-	# IN tray left, press in the middle, OUT tray right, all on the far wall.
-	# (One spot deep: a machine on the middle of an inner cell edge makes a wall.)
-	"fabricator": ["x.xx.x", "......", "......", "......", "......", "......"],
+	# The press in the middle, IN and OUT in two opposite corners: whichever way
+	# you look you see the press and one of them before you.
+	"fabricator": ["x.....", "......", "..xx..", "..xx..", "......", ".....x"],
 	# Their machine fills the front wall.
 	"grinder": ["xxx", ".s.", "x.x", "x.x", ".s.", "x.x"],
 	"saw": ["xxx", ".s.", "x.x", "x.x", ".s.", "x.x"],
