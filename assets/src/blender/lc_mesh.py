@@ -85,13 +85,15 @@ def box(bm, size, center=(0, 0, 0), shade=PANEL, bevel=0.0, inset=0.0, inset_dep
     return verts
 
 
-def cyl(bm, r1, r2, depth, center=(0, 0, 0), axis="y", segs=8, shade=PANEL, cap_shade=None, cap1=True, cap2=True):
-    """Cylinder or cone along a Godot axis. r1 at -axis end, r2 at +axis end."""
+def cyl(bm, r1, r2, depth, center=(0, 0, 0), axis="y", segs=8, shade=PANEL, cap_shade=None, cap1=True, cap2=True, rot=None):
+    """Cylinder or cone along a Godot axis. r1 at -axis end, r2 at +axis end.
+    rot (as in box) tilts it afterwards about its centre."""
     res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs,
                                 radius1=r1, radius2=r2, depth=depth)
     verts = res["verts"]
     _transform(bm, verts, None, (0, 0, 0), None)
-    rot = axis_rot(axis)
+    tilt = rot
+    rot = axis_rot(axis) if tilt is None else tilt @ axis_rot(axis)
     bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(center)) @ rot.to_4x4(), verts=verts)
     faces = list({f for v in verts for f in v.link_faces})
     paint(bm, faces, shade)

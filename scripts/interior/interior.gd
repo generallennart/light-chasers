@@ -1080,21 +1080,13 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 		into.y = 0.0
 		into = into.normalized()
 		var side := Vector3(into.z, 0, -into.x)
-		var lab := Label3D.new()
-		lab.text = Clarity.part_name(ship.types[main]).to_upper()
-		lab.font_size = 30
-		lab.pixel_size = 0.0045
-		lab.outline_size = 0
-		lab.modulate = Color(0.08, 0.08, 0.1, 0.5)
-		lab.double_sided = true
-		lab.shaded = false
-		lab.no_depth_test = false
-		# Flat on the floor, reading along the wall, a step in from the door
-		# and to its side (clear of the doorway and of the room symbol).
-		lab.position = mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0)
-		lab.rotation = Vector3(PI / 2.0, atan2(-into.x, -into.z), 0)
-		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		root.add_child(lab)
+		# Letters read from the crew's camera or are not there (vision 24 Dec):
+		# beside a door in a side wall they would have to lie on their side.
+		if absf(into.z) < 0.5:
+			continue
+		# A step in from the door and to its side (clear of the doorway and of
+		# the room symbol).
+		_stencil(Clarity.part_name(ship.types[main]).to_upper(), mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0), 30, Color(0.08, 0.08, 0.1, 0.5), root)
 
 
 ## Corridors (vision r5): worn walk paths between corridor tiles, wall
@@ -1247,7 +1239,7 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), Vector3(1, 0, 0), 34, ink, root)
+	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 34, ink, root)
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d
@@ -1266,14 +1258,12 @@ func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout:
 		if name == "":
 			continue
 		var dv := Vector3(d.x, 0, d.z)
-		# Text always reads from the camera (left to right, or bottom to top
-		# along z); the chevron points down the branch.
-		var right := Vector3(1, 0, 0) if d.x != 0 else Vector3(0, 0, -1)
-		var fwd: bool = dv.dot(right) > 0.0
-		_stencil(("> " + name) if fwd else (name + " <"), c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), right, 24, ink, root)
+		var line: String = {Vector3i(1, 0, 0): "%s >", Vector3i(-1, 0, 0): "< %s", Vector3i(0, 0, -1): "^ %s", Vector3i(0, 0, 1): "v %s"}[d] % name
+		_stencil(line, c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), 24, ink, root)
 
 
-func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color, root: Node3D) -> void:
+## Words on the floor: always upright for the crew's camera (bow up the screen).
+func _stencil(text: String, pos: Vector3, size: int, ink: Color, root: Node3D) -> void:
 	var lab := Label3D.new()
 	lab.text = text
 	lab.font_size = size
@@ -1283,7 +1273,7 @@ func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color,
 	lab.double_sided = true
 	lab.shaded = false
 	# Flat on the floor, facing up, readable from the high camera.
-	lab.transform = Transform3D(Basis(right, Vector3.UP.cross(right), Vector3.UP), pos)
+	lab.transform = Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), pos)
 	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(lab)
 
@@ -2509,6 +2499,9 @@ func _process(delta: float) -> void:
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
 		if (m.machine as Dictionary).has("bay_rack"):
 			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
+			var mine: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
+			var load: int = mine.get("carry", 0) if mine.get("walk", 0) == ship.ship_id and mine.get("team", -1) == ship.team else 0
+			(m.machine.bay_rack as BayRack).socket(ship.house_drones.has(i), load > 0 and BayDrones.use(ship, i, load).get("do", "") == "drone_start")
 		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
 		if (m.machine as Dictionary).has("fab"):

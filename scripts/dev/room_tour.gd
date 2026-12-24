@@ -6,6 +6,7 @@ extends Node
 ##   --room-tour=PREFIX:reactor,medbay,saw@broken
 ## A name is a part type; @STATE: off, broken, damaged, fire, breach, air0.
 ## @shell:23 (any storable kind): that is all the ship has in its hold.
+## @out: the bay's drone is started. @battery, @hold-ferrite: in my hands.
 ## @run: a saw turns. --tour-film=N: N pictures in a row instead of one.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
 
@@ -75,9 +76,20 @@ func spot(s: Node, i: int) -> Vector3:
 	return ShipInterior.open_spot(s, t, ShipInterior.tile_center(t)) + shift
 
 
+## In my hands: a battery, or an armful of a storable kind.
+func _hands(what: String) -> void:
+	var c: Dictionary = arena.crew[multiplayer.get_unique_id()]
+	c["carry"] = 1 if what == "battery" else 0
+	if what != "battery":
+		c["item"] = {"kind": what, "n": Items.per_hand(what)}
+
+
 func _set_state(s: Node, i: int, state: String) -> Callable:
 	var hp: float = s.hp[i]
 	var air: Dictionary = s.air.duplicate()
+	if state.begins_with("hold-"):
+		_hands(state.trim_prefix("hold-"))
+		return func(): arena.crew[multiplayer.get_unique_id()].item = {}
 	if ":" in state:
 		var hold: Dictionary = Storage.current.store(s.ship_id)
 		var was := hold.duplicate()
@@ -85,6 +97,10 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		hold[state.get_slice(":", 0)] = float(state.get_slice(":", 1))
 		return func(): hold.assign(was)
 	match state:
+		"out":        # its drone is out: started as by a person
+			BayDrones.start(arena, s, i)
+		"battery":
+			_hands(state)
 		"broken":
 			s.set_module_hp(i, 0.0)
 		"run":

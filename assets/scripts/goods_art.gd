@@ -31,10 +31,10 @@ static func item(kind: String) -> Node3D:
 				RoomArt._cyl(b, Vector3(x, 0.162, 0), 0.03, 0.02, FabArt._metal(DARK, 0.6), Vector3.ZERO, -1.0, 6)
 		"volatiles_ore":
 			# Shards of dirty ice.
-			var ice := FabArt._metal(Color(0.62, 0.52, 0.40), 0.3)
+			var ice := FabArt._metal(Color(0.74, 0.64, 0.50), 0.3)
 			var dirt := FabArt._metal(col, 0.7)
-			for q: Array in [[Vector3(0, 0.02, 0.02), 0.09, 0.36, Vector3(0.1, 0, 0.05), ice], [Vector3(0.11, -0.04, -0.03), 0.07, 0.24, Vector3(-0.1, 0.5, -0.45), dirt],
-					[Vector3(-0.11, -0.05, 0.0), 0.07, 0.22, Vector3(0.1, 0.9, 0.5), ice], [Vector3(0.02, -0.06, 0.13), 0.06, 0.20, Vector3(0.5, 0.2, 0.1), dirt]]:
+			for q: Array in [[Vector3(0, 0.04, 0.02), 0.125, 0.40, Vector3(0.1, 0, 0.05), ice], [Vector3(0.10, 0.0, -0.03), 0.10, 0.30, Vector3(-0.1, 0.5, -0.45), dirt],
+					[Vector3(-0.10, -0.01, 0.0), 0.10, 0.28, Vector3(0.1, 0.9, 0.5), ice], [Vector3(0.02, -0.06, 0.12), 0.08, 0.24, Vector3(0.5, 0.2, 0.1), dirt]]:
 				RoomArt._cyl(b, q[0], q[1], q[2], q[4], q[3], 0.015, 5)
 		"exotics":
 			# A pressure canister: a bright column between steel caps.

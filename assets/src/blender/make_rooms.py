@@ -836,6 +836,79 @@ def rack_shelves(b, p, g, s, k):
         box(g, (0.16, 0.06, 0.02), (0, 1.38, z + 0.29), 1.0)
 
 
+def tool_wall(b, p, g, s, k):
+    """Mending bay's wall: a bench under a board with big hand tools on it, a
+    painted toolbox. Back to the wall (-Z), 1.0 wide. Nothing on it is lit."""
+    box(b, (0.98, 0.50, 0.44), (0, 0.27, 0), M, bevel=0.015, inset=0.02)
+    box(k, (0.92, 0.04, 0.36), (0, 0.02, 0), 1.0)
+    box(b, (1.0, 0.05, 0.46), (0, 0.545, 0), SEAM)                                      # bench top
+    t = rx(-0.65)                                                                       # board leans back: seen from above
+    c = (0, 0.80, -0.02)
+    box(k, (0.96, 0.62, 0.03), c, 1.0, rot=t)
+    def on(x, y):
+        return tilt(c, t, (x, y, 0.03))
+    box(b, (0.13, 0.36, 0.04), on(-0.24, -0.08), 1.0, rot=t)                           # wrench: shaft,
+    box(b, (0.30, 0.11, 0.04), on(-0.24, 0.10), 1.0, rot=t)
+    for sx in (-1, 1):
+        box(b, (0.10, 0.12, 0.04), on(-0.24 + sx * 0.10, 0.21), 1.0, rot=t)            # jaw
+    box(b, (0.08, 0.42, 0.04), on(0.24, -0.05), 0.75, rot=t)                           # hammer
+    box(p, (0.32, 0.15, 0.08), on(0.24, 0.18), 1.0, rot=t)
+    box(p, (0.30, 0.13, 0.13), (0.30, 0.10, 0.27), 1.0, bevel=0.015)                   # toolbox
+    box(k, (0.15, 0.04, 0.05), (0.30, 0.18, 0.27), 1.0)
+
+
+def boot_rack(b, p, g, s, k):
+    """Watch bay's wall: heavy boots in pairs on a step, two tall shields with
+    a viewing slit behind them. Back to the wall (-Z), 1.0 wide."""
+    box(b, (0.98, 0.10, 0.46), (0, 0.05, 0), SEAM, bevel=0.015)
+    box(b, (0.98, 0.36, 0.16), (0, 0.24, -0.14), SEAM)
+    t = rx(-0.60)
+    for x in (-0.25, 0.25):
+        c = (x, 0.72, 0.0)
+        box(p, (0.42, 0.62, 0.05), c, 1.0, bevel=0.02, rot=t)                          # shield
+        box(b, (0.46, 0.05, 0.06), tilt(c, t, (0, 0.31, 0)), M, rot=t)
+        box(k, (0.28, 0.09, 0.02), tilt(c, t, (0, 0.14, 0.03)), 1.0, rot=t)            # slit
+        for sx in (-1, 1):
+            xx = x + sx * 0.10
+            box(k, (0.14, 0.05, 0.28), (xx, 0.125, 0.12), 1.0)                         # sole
+            box(b, (0.13, 0.09, 0.25), (xx, 0.19, 0.12), 0.62, bevel=0.02)             # foot
+            box(b, (0.13, 0.17, 0.13), (xx, 0.29, 0.06), 0.62, bevel=0.02)             # shaft
+            box(k, (0.09, 0.02, 0.09), (xx, 0.38, 0.06), 1.0)
+
+
+def flak_drums(b, p, g, s, k):
+    """Guard bay's wall: two fat flak drums on their backs, rounds seen all
+    round the rim. Back to the wall (-Z), 1.0 wide."""
+    box(b, (0.98, 0.44, 0.44), (0, 0.22, 0), SEAM, bevel=0.015, inset=0.02)
+    t = rx(0.9)
+    for x in (-0.25, 0.25):
+        c = (x, 0.62, 0.0)
+        cyl(b, 0.225, 0.225, 0.20, c, "y", 16, 0.55, rot=t)
+        cyl(k, 0.205, 0.205, 0.02, tilt(c, t, (0, 0.105, 0)), "y", 16, 1.0, rot=t)
+        cyl(p, 0.07, 0.07, 0.05, tilt(c, t, (0, 0.12, 0)), "y", 8, 1.0, rot=t)
+        for a in range(8):
+            an = a * math.tau / 8
+            cyl(b, 0.036, 0.026, 0.06, tilt(c, t, (math.cos(an) * 0.145, 0.125, math.sin(an) * 0.145)), "y", 6, 1.0, rot=t)
+
+
+def gun_barrels(b, p, g, s, k):
+    """Fighting bay's wall: four spare gun barrels standing in a rack, vented
+    sleeves, open muzzles. Back to the wall (-Z), 1.0 wide."""
+    box(b, (0.98, 0.16, 0.42), (0, 0.08, 0), DARK, bevel=0.015)
+    for x in (-0.47, 0.47):
+        box(b, (0.05, 0.80, 0.10), (x, 0.44, -0.14), SEAM)
+    box(b, (0.98, 0.08, 0.10), (0, 0.80, -0.14), SEAM)
+    for i in range(4):
+        x = -0.345 + i * 0.23
+        cyl(b, 0.085, 0.085, 0.34, (x, 0.33, 0), "y", 10, M)                             # breech end
+        cyl(p, 0.09, 0.09, 0.06, (x, 0.47, 0), "y", 10, 1.0)
+        cyl(b, 0.05, 0.05, 0.60, (x, 0.78, 0), "y", 10, 0.62)
+        for j in range(3):
+            box(k, (0.104, 0.05, 0.03), (x, 0.62 + j * 0.1, 0), 1.0)
+        cyl(b, 0.075, 0.075, 0.14, (x, 1.12, 0), "y", 10, M)                             # muzzle brake
+        cyl(k, 0.042, 0.042, 0.012, (x, 1.193, 0), "y", 10, 1.0)
+
+
 def _tray(b, k, w, d, x, y, z):
     """An open tray: dark well, pale rim. y = its floor."""
     box(k, (w, 0.02, d), (x, y - 0.01, z), 1.0)
@@ -942,7 +1015,7 @@ MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
           "ion_coil": ion_coil, "veil": veil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
-          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "stock_rack": stock_rack, "stock_bin": stock_bin,
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "tool_wall": tool_wall, "boot_rack": boot_rack, "flak_drums": flak_drums, "gun_barrels": gun_barrels, "stock_rack": stock_rack, "stock_bin": stock_bin,
           "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 
 
