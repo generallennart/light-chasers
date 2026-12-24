@@ -89,10 +89,16 @@ func _ready() -> void:
 		var turning := []
 		for side in [1.0, -1.0]:
 			var bars := []
+			var teeth := []
 			for k in 4:
 				var rim := Vector3(0, R + 0.3, 0).rotated(Vector3.RIGHT, TAU * k / 4.0)
 				bars.append([rim - Vector3(1.25, 0, 0), rim + Vector3(1.25, 0, 0)])
+				for t in 6:   # its teeth, out only while it would grind you
+					var foot := Vector3(-1.25 + 0.5 * t, rim.y, rim.z)
+					teeth.append([foot, foot + rim.normalized() * 0.3 + Vector3(0.1, 0, 0)])
 			var l := LineGhost.node(root, LineGhost.mesh(bars, 0.05), LineGhost.STEEL)
+			l.set_meta("calm", l.mesh)
+			l.set_meta("runs", LineGhost.mesh(bars + teeth, 0.09))
 			l.position = Vector3(0, 0.72 * side, 0)
 			turning.append(l)
 		_all[i] = {"lines": turning, "root": root, "rollers": rollers, "glow": glow, "lamp": lamp, "red": red, "speed": 0.0, "turn": 0.0, "fast": 0.0}
@@ -107,7 +113,8 @@ func _process(delta: float) -> void:
 		var on := Grinder.runs(ship, i)
 		a.glow.visible = on
 		a.lamp.visible = on
-		for l: MeshInstance3D in a.lines:   # red while it would grind you
+		for l: MeshInstance3D in a.lines:   # red, thick and toothed while it would grind you
+			l.mesh = l.get_meta("runs" if on else "calm")
 			(l.material_override as StandardMaterial3D).albedo_color = LineGhost.RED if on else LineGhost.STEEL
 		a.red.albedo_color = RED if on else RED.darkened(0.85)
 		a.fast = maxf(0.0, a.fast - delta)

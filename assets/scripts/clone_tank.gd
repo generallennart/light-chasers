@@ -36,6 +36,14 @@ static var _frame_mat: StandardMaterial3D
 static var _cache := {}
 
 
+## The cockpit that has the tank, -1 = none.
+static func brain(s: Node) -> int:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			return i
+	return -1
+
+
 ## Where the tank stands: {"part": cockpit index, "pos": foot in ship space (m),
 ## "dir": side of the cockpit, "scale": k}. Top of the cockpit if the space over
 ## it is free, else underneath, else a free side, never in a gun's line. {} = no
@@ -48,11 +56,7 @@ static func spot(s: Node) -> Dictionary:
 			guns.append([s.cell_pos(i) / cell, Art.part_facing(s, i).normalized()])
 	var best := {}
 	var best_cost := INF
-	var pit := -1
-	for i in s.types.size():
-		if Defs.family(s.types[i]) in Defs.BRAINS:
-			pit = i
-			break
+	var pit := brain(s)
 	if pit < 0:
 		return {}
 	var pit_at: Vector3 = s.cell_pos(pit) / cell

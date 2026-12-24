@@ -1824,6 +1824,21 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
+	if type in Defs.BRAINS and i == CloneTank.brain(ship) and Respawn.clone_cockpit(ship):
+		# People come back here: the hull's tank, seen from inside, behind the
+		# first seat in the corner nearest you, so it hides no desk. Its cable
+		# comes from the right desk, where the battery goes in.
+		var cell0 := floor_center + Vector3(1 - foot.x, 0, 1 - foot.y) * TILE * 0.5
+		var h := TILE * 0.5 - 0.12
+		var spot := Vector3(-h + TankInside.FOOT_R, 0, h - TankInside.FOOT_R)
+		var tank := TankInside.build(spot, PackedVector3Array([Vector3(h - 0.32, 0, 0.0), Vector3(h - 0.32, 0, 0.5), Vector3(spot.x, 0, 0.5)]))
+		tank.position = cell0
+		root.add_child(tank)
+		for old in (machine.get("models", []) as Array).duplicate():   # a wall unit stood there
+			if ((node.transform * (old as Node3D).position) - cell0 - spot).length() < 0.45:
+				(machine.models as Array).erase(old)
+				old.queue_free()
+		machine["respawn_bed"] = tank
 	var bay: String = Defs.MODULES[type].get("bay", "")
 	if bay != "" and machine.has("hero_pos"):
 		var rack := BayRack.make(ship.team, bay)      # bodies at crew scale: beside the squeezed machinery
