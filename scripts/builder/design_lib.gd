@@ -1374,7 +1374,7 @@ static func check(d: Dictionary) -> Dictionary:
 	# The pod leaves through the roof, the floor or an outer long wall (PodStand).
 	for c in cells:
 		if c[0] == "pod" and pod_way(covered(c), func(q): return at.has(q))[0] == "none":
-			add.call("pod_shut", ADVICE, "POD BOXED IN", "%s has no hatch to space: keep the cells above it free, or those below it." % _plain(c[0]), covered(c))
+			add.call("pod_shut", ADVICE, "POD BOXED IN", "%s has no hatch to space. It still launches: this is advice. Keep the cells above it free, or those below it." % _plain(c[0]), covered(c))
 	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
 	var cls := class_of(cells)
 	for c in cells:

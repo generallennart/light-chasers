@@ -11,7 +11,8 @@ extends Node3D
 ##   down  nose down over the hatch in the floor, where a deck lies above
 ##   side  a hatch in the wall behind it, where both are built over
 ##   none  nowhere: no hatch at all; the builder says so (DesignLib "pod_shut")
-## Lamps (door frame, neck band): it can fly. While one is away its outline
+## Lamps (door frame, neck band): it can fly. No battery: the whole pod is dark,
+## with the battery's outline on its door and back. While one is away its outline
 ## stands on the plate.
 
 const BODY := Color(0.60, 0.62, 0.66)
@@ -30,10 +31,13 @@ const NECK := 1.05
 static var _lathe: Mesh
 static var _bright: StandardMaterial3D
 static var _unlit: StandardMaterial3D
+static var _dead: StandardMaterial3D
 
 var _pod: Node3D
 var _wire: Node3D
 var _lamps: Array[MeshInstance3D] = []
+var _skins: Array = []     # [mesh, its material while the pod is live]
+var _empty: Node3D
 var _post: BatteryPost
 var _shown := []
 
@@ -65,6 +69,7 @@ static func make(team: int, out: Array, along_x: bool) -> PodStand:
 		_bright.albedo_color = LIT
 		_unlit = StandardMaterial3D.new()
 		_unlit.albedo_color = Color(0.05, 0.055, 0.06)
+		_dead = FabArt._metal(Color(0.13, 0.14, 0.16), 0.8)
 	var paint := FabArt._metal(Clarity.hull(team), 0.5)
 	r._stand(out[0], paint)
 	r._body(paint, out[0] == "down")
@@ -139,11 +144,16 @@ func _body(paint: Material, down: bool) -> void:
 	RoomArt._mesh(b, _band(0.10, 0.235, 0.012), Vector3.ZERO, paint)
 	# The door: open to the room, a seat with its two straps in the dark.
 	var z := R.y - 0.02
-	RoomArt._box(b, Vector3(0, 0.55, z), Vector3(0.46, 0.80, 0.07), FabArt._metal(DARK, 0.9))
+	b["dark"] = FabArt._metal(DARK, 0.9)
+	RoomArt._box(b, Vector3(0, 0.55, z), Vector3(0.46, 0.80, 0.07), b.dark)
 	RoomArt._box(b, Vector3(0, 0.30, z + 0.04), Vector3(0.36, 0.10, 0.04), paint)
 	for x in [-0.09, 0.09]:
 		RoomArt._box(b, Vector3(x, 0.60, z + 0.036), Vector3(0.045, 0.52, 0.01), paint)
 	RoomWorks._merge(_pod, [])
+	for m: MeshInstance3D in _pod.get_children():
+		if m.material_override != b.dark:
+			_skins.append([m, m.material_override])
+	_hollows(z + 0.045, down)
 	var st := SurfaceTool.new()
 	for q: Array in [[Vector3(-0.255, 0.55, 0), Vector3(0.05, 0.90, 0.10)], [Vector3(0.255, 0.55, 0), Vector3(0.05, 0.90, 0.10)],
 			[Vector3(0, 0.975, 0), Vector3(0.56, 0.05, 0.10)], [Vector3(0, 0.125, 0), Vector3(0.56, 0.05, 0.10)]]:
@@ -152,6 +162,25 @@ func _body(paint: Material, down: bool) -> void:
 		st.append_from(bm, 0, Transform3D(Basis.IDENTITY, q[0] + Vector3(0, 0, z)))
 	st.append_from(_band(NECK - 0.03, NECK + 0.05, 0.016), 0, Transform3D.IDENTITY)
 	_lamps.append(RoomArt._mesh(b, st.commit(), Vector3.ZERO, _bright))
+
+
+## No battery: the battery's bare outline on the pod's door, and on its back for
+## whoever looks over the wall. The straps behind it are not lit then either.
+func _hollows(front: float, down: bool) -> void:
+	_empty = Node3D.new()
+	_pod.add_child(_empty)
+	var pale := StandardMaterial3D.new()
+	pale.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pale.albedo_color = PALE
+	var b := {"root": _empty, "metal": null}
+	var up := -1.0 if down else 1.0
+	for z: float in [front, -R.y - 0.02]:
+		if z < 0.0:
+			RoomArt._box(b, Vector3(0, 0.62, z + 0.012), Vector3(0.40, 0.66, 0.02), _unlit)
+		for q: Array in [[Vector3(-0.12, 0, 0), Vector3(0.035, 0.46, 0.02)], [Vector3(0.12, 0, 0), Vector3(0.035, 0.46, 0.02)], [Vector3(0, -0.23, 0), Vector3(0.275, 0.035, 0.02)],
+				[Vector3(0, 0.23, 0), Vector3(0.275, 0.035, 0.02)], [Vector3(0, 0.275, 0), Vector3(0.12, 0.07, 0.02)]]:
+			RoomArt._box(b, Vector3(0, 0.57 if z > 0.0 else 0.62, z) + (q[0] as Vector3) * Vector3(1, up, 1), q[1], pale)
+	RoomWorks._merge(_empty, [])
 
 
 func _turned(down: bool) -> Node3D:
@@ -235,4 +264,7 @@ func follow(on: bool, loaded: bool, away: bool, wants: bool) -> void:
 	_wire.visible = away
 	for m in _lamps:
 		m.material_override = _bright if on and loaded else _unlit
+	for q: Array in _skins:      # nothing on it shines without a battery (vision 24 Dec)
+		(q[0] as MeshInstance3D).material_override = q[1] if loaded else _dead
+	_empty.visible = not loaded
 	_post.follow(loaded, wants)
