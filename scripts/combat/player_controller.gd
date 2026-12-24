@@ -575,6 +575,10 @@ func _place_volley_label() -> void:
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
 		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
 		var tb: Rect2 = Clarity.bracket_now().grow(3.0)
+		# Nor on the target pictures, which grow with Tab: left of them.
+		for win: Rect2 in Clarity.card_windows:
+			if win.position.x > vs.x * 0.5 and win.intersects(plate):
+				plate.position.x = minf(plate.position.x, win.position.x - 8.0 - pw)
 		var hits := func(r: Rect2) -> bool:
 			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r)) \
 				or (tl.size.x > 0.0 and tl.intersects(r)) or (tb.size.x > 6.0 and tb.intersects(r))
@@ -607,7 +611,7 @@ func _place_volley_label() -> void:
 		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
 		_volley_label.custom_minimum_size = Vector2(pw, 0)
 		_volley_label.size = Vector2(pw, 0)
-		_volley_label.position.x = vs.x / 2.0 - pw / 2.0
+		_volley_label.position.x = plate.position.x
 		_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _split and _split_on():
 		# Never onto the ship-name / keys row above your ship map (art r10:
@@ -958,7 +962,7 @@ var window_ringed := -1   # guard: the part ringed in the picture of your ship o
 ## Another plate has an order that comes first: a boarder shoots at you, you are
 ## dying where you sit, or a ram is on its way.
 func _worse_order() -> bool:
-	return walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
+	return way_out_first or walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
 		or _incoming != null and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
 
 
@@ -1321,6 +1325,13 @@ func _lay_notice() -> void:
 	for b: Rect2 in nblocks:
 		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
 			tops.append(b.end.y + 10.0)
+	# The Tab lines and the Core's: blocks like the rest, so that under them the
+	# width is measured anew (24 Dec: it ran out over the big target picture).
+	for info: Array in [[Clarity.tab_info_rect, Clarity.tab_info_frame], [Clarity.core_line_rect, Clarity.core_line_frame]]:
+		if Engine.get_process_frames() - int(info[1]) <= 2 and info[0].size.x > 0.0 and info[0].end.y < nvs.y * 0.5:
+			nblocks.append(info[0].grow(4.0))
+			if info[0].end.y + 8.0 > _notice.offset_top:
+				tops.append(info[0].end.y + 8.0)
 	tops.sort()
 	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
 	var best := -1
@@ -1346,6 +1357,8 @@ func _lay_notice() -> void:
 	# white-hot star or a lit hull could not be read; first-timer audit).
 	if _notice.text != "":
 		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + extra
+		if tw > hi - lo and tw - extra < 2.0 * (hi - lo - extra):   # two lines of about the same length, no last word alone
+			tw = maxf(tw - extra, 0.0) * 0.58 + extra
 		if tw < hi - lo:
 			var c := (lo + hi) * 0.5
 			lo = c - tw * 0.5
@@ -2167,14 +2180,17 @@ func _update_volley_label() -> void:
 %s" % [maxi(1, ceili(ram[0])), _ram_words(ship, ram)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
 	if _dead_since < 0.0 and _warhead_text(ship) != "":
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
-	if _incoming.text == "" and _dead_since < 0.0:
+	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
+	var sawn: bool = ship != null and Saws.price(ship, arena) >= 0
+	if (_incoming.text == "" or (sawn and ram.is_empty() and _warhead_text(ship) == "")) and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
+	_weigh_life(ship, ram, sawn)
 	if _incoming.text == "" and _dead_since < 0.0:
 		_incoming.text = _mine_text(ship)
 	# The one plate at NOW: what kills on touch first, then what can be dodged;
 	# out of air or dying, only the way out (walk_hud's plate has the place).
 	if Clarity.fight_now and _dead_since < 0.0 and _body_warn != null:
-		var body: String = _body_warn.now_words()
+		var body: String = "" if ship_first else _body_warn.now_words()
 		if walk_hud != null and walk_hud.get_out_now():
 			_incoming.text = ""
 		elif body != "":
@@ -3228,6 +3244,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var on_spot: bool = not on_hatch and not _on_pod_bay() and _on_boarding_spot()
 	if on_spot:
 		use = {}   # {use} works the pad, the spike or the seeder before anything else here
+	if vault != "" and _hold_key == "core" and key_down(Keybinds.key("use")) and not "put your Core back" in vault:
+		vault = "Hold {use}: keep holding: the Core comes loose"
 	if vault != "":
 		lines.append(vault)
 	var off_line := _off_line(ship) if friendly else ""
@@ -3313,9 +3331,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: break the")
 		var hauling: bool = arena.match_rules != null and arena.match_rules.carries_core(multiplayer.get_unique_id())
-		if taking or hauling:
+		if taking or (hauling and not breaks_door):
 			# One thing to do while you take the ship: stay (capture_hud says it).
-			# With their Core in your arms: get out, so no offer to break things.
+			# With their Core in your arms: get out, so no offer to break things but
+			# the shut door before you (24 Dec: the way out was behind it, unsaid).
 			lines = lines.filter(func(l): return not fix_line.call(l))
 		elif breaks_door:
 			# R breaks the door first (arena.work order), so it is the only R line.
@@ -3945,6 +3964,39 @@ func _warhead_text(ship: Node) -> String:
 		return ""
 	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
+
+
+## At the helm of a ship that a disc, a ram or a warhead is about to end, while
+## your room has no air: one plate, one order, the ship's first, as long as you
+## last GET_OUT s; the air stands under it with the seconds you last and no
+## order (vision, 24 Dec; QA r90: who stood up at once lost the ship).
+var ship_first := false
+var life_left := INF      # s you last in your seat
+var _threat_at := -INF    # the blow was last there: a disc that jumps is still in
+var way_out_first := false   # you last less than GET_OUT s in your seat, or did STANDS s ago
+var _short_at := -INF
+var _life_at := -INF       # the way out took the word: not back within STANDS s
+
+func _weigh_life(ship: Node, ram: Array, sawn: bool) -> void:
+	var me := _my()
+	var now := Defs.game_time()
+	var was := ship_first
+	ship_first = false
+	way_out_first = false
+	life_left = INF
+	if ship == null or not ship.alive or str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0:
+		return
+	life_left = Hazards.lasts(ship, Interior.tile_center(Interior.seat_tile(ship, me.seat)), me)
+	if life_left < Hazards.GET_OUT:
+		_short_at = now
+	way_out_first = life_left < INF and now - _short_at < WarheadWarn.STANDS
+	if me.seat != "helm":
+		return
+	if sawn or not ram.is_empty() and ram[0] < life_left or WarheadWarn.active and WarheadWarn.left < life_left:
+		_threat_at = now
+	ship_first = now - _threat_at < 0.5 and life_left >= Hazards.GET_OUT and (was or now - _life_at >= WarheadWarn.STANDS)
+	if was and not ship_first and life_left < INF:
+		_life_at = now
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
