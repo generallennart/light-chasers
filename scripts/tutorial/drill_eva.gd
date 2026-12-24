@@ -119,7 +119,7 @@ func before_simulate(s: Node) -> void:
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "BOARDING AND EVA",
-			"text": "Crew can go outside in a suit: to gather scrap from wrecks, cross to another ship, or board an enemy. Suits are slow, carry 90 s of air, and one shot kills."},
+			"text": "Crew can go outside in a suit: to gather scrap, cross to another ship, or board an enemy. Suits are slow, carry 90 s of air, and one shot kills."},
 		{"id": "stand", "text": "{MAN} stands you up from the cockpit.",
 			"enter": _place_wreck,
 			"check": walking,
@@ -145,16 +145,16 @@ func steps() -> Array:
 				await tap(Keybinds.key("use"))
 				await until(_outside, 5.0),
 			"limit": 50.0},
-		{"id": "fly", "sheet_out": [{"box": [427, 188, 854, 428]}], "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **wreck**.",
+		{"id": "fly", "sheet_out": [{"box": [427, 188, 854, 428]}], "sheet": 2.0, "text": "The suit flies where you look: {W}{A}{S}{D}, {UP} and {DOWN}. Fly to the **scrap**.",
 			"sheet_focus": func(): return [[_wreck_at(), 40.0]],
 			"check": _near_wreck,
-			"marker": func(): return _wreck_at(), "label": "WRECK",
+			"marker": func(): return _wreck_at(), "label": "SCRAP",
 			"hint": "Watch the AIR bar: 90 s, then you choke. Never go out near a fight.",
 			"solve": func(): await _suit_to(_wreck_at(), _near_wreck, 60.0), "limit": 80.0},
-		{"id": "scrap", "sheet": 0.2, "text": "Hold {USE} by the wreck: scrap goes into your hands.",
+		{"id": "scrap", "sheet": 0.2, "text": "Hold {USE} by the scrap: its materials go into your hands.",
 			"check": _holding_scrap,
-			"marker": func(): return _wreck_at(), "label": "WRECK",
-			"hint": "Wrecks hold materials: carry them home to rebuild and build.",
+			"marker": func(): return _wreck_at(), "label": "SCRAP",
+			"hint": "Scrap is a ship nobody can take any more. Carry its materials home: they build and repair.",
 			# QA r15: the picture shows the act (suit at the wreck, hands
 			# on it), not the HUD line.
 			"sheet_pre": _scrap_pose, "sheet_moment": _scrap_moment, "sheet_post": sheet_cam_off,

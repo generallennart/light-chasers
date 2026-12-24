@@ -105,7 +105,7 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
+				["ION STORMS", "Lightning switches parts off: OFF 6 s. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
 				["RADIATION", "Drains shields, then hurts crew: cross it fast. STAR GLARE near a hot star drains shields, never hurts crew.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
 				["WHAT KILLS YOU", "Stars burn you, black holes pull you in. JET, PULSAR BEAM: follow the arrow. FLARE: SHADE leads you behind a planet.", "away"],
@@ -119,7 +119,7 @@ const COURSES := [
 			"cards": [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
-				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
+				["SCRAP", "Hold {use} by it: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
@@ -190,7 +190,7 @@ const COURSES := [
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
-				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
+				["HOW IT ENDS", "A team is out when an enemy holds its Core at home for 5 minutes, or after 5 minutes with no ship and no powered Outpost. Last team standing wins.", "end"],
 			]}},
 	{"id": "vault", "title": "THE VAULT", "prefix": 4,
 		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
