@@ -98,6 +98,12 @@ jobs:
           for z in 1280 1920; do
             grep -q "FOOT GUARD PASS" /tmp/foot$z.log || { echo "MISSING: FOOT GUARD PASS (/tmp/foot$z.log)"; bad=1; }
           done
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --field-posts --seed=5 --pirates=0 --no-bot-teams --no-loading --post-guard | tee /tmp/post_guard.log
+          grep -q "POST GUARD PASS" /tmp/post_guard.log || { echo "MISSING: POST GUARD PASS (/tmp/post_guard.log)"; bad=1; }
+          timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Sawfish --enemy-ship=Vanguard --saw-shots=/tmp/saw | tee /tmp/saw.log
+          grep -q "SAW GUARD PASS" /tmp/saw.log || { echo "MISSING: SAW GUARD PASS (/tmp/saw.log)"; bad=1; }
+          timeout 420 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
+          grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log
@@ -379,6 +385,18 @@ jobs:
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+      - name: Fresh bot ships do not fly into their own Outpost
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: Two bot teams without an Outpost still go for each other
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 400 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-last-test --seed=3 | tee /tmp/blt.log; grep -q "BOTS LAST TEST PASSED" /tmp/blt.log
+      - name: Bots do not crawl the last stretch to a gate
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-gate-test --seed=4 | tee /tmp/bgt.log; grep -q "BOTS GATE TEST PASSED" /tmp/bgt.log
+      - name: Bots fly round a dust cloud standing alone
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 --lone-dust | tee /tmp/bwl.log; grep -q "BOTS WAY TEST PASSED" /tmp/bwl.log
       - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log
@@ -393,10 +411,19 @@ jobs:
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-frigate-test | tee /tmp/b.log; grep -q "BOTS FRIGATE TEST PASSED" /tmp/b.log
       - name: A bot raids an enemy it has seen without armed ships
         if: ${{ !cancelled() && matrix.part == 'core' }}
-        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test --field-posts | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log
       - name: Raiders of a bot team reach the Outpost together
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-gather-test | tee /tmp/b.log; grep -q "BOTS GATHER TEST PASSED" /tmp/b.log
+      - name: Bot teams raid a field post they have seen, keep out of its reach, answer its call
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test | tee /tmp/b.log; grep -q "BOT POSTS TEST PASSED" /tmp/b.log
+      - name: With field posts switched off a match holds nothing of them
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=3 --match-soak=5 --posts-off-guard | tee /tmp/b.log; grep -q "POSTS OFF GUARD PASSED" /tmp/b.log
+      - name: A raider shoots at the vault, answers armed ships first, leaves miners alone
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-vault-test | tee /tmp/b.log; grep -q "BOTS VAULT TEST PASSED" /tmp/b.log
       - name: No ships and no power for 5 minutes means out (only that team sees the clock)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
