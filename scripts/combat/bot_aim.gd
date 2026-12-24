@@ -139,6 +139,13 @@ static func probe_waits(ship: Node, target: Node) -> bool:
 const BOMB_NOSE := 0.996
 
 
+static func has_bombs(ship: Node) -> bool:
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).has("turns"):
+			return true
+	return false
+
+
 ## The bomb this seat has loaded, or "".
 static func loaded_bomb(ship: Node, seat: String) -> String:
 	for i in ship.types.size():

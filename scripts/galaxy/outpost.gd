@@ -26,12 +26,12 @@ const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min o
 ## Multiplier on everything else (reactor, command rooms, guns, shield
 ## generators): lobby "outpost_systems".
 const SYSTEMS_HP := 2.5
-## The vault's own multiplier: lobby "outpost_vault". Vision's rule 23 Dec: one
-## frigate alone needs clearly more than 2 minutes from its first shot (at 2.5
-## a well-aimed Vanguard took 58 s), and three corvettes still manage it. A
-## frigate carries 3 to 4 min of rounds (Storage.STOCK_SECS), so above ~7 it
-## runs dry first. Guard: tools/outpost_guard.sh.
-const VAULT_HP := 6.0
+## The vault's own multiplier: lobby "outpost_vault". Vision 24 Dec: one frigate
+## opens an undefended vault 3 to 4 min after its first shot and leaves with
+## systems lost, three corvettes in 2 to 3 min, a lone corvette cannot. At 3.6
+## it was open after 100 s, above 5 the frigate runs dry or loses its cannon
+## first. Goes with the roof guns' 9 a bolt. Guard: tools/outpost_guard.sh.
+const VAULT_HP := 4.8
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
 ## 0.35): a raid that only came for the vault must not end the whole base
