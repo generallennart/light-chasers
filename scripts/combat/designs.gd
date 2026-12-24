@@ -1290,7 +1290,7 @@ const SHADE := {
 
 const THRESHER := {
 	"name": "Thresher", "category": "Farming", "size": "M",
-	"note": "Salvage corvette for two: a grinder at the bow with a grapple hook beside it, two lasers for the pilot, a cannon on top and storage for what it grinds. Job: grind up wrecks after a fight. Hold the bow against one and it runs into your hold, three times as fast as a Mining laser. Somebody floating outside can be hooked and pulled in: a lucky catch, no plan. Weakness: no shield, and the grinder does nothing to a ship that is whole.",
+	"note": "Salvage corvette for two: a grinder at the bow with a grapple hook beside it, two lasers for the pilot, a cannon on top and storage for what it grinds. Job: grind up wrecks after a fight. Hold the bow against one and it runs into your hold, far faster than with a Mining laser. Somebody floating outside can be hooked and pulled in: a lucky catch, no plan. Weakness: no shield, and the grinder does nothing to a ship that is whole.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
 		1: [

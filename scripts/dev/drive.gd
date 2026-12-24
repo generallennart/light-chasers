@@ -5,6 +5,12 @@ extends Node
 ##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2
 ##   wheel X Y N (up > 0) | key NAME (Ctrl+Z, Escape, T) | hold NAME SECONDS
 ##   down NAME | up NAME (held over several shots) | type TEXT | wait SECONDS
+##   board SHIP SEAT (of your team, at once; SEAT crew = on foot)
+##   print DESIGN TEAM (a free ship from the yard, at once)
+##   skip SECONDS (wait without drawing, much faster)
+##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
+##   wound SHARE (your ship keeps that share of every part)
+##   speed N (the game runs N times as fast; wait counts its seconds)
 
 var dir := ""
 var _n := 0
@@ -72,6 +78,36 @@ func _do(line: String) -> void:
 	var n := func(k: int) -> float: return float(w[k])
 	match w[0]:
 		"wait": await _wait(n.call(1))
+		"board":
+			for s in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("display_name") and q.get("arena_node") != null):
+				if s.team == s.arena_node.crew[1].team and s.alive and s.display_name().ends_with(w[1]):
+					s.arena_node.request_seat(s.ship_id, w[2])
+					return
+			print("[drive] no ship ", w[1])
+		"print":
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
+				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
+		"skip":
+			RenderingServer.render_loop_enabled = false
+			await _wait(n.call(1))
+			RenderingServer.render_loop_enabled = true
+		"raid":
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
+				var b: Node = a.match_rules.home_base(int(n.call(2)))
+				var k := 0
+				for s in a.ships.values():
+					if s.team == int(n.call(1)) and s.alive and a.match_rules._fights(s):
+						s.system = b.system
+						s.global_position = b.global_position + Vector3(180.0 * k, 60, n.call(3))
+						s.velocity = Vector3.ZERO
+						k += 1
+				print("[drive] raid with ", k)
+		"wound":
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				for i in s.hp.size():
+					s.hp[i] *= n.call(1)
+		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)
 			await _key(w[1], false)

@@ -33,6 +33,8 @@ static func run(guard: Node, me: Node, places: Array) -> String:
 					bad = "%s: notice %s lies on %s" % [place, all[i], all[k]]
 			if (all[i] as Rect2).intersects(Rect2(view * Vector2(0.35, 0.36), view * Vector2(0.3, 0.3))):
 				bad = "%s: notice %s stands in the middle of the view" % [place, all[i]]
+		if small and bad == "" and place == "helm":
+			bad = await _panel_open(guard, small)
 		if small:
 			small._notices.clear()
 		if bad != "":
@@ -40,4 +42,27 @@ static func run(guard: Node, me: Node, places: Array) -> String:
 	arena._put_in_seat(1, me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await guard._wait(0.5)
+	return bad
+
+
+## The same find twice is one line that counts, and no line runs behind an open
+## panel: it stands clear above it or waits (vision, 24 Dec).
+static func _panel_open(guard: Node, small: Control) -> String:
+	small._notices.clear()
+	small._panel.visible = true
+	small._refresh_panel()
+	for k in 2:
+		small.notice("FOUND in Kaniqu: a cache of drifting goods. Fly there and have a look")
+	for k in 3:
+		small.notice("CONTRACT DONE: Bring %d Ferrite to the Outpost  +120 Scrip" % (40 + k))
+	await guard._wait(0.5)
+	await guard._snap("notices_panel")
+	var over: Array = Clarity.side_notices.filter(func(r): return r.intersects(Clarity.modal_rect))
+	var bad := ""
+	if small._notices.size() != 4 or small._notices[0][2] != 2:
+		bad = "the same find twice is told in %d lines" % small._notices.size()
+	elif Clarity.side_notices.is_empty() or not over.is_empty():
+		bad = "a panel is open, and the news stands at %s" % [Clarity.side_notices]
+	small._panel.visible = false
+	await guard._wait(0.2)
 	return bad
