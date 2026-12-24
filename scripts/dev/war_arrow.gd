@@ -8,7 +8,7 @@ extends Node
 ## the warhead 600, 200 and 60 m away.
 
 const GAP := 620.0
-const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "brace"]
+const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "brace"]
 const SLOW := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
 
 var arena: Node
@@ -157,7 +157,7 @@ func _go() -> void:
 			s.hp[i] = s.max_hp[i]
 	var home: Vector3 = me.global_position
 	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP), "brace": Vector3(60, 0, -GAP), "moving": Vector3(60, 0, -GAP), "switch": Vector3(60, 0, -GAP),
-		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900)}
+		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900), "obey_key": Vector3(520, -260, -120)}
 	await _wait(3.0)
 	var cases: Array = CASES
 	for a in OS.get_cmdline_user_args():
@@ -177,6 +177,9 @@ func _go() -> void:
 				if free and s == me:
 					for k in s.shield_arc_hp.size():
 						s.shield_arc_hp[k] = s.arc_max(k)
+					for i in s.types.size():
+						if Defs.family(s.types[i]) == "pd":
+							s.online[i] = 0   # it would stop it, and nothing were proven
 					if float(place.get("until", 3.0)) <= 0.0:
 						continue
 				if s == me and c in ["switch", "brace"]:   # only switched off, or gone
@@ -264,6 +267,10 @@ func _go() -> void:
 				worst = maxf(worst, off)
 			else:
 				early = maxf(early, off)
+		var t0 := Time.get_ticks_usec()
+		for k in 10:
+			WarheadWarn.foresee(arena, me, foe.global_position, Vector3.UP * 18.0, 0.0, -1, Vector3.UP)
+		print("WAR COST %.2f ms a look" % ((Time.get_ticks_usec() - t0) / 10000.0))
 		if worst > 0.8 or early > 2.5:   # who turns or boosts meanwhile changes its end
 			_fail("the seconds were wrong by up to %.1f, early on %.1f" % [worst, early])
 		print("WAR ARROW %s: %d frames, seconds true to %.1f, shown as %s" % [c, _said.size(), worst, _marks.keys().filter(func(k): return k.begins_with(c))])

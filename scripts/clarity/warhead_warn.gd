@@ -63,7 +63,7 @@ static func update(arena: Node, ship: Node) -> void:
 		if not _found.is_empty():
 			comes = _found[4]
 			_module = int(_found[0].get_meta("module", -1))
-			covered = _found[3] and _covers(ship, ship.global_basis, EDGE)
+			covered = _found[3] and _covers(ship, ship.global_basis, EDGE if covered else SAFE * 0.8)   # who turns goes on until it is safe
 	if not _found.is_empty():
 		active = true
 		doors = false
@@ -105,35 +105,13 @@ static func update(arena: Node, ship: Node) -> void:
 	left = end.get("secs", INF) + from.doors_t
 
 
-## Its way to this ship, worked out as the ship sees it: the ship flies on as it does
-## now, and the way ends at the first raised shield or hull it meets.
-## {secs, covered, comes}
+## Warhead.arrival as {secs, covered, comes}. It answers {} when nothing arrives (so
+## near that it only circles): then by the straight line.
 static func foresee(arena: Node, ship: Node, pos: Vector3, vel: Vector3, age: float, module: int, bow: Vector3) -> Dictionary:
-	var w: Dictionary = Defs.WEAPONS[Warhead.WEAPON]
-	var reach: float = ship.shield_radius() + 12.0
-	var t := 0.0
-	var last: Vector3 = pos - ship.global_position   # as it came near
-	for k in 200:
-		vel = arena.missile_step(ship, module, pos, vel, w, Warhead.STEP, age, bow)
-		age += Warhead.STEP
-		var to: Vector3 = pos + (vel - ship.velocity) * Warhead.STEP
-		var gap := pos.distance_to(ship.global_position)
-		if gap > reach + 20.0:
-			last = pos - ship.global_position
-		if gap < reach + 10.0:
-			var hit = null
-			var sb: Array = ship.shield_blocks(pos, to)
-			if not sb.is_empty():
-				hit = sb[0].point
-			else:
-				hit = ship.hull_entry(pos, to)
-			if hit != null:
-				return {"secs": t + Warhead.STEP * clampf(pos.distance_to(hit) / maxf(0.1, pos.distance_to(to)), 0.0, 1.0), "covered": not sb.is_empty(), "comes": last}
-			if to.distance_to(ship.global_position) > gap and gap < ship.radius:
-				break   # past it
-		pos = to
-		t += Warhead.STEP
-	return {"secs": t, "covered": false, "comes": last}
+	var end := Warhead.arrival(arena, pos, vel, age, ship, module, bow)
+	if end.is_empty():
+		return {"secs": pos.distance_to(ship.global_position) / Clarity.speed(Defs.WEAPONS[Warhead.WEAPON]), "covered": ship.shield_arc_for(pos) >= 0, "comes": pos - ship.global_position}
+	return {"secs": end.secs, "covered": int(end.arc) >= 0, "comes": (end.at as Vector3) - ship.global_position + (end.from as Vector3) * 120.0}
 
 
 static func _flies(f: Array) -> bool:
@@ -274,7 +252,7 @@ static func _find_plan(ship: Node, mode: String) -> void:
 		for k in range(1, 37):
 			for way in ([1.0, -1.0] if was.get("key", "") != "move_right" else [-1.0, 1.0]):
 				var turn := deg_to_rad(5.0 * k)
-				if turn < by_key and turn <= can and _covers(ship, _stand(ship, _nose(yaw + way * turn, pitch), mode), EDGE + 0.05):
+				if turn < by_key and turn <= can and _covers(ship, _stand(ship, _nose(yaw + way * turn, pitch), mode), SAFE):
 					by_key = turn
 					plan = {"key": "move_left" if way > 0.0 else "move_right"}
 	var least := by_key / 1.5 if by_key < INF else can
