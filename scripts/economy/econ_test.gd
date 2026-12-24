@@ -749,6 +749,18 @@ func _base_room_checks(b: Node) -> void:
 	econ.bank_owed.erase(b.team)
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
+	# Income that finds no room is lost, and the plate says so while it lasts.
+	var said := []
+	for left in [[0.0, 0.0], [0.0, 99999.0], [500.0, 0.0]]:   # Ferrite full, both full, spent
+		st.take(b, "ferrite", left[0])
+		st.put(b, "volatiles", left[1])
+		if left[0] > 0.0:
+			st.take(b, "volatiles", 250.0)
+		econ._step_income(1.0)
+		said.append(preload("res://scripts/economy/econ_hud.gd").waiting_words({"lost_income": econ.income_lost}, b.team))
+	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
 	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
 	econ.clear_materials(b)
 	for k in saved:
