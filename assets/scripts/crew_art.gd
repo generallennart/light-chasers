@@ -367,7 +367,7 @@ const ACCENT := {
 }
 const GLOW := {
 	"repair_tool": Color(1.0, 0.75, 0.4), "ammo_shell": Color("e8d9a8"),
-	"ammo_rocket": Color("e8d9a8"), "core": Color(1.0, 0.9, 0.6), "extinguisher": Color(1, 1, 1),
+	"ammo_rocket": Color("e8d9a8"), "core": Color(1.0, 0.9, 0.6), "core_pack": Color(1.0, 0.95, 0.86), "extinguisher": Color(1, 1, 1),
 }
 const CELL_FILL_BOTTOM := -0.095
 

@@ -547,7 +547,8 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	var size_ := Vector2(w, (56.0 if rows.size() == 1 else 84.0) + (0.0 if act.is_empty() else 36.0) + (24.0 if health >= 0.0 else 0.0))
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
-		Rect2(win.position, win.size) if win != null and win.visible else Rect2()]), size_)
+		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
+		controller._incoming_rect]), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)

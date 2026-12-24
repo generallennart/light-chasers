@@ -36,9 +36,11 @@ const CATEGORIES := [
 	["Beam array", ["emitter", "prism", "aperture"]],
 	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
-	["Industry", ["mining", "collector", "cargo", "storage_l", "refinery", "fabricator", "dock", "yard"]],
+	["Industry", ["mining", "collector", "cargo", "refinery", "fabricator", "dock", "yard"]],
 ]
-const HIDDEN_PARTS := ["vault"]
+## Not in the part list. The Storage block does what four Storage cells do
+## (vision 24 Dec); ships saved with one keep it.
+const HIDDEN_PARTS := ["vault", "storage_l"]
 ## Small headings inside a tab, over the first part of each kind.
 const HEADINGS := {"laser_lite": "LASERS", "cannon_lite": "CANNONS", "rocket_lite": "ROCKETS", "halberd": "BEAM", "drones_fight": "DRONES"}
 const PART_NAMES := DesignLib.PART_NAMES
@@ -169,6 +171,7 @@ const BEATS := {
 	"ward": "a second bomb within {ward} s.",
 	"firebomb": "point defence, or a Bomb ward.",
 	"breachbomb": "point defence, or a Bomb ward.",
+	"ram": "break sideways in time.",
 }
 
 const PART_HELP := {
@@ -185,7 +188,7 @@ const PART_HELP := {
 	"wedge": "A triangular half-cell for corners (F turns it). Soaks a hit like armour.",
 	"nose": "A pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
 	"storage_l": "Holds 16 squares of cargo, each one kind of thing. Line several up for a hold.",
-	"thruster_l": "Big thruster: pushes nearly as hard as three Thrusters, but never boosts. Needs 2 clear cells behind.",
+	"thruster_l": "Big thruster: pushes harder than three Thrusters on the same floor, but never boosts. Needs 2 clear cells behind.",
 	"shield": "A bubble of 200 HP, 6 cells out, 45 degrees each side of its facing: only what sits behind the bubble is covered. Works through hull. Breaks under focus and stays down 8 s.",
 	"shield_l": "Big shield: 700 HP bubble 11.5 cells out, 80 degrees each side of its facing. Must sit on the OUTER hull with nothing in front of its face.",
 	"laser_lite": "Cheap and a bit wild. Half damage on shields, armour shrugs it off.",
@@ -244,7 +247,7 @@ const PART_HELP := {
 	"drones": "Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_watch": "Walks to boarders and shoots them. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
 	"drones_guard": "Flies round your ship and shoots down missiles, bombs, pods and drones. Not lasers or shells. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again.",
-	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 9 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again. Best on small ships.",
+	"drones_fight": "Flies up to 600 m to the ship you locked, or to the nearest one that shot at you, and fires a Laser S volley every 15 s. Bring it a battery and hold {use} to start one. Holds 3 drones, a dock fills it up again. Best on small ships.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
@@ -3062,7 +3065,7 @@ static func weapon_effect(t: String) -> String:
 		"charge":
 			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
-			return "Ram at %s m/s or more: they take %s times the damage, you a fifth." % [_num(Defs.RAM_MIN_SPEED), _num(Defs.RAM_SPIKE_DEALS)]
+			return "Ram at %s m/s or more: it breaks the first two rooms it meets. Boosting in, you hardly turn." % _num(Defs.RAM_MIN_SPEED)
 		"emitter":
 			return "The source of the beam. It must touch the rest of the array."
 		"prism":

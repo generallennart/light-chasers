@@ -1508,9 +1508,22 @@ func _show_end() -> void:
 func _announce_all(title: String, text: String) -> void:
 	told_all += 1
 	for peer in arena.crew:
-		arena._tile_notice_to(peer, title, text)
+		var t := int(arena.crew[peer].get("team", -1))
+		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
 	if arena.crew.is_empty():
 		print("[match] %s: %s" % [title, text])
+
+
+## Match news as a member of `team` reads it: their own team is never told by
+## its colour ("BLUE Core is loose"), it is YOUR Core (vision, 24 Dec).
+static func own_words(text: String, team: int) -> String:
+	if team < 0:
+		return text
+	var n: String = Clarity.TEAM_NAMES[team % 4]
+	for r: Array in [["A %s boarder", "Your boarder"], ["The %s ", "Your "], ["the %s ", "your "], ["%s's ", "your "], ["aboard %s ", "aboard your "],
+			["%s IS ", "YOUR TEAM IS "], ["%s is out", "Your team is out"], ["%s took", "Your team took"], ["%s has ", "Your team has "]]:
+		text = text.replace(r[0] % n, r[1])
+	return text.replace("%s " % n, "Your ")
 
 
 # --- Bot strategy (ships with no human aboard) --------------------------------------
@@ -1669,6 +1682,9 @@ func _bot_decide(s: Node) -> Dictionary:
 				best = b
 		if best:
 			if not best.team in beaten and not _raid_together(s, best):
+				var pass_by := bot_posts.on_way(s) if bot_posts else {}
+				if not pass_by.is_empty():
+					return pass_by
 				return {"goal": "gather", "dest": _gather_place(t, best) + _beside(s), "base": best.ship_id, "sys": galaxy.ship_system(best)}
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
@@ -1736,7 +1752,7 @@ func _raid_together(s: Node, b: Node) -> bool:
 		# Who went in and chases a miner there is still at it (a raid was
 		# called off after 20 s because all of them did, soak 24 Dec).
 		at_it = at_it or here and st_prev(o) in ["raid", "hunt"]
-		if not (o == s or st_prev(o) in ["raid", "gather"]):
+		if not (o == s or st_prev(o) in ["raid", "gather"] or (bot_posts and bot_posts.raids.get(s.team, {}).get("way", false) and st_prev(o) == "strike")):
 			continue
 		if not here and ShipSystems.can_jump_size(o) != "":
 			continue   # its jump drive is shot out: nobody waits for it
@@ -2000,7 +2016,7 @@ func st_prev(s: Node) -> String:
 func _raid_ready(t: int, prev: String) -> bool:
 	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
 	var have := _armed_value(t)
-	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
+	return have >= (need * 0.5 if prev in ["raid", "gather", "strike"] else need)
 
 
 ## A ship no human flies gets out of a jet's swept path before the beam comes
@@ -6645,6 +6661,10 @@ func take_galaxy_shots(prefix: String) -> void:
 			# label's leader or dot touches another label.
 			var bad: Array = galaxy.leader_faults()
 			print("LEADER GUARD %s (%d labels)" % ["PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad), galaxy._flat_labels.size()])
+			var wg: Node = load("res://scripts/dev/label_window_guard.gd").new()
+			wg.arena = arena
+			add_child(wg)
+			await wg.done
 			# A disc's rock ring is named ROCK RING on its world label (one
 			# source, PhenomenaArt.belt_line; it read SHATTERED BELT before).
 			var rings := 0
