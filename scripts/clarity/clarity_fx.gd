@@ -717,9 +717,8 @@ func _update_incoming() -> void:
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
-		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))) and not m.has_meta("rattled"):
-			m.set_meta("rattled", true)
-			_rattle()
+		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))):
+			_announce(m, t)
 		if not started:
 			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 			started = true
@@ -741,23 +740,40 @@ func _update_incoming() -> void:
 
 
 ## Rockets on their way to your ship: one dry rattle with the words, at a seat
-## (on foot you can do nothing about them), not again for RATTLE_EVERY seconds.
-## A trial (vision, 24 Dec): if it nags in QA's ten minutes it goes.
-const RATTLE_EVERY := 10.0
+## (on foot you can do nothing about them). Every volley is told once (vision):
+## rockets of one ship within VOLLEY s of each other are one. After a rattle it
+## is quiet for RATTLE_EVERY s; a volley fired in that time is told right after,
+## and all that are in the air then are told with it.
+const RATTLE_EVERY := 4.0
+const VOLLEY := 1.5
 var _rattle_t := -99.0
+var _volleys := {}   # ship that fired -> [when its last rocket at you was first seen, its volley's number]
+var _volley_n := 0
+var _told := 0       # volleys up to this number have been told
+
+func _announce(m: Node, left: float) -> void:
+	var now := Defs.game_time()
+	if not m.has_meta("volley"):
+		var by := int(m.get_meta("owner", 0))
+		var last: Array = _volleys.get(by, [-99.0, 0])
+		if now - float(last[0]) > VOLLEY:
+			_volley_n += 1
+			last = [now, _volley_n]
+		_volleys[by] = [now, last[1]]
+		m.set_meta("volley", last[1])
+	if int(m.get_meta("volley")) <= _told or now - _rattle_t < RATTLE_EVERY or left < 0.3:
+		return
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	if str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0:
+		return
+	_told = _volley_n
+	_rattle_t = now
+	Sfx.ui("rocket_rattle", -3.0)
+
 
 ## A probe is no rocket, and the antimatter warhead brings its own sounds.
 static func rattles(weapon: String) -> bool:
 	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and weapon != "antimatter_warhead"
-
-
-func _rattle() -> void:
-	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
-	var now := Defs.game_time()
-	if str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0 or now - _rattle_t < RATTLE_EVERY:
-		return
-	_rattle_t = now
-	Sfx.ui("rocket_rattle", -3.0)
 
 
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
