@@ -2021,6 +2021,6 @@ func _snapshot() -> Dictionary:
 		"finds": finds.snapshot() if finds else [],
 		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
-		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),
+		"lost_income": income_lost.duplicate(),
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

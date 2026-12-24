@@ -105,7 +105,35 @@ static func air_here(ship: Node, tile: Vector3i) -> float:
 	return clampf(minf(ship.oxygen, float(ship.air.get(tile, 100.0))), 0.0, 100.0)
 
 
+var down_until := 0.0        # arena time: BOARDER DOWN stands until then
+var down_drawn := Rect2()    # guard
+const DOWN := "BOARDER DOWN"
+
+
+## Small, beside the middle where you aim, on no plate and no key row.
+func _boarder_down() -> void:
+	down_drawn = Rect2()
+	if arena._time >= down_until or Clarity.dialog_open():
+		return
+	var w := _font.get_string_size(DOWN, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var mid := get_viewport_rect().size / 2.0
+	for dy: float in [34.0, 62.0, 90.0, -40.0]:
+		var r := Rect2(mid + Vector2(30.0, dy - 17.0), Vector2(w + 14.0, 24.0))
+		if Clarity.all_blocks().any(func(b): return b.intersects(r)) or not air_drawn.is_empty() and (air_drawn[2] as Rect2).intersects(r):
+			continue
+		draw_rect(r, Color(0.02, 0.03, 0.06, 0.85))
+		_text(r.position + Vector2(7.0, 17.0), DOWN, 16, Color.WHITE)
+		Clarity.add_mark(r)
+		down_drawn = r
+		return
+
+
 func _draw() -> void:
+	_draw_all()
+	_boarder_down()
+
+
+func _draw_all() -> void:
 	rows_drawn.clear()
 	chips_drawn.clear()
 	if _outside:
@@ -643,8 +671,43 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
+const LEAVE := "leave: follow the arrow"
+const DYING_OUT := "you are dying: follow the arrow"
+var leaving := false   # the plate sends you out: the one arrow leads to a room with air
+var nobody := false    # the plate says that nobody flies
+
+const NOBODY := "NOBODY FLIES"
+const NOBODY_AFTER := 1.5   # s: a bot that takes over at once is no news
+var _empty_for := 0.0
+var _i_flew := 0       # the ship whose helm I left myself: I know
+
+
+## Nobody at the helm while somebody shoots (the bot fled the cockpit): below
+## fire and air, on foot only.
+func _nobody_plate(vs: Vector2) -> void:
+	var s = arena.ships.get(controller.my().get("walk", 0))
+	var over: Control = controller._crew_overlay
+	if s == null or over == null or s.team != controller.my().get("team", -1) or not over._cockpit_empty(s):
+		_empty_for = 0.0
+		if s != null and "helm" in arena.drone_seats(s):
+			_i_flew = 0   # a bot had it since
+		return
+	_empty_for += get_process_delta_time()
+	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id or not over.action.is_empty():   # at work: the bar over your head has the place
+		return
+	nobody = true
+	var act := ["", "go to the " + SeatSwap.place(s, "helm").to_lower()]
+	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
+		act = [Keybinds.fmt("{man}").to_upper(), "fly the ship"]
+	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
+	leaving = false
+	nobody = false
+	if seated:
+		_i_flew = int(controller.my().ship) if controller.my().seat == "helm" else 0
 	if Clarity.dialog_open():
 		return
 	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
@@ -674,10 +737,18 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		words = air_words(_breath.air)
 		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), _source())
 	else:
+		if not seated:
+			_nobody_plate(vs)
 		return
 	var hp := _health()
 	if hp <= DYING:
-		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["W", "you are dying: get out"]
+		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
+	if not seated and act[1] in [LEAVE, DYING_OUT]:
+		var on = arena.ships.get(controller.my().get("walk", 0))
+		if on != null and Hazards.refuge(on, controller._walk_pos) != null:
+			leaving = true
+		elif act[1] == LEAVE:   # no room has air: only the hole is left to mend
+			act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
@@ -750,8 +821,8 @@ func _source() -> String:
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
 static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, source := "reactor") -> Array:
-	var job := "get out of this room"
-	var cap := "W"
+	var job := "get out of this room" if seated else LEAVE
+	var cap := ""
 	if why.contains("this room") and why.begins_with("HULL BREACH"):
 		job = "seal the hull breach"
 		cap = "{fix}"
@@ -771,9 +842,9 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true,
 	if seated:
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
 	# Out of reach the key does another job (QA r35: it mended the gun).
-	if cap != "W" and not in_reach:
+	if cap != "" and not in_reach:
 		return ["", "step to the " + ("fire" if why.begins_with("FIRE") else "hull breach")]
-	return [cap if cap == "W" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
+	return [cap if cap == "" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 
 ## One action: [key] what it does, centred; the first one is brightest.

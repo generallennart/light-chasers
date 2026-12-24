@@ -316,7 +316,7 @@ const SLOWED := 0.4             # working share of its thrust
 const HULL := 0.5               # of its own ship, or everybody is needed
 const LOOK := 0.5               # s between two looks
 const LOAD_AFTER := 8.0         # s of a fight before they carry a battery to the pod
-const SHIPS := ["Wasp", "Siege Barge"]   # Vanguard and Citadel once QA is content (vision 24 Dec)
+const SHIPS := ["Wasp", "Siege Barge", "Vanguard"]   # Citadel later: a base breaker, it has other work
 static var ANY := false         # tests: no wait, and a whole target will do
 
 
