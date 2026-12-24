@@ -543,6 +543,7 @@ const FEATURES := {
 	"dyson_plates":    {"name": "Dyson swarm plates", "line": "Huge shell plates: safe cover and salvage. Builder unknown."},
 	"gas_flash":       {"name": "Accretion outbursts", "line": "The protostar flares (FU Orionis events) and heats a gas cloud until it ignites ships inside."},
 	"wandering_bh":    {"name": "Wandering black hole", "line": "A star-mass black hole drifting through on its own (real: OGLE-2011-BLG-0462): strong pull, lost within 450 m."},
+	"giant_asteroid":  {"name": "Giant asteroid", "line": "One rock over a kilometre long: cover from every side, too big to mine or break."},
 	"rogue_planet":    {"name": "Rogue planet", "line": "A world thrown out of its own system, crossing this one in a straight line: it pulls, and it crashes into what it meets."},
 	"primordial_bh":   {"name": "Primordial black hole", "line": "Hypothetical asteroid-mass black hole from the Big Bang, wandering through: pulls hard, kills at 150 m."},
 	"companion":       {"name": "Companion star", "line": "A star being eaten: its gas streams into the compact star; rich skimming, lethal close in."},

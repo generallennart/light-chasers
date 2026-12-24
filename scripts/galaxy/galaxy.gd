@@ -2574,6 +2574,10 @@ func _solids() -> Array:
 			out.append([st[0], float(st[1].r)])
 	for pl in sy.planets:
 		out.append([GalaxyGen.planet_pos(pl, phenomena.clock()) + sy.offset, float(pl[1])])
+	var ga := GiantAsteroid.of(sy)
+	if not ga.is_empty():
+		for b in GiantAsteroid.hulls(GiantAsteroid.at(ga)):
+			out.append([b[0] + sy.offset, float(b[1]) * 0.85, true])   # (its own name is not behind them)
 	return out
 
 
@@ -2806,7 +2810,7 @@ func _declutter_labels() -> void:
 			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
 		if l.has_meta("site"):
 			thing = l.global_position   # its own far side is no hiding place, another world is
-		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
+		var seen := not hidden_behind(cam.global_position, thing, solids if not l.has_meta("own_hulls") else solids.filter(func(so): return so.size() < 3)) and not (thing != body and _behind_hole(cam.global_position, thing))
 		if not seen and (l.has_meta("label_last") or not " · " in l.text or l.text.get_slice(" · ", 0) in SMALL_NAMES):
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
@@ -2867,7 +2871,7 @@ func _declutter_labels() -> void:
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0) \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring
-		if hazard or plain_disc:
+		if hazard or plain_disc or it[1].has_meta("steps_aside"):   # (a landmark keeps its name when you aim at it)
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
 			for kk in range(0, 7):
@@ -3208,6 +3212,9 @@ func hazard_volumes(sys: int) -> Array:
 		match str(f.kind):
 			"wandering_bh", "primordial_bh":
 				out.append([s.offset + Gen.feature_pos(f, now), float(f.kill) * 2.0, "a black hole"])
+			GiantAsteroid.KIND:
+				# (One ball: between two that overlap a bot found no way round.)
+				out.append([s.offset + f.pos, GiantAsteroid.ROUND, "the giant asteroid"])
 			"rogue_planet":
 				out.append([s.offset + Gen.feature_pos(f, now), float(f.radius) * 1.1, "a rogue planet"])
 			"antimatter":
