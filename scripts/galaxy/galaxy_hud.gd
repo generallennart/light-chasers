@@ -211,7 +211,7 @@ func _draw_goals(vs: Vector2) -> void:
 			# (its position here means nothing in this system).
 			var path: Array = galaxy.route(here, there)
 			if not path.is_empty():
-				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s · gate" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
 		else:
 			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
 
@@ -239,7 +239,7 @@ func _draw_home(vs: Vector2) -> void:
 	if not arena.same_system(s, b):
 		var path: Array = galaxy.route(galaxy.ship_system(s), galaxy.ship_system(b)) if Clarity.informed else []
 		if not path.is_empty():
-			home_said = "YOUR OUTPOST via %s" % galaxy.system(path[0]).name
+			home_said = "YOUR OUTPOST via %s · gate" % galaxy.system(path[0]).name
 			_waypoint(vs, galaxy.jump_point(galaxy.ship_system(s), path[0]), home_said, col, 0.0, true)
 		return
 	home_big = _wants_home(s)
@@ -302,6 +302,7 @@ static func _far(m: float) -> String:
 
 var _way_used: Array[Rect2] = []   # edge arrows placed this frame
 var _way_frame := -1
+const QUIET_IN := 120.0     # px from the edge at which an arrow that may wait still stands
 var _way_mine: Array = []   # the arrows' own marks of the last frames: no reason to step off itself
 
 static var _steps: Array[Vector2] = []
@@ -328,7 +329,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var s := _my_ship()
 	var from: Vector3 = s.global_position if s else cam.global_position
 	var dist := from.distance_to(pos)
-	var text := "%s  %s" % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	# The way through a gate: the number is the gate's distance, not home's.
+	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the
 	# key strip at the bottom.
@@ -361,6 +363,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
+			Clarity.add_sight(Clarity.goal_rect)
 			return
 	# Off screen: arrow on the edge, toward the goal (camera-local direction,
 	# so it also works for points behind you).
@@ -397,6 +400,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var spots := _way_steps()   # nearest to the edge spot first
 	for tries in spots.size() * 2 + (0 if quiet else 1):
 		var sp: Vector2 = spots[tries % spots.size()]
+		if quiet and sp.x > QUIET_IN:
+			continue   # it belongs to the edge: it waits rather than stand in the picture
 		e = e0 + step * sp.x + along * sp.y
 		if not area.grow(1.0).has_point(e) and tries < 2 * spots.size():
 			continue
@@ -408,6 +413,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \
 				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(piece)) \
+				and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(piece)) \
 				and not (tries < spots.size() and Clarity.on_marks(piece, _way_mine)) \
 				and not _way_used.any(func(u: Rect2) -> bool: return u.intersects(piece)):
 			found = true
@@ -570,7 +576,7 @@ func _draw_status(vs: Vector2) -> void:
 	goal_drawn = []
 	core_drawn = []
 	var goal: bool = Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
-	if goal and not (arena.controller.plates.now.get("text", "") == Objectives.WIN and not arena.controller.notice_idle()):   # not twice at the start
+	if goal:   # the notice with the same words goes meanwhile (_step_goal)
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
 	for t in known_cores:

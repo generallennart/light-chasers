@@ -8,6 +8,7 @@ const STICK_DECAY := 4.0
 const AIM_SENS := 0.0025
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
+const GUN_SUM := preload("res://scripts/builder/gun_sum.gd")
 
 var arena: Node
 var _camera: Camera3D
@@ -866,6 +867,13 @@ const GOAL_STAY := 7.0
 var goal_read := 0.0
 
 func _step_goal() -> void:
+	if Clarity.informed and arena.match_rules != null and Objectives.told(arena.match_rules, int(_my().get("team", -1))) and not in_lesson():   # it stands in Tab's list: once is enough
+		goal_read += get_process_delta_time()
+		plates.drop(Objectives.WIN)
+		if _notice.text == Objectives.WIN:
+			_notice.text = ""
+			_notice.modulate.a = 0.0
+		return
 	if goal_read >= GOAL_STAY - 1.0:
 		return
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -896,6 +904,8 @@ func _stand_notice() -> void:
 func _take_stands() -> bool:
 	return _cap_hud != null and Engine.get_process_frames() - int(_cap_hud.stands_frame) <= 1
 
+
+var _notice_waits := false   # no place clear of the aim and of a Core's mark: hidden until there is
 
 ## A plate that says what kills you stands: at NOW, or on foot (walk_hud).
 func _danger_now() -> bool:
@@ -931,6 +941,8 @@ func _run_seed_line() -> void:
 
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
+	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
+		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
 	plates.busy = _incoming != null and _incoming.text != ""
@@ -985,7 +997,10 @@ func _near_end() -> void:
 	var id := int(me.get("ship", 0))
 	var s: Node = arena.ships.get(id if id != 0 else int(me.get("walk", 0)))
 	NearEnd.ordering = false
-	var gone: bool = s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
+	# With a saw in the hull only its plate speaks (QA round 95: tear free above,
+	# turn away below).
+	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
+	var gone: bool = sawn or s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
 	# Mended, dead, or another part is nearer: the line goes with what it said.
 	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or not gone and NearEnd.holds(w.text, NearEnd.of(s)))
 	if NearEnd.is_line(_notice.text) and (gone or not NearEnd.holds(_notice.text, NearEnd.of(s))):
@@ -1276,6 +1291,7 @@ static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STAN
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
+	_notice_waits = false
 	if Clarity.fight_now and _lay_stands():
 		return
 	# Clear of the store bar, and of a card in the top band. A card that was
@@ -1298,6 +1314,7 @@ func _lay_notice() -> void:
 	nblocks.append_array(Clarity.hud_blocks)
 	nblocks.append_array(Clarity.card_windows)
 	nblocks.append_array(Clarity.extra_blocks())
+	var sights := Clarity.sights()
 	var lo := 16.0
 	var hi := nvs.x - 16.0
 	# The gun seat's target window too (QA r11: a long notice ran out over
@@ -1333,7 +1350,7 @@ func _lay_notice() -> void:
 			if info[0].end.y + 8.0 > _notice.offset_top:
 				tops.append(info[0].end.y + 8.0)
 	tops.sort()
-	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
+	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks, sights))
 	var best := -1
 	for k in tops.size():
 		if best < 0 and spans[k].y - spans[k].x >= need:
@@ -1392,6 +1409,11 @@ func _lay_notice() -> void:
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
+	if _notice.text != "" and _notice.visible:
+		var words := _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - extra), nfs)
+		var plate_rect := Rect2(lo, _notice.offset_top, hi - lo, words.y + 12.0)
+		_notice_waits = sights.any(func(b: Rect2) -> bool: return b.intersects(plate_rect))
+		_notice.visible = not _notice_waits
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		# As tall as its lines really are: the YOU plate stood on the second
 		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
@@ -3932,8 +3954,9 @@ static func info_x(x: float, y: float, plan: Rect2) -> float:
 
 
 ## [left, right] free for a notice at `top` between the blocks beside it: as high
-## as one line where the words fit on one, else as three.
-static func notice_span(top: float, line_h: float, words_w: float, view_w: float, blocks: Array[Rect2]) -> Vector2:
+## as one line where the words fit on one, else as three. Beside a sight (the aim,
+## a Core's mark: anywhere in the picture) it takes the wider side.
+static func notice_span(top: float, line_h: float, words_w: float, view_w: float, blocks: Array[Rect2], sights: Array[Rect2] = []) -> Vector2:
 	var span := Vector2(16.0, view_w - 16.0)
 	for lines: float in [1.0, 3.0]:
 		span = Vector2(16.0, view_w - 16.0)
@@ -3944,6 +3967,12 @@ static func notice_span(top: float, line_h: float, words_w: float, view_w: float
 					span.x = maxf(span.x, b.end.x + 10.0)
 				else:
 					span.y = minf(span.y, b.position.x - 10.0)
+		for b in sights:
+			if b.intersects(band) and b.end.x > span.x and b.position.x < span.y:
+				if b.position.x - span.x > span.y - b.end.x:
+					span.y = b.position.x - 10.0
+				else:
+					span.x = b.end.x + 10.0
 		if span.y - span.x >= words_w:
 			break
 	return span
@@ -4001,6 +4030,15 @@ func _weigh_life(ship: Node, ram: Array, sawn: bool) -> void:
 		_incoming.text = ""   # the way out has the plate, alone
 
 
+## What the pilot's own working guns do in a second, all hits.
+func _pilot_dps(ship: Node) -> float:
+	var sum := 0.0
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and ship.seat_of[i] == "helm" and ship.is_online(i) and Defs.MODULES[ship.types[i]].has("weapon"):
+			sum += GUN_SUM.dps(ship.types[i])
+	return sum
+
+
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
 ## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
 ## disc in no way out is named until weapons and QA have one that works for a
@@ -4012,6 +4050,14 @@ func _saw_text(ship: Node) -> String:
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
+	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
+		# Torn free, the ship loses it too and is gone (QA round 95): no such order.
+		# Only a shot-off arm saves it, and that is said only while it can be done.
+		var left: float = ship.hp[lost] / Saws.EAT
+		var title := "SAW IN YOUR %s\n" % Clarity.part_name(ship.types[lost]).to_upper()
+		if pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * left > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
+			return title + "shoot the saw arm"
+		return title + "the ship is lost in %d s" % ceili(left)
 	if lost >= 0 and lost < ship.types.size():
 		# The key away from the arm: a boost with the bow to it goes into the
 		# disc (QA round 50). Without a boost to give, that key alone, held longer.

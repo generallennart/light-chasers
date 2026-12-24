@@ -99,11 +99,11 @@ func _goal() -> String:
 	await _snap("goal_start")
 	_tab(true)
 	await _wait(0.4)
-	var twice: bool = Objectives.WIN in arena.match_rules._hud.goal_drawn
+	var twice: bool = not Objectives.WIN in arena.match_rules._hud.goal_drawn or not _ctl.notice_idle()
 	_tab(false)
 	await _wait(0.2)
 	if twice:
-		return "the goal stands in the notice and on Tab at once"
+		return "with Tab the goal stands twice, or not in the list"
 	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")   # cut off: it comes again
 	await _wait(0.5)
 	var cut: bool = told.call()
@@ -145,6 +145,31 @@ func _goal() -> String:
 		return "Tab does not say how the match is won: %s" % [calm]
 	if stolen.any(func(l): return "not found" in l) or not stolen.any(func(l): return l.begins_with("%s CORE aboard your ship" % name)):
 		return "their Core is with us, and Tab says %s" % [stolen]
+	return await _clear_of_marks()
+
+
+## News never lies on the aim or on a Core's mark: beside it, or it waits and
+## then stands its whole time.
+func _clear_of_marks() -> String:
+	const NEWS := "SCOUTING: Survey of Cornimor complete (+40 Survey Data)"
+	var w := get_viewport().get_visible_rect().size.x
+	var mark := [Rect2(w * 0.5 - 70.0, 40.0, 140.0, 130.0)]
+	_hold = func() -> void: Clarity.add_sight(mark[0])
+	await _wait(0.3)
+	_ctl._show_notice(NEWS)
+	await _wait(0.5)
+	var beside: bool = _ctl.plates.now.get("text", "") == NEWS and _ctl.notice_now() != "" and not Clarity.notice_rect.intersects(mark[0])
+	await _snap("news_beside_mark")
+	mark[0] = Rect2(0.0, 0.0, w, 500.0)
+	await _wait(6.0)
+	var hidden: bool = _ctl.notice_now() == ""
+	mark[0] = Rect2(0.0, 600.0, 10.0, 10.0)
+	await _wait(0.5)
+	var back: bool = _ctl.notice_now() != ""   # other news may have come meanwhile
+	_hold = Callable()
+	await _wait(5.0)
+	if not beside or not hidden or not back:
+		return "news at a mark: beside it %s, waits %s, comes after %s (%s)" % [beside, hidden, back, [_ctl.plates.now, _ctl.plates.waiting, _ctl._notice.text, _ctl._notice.visible, _ctl.plates.hush, Clarity.fight_now]]
 	return ""
 
 
@@ -1044,6 +1069,20 @@ func _sawn() -> String:
 		var way := "[%s] + [HOLD SHIFT]  tear free: you lose it%s" % ["S" if side else "W", " and the part behind" if Saws.price_behind(_me, arena) >= 0 else ""]
 		if not text.begins_with("SAW IN YOUR ") or text.get_slice("\n", 1) != way:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
+	# A last cockpit nearly gone: the saw's plate alone, and with the disc in it no
+	# order that costs the ship (QA round 95).
+	var brain := NearEnd.last_of(_me, "brain")
+	var whole: float = _me.hp[brain]
+	_me.hp[brain] = _me.max_hp[brain] * 0.18
+	await _wait(1.0)
+	var two: bool = NearEnd.is_line(_ctl.notice_now())
+	foe.saws = PackedInt32Array([arm, _me.ship_id, brain])
+	var last: String = _ctl._saw_text(_me)
+	_me.hp[brain] = whole
+	if two:
+		return "with a saw in the hull a second plate says '%s'" % _ctl.notice_now().replace("\n", " / ")
+	if not "\nthe ship is lost in " in last:
+		return "with the saw in the last cockpit the plate reads '%s'" % last.replace("\n", " / ")
 	return ""
 
 
