@@ -115,6 +115,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
 	if target == null:
+		var hunt := Cloak.bot_search(ship, seat, arena) if ship.cloak_lock != 0 and not arena._has_human(ship.ship_id) else {}
+		if not hunt.is_empty():
+			return hunt
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	FabGear.bot_choice(ship, seat, target)
 	Warhead.bot_choice(ship, seat, target, arena)
@@ -520,6 +523,8 @@ static func _open_to(base: Node, target: Node, i: int) -> bool:
 ## scanner parts, nebula sight limits, shared like a player's map), or, for
 ## sides without a shared map (pirates), its own sensors. Test fights: all.
 static func sees(ship: Node, s: Node, arena: Node) -> bool:
+	if Cloak.hides(s, ship.team):
+		return false
 	var g = arena.get("galaxy")
 	if g == null:
 		return true
@@ -658,6 +663,10 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 		var r_sys: float = GalaxyGen.radius_of(gx.system(sys))
 		if rel_c.length() > r_sys * 0.85 and run_dir.dot(rel_c.normalized()) > 0.0:
 			run_dir = (run_dir - rel_c.normalized() * (run_dir.dot(rel_c.normalized()) + 0.5)).normalized()
+	var hiding := Cloak.on(ship)
+	run_dir = Cloak.bot_way(ship, run_dir)
+	var cloaks := Cloak.bot_taps(ship, target, arena) if arena else 0
+	hiding = hiding or cloaks != int(ship.get_meta("cloak_taps", cloaks))
 	var away: Vector3 = (ship.global_basis.inverse() * run_dir).normalized()
 	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
 	if away.z > 0.0:
@@ -682,7 +691,7 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	ship.set_meta("bot_move", move)
 	ship.set_meta("bot_turn", turn)
 	# Runners boost away whenever they can.
-	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej, "boost": true}
+	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej, "boost": not hiding, "cloak": cloaks}
 
 
 static func _has_boosters(ship: Node) -> bool:

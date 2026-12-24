@@ -82,8 +82,13 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 				due -= BEAT
 				o.set_meta("last_harm", "sawn open by " + s.display_name())
 				var whole: float = o.hp[k]
-				o._hurt(k, EAT * BEAT * (1.0 if hit[2] < BITE else SCRAPE), arena)
+				var eats := EAT * BEAT * (1.0 if hit[2] < BITE else SCRAPE)
+				if Defs.MODULES[o.types[k]].get("spiked", false):   # spike plates wear the disc down
+					s._hurt(i, eats * Defs.RAM_BACK, arena)
+					eats *= 1.0 - Defs.RAM_BACK
+				o._hurt(k, eats, arena)
 				ShipSystems.mark_foe_hit(o, s.team)
+				Cloak.hull_hit(o, arena)
 				if whole > 0.0 and o.hp[k] <= 0.0:
 					arena.log_event("saw_cut", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})
 				o._check_destroyed(arena)
@@ -160,7 +165,8 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 	var turn := Vector3(clampf(nose.y * 2.5, -1, 1), clampf(-nose.x * 2.5, -1, 1), 0.0)
 	if nose.z > 0.0:
 		turn.y = 1.0 if nose.x <= 0.0 else -1.0
-	return {"move": push.limit_length(1.0), "turn": turn, "boost": best > 120.0 and nose.z < -0.95,
+	var cloak := Cloak.bot_sneaks(s, target, arena)
+	return {"move": push.limit_length(1.0), "turn": turn, "boost": best > 120.0 and nose.z < -0.95 and not cloak[1], "cloak": cloak[0],
 		"volley": s.get_meta("bot_volley_helm", 0), "saw": best < TOLD}
 
 

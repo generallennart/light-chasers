@@ -229,6 +229,15 @@ var shield_heat_arc := -1
 var _heat_acc := 0.0
 var _heat_rate := 0.0
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
+## Cloak: synced state, seconds left in it, the teams that see it (a bit each),
+## the nearest ship that does, and on every ship the locked one it lost to a cloak.
+var cloak := 0
+var cloak_t := 0.0
+var cloak_seen := 0
+var cloak_by := 0
+var cloak_lock := 0
+var _cloak_look: CloakArt = null
+var cloak_last := {}                    # every peer: team -> [place, velocity, game time] it was seen last
 var saws := PackedInt32Array()          # synced (Saws): arm, ship id or 0, its part; for every arm that turns
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
@@ -532,6 +541,10 @@ func _build_visuals() -> void:
 	add_child(sfx)
 	if "saw" in types:
 		SawArt.add(self)
+	if "grinder" in types:
+		GrinderArt.add(self)
+	if "cloak" in types:
+		CloakArt.add(self)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -584,7 +597,7 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
-const FAR_LAMPS := ["probe", "probe2", "mines"]
+const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
 
 
 ## Those lamps follow the part and the ship's power, never who is aboard or sits
@@ -742,7 +755,7 @@ const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
 
 
 func _hides(i: int) -> bool:
-	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or CloakArt.hides(self, i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
@@ -921,7 +934,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":doors_part", ":doors_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1337,6 +1350,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if v != _last_volley.get(seat, 0):
 			_last_volley[seat] = v
 			volley_seats.append(seat)
+	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	for i in types.size():
@@ -1365,6 +1379,8 @@ func simulate(delta: float, arena: Node) -> void:
 		if doors_part == i:
 			continue   # its doors stand open for a warhead
 		if def.has("point_defense"):
+			if Cloak.quiet(self):
+				continue   # it would give the ship away
 			cooldown[i] = arena.point_defense(self, i)
 			continue
 		if not def.has("weapon") or not gseat in volley_seats:
@@ -2875,5 +2891,6 @@ func _check_destroyed(arena: Node) -> void:
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else rest_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false
+		cloak = Cloak.OFF
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)
