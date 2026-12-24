@@ -121,8 +121,12 @@ static func _think(econ: Node, t: int) -> void:
 	elif _had(econ).has(t) and farmers > 0:
 		var small := cheapest_armed(econ, t)
 		_note(econ, t, "rebuilding: " + small)
-		if small != "" and not _try(econ, t, small, true):
-			_balance_stock(econ, t, econ.quote(t, small).cost)
+		if small != "":
+			# In a shot-up Outpost it may not even hold that much: 240 Ferrite and
+			# not a print more till the end (matches of 24 Dec).
+			var cost: Dictionary = econ.quote(t, small).cost
+			if not _try(econ, t, small, not _store_full(econ, t, cost)):
+				_balance_stock(econ, t, cost)
 		return
 	if armed >= MIN_WARSHIPS and _fund_survey(econ, t):
 		return   # a beaten or hiding enemy: find it before the next big ship
