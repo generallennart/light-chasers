@@ -159,7 +159,7 @@ static func title(action: String) -> String:
 		return "Switch what a gun or the fabricator uses"
 	for a in ACTIONS:
 		if a[0] == action:
-			return a[1]
+			return a[1] + (", choose what a probe hacks" if action == "shells" and _part_shown("probe") else "")
 	return ""
 
 
@@ -167,7 +167,7 @@ static func shown(action: String) -> bool:
 	if action == "kit":
 		return FieldPost.switched_on()
 	if action == "shells":
-		return WarheadDock.on() or Fabricator.on()
+		return WarheadDock.on() or Fabricator.on() or _part_shown("probe")
 	return not PARTS.has(action) or _part_shown(PARTS[action])
 
 
