@@ -159,61 +159,13 @@ func _by(s: Node, sys: int, at: Vector3, far: float) -> void:
 
 func _trip(s: Node) -> void:
 	var g: Node = arena.galaxy
-	var econ: Node = arena.economy
 	var rules: Node = arena.match_rules
 	var team := int(s.team)
 	var home: int = g.home_system(team)
 	s.set_meta("tutorial_safe", true)
-	# 1 Ore: the nearest rock worth it.
-	var rock := -1
-	for k in econ.rock_info.size():
-		if econ.rock_sys(k) == home and econ.rock_info[k].amount > 50.0 and (rock < 0 or arena.rocks[k][0].distance_to(g.outpost_pos(team)) < arena.rocks[rock][0].distance_to(g.outpost_pos(team))):
-			rock = k
-	_by(s, home, arena.rocks[rock][0], arena.rocks[rock][1] + 400.0)
-	await _wait(3.0)
-	await _still("21_rock_ahead")
-	_by(s, home, arena.rocks[rock][0], arena.rocks[rock][1] + 90.0)
-	await _wait(10.0)
-	await _still("22_mining")
-	await _tab("23_mining_tab")
-	econ.store().put(s, "ferrite_ore", 1e6)
-	s.set_meta("hold_full", true)
-	await _wait(1.5)
-	await _still("24_hold_full")
-	await _wait(6.0)
-	await _still("25_hold_full_later")
-	# 2 Home with it.
 	var base: Node = rules.home_base(team)
-	_by(s, home, base.global_position, base.radius + 700.0)
-	await _wait(3.0)
-	await _still("26_home_ahead")
-	_by(s, home, base.global_position, base.radius + 60.0)
-	await _wait(3.0)
-	await _still("27_docked")
-	await _tab("28_docked_tab")
-	# 3 The merchant.
-	var st: Dictionary = econ.merchants.stations[0]
-	econ.store().put(s, "ferrite_ore", 200.0)
-	_by(s, int(st.sys), st.pos, 900.0)
-	await _wait(8.0)
-	await _still("29_merchant_ahead")
-	_by(s, int(st.sys), st.pos, 150.0)
-	await _wait(3.0)
-	await _still("30_merchant")
-	await _tap(KEY_Y)
-	await _wait(1.2)
-	await _still("31_exchange")
-	await _tap(KEY_ESCAPE)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	# 4 A gate.
-	var next: int = g.system(home).links[0]
-	_by(s, home, g.jump_point(home, next), 260.0)
-	await _wait(3.0)
-	await _still("32_gate")
-	await _tap(KEY_SPACE)
-	await _wait(3.0)
-	await _still("33_gate_jump")
-	s.jump_charge = 0.0   # (that jump is over)
+	if not "--newcomer-from=core" in OS.get_cmdline_user_args():   # the second half alone
+		await _trade(s, home, base)
 	# 5 Their Outpost, their vault, their Core.
 	var foe: Node = rules.home_base(1 - team)
 	var there: int = g.home_system(1 - team)
@@ -271,3 +223,59 @@ func _trip(s: Node) -> void:
 	await _wait(8.0)
 	await _still("45_ours_stolen_later")
 	await _tab("46_ours_stolen_tab")
+
+
+## Ore, home with it, the merchant, a gate.
+func _trade(s: Node, home: int, base: Node) -> void:
+	var g: Node = arena.galaxy
+	var econ: Node = arena.economy
+	var team := int(s.team)
+	# 1 Ore: the nearest rock worth it.
+	var rock := -1
+	for k in econ.rock_info.size():
+		if econ.rock_sys(k) == home and econ.rock_info[k].amount > 50.0 and (rock < 0 or arena.rocks[k][0].distance_to(g.outpost_pos(team)) < arena.rocks[rock][0].distance_to(g.outpost_pos(team))):
+			rock = k
+	_by(s, home, arena.rocks[rock][0], arena.rocks[rock][1] + 400.0)
+	await _wait(3.0)
+	await _still("21_rock_ahead")
+	_by(s, home, arena.rocks[rock][0], arena.rocks[rock][1] + 90.0)
+	await _wait(10.0)
+	await _still("22_mining")
+	await _tab("23_mining_tab")
+	econ.store().put(s, "ferrite_ore", 1e6)
+	s.set_meta("hold_full", true)
+	await _wait(1.5)
+	await _still("24_hold_full")
+	await _wait(6.0)
+	await _still("25_hold_full_later")
+	# 2 Home with it.
+	_by(s, home, base.global_position, base.radius + 700.0)
+	await _wait(3.0)
+	await _still("26_home_ahead")
+	_by(s, home, base.global_position, base.radius + 60.0)
+	await _wait(3.0)
+	await _still("27_docked")
+	await _tab("28_docked_tab")
+	# 3 The merchant.
+	var st: Dictionary = econ.merchants.stations[0]
+	econ.store().put(s, "ferrite_ore", 200.0)
+	_by(s, int(st.sys), st.pos, 900.0)
+	await _wait(8.0)
+	await _still("29_merchant_ahead")
+	_by(s, int(st.sys), st.pos, 150.0)
+	await _wait(3.0)
+	await _still("30_merchant")
+	await _tap(KEY_Y)
+	await _wait(1.2)
+	await _still("31_exchange")
+	await _tap(KEY_ESCAPE)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# 4 A gate.
+	var next: int = g.system(home).links[0]
+	_by(s, home, g.jump_point(home, next), 260.0)
+	await _wait(3.0)
+	await _still("32_gate")
+	await _tap(KEY_SPACE)
+	await _wait(3.0)
+	await _still("33_gate_jump")
+	s.jump_charge = 0.0   # (that jump is over)
