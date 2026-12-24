@@ -111,6 +111,7 @@ var helm_empty_for := 0.0
 var auto_state := 0
 ## ... and what ended its hold since the pilot left, synced: Autopilot.LOST.
 var auto_lost := 0
+var auto_kept := []   # host: [target, distance, set by hand] the pilot left; theirs again when they sit down
 var auto_name := ""   # ... the target it held, by name
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
@@ -1327,6 +1328,11 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
 	if helm.has("pilot") and not helm.has("auto"):
+		if not auto_kept.is_empty():
+			if helm.get("lock", false) and lock_ok(arena) and target_id == auto_kept[0]:
+				hold_range = auto_kept[1]
+				hold_set = auto_kept[2]
+			auto_kept = []
 		# Autopilot (G 2026-12-09): cockpit only, two behaviours. Locked on:
 		# hold the current distance (and the pilot's pose). Otherwise: hold
 		# the current movement. Nothing else; it never shoots.
@@ -1906,6 +1912,8 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var f := los_basis(global_position, t.global_position, global_basis.y)
 		want = f * Basis.from_euler(face)
 		var dist: float = global_position.distance_to(t.global_position)
+		# Nobody at the helm: the distance is held whatever the enemy does.
+		var yields: bool = not helm.has("auto") and hold_yields(dist)
 		var min_range: float = radius + t.radius + 12.0
 		if hold_range <= 0.0:
 			hold_range = dist
@@ -1929,7 +1937,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			# pilot set this distance inside their own reach (hold_yields; QA
 			# r14: a locked, idle player ran from a closing Vanguard at its own
 			# speed and no duel ever began).
-			if hold_yields(dist) and t.velocity.dot(f.z) > 0.0:
+			if yields and t.velocity.dot(f.z) > 0.0:
 				hold_range = minf(hold_range, dist)
 			hold_range = maxf(hold_range, min_range)
 			var err := hold_range - dist
@@ -1955,7 +1963,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			side = Vector3.ZERO
 		if manual:
 			var t_vel: Vector3 = t.velocity
-			if absf(move.z) <= 0.1 and hold_yields(dist):
+			if absf(move.z) <= 0.1 and yields:
 				t_vel -= f.z * maxf(t_vel.dot(f.z), 0.0)   # don't match its approach
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
 			v_want = _rock_avoid(arena, top, v_want)
