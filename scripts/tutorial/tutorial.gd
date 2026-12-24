@@ -281,7 +281,7 @@ const COURSES := [
 			"cards": [
 				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far: a raised shield stops it." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
 				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour.", "saw"],
-				["SAW ON YOU", "Boost away from the arm. When it is ahead of you, that is {S} and {cruise}.", "onyou"],
+				["SAW ON YOU", "Boost away from the arm. When it is ahead of you, that is {S} and {cruise}. You lose the part the blade is in and the one behind it.", "onyou"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
