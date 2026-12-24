@@ -354,10 +354,6 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.
 
-## What beats a special part (builder cards, vision 24 Dec)
-- One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
-- Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
-
 ## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
 - `FIGHTING DRONE: flies to Ranger`, `FIGHTING DRONE: attacks Ranger`, `FIGHTING DRONE: comes home`, `FIGHTING DRONE: waits, Ranger is over 600 m away`, `FIGHTING DRONE: waits: nobody locked, nobody has hit us`, `OFF, its bay has no power`. When the locked ship is too far and it takes another: `attacks Ranger  ·  Lancer is over 600 m away`. The line is pale: it tells, it asks for nothing.
 - An enemy drone near a gunner's sight gets brackets in its team's colour, `FIGHTING DRONE  60 %` or `GUARD DRONE  100 %` with a bar, and a ring where to shoot.
@@ -366,6 +362,10 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - At a station a friend holds: `F ask NAME for GUN 1`, then `ASKED NAME for GUN 1`. Away or designing: `F take GUN 1, NAME is away`. F is a key cap.
 - The friend reads, never over the weapon bar or a danger plate: `NAME wants your station  [F] give it to them`. Fire, no air, INCOMING and a stun go before it. Chip: `GUN 1 · AWAY` / `GUN 1 · DESIGNING`, the word alone when both do not fit. Pointing at the station: `NAME is away: walk to it, F takes it`.
 - A stun during a take: `PAUSED: STUNNED. It goes on by itself, nothing is lost`.
+
+## What beats a special part (builder cards, vision 24 Dec)
+- One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
+- Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
 
 ## Builder, after the first-timer round (vision 24 Dec)
 - Speed is what pushes forward: `29 m/s, boost 41`, small under it `back 10, side 5 m/s`. SLOW speaks under 6.75 m/s, the slowest third of our own ships, and their text says `slow`.
