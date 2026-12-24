@@ -193,6 +193,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Coll Anderson - Guns | EFX EXT Mortar Explosion 08.wav |
 | GDC 2024 | Jake Fielding - Drill - Foley & Bursts | TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Scree Rock_RBD 06.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Debris Brick_RBD 02.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Hit Rock Debris_RBD 02.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
@@ -359,3 +362,8 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [651941](https://freesound.org/s/651941/) | J3TTF | Dyson V7 Cordless Stick Vacuum - No Attachments - On, Run, Off - High Power | ship uncloaks |
 | [616850](https://freesound.org/s/616850/) | TRP | TV, CRT, turning on off, static, click (2012).wav | ship uncloaks |
 | [139663](https://freesound.org/s/139663/) | Mxsmanic | Motor starting up slowly | grinder jam |
+| [337096](https://freesound.org/s/337096/) | ivolipa | Construction_Site_Pickhammer.WAV | mining laser on rock |
+| [386382](https://freesound.org/s/386382/) | ldezem | Torch - Full work cycle of cutting metal | mining laser on a wreck |
+| [212039](https://freesound.org/s/212039/) | monotraum | shoveling stones.wav | ore comes aboard |
+| [586544](https://freesound.org/s/586544/) | DanielPickens | Ammo Box, Open-Close, Moving Handle.wav | scrap comes aboard, hold full |
+| [488221](https://freesound.org/s/488221/) | Irolan | Opening and closing a small metal hatch | hold full |

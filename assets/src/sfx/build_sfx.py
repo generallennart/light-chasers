@@ -919,3 +919,17 @@ out("cloak_back", [[L(F("dg", 651941), start=0.42, dur=1.0, glide=(0.25, 0.9), h
 # The same strain with you on the hook in a suit: at your own ear, so all rope and spring and no rumble. Three seconds to cut it.
 out("line_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=3.9, pitch=1.3, hp=600, lp=8000, sat=16, gain=-3, **BED),
     L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), dur=3.9, pitch=1.2, hp=900, lp=9000, sat=18, fin=0.02, fout=0.3, notch=(678.0, 1356.0, 2995.0, 3161.0, 6234.0))]], loop=True, tilt=(0.5, 0.6), peak=-1.0)
+# ==== work: mining (specs/sound-work-plan.md, passed by vision 24 Dec) =============================
+# A machine doing it, heard where it is done; when it stops, the silence is the news. Quiet, never a warning.
+# Rock: a pick hammer breaking up a street, with real grit running off. Hammering, so it is no saw. A wreck: a torch cutting through steel sheet, all hiss.
+out("mine_rock_loop", [[L(F("wk", 337096), start=11.1, dur=4.9, pitch=1.08, hp=230), L(S("Scree Rock_RBD 06"), start=0.3, dur=4.9, pitch=0.7, hp=400, lp=5000, gain=-20, fin=0.1, fout=0.4)]], loop=True, peak=-4.0)
+out("mine_metal_loop", [[L(F("wk", 386382), start=62.0, dur=6.6, pitch=0.9, hp=300)]], loop=True, tilt=(0.5, 0.4), peak=-4.0)
+# The rock gives up a piece.
+out("mine_piece", [[L(S("Debris Brick_RBD 02"), dur=0.7, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
+    [L(S("Hit Rock Debris_RBD 02"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
+    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
+# It comes aboard: stones shovelled into a bucket, an ammunition box set down.
+out("bin_stone", [[L(F("wk", 212039), start=t, dur=0.5, pitch=0.65, hp=150, lp=4500, sat=26, fout=0.3)] for t in (0.78, 8.5, 12.0, 23.55)], tilt=(0.5, 0.4))
+out("bin_metal", [[L(F("wk", 586544), start=t, dur=0.4, pitch=0.65, hp=150, lp=4500, sat=24, fout=0.28)] for t in (4.05, 9.45, 24.35, 36.85)], tilt=(0.5, 0.4))
+# The hold is full: an old metal hatch falls shut, and its handle.
+out("hold_full", [[L(F("wk", 488221), start=0.95, dur=0.32, pitch=0.8, hp=220, sat=10, gain=-3, fin=0.02, fout=0.05), L(F("wk", 586544), start=51.98, at=0.3, dur=0.6, pitch=0.7, hp=170, sat=26, fout=0.4, snap=True), L(F("wk", 488221), start=9.95, dur=0.5, at=0.32, pitch=0.8, hp=170, sat=16, gain=-2, fout=0.3), L(F("wk", 586544), start=28.4, at=0.72, dur=0.45, pitch=0.85, hp=250, sat=22, gain=-3, fout=0.3, snap=True)]], tilt=(0.6, 0.6))
