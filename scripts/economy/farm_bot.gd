@@ -36,9 +36,11 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 		var my_sys: int = econ.sys_of(ship)
 		var best_key := INF
 		for b in econ.team_bases(ship.team):
-			if b.count_alive("dock") <= 0:
-				continue
 			var key: float = b.global_position.distance_to(ship.global_position) + (0.0 if Economy.same_sys(my_sys, econ.sys_of(b)) else 1e9)
+			# No dock works: it waits beside the base, where its load helps to
+			# pay for a new one (BaseStaff). It hung at its rock instead.
+			if b.count_alive("dock") <= 0:
+				key += 1e10
 			if key < best_key:
 				best_key = key
 				best = b

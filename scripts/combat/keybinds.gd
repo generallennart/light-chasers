@@ -77,7 +77,7 @@ const FIXED := [
 	["helm", LETTER, [KEY_U], "Free roll: loops and rolls"],
 	["helm", LETTER, [KEY_P], "Choose what stays on"],
 	["helm", LETTER, [KEY_N], "Mining lasers on, off"],
-	["helm", SPOT, [KEY_K], "Hold: set off the charges", "charge"],
+	["helm", SPOT, [KEY_K], "Hold 8 s: arm the charges. Let go: set them off", "charge"],
 	["seat", MOUSE, "MOUSE", "Aim"],
 	["seat", MOUSE, "LEFT CLICK", "Fire (hold: every volley)"],
 	["seat", MOUSE, "RIGHT CLICK", "Zoom (target window: mark that part)"],
@@ -93,6 +93,9 @@ const SPARE := [KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
 ## The part an action works. The settings never name what the game does not show
 ## yet (vision, 24 Dec): the row comes when its part does.
 const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak"}
+
+const MOVED := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0,
+	KEY_COMMA, KEY_PERIOD, KEY_SLASH, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_MINUS]
 
 static var _map: Dictionary = {}
 static var _loaded := false
@@ -121,6 +124,10 @@ static func _ensure() -> void:
 				if not _clashes(a[0], k):
 					_map[a[0]] = k
 					break
+	# Dev: every key moved, none of them where it was. No line may name an old one.
+	if "--moved-keys" in OS.get_cmdline_user_args():
+		for i in ACTIONS.size():
+			_map[ACTIONS[i][0]] = MOVED[i]
 	# The emergency jump moved from J to holding the jump key (one key for
 	# every jump); an old saved "emergency_jump" entry is simply ignored.
 
@@ -141,6 +148,8 @@ static func key_name(k: int) -> String:
 	if k <= 0:
 		return "?"
 	var s := OS.get_keycode_string(_letter(k))
+	if s == "AsciiCircum":   # the key beside 1 on a German keyboard
+		return "^"
 	return s if s != "" else OS.get_keycode_string(k)
 
 

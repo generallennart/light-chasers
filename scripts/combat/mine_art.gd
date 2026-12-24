@@ -103,6 +103,10 @@ func _ready() -> void:
 	_sign.modulate = Clarity.glow(team)
 	_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_sign.no_depth_test = false
+	# Sized for the pilot's own camera: in the target's window, which looks
+	# through a longer lens, they stood three times as large and hid the ship.
+	_sign.layers = Clarity.LAYER_FAR
+	_halo.layers = Clarity.LAYER_FAR
 	add_child(_sign)
 	_process(0.0)
 

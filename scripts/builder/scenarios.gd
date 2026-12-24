@@ -80,5 +80,5 @@ static func describe(settings: Dictionary) -> String:
 			var st := DesignLib.stats(DesignLib.get_design(n))
 			value += int(st.value)
 			seats += st.seats.size()
-		lines.append("%s: %s   (%d seats, value %d)" % ["You" if t == 0 else "Enemy", ", ".join(teams[t]), seats, value])
+		lines.append("%s: %s   (%d seat%s, value %d)" % ["You" if t == 0 else "Enemy", ", ".join(teams[t]), seats, "" if seats == 1 else "s", value])
 	return "\n".join(lines)

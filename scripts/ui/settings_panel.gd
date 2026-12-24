@@ -28,7 +28,7 @@ func _ready() -> void:
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dim.position = Vector2.ZERO
 	_dim.size = get_viewport_rect().size
-	get_parent().add_child.call_deferred(_dim)
+	_put_dim.call_deferred()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = ACCENT
@@ -75,6 +75,14 @@ func _ready() -> void:
 	if is_inside_tree():
 		size = get_combined_minimum_size()
 		position = (get_viewport_rect().size - size) * 0.5
+
+
+## Behind this page in the tree too: the mouse goes by the order of the tree and
+## not by z_index, so a cover added after the page took every click meant for it.
+func _put_dim() -> void:
+	if is_inside_tree() and is_instance_valid(_dim):
+		get_parent().add_child(_dim)
+		get_parent().move_child(_dim, get_index())
 
 
 func close() -> void:
@@ -165,6 +173,7 @@ func _slider(label: String, id: String) -> void:
 	row.add_child(l)
 	var s := HSlider.new()
 	s.name = "Vol_" + id
+	s.scrollable = false   # the wheel moves the page: a slider under the mouse changed on the way (QA, 24 Dec)
 	s.min_value = -40.0
 	s.max_value = 6.0
 	s.step = 1.0

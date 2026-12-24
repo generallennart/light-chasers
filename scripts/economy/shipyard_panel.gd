@@ -63,6 +63,7 @@ func open() -> void:
 ## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump
 ## drive) and printing it stranded the player at home. Open on the cheapest
 ## ship that can fight AND leave the system, preferring one the team can pay.
+## Never on a boarding ship: the Needle is a capsule for one trip (vision, 24 Dec).
 func _default_pick() -> void:
 	var me := _me()
 	if me.is_empty():
@@ -79,7 +80,7 @@ func _default_pick() -> void:
 	var best := ""
 	var best_key := Vector2(INF, INF)
 	for cat in CATEGORY_ORDER:
-		if cat in [BASE_KIT, "Frame", "Your designs", "Team designs"]:
+		if cat in [BASE_KIT, "Boarding", "Frame", "Your designs", "Team designs"]:
 			continue
 		for n in _designs(cat):
 			var d := DesignLib.get_design(n)
@@ -143,6 +144,14 @@ static func lacks(d: Dictionary, galaxy := true) -> Array:
 	var j := jump_note(d, galaxy)
 	if j != "":
 		out.append(j)
+	# A frame that can't fly says so first; "READY TO PRINT" alone sold one.
+	var fams: Array = d.cells.filter(func(c): return not (c.size() > 7 and c[7])).map(func(c): return Defs.family(c[0]))
+	if not "thruster" in fams:
+		out.push_front("NO THRUSTERS: can't move")
+	if not "reactor" in fams:
+		out.push_front("NO REACTOR: has no power")
+	if not fams.any(func(f): return f in Defs.BRAINS):
+		out.push_front("NO COCKPIT: nobody can fly it")
 	if not has_guns(d):
 		out.append("NO GUNS: can't fight")
 	var loose := DesignLib.loose_count(d)
@@ -403,7 +412,7 @@ func _draw_categories(r: Rect2) -> void:
 func _draw_kit(r: Rect2, team: int) -> void:
 	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
 	var d := FieldPost.design()
-	_silhouette(Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d)
+	silhouette(self, Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d)
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
@@ -520,7 +529,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(r, Color(0.08, 0.11, 0.16, 0.95))
 	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
 	var d := DesignLib.get_design(n)
-	_silhouette(Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
+	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
 	var q: Dictionary = econ().quote(team, n)
 	var cls: String = DesignLib.class_of(d.cells)
 	if category == "Team designs":
@@ -528,7 +537,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
-	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
+	_t(r.position + Vector2(112, 62), crew_text(st.seats.size()), DIM, 12)
 	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
@@ -558,8 +567,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var st: Dictionary = DesignLib.stats(d)
 	var q: Dictionary = econ().quote(team, selected)
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
-	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), _crew_text(st.seats.size())], ACCENT, 13)
-	_silhouette(Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
+	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), crew_text(st.seats.size())], ACCENT, 13)
+	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
 	var y := r.position.y + 138
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
@@ -719,6 +728,12 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			txt = "%s  ·  waiting for materials" % j[1]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
+			var room := row.size.x - 150.0 - 24.0
+			if econ().yard_of(team) != null and j[6]:
+				txt = "%s  ·  %d %%" % [j[1], int(done * 100.0)]
+			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+				txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0
@@ -749,7 +764,7 @@ func _icon(at: Vector2, m: String, sz: float) -> void:
 
 ## Top-down view of a design: every cell coloured by its part (topmost deck
 ## wins), weapons marked with a dot, the nose at the top.
-func _silhouette(r: Rect2, d: Dictionary) -> void:
+static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary) -> void:
 	var top := {}
 	var mn := Vector2i(1 << 20, 1 << 20)
 	var mx := Vector2i(-(1 << 20), -(1 << 20))
@@ -772,11 +787,11 @@ func _silhouette(r: Rect2, d: Dictionary) -> void:
 		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1)) if px >= 3.0 else Rect2(at, Vector2(px, px))
 		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
 		if top[key][2]:
-			draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
+			on.draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
 			continue
-		draw_rect(cell, col.darkened(0.15))
+		on.draw_rect(cell, col.darkened(0.15))
 		if Defs.MODULES.get(t, {}).has("weapon"):
-			draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
+			on.draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
 
 
 func _paid_share(team: int, q: Dictionary) -> float:
@@ -790,7 +805,7 @@ func _paid_share(team: int, q: Dictionary) -> float:
 	return clampf(got / maxf(need, 1.0), 0.0, 1.0)
 
 
-func _crew_text(seats: int) -> String:
+static func crew_text(seats: int) -> String:
 	if seats <= 1:
 		return "1 pilot"
 	return "1 pilot + %d gunner%s" % [seats - 1, "" if seats == 2 else "s"]

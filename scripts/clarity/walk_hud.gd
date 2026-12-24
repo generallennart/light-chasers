@@ -8,6 +8,7 @@ extends Control
 ##    hold R repair, Q door ...). The crew thread writes those action texts
 ##    (player_controller._walk_hud); this only lays them out.
 
+var room_drawn := ""   # guard: the room the header names
 var controller: Node
 var arena: Node
 var _font: Font
@@ -89,6 +90,11 @@ func _process(delta: float) -> void:
 		sm.set_shader_parameter("breathe", (0.85 + 0.15 * sin(_t * 2.2)) if _room_air < ShipInterior.AIR_PULSE else 1.0)
 
 
+## One chip, however many tractors hold: three in a row lay over the fight.
+static func held_words(n: int) -> String:
+	return "TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n
+
+
 static func plural(n: int, one: String, many: String) -> String:
 	return "%d %s" % [n, one if n == 1 else many]
 
@@ -153,6 +159,7 @@ func _draw_all() -> void:
 	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  enemy ")) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
+	room_drawn = room
 	if room != "":
 		title += "  -  " + room
 	# A top-centred card (tutorial, notices) may reach into this corner: keep
@@ -268,6 +275,8 @@ func _draw_all() -> void:
 			_run_plate(vs, seed_drawn[0], seed_drawn[1])
 			var key: String = str(seed_drawn[1][0]).trim_prefix("HOLD ")   # on the plate, no second time below
 			acts = acts.filter(func(a): return key == "" or str(a[0]).to_upper().trim_prefix("HOLD ") != key)
+	if _seat_harms(ship):
+		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship") and not str(a[1]).begins_with("MAN the "))
 	if nobody and air_drawn[1][0] != "":
 		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
 	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
@@ -277,7 +286,11 @@ func _draw_all() -> void:
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])) or is_danger_row(str(a[1])))   # out of reach the fire row has no key, and stays where it is
-	acts = warnings_first(place_danger(acts, _danger_top))
+	if not air_drawn.is_empty() and is_fix_row(str(air_drawn[1][0])):
+		_plate_fix = air_drawn[1][1]
+	elif not air_drawn.is_empty() or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire":
+		_plate_fix = ""
+	acts = warnings_first(place_danger(acts.map(under_plate.bind(_plate_fix)), _danger_top))
 	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
@@ -407,6 +420,7 @@ func _chips(ship: Node) -> Array:
 		chips.append(["air", "SHIP AIR LOW"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
+	var tractors := 0
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not Clarity.here(o):
@@ -417,7 +431,9 @@ func _chips(ship: Node) -> Array:
 			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
 				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
-			chips.append(["held", "TRACTOR HOLDS US"])
+			tractors += 1
+	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
+		chips.append(["held", held_words(tractors)])
 	var hk := str(ship.get("hook_on"))
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
@@ -505,7 +521,8 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 func _chip(p: Vector2, kind: String, words: String) -> float:
 	chips_drawn.append(words)
 	var fs := 14
-	var w := 30.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
+	var tx := 30.0 if _tex.has(kind) else 10.0   # no sign: no hole where one would stand
+	var w := tx + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
 	var r := Rect2(p, Vector2(w, 26.0))
 	var col: Color = COL[kind]
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
@@ -513,7 +530,7 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 	draw_rect(r, Color(col, pulse), false, 1.5)
 	if _tex.has(kind):
 		draw_texture_rect(_tex[kind], Rect2(p + Vector2(5, 3), Vector2(20, 20)), false, col)
-	_text(p + Vector2(30, 18), words, fs, Color(1, 1, 1, 0.95))
+	_text(p + Vector2(tx, 18), words, fs, Color(1, 1, 1, 0.95))
 	return w
 
 
@@ -527,6 +544,8 @@ const DANGER_ICON := 26.0
 
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
+	if ShipSystems.armed(s):
+		return "CHARGES ARMED: off any moment\nevery inner door is open" if enemy else "CHARGE ARMED: off any moment"
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
 	return ("CHARGES GO OFF IN %d s\nevery inner door is open" if enemy else "CHARGE GOING OFF  %d s") % left
 
@@ -580,8 +599,39 @@ static func charge_alarm(s: Node, at: Vector3) -> bool:
 const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
 
 
+## The seat beside you is in a room that hurts whoever sits down: first the way
+## out or the cure (vision, 24 Dec). With no air anywhere and nothing to mend, the
+## seat is all that is left and stays offered.
+func _seat_harms(s: Node) -> bool:
+	if s.fires.is_empty() and s.air_low.is_empty() or s.team != int(controller.my().get("team", -1)):
+		return false
+	var seat: String = arena.nearest_free_seat(s, controller._walk_pos)
+	if seat == "":
+		return false
+	var at := ShipInterior.seat_tile(s, seat)
+	var over: Control = controller._crew_overlay
+	if room_burns(s, at):
+		return not Skill.race(controller.my()).has("fireproof")
+	return over._no_air(s, at) and (not over.cure(s, at).is_empty() or Hazards.refuge(s, controller._walk_pos) != null)
+
+
+## The big plate has the key and the order: the row under it only counts
+## (vision, 24 Dec: two HOLD R for one fire). While you put it out the plate is
+## gone, but the key is down already.
+var _plate_fix := ""   # the order on the plate that HOLD R carries out
+
+static func under_plate(a: Array, order: String) -> Array:
+	var what := str(a[1])
+	if order == "" or not is_fix_row(str(a[0])) or not what.to_lower().begins_with(order) or not " % done)" in what:
+		return a
+	var share := what.get_slice("(", 1).get_slice(" done)", 0)
+	if what.begins_with("PUT OUT THE FIRE"):
+		return ["", "FIRE: %s out%s" % [share, what.get_slice("done)", 1)]]
+	return ["", "HULL BREACH: %s sealed" % share] if what.begins_with("SEAL THE HULL BREACH") else a
+
+
 static func is_danger_row(what: String) -> bool:
-	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("TOO HOT OUT HERE")
+	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("FIRE: ") or what.begins_with("TOO HOT OUT HERE")
 
 
 ## A warning without a key: the same amber plate, a triangle instead of the
@@ -683,6 +733,21 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	return r
 
 
+## The same without its order: one line, right under what stands above it.
+func _small_plate(vs: Vector2, words: String) -> Rect2:
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 46.0
+	var r := Rect2(controller.incoming_place(w, 28.0, vs.x, _big_top(), [Net.quiet_rect(), Clarity.card_rect(), controller._incoming_rect] + Clarity.card_windows), Vector2(w, 28.0))
+	Clarity.add_block(r)
+	draw_rect(r, DANGER_PLATE)
+	draw_rect(r, COL.fire, false, 2.0)
+	var m := r.position + Vector2(19.0, 15.0)
+	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -10), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
+	draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 2.5)
+	draw_circle(m + Vector2(0, 5.6), 1.5, Color.BLACK)
+	_text(r.position + Vector2(36.0, 20.0), words, 16, Color.WHITE)
+	return r
+
+
 ## The air where you are, seated or on foot (Hazards.breath), and the plate it
 ## puts at the centre while it costs you health.
 var _breath := {}
@@ -699,7 +764,7 @@ func _health() -> float:
 
 ## The plate says you are dying: the words of the work at hand wait.
 func dying_now() -> bool:
-	return visible and not air_drawn.is_empty() and (air_drawn[1][1] == DYING_OUT or str(air_drawn[1][1]).begins_with("stand up"))
+	return visible and not air_drawn.is_empty() and (air_drawn[1][1] == DYING_OUT or str(air_drawn[1][1]).begins_with("stand up: "))
 
 
 ## Who shoots at you on your own side's ship, "" = nobody.
@@ -710,7 +775,7 @@ func _shooter() -> String:
 
 ## At your seat: no air soon, or dying. INCOMING gives its place to that.
 func get_out_now() -> bool:
-	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
+	return visible and not air_small and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
 
 
 ## The plate says that a boarder shoots at you.
@@ -773,8 +838,11 @@ func _nobody_plate(vs: Vector2) -> void:
 	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 
 
+var air_small := false   # the plate is only its words and seconds: the cockpit's plate has the order
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
+	air_small = false
 	leaving = false
 	nobody = false
 	if seated:
@@ -790,10 +858,6 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 			air_drawn = [shot, up, _big_plate(vs, shot, _big_top(), up, _health()), _health()]
 		return
 	if _breath.is_empty():
-		return
-	# A warhead on its way kills first and has the nearer answer (vision, 24 Dec, QA
-	# round 55): until you are dying, the air keeps its small row in the ship bar.
-	if seated and WarheadWarn.active and _health() > DYING:
 		return
 	var words := ""
 	var act := []
@@ -833,7 +897,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	if foe:
 		act = ["", LEAVE]
 	var hp := _health()
-	if hp <= DYING:
+	# In your seat the seconds you last say it, where they can be counted (vision, 24 Dec).
+	if (hp <= DYING if not seated or controller.life_left == INF else controller.way_out_first):
 		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
 	if not seated and act[1] in [LEAVE, DYING_OUT]:
 		var on = arena.ships.get(controller.my().get("walk", 0))
@@ -848,6 +913,17 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 				act = ["", "you are dying: seal the hull breach"]
 			else:
 				act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
+	# What ends the ship sooner has the plate and the order: the air says only how
+	# long you last (vision, 24 Dec). Under GET_OUT s the way out has it.
+	if seated and controller.ship_first:
+		air_small = true
+		words = ("FIRE HERE" if _burns else "NO AIR HERE") + ": you last %d s" % maxi(1, floori(controller.life_left))
+		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
+		return
+	if seated and NearEnd.ordering and not controller.way_out_first:
+		air_small = true
+		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
+		return
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 

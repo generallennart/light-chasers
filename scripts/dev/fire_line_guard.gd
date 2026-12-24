@@ -31,6 +31,14 @@ func _ready() -> void:
 	var was := {}
 	var covered := {}
 	var shots := {}
+	# The camera swings after the ship, and a plate is placed by the ship's outline
+	# of a frame before: on a slow PC one such step is many pixels. A plate that
+	# is wrong lies on every one of the last outlines.
+	var owns: Array[Rect2] = []
+	get_tree().process_frame.connect(func():
+		owns.append(Clarity.own_ship_rect)
+		if owns.size() > 4:
+			owns.pop_front())
 	for k in 121:
 		me.global_basis = start.rotated(Vector3.UP, TAU * k / 120.0)
 		if "angular" in me:
@@ -60,10 +68,10 @@ func _ready() -> void:
 					return _end("step %d: the arrow's plate %s runs off the screen" % [k, pr])
 				# One frame of lag is fine: a panel moved, or the ship just came into view.
 				var hid: bool = view._holders[1].visible and view._rects[1].grow(16.0).has_point(se[0])
-				if (se[1] and not hid) or (hid and view._rects[1].intersects(pr)) or Clarity.under_hud(pr) or pr.intersects(Clarity.own_ship_rect):
+				if (se[1] and not hid) or (hid and view._rects[1].intersects(pr)) or Clarity.under_hud(pr) or owns.all(func(o: Rect2) -> bool: return pr.intersects(o)):
 					covered[id] = int(covered.get(id, 0)) + 1
 					if covered[id] > 1:
-						return _end("step %d: the arrow's plate %s of %s is covered or its ship is on screen" % [k, pr, arena.ships[id].display_name()])
+						return _end("step %d: the arrow's plate %s of %s is covered or its ship is on screen (ship at %s seen %s, behind the window %s, window %s, own ship %s, under the HUD %s: %s)" % [k, pr, arena.ships[id].display_name(), se[0], se[1], hid, view._rects[1], Clarity.own_ship_rect, Clarity.under_hud(pr), Clarity.hud_blocks])
 				else:
 					covered[id] = 0
 				for other in view.fire_edged:

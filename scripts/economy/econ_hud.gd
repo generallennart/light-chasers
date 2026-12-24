@@ -37,10 +37,12 @@ func _ready() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_yard)
+	_yard.add_to_group("mouse_page")
 	_post = load("res://scripts/economy/post_panel.gd").new()
 	_post.hud = self
 	_post.visible = false
 	layer.add_child(_post)
+	_post.add_to_group("mouse_page")
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
@@ -447,6 +449,12 @@ func notice(text: String) -> void:
 	var t = econ().arena.get("tutorial")
 	if t != null and is_instance_valid(t) and t.holds_back(text):
 		return
+	var ctl = econ().arena.controller
+	if ctl == null or not ctl.arrival.holds(text, ctl._plate_t, _say):
+		_say(text)
+
+
+func _say(text: String) -> void:
 	for n in _notices:
 		if n[0] == text:   # the same words never stand twice: one line, which counts finds
 			n[1] = _clock + 4.0
@@ -455,10 +463,15 @@ func notice(text: String) -> void:
 	_notices.append([text, _clock + 4.0, 1])
 
 
+## The shipyard, the Exchange or a post's panel lies over the view.
+func panel_open() -> bool:
+	return _panel.visible or _yard.visible or _post.visible
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible or _post.visible)):
-			var open: bool = not (_panel.visible or _yard.visible or _post.visible) and event.keycode == KEY_Y
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
+			var open: bool = not panel_open() and event.keycode == KEY_Y
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
@@ -788,6 +801,8 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 
 
 ## The merchant station a ship is docked at (snapshot entry), or [].
+var shop_shown := false   # guard: [Y] trade stands in the plate
+
 func _docked_station(s) -> Array:
 	if s == null:
 		return []
@@ -1046,6 +1061,9 @@ func _draw() -> void:
 	var armed: bool = docked != null and Array(docked.types).any(func(t): return Supply.ammo_kind(t) != "")
 	if armed and rows == 3:
 		rows = 4
+	var shop: bool = docked != null and not _docked_station(docked).is_empty()   # at an Exchange
+	if shop:
+		rows += 1
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
@@ -1066,7 +1084,7 @@ func _draw() -> void:
 	var income: Array = snap.get("home", {}).get(team, [])
 	var my_id := multiplayer.get_unique_id()
 	var at_home: bool = not income.is_empty() and my_id in income[1]
-	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed or at_home
+	var full: bool = is_docked or shop or _panel.visible or map_open or Clarity.informed or at_home
 	# The yard has its own store line and print queue: this block would only
 	# show half cut behind it (vision 2026-12-23).
 	if _yard.visible or _post.visible:
@@ -1082,9 +1100,24 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
+	var waits := waiting_words(snap, team)
+	# In a fight at your base only the first line, and what is wrong (vision,
+	# 24 Dec): the rest with Tab, and back when the fight is over.
+	brief = (Clarity.fight_now or docked != null and ShipSystems.in_fight(docked, econ().arena)) and not (Clarity.informed or map_open or _panel.visible)
+	if brief:
+		income = []
+		war = []
+		war_card = []
+		is_docked = false
+		shop = false
+		if not snap.get("lost_income", {}).has(team):
+			waits = ""
+		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "" and not _slow_jump(docked):
+			waits = fuel_words(0, 0)
+		mine_e = []
+		rows = 1
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
-	var waits := waiting_words(snap, team)
 	if waits != "":
 		rows += 1
 	if Clarity.modal_rect.intersects(Rect2(x - 12, 4, STORE_W, 8 + rows * 19)):
@@ -1099,10 +1132,13 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
+	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
+	Clarity.store_frame = Engine.get_process_frames()
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
-	xe += _text(Vector2(xe, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
+	var fill := "%d of %d %sfull" % [sq_used, int(cap), "squares " if Clarity.informed and xe < x + 260.0 else ""]
+	xe += _text(Vector2(xe, y), fill, WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
 	xe = maxf(xe, x + 336.0)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if not income.is_empty():
@@ -1154,12 +1190,17 @@ func _draw() -> void:
 			y += 19
 			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
-			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
-			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
+			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
+			if jumps > 0 or not _slow_jump(s):
+				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
+		shop_shown = shop
+		if shop:
+			_caps(Vector2(x, y + 19), "[Y] trade", DIM, 13)
+			y += 19
 		if is_docked:
-			_caps(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing   [Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
+			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
@@ -1187,6 +1228,7 @@ func _draw() -> void:
 	_draw_jobs_and_notices(snap, team)
 
 
+var brief := false   # the plate is down to its first line (guard)
 const PRINT_SIZE := 15
 ## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
 ## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
@@ -1210,7 +1252,19 @@ static func waiting_words(snap: Dictionary, team: int) -> String:
 
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
-	return "+%d start money: follows as you spend" % n
+	return "+%d start money comes once there is room" % n
+
+
+## The line by the keys says it while such a jump charges: once is enough.
+static func _slow_jump(s: Node) -> bool:
+	return s != null and s.jump_charge > 0.0 and str(s.jump_note).contains("no jump fuel")
+
+
+## How many jumps the ship has fuel for; without any it still jumps, slowly.
+static func fuel_words(jumps: int, free: int) -> String:
+	if jumps <= 0:
+		return "JUMP FUEL: none, a jump takes %d s: take Volatiles aboard" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
+	return "JUMP FUEL: %d %sjump%s" % [jumps, "free " if jumps == free else "", "" if jumps == 1 else "s"]
 
 
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
@@ -1246,6 +1300,9 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		var label: String
 		if j[3]:
 			continue
+		elif j[6] and str(j[10] if j.size() > 10 else "") != "":
+			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
+			label = "Printing %s  %d %%: waiting for %s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.label(j[10])]
 		elif j[6]:
 			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
@@ -1355,6 +1412,7 @@ func _build_panel() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_panel)
+	_panel.add_to_group("mouse_page")
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(PANEL_W - 36.0, PANEL_H - 36.0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

@@ -97,6 +97,12 @@ func mouse(total: Vector2, seconds: float) -> void:
 	await frames(2)   # let the last event land before anyone reads the result
 
 
+## Game time in ms: a cloud machine draws 2 to 5 frames a second and the match
+## then runs slower than the wall clock.
+func ms() -> int:
+	return int(Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second)
+
+
 func frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
@@ -151,10 +157,10 @@ func cam_level() -> float:
 
 ## Seconds until cond() holds (or the limit).
 func time_until(cond: Callable, limit: float) -> float:
-	var t0 := Time.get_ticks_msec()
-	while (Time.get_ticks_msec() - t0) / 1000.0 < limit:
+	var t0 := ms()
+	while (ms() - t0) / 1000.0 < limit:
 		if cond.call():
-			return (Time.get_ticks_msec() - t0) / 1000.0
+			return (ms() - t0) / 1000.0
 		await get_tree().physics_frame
 	return -1.0
 
@@ -307,6 +313,22 @@ func _run() -> void:
 			await tap(KEY_2)
 			await wait(1.5)
 			await gunner()
+		"whole", "whole_gun":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			await w.run(scenario == "whole_gun")
+		"whole_ram":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			await w.ram()
+		"tour":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			await w.tour()
+		"answers":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			await w.answers()
 		"lock_cam":
 			await lock_cam()
 		"volleys":
@@ -344,21 +366,21 @@ func pilot() -> void:
 	var worst_range := 0.0
 	var levels := 1.0
 	key(KEY_D, true)
-	var t0 := Time.get_ticks_msec()
+	var t0 := ms()
 	var swept := 0.0
 	var prev := start_dir
-	while (Time.get_ticks_msec() - t0) < 10000:
+	while (ms() - t0) < 10000:
 		await get_tree().physics_frame
 		if not is_instance_valid(t) or not t.alive:
 			break
 		var d: Vector3 = (s.global_position - t.global_position).normalized()
 		swept += rad_to_deg(prev.angle_to(d))
 		prev = d
-		if (Time.get_ticks_msec() - t0) > 2000:
+		if (ms() - t0) > 2000:
 			worst_pose = maxf(worst_pose, pose_error())
 		worst_range = maxf(worst_range, absf(dist() - hold0) / hold0)
 		levels = minf(levels, absf(cam_level() - 0.0) if false else 1.0 - absf(cam_level()))
-		if (Time.get_ticks_msec() - t0) > 5000 and (Time.get_ticks_msec() - t0) < 5100:
+		if (ms() - t0) > 5000 and (ms() - t0) < 5100:
 			await shot("orbit")
 	key(KEY_D, false)
 	report("orbit_D_10s", {"swept_deg": roundi(swept), "worst_pose_deg_after_2s": snappedf(worst_pose, 0.1), "worst_range_dev": snappedf(worst_range, 0.01), "cam_level_min": snappedf(levels, 0.01)})
@@ -450,7 +472,7 @@ func fight(nolock: bool) -> void:
 	var volleys := 0
 	var seen := 0
 	var frames_n := 0
-	var t0 := Time.get_ticks_msec()
+	var t0 := ms()
 	# Game seconds (--pt-secs=N, default 40): with --fixed-fps and
 	# --write-movie the clip then really holds N seconds of fight.
 	var secs := 40.0
@@ -482,7 +504,7 @@ func fight(nolock: bool) -> void:
 		if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
-		if (Time.get_ticks_msec() - t0) > 20000 and (Time.get_ticks_msec() - t0) < 20100:
+		if (ms() - t0) > 20000 and (ms() - t0) < 20100:
 			await shot("fight")
 	key(KEY_D, false)
 	# A kill ends the fight but not the clip: 5 s more show the ship die.
@@ -491,7 +513,7 @@ func fight(nolock: bool) -> void:
 			await get_tree().physics_frame
 	report("fight_nolock" if nolock else "fight", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead",
 		"damage": roundi(dealt), "killed": not is_instance_valid(t) or not t.alive, "volleys": volleys,
-		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+		"target_on_screen": snappedf(float(seen) / maxf(frames_n, 1), 0.01), "secs": snappedf((ms() - t0) / 1000.0, 0.1)})
 
 
 ## Screen point of a module of a ship on the first card that shows it.
@@ -511,9 +533,9 @@ func card_point(t: Node, m: int):
 
 func move_mouse_to(p: Vector2, seconds: float) -> void:
 	var from := get_viewport().get_mouse_position()
-	var t0 := Time.get_ticks_msec()
+	var t0 := ms()
 	while true:
-		var k := clampf((Time.get_ticks_msec() - t0) / 1000.0 / seconds, 0.0, 1.0)
+		var k := clampf((ms() - t0) / 1000.0 / seconds, 0.0, 1.0)
 		Input.warp_mouse(from.lerp(p, k))
 		var e := InputEventMouseMotion.new()
 		e.position = from.lerp(p, k)
@@ -540,9 +562,9 @@ func gunner() -> void:
 	var volleys := 0
 	var first := -1.0
 	var hovered_ok := 0
-	var t0 := Time.get_ticks_msec()
+	var t0 := ms()
 	var seat: String = me().seat
-	while (Time.get_ticks_msec() - t0) < 40000:
+	while (ms() - t0) < 40000:
 		await get_tree().physics_frame
 		if not is_instance_valid(t) or not t.alive:
 			break
@@ -559,7 +581,7 @@ func gunner() -> void:
 			if sv.hover_ship == t:
 				hovered_ok += 1
 			if volleys == 0:
-				first = (Time.get_ticks_msec() - t0) / 1000.0
+				first = (ms() - t0) / 1000.0
 				await shot("gunner_aim")
 			await click_here(MOUSE_BUTTON_LEFT)
 			volleys += 1
@@ -665,12 +687,12 @@ func survive(dodge: bool) -> void:
 	var was_incoming := false
 	var reversals := 0
 	key(dir, true)
-	var t0 := Time.get_ticks_msec()
+	var t0 := ms()
 	var died := -1.0
-	while (Time.get_ticks_msec() - t0) < 60000:
+	while (ms() - t0) < 60000:
 		await get_tree().physics_frame
 		if not is_instance_valid(s) or not s.alive or ship() != s:
-			died = (Time.get_ticks_msec() - t0) / 1000.0
+			died = (ms() - t0) / 1000.0
 			break
 		if not is_instance_valid(t) or not t.alive:
 			break
@@ -688,7 +710,7 @@ func survive(dodge: bool) -> void:
 		if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
 			await click(MOUSE_BUTTON_LEFT)
 			volleys += 1
-		if (Time.get_ticks_msec() - t0) > 8000 and (Time.get_ticks_msec() - t0) < 8100:
+		if (ms() - t0) > 8000 and (ms() - t0) < 8100:
 			await shot("survive")
 	key(dir, false)
 	var parts1 := 0
@@ -730,8 +752,8 @@ func loop() -> void:
 	var turned := 0.0
 	var prev: Vector3 = -s.global_basis.z
 	var upside := false
-	var t0 := Time.get_ticks_msec()
-	while (Time.get_ticks_msec() - t0) < 20000 and turned < 380.0:
+	var t0 := ms()
+	while (ms() - t0) < 20000 and turned < 380.0:
 		var e := InputEventMouseMotion.new()
 		e.relative = Vector2(0, 5)
 		Input.parse_input_event(e)
@@ -742,7 +764,7 @@ func loop() -> void:
 		if s.global_basis.y.y < -0.5 and not upside:
 			upside = true
 			await shot("loop_upside_down")
-	report("loop", {"turned_deg": roundi(turned), "went_upside_down": upside, "secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+	report("loop", {"turned_deg": roundi(turned), "went_upside_down": upside, "secs": snappedf((ms() - t0) / 1000.0, 0.1)})
 
 
 ## Guard test for the free-flight stick (G 2026-12-11): a drag turns the
@@ -994,8 +1016,8 @@ func shift_spam() -> void:
 	await wait(8.0)
 	var after_hold: float = s.velocity.length()
 	var top := 0.0
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 30000:
+	var t0 := ms()
+	while ms() - t0 < 30000:
 		key(ck, true)
 		await wait(0.12)
 		key(ck, false)
@@ -1014,33 +1036,33 @@ func uturn() -> void:
 	var s = ship()
 	var yaw0: float = s.global_rotation.y
 	var drags := 0
-	var t0 := Time.get_ticks_msec()
+	var t0 := ms()
 	var turned := 0.0
 	var prev: float = yaw0
 	while turned < 175.0 and drags < 30:
 		await mouse(Vector2(-150, 0), 0.25)
 		drags += 1
 		# A person drags again when the turn has slowed to a crawl.
-		var t1 := Time.get_ticks_msec()
-		while Time.get_ticks_msec() - t1 < 4000:
+		var t1 := ms()
+		while ms() - t1 < 4000:
 			await get_tree().physics_frame
 			turned += rad_to_deg(absf(wrapf(s.global_rotation.y - prev, -PI, PI)))
 			prev = s.global_rotation.y
 			if ctl().stick.length() < 0.15 or turned >= 175.0:
 				break
-	var drag_s := (Time.get_ticks_msec() - t0) / 1000.0
+	var drag_s := (ms() - t0) / 1000.0
 	await wait(3.0)
 	# Same turn on A/D.
 	prev = s.global_rotation.y
 	turned = 0.0
 	key(KEY_A, true)
-	t0 = Time.get_ticks_msec()
-	while turned < 180.0 and Time.get_ticks_msec() - t0 < 30000:
+	t0 = ms()
+	while turned < 180.0 and ms() - t0 < 30000:
 		await get_tree().physics_frame
 		turned += rad_to_deg(absf(wrapf(s.global_rotation.y - prev, -PI, PI)))
 		prev = s.global_rotation.y
 	key(KEY_A, false)
-	report("uturn", {"ship": s.display_name(), "drags_150px": drags, "drag_secs": snappedf(drag_s, 0.1), "ad_secs": snappedf((Time.get_ticks_msec() - t0) / 1000.0, 0.1)})
+	report("uturn", {"ship": s.display_name(), "drags_150px": drags, "drag_secs": snappedf(drag_s, 0.1), "ad_secs": snappedf((ms() - t0) / 1000.0, 0.1)})
 
 
 ## Vision's boost clip from a real pilot seat with lock view (weapons, v0.15):

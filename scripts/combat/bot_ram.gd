@@ -79,9 +79,12 @@ static func _charges(ship: Node, target: Node, arena: Node, gap: float, eta: flo
 	var hold: float = ship.get_meta("bot_arming", 0.0)
 	if ship.count_alive("charge") > 0 and (eta < ARM_AHEAD or gap < Defs.CHARGE_RADIUS) and not friend_in_reach(ship, arena):
 		hold += 1.0 / Engine.physics_ticks_per_second
-		if hold >= Defs.DETONATE_HOLD and in_reach(ship, target):
-			n += 1
-			hold = 0.0
+		if hold >= Defs.DETONATE_HOLD:
+			if in_reach(ship, target):
+				n += 1
+				hold = 0.0
+			else:
+				hold = Defs.DETONATE_HOLD - 0.05   # armed there is no way back: a bot arms only what will hit
 	else:
 		hold = 0.0
 	ship.set_meta("bot_detonate", n)

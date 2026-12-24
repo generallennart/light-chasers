@@ -13,6 +13,7 @@ const YARD_HEAR := 150.0
 const ARM_TIME := 1.3      # s from the arm to the conveyor
 const WORK_MIN := 1.5      # s: one round loaded is not a click
 const AWAY := 1.0          # s out of reach before the arm folds
+const YARD_OUT := -8.0     # dB: from a ship outside it was louder than for somebody beside the press
 const SHORT := 1.5         # s without material before the press runs down
 const RUN_DOWN := 2.2
 
@@ -121,7 +122,7 @@ static func _step_yards(arena: Node, econ: Node, now: float, duck: float) -> voi
 			if aboard:
 				Sfx.set_hull(y.p, Sfx.level("yard_loop") + duck, arena._ear_in(s).distance_to(spot))
 			else:
-				y.p.volume_db = Sfx.level("yard_loop") + duck
+				y.p.volume_db = Sfx.level("yard_loop") + YARD_OUT + duck
 
 
 ## Where in a base the yard stands.
