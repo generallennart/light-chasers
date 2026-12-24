@@ -245,8 +245,8 @@ func _sound(cuts: bool, turning: Dictionary) -> void:
 		_loop = Sfx.loop(want, self)
 	if _loop == null:
 		return
-	var arena := ship.get_parent()
-	if not arena.has_method("_aboard"):
+	var arena: Node = ship.arena_node
+	if arena == null:
 		return
 	var mine: int = arena._aboard()
 	var base := Sfx.level(want)
