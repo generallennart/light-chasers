@@ -738,6 +738,7 @@ func _step_base_calls() -> void:
 				continue
 			arena.log_event("base_called", {"team": b.team, "by": int(b.get_meta("foe_hit_team", -1))})
 			arena._warn_team(b.team, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
+			arena.news_to(b.team, "base_blow")
 		_base_hits[id] = [n, clock]
 
 

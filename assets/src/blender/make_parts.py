@@ -997,6 +997,53 @@ def p_dock_spike(b):
     box(g, (0.04, 0.03, 0.5), (0.2, 0.12, -0.05), 1.0)
 
 
+def p_strange_seeder(b):
+    # 2 x 1 x 2: half a ball of strange matter, near-black shards with white
+    # cracks between them, held down by four steel claws.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 2, 2, -0.24)
+    cyl(bm, 0.86, 0.90, 0.10, (0, -0.20, 0), "y", 24, METAL)
+    rnd = random.Random(4)
+    ball = bmesh.new()
+    bmesh.ops.create_icosphere(ball, subdivisions=2, radius=1.0)
+    size = Vector((0.74, 0.66, 0.74))
+    for v in ball.verts:
+        if v.co.y > 0.05:
+            v.co = (v.co + Vector([rnd.uniform(-0.13, 0.13) for _ in range(3)])).normalized() * rnd.uniform(0.95, 1.03)
+    at = {v: Vector((v.co.x * size.x, v.co.y * size.y - 0.20, v.co.z * size.z)) for v in ball.verts}
+    layer = bm.loops.layers.float_color["Col"]
+    new = {v: bm.verts.new(p) for v, p in at.items()}
+    for f in ball.faces:                 # whole, or its faces turn inside out
+        shade = rnd.uniform(0.002, 0.016)
+        for lo in bm.faces.new([new[v] for v in f.verts]).loops:
+            lo[layer] = (shade, shade, shade, 1.0)
+    bm.normal_update()
+    for e in ball.edges:
+        a, c = (at[v] for v in e.verts)
+        if min(a.y, c.y) < -0.22 or rnd.random() < 0.36:   # not every seam has opened
+            continue
+        mid, along = (a + c) / 2, (c - a)
+        out = (mid - Vector((0, -0.20, 0))).normalized()
+        side = along.cross(out).normalized() * rnd.uniform(0.016, 0.030)
+        lift = out * 0.012
+        q = [a + lift - side, c + lift - side, c + lift + side, a + lift + side]
+        if (q[1] - q[0]).cross(q[2] - q[0]).dot(out) < 0:
+            q.reverse()
+        gf = g.faces.new([g.verts.new(p) for p in q])
+        gl = g.loops.layers.float_color["Col"]
+        for lo in gf.loops:
+            lo[gl] = (1.0, 1.0, 1.0, 1.0)
+    ball.free()
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        x, z = math.cos(a), math.sin(a)
+        turn = Matrix.Rotation(-a, 3, "Y")
+        box(bm, (0.22, 0.44, 0.16), (x * 0.84, -0.04, z * 0.84), PANEL, bevel=0.03, rot=turn)
+        box(bm, (0.26, 0.08, 0.10), (x * 0.70, 0.17, z * 0.70), METAL, rot=turn)
+
+
+FOOTPRINT["strange_seeder"] = (2, 1, 2)
+PARTS.update({"strange_seeder": p_strange_seeder})
 PARTS.update({"laser_rapid": p_laser_rapid, "teleporter": p_teleporter, "teleporter_l": p_teleporter_l,
               "dock_spike": p_dock_spike})
 

@@ -243,7 +243,7 @@ static func item(kind: String) -> Node3D:
 			root.set_meta("h", 0.32)
 		"strange_seed":
 			# A dark ball in a cage of three rings.
-			RoomArt._sphere(b, Vector3.ZERO, 0.13, _metal(Color(0.04, 0.04, 0.05), 0.25))
+			RoomArt._sphere(b, Vector3.ZERO, 0.13, SeedStand.stone(9.0))
 			for rot in [Vector3.ZERO, Vector3(PI / 2.0, 0, 0), Vector3(0, 0, PI / 2.0)]:
 				var ring := TorusMesh.new()
 				ring.inner_radius = 0.18

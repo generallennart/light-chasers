@@ -3979,9 +3979,13 @@ func _update_avatars() -> void:
 			# the R job the HUD names is the one the body shows.)
 			var ov_kind: String = str(controller._crew_overlay.action.get("kind", "")) if controller._crew_overlay else ""
 			fixing = fixing_here(s, tl, Interior.work_target(s, target, s.team == c.team, false, avatar_pos[peer][2]), ov_kind)
-		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
-		var walked: float = a.get_meta("walked", 0.0) + step
-		if walked > 0.75:
+		# Footsteps: one take per stride really walked (step is how far the body
+		# still has to go, it moves 0.4 of that a frame), about as often as the
+		# legs swing; the repair tool loops while R works.
+		var walked: float = a.get_meta("walked", 0.0) + step * 0.4
+		if spd < 0.3:
+			walked = maxf(walked, STRIDE * 0.7)   # the first step comes soon
+		if walked > STRIDE:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
@@ -4106,6 +4110,8 @@ func _update_avatars() -> void:
 		if peer != multiplayer.get_unique_id():
 			_place_name_tag(a)
 
+
+const STRIDE := 1.7   # metres between two footfalls
 
 ## Lift 2: does the job in `act` really move forward? True while its
 ## progress (act.frac: part HP share, or sabotage share) rose within the last
@@ -4740,7 +4746,14 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 		_tile_notice.rpc_id(peer, title, note)
 
 
+## Dev, --ride: you are aboard a bot team that goes on as if you were not, to
+## see a match from a gun or on foot while a bot flies.
+static var RIDE := "--ride" in OS.get_cmdline_user_args()
+
+
 func _team_has_humans(team: int) -> bool:
+	if RIDE:
+		return false
 	for p in crew:
 		if crew[p].team == team and BotBoard.person(crew[p]):
 			return true
@@ -4827,6 +4840,8 @@ func crew_outside(ship_id: int) -> bool:
 
 
 func _has_human(ship_id: int) -> bool:
+	if RIDE:
+		return false
 	for p in crew:
 		if crew[p].ship == ship_id or (crew[p].walk == ship_id and BotBoard.person(crew[p]) and ships[ship_id].team == crew[p].team):
 			return true
@@ -5582,7 +5597,7 @@ func _end_proj_visual(id: int) -> void:
 	if not m.get_meta("stopped", false):
 		var lp: Vector3 = m.get_meta("lp", m.position)
 		var vel: Vector3 = m.get_meta("vel")
-		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")])
+		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")], 2.0 / 60.0)
 		if stop != null:
 			m.set_meta("lp", stop)
 			m.set_meta("stopped", true)
@@ -5642,7 +5657,7 @@ func _step_projectile_visuals(delta: float) -> void:
 					m.visible = false
 				elif adv.size() > 3 and adv[3]:
 					m.visible = galaxy.phenomena.shot_visible(nxt, int(m.get_meta("sys", -1)))
-			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w)
+			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w, delta)
 			if stop != null:
 				nxt = stop
 				m.set_meta("stopped", true)
@@ -5671,7 +5686,7 @@ func _step_projectile_visuals(delta: float) -> void:
 
 ## Where a shot moving from a to b first meets a shield surface or a hull
 ## part (null if it meets nothing). Display only: the host decides hits.
-func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
+func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary, delta := 0.0):
 	var best = null
 	var best_d := INF
 	for sid in ships:
@@ -5680,9 +5695,9 @@ func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
 			continue
 		var c := Geometry3D.get_closest_point_to_segment(s.global_position, a, b)
 		var d := c.distance_to(s.global_position)
-		if d > s.shield_radius():
+		if d > s.shield_radius() + s.velocity.length() * delta:
 			continue
-		var sb: Array = s.shield_blocks(a, b, ShipSystems.shield_min_frac(w))
+		var sb: Array = shields_met(s, a, b, w, delta)
 		if not sb.is_empty() and a.distance_to(sb[0].point) < best_d:
 			best = sb[0].point
 			best_d = a.distance_to(best)
@@ -5751,6 +5766,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
+	var ours: bool = rel in [REL_ME, REL_CREW] and owner != target_ship
 	match kind:
 		IMPACT_HULL:
 			# Volley weight: hits on the ship you are on are felt (view shake by
@@ -5784,10 +5800,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 					Sfx.part_break(hs.types[module] if ok_part else "hull", pos, 0.0, inside >= 0.0)
 			elif weapon not in ["ram", "crash", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
-				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside)
+				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside, ours)
 		IMPACT_SHIELD:
 			if broke or weapon != "halberd":
-				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0)
+				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0, ours)
 			if Sfx.hit_sound(weapon) == "hit_heavy":
 				Sfx.blast_under(weapon, pos, _inside_dist(target_ship, pos))
 	match kind:
@@ -6128,6 +6144,7 @@ func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
 ## Aboard through the hull, outside only from a ship you can see. down = the
 ## ship's own gun stopped a missile: it pops, as when two shots meet.
 const DEFENCE_HEAR := 300.0
+const OWN_DEFENCE := -4.0   # it covered your own volley landing; the pop carries the news (vision)
 
 func _defence_heard(a: Vector3, b: Vector3, from_drone: bool, ship_id: int, down: bool) -> void:
 	var s = ships.get(ship_id)
@@ -6135,7 +6152,7 @@ func _defence_heard(a: Vector3, b: Vector3, from_drone: bool, ship_id: int, down
 		return
 	var snd := "pd_drone" if from_drone else "pd_fire"
 	if _aboard() == ship_id:
-		Sfx.through_hull(snd, a, _ear_in(s).distance_to(s.to_local(a)), null)
+		Sfx.through_hull(snd, a, _ear_in(s).distance_to(s.to_local(a)), null, OWN_DEFENCE)
 	elif _seen_by_ear(s):
 		_play_near(snd, a, 0.04, null, DEFENCE_HEAR)
 	else:
@@ -6790,8 +6807,13 @@ func _hooked_sound() -> void:
 
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
 ## until it blows. Aboard it is heard through the hull wherever you stand,
-## outside within HULK_HEAR. Shut down, it runs down in HULK_DOWN seconds.
+## outside within HULK_HEAR: low, so the fight stays audible beside it, and
+## climbing in the last HULK_CLIMB seconds: that climb is the news.
+## Shut down, it runs down in HULK_DOWN seconds.
 const HULK_HEAR := 200.0
+const HULK_OUTSIDE := -14.0
+const HULK_TOP := -5.0   # and no further: the blast itself stays the loudest
+const HULK_CLIMB := 8.0
 const HULK_DOWN := 1.5
 var _hums: Dictionary = {}   # ship id -> its loop
 
@@ -6829,6 +6851,7 @@ func _hulk_hums() -> void:
 		lp.pitch_scale = lerpf(0.75, 1.4, hot)
 		if _aboard() == sid:
 			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
+			lp.max_db = 3.0
 			Sfx.set_hull(lp, db, _ear_in(s).distance_to(lp.position) * 0.4)   # a danger cue: it must reach the far end too
 		else:
 			var ear = Ear.at(self)
@@ -6836,7 +6859,10 @@ func _hulk_hums() -> void:
 			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_OUT)
 			lp.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 			lp.attenuation_filter_db = 0.0
-			lp.volume_db = db + linear_to_db(maxf(1.0 - smoothstep(HULK_HEAR * 0.7, HULK_HEAR, d), 0.001))
+			# Beside the reactor Godot's distance curve ends at max_db, so that has to come down too.
+			var low := lerpf(HULK_TOP, HULK_OUTSIDE, clampf(s.wreck / HULK_CLIMB, 0.0, 1.0))
+			lp.volume_db = db + low + linear_to_db(maxf(1.0 - smoothstep(HULK_HEAR * 0.7, HULK_HEAR, d), 0.001))
+			lp.max_db = 3.0 + low
 	for sid in _hums.keys():
 		if ships.get(sid) == null or not is_instance_valid(_hums[sid]):
 			_hums.erase(sid)   # blown up: its loop went with it
@@ -11457,14 +11483,20 @@ func _run_crew_test() -> void:
 		s24.shield_arc_hp[0] = 100.0
 		s24.velocity = face24 * 20.0
 		var slipped := 0
+		var drawn_in := 0   # and its picture ends there too, not on the hull behind
 		for k24 in 40:
 			s24.global_position = at24
 			var shot24: Vector3 = s24.global_transform * s24.cell_pos(s24.shield_mods[0]) + face24 * (s24.shield_reach(0) + 5.0 + k24 * 0.03)
 			var met := false
+			var seen24 = null
 			for t24 in 30:
 				s24.global_position += s24.velocity / 60.0
 				var next24: Vector3 = shot24 - face24 * 45.0 / 60.0
-				met = met or shields_met(s24, shot24, next24, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0).any(func(b): return b.arc == 0)
+				met = met or shields_met(s24, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0).any(func(b): return b.arc == 0)
+				if seen24 == null:
+					seen24 = visual_stop(0, -1, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0)
+					if seen24 != null and (seen24 - s24.global_transform * s24.cell_pos(s24.shield_mods[0])).dot(face24) < s24.shield_reach(0) - 0.1:
+						drawn_in += 1
 				shot24 = next24
 			slipped += 0 if met else 1
 		s24.global_position = at24
@@ -11472,6 +11504,8 @@ func _run_crew_test() -> void:
 		s24.shield_arc_hp[0] = was24
 		if slipped > 0:
 			fails.append("%d of 40 shots slip past the shield of a ship that flies towards them" % slipped)
+		if drawn_in > 0:
+			fails.append("%d of 40 shots are drawn past the shield that stops them" % drawn_in)
 		break
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
