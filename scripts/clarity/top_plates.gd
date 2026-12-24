@@ -31,7 +31,7 @@ var aside := {}
 
 
 ## What answers a key of yours in capitals (the others start with a plain word).
-const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES DETONATED", "JUMP: ", "JUMP GATE: ", "NO RETURN: ", "CRYSTAL", "NO ROOM HERE", "RACE: ",
+const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES WENT OFF", "TOUCHED. ", "YOU LEFT THE HELM. ", "STUNNED, YOU LET GO", "THE YARD PAGE TOOK K", "JUMP: ", "JUMP GATE: ", "NO RETURN: ", "CRYSTAL", "NO ROOM HERE", "RACE: ",
 	"POD: ", "DOCKING SPIKE: ", "SPIKE: ", "TELEPORTER: ", "SEEDER EMPTY", "DEEP SURVEY: ", "CORE: Taking", "CORE: The vault is empty", "CORE: No ship of yours", "TAKE STOPPED: you left"]
 
 

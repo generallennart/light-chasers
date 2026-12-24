@@ -1522,37 +1522,81 @@ static func _open_doors(s: Node) -> void:
 	s.locked_doors = {}
 
 
+## K held for DETONATE_HOLD arms the charges. Armed, they go off at the touch of
+## another team's ship, or when the hand comes off K, whatever took it off; let
+## go before that calls it off (vision 24 Dec).
+static func armed(s: Node) -> bool:
+	return s.charge_hold >= Defs.DETONATE_HOLD - 0.001
+
+
 static func _step_detonate(s: Node, arena: Node) -> void:
 	var inp: Dictionary = s.inputs.get("helm", {})
 	var d: int = inp.get("detonate", 0)
-	# Everyone aboard sees the hold (HUD): it is synced from here.
-	var off: bool = s.get_meta("det_off", false)   # a boarder defused one: K must come up before it counts again
-	if off and float(inp.get("arming", 0.0)) <= 0.0:
-		off = false
-		s.remove_meta("det_off")
-	s.charge_hold = 0.0 if off or stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
-	if s.charge_hold > 0.0:
-		_open_doors(s)
-	if not inp.has("detonate"):
-		return   # nobody at the controls is no press
-	# Every pilot brings the count of their own presses: whoever takes the helm
-	# starts from it. Without this a pilot who had once blown a ship blew the
-	# next one by sitting down in it.
 	var who := 0
 	for p in arena.crew:
 		if arena.crew[p].ship == s.ship_id and arena.crew[p].seat == "helm":
 			who = p
 	var other: bool = s.get_meta("det_pilot", -1) != who
+	# Everyone aboard sees the hold (HUD): it is synced from here.
+	var off: bool = s.get_meta("det_off", false)   # a boarder defused one: K must come up before it counts again
+	if off and float(inp.get("arming", 0.0)) <= 0.0:
+		s.remove_meta("det_off")
+	var was: float = s.charge_hold
+	var was_armed := armed(s)
+	var dazed := stunned(s, "helm")
+	s.charge_hold = 0.0 if off or dazed or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
+	if s.charge_hold > 0.0:
+		_open_doors(s)
+	var touched: bool = s.has_meta("det_touch")
+	s.remove_meta("det_touch")
+	if was > 0.0 and not off and not s.loading_in and s.count_alive("charge") > 0:
+		var why := ""
+		if other:
+			why = "YOU LEFT THE HELM. "
+		elif dazed:
+			why = "STUNNED, YOU LET GO OF K. "
+		elif not inp.has("arming"):
+			why = "THE YARD PAGE TOOK K. "
+		if was_armed and (touched or other or not armed(s)):
+			_set_off(s, arena, why if why != "" or not touched else "TOUCHED. ")
+			s._det_seen = d if inp.has("detonate") else s._det_seen
+			return
+		if why != "" and (other or s.charge_hold <= 0.0):
+			s.charge_hold = 0.0
+			_tell_pilot(s, arena, why + "The charges are called off")
+	if not inp.has("detonate"):
+		return   # nobody at the controls is no press
+	# Every pilot brings the count of their own presses: whoever takes the helm
+	# starts from it. Without this a pilot who had once blown a ship blew the
+	# next one by sitting down in it.
 	s.set_meta("det_pilot", who)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
-	if other or off or stunned(s, "helm"):
+	if other or off or dazed:
 		return
+	_set_off(s, arena, "")
+
+
+static func _set_off(s: Node, arena: Node, why: String) -> void:
+	s.charge_hold = 0.0
+	s.set_meta("det_why", why)
+	s.set_meta("det_by_hand", Engine.get_physics_frames())
 	for i in s.types.size():
 		if s.types[i] == "charge" and s.hp[i] > 0.0:
 			s._hurt(i, s.hp[i] + 1.0, arena)   # dying charges blow (on_part_destroyed)
 	s._check_destroyed(arena)
+
+
+## To whoever held K, still at the helm or not.
+static func _tell_pilot(s: Node, arena: Node, text: String) -> void:
+	var p: int = s.get_meta("det_pilot", 0)
+	if not arena.crew.has(p) or p >= 900 or float(arena.crew[p].get("dead", 0.0)) > 0.0:
+		return
+	if p == arena.multiplayer.get_unique_id():
+		client_fx(arena, Fx.NOTICE, [text])
+	else:
+		arena.sys_fx.rpc_id(p, Fx.NOTICE, [text])
 
 
 ## Host, while a boarder holds R at charge i. After DEFUSE_TIME it is dead
@@ -1597,7 +1641,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 				var words := bang_words(s, arena)
 				arena.get_tree().create_timer(WORDS_AFTER).timeout.connect(func():
 					if is_instance_valid(s) and is_instance_valid(arena):
-						_label_to_seat(arena, s, "helm", words))
+						_tell_pilot(s, arena, words))
 			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	s.set_meta("last_harm", CHARGE_HARM)
@@ -1639,7 +1683,8 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			o._check_destroyed(arena)
 
 
-## What one bang of our charges broke, for the pilot who set it off (QA round 41).
+## What one bang of our charges broke, for the pilot who set it off (QA round 41),
+## or that one went off by itself: a hit on it does that, and nobody chose it.
 static func bang_words(s: Node, arena: Node) -> String:
 	var took := []
 	for id in arena.ships:
@@ -1647,7 +1692,10 @@ static func bang_words(s: Node, arena: Node) -> String:
 		var n: int = o.get_meta("bang_rooms", 0) if is_instance_valid(o) and o != s else 0
 		if n > 0:
 			took.append("%d %s of %s" % [n, "room" if n == 1 else "rooms", o.display_name()])
-	return "CHARGES WENT OFF: " + (", ".join(took) + " broken" if not took.is_empty() else "no ship close enough")
+	var rooms: String = ", ".join(took) + " broken" if not took.is_empty() else ""
+	if s.get_meta("det_by_hand", -1) != Engine.get_physics_frames():
+		return "YOUR CHARGE WAS HIT and blew up" + (": " + rooms if rooms != "" else "")
+	return str(s.get_meta("det_why", "")) + "CHARGES WENT OFF: " + (rooms if rooms != "" else "no ship close enough")
 
 
 const ARRAY_BLEW := "BEAM ARRAY BLEW UP: "
@@ -1943,6 +1991,10 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 		return
 	Cloak.end(a, arena, "it touched a ship")
 	Cloak.end(b, arena, "a ship touched it")
+	if a.team != b.team and a.alive and b.alive:
+		for two in [[a, b], [b, a]]:   # only where the charges reach: a brush of the stern is no hit
+			if armed(two[0]) and BotRam.in_reach(two[0], two[1]):
+				two[0].set_meta("det_touch", true)
 	var pa: Vector3 = a.global_transform * a.cell_pos(ia)
 	var pb2: Vector3 = b.global_transform * b.cell_pos(ib)
 	var n: Vector3 = pb2 - pa

@@ -417,7 +417,7 @@ func _steps_all() -> Array:
 		{"id": "hold", "enter": _put_at_bow, "sheet": 0.0, "sheet_out": [{"box": [295, 215, 935, 625]}], "sheet_hide": ["marks", "aim"], "sheet_keep": ["volley"],
 			"sheet_pre": func(): await until(func(): return my_ship() != null and my_ship().arming > 0.25, 30.0); await _cam_at_bow(4.0),
 			"sheet_post": sheet_cam_off,
-			"text": "Your bow touches the hull. Hold {K}: every inner door opens and the charges count %d s. **Let go once** before it is full: it stops." % int(Defs.DETONATE_HOLD),
+			"text": "Your bow touches the hull. Hold {K}: every inner door opens, and after %d s the charges are armed. **Let go once** before that: it stops." % int(Defs.DETONATE_HOLD),
 			"check": func(): return _let_go,
 			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
 			"solve": func():
@@ -426,7 +426,7 @@ func _steps_all() -> Array:
 				key(KEY_K, false),
 			"limit": 40.0},
 		{"id": "blow", "enter": func(): my_ship().remove_meta("tutorial_safe"),   # from here on it can be lost
-			"text": "Now hold {K} to the end. They tear a **hole where you touch it**, and your own bow is gone too: that is the price.",
+			"text": "Now hold {K} until they are **ARMED**. Keep it held and they go off **at the touch**, let go and they go off at once. They tear a hole where you touch it, and your own bow is gone too: that is the price.",
 			"check": func(): return _blew and Defs.game_time() - _look_t > 5.0,
 			"sheet": 0.0, "sheet_out": [{"box": [295, 175, 935, 535]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hole, "sheet_post": sheet_cam_off,
 			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
