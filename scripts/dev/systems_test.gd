@@ -1084,6 +1084,7 @@ func _run() -> void:
 	await _spike_plates()
 	await _mine_rules()
 	await _saw_rules()
+	await _warhead_rules()
 	await _probe_on_armour()
 	await _hull_number()
 	await _tank_hits()
@@ -1448,3 +1449,118 @@ func _guard_drone() -> void:
 		if a.house_drones.has(bay):
 			BayDrones.step(arena, a, 0.05)
 	_check(not a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "called back, it lands on its rack")
+
+
+## The antimatter warhead (Warhead, specs/antimatter-warhead-page.md).
+func _warhead_rules() -> void:
+	var pr: Array = await _pair("Watchtower", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	a.online.fill(1)
+	var i: int = _find(a, "rocket_l")
+	var seat: String = a.seat_of[i]
+	# Loading and the key.
+	_check(not Warhead.load_one(a, _find(a, "reactor")) and Warhead.load_one(a, i) and not Warhead.load_one(a, i), "one warhead goes into a large launcher, and only there")
+	_check(not Warhead.armed(a, i), "loaded is not switched to")
+	FabGear.switch_seat(a, seat)
+	_check(Warhead.armed(a, i), "the key switches to it")
+	var sent: Array = FabGear.pack(a)
+	FabGear.unpack(b, sent)
+	_check(Warhead.loaded(b, i) and Warhead.armed(b, i), "the others get both with the snapshot")
+	FabGear.unpack(b, [])
+	_check(not b.has_meta("warhead") and not b.has_meta("warhead_on"), "and lose them again")
+	FabGear.person_sits(a, seat, 901, arena)
+	_check(not Warhead.armed(a, i), "whoever sits down has the normal rocket")
+	# Doors, then it flies.
+	a.target_id = b.ship_id
+	a.look_at(b.global_position)
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, seat, arena)
+	_check(a.doors_part == i and Warhead.tile_word(a, i).begins_with("DOORS OPEN"), "a click opens the doors")
+	FabGear.switch_seat(a, seat)
+	_check(a.doors_part == -1 and Warhead.loaded(a, i), "the key shuts them, nothing is lost")
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, seat, arena)
+	arena._projectiles.clear()
+	var aim := {"aim": Gunnery.fire_dir(a, i, (b.global_position - a.global_position).normalized())}
+	a.inputs = {seat: aim}
+	for f in int(Warhead.DOORS * 60) - 30:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and a.doors_part == i, "nothing flies before %d s are over" % Warhead.DOORS)
+	for f in 40:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.size() == 1 and not Warhead.loaded(a, i) and a.doors_part == -1, "then it does, once")
+	# Its bow over the line of fire.
+	var p: Dictionary = arena._projectiles.values()[0] if arena._projectiles.size() == 1 else {}
+	if not p.is_empty():
+		var start: Vector3 = p.pos
+		var off := 0.0
+		var vel: Vector3 = p.vel
+		var at: Vector3 = p.pos
+		for f in 60 * 12:
+			vel = arena.missile_step(b, -1, at, vel, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0, f / 60.0)
+			at += vel / 60.0
+			off = maxf(off, Geometry3D.get_closest_point_to_segment(at, start, b.global_position).distance_to(at))
+			if at.distance_to(b.global_position) < b.radius:
+				break
+		_check(off > 10.0 and at.distance_to(b.global_position) < b.radius + 1.0, "it flies %d m beside the line the two ships shoot along, and still arrives" % roundi(off))
+	arena._projectiles.clear()
+	# The table, too close, stopped by a ward.
+	_check(Warhead.damage_at(5.0) == 600.0 and Warhead.damage_at(20.0) == 300.0 and Warhead.damage_at(40.0) == 30.0 and Warhead.damage_at(41.0) == 0.0, "600 at the middle, 300 at 20 m, nothing beyond 40")
+	var shot := {"weapon": Warhead.WEAPON, "owner": a.ship_id, "team": a.team, "seat": "", "pos": b.global_position, "sys": -1}
+	var was := _hp_sum(b)
+	a.global_position = b.global_position + Vector3(0, 0, 120)
+	Warhead.arrive(arena, shot.duplicate(), b.global_position, b.ship_id)
+	_check(_hp_sum(b) == was, "under %d m from who fired it is a dud" % int(Warhead.DUD))
+	a.global_position = b.global_position + Vector3(0, 0, 400)
+	var wa: Node = (await _pair("Ward Ranger", "Vanguard", 400.0))[0]
+	wa.online.fill(1)
+	wa.cooldown.fill(0.0)
+	_check(ShipSystems.ward_blocks(arena, shot, wa, 0), "a bomb ward stops it")
+	# What it does to whom.
+	for w in [["Ranger", false, false], ["Vanguard", true, false], ["Lighthouse", true, true]]:
+		b = (await _pair("Watchtower", w[0], 400.0))[1]
+		b.shield_arc_hp.fill(0.0)
+		var m: int = b.raycast_module(b.global_position - b.global_basis.z * (b.radius + 40.0), b.global_position)
+		var spot: Vector3 = b.global_transform * b.cell_pos(m)
+		var it := {"team": 5, "owner": 0, "seat": "", "struck": b.ship_id}
+		Warhead.blast(arena, spot, -1, Warhead.REACH, it.duplicate())
+		_check(b.alive == w[1], "%s without a shield: one of them %s it" % [w[0], "cripples" if w[1] else "kills"])
+		if w[1]:
+			_check(b.health_fraction() < 0.95 and b.health_fraction() > 0.4, "%s keeps %d %% of its hull" % [w[0], roundi(b.health_fraction() * 100.0)])
+			b.shield_arc_hp.fill(0.0)
+			Warhead.blast(arena, spot, -1, Warhead.REACH, it.duplicate())
+			await _frames(2)
+			_check(w[2] == b.alive or w[0] == "Vanguard" and b.health_fraction() < 0.35, "%s: the second one %s" % [w[0], "does not kill it either" if w[2] else "kills it or leaves a wreck"])
+	# A raised shield takes all of it.
+	b = (await _pair("Watchtower", "Vanguard", 400.0))[1]
+	b.shield_arc_hp.fill(100.0)
+	was = _hp_sum(b)
+	var out: Vector3 = b.global_position - b.global_basis.z * (b.radius + 5.0)
+	var arc: int = b.shield_arc_for(out)
+	Warhead.blast(arena, out, -1, Warhead.REACH, {"team": 5, "owner": 0, "seat": "", "struck": 0})
+	_check(arc >= 0 and _hp_sum(b) == was and b.shield_arc_hp[arc] == 0.0, "a raised shield takes all of it and goes down")
+	# Whoever carries one lives beside it.
+	pr = await _pair("Watchtower", "Vanguard", 400.0)
+	a = pr[0]
+	i = _find(a, "rocket_l")
+	Warhead.load_one(a, i)
+	was = _hp_sum(a)
+	var own: float = a.hp[i]
+	a._hurt(i, a.hp[i], arena)
+	await _frames(2)
+	_check(not Warhead.loaded(a, i) and was - _hp_sum(a) > own + 300.0, "a launcher shot with one inside goes off")
+	# Bots.
+	pr = await _pair("Watchtower", "Vanguard", 400.0)
+	a = pr[0]
+	b = pr[1]
+	b.boosting = false
+	_check(Warhead.bot_wants(a, b, arena), "a bot fires it at a frigate 400 m off")
+	b.boosting = true
+	b.velocity = (b.global_position - a.global_position).normalized() * 20.0
+	_check(not Warhead.bot_wants(a, b, arena), "not at one that boosts away")
+	b.boosting = false
+	b.global_position = a.global_position + Vector3(0, 0, 800)
+	_check(not Warhead.bot_wants(a, b, arena), "not from 800 m")
+	pr = await _pair("Watchtower", "Ranger", 400.0)
+	_check(not Warhead.bot_wants(pr[0], pr[1], arena), "not at a corvette")

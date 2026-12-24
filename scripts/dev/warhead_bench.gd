@@ -4,6 +4,7 @@ extends "res://scripts/dev/ram_bench.gd"
 ## Run: -- --offline --spectate --warhead-bench=Ranger,Vanguard,Post,Outpost
 ## --warhead-flight: how one ends that was fired from 450 m at a ship with bots
 ## aboard, with its shields up and down (--bot-looks=1 = they always notice).
+## --warhead-duel: a bot Watchtower with one aboard fights the target for 60 s.
 ## Prints per target: alive after one and two, rooms and hull left, how wide
 ## the hole is, and who of brain and reactor is left.
 
@@ -21,7 +22,9 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	for s in ships:
-		if "--warhead-flight" in OS.get_cmdline_user_args():
+		if "--warhead-duel" in OS.get_cmdline_user_args():
+			await _duel(s)
+		elif "--warhead-flight" in OS.get_cmdline_user_args():
 			await _flights(s)
 		else:
 			await _target(s)
@@ -168,3 +171,36 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 		if not arena._projectiles.has(id) and Warhead.last_end == "":
 			Warhead.last_end = "shot down" if p.hp <= 0.0 else "never arrived"
 	return {"end": Warhead.last_end, "dead": not b.alive, "secs": f / 60.0}
+
+
+func _duel(target: String) -> void:
+	for k in 4:
+		await _clear()
+		var b: Node = _place(target, Vector3(0, 400, 0))
+		var a: Node = _spawn(0, "Watchtower", b.global_position + Vector3(0, 0, 480), 0.0)
+		_occupy(a)
+		_occupy(b)
+		for i in 3:
+			await get_tree().physics_frame
+		var i: int = a.types.find("rocket_l")
+		Warhead.load_one(a, i)
+		Warhead.last_end = ""
+		var opened := -1.0
+		var away := -1.0
+		for f in 60 * 60:
+			for s in [a, b]:
+				if not s.alive:
+					continue
+				s.online.fill(1)
+				var ins := {}
+				for seat in ["helm", "gun1", "gun2", "gun3", "gun4"]:
+					ins[seat] = BOT.think(s, seat, arena)
+				s.inputs = ins
+			if a.doors_part >= 0 and opened < 0.0:
+				opened = f / 60.0
+			if not Warhead.loaded(a, i) and away < 0.0:
+				away = f / 60.0
+			await get_tree().physics_frame
+			if not a.alive or not b.alive:
+				break
+		print("WARHEAD DUEL %s: doors at %.1f s, away at %.1f s, end %s, target %s with %d %%" % [target, opened, away, Warhead.last_end if Warhead.last_end != "" else "shot down or none", "alive" if b.alive else "dead", roundi(b.health_fraction() * 100.0)])

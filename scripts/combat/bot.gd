@@ -185,7 +185,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
 		# Close or open the range smoothly toward the preferred band.
-		var pref := preferred_range(ship, target)
+		var pref := maxf(preferred_range(ship, target), Warhead.keep_off(ship))
 		var band := pref * BAND_SHARE
 		var err := dist - pref
 		if absf(err) > band:

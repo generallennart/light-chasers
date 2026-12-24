@@ -113,6 +113,7 @@ static func unpack(s: Node, all: Dictionary, on: Dictionary) -> void:
 # --- Bots ---------------------------------------------------------------------------
 
 const BOT_NEAR := 200.0
+const BOT_CLEAR := 280.0
 const BOT_FAR := 600.0
 const FRIEND := 60.0   # m a friend must be from the target
 
@@ -125,6 +126,12 @@ static func bot_choice(s: Node, seat: String, foe: Node, arena: Node) -> void:
 			var on := bot_wants(s, foe, arena, 50.0 if s.doors_part == i else 0.0)
 			if on != armed(s, i):
 				arm(s, i, on)
+
+
+## A bot stays clear of its own warhead from the moment the doors open until it
+## must have arrived, or it comes so close that it is a dud.
+static func keep_off(s: Node) -> float:
+	return BOT_CLEAR if s.doors_part >= 0 or Defs.game_time() - float(s.get_meta("war_away", -INF)) < 15.0 else 0.0
 
 
 static func bot_wants(s: Node, foe: Node, arena: Node, slack := 0.0) -> bool:
@@ -181,6 +188,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	s.cooldown[i] = Defs.WEAPONS[Defs.MODULES[LAUNCHER].weapon].charge
 	s.last_fired = Defs.game_time()
 	arena.fire(s, WEAPON, s.global_transform * s.cell_pos(i), dir * float(w.speed) + s.velocity, seat)
+	s.set_meta("war_away", Defs.game_time())
 	arena.log_event("warhead_away", {"ship": s.display_name()})
 
 
@@ -371,6 +379,11 @@ static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
 	_mark(s, "warhead_on", i, false)
 	if s.doors_part == i:
 		_shut(s)
+	go_off_aboard(s, i, arena)
+
+
+## One lying in part i (launcher, store, fabricator) goes off there: friend and foe.
+static func go_off_aboard(s: Node, i: int, arena: Node) -> void:
 	var at: Vector3 = s.global_transform * s.cell_pos(i)
 	var sys := int(s.system)
 	(func(): blast(arena, at, sys, ABOARD_REACH)).call_deferred()
