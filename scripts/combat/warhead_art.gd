@@ -323,7 +323,9 @@ static func shot(root: MeshInstance3D, col: Color) -> void:
 	root.mesh = c
 	root.material_override = steel
 	casing(root, 0.95, 4.4, steel, col)
-	root.add_child(_light(3.2, 10.0))
+	var light := _light(3.2, 10.0)
+	light.material_override.set_shader_parameter("flies", 1.0)
+	root.add_child(light)
 
 
 # --- It ends ------------------------------------------------------------------------
