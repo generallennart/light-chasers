@@ -1662,7 +1662,7 @@ func _raid_aim(s: Node, st: Dictionary) -> void:
 	for id in galaxy.contacts.get(s.team, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or e.team == s.team or e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM \
-				or not _fights(e) or not arena.same_system(e, s):
+				or not _fights(e) or not arena.same_space(e, s):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position) * (0.7 if id == s.target_id else 1.0)
 		if d < near:

@@ -1,8 +1,11 @@
 extends Node
-## --throat-test (needs --system-pick=tangle): in tangled space a lock ends when
-## a throat comes between the two (vision 24 Dec: another hollow counts like
-## another system), and the pilot's words for it. With --throats-open the rule is
+## --throat-test (needs --system-pick=tangle): what follows a target in tangled
+## space lets go when a throat comes between the two (vision 24 Dec: another
+## hollow counts like another system). Lock, hook, bot's gun, fighting drone and
+## homing missile, and the pilot's words for it. With --throats-open the rule is
 ## off and the test must fail.
+
+const Bot := preload("res://scripts/combat/bot.gd")
 
 var rules: Node
 var arena: Node
@@ -52,11 +55,18 @@ func run(r: Node) -> void:
 	_check(arena.same_space(me, foe), "two ships in one hollow reach each other")
 	_check(me.lock_ok(arena), "the lock holds in one hollow")
 	_check(galaxy.lock_lost_words(me, foe) == "", "no words about a throat while the lock holds")
+	_check(OutDrones._in_reach(arena, me, foe), "a fighting drone may go for it")
+	_check(int(_missile(near).target) == foe.ship_id, "a homing missile keeps its target")
 
 	# 2. The Dart goes through the throat before your eyes.
+	_hook()
 	await _through(foe, mouth)
 	_check(galaxy._hollow_near(sys, foe.global_position) != galaxy._hollow_near(sys, me.global_position), "the Dart came out in another hollow")
 	_check(me.target_id != foe.ship_id and not _lock_on(foe), "the lock ends at the throat")
+	_check(me.hook_on == "", "the hook lets go")
+	_check(not OutDrones._in_reach(arena, me, foe), "the fighting drone gives it up")
+	_check(int(_missile(near).target) == 0, "the homing missile flies on straight")
+	_check(not Bot.sees(me, foe, arena), "a bot's guns let go")
 	_check(galaxy.lock_lost_words(me, foe) == "LOCK LOST: %s went through a throat" % foe.mark_name(), "seen: '%s'" % galaxy.lock_lost_words(me, foe))
 	# What anybody orders from here on is refused as well.
 	me.target_id = foe.ship_id
@@ -71,11 +81,14 @@ func run(r: Node) -> void:
 	galaxy.throat_last.clear()
 	galaxy._tangle_cd.clear()
 	_hold(near)
+	_hook()
 	await _through(me, mouth)
-	_check(me.target_id == 0, "going through it yourself ends the lock too")
+	_check(me.target_id == 0 and me.hook_on == "", "going through it yourself ends the lock and the hook too")
 	_check(galaxy.lock_lost_words(me, foe) == "LOCK LOST: you went through a throat", "own: '%s'" % galaxy.lock_lost_words(me, foe))
 
-	# 5. Through the same throat after it: together again, and it can be locked.
+	# 5. A free drone does not stay behind in the old hollow.
+	_check(OutDrones._left_behind(me, foe.global_position), "a drone left behind comes along with its ship")
+	# 6. Through the same throat after it: together again, and it can be locked.
 	galaxy._tangle_cd.clear()
 	await _through(foe, mouth)
 	_check(arena.same_space(me, foe) and _lock_on(foe), "once both are through, the lock works again")
@@ -98,6 +111,12 @@ func _hold(near: Vector3) -> void:
 	me.target_module = -1
 
 
+func _hook() -> void:
+	me.hook_mod = 0
+	me.hook_len = 600.0
+	me.hook_on = "ship:%d:0" % foe.ship_id
+
+
 ## Host rules, one step: into the mouth and out on the other side.
 func _through(s: Node, mouth: Vector3) -> void:
 	s.global_position = mouth
@@ -111,6 +130,17 @@ func _lock_on(t: Node) -> bool:
 	var ok: bool = me.lock_ok(arena)
 	me.target_id = was
 	return ok
+
+
+## A homing missile of mine beside me, flown for one step.
+func _missile(at: Vector3) -> Dictionary:
+	var weapon := ""
+	for k in Defs.WEAPONS:
+		if Defs.WEAPONS[k].has("homing") and weapon == "" and k != Warhead.WEAPON:
+			weapon = k
+	var p := {"pos": at, "vel": Vector3.UP * 60.0, "weapon": weapon, "team": me.team, "owner": me.ship_id, "seat": "", "target": foe.ship_id, "module": -1, "sys": sys, "age": 2.0}
+	arena._home(p, Defs.WEAPONS[weapon], 0.05)
+	return p
 
 
 func _end(why: String) -> void:

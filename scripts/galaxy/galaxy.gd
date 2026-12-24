@@ -2219,6 +2219,7 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
 		var old: Vector3 = s.global_position
 		var old_xf: Transform3D = s.global_transform
+		_throat_lets_go(s)
 		_throat_passed.rpc(s.ship_id, old)
 		place(s, sys, to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0)))
 		s.global_basis = Basis(turn) * s.global_basis
@@ -2237,6 +2238,17 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return
+
+
+## Host, just before a ship goes through a throat: hooks from it and on it let
+## go. A person's lock ends with the rest once it is through (_drop_far_locks).
+func _throat_lets_go(s: Node) -> void:
+	for o in arena.ships.values():
+		if o.hook_on == "" or Grinder.hooked(o) != 0:
+			continue   # a line to a person outside has its own rule
+		if o == s or ShipSystems.hook_target(o, arena) == s:
+			ShipSystems.hook_release(o, arena, "a throat came between you")
+			ShipSystems._label_to_crew(arena, o, "YOUR HOOK IS OFF: a throat came between you")   # the lock's line says nothing of it (QA)
 
 
 ## Host: nobody keeps a target that another hollow holds.

@@ -160,7 +160,7 @@ static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
 		return -s.global_basis.z
 	var a := arena
 	var t = a.ships.get(s.target_id) if a else null
-	if t != null and t.alive and a.same_system(s, t):
+	if t != null and t.alive and a.same_space(s, t):
 		var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
 		return (t.global_position - muzzle).normalized()
 	return s.global_basis * gun_dir(s, i)
@@ -217,7 +217,7 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 					out.point = muzzle + dir * hit3
 	for sid in a.ships:
 		var t = a.ships[sid]
-		if t == s or not t.alive or not a.same_system(s, t):
+		if t == s or not t.alive or not a.same_space(s, t):
 			continue
 		var enter := _ray_sphere(muzzle, dir, t.global_position, t.shield_radius())
 		if enter < 0.0 or enter >= best:
