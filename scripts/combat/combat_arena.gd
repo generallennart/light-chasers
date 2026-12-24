@@ -11552,7 +11552,7 @@ func _run_crew_test() -> void:
 	for c in [[{"hits": 1, "shots": 1, "notes": ["-90 SHIELD"]}, "LAST VOLLEY  1/1 HIT   THEIR SHIELD HELD"],
 			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "SHIELD DOWN"]}, "LAST VOLLEY  2/2 HIT   SHIELD DOWN"],
 			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "-40 LASER S"]}, "LAST VOLLEY  2/2 HIT"],
-			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT   SPIKE PLATES LOST"]]:
+			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT · their SPIKE PLATES lost"]]:
 		if fx19.volley_line(c[0], false) != c[1]:
 			fails.append("volley line: '%s' instead of '%s'" % [fx19.volley_line(c[0], false), c[1]])
 	# Guard (HUD thread, QA r15 + builder cold run 3).
