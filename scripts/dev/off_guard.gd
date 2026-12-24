@@ -37,6 +37,8 @@ func _ready() -> void:
 						s.ion_t[i] = 0.0
 						if s.hp[i] > 0.0:
 							s.hp[i] = s.max_hp[i]
+						elif not s.ghost[i]:
+							s.set_module_hp(i, s.max_hp[i])   # a stray shot broke it: no guns, no words about them
 					s.stun = {}
 				me.target_module = _part_of(foe, "gun1") if gap < 200.0 else -1
 				await _frames(3)
