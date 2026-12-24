@@ -653,7 +653,7 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	# A runner with a jump drive starts an emergency jump (galaxy only; the
 	# chaser stops it by hitting the drive or holding on with hook/tractor).
 	var ej: int = ship.get_meta("bot_ejump", 0)
-	if ship.jump_charge <= 0.0 and not hiding and Gunnery.arena and Gunnery.arena.get("galaxy") != null:
+	if ship.jump_charge <= 0.0 and Gunnery.arena and Gunnery.arena.get("galaxy") != null:
 		var t_try: float = ship.get_meta("bot_ej_try", -100.0)
 		var now := Time.get_ticks_msec() / 1000.0
 		if now - t_try > 6.0:

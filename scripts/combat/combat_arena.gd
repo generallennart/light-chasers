@@ -5734,6 +5734,7 @@ func _boost_sounds() -> void:
 	_hulk_hums()
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
+	_cloak_sounds()
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
@@ -6440,6 +6441,24 @@ func _play_near(name: String, pos: Vector3, pitch_var: float, parent: Node, reac
 ## camera has followed your ship to where it appears.
 const JUMP_HEAR := 600.0
 
+
+## A ship that cloaks: one tone falls while it fades, one rises when it is
+## back, for everybody who could see it. A fade that is stopped breaks off.
+func _cloak_sounds() -> void:
+	for id in ships:
+		var s = ships[id]
+		var was: int = s.get_meta("snd_cloak", Cloak.OFF)
+		if s.cloak == was:
+			continue
+		s.set_meta("snd_cloak", s.cloak)
+		var tone = s.get_meta("snd_cloak_go") if s.has_meta("snd_cloak_go") else null
+		if was == Cloak.FADING and s.cloak != Cloak.HIDDEN and tone != null and is_instance_valid(tone):
+			Sfx.run_down(tone, 0.2)
+		if s.cloak == Cloak.FADING:
+			s.set_meta("snd_cloak_go", _play_near("cloak_go", s.global_position, 0.0, s, Clarity.SIGHT_RADIUS))
+		elif was == Cloak.HIDDEN and s.alive:
+			_play_near("cloak_back", s.global_position, 0.0, s, Clarity.SIGHT_RADIUS)
+
 func _jump_fx_sound(out: bool, pos: Vector3) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -6461,7 +6480,7 @@ func _jump_sounds(mine: int) -> void:
 		var s = ships[sid]
 		if s == null or not is_instance_valid(s) or not ("jump_kind" in s):
 			continue
-		var c: float = s.jump_charge if s.alive else 0.0
+		var c: float = s.jump_charge if s.alive and not Cloak.hides(s, Cloak.viewer_team(self)) else 0.0
 		# Stopped by a hit or a tether (not cancelled, not gone): every crew near hears it die.
 		if c <= 0.0 and s.alive and float(s.get_meta("snd_jc", 0.0)) > 0.0 and str(s.jump_note).begins_with("Emergency jump lost"):
 			_play_near("jump_lost", s.global_position, 0.03, s, JUMP_HEAR)

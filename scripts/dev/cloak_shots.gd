@@ -7,6 +7,7 @@ extends Node
 ## pictures of the same moment, with the cloaked ship and without it, compared
 ## point by point; fails when more than a handful of points differ.
 
+const Interior := preload("res://scripts/interior/interior.gd")
 const FAR := 600.0
 
 var arena: Node

@@ -104,12 +104,13 @@ static func _core(arena: Node, s: Node) -> bool:
 	return r != null and r.has_method("carried_core") and r.carried_core(s.ship_id) >= 0
 
 
-## What gives a ship away: it cannot start with it, and starting it ends the cloak.
+## What gives a ship away: it cannot start with it, and starting it ends the
+## cloak. A jump may charge while hidden, only the jump itself ends it: hiding
+## alone bought 20 s and the hunter was back (--cloak-bench: 3 of 24 got away,
+## 8 of 24 with it). An emergency jump takes 25 s, so its end is in the open.
 static func _busy(s: Node, arena: Node) -> String:
 	if s.cruise:
 		return "while cruising"
-	if s.jump_charge > 0.0:
-		return "while a jump charges"
 	if s.boosting:
 		return "while boosting"
 	if s.tractor_on != "":
@@ -412,19 +413,45 @@ static func _knows(arena: Node, team: int, s: Node) -> bool:
 # --- Bots --------------------------------------------------------------------------------
 
 const BOT_HULL := 0.4      # a runner with less hull than this
-const BOT_NEAR := 600.0    # m: and its hunter closer than this
+const BOT_WAIT := 6.0      # it waits so long for a pause between volleys, then tries anyway
+const BOT_NEAR := 900.0    # m: and its hunter closer than this (guns reach 560 to 760)
 const BLIND_FOR := 4.0     # s a bot shoots at the empty place
 const BLIND_SHOTS := 2     # volleys, and only every second bot does it
 
 ## A bot on the run: how often it has tapped I. It never starts what gives it away.
 static func bot_taps(s: Node, target: Node, arena: Node) -> int:
 	var n: int = s.get_meta("bot_cloaks", 0)
-	if s.cloak == OFF and "cloak" in s.types and n == int(s.get_meta("cloak_taps", 0)) and s.rest_fraction() < BOT_HULL \
-			and s.global_position.distance_to(target.global_position) < BOT_NEAR and bot_could(s, arena):
+	if s.cloak == OFF and "cloak" in s.types and n == int(s.get_meta("cloak_taps", 0)) and s.health_fraction() < BOT_HULL \
+			and s.global_position.distance_to(target.global_position) < BOT_NEAR and bot_could(s, arena) and _lull(s, target, arena):
 		n += 1
 		s.set_meta("bot_cloaks", n)
 		s.set_meta("bot_cloak_side", 1.0 if randf() < 0.5 else -1.0)
 	return n
+
+
+## The fade needs 3 s without a hit: right after the hunter's volley has gone
+## by, like a pilot who counts its guns. Most of its fire must be reloading.
+static func _lull(s: Node, target: Node, arena: Node) -> bool:
+	if not s.has_meta("bot_cloak_wait"):
+		s.set_meta("bot_cloak_wait", arena._time)
+	var dist: float = s.global_position.distance_to(target.global_position)
+	var all := 0.0
+	var due := 0.0
+	for i in target.types.size():
+		var md: Dictionary = Defs.MODULES[target.types[i]]
+		if target.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(target.types[i]) == "pd" or not target.is_online(i):
+			continue
+		var w: Dictionary = Defs.WEAPONS[md.weapon]
+		var load: float = maxf(float(w.get("charge", 0.0)), 0.1)
+		var fly: float = dist / Clarity.speed(w)
+		var c: float = target.charges[i] if i < target.charges.size() else 1.0
+		all += float(w.damage)
+		if (1.0 - c) * load + fly < FADE or c * load < fly:
+			due += float(w.damage)
+	if due > all / 3.0 and arena._time - float(s.get_meta("bot_cloak_wait")) < BOT_WAIT:
+		return false
+	s.remove_meta("bot_cloak_wait")
+	return true
 
 
 ## Would it work once it stops boosting?

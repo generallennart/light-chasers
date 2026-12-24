@@ -2538,6 +2538,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		s.remove_meta("lone_warn")
 		var from: Vector3 = s.global_position
 		s.remove_meta("ej_drive_hp")
+		Cloak.end(s, arena, "the ship jumped")
 		arena.sys_fx.rpc(Fx.JUMP_OUT, [from, s.radius])
 		if arena.has_method("on_jump"):
 			arena.on_jump(s, s.jump_target)

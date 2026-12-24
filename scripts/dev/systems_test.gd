@@ -336,7 +336,6 @@ func _cloak_rules() -> void:
 	var ends := {
 		"boosting": func() -> void: a.boosting = true,
 		"cruising": func() -> void: a.cruise = true,
-		"a jump": func() -> void: a.jump_charge = 0.1,
 		"the tractor": func() -> void: a.tractor_on = "ship:%d" % b.ship_id,
 		"a hook": func() -> void: a.hook_on = "ship:%d:0" % b.ship_id,
 		"the beam array": func() -> void: a.array_on = true,
@@ -364,6 +363,16 @@ func _cloak_rules() -> void:
 		a.saws = PackedInt32Array()
 		a.charge_hold = 0.0
 		a.hp[part] = hp0
+	# The jump drive charges on while hidden; the jump itself is seen.
+	hide.call()
+	a.jump_charge = 0.5
+	tick.call()
+	_check(a.cloak == Cloak.HIDDEN, "a jump may charge while hidden")
+	a.jump_charge = 0.9999
+	var stood: Vector3 = a.global_position
+	ShipSystems._step_jump(a, 0.1, arena)
+	_check(a.cloak == Cloak.RESTING and a.jump_charge == 0.0, "the jump itself ends it")
+	a.global_position = stood
 	hide.call()
 	b.global_position = a.global_position + Vector3(0, 0, -a.CELL * 0.5)
 	ShipSystems._collide_pair(a, b, arena)
