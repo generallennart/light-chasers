@@ -105,6 +105,13 @@ static func _think(econ: Node, t: int) -> void:
 		_note(econ, t, "no yard")
 		return
 	var kept := _think_warhead(econ, t)
+	var share := store_share(econ, t)
+	var tops: Dictionary = econ.get_meta("tops", {})
+	econ.set_meta("tops", tops)
+	tops[t] = maxf(tops.get(t, 0.0), share)
+	if int(econ.time) % 300 < 5:
+		print("[share] m%d T%d now %d%% top %d%% launcher %s" % [int(econ.time / 60.0), t, roundi(share * 100.0), roundi(tops[t] * 100.0), launcher_ship(econ, t) != null])
+		tops[t] = 0.0
 	# One paid print at a time; a stalled one launches with ghosts.
 	for j in econ.prints:
 		if j.team != t or j.free:
