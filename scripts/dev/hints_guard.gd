@@ -275,7 +275,7 @@ func _sawn() -> String:
 		await _wait(1.0)
 		var text: String = _ctl._incoming.text
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
-		var way := "[%s] + [HOLD SHIFT]  tear free: you lose it" % ("S" if side else "W")
+		var way := "[%s] + [HOLD SHIFT]  tear free: you lose it%s" % ["S" if side else "W", " and the part behind" if Saws.price_behind(_me, arena) >= 0 else ""]
 		if not text.begins_with("SAW IN YOUR ") or text.get_slice("\n", 1) != way:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
 	return ""

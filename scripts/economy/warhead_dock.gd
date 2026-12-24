@@ -221,4 +221,4 @@ static func lines(s: Node, seat: String, snap: Dictionary, have: Dictionary) -> 
 static func card(s: Node, seat: String, snap: Dictionary) -> Array:
 	if not on() or launcher(s, seat) < 0 or snap.get("orders", {}).has(s.team) or s.team in snap.get("sold", []):
 		return []
-	return ["ANTIMATTER WARHEAD", CARD, CARD2, DANGER]
+	return ["ANTIMATTER WARHEAD", CARD, CARD2, "If its launcher is destroyed, it goes off there."]

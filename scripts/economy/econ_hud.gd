@@ -1080,7 +1080,7 @@ func _draw() -> void:
 					_icon(Vector2(xw, y + 33), m, 10.0)
 					xw += 9 + _text(Vector2(xw + 9, y + 38), "%d" % roundi(l[1][m]), TEXT, 13) + 12
 				if not war_card.is_empty() and not Clarity.informed:
-					_caps(Vector2(xw + 6, y + 38), "[HOLD TAB] what it does", DIM, 13)
+					_caps(Vector2(xw + 6, y + 38), "[HOLD TAB] about it", DIM, 13)
 				y += 19
 			if Clarity.informed:
 				_card(war_card)

@@ -3623,7 +3623,7 @@ func _warhead_text(ship: Node) -> String:
 		# Which shield, and the one key of the shorter way; locked on, A and D
 		# circle instead (vision's rule for the ram, 24 Dec).
 		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		if WarheadWarn.taken(ship):
+		if WarheadWarn.takes >= 0:
 			out = "keep your shield to it"
 		else:
 			out = "turn your %s shield to it" % turn[0] if turn[0] != "" else "turn your shield to it"
@@ -3650,11 +3650,13 @@ func _saw_text(ship: Node) -> String:
 	if lost >= 0 and lost < ship.types.size():
 		# The key away from the arm: a boost with the bow to it goes into the
 		# disc (QA round 50). Without a boost to give, that key alone, held longer.
-		var way := "pilot: tear free, you lose it"   # one colon a line
+		# It costs the part the disc is in and the one behind it, if any may go.
+		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 else ""
+		var way := "pilot: tear free, you lose it" + both   # one colon a line
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
-			way += "tear free: you lose it"
+			way += "tear free: you lose it" + both
 		return "SAW IN YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
