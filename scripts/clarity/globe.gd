@@ -503,7 +503,7 @@ func _update_scene() -> void:
 		var n_card := cards.find(s)
 		var tag := str(n_card + 1) if n_card >= 0 else ""
 		if big:
-			tag = ("%s %s %s" % [tag, s.mark_name(), Clarity.metres(rel.length())]).strip_edges()
+			tag = ("%s %s · %s" % [tag, s.mark_name(), Clarity.metres(rel.length())]).strip_edges()
 		if shooters.has(s.ship_id):
 			tag = "! " + tag
 		if s == locked:
