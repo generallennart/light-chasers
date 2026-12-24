@@ -145,6 +145,20 @@ func _give_posts(n: int) -> void:
 			worth[at] = worth.get(at, 0.0) + info.amount * EconDefs.MATERIALS[info.material].value
 	var spots := worth.keys()
 	spots.sort_custom(func(a, b): return worth[a] > worth[b])
+	if "--soak-post-front" in OS.get_cmdline_user_args():   # with guns, in the system half way to the enemy instead
+		var way: Array = g.route(sys, g.home_system(1))
+		sys = way[(way.size() - 1) / 2]
+		for at: Vector3 in arena.match_rules.bot_places(sys):
+			for k in 60:
+				var by: Vector3 = at + Vector3(0, 200, 0) + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (600.0 + 60.0 * k)
+				if econ.posts.refusal(0, by, sys) == "":
+					var q: Node = econ.posts.raise(0, by, 0.0, sys)
+					econ.posts.finish(q)
+					econ.posts.buy(q, "guns")
+					econ.posts.finish(q)
+					econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE))
+					print("[soak] POST in %s, %d systems from home" % [g.system(sys).name, (way.size() - 1) / 2 + 1])
+					return
 	if _far > 0:
 		for at: Vector3 in spots:
 			if econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
@@ -195,6 +209,42 @@ func _seat_people() -> void:
 					s.set_meta("test_helm", {})   # nor does the galaxy's bot
 
 
+## Vision's guard (24 Dec): in no five minutes of a match does every ship of
+## every team stand still. Also when a team lost its Outpost.
+const STILL_LIMIT := 300.0
+const STILL_M := 300.0      # m a ship goes to count as moving
+var _still_at: Dictionary = {}                          # ship -> [place, system]
+var _still_from := {"all": 0.0, "armed": 0.0}           # s when one last moved
+var _still_max := {"all": 0.0, "armed": 0.0}
+var _homeless: Dictionary = {}                          # team -> true
+
+func _track_still(rules: Node, t: float) -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or econ.is_base(s) or s.team >= int(rules.teams) or _is_spare(id):
+			continue
+		var was: Array = _still_at.get(id, [])
+		if was.is_empty():
+			_still_at[id] = [s.global_position, s.system]
+		elif was[1] != s.system or s.global_position.distance_to(was[0]) > STILL_M:
+			_still_at[id] = [s.global_position, s.system]
+			_still_over("all", t)
+			if rules._armed(s) and not FarmBot.wants(s, econ):
+				_still_over("armed", t)
+	for team in int(rules.teams):
+		if not _homeless.has(team) and rules.home_base(team) == null:
+			_homeless[team] = true
+			print("[soak] HOMELESS T%d has no Outpost from min %.1f" % [team, t / 60.0])
+
+
+func _still_over(who: String, t: float) -> void:
+	var secs: float = t - _still_from[who]
+	if secs >= 120.0:
+		print("[soak] STILL min %.1f to %.1f: no %s moved" % [_still_from[who] / 60.0, t / 60.0, "ship" if who == "all" else "armed ship"])
+	_still_max[who] = maxf(_still_max[who], secs)
+	_still_from[who] = t
+
+
 func _physics_process(_delta: float) -> void:
 	if not multiplayer.is_server():
 		return
@@ -204,6 +254,7 @@ func _physics_process(_delta: float) -> void:
 		_next_cb = t + 1.0
 		_track_comebacks(rules, t)
 		_track_raids(rules, t)
+		_track_still(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -242,11 +293,15 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next:
 		_next += 60.0
 		_report(t)
+		_posts_look(rules)
 	var won: bool = rules != null and int(rules.get("winner")) != -2
 	if won or t >= limit_min * 60.0:
 		_report(t)
 		for team in _raids.keys():
 			_raid_over(team)
+		_still_over("all", t)
+		_still_over("armed", t)
+		print("[soak] STILL longest time without a ship moving: %.1f min, without an armed ship moving: %.1f min%s" % [_still_max.all / 60.0, _still_max.armed / 60.0, "  STALL" if _still_max.all >= STILL_LIMIT else ""])
 		for c in _comebacks:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
 		for team in _down_at:
@@ -268,12 +323,33 @@ func _physics_process(_delta: float) -> void:
 			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
 		for team in econ.stats.size():
 			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
+		if "--posts-off-guard" in OS.get_cmdline_user_args():
+			_posts_look(rules)
+			print("POSTS OFF GUARD %s" % ("PASSED" if _posts_seen.is_empty() else "FAILED: " + ", ".join(_posts_seen.keys())))
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--soak-save="):
 				load("res://scripts/dev/end_shot.gd").save(rules, a.trim_prefix("--soak-save="))
 		get_tree().quit(0)
+
+
+## --posts-off-guard: with field posts switched off a match holds nothing of
+## them: no post, no kit in the yard, no key, no rule of the bots.
+var _posts_seen := {}
+
+func _posts_look(rules: Node) -> void:
+	if econ.posts != null:
+		_posts_seen["the economy keeps field posts"] = true
+	if BotPosts.of(arena) != null or rules == null:
+		_posts_seen["bot teams follow the rules for posts"] = true
+	if FieldPost.switched_on() or Keybinds.shown("kit"):
+		_posts_seen["the kit's key or its place in the yard is shown"] = true
+	for s in arena.ships.values():
+		if FieldPost.is_post(s) or s.has_meta("post"):
+			_posts_seen["a field post stands in the match"] = true
+		if s.get("_hulk") != null and s.has_meta("apart_dmg"):
+			_posts_seen["a wreck counts hits like a silent post"] = true
 
 
 ## How far each raid got (vision 24 Dec): the largest value of armed ships at

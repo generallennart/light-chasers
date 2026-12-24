@@ -54,7 +54,10 @@ func _text(pos: Vector2, s: String, size: int, col: Color, center := true) -> vo
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 
+var small_rows: Array[Rect2] = []   # guard: the small key rows and state lines of this frame
+
 func _draw() -> void:
+	small_rows.clear()
 	var me: Dictionary = controller.my()
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null:
@@ -165,6 +168,14 @@ func travel_row_in(locked: bool, delta: float) -> float:
 	return clampf((_free_t - ROW_WAIT) / ROW_FADE, 0.0, 1.0)
 
 
+## Which hold you are in stands for a moment after the lock and after each
+## change, then only with Tab (clutter plan, 15).
+const HOLD_SAID := 4.0   # s
+var _hold_said := []
+var _hold_at := -100.0
+var hold_shown := false   # guard
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -197,14 +208,24 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
 		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
+		var now := Defs.game_time()
+		# Your keys change it, or the target does; the metres alone run on by
+		# themselves while it lets the target close in.
+		var hold := [ship.target_id, how]
+		if _hold_said != hold or Input.get_axis("move_forward", "move_back") != 0.0:
+			_hold_said = hold
+			_hold_at = now
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
-		_keycaps(cx, y - 34.0, state, act)
+		hold_shown = Clarity.informed or now - _hold_at < HOLD_SAID
+		if hold_shown:
+			_keycaps(cx, y - 34.0, state, act)
 		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
 	else:
+		_hold_said = []   # the next lock says it again
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
 		# line pulling the ring toward it.
@@ -438,14 +459,21 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			n[1] = _wrap2(str(it[1]))
 			wrapped.append(n)
 		var forms := [items, short, wrapped]
-		var left_end := 0.0
-		for bk: Rect2 in Clarity.hud_blocks:
-			if bk.position.x < 60.0:
-				left_end = maxf(left_end, bk.end.x)
+		var left_end := _left_end()
 		var vw := get_viewport_rect().size.x
 		var top_off := 0.0
 		if Clarity.own_ship_rect.size.x > 0.0:
 			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
+		var offs := [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]
+		# A saw works right in front of the bow: neither over the disc nor on
+		# the ship it eats, so its row stands under the weapon bar.
+		var guns: Control = controller._volley_bar
+		_row_bar = Rect2()
+		if ship != null and "saw" in ship.types and guns != null and guns.visible and guns.shows and not guns.strip:
+			_row_bar = guns.get_global_rect()
+			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
+			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
+				_row_last = []
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
@@ -469,15 +497,22 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 					back = lr
 					placed = true
 					break
+		# There every form is tried before the row goes anywhere else.
+		var tries := []
 		for fi in forms.size():
+			if _row_bar.has_area():
+				tries.insert(fi, [fi, [offs[0]]])
+			tries.append([fi, offs])
+		for tr: Array in tries:
 			if placed:
 				break
+			var fi: int = tr[0]
 			var fp: Array = _row_parts(forms[fi], fs)
 			var ftotal: float = fp[1]
 			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
 			for c: Rect2 in Clarity.card_windows:
 				xs.append(c.position.x - 10.0 - ftotal)
-			for off in [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]:
+			for off: float in tr[1]:
 				for sx in xs:
 					if sx < 8.0 or sx + ftotal > vw - 8.0:
 						continue
@@ -515,6 +550,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	Clarity.add_block(back)
 	if big:
 		_row_back = back
+	else:
+		small_rows.append(back)
 	for k in items.size():
 		var kw: float = parts[k][0]
 		var r := Rect2(x, y - fs - 3.0, kw, fs + 10.0)
@@ -523,8 +560,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var kc: Color = items[k][2] if items[k].size() > 2 else col
 			draw_rect(r, Color(kc, 0.9 * fa), false, 3.5 if items[k].size() > 3 else 1.5)   # heavy frame: this key waits for you
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
-		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
+		Clarity.key_string(self, _font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0], fs - 1, items[k][2] if items[k].size() > 2 else col)
 		if str(items[k][1]).find("\n") >= 0:   # wrapped: two smaller lines beside the key
 			var ls: PackedStringArray = str(items[k][1]).split("\n")
 			var wc: Color = Color(items[k][2], 0.85 * fa) if items[k].size() > 2 else Color(1, 1, 1, 0.85 * fa)
@@ -693,7 +729,21 @@ var _row_last: Array = []   # [form 0 full / 1 short, x, top y] last placed
 var _row_last_t := -10.0
 
 
+var _row_bar := Rect2()   # the weapon bar of a ship with a saw
+
+
+## Where the panels at the left edge end.
+func _left_end() -> float:
+	var out := 0.0
+	for bk: Rect2 in Clarity.hud_blocks:
+		if bk.position.x < 60.0:
+			out = maxf(out, bk.end.x)
+	return out
+
+
 func _row_free(r: Rect2) -> bool:
+	if _row_bar.has_area() and is_equal_approx(r.position.y, _row_bar.position.y + controller._volley_bar.ROW_Y):
+		return r.position.x > _left_end()   # its own free line in the weapon bar
 	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
@@ -715,6 +765,8 @@ func _no_jump_words(why: String) -> String:
 		var me: Node = arena.ships.get(controller.my().get("ship", 0))
 		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
 		return "drive broken" if has else "no drive aboard"
+	if w.begins_with("Jump drive S moves "):
+		return "ship too big for jump drive S"   # the tiles are the builder's business; whole, the row crossed the screen
 	# "...pull: no jump can open here" says "no jump" twice on the row.
 	var c := w.find(": ")
 	if c > 0 and w.substr(c + 2).to_lower().begins_with("no jump"):
@@ -919,11 +971,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		var cw := "cruise (fast travel)"
 		if ship.cruise_state == 3:
 			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
+		elif ship.cruise and ship.jump_note == ShipSystems.ROCK_NOTE:
+			cw = ShipSystems.ROCK_NOTE
 		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		whites.append([shift, cw])
+		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE else [shift, cw])
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()
@@ -1073,6 +1127,15 @@ func _ship_rect(ship: Node, v: Array):
 			first = false
 		else:
 			r = r.expand(p)
+	# A saw's disc stands out ahead of its hull and is what the pilot must see:
+	# keys and names go round it as round the ship (vision, 24 Dec).
+	for i in Saws.arms(ship) if "saw" in ship.types else []:
+		var mid: Vector3 = ship.global_transform * Saws.disc(ship, i)
+		var cam: Camera3D = v[0]
+		for d: Vector3 in [cam.global_basis.x, -cam.global_basis.x, cam.global_basis.y, -cam.global_basis.y]:
+			var p = _project(v, mid + d * SawArt.R)
+			if p != null:
+				r = r.expand(p)
 	return r
 
 

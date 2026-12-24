@@ -282,7 +282,7 @@ func _keycap(at: Vector2, k: String) -> float:
 	draw_rect(r, Color(0.1, 0.13, 0.2))
 	draw_rect(r, KEY_COL, false, 1.5)
 	draw_line(r.position + Vector2(2, r.size.y + 1.5), r.end + Vector2(-2, 1.5), Color(KEY_COL, 0.5), 2.5)
-	draw_string(_font, at + Vector2((r.size.x - tw) / 2.0, 19), k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, KEY_COL)
+	Clarity.key_string(self, _font, at + Vector2((r.size.x - tw) / 2.0, 19), k, fs, KEY_COL)
 	return r.size.x
 
 

@@ -175,6 +175,19 @@ func _layout(ship: Node, st: Dictionary) -> Dictionary:
 	return {"zones": zs, "taken": taken, "free": free, "short": short}
 
 
+## Squares of each storage that is empty or holds one of these kinds, biggest
+## first: what they could share if they gave way to each other.
+func zones_for(ship: Node, kinds: Array) -> Array:
+	var lay := _layout(ship, store(ship.ship_id))
+	var list: Array = lay.free.duplicate()
+	for k in kinds:
+		list.append_array(lay.taken.get(k, []))
+	var out: Array = list.map(func(zi): return lay.zones[zi].squares)
+	out.sort()
+	out.reverse()
+	return out
+
+
 ## Empty storages a base holds back from `kind` (see room_for).
 func _base_keeps(ship: Node, kind: String, lay: Dictionary) -> int:
 	if kind == "core" or lay.zones.size() < 4 or not "dock" in ship.types or not Outpost.is_base(ship):
