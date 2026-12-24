@@ -261,7 +261,7 @@ const MODULES := {
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
 	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
-	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2)},
 	# Mine rack (Mines): the pilot presses C, a mine stays behind the ship.
 	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
 	"saw":     {"hp": 200.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},

@@ -12,6 +12,7 @@ extends RefCounted
 ##             played both ways)
 ##   "bought"  crew drones only; starting ships and spares come with one
 ##   "one"     every ship comes with one, more for money
+## In both, bots still fly the empty mining ships of a team of fewer than four.
 ##
 ## On the ship, for every peer:
 ##   crew_drones  bodies the team owns on it, the dead ones too; -1 = the rule
@@ -23,6 +24,7 @@ extends RefCounted
 
 const MODES := ["free", "bought", "one"]
 const MODE_NAMES := ["Free bots", "Crew drones you buy", "One crew drone, buy more"]
+const SMALL_TEAM := 4
 const COST := {"ferrite": 90, "volatiles": 45}   # value 180: economy's bench, 24 Dec (specs/hired-crew-plan.md)
 const CARD := "Shoots at the nearest plate, after waiting two reloads. Never flies."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
@@ -43,9 +45,18 @@ static func mode() -> String:
 ## Host: does the rule hold for this ship? Meta "crew_rule" forces it (tests).
 static func rules(arena: Node, s: Node) -> bool:
 	if s.has_meta("crew_rule"):
-		return bool(s.get_meta("crew_rule"))
+		return bool(s.get_meta("crew_rule")) and not lent(arena, s)
 	return arena.match_rules != null and arena.economy != null and mode() != "free" and s.team >= 0 and s.team < 4 \
-		and not s.design.get("base", false) and not s.has_meta("lab_crew") and arena.tutorial == null and arena._team_has_humans(s.team)
+		and not s.design.get("base", false) and not s.has_meta("lab_crew") and arena.tutorial == null and arena._team_has_humans(s.team) \
+		and not lent(arena, s)
+
+
+## An empty mining ship of a small team: free bots fly it as ever (vision 24
+## Dec; economy measured that two people would lose half their ore, four next
+## to nothing). Somebody aboard, or a fourth person in the team, and the rule holds.
+static func lent(arena: Node, s: Node) -> bool:
+	return arena.economy != null and FarmBot.wants(s, arena.economy) and not arena._has_human(s.ship_id) and not arena.crew_outside(s.ship_id) \
+		and arena.crew.values().filter(func(c): return c.team == s.team).size() < SMALL_TEAM
 
 
 static func on(s: Node) -> bool:
@@ -87,9 +98,14 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	if not rules(arena, s):
 		if on(s):
 			_clear(s)
+			s.set_meta("crew_kept", [s.crew_drones, s.drones_lost])   # paid for: they are back when somebody boards
 			s.crew_drones = -1
 			s.drones_lost = 0
 		return
+	if not on(s) and s.has_meta("crew_kept"):
+		s.drones_lost = s.get_meta("crew_kept")[1]
+		s.crew_drones = s.get_meta("crew_kept")[0]
+		s.remove_meta("crew_kept")
 	if not on(s):
 		s.crew_drones = mini(room(s), int(s.get_meta("crew_start", 0 if s.has_meta("crew_paid") and mode() == "bought" else 1)))
 	if not s.alive or s.wreck >= 0.0:
@@ -190,6 +206,7 @@ static func taken(s: Node) -> void:
 	s.drones_lost = 0
 	s.set_meta("crew_start", 0)
 	s.remove_meta("crew_bought")
+	s.remove_meta("crew_kept")
 
 
 # --- One on its feet: to a gun, or batteries and rounds to where they are short -------

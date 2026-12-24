@@ -55,6 +55,8 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
+	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
+	"drone_turn": [2.5, 15.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
@@ -70,7 +72,7 @@ static var enabled := true
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
 const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
-	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop"]
+	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop", "drone_turn"]
 const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
@@ -148,7 +150,7 @@ static func _buses() -> void:
 			AudioServer.add_bus(i)
 			AudioServer.set_bus_name(i, cat_bus(c[0], parent))
 			AudioServer.set_bus_send(i, parent)
-			if parent == BUS_OUT and c[0] == "combat":   # the strange warhead dips the fight alone
+			if parent in [BUS_OUT, BUS_IN] and c[0] == "combat":   # the strange warhead and a drone that has seen you dip the fight alone
 				AudioServer.add_bus_effect(i, AudioEffectAmplify.new())
 	_apply_volumes()
 
@@ -249,6 +251,17 @@ static func _fade_out(p: Node, secs: float) -> void:
 	var tw: Tween = p.create_tween()
 	tw.tween_property(p, "volume_db", -60.0, secs)
 	tw.tween_callback(p.queue_free)
+
+
+## A watch drone has just seen somebody. db 0 = it means you: the fight, heard from
+## outside or through the hull, steps back until just before its first shot.
+static func drone_turn(pos: Vector3, db: float) -> void:
+	var p := play("drone_turn", pos, db, 0.02)
+	if p == null:
+		return
+	p.max_db = 0.5 + db   # at arm's length too, those it does not mean hear it lower
+	if db >= 0.0:
+		duck(-6.0, 0.5, 0.25, [cat_bus("combat", BUS_OUT), cat_bus("combat", BUS_IN)])
 
 
 ## Something that was running up and is called off: it runs down and is gone.
