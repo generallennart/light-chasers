@@ -1258,13 +1258,11 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 			root.add_child(vi)
 			k += 1
 		return root
-	if opts.get("lean", false):   # the big ones first: Low draws only those (the game still tests every one)
-		lobes = lobes.duplicate()
-		lobes.sort_custom(func(x, y): return absf((x.b as Basis).determinant()) > absf((y.b as Basis).determinant()))
 	# One form per cloud (vision r2: each cloud its own overall form). ONE
 	# march per cloud through its bounding sphere, all lobes tested inside
 	# the shader (vision r3: cost).
 	var r: float = maxf(float(f.radius), 1.0)
+	var size := r * 1.03   # the sphere it is drawn in; the billows lie in it where the game counts them
 	var form := float(absi(CloudShape._seed(f)) % 4)
 	var lcs := PackedVector3Array()
 	var ixs := PackedVector3Array()
@@ -1273,10 +1271,10 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	var lws := PackedFloat32Array()
 	for l in lobes.slice(0, 12):
 		var inv: Basis = l.inv
-		lcs.append((l.c as Vector3) / r)
-		ixs.append(inv.x * r)
-		iys.append(inv.y * r)
-		izs.append(inv.z * r)
+		lcs.append((l.c as Vector3) / size)
+		ixs.append(inv.x * size)
+		iys.append(inv.y * size)
+		izs.append(inv.z * size)
 		lws.append(1.0 if l.wisp else 0.0)
 	while lcs.size() < 12:
 		lcs.append(Vector3.ZERO)
@@ -1308,10 +1306,9 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("steps", Quality.cloud_steps())
 	m.set_shader_parameter("max_steps", Quality.cloud_max_steps())
 	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
-	if opts.get("lean", false):   # its lumps fill the view: on Low they are drawn more simply
+	if opts.get("lean", false):   # its lumps fill the view: on Low they are drawn more simply (every billow, though: each is outline)
 		var lean := func():
 			m.set_shader_parameter("lean", int(Quality.low()))
-			m.set_shader_parameter("lobe_n", mini(lobes.size(), 4 if Quality.low() else 12))
 		lean.call()
 		mi.set_meta("grade", lean)
 	m.set_shader_parameter("lc", lcs)
@@ -1320,7 +1317,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("iz", izs)
 	m.set_shader_parameter("lw", lws)
 	mi.material_override = m
-	mi.scale = Vector3.ONE * r * 1.03
+	mi.scale = Vector3.ONE * size
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group("cloud_volumes")
 	# Main view only: target cards and other small views skip the march (cost).

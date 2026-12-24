@@ -404,6 +404,7 @@ jobs:
         run: |
           timeout 900 godot --headless --path . -s tools/cool_count.gd -- 1 30
           timeout 900 godot --headless --path . -s tools/giant_count.gd -- 1 30
+          timeout 300 godot --headless --path . -s tools/edge_check.gd
 
       - name: The big systems do what they say (thrown rock, halo, torn gas ring, feeding stream) and ships get past the giant asteroid
         if: ${{ !cancelled() && matrix.part == 'travel' }}
