@@ -9,7 +9,7 @@ extends "res://scripts/tutorial/drill_gunnery.gd"
 const CUTTER := "Halberdier"
 const ARRAY := "Prism"
 const SHIELDED := {
-	"name": "Training Corvette", "category": "Training", "size": "S",
+	"name": "Trainer", "category": "Training", "size": "S",
 	"note": "Training: a scout corvette with a front shield and point defence.",
 	"layers": {0: [
 		". TbLp^fLpTb. ",
