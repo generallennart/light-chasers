@@ -350,7 +350,7 @@ func _draw() -> void:
 		# (out of range, nothing loaded, lost) get no promise added.
 		if head.begins_with("CHARGING"):
 			head += "    FIRES WHEN CHARGED"
-		elif ready and arrays.is_empty():
+		elif ready and arrays.is_empty() and not Clarity.gun_blocked():
 			head += "    FIRING"
 	if ready and Cloak.on(ship):   # the first click only asks (Cloak.hold_fire)
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
@@ -476,7 +476,7 @@ func _draw() -> void:
 	# OFF that lasts; how to fire them only when nothing else is told.
 	var tool: String = controller.tool_words(ship, seat)
 	if tool == "" and ore:
-		tool = "[CLICK] cut ore"
+		tool = GunCut.cue(controller.arena, ship, controller._turret_pos(ship, seat), controller._aim_dir(ship))
 	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool

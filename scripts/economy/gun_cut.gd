@@ -1,12 +1,15 @@
 class_name GunCut
 extends RefCounted
 ## A person at a gunner's laser cuts ore (vision, 24 Dec, specs/crew-line-plan.md):
-## something to do for a crew on a mining trip. The bolts take pieces off the
-## rock they hit; the ship's own collector brings the ore in, as with a mining
+## something to do for a crew on a mining trip. A bolt works on the very piece
+## it hits, so the bright ones pay and the grey ones only lie in the way (QA 24
+## Dec: a button held down at the middle of the rock was a chore); the ship's own collector brings the ore in, as with a mining
 ## laser. Never the pilot's own laser, never a bot, never another kind of gun,
 ## and not while the pilot has mining switched off (N).
 
-const SHARE := 0.8   # of one mining laser, for a whole seat that keeps firing
+const BATTERY := 0.25   # of what a shot takes from the gun's battery: whoever cuts keeps it for a fight
+const SHARE := 1.0   # of one mining laser, for a whole seat that keeps hitting ore
+const GREY := 0.3    # of that on a grey piece: aiming at the bright ones is the work
 
 
 ## Whether gun i is one that cuts.
@@ -70,7 +73,7 @@ static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	# One seat's lasers together do SHARE, however many or big they are.
 	var secs: float = w.charge / float(w.burst * w.get("barrels", 1)) / same.size()   # of the seat's work in this bolt
-	econ.asteroids.chip(s, k, at, SHARE * EconDefs.CUT_RATE * econ.gather_mult() * secs)
+	econ.asteroids.chip(s, k, at, (p.vel as Vector3 - s.velocity).normalized(), SHARE * EconDefs.CUT_RATE * econ.gather_mult() * secs)
 	s.set_meta("mined_t", econ.time + float(w.charge))   # the crew line says MINING, also while the gun reloads
 	Skill.earn(arena, who, "station", Skill.PER_CUT * secs)
 
@@ -82,6 +85,19 @@ static func _person(arena: Node, ship_id: int, seat: String) -> int:
 		if c.ship == ship_id and c.seat == seat and BotBoard.person(c):
 			return p
 	return 0
+
+
+## What the gunner's click is for at a rock, "" = the gun can't reach where it
+## points: another line says why.
+static func cue(arena: Node, s: Node, from: Vector3, dir: Vector3) -> String:
+	if Clarity.gun_blocked():
+		return ""
+	for i in mini(arena.economy.rock_info.size(), arena.rocks.size()):
+		var r: Array = arena.rocks[i]
+		if from.distance_to(r[0]) - r[1] < EconDefs.MINING_RANGE and _ore(arena.economy, s, i) \
+				and Geometry3D.segment_intersects_sphere(from, from + dir * (EconDefs.MINING_RANGE + 2.0 * float(r[1])), r[0], r[1]).size() > 0:
+			return "[CLICK] cut ore: aim at the %s pieces" % ("dark" if Items.is_rare(arena.economy.rock_info[i].material) else "bright")
+	return "aim at a rock near by to cut ore"
 
 
 ## For the bar of guns: whether a click cuts ore now. My own screen; looked up

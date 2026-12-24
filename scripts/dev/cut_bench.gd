@@ -1,7 +1,7 @@
 extends Node
 ## Dev: what a gunner who cuts ore adds (GunCut). A bot flies a miner through the
-## rocks nearest to its home, from 200 m off, with bots alone, and with a person at the gun who aims at the nearest rock and
-## keeps the button down whenever one is in reach.
+## rocks nearest to its home, from 200 m off, with bots alone, and with a person at the gun who keeps the button down whenever a rock is in
+## reach: "gunner" hunts the bright pieces it can see, "lazy" aims at the middle.
 ##   --headless --fixed-fps 30 -- --offline --galaxy --spectate --pirates=0 --bots=1 --no-bot-teams --seed=N --cut-bench=MINUTES [--cut-ship=Prospector] [--cut-who=gunner]
 
 const WHO := 900
@@ -40,7 +40,7 @@ func _ready() -> void:
 	ship = arena.ships[arena.spawn_ship_at(0, design, DesignLib.get_design(design), near + Vector3(0, 0, 200), 0.0, int(base.system))]
 	# Somebody of the team who is not aboard: its free bots fly for them.
 	arena.crew[WHO + 1] = {"team": 0, "ship": 0, "seat": "", "walk": base.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
-	if who == "gunner":
+	if who != "nobody":
 		arena.crew[WHO] = {"team": 0, "ship": ship.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	_t0 = econ.time
 	_told = _t0
@@ -52,9 +52,20 @@ func _physics_process(_dt: float) -> void:
 		print("CUT BENCH the ship is lost at %.1f min" % ((econ.time - _t0) / 60.0))
 		get_tree().quit(1)
 		return
-	if who == "gunner":
+	if who != "nobody":
 		var k := GunCut.rock_near(arena, ship)
 		var aim: Vector3 = (arena.rocks[k][0] - ship.global_position).normalized() if k >= 0 else -ship.global_basis.z
+		if who == "gunner" and k >= 0 and ship.seat_full_charge("gun1") < 1.0:
+			aim = ship.aim_gun1   # looks again when it can shoot
+		elif who == "gunner" and k >= 0:
+			var m: Dictionary = econ.asteroids.model(k)
+			var from: Vector3 = ship.global_transform * ship.cell_pos(GunCut.guns(ship, "gun1")[0])
+			var far := INF
+			for j in m.pts.size():
+				var at: Vector3 = econ.asteroids.world_of(k, j)
+				if m.alive[j] == 1 and m.ore[j] == 1 and from.distance_to(at) < far and econ.asteroids.struck(k, from, (at - from).normalized()) == j:
+					far = from.distance_to(at)
+					aim = (at - from).normalized()
 		ship.aim_gun1 = aim
 		if k >= 0 and ship.seat_full_charge("gun1") >= 1.0:
 			_shots += 1

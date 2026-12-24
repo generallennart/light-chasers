@@ -1472,9 +1472,13 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		var dense := FabGear.spend(self, i)
+		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
+		var src := Supply.source_of(self, i)
+		var had: float = store[src] if src >= 0 else 0.0
 		if not dense:
 			Supply.use(self, i)
-		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
+			if work and src >= 0:
+				store[src] = lerpf(had, store[src], GunCut.BATTERY)
 		if not work:
 			last_fired = Defs.game_time()
 		for b in int(w.burst):
