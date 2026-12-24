@@ -488,6 +488,10 @@ func _ready() -> void:
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--asteroid-shots=")):
+		var gs: Node = load("res://scripts/dev/asteroid_shots.gd").new()
+		gs.arena = self
+		add_child(gs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
 		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
 		ms.arena = self

@@ -1,0 +1,119 @@
+class_name GiantAsteroid
+extends Node3D
+## The giant asteroid of a belt (specs/landmark-asteroid-plan.md, vision 24
+## Dec): two lumps grown together, 1.4 km long, all one piece of ground. It
+## neither turns nor travels, nothing breaks it and nothing can be mined from
+## it. BALLS is what ships and shots meet; the picture is grown from the same
+## balls (assets/src/blender/make_giant_asteroid.py: run it after a change).
+
+const MODEL := "res://assets/models/rocks/giant_asteroid.glb"
+const PLANET := preload("res://assets/shaders/planet.gdshader")
+const UNIT := 430.0        # m that count as one radius for the ground's drawing
+const REACH := 800.0       # nothing of it lies farther from its middle
+const LOOSE := 170         # boulders lying about
+## [middle, radius] in metres: the big lump, the small one, the neck.
+const BALLS := [
+	[Vector3(-290, 0, 0), 325.0],
+	[Vector3(-420, -2, -160), 188.0],
+	[Vector3(-148, -24, 90), 221.0],
+	[Vector3(-482, 30, 164), 157.0],
+	[Vector3(-225, 214, -30), 159.0],
+	[Vector3(-229, -169, -87), 154.0],
+	[Vector3(-151, 17, -172), 182.0],
+	[Vector3(-329, -177, 159), 163.0],
+	[Vector3(-447, -82, -17), 233.0],
+	[Vector3(285, 25, 20), 205.0],
+	[Vector3(267, -80, 128), 98.0],
+	[Vector3(299, 143, -39), 129.0],
+	[Vector3(215, -7, -52), 144.0],
+	[Vector3(400, -5, -31), 143.0],
+	[Vector3(387, 72, 97), 129.0],
+	[Vector3(191, 75, 65), 142.0],
+	[Vector3(70, 8, 5), 150.0],
+	[Vector3(20, -20, -30), 160.0],
+]
+
+
+## The body, turned as wanted by whoever places it. light = towards the star.
+static func make(light: Vector3, seed := 1) -> GiantAsteroid:
+	var a := GiantAsteroid.new()
+	a.name = "GiantAsteroid"
+	var scene := (load(MODEL) as PackedScene).instantiate()
+	var from: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = from.mesh
+	scene.free()
+	var mat := ShaderMaterial.new()
+	mat.shader = PLANET
+	mat.set_shader_parameter("kind", 7)
+	mat.set_shader_parameter("sort", 0)
+	mat.set_shader_parameter("unit", UNIT)
+	mat.set_shader_parameter("lumps", [_lump(BALLS[0]), _lump(BALLS[9])])
+	mat.set_shader_parameter("plain_relief", Quality.get_level() < Quality.HIGH)
+	mat.set_shader_parameter("col_a", Color("75685a"))
+	mat.set_shader_parameter("col_b", Color("463c34"))
+	mat.set_shader_parameter("col_c", Color("94897b"))
+	mat.set_shader_parameter("seed", 3.0 + seed % 40)
+	mat.set_shader_parameter("spin", 0.0)
+	mat.set_shader_parameter("light_dir", light.normalized())
+	body.material_override = mat
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	a.add_child(body)
+	if Quality.get_level() >= Quality.HIGH:   # below it may cost no more than a grey moon
+		a.add_child(_boulders(body.mesh, mat, seed))
+	return a
+
+
+## Boulders half sunk in the rubble, none where the dust lies: they give a ship
+## beside them its size. One draw; no more than 6 m of one stands out.
+static func _boulders(ground: Mesh, like: ShaderMaterial, seed: int) -> MultiMeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var arr := ground.surface_get_arrays(0)
+	var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var up: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var lie: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	WorldArt._load_rocks()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = WorldArt._rock_meshes[0][0]
+	mm.instance_count = LOOSE
+	var k := 0
+	while k < LOOSE:
+		var i := rng.randi() % at.size()
+		if lie[i].r > 0.35 or rng.randf() > absf(at[i].x) / 420.0:   # most of them at the ends
+			continue
+		var r := lerpf(2.5, 8.0, pow(rng.randf(), 2.5))
+		var size := Vector3(rng.randf_range(0.8, 1.3), rng.randf_range(0.7, 1.1), rng.randf_range(0.8, 1.3)) * r
+		mm.set_instance_transform(k, Transform3D(Basis.from_scale(size), at[i] - up[i] * r * 0.35))   # not turned: the drawing knows no turned copies
+		k += 1
+	var stone: ShaderMaterial = like.duplicate()
+	stone.set_shader_parameter("unit", 1.0)
+	stone.set_shader_parameter("lumps", [Vector4(0, 0, 0, 0.001), Vector4(0, 0, 0, 0.001)])
+	stone.set_shader_parameter("col_c", Color("6a5e52"))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "Boulders"
+	mi.multimesh = mm
+	mi.material_override = stone
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 3500.0
+	return mi
+
+
+static func _lump(b: Array) -> Vector4:
+	var p: Vector3 = b[0] / UNIT
+	return Vector4(p.x, p.y, p.z, float(b[1]) / UNIT)
+
+
+## The balls where it stands: [[middle, radius], ...].
+static func solids(at: Transform3D) -> Array:
+	return BALLS.map(func(b): return [at * (b[0] as Vector3), b[1]])
+
+
+## How far a point (in the asteroid's own space) lies over the balls.
+static func height(p: Vector3) -> float:
+	var h := INF
+	for b in BALLS:
+		h = minf(h, p.distance_to(b[0]) - float(b[1]))
+	return h
