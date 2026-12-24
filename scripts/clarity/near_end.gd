@@ -151,6 +151,52 @@ static func mark(ci: CanvasItem, p: Vector2, k: float, c: Color) -> void:
 	ci.draw_circle(p + Vector2(0, k * 0.55), 1.2, Color.BLACK)
 
 
+# --- The sign beside a ship's name ---------------------------------------------------
+# specs/whom-to-hit.md, vision 24 Dec: which ship is nearly lost, for everybody
+# who sees it. No number, no part, nothing that moves.
+
+const SIGN_R := 7.0
+const SIGN_ROOM := 25.0   # what it takes before a name
+
+static var signs := []    # guard: [ship id, own team, who drew it, baseline, middle], this frame
+static var _signs_frame := -1
+
+
+## From the red step on, and only a ship that stands in somebody's own sight: the
+## caller has looked (Clarity.in_sight), an echo or a remembered place has none.
+static func weak(s: Node) -> bool:
+	if s == null or not s.alive or Cloak.on(s) or FieldPost.is_post(s):
+		return false
+	var e := of(s)
+	return not e.is_empty() and red(e)
+
+
+## Two halves of a ring, sprung apart. Your own team's is heavier. The words'
+## baseline starts at `at`; they go SIGN_ROOM further right.
+static func before(ci: CanvasItem, at: Vector2, fs: int, s: Node, own: bool, a := 1.0) -> void:
+	var c := (at + Vector2(SIGN_R + 2.5, -fs * 0.35)).round()
+	broken(ci, c, SIGN_R, own, a)
+	if Engine.get_process_frames() != _signs_frame:
+		_signs_frame = Engine.get_process_frames()
+		signs = []
+	signs.append([s.ship_id, own, ci.name, at, c])
+
+
+const CRACK := -1.05   # radians: the way the crack runs
+const GAP := 0.42      # radians left open on each side of it
+
+static func broken(ci: CanvasItem, c: Vector2, r: float, own: bool, a := 1.0) -> void:
+	var apart := Vector2.from_angle(CRACK + PI / 2.0) * r * 0.22
+	var w := 4.5 if own else 3.0
+	for ink: Array in [[Color(0, 0, 0, 0.85 * a), w + 2.5], [Color(SIGN_INK, a), w]]:
+		for half in 2:
+			var from := CRACK + PI * half + GAP
+			ci.draw_arc(c + (apart if half == 0 else -apart), r, from, from + PI - 2.0 * GAP, 12, ink[0], ink[1], true)
+
+
+const SIGN_INK := Color("ffd9cf")   # nearly white: the names are red or blue, and it holds in grey
+
+
 const TURN := "turn that side away"
 
 ## This frame the plate stands and gives its order: no other plate gives one
