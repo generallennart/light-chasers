@@ -493,6 +493,8 @@ static func big(design: Dictionary) -> bool:
 const TRIP := 300.0         # s of looking there before it gives up; the next one waits half as long as after a landing
 const WAY := 480.0          # s the way there takes: it sets out so much earlier
 const SHUTTLE_NEAR := 350.0 # m: on the way it fights a shuttle only this close
+const CLOSE_IN := 800.0     # m: the fight begins; farther off it cruises up. With a target
+                            # it burns in at 10 m/s, under fire all the way (soak 24 Dec: two were lost so)
 const PEST := 40.0          # s with one shuttle, then it flies on ...
 const PEST_OFF := 90.0      # ... and looks at none for so long
 const THERE := 15000.0      # m from the enemy's base: the search begins
@@ -535,9 +537,12 @@ static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
 		if prey == null or stations(arena, e) < stations(arena, prey) or stations(arena, e) == stations(arena, prey) and s.global_position.distance_to(e.global_position) < s.global_position.distance_to(prey.global_position):
 			prey = e
 	if prey != null:
-		if s.global_position.distance_to(prey.global_position) < Defs.FIGHT_RANGE and s.target_id != prey.ship_id:
+		var far: float = s.global_position.distance_to(prey.global_position)
+		if far < CLOSE_IN and s.target_id != prey.ship_id:
 			s.target_id = prey.ship_id
 			s.target_module = -1
+		elif far > CLOSE_IN * 1.5 and s.target_id == prey.ship_id:
+			s.target_id = 0
 		return {"goal": "hunt", "dest": prey.global_position, "sys": here}
 	var best: Node = null
 	var hops := 99
@@ -566,7 +571,9 @@ static func _at_home(arena: Node, e: Node) -> bool:
 static func trip_fights(arena: Node, s: Node, foe: Node) -> bool:
 	if foe.design.get("base", false) or _at_home(arena, foe):
 		return false
-	return big(foe.design) or arena._time > float(s.get_meta("board_pest_off", 0.0)) and s.global_position.distance_to(foe.global_position) < SHUTTLE_NEAR
+	if big(foe.design):
+		return s.global_position.distance_to(foe.global_position) < CLOSE_IN
+	return arena._time > float(s.get_meta("board_pest_off", 0.0)) and s.global_position.distance_to(foe.global_position) < SHUTTLE_NEAR
 
 
 ## Its stations with somebody at work: what fires and steers is seen from

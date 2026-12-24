@@ -590,7 +590,7 @@ func _stage_trip(rules: Node, t: float) -> void:
 		if s.alive and s.has_meta("board_trip"):
 			var st: Dictionary = rules._bot_state.get(id, {})
 			var on = arena.ships.get(s.target_id)
-			print("[trip] t%d %s of team %d for %d s, system %d goal %s in system %s, %s, hull %.2f" % [int(t), s.design_name, s.team, int(arena._time - float(s.get_meta("board_trip"))), arena.galaxy.ship_system(s), st.get("goal", "-"), st.get("sys", "-"),
+			print("[trip] t%d %s of team %d for %d s, %d m/s, %d m to go, cruise %s, hit %d s ago, system %d goal %s in system %s, %s, hull %.2f" % [int(t), s.design_name, s.team, int(arena._time - float(s.get_meta("board_trip"))), int(s.velocity.length()), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO))), s.cruise, int(Defs.game_time() - s.last_hit), arena.galaxy.ship_system(s), st.get("goal", "-"), st.get("sys", "-"),
 				"on %s at %d m, stations %d" % [on.design_name, int(s.global_position.distance_to(on.global_position)), BotBoard.stations(arena, on)] if on != null else "no target", s.health_fraction()])
 			# What there is to board here, and how far from the guns at home.
 			var other = rules.home_base(1 - s.team)
