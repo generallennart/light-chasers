@@ -323,7 +323,7 @@ func _draw() -> void:
 		if not has_gun:
 			continue
 		seats.append(st0)
-		if st0 != seat and (Clarity.seat_player(arena, ship.ship_id, st0) != "" or (arena.has_method("_bots_allowed") and arena._bots_allowed(ship.team, ship))):
+		if st0 != seat and (Clarity.seat_player(arena, ship.ship_id, st0) != "" or (arena.bot_at(ship, st0) if CrewDrones.on(ship) else arena.has_method("_bots_allowed") and arena._bots_allowed(ship.team, ship))):
 			others = true
 	var note_dy := 0.0
 	if seats.size() > 1 and others:
@@ -389,6 +389,8 @@ func _draw() -> void:
 		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
 	elif note == "":
 		note = OutDrones.line(arena, ship)
+		if note == "" and ship.hand_foe != 0:
+			note = CrewDrones.line(arena, ship)
 		if note != "":
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
 	if note.begins_with("OFF:") and note.contains(" need"):

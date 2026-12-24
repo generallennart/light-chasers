@@ -144,7 +144,16 @@ func _matchup(a: Array, b: Array) -> void:
 
 func _gear(s: Node, gear: PackedStringArray) -> void:
 	for g in gear.slice(1):
-		if g.begins_with("dense"):
+		if g.begins_with("crew"):
+			# "Ranger*crew1" = a pilot and one crew drone; "*crew0*gunners1" = a
+			# pilot, one more person at the first gun, the other guns empty.
+			s.set_meta("crew_rule", true)
+			s.set_meta("crew_start", int(g.trim_prefix("crew")))
+			if not s.has_meta("dev_people"):
+				s.set_meta("dev_people", ["helm"])
+		elif g.begins_with("gunners"):
+			s.set_meta("dev_people", ["helm"] + CrewDrones.guns(s).slice(0, int(g.trim_prefix("gunners"))))
+		elif g.begins_with("dense"):
 			s.set_meta("bench_dense", int(g.trim_prefix("dense")))
 		elif g.begins_with("plate"):
 			# Front (-z) first: where a ship that faces its enemy is hit.

@@ -332,7 +332,9 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			make += float(d.power_out)
 			hold += float(d.get("power_store", REACTOR_STORE))
 	s.reactor_store = minf(hold, s.reactor_store + make * delta)
-	if bot:
+	if CrewDrones.on(s):
+		pass   # bought crew carries on foot (CrewDrones.work)
+	elif bot:
 		_bot_haul(s, delta)
 	else:
 		_bot_help(s, delta, arena)
@@ -384,7 +386,7 @@ static func _clone_drain(s: Node, delta: float, arena: Node) -> void:
 ## Seats a bot sits in on a ship with players aboard.
 static func bot_hands(s: Node, arena: Node) -> int:
 	# In Flight School and the drills fetching is the player's lesson.
-	if not arena._bots_allowed(s.team, s) or (arena.tutorial and not arena.tutorial.free_play):
+	if CrewDrones.on(s) or not arena._bots_allowed(s.team, s) or (arena.tutorial and not arena.tutorial.free_play):
 		return 0
 	var n := 0
 	for seat in s.seats():

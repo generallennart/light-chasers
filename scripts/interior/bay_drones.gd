@@ -17,11 +17,11 @@ const START := 3.0          # seconds at the bay
 const BACK := 1.0
 const PACE := 3.35          # m/s; a person walks 5
 const MEND := 0.5           # of a person's work without levels
-const HP := {"mend": 40.0, "watch": 60.0, "guard": 40.0, "fight": 40.0}
+const HP := {"mend": 40.0, "watch": 60.0, "guard": 40.0, "fight": 40.0, "crew": 40.0}
 const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
-const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE"}
+const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREW DRONE"}
 const AIM := 1.0           # s it takes aim before the first shot: you see it first
 const STOP_AT := 6.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
@@ -36,6 +36,8 @@ static func bodies(s: Node, i: int) -> int:
 
 
 static func running(s: Node, i: int) -> bool:
+	if i < 0:
+		return s.alive and s.wreck < 0.0   # a crew drone (CrewDrones) has no bay
 	return s.alive and s.wreck < 0.0 and s.hp[i] > 0.0 and s.is_online(i) and s.has_power()
 
 
@@ -53,7 +55,7 @@ static func _off(s: Node, i: int) -> String:
 static func guards(s: Node) -> int:
 	var n := 0
 	for i: int in s.house_drones:
-		n += 1 if s.house_drones[i].kind == "watch" and running(s, i) else 0
+		n += 1 if s.house_drones[i].kind in ["watch", "crew"] and running(s, i) else 0
 	return n
 
 
@@ -132,6 +134,8 @@ static func hurt(arena: Node, s: Node, i: int, damage: float, by: int) -> void:
 		_put(s, i, d)
 		return
 	_drop(s, i)
+	if d.kind == "crew":
+		CrewDrones.died(s)
 	arena.log_event("bay_drone_killed", {"ship": s.display_name(), "kind": d.kind, "by": by})
 	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at)
 
@@ -257,7 +261,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			step_bots(arena, s)
 	for i: int in s.house_drones.keys():
 		var d: Dictionary = s.house_drones[i].duplicate()
-		if s.ghost[i] or not s.alive:
+		if not s.alive or i >= 0 and s.ghost[i]:
 			_drop(s, i)
 			continue
 		if not running(s, i):
@@ -273,6 +277,8 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		if d.get("home", false):
 			if _home(s, i, d, m, delta):
 				continue
+		elif d.kind == "crew":
+			CrewDrones.work(arena, s, i, d, m, delta)
 		elif d.kind == "mend":
 			_mend(s, d, m, delta)
 		elif OutDrones.is_out(d.kind):
@@ -287,6 +293,8 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			m.path = aside if aside != null else []
 			m.rank = 9
 		_put(s, i, d)
+		if d.hp <= 0.0:
+			hurt(arena, s, i, 0.0, 0)   # burnt or out of air
 
 
 ## One tick along the path; true while under way.
@@ -523,7 +531,7 @@ static func look(s: Node) -> void:
 			continue
 		var f: Node3D = figs.get(i)
 		if f == null:
-			f = WalkerArt.figure(s.team, d.kind)
+			f = WalkerArt.figure(s.team, "mend" if d.kind == "crew" else d.kind)
 			f.get_meta("now")["off"] = 1.0       # it unfolds
 			f.position = d.at
 			f.rotation.y = d.yaw
@@ -539,7 +547,7 @@ static func look(s: Node) -> void:
 		var made := Vector2(f.position.x - was.x, f.position.z - was.z).length()
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
 		var going: bool = made > 0.25 * delta and delta > 0.0
-		var state: String = d.job if d.job != "" else ("walk" if going else "stand")
+		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
 	s.interior.set_meta("bay_figs", figs)

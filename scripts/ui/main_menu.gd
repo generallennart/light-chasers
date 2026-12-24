@@ -213,6 +213,18 @@ func _build_ui() -> void:
 	bt.tooltip_text = "On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base."
 	bt.item_selected.connect(func(i): Net.settings.galaxy_bots = i == 1)
 	opts.add_child(bt)
+	var cl := Label.new()
+	cl.text = "Empty stations:"
+	opts.add_child(cl)
+	var cr := OptionButton.new()
+	for k in CrewDrones.MODE_NAMES:
+		cr.add_item(k)
+	cr.selected = maxi(0, CrewDrones.MODES.find(CrewDrones.mode()))
+	cr.fit_to_longest_item = false
+	cr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr.tooltip_text = "Who mans a gun nobody sits at, on teams with players.\nFree bots: always somebody.\nCrew drones: only the ones your team buys at its shipyard. They shoot and carry far worse than a player and never fly."
+	cr.item_selected.connect(func(i): Net.settings.crew_mode = CrewDrones.MODES[i])
+	opts.add_child(cr)
 	var el := Label.new()
 	el.text = "Economy:"
 	opts.add_child(el)

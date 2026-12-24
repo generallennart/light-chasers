@@ -95,6 +95,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# mining lasers farm instead of fighting.
 	if arena.economy and arena.economy.is_parked(ship.ship_id):
 		return {}
+	if CrewDrones.on(ship) and seat in ship.hand_seats:
+		return _crew_drone(ship, seat, arena)
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
@@ -247,6 +249,39 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
 	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
+
+
+## A bought crew drone at a gun (CrewDrones): the pilot's lock, else the nearest
+## ship that fired on us, like the fighting drone. It aims worse than a bot and
+## lets a full gun wait.
+static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
+	var target = arena.ships.get(ship.hand_foe)
+	if target == null or not target.alive or not seat.begins_with("gun"):
+		return {}
+	var weapon := _weapon_for(ship, seat)
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	var dist: float = ship.global_position.distance_to(target.global_position)
+	var part := _aim_part(ship, seat, weapon, target, arena)
+	var point: Vector3 = target.global_transform * target.cell_pos(part) if part >= 0 else target.global_position
+	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
+	# One error a volley, not one a tick: a shaking aim would even out.
+	var key := "crew_err_" + seat
+	var n: int = ship.get_meta("bot_volley_" + seat, 0)
+	var err: Array = ship.get_meta(key, [])
+	if err.is_empty() or err[0] != n:
+		err = [n, Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * CrewDrones.AIM_ERROR]
+		ship.set_meta(key, err)
+	var aim: Vector3 = ((point - ship.global_position + lead).normalized() + err[1]).normalized()
+	var ready: bool = BotAim.seat_ready(ship, seat)
+	var since: float = ship.get_meta("crew_ready_" + seat, -1.0)
+	if not ready:
+		since = -1.0
+	elif since < 0.0:
+		since = arena._time
+	ship.set_meta("crew_ready_" + seat, since)
+	var fires: bool = ready and arena._time - since >= float(w.charge) * CrewDrones.PATIENCE and not BotAim.holds(ship, weapon, target, arena) \
+		and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)
+	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": 0.0, "reel": 0.0, "hold_probe": BotAim.probe_waits(ship, target)}
 
 
 ## A gunner with no ship to shoot takes the nearest enemy drone its guns can
