@@ -2571,6 +2571,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var cap = me.get("capture")
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
 				pass   # the big plate (capture_hud) says it
+			elif DronesLeft.row(arena, ship, _walk_pos) != "":
+				pass   # the row below says how many and where
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
 				lines.append("ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(ship))
 			elif ship.crew_aboard > 0:
@@ -2583,6 +2585,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("ABANDONED SHIP: nobody owns it. {man} in its cockpit to claim it for your team")
 			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
 		elif not taking and not hauling:
+			var left := DronesLeft.row(arena, ship, _walk_pos)
+			if left != "":
+				lines.append(left)
 			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))

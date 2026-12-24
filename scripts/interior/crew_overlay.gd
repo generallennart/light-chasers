@@ -82,6 +82,7 @@ func _draw() -> void:
 	_placed.clear()
 	_edge_used.clear()   # aboard an enemy it was never emptied: no place was free any more
 	job_said = ""
+	drone_said = ""
 	arrows_drawn = 0
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		if not me.has("capture"):
@@ -89,6 +90,8 @@ func _draw() -> void:
 	elif s.team != me.get("team", -1):
 		if not me.has("capture"):
 			_charge_arrow(s, cam)
+			if job_said == "":
+				_drone_arrow(s, cam)
 	else:
 		_systems(s, cam, me)
 		_fire_spread(s, cam)
@@ -163,6 +166,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 	var col: Color = team_mark_col(s.team)
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	var seen := false
+	_drone_seen = false
 	# Those at a station, then those out of a bay that walk (BayDrones).
 	var all: Array = s.interior._machines.filter(func(m): return m != null and m.get("drone_live", false) and m.get("drone") != null)
 	var figs: Dictionary = s.interior.get_meta("bay_figs", {})
@@ -174,6 +178,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
 			continue
 		seen = true
+		_drone_seen = true
 		m["marked_f"] = Engine.get_process_frames()   # the 3D DRONE tag gives way to this mark
 		var fired: bool = _t - float(_drone_fired.get(str(m.seat), -9.0)) < 0.6
 		var wp: Vector3 = (m.drone as Node3D).global_position + Vector3(0, 0.3, 0)
@@ -550,6 +555,29 @@ static func hazard_word(s: Node, here: Vector3, kind: String, fix: String) -> St
 	if kind != "BROKEN" and Hazards.at_hand(s, here).get("kind", "") != ("fire" if kind == "FIRE" else "breach"):
 		return kind + ": step to it"
 	return "%s: hold %s" % [kind, fix]
+
+
+## No living drone in sight: the way to the nearest (DronesLeft). What saves
+## your life goes before it.
+var _drone_seen := false   # one was marked last frame
+var drone_said := ""       # guard: the arrow's words, "" = no arrow
+
+func _drone_arrow(s: Node, cam: Camera3D) -> void:
+	drone_said = ""
+	var hud: Control = controller.walk_hud
+	if _drone_seen or s.charge_hold > 0.0 or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or hud != null and not hud.air_drawn.is_empty():
+		return
+	var here: Vector3 = controller._walk_pos
+	var at = DronesLeft.nearest(DronesLeft.places(arena, s), here)
+	if at == null:
+		return
+	var t := Interior.tile_of(at)
+	var on: Array = Interior.tiles(s).get(t, [])
+	if on.is_empty():
+		return
+	var deck: int = Interior.tile_of(here).y
+	drone_said = "DRONE" if t.y == deck else "DRONE: deck %d, %s" % [t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
+	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
