@@ -297,7 +297,7 @@ func _wants_home(s: Node) -> bool:
 
 
 static func _far(m: float) -> String:
-	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % int(m)
+	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % roundi(m)
 
 
 var _way_used: Array[Rect2] = []   # edge arrows placed this frame
