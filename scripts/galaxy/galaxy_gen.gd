@@ -412,6 +412,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			calm.append(int(g.systems[i].id))
 			if _empty_way(g.systems[i]):
 				_make_belt(g.systems[i], settings, TYPES.common.mats, true, true)
+	for i in g.systems.size():
+		if g.systems[i].homes.is_empty() and not int(g.systems[i].id) in calm and not (i < pins.size() and pins[i].has("regions")):
+			_thin_dust(g.systems[i])
 	for s in g.systems:
 		_stand_belts(s)
 		if int(s.id) in calm:
@@ -452,7 +455,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
-		if s.type == "carbon_star":
+		if s.type == "carbon_star" or (s.type in SOOT_TYPES and s.homes.is_empty()):
 			_dust_to_soot(s)
 		s["info"] = _info(g, s)
 	return g
@@ -465,6 +468,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 ## map. The numbers are a Dart's, flown on three maps: the clear way takes about
 ## 35 s and 35 s more for each radian it bends, the open rest of the straight
 ## way 55 s, and soot is crossed at SOOT_SPEED times the pace.
+## A red giant's shed shell is the same outside the homes: it was a wall.
+const SOOT_TYPES := ["carbon_star", "red_giant"]
 const SOOT_COST := 2.45      # straight, in clear ways
 static func _dust_to_soot(s: Dictionary) -> void:
 	for f in s.features:
@@ -1153,7 +1158,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if not home and s.type == "binary":
 		var ring := WindArm.make_ring(s)   # laid with the Exchange, in generate()
 		_hold_band(s, {"mid": ring.arm.ring, "width": float(ring.arm.w0) * 2.0})
-	var band_first: bool = not home and s.type in ["rich", "dwarf"]
+	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare"]
 	if band_first:
 		if s.type == "dwarf":
 			_tear_planet(s)
@@ -1194,7 +1199,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	# mining pockets strung along it. Own rng, so the rest stays as rolled.
 	if not band_first:
 		_make_belt(s, settings, mats)
-	elif s.type == "rich":
+	elif s.type in ["rich", "flare"]:
 		s.erase("_hold")   # its ore and Exchange may lie in the belt
 	# Pockets.
 	for k in n_pockets:
@@ -5359,6 +5364,45 @@ static func _cloud_the_way(s: Dictionary) -> void:
 	s.features = before
 
 
+## Dust stops a cruise, so no dust may lie across a straight way from gate to
+## gate as a wall (vision 24 Dec): 330 s and still not there. A stray cloud is
+## glowing gas instead, which only slows; the dust of a disc is a little smaller
+## there, and its rock is what the straight way costs. A giant's shed shell is
+## soot (_dust_to_soot), a wind's shell never stops anyone.
+static func _thin_dust(s: Dictionary) -> void:
+	if s.type in SOOT_TYPES:
+		return
+	var gates: Array = s.jumps.values()
+	for f in s.features.duplicate():
+		if not Phenomena.grit_cloud(s, f) or f.has("orbit") or f.has("motion"):
+			continue
+		var tries := 0
+		while _across(f, gates):
+			if f.get("region", "") != "lane":
+				f.kind = "nebula_emission"
+				break
+			tries += 1
+			if tries > 8:
+				s.features.erase(f)
+				break
+			f.radius = float(f.radius) * 0.9
+
+
+## Does this cloud lie across a straight way from gate to gate?
+static func _across(f: Dictionary, gates: Array) -> bool:
+	var c: Vector3 = f.pos
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var ab: Vector3 = (gates[j] as Vector3) - a
+			if a.lerp(gates[j], clampf((c - a).dot(ab) / maxf(ab.length_squared(), 1.0), 0.0, 1.0)).distance_to(c) > float(f.radius) * 1.3:
+				continue
+			for k in 401:
+				if CloudShape.inside(f, a + ab * (k / 400.0) - c):
+					return true
+	return false
+
+
 ## In the system people learn on, going straight costs at most about three times
 ## the clear way (vision 24 Dec). Dust stops a cruise, so dust that lies across a
 ## straight way is thinned to glowing gas, and its whole lane with it; clouds
@@ -5440,7 +5484,8 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	# An orange dwarf's name promises crowded fields: outside the homes it
 	# always has its belt, wide enough to stand (vision 24 Dec), and its worlds
 	# make room for it.
-	var must: bool = wide or (s.type == "rich" and s.homes.is_empty())
+	# A flare star's rock is the shade its flares ask for: always there too.
+	var must: bool = wide or (s.type in ["rich", "flare"] and s.homes.is_empty())
 	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)

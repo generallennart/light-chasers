@@ -1312,6 +1312,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			wf.wind = true
 			n.add_child(wf)
 			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
+		"soot" when f.get("shed", false):
+			# A red giant's shed shell outside the homes: soot by its rule, rust
+			# red by its look (the giant lights it from inside).
+			n.add_child(cloud(f, Color(0.42, 0.17, 0.11), 0.42, {"seed": seed, "noise_scale": 4.0, "speed": 0.006, "dull": 1.0, "shed": 1.0}))
+			n.add_child(NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.22, 0.09, 0.065)))
+			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.7, 0.62)))
 		"dust" when f.get("shed", false):
 			# Red giant shed shell (vision 20 Dec): the giant's cast-off outer
 			# layers. Sooty rust (not Wolf-Rayet amber, not plain brown dust),

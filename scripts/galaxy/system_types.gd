@@ -71,7 +71,7 @@ const T := {
 		"effects": [], "traders": 0.4, "haulers": 1, "pirates": 0.5},
 	"red_giant": {"name": "Red giant", "group": "gentle", "real": "a dying sun-like star swollen to giant size (e.g. Aldebaran)", "weight": 10, "home": true, "mood": "shattered",
 		"tldr": "Huge mild sun, easiest skimming",
-		"desc": "A bloated, dying star. The body is enormous but its heat band is the mildest anywhere: the least hard place to harvest a sun (still needs shields, power and fire crews). Its dust cuts sensors by a third.",
+		"desc": "A bloated, dying star. The body is enormous but its heat band is the mildest anywhere: the least hard place to harvest a sun (still needs shields, power and fire crews). The soot it has shed stands round it in a broken shell: slow and harmless, and it hides whoever is in it. Sensors reach a third less far everywhere.",
 		"star": Color("ff9a60"), "light": 1.0,
 		"body": {"r": 5000.0, "kill": 1.1, "heat": 1.9, "dps": 30.0, "harvest": {"volatiles_ore": 0.8, "ferrite_ore": 0.3}, "kind": "star", "g": 2.5},
 		"pockets": [20, 28], "mats": {"volatiles": 5, "lumen": 3, "ferrite": 3},

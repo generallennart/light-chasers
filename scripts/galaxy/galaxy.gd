@@ -1412,6 +1412,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= Phenomena.BURN_CRUISE
 	if Phenomena.soot_in(sd, local, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
+	if Phenomena.in_shell_wind(sd, local):
+		m *= Phenomena.SHELL_PACE
 	if sd.get("turns", false):
 		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
@@ -1483,6 +1485,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
+	elif not free and Phenomena.in_shell_wind(sd, ship.global_position - sd.offset):
+		m *= Phenomena.SHELL_PACE
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
 	if free:
 		pass   # no cloud, belt or disc holds it
