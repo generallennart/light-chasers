@@ -135,6 +135,48 @@ func _bomber_blast() -> void:
 			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 
 
+## The clone tank on a hull is solid: a shot through its glass hits the cockpit,
+## one over it misses, nobody gets stuck in it, and it never sticks out so far
+## that shots are not even looked at.
+func _tank_hits() -> void:
+	var tanks := 0
+	var out := []
+	for n: String in DesignLib.names():
+		var s := _spawn(0, n, Vector3(0, 3000, 0))
+		await _frames(1)
+		var t: Array = s._tank_body()
+		if t.is_empty():
+			if Respawn.clone_cockpit(s):
+				out.append(n + ": no tank")
+		else:
+			tanks += 1
+			var mid: Vector3 = (t[1] + t[2]) * 0.5
+			var away: Vector3 = (mid - s.cell_pos(t[0])) * Vector3(1, 0, 1)
+			away = away.normalized() if away.length() > t[3] + s.CELL else Vector3.RIGHT
+			var free := func(at: Vector3) -> bool: return s.cell_owner.get(Vector3i((at / s.CELL).round()), -1) < 0
+			var from: Vector3 = s.global_transform * (mid + away * (t[3] + 0.6))
+			var to: Vector3 = s.global_transform * mid
+			if not free.call(mid):
+				out.append(n + ": the tank stands inside a room")
+			elif free.call(mid + away * (t[3] + 0.6)):
+				if s.raycast_module(from, to) != t[0]:
+					out.append(n + ": a shot flies through the glass")
+				var at = s.hull_entry(from, to)
+				if at == null or absf((s.to_local(at) - mid).length() - t[3]) > 0.1:
+					out.append(n + ": the flash is not on the glass")
+			if s.raycast_module(to, to + s.global_basis * away * 0.1) >= 0:
+				out.append(n + ": stuck in the tank")
+			if maxf(t[1].length(), t[2].length()) + t[3] > s.shield_radius():
+				out.append("%s: sticks out %.1f of %.1f m" % [n, maxf(t[1].length(), t[2].length()) + t[3], s.radius])
+			if absf(t[2].y) > absf(t[1].y) and t[1].y > 0.0:
+				var over: Vector3 = Vector3(t[2]) + Vector3.UP * (t[3] + 0.3)
+				if free.call(over) and s.raycast_module(s.global_transform * (over + Vector3(0.5, 0, 0)), s.global_transform * (over - Vector3(0.5, 0, 0))) >= 0:
+					out.append(n + ": a shot over it hits")
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+	_check(tanks >= 5 and out.is_empty(), "the clone tank of %d ships is solid, a hit on it is a hit on the cockpit (%s)" % [tanks, ", ".join(out)])
+
+
 ## Hull = what is left of the ship as it was built (vision 24 Dec).
 func _hull_number() -> void:
 	var s: Node = (await _pair("Ranger", "Vanguard", 400.0))[0]
@@ -849,6 +891,7 @@ func _run() -> void:
 	await _ram_rules()
 	await _probe_on_armour()
 	await _hull_number()
+	await _tank_hits()
 	await _bomber_blast()
 
 	# --- Fire and breach bombs.
