@@ -417,6 +417,12 @@ func _draw_status(vs: Vector2) -> void:
 	var secs := int(rules.clock) % 60
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
 		int(galaxy.survey_data.get(team, 0))]
+	# Beside an open map the column is a few letters wide (one word a line,
+	# 24 Dec): it goes under the globe, as wide as the map leaves.
+	var globe: Control = arena.controller._globe if arena.controller else null
+	if map_mode != 0 and Clarity.under_globe_x < map_left_edge(vs) and _under_globe_room() < 220.0 and globe != null and globe.is_visible_in_tree():
+		Clarity.under_globe_x = 20.0
+		Clarity.under_globe = maxf(Clarity.under_globe, globe.get_global_rect().end.y + 26.0)
 	var y0: float = Clarity.under_globe
 	var y := y0
 	if Clarity.informed:
@@ -1277,18 +1283,32 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 			continue
 		var p: Vector2 = to_map.call((c.pos - galaxy.system(sys_id).offset))
 		var word: String = "YOUR CORE" if int(t) == team else "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4]
+		# Sign and words take the first free place: a stolen Core lies at an
+		# Outpost, or two Cores side by side (guard, 24 Dec).
+		var ww := TeamSign.ROOM + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
+		var spot := Vector2(12, -4)   # its top left corner from p
+		if c.state != "home":
+			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64)]:
+				if not (_ml_used + _ship_icons).any(func(u: Rect2) -> bool: return u.intersects(Rect2(p + q, Vector2(ww, TeamSign.SIDE)))):
+					spot = q
+					break
+			if absf(spot.y + 4.0) > 1.0:   # not beside it: a line says whose words they are
+				draw_line(p, p + spot + Vector2(0.0 if spot.x > 0.0 else ww, TeamSign.SIDE * 0.5), Clarity.glow(int(t)), 1.0)
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
 		# At home it sits on the Outpost, whose name is drawn just above:
 		# both pushed right of the parked ships, on backings (audit 2).
-		var x := TeamSign.ROOM + (23.0 if c.state == "home" else 14.0)
 		if c.state != "home":   # at home the Outpost's sign stands for both
-			TeamSign.draw(self, p + Vector2(12 + TeamSign.SIDE * 0.5, 9), TeamSign.LEAST, int(t))
-			_ml_used.append(Rect2(p + Vector2(12, -4), Vector2.ONE * TeamSign.SIDE))
-		if c.state == "home":
-			var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			draw_rect(Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+			var box := Rect2(p + spot, Vector2(ww, TeamSign.SIDE))
+			draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+			TeamSign.draw(self, box.position + Vector2.ONE * TeamSign.SIDE * 0.5, TeamSign.LEAST, int(t))
+			draw_string(_font, box.position + Vector2(TeamSign.ROOM, 18), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+			_ml_used.append(box)
+			continue
+		var x := TeamSign.ROOM + 23.0
+		var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_rect(Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
 		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
-		_ml_used.append(Rect2(p.x + x - 2.0, p.y + 2.0, _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+		_ml_used.append(Rect2(p.x + x - 2.0, p.y + 2.0, cw + 4.0, 15.0))
 
 
 func _height_tick(p: Vector2, y: float, col: Color) -> void:
@@ -1830,6 +1850,18 @@ static func map_fit(font: Font, vs: Vector2) -> Vector2:
 	return Vector2(side, foot)
 
 
+## The words in lines no wider than `w`.
+static func wrap_words(font: Font, text: String, size: int, w: float) -> Array[String]:
+	var out: Array[String] = [""]
+	for word in text.split(" ", false):
+		var trial := (out[-1] + " " + word).strip_edges()
+		if out[-1] != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > w:
+			out.append(word)
+		else:
+			out[-1] = trial
+	return out
+
+
 ## Centred words slid sideways so they end inside the map.
 static func inside_x(x: float, w: float, ends: Vector2) -> float:
 	return clampf(x, ends.x + w * 0.5, maxf(ends.x + w * 0.5, ends.y - w * 0.5))
@@ -1853,12 +1885,12 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		span = maxf(span, absf(s.ly.x))
 		span = maxf(span, absf(s.ly.y))
 	var scale := size * 0.40 / span
-	# Every system's words (name, type, tl;dr, SOMETHING UNUSUAL: ~95 px
+	# Every system's words (name, type, tl;dr, SOMETHING UNUSUAL: ~110 px
 	# under its disc) end above the footer, and its marks (homes, YOU) stay
 	# under the title (vision 19 Dec: Vetiril's tl;dr ran into the footer).
 	for s0 in galaxy.data.systems:
 		if s0.ly.y < 0.0:
-			scale = minf(scale, (size * 0.5 - 98.0) / -float(s0.ly.y))
+			scale = minf(scale, (size * 0.5 - 112.0) / -float(s0.ly.y))
 		elif s0.ly.y > 0.0:
 			scale = minf(scale, (size * 0.5 - 50.0) / float(s0.ly.y))
 	var pos := func(s: Dictionary) -> Vector2:
@@ -1884,13 +1916,18 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			_you_mark(p, 26.0)
 		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
+		var low := 77.0
 		_text_map(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
-			_text_map(p + Vector2(0, 77), str(galaxy.notes(s.id, team).get("tldr", "")), 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
+			low = 77.0
+			# Wrapped: two systems side by side wrote into each other.
+			for l in wrap_words(_font, str(galaxy.notes(s.id, team).get("tldr", "")), 12, 150.0):
+				_text_map(p + Vector2(0, low), l, 12, _level_col(int(galaxy.info(s.id).get("level", 0))))
+				low += 14.0
 		# The standout is hinted, never named, until someone of yours goes
 		# there (the scouting line names it).
 		if s.has("cool") and not galaxy.visited(team, s.id):
-			_text_map(p + Vector2(0, 91 if tk else 77), "SOMETHING UNUSUAL", 12, Clarity.ACT)
+			_text_map(p + Vector2(0, low), "SOMETHING UNUSUAL", 12, Clarity.ACT)
 		if rules.get("survey"):
 			for r in rules.survey.seen_by(team):
 				if r.areas.any(func(a): return int(a.sys) == int(s.id)):

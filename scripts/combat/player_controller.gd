@@ -1238,7 +1238,6 @@ func _process(delta: float) -> void:
 	nblocks.append_array(Clarity.hud_blocks)
 	nblocks.append_array(Clarity.card_windows)
 	nblocks.append_array(Clarity.extra_blocks())
-	var need := minf(560.0, nvs.x - 40.0)
 	var lo := 16.0
 	var hi := nvs.x - 16.0
 	# The gun seat's target window too (QA r11: a long notice ran out over
@@ -1253,35 +1252,34 @@ func _process(delta: float) -> void:
 	# always: the gun's T row right below one line pushed the notice down onto
 	# the crosshair (guard, 24 Dec).
 	var nfont := _notice.get_theme_font("font")
+	var line_h := nfont.get_height(nfs)
 	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
-	for attempt in 2:
-		var free := Vector2(16.0, nvs.x - 16.0)   # between the panels at the sides
-		for b: Rect2 in nblocks:
-			if b.position.y < _notice.offset_top + 3.0 * nfs and b.end.y > _notice.offset_top and b.size.x < nvs.x * 0.6:
-				if b.end.x < nvs.x * 0.5:
-					free.x = maxf(free.x, b.end.x + 10.0)
-				elif b.position.x > nvs.x * 0.5:
-					free.y = minf(free.y, b.position.x - 10.0)
-		var tall := 12.0 + nfont.get_height(nfs) * (1.0 if words_w <= free.y - free.x else 3.0)
-		var band := Rect2(0.0, _notice.offset_top, nvs.x, tall)
-		lo = 16.0
-		hi = nvs.x - 16.0
-		var low_edge := 0.0
-		for b: Rect2 in nblocks:
-			if b == _notice_block or b in Clarity.side_notices:
-				continue   # its own plate: it pushed itself from side to side; the small ones queue under it
-			if b.intersects(band) and b.size.x < nvs.x * 0.6:
-				low_edge = maxf(low_edge, b.end.y)
-				if b.get_center().x < nvs.x * 0.5:
-					lo = maxf(lo, b.end.x + 10.0)
-				else:
-					hi = minf(hi, b.position.x - 10.0)
-		if hi - lo >= need or attempt == 1 or low_edge > nvs.y * 0.45:
-			break
-		_notice.offset_top = low_edge + 10.0
+	# Never wider than its words: a short one lay on the target window.
+	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
+	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
+	# First where it always is, then right under what stands there, never as low
+	# as the middle of the view.
+	var tops: Array[float] = [_notice.offset_top]
+	for b: Rect2 in nblocks:
+		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
+			tops.append(b.end.y + 10.0)
+	tops.sort()
+	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
+	var best := -1
+	for k in tops.size():
+		if best < 0 and spans[k].y - spans[k].x >= need:
+			best = k
+	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
+		for k in tops.size():
+			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
+				best = k
 	var plate := false
-	if hi - lo < need:
-		var mid := clampf((lo + hi) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
+	if best >= 0:
+		_notice.offset_top = tops[best]
+		lo = spans[best].x
+		hi = spans[best].y
+	else:
+		var mid := clampf((spans[0].x + spans[0].y) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
 		lo = mid - need * 0.5
 		hi = mid + need * 0.5
 		nfs = 17
@@ -3125,6 +3123,24 @@ static func info_x(x: float, y: float, plan: Rect2) -> float:
 	return maxf(x, plan.end.x + 14.0) if plan.grow(4.0).intersects(Rect2(x, y - 16.0, 380.0, 66.0)) else x
 
 
+## [left, right] free for a notice at `top` between the blocks beside it: as high
+## as one line where the words fit on one, else as three.
+static func notice_span(top: float, line_h: float, words_w: float, view_w: float, blocks: Array[Rect2]) -> Vector2:
+	var span := Vector2(16.0, view_w - 16.0)
+	for lines: float in [1.0, 3.0]:
+		span = Vector2(16.0, view_w - 16.0)
+		var band := Rect2(0.0, top, view_w, 12.0 + line_h * lines)
+		for b in blocks:
+			if b.intersects(band):
+				if b.get_center().x < view_w * 0.5:
+					span.x = maxf(span.x, b.end.x + 10.0)
+				else:
+					span.y = minf(span.y, b.position.x - 10.0)
+		if span.y - span.x >= words_w:
+			break
+	return span
+
+
 ## The notice's top, moved below `block` when it would touch it.
 static func notice_below(top: float, x: float, w: float, h: float, block: Rect2) -> float:
 	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
@@ -3209,6 +3225,8 @@ func _place_incoming() -> void:
 
 func _put_incoming() -> void:
 	_incoming_rect = Rect2()
+	if _incoming_back:
+		_incoming_back.visible = false   # no words, no plate
 	if _incoming == null or _incoming.text == "":
 		return
 	var f: Font = _incoming.get_theme_font("font")

@@ -21,6 +21,8 @@ static func run(guard: Node, me: Node, places: Array) -> String:
 			small.notice("FOUND in Kaniqu: a wreck worth 300 Scrip, it is on your map")
 		await guard._wait(0.5)
 		await guard._snap("notices_" + place)
+		if arena.controller._incoming.text == "" and arena.controller._incoming_back.is_visible_in_tree():
+			bad = "%s: nothing comes, and INCOMING's empty plate stands there" % place
 		var all: Array = [Clarity.notice_now()] + (Clarity.side_notices if small else [])
 		if all.size() != (3 if small else 1) or all.any(func(r): return r.size.x <= 0.0):
 			bad = "%s: notices told, %s on the screen" % [place, all]

@@ -807,8 +807,18 @@ func _draw() -> void:
 				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
 				pilot_ring = ring if i == 0 else pilot_ring
 				# Dark first: on a white star the pale ring was gone (vision).
+				# In a window only what lies on its picture: it crossed the title.
+				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35), _rects[i].size - Vector2(6, 38))
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
-					draw_arc(np, ring, 0, TAU, 48, w[0], w[1])
+					if pic.encloses(Rect2(np, Vector2.ZERO).grow(ring + 8.0)):
+						draw_arc(np, ring, 0, TAU, 48, w[0], w[1])
+					else:
+						for k in 48:
+							var a0: Vector2 = np + Vector2.from_angle(TAU * k / 48.0) * ring
+							var a1: Vector2 = np + Vector2.from_angle(TAU * (k + 1) / 48.0) * ring
+							if pic.has_point(a0) and pic.has_point(a1):
+								draw_line(a0, a1, w[0], w[1])
+						continue
 					for sx: float in [-1.0, 1.0]:
 						draw_line(np + Vector2((ring + 6.0 + w[2]) * sx, 0), np + Vector2((ring - 4.0 - w[2]) * sx, 0), w[0], w[1])
 	# Aim point, in the view you point in and in the big view.
@@ -1219,7 +1229,7 @@ func plate_free(r: Rect2) -> bool:
 	if not Rect2(Vector2.ZERO, get_viewport_rect().size).grow(-4.0).encloses(r):
 		return false
 	var g := r.grow(4.0)
-	if Clarity.under_hud(g):
+	if Clarity.under_hud(g) or preload("res://scripts/combat/markers.gd").on_incoming(r):   # INCOMING lay on a close target's name (QA r32)
 		return false
 	for c: Rect2 in Clarity.card_windows:
 		if c.intersects(g):
@@ -1408,6 +1418,12 @@ func _simple_marks(font: Font) -> void:
 						tries.append([sp0, wd, ww])
 					tries.append([p + Vector2(r + 12.0, 7.0), wd, ww])
 					tries.append([p + Vector2(-r - 12.0 - ww, 7.0), wd, ww])
+					# Ending before the target window, or a line farther off.
+					if _holders[1].visible:
+						for y: float in [below.y, above.y, below.y + 28.0, above.y - 28.0]:
+							tries.append([Vector2(minf(p.x - r, _rects[1].position.x - 14.0 - ww), y), wd, ww])
+					tries.append([below + Vector2(0, 28), wd, ww])
+					tries.append([above - Vector2(0, 28), wd, ww])
 				for tr in tries:
 					var sp: Vector2 = tr[0]
 					tt = tr[1]

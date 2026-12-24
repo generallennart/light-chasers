@@ -12,6 +12,7 @@ var hud: Control   # the galaxy HUD
 var _me: Node
 var _foe: Node
 var _size: Vector2i
+var _foe_at := Vector3(60, 0, 260)   # right, up, ahead of me
 var _aboard := false
 var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
@@ -27,7 +28,7 @@ func _ready() -> void:
 func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_foe) or not is_instance_valid(_me):
 		return
-	_foe.global_position = _me.global_position - _me.global_basis.z * 260.0 + _me.global_basis.x * 60.0
+	_foe.global_position = _me.global_transform * Vector3(_foe_at.x, _foe_at.y, -_foe_at.z)
 	_foe.velocity = _me.velocity
 	if _aboard and arena.crew.has(RAIDER):
 		arena.avatar_pos[RAIDER] = [_me.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm")) + Vector3(1.2, 0, 0.6), 0.0]
@@ -98,6 +99,21 @@ func _places(mine: int) -> String:
 	bad = _seen("target window", [foe])
 	if bad != "":
 		return bad
+	# INCOMING never lies on a close target's name (QA r32).
+	ctl._shot_incoming = true
+	for at: Vector2 in [Vector2(0, 14), Vector2(-14, 14), Vector2(-25, 20), Vector2(12, 24)]:
+		_foe_at = Vector3(at.x, at.y, 90.0)
+		await _wait(0.6)
+		if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.target_label_rect.intersects(Clarity.incoming_now):
+			await _snap("incoming_target")
+			bad = "INCOMING %s lies on the target's name %s" % [Clarity.incoming_now, Clarity.target_label_rect]
+		if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.card_windows.any(func(c): return c.intersects(Clarity.target_label_rect)):
+			bad = "the target's name %s runs onto its window %s" % [Clarity.target_label_rect, Clarity.card_windows]
+	await _snap("incoming_target")
+	ctl._shot_incoming = false
+	_foe_at = Vector3(60, 0, 260)
+	if bad != "":
+		return bad
 	# Core news: both Cores out.
 	var had: Dictionary = arena.match_rules.cores.duplicate(true)
 	for t: int in had:
@@ -108,6 +124,12 @@ func _places(mine: int) -> String:
 	await _wait(0.4)
 	await _snap("core_news")
 	bad = _seen("Core news", [mine, foe])
+	ctl._show_notice("REVEALED: RED ships are revealed for 10 s")
+	await _wait(0.4)
+	await _snap("core_notice")
+	for b: Rect2 in Clarity.card_windows + [Clarity.core_line_rect]:
+		if b.intersects(Clarity.notice_now()):
+			bad = "a notice %s lies on %s" % [Clarity.notice_now(), b]
 	for m in [1, 2]:
 		if bad == "":
 			hud.map_mode = m
