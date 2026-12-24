@@ -30,11 +30,12 @@ const KINDS := {
 	"antimatter":       {"name": "Antimatter",       "per_square": 2, "per_hand": 1, "shape": "cross",    "color": Color("f0f0f0"), "value": 60.0, "rare": true},
 	# Needs a raised shield while it is aboard, or it eats the hold (galaxy).
 	"strange_matter":   {"name": "Strange matter",   "per_square": 2, "per_hand": 1, "shape": "triangle", "color": Color("b07cff"), "value": 80.0, "rare": true},
-	# Made in the fabricator room (fabricator.gd). Value = what went in.
+	# Made in the fabricator room (fabricator.gd). Value = what went in. A
+	# warhead's sign: a disc with the sign of the matter inside cut out of it.
 	"dense_shell":      {"name": "dense shells",     "per_square": 6, "per_hand": 6, "shape": "bullet",   "color": Color("8a8f98"), "value": 3.7},
-	"strange_warhead":  {"name": "Strange warhead",  "per_square": 1, "per_hand": 1, "shape": "rocket",   "color": Color("b07cff"), "value": 270.0},
+	"strange_warhead":  {"name": "Strange warhead",  "per_square": 1, "per_hand": 1, "shape": "warhead",  "color": Color("b07cff"), "in": "triangle", "value": 270.0},
 	"strange_seed":     {"name": "Strange seed",     "per_square": 1, "per_hand": 1, "shape": "ring",     "color": Color("b07cff"), "value": 580.0},
-	"antimatter_warhead": {"name": "Antimatter warhead", "per_square": 1, "per_hand": 1, "shape": "rocket",  "color": Color("f0f0f0"), "value": 160.0},
+	"antimatter_warhead": {"name": "Antimatter warhead", "per_square": 1, "per_hand": 1, "shape": "warhead",  "color": Color("f0f0f0"), "in": "cross", "value": 160.0},
 	"plate":            {"name": "Neutronium plate", "per_square": 2, "per_hand": 1, "shape": "hexagon",  "color": Color("5f6b78"), "value": 60.0},
 	# A field post, folded (field_post.gd): fills a whole storage room.
 	"post_kit":         {"name": "Field post kit",   "per_square": 1, "per_hand": 0, "shape": "square",   "color": Color("d8d4c8"), "value": 960.0},
