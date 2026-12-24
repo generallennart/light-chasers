@@ -232,6 +232,10 @@ func _saw_rules() -> void:
 ## least, R for 1 s cuts it, a hull in between holds them, inside a ship nothing.
 ## Cloak (vision 24 Dec): who sees it, what ends it, and no shot out of nowhere.
 func _cloak_rules() -> void:
+	var due := []   # the lamps on its blades: ready, half faded, hidden, rest just begun, half, nearly over
+	for st in [[0, 0.0], [1, 1.5], [2, 9.0], [3, 60.0], [3, 30.0], [3, 0.5]]:
+		due.append(CloakArt.lamps_due({"cloak": st[0], "cloak_t": st[1]}))
+	_check(due == [5, 3, 0, 0, 2, 4], "the cloak generator's lamps tell ready, fading, hidden and how far it has rested %s" % [due])
 	var pr: Array = await _pair("Vanguard@control>cloak", "Vanguard", 900.0)
 	var a: Node = pr[0]
 	var b: Node = pr[1]

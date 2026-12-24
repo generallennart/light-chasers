@@ -186,6 +186,32 @@ def glyph(name, ringed=True):
         circ(d, .5, .5, .045)
         for x, y in ((0, -1), (0, 1), (-1, 0), (1, 0)):
             line(d, [(.5 + x * .13, .5 + y * .13), (.5 + x * .29, .5 + y * .29)], .055)
+    elif name == "cloak":         # a ship from above: whole astern, stripes towards the bow
+        poly(d, [(.5, .1), (.59, .27), (.63, .5), (.86, .69), (.86, .84), (.67, .78), (.61, .89), (.39, .89), (.33, .78), (.14, .84), (.14, .69), (.37, .5), (.41, .27)])
+        for y, h in ((.49, .065), (.345, .075), (.2, .075)):
+            rect(d, 0, y, 1, y + h, fill=(0, 0, 0, 0))
+    elif name == "mines":         # a horned ball
+        for a in range(0, 360, 45):
+            r = math.radians(a)
+            line(d, [(.5 + .2 * math.cos(r), .5 + .2 * math.sin(r)), (.5 + .33 * math.cos(r), .5 + .33 * math.sin(r))], .06)
+            circ(d, .5 + .335 * math.cos(r), .5 + .335 * math.sin(r), .042)
+        circ(d, .5, .5, .235)
+        circ(d, .43, .43, .055, fill=(0, 0, 0, 0))
+    elif name == "saw":           # a toothed disc with its hub open
+        pts = []
+        for k in range(9):        # slanted teeth: they say which way it turns
+            for da, rr in ((0, .37), (6, .25)):
+                r = math.radians(k * 40 + da * 1.0)
+                pts.append((.5 + rr * math.cos(r), .5 + rr * math.sin(r)))
+        poly(d, pts)
+        circ(d, .5, .5, .1, fill=(0, 0, 0, 0))
+    elif name == "grinder":       # a pair of toothed rollers, their teeth meet
+        for cx, cy, off in ((.335, .335, 22.5), (.665, .665, 0)):
+            for a in range(0, 360, 45):
+                r = math.radians(a + off)
+                line(d, [(cx + .1 * math.cos(r), cy + .1 * math.sin(r)), (cx + .235 * math.cos(r), cy + .235 * math.sin(r))], .08)
+            circ(d, cx, cy, .17)
+            circ(d, cx, cy, .07, fill=(0, 0, 0, 0))
     elif name == "charge":        # battery with a bolt
         d.rounded_rectangle([.3 * S, .3 * S, .66 * S, .7 * S], radius=.03 * S, outline=W, width=int(.04 * S))
         rect(d, .66, .43, .72, .57)
@@ -344,6 +370,7 @@ OLD_ROOMS = ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket",
 NEW_R5 = ["teleporter", "emitter", "prism", "ward", "dock", "yard", "drones", "charge", "ram", "dock_spike",
           "collector", "refinery", "mining", "seeder", "tractor", "hook", "ion", "emp", "stunner", "aperture",
           "firebomb", "breachbomb", "probe", "probe2", "booster", "fabricator"]
+MELEE = ["cloak", "mines", "saw", "grinder"]
 BAYS = ["bay_mend", "bay_watch", "bay_guard", "bay_fight"]
 ALL_ROOMS = OLD_ROOMS + NEW_R5
 
@@ -355,6 +382,11 @@ if __name__ == "__main__":
             save(glyph(g), "icon_" + g)
             save(bare(g), "bare_" + g)
         sys.exit(0)
+    if "--melee" in sys.argv:   # only these four
+        for g in MELEE:
+            save(glyph(g), "icon_" + g)
+            save(bare(g), "bare_" + g)
+        sys.exit(0)
     if "--r5" in sys.argv:   # only the r5 symbols (keeps the other icons and textures untouched)
         for g in NEW_R5:
             save(glyph(g), "icon_" + g)
@@ -363,7 +395,7 @@ if __name__ == "__main__":
         print("ok r5")
         sys.exit(0)
     for g in ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear"] + NEW_R5 + BAYS + ["wrench", "flame", "crack"]:
+              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear"] + NEW_R5 + BAYS + MELEE + ["wrench", "flame", "crack"]:
         save(glyph(g), "icon_" + g)
     save(disc(), "disc")
     soft("soft_glow")

@@ -593,7 +593,7 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
-const FAR_LAMPS := ["probe", "probe2", "mines"]
+const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
 
 
 func set_cutaway(on: bool, deck := 0) -> void:

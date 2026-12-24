@@ -9,6 +9,7 @@ const POSES := {"bow": Vector3(0.12, 0.45, 0), "flank": Vector3(0.12, PI * 0.5, 
 var arena: Node
 var _dir := ""
 var _far := 250.0
+var _cloak := -1.0
 var _me: Node3D
 var _foe: Node3D
 var _pose := Vector3.ZERO
@@ -18,6 +19,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--foe-look="):
 			_dir = a.trim_prefix("--foe-look=")
+		elif a.begins_with("--foe-cloak-rest="):   # s its cloak still rests
+			_cloak = float(a.trim_prefix("--foe-cloak-rest="))
 		elif a.begins_with("--foe-far="):
 			_far = float(a.trim_prefix("--foe-far="))
 	DirAccess.make_dir_recursive_absolute(_dir)
@@ -29,6 +32,9 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if _foe == null:
 		return
+	if _cloak >= 0.0:
+		_foe.cloak = 3   # Cloak.RESTING
+		_foe.cloak_t = _cloak
 	_me.velocity = Vector3.ZERO
 	_foe.velocity = Vector3.ZERO
 	for i in _foe.online.size():   # lit as with its crew aboard: an empty ship's lamps are out

@@ -1273,15 +1273,15 @@ def p_cloak(b):
     box(bm, (1.6, 0.05, 1.76), (0, -0.165, 0), DARK)
     for i, z in enumerate((0.72, 0.36, 0.01, -0.33, -0.66)):
         k = 1.0 - i * 0.17
-        wide, tall = 1.76 * k, 0.74 * k
+        wide, tall = 1.8 * k, 0.98 * k
         lean = Matrix.Rotation(-0.3, 3, "X")
         foot = Vector((0, -0.16, z))
         for s in (-1, 0, 1):          # three panes: the outer two bent towards the bow
             turn = Matrix.Rotation(-s * 0.42, 3, "Y")
             mid = Vector((s * wide * 0.32, tall * 0.5, -abs(s) * wide * 0.055))
             box(bm, (wide * 0.35, tall, 0.045), foot + lean @ mid, BLACK, rot=lean @ turn)
-            top = Vector((s * wide * 0.32, tall + 0.012, -abs(s) * wide * 0.055))
-            box(g, (wide * 0.35, 0.03 * (1.2 - i * 0.12), 0.055), foot + lean @ top, 1.0, rot=lean @ turn)
+            top = Vector((s * wide * 0.32, tall + 0.03, -abs(s) * wide * 0.055))
+            box(g, (wide * 0.35, 0.085 - i * 0.008, 0.09), foot + lean @ top, 1.0 - 0.1 * i, rot=lean @ turn)   # the shade is the lamp's number (cloak_lamps.gdshader)
     for s in (-1, 1):                 # the rails that carry them
         box(bm, (0.1, 0.16, 1.8), (s * 0.88, -0.12, 0), METAL)
 
