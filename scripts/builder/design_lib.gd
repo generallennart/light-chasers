@@ -1233,7 +1233,7 @@ static func check(d: Dictionary) -> Dictionary:
 			add.call("no_thrust", STOP, "NO THRUSTERS", "No thrusters: it cannot move (it drifts). Add Thrusters (Power & drive) at the back, nozzles out%s." % (": the marked spots are a good place (Fix adds them)" if not spots.is_empty() else ""),
 				marked, {"part": "thruster", "at": spots[0], "also": spots.slice(1)} if not spots.is_empty() else {})
 	elif d.get("category", "") != "Base" and not cells.any(func(c): return (c.size() <= 7 or not c[7]) and (Defs.family(c[0]) == "booster" or (Defs.family(c[0]) == "thruster" and float(Defs.MODULES[c[0]].get("boost", 0.0)) > 1.0))):
-		add.call("no_boost", ADVICE, "NO BOOST", "Nothing boosts: large thrusters never do, so Shift does nothing in a fight. Thrusters, small thrusters and boosters (Power & drive) do.")
+		add.call("no_boost", ADVICE, "NO BOOST", Keybinds.fmt("Nothing boosts: large thrusters never do, so {cruise} does nothing in a fight. Thrusters, small thrusters and boosters (Power & drive) do."))
 	if n.get("thruster", 0) > 0 and d.get("category", "") != "Base":
 		# Cosmoteer: the ship moves only the ways its thrusters push.
 		var dirs := {}

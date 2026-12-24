@@ -1744,7 +1744,7 @@ func _lone_hole_warnings(ship: Node, j: Dictionary) -> void:
 	if target < 0 or not is_lone_hole(target):
 		return
 	var left: float = j.t
-	var steps := [[0.99, "This jump leads into a LONE BLACK HOLE. Nothing that goes in comes out. Press Space to cancel"],
+	var steps := [[0.99, "This jump leads into a LONE BLACK HOLE. Nothing that goes in comes out. Press {jump} to cancel"],
 		[0.5, "LONE BLACK HOLE ahead: its pull is stronger than any engine and no jump opens inside. Cancel now"],
 		[0.0, "Last warning: %d s to a jump with no way back" % 3]]
 	for k in steps.size():

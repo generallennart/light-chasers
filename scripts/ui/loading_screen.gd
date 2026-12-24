@@ -12,12 +12,12 @@ extends CanvasLayer
 
 ## Plain-words tips, one at a time under the bar (vision: what confused G most).
 const TIPS := [
-	"Hold SHIFT to cruise: fast travel inside a system.",
-	"SPACE jumps through a gate to another system.",
+	"Hold {cruise} to cruise: fast travel inside a system.",
+	"{jump} jumps through a gate to another system.",
 	"Cruise does not protect you: suns and their flares kill.",
 	"Esc opens the menu: settings, sound and keys are there.",
-	"F sits you down at a station or gets you up again.",
-	"On a spacewalk, hold R at your hull: plates mend three times as fast from outside.",
+	"{man} sits you down at a station or gets you up again.",
+	"On a spacewalk, hold {fix} at your hull: plates mend three times as fast from outside.",
 	"Lost parts can be rebuilt once the fight has been calm for a while.",
 	"Every ship you lose costs its build price, never your progress.",
 ]
@@ -31,6 +31,7 @@ static var active: LoadingScreen = null
 var _bar: ProgressBar
 var _label: Label
 var _tip: Label
+var _tip_i := 0
 var _stars: Control
 var _star_pts: Array = []   # [pos, speed, size, brightness]
 var _root: Control
@@ -115,7 +116,8 @@ func _ready() -> void:
 	_tip.add_theme_font_size_override("font_size", 18)
 	_tip.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
 	box.add_child(_tip)
-	_tip.text = TIPS[randi() % TIPS.size()]
+	_tip_i = randi() % TIPS.size()
+	_tip.text = Keybinds.fmt(TIPS[_tip_i])
 
 
 func _draw_stars() -> void:
@@ -137,7 +139,8 @@ func _process(delta: float) -> void:
 	_t += delta
 	_stars.queue_redraw()
 	if fmod(_t, TIP_SECS) < delta:
-		_tip.text = TIPS[(TIPS.find(_tip.text) + 1) % TIPS.size()]
+		_tip_i = (_tip_i + 1) % TIPS.size()
+		_tip.text = Keybinds.fmt(TIPS[_tip_i])
 	if not _shot_done and _t > 1.2:
 		_shot_done = true
 		for a in OS.get_cmdline_user_args():

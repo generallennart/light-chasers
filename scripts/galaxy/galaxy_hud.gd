@@ -529,7 +529,7 @@ func _draw_status(vs: Vector2) -> void:
 		else:
 			var nj: Array = galaxy.nearest_jump(s.global_position, galaxy.ship_system(s))
 			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
-				hint = "SPACE: jump to %s" % galaxy.system(nj[0]).name
+				hint = "%s: jump to %s" % [Keybinds.label("jump").to_upper(), galaxy.system(nj[0]).name]
 			elif nj[0] >= 0 and nj[1] < 2500.0:
 				hint = "Jump point to %s: %.1f km" % [galaxy.system(nj[0]).name, nj[1] / 1000.0]
 		if hint != "":

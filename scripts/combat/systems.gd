@@ -669,11 +669,11 @@ static func _near_tile(local: Vector3, t: Vector3i) -> bool:
 static func work_label(s: Node, local: Vector3) -> String:
 	for k in s.hacks.keys():
 		if _near_tile(local, s.hacks[k][0]):
-			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d %%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
+			return Keybinds.fmt("Hold {fix}: TEAR OFF THE HACKING PROBE on the %s %d %%") % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
-				return "Hold R: COOL THE BEAM ARRAY (heat %d %%)" % roundi(s.array_heat)
+				return Keybinds.fmt("Hold {fix}: COOL THE BEAM ARRAY (heat %d %%)") % roundi(s.array_heat)
 	return ""
 
 
@@ -701,7 +701,7 @@ static func fire_special(s: Node, i: int, dir: Vector3, arena: Node) -> bool:
 			return true
 		"array":
 			if s.array_locked:
-				_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it"))
+				_label_to_crew(arena, s, "BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it")   # each screen puts in its own key
 				return false
 			s.array_on = not s.array_on
 			s.array_mod = i
@@ -979,7 +979,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	if s.array_heat >= 100.0:
 		s.array_locked = true
 		s.array_on = false
-		_label_to_crew(arena, s, Keybinds.fmt("BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it"))
+		_label_to_crew(arena, s, "BEAM ARRAY OVERHEATED: hold {fix} at the array to cool it")   # each screen puts in its own key
 	var end: Vector3 = muzzle + dir * w.range
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	for rki in arena.rocks.size():
@@ -1383,17 +1383,18 @@ static func no_boost_why(s: Node) -> String:
 
 ## The always-on Shift line for the helm (clarity/controls draw it).
 static func shift_line(s: Node, arena: Node) -> String:
+	var k := Keybinds.label("cruise").to_upper()
 	if not in_fight(s, arena):
-		return "SHIFT hold: cruise"
+		return k + " hold: cruise"
 	if s.cruise:
-		return "SHIFT: cruising - let go to stop; then SHIFT is BOOST (enemy near)"
+		return "%s: cruising - let go to stop; then it is BOOST (enemy near)" % k
 	if not s.can_boost():
-		return "SHIFT: no boost, " + no_boost_why(s)
+		return k + ": no boost, " + no_boost_why(s)
 	var why := boost_blocked(s, arena)
 	if why != "":
-		return "SHIFT: no boost, " + why
+		return k + ": no boost, " + why
 	var held := held_by(s, arena)
-	return "SHIFT hold: BOOST (no cruise in a fight)" + ("  - strains against " + held.trim_prefix("a ").trim_suffix(" holds the ship") if held != "" else "")
+	return k + " hold: BOOST (no cruise in a fight)" + ("  - strains against " + held.trim_prefix("a ").trim_suffix(" holds the ship") if held != "" else "")
 
 
 ## Forward push of a boosting ship (0 when it isn't boosting).

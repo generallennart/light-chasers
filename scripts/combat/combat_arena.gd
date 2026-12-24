@@ -1380,7 +1380,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("the gunner's key row moves with the sight")
 	# Stunned on foot: no key is offered, one line says why.
 	var Walk = preload("res://scripts/clarity/walk_hud.gd")
-	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]
+	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]   # keys: fixed
 	if Walk.acts_now(rows, 0.0) != rows or Walk.acts_now(rows, 2.4) != [["", "STUNNED 3 s: you can't move or act"]]:
 		fails.append("stunned on foot still offers keys: %s" % str(Walk.acts_now(rows, 2.4)))
 	# The AIR bar on foot is the air of the room you stand in.
@@ -1484,8 +1484,8 @@ func _guard_hud_audit(fails: Array) -> void:
 	# 5: a fire starting never moves another prompt, with and without a fix row.
 	var fly := ["F", "fly the ship (BRIDGE)"]
 	var door := ["E", "open this door"]
-	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
-	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]
+	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]   # keys: fixed
+	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]   # keys: fixed
 	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
 		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
 		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
@@ -4313,7 +4313,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 @rpc("authority", "reliable")
 func _tile_notice(who: String, label: String) -> void:
 	if controller:
-		controller.on_ping(who, label)
+		controller.on_ping(who, Keybinds.fmt(label))   # your key, not the host's
 
 
 ## A ping marks a spot, a ship or one module for the whole team for 8 s.

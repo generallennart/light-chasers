@@ -94,6 +94,9 @@ const SPARE := [KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
 ## yet (vision, 24 Dec): the row comes when its part does.
 const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak"}
 
+const MOVED := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0,
+	KEY_COMMA, KEY_PERIOD, KEY_SLASH, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_MINUS]
+
 static var _map: Dictionary = {}
 static var _loaded := false
 
@@ -121,6 +124,10 @@ static func _ensure() -> void:
 				if not _clashes(a[0], k):
 					_map[a[0]] = k
 					break
+	# Dev: every key moved, none of them where it was. No line may name an old one.
+	if "--moved-keys" in OS.get_cmdline_user_args():
+		for i in ACTIONS.size():
+			_map[ACTIONS[i][0]] = MOVED[i]
 	# The emergency jump moved from J to holding the jump key (one key for
 	# every jump); an old saved "emergency_jump" entry is simply ignored.
 
