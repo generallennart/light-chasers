@@ -6642,9 +6642,7 @@ func scene_alone() -> void:
 			if me().get("eva", false):   # thrown out through a hole: back in by the nearest way
 				var e0 := now_s()
 				qa("al_thrown_out", {"at": snappedf(now_s() - t0, 0.1)})
-				while me().get("eva", false) and me().get("dead", 0.0) <= 0.0 and now_s() - e0 < 30.0:
-					await tap(Keybinds.key("use"))
-					await wait(0.8)
+				await _eva_home(60.0)
 				spent["outside"] = float(spent.get("outside", 0.0)) + now_s() - e0
 				continue
 			if walk_ship() == null:
@@ -6664,11 +6662,11 @@ func scene_alone() -> void:
 		var gap: float = s.global_position.distance_to(foe.global_position)
 		var jobs := _jobs(s)
 		waiting["none" if jobs.is_empty() else ("one" if jobs.size() == 1 else "two_or_more")] += dt
-		if float(me().get("hp", 100.0)) < 65.0 and _seat_air() < 40:   # the plate says: stand up, you die here
+		if float(me().get("hp", 100.0)) < 65.0 and (_seat_air() < 40 or s.fires.has(Interior.seat_tile(s, "helm"))):   # the plate says: stand up, you die here
 			for k in [KEY_W, KEY_S, KEY_A, KEY_D]:
 				key(k, false)
 			var o0 := now_s()
-			qa("al_no_air", {"at": snappedf(now_s() - t0, 0.1), "hp": roundi(float(me().get("hp", 0.0))), "breaches": s.breaches.size()})
+			qa("al_no_air", {"air": _seat_air(), "fire": s.fires.has(Interior.seat_tile(s, "helm")), "at": snappedf(now_s() - t0, 0.1), "hp": roundi(float(me().get("hp", 0.0))), "breaches": s.breaches.size()})
 			await tap(Keybinds.key("man"))
 			await wait(0.8)
 			if walk_ship() != null:
@@ -6738,6 +6736,14 @@ func scene_alone() -> void:
 				await click(MOUSE_BUTTON_RIGHT)
 			continue
 		var reach: float = s.weapon_reach()
+		if "--qa-still" in OS.get_cmdline_user_args() and gap < reach:   # the same pilot, but never steers in reach
+			for k in [KEY_W, KEY_S, KEY_A, KEY_D]:
+				key(k, false)
+			if s.seat_full_charge("helm") >= 1.0 and nose_error() < 12.0 and gap < reach * 0.75 and Engine.get_physics_frames() % 20 == 0:
+				clicks += 1
+				await click(MOUSE_BUTTON_LEFT)
+			spent["seat, still"] = float(spent.get("seat, still", 0.0)) + dt
+			continue
 		key(KEY_W, gap > reach * 0.5)
 		key(KEY_S, gap < reach * 0.25)
 		var left := int((now_s() - t0) / 9.0) % 2 == 1   # round it, the other way after a while
@@ -6756,7 +6762,7 @@ func scene_alone() -> void:
 		waiting[k] = roundi(waiting[k])
 	var won: bool = not is_instance_valid(foe) or not foe.alive
 	qa("alone_end", {"ship": named, "secs": roundi(now_s() - t0), "won": won, "ship_up": is_instance_valid(mine) and mine.alive, "alive": me().get("dead", 0.0) <= 0.0, "me": snappedf(mine.health_fraction(), 0.01) if is_instance_valid(mine) and mine.alive else 0.0, "last_harm": str(mine.get_meta("last_harm", "")) if is_instance_valid(mine) else "",
-		"foe": snappedf(foe.health_fraction(), 0.01) if not won else 0.0, "clicks": clicks, "ups": ups.size(), "spent": spent, "jobs_waiting_while_seated": waiting})
+		"foe": snappedf(foe.health_fraction(), 0.01) if not won else 0.0, "clicks": clicks, "ups": ups.size(), "spent": spent, "jobs_waiting_while_seated": waiting, "my_id": mine.ship_id if is_instance_valid(mine) else -1, "fired": arena.qa_fired, "dealt": arena.qa_dealt})
 	if shots != "":
 		await shot("alone_end")
 
@@ -6869,8 +6875,7 @@ func scene_mate() -> void:
 	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and is_instance_valid(foe) and foe.alive and (alive_on_ship() or bool(me().get("eva", false))):
 		var a0 := now_s()
 		if me().get("eva", false):
-			await tap(Keybinds.key("use"))
-			await wait(0.8)
+			await _eva_home(60.0)
 			continue
 		if me().get("seat", "") == "gun1":
 			var r := await _gun_alone(foe)
@@ -6897,3 +6902,95 @@ func scene_mate() -> void:
 		else:
 			await wait(0.2)
 	qa("al_mate_end", {"secs": roundi(now_s() - t0), "volleys": volleys, "spent": spent, "up": alive_on_ship()})
+
+
+## Sits still for 60 s in a fight, then stands still beside the helm for
+## --qa-stand=N s: what does the ship do by itself, and when does it stop?
+func scene_idle() -> void:
+	var s = ship()
+	var foe = _foe_ship()
+	if "--qa-dark" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
+	if not ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	var sit := float(_qa_opt("sit", "60"))
+	var stand := float(_qa_opt("stand", "90"))
+	var t0 := now_s()
+	var last := ""
+	var next := 0.0
+	var up := false
+	while now_s() - t0 < sit + stand and is_instance_valid(s) and s.alive and float(me().get("dead", 0.0)) <= 0.0:
+		await get_tree().physics_frame
+		await tick("idle")
+		if "--qa-tough" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 30 == 0:
+			for i in s.types.size():
+				if s.hp[i] > 0.0:
+					s.hp[i] = s.max_hp[i]
+		if not up and now_s() - t0 >= sit:
+			up = true
+			await tap(Keybinds.key("man"))
+			await wait(0.5)
+			await shot("stood")
+		var off := range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and not s.is_online(i)).map(func(i): return s.types[i])
+		var now := JSON.stringify({"off": off, "crew": arena.crew.size(), "seat": me().get("seat", "")})
+		if now != last or now_s() - t0 >= next:
+			if now != last and next > 0.0:
+				await shot("change")
+			last = now
+			next = now_s() - t0 + 10.0
+			var stores := {}
+			for i in s.types.size():
+				if s.store_max[i] > 0.0:
+					stores["%d %s" % [i, s.types[i]]] = snappedf(s.store[i] / s.store_max[i], 0.01)
+			var fired := {}
+			for k in arena.qa_fired:
+				if str(k).begins_with("%d " % s.ship_id):
+					fired[k] = arena.qa_fired[k]
+			qa("idle", {"at": snappedf(now_s() - t0, 0.1), "state": last, "fired": fired, "stores": stores, "speed": snappedf(s.velocity.length(), 0.1), "gap": roundi(s.global_position.distance_to(foe.global_position)) if is_instance_valid(foe) else -1, "me": snappedf(s.health_fraction(), 0.01), "bar": _all_plates()})
+	qa("idle_end", {"at": snappedf(now_s() - t0, 0.1), "ship_up": is_instance_valid(s) and s.alive, "me_up": float(me().get("dead", 0.0)) <= 0.0})
+
+
+## Every line of text on the screen that names the autopilot, a seat or a bot.
+func _all_plates() -> Array:
+	var out := []
+	for l in get_tree().root.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and str(l.text).strip_edges() != "":
+			for w in ["AUTOPILOT", "OFF", "BOT", "NO ONE", "EMPTY", "nobody", "back to the helm"]:
+				if w in str(l.text) and not out.has(l.text):
+					out.append(l.text)
+	return out.slice(0, 12)
+
+
+## Floating outside: flies to the nearest way in with the suit's keys (W A S D,
+## up, down), brakes in time, presses USE at the hatch or hole.
+func _eva_home(limit: float) -> void:
+	var t0 := now_s()
+	var keys := [KEY_W, KEY_S, KEY_A, KEY_D, Keybinds.key("ladder_up"), Keybinds.key("ladder_down")]
+	var last := INF
+	while me().get("eva", false) and me().get("dead", 0.0) <= 0.0 and now_s() - t0 < limit:
+		await get_tree().physics_frame
+		var p = ctl()._eva_pos()
+		if p == null:
+			continue
+		var ways: Array = Eva.entries(arena, me().get("team", -1), p, 400.0, arena.my_outside_system())
+		if ways.is_empty():
+			continue
+		var to: Vector3 = ways[0].pos - p
+		last = to.length()
+		if last < Eva.ENTER_DIST * 0.9:
+			for k in keys:
+				key(k, false)
+			await tap(Keybinds.key("use"))
+			await wait(0.4)
+			continue
+		var ev: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {})
+		var rel: Vector3 = (ev.get("vel", ways[0].ship.velocity) as Vector3) - ways[0].ship.velocity
+		var push: Vector3 = to.normalized() * minf(sqrt(2.0 * Eva.ACCEL * 0.7 * last), 12.0) - rel
+		var fs: Node = Eva.frame_ship(arena, p, arena.my_outside_system())
+		var frame: Basis = fs.global_basis.orthonormalized() if fs != null else Basis.IDENTITY
+		var l: Vector3 = (frame * Basis.from_euler(Vector3(ctl()._look_pitch, ctl()._walk_yaw, 0.0))).inverse() * push
+		for x in [[KEY_W, -l.z], [KEY_S, l.z], [KEY_D, l.x], [KEY_A, -l.x], [Keybinds.key("ladder_up"), l.y], [Keybinds.key("ladder_down"), -l.y]]:
+			key(x[0], x[1] > 0.5)
+	for k in keys:
+		key(k, false)
+	qa("al_eva_home", {"secs": snappedf(now_s() - t0, 0.1), "in": not me().get("eva", false), "alive": me().get("dead", 0.0) <= 0.0, "last_m": snappedf(last, 0.1)})

@@ -66,6 +66,8 @@ var docks: Array = []
 var docks_view: Array = []
 var sim_rock_hits := 0
 var sim_fired := {}
+var qa_fired := {}   # QA: "ship seat weapon" -> shots, damage done
+var qa_dealt := {}
 var sim_landed := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
@@ -5057,6 +5059,8 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 		vel = vel.normalized() * Clarity.speed(w) * float(w.launch)
 		var ramp: float = Clarity.speed(w) * (1.0 - float(w.launch)) / maxf(1.0, float(w.get("accel", 1.0)))
 		life += float(w.get("ignite", 0.0)) * (1.0 - float(w.launch)) + ramp * 0.5
+	var who := "%d %s %s" % [ship.ship_id, seat, weapon]
+	qa_fired[who] = int(qa_fired.get(who, 0)) + 1
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
@@ -5913,6 +5917,10 @@ func relation(owner: int, team: int, seat: String) -> int:
 ## of who fired it, with a floating number naming what it did.
 @rpc("authority", "call_local", "unreliable")
 func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
+	var who := "%d %s %s" % [owner, seat, weapon]
+	if target_ship != owner and dmg > 0.0:
+		var had: Array = qa_dealt.get(who, [0, 0.0])
+		qa_dealt[who] = [had[0] + (0 if through else 1), had[1] + dmg]
 	if through and ships.has(target_ship) and module >= 0:
 		FabGear.mark_through(ships[target_ship], module)
 	if DisplayServer.get_name() == "headless":
