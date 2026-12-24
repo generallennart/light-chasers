@@ -926,7 +926,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
 	else:
 		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
-	rows_drawn.append([what, bg])
+	rows_drawn.append([what, bg, key])
 	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
 	for i in segs.size():
