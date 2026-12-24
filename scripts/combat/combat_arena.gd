@@ -459,6 +459,10 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
+		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
@@ -1042,7 +1046,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -2087,7 +2091,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].ship = ship_id
 	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
-	if ships.has(ship_id) and ships[ship_id].has_meta("dense"):
+	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
 		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
@@ -4829,9 +4833,13 @@ func _step_projectiles(delta: float) -> void:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
+				if p.weapon == Warhead.WEAPON:
+					Warhead.arrive(self, p, c)
 				break
 		if not hit:
 			hit = OutDrones.shot_meets(self, p, from, to) or Mines.shot_meets(self, p, from, to)
+			if hit and p.weapon == Warhead.WEAPON:
+				Warhead.arrive(self, p, to)
 		for sid in ships:
 			if hit:
 				break
@@ -5120,6 +5128,8 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 		aim = t.global_transform * t.cell_pos(module)   # a bomb keeps to its spot, gone or not
 	if w.has("turns"):   # where the spot will be, if the ship flies on as it does now
 		aim += t.velocity * (aim - pos).length() / maxf(1.0, vel.length())
+	if w.has("loft"):
+		aim += loft(aim - pos, float(w.loft))
 	# Keeps the missile's current speed (missile_step accelerates it).
 	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
@@ -5132,6 +5142,15 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	if axis.length_squared() < 0.000001:
 		axis = Vector3.UP
 	return cur.rotated(axis.normalized(), step) * speed
+
+
+## A missile with "loft" (m) flies in a bow over the line to its target, so the
+## fire of the ships duelling along that line does not meet it by chance.
+static func loft(to: Vector3, high: float) -> Vector3:
+	var d := to.length()
+	var up := Vector3.UP if absf(to.y) < d * 0.9 else Vector3.RIGHT
+	var line := to / maxf(d, 0.1)
+	return (up - line * up.dot(line)).normalized() * high * clampf((d - 90.0) / 200.0, 0.0, 1.0)
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.

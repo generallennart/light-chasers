@@ -118,3 +118,60 @@ static func think(ship: Node, off: Vector3) -> Dictionary:
 	var local: Vector3 = ship.global_basis.inverse() * off
 	var turn := Vector3(clampf(local.y * 2.5, -1, 1), clampf(-local.x * 2.5, -1, 1), 0.0)
 	return {"move": local, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "boost": true}
+
+
+# --- An antimatter warhead (Warhead) --------------------------------------------------
+
+const BOT := preload("res://scripts/combat/bot.gd")
+const WAR_NEAR := 550.0   # m from which a bot sees it for what it is
+
+## The warhead on its way to this ship, once it was noticed and thought about,
+## {} = none.
+static func warhead_in(ship: Node, arena: Node) -> Dictionary:
+	if ship.has_meta("tutorial_pirate") or ship.has_meta("tutorial_safe"):
+		return {}
+	for id in arena._projectiles:
+		var p: Dictionary = arena._projectiles[id]
+		if p.weapon != Warhead.WEAPON or int(p.owner) == ship.ship_id or not arena._shot_in(p, ship):
+			continue
+		var to: Vector3 = ship.global_position - p.pos
+		if to.length() > WAR_NEAR or (int(p.target) != ship.ship_id and Geometry3D.get_closest_point_to_segment(ship.global_position, p.pos, p.pos + p.vel * 12.0).distance_to(ship.global_position) > Warhead.REACH + ship.radius):
+			continue
+		if not notices(ship, 9000000 + int(id)):
+			continue
+		var key := "war_seen_%d" % int(id)
+		if not ship.has_meta(key):
+			ship.set_meta(key, Defs.game_time())
+		if Defs.game_time() - float(ship.get_meta(key)) >= REACT:
+			return p
+	return {}
+
+
+## Guns on it if it is in their arc; the pilot turns a raised shield to it,
+## without one the pilot's own guns; with neither it is full boost away.
+static func answer(ship: Node, seat: String, p: Dictionary, arena: Node) -> Dictionary:
+	if seat != "helm":
+		return BOT.shoot_at(ship, seat, p.pos, p.vel, arena)
+	if arena._has_human(ship.ship_id):
+		return {}
+	var to: Vector3 = (p.pos - ship.global_position).normalized()
+	for a in ship.shield_arc_hp.size():
+		if ship.shield_arc_hp[a] > 1.0:
+			var side := BOT._strongest_arc(ship)
+			var face: Vector3 = Basis(Vector3.UP, atan2(-side.x, -side.z)).inverse() * (ship.global_basis.inverse() * to)
+			var turn := Vector3(clampf(face.y * 2.5, -1, 1), clampf(-face.x * 2.5, -1, 1), 0.0)
+			if face.z > 0.0:
+				turn.y = 1.0 if face.x <= 0.0 else -1.0
+			return {"move": Vector3.ZERO, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0)}
+	# Nobody outruns it from less than 600 m (counted: 13 m/s against 45), so a
+	# pilot with guns turns them on it.
+	if ship.seat_of.has("helm") and range(ship.types.size()).any(func(i): return ship.seat_of[i] == "helm" and ship.hp[i] > 0.0 and Defs.MODULES[ship.types[i]].has("weapon")):
+		var at := think(ship, to)
+		at.erase("boost")
+		at.move = Vector3.ZERO
+		at.merge(BOT.shoot_at(ship, "helm", p.pos, p.vel, arena), true)
+		return at
+	var away := think(ship, -to)
+	if (ship.global_basis.inverse() * -to).z > 0.0:   # it comes from ahead: swing all the way round
+		away.turn.y = 1.0 if away.turn.y >= 0.0 else -1.0
+	return away

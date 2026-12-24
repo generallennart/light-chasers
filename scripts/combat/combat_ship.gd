@@ -259,6 +259,10 @@ var _det_seen := 0
 ## A Halberd winding up, for every screen: [] or [seconds left, muzzle, one end
 ## of the cut, the other, ship id it meets (0 = none), gun part].
 var wind: Array = []
+## Synced: the launcher whose doors stand open for an antimatter warhead (-1 =
+## none) and the s until it flies (Warhead).
+var doors_part := -1
+var doors_t := 0.0
 var _wind_t := {}                       # host: gun part -> seconds left
 var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
@@ -918,7 +922,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
+			":array_heat", ":doors_part", ":doors_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1358,12 +1362,17 @@ func simulate(delta: float, arena: Node) -> void:
 			charges[i] = 1.0 - cooldown[i] / Mines.COOLDOWN
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
+		if doors_part == i:
+			continue   # its doors stand open for a warhead
 		if def.has("point_defense"):
 			cooldown[i] = arena.point_defense(self, i)
 			continue
 		if not def.has("weapon") or not gseat in volley_seats:
 			continue
 		var seat := gseat
+		if Warhead.armed(self, i):
+			Warhead.open(self, i, seat, arena)
+			continue
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
@@ -2494,6 +2503,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	elif v <= 0.0 and has_meta("tutorial_guns") and Defs.family(types[i]) == "laser":
 		v = 1.0   # the lesson's only gun: a lucky hit broke it and its charge started over
+	if has_meta("mercy") and i in get_meta("mercy"):
+		v = maxf(v, minf(hp[i], max_hp[i] * Warhead.SPARED))   # its last brain and reactor outlive the first warhead
 	if wearing:
 		worn[i] = float(worn.get(i, 0.0)) + hp[i] - v
 	set_module_hp.rpc(i, v)
@@ -2572,6 +2583,8 @@ func _ruin(i: int, amount: float, arena: Node) -> void:
 		ruin.resize(types.size())
 	ruin[i] += amount
 	var need: float = max_hp[i] * Defs.RUIN_SHARE
+	if ruin[i] >= need and has_meta("mercy") and Warhead.holds_much(self, i):
+		ruin[i] = need * 0.9   # it stays as a broken frame: one warhead does not cut a frigate in two
 	if ruin[i] >= need:
 		ruin[i] = 0.0
 		arena.log_event("part_lost", {"ship": display_name(), "team": team, "module": types[i], "i": i, "cells": str(cells_of(i))})
@@ -2849,7 +2862,7 @@ func enemy_target() -> Node:
 
 
 func _check_destroyed(arena: Node) -> void:
-	if not alive:
+	if not alive or has_meta("mercy"):
 		return
 	# Critical systems, Cosmoteer style: without its helm (brain) or reactor
 	# (heart) the ship is out. Also out when most of it is wrecked.

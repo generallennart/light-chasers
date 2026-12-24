@@ -117,6 +117,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if target == null:
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	FabGear.bot_choice(ship, seat, target)
+	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
 	if ship.has_meta("dev_hold_lock"):
@@ -142,6 +143,11 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	var war := BotDodge.warhead_in(ship, arena)
+	if not war.is_empty():
+		var answer := BotDodge.answer(ship, seat, war, arena)
+		if not answer.is_empty():
+			return answer
 	if seat == "helm":
 		var off := BotDodge.way_out(ship, arena)
 		if off != Vector3.ZERO:
@@ -344,6 +350,21 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		best["volley"] = _volley(ship, seat, true)
 	return best
 
+
+
+## A gunner shoots at something small on its way, if the gun bears: {} = not this one.
+static func shoot_at(ship: Node, seat: String, at: Vector3, vel: Vector3, _arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+	if float(w.get("damage", 0.0)) <= 0.0 or w.type == Defs.Dmg.ROCKET:
+		return {}
+	var gun: Vector3 = _gun_at(ship, seat)
+	if at.distance_to(gun) > float(w.range):
+		return {}
+	var to: Vector3 = at + (vel - ship.velocity) * (at.distance_to(gun) / Clarity.speed(w)) - gun
+	var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+	if not _clear_shot(ship, seat, aim):
+		return {}
+	return {"aim": aim, "volley": _volley(ship, seat, true)}
 
 
 ## The part this seat aims at for its weapon's purpose (BotAim), told to the
