@@ -248,6 +248,10 @@ static func weather(m: Material) -> void:
 static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true, skin_mask := -1, skin_variant := 0) -> Dictionary:
 	# Small two-way thrusters: the side nozzle points to the facing's side
 	# (left model, or its mirror image for the right); the back one stays back.
+	# Spike plates are armour plating with steel points on every outer side.
+	var spiked: bool = Defs.MODULES.get(type, {}).get("spiked", false)
+	if spiked:
+		type = "armor"
 	var side_r := -1
 	var nozzle_roll := 0.0
 	if Defs.MODULES.get(type, {}).get("side_nozzle", false):
@@ -308,6 +312,12 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		mm.material_override = metal_material(team)
 		holder.add_child(mm)
 		out.metal = mm
+	if spiked:
+		var pts := MeshInstance3D.new()
+		pts.mesh = SpikePlates.points(maxi(skin_mask, 0))
+		pts.material_override = SpikePlates.steel()
+		holder.add_child(pts)
+		out["points"] = pts
 	if ms.glow:
 		var g := MeshInstance3D.new()
 		g.mesh = ms.glow
@@ -389,6 +399,8 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 	part.body.visible = not wrecked
 	if part.get("metal"):
 		part.metal.visible = not wrecked
+	if part.get("points"):
+		part.points.visible = not wrecked
 	if part.glow:
 		part.glow.visible = not wrecked
 	if part.get("plume"):

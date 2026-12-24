@@ -42,7 +42,7 @@ static func make(s: Node, reach: float) -> FarHull:
 
 ## Parts whose outline a box would get wrong keep their own meshes at any range.
 static func fits(type: String) -> bool:
-	return not Defs.MODULES.get(type, {}).has("shape")
+	return not Defs.MODULES.get(type, {}).has("shape") and not Defs.MODULES.get(type, {}).has("spiked")
 
 
 static func _new_boxes(n: int) -> MultiMesh:
