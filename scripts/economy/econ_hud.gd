@@ -37,10 +37,12 @@ func _ready() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_yard)
+	_yard.add_to_group("mouse_page")
 	_post = load("res://scripts/economy/post_panel.gd").new()
 	_post.hud = self
 	_post.visible = false
 	layer.add_child(_post)
+	_post.add_to_group("mouse_page")
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
@@ -1343,6 +1345,7 @@ func _build_panel() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_panel)
+	_panel.add_to_group("mouse_page")
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(PANEL_W - 36.0, PANEL_H - 36.0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
