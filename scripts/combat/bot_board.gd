@@ -17,6 +17,7 @@ static var GAP := 1.0           # s between shots
 static var AIM := 0.7           # s before the first one at somebody new
 static var PACE := 0.8          # of a person's walk
 static var BREAKS := 0.5        # of a person's sabotage
+const STANDS := 0.58             # m its body floats over the floor, as at a seat
 const REMEMBERS := 3.0          # s it goes for where it last saw somebody
 const RETHINK := 0.5
 const PATIENCE := 90.0          # s aboard with nothing begun
@@ -61,6 +62,8 @@ static func mind() -> Dictionary:
 ## killed it may be walking through the crew list now.
 static func died(arena: Node, peer: int) -> void:
 	var c: Dictionary = arena.crew[peer]
+	if arena.avatar_pos.has(peer):
+		arena.bay_drone_gone.rpc(arena.avatar_pos[peer][0], arena.avatar_pos[peer][1])
 	c.dead = 1.0
 	c.hp = 0.0
 	c.ship = 0

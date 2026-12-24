@@ -204,6 +204,10 @@ func _ready() -> void:
 			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
 			bl.arena = self
 			add_child(bl)
+		if a.begins_with("--board-shots="):
+			var bs: Node = load("res://scripts/dev/board_shots.gd").new()
+			bs.arena = self
+			add_child(bs)
 		if a.begins_with("--watch-bench"):
 			var wb: Node = load("res://scripts/dev/watch_bench.gd").new()
 			wb.arena = self
@@ -3177,7 +3181,7 @@ func eva_enter_as(peer: int) -> void:
 		# when it STARTS. Finishes in Eva.step, then comes back here.
 		var secs: float = Eva.FORCE_TIME * float(Eva.FORCE_RACE_MULT.get(str(crew[peer].get("race", "")), 1.0)) / Skill.rate(crew[peer], "fight")
 		e["forcing"] = {"ship": w.ship.ship_id, "key": w.key, "t": 0.0, "need": secs}
-		var room := Interior.module_label(Defs.family(w.ship.types[Interior.tiles(w.ship)[w.tile][0]])).get_slice("\n", 0)
+		var room := _room_word(w.ship, w.tile)
 		_warn_team(w.ship.team, "BOARDER", "Enemy is FORCING A HATCH into the %s (%d s)! Shoot them outside" % [room, ceili(secs)])
 		log_event("hatch_forcing", {"peer": peer, "ship": w.ship.display_name()})
 		return
@@ -3202,7 +3206,7 @@ func eva_enter_as(peer: int) -> void:
 		# until someone shuts it) and the defenders are told where.
 		if w.hatch and w.ship.doors.get(w.key, Interior.DOOR_CLOSED) == Interior.DOOR_CLOSED:
 			_set_door(w.ship, w.key, Interior.DOOR_OPEN)
-		var room := Interior.module_label(Defs.family(w.ship.types[Interior.tiles(w.ship)[w.tile][0]])).get_slice("\n", 0)
+		var room := _room_word(w.ship, w.tile)
 		_warn_team(w.ship.team, "BOARDER", "Enemy came in through %s into the %s!" % ["a HATCH" if w.hatch else "a HOLE", room])
 		log_event("boarded_by_hand", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	_sync_crew.rpc(crew)
@@ -3605,6 +3609,15 @@ func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 		_sync_crew.rpc(crew)
 
 
+## A room as an ALARM names it: "LASER ROOM", never just "LASER".
+func _room_word(s: Node, tile: Vector3i) -> String:
+	var type: String = s.types[Interior.tiles(s)[tile][0]]
+	var word: String = Interior.module_label(Defs.family(type)).get_slice("\n", 0)
+	if word == "":
+		return "CORRIDOR"
+	return word + (" ROOM" if Defs.MODULES[type].has("weapon") else "")
+
+
 func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_pods.erase(peer)
 	_pod_visual.rpc(peer, p.pos, p.team, false, int(p.get("sys", -1)))
@@ -3622,8 +3635,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_hit_fx_pod(p.pos)
 	board_heard.rpc("pod_land", t.ship_id, Interior.tile_center(tile), peer, 0.0)
 	log_event("pod_landed", {"peer": peer, "on": t.display_name()})
-	var room: String = Interior.module_label(t.types[Interior.tiles(t)[tile][0]]).get_slice("\n", 0).to_lower()
-	_warn_team(t.team, "ALARM", "BOARDERS in the %s!" % (room if room != "" else "corridor"))
+	_warn_team(t.team, "ALARM", "BOARDERS in the %s!" % _room_word(t, tile).to_lower())
 	_sync_crew.rpc(crew)
 
 
@@ -3819,6 +3831,11 @@ func _update_avatars() -> void:
 				tool.name = "WorkLoop"
 				tool.set_meta("name", loop_name)
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
+		if c.has("bot"):   # a drone's body: nothing in its hands
+			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
+			a.visible = inside.detail >= 2
+			_place_name_tag(a)
+			continue
 		# What you carry is in your hands (v1): props rebuilt when the kind
 		# changes; R with empty hands brings out the repair tool; plugging a
 		# battery in pushes it forward as the bar fills.
@@ -3993,11 +4010,14 @@ func _other_race(a: Node3D, peer: int) -> bool:
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
 	a.set_meta("team", team)
-	var body := RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
+	var bot := BotBoard.is_bot(self, peer)
+	var body := RoomArt.drone_figure(team) if bot else RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
 	body.name = "Body"
+	if bot:
+		body.position.y = BotBoard.STANDS
 	a.add_child(body)
 	var tag := Label3D.new()
-	tag.text = str(Net.players.get(peer, "Crew"))
+	tag.text = str(Net.players.get(peer, "Crew")) if not bot else "BOT" if team == int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1)) else "ENEMY BOT"
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = 1.3
 	tag.font_size = 32
