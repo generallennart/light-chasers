@@ -658,7 +658,7 @@ static func look(s: Node) -> void:
 			var arena: Node = s.interior._arena()
 			var db := turn_db(arena, s, d, s.multiplayer.get_unique_id()) if arena != null else -INF
 			if db > -INF:
-				Sfx.play("drone_turn", f.global_position, db, 0.02)   # it has seen somebody: a second to act
+				Sfx.drone_turn(f.global_position, db)   # it has seen somebody: a second to act
 		f.set_meta("job", d.job)
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
