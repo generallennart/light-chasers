@@ -1158,8 +1158,12 @@ func on_jump(ship: Node, target: int) -> void:
 func cruise_mult(ship: Node) -> float:
 	if galaxy == null:
 		return 1.0
-	var share: float = match_rules.cruise_share(ship) if match_rules and ship.cruise else 1.0
-	return maxf(galaxy.cruise_mult(ship) * share, minf(share, 1.0))
+	var mult: float = galaxy.cruise_mult(ship)
+	# A Core holds back the cruise, not the hand flight left while an enemy
+	# near blocks it (soak 24 Dec: a carrier crawled at 5 m/s for four minutes).
+	if match_rules and ship.cruise and float(ship.get_meta("pulse_t", 0.0)) > 0.0:
+		mult = maxf(mult * match_rules.cruise_share(ship), minf(mult, 1.0))
+	return mult
 
 
 ## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
@@ -8039,6 +8043,39 @@ func _crew_test_breath(fails: Array) -> void:
 			if not up or secs >= 40.0 or seat in s.drones_down or s.bot_out.has(seat):
 				fails.append("air: a bot with a %s at its station: got up %s, %.0f s, dead %s, still up %s" % [harm, up, secs, seat in s.drones_down, s.bot_out.has(seat)])
 			print("[air] a bot and a %s at its station: back in its seat after %.1f s with %d of %d health" % [harm, secs, left, Defs.DRONE_HP])
+		# Air lost where nothing can be sealed (a hatch blown open): it flees, the
+		# station is empty, and it is back in its seat once the room has air.
+		var hatches: Array = s.doors.keys().filter(func(k): return Interior.is_hatch(k))
+		if not hatches.is_empty():
+			var doors_were: Dictionary = s.doors.duplicate()
+			s.bot_out = {}
+			s.remove_meta("bot_fix")
+			_drone_hp.erase([s.ship_id, seat])
+			s.fires = {}
+			s.breaches = {}
+			for k in s.air:
+				s.air[k] = 100.0
+			for k in s.doors:
+				if s.doors[k] == Interior.DOOR_OPEN:
+					s.doors[k] = Interior.DOOR_CLOSED
+			for q: Vector3i in Interior.tiles(s):
+				if Hazards.same_room(s, t, q):
+					s.doors[Vector4i(q.x, q.y, q.z, hatches[0].w)] = Interior.DOOR_OPEN
+			var fled := false
+			var home_at := -1.0
+			for k in 900:
+				if k == 200:
+					s.doors = doors_were
+				s.set_meta("air_why", {})
+				Hazards._step_air(s, 0.1)
+				BotFix.step(self, s, 0.1)
+				fled = fled or s.bot_out.has(seat) and k < 200
+				if k > 200 and home_at < 0.0 and not s.bot_out.has(seat):
+					home_at = (k - 200) * 0.1
+			print("[air] a bot whose station lost its air for 20 s: fled %s, back %.1f s after the air came back" % [fled, home_at])
+			if not fled or home_at < 0.0 or seat in s.drones_down:
+				fails.append("air: a bot whose station had no air: fled %s, back after %.1f s, dead %s" % [fled, home_at, seat in s.drones_down])
+			s.doors = doors_were
 		# Calm: a hole that costs no air is sealed too, and a hurt one heals.
 		var fought := [s.get_meta("foe_hit_t", -99.0), s.get_meta("last_fire", -99.0)]
 		s.set_meta("foe_hit_t", -99.0)

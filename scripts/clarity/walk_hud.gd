@@ -257,6 +257,8 @@ func _draw_all() -> void:
 		_burns = room_burns(ship, here_t) and not Skill.race(controller.my()).has("fireproof") \
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
+	if nobody and air_drawn[1][0] != "":
+		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
 	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
 		acts = [["CLICK", _shooter() + ": shoot back"]]   # nothing else to do now
 	elif dying_now():

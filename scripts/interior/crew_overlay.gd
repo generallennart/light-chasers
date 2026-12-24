@@ -701,6 +701,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	if deck != my_deck:
 		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
 	job_said = word
+	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and deck == my_deck:
+		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
 	_arrow_to(s, cam, goal, word, pulse, _ladder_to(s, deck), true, spot)
 	return 1
 
@@ -1627,6 +1629,9 @@ func _cap_text(at: Vector2, txt: String, sz: int, col: Color) -> void:
 func _flush() -> void:
 	_q.sort_custom(func(a, b): return a[0] > b[0] or (a[0] == b[0] and a[1] < b[1]))
 	for e in _q:
+		if e[3] == "":   # an arrow without words
+			(e[6] as Callable).call()
+			continue
 		var sz: int = e[4]
 		var w := _cap_width(e[3], sz)
 		# Up first, then a little to either side: never on another label
