@@ -350,6 +350,8 @@ func _draw() -> void:
 			head += "    FIRING"
 	if ready and Cloak.on(ship):   # the first click only asks (Cloak.hold_fire)
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
+	if ship.doors_part in guns and dazed <= 0.0:
+		head = Warhead.bar_word(ship)
 	head_now = head
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:

@@ -158,6 +158,16 @@ static func tile_word(s: Node, i: int) -> String:
 	return "WARHEAD ON" if armed(s, i) else "WARHEAD"
 
 
+## The line over the weapon bar while the doors stand open: what happens by
+## itself, never "click to fire" (QA round 50).
+static func bar_word(s: Node) -> String:
+	if s.doors_bow == CLOSE:
+		return "TOO CLOSE: it needs %d m" % roundi(DUD)
+	if s.doors_t > 0.0:
+		return "WARHEAD LEAVES IN %d s" % ceili(s.doors_t)
+	return "WARHEAD WAITS FOR A CLEAR WAY" if s.doors_bow == NO_WAY else "POINT AT IT: THE WARHEAD LEAVES BY ITSELF"
+
+
 static func unpack(s: Node, all: Dictionary, on: Dictionary) -> void:
 	for pair in [["warhead", all], ["warhead_on", on]]:
 		if not pair[1].is_empty():

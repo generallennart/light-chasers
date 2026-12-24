@@ -381,47 +381,112 @@ func _titles() -> String:
 
 ## A warhead on its way: one order, by the shield, and never "fly away".
 func _warhead() -> String:
-	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
-	var spot: Vector3 = _me.global_position
-	var way := [Basis.IDENTITY]
-	var bare := [false]
+	_hold = Callable()
+	var spot: Vector3 = _me.global_position + Vector3(0, -900, 900)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Redoubt", DesignLib.get_design("Redoubt"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	var foe: Node = await _foe("Watchtower", spot + Vector3(0, 0, -600))
+	var pose := [Basis.IDENTITY, [], false]   # how we lie, the shields that are down, do we fly towards it
+	_hold = func() -> void:
+		_me.velocity = Vector3(0, 0, -15) if pose[2] else Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		if not pose[2]:
+			_me.global_position = spot
+		_me.global_basis = pose[0]
+		_me.set_meta("bots_gone", true)   # nobody shoots it down
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot + Vector3(0, 0, -600)
+		foe.inputs["helm"] = {}
+		for i in _me.cooldown.size():
+			_me.cooldown[i] = 9.0
+		for k in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[k] = 0.0 if k in pose[1] else _me.arc_max(k)
+	var sides := {}
+	for k in _me.shield_mods.size():
+		sides[k] = _me.arc_dir(k)
+	var not_right: Array = sides.keys().filter(func(k): return sides[k].x < 0.7)
+	var not_left: Array = sides.keys().filter(func(k): return sides[k].x > -0.7)
+	if not_right.size() == sides.size() or not_left.size() == sides.size():
+		return "the Redoubt's shields point %s" % [sides]
+	await _wait(0.5)
+	foe.target_id = _me.ship_id
+	arena.fire(foe, Warhead.WEAPON, foe.global_position + Vector3(0, foe.radius + 6.0, 0), Vector3(0, 45, 0), "gun1")
+	await _wait(1.5)
+	var nodes := func() -> Array: return arena._proj_nodes.values().filter(func(m): return m.get_meta("weapon") == Warhead.WEAPON and not m.get_meta("ended", false))
+	if nodes.call().is_empty():
+		return "the warhead does not fly"
+	# [picture, how we lie, shields down, the order]
+	var from := Vector3(0, 0.6, -0.8)   # its bow brings it in from above
+	var flat := Basis.IDENTITY
+	for e: Array in [["level", flat, [], "turn your FRONT shield to it"], ["front", Basis(Quaternion(Vector3.FORWARD, from)), [], "keep your shield to it"],
+			["left", flat, not_left, "[D]  turn your LEFT shield to it"], ["right", flat, not_right, "[A]  turn your RIGHT shield to it"],
+			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your shield to it"], ["none", flat, sides.keys(), "shoot it down"]]:
+		pose[0] = e[1]
+		pose[1] = e[2]
+		_ctl._set_heading_from(_me)
+		await _wait(0.8)
+		var text: String = _ctl._incoming.text
+		await _snap("warhead_%s" % e[0])
+		var order := text.get_slice("\n", 1)
+		if not text.begins_with("ANTIMATTER WARHEAD   ") or order != e[3]:
+			return "a warhead, %s: the plate reads '%s'" % [e[0], text.replace("\n", " / ")]
+	# What the order promises is what happens, and when.
+	pose[0] = Basis(Quaternion(Vector3.FORWARD, from))
+	pose[1] = []
+	pose[2] = true
+	var struck := false
+	var said := -1.0
+	var t0 := 0.0
+	while not nodes.call().is_empty():
+		await get_tree().physics_frame
+		if said < 0.0 and WarheadWarn.secs < 5.0:
+			said = WarheadWarn.secs
+			t0 = Defs.game_time()
+			struck = true
+	var took := Defs.game_time() - t0
+	print("  the warhead: said %.1f s, took %.1f s" % [said, took])
+	if not struck or absf(took - said) > 0.7:
+		return "said it strikes in %.1f s, it took %.1f s" % [said, took]
+	if not _me.alive or _me.health_fraction() < 0.9:
+		return "told to keep the shield to it, and the hull took it"
+	return await _doors(foe)
+
+
+## At the gun that fires one: over the open doors no line calls for a click.
+func _doors(foe: Node) -> String:
+	var spot: Vector3 = _me.global_position + Vector3(0, -900, 0)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Watchtower", DesignLib.get_design("Watchtower"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	_me = arena.ships.get(id)
+	var tube: int = _me.types.find(Warhead.LAUNCHER)
+	arena._put_in_seat(1, id, _me.seat_of[tube])
+	arena._sync_crew.rpc(arena.crew)
+	var gap := [500.0]
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = spot
-		_me.global_basis = way[0]
+		_me.global_basis = Basis.IDENTITY
 		foe.velocity = Vector3.ZERO
-		foe.global_position = spot + Vector3(0, 0, -600)
-		foe.inputs["helm"] = {}
-		if bare[0]:
-			for k in _me.shield_arc_hp.size():
-				_me.shield_arc_hp[k] = 0.0
+		foe.global_position = spot + Vector3(0, 0, -gap[0])
+	_me.target_id = foe.ship_id
+	if not Warhead.load_one(_me, tube):
+		return "the Watchtower's launcher takes no warhead"
+	await _wait(1.0)
+	Warhead.open(_me, tube, _me.seat_of[tube], arena)
+	await _wait(1.0)
+	var said := [_ctl._volley_bar.head_now]
+	await _snap("doors_open")
+	gap[0] = 120.0
 	await _wait(0.5)
-	foe.target_id = _me.ship_id
-	arena.fire(foe, Warhead.WEAPON, foe.global_position + Vector3(0, 0, foe.radius + 6.0), Vector3(0, 0, 45), "helm")
-	await _wait(4.0)
-	var node: Node3D = null
-	for id in arena._proj_nodes:
-		if arena._proj_nodes[id].get_meta("weapon") == Warhead.WEAPON:
-			node = arena._proj_nodes[id]
-	if node == null:
-		return "the warhead does not fly"
-	var said := {}
-	for k in 3:   # shielded, turned away from it, without a shield
-		way[0] = Basis(Vector3.UP, PI if k == 1 else 0.0)
-		bare[0] = k == 2
-		_ctl._set_heading_from(_me)
-		await _wait(0.8)
-		var text: String = _ctl._incoming.text
-		var shielded: bool = Array(_me.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
-		var on: bool = _me.shield_arc_for(node.global_position) >= 0
-		var want := "shoot it down" if not shielded else ("keep your shield to it" if on else "turn your shield to it")
-		said[want] = true
-		await _snap("warhead_%d" % k)
-		if not text.begins_with("ANTIMATTER WARHEAD   ") or text.get_slice("\n", 1) != want or text.contains("away") or text.contains("outrun"):
-			return "with a shield %s, facing it %s, the plate reads '%s'" % [shielded, on, text.replace("\n", " / ")]
-	if not said.has("shoot it down") or said.size() < 2:
-		return "only one order was seen: %s" % said.keys()
+	said.append(_ctl._volley_bar.head_now)
+	await _snap("doors_close")
+	Warhead._shut(_me)
+	if not said[0].begins_with("WARHEAD LEAVES IN ") or said[1] != "TOO CLOSE: it needs 150 m":
+		return "over the open doors the weapon bar reads %s" % [said]
 	return ""
 
 

@@ -3618,10 +3618,19 @@ func _warhead_text(ship: Node) -> String:
 	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
 	var out := "shoot it down"
-	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(WarheadWarn.point) >= 0
+	var turn := WarheadWarn.turn_to(ship)
+	if not turn.is_empty():
+		# Which shield, and the one key of the shorter way; locked on, A and D
+		# circle instead (vision's rule for the ram, 24 Dec).
 		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
+		if WarheadWarn.taken(ship):
+			out = "keep your shield to it"
+		else:
+			out = "turn your %s shield to it" % turn[0] if turn[0] != "" else "turn your shield to it"
+			if helm and turn[1] != "" and ship.helm_mode != "lock":
+				out = "[%s]  " % Keybinds.key_name(KEY_A if turn[1] == "left" else KEY_D) + out
+		if not helm:
+			out = "pilot: " + out
 	if WarheadWarn.doors and out == "shoot it down":
 		out = "shoot it down once it flies"
 	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
