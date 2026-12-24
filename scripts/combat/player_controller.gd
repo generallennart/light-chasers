@@ -794,12 +794,14 @@ func _danger_now() -> bool:
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	plates.hush = _danger_now()
+	plates.busy = _incoming != null and _incoming.text != ""
+	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands():
+		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
@@ -3559,14 +3561,8 @@ func _warhead_text(ship: Node) -> String:
 	WarheadWarn.update(arena, ship)
 	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
-	var out := "shoot it down"
-	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(WarheadWarn.point) >= 0
-		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
-	if WarheadWarn.doors and out == "shoot it down":
-		out = "shoot it down once it flies"
-	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
+	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

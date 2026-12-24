@@ -5,7 +5,7 @@ extends RefCounted
 ## plain data, so it can be tested without a screen. Out of a fight a new notice
 ## replaces the old one at once, as it always did.
 
-enum {TAKE, BOARD, LOSS, OWN, REPLY, NEWS}
+enum {TAKE, BOARD, LOSS, OWN, REPLY, NEWS, HINT}
 
 const STANDS_Y := 73.0      # top of the plate at 720 px high, and of the YOU plate
 const STANDS_END := 146.0   # INCOMING's plate begins right under it
@@ -22,6 +22,9 @@ var waiting: Array = []
 ## What kills you is on the screen (TURN AWAY, no air, a fuse): news waits, in a
 ## fight or not (vision, 24 Dec: the CLOAKED line).
 var hush := false
+## Any plate at NOW: a hint about the settings (HINT) waits for as long as it takes, and
+## one that stands goes at once (vision, 24 Dec: it stood over a warhead).
+var busy := false
 ## An answer to a key never waits and is never dropped (vision, 24 Dec): with a
 ## danger or something worse at the top it stands at the key row. {text, until}
 var aside := {}
@@ -33,6 +36,8 @@ const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES D
 
 
 static func rank_of(text: String) -> int:
+	if text.begins_with("Running slow"):
+		return HINT
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
 			or text.begins_with("LOW HEALTH") or (text.begins_with("YOUR ") and text.contains(" IS A WRECK")):
 		return TAKE
@@ -67,7 +72,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 	if rank == REPLY and (blocked or hush or (fight and not _may_cut(e, t))):
 		aside = {"text": text, "until": t + ASIDE_STAY}
 		return false
-	if blocked or (hush and rank == NEWS) or (fight and not _may_cut(e, t)):
+	if blocked or (hush and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -107,6 +112,9 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 	var was: String = now.get("text", "")
 	if not now.is_empty() and t >= now.until:
 		now = {}
+	if now.get("rank", -1) == HINT and (hush or busy or fight):
+		waiting.append({"text": now.text, "rank": HINT, "t0": t, "left": STAY})
+		now = {}
 	if blocked:
 		if now.get("rank", -1) == REPLY:
 			aside = {"text": now.text, "until": t + ASIDE_STAY}
@@ -116,7 +124,7 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 		return was != ""
 	var best := -1
 	for i in waiting.size():
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank == NEWS):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
 	if best >= 0 and (now.is_empty() or t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
