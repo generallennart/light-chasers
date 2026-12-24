@@ -372,6 +372,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 
 ## RAM AND CHARGES at a glance (Learn sheet and lesson, vision 24 Dec)
 - Six cards: `RAM`, `BREAK SIDEWAYS`, `TWO ROOMS DEEP`, `CHARGES`, `STOP IT`, `THE BOMBER`. A charge tears a hole in the ship you touch and takes your own bow, the Bomber lives: never "your ship blows up".
+- Once spike plates can be built, TWO ROOMS DEEP ends: `Spike plates in front give half of the blow back to the one who rams.`
 
 ## DRONE BAYS (lesson and sheet, vision 24 Dec)
 - Words are the bay's own: `START the MENDING DRONE (1 battery)`, `WATCH DRONE has seen you`, `WATCH DRONE: HUNTS YOU`. The lesson gives its one second as a number, never "it might".
@@ -382,6 +383,11 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Cards: THE WAY OUT, START IT, GUARD DRONE, FIGHTING DRONE, 600 M, BEATS IT. The guard drone's card always says `It never shoots at ships.`
 - Who gets attacked, in this order: the ship the pilot locks on to, else the nearest enemy that fired at you, never a neutral.
 - While it waits the ship says so itself, so nobody thinks the drone is broken.
+
+## MINES AND SAW (lesson and sheet, vision 24 Dec)
+- Cards: LAY A MINE, WHAT IT DOES, MINE AHEAD, GET CLOSE, SAW, SAW ON YOU. The keys come from the key settings, never typed in.
+- What the lesson makes easier it says: `This lesson refills your rack at once, in a match the next one takes 20 s.` Point defence stands on the card only: the lesson's ship has none.
+- A lesson whose parts are still hidden is never named as the next one.
 
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.

@@ -875,6 +875,12 @@ func _looks_guard() -> void:
 				var bad: Array = DesignLib.check(DesignLib.normalize(all[k])).issues.filter(func(q): return q.kind == "overlap")
 				_check(bad.is_empty(), "lesson ship %s (%s): no two parts in one cell" % [all[k].name, f])
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_bombs.gd").boat("h ", "Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the lessons' corvette: no two parts in one cell")
+	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
+	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
+	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	for les in GlanceSheet.courses():
+		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
+		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
