@@ -107,6 +107,10 @@ func _ready() -> void:
 			await _views(g, s, func(): return [[si.pos + up * 9000.0 + side * 3000.0, si.pos], [si.pos + up * 1500.0 + side * 900.0, si.pos], [si.pos + up * 500.0 + side * 900.0, si.pos + up * 40.0, t0, post],
 				[(s.jumps.values()[0] as Vector3) * 0.9, si.pos]])   # and the map from far off
 			return
+		if "--cool-kind=strange_wind" in args and Gen.strange_wind(s) > 0.0:
+			g.phenomena.bench_no_wind = true   # my ship has no shields
+			await _views(g, s, func(): return [[one * 0.98, Vector3.ZERO], [one.normalized() * Gen.strange_wind(s) * 1.08, Vector3.ZERO], [one.normalized() * Gen.strange_wind(s) * 0.7, Vector3.ZERO]])
+			return
 		if "--cool-kind=echo_clip" in args and LightEcho.here(s):
 			var hid := one.normalized() * Gen.radius_of(s) * 0.62
 			await _clip(g, s, hid, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + hid.length() / Gen.radius_of(s) * LightEcho.CROSS - 10.0, 24.0)

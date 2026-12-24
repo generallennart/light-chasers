@@ -1261,7 +1261,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			ship.set_meta("last_harm", "was torn by the shock shell")
 			_hit_random(ship, 3, 70.0)
 			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
-	if "strangelets" in effects(s) and not bench_no_wind:
+	if "strangelets" in effects(s) and not bench_no_wind and in_strange_wind(s, local):
 		var sp := seed_progress(s)
 		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt)
 	if harvest_frac > 0.1 and not harvest.is_empty():
@@ -1626,6 +1626,22 @@ func _strangelets(ship: Node, from: Vector3, flux: float, dt: float) -> void:
 		_infect(ship, from)
 
 
+## Inside a strange star's wind; around a star that a seed turned it is everywhere.
+static func in_strange_wind(s: Dictionary, local: Vector3) -> bool:
+	var r := Gen.strange_wind(s)
+	return r <= 0.0 or local.length() < r
+
+
+## Would this system rot this ship? Every part of it that no shield covers.
+func rots(ship: Node, s: Dictionary) -> bool:
+	if not "strangelets" in effects(s):
+		return false
+	for hp in ship.shield_arc_hp:
+		if hp > 0.0:
+			return false
+	return true
+
+
 ## Strange matter in the hold stays contained only while a shield is up. Each
 ## unit costs shield HP; with every shield down the cargo eats its storage.
 func _contain(ship: Node, dt: float) -> void:
@@ -1685,6 +1701,8 @@ func _rot(ship: Node, i: int, title: String, text: String) -> void:
 func _strange_burst(s: Dictionary) -> void:
 	_fx.rpc(4, s.offset, Vector3(s.id, 1.5, 1))
 	for ship in _ships_in(s):
+		if not in_strange_wind(s, ship.global_position - s.offset):
+			continue   # it thins out with the wind
 		if in_shadow(s, ship):
 			_notice(ship, "STRANGELET BURST", "Safe in the shadow")
 			continue
@@ -1825,7 +1843,7 @@ func _step_events(s: Dictionary, now: float) -> void:
 	if "novae" in t.effects:
 		_event(s, "nova", now, NOVA_GAP, NOVA_WARN, "NOVA", "Nova in %d s: get behind a planet or a big rock")
 	if "strange_bursts" in effects(s):
-		_event(s, "sburst", now, STRANGE_BURST_GAP, STRANGE_BURST_WARN, "STRANGELET BURST", "Strangelet burst in %d s: face the star with a strong shield or hide behind a planet")
+		_event(s, "sburst", now, STRANGE_BURST_GAP, STRANGE_BURST_WARN, "STRANGELET BURST", "Strangelet burst in %d s: get out of the wind or hide behind a planet")
 	if "lbv" in t.effects:
 		_event(s, "lbv", now, LBV_GAP, LBV_WARN, "GIANT ERUPTION", "The hypergiant erupts in %d s: get behind a planet or leave")
 	if "bosenova" in t.effects:

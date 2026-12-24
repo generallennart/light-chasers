@@ -397,8 +397,22 @@ func no_entry(sys: int) -> bool:
 
 
 ## Shortest jump path from a to b (systems after a), avoiding no_entry
-## systems; [] when b can't be reached that way.
-func route(a: int, b: int) -> Array:
+## systems; [] when b can't be reached that way. For a ship: round systems that
+## would rot it, where there is a way round.
+func route(a: int, b: int, ship: Node = null) -> Array:
+	if ship:
+		var way := _route(a, b, ship)
+		if not way.is_empty() or a == b:
+			return way
+	return _route(a, b, null)
+
+
+## A bot sends no ship without shields into strange matter (vision, 24 Dec).
+func rots(ship: Node, sys: int) -> bool:
+	return phenomena != null and phenomena.rots(ship, system(sys))
+
+
+func _route(a: int, b: int, ship: Node) -> Array:
 	var prev := {a: -1}
 	var queue := [a]
 	while not queue.is_empty():
@@ -406,7 +420,7 @@ func route(a: int, b: int) -> Array:
 		if c == b:
 			break
 		for n in system(c).links:
-			if not prev.has(n) and not no_entry(n):
+			if not prev.has(n) and not no_entry(n) and not (ship and rots(ship, n)):
 				prev[n] = c
 				queue.append(n)
 	if not prev.has(b):
@@ -669,9 +683,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			root.add_child(gl)
 	# A blue giant's radiation zone names itself on its edge (vision disc
 	# group point 3), placed like a ring label: on the edge where you look.
-	if Gen.GIANT_RAD.has(str(s.type)) and DisplayServer.get_name() != "headless":
-		var rz := Gen.giant_zone(s)
-		var zl := PhenomenaArt.label(PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(0.7, 0.85, 1.0))
+	var strange := Gen.strange_wind(s)
+	if (Gen.GIANT_RAD.has(str(s.type)) or strange > 0.0) and DisplayServer.get_name() != "headless":
+		var rz := maxf(Gen.giant_zone(s), strange)
+		var zl := PhenomenaArt.label(PhenomenaArt.STRANGE_WIND_LINE if strange > 0.0 else PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(1.0, 0.72, 0.86) if strange > 0.0 else Color(0.7, 0.85, 1.0))
+		if strange > 0.0:
+			zl.set_meta("namesake", true)
 		zl.set_meta("ring_f", {"kind": "rad_zone", "mid": rz, "width": rz * 0.06, "inner": rz * 0.97, "radius": rz})
 		root.add_child(zl)
 	# Features: nebulae, storms, comets, strings, plates...
@@ -2308,7 +2325,9 @@ func _draw_flat_labels() -> void:
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
-			if dot_ok:
+			if dot_ok and it.size() > 5 and it[5]:
+				LandingSites.draw_sign(_flat_ctl, b2)
+			elif dot_ok:
 				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
 				_flat_ctl.draw_circle(b2, 2.8, it[2])
 			elif b2.distance_to(tip) > 10.0:
@@ -2669,6 +2688,12 @@ func _declutter_labels() -> void:
 			_place_ring_label(l, cam)
 		elif l.has_meta("sweep_k"):
 			_place_sweep_label(l, cam)
+		elif l.has_meta("site"):
+			_place_site_label(l, cam, solids)
+			if cam.global_position.distance_to((l.get_parent() as Node3D).to_global(l.get_meta("site")[0])) < SITE_NEAR:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
+				continue
 		# A strange warhead's zone: silent before its dust, named from 2 km.
 		if l.has_meta("label_zone") and (l.text == "" or cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_zone"))):
 			l.visible = false
@@ -2737,6 +2762,8 @@ func _declutter_labels() -> void:
 		var thing := body   # a far system's beacon hangs near you: its system is far behind
 		if l.has_meta("label_last"):
 			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
+		if l.has_meta("site"):
+			thing = l.global_position   # its own far side is no hiding place, another world is
 		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
 		if not seen and (l.has_meta("label_last") or not " · " in l.text or l.text.get_slice(" · ", 0) in SMALL_NAMES):
 			l.visible = false
@@ -2796,7 +2823,8 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
-		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0)
+		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0) \
+			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring
 		if hazard or plain_disc:
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
@@ -2916,7 +2944,7 @@ func _declutter_labels() -> void:
 				kinds[kind] = true
 				hazards_shown += 1
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD])
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
@@ -3487,3 +3515,24 @@ func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
 	var marks := PostGround.site_marks(r, LandingSites.WIDE)
 	root.add_child(marks)
 	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)
+	# Its name in the world, with the map's sign on the spot (vision, 24 Dec).
+	var l := PhenomenaArt.label(LandingSites.WORD, si.pos, LandingSites.COL)
+	l.set_meta("site", [si.pos, si.pos - si.up * r, r])
+	root.add_child(l)
+
+
+const SITE_NEAR := 2500.0   # m: from here its lights on the ground say it, and a base there has its own name
+## Over the site while you see the ground there; round the back of its world
+## it says so and points at the world itself.
+func _place_site_label(l: Label3D, cam: Camera3D, solids: Array) -> void:
+	var site: Array = l.get_meta("site")
+	var root := l.get_parent() as Node3D
+	var from := cam.global_position
+	var spot := root.to_global(site[0])
+	var mid := root.to_global(site[1])
+	var up := cam.global_basis.y
+	var seen := (from - spot).dot(spot - mid) > 0.0 and not hidden_behind(from, spot, solids)
+	l.text = LandingSites.WORD if seen else LandingSites.WORD + ", far side"
+	l.set_meta("body_local", site[0] if seen else site[1])
+	l.global_position = spot + up * from.distance_to(spot) * 0.1 if seen \
+		else mid + up * (float(site[2]) * 1.15 + from.distance_to(mid) * 0.04)

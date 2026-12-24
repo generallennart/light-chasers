@@ -2722,6 +2722,15 @@ const GIANT_BODY := {"red_giant": 0.22, "tzo": 0.18, "blue_giant": 0.15}
 ## Blue giant (option B): its radiation zone (shields drain, then crew) out
 ## to this share of the radius is the dominant region; emission rim outside.
 const GIANT_RAD := {"blue_giant": 0.42}
+## A strange star's wind rots what no shield covers out to this share of the
+## radius. The gates stand at 0.9: who arrives has time to read and turn back
+## (vision, 24 Dec), and the clear way goes round it.
+const STRANGE_WIND_R := 0.55
+
+
+## Radius of the strange wind, 0 if none (or a star turned by a seed: everywhere).
+static func strange_wind(s: Dictionary) -> float:
+	return radius_of(s) * STRANGE_WIND_R if str(s.get("type", "")) == "strange" else 0.0
 
 
 static func is_giant(t: String) -> bool:
@@ -4507,7 +4516,7 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 ## rock leads out by the nearest open cell first. Pass a kept `free`
 ## (clear_way_free) when asking often.
 static func clear_way_free(s: Dictionary) -> PackedByteArray:
-	return route_free(s, true, maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / radius_of(s))
+	return route_free(s, true, maxf(inner_orbit(s) * 0.6, maxf(giant_zone(s), strange_wind(s)) * 1.03) / radius_of(s))
 
 
 const WAY_STEP: Array[int] = [1, -1, ROUTE_N, -ROUTE_N, ROUTE_N + 1, ROUTE_N - 1, -ROUTE_N + 1, -ROUTE_N - 1]
@@ -5502,10 +5511,12 @@ static func _thin_dust(s: Dictionary) -> void:
 		return
 	var gates: Array = s.jumps.values()
 	var round := star_reach(s) * STAR_ROUND
+	var moved: Array = []   # [bank of a disc's wall, where it was, how big]
 	for f in s.features.duplicate():
 		if not Phenomena.grit_cloud(s, f) or f.has("orbit") or f.has("motion"):
 			continue
 		var tries := 0
+		var was := [f, f.pos, float(f.radius)]
 		while _across(f, gates, round):
 			if f.get("region", "") != "lane":
 				f.kind = "nebula_emission"
@@ -5517,6 +5528,21 @@ static func _thin_dust(s: Dictionary) -> void:
 				s.features.erase(f)
 				break
 			f.radius = float(f.radius) * 0.9
+		if f.get("region", "") == "lane" and (f.pos != was[1] or float(f.radius) != was[2]):
+			moved.append(was)
+	# A wall with a hole off its openings is no wall (4 of 200 maps, 24 Dec): the
+	# bank stands where it was, as glowing gas, which slows and never stops.
+	if str(s.get("lane", {}).get("shape", "")) != "disc":
+		return
+	for was in moved:
+		if shell_leak(s) == Vector3.INF:
+			return
+		var f: Dictionary = was[0]
+		f.pos = was[1]
+		f.radius = was[2]
+		f.kind = "nebula_emission"
+		if not s.features.has(f):
+			s.features.append(f)
 
 
 ## Shifts a bank of a disc's dust sideways off the straight ways, as big as it
