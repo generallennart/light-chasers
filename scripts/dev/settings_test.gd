@@ -103,6 +103,15 @@ func _keys() -> void:
 	Keybinds.reset()
 	_check(Keybinds.rebind("jump", KEY_K) != "" and Keybinds.key("jump") == KEY_SPACE, "the jump cannot go on K, the charges")
 	_check(Keybinds.rebind("fix", KEY_K) == "", "on foot K is free")
+	# No row and no word for a part the game does not show yet.
+	var page := KeybindPanel.new()
+	add_child(page)
+	for a in Keybinds.PARTS:
+		var part: String = Keybinds.PARTS[a]
+		_check(page._buttons.has(a) == (Keybinds.ACTIONS.any(func(x): return x[0] == a) and Defs.MODULES.has(part) and not DesignLib.is_later(part)), "the row for %s is there only when its part is" % a)
+	_check(page._buttons.has("kit") == FieldPost.switched_on(), "the row for the base kit is there only when kits are")
+	_check(Keybinds.why_not("jump", KEY_K).contains("charges") != DesignLib.is_later("charge"), "K names the charges only when they are shown")
+	page.free()
 	# A file from before an action existed, with another action on its key.
 	Keybinds.reset()
 	Keybinds.rebind("jump", KEY_O)   # the kit takes SPACE

@@ -54,6 +54,10 @@ const TAKEN_EVERYWHERE := {KEY_TAB: "show more", KEY_M: "map", KEY_V: "ping", KE
 ## Where an action goes that is new to a player whose saved keys sit on its own.
 const SPARE := [KEY_I, KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
 
+## The part an action works. The settings never name what the game does not show
+## yet (vision, 24 Dec): the row comes when its part does.
+const PARTS := {"mine": "mines", "saw": "saw", "shells": "fabricator"}
+
 static var _map: Dictionary = {}
 static var _loaded := false
 
@@ -114,6 +118,16 @@ static func action_of(k: int) -> String:
 	return ""
 
 
+static func shown(action: String) -> bool:
+	if action == "kit":
+		return FieldPost.switched_on()
+	return not PARTS.has(action) or _part_shown(PARTS[action])
+
+
+static func _part_shown(t: String) -> bool:
+	return Defs.MODULES.has(t) and not DesignLib.is_later(t)
+
+
 static func meet(a: String, b: String) -> bool:
 	return PLACES.get(a, EVERYWHERE).any(func(p): return p in PLACES.get(b, EVERYWHERE))
 
@@ -131,6 +145,8 @@ static func why_not(action: String, k: int) -> String:
 			if TAKEN[p].has(k):
 				what = TAKEN[p][k]
 				where = {"foot": " on foot", "helm": " at the helm", "seat": " at a gun"}[p]
+	if k == KEY_K and what != "" and not _part_shown("charge"):
+		return "%s cannot be used at the helm. Pick another key." % key_name(k)
 	return "" if what == "" else "%s stays \"%s\"%s. Pick another key." % [key_name(k), what, where]
 
 

@@ -27,6 +27,8 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 20)
 	box.add_child(title)
 	for a in Keybinds.ACTIONS:
+		if not Keybinds.shown(a[0]):
+			continue
 		var row := HBoxContainer.new()
 		var l := Label.new()
 		l.text = a[1]
