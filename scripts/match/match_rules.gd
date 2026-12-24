@@ -1187,6 +1187,7 @@ func _step_handover(t: int, c: Dictionary, s: Node, delta: float) -> void:
 		_bot_state.erase(id)
 	s.set_meta("handed", true)
 	handed_over += 1
+	_sync_all()   # at once on every screen, not with the next round
 	arena.log_event("core_handoff", {"team": t, "to": o.display_name(), "from": s.display_name()})
 	_core_sound(t, "core_handoff")
 	_announce_all("CORE", "The %s Core went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], s.display_name(), o.display_name()])
