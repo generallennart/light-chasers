@@ -65,11 +65,25 @@ func _init() -> void:
 			if most < 0.9:
 				printerr("FAIL no dust in the first turn, direction %.2f, time %.0f" % [th, Gen.BINARY_PERIOD * k / 12.0])
 				fails += 1
+	var all := ""
+	for type in ["colliding_wind", "binary"]:
+		var got := _ways(type)
+		fails += int(got[0])
+		all += ", " + str(got[1])
+	printerr("ARM CHECK %s%s" % ["FAILED (%d)" % fails if fails else "PASSED", all])
+	quit(1 if fails else 0)
+
+
+## Over a whole turn in systems of this type: [faults, summary].
+func _ways(type: String) -> Array:
+	var fails := 0
+	var crossed := 0
+	var trips := 0
 	var seen := 0
 	var longest := 0.0
 	var least := 1.0
 	for sd in range(1, SEEDS + 1):
-		var g := Gen.generate(sd, {"systems": 4, "teams": 2, "system_types": ["common", "colliding_wind", "common", "common"]}, 6)
+		var g := Gen.generate(sd, {"systems": 4, "teams": 2, "system_types": ["common", type, "common", "common"]}, 6)
 		for s in g.systems:
 			if not s.get("turns", false):
 				continue
@@ -81,9 +95,14 @@ func _init() -> void:
 				var free := Gen.clear_way_free(s)
 				for i in gates.size():
 					if Arm.arm_at(s, gates[i], Arm.clock) > 0.0:
-						printerr("FAIL seed %d t %.0f: dust on gate %d" % [sd, Arm.clock, i])
+						printerr("FAIL %s seed %d t %.0f: dust on gate %d" % [type, sd, Arm.clock, i])
 						fails += 1
 					for j in range(i + 1, gates.size()):
+						trips += 1
+						for n in 60:
+							if Arm.arm_at(s, gates[i].lerp(gates[j], (n + 0.5) / 60.0), Arm.clock) > 0.5:
+								crossed += 1
+								break
 						var way := Gen.clear_way(s, gates[i], gates[j], free)
 						var at: Vector3 = gates[i]
 						var sum := 0.0
@@ -93,10 +112,9 @@ func _init() -> void:
 						var r: float = sum / gates[i].distance_to(gates[j])
 						longest = maxf(longest, r)
 						if way.is_empty() or r > LONGEST:
-							printerr("FAIL seed %d t %.0f: gate %d to %d, way %d corners, %.2fx the straight line" % [sd, Arm.clock, i, j, way.size(), r])
+							printerr("FAIL %s seed %d t %.0f: gate %d to %d, way %d corners, %.2fx the straight line" % [type, sd, Arm.clock, i, j, way.size(), r])
 							fails += 1
-	if seen < SEEDS or least < 0.36:
-		printerr("FAIL %d systems seen, least cover %.2f" % [seen, least])
+	if seen < SEEDS or least < (0.36 if type == "colliding_wind" else 0.2):
+		printerr("FAIL %s %d systems seen, least cover %.2f" % [type, seen, least])
 		fails += 1
-	printerr("ARM CHECK %s: %d systems, %d times each, least cover %.2f, longest clear way %.2fx" % ["FAILED (%d)" % fails if fails else "PASSED", seen, TIMES, least, longest])
-	quit(1 if fails else 0)
+	return [fails, "%s: %d systems, %d times each, least cover %.2f, longest clear way %.2fx, dust on %d of %d straight ways" % [type, seen, TIMES, least, longest, crossed, trips]]

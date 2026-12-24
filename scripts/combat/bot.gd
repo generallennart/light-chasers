@@ -513,7 +513,7 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	if c != null:
 		return s.ship_id in c
 	var d: float = s.global_position.distance_to(ship.global_position)
-	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s)))
+	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s))) and d <= VoidSight.limit(g, s)
 
 
 static func _target(ship: Node, arena: Node):

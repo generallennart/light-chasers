@@ -658,7 +658,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]):
+			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -675,7 +675,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s):
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -2312,7 +2312,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR", "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE " + Hulk.source(ship), "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
@@ -2672,7 +2672,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if on_pod:
 			lines.append(_pod_hint(ship))
 		elif not brief:
-			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
+			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
@@ -3608,7 +3608,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
 		roundi(ship.fuel), roundi(ship.shield_power), "OK" if ship.has_power() else "DOWN"])
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
-		lines.append("LOW POWER: someone must carry power cells from the reactor ({man} to stand up, then hold {use} at the reactor)")
+		lines.append("LOW POWER: someone must carry batteries from the %s ({man} to stand up, then hold {use} there)" % supply_bars.source_name(ship).to_lower())
 	lines.append("Working: " + ship.parts_summary())
 	if _split_on():
 		# The split view shows hull and parts in its headers: keep this short.
@@ -3662,7 +3662,7 @@ func _pod_hint(ship: Node) -> String:
 	if bay >= 0 and not ship.is_online(bay):
 		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
-		return "BOARDING POD is empty: bring a power cell from the reactor ({use}) to load it"
+		return "BOARDING POD is empty: bring a battery from the %s ({use}) to load it" % supply_bars.source_name(ship).to_lower()
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
 		return "BOARDING POD loaded: look at an enemy and press {use} to fire it, then steer"
@@ -4014,7 +4014,7 @@ func _pilot_toggle_lock() -> void:
 	# (one the crew chose) counts only when no enemy is in front, and never
 	# one a bot chose at the helm or one you let go of (_forget_target).
 	var pick := _pilot_pick(ship, true)
-	if pick == 0 and ship.lock_ok(arena) and not _forget_target:
+	if pick == 0 and ship.lock_ok(arena) and not _forget_target and not _own_wreck_waits(ship, arena.ships.get(ship.target_id)):
 		pick = ship.target_id
 	if pick == 0:
 		pick = _pilot_pick(ship)
@@ -4055,6 +4055,16 @@ func _pilot_next_target() -> void:
 const WRECK_PICK := 40.0
 
 
+## Your team's own wreck is no target while a living foe is in sight of a fight
+## (QA 24 Dec: back from the dead, the wreck lay under the nose and took the lock
+## from the enemy who was shooting).
+func _own_wreck_waits(ship: Node, t: Node) -> bool:
+	if t == null or t.alive or t.team != ship.team:
+		return false
+	return arena.ships.values().any(func(o): return o.alive and o.visible and ShipSystems.fight_foe(ship, o) and arena.same_system(o, ship) \
+		and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_SIGHT)
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -4062,7 +4072,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship):
+		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship) or _own_wreck_waits(ship, s):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:

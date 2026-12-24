@@ -16,6 +16,7 @@ uniform float arm_w0 = 2200.0;
 uniform float arm_w1 = 8000.0;
 uniform float arm_half_h = 15000.0;
 uniform float arm_a2 = 0.0;
+uniform float arm_ring = 0.0;     // > 0: a closed ring with its middle here (WindArm.make_ring)
 uniform float turns = 0.0;        // the pair's turns since the match began
 uniform int hole_n = 0;
 uniform vec4 holes[6];           // x, z, half width, length toward the centre
@@ -66,7 +67,7 @@ vec3 arm(vec2 q) {
 	float rho = length(q);
 	float u = (rho - arm_r0) / arm_step - fract((arm_a2 - atan(q.y, q.x)) / TAU_);
 	float n = max(floor(u + 0.5), -1.0);   // -1: the torn beginning, just ahead of the star
-	float d = (u - n) * arm_step;
+	float d = arm_ring > 0.0 ? rho - arm_ring : (u - n) * arm_step;
 	float rc = rho - d;
 	return vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
 }
@@ -166,6 +167,11 @@ void fragment() {
 			float gone = (s.z - arm_r0) / arm_step;
 			float grow = mix(1.7, 0.75, clamp(gone * 0.4, 0.0, 1.0));
 			vec3 q = vec3(s.x * grow, p.y * grow, (turns - gone) * 420000.0);
+			if (arm_ring > 0.0) {   // a ring turns as one body
+				float ca = cos(arm_a2);
+				float sa = sin(arm_a2);
+				q = vec3(p.x * ca + p.z * sa, p.y, p.z * ca - p.x * sa);
+			}
 			vec4 n1 = tn(q / 7600.0);
 			vec4 n2 = tn(q / 2900.0 + n1.xyz * 1.4);
 			float n3 = fine > 0 ? tn(q / 1150.0 + n2.zyx).a : 0.5;

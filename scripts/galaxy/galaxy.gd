@@ -495,6 +495,10 @@ func _build() -> void:
 	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
 	HoleWatch.growth_fn = phenomena.hole_growth   # art: devourer holes drawn at their grown size
 	add_child(phenomena)
+	if DisplayServer.get_name() != "headless" and data.systems.any(func(s): return VoidSight.here(s)):
+		var streaks := VoidSight.new()
+		streaks.galaxy = self
+		add_child(streaks)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
 	for s in data.systems:
@@ -710,13 +714,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			rl.set_meta("ring_f", f)
 			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
-		if str(f.kind) == "dust" and str(s.type) == "carbon_star":
-			# A carbon star's dust is soot: its own name and effect (one name
-			# on label, plate and map; number from Phenomena.SOOT_SIGHT).
-			for ch in fnode.get_children():
-				if ch is Label3D:
-					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
-		elif str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
+		if str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
 			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
 			# its own name on label, plate and map.
 			for ch in fnode.get_children():
@@ -1243,7 +1241,7 @@ func _update_contacts() -> void:
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
-		var r := sensor_range(s)
+		var r := INF if phenomena and phenomena.lens_open(s) else sensor_range(s)
 		for e in list:
 			# Wrecks apart from contacts: nobody is fought, blocked or chased by one.
 			if Hulk.is_wreck(e) and not e.ship_id in hulks[s.team] and ship_system(e) == ship_system(s):
@@ -1259,8 +1257,11 @@ func _update_contacts() -> void:
 			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
 				continue
+			if phenomena and phenomena.in_lens(e):
+				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
-			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
+			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))) and de <= VoidSight.limit(self, e):
 				out[s.team].append(e.ship_id)
 	contacts = out
 	wrecks_seen = hulks
@@ -1276,6 +1277,44 @@ func _update_contacts() -> void:
 	for id in jumping:
 		jump_left[id] = jumping[id].t
 	_sync_contacts.rpc(out, jump_left, hulks)
+	_update_void()
+
+
+## The starless void (VoidSight): who is loud leaves a mark for everyone,
+## renewed every VoidSight.MARK s; a shot at once.
+var void_marks := {}   # ship id -> [place, way it flies, seen at (game time), team, system]
+var void_shots := {}   # clients: ship id -> game time its shot is forgotten
+var _void_next := 0.0
+
+func _update_void() -> void:
+	var loud: Array = []
+	var shots := {}
+	var renew: bool = Defs.game_time() >= _void_next
+	for s in arena.ships.values():
+		if not s.alive or s.stowed or s.design.get("base", false) or not VoidSight.here(system(ship_system(s))):
+			continue
+		var left := VoidSight.shot_left(self, s)
+		if left > 0.0:
+			shots[s.ship_id] = left
+		if VoidSight.loud(self, s) != "" and (renew or not void_marks.has(s.ship_id)):
+			loud.append([s.ship_id, s.global_position, s.velocity.normalized() if s.velocity.length() > VoidSight.SLOW else Vector3.ZERO, s.team, ship_system(s)])
+	if renew:
+		_void_next = Defs.game_time() + VoidSight.MARK
+	if not loud.is_empty() or not shots.is_empty() or not void_marks.is_empty():
+		_sync_void.rpc(loud, shots)
+
+
+@rpc("authority", "call_local", "unreliable_ordered")
+func _sync_void(loud: Array, shots: Dictionary) -> void:
+	var now := Defs.game_time()
+	for id in void_marks.keys():
+		if now - float(void_marks[id][2]) > VoidSight.MARK + 1.0:
+			void_marks.erase(id)
+	for l in loud:
+		void_marks[int(l[0])] = [l[1], l[2], now, int(l[3]), int(l[4])]
+	void_shots = {}
+	for id in shots:
+		void_shots[int(id)] = now + float(shots[id])
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -1373,6 +1412,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
 		m *= Phenomena.BURN_CRUISE
+	if Phenomena.soot_in(sd, local, phenomena.clock()):
+		m *= float(sd.get("soot_pace", 1.0))
 	if sd.get("turns", false):
 		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
@@ -1455,6 +1496,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
+	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
+		m *= float(sd.get("soot_pace", 1.0))
 	if sd.get("turns", false):
 		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
@@ -2292,9 +2335,6 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 			return true
 	return false
 
-
-## A carbon star's dust clouds (world label; voice in docs/hud-voice.md).
-const SOOT_LINE := "SOOT CLOUD · slows you, hides ships past %d m"
 
 
 ## What a dot on a star's or hole's disc may name: the disc itself.

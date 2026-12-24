@@ -2346,11 +2346,10 @@ const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
-## A carbon star's dust is soot (one name everywhere: label, plate, note).
-static func dust_note(soot := false) -> String:
-	return DUST_NOTE.replace("dust", "soot") if soot else DUST_NOTE
+static func dust_note() -> String:
+	return DUST_NOTE
 static func is_dust_note(n: String) -> bool:
-	return n == dust_note() or n == dust_note(true)
+	return n == DUST_NOTE
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -2404,7 +2403,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		elif d == 0:
 			s.remove_meta("dust_brake")
 	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note(str(g.system(g.ship_system(s)).get("type", "")) == "carbon_star")
+		s.jump_note = dust_note()
 	return true
 
 

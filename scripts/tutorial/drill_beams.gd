@@ -14,9 +14,9 @@ const SHIELDED := {
 	"layers": {0: [
 		". TbLp^fLpTb. ",
 		". + + H + + . ",
-		"Tr+ Sfh h m Tl",
-		"+ + + h QaQa+ ",
-		"~ + + h QaQa# ",
+		"Trh Sf+ m h Tl",
+		"+ h + + QaQa+ ",
+		"~ h + + QaQa# ",
 		"# h R + i h # ",
 		"T T + + J T T ",
 		"+ + . . . + + ",
@@ -27,10 +27,12 @@ const HULK := {
 	"name": "Practice hull", "category": "Pirates", "size": "S",
 	"note": "Training: a hull to cut, a shield on its front.",
 	"layers": {0: [
-		". . Sf. . ",
-		"h h H h h ",
-		"h h * h h ",
-		"# h h h # ",
+		". . Sf+ . . ",
+		". . + + . . ",
+		". . + + . . ",
+		"h h H h h h ",
+		"h h * h h h ",
+		"# h h h h # ",
 	]},
 }
 const DIST := 170.0

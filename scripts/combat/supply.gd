@@ -156,6 +156,14 @@ static func charge(s: Node, share: float) -> void:
 			s.store[i] = minf(s.store_max[i], s.store[i] + s.store_max[i] * share)
 
 
+## Whether it has a working battery at all.
+static func has_batteries(s: Node) -> bool:
+	for i in s.types.size():
+		if i < s.store_max.size() and s.store_max[i] > 0.0 and s.hp[i] > 0.0 and kind(s.types[i]) == "energy":
+			return true
+	return false
+
+
 ## How full a ship's working batteries are together, 0..1 (1 without any).
 static func charged(s: Node) -> float:
 	var has := 0.0

@@ -33,7 +33,7 @@ func _process(_delta: float) -> void:
 func _view() -> Array:
 	if controller._split_on():
 		var sv = controller._split
-		return [sv._cams[0], sv._rects[0], Vector2(sv._subs[0].size)]
+		return [sv._cams[0], sv._rects[0], sv._subs[0].get_visible_rect().size]
 	var vs := get_viewport().get_visible_rect().size
 	return [controller._camera, Rect2(Vector2.ZERO, vs), vs]
 

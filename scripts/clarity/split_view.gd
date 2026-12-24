@@ -226,8 +226,7 @@ func _layout(n_cards: int) -> void:
 			_holders[i].visible = on or (i == 1 and visible and _win_a > 0.0)
 			_subs[i].render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 			if on:
-				_holders[i].position = _rects[i].position
-				_holders[i].size = _rects[i].size
+				_fit(i)
 		return
 	var left_w := floorf(vs.x * (0.58 if battle else 0.5)) - 2.0
 	_rects[0] = Rect2(0, 0, left_w, vs.y)
@@ -255,8 +254,19 @@ func _layout(n_cards: int) -> void:
 		_holders[i].visible = on
 		_subs[i].render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 		if on:
-			_holders[i].position = _rects[i].position
-			_holders[i].size = _rects[i].size
+			_fit(i)
+
+
+## Puts view i on its rectangle. On High it is drawn at the window's real pixels
+## and shown smaller by the same step; everybody who asks its camera for a place
+## on the screen still gets the layout's own (size_2d_override).
+func _fit(i: int) -> void:
+	var k := Quality.view_px(get_viewport())
+	Quality.use_view_px(k)
+	_holders[i].position = _rects[i].position
+	_holders[i].scale = Vector2.ONE / k
+	_holders[i].size = (_rects[i].size * k).round()
+	_subs[i].size_2d_override = Vector2i(_rects[i].size.round())
 
 
 func _process(delta: float) -> void:
@@ -296,7 +306,7 @@ func windows() -> Array[Rect2]:
 	if visible:
 		for k in range(1, _holders.size()):
 			if _holders[k].visible:
-				out.append(Rect2(_holders[k].position, _holders[k].size))
+				out.append(Rect2(_holders[k].position, _holders[k].size * _holders[k].scale))
 	return out
 
 
@@ -698,7 +708,7 @@ func _update_hover(me: Dictionary) -> void:
 		return
 	_aim_view = i
 	var cam := _cams[i]
-	var local := (mp - _rects[i].position) * (Vector2(_subs[i].size) / _rects[i].size)
+	var local := (mp - _rects[i].position) * (Vector2(_subs[i].size) / _rects[i].size)   # rays count drawn pixels, places on the screen the layout's
 	var o := cam.project_ray_origin(local)
 	var d := cam.project_ray_normal(local)
 	# On a card: that card's ship. In the big view: any enemy the ray meets.
@@ -791,7 +801,7 @@ func _project(i: int, world: Vector3) -> Variant:
 	if cam.is_position_behind(world):
 		return null
 	var hr := _rects[i]
-	return hr.position + cam.unproject_position(world) * (hr.size / Vector2(_subs[i].size))
+	return hr.position + cam.unproject_position(world) * (hr.size / _subs[i].get_visible_rect().size)
 
 
 func _draw() -> void:

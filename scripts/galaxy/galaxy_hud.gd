@@ -889,6 +889,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_post_rings(sys_id, team, to_map, scale, frame)
 	_draw_ships_on(sys_id, team, to_map, scale)
+	if arena.ships.values().any(func(s): return s.alive and s.team == team and galaxy.ship_system(s) == sys_id):
+		_draw_void_marks(sys_id, team, to_map)
 	_draw_cores_on(sys_id, team, to_map)
 	for to in sys.links:
 		var p: Vector2 = to_map.call(sys.jumps[to])
@@ -1147,6 +1149,27 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			CloakWords.ring(self, q, Vector2(l[2].x, l[2].z), 9.0)
 			_ml_used.append(Rect2(q - Vector2(13, 13), Vector2(26, 26)))
 			_ml_place(q, 16.0, CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
+
+
+## The starless void's marks (VoidSight): a hollow arrow where a loud ship was
+## seen last, fading until it is renewed. Hollow = seen from afar, not sensed.
+func _draw_void_marks(sys_id: int, team: int, to_map: Callable) -> void:
+	for id in galaxy.void_marks:
+		var m: Array = galaxy.void_marks[id]
+		if int(m[4]) != sys_id or int(m[3]) == team or id in galaxy.contacts.get(team, []):
+			continue
+		var age := Defs.game_time() - float(m[2])
+		var col := Color(1, 1, 1, clampf(1.0 - age / (VoidSight.MARK + 1.0), 0.0, 1.0) * 0.7 + 0.3)
+		var p: Vector2 = to_map.call(galaxy.local_of(m[0]))
+		var dir := Vector2(m[1].x, m[1].z)
+		if dir.length() < 0.01:
+			draw_arc(p, 6.0, 0, TAU, 16, col, 2.0, true)   # a shot: a place, no way
+		else:
+			dir = dir.normalized()
+			var n := dir.orthogonal()
+			draw_polyline(PackedVector2Array([p + dir * 9.0, p - dir * 5.0 + n * 6.0, p - dir * 5.0 - n * 6.0, p + dir * 9.0]), col, 2.0, true)
+			draw_line(p - dir * 7.0, p - dir * 24.0, Color(col, col.a * 0.6), 2.0, true)
+		_ship_icons.append(Rect2(p - Vector2(10, 10), Vector2(20, 20)))
 
 
 ## Third survey: the nearest three found ships here, as marks in space.
@@ -1602,7 +1625,7 @@ static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
 
 
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
@@ -1756,6 +1779,26 @@ func _draw_route_debug(sys: Dictionary, to_map: Callable, scale: float) -> void:
 	_text_c(c0 + Vector2(0, R * scale * 1.12), "cyan %.2f R round the region   yellow %.2f R without it" % [d[2], d[3]], 13, Color(0.9, 0.95, 1.0))
 
 
+## A dust ring's openings that move: an arrow along the band shows which way,
+## a word says so (the ones that stay are simply holes in the drawing).
+func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
+	var col := Color(0.75, 0.95, 1.0, 0.95)
+	var holes := WindArm.holes_at(a, now)
+	for k in range(a.holes.size(), holes.size()):
+		var ang := atan2(float(holes[k].y), float(holes[k].x))
+		var pts := PackedVector2Array()
+		for i in 9:
+			var b := ang + lerpf(-0.13, 0.16, i / 8.0)
+			pts.append(to_map.call(Vector3(cos(b), 0, sin(b)) * float(a.ring)))
+		draw_polyline(pts, col, 2.0, true)
+		var along := (pts[8] - pts[7]).normalized()
+		var side := along.orthogonal()
+		draw_colored_polygon(PackedVector2Array([pts[8] + along * 8.0, pts[8] + side * 5.0, pts[8] - side * 5.0]), col)
+		var w := "OPENING · turns"
+		var at: Vector2 = to_map.call(Vector3(cos(ang), 0, sin(ang)) * (float(a.ring) + float(a.w0) * 1.25))
+		_ml(at, -_font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5, w, 11, col)
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -1764,6 +1807,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
+		if f.has("arm") and f.arm.has("ring"):
+			_draw_turning(f.arm, to_map, now)
 		if Gen.static_cloud(f) or f.has("arm"):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
@@ -1809,6 +1854,15 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(Clarity.AMBER, 0.24), maxf(ro - ri, 1.0))
 				draw_arc(c, ro, 0, TAU, 40, Color(Clarity.AMBER, 0.8), 1.0)
 				draw_arc(c, ri, 0, TAU, 40, Color(Clarity.AMBER, 0.5), 1.0)
+			"charged_belt":
+				var qi := float(f.inner) * scale
+				var qo := float(f.radius) * scale
+				draw_arc(c, (qi + qo) * 0.5, 0, TAU, 72, Color(0.45, 0.8, 1.0, 0.16), maxf(qo - qi, 1.0))
+				draw_arc(c, qo, 0, TAU, 72, Color(0.55, 0.88, 1.0, 0.7), 1.0)
+				draw_arc(c, qi, 0, TAU, 72, Color(0.55, 0.88, 1.0, 0.45), 1.0)
+				var cw := "CHARGED BELT"
+				_ml(c + Vector2(0, (qi + qo) * 0.5), -_font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5, cw, 12, Color(0.8, 0.94, 1.0, 0.95))
+				continue
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)

@@ -596,6 +596,25 @@ var _cutaway := -999
 const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
 
 
+## Those lamps follow the part and the ship's power, never who is aboard or sits
+## at it: nobody outside learns that from a lamp (vision 24 Dec). A part an
+## enemy or a storm switched off is dark before it gets here.
+func _far_lamp_lit(i: int) -> bool:
+	return types[i] in FAR_LAMPS and wreck < 0.0 and hp[i] > 0.0 and has_power()
+
+
+var _lamp_power := true
+
+
+func _far_lamps_follow_power() -> void:
+	if has_power() == _lamp_power:
+		return
+	_lamp_power = has_power()
+	for i in mini(_mats.size(), types.size()):
+		if types[i] in FAR_LAMPS:
+			_paint(i)
+
+
 func set_cutaway(on: bool, deck := 0) -> void:
 	# (deck: interior shows decks up to it; the hull is outside-only either way)
 	var key := deck if on else -999
@@ -808,13 +827,15 @@ func _paint(i: int) -> void:
 		node.scale = Vector3.ONE * 0.86
 		Art.set_wrecked(_parts[i], false)
 		if _parts[i].glow:
-			_parts[i].glow.visible = false   # lights out
+			_parts[i].glow.visible = _far_lamp_lit(i)   # lights out
 		m.next_pass = _ink
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
+	if types[i] in FAR_LAMPS and _parts[i].glow:
+		_parts[i].glow.visible = _far_lamp_lit(i)
 	Art.set_damage(node, frac, -1.0, self)
 	if _worn[i] == Art.BARE:   # being taken (TakeLook)
 		m.next_pass = _ink
@@ -1185,6 +1206,7 @@ func set_module_hp(i: int, value: float) -> void:
 		_paint(i)
 		if hurt:
 			_flash_module(i)
+		_far_lamps_follow_power()
 
 
 # --- Host simulation ------------------------------------------------------------
@@ -2199,6 +2221,8 @@ func hull_entry(from: Vector3, to: Vector3):
 	var inv := global_transform.affine_inverse()
 	var a: Vector3 = inv * from
 	var b: Vector3 = inv * to
+	if last_ray_tank != Vector3.INF:
+		return global_transform * last_ray_tank
 	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
 	var hit = box.intersects_segment(a, b)
 	if hit == null:
@@ -2206,13 +2230,55 @@ func hull_entry(from: Vector3, to: Vector3):
 	return global_transform * hit
 
 
+## The clone tank on this hull as a body: [cockpit part, foot, top, radius] in the
+## ship's space, [] without one. A hit on it is a hit on the cockpit (vision, 23 Dec).
+func _tank_body() -> Array:
+	if _tank_for != types.size():
+		_tank_for = types.size()
+		_tank_solid = []
+		var at: Dictionary = CloneTank.spot(self) if Respawn.clone_cockpit(self) else {}
+		if not at.is_empty():
+			var r: float = CloneTank.R * float(at.scale)
+			var foot: Vector3 = at.pos
+			var up: Vector3 = (at.dir as Vector3).normalized()
+			if absf(up.y) < 0.5:
+				up = Vector3.UP   # on a side it stands upright in its bracket
+			_tank_solid = [int(at.part), foot + up * r, foot + up * (CloneTank.TALL * float(at.scale) - r), r]
+	return _tank_solid
+
+
+## Where the way a->b (ship space) first meets the tank, 0..1, or 2 = never.
+func _tank_met(a: Vector3, b: Vector3) -> float:
+	var t := _tank_body()
+	if t.is_empty() or ghost[t[0]] or a.is_equal_approx(b):
+		return 2.0
+	if Geometry3D.get_closest_point_to_segment(a, t[1], t[2]).distance_to(a) < t[3]:
+		return 2.0   # already in it: never stuck there
+	var near := Geometry3D.get_closest_points_between_segments(a, b, t[1], t[2])
+	var off: float = near[0].distance_to(near[1])
+	if off > t[3]:
+		return 2.0
+	return clampf((a.distance_to(near[0]) - sqrt(t[3] * t[3] - off * off)) / a.distance_to(b), 0.0, 1.0)
+
+
+var _tank_for := -1
+var _tank_solid: Array = []
+var last_ray_tank := Vector3.INF   # the last raycast_module met the clone tank here
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
 	var a := inv * from
 	var b := inv * to
+	var tank := _tank_met(a, b)
+	last_ray_tank = Vector3.INF
 	var steps := int(ceil(a.distance_to(b) / (0.35 * CELL))) + 1
 	for s in steps + 1:
+		if float(s) / float(steps) >= tank:
+			last_ray_tank = a.lerp(b, tank)
+			last_ray_cell = cells[_tank_solid[0]]
+			return _tank_solid[0]
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
 		var idx: int = cell_owner.get(c, -1)
@@ -2719,6 +2785,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		_mark_lost(j)
 		if j < _mats.size():
 			_paint(j)
+	_far_lamps_follow_power()
 
 
 ## Every peer, when part i is destroyed: its model flies off the hull as a

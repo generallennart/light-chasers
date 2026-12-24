@@ -9,7 +9,7 @@ extends RefCounted
 ## whole stays inside f.radius, which stays the cheap bounding sphere.
 ## Radiation belts are tori: belt_inside() matches the drawn torus.
 
-const KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion", "ion_storm", "radiation", "strangelet"]
+const KINDS := ["dust", "soot", "nebula_emission", "nebula_dark", "nebula_ion", "ion_storm", "radiation", "strangelet"]
 const SOFT := 0.92   # the drawn edge fades out: harm stops a little inside it
 
 static var _cache := [{}, {}]
@@ -153,7 +153,7 @@ static func _lobes0(f: Dictionary) -> Array:
 	return out
 
 
-const FORMS := {"dust": "clumped", "nebula_emission": "torn", "nebula_dark": "sheet", "nebula_ion": "streaked", "ion_storm": "streaked"}
+const FORMS := {"dust": "clumped", "soot": "clumped", "nebula_emission": "torn", "nebula_dark": "sheet", "nebula_ion": "streaked", "ion_storm": "streaked"}
 const MAX_LOBES := 12   # the drawn cloud marches at most 12 lobes (cloud_volume.gdshader)
 
 
