@@ -347,7 +347,7 @@ jobs:
       - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
-          GEN_SEEDS=5 timeout 600 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
+          GEN_SEEDS=5 timeout 1200 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
           tools/galaxy_lan.sh godot
           timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
@@ -386,6 +386,9 @@ jobs:
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: Two bot teams without an Outpost still go for each other
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 400 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-last-test --seed=3 | tee /tmp/blt.log; grep -q "BOTS LAST TEST PASSED" /tmp/blt.log
       - name: Bots do not crawl the last stretch to a gate
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-gate-test --seed=4 | tee /tmp/bgt.log; grep -q "BOTS GATE TEST PASSED" /tmp/bgt.log

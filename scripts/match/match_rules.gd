@@ -1539,7 +1539,9 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 		_bot_state[s.ship_id] = st
 	_raid_aim(s, st)
 	var target = arena.ships.get(s.target_id)
-	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6
+	# A target the team cannot see is no fight (Bot.think drops it): two
+	# Vanguards hung 600 m from a base in a dark cloud, neither flying nor firing.
+	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6 and Bot.sees(s, target, arena)
 	# On the way with a Core or to one a beam or line of its own would only
 	# anchor it: a raider towed the whole Outpost behind it at 2 m/s.
 	if st.goal == "carry" or (st.goal == "fetch" and _fetches(s, st)):
@@ -1747,7 +1749,34 @@ func _bot_decide(s: Node) -> Dictionary:
 			return trip
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
+	var last := _last_hunt(s)
+	if not last.is_empty():
+		return last
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
+
+
+## A team without an Outpost (economy's soak 24 Dec: both had lost theirs, each
+## carried the other's Core, and nobody moved for the last eight minutes). Its
+## armed ships go for the enemy that carries their Core, whom everybody can
+## see, or, when no enemy has a home either, look for one system by system.
+## Alone without a home against a team that has one, they stay hidden.
+func _last_hunt(s: Node) -> Dictionary:
+	if not _armed(s) or _adrift(s):
+		return {}
+	var mine: Dictionary = cores_for(s.team).get(s.team, {})
+	var thief = arena.ships.get(int(mine.get("carrier", 0))) if mine.get("state", "") == "carried" else null
+	if thief and is_instance_valid(thief) and thief.alive and thief.team != s.team:
+		return {"goal": "hunt", "dest": thief.global_position, "sys": galaxy.ship_system(thief)}
+	for ot in teams:
+		if ot != s.team and not out.has(ot) and home_base(ot):
+			return {}
+	var open: Array = galaxy.data.systems.filter(func(sy): return not galaxy.no_entry(sy.id))
+	if open.is_empty():
+		return {}
+	# All of them to the same place, a new one every leg.
+	var leg := int(clock / PATROL_LEG)
+	var sys: int = open[leg % open.size()].id
+	return {"goal": "hunt", "dest": _place_in(sys, leg) + _beside(s), "sys": sys}
 
 
 ## Raiders go in together (soak 23 Dec: a fleet of 3,000 raided for 16 minutes
@@ -2119,45 +2148,46 @@ func dodge_sweep(s: Node) -> void:
 ## ended 1.5 km out left a Vanguard two minutes at 6 m/s, at every gate.
 const GATE_CRUISE := 650.0
 
-## Fresh ships cruised through their own Outpost: a Dart three seconds out of
-## the yard hit it at 157 m/s, 8 of 76 losses in three matches (soak 24 Dec).
-const BASE_ROOM := 40.0          # m kept free between hull and Outpost
-const BASE_NEAR := 400.0         # m from an Outpost in which a cruise needs a free nose
+const BASE_NEAR := 400.0  # m from a base in which a cruise needs a free nose
 
-## `dest`, or a point beside the Outpost that stands on the way there.
-func _round_base(s: Node, dest: Vector3) -> Vector3:
-	var a: Vector3 = s.global_position
-	for t in teams:
-		var b := home_base(t)
-		if b == null or not arena.same_system(s, b):
-			continue
-		var c: Vector3 = b.global_position
-		var r: float = b.radius + s.radius + BASE_ROOM
-		if dest.distance_to(c) < r or a.distance_to(c) > a.distance_to(dest):
-			continue   # it goes there, or stops short of it
-		if a.distance_to(c) < r:
-			if (dest - a).dot(c - a) <= 0.0:
-				continue   # leaving already
-			return a + (a - c).normalized() * r * 2.0
-		var near := Geometry3D.get_closest_point_to_segment(c, a, dest)
-		if near.distance_to(c) < r:
-			var side: Vector3 = near - c
-			if side.length() < 1.0:
-				side = (dest - a).cross(Vector3.UP)
-			return c + side.normalized() * r * 1.5
-	return dest
-
-
-## Close to an Outpost and the nose points at it: no cruise now.
+## Close to a base and the nose points at it: no cruise now.
 func _base_ahead(s: Node) -> bool:
-	for t in teams:
-		var b := home_base(t)
-		if b == null or not arena.same_system(s, b) or b.global_position.distance_to(s.global_position) > BASE_NEAR:
+	var a: Vector3 = s.global_position
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if b == s or not b.alive or not is_base(b) or not arena.same_system(b, s) or b.global_position.distance_to(a) > BASE_NEAR:
 			continue
-		var a: Vector3 = s.global_position
 		if Geometry3D.get_closest_point_to_segment(b.global_position, a, a - s.global_basis.z * BASE_NEAR * 2.0).distance_to(b.global_position) < b.radius + s.radius + BASE_ROOM * 0.5:
 			return true
 	return false
+
+
+const BASE_ROOM := 40.0   # metres a bot leaves between its hull and a base it passes
+
+## `dest`, or a point beside the base that stands on the straight way there.
+## A base that IS the goal is left alone: docking and raids fly up to it.
+func round_base(s: Node, dest: Vector3) -> Vector3:
+	var from: Vector3 = s.global_position
+	var to := dest - from
+	var dist := to.length()
+	if dist < 1.0:
+		return dest
+	var dir := to / dist
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if b == s or not b.alive or not is_base(b) or not arena.same_system(b, s):
+			continue
+		var room: float = b.radius + s.radius + BASE_ROOM
+		var rel: Vector3 = b.global_position - from
+		var ahead := rel.dot(dir)
+		if ahead <= 0.0 or ahead > dist or b.global_position.distance_to(dest) < room:
+			continue
+		var off: Vector3 = dir * ahead - rel   # from the base to the line
+		if off.length() >= room:
+			continue
+		var out := off.normalized() if off.length() > 1.0 else dir.cross(Vector3.UP).normalized()
+		return b.global_position + out * (room + 20.0)
+	return dest
 
 
 const ROCK_LOOK := 2.5   # s of flight a rock ahead is seen
@@ -2185,11 +2215,13 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 				stop = 0.0
 		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
-	# ... and round an Outpost, last: a ship leaves the yard right beside one.
-	var round_it := _round_base(s, dest)
-	if round_it != dest:
-		dest = round_it
+	# ... and round every Outpost on the way: a bot that starts behind its own
+	# went into cruise straight through it and was gone 3 s into the match.
+	var by_base := round_base(s, dest)
+	if by_base != dest:
+		dest = by_base
 		stop = 0.0
+		cruise_min = minf(cruise_min, BASE_NEAR)   # only passing: no crawl from 1.5 km out
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
 	var volley = s.inputs.get("helm", {}).get("volley", 0)
@@ -3980,6 +4012,29 @@ func run_bots_way_test() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(1.0).timeout
+	# First: a bot whose way leads straight through its own Outpost goes round.
+	var own := home_base(0)
+	var goal: Vector3 = own.global_position + Vector3(0, 0, -9000.0)
+	var bid: int = arena.spawn_ship_at(0, "Dart", with_jump_drive(DesignLib.get_design("Dart")), own.global_position + Vector3(3.0, 0, own.radius + 60.0), 0.0, galaxy.ship_system(own))
+	_bot_state[bid] = {"goal": "raid", "dest": goal, "sys": galaxy.ship_system(own), "at": 1e9}
+	# The Outpost right between the ship and the first point of its way.
+	var home_sys: int = galaxy.ship_system(own)
+	var first: Vector3 = galaxy.safe_detour(own.global_position, galaxy.way_round(arena.ships[bid], goal), 400.0, home_sys)
+	var on: Vector3 = (first - own.global_position).normalized()
+	arena.ships[bid].global_position = own.global_position - on * (own.radius + 60.0)
+	var tb := clock
+	while true:
+		await get_tree().physics_frame
+		var by = arena.ships.get(bid)
+		if by == null or not by.alive or by.global_position.distance_to(own.global_position) < own.radius:
+			return fail.call("a bot flew into its own Outpost")
+		if (by.global_position - own.global_position).dot(on) > own.radius + 300.0:
+			print("bots way: round the own Outpost in %.0f s" % (clock - tb))
+			break
+		if clock - tb > 60.0:
+			return fail.call("a bot does not get past its own Outpost")
+	arena.ships[bid].queue_free()
+	arena.ships.erase(bid)
 	var sid := -1
 	var lone := "--lone-dust" in OS.get_cmdline_user_args()
 	for sy in galaxy.data.systems:
@@ -4048,6 +4103,46 @@ func run_bots_way_test() -> void:
 			return fail.call("a bot does not get across %s (%s)" % [galaxy.system(sid).name, galaxy.system(sid).type])
 	print("BOTS WAY TEST PASSED")
 	get_tree().quit(0)
+
+
+# --- Test: --bots-last-test: two teams without an Outpost still end their match ----
+
+func run_bots_last_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var at := {}
+	for t in 2:
+		at[t] = [home_base(t).global_position, galaxy.ship_system(home_base(t))]
+	if arena.economy:
+		arena.economy.prints.clear()
+	for id in arena.ships.keys():
+		arena.ships[id].queue_free()
+		arena.ships.erase(id)
+	spares.clear()
+	var gun := {}
+	for t in 2:
+		var there: Vector3 = at[t][0] + Vector3(0, 0, 400)
+		var carrier: int = arena.spawn_ship_at(t, "Wayfarer", with_jump_drive(DesignLib.get_design("Wayfarer")), there, 0.0, at[t][1])
+		gun[t] = arena.spawn_ship_at(t, "Ranger", with_jump_drive(DesignLib.get_design("Ranger")), there + Vector3(200, 0, 0), 0.0, at[t][1])
+		cores[1 - t].merge({"state": "carried", "carrier": carrier, "base": 0, "sys": at[t][1]}, true)
+	_sync_all()
+	var t0 := clock
+	var goals := {}
+	while clock - t0 < 600.0 and [0, 1].all(func(t): return arena.ships.get(gun[t]) != null and arena.ships[gun[t]].alive):
+		await get_tree().physics_frame
+		for t in 2:
+			var g = arena.ships.get(gun[t])
+			if g:
+				goals["%d %s" % [t, st_prev(g)]] = true
+			for id in arena.ships:
+				var e = arena.ships[id]
+				if g and e.alive and e.team == 1 - t and arena.same_system(e, g) and e.global_position.distance_to(g.global_position) < HUNT_RANGE:
+					print("bots last: a Ranger of team %d reaches the enemy %s after %.0f s" % [t, e.display_name(), clock - t0])
+					print("BOTS LAST TEST PASSED")
+					return get_tree().quit(0)
+	print("BOTS LAST TEST FAILED: nobody met in %.0f s, goals %s" % [clock - t0, goals.keys()])
+	get_tree().quit(1)
 
 
 # --- Test: --bots-roof-test: fresh ships do not fly into their own Outpost ---------

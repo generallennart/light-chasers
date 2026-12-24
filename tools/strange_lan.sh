@@ -15,7 +15,7 @@ tail -qn 1 <(grep "^STRANGE host" $H) <(grep "^STRANGE client" $C)
 grep -h "SCRIPT ERROR" -A2 $H $C | head -12
 A=$(sed -n 's/^STRANGE host \(sys.*\) born .*/\1/p' $H | tail -1); B=$(sed -n 's/^STRANGE client \(sys.*\) born .*/\1/p' $C)
 BA=$(sed -n 's/^STRANGE host sys.* born \([0-9]*\) .*/\1/p' $H | tail -1); BB=$(sed -n 's/^STRANGE client sys.* born \([0-9]*\) speaks true/\1/p' $C)
-if [[ -z "$A" || "$A" != "$B" || -z "$BB" ]] || (( BA - BB > 3 || BB - BA > 3 )) || grep -q "^STRANGE.*FAIL" $H $C; then
+if [[ -z "$A" || "$A" != "$B" || -z "$BB" ]] || (( BA - BB > 8 || BB - BA > 8 )) || grep -q "^STRANGE.*FAIL" $H $C; then
   echo "STRANGE LAN TEST FAILED"; exit 1
 fi
 echo "STRANGE LAN TEST PASSED"

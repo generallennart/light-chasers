@@ -6,6 +6,7 @@ shader_type spatial;
 // basis x = the whole chord (world). INSTANCE_CUSTOM: x phase, y period (s),
 // z tail as a share of the chord, w brightness. Compatibility-safe.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform float min_px = 3.0;
 uniform float width_m = 3.0;
@@ -27,7 +28,7 @@ void vertex() {
 	vec4 bp = VIEW_MATRIX * vec4(a + chord * max(t - tail, 0.0), 1.0);
 	// Everything below is in screen pixels, so no streak can ever cover
 	// more than a thin line of the screen (vision: no flashes, no shards).
-	vec2 half_vp = 0.5 * VIEWPORT_SIZE;
+	vec2 half_vp = 0.5 * VIEWPORT_SIZE / lc_px;
 	vec4 ch = PROJECTION_MATRIX * hp;
 	vec4 cb = PROJECTION_MATRIX * bp;
 	vec2 sh = ch.xy / max(ch.w, 1e-3) * half_vp;
@@ -38,10 +39,10 @@ void vertex() {
 	// Length: at least a readable dash from far, at most a short stroke.
 	float far = smoothstep(field_r * 2.5, field_r * 7.0, -hp.z);
 	float lmin = mix(10.0, 34.0, hero) * smoothstep(0.0, 0.1, t) * mix(1.0, 0.45, far);
-	float lmax = VIEWPORT_SIZE.y * mix(0.09, 0.2, hero) * mix(1.0, 0.5, far);
+	float lmax = (VIEWPORT_SIZE.y / lc_px) * mix(0.09, 0.2, hero) * mix(1.0, 0.5, far);
 	len = clamp(len, lmin, lmax);
 	sb = sh - dir * len;
-	float mpp = 2.0 * max(-hp.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float mpp = 2.0 * max(-hp.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float wpx = clamp(width_m / mpp, (min_px + hero * 1.5) * mix(1.0, 0.6, far), 7.0) * mix(0.45, 1.0, VERTEX.x + 0.5);
 	vec2 sp = mix(sb, sh, VERTEX.x + 0.5) + vec2(-dir.y, dir.x) * VERTEX.y * wpx;
 	POSITION = vec4(sp / half_vp * ch.w, ch.z, ch.w);
