@@ -362,8 +362,9 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			var halo := Color.from_hsv(col.h, maxf(col.s, 0.55), col.v)
 			# Streak shapes (pointed nose, tail fading out), never a tube:
 			# seen big in the target window a capsule read as a white plank.
+			root.set_meta("bolt", true)
 			root.mesh = _spindle(r * 2.4, h * 1.25, 12)
-			root.material_override = _bolt_glow(halo, 0.75, 2.2, r * 2.4, 4.5)
+			root.material_override = _bolt_glow(halo, 0.6, 2.2, r * 2.4, 4.5)
 			_part(root, _spindle(r * 1.15, h * 1.05, 12), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.1, 1.1, r * 1.15, 2.6), 0.0)
 			# White-hot core near the nose, soft too.
 			_part(root, _capsule(r * 0.45, h * 0.6, 10), _bolt_glow(col.lerp(Color.WHITE, 0.85), 2.2, 0.35, r * 0.45, 1.4), -h * 0.12)
@@ -473,6 +474,43 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 ## Weapons whose look is still owed: they borrow the laser bolt until then.
 ## Anything else without a look of its own fails the systems test.
 const LOOK_OWED := []
+
+
+## A bomb that turns shows how: a short white puff out of the side away from
+## the turn (vision 24 Dec). `was` and `now` are its velocities either side of
+## this frame. The puff stays JET_STAYS seconds, so single nudges are seen.
+const JET_STAYS := 0.15
+const JET_FROM := 0.02   # radians per second: below this it flies straight
+
+
+static func side_jet(m: MeshInstance3D, was: Vector3, now: Vector3, delta: float) -> void:
+	var jet: MeshInstance3D = m.get_node_or_null("SideJet")
+	var turn := now.normalized() - was.normalized()
+	var on := delta > 0.0 and turn.length() / delta > JET_FROM
+	if jet == null:
+		if not on:
+			return
+		jet = MeshInstance3D.new()
+		jet.name = "SideJet"
+		jet.top_level = true   # the bomb squashes along its flight; its jet must not
+		var r := m.get_aabb().size.x * 0.5
+		jet.set_meta("reach", r)
+		var ball: float = minf(r, 0.55 * SOLID * 1.2)   # spikes do not count
+		jet.mesh = _spindle(ball * 0.42, ball * 3.0, 10)   # soft at the far end
+		jet.material_override = _bolt_glow(Color(0.8, 0.9, 1.0), 1.5, 1.6, ball * 0.42, 1.2)
+		jet.extra_cull_margin = 20.0
+		m.add_child(jet)
+	if on:
+		jet.set_meta("way", -turn.normalized())
+		jet.set_meta("left", JET_STAYS)
+	var left: float = float(jet.get_meta("left", 0.0)) - delta
+	jet.set_meta("left", left)
+	jet.visible = left > 0.0
+	if jet.visible:
+		var way: Vector3 = jet.get_meta("way")
+		var side := way.cross(now.normalized()).normalized()
+		var at: Vector3 = m.get_meta("lp", m.position)
+		jet.global_transform = Transform3D(Basis(side, way, side.cross(way)), at + way * (float(jet.get_meta("reach")) + jet.mesh.get_aabb().size.y * 0.4))
 
 
 ## True when a weapon that fires shots has no look and would pass as a laser.

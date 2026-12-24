@@ -203,6 +203,7 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_cb and rules != null and rules.has_method("_armed_value"):
 		_next_cb = t + 1.0
 		_track_comebacks(rules, t)
+		_track_raids(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -244,6 +245,8 @@ func _physics_process(_delta: float) -> void:
 	var won: bool = rules != null and int(rules.get("winner")) != -2
 	if won or t >= limit_min * 60.0:
 		_report(t)
+		for team in _raids.keys():
+			_raid_over(team)
 		for c in _comebacks:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
 		for team in _down_at:
@@ -271,6 +274,65 @@ func _physics_process(_delta: float) -> void:
 			if a.begins_with("--soak-save="):
 				load("res://scripts/dev/end_shot.gd").save(rules, a.trim_prefix("--soak-save="))
 		get_tree().quit(0)
+
+
+## How far each raid got (vision 24 Dec): the largest value of armed ships at
+## the enemy's Outpost at one time, and what it left of its hull and vault.
+const RAID_NEAR := 2500.0   # m from the Outpost that count as there
+const RAID_GAP := 90.0      # s with nobody there end a raid
+var _raids := {}            # team -> the raid it has on
+
+func _track_raids(rules: Node, t: float) -> void:
+	for team in econ.stats.size():
+		for ot in econ.stats.size():
+			var b: Node = rules.home_base(ot) if ot != team else null
+			var on = _raids.get(team)
+			if b == null:
+				if on != null and on.ot == ot and on.gone < 0.0:
+					on.gone = t
+					on.hull = 0.0
+				continue
+			var worth := 0.0
+			var ships := []
+			for id in arena.ships:
+				var s = arena.ships[id]
+				if s.alive and s.team == team and rules._armed(s) and arena.same_system(s, b) \
+						and s.global_position.distance_to(b.global_position) < RAID_NEAR + b.radius:
+					worth += EconDefs.design_value(s.design)
+					ships.append(str(s.design.get("name", "?")))
+			if on == null and worth > 0.0:
+				on = {"ot": ot, "from": t, "seen": t, "worth": 0.0, "ships": [], "hull0": _hull(b), "hull": 1.0, "vault": 1.0, "gone": -1.0}
+				_raids[team] = on
+			if on == null or on.ot != ot:
+				continue
+			if worth > 0.0:
+				on.seen = t
+			if worth > on.worth:
+				on.worth = worth
+				on.ships = ships
+			on.hull = minf(on.hull, _hull(b))
+			var v: int = rules.vault_index(b)
+			on.vault = minf(on.vault, b.hp[v] / b.max_hp[v] if v >= 0 else 0.0)
+	for team in _raids.keys():
+		if t - float(_raids[team].seen) > RAID_GAP:
+			_raid_over(team)
+
+
+func _raid_over(team: int) -> void:
+	var on: Dictionary = _raids[team]
+	_raids.erase(team)
+	print("[soak] RAID T%d on T%d min %.1f to %.1f: at most %d worth there (%s), Outpost hull %d -> %d %%, vault %d %%%s" % [team, on.ot,
+		on.from / 60.0, on.seen / 60.0, int(on.worth), ", ".join(on.ships), roundi(on.hull0 * 100.0), roundi(on.hull * 100.0), roundi(on.vault * 100.0),
+		", Outpost gone at min %.1f" % (on.gone / 60.0) if on.gone >= 0.0 else ""])
+
+
+func _hull(b: Node) -> float:
+	var have := 0.0
+	var full := 0.0
+	for i in b.hp.size():
+		have += maxf(b.hp[i], 0.0)
+		full += b.max_hp[i]
+	return have / maxf(full, 1.0)
 
 
 func _track_comebacks(rules: Node, t: float) -> void:

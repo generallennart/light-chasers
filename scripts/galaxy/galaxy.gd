@@ -143,6 +143,21 @@ func _remember_cool() -> void:
 func _ready() -> void:
 	if not multiplayer.is_server():
 		_request_data.rpc_id(1)
+	var late := LabelPass.new()
+	late.galaxy = self
+	late.process_priority = 60   # after the HUD, the target window and the lesson card (tutor_hud 50)
+	add_child(late)
+
+
+## The world labels are placed last in the frame, by where the camera and the
+## HUD are NOW. Placed with the rest of the galaxy they knew last frame's HUD,
+## and a target window that had just opened had a label across it (24 Dec).
+class LabelPass extends Node:
+	var galaxy: Node
+
+	func _process(_delta: float) -> void:
+		if galaxy.built:
+			galaxy._declutter_labels()
 
 
 @rpc("any_peer", "reliable")
@@ -638,6 +653,9 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var pl := WorldArt.planet(p[1], p[2], to_star, SystemTypes.PLANETS[p[3]].art)
 		pl.position = p[0]
 		root.add_child(pl)
+		for si in s.get("sites", []):
+			if si.world == s.planets.find(p):
+				_mark_site(root, pl, si, float(p[1]))
 		if p.size() >= 5:
 			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
@@ -1030,7 +1048,6 @@ func _process(delta: float) -> void:
 	if vcam and vcam.far > 6000.0:   # close-up cameras (cards, crew) keep their own
 		vcam.far = Clarity.view_far
 	_tangle_view()
-	_declutter_labels()
 	_swallow_gates()
 	# The star lights the scene from where it really is.
 	var cam := get_viewport().get_camera_3d()
@@ -2856,6 +2873,19 @@ func label_faults() -> Array:
 	return bad
 
 
+## Guard: labels drawn this frame across a target window that is there, also
+## one still fading in or out.
+func window_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = []
+	for w: Rect2 in arena.controller._split.windows():
+		for it in _flat_labels:
+			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
+				bad.append("%s across the target window %s" % [str(it[0]).get_slice(" · ", 0), w])
+	return bad
+
+
 ## Guard: labels drawn this frame whose leader or dot touches ANOTHER
 ## label's box (same box math as _draw_flat_labels). Texts of the faults.
 func leader_faults() -> Array:
@@ -3351,3 +3381,17 @@ func emergency_target(ship: Node) -> int:
 func _exit_tree() -> void:
 	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
 	Clarity.view_far = 0.0
+
+
+## A landing site on its world: levelled ground and lamps. The world stops
+## turning, or its ground would slide away under them.
+func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
+	var mat: ShaderMaterial = world.get_child(0).material_override
+	var d: Vector3 = world.basis.inverse() * (si.up as Vector3)
+	mat.set_shader_parameter("site_dir", Vector4(d.x, d.y, d.z, LandingSites.WIDE / r))
+	mat.set_shader_parameter("spin", 0.0)
+	if DisplayServer.get_name() == "headless":
+		return
+	var marks := PostGround.site_marks(r, LandingSites.WIDE)
+	root.add_child(marks)
+	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)

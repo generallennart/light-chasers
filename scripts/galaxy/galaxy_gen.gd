@@ -428,6 +428,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	else:
 		_saved_cool(g, pins, settings)
 	g.cool.sort()
+	if LandingSites.wanted(settings):
+		LandingSites.add(g)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
@@ -1026,7 +1028,7 @@ static func star_of(s: Dictionary) -> Dictionary:
 
 
 ## Surface gravity of a world (m/s^2) by kind and size.
-const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0}
+const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0, "dwarf": 1.2}
 
 
 ## Star k of a pair as it is (0 the big one = star_of). The second star of a
@@ -1663,10 +1665,12 @@ const FILL_CLOUD := 0.6    # fill cloud radius, system radii (big and few: overl
 const LANE_COVER := 0.45   # tries until regions cover this share of the play disc (vision: 40-60 %)
 const LANE_MIN := 0.40     # below this after 8 tries the shape changes (vision: least 40 %)
 const HOME_DETOUR_TOL := 0.06   # system radii: homes' region detours may differ this much (gen check FAILs past 0.15... kept well inside)
+const HOME_UNEVEN := 0.08   # ... and this much where the homes' stars make them differ (the gen check allows 0.10)
 const HOME_DETOUR_MIN := 0.4   # system radii: a home region always costs the approach at least this
 const HOME_WAY_MIN := 1.2   # the way there is at least this much longer than straight
 const HOME_CORNERS := 5   # turns from the Outpost to the first gate
 const HOME_TURNS_SEEN := 4   # ways walked per try, looking for one with few turns
+const HOME_DRY := 72   # tries of a round that bring nothing better before it ends
 const HOME_CORNER_TRIES := 12   # tries spent on a straighter way once a region passes
 ## Where every home's first gate sits, seen from its centre (Outpost at angle
 ## 0): the same in all homes of a galaxy, another in the next galaxy, and half
@@ -2224,15 +2228,25 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	var name := str(s.name)
 	if not _own(_home_template).has(tkey) or not (_own(_home_template)[tkey].lanes as Dictionary).has(name):
 		var built := _home_build(s, hubs, reach, seed)
+		var no_way := int(built.lanes.is_empty())
 		for again in 8:   # (seed 200 of the check needs the 5th or later)
 			# A crowded set of homes where no try reached the cover: roll the
 			# whole region again (other kind, shape and numbers). From the 5th
 			# on also tries that look too thin at first.
 			if _home_rank(built) >= HOME_COVER_BUILT:
 				break
+			# Two whole rounds and not one try that serves every home: on to the
+			# looser rounds, and no more of them than bring something (four
+			# homes took minutes, 24 Dec).
+			if again < 4 and no_way >= 2:
+				continue
+			var had := _home_rank(built) if not built.lanes.is_empty() else -INF
 			var b2 := _home_build(s, hubs, reach, hash([seed, "again", again]), 180, again < 4)
+			no_way += int(b2.lanes.is_empty())
 			if not b2.lanes.is_empty() and _home_rank(b2) > _home_rank(built):
 				built = b2
+			if again > 4 and no_way >= 2 and _home_rank(built) < had + 0.005:
+				break
 		_own(_home_template)[tkey] = built
 		if _own(_home_template).size() > 16:
 			var keep: Dictionary = _own(_home_template)[tkey]
@@ -2298,6 +2312,19 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 	var g00: Vector3 = (sets[0].gates[0] as Vector3) * R if not (sets[0].gates as Array).is_empty() else Vector3(-R, 0, 0)
 	var arr0: Vector3 = g00 - g00.normalized() * ARRIVE_IN
 	var op0 := Vector3(outpost_r(s), 0, 0)
+	# A home round a wider star has a longer way even on an empty map, so the
+	# same region costs it less: that much the detours differ whatever is laid.
+	var uneven := 0.0
+	var bare: Array = []
+	for hset in sets:
+		if not (hset.gates as Array).is_empty():
+			var g: Vector3 = (hset.gates[0] as Vector3) * R
+			bare.append(route_len(s, g - g.normalized() * ARRIVE_IN, op0, false, float(hset.get("lo", hz / R)), 0.012 * R) / R)
+	if not bare.is_empty() and bare.max() < INF:
+		uneven = minf(bare.max() - bare.min(), HOME_UNEVEN)
+	var better := 0        # the try that last brought something
+	var ways: Array = []   # short ways home of earlier tries, see _open_way
+	var walled := before.any(func(f): return BeltField.is_wall(f) or f.get("region", "") == "lane")
 	var best_score := -INF
 	var best := {}
 	var passed := 0
@@ -2326,9 +2353,9 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		# This shape in every home, turned by tr. [] when it covers too little
 		# somewhere: the cheap question first, most tries fail on it (a third
 		# of a millisecond against the 15 ms of walking the ways).
-		var lay := func(tr: float, least: float) -> Array:
+		var lay := func(tr: float, least: float, which: Array) -> Array:
 			var all: Array = []
-			for hset in sets:
+			for hset in which:
 				var sq := RandomNumberGenerator.new()
 				sq.seed = aseed
 				var hl := _lay_lane(sq, shape, kind, R, lo, (hset.gates as Array).map(func(v): return (v as Vector3) * R), hubs, gclear, mg, aseed, tr, grow)
@@ -2349,13 +2376,24 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 			order[j] = tmp
 		for k in order:
 			var tr := TAU * float(k) / 16.0
-			var laid: Array = lay.call(tr, 0.34 if strict else 0.0)
+			var laid: Array = lay.call(tr, 0.34 if strict else 0.0, sets.slice(0, 1))
 			if laid.is_empty() or g0s.is_empty() or (laid[0] as Array).size() < 3:
 				continue
 			var l0: Array = laid[0]
+			# A short way found in an earlier try that is open here too says
+			# enough: this one fails as well, without the walk.
+			var at_least := HOME_DETOUR_MIN + 0.05 - _open_way(ways, l0, R)
+			if at_least > 0.0 and (strict or at_least >= best_t):
+				continue
+			var walked: Array = []
 			s.features = before + l0
-			var d0 := _home_detour(s, g0s, Basis(), hz / R)
+			var d0 := _home_detour(s, g0s, Basis(), hz / R, walked)
 			s.features = before
+			if d0 < HOME_DETOUR_MIN + 0.05 and not walled:
+				_keep_way(ways, walked, d0, R)
+			laid.append_array(lay.call(tr, 0.34 if strict else 0.0, sets.slice(1)))
+			if laid.size() < sets.size():
+				continue
 			# Any detour inside [HOME_DETOUR_MIN, 1.5] is fine (the way round
 			# may be the long way: vision); nearest the window otherwise.
 			var miss := maxf(0.0, HOME_DETOUR_MIN + 0.05 - d0) + maxf(0.0, d0 - 1.4)
@@ -2366,7 +2404,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 				if miss < best_t:
 					s.features = before + (laid[h] as Array)
 					var dh := _home_detour(s, (sets[h].gates as Array).map(func(v): return (v as Vector3) * R), Basis(), float(sets[h].get("lo", hz / R)))
-					miss += maxf(0.0, absf(dh - d0) - HOME_DETOUR_TOL * 0.5)
+					miss += maxf(0.0, absf(dh - d0) - HOME_DETOUR_TOL * 0.5 - uneven)
 					s.features = before
 			if strict and miss > HOME_DETOUR_TOL:
 				continue
@@ -2430,7 +2468,7 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 		# Score: fairness first (the fill can raise cover later, never fix a
 		# detour), then the cost of the approach, then cover.
 		var score := 0.0
-		score -= maxf(0.0, (dmax - dmin) - HOME_DETOUR_TOL) * 10.0
+		score -= maxf(0.0, (dmax - dmin) - maxf(HOME_DETOUR_TOL, uneven + 0.001)) * 10.0
 		score -= maxf(0.0, HOME_DETOUR_MIN - dmin) * 4.0
 		score -= maxf(0.0, dmax - 1.5) * 4.0
 		score -= maxf(0.0, 0.34 - cmin)   # each home's own fill tops up the rest
@@ -2463,11 +2501,15 @@ static func _home_build(s: Dictionary, hubs: Array, reach: float, seed: int, tri
 				apart = _ways_apart(s, sets, lanes, before, hz)
 				if apart > HOME_WAYS_APART:
 					score -= 0.02
+		if score > best_score + 0.005:
+			better = attempt
 		if score > best_score:
 			best_score = score
 			best = {"lanes": lanes, "info": {"kind": kind, "shape": shape, "cover": cmin, "try": attempt, "detours": dets, "turns": turns, "apart": apart, "lo": lo / R}}
 		if passed > 0:
 			since += 1
+		elif attempt - better > (HOME_DRY if strict else HOME_DRY / 2):
+			break   # every try ends as the ones before
 		# 8 turns and more fail the check: look on longer than for a mere 6 or 7
 		# (then _home_region rolls the whole region again).
 		if score >= 0.0 or since > HOME_CORNER_TRIES * (1 if int(best.info.turns) <= HOME_CORNERS + 2 else 3):
@@ -2528,7 +2570,7 @@ static func _home_swell(s: Dictionary, sets: Array, lanes: Dictionary, dets: Arr
 			dets2.append(_home_detour(s, gates, Basis(), float(hset.get("lo", hz / R))))
 			s.features = before
 			grown[str(hset.name)] = gl
-		if dets2.max() - dets2.min() > HOME_DETOUR_TOL or dets2.min() < HOME_DETOUR_MIN or dets2.max() > 1.5:
+		if dets2.max() - dets2.min() > maxf(HOME_DETOUR_TOL, minf(HOME_UNEVEN, dets.max() - dets.min() + 0.001)) or dets2.min() < HOME_DETOUR_MIN or dets2.max() > 1.5:
 			break
 		lanes = grown
 		dets = dets2
@@ -3622,7 +3664,43 @@ static func _lay_lane(rng: RandomNumberGenerator, shape: String, kind: String, R
 ## with the region minus without it, in system radii (the star keep-out is
 ## the home's own real hazard, s._home_lo, or lo_f when given).
 static var _wo_cache := [{}, {}]
-static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given := -1.0) -> float:
+## The least detour among the kept ways that no cloud of this lane closes, INF
+## when all are closed. Same cells and same reach as route_free's stamps.
+static func _open_way(ways: Array, lane: Array, R: float) -> float:
+	var cell := R * 2.2 / float(ROUTE_N)
+	var o0 := R * 1.1 + cell * 0.37
+	for w in ways:   # shortest first
+		var open := true
+		for f in lane:
+			var fx: float = f.pos.x
+			var fz: float = f.pos.z
+			var rr: float = float(f.radius) * 0.9 + 0.012 * R
+			for c: int in w[1]:
+				var dx := (float(c % ROUTE_N) + 0.5) * cell - o0 - fx
+				var dz := (float(c / ROUTE_N) + 0.5) * cell - o0 - fz
+				if dx * dx + dz * dz < rr * rr:
+					open = false
+					break
+			if not open:
+				break
+		if open:
+			return float(w[0])
+	return INF
+
+
+static func _keep_way(ways: Array, walked: Array, detour: float, R: float) -> void:
+	var cell := R * 2.2 / float(ROUTE_N)
+	var o0 := R * 1.1 + cell * 0.37
+	var cells := PackedInt32Array()
+	for p in walked.slice(1):   # nobody asks whether the start is free
+		cells.append(int((p.z + o0) / cell) * ROUTE_N + int((p.x + o0) / cell))
+	ways.append([detour, cells])
+	ways.sort_custom(func(a, b): return a[0] < b[0])
+	if ways.size() > 12:
+		ways.pop_back()
+
+
+static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given := -1.0, walked = null) -> float:
 	if gates.is_empty():
 		return 0.0
 	var R := radius_of(s)
@@ -3630,7 +3708,7 @@ static func _home_detour(s: Dictionary, gates: Array, _unturn: Basis, lo_given :
 	var arr: Vector3 = g0 - g0.normalized() * ARRIVE_IN
 	var op := Vector3(outpost_r(s), 0, 0)
 	var lo_f := lo_given if lo_given >= 0.0 else float(s.get("_home_lo", inner_orbit(s) * 0.6 / R))
-	var w := route_len(s, arr, op, true, lo_f, 0.012 * R)
+	var w := route_len(s, arr, op, true, lo_f, 0.012 * R, walked)
 	var ck := "%.0f|%.0f|%.0f|%.4f|%.0f" % [arr.x, arr.z, op.x, lo_f, R]
 	if not _own(_wo_cache).has(ck):
 		if _own(_wo_cache).size() > 256:

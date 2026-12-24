@@ -38,6 +38,10 @@ func _ready() -> void:
 			if "--behind" in OS.get_cmdline_user_args():
 				m.rotation = Vector3(PI / 2 - 0.12, 0, 0)   # flying away from you
 			root.add_child(m)
+			if "--jet" in OS.get_cmdline_user_args():   # a bomb correcting its flight
+				m.set_meta("lp", m.position)
+				var was := (-m.basis.y).normalized() * 60.0
+				ShotLook.side_jet(m, was, was + Vector3(0, 0.2, 0), 1.0 / 60.0)
 			if ArtFx.weapon_class(weapons[c])[0] == "missile":
 				ArtFx.rocket_exhaust(m, 1.0)
 	for k in 8:
