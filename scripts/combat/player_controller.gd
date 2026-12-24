@@ -3748,7 +3748,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "hook":
 			has_hook = true
 	if has_hook:
-		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on.begins_with("ship:") else ("HOOK HOLDS SOMEBODY: %d m line  (click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits")
+		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on.begins_with("ship:") else ("HOOK HOLDS SOMEBODY: %d m line  (click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits" + (", or takes hold of a person" if ship.count_alive("grinder") > 0 else ""))
 	if has_tractor:
 		out.append(("TRACTOR HOLDING %s  (Q push, click lets go)" % ship.tractor_on.to_upper()) if ship.tractor_on != "" else "TRACTOR: click to grab (300 m)")
 	if has_array and not (_volley_bar and _volley_bar.is_visible_in_tree()):   # the tile says all of it
