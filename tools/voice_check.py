@@ -51,6 +51,21 @@ def code_strings():
 MOVED_KEY = re.compile(r"\b(?:[Hh]old|HOLD|[Pp]ress|PRESS|[Tt]ap|TAP|[Pp]resses|[Hh]olding)\b:? \[?(?:[ERFCIGJOL]|SPACE|SHIFT|Space|Shift)\b\]?(?![\w'+-])|^(?:SHIFT|SPACE)\b(?::| (?:hold|jumps|to)\b)")
 
 
+# Nobody mans a station for free (G, 24 Dec): on the match screen nobody is a BOT.
+BOT = re.compile(r"\bBOTS?\b")
+MATCH = ("scripts/clarity", "scripts/interior", "scripts/combat", "scripts/galaxy", "scripts/economy")
+
+
+def bot_words():
+    for d in MATCH:
+        for p in (ROOT / d).rglob("*.gd"):
+            if p.name.endswith("_test.gd"):
+                continue
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                if not line.lstrip().startswith("#") and "print(" not in line and any(BOT.search(w) for w in LITERAL.findall(line)):
+                    yield "%s:%d %s" % (p.relative_to(ROOT), n, line.strip()[:140])
+
+
 def hard_keys():
     for d in ("scripts", "assets/scripts"):
         for p in (ROOT / d).rglob("*.gd"):
@@ -145,7 +160,10 @@ def main():
     hard = list(hard_keys())
     for h in hard:
         print("%s  names a key the player can move: Keybinds.fmt / .label" % h)
-    off = len(bad) + len(raw) + len(hard)
+    bots = list(bot_words())
+    for b in bots:
+        print("%s  says BOT on the match screen: CrewDrones.word" % b)
+    off = len(bad) + len(raw) + len(hard) + len(bots)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 

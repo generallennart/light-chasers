@@ -1646,7 +1646,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] else 1500.0)   # a Core crawls by hand
+	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] or s.has_meta("board_trip") else 1500.0)   # a Core crawls by hand
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -1740,6 +1740,9 @@ func _bot_decide(s: Node) -> Dictionary:
 	var theft := _theft_goal(s)
 	if not theft.is_empty():
 		return theft
+	var party := BotBoard.trip(arena, s, self)
+	if not party.is_empty():
+		return party
 	# Enemy ships our team senses close by in this system: go for them.
 	var here_sys: int = galaxy.ship_system(s)
 	var prey = null
@@ -2668,7 +2671,7 @@ func run_vault_bench(spec: String) -> void:
 	if human:
 		arena.crew[1] = {"team": 1, "ship": human.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		var stc := Supply.storage()
-		print("VAULT BENCH human aboard: %s, bots hauling %d, hold %s" % [str(arena._has_human(human.ship_id)), Supply.bot_hands(human, arena), str(stc.store(human.ship_id)) if stc else "-"])
+		print("VAULT BENCH human aboard: %s, hold %s" % [str(arena._has_human(human.ship_id)), str(stc.store(human.ship_id)) if stc else "-"])
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target

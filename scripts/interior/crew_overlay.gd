@@ -434,20 +434,20 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else Supply.wants_battery(s, i)
 		elif k == "ammo" and holding != "" and holding == Supply.ammo_kind(s.types[i]):
 			want = s.ammo_room(i) > 0 if s.has_method("ammo_room") else false
-		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * low_line:
+		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * low_line and _used(s, i):
 			low_any = true
 		if want and not _can_reach(s, i, reach):
 			want = false
 		if want:
 			wants[i] = true
-			var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
+			var d: float = Interior.tile_center(s.cells[i]).distance_to(here) + (0.0 if _used(s, i) else 1000.0)
 			if d < best_d and not way_shut(s, i):
 				best_d = d
 				best = i
 	# Pod bays take a battery too (launch charge).
 	if carrying:
 		for i in s.types.size():
-			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_loaded:
+			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_ready(i):
 				wants[i] = true
 				var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:
@@ -562,7 +562,7 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 
 ## What a job is worth, in metres of way it is worth more than the next: a fire
 ## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
-const WORTH := {"BOARDER HERE": -100.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
+const WORTH := {"BOARDER HERE": -100.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
 const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
 const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, whatever the way (QA r76)
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
@@ -810,7 +810,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		# needs no arrow, and of one nobody sees the place is not told.
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or c.get("dead", 0.0) > 0.0 or not arena.avatar_pos.has(p) \
-				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT:
+				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT and not controller._board_breaks.has(p):
 			continue
 		var at: Vector3 = arena.avatar_pos[p][1]
 		var there := cam.unproject_position(s.interior.global_transform * at)
@@ -820,6 +820,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		add.call(-int(p), Interior.tile_of(at), "BOARDER")
 		if Hazards.same_room(s, Interior.tile_of(here), Interior.tile_of(at)):
 			found[-int(p)][0] = WORTH["BOARDER HERE"]   # he kills faster than any fire
+		elif controller._board_breaks.has(p):   # the plate names the room: the arrow leads there, not to a hole
+			found[-int(p)][0] += WORTH["BOARDER BREAKS"] - WORTH["BOARDER"]
 		found[-int(p)][3] = at
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
@@ -1010,6 +1012,32 @@ const FETCH_UNTIL := 0.8    # ... and at which the order ends
 const FETCH_WAITS := 5.0    # s the order stands while the reactor makes the next one
 var _fetch_at := -1.0
 var _ready_at := -1.0
+var _rounds_at := -1.0
+
+
+## Does anybody use part i? Not a gun nobody sits at; the pilot's own guns
+## also while the pilot is up.
+func _used(s: Node, i: int) -> bool:
+	return s.seat_of[i] == "helm" or CrewDrones.worked(s, i)
+
+
+## "SHELLS" or "MISSILES" when a gun somebody uses runs short of them and the
+## hold has some, "" = none. Stands until it is well filled, like a battery's.
+func _dry_gun(s: Node) -> String:
+	var st := Supply.storage()
+	if st == null:
+		return ""
+	var line := FETCH_UNTIL if _rounds_at >= 0.0 and _t - _rounds_at < 1.0 else FETCH_FROM
+	var worst := line
+	var kind := ""
+	for i in s.types.size():
+		if s.hp[i] <= 0.0 or i >= s.store_max.size() or s.store_max[i] <= 0.0 or Supply.kind(s.types[i]) != "ammo" or not _used(s, i):
+			continue
+		var k := Supply.ammo_kind(s.types[i])
+		if s.store[i] / s.store_max[i] < worst and st.count(s, k) >= 1.0:
+			worst = s.store[i] / s.store_max[i]
+			kind = k
+	return {"": "", "shell": "SHELLS", "rocket": "MISSILES"}.get(kind, "")
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
@@ -1059,6 +1087,18 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					# A key only where it works at once (QA's played round: the
 					# cap stood there from two rooms away).
 					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE %s: take a battery" % Interior.source_word(s.types[i])
+	# A gun somebody fires is short of rounds: from the hold. What the ship bar
+	# marks is what the arrow wants (QA: it said "TO GUN 1" beside LOW MISSILES).
+	var dry := _dry_gun(s) if CrewDrones.on(s) and not "job_battery" in quiet and not low_any else ""
+	if dry != "" and pick < 0:
+		_rounds_at = _t
+		for i in s.types.size():
+			if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not _shut(s, s.cells[i]):
+				var d := Interior.tile_center(s.cells[i]).distance_to(here)
+				if d < best_d:
+					best_d = d
+					pick = i
+					word = Keybinds.fmt("TAKE %s: hold {use}") % dry if Interior.in_reach(s, here, i) else "TO THE STORAGE: take %s" % dry
 	# 4. A free station.
 	if pick < 0 and not "job_seat" in quiet and not _foe_near:
 		for i in s.types.size():
@@ -1581,6 +1621,20 @@ var health_thin := Rect2()   # guard: your health as a line under a job's bar, l
 var bar_named := Rect2()   # guard: the bar and its word last frame, while they warn
 
 
+## What to do at low health, as it is now.
+func _low_words(s: Node, boarding: bool, bad_room: bool) -> String:
+	if boarding:
+		return "LOW HEALTH: get behind a wall or a closed door"
+	if bad_room:
+		return "LOW HEALTH: get out of this room"   # no cause: the room changes under it; the plate names it
+	if CrewLine.boarded(arena, s):
+		return "LOW HEALTH: get away from the boarders"
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0 and not s.ghost[i]:
+			return "LOW HEALTH: stand in the MEDBAY to heal"
+	return "LOW HEALTH: stay out of the fight"
+
+
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	bar_named = Rect2()
 	health_thin = Rect2()
@@ -1594,14 +1648,18 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if hp < _hp_last - 0.005:
 		_hit_at = _t
 	_hp_last = hp
+	# No number in the words: they stand for seconds, the bar over the head has it.
+	var said: String = controller.plates.now.get("text", "")
 	if not low:
 		_low_told = false
-	elif not _low_told:
-		_low_told = true
-		controller._show_notice("LOW HEALTH %d %%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d %%: get out of this room" if fire or thin   # no cause: it stands for seconds, the room changes under it; the plate names it
-			else ("LOW HEALTH %d %%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d %%: get away from the danger")) % roundi(hp * 100.0))
+	else:
+		var words := _low_words(s, boarding, fire or thin)
+		if not _low_told:
+			_low_told = true
+			controller._show_notice(words)
+		elif said.begins_with("LOW HEALTH") and said != words:   # the boarder is dead, the room burns: the cure has changed
+			controller.plates.now.text = words
+			controller._stand_notice()
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
