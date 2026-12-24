@@ -645,6 +645,9 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		_t(r.position + Vector2(0, 14), "CREW DRONES", DIM, 13)
 		_draw_crew_drones(Rect2(r.position.x, y, r.size.x, 26), here)
 		_t(Vector2(r.position.x + 10, y + 39), CrewDrones.CARD, DIM, 12)
+		for line: String in CrewDrones.alone(arena, here):
+			_t(Vector2(r.position.x + 10, y + 55), line, TEXT, 12)
+			y += 16
 		y += 66
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	for id in ids:
@@ -743,15 +746,7 @@ func _button(b: Rect2, label: String, f: Callable) -> void:
 
 ## Material icon (same shapes as the storage HUD: square Ferrite, droplet Volatiles).
 func _icon(at: Vector2, m: String, sz: float) -> void:
-	var col: Color = EconDefs.MATERIALS[m].color.lightened(0.25)
-	match EconDefs.MATERIALS[m].icon:
-		"square":
-			draw_rect(Rect2(at - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), col)
-		"droplet":
-			var r := sz * 0.42
-			var c := at + Vector2(0, sz * 0.15)
-			draw_circle(c, r, col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -sz * 0.6)]), col)
+	EconDefs.draw_sign(self, at, m, sz)
 
 
 # --- Helpers ------------------------------------------------------------------------

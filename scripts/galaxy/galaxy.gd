@@ -1690,7 +1690,7 @@ func begin_jump(ship: Node, to := -1) -> String:
 func _has_humans(ship: Node) -> bool:
 	for peer in arena.crew:
 		var c = arena.crew[peer]
-		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+		if BotBoard.person(c) and (c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id):
 			return true
 	return false
 
