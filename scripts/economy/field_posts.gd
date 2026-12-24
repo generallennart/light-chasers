@@ -313,14 +313,37 @@ static func own_of(p: Node) -> Array:
 	return p.get_meta("post_own", [])
 
 
+## The field posts of this ship's team in its system, nearest first: where the
+## HUD points an arrow, like at YOUR CORE (vision 24 Dec). On every peer.
+static func own_here(at: Node, ship: Node) -> Array:
+	var out: Array = at.ships.values().filter(func(p): return FieldPost.is_post(p) and p.alive and p.team == ship.team and at.same_system(p, ship))
+	out.sort_custom(func(a, b): return a.global_position.distance_squared_to(ship.global_position) < b.global_position.distance_squared_to(ship.global_position))
+	return out
+
+
+## Silent posts: id -> how far they are shot apart, for everyone's target window.
+func silent() -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var p = arena.ships[id]
+		if FieldPost.is_post(p) and Hulk.is_wreck(p):
+			out[id] = snappedf(FieldPost.apart(p), 0.01)
+			p.set_meta("apart", out[id])
+	return out
+
+
 ## Clients: what the snapshot says about the posts; repaints what changed.
 static func receive(ships: Dictionary, snap: Dictionary) -> void:
+	for id in snap.get("silent", {}):
+		if ships.has(id) and is_instance_valid(ships[id]):
+			ships[id].set_meta("apart", float(snap.silent[id]))
 	for id in snap.get("posts", {}):
 		var p = ships.get(id)
 		if p == null or not is_instance_valid(p) or not p.design.has("places"):
 			continue
 		var own: Array = snap.posts[id].own
 		p.set_meta("post_ground", bool(snap.posts[id].get("ground", false)))
+		p.set_meta("post_hit", bool(snap.posts[id].get("hit", false)))
 		if not p.has_meta("post_seen") or p.get_meta("post_seen") != own:
 			p.set_meta("post_seen", own.duplicate())
 			p.set_meta("post_own", own.duplicate())
@@ -368,5 +391,5 @@ func snapshot() -> Dictionary:
 		var p = arena.ships[id]
 		if p.alive and p.has_meta("post"):
 			var j: Dictionary = p.get_meta("post")
-			out[id] = {"kit": j.kit, "stopped": j.stopped, "own": used(p), "parts": j.todo.size(), "done": _done(j) if j.kit else 1.0, "ground": j.get("ground", false)}
+			out[id] = {"hit": BotPosts.of(arena) != null and BotPosts.of(arena).attacked(id), "kit": j.kit, "stopped": j.stopped, "own": used(p), "parts": j.todo.size(), "done": _done(j) if j.kit else 1.0, "ground": j.get("ground", false)}
 	return out

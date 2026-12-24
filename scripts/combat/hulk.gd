@@ -56,7 +56,8 @@ static func start(arena: Node, s: Node) -> void:
 	var post := FieldPost.is_post(s)
 	s.wreck = 0.0 if post else MELT   # a post's reactor is what died: nothing left to blow
 	if post:
-		s.set_meta("silent_hp", FieldPost.hull_points(s))
+		s.set_meta("apart_dmg", 0.0)
+		s.set_meta("apart", 0.0)
 	s.locked_doors = {}   # nobody's ship keeps nobody out
 	s.set_meta("wreck_born", arena._time)
 	s.velocity = s.velocity.limit_length(DRIFT)
@@ -83,7 +84,7 @@ static func start(arena: Node, s: Node) -> void:
 	var blows := "%s blows in %d s. Shut it down aboard " % [source(s).to_lower(), roundi(MELT)]
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
-		arena._warn_team(by, "WRECK", blows + "to take it")
+		arena._warn_team(by, "%s IS A WRECK" % s.display_name(), blows + "to take it")   # by its name: you may stand aboard another ship
 	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.display_name(), blows + "or lose it")
 	# One too many: the oldest one nobody is aboard of breaks up.
 	var all: Array = arena.ships.values().filter(func(o): return o != s and is_wreck(o))

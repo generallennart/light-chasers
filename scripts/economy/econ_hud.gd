@@ -64,6 +64,8 @@ func _ready() -> void:
 			_post_shots(a.trim_prefix("--post-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
+		elif a.begins_with("--war-shots="):
+			_war_shots(a.trim_prefix("--war-shots="))
 
 
 ## Once per player: a galaxy match with saved ships of their own says where
@@ -129,6 +131,33 @@ func _dock_shots(prefix: String) -> void:
 			get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, ship.to_lower(), shot])
 			print("dock shot: ", ship, " ", shot, " ", s.get_meta("dock_load", []))
 		s.global_position += Vector3(0, 1800, 0)
+	get_tree().quit(0)
+
+
+## Dev: a Watchtower's rocket gunner at the dock, what the sale of the
+## antimatter warhead says: PREFIX_short.png, _offer, _wait, _sold.
+func _war_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var first = e.arena.ships.get(_me().get("ship", 0))
+	var b: Node = e.team_bases(first.team)[0]
+	var at: Vector3 = b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0)
+	first.global_position += Vector3(0, 900, 0)
+	var s: Node = e.arena.ships[e.arena.spawn_design(first.team, "Watchtower", at, 0.0, 0, {}, e.sys_of(b))]
+	var seat: String = s.seat_of[s.types.find(Warhead.LAUNCHER)]
+	e.arena._put_in_seat(me, s.ship_id, seat)
+	e.arena._sync_crew(e.arena.crew)
+	for shot in ["short", "offer", "wait", "sold"]:
+		if shot in ["short", "offer"]:
+			e.set_materials(b, {"ferrite": 480, "volatiles": 150} if shot == "short" else {"ferrite": 1500, "volatiles": 400})
+		elif shot == "wait":
+			e.war.press(s, seat, me)
+		else:
+			e.war.orders[s.team].left = 0.1
+		await get_tree().create_timer(2.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot])
+		print("war shot: ", shot, " ", WarheadDock.lines(s, seat, e.war.snapshot(), e.team_refined(s.team)))
 	get_tree().quit(0)
 
 
@@ -223,6 +252,8 @@ func _yard_shots(prefix: String) -> void:
 ## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
 func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
+		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
+			return   # only the maps while it is attacked
 		await get_tree().create_timer(wait).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
 		print("post shot: ", what, "  ", _kit_line())
@@ -279,11 +310,34 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	# It is hit: the line, and the mark on both maps.
+	ShipSystems.mark_foe_hit(p, 1)
+	await snap.call("10hit", 2.0)
+	g.place(s, sys, p.global_position + Vector3(2500, 0, 0))
+	s.look_at(s.global_position + Vector3(1, 0, 0.4))
+	ShipSystems.mark_foe_hit(p, 1)
+	await snap.call("10hit_arrow", 2.0)
+	arena.match_rules._hud.map_mode = 1
+	await snap.call("10hit_map", 1.0)
+	arena.match_rules._hud.map_mode = 2
+	await snap.call("10hit_galaxy", 1.0)
+	arena.match_rules._hud.map_mode = 0
+	if "--post-shots-hit" in OS.get_cmdline_user_args():
+		get_tree().quit(0)
+		return
 	# Its reactor is gone: from outside, then aboard with the reactor mended.
 	var r: int = p.types.find("reactor")
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
 	await snap.call("11silent", 3.0)
+	# Locked, before and after somebody shot at it.
+	g.place(s, sys, p.global_position + Vector3(0, 60, 260))
+	s.look_at(p.global_position)
+	arena.controller._lock_on = true
+	s.target_id = p.ship_id
+	await snap.call("11window", 2.0)
+	p.set_meta("apart_dmg", 0.38 * FieldPost.SHOT_APART)
+	await snap.call("11window_shot", 2.0)
 	var my_id := multiplayer.get_unique_id()
 	arena._put_on_foot(my_id, p.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm")))
 	arena._sync_crew(arena.crew)
@@ -875,6 +929,8 @@ func _draw() -> void:
 		rows = 4
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
+	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
+	rows += war.size()
 	# Calm flight: one compact line (G's "focus on play"). The full block
 	# shows at a yard, with cargo aboard, with the shipyard panel or map
 	# open, or while Alt is held (clarity HUD pass, v1).
@@ -984,6 +1040,13 @@ func _draw() -> void:
 				for m in words[1]:
 					_icon(Vector2(xl, y + 33), m, 10.0)
 					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
+				y += 19
+			for l in war:
+				var xw := x + _text(Vector2(x, y + 38), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12
+				for m in l[1]:
+					_icon(Vector2(xw, y + 33), m, 10.0)
+					xw += 9 + _text(Vector2(xw + 9, y + 38), "%d" % roundi(l[1][m]), TEXT, 13) + 12
+				y += 19
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit

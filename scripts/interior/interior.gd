@@ -802,7 +802,7 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED]:
+	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED, WarheadDock.ITEM]:
 		return FabGear.takes(s, i, kind)
 	# Rare matter and Ferrite: only the fabricator works with them.
 	return Fabricator.room(s, i, kind) > 0
@@ -860,6 +860,18 @@ static func room_here(s: Node, local: Vector3) -> String:
 		return ""
 	var ty: String = s.types[col[0]]
 	return place_name(ty)
+
+
+## The same for an alarm: a gun's room by its row in the ship bar ("GUN 1 ROOM",
+## not "CANNON M"), so that everybody finds it.
+static func alarm_room(s: Node, tile: Vector3i) -> String:
+	var col: Array = tiles(s).get(tile, [])
+	if col.is_empty():
+		return "CORRIDOR"
+	var seat: String = s.seat_of[col[0]]
+	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
+		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
+	return place_name(s.types[col[0]])
 
 
 ## The room of a part as people say it; walkable hull is a corridor.

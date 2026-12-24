@@ -690,6 +690,7 @@ func _update_incoming() -> void:
 	_warn_mesh.clear_surfaces()
 	incoming.clear()
 	shooters.clear()
+	warhead = []
 	var mine := _my_ship()
 	if mine == null or not mine.alive or not Clarity.incoming:
 		return
@@ -703,6 +704,12 @@ func _update_incoming() -> void:
 		var rv: Vector3 = vel - mine.velocity
 		var sp: float = rv.length()
 		if sp < 1.0:
+			continue
+		if m.get_meta("weapon") == Warhead.WEAPON:
+			# It flies in a bow: its target counts, not where it points now.
+			var secs: float = maxf(rel.length() - mine.radius, 0.0) / float(Defs.WEAPONS[Warhead.WEAPON].speed)
+			if int(m.get_meta("target", 0)) == mine.ship_id and (warhead.is_empty() or secs < warhead[0]):
+				warhead = [secs, m.global_position]
 			continue
 		var t: float = rel.dot(rv) / (sp * sp)
 		# A bomb is named from the throw: slow, so its first seconds are the ones
@@ -735,6 +742,7 @@ func _update_incoming() -> void:
 	incoming.sort()
 
 
+var warhead := []          # an antimatter warhead that flies at us: [s left, where it is]
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
 
 ## What you can still do most about comes first: 0 a ram (the controller puts it
@@ -747,8 +755,27 @@ static func dodge_rank(weapon: String) -> int:
 	return 2 if int(Defs.WEAPONS.get(weapon, {}).get("type", -1)) == Defs.Dmg.ROCKET or weapon.contains("probe") else 4
 
 
-## "INCOMING  1 Breach bomb   3.2 s" and, on a second line, every other kind with
-## its own time: "3 Laser S   2 Fire bombs 2.4 s" (no time under half a second: a
+const SOONEST := 0.5   # s: under it no time stands, and no laser starts the plate
+
+## A weapon's own name inside a line: lower case, one or many, its size letter
+## as it is ("1 rocket S", "2 lasers S", "3 heavy cannons").
+static func shot_word(part: String, n: int) -> String:
+	var words := part.split(" ", false)
+	var noun := words.size() - 1
+	if noun > 0 and words[noun] in ["S", "M", "L", "XL"]:
+		noun -= 1
+	for k in words.size():
+		if words[k].length() > 2 and words[k] != words[k].to_upper() or k == noun and words[k] != words[k].to_upper():
+			words[k] = words[k].to_lower()
+	if n == 1:
+		words[noun] = words[noun].trim_suffix("s")
+	elif not words[noun].ends_with("s"):
+		words[noun] += "s"
+	return " ".join(words)
+
+
+## "INCOMING  1 breach bomb   3.2 s" and, on a second line, every other kind with
+## its own time: "3 lasers S   2 fire bombs 2.4 s" (no time under half a second: a
 ## laser's 0.1 s hid the bomb's, QA round 33). "" with nothing on its way.
 ## `list`: [[seconds, name, weapon id]], soonest first.
 static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String:
@@ -758,14 +785,15 @@ static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String
 	for e in list:
 		if not kinds.has(e[1]):
 			kinds[e[1]] = [dodge_rank(e[2]), e[0], 0, str(e[1])]
+			if kinds[e[1]][0] == 4 and e[0] < SOONEST:
+				kinds[e[1]][0] = 5   # nobody can act on it: it never leads
 		kinds[e[1]][2] += 1
 	var order: Array = kinds.values()
 	order.sort()   # by rank, then by time
+	if order[0][0] == 5:
+		return ""
 	var named := func(k: Array) -> String:
-		if k[0] == 3 and k[2] == 1:
-			return k[3]
-		var one: bool = k[2] == 1 and [" bombs", " probes", " rockets"].any(func(w): return k[3].ends_with(w))
-		return "%d %s" % [k[2], k[3].trim_suffix("s") if one else k[3]]
+		return "%d %s" % [k[2], shot_word(k[3], k[2])]
 	var head := "INCOMING  %s   %.1f s" % [named.call(order[0]), order[0][1]]
 	if order[0][0] == 3 and can_shield:
 		return head + "\nturn a shield to it"   # one instruction beats the list

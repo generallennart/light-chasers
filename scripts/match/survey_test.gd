@@ -203,6 +203,15 @@ func run(r: Node) -> void:
 		if not await _cooled(st):
 			return
 	print("survey: stages, expiry and cooldown ok")
+	# Exact again: half the last price each time, down to the first one's.
+	var had: int = sv.uses[DeepSurvey.key(0, 1)]
+	var prices := []
+	for n in range(2, 7):
+		sv.uses[DeepSurvey.key(0, 1)] = n
+		prices.append(sv.price(0, 1))
+	sv.uses[DeepSurvey.key(0, 1)] = had
+	if prices != [1000.0, 500.0, 400.0, 400.0, 400.0]:
+		return _fail("the exact surveys cost %s" % str(prices))
 
 	# --- a Core on a sun-hugger is pointed at, never moved ---
 	var plain := -1
@@ -222,7 +231,7 @@ func run(r: Node) -> void:
 			return _fail("setup: the hugger does not carry the Core (%s)" % rules.cores[1].state)
 		if rules._core_leak(0, 1) != "":
 			return _fail("before the survey the hidden Core leaks: %s" % rules._core_leak(0, 1))
-		var hr := await _survey(3, DeepSurvey.PRICES[2])
+		var hr := await _survey(3, sv.price(0, 1))
 		if _failed:
 			return
 		if not hr.areas.any(func(a): return a.core and int(a.sys) == plain):

@@ -3,6 +3,8 @@ extends Node
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading
 ##      "--my-ship=Ranger@laser>saw" --enemy-ship=Vanguard --saw-shots=DIR
 ## With a saw on the enemy ship instead, that one saws on us.
+## From our own seat it is a guard too (SAW GUARD PASS): the pilot's keys and
+## hints lie neither on the disc nor on the ship it eats (vision, 24 Dec).
 
 var arena: Node
 var _dir := ""
@@ -34,6 +36,79 @@ func _still(n: String) -> void:
 	print("[saw] %s: %s" % [n, arena.controller._incoming.text.replace("\n", " / ")])
 
 
+var _bad := ""
+
+
+## Where the pilot's lines stand, against the ship with its disc and the bracket.
+func _lines(cutting: bool) -> void:
+	var ctl: Node = arena.controller
+	var bar: Control = ctl._volley_bar
+	var row: Rect2 = Clarity.travel_row_rect
+	var tool := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size) if bar.tool_now != "" else Rect2()
+	if _bad != "":
+		return
+	if not Clarity.travel_row_on() or row.position.y < bar.global_position.y + 40.0:
+		_bad = "the key row %s stands over the weapon bar %s" % [row, bar.get_global_rect()]
+	elif row.intersects(Clarity.own_ship_rect) or tool.intersects(Clarity.own_ship_rect) or tool.intersects(row):
+		_bad = "row %s, hint %s, ship with its disc %s" % [row, tool, Clarity.own_ship_rect]
+	elif cutting and bar.tool_now != "":
+		_bad = "while it saws the hint says '%s'" % bar.tool_now
+	elif not cutting and "hook" in arena.ships[ctl.my().ship].types and bar.tool_now != "[CLICK] fire the hook, 260 m":
+		_bad = "the hook's hint says '%s'" % bar.tool_now
+	elif ctl._volley_label.is_visible_in_tree() and ctl._volley_label.text.strip_edges() != "":
+		_bad = "a sentence in the middle of the fight: '%s'" % ctl._volley_label.text
+
+
+## Saw, hook and tractor on one ship: weapon bar, key row, hint and the bottom
+## keys must still stand clear of each other, free and locked on (vision).
+func _worst(me: Node, foe: Node) -> void:
+	var ctl: Node = arena.controller
+	var bar: Control = ctl._volley_bar
+	var gun: int = range(me.types.size()).filter(func(i): return me.seat_of[i] == "helm" and str(me.types[i]).begins_with("laser")).front()
+	var was: String = me.types[gun]
+	me.types[gun] = "tractor"
+	for locked: bool in [false, true]:
+		me.target_id = foe.ship_id if locked else 0
+		ctl._lock_on = locked
+		me.last_hit = Defs.game_time()
+		for holds: bool in [false, true]:
+			await _wait(1.2 if not holds else 0.1)   # the bar slides up when you lock on
+			me.hook_on = "ship:%d:0" % foe.ship_id if holds else ""
+			me.hook_len = 260.0
+			me.tractor_on = "Frigate Vanguard" if holds else ""
+			for f in 3:
+				await get_tree().process_frame
+			# Before the next step finds nothing on the line and lets go.
+			me.hook_on = "ship:%d:0" % foe.ship_id if holds else ""
+			me.tractor_on = "Frigate Vanguard" if holds else ""
+			await _still("worst_%s_%s" % ["locked" if locked else "free", "holds" if holds else "ready"])
+			var tool := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size)
+			var under: Array = ctl._pilot_hud.small_rows
+			var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+			var left: float = ctl._pilot_hud._left_end()
+			if _bad != "":
+				continue
+			if locked != ctl.pilot_locked():
+				_bad = "locked on: %s, wanted %s" % [ctl.pilot_locked(), locked]
+			elif tool.size.x < 10.0 or (holds and not bar.tool_now.contains("AND TRACTOR HOLD")):
+				_bad = "with hook and tractor the hint says '%s'" % bar.tool_now
+			elif under.is_empty() or under.any(func(r): return r.grow(3.0).intersects(tool)):
+				_bad = "hint %s stands on the bottom keys %s (locked %s, holds %s)" % [tool, under, locked, holds]
+			elif row.has_area() and row.intersects(tool):
+				_bad = "hint %s stands on the key row %s (locked %s, holds %s)" % [tool, row, locked, holds]
+			elif tool.position.x < left + 4.0 or tool.end.x > get_viewport().get_visible_rect().size.x - 4.0:
+				_bad = "hint %s runs into the panels at the left (%d)" % [tool, left]
+	me.hook_on = "ship:%d:0" % foe.ship_id
+	if _bad == "" and ("[E]" in ctl.tool_line(me, "helm") or "[Q]" in ctl.tool_line(me, "helm")):
+		_bad = "the pilot is offered keys that fly the ship: %s" % ctl.tool_line(me, "helm")
+	me.types[gun] = was
+	me.hook_on = ""
+	me.tractor_on = ""
+	me.target_id = 0
+	ctl._lock_on = false
+	await _wait(1.2)
+
+
 func _go() -> void:
 	var me: Node = null
 	while me == null:
@@ -50,6 +125,10 @@ func _go() -> void:
 	var tag := "own" if mine else "enemy"
 	var arm: int = Saws.arms(saw)[0]
 	await _still(tag + "_idle")
+	if mine:
+		_lines(false)
+		if "hook" in me.types:
+			await _worst(me, foe)
 	# The disc in the side of the other ship, a room of the outermost column.
 	var row := 1
 	var outer := func() -> int:
@@ -81,12 +160,16 @@ func _go() -> void:
 		return
 	await _wait(0.9)
 	await _still(tag + "_cutting")
+	if mine:
+		_lines(true)
 	if "--saw-close" in OS.get_cmdline_user_args():
 		await _close(saw, arm)
 	else:
 		await _wait(1.2)
 	await _still(tag + "_through")
-	get_tree().quit()
+	if mine:
+		print("SAW GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
+	get_tree().quit(0 if _bad == "" else 1)
 
 
 ## The disc itself from a camera beside it, without the display.
