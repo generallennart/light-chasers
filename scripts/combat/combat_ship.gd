@@ -593,7 +593,7 @@ func _build_visuals() -> void:
 ## looks (target cards zoom in, so they keep them). The body, its ink line
 ## and thruster plumes always draw.
 static func _detail_range(n: Node, body: Node, reach: float) -> void:
-	if reach <= 0.0 or n is ThrusterPlume or n.is_in_group("part_light"):
+	if reach <= 0.0 or n is ThrusterPlume or n.is_in_group("part_light") or n.is_in_group("round_aboard"):
 		return
 	if n is GeometryInstance3D and n != body:
 		(n as GeometryInstance3D).visibility_range_end = reach
@@ -962,6 +962,14 @@ var _prev_pos := Vector3.ZERO
 ## speed is exact at any distance on the stock signed runtime.
 var _carry := Vector3.ZERO
 
+## A strange warhead lies in its cradle only while one is loaded, on every screen
+## and with the power off too: it is a thing, not a lamp.
+func _show_rounds() -> void:
+	for i in _parts.size():
+		if _parts[i].get("round"):
+			_parts[i].round.visible = hp[i] > 0.0 and not ghost[i] and Supply.shots_left(self, i).x > 0
+
+
 func _move_carry(step: Vector3) -> void:
 	var wx: float = position.x + step.x + _carry.x
 	var wy: float = position.y + step.y + _carry.y
@@ -979,6 +987,8 @@ var _bearing_t := 0.0
 
 func _process(delta: float) -> void:
 	_bearing_t -= delta
+	if _bearing_t <= 0.0:
+		_show_rounds()
 	if _bearing_t <= 0.0 and alive:
 		_bearing_t = 0.25
 		for seat in seats():
