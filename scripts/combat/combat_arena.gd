@@ -5287,7 +5287,7 @@ func _end_proj_visual(id: int) -> void:
 	if not m.get_meta("stopped", false):
 		var lp: Vector3 = m.get_meta("lp", m.position)
 		var vel: Vector3 = m.get_meta("vel")
-		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")])
+		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")], 2.0 / 60.0)
 		if stop != null:
 			m.set_meta("lp", stop)
 			m.set_meta("stopped", true)
@@ -5347,7 +5347,7 @@ func _step_projectile_visuals(delta: float) -> void:
 					m.visible = false
 				elif adv.size() > 3 and adv[3]:
 					m.visible = galaxy.phenomena.shot_visible(nxt, int(m.get_meta("sys", -1)))
-			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w)
+			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w, delta)
 			if stop != null:
 				nxt = stop
 				m.set_meta("stopped", true)
@@ -5376,7 +5376,7 @@ func _step_projectile_visuals(delta: float) -> void:
 
 ## Where a shot moving from a to b first meets a shield surface or a hull
 ## part (null if it meets nothing). Display only: the host decides hits.
-func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
+func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary, delta: float):
 	var best = null
 	var best_d := INF
 	for sid in ships:
@@ -5385,9 +5385,9 @@ func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
 			continue
 		var c := Geometry3D.get_closest_point_to_segment(s.global_position, a, b)
 		var d := c.distance_to(s.global_position)
-		if d > s.shield_radius():
+		if d > s.shield_radius() + s.velocity.length() * delta:
 			continue
-		var sb: Array = s.shield_blocks(a, b, ShipSystems.shield_min_frac(w))
+		var sb: Array = shields_met(s, a, b, w, delta)
 		if not sb.is_empty() and a.distance_to(sb[0].point) < best_d:
 			best = sb[0].point
 			best_d = a.distance_to(best)
@@ -10797,14 +10797,20 @@ func _run_crew_test() -> void:
 		s24.shield_arc_hp[0] = 100.0
 		s24.velocity = face24 * 20.0
 		var slipped := 0
+		var drawn_in := 0   # and its picture ends there too, not on the hull behind
 		for k24 in 40:
 			s24.global_position = at24
 			var shot24: Vector3 = s24.global_transform * s24.cell_pos(s24.shield_mods[0]) + face24 * (s24.shield_reach(0) + 5.0 + k24 * 0.03)
 			var met := false
+			var seen24 = null
 			for t24 in 30:
 				s24.global_position += s24.velocity / 60.0
 				var next24: Vector3 = shot24 - face24 * 45.0 / 60.0
 				met = met or shields_met(s24, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0).any(func(b): return b.arc == 0)
+				if seen24 == null:
+					seen24 = visual_stop(0, -1, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0)
+					if seen24 != null and (seen24 - s24.global_transform * s24.cell_pos(s24.shield_mods[0])).dot(face24) < s24.shield_reach(0) - 0.1:
+						drawn_in += 1
 				shot24 = next24
 			slipped += 0 if met else 1
 		s24.global_position = at24
@@ -10812,6 +10818,8 @@ func _run_crew_test() -> void:
 		s24.shield_arc_hp[0] = was24
 		if slipped > 0:
 			fails.append("%d of 40 shots slip past the shield of a ship that flies towards them" % slipped)
+		if drawn_in > 0:
+			fails.append("%d of 40 shots are drawn past the shield that stops them" % drawn_in)
 		break
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
