@@ -62,6 +62,7 @@ var reveal_pos: Dictionary = {}
 var stats: Dictionary = {}        # team -> {...}
 var _next_reveal: Dictionary = {}
 var _bot_state: Dictionary = {}   # ship_id -> {"goal", "at"}
+var bot_posts: BotPosts = null    # what bot teams do about field posts, with --field-posts
 var _repair_clock := 0.0
 var _grab: Dictionary = {}        # peer -> seconds spent taking a Core
 var _grab_at: Dictionary = {}     # peer -> clock of the last held tick
@@ -702,6 +703,10 @@ func step(delta: float) -> void:
 	_step_cores(delta)
 	_step_reveals()
 	_step_looks()
+	if bot_posts == null and arena.economy and arena.economy.posts and galaxy and not "--no-bot-posts" in OS.get_cmdline_user_args():
+		bot_posts = BotPosts.new(self)
+	if bot_posts:
+		bot_posts.step()
 	if survey and winner == -2:
 		survey.step(delta)
 	_step_repairs(delta)
@@ -1574,7 +1579,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 ## or the one its team's raid went in on while it fights beside it.
 func _raid_base(s: Node, st: Dictionary) -> Node:
 	var r: Dictionary = _raids.get(s.team, {})
-	var id := int(st.get("base", 0)) if st.goal == "raid" else (int(r.base) if r.get("go", false) else 0)
+	var id := int(st.get("base", 0)) if st.goal in ["raid", "strike"] else (int(r.base) if r.get("go", false) else 0)
 	var b = arena.ships.get(id)
 	return b if b and is_instance_valid(b) and b.alive and arena.same_system(s, b) else null
 
@@ -1592,7 +1597,7 @@ func _fights(e: Node) -> bool:
 ## goal said "raid" used to aim at the vault, and most were "hunting" beside it:
 ## 4,000 worth of ships shot at an Outpost for 13 minutes and left its vault at 70 %.
 func _raid_aim(s: Node, st: Dictionary) -> void:
-	if not st.goal in ["raid", "hunt"]:
+	if not st.goal in ["raid", "hunt", "strike"]:
 		return
 	var b := _raid_base(s, st)
 	if b == null or not _armed(s):
@@ -1679,6 +1684,8 @@ func _bot_decide(s: Node) -> Dictionary:
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
+		if bot_posts and bot_posts.covered(s, e.global_position):
+			continue
 		if shy and shy.team == e.team and e.global_position.distance_to(shy.global_position) < GATHER_SHY:
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
@@ -1724,6 +1731,10 @@ func _bot_decide(s: Node) -> Dictionary:
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
 	if home:
+		if bot_posts:
+			var pg := bot_posts.goal(s)
+			if not pg.is_empty():
+				return pg
 		var trip := _patrol(s, home)
 		if not trip.is_empty():
 			return trip
@@ -1750,13 +1761,16 @@ func _beside(s: Node) -> Vector3:
 
 
 func _gather_place(t: int, b: Node) -> Vector3:
-	var there: int = galaxy.ship_system(b)
+	return gather_at(t, b.global_position, galaxy.ship_system(b))
+
+
+func gather_at(t: int, target: Vector3, there: int) -> Vector3:
 	var home := home_base(t)
 	var path: Array = galaxy.route(there, galaxy.ship_system(home)) if home else []
-	var from: Vector3 = galaxy.jump_point(there, path[0]) if not path.is_empty() else b.global_position + Vector3.FORWARD
-	var dir: Vector3 = from - b.global_position
+	var from: Vector3 = galaxy.jump_point(there, path[0]) if not path.is_empty() else (home.global_position if home and galaxy.ship_system(home) == there else target + Vector3.FORWARD)
+	var dir: Vector3 = from - target
 	dir.y = 0.0
-	return galaxy.inside(there, b.global_position + dir.normalized() * GATHER_OUT)
+	return galaxy.inside(there, target + dir.normalized() * GATHER_OUT)
 
 
 func _raid_together(s: Node, b: Node) -> bool:
@@ -1828,13 +1842,14 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		if e and e.alive and e.team < teams and e.team != s.team and arena.same_system(e, home) \
 				and e.global_position.distance_to(home.global_position) < PATROL_BACK:
 			return {}
-	var fleet: Array = arena.ships.keys().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == s.team \
-			and not is_base(arena.ships[id]) and not spares.has(id) and _armed(arena.ships[id]) and _bot_flies(arena.ships[id]))
-	fleet.sort()
-	if fleet.find(s.ship_id) < maxi(1, ceili(fleet.size() / 3.0)):
+	var fleet := bot_fleet(s.team)
+	if fleet.find(s.ship_id) < home_guard(fleet.size()):
 		return {}
 	var leg := int(clock / PATROL_LEG)
 	var beside := _beside(s)
+	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 4 == 1 else null
+	if own:
+		return {"goal": "patrol", "dest": own.global_position + beside * 2.0, "sys": galaxy.ship_system(own)}
 	if leg % 4 == 0 and arena.economy:
 		for id in arena.ships:
 			var m = arena.ships[id]
@@ -1869,6 +1884,19 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	if places.is_empty():
 		return {}
 	return {"goal": "patrol", "dest": galaxy.inside(mid, places[leg % places.size()] + beside), "sys": mid}
+
+
+## The armed ships of a team that bots fly (ids in order), and how many of
+## them stay at home while the others go out.
+func bot_fleet(t: int) -> Array:
+	var fleet: Array = arena.ships.keys().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == t \
+			and not is_base(arena.ships[id]) and not spares.has(id) and _armed(arena.ships[id]) and _bot_flies(arena.ships[id]))
+	fleet.sort()
+	return fleet
+
+
+static func home_guard(n: int) -> int:
+	return maxi(1, ceili(n / 3.0))
 
 
 const HUNT_RANGE := 3000.0
@@ -2011,7 +2039,8 @@ func _step_looks() -> void:
 			if e == null or not e.alive or e.team == t or e.team >= teams:
 				continue
 			if is_base(e):
-				base_seen[e.team] = true
+				if not FieldPost.is_post(e):   # nobody at a field post says nothing about their home
+					base_seen[e.team] = true
 			elif _armed(e) and not spares.has(id):
 				armed_seen[e.team] = true
 		for ot in base_seen:
@@ -2024,6 +2053,10 @@ func _step_looks() -> void:
 func _beaten(t: int) -> Array:
 	var mine: Dictionary = _looks.get(t, {})
 	return mine.keys().filter(func(ot): return mine[ot][0] >= BEATEN_LOOK and clock - mine[ot][1] < BEATEN_OLD and not out.has(ot))
+
+
+func bot_goal_of(s: Node) -> Dictionary:
+	return _bot_state.get(s.ship_id, {})
 
 
 func st_prev(s: Node) -> String:
@@ -2123,6 +2156,8 @@ func _base_ahead(s: Node) -> bool:
 ## Helm input toward a point, like Bot.think's helm but to a place.
 ## It cruises until `cruise_min` m from there.
 func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
+	if bot_posts:
+		dest = bot_posts.way(s, dest)
 	if galaxy:
 		var nav: Vector3 = galaxy.nav_local(s.global_position, dest, s.system)
 		if nav != dest:
@@ -3470,18 +3505,43 @@ func run_bots_rebuild_test() -> void:
 	econ.set_meta("team_bot_had", {0: true})
 	econ.time = 37.0 * 60.0
 	econ.set_materials(b, {"ferrite": 1500.0})   # and not one Volatile, as it was
+	if not await _bots_rebuild_orders("a store of Ferrite"):
+		return
+	# Shot up: the refinery is gone, ore lies in most rooms, and what is left
+	# holds less Ferrite than the cheapest armed ship costs.
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	for i in b.types.size():
+		if b.types[i] == "refinery":
+			b.set_module_hp(i, 0.0)
+	var st = econ.store()
+	econ.set_materials(b, {})
+	var rooms: Array = st.zones(b)
+	for k in range(3, rooms.size()):
+		for i in rooms[k].modules:
+			b.set_module_hp(i, 0.0)
+	st.put(b, Items.ore("ferrite"), 1.0)
+	st.put(b, "ferrite", 240.0)
+	st.put(b, "volatiles", 5000.0)
+	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
+	if not await _bots_rebuild_orders("a shot-up Outpost"):
+		return
+	print("BOTS REBUILD TEST PASSED")
+	get_tree().quit(0)
+
+
+func _bots_rebuild_orders(what: String) -> bool:
+	var econ = arena.economy
 	var t0 := clock
 	while clock - t0 < 120.0:
 		await get_tree().physics_frame
 		for j in econ.prints:
 			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
-				print("bots rebuild: ordered %s after %.0f s" % [j.design, clock - t0])
-				print("BOTS REBUILD TEST PASSED")
-				get_tree().quit(0)
-				return
-	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+				print("bots rebuild: %s, ordered %s after %.0f s" % [what, j.design, clock - t0])
+				return true
+	print("bots rebuild: %s, nothing armed ordered in 120 s, it says '%s', store %s" % [what, econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
+	return false
 
 
 # --- Test: --bots-frigate-test: a bot team can buy a ship its store cannot hold -----
@@ -3496,7 +3556,16 @@ func run_bots_frigate_test() -> void:
 	for d in ["Prospector", "Prospector", "Prospector", "Ranger", "Ranger"]:
 		arena.spawn_ship_at(0, d, DesignLib.get_design(d), b.global_position + Vector3(140, 0, randf_range(-80, 80)), 0.0, galaxy.ship_system(b))
 	econ.time = 30.0 * 60.0
-	econ.set_materials(b, {"ferrite": 5000.0})   # a full store of one kind, as it was
+	# A full store: Ferrite in every storage but one, and that one full of
+	# Volatiles (matches of 24 Dec: no printing and no trade for 20 minutes).
+	# Half of that one is shot away.
+	var last: Dictionary = econ.store().zones(b).back()
+	for m in last.modules.slice(0, last.modules.size() / 2):
+		b.set_module_hp(m, 0.0)
+	econ.set_materials(b, {})
+	econ.store().put(b, "ferrite", 5000.0)
+	econ.store().put(b, "volatiles", 5000.0)
+	print("bots frigate: starts with %s, room for %d Volatiles" % [econ.team_refined(0), int(econ.store().room_for(b, "volatiles"))])
 	var t0 := clock
 	var got = null
 	while clock - t0 < 900.0:
@@ -3567,6 +3636,28 @@ func run_bots_finish_test() -> void:
 	if not _beaten(0).is_empty():
 		fail.call("an armed enemy in sight and it still counts as beaten")
 		return
+	if arena.economy and arena.economy.posts:   # with --field-posts: a post with nobody near it is not their home
+		var home := home_base(0)
+		for id in arena.ships.keys():
+			var o = arena.ships[id]
+			if not is_base(o) and (o.team == 1 or o == n):
+				o.queue_free()
+				arena.ships.erase(id)
+		_looks.clear()
+		var p: Node = arena.economy.posts.raise(1, home.global_position + Vector3(2000, 600, 0), 0.0, galaxy.ship_system(home))
+		var held := 0.0
+		t0 = clock
+		while clock - t0 < 60.0 and held < BEATEN_LOOK + 5.0:
+			await get_tree().physics_frame
+			if p.ship_id in galaxy.contacts.get(0, []):
+				held += get_physics_process_delta_time()
+		if held < BEATEN_LOOK + 5.0:
+			fail.call("the field post was in contact for %.0f s only: the test proves nothing" % held)
+			return
+		if not _beaten(0).is_empty():
+			fail.call("%.0f s of looking at a field post and its team counts as beaten" % held)
+			return
+		print("bots finish: %.0f s of looking at a field post, not beaten" % held)
 	print("BOTS FINISH TEST PASSED")
 	get_tree().quit(0)
 

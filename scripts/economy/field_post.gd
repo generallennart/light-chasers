@@ -29,8 +29,15 @@ const WALLS := 40.0
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
 const SYSTEMS_HP := 2.3
-const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: a frigate flown by bots needs 55 to 60 s
+const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: 35 to 45 s of a whole frigate, 95 s of one of its guns
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
+## Its gunners leave the engines of anything under frigate size alone: whoever
+## turns away in time gets away hurt (vision 24 Dec). Ships its slow roof guns
+## can follow, and raiders of an Outpost, lose engines too.
+const STAFF_AIM := ["laser", "cannon", "rocket", "shield"]
+## With nothing of that left they shoot at plating: at its middle a corvette
+## broke in two within 25 s.
+const STAFF_AIM_LAST := ["armor"]
 const OWN_CP := 40                # it has no command room: the frame runs its own guns and shields
 
 ## What a player can add: name, line, price (0 = the sum of its parts), places it may take.
@@ -137,17 +144,53 @@ static func stands(p: Node) -> bool:
 	return not p.get_meta("post", {}).get("kit", false) and Outpost.hull_left(p) >= Outpost.WRECKED_BELOW
 
 
-static func hull_points(p: Node) -> float:
-	var out := 0.0
+## The part the gunners of a ship shoot at on a silent post: the one with the
+## most left in it, until it is gone.
+static func thickest(p: Node) -> int:
+	var best := int(p.get_meta("apart_aim", 0))
+	if best < p.hp.size() and p.hp[best] > 0.0:
+		return best
 	for i in p.types.size():
-		out += p.hp[i]
-	return out
+		if p.hp[i] > p.hp[best]:
+			best = i
+	p.set_meta("apart_aim", best)
+	return best
+
+
+## The target window's line for a silent post: why it is quiet, how to take it,
+## and once somebody shoots at it how far that is.
+static func silent_words(p: Node) -> String:
+	var done := roundi(100.0 * float(p.get_meta("apart", 0.0)))
+	return "REBUILD ITS REACTOR to take it" + ("  ·  %d %% shot apart" % done if done > 0 else ", or shoot it apart")
+
+
+## What it takes to silence a base, for the target window: a lone corvette must
+## read it before the first shot (vision 24 Dec). "" = not a base, or silent.
+## Measured with --post-raid and the vault bench.
+static func built_to(b: Node) -> String:
+	if not b.alive or not Outpost.is_base(b):
+		return ""
+	for i in b.types.size():
+		if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"] and b.hp[i] > 0.0 and not b.ghost[i]:
+			return "takes a frigate or three corvettes"
+	return "no guns left"
 
 
 ## With no power it falls apart after SHOT_APART damage: about a minute of a
-## frigate's fire, then the site is free.
+## frigate's fire, then the site is free. Every hit counts, on broken parts too:
+## counted by the hull that was left, 70 s of a frigate were 200 points and it
+## went back up when a part broke off (QA round 42).
+static func count_hit(p: Node, amount: float) -> void:
+	p.set_meta("apart_dmg", float(p.get_meta("apart_dmg", 0.0)) + maxf(amount, 0.0))
+
+
 static func shot_apart(p: Node) -> bool:
-	return float(p.get_meta("silent_hp", 0.0)) - hull_points(p) >= SHOT_APART
+	return apart(p) >= 1.0
+
+
+## How much of SHOT_APART a silent post has taken, 0 to 1 (host).
+static func apart(p: Node) -> float:
+	return clampf(float(p.get_meta("apart_dmg", 0.0)) / SHOT_APART, 0.0, 1.0)
 
 
 static func on_ground(p: Node) -> bool:
