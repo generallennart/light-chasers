@@ -10,7 +10,7 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 """
 import array, cmath, glob, math, os, re, sys, wave
 
-CUES = ["sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+CUES = ["base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
         "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
@@ -84,6 +84,7 @@ TOGETHER += [("crystal_close", b) for b in ("hatch_force_loop", "door_pry_loop",
 TOGETHER += [("airless_loop", b) for b in ("breach_loop", "shield_drain_loop", "extinguish_loop", "fire_loop", "line_strain_loop", "interior_hum_loop", "charge_loop", "door_pry_loop", "hatch_force_loop", "repair_loop")]
 # Once in a while: the snapping spike is no broken part, a far blow no hit on you, a drone set down no boarder, the sling no jump.
 TOGETHER += [("spike_snap", b) for b in ("ram_punch", "ship_ram", "part_destroyed", "break_armor", "break_hull", "hit_hull", "spike_hit", "hook_tear", "break_machine", "crystal_open")]
+TOGETHER += [("base_blow", b) for b in ("post_blow", "hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad", "core_home_bad", "sonar_ping", "part_destroyed")]
 TOGETHER += [("post_blow", b) for b in ("hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad")]
 TOGETHER += [("drone_aboard", b) for b in ("pod_land", "spike_hit", "tele_in", "crew_fall", "drone_break", "put_down", "man_station", "drone_turn", "door_bolt", "dock_in", "dock_out", "probe_land")]
 TOGETHER += [("sling_go", b) for b in ("jump_go", "cruise_engage", "boost_burst", "sp_throat", "sp_horizon", "ship_ram", "rock_crash", "hit_heavy", "tractor_grab")]

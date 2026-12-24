@@ -896,6 +896,8 @@ out("spike_snap", [[L(SNAP, start=t, dur=0.3, pitch=0.7, hp=900, sat=10, fout=0.
     for t in (4.38, 4.36)], tilt=(0.4, 0.3))
 # News: far away, somebody shoots at a field post of yours. One dull blow.
 out("post_blow", [[L(S("explosion_far_distant_02"), dur=1.8, pitch=2.2, hp=250, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.95, at=0.1, dur=1.6, pitch=0.9, hp=200, lp=1200, fin=0.05, fout=0.9)]], tilt=(0.5, 0.4))
+# The same news about an Outpost: nearer the heart, heavier, longer.
+out("base_blow", [[L(S("explosion_far_distant_02"), dur=2.0, pitch=1.7, hp=200, sat=8, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.9, at=0.08, dur=2.0, pitch=0.7, hp=180, lp=1500, sat=6, gain=2, fout=1.0)]], tilt=(0.6, 0.5))
 # A hired crew drone comes aboard: set down on the deck, then its motor takes up.
 out("drone_aboard", [[L(S("Metal_Plate_Hit_02_06"), dur=0.3, pitch=0.7, hp=200, lp=2500, gain=-4, fout=0.2, snap=True), L(F("dt", 322021), start=0.5, at=0.22, dur=0.9, pitch=0.9, hp=300, fin=0.05, fout=0.3)]], tilt=(0.6, 0.6))
 # A black hole throws you: the hull is pulled long, and a rush.
