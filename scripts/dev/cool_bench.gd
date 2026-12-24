@@ -178,16 +178,16 @@ func _charged(g: Node, sy: Dictionary, f: Dictionary) -> void:
 			who = x.trim_prefix("--cool-ship=")
 	var two: Array = []
 	for at in [Vector3(mid, 0, 0), Vector3(mid + half * 1.2, 0, 0)]:
-		var a: Node = rules.arena.ships[rules.arena.spawn_ship_at(0, who, {}, sy.offset + at, 0.0, int(sy.id))]
+		var a: Node = rules.arena.ships[rules.arena.spawn_ship_at(8, who, {}, sy.offset + at, 0.0, int(sy.id))]
 		for k in 3:
 			await get_tree().physics_frame
 		g.place(a, sy.id, sy.offset + at)
 		two.append(a)
+	for i in 120:   # generators up (pirates have a crew without a player)
+		await get_tree().physics_frame
 	for a in two:
 		for i in a.store.size():
 			a.store[i] = 0.0
-	for a in two:
-		print("COOL gen %s power %s online %s types %s" % [a.shield_mods, a.has_power(), Array(a.shield_mods).map(func(i): return a.is_online(i)), Array(a.shield_mods).map(func(i): return a.types[i])])
 	print("COOL charged belt %.0f to %.0f km of %.0f, %.1f km high at most, star %.1f km" % [float(f.inner) / 1000.0, float(f.radius) / 1000.0, Gen.radius_of(sy) / 1000.0, half * CloudShape.BELT_FLAT / 500.0, float(Gen.star_of(sy).r) / 1000.0])
 	var more: Array = []
 	for k in 13:
