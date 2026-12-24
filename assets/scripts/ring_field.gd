@@ -44,7 +44,7 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 	var av := PackedVector4Array()
 	var shift := 0.0
 	for a in arcs:
-		av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), 0.0))
+		av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), float(a[3]) if a.size() > 3 else 0.0))
 		shift = maxf(shift, absf(float(a[2])))
 	while av.size() < 8:
 		av.append(Vector4.ZERO)

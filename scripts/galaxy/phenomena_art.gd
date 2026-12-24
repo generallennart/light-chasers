@@ -27,6 +27,8 @@ static func belt_line(f: Dictionary) -> String:
 		return "BURNING DISC · burns you, cruise crawls, streams are clear"
 	if f.get("disc_ring", false):
 		return "ROCK RING · boulders, cruise crawls, openings are faster"
+	if f.get("torn", false):
+		return "TORN PLANET · ferrite, cruise crawls, the open side is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
 	if f.get("stand", false) and not f.has("shards"):

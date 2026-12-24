@@ -403,6 +403,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			ps["places"] = pins[i].places
 	for s in g.systems:
 		_stand_belts(s)
+		if s.features.any(func(f): return f.get("torn", false)):
+			_ore_in_debris(s)
+		s.erase("_hold")
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
 	# from single asteroids). Own rng per system, so the rest stays the same.
 	for s in g.systems:
@@ -964,10 +967,20 @@ static func radius_of(s: Dictionary) -> float:
 
 
 static func is_free(s: Dictionary, p: Vector3, clear: float) -> bool:
-	for k in s.get("keep", []):
+	for k in s.get("keep", []) + s.get("_hold", []):
 		if p.distance_to(k[0]) < k[1] + clear:
 			return false
 	return true
+
+
+## While a system is filled its big band of rock holds its ground as well
+## (s._hold: spheres along it, for is_free): worlds and stations stay out.
+static func _hold_band(s: Dictionary, f: Dictionary) -> void:
+	s["_hold"] = []
+	for k in 96:
+		var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0) * float(f.mid)
+		if BeltField.arc_k(f, d) > 0.0:
+			s._hold.append([d, float(f.width) * 0.5 * BeltField.arc_wide(f, d) + 600.0])
 
 
 ## The star (or whatever sits in the middle): radii in metres.
@@ -1082,6 +1095,16 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	var outpost_spot := Vector3(outpost_r(s), 0, 0)
 	if home:
 		s.keep.append([outpost_spot, 1400.0])
+	# A band the system lives by comes before its worlds, which go round it
+	# (homes keep the region all homes share).
+	var band_first: bool = not home and s.type in ["rich", "dwarf"]
+	if band_first:
+		if s.type == "dwarf":
+			_tear_planet(s)
+		else:
+			_make_belt(s, settings, mats)
+		for f in s.features:
+			_hold_band(s, f)
 	# Planets first: big worlds, clear of the star, the gates and each other.
 	var np := rng.randi_range(t.planets[0], t.planets[1])
 	for k in np:
@@ -1113,7 +1136,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	# Asteroid belt (vision space-big 1c, G "larger asteroid fields"): a
 	# wide band round an ordinary star, clear of the worlds' orbits, with
 	# mining pockets strung along it. Own rng, so the rest stays as rolled.
-	_make_belt(s, settings, mats)
+	if not band_first:
+		_make_belt(s, settings, mats)
+	elif s.type == "rich":
+		s.erase("_hold")   # its ore and Exchange may lie in the belt
 	# Pockets.
 	for k in n_pockets:
 		var mat := _pick_mat(rng, mats, settings)
@@ -5210,15 +5236,21 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
-	if s.type != "shattered" and not force and rng.randf() > BELT_ODDS:
+	# An orange dwarf's name promises crowded fields: outside the homes it
+	# always has its belt, wide enough to stand (vision 24 Dec), and its worlds
+	# make room for it.
+	var must: bool = s.type == "rich" and s.homes.is_empty()
+	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
 	# A belt stands to the plane limit (vision 23 Dec), so it ends short of the
 	# gates' arrival ground like the rock ring does.
 	var lo := inner_orbit(s) * 1.05
 	var hi := R * BELT_OUT
-	for attempt in 30:
-		var w := rng.randf_range(0.04, 0.08) * R * (1.0 - attempt / 45.0)
+	for attempt in (90 if must else 30):
+		var w := rng.randf_range(0.04, 0.08) * R * (1.0 - minf(attempt, 29.0) / 45.0)
+		if must:
+			w = maxf(w, BELT_FIELD_W * R * 0.52)
 		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
 		var ok := true
 		for pl in s.planets:
@@ -5257,7 +5289,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 static func _stand_belts(s: Dictionary) -> void:
 	var R := radius_of(s)
 	for f in s.features.duplicate():
-		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false):
+		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false) or f.get("torn", false):
 			continue
 		# Inside a star's shell a tall belt would stand in the wall and across
 		# its gaps: rock crawl and wind together held a Dart at 32 m/s for ten
@@ -5332,6 +5364,58 @@ static func _belt_open(s: Dictionary) -> bool:
 ## pushed a little in or out (the planet's pieces never settled into one
 ## ring), and big shards (120-450 m bodies) sit near the broken ends.
 ## bf.arcs = [[start angle, length, radial shift m]], bf.shards = [[local pos, r]].
+## White dwarf (vision 24 Dec): a planet came too near and was torn apart
+## (WD 1145+017). Its debris goes half round the star: a wide dense head that
+## thins into a tail, the other half open. Turned so that the straight ways
+## between the gates run into it, best into the head.
+const TORN_IN := 0.3        # system radii
+const TORN_OUT := 0.7
+const TORN_LONG := deg_to_rad(200.0)
+const TORN_TAIL := 0.3      # the tail's end is this share of the head's width
+static func _tear_planet(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var rng := _srng(s, "torn planet")
+	var f := {"kind": "belt", "torn": true, "stand": true, "pos": Vector3.ZERO, "radius": R * TORN_OUT, "inner": R * TORN_IN, "mid": R * (TORN_IN + TORN_OUT) * 0.5,
+		"width": R * (TORN_OUT - TORN_IN), "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}
+	var gates: Array = s.jumps.values()
+	var from := rng.randf_range(0.0, TAU)
+	var best := -1.0
+	for k in 48:
+		var start := fposmod(from + TAU * k / 48.0, TAU)
+		f["arcs"] = [[start, TORN_LONG, 0.0, TORN_TAIL]]
+		var score := 0.0
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var most := 0.0
+				for q in range(1, 40):
+					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 40.0)
+					if BeltField.at(f, p):
+						most = maxf(most, BeltField.arc_wide(f, p))
+				score += most
+		if score > best + 0.01:
+			best = score
+			f["best"] = start
+	f.arcs = [[f.best, TORN_LONG, 0.0, TORN_TAIL]]
+	f.erase("best")
+	s.features.append(f)
+
+
+## The metal of the torn planet lies in its debris, most of it in the head.
+static func _ore_in_debris(s: Dictionary) -> void:
+	var rng := _srng(s, "ore in debris")
+	var f: Dictionary = s.features.filter(func(x): return x.get("torn", false))[0]
+	for n in s.pockets.size():
+		if str(s.pockets[n].material) != "ferrite":
+			continue
+		for t in 40:
+			var a: float = float(f.arcs[0][0]) + float(f.arcs[0][1]) * (0.04 + 0.9 * rng.randf() * rng.randf())
+			var d := Vector3(cos(a), 0.0, sin(a))
+			var to: Vector3 = d * (float(f.mid) + rng.randf_range(-0.4, 0.4) * float(f.width) * BeltField.arc_wide(f, d * float(f.mid)))
+			if range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > 1800.0):
+				_move_pocket(s, n, to - (s.pockets[n].pos as Vector3))
+				break
+
+
 static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) -> void:
 	# Vision 23 Dec: crossing it must matter, so three quarters of the ring
 	# are rock and every gate faces rock, with a broken end in view beside it.

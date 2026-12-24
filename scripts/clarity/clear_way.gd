@@ -27,10 +27,10 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 ## disc and a wind only slow a ship that is already inside).
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
-	"belt": "out of the asteroid belt", "shards": "out of the shattered belt",
+	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt",
+const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
 	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm"}
 
 static var active := false
@@ -99,7 +99,7 @@ static func why(g, ship: Node) -> Array:
 	elif g.get("belts") and g.belts.in_disc_ring(sid, local):
 		k = "ring"
 	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
-		k = "shards" if g.belts.stand_at(sid, local).has("shards") else "belt"
+		k = _stand_kind(g.belts.stand_at(sid, local))
 	elif WindArm.arm_at(sy, local, WindArm.clock) > 0.3:
 		k = "arm"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
@@ -134,14 +134,18 @@ static func _still_following(ship: Node, now: float) -> bool:
 	return _off_t < 0.0 or now - _off_t < OFF_WAY
 
 
+static func _stand_kind(f: Dictionary) -> String:
+	return "shards" if f.has("shards") else ("torn" if f.get("torn", false) else "belt")
+
+
 static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: float) -> bool:
 	match k:
 		"dust", "soot":
 			return Phenomena.grit_at(sy, local, t)
 		"ring":
 			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
-		"belt", "shards":
-			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and g.belts.stand_at(sid, local).has("shards") == (k == "shards")
+		"belt", "shards", "torn":
+			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and _stand_kind(g.belts.stand_at(sid, local)) == k
 		"disc":
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
@@ -271,7 +275,7 @@ static func kinds_in(sy: Dictionary) -> Array:
 		elif f.get("disc_ring", false):
 			k = "ring"
 		elif f.get("stand", false):
-			k = "shards" if f.has("shards") else "belt"
+			k = _stand_kind(f)
 		elif f.get("shell", false):
 			k = "wind"
 		if k != "" and not k in out:
@@ -450,7 +454,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "ring", "belt", "shards", "disc", "wind", "arm"]:
+			for kd in ["dust", "ring", "belt", "torn", "shards", "disc", "wind", "arm"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

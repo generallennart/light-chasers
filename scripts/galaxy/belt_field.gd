@@ -206,8 +206,29 @@ static func arc_shift(f: Dictionary, local: Vector3) -> float:
 	var ang := fposmod(atan2(local.z, local.x), TAU)
 	for arc in f.get("arcs", []):
 		if fposmod(ang - float(arc[0]), TAU) <= float(arc[1]) + 0.1:
-			return float(arc[2])
+			if arc.size() < 4:
+				return float(arc[2])
+			# A tapering arc: measured as if it were as wide here as at its head.
+			var off := Vector2(local.x, local.z).length() - float(arc[2]) - float(f.mid)
+			return float(arc[2]) + off - off / arc_wide(f, local)
 	return 0.0
+
+
+## How wide a tapering arc (4th number: its end's share of the full width)
+## is at this angle, 1 at its head and for every other belt.
+static func arc_wide(f: Dictionary, local: Vector3) -> float:
+	var ang := fposmod(atan2(local.z, local.x), TAU)
+	for arc in f.get("arcs", []):
+		var into := fposmod(ang - float(arc[0]), TAU)
+		if arc.size() > 3 and into <= float(arc[1]) + 0.1:
+			return lerpf(1.0, float(arc[3]), minf(into / float(arc[1]), 1.0))
+	return 1.0
+
+
+## In the rock of this belt, height left aside?
+static func at(f: Dictionary, local: Vector3) -> bool:
+	var rho := Vector2(local.x, local.z).length() - arc_shift(f, local)
+	return rho > float(f.inner) and rho < float(f.radius) and arc_k(f, local) > 0.5
 
 
 ## Half thickness of a belt (m): a thin band, or a disc's rock ring standing
