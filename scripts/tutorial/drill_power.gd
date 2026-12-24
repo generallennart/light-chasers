@@ -110,7 +110,7 @@ func _use_at(i: int, done: Callable) -> void:
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "POWER AND SUPPLY",
-			"text": "Guns, shields and thrusters run on batteries and magazines. Nothing refills by itself: the crew carries batteries from the reactor and shells from storage. Nothing here can hurt you."},
+			"text": "Guns, shields and thrusters run on batteries and magazines. Nothing refills by itself: somebody carries batteries from the reactor and shells from storage. Nothing here can hurt you."},
 		{"id": "drain", "sheet_out": [{"box": [16, 512, 292, 657]}], "sheet": 1.5, "text": "Your lasers fire from the **cockpit's** battery. Lock on to the target ({RMB}) and hold {LMB} until the battery runs out.",
 			"enter": _cockpit_low,
 			"sheet_focus": func(): return [hud_rect("ship_bar")],

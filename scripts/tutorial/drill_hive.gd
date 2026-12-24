@@ -355,10 +355,10 @@ func _steps_all() -> Array:
 			"solve": func(): await until(func(): return _stops >= STOPS, 60.0), "limit": 90.0},
 			"guard", [296, 280, 790, 626], _pose_guard),
 		_still({"id": "send", "enter": func(): _put_prey(NEAR),
-			"text": "Your gunner has started the **fighting drone**. {RMB} locks on to the practice ship: that sends it. Without a lock it goes for a ship that fired at you.",
+			"text": "{RMB} locks on to the practice ship: that sends your **fighting drone**. Without a lock it goes for a ship that fired at you.",
 			"check": func(): return _hit_it and not _posing,
 			"marker": func(): return _mark("drone"), "label": "PRACTICE SHIP",
-			"hint": "The line under your weapon bar says what the drone is doing.",
+			"hint": "It is started already: in a match one of you does that while another flies. The line under your weapon bar says what it is doing.",
 			"solve": func():
 				await _lock_solve("drone")
 				await until(func(): return _hit_it, 60.0), "limit": 90.0},
