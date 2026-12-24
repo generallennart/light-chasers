@@ -778,8 +778,12 @@ func _show_notice(text: String) -> void:
 var plates := TopPlates.new()
 var _plate_t := 0.0
 
+var _notice_count := INF   # seconds its text shows, when the plate counts down
+
+
 func _stand_notice() -> void:
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text)))
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.running(plates.now.text, _plate_t))))
+	_notice_count = plates.count_left(plates.now.text, _plate_t)
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
@@ -838,6 +842,8 @@ func _step_notice(delta: float) -> void:
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
+	elif ceili(minf(plates.count_left(plates.now.text, _plate_t), 9999.0)) != ceili(minf(_notice_count, 9999.0)):
+		_stand_notice()
 	_boarder_watch(delta)
 	_near_end()
 	_lay_answer()
