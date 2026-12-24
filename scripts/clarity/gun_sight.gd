@@ -21,6 +21,7 @@ var controller: Node
 var _seat_t := 0.0
 var _seat := ""
 var _shots_seen := 0
+var keys_now: Array = []   # the key row as last drawn, for the guard
 
 
 func _ready() -> void:
@@ -59,10 +60,12 @@ func _draw() -> void:
 	var from: Vector3 = controller._turret_pos(ship, seat)
 	var font := ThemeDB.fallback_font
 	var reach := FAR
+	# At a rock the bar below says "[CLICK] cut ore": one key, one meaning.
+	var ore: bool = controller.nothing_to_shoot(ship) and GunCut.offered(arena, ship, seat)
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	elif _seat_t < 12.0 or Clarity.informed:
+	elif not ore and (_seat_t < 12.0 or Clarity.informed):
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
 		# Said for the first seconds in the seat, then only on Tab.
 		var hp := Vector2(size.x / 2.0, size.y * 0.16)
@@ -102,7 +105,10 @@ func _draw() -> void:
 		# stand open: that click has been made (QA round 52).
 		var bar: Control = controller.get("_volley_bar")
 		var bar_y: float = bar.global_position.y if bar and bar.visible and bar.shows else INF
-		_caps(font, keys_at(size, bar_y), [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]], SIGHT)
+		keys_now = [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]]
+		if ore:
+			keys_now.remove_at(1)
+		_caps(font, keys_at(size, bar_y), keys_now, SIGHT)
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return

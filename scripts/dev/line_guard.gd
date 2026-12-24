@@ -212,7 +212,8 @@ func _cuts() -> String:
 	var spot: Vector3 = arena.rocks[k][0] + Vector3(0, 0, arena.rocks[k][1] + pro.radius + 40.0)
 	var aim: Vector3 = (arena.rocks[k][0] - spot).normalized()
 	var had := {}
-	for who in ["person", "off", "bot"]:
+	var foe: Node = null
+	for who in ["person", "off", "bot", "foe"]:
 		econ.mining_off.erase(pro.ship_id)
 		if who == "off":
 			econ.mining_off[pro.ship_id] = true
@@ -220,6 +221,9 @@ func _cuts() -> String:
 			arena._put_on_foot(1, pro.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(pro, "helm")))
 		else:
 			_sit("gun1")
+		if who == "foe":
+			foe = _spawn(1 - _me.team, "Ranger", spot - base.global_position + Vector3(0, 0, 300))
+			pro.target_id = foe.ship_id
 		pro.remove_meta("last_fire")
 		pro.last_fired = -100.0
 		var m: Dictionary = econ.asteroids.model(k)
@@ -237,11 +241,16 @@ func _cuts() -> String:
 		await _wait(8.0)
 		if who == "person" and not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
 			return "a bot flies, a person is at the gun, and the mining lasers rest"
-		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text]
+		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text,
+			ctl.find_child("GunSight", true, false).keys_now.any(func(q): return q[0] == "CLICK")]
 		await _snap("cut_" + who)
 	_hold = Callable()
 	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore" or not str(had.person[3]).begins_with("MINING"):
 		return "a person at the gun beside a rock: [cut, counts as a fight, words] %s" % [had.person]
+	if had.person[4]:
+		return "beside a rock CLICK stands on the screen twice, as fire and as cut ore"
+	if had.foe[2] == "[CLICK] cut ore" or not had.foe[4]:
+		return "an enemy in reach, and the gunner's key row does not say fire: %s" % [had.foe]
 	if had.off[0] > 0.0 or had.off[2] == "[CLICK] cut ore":
 		return "mining is off and the gunner still cuts: %s" % [had.off]
 	if had.bot[0] > 0.0:
