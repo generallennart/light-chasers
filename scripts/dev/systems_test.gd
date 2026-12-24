@@ -276,6 +276,9 @@ func _bomber_blast() -> void:
 			for i in b.types.size():
 				lost += int(was[i] > 0.0 and b.hp[i] <= 0.0)
 			print("[bomber] %s a %s: %d rooms broken of %d, it %s, the Bomber %s" % [how[0], t, lost, b.types.size(), "lives" if b.alive else "dies", "lives" if a.alive else "dies"])
+			if how[2] == 0.0:
+				_check(("%d room" % lost) in ShipSystems.bang_words(a, arena), "its pilot reads what it took: " + ShipSystems.bang_words(a, arena))
+				_check(range(a.types.size()).filter(func(i): return a.types[i] == "charge" and not a.part_gone(i) and a.hp[i] <= 0.0).is_empty(), "a charge that went off is gone, not broken")
 			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 
 
@@ -331,6 +334,22 @@ func _spike_plates() -> void:
 	var bare: Array = got.PlateTest
 	var plated: Array = got.SpikeTest
 	_check(plated[0] > bare[0] * 2.0 and plated[1] < bare[1] * 0.8, "spike plates send half of a ram's blow back (rammer loses %d, was %d; the rammed ship %d, was %d)" % [plated[0], bare[0], plated[1], bare[1]])
+	# A saw that eats them wears itself down as fast.
+	var pr2: Array = await _pair("Ranger@laser>saw", "SpikeTest", 400.0)
+	var sawyer: Node = pr2[0]
+	var it: Node = pr2[1]
+	sawyer.online.fill(1)
+	sawyer.global_basis = Basis.IDENTITY
+	it.global_basis = Basis(Vector3.UP, PI)
+	var arm: int = _find(sawyer, "saw")
+	var hit: int = range(it.types.size()).filter(func(i): return it.types[i] == "spikes")[2]
+	it.global_position += sawyer.global_transform * Saws.disc(sawyer, arm) - it.global_transform * it.cell_pos(hit)
+	sawyer.inputs = {"helm": {"saw": true}}
+	var arm_was: float = sawyer.hp[arm]
+	var it_was: PackedFloat32Array = it.hp.duplicate()
+	for f in 61:
+		Saws.step(sawyer, 1.0 / 60.0, arena)
+	_check(absf(arm_was - sawyer.hp[arm] - Saws.EAT * 0.5) < 20.0 and absf(_hp_gone(it, it_was) - Saws.EAT * 0.5) < 20.0, "a saw on spike plates loses as much as it eats (%d and %d)" % [arm_was - sawyer.hp[arm], _hp_gone(it, it_was)])
 
 
 func _hp_gone(s: Node, was: PackedFloat32Array) -> float:

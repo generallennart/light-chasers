@@ -82,7 +82,11 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 				due -= BEAT
 				o.set_meta("last_harm", "sawn open by " + s.display_name())
 				var whole: float = o.hp[k]
-				o._hurt(k, EAT * BEAT * (1.0 if hit[2] < BITE else SCRAPE), arena)
+				var eats := EAT * BEAT * (1.0 if hit[2] < BITE else SCRAPE)
+				if Defs.MODULES[o.types[k]].get("spiked", false):   # spike plates wear the disc down
+					s._hurt(i, eats * Defs.RAM_BACK, arena)
+					eats *= 1.0 - Defs.RAM_BACK
+				o._hurt(k, eats, arena)
 				ShipSystems.mark_foe_hit(o, s.team)
 				if whole > 0.0 and o.hp[k] <= 0.0:
 					arena.log_event("saw_cut", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})

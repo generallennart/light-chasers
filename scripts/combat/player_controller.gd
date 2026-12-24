@@ -1602,7 +1602,7 @@ func _update_volley_label() -> void:
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
-%s" % [maxi(1, ceili(ram[0])), dodge_words(ship) + ram_plates_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+%s" % [maxi(1, ceili(ram[0])), dodge_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
 	if _incoming.text == "" and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
 	if _incoming.text == "" and _dead_since < 0.0:
@@ -3312,11 +3312,6 @@ func dodge_words(ship: Node) -> String:
 		return "pilot: break sideways"
 	var keys := "[%s] or [%s]  " % [Keybinds.key_name(KEY_A), Keybinds.key_name(KEY_D)]
 	return keys + ("break sideways" if ship != null and ship.helm_mode == "lock" else "turn away")
-
-
-## Spike plates are the other answer to a ram: said only while some stand.
-static func ram_plates_words(ship: Node) -> String:
-	return ", or turn your spike plates to it" if ship != null and ship.count_alive("spikes") > 0 else ""
 
 
 ## A line in runs: [text, is it a key].
