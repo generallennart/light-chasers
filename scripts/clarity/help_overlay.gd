@@ -65,7 +65,7 @@ func _entries_base(role: String) -> Array:
 				["T", "next enemy", "next"],
 				["LMB", "fire the pilot's guns (VOLLEY READY)", "fire"],
 				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
-				["P", "Command Points: what stays on", "cp"],
+				["P", "choose what stays on", "cp"],
 				[Keybinds.label("man"), "stand up and walk inside", "walk"],
 			]]
 		"pilot_lock":

@@ -15,7 +15,7 @@ const PATH := "user://keybinds.cfg"
 ## Order = order in the settings list.
 const ACTIONS := [
 	["use", "Use, pick up, plug in, put back, open a door", KEY_E],
-	["fix", "Hold: repair, fight fire, patch a breach", KEY_R],
+	["fix", "Hold: repair, fight fire, patch a breach (enemy ship: break)", KEY_R],
 	["man", "Man or leave the station you stand at", KEY_F],
 	["ladder_up", "Climb a ladder up (outside: fly up)", KEY_SPACE],
 	["ladder_down", "Climb a ladder down (outside: fly down)", KEY_C],
@@ -75,7 +75,7 @@ const FIXED := [
 	["helm", LETTER, [KEY_R], "Locked on: nose back at it"],
 	["helm", LETTER, [KEY_H], "Locked on: which side faces it"],
 	["helm", LETTER, [KEY_U], "Free roll: loops and rolls"],
-	["helm", LETTER, [KEY_P], "Command Points: what stays on"],
+	["helm", LETTER, [KEY_P], "Choose what stays on"],
 	["helm", LETTER, [KEY_N], "Mining lasers on, off"],
 	["helm", SPOT, [KEY_K], "Hold: set off the charges", "charge"],
 	["seat", MOUSE, "MOUSE", "Aim"],

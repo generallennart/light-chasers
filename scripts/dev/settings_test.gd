@@ -210,6 +210,15 @@ func _keys() -> void:
 	for a in Keybinds.PARTS:
 		var part: String = Keybinds.PARTS[a]
 		_check(page._buttons.has(a) == (Keybinds.ACTIONS.any(func(x): return x[0] == a) and Defs.MODULES.has(part) and not DesignLib.is_later(part)), "the row for %s is there only when its part is" % a)
+	for f in Keybinds.FIXED:
+		if f.size() > 4:
+			_check(page.find_children("*", "Label", true, false).any(func(l): return l.text == f[3]) != DesignLib.is_later(f[4]), "the grey row for %s is there only when its part is" % f[4])
+	# The page never says the name of a part that is held back.
+	var names := {"mines": "a mine ", "cloak": "loak", "saw": "saw", "charge": "the charges", "grinder": "grinder", "probe": "probe"}
+	for l in page.find_children("*", "Label", true, false):
+		for t in names:
+			_check(not (l.text.contains(names[t]) and DesignLib.is_later(t)), "\"%s\" names %s, which is held back" % [l.text, t])
+	print("[keys] shown: mines %s, cloak %s, charge %s, saw %s" % ["mines", "cloak", "charge", "saw"].map(func(t): return not DesignLib.is_later(t)))
 	_check(page._buttons.has("shells") == (WarheadDock.on() or Fabricator.on()) and Keybinds.title("shells").contains("fabricator") == Fabricator.on(), "the row for the rounds is there with warheads, and names the fabricator only when there are some")
 	_check(page._buttons.has("kit") == FieldPost.switched_on(), "the row for the base kit is there only when kits are")
 	_check(Keybinds.why_not("jump", KEY_K).contains("the charges") != DesignLib.is_later("charge"), "K names the charges only when they are shown")
