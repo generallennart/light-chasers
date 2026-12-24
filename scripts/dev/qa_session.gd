@@ -3070,8 +3070,18 @@ func scene_rammed() -> void:
 	var hp0: float = ship().health_fraction()
 	var pics := 0
 	var arm_seen := -1.0
+	var react := float(_qa_opt("react", "0.6"))
+	var mend := "--qa-mend" in OS.get_cmdline_user_args()   # whole again after every pass: ten passes in one fight
+	var passes := []     # [warned with s left, "HIT" or "miss", nearest gap, my worst hull %]
+	var run := {}
 	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
+		if mend:   # my own bots must not end the lesson
+			for i in foe.types.size():
+				if foe.hp[i] < foe.max_hp[i]:
+					foe.set_module_hp(i, foe.max_hp[i])
+				foe.hp[i] = 1e6
+			foe.fires = {}
 		var c: Array = ShipSystems.ram_coming(s, arena)
 		var gap: float = s.global_position.distance_to(foe.global_position) - s.radius - foe.radius
 		if foe.charge_hold > 0.0 and arm_seen < 0.0:
@@ -3085,12 +3095,31 @@ func scene_rammed() -> void:
 				await shot("warned")
 		elif c.is_empty() and warn_from >= 0.0 and now_s() - warn_from > 1.0:
 			warn_from = -1.0
+		if not run.is_empty():
+			run.gap = minf(run.gap, gap)
+			run.low = minf(run.low, s.health_fraction())
+			run.rammed = run.rammed or hp0 - s.health_fraction() > 0.02 and gap < 8.0
+			if now_s() - run.t > float(run.left) + 3.0:
+				passes.append([run.left, "HIT" if run.rammed else "miss", roundi(run.gap), roundi(100.0 * run.low)])
+				qa("ram_pass", {"n": passes.size(), "is": passes[-1]})
+				run = {}
+				if passes.size() >= int(_qa_opt("n", "99")):
+					break
+				if mend:
+					for q in [s, foe]:
+						for i in q.types.size():
+							q.set_module_hp(i, q.max_hp[i])   # lost rooms too
+						q.fires = {}
+						q.breaches = {}
+					hp0 = s.health_fraction()
+		elif not c.is_empty():
+			run = {"t": now_s(), "left": snappedf(c[0], 0.1), "gap": INF, "low": 1.0, "rammed": false}
 		if hp0 - s.health_fraction() > 0.0005:
 			hits.append([snappedf(now_s() - t0, 0.1), snappedf(100.0 * (hp0 - s.health_fraction()), 0.1), roundi(gap)])
 			hp0 = s.health_fraction()
 			if hits.size() <= 2:
 				await shot("struck")
-		var dodge: bool = how != "sit" and warn_from >= 0.0 and now_s() - warn_from > 0.6
+		var dodge: bool = how != "sit" and warn_from >= 0.0 and now_s() - warn_from > react
 		key(KEY_E, dodge)
 		key(KEY_D, dodge)
 		key(KEY_SHIFT, dodge)
@@ -3109,7 +3138,9 @@ func scene_rammed() -> void:
 		await tick("rammed")
 	for k in [KEY_E, KEY_D, KEY_W, KEY_SHIFT]:
 		key(k, false)
-	qa("rammed_end", {"do": how, "secs": roundi(now_s() - t0), "warned": told, "hurt": hits, "arming_at": snappedf(arm_seen, 0.1), "me_up": ship() != null and alive_on_ship(), "my_hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0, "foe_up": is_instance_valid(foe) and foe.alive, "foe_hull": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0})
+	if not run.is_empty() and (ship() == null or not alive_on_ship()):
+		passes.append([run.left, "HIT, dead", 0, 0])
+	qa("rammed_end", {"passes": passes, "hit": passes.filter(func(q): return "HIT" in q[1]).size(), "of": passes.size(), "react": react, "do": how, "secs": roundi(now_s() - t0), "warned": told, "hurt": hits, "arming_at": snappedf(arm_seen, 0.1), "me_up": ship() != null and alive_on_ship(), "my_hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0, "foe_up": is_instance_valid(foe) and foe.alive, "foe_hull": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0})
 	await shot("rammed_end")
 
 
@@ -3132,12 +3163,15 @@ func scene_bombdodge() -> void:
 	var push := {}   # best pull each way while dodging, m/s2 (a bomb turns with 6)
 	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
-		for q in [s, foe]:   # keep the fight going
+		for q in [s, foe]:   # keep the fight going: whole again between volleys
+			if not seen.is_empty() and q == s:
+				continue
 			for i in q.types.size():
-				if q.hp[i] < q.max_hp[i] and not q.ghost[i]:
-					q.hp[i] = q.max_hp[i]
-		s.fires = {}
-		s.breaches = {}
+				if q.hp[i] < q.max_hp[i] or q.ghost[i]:
+					q.set_module_hp(i, q.max_hp[i])
+		if seen.is_empty():
+			s.fires = {}
+			s.breaches = {}
 		var text: String = arena.fx.incoming_text() if "fx" in arena and arena.fx != null else ctl()._fx.incoming_text()
 		var named: bool = "bomb" in text.to_lower()
 		for pid in arena._projectiles:
@@ -3147,8 +3181,12 @@ func scene_bombdodge() -> void:
 			if not seen.has(pid):
 				seen[pid] = {"kind": p.weapon, "born": now_s(), "m0": s.global_position.distance_to(p.pos), "warn": -1.0, "warn_m": -1.0, "near": INF, "aim": int(p.get("target", 0)), "late": INF, "v0": s.velocity, "at0": s.global_position}
 			var e: Dictionary = seen[pid]
+			e["part"] = int(p.get("module", -1))
+			e["gone"] = e.part >= 0 and (s.ghost[e.part] != 0 or s.hp[e.part] <= 0.0)
 			var near := INF
 			for i in s.types.size():
+				if s.ghost[i]:
+					continue
 				near = minf(near, (s.global_transform * s.cell_pos(i)).distance_to(p.pos))
 			e.near = minf(e.near, near)
 			e.late = near
@@ -3168,7 +3206,7 @@ func scene_bombdodge() -> void:
 				var e: Dictionary = seen[pid]
 				seen.erase(pid)
 				var off: Vector3 = s.global_position - e.at0 - e.v0 * (now_s() - e.born - maxf(e.warn, 0.0))   # how far my keys moved me off the old course
-				done.append([e.kind, "HIT" if e.late < 7.0 else ("shot down" if e.near > 30.0 else "miss"), roundi(e.m0), snappedf(e.warn, 0.1), roundi(e.warn_m), snappedf(e.near, 0.1), snappedf(off.length(), 0.1), snappedf((s.velocity - e.v0).length(), 0.1), snappedf(e.late, 0.1)])
+				done.append([e.kind, "HIT" if e.late < 7.0 else ("shot down" if e.near > 30.0 else "miss"), roundi(e.m0), snappedf(e.warn, 0.1), roundi(e.warn_m), snappedf(e.near, 0.1), snappedf(off.length(), 0.1), snappedf((s.velocity - e.v0).length(), 0.1), snappedf(e.late, 0.1), s.types[e.part] if e.get("part", -1) >= 0 else "-", "PART GONE" if e.get("gone", false) else "part there"])
 				if seen.is_empty():
 					warn_at = -1.0
 					side = -side
@@ -3176,7 +3214,7 @@ func scene_bombdodge() -> void:
 		if how == "burn":   # free flight, side on to it: the main engines do the dodge
 			var line: Vector3 = (foe.global_position - s.global_position).normalized()
 			steer_to(s.global_position + line.cross(Vector3.UP).normalized() * 1000.0)
-		elif not ctl().pilot_locked():
+		elif how != "sit" and not ctl().pilot_locked():
 			await click(MOUSE_BUTTON_RIGHT)
 		var go: bool = how in ["dodge", "away", "swerve", "burn"] and warn_at >= 0.0 and now_s() - warn_at >= react
 		if how == "early":   # as soon as the bombs leave the launcher
@@ -3212,6 +3250,71 @@ func scene_bombdodge() -> void:
 		key(k, false)
 	qa("dodge_end", {"push": str(push), "do": how, "react": react, "ship": ship().display_name() if ship() != null else "", "secs": roundi(now_s() - t0), "bombs": done.size(), "hit": done.filter(func(d): return d[1] == "HIT").size(), "kind_result_from_m_warned_after_s_warned_at_m_nearest_m_moved_aside_m_by_mps_last_seen_m": done})
 	await shot("dodge_end")
+
+
+## The thrower's seat: I fly the bomb ship (--my-ship=Firestarter), lock, close
+## to --qa-keep=M and click when the bombs are ready. --bots=0: the target does
+## nothing; --bots=1: it fights and reacts. --qa-mend: the target is whole
+## again after every volley (count hits), else fight it to the end.
+func scene_bomber() -> void:
+	var keep := float(_qa_opt("keep", "120"))
+	var want := int(_qa_opt("n", "24"))
+	var mend := "--qa-mend" in OS.get_cmdline_user_args()
+	var foe = _foe_ship()
+	var t0 := now_s()
+	var seen := {}
+	var done := []
+	var pics := 0
+	var next := 0.0
+	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
+		var s = ship()
+		if mend and seen.is_empty():
+			for q in [s, foe]:
+				for i in q.types.size():
+					if q.hp[i] < q.max_hp[i]:
+						q.set_module_hp(i, q.max_hp[i])
+				q.fires = {}
+				q.breaches = {}
+		for pid in arena._projectiles:
+			var p: Dictionary = arena._projectiles[pid]
+			if not p.weapon in ["firebomb", "breachbomb"] or p.owner != s.ship_id:
+				continue
+			if not seen.has(pid):
+				seen[pid] = {"kind": p.weapon, "m0": s.global_position.distance_to(foe.global_position), "near": INF, "late": INF, "born": now_s()}
+				if pics < 3:
+					pics += 1
+					await shot("thrown")
+			var e: Dictionary = seen[pid]
+			e["part"] = int(p.get("module", -1))
+			e["gone"] = e.part >= 0 and e.part < foe.types.size() and (foe.ghost[e.part] != 0 or foe.hp[e.part] <= 0.0)
+			var near := INF
+			for i in foe.types.size():
+				if not foe.ghost[i]:
+					near = minf(near, (foe.global_transform * foe.cell_pos(i)).distance_to(p.pos))
+			e.near = minf(e.near, near)
+			e.late = near
+		for pid in seen.keys():
+			if not arena._projectiles.has(pid):
+				var e: Dictionary = seen[pid]
+				seen.erase(pid)
+				done.append([e.kind, "HIT" if e.late < 7.0 else ("shot down" if e.near > 30.0 else "miss"), roundi(e.m0), snappedf(now_s() - e.born, 0.1), snappedf(e.near, 0.1), foe.types[e.part] if e.get("part", -1) >= 0 and e.part < foe.types.size() else "-", "PART GONE" if e.get("gone", false) else "part there"])
+				qa("mybomb", {"n": done.size(), "is": done[-1]})
+		if not ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+		var d: float = s.global_position.distance_to(foe.global_position)
+		key(KEY_W, d > keep + 15.0)
+		key(KEY_S, d < keep - 15.0)
+		if d < keep + 40.0 and s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
+			await click(MOUSE_BUTTON_LEFT)
+		if now_s() - t0 >= next:
+			next += 10.0
+			qa("bomber_at", {"s": roundi(now_s() - t0), "m": roundi(d), "hull": snappedf(_hp_frac(s), 0.01), "foe": snappedf(_hp_frac(foe), 0.01), "charge": snappedf(s.seat_full_charge("helm"), 0.01), "nose": roundi(nose_error()), "fires": foe.fires.size(), "holes": foe.breaches.size()})
+		await get_tree().physics_frame
+		await tick("bomber")
+	for k in [KEY_W, KEY_S]:
+		key(k, false)
+	qa("bomber_end", {"secs": roundi(now_s() - t0), "bombs": done.size(), "hit": done.filter(func(d): return d[1] == "HIT").size(), "down": done.filter(func(d): return d[1] == "shot down").size(), "gone_part": done.filter(func(d): return d[1] == "miss" and d[6] == "PART GONE").size(), "me_up": alive_on_ship(), "my_hull": snappedf(_hp_frac(ship()), 0.01) if ship() != null else 0.0, "foe_up": is_instance_valid(foe) and foe.alive, "foe_hull": snappedf(_hp_frac(foe), 0.01) if is_instance_valid(foe) else 0.0, "all": done})
+	await shot("bomber_end")
 
 
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
