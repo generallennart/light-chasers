@@ -2,7 +2,7 @@ extends Node
 ## LAN guard for the antimatter warhead's sale (warhead_dock.gd): a player who
 ## joined buys one at the dock, sees price, time and the loaded launcher, and
 ## switches to it.
-##   host:   --host --galaxy --fabricator --warhead --war-test=host
+##   host:   --host --galaxy --war-test=host
 ##   client: --play --war-test=client      (needs no switch of its own)
 ## tools/war_lan.sh runs both; the client prints "WAR CLIENT PASS" or "... FAIL".
 

@@ -28,6 +28,9 @@ var _scan := 0.0
 var _w := {}          # the current warning (see _pick), or empty
 var _prev_d := {}     # body key -> last distance (closing speed)
 var _prev_t := 0.0
+var _prev_ship := 0
+var _prev_sys := -1
+var _prev_pos := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -85,6 +88,13 @@ func _pick() -> Dictionary:
 	var s: Dictionary = g.system(si)
 	var dt := maxf(_t - _prev_t, 0.05)   # game time: closing speed stays right when the frame rate drops
 	_prev_t = _t
+	# A jump, or another ship: nothing closed in on you. Without this the new
+	# system's first world seemed to rush at you, "71.0 km   TURN AWAY".
+	if ship.ship_id != _prev_ship or si != _prev_sys or pos.distance_to(_prev_pos) > ship.velocity.length() * dt * 3.0 + 150.0:
+		_prev_d = {}
+	_prev_ship = ship.ship_id
+	_prev_sys = si
+	_prev_pos = pos
 	var found: Array = []   # [key, kind, name, line word, distance, world pos, deadly]
 	var k := 0
 	for sp in g.phenomena.stars(s):
@@ -580,6 +590,10 @@ func _draw_warhead() -> void:
 		return
 	# "[MOUSE]  turn your nose to the mark": then the one mark is where the nose must point;
 	# the warhead has its own light and line.
+	if WarheadWarn.plan.has("nose") and not WarheadWarn.keeps:   # judged until KEEP comes, then it stays
+		var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+		var to: Vector3 = cam.global_position + (WarheadWarn.plan.nose as Vector3) * 2000.0
+		WarheadWarn.nose_seen = not cam.is_position_behind(to) and Rect2(Vector2.ZERO, size).grow(-40.0).has_point(cam.unproject_position(to))
 	if WarheadWarn.plan.has("nose") and controller.my().get("seat", "") == "helm" and int(controller.my().get("walk", 0)) == 0:
 		var s = arena.ships.get(controller.my().get("ship", 0))
 		if s != null:

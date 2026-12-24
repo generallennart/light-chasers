@@ -20,7 +20,7 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "mines": Vector3i(1, 1, 2), "halbe
 	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
 	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "cloak": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
-	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2), "strange_seeder": Vector3i(2, 1, 2)}
+	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2), "strange_seeder": Vector3i(2, 1, 2), "strange_launcher": Vector3i(2, 1, 3)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
@@ -193,6 +193,29 @@ static func glow_material(team: int) -> StandardMaterial3D:
 	m.emission_energy_multiplier = 1.6
 	_glow_mats[team] = m
 	return m
+
+
+## Parts that show the round they hold, a model of its own, only while it is
+## really there (CombatShip._show_rounds): what is dangerous is seen, and an
+## empty launcher shows an empty cradle (vision, 24 Dec).
+const ROUND_ABOARD := {"strange_launcher": "strange_round"}
+const ROUND_SIGN := 4.2     # cells across
+static var _sign_mat: ShaderMaterial
+static func round_sign() -> ShaderMaterial:
+	if _sign_mat == null:
+		_sign_mat = ShaderMaterial.new()
+		_sign_mat.shader = preload("res://assets/shaders/strange_sign.gdshader")
+	return _sign_mat
+
+
+static var _round_mat: StandardMaterial3D
+static func round_material() -> StandardMaterial3D:
+	if _round_mat == null:
+		_round_mat = StandardMaterial3D.new()
+		_round_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_round_mat.vertex_color_use_as_albedo = true
+		_round_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _round_mat
 
 
 ## Parts whose light is white whoever owns them: strange matter's cracks.
@@ -387,6 +410,31 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		out.glow = g
 		if PART_LIGHT.has(type):
 			g.add_child(_part_light(team, PART_LIGHT[type][0], PART_LIGHT[type][1]))
+	if type in ROUND_ABOARD:
+		var r := MeshInstance3D.new()
+		r.name = "Round"
+		r.mesh = meshes(ROUND_ABOARD[type]).glow
+		r.material_override = round_material()
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r.add_to_group("round_aboard")
+		r.visibility_range_end = 58.0
+		var sign := MeshInstance3D.new()
+		var card := QuadMesh.new()
+		card.size = Vector2.ONE
+		sign.mesh = card
+		sign.scale = Vector3.ONE * ROUND_SIGN
+		sign.position = Vector3(0, 0.3, 0)
+		sign.material_override = round_sign()
+		sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sign.extra_cull_margin = 4.0
+		sign.visibility_range_begin = 44.0
+		sign.add_to_group("round_aboard")
+		var load := Node3D.new()
+		load.name = "Load"
+		load.add_child(r)
+		load.add_child(sign)
+		holder.add_child(load)
+		out["round"] = load
 	if ms.barrel:
 		var barrel := Node3D.new()
 		var bmi := MeshInstance3D.new()

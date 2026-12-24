@@ -2097,6 +2097,24 @@ func hollow_at(sys: int, local: Vector3) -> int:
 	return -1
 
 
+var throats_open := "--throats-open" in OS.get_cmdline_user_args()   # dev: the rule off, so that its test must fail
+
+## Two world points of one system in the same hollow (always true outside
+## tangled space). The void just outside a hollow counts to the nearest one.
+func same_hollow(sys: int, a: Vector3, b: Vector3) -> bool:
+	if throats_open:
+		return true
+	if sys < 0 or sys >= system_count() or not system(sys).has("tangle"):
+		return true
+	return _hollow_near(sys, a) == _hollow_near(sys, b)
+
+
+func _hollow_near(sys: int, at: Vector3) -> int:
+	var local: Vector3 = at - system(sys).offset
+	var h := hollow_at(sys, local)
+	return h if h >= 0 else nearest_hollow(sys, local)
+
+
 ## Nearest hollow (by its edge) to a local point.
 func nearest_hollow(sys: int, local: Vector3) -> int:
 	var hs: Array = system(sys).tangle.hollows
@@ -2209,12 +2227,15 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
 		var old: Vector3 = s.global_position
 		var old_xf: Transform3D = s.global_transform
+		_throat_lets_go(s)
+		_throat_passed.rpc(s.ship_id, old)
 		place(s, sys, to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0)))
 		s.global_basis = Basis(turn) * s.global_basis
 		s.velocity = turn * s.velocity
 		_carry_along(s, old_xf, sys)
 		s.set_meta(key, int(ex.h))
 		_tangle_cd[s.ship_id] = now + 3.0
+		_drop_far_locks()
 		_tangle_flash.rpc(old, s.global_position, true)
 		arena.board_heard.rpc("sp_throat", s.ship_id, Vector3.ZERO, 0, 0.0)
 		arena.log_event("throat", {"ship": s.display_name(), "team": s.team, "from": int(th.h), "to": int(ex.h)})
@@ -2225,6 +2246,56 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return
+
+
+## Host, just before a ship goes through a throat: hooks from it and on it let
+## go. A person's lock ends with the rest once it is through (_drop_far_locks).
+func _throat_lets_go(s: Node) -> void:
+	for o in arena.ships.values():
+		if o.hook_on == "" or Grinder.hooked(o) != 0:
+			continue   # a line to a person outside has its own rule
+		if o == s or ShipSystems.hook_target(o, arena) == s:
+			ShipSystems.hook_release(o, arena, "a throat came between you")
+			ShipSystems._label_to_crew(arena, o, "YOUR HOOK IS OFF: a throat came between you")   # the lock's line says nothing of it (QA)
+
+
+## Host: nobody keeps a target that another hollow holds.
+func _drop_far_locks() -> void:
+	for o in arena.ships.values():
+		var t = arena.ships.get(o.target_id)
+		if t != null and o.system == t.system and not arena.same_space(o, t):
+			o.target_id = 0
+			o.target_module = -1
+
+
+## Every peer: who went through a throat last, where its mouth was and when, so
+## that the pilot's words can say why the lock is gone.
+var throat_last := {}   # ship id -> [world place of the mouth, Defs.game_time()]
+
+@rpc("authority", "call_local", "reliable")
+func _throat_passed(ship_id: int, mouth: Vector3) -> void:
+	throat_last[ship_id] = [mouth, Defs.game_time()]
+
+
+## Why `ship` lost its lock on `t` in tangled space, or "" when no throat came
+## between them. Only what you could see is told (vision 24 Dec): a throat
+## behind the fog is not given away.
+func lock_lost_words(ship: Node, t: Node) -> String:
+	if t == null or not t.alive or t.system != ship.system or arena.same_space(ship, t):
+		return ""
+	var now := Defs.game_time()
+	var mine: Array = throat_last.get(ship.ship_id, [])
+	var its: Array = throat_last.get(t.ship_id, [])
+	if not mine.is_empty() and now - float(mine[1]) < THROAT_TOLD and (its.is_empty() or float(mine[1]) >= float(its[1])):
+		return "LOCK LOST: you went through a throat"
+	if not its.is_empty() and now - float(its[1]) < THROAT_TOLD:
+		var far: float = (its[0] as Vector3).distance_to(ship.global_position)
+		if far <= Clarity.SIGHT_RADIUS and far <= phenomena.sight_limit(its[0], int(ship.system)):
+			return "LOCK LOST: %s went through a throat" % t.mark_name()
+	return "LOCK LOST: %s is out of sight" % t.mark_name()
+
+
+const THROAT_TOLD := 3.0   # s
 
 
 func _tangle_tell(s: Node, what: String, title: String, text: String) -> void:

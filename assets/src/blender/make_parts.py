@@ -1042,8 +1042,85 @@ def p_strange_seeder(b):
         box(bm, (0.26, 0.08, 0.10), (x * 0.70, 0.17, z * 0.70), METAL, rot=turn)
 
 
+ROUND_LEAN = Matrix.Rotation(0.13, 3, "X")       # nose up
+ROUND_AT = Vector((0, 0.20, 0.0))                  # its middle in the cradle
+
+
+def p_strange_launcher(b):
+    # 2 x 1 x 3: an open cradle for one big round, no turret and no tubes. A tall
+    # blast wall astern, a rail that climbs to a fork at the bow. The round is a
+    # model of its own (strange_round): the game shows it only while one is loaded.
+    bm = b["body"]
+    paint_it = (1.0, 1.0, 1.0, 2.0)                # painted on every side, so the outline holds from afar
+    fbase(bm, 2, 3, -0.27)
+    box(bm, (1.5, 0.05, 2.5), (0, -0.25, -0.1), DARK)
+    for s in (-1, 1):                              # the wall, its wings bent forward
+        box(bm, (0.72, 0.86, 0.14), (s * 0.36, 0.14, 1.34), paint_it, bevel=0.03)
+        box(bm, (0.14, 0.70, 0.42), (s * 0.80, 0.06, 1.18), paint_it, bevel=0.03, rot=Matrix.Rotation(s * 0.35, 3, "Y"))
+        box(bm, (0.14, 0.86, 0.26), (s * 0.66, 0.14, -0.98), paint_it, bevel=0.03, rot=Matrix.Rotation(-s * 0.32, 3, "Z"))   # the fork
+        box(bm, (0.09, 0.10, 2.2), ROUND_AT + ROUND_LEAN @ Vector((s * 0.24, -0.34, 0.1)), METAL, rot=ROUND_LEAN)
+    for z in (0.85, 0.1, -0.7):
+        box(bm, (0.62, 0.30, 0.12), (0, -0.16 + (0.85 - z) * 0.055, z), METAL)
+
+
+def p_strange_round(b):
+    # The strange warhead itself: a swollen near-black head, a slimmer body, four
+    # fins; broad white cracks. One mesh, its own light: the shade is the colour.
+    g = b["glow"]
+    rnd = random.Random(11)
+    layer = g.loops.layers.float_color["Col"]
+    segs = 9
+    rings = [(-1.32, 0.03), (-1.20, 0.22), (-0.95, 0.38), (-0.62, 0.42), (-0.30, 0.32), (0.05, 0.27), (0.45, 0.27), (0.85, 0.27), (1.12, 0.22)]
+
+    def put(p):
+        return ROUND_AT + ROUND_LEAN @ Vector(p)
+
+    grid = []
+    for k, (z, r) in enumerate(rings):
+        row = []
+        for a in range(segs):
+            t = (a + 0.5 * (k % 2)) * math.tau / segs
+            wob = rnd.uniform(-0.05, 0.05) if 0 < k < len(rings) - 1 else 0.0
+            row.append(Vector((math.cos(t) * r, math.sin(t) * r, z + wob)))
+        grid.append(row)
+
+    def face(pts, shade):
+        f = g.faces.new([g.verts.new(put(q)) for q in pts])
+        for lo in f.loops:
+            lo[layer] = (shade, shade, shade * 1.1, 1.0)
+
+    edges = set()
+    for k in range(len(rings) - 1):
+        for a in range(segs):
+            n = (a + 1) % segs
+            lo, hi = (k, a), (k, n)
+            up, un = (k + 1, a), (k + 1, n)
+            tris = ((lo, hi, up), (hi, un, up)) if k % 2 else ((lo, un, up), (lo, hi, un))
+            for t in tris:
+                face([grid[i][j] for i, j in t], rnd.uniform(0.006, 0.075))
+                for q in range(3):
+                    edges.add(tuple(sorted((t[q], t[(q + 1) % 3]))))
+    face(grid[-1], 0.01)
+    for (e0, e1) in sorted(edges):
+        if rnd.random() < 0.70:
+            continue
+        p0, p1 = grid[e0[0]][e0[1]], grid[e1[0]][e1[1]]
+        mid = (p0 + p1) / 2
+        out = Vector((mid.x, mid.y, 0)).normalized()
+        side = (p1 - p0).cross(out).normalized() * rnd.uniform(0.018, 0.032)
+        lift = out * 0.014
+        face([p0 + lift - side, p1 + lift - side, p1 + lift + side, p0 + lift + side], 1.0)
+    for a in range(4):                             # fins, a white seam along each edge
+        t = a * math.pi / 2 + math.pi / 4
+        o = Vector((math.cos(t), math.sin(t), 0))
+        fin = [o * 0.22 + Vector((0, 0, 0.62)), o * 0.52 + Vector((0, 0, 1.02)), o * 0.52 + Vector((0, 0, 1.24)), o * 0.20 + Vector((0, 0, 1.12))]
+        face(fin, 0.015)
+        face([fin[0], fin[1], fin[1] + Vector((0, 0, 0.07)), fin[0] + Vector((0, 0, 0.07))], 1.0)
+
+
 FOOTPRINT["strange_seeder"] = (2, 1, 2)
-PARTS.update({"strange_seeder": p_strange_seeder})
+FOOTPRINT["strange_launcher"] = FOOTPRINT["strange_round"] = (2, 1, 3)
+PARTS.update({"strange_seeder": p_strange_seeder, "strange_launcher": p_strange_launcher, "strange_round": p_strange_round})
 PARTS.update({"laser_rapid": p_laser_rapid, "teleporter": p_teleporter, "teleporter_l": p_teleporter_l,
               "dock_spike": p_dock_spike})
 
@@ -1387,7 +1464,8 @@ def build(name, fn):
             bm.free()
             continue
         obs.append(to_object(bm, k))
-    obs.append(make_wreck(wreck_src, "wreck", seed, fp))
+    if len(wreck_src.data.polygons):
+        obs.append(make_wreck(wreck_src, "wreck", seed, fp))
     bpy.data.objects.remove(wreck_src)
     path = os.path.abspath(os.path.join(OUT, name + ".glb"))
     export_glb(path, obs)
