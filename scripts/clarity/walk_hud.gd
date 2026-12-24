@@ -897,7 +897,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	if foe:
 		act = ["", LEAVE]
 	var hp := _health()
-	if hp <= DYING:
+	# In your seat the seconds you last say it, where they can be counted (vision, 24 Dec).
+	if (hp <= DYING if not seated or controller.life_left == INF else controller.way_out_first):
 		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
 	if not seated and act[1] in [LEAVE, DYING_OUT]:
 		var on = arena.ships.get(controller.my().get("walk", 0))
@@ -919,7 +920,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		words = ("FIRE HERE" if _burns else "NO AIR HERE") + ": you last %d s" % maxi(1, floori(controller.life_left))
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return
-	if seated and NearEnd.ordering and controller.life_left >= Hazards.GET_OUT:
+	if seated and NearEnd.ordering and not controller.way_out_first:
 		air_small = true
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return

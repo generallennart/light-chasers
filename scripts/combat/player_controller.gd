@@ -962,7 +962,7 @@ var window_ringed := -1   # guard: the part ringed in the picture of your ship o
 ## Another plate has an order that comes first: a boarder shoots at you, you are
 ## dying where you sit, or a ram is on its way.
 func _worse_order() -> bool:
-	return walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now() or life_left < Hazards.GET_OUT) \
+	return way_out_first or walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
 		or _incoming != null and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
 
 
@@ -3973,6 +3973,8 @@ func _warhead_text(ship: Node) -> String:
 var ship_first := false
 var life_left := INF      # s you last in your seat
 var _threat_at := -INF    # the blow was last there: a disc that jumps is still in
+var way_out_first := false   # you last less than GET_OUT s in your seat, or did STANDS s ago
+var _short_at := -INF
 var _life_at := -INF       # the way out took the word: not back within STANDS s
 
 func _weigh_life(ship: Node, ram: Array, sawn: bool) -> void:
@@ -3980,10 +3982,14 @@ func _weigh_life(ship: Node, ram: Array, sawn: bool) -> void:
 	var now := Defs.game_time()
 	var was := ship_first
 	ship_first = false
+	way_out_first = false
 	life_left = INF
 	if ship == null or not ship.alive or str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0:
 		return
 	life_left = Hazards.lasts(ship, Interior.tile_center(Interior.seat_tile(ship, me.seat)), me)
+	if life_left < Hazards.GET_OUT:
+		_short_at = now
+	way_out_first = life_left < INF and now - _short_at < WarheadWarn.STANDS
 	if me.seat != "helm":
 		return
 	if sawn or not ram.is_empty() and ram[0] < life_left or WarheadWarn.active and WarheadWarn.left < life_left:

@@ -90,10 +90,23 @@ func _run() -> void:
 	await wait(0.6)
 	_check(NearEnd.ordering and c.walk_hud.air_small, "two large plates with an order each: %s, %s, fight %s worse %s shooter %s turn %s in %s" % [c.walk_hud.air_drawn, c.plates.now, Clarity.fight_now, c._worse_order(), c._fx.last_shooter, NearEnd.turning_helps(s, brain, foes[0].global_position), c._incoming.text])
 	await _still("no_air")
-	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.06   # under Hazards.GET_OUT s left, the seconds until it hurts counted in
+	# The air has the order when you last less than 6 s, not at a share of your health.
+	await time_until(func(): return Hazards.breath(s, tile, arena.crew[1]).hurts, 8.0)
+	_hurt(s, brain, 1.0)
+	await wait(0.3)
+	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.24   # lasts 7 s
+	_hurt(s, brain, 0.28)
+	c.near_end = NearEnd.new()
+	await wait(0.3)
+	_check(c.life_left >= Hazards.GET_OUT and NearEnd.ordering and c.walk_hud.air_small, "you last %.1f s and the air has the order: %s, %s" % [c.life_left, c.walk_hud.air_drawn, c.plates.now.get("text", "")])
+	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.17
 	await wait(0.5)
+	_check(c.life_left < Hazards.GET_OUT, "at 17 %% of your health you last %.1f s" % c.life_left)
 	_check(c.walk_hud.dying_now() and not c.walk_hud.air_small and not NearEnd.ordering, "dying of it: the air's plate is not back alone: %s, %s" % [c.walk_hud.air_drawn, c.plates.now.get("text", "")])
 	await _still("dying")
+	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1])
+	await wait(0.4)
+	_check(c.way_out_first and not NearEnd.ordering, "the order flips back within 3 s")
 	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1])
 	s.breaches = {}
 	_thin = null
