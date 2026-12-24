@@ -63,7 +63,7 @@ const BEST_FOR := {
 	"emitter": "source, 20 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
-	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "blows up, you too", "ram": "crash into them",
+	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "you lose your bow", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
@@ -3070,7 +3070,7 @@ static func weapon_effect(t: String) -> String:
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
 		"charge":
-			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
+			return "Breaks up to %d rooms of a ship within %s m. You lose your bow. The pilot holds K." % [Defs.CHARGE_ROOMS, _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
 			return "Ram at %s m/s or more: it breaks the first two rooms it meets. Boosting in, you hardly turn." % _num(Defs.RAM_MIN_SPEED)
 		"emitter":
