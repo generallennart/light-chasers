@@ -493,6 +493,9 @@ static func big(design: Dictionary) -> bool:
 const TRIP := 300.0         # s of looking there before it gives up; the next one waits half as long as after a landing
 const WAY := 480.0          # s the way there takes: it sets out so much earlier
 const SHUTTLE_NEAR := 350.0 # m: on the way it fights a shuttle only this close
+const PEST := 40.0          # s with one shuttle, then it flies on ...
+const PEST_OFF := 90.0      # ... and looks at none for so long
+const THERE := 15000.0      # m from the enemy's base: the search begins
 const SEARCH_OUT := 1200.0  # m from the enemy's base: its miners are there, its guns are not
 static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
 	if not _pair(s) or s.has_meta("hand_lost") or rules.clock < FIRST - WAY or arena._team_has_humans(s.team) or s.rest_fraction() < 0.7 \
@@ -510,13 +513,24 @@ static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
 		return {}
 	var gal: Node = rules.galaxy
 	var here: int = gal.ship_system(s)
+	# One shuttle must not hold it up for the whole trip.
+	var foe = arena.ships.get(s.target_id)
+	if foe != null and foe.team < 4 and (foe.design.get("base", false) or _at_home(arena, foe)):
+		s.target_id = 0
+	elif foe != null and foe.alive and foe.team != s.team and not big(foe.design):
+		if not s.has_meta("board_pest"):
+			s.set_meta("board_pest", arena._time)
+		elif arena._time - float(s.get_meta("board_pest")) > PEST:
+			s.set_meta("board_pest_off", arena._time + PEST_OFF)
+			s.target_id = 0
+	else:
+		s.remove_meta("board_pest")
 	var prey: Node = null
 	for id in gal.contacts.get(s.team, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or e.team >= 4 or not big(e.design) or rules.is_base(e) or gal.ship_system(e) != here or _spared(arena, e) or _shot_down(e):
 			continue
-		var b = rules.home_base(e.team)
-		if b != null and arena.same_system(b, e) and b.global_position.distance_to(e.global_position) < b.radius + rules.HOME_GUNS or rules._outmatched(s, e):
+		if _at_home(arena, e) or rules._outmatched(s, e):
 			continue
 		if prey == null or stations(arena, e) < stations(arena, prey) or stations(arena, e) == stations(arena, prey) and s.global_position.distance_to(e.global_position) < s.global_position.distance_to(prey.global_position):
 			prey = e
@@ -534,11 +548,25 @@ static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
 			best = b
 	if best == null:
 		return {}
-	if hops == 0 and not s.has_meta("board_there"):
+	if hops == 0 and not s.has_meta("board_there") and s.global_position.distance_to(best.global_position) < THERE:
 		s.set_meta("board_there", arena._time)
 	# Round the base, a new side every 40 s.
 	var a: float = floorf((arena._time - since) / 40.0) * 2.4 + s.ship_id
 	return {"goal": "hunt", "dest": gal.inside(gal.ship_system(best), best.global_position + Vector3(cos(a), 0.0, sin(a)) * (best.radius + SEARCH_OUT)), "sys": gal.ship_system(best)}
+
+
+## Under the guns of its own base: whoever follows it there is shot down.
+static func _at_home(arena: Node, e: Node) -> bool:
+	var rules: Node = arena.match_rules
+	var b = rules.home_base(e.team) if rules != null and e.team < 4 else null
+	return b != null and arena.same_system(b, e) and b.global_position.distance_to(e.global_position) < b.radius + rules.HOME_GUNS
+
+
+## May a ship on such a trip fight this one? (Bot._target)
+static func trip_fights(arena: Node, s: Node, foe: Node) -> bool:
+	if foe.design.get("base", false) or _at_home(arena, foe):
+		return false
+	return big(foe.design) or arena._time > float(s.get_meta("board_pest_off", 0.0)) and s.global_position.distance_to(foe.global_position) < SHUTTLE_NEAR
 
 
 ## Its stations with somebody at work: what fires and steers is seen from

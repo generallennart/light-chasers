@@ -203,7 +203,7 @@ func _ready() -> void:
 		if a == "--board-soon":   # dev duels: no quarter hour of peace, no wait between two tries
 			BotBoard.FIRST = 0.0
 			BotBoard.EVERY = 0.0
-		if a == "--board-trip":   # with --match-soak: boarding ships from the start (MatchSoak)
+		if a.begins_with("--board-trip="):   # with --match-soak: boarding ships from the start (MatchSoak)
 			BotBoard.FIRST = 10.0
 		if a == "--board-early":   # with --match-soak and --bots-buy-boarders=first: the quarter hour is over sooner
 			BotBoard.FIRST = 600.0

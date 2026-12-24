@@ -595,7 +595,7 @@ static func _target(ship: Node, arena: Node):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
-			if ship.has_meta("board_trip") and (s.design.get("base", false) or not BotBoard.big(s.design) and s.global_position.distance_to(ship.global_position) > BotBoard.SHUTTLE_NEAR):
+			if ship.has_meta("board_trip") and not BotBoard.trip_fights(arena, ship, s):
 				continue   # out to board a miner: neither the Outpost nor a chase after a shuttle
 			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
 				continue   # a field post is a raid, not a chance meeting
