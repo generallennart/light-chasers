@@ -3949,7 +3949,7 @@ func _build_ui() -> void:
 	crow.add_theme_constant_override("separation", 8)
 	crow.add_child(_crew_label)
 	var edge := Control.new()   # keeps the number off the scroll bar
-	edge.custom_minimum_size.x = 2
+	edge.custom_minimum_size.x = 6
 	crow.add_child(edge)
 	_class_note = Label.new()
 	_class_note.add_theme_font_size_override("font_size", 12)
@@ -4915,6 +4915,17 @@ func _lacks() -> Array[String]:
 	return out
 
 
+## CREW NEEDED beside the class; people = your team in a match, else 0.
+func _say_crew(need: Dictionary, a_ship: bool, alone: String, people: int) -> void:
+	var many := CrewNeed.too_many(need, people)
+	_crew_label.visible = a_ship and need.n > 0
+	_crew_label.text = CrewNeed.head(need) if many == "" else many
+	_crew_label.tooltip_text = (CrewNeed.jobs(need) + "\n" + alone).strip_edges()
+	_crew_label.add_theme_font_size_override("font_size", 15 if many == "" else 13)
+	_crew_label.add_theme_color_override("font_color", WARN if many != "" else Color(0.9, 0.94, 1.0))
+	_class_bar.visible = a_ship and many == ""   # the long line needs its room
+
+
 func _refresh_info_now() -> void:
 	_info_dirty = false
 	_ed_dirty = true
@@ -4935,13 +4946,7 @@ func _refresh_info_now() -> void:
 		_class_badge.text = "NOT A SHIP YET: needs " + ", ".join(lacks)
 		_class_badge.add_theme_font_size_override("font_size", 15)
 		_class_bar.visible = false
-	var many := CrewNeed.too_many(st.crew, CrewNeed.people(in_match.arena, int(in_match.me().get("team", -1))) if in_match != null else 0)
-	_crew_label.visible = lacks.is_empty() and st.crew.n > 0
-	_crew_label.text = CrewNeed.head(st.crew) if many == "" else many
-	_crew_label.tooltip_text = (CrewNeed.jobs(st.crew) + "\n" + DesignLib.alone(d.cells)).strip_edges()
-	_crew_label.add_theme_font_size_override("font_size", 15 if many == "" else 13)
-	_class_bar.visible = _class_bar.visible and many == ""   # the long line needs its room
-	_crew_label.add_theme_color_override("font_color", WARN if many != "" else Color(0.9, 0.94, 1.0))
+	_say_crew(st.crew, lacks.is_empty(), DesignLib.alone(d.cells), CrewNeed.people(in_match.arena, int(in_match.me().get("team", -1))) if in_match != null else 0)
 	var next_at := 0.0
 	var prev_at := 0.0
 	for k in DesignLib.CLASSES:
@@ -8637,6 +8642,21 @@ func _selftest_handplay(fails: Array) -> void:
 	_load("Dart")
 	if door_mode or not _tool_card.text.contains(_pname(tool)):
 		fails.append("DOORS stays on after loading a ship")
+	# CREW NEEDED keeps its place beside the longest class and name, also when
+	# the match adds the team (vision, 24 Dec).
+	for n in ["Lighthouse", "Citadel", "Lancer"]:
+		_load(n)
+		_name_edit.text = "The longest name anybody ever gave to a ship of this size"
+		for people in [0, 1]:
+			_refresh_info_now()
+			_say_crew(CrewNeed.of(_design().cells), true, "", people)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var room := _rscroll.get_global_rect().end.x - _rscroll.get_v_scroll_bar().size.x
+			if _crew_label.get_global_rect().end.x > room - 4.0 or _crew_label.get_global_rect().position.x < _class_badge.get_global_rect().end.x or not _crew_label.is_visible_in_tree():
+				fails.append("%s: '%s' at %s runs out of the panel (%d)" % [n, _crew_label.text, _crew_label.get_global_rect(), room])
+	_load("Dart")
+	await get_tree().process_frame
 	# The ship list: every ship, on the screen, off the button; a click
 	# outside only closes it.
 	await get_tree().process_frame
@@ -8651,6 +8671,14 @@ func _selftest_handplay(fails: Array) -> void:
 		fails.append("ship list opens on '%s', not on the ship in the builder" % _ship_list.showing)
 	for n in _ship_list.rows:   # pointing at any ship of ours says its job and its weakness
 		_ship_list.rows[n].mouse_entered.emit()
+		if _ship_list._said.facts.size() > ShipList.FACT_ROWS:
+			fails.append("ship list: the facts of %s run out of the card: %s" % [n, _ship_list._said.facts])
+		var word: Label = _ship_list.rows[n].get_child(0)
+		var called: Label = _ship_list.rows[n].get_child(1)
+		if word.text != ShipList.row_word(n) or word.get_global_rect().intersects(called.get_global_rect()):
+			fails.append("ship list: the row of %s hides its crew: '%s'" % [n, word.text])
+		if DesignLib.is_preset(n) and called.get_theme_font("font").get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > called.size.x:
+			fails.append("ship list: the name %s does not fit its row" % n)
 		var told: String = ShipList.note_shown(str(DesignLib.get_design(n).note), _ship_list.card.size.x - 410.0)
 		if _ship_list.showing != n or (DesignLib.is_preset(n) and n != "Outpost" and not ("Job:" in told and "Weakness:" in told)):
 			fails.append("ship list: pointing at %s shows %s: '%s'" % [n, _ship_list.showing, told])
@@ -8659,7 +8687,7 @@ func _selftest_handplay(fails: Array) -> void:
 		var ev := InputEventMouseButton.new()
 		ev.button_index = MOUSE_BUTTON_LEFT
 		ev.pressed = down
-		ev.position = Vector2(lr.end.x + 20.0, 300)
+		ev.position = Vector2(lr.get_center().x, lr.position.y - 12.0)   # beside it there may be no room
 		ev.global_position = ev.position
 		get_viewport().push_input(ev)
 		await get_tree().process_frame

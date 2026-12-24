@@ -53,7 +53,7 @@ static func loads(cells: Array) -> float:
 		var m: Dictionary = Defs.MODULES[t]
 		made += float(m.get("power_out", 0.0)) * 60.0
 		if m.has("cp_supply"):
-			cockpit = maxf(cockpit, float(m.get("battery", 0.0)))
+			cockpit = maxf(cockpit, Supply.capacity(t))
 		var cap := Supply.capacity(t)
 		var w: Dictionary = Defs.WEAPONS.get(m.get("weapon", ""), {})
 		if not w.is_empty():
