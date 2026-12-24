@@ -260,15 +260,30 @@ func _pose_send() -> void:
 	await frames(2)
 
 
-## Their drone, close, through your turret's sight.
+## Their drone from beside it, the moment your bolts reach it.
 func _pose_beat() -> void:
 	_posing = true
-	var s := my_ship()
-	await until(func(): return _their_drone >= 0 and _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_meet()) < 170.0 and Gunnery.in_arc(s, _gun1(), (_meet() - _turret()).normalized()), 60.0)
+	await until(func(): return _bolt_at_it() != null, 90.0)
 	_freeze()
-	for k in 8:
-		_aim_at(_meet())
-		await frames(1)
+	var at = _out(ship_of("foe"), "drones_fight")
+	if at == null:
+		return
+	var way: Vector3 = (at - _turret()).normalized()   # the way your bolts fly
+	await sheet_cam(at, at - way, 10.0)
+	_sheet_pin.xf = Transform3D(Basis.IDENTITY, at - way * 7.0 + way.cross(Vector3.UP) * 10.0 + Vector3.UP * 5.0).looking_at(at - way * 3.0, Vector3.UP)
+	await frames(2)
+
+
+## The place of a bolt of yours just before their drone, or null.
+func _bolt_at_it() -> Variant:
+	var at = _out(ship_of("foe"), "drones_fight")
+	if at == null or _their_drone < 0:
+		return null
+	for id in arena._projectiles:
+		var p: Dictionary = arena._projectiles[id]
+		if p.owner == my_ship().ship_id and p.pos.distance_to(at) < 9.0:
+			return p.pos
+	return null
 
 var _posing := false
 
@@ -367,10 +382,9 @@ func _steps_all() -> Array:
 			"hint": "It circles you. OUT OF ARC: wait, it comes round again. Point defence would do it alone.",
 			"solve": func():
 				await until(func(): return _their_drone >= 0, 10.0)
-				await until(func(): return not _posing, 90.0)   # the still first
 				await until(func(): return _downed or _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_out(ship_of("foe"), "drones_fight")) < 160.0, 30.0)
 				await _fire_until(func(): return _downed, _meet, 60.0), "limit": 120.0},
-			"beat", [470, 240, 1010, 544], _pose_beat),
+			"beat", [420, 172, 1156, 586], _pose_beat),
 		{"id": "end", "card": true, "title": "DRONES OUTSIDE",
 			"text": "Stay behind a rock and send drones by locking on. A drone that is shot down stays gone: start the next one, and at a dock new ones cost material."},
 	]
