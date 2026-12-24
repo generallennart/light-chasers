@@ -257,6 +257,12 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
 					turn.x = -0.5 if rel2.y > 0.0 else 0.5
 					break
+		if about_to_crash(ship, target):
+			# Everybody to their own right, brakes on: two that meet part.
+			move = Vector3(1.0, 0.0, 1.0)
+			far_in = false
+			dodging = false
+			dist = minf(dist, pref)   # no boost for a long gap either
 		# Ease the sticks: no snaps, no jitter.
 		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
 		var pm: Vector3 = ship.get_meta("bot_move", move)
@@ -504,6 +510,21 @@ static func preferred_range(ship: Node, target: Node) -> float:
 	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
 	pref = maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
 	return minf(pref, STUN_FROM) if BotAim.stun_loaded(ship) else pref
+
+
+const CRASH_S := 3.0       # a pilot looks this far ahead, s
+const CRASH_ROOM := 14.0   # m to spare between the hulls
+const CRASH_FAST := 20.0   # m/s towards each other: slower does little
+
+## Going on like this the two hulls meet. Two Darts boosted nose on into each
+## other: both cockpits gone after 6 s, 9 fights of 12 (24 Dec).
+static func about_to_crash(ship: Node, target: Node) -> bool:
+	var at: Vector3 = target.global_position - ship.global_position
+	var v: Vector3 = target.velocity - ship.velocity
+	if at.normalized().dot(-v) < CRASH_FAST:
+		return false
+	var when := -at.dot(v) / v.length_squared()
+	return when < CRASH_S and (at + v * when).length() < ship.radius + target.radius + CRASH_ROOM
 
 
 ## A loaded stun EMP brings its ship this close, m: from 230 m it was never

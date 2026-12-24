@@ -764,6 +764,27 @@ func _hull_number() -> void:
 	_check(is_equal_approx(s.health_fraction(), 1.0), "rebuilt, it counts again")
 
 
+## Two bots that boost at each other part before their hulls meet.
+func _no_crash() -> void:
+	var bots = Net.settings.bots
+	Net.settings.bots = 1
+	await _clear()
+	var a := _spawn(0, "Dart", Vector3(0, 400, 225), 0.0)
+	var b := _spawn(1, "Dart", Vector3(0, 400, -225), PI)
+	var near := INF
+	var hulls: float = a.radius + b.radius
+	for i in 480:
+		await _frames(1)
+		if not is_instance_valid(a) or not is_instance_valid(b) or not a.alive or not b.alive:
+			near = 0.0
+			break
+		else:
+			near = minf(near, a.global_position.distance_to(b.global_position))
+	_check(near < 200.0 and near > hulls, "two Darts close in and do not crash (nearest %.0f m, their hulls %.0f m)" % [near, hulls])
+	Net.settings.bots = bots
+	await _clear()
+
+
 ## No automation (G 24 Dec): with a person at the helm who does not click and nobody
 ## at the other seats, no gun of the ship fires. Point defence alone works by itself.
 func _nobody_sits() -> void:
@@ -1781,6 +1802,7 @@ func _run() -> void:
 	await _warhead_way()
 	await _probe_on_armour()
 	await _nobody_sits()
+	await _no_crash()
 	await _hull_number()
 	await _tank_hits()
 	await _bomber_blast()
