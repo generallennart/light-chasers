@@ -394,6 +394,9 @@ jobs:
       - name: With field posts switched off a match holds nothing of them
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=3 --match-soak=5 --posts-off-guard | tee /tmp/b.log; grep -q "POSTS OFF GUARD PASSED" /tmp/b.log
+      - name: A raider that does not see the base in the dark yet flies on until it does
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 500 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --economy --field-posts --pirates=0 --seed=5 --post-raid=Vanguard:1 --post-from=above | tee /tmp/b.log; grep -q "POST RAID DONE.*post silent" /tmp/b.log
       - name: A raider shoots at the vault, answers armed ships first, leaves miners alone
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-vault-test | tee /tmp/b.log; grep -q "BOTS VAULT TEST PASSED" /tmp/b.log
