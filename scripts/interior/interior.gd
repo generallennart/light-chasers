@@ -881,17 +881,14 @@ static func part_name(type: String) -> String:
 
 
 ## The room a body stands in, by name (G: always know where you are):
-## "CORRIDOR" for hull walkways, else the part's name.
+## "CORRIDOR" for hull walkways, else its one name (alarm_room); "" outside.
 static func room_here(s: Node, local: Vector3) -> String:
-	var col: Array = tiles(s).get(tile_of(local), [])
-	if col.is_empty():
-		return ""
-	var ty: String = s.types[col[0]]
-	return place_name(ty)
+	var t := tile_of(local)
+	return "" if tiles(s).get(t, []).is_empty() else alarm_room(s, t)
 
 
-## The same for an alarm: a gun's room by its row in the ship bar ("GUN 1 ROOM",
-## not "CANNON M"), so that everybody finds it.
+## The one name of a room, everywhere: a gun's room by its row in the ship bar
+## ("GUN 1 ROOM", not "CANNON M"), so that everybody finds it.
 static func alarm_room(s: Node, tile: Vector3i) -> String:
 	var col: Array = tiles(s).get(tile, [])
 	if col.is_empty():
@@ -899,7 +896,12 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 	var seat: String = s.seat_of[col[0]]
 	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
 		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
-	return place_name(s.types[col[0]])
+	var name := place_name(s.types[col[0]])
+	return name if name.get_slice(" ", name.get_slice_count(" ") - 1) in PLACES else name + " ROOM"
+
+
+## Names that are places by themselves; "BOARDERS IN THE LASER" was none (vision, 24 Dec).
+const PLACES := ["CORRIDOR", "COCKPIT", "BRIDGE", "DECK", "MEDBAY", "BAY", "ROOM", "STORAGE", "HATCH", "VAULT", "DOCK"]
 
 
 ## The room of a part as people say it; walkable hull is a corridor.

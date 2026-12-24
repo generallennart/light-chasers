@@ -25,6 +25,8 @@ const REST := 6.0
 static var OLD := "--mine-old" in OS.get_cmdline_user_args()   # dev, for QA's ear: as it was
 const BIN_GAP := 0.14      # s: closer than this is one thud
 const BIN_RUN := 0.6       # s: closer than this is a rattle, each a little softer
+const BIN_ROW := 15.0      # s: drops of the same kind closer than this come in a row,
+const BIN_SOFT := -6.0     # dB: and from the third on they are softer (QA, 24 Dec)
 const FULL_AGAIN := 30.0   # s, as the words on screen (PilotHud.FULL_AGAIN)
 
 static var _lasers := {}      # "ship/module" -> {"p": player, "name", "seen": s}
@@ -33,6 +35,8 @@ static var _piece_t := -100.0
 static var _pieces := 0       # in this row
 static var _bin_t := -100.0
 static var _run := 0
+static var _drops := 0        # in this row; a rattle is one
+static var _drop_ore := false
 static var _full := false
 static var _full_t := -100.0
 static var _duck := 0.0
@@ -141,10 +145,17 @@ static func stored(arena: Node, kind: String, at: Vector3, by: int) -> void:
 	var now := _clock
 	if now - _bin_t < BIN_GAP:
 		return
+	var ore := Items.is_ore(kind)
+	if ore != _drop_ore or now - _bin_t > BIN_ROW:   # another kind of thing is news again
+		_drops = 0
+	_drop_ore = ore
 	_run = mini(_run + 1, 4) if now - _bin_t < BIN_RUN else 0
+	if _run == 0:
+		_drops += 1
 	_bin_t = now
+	var soft := BIN_SOFT if _drops > 2 and not OLD else 0.0
 	var bin := _bin(s)
-	Sfx.through_hull("bin_stone" if Items.is_ore(kind) else "bin_metal", s.to_global(bin), arena._ear_in(s).distance_to(bin), s, _duck - 1.5 * _run)
+	Sfx.through_hull("bin_stone" if ore else "bin_metal", s.to_global(bin), arena._ear_in(s).distance_to(bin), s, _duck + soft - 1.5 * _run)
 
 
 ## Where it lands: the storage room, else the middle of the ship.

@@ -834,7 +834,7 @@ func _reel_rules() -> void:
 	var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hk)).normalized()
 	arena._projectiles.clear()
 	for k in 40:
-		a._queued.append([0.0, hk, line, Defs.HELM_SPREAD_MAX, false])
+		a._queued.append([0.0, hk, line, Defs.HELM_SPREAD_MAX, false, false])
 	await _frames(1)
 	var off := 0.0
 	for p in arena._projectiles.values():
@@ -1080,7 +1080,7 @@ func _pilot_scatter() -> void:
 					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
 					lines.append(line)
 					for k in 160:
-						a._queued.append([0.0, i, line, a.helm_scatter(), false])
+						a._queued.append([0.0, i, line, a.helm_scatter(), false, false])
 				await _frames(1)
 				for id in arena._projectiles:
 					var p: Dictionary = arena._projectiles[id]

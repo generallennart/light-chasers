@@ -802,6 +802,9 @@ static func shot_word(part: String, n: int) -> String:
 	var noun := words.size() - 1
 	if noun > 0 and words[noun] in ["S", "M", "L", "XL"]:
 		noun -= 1
+	if noun > 0 and words[noun].to_lower() in ["rack", "racks", "launcher"] and words[noun - 1].to_lower() == "missile":
+		words.remove_at(noun)   # what flies is a missile: "7 missiles M"
+		noun -= 1
 	for k in words.size():
 		if words[k].length() > 2 and words[k] != words[k].to_upper() or k == noun and words[k] != words[k].to_upper():
 			words[k] = words[k].to_lower()
@@ -845,4 +848,4 @@ static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String
 
 
 func incoming_text(dodge := "") -> String:
-	return incoming_words(incoming, _can_shield, dodge)
+	return incoming_words(incoming, _can_shield and not NearEnd.ordering, dodge)

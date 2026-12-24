@@ -53,16 +53,22 @@ static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 	return out
 
 
+## Why a boarding part is switched off, in the ship bar's words. Whoever asks
+## stands at it, so it is never "NO CREW".
+static func off_why(s: Node, i: int) -> String:
+	return ShipSystems.off_word(s, i) if ShipSystems.disabled(s, i) else "TOO FEW CREW"
+
+
 ## "" if part i on ship s may beam into t now, else why not.
 static func teleport_block(s: Node, i: int, t: Node) -> String:
 	var tp: Dictionary = Defs.MODULES[s.types[i]].teleport
+	if not s.is_online(i):
+		return off_why(s, i)   # first: the row at the pad says the same
 	if not Hulk.boardable(t, s.team) or (Gunnery.arena and not Gunnery.arena.same_space(s, t)):
 		return "No enemy locked: the pilot must lock a target"
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
 	if origin.distance_to(t.global_position) > float(tp.range):
 		return "Out of range (%d m max)" % int(tp.range)
-	if not s.is_online(i):
-		return "No Command Points for the teleporter"
 	if s.store_max[i] > 0.0 and s.store[i] < 1.0:
 		return "Teleporter battery empty: bring a battery"
 	var aim = null
@@ -136,6 +142,8 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 ## "" if the docking spike i on ship s may fire at t now, else why not.
 static func spike_block(arena: Node, s: Node, i: int, t) -> String:
 	var sp: Dictionary = Defs.MODULES[s.types[i]].spike
+	if not s.is_online(i):
+		return off_why(s, i)
 	if not Hulk.boardable(t, s.team) or not arena.same_space(s, t):
 		return "No enemy locked: the pilot must lock a target"
 	var to_t: Vector3 = t.global_position - s.global_transform * s.cell_pos(i)
@@ -143,7 +151,7 @@ static func spike_block(arena: Node, s: Node, i: int, t) -> String:
 		return "Too far: get within %d m of the hull" % int(sp.range)
 	if rad_to_deg((s.global_basis * Gunnery.gun_dir(s, i)).angle_to(to_t)) > SPIKE_CONE:
 		return "Point the spike at the enemy"
-	return "" if s.is_online(i) else "No Command Points for the spike"
+	return ""
 
 
 ## The key row of the boarding spot at a tile: what {use} does there, or why it

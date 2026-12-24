@@ -7,6 +7,9 @@ extends Node3D
 
 const MOST := 6            # of each kind drawn per ship
 const LOOK_EVERY := 0.2    # seconds
+## At your own gun a fire this near the sight stood across a third of the view:
+## metres, not drawn there. "THIS ROOM: FIRE" and the ship bar tell it.
+const GUN_CLEAR := 12.0
 const AIR_GONE := 5.0      # % of air below which nothing blows out any more
 
 static var _jet: Mesh
@@ -83,6 +86,9 @@ func _process(dt: float) -> void:
 		if jet:
 			jet.visible = want[key][2] > 0.0
 			(jet.material_override as ShaderMaterial).set_shader_parameter("amount", 0.35 + 0.65 * want[key][2])
+	var eye: Camera3D = get_viewport().get_camera_3d() if Clarity.gun_pov and Clarity.at_gun else null
+	for key: String in _spots:
+		_spots[key].visible = eye == null or eye.global_position.distance_to(_spots[key].global_position) > GUN_CLEAR
 	# Seen from inside (cutaway), they belong to the OUTSIDE window only.
 	var lay: int = Clarity.LAYER_OUTSIDE if ship.get("_cutaway") != null and ship._cutaway != -999 else 1
 	if lay != _layer:
