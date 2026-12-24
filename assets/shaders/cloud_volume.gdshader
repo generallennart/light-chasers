@@ -46,6 +46,11 @@ uniform float wind = 0.0;
 // Red giant shed shell: the star's cast-off outer layers, nested thin arcs
 // round the star (onion layers), sooty rust, lit on the star side.
 uniform float shed = 0.0;
+// A cepheid's light echo: a ring of light running out through the soot, its
+// front at echo_r from the star (cloud space), fading over echo_w behind it.
+uniform float echo_r = -1.0;
+uniform float echo_w = 0.1;
+uniform vec3 echo_col = vec3(1.0, 0.86, 0.6);
 uniform vec3 shell_teal = vec3(0.5, 0.74, 0.69);
 uniform int steps = 8;
 uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
@@ -180,7 +185,6 @@ void fragment() {
 	if (h <= 0.0) discard;
 	h = sqrt(h);
 	float t0 = max(-b - h, 0.0);
-	float t1 = -b + h;
 	float wscale = length(mat3(MODEL_MATRIX) * rd);
 	float tnear = max(t0, near_from / max(wscale, 1e-3));
 	// Where the ray is inside each lobe (grown to 1.15 for the frayed edge);
@@ -201,7 +205,11 @@ void fragment() {
 		float C = dot(o, o) - 1.3225;   // 1.15^2
 		float D = B * B - A * C;
 		if (D <= 0.0) continue;
-		D = sqrt(D);
+		// A ray that just grazes a lobe has a long way through it at once (the
+		// chord grows like a root): the few steps leapt over to it, and its
+		// outline stood as a hard arc across the lobe behind. So the stretch
+		// opens from nothing over the frayed rim (0.93 to 1.15 of the lobe).
+		D = sqrt(D) * smoothstep(0.0, 0.35, D / (A * 1.3225));
 		float u0 = max((-B - D) / A, tnear);
 		float u1 = (-B + D) / A;
 		if (u1 <= u0) continue;
@@ -211,8 +219,34 @@ void fragment() {
 		hi_t = max(hi_t, u1);
 	}
 	if (hi_t <= lo_t) discard;
-	t0 = lo_t;
-	t1 = hi_t;
+	// The stretches inside any lobe, in order, joined where they overlap: the
+	// steps are spread over these alone, none is lost between two lobes.
+	float ga[MAX_LOBES];
+	float gb[MAX_LOBES];
+	int gn = 0;
+	float at_t = lo_t;
+	float inside = 0.0;
+	for (int k = 0; k < MAX_LOBES; k++) {
+		float s0 = 1e9;
+		for (int i = 0; i < lobe_n; i++) {
+			if (tb[i] > ta[i] && tb[i] > at_t) s0 = min(s0, max(ta[i], at_t));
+		}
+		if (s0 > 1e8) break;
+		float s1 = s0;
+		for (int j = 0; j < MAX_LOBES; j++) {
+			float was = s1;
+			for (int i = 0; i < lobe_n; i++) {
+				if (tb[i] > ta[i] && ta[i] <= s1) s1 = max(s1, tb[i]);
+			}
+			if (s1 == was) break;
+		}
+		ga[k] = s0;
+		gb[k] = s1;
+		gn = k + 1;
+		inside += s1 - s0;
+		at_t = s1;
+	}
+	if (inside <= 0.0) discard;
 	// From afar the cloud covers few pixels, so it can take more steps for the
 	// same cost; more steps = no visible step dither (vision r4: no dot print).
 	float cdist = length(ro);
@@ -221,7 +255,7 @@ void fragment() {
 	// Low (max_steps == steps): far clouds (gates, arrival) take fewer steps
 	// still; their soft far look hides it, and a fill system shows 20 of them.
 	if (max_steps <= steps && cdist > 1.6) n = max(2, steps / 2);
-	float dt = (t1 - t0) / float(n);
+	float dt = inside / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.
 	// Smooth in the view direction: neighbouring pixels share their step
@@ -236,7 +270,15 @@ void fragment() {
 	vec3 col = vec3(0.0);
 	for (int i = 0; i < 16; i++) {
 		if (i >= n) break;
-		float tq = t0 + (float(i) + 0.5 + (jit - 0.5) * jamp) * dt;
+		float tq = (float(i) + 0.5 + (jit - 0.5) * jamp) * dt;
+		for (int k = 0; k < gn; k++) {
+			float len = gb[k] - ga[k];
+			if (tq <= len || k == gn - 1) {
+				tq += ga[k];
+				break;
+			}
+			tq -= len;
+		}
 		vec3 q = ro + rd * tq;
 		vec3 lq;
 		float wisp;
@@ -276,6 +318,13 @@ void fragment() {
 			// as strongly as an ion or glowing one, in grey too (vision regions r2):
 			// light, not more cover. Up close it stays a dark, dull body.
 			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * mix(2.4, 1.3, shed) * rim * rim;
+		}
+		if (echo_r > 0.0) {
+			// Soft in front (half as long as the glow behind it): it rolls over
+			// a ship in seconds, it never flashes.
+			float ed = length(q - star_obj) - echo_r;
+			float ek = ed > 0.0 ? 1.0 - smoothstep(0.0, echo_w * 0.5, ed) : 1.0 - smoothstep(0.0, echo_w, -ed);
+			c += echo_col * ek * (0.22 + 1.1 * d);
 		}
 		if (rim_lit > 0.0) {
 			float edge = smoothstep(0.62, 0.97, rq + (n_rim(q) - 0.5) * 0.3) * (1.0 - smoothstep(0.98, 1.14, rq));

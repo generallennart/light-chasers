@@ -10,8 +10,9 @@ shader_type spatial;
 render_mode cull_back, unshaded, fog_disabled;
 
 uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter, 5 rogue (no sun), 6 moon (bare rock)
+uniform vec4 crack_at[11];           // ice moons: the circles their cracks follow (direction, distance from the middle)
 uniform int sort = 0;               // moons: 0 grey rock, 1 ice, 2 sulphur
-uniform bool plain_relief = false;   // rocky worlds and moons on Graphics: Low: slopes from the neighbour pixels
+uniform bool plain_relief = false;   // Graphics Low and Medium: rocky worlds take one chain of mountains with slopes from the neighbour pixels, moons leave out the finest pits and dust
 uniform vec4 site_dir = vec4(0.0);   // a landing site: its direction (as the mesh lies) and size, in radii
 uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
 uniform vec3 col_b : source_color = vec3(0.3, 0.25, 0.2);
@@ -79,27 +80,90 @@ float crust(vec3 p, float fine) {
 	return e;
 }
 
+// Three numbers from one, without a sine.
+vec3 h33(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.xxy + p.yxx) * p.zyx);
+}
+float h13(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+// n3() with that number: half the price, for the worlds bases stand on.
+float n3q(vec3 p) {
+	vec3 i = floor(p); vec3 f = p - i; f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h13(i), h13(i + vec3(1,0,0)), f.x), mix(h13(i + vec3(0,1,0)), h13(i + vec3(1,1,0)), f.x), f.y),
+		mix(mix(h13(i + vec3(0,0,1)), h13(i + vec3(1,0,1)), f.x), mix(h13(i + vec3(0,1,1)), h13(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+// How much is left of a slope of waves this many to the unit, seen over st.
+float melt(float waves) { float x = 1.57 * waves; return x > 3.14 ? 0.0 : (x < 0.01 ? 1.0 : sin(x) / x); }
+// Value noise and its slope.
+vec4 n3_slope(vec3 p) {
+	vec3 i = floor(p); vec3 f = p - i;
+	vec3 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+	float a = h13(i), b = h13(i + vec3(1,0,0)), c = h13(i + vec3(0,1,0)), d = h13(i + vec3(1,1,0));
+	float e = h13(i + vec3(0,0,1)), g = h13(i + vec3(1,0,1)), k = h13(i + vec3(0,1,1)), l = h13(i + vec3(1,1,1));
+	float x00 = mix(a, b, u.x), x10 = mix(c, d, u.x), x01 = mix(e, g, u.x), x11 = mix(k, l, u.x);
+	float y0 = mix(x00, x10, u.y), y1 = mix(x01, x11, u.y);
+	float dx = mix(mix(b - a, d - c, u.y), mix(g - e, l - k, u.y), u.z);
+	return vec4(mix(y0, y1, u.z), dx * du.x, mix(x10 - x00, x11 - x01, u.z) * du.y, (y1 - y0) * du.z);
+}
+// A layer of pits like crater(), so many to the unit, with its slope.
+vec4 pit_slope(vec3 at, float many, float shift, float st) {
+	float m = melt(many * 2.8 * st);
+	if (m < 0.04) return vec4(0.0);
+	vec3 p = at * many + shift;
+	vec3 b = floor(p - 0.5);
+	float d1 = 64.0, d2 = 64.0;
+	vec3 v1 = vec3(1.0), v2 = vec3(1.0), who = vec3(0.0);
+	for (int k = 0; k < 8; k++) {
+		vec3 c = b + vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));
+		vec3 j = h33(c + 60.0);
+		vec3 v = p - c - j;
+		float d = dot(v, v);
+		if (d < d1) { d2 = d1; v2 = v1; d1 = d; v1 = v; who = j; } else if (d < d2) { d2 = d; v2 = v; }
+	}
+	d1 = max(sqrt(d1), 0.0001); d2 = max(sqrt(d2), 0.0001);
+	float size = 0.16 + 0.2 * fract(dot(who, vec3(17.3, 31.7, 11.9)));
+	float r = d1 / size;
+	if (r > 2.2) return vec4(0.0);
+	float t = clamp((1.05 - r) * 2.0, 0.0, 1.0), z = (r - 1.05) * 3.5;
+	float rim = exp(-z * z) * 0.4;
+	float v = t * t * (3.0 - 2.0 * t) * -0.7 + rim;
+	float dv = 6.0 * t * (1.0 - t) * 1.4 - 7.0 * z * rim;
+	float g = clamp((d2 - d1) / 0.18, 0.0, 1.0);   // a neighbour's rim never cuts it off
+	float own = g * g * (3.0 - 2.0 * g);
+	vec3 slope = v1 / d1 * dv / size * own + (v2 / d2 - v1 / d1) * v * 6.0 * g * (1.0 - g) / 0.18;
+	return vec4(v * own, slope * many * m);
+}
+
 // Ice moon: long cracks that run round it in great arcs, like on Europa.
 // p: a point of the unit ball. Gives 0..1, 1 = in the crack.
 // px: size of a pixel there; no crack gets thinner than that, or it breaks into dots.
-float arcs(vec3 p, float wide, float px) {
+// Then, in yzw, which way and how steeply it deepens.
+vec4 arcs(vec3 p, float wide, float px) {
 	// Bent widely, jagged finely, and never the same width for long.
-	vec3 w = p + (vec3(n3(p * 3.0 + seed), n3(p * 3.0 + 9.0 + seed), n3(p * 3.0 + 19.0)) - 0.5) * 0.16;
-	float jag = n3(p * 13.0 + seed);
+	vec3 w = p + (vec3(n3q(p * 3.0 + seed), n3q(p * 3.0 + 9.0 + seed), n3q(p * 3.0 + 19.0)) - 0.5) * 0.16;
+	float jag = n3q(p * 13.0 + seed);
 	w += (jag - 0.5) * 0.035;
+	if (px < 0.003) w += (n3q(p * 47.0) - 0.5) * 0.014;   // from close by the ice is broken, not cut
 	float near = smoothstep(wide * 1.2, wide * 0.4, px);
-	float c = 0.0;
+	float reach = wide * 6.0 + px * 2.0;
+	vec4 c = vec4(0.0);
 	for (int i = 0; i < 11; i++) {
-		vec3 k = vec3(float(i) * 1.7 + seed, float(i) * 3.1, seed * 0.7);
-		vec3 d = normalize(vec3(h(k), h(k + 7.7), h(k + 13.3)) - 0.5);
-		float x = dot(w, d) - 0.5 * h(k + 3.3);
-		float wd = wide * (0.35 + 0.65 * h(k + 5.9)) * (0.5 + jag);
+		vec3 d = crack_at[i].xyz;
+		float x = dot(w, d) - crack_at[i].w;
+		if (abs(x) > reach) continue;
+		float wd = wide * (0.35 + 0.65 * fract(crack_at[i].w * 37.0)) * (0.5 + jag);
 		float faint = min(1.0, wd / max(px * 0.8, 0.00001));
 		wd = max(wd, px * 0.8);
-		if (abs(x) > wide * 6.0 + px * 2.0) continue;
-		float ends = smoothstep(0.35, 0.5, n3(p * 1.6 + k));   // none runs all the way round
-		float crack = max(smoothstep(wd, wd * 0.3, abs(x)), 0.55 * near * smoothstep(wd * 0.6, 0.0, abs(x - wide * 2.6 * (jag + 0.4))));   // a finer one runs beside it
-		c = max(c, crack * ends * (0.35 + 0.65 * faint));
+		float ends = smoothstep(0.35, 0.5, n3q(p * 1.6 + float(i) * 3.1 + seed));   // none runs all the way round
+		float t = clamp((wd - abs(x)) / (wd * 0.7), 0.0, 1.0);
+		float left = ends * (0.35 + 0.65 * faint);
+		float crack = max(t * t * (3.0 - 2.0 * t), 0.55 * near * smoothstep(wd * 0.6, 0.0, abs(x - wide * 2.6 * (jag + 0.4)))) * left;   // a finer one runs beside it
+		if (crack > c.x) c = vec4(crack, d * (-sign(x) * 6.0 * t * (1.0 - t) / (wd * 0.7) * left));
 	}
 	return c;
 }
@@ -107,13 +171,37 @@ float arcs(vec3 p, float wide, float px) {
 // Moon: low hills and pits, no pushed-up ridges like the rogue planet. Some
 // ground is old and full of pits, some was smoothed over; ice has cracks
 // instead of most pits, sulphur has flows and few pits.
-float regolith(vec3 p, float fine) {
-	float old = smoothstep(0.38, 0.62, n3(p * 1.1 + 21.0));
+// Gives the height (x) and its slope (yzw) in one go: worked out four times to
+// find the slope, a moon cost three times a rocky world. st: what is smaller
+// than this melts together.
+vec4 regolith(vec3 p, float fine, float st) {
+	float old = smoothstep(0.38, 0.62, n3q(p * 1.1 + 21.0));
 	float many = sort == 0 ? 0.25 + 0.75 * old : (sort == 1 ? 0.35 * old : 0.2 * old);
-	float e = fbm(p * 2.0) * (sort == 1 ? 0.16 : 0.3) + crater(p * 1.3) * 0.2 * (sort == 0 ? 1.0 : 0.45);
-	e += many * (crater(p * 3.4 + 5.0) * 0.1 + crater(p * 9.0 + 9.0) * 0.035);
-	if (sort == 1 && fine > 0.01) e -= fine * arcs((p - seed) / 2.2, 0.007, 0.0) * 0.006;
-	if (fine > 0.01) e += fine * (many * (crater(p * 23.0 + 3.0) * 0.014 + crater(p * 58.0 + 1.0) * 0.005) + n3(p * 60.0) * 0.006 + n3(p * 150.0) * 0.0025);
+	vec4 e = vec4(0.0);
+	float a = 0.5 * (sort == 1 ? 0.16 : 0.3);
+	float f = 2.0;
+	vec3 q = p * 2.0;
+	for (int i = 0; i < 6; i++) {
+		float m = melt(f * st);
+		vec4 n = n3_slope(q);
+		e += vec4(n.x, n.yzw * f * m) * a;
+		q = q * 2.02 + 7.3; f *= 2.02; a *= 0.5;
+		if (m < 0.05 || (plain_relief && i == 3)) break;
+	}
+	e += pit_slope(p, 1.3, 0.0, st) * 0.2 * (sort == 0 ? 1.0 : 0.45);
+	if (many > 0.01) {
+		e += pit_slope(p, 3.4, 5.0, st) * many * 0.1 + pit_slope(p, 9.0, 9.0, st) * many * 0.035;
+		if (fine > 0.01) e += pit_slope(p, 23.0, 3.0, st) * 0.014 * fine * many;
+		if (fine > 0.01 && !plain_relief) e += pit_slope(p, 58.0, 1.0, st) * 0.005 * fine * many;
+	}
+	if (fine > 0.01) {
+		vec4 n = n3_slope(p * 60.0);
+		e += vec4(n.x, n.yzw * 60.0 * melt(60.0 * st)) * 0.006 * fine;
+		if (!plain_relief) {
+			n = n3_slope(p * 150.0);
+			e += vec4(n.x, n.yzw * 150.0 * melt(150.0 * st)) * 0.0025 * fine;
+		}
+	}
 	return e;
 }
 
@@ -266,34 +354,37 @@ void fragment() {
 		float px = max(length(wx), length(wy));   // what is smaller than a pixel only shimmers
 		fine *= 1.0 - smoothstep(0.008, 0.025, px);
 		float st = mix(0.004, 0.03, smoothstep(0.3, 3.0, away));
-		float e = regolith(q, fine);
-		vec3 grad;
-		if (plain_relief) {
-			vec3 r1 = cross(wy, p), r2 = cross(p, wx);
-			float det = dot(wx, r1);
-			grad = (dFdx(e) * r1 + dFdy(e) * r2) / (abs(det) < 1e-9 ? 1e-9 : det);
-			grad *= min(1.0, 4.0 / max(length(grad), 0.001));
-		} else {
-			grad = (vec3(regolith(q + vec3(st, 0, 0), fine), regolith(q + vec3(0, st, 0), fine), regolith(q + vec3(0, 0, st), fine)) - e) / st;
-		}
+		vec4 ground = regolith(q, fine, max(st, px));
+		float e = ground.x;
+		vec3 grad = ground.yzw;
+		vec4 crack = sort == 1 ? arcs(p, 0.007, px / 2.2) : vec4(0.0);
+		grad -= crack.yzw / 2.2 * 0.006 * fine;
 		float flat_ground = site_dir.w > 0.0 ? smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)) : 0.0;
 		grad *= 1.0 - 0.9 * flat_ground;
 		grad *= 1.0 - 0.85 * smoothstep(0.03, 0.1, px);
 		grad -= p * dot(grad, p);
 		bump = normalize(p - grad * 0.6);
 		bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
-		float tone = 0.86 + 0.28 * n3(q * 17.0);
-		float plain = smoothstep(0.47, 0.6, fbm(q * 0.9 + 30.0));
+		float tone = 0.86 + 0.28 * n3q(q * 17.0);
+		float plain = smoothstep(0.47, 0.6, n3q(q * 0.9 + 30.0) * 0.5 + n3q(q * 1.8 + 67.0) * 0.27 + n3q(q * 3.7 + 11.0) * 0.23);
 		alb = mix(col_a, col_b, plain) * tone;
 		if (sort == 1) {   // fine dark cracks in the ice (broad brown ones looked like worms)
-			alb = mix(alb, col_c, arcs(p, 0.007, px / 2.2) * 0.65);
+			alb = mix(alb, col_c, crack.x * 0.65);
 		} else if (sort == 2) {   // dark vents with a stained apron each
-			vec3 v = pits(q * 1.6 + 40.0);
-			float r = v.x + (n3(q * 8.0) - 0.5) * 0.14;
-			alb = mix(alb, col_c, smoothstep(0.5, 0.15, r) * step(0.3, v.z) * 0.8);
-			alb *= 1.0 - 0.75 * smoothstep(0.1, 0.05, r) * step(0.3, v.z);
+			vec3 at = q * 1.6 + 40.0;
+			vec3 b = floor(at - 0.5);
+			float v = 9.0;   // the nearest vent (not every cell has one)
+			for (int k = 0; k < 8; k++) {
+				vec3 c = b + vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));
+				vec3 j = h33(c + 60.0);
+				if (fract(dot(j, vec3(17.3, 31.7, 11.9))) > 0.3) v = min(v, length(c + j - at));
+			}
+			// An apron stays under half a cell, or the grid cuts it off straight.
+			float r = v + (n3q(q * 8.0) - 0.5) * 0.12;
+			alb = mix(alb, col_c, smoothstep(0.43, 0.13, r) * 0.8);
+			alb *= 1.0 - 0.75 * smoothstep(0.1, 0.05, r);
 		} else {
-			alb = mix(alb, col_c, smoothstep(0.55, 0.75, n3(q * 3.0 + 70.0)) * 0.3);
+			alb = mix(alb, col_c, smoothstep(0.55, 0.75, n3q(q * 3.0 + 70.0)) * 0.3);
 		}
 		rough = 1.0;
 	} else {

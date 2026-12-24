@@ -22,7 +22,7 @@ static func inside_shader() -> Shader:
 	return _inside_shader
 
 
-## kind 0 = heat (red giant, TZO), 1 = radiation (blue giant).
+## kind 0 = heat (red giant, TZO), 1 = radiation (blue giant), 2 = strange wind.
 static func make(zone_r: float, kill_r: float, body_r: float, kind: int, seed: int) -> ZoneEdge:
 	var z := ZoneEdge.new()
 	z.name = "ZoneEdge"
@@ -40,11 +40,14 @@ static func make(zone_r: float, kill_r: float, body_r: float, kind: int, seed: i
 		m.set_shader_parameter("zone", zone_r)
 		m.set_shader_parameter("kill", kill_r)
 		m.set_shader_parameter("body", body_r)
-		m.set_shader_parameter("kind", float(kind))
+		m.set_shader_parameter("kind", float(mini(kind, 1)))
 		m.set_shader_parameter("seed", float(seed % 89) * 0.037)
 		if kind == 1:
 			m.set_shader_parameter("col_edge", Color(0.5, 0.55, 0.85))
 			m.set_shader_parameter("col_deep", Color(0.52, 0.38, 0.85))
+		if kind == 2:
+			m.set_shader_parameter("col_edge", Color(0.85, 0.45, 0.68))
+			m.set_shader_parameter("col_deep", Color(0.8, 0.3, 0.62))
 		m.set_shader_parameter("samples", 6 if Quality.low() else 10)
 		mi.material_override = m
 		mi.scale = Vector3.ONE * zone_r * 1.002

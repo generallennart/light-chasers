@@ -169,8 +169,9 @@ var door_bytes: PackedByteArray = []:
 			_unpack_doors()
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
+var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
-var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
+var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -2016,6 +2017,8 @@ func is_online(i: int) -> bool:
 		return false
 	if i < ion_t.size() and ion_t[i] > 0.0:
 		return false
+	if mag_dead and MagField.kills(types[i]):
+		return false
 	return hacks.is_empty() or not ShipSystems.hacked(self, i)
 
 
@@ -2038,7 +2041,7 @@ func _unpack_ion() -> void:
 	ion_emp.resize(n)
 	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
-		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
+		ion_emp[i] = ion_bytes[n + i / 4] >> (i % 4 * 2) & 3 if n + i / 4 < ion_bytes.size() else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 
@@ -2155,7 +2158,7 @@ func offline_summary(which := "") -> String:
 	var n := {}
 	for i in types.size():
 		if hp[i] > 0.0 and not is_online(i):
-			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else "control")):
+			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control"))):
 				continue
 			n[types[i]] = n.get(types[i], 0) + 1
 	var out := []

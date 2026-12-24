@@ -246,11 +246,12 @@ var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 ## numbers from phenomena.gd: ion 20 shield HP/s, dust thrust 0.6 and grit
 ## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
 const REGION_LINES := {
+	"jet_lobe": PhenomenaArt.JET_LOBE_LINE,
 	"nebula_ion": "ION NEBULA · shields recharge slower",
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
 	"radiation": "RADIATION · drains shields, then hurts crew",
-	"strangelet": "STRANGELETS · convert unshielded parts",
+	"strangelet": "STRANGELET CLOUD · drains shields fast, rots what they do not cover",
 }
 
 
@@ -298,10 +299,14 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.belt_line(bf)
 		elif Phenomena.giant_rad_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO)) >= 0.0:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
+		elif GalaxyGen.strange_wind(bs) > 0.0 and Phenomena.in_strange_wind(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
+			_burn_line = PhenomenaArt.STRANGE_WIND_LINE
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
 		elif Phenomena.in_charged_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = charged_line(ms)
+		elif not MagField.of(bs).is_empty():
+			_burn_line = MagField.line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), ms.velocity)
 		_string_line = tow_line(g, ms)
 		if _string_line == "":
 			_string_line = string_line(g, ms, bs)
@@ -311,6 +316,8 @@ func _fog() -> void:
 		if _whole_line.begins_with("STAR GLARE"):
 			_near_line = rad_near_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), g.phenomena.clock())
 	_void_line = VoidSight.line(g, arena.get("match_rules"), ms) if ms and ms.alive and not ms.get("stowed") else ""
+	if _void_line == "" and ms and ms.alive and not ms.get("stowed"):
+		_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -940,7 +947,10 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
+		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN"):
+			lines.append("SOOT · slow, you see only %s" % Clarity.metres(Clarity.fog_limit))   # the ring of light is on you
+		else:
+			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -1013,7 +1023,7 @@ func _draw_fog() -> void:
 	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or t == ShadeWay.line() else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or t == ShadeWay.line() or LightEcho.soon(t) else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 

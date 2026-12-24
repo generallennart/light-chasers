@@ -24,7 +24,7 @@ const ORE_NEAR := 5000.0         # a rich field this near makes the best site
 const ORE_PUT := 4000.0
 const DWARF_R := 500.0
 const NEVER_KIND := ["lava", "strange_planet"]
-const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh"]   # nobody holds a base where space itself goes
+const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh", "strange"]   # nobody holds a base where space itself goes, or rots it
 
 
 static func wanted(settings: Dictionary) -> bool:
@@ -318,3 +318,13 @@ static func _best(g: Dictionary) -> void:
 				and range(s.pockets.size()).all(func(n): return n == field or to.distance_to(s.pockets[n].pos) > 1500.0):
 			Gen._move_pocket(s, field, to - (s.pockets[field].pos as Vector3))
 			return
+
+
+## The sign of a site, on the map and in the world: an arrow down onto level ground.
+const WORD := "LANDING SITE"
+const COL := Color(0.9, 0.93, 0.9)
+static func draw_sign(on: CanvasItem, p: Vector2) -> void:
+	for ink in [[Color(0.02, 0.03, 0.06, 0.9), 5.0], [COL, 2.0]]:
+		on.draw_line(p + Vector2(-8, 1), p + Vector2(8, 1), ink[0], ink[1])
+		on.draw_line(p + Vector2(0, -12), p + Vector2(0, -4), ink[0], ink[1])
+		on.draw_polyline(PackedVector2Array([p + Vector2(-4, -8), p + Vector2(0, -3), p + Vector2(4, -8)]), ink[0], ink[1])

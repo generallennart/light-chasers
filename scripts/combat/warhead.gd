@@ -386,6 +386,7 @@ static func arrive(arena: Node, p: Dictionary, at: Vector3, struck := 0) -> void
 	if by != null and arena._shot_in(p, by) and by.global_position.distance_to(at) < DUD:
 		last_end = "dud"
 		ShipSystems._label(arena, at, "DUD · under %d m" % int(DUD), p)
+		arena._impact.rpc(at, arena.IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, WEAPON)
 		arena.log_event("warhead_dud", {"why": "too close"})
 		return
 	blast(arena, at, int(p.get("sys", -1)), REACH, p)
@@ -480,7 +481,12 @@ static func holds_much(s: Node, i: int) -> bool:
 
 
 static func blast(arena: Node, at: Vector3, sys: int, reach := REACH, p := {}) -> void:
-	arena.sys_fx.rpc(ShipSystems.Fx.ANTIMATTER, [at, reach, sys])
+	var held := []   # whose raised shield takes it: for the sound (WarheadSound)
+	for id in arena.ships:
+		var h = arena.ships[id]
+		if h.alive and int(p.get("struck", 0)) != id and h.global_position.distance_to(at) <= h.radius + reach and h.shield_arc_for(at) >= 0:
+			held.append(id)
+	arena.sys_fx.rpc(ShipSystems.Fx.ANTIMATTER, [at, reach, sys, held, int(p.get("struck", 0)) != 0])
 	arena.log_event("antimatter_blast", {"reach": reach})
 	for id in arena.ships.keys():
 		var s = arena.ships.get(id)
