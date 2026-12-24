@@ -5745,6 +5745,7 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_hooked_sound()
 	_array_sounds()
 	_wind_sounds()
 	_charge_sounds()
@@ -6381,6 +6382,22 @@ func _hook_strain_sound(mine: int) -> void:
 		if is_instance_valid(lp):
 			lp.queue_free()
 		remove_meta("snd_strain")
+
+
+## You hang on a ship's line in your suit: the same strain, right at your ear, as
+## long as it pulls. You have three seconds to cut it, so it is a danger (vision 24 Dec).
+var _line: AudioStreamPlayer = null
+
+func _hooked_sound() -> void:
+	var me := "man:%d" % multiplayer.get_unique_id()
+	var on := ships.values().any(func(s): return is_instance_valid(s) and s.alive and s.hook_on == me)
+	if on and _line == null:
+		_line = Sfx.danger("hook_strain_loop", HOOKED_UP)
+	elif not on and _line != null:
+		Sfx._fade_out(_line, 0.2)
+		_line = null
+
+const HOOKED_UP := 8.0   # dB over the groan of a whole ship on a line
 
 
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
