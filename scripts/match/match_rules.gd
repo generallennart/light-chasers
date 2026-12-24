@@ -5853,9 +5853,9 @@ func run_galaxy_test() -> void:
 		var hw: String = ph.hold_words(ship, o, 1.0e9)
 		if o.design.get("base", false):
 			n_base += 1
-			if "CLOSE" in hw:
+			if "closer" in hw:
 				return fail.call("the lock line lets a station close in: '%s'" % hw)
-	if n_base == 0 or ph.hold_words(ship, ship, 1.0e9) != "LETS IT CLOSE IN":
+	if n_base == 0 or ph.hold_words(ship, ship, 1.0e9) != "lets it come closer":
 		return fail.call("lock line check: %d stations, own ship '%s'" % [n_base, ph.hold_words(ship, ship, 1.0e9)])
 	print("lock line on stations ok (%d)" % n_base)
 	# Guard (vision 19 Dec): world labels keep off the target/card windows.

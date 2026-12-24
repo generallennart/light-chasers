@@ -63,6 +63,7 @@ func open() -> void:
 ## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump
 ## drive) and printing it stranded the player at home. Open on the cheapest
 ## ship that can fight AND leave the system, preferring one the team can pay.
+## Never on a boarding ship: the Needle is a capsule for one trip (vision, 24 Dec).
 func _default_pick() -> void:
 	var me := _me()
 	if me.is_empty():
@@ -79,7 +80,7 @@ func _default_pick() -> void:
 	var best := ""
 	var best_key := Vector2(INF, INF)
 	for cat in CATEGORY_ORDER:
-		if cat in [BASE_KIT, "Frame", "Your designs", "Team designs"]:
+		if cat in [BASE_KIT, "Boarding", "Frame", "Your designs", "Team designs"]:
 			continue
 		for n in _designs(cat):
 			var d := DesignLib.get_design(n)
