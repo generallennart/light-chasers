@@ -1252,11 +1252,18 @@ func _i_am_here() -> void:
 		_call("still_here")
 
 
+func _menu_up() -> bool:
+	var gm := arena.get_node_or_null("GameMenu") as GameMenu
+	return gm != null and gm.is_open()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless or designing:
 		return
 	if GlanceSheet.any_open(get_tree()):
 		return   # an AT A GLANCE sheet is up: it takes its own keys
+	if event is InputEventMouse and _menu_up():
+		return   # a wheel turned past the end of Settings, or a click beside the menu, took the pointer away for good
 	if _show_help and event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		# F1 help -> the AT A GLANCE sheet for what you are doing.
