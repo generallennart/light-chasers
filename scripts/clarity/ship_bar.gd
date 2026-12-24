@@ -423,6 +423,9 @@ func _collect() -> void:
 		if g.key == "helm" and not foreign and HelmLines.row(s) != "" and (g.word in ["", "NO PILOT"] or str(g.word).begins_with("LOW ")):
 			g["auto"] = HelmLines.row(s)   # its time is that battery's
 			g["word"] = ""
+		if g.key == "mining" and g.word == "" and not foreign and not s.helm_manned and not g.parts.any(func(i): return ControlLinks.mining_manned(s, i, arena)):
+			g["word"] = "NO PILOT"   # who flies runs them, or somebody in a control room (no automation)
+			g["state"] = maxi(int(g.state), 1)
 		if g.has("bay") and g.word == "" and not s.has_power():
 			g["word"] = "NO POWER"
 			g["state"] = maxi(int(g.state), 1)

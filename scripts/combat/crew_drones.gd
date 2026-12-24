@@ -437,5 +437,5 @@ static func empty_line(s: Node, seat: String) -> String:
 	if s.crew_drones > 0:
 		return "One of your crewmates can sit here: click on it and choose"
 	if s.crew_drones < room(s):
-		return "A crewmate can man it: buy one at your base's shipyard"
+		return "A crewmate can man it: hire one at your base's shipyard"
 	return ""

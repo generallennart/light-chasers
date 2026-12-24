@@ -215,7 +215,7 @@ const GLEANER := {
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its one laser is a gunner seat: bring a second player to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
 	"layers": {
 		1: [
 			". . . . . . . . . ",

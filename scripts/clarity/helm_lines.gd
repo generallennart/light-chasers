@@ -43,14 +43,20 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 			out.append(["NO ENERGY: the ship drifts" + ("" if quiet else ". Bring a battery to the " + place), true])
 		"":
 			return out
-	var next: Array = Autopilot.off_next(s)
-	if not next.is_empty():
-		out.append(["%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))], false])
+	var soon_off := goes_off(s)
+	if soon_off != "":
+		out.append([soon_off, false])
 	elif Autopilot.off_in(s) <= 0.0:
 		var off := off_now(s)
 		if not off.is_empty():
 			out.append([parts(s, off) + " OFF: nobody at the helm", false])
 	return out
+
+
+## "SHIELD OFF IN 9 s: nobody at the helm"; "" = nothing goes off. For every seat.
+static func goes_off(s: Node) -> String:
+	var next: Array = Autopilot.off_next(s) if CrewDrones.on(s) else []
+	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
 
 
 ## Back at the helm: why the ship is not as you left it; "" = it is (vision).
