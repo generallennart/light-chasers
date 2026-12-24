@@ -986,7 +986,8 @@ out("mine_metal_loop", [[L(F("wk", 386382), start=62.0, dur=6.6, pitch=0.9, hp=3
 # The rock gives up a piece.
 out("mine_piece", [[L(S("Debris Brick_RBD 02"), dur=0.7, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
     [L(S("Hit Rock Debris_RBD 02"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
-    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
+    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]]
+    + [[L(S(n), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)] for n in ("Drop Rock On Rock Debris_RBD 03", "PM_SB_SOURCE_61", "stone_impact_hammer_015", "Rock Hit and Bounce Dirt", "PM_SB_SOURCE_16")], tilt=(0.5, 0.5))
 # It comes aboard: stones shovelled into a bucket, an ammunition box set down.
 out("bin_stone", [[L(F("wk", 212039), start=t, dur=0.5, pitch=0.65, hp=150, lp=4500, sat=26, fout=0.3)] for t in (0.78, 8.5, 12.0, 23.55)], tilt=(0.5, 0.4))
 out("bin_metal", [[L(F("wk", 586544), start=t, dur=0.4, pitch=0.65, hp=150, lp=4500, sat=24, fout=0.28)] for t in (4.05, 9.45, 24.35, 36.85)], tilt=(0.5, 0.4))

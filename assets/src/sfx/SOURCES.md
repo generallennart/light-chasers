@@ -210,6 +210,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Scree Rock_RBD 06.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Debris Brick_RBD 02.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Hit Rock Debris_RBD 02.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Drop Rock On Rock Debris_RBD 03.wav |
+| GDC 2017 | Mechanical Wave - Rock,Brick and Dirt - Part 02 | Rock Hit and Bounce Dirt_RBDII 06.wav |
+| GDC 2020 | PMSFX - Shattering Bricks | PM_SB_SOURCE_16 Impact brick rock dirt gravel single hit.wav, PM_SB_SOURCE_61 Impact brick rock dirt gravel single hit.wav |
+| GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_hammer_015.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
