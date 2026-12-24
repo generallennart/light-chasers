@@ -561,7 +561,7 @@ func _grinds() -> String:
 	_hold = Callable()
 	if said != "WRECK TOO HOT TO GRIND: 40 s":
 		return "at a hot wreck the row reads '%s'" % said
-	if not eats.begins_with("GRINDING A WRECK: ") or not eats.contains(" % left, ") or eats.contains("value 0 "):
+	if not eats.begins_with("GRINDING A WRECK: ") or not eats.contains(" % left, ") or not eats.ends_with(" Ferrite"):
 		return "while it grinds the row reads '%s'" % eats
 	if note.intersects(Clarity.travel_row_rect) or note.end.x > get_viewport().get_visible_rect().size.x - 4.0 or note.position.x < 4.0:
 		return "the grinder's row %s lies on the key row %s or runs out of the screen" % [note, Clarity.travel_row_rect]
