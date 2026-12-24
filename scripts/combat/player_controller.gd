@@ -49,6 +49,9 @@ var _det_blocked := false
 var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
+const K_TAP := 0.4   # s: longer is a hold (charges)
+var _k_held := 0.0
+var _mine_taps := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
@@ -1547,7 +1550,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM  %d s:  break sideways" % maxi(1, ceili(ram[0])) if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM  %d s:  break sideways" % maxi(1, ceili(ram[0])) if not ram.is_empty() else (_fx.incoming_text() if _fx.incoming_text() != "" else _mine_text(ship)))
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
 	_place_incoming()
@@ -1649,6 +1652,13 @@ func _physics_process(delta: float) -> void:
 				_show_notice("CHARGES DETONATED")
 		else:
 			_det_hold = 0.0
+		# K tapped: a mine. K held is for charges, so the tap counts when it ends.
+		if k_down:
+			_k_held += delta
+		elif _k_held > 0.0:
+			_mine_taps += int(_k_held < K_TAP and ship.count_alive("mines") > 0)
+			_k_held = 0.0
+		input["mine"] = _mine_taps
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
@@ -3150,6 +3160,14 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	return top
 
 
+## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
+func _mine_text(ship: Node) -> String:
+	if ship == null or not ship.alive or _my().get("seat", "") != "helm":
+		return ""
+	var m := Mines.ahead(arena, ship)
+	return "" if m.is_empty() else "MINE AHEAD  %d m:  fly round it or shoot it" % roundi(m[0])
+
+
 ## Where the INCOMING line goes: centred at its usual height; when a window
 ## or line is there (target window, HOST NOT RESPONDING) it steps left clear
 ## of it if that keeps it on the middle of the screen, else below it.
@@ -3566,6 +3584,9 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# while the travel row is not showing (it says it already; vision r5).
 		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
+		var mine_line := Mines.line(arena, ship)
+		if mine_line != "":
+			out.append(mine_line)
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])

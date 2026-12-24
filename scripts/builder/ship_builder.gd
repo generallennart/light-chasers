@@ -34,7 +34,7 @@ const CATEGORIES := [
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd", "drones_fight"]],
 	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "mines", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "drones", "drones_watch", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "refinery", "fabricator", "dock", "yard"]],
 ]
@@ -63,7 +63,7 @@ const BEST_FOR := {
 	"emitter": "source, 20 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
-	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "blows up, you too", "ram": "crash into them",
+	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "blows up, you too", "mines": "leaves mines behind", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
@@ -168,6 +168,7 @@ const BEATS := {
 	"emitter": "shoot any piece while it glows: it all blows up.",
 	"prism": "shoot any piece while it glows: it all blows up.",
 	"aperture": "shoot any piece while it glows: it all blows up.",
+	"mines": "any shot, point defence, or flying round them.",
 	"ward": "a second bomb within {ward} s.",
 	"firebomb": "point defence, or a Bomb ward.",
 	"breachbomb": "point defence, or a Bomb ward.",
@@ -238,6 +239,7 @@ const PART_HELP := {
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"probe": "The probe flies slowly: point defence stops it. Once it holds on, click again to switch the part off.",
+	"mines": "The pilot taps K. Mines wake after 3 s. None at gates or docks. Six lie out at most.",
 	"charge": "Holding K opens every inner door, so boarders can still reach it and defuse it. It also goes off when it is shot.",
 	"ram": "Put it at the very front: only what touches first counts.",
 	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
@@ -3062,6 +3064,8 @@ static func weapon_effect(t: String) -> String:
 			return "Cuts %s m across, %d a room, after a %s s wind-up they see." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
+		"mines":
+			return "Lays a mine behind you every %s s: %s damage to an enemy who comes within %s m." % [_num(Mines.COOLDOWN), _num(Mines.DAMAGE), _num(Mines.NEAR)]
 		"charge":
 			return "%d damage to everything within %s m, your own ship too. The pilot holds K." % [int(Defs.CHARGE_DAMAGE), _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
@@ -5402,7 +5406,7 @@ static func job_of(t: String) -> String:
 	if f in ["reactor", "core_s", "battery"] or t in ["core_s", "vault"]: return "power"
 	if f in ["thruster", "booster", "jump"] or t in ["jump", "jump_l"]: return "drive"
 	if f in ["shield", "pd", "ward"]: return "defence"
-	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
+	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "mines", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
 	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "fabricator", "factory", "yard", "dock"] or t == "cargo": return "cargo"

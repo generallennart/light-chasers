@@ -207,6 +207,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
 	_step_detonate(s, arena)
+	Mines.step_rack(s, arena)
 	_step_tractor(s, delta, arena)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)

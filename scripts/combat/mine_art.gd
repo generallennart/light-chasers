@@ -1,0 +1,123 @@
+class_name MineArt
+extends Node3D
+## One mine as you see it (Mines): a ball with horns, a lamp in its team's
+## colour and, from Mines.LAMP metres on, the team's sign over it. Dark until it
+## is awake, then the lamp blinks; its tick is heard from Mines.TICK metres.
+
+const R := 1.1             # m
+const BLINK := 1.2         # s
+const LAMP_PX := 0.007     # the lamp's size per metre to the eye: small, never gone
+const SIGN_PX := 0.022
+
+var arena: Node
+var id := 0
+var _lamp: MeshInstance3D
+var _sign: Sprite3D
+var _tick := 0.0
+
+
+static func add(on: Node, mine: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var a := MineArt.new()
+	a.arena = on
+	a.id = mine
+	a.name = "Mine%d" % mine
+	on._fx_root.add_child(a)
+
+
+static func gone(on: Node, mine: int, how: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var a := on._fx_root.get_node_or_null("Mine%d" % mine) as MineArt
+	if a == null:
+		return
+	if how == Mines.BLAST:
+		on._explode(a.position, Mines.NEAR)
+	elif how == Mines.DUD and a.visible:
+		ArtFx.explosion(on._fx_root, a.position, R * 1.5)
+	a.queue_free()
+
+
+func _ready() -> void:
+	var team := int(arena.mines[id].team)
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.2, 0.21, 0.24)
+	steel.metallic = 0.6
+	steel.roughness = 0.5
+	var ball := SphereMesh.new()
+	ball.radius = R
+	ball.height = R * 2.0
+	ball.radial_segments = 16
+	ball.rings = 8
+	_mesh(ball, steel)
+	var horn := CylinderMesh.new()
+	horn.top_radius = R * 0.1
+	horn.bottom_radius = R * 0.16
+	horn.height = R * 0.5
+	horn.radial_segments = 6
+	for d: Vector3 in [Vector3.UP, Vector3.DOWN, Vector3(1, 0.4, 0), Vector3(-1, 0.4, 0), Vector3(0, 0.4, 1), Vector3(0, 0.4, -1),
+			Vector3(1, -0.6, 1), Vector3(-1, -0.6, 1), Vector3(1, -0.6, -1), Vector3(-1, -0.6, -1)]:
+		var h := _mesh(horn, steel)
+		h.position = d.normalized() * R * 1.15
+		h.basis = Basis(Quaternion(Vector3.UP, d.normalized())) if d != Vector3.DOWN else Basis(Vector3.RIGHT, PI)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Clarity.glow(team)
+	var bulb := SphereMesh.new()
+	bulb.radius = 1.0
+	bulb.height = 2.0
+	bulb.radial_segments = 12
+	bulb.rings = 6
+	_lamp = _mesh(bulb, glow)
+	_lamp.position.y = R * 1.45
+	_sign = Sprite3D.new()
+	_sign.texture = TeamSign.picture(team)
+	_sign.modulate = Clarity.glow(team)
+	_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_sign.no_depth_test = false
+	add_child(_sign)
+	_process(0.0)
+
+
+func _mesh(m: Mesh, mat: Material) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.mesh = m
+	n.material_override = mat
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(n)
+	return n
+
+
+func _process(delta: float) -> void:
+	if not arena.mines.has(id):
+		return
+	var m: Dictionary = arena.mines[id]
+	var now := Defs.game_time()
+	position = Mines.at(m, now)
+	visible = Clarity.view_sys < 0 or int(m.sys) < 0 or int(m.sys) == Clarity.view_sys
+	var cam := get_viewport().get_camera_3d()
+	var far := cam.global_position.distance_to(position) if cam else 0.0
+	var on := Mines.awake(m, now) and fposmod(now - float(m.born), BLINK) < BLINK * 0.45
+	_lamp.scale = Vector3.ONE * maxf(R * 0.28, far * LAMP_PX * 0.5)
+	_lamp.visible = on and far < Mines.LAMP
+	_sign.visible = far < Mines.LAMP and Mines.awake(m, now)
+	_sign.pixel_size = maxf(1.2, far * SIGN_PX) / maxf(1.0, _sign.texture.get_height())
+	_sign.position.y = R * 2.0 + maxf(1.2, far * SIGN_PX) * 0.7
+	_sign.modulate.a = clampf((Mines.LAMP - far) / 80.0, 0.0, 1.0)
+	_sound(m, delta)
+
+
+## Quicker the closer it is to our hull. Our own mines are quiet: they do us
+## nothing by themselves.
+func _sound(m: Dictionary, delta: float) -> void:
+	var s = arena.ships.get(arena._aboard())
+	if s == null or not s.alive or not Mines.sets_off(m, s) or not Mines.awake(m, Defs.game_time()):
+		return
+	var far: float = Mines.gap(s, position) if s.global_position.distance_to(position) < s.radius + Mines.EDGE else s.global_position.distance_to(position) - s.radius
+	if far > Mines.TICK:
+		return
+	_tick -= delta
+	if _tick <= 0.0:
+		_tick = lerpf(0.15, 0.8, clampf((far - Mines.NEAR) / (Mines.TICK - Mines.NEAR), 0.0, 1.0))
+		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)

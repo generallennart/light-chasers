@@ -87,6 +87,87 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+func _mine_rules() -> void:
+	var pr: Array = await _pair("Ranger@laser>mines", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	arena.mines.clear()
+	var rack := Mines.rack(a)
+	a.cooldown[rack] = 0.0   # a new ship's parts start loading
+	_check(rack >= 0 and Mines.why_not(arena, a) == "", "a rack is ready to lay (%s)" % Mines.why_not(arena, a))
+	a.inputs = {"helm": {"mine": int(a.get_meta("mine_seen", 0)) + 1}}
+	Mines.step_rack(a, arena)
+	_check(arena.mines.size() == 1, "one tap, one mine")
+	Mines.step_rack(a, arena)
+	a.inputs = {"helm": {"mine": int(a.get_meta("mine_seen", 0)) + 1}}
+	Mines.step_rack(a, arena)
+	_check(arena.mines.size() == 1 and Mines.why_not(arena, a).begins_with("NEXT MINE IN"), "the rack loads before the next one")
+	var id: int = arena.mines.keys()[0]
+	var m: Dictionary = arena.mines[id]
+	var now := Defs.game_time()
+	_check(not Mines.awake(m, now) and Mines.awake(m, now + Mines.WAKE), "it wakes after 3 s")
+	_check(Mines.at(m, now + 200.0).distance_to(Mines.at(m, now + 20.0)) < 0.1, "it brakes and stays")
+	m.v0 = Vector3.ZERO
+	# Never by its own side, a trader, a cruising ship or before it is awake.
+	var side: Vector3 = b.global_position + b.global_basis.x * (b.radius + 5.0)
+	m.p0 = side
+	Mines.step(arena)
+	_check(arena.mines.has(id), "asleep it does nothing")
+	m.born = now - 10.0
+	_check(not Mines.sets_off(m, a) and Mines.sets_off(m, b), "the own side passes, the enemy does not")
+	b.cruise = true
+	_check(not Mines.sets_off(m, b), "a cruising ship passes")
+	b.cruise = false
+	_check(Mines.no_lay(arena, side, -1) == "", "open space takes a mine")
+	# A shield takes it all, a hull does not.
+	var hull := 0.0
+	for v in b.hp:
+		hull += v
+	Mines.blast(arena, m, side)
+	var shot := 0.0
+	for v in b.hp:
+		shot += v
+	_check(shot == hull or b.shield_blocks(side, b.global_position).is_empty(), "a raised shield keeps the hull whole")
+	b.shield_arc_hp.fill(0.0)
+	Mines.step(arena)
+	var after := 0.0
+	for v in b.hp:
+		after += v
+	_check(not arena.mines.has(id) and hull - after > 100.0, "an enemy hull within 15 m sets it off (%.0f damage)" % (hull - after))
+	# One shot makes a dud.
+	arena.mine_add(901, Vector3(0, 900, 0), Vector3.ZERO, -1, 0, a.ship_id, 10.0)
+	var p := {"team": 1, "owner": b.ship_id, "weapon": "laser", "sys": -1}
+	_check(not Mines.shot_meets(arena, p, Vector3(50, 910, 0), Vector3(-50, 910, 0)) and arena.mines.has(901), "a shot 10 m off misses it")
+	_check(Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0)) and not arena.mines.has(901), "any shot kills it, without a blast")
+	arena.mine_add(902, b.global_position + Vector3(0, b.radius + 40.0, 0), Vector3.ZERO, -1, 0, a.ship_id, 10.0)
+	_check(not Mines.for_pd(arena, b, b.global_position, 200.0).is_empty() and Mines.for_pd(arena, a, b.global_position, 200.0).is_empty(), "point defence takes enemy mines only")
+	# Told only of what lies in the way.
+	b.velocity = Vector3(0, 20, 0)
+	_check(not Mines.ahead(arena, b).is_empty(), "flying at one: told")
+	b.velocity = Vector3(20, 0, 0)
+	_check(Mines.ahead(arena, b).is_empty(), "flying past one: not told")
+	arena.mines.clear()
+	# Six out, no more.
+	for k in Mines.MAX_OUT + 1:
+		Mines.lay(a, arena)
+	_check(Mines.out_of(arena, a).size() == Mines.MAX_OUT, "the seventh takes the oldest away")
+	arena.mines.clear()
+	# In a belt's gap: the arc is a quarter turn of rock from angle 0 on.
+	var belt := {"kind": "belt", "stand": true, "pos": Vector3.ZERO, "inner": 100.0, "radius": 200.0, "half_h": 50.0, "arcs": [[0.0, PI * 0.5, 0.0]]}
+	_check(Mines.in_opening(belt, Vector3(-150, 0, 0)) and not Mines.in_opening(belt, Vector3(100, 0, 100)) and not Mines.in_opening(belt, Vector3(-250, 0, 0)), "a gap in a belt is an opening, its rock is not")
+	# Vision: one mine never kills a shuttle that was whole.
+	for t in ["Dart", "Mosquito", "Ranger", "Hacker", "Bomber", "Firestarter"]:
+		var ways := 0
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
+			pr = await _pair("Vanguard", t, 500.0)
+			b = pr[1]
+			b.shield_arc_hp.fill(0.0)
+			Mines.blast(arena, {"team": 0, "sys": -1, "owner": 0}, b.global_position + d * 3.0)
+			await _frames(2)
+			ways += int(b.alive)
+		_check(ways == 6, "a whole %s lives through one mine from every side (%d of 6)" % [t, ways])
+
+
 func _ram_rules() -> void:
 	for t in ["Redoubt", "Vanguard", "Wayfarer"]:
 		var pr: Array = await _pair("Bomber", t, 120.0)
@@ -709,6 +790,7 @@ func _run() -> void:
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	await _ram_rules()
+	await _mine_rules()
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")

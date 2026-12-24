@@ -1243,6 +1243,8 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if def.has("ward"):
 			charges[i] = 1.0 - cooldown[i] / Defs.WARD_RECHARGE
+		if def.has("mine_rack"):
+			charges[i] = 1.0 - cooldown[i] / Mines.COOLDOWN
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
@@ -1838,7 +1840,7 @@ func pack_interior() -> void:
 
 ## Parts whose charge every peer sees: guns, and the bomb ward's recharge.
 func _charge_shown(i: int) -> bool:
-	return Defs.MODULES[types[i]].has("weapon") or Defs.MODULES[types[i]].has("ward")
+	return Defs.MODULES[types[i]].has("weapon") or Defs.MODULES[types[i]].has("ward") or Defs.MODULES[types[i]].has("mine_rack")
 
 
 func _unpack_charges() -> void:
