@@ -2214,6 +2214,7 @@ func _throat_lets_go(s: Node) -> void:
 			continue   # a line to a person outside has its own rule
 		if o == s or ShipSystems.hook_target(o, arena) == s:
 			ShipSystems.hook_release(o, arena, "a throat came between you")
+			ShipSystems._label_to_crew(arena, o, "YOUR HOOK IS OFF: a throat came between you")   # the lock's line says nothing of it (QA)
 
 
 ## Host: nobody keeps a target that another hollow holds.
