@@ -63,14 +63,17 @@ func open(title: String, by: Control, now: String) -> void:
 		_group(_column(), "YOUR SHIPS" if i == 0 else "", own.slice(i, i + OWN_ROWS), now)
 	var order: Array = KINDS.filter(func(k): return kinds.has(k))
 	order.append_array(kinds.keys().filter(func(k): return not k in KINDS))
-	var col: VBoxContainer = null
-	var used := 0
+	# Each group goes into the first column with room for all of it: the page
+	# stays inside 1280 pixels also once every ship shows.
+	var cols := []   # [column, rows used]
 	for k in order:
-		if col == null or used + kinds[k].size() + 2 > OWN_ROWS + 1:
-			col = _column()
-			used = 0
-		_group(col, str(k).to_upper(), kinds[k], now)
-		used += kinds[k].size() + 2
+		var need: int = kinds[k].size() + 2
+		var into: Array = cols.filter(func(c): return c[1] + need <= OWN_ROWS + 1)
+		if into.is_empty():
+			into = [[_column(), 0]]
+			cols.append(into[0])
+		_group(into[0][0], str(k).to_upper(), kinds[k], now)
+		into[0][1] += need
 	move_to_front()
 	visible = true
 	_box.reset_size()
