@@ -99,7 +99,7 @@ const FRAME_L := {
 
 const WAYFARER := {
 	"name": "Wayfarer", "category": "Allrounder", "size": "S",
-	"note": "Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: it dies fast, one gun, nothing else, and it brakes slowly.",
+	"note": "Ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: it dies fast, one gun, nothing else, and it brakes slowly.",
 	"layers": {
 		0: [
 			". Lp^f. ",

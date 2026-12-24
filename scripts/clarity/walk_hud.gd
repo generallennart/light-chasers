@@ -8,6 +8,7 @@ extends Control
 ##    hold R repair, Q door ...). The crew thread writes those action texts
 ##    (player_controller._walk_hud); this only lays them out.
 
+var room_drawn := ""   # guard: the room the header names
 var controller: Node
 var arena: Node
 var _font: Font
@@ -158,6 +159,7 @@ func _draw_all() -> void:
 	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  enemy ")) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
+	room_drawn = room
 	if room != "":
 		title += "  -  " + room
 	# A top-centred card (tutorial, notices) may reach into this corner: keep
@@ -273,6 +275,8 @@ func _draw_all() -> void:
 			_run_plate(vs, seed_drawn[0], seed_drawn[1])
 			var key: String = str(seed_drawn[1][0]).trim_prefix("HOLD ")   # on the plate, no second time below
 			acts = acts.filter(func(a): return key == "" or str(a[0]).to_upper().trim_prefix("HOLD ") != key)
+	if _seat_harms(ship):
+		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship") and not str(a[1]).begins_with("MAN the "))
 	if nobody and air_drawn[1][0] != "":
 		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
 	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
@@ -282,7 +286,11 @@ func _draw_all() -> void:
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])) or is_danger_row(str(a[1])))   # out of reach the fire row has no key, and stays where it is
-	acts = warnings_first(place_danger(acts, _danger_top))
+	if not air_drawn.is_empty() and is_fix_row(str(air_drawn[1][0])):
+		_plate_fix = air_drawn[1][1]
+	elif not air_drawn.is_empty() or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire":
+		_plate_fix = ""
+	acts = warnings_first(place_danger(acts.map(under_plate.bind(_plate_fix)), _danger_top))
 	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
@@ -591,8 +599,39 @@ static func charge_alarm(s: Node, at: Vector3) -> bool:
 const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
 
 
+## The seat beside you is in a room that hurts whoever sits down: first the way
+## out or the cure (vision, 24 Dec). With no air anywhere and nothing to mend, the
+## seat is all that is left and stays offered.
+func _seat_harms(s: Node) -> bool:
+	if s.fires.is_empty() and s.air_low.is_empty() or s.team != int(controller.my().get("team", -1)):
+		return false
+	var seat: String = arena.nearest_free_seat(s, controller._walk_pos)
+	if seat == "":
+		return false
+	var at := ShipInterior.seat_tile(s, seat)
+	var over: Control = controller._crew_overlay
+	if room_burns(s, at):
+		return not Skill.race(controller.my()).has("fireproof")
+	return over._no_air(s, at) and (not over.cure(s, at).is_empty() or Hazards.refuge(s, controller._walk_pos) != null)
+
+
+## The big plate has the key and the order: the row under it only counts
+## (vision, 24 Dec: two HOLD R for one fire). While you put it out the plate is
+## gone, but the key is down already.
+var _plate_fix := ""   # the order on the plate that HOLD R carries out
+
+static func under_plate(a: Array, order: String) -> Array:
+	var what := str(a[1])
+	if order == "" or not is_fix_row(str(a[0])) or not what.to_lower().begins_with(order) or not " % done)" in what:
+		return a
+	var share := what.get_slice("(", 1).get_slice(" done)", 0)
+	if what.begins_with("PUT OUT THE FIRE"):
+		return ["", "FIRE: %s out%s" % [share, what.get_slice("done)", 1)]]
+	return ["", "HULL BREACH: %s sealed" % share] if what.begins_with("SEAL THE HULL BREACH") else a
+
+
 static func is_danger_row(what: String) -> bool:
-	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("TOO HOT OUT HERE")
+	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("FIRE: ") or what.begins_with("TOO HOT OUT HERE")
 
 
 ## A warning without a key: the same amber plate, a triangle instead of the

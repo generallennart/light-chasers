@@ -29,6 +29,9 @@ const PER_FIGHT := 25.0
 const FIGHT_QUIET := 60.0
 const FIGHT_LONG := 300.0
 const SHOT_GAP := 1.0
+## A second of cutting ore at a gunner's laser (GunCut): somebody who mines the
+## first 20 min, a third of it at the rock, comes to about level 1 (vision).
+const PER_CUT := 0.12
 const PER_FLIGHT := 0.75      # a second at the helm of a moving ship that hit an enemy or was hit
 const FLIGHT_MEMORY := 5.0   # ... within this time: circling a harmless one teaches nothing
 const LONGER := 0.15         # STATION, a level
