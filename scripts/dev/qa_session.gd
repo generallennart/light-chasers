@@ -4989,6 +4989,12 @@ func scene_wartarget() -> void:
 			if doors:
 				await wait(1.0)
 				await shot("t%d_his_doors" % n)
+				if "--qa-front-off" in OS.get_cmdline_user_args():   # its front shield is shot away: another side has to take it
+					for k in s.shield_mods.size():
+						if s.shield_arc_for(s.global_position - s.global_basis.z * 200.0) == k:
+							s.set_module_hp(s.shield_mods[k], 0.0)
+							qa("front_off", {"arc": k, "shield": Array(s.shield_arc_hp).map(func(v): return roundi(v))})
+							break
 		var air := _war_in_air().filter(func(w): return w.target == s.ship_id)
 		if not air.is_empty() and not up:
 			up = true
@@ -5020,12 +5026,38 @@ func scene_wartarget() -> void:
 				if n >= int(_qa_opt("n", "2")):
 					break
 				continue
-		if up and told >= 0.0 and now_s() - told > react and how == "order":
+		if how == "jump" and (doors or up) and not pics.has("jump"):   # SPACE as the key row says: clear of the fight
+			pics["jump"] = true
+			key(KEY_SPACE, true)
+			await wait(1.0)
+			key(KEY_SPACE, false)
+			qa("jump", {"charge": snappedf(s.jump_charge, 0.1), "gap": roundi(s.global_position.distance_to(foe.global_position))})
+			await wait(1.0)
+			await shot("t%d_jump" % n)
+		if (how == "close" and (doors or up) or how == "near") and foe.alive:   # in under its reach while the doors stand open
+			if ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			steer_to(foe.global_position)
+			var gap: float = s.global_position.distance_to(foe.global_position)
+			key(KEY_W, gap > 110.0)
+			key(KEY_SHIFT, gap > 200.0)
+			if now_s() - float(pics.get("say", -9.0)) > 1.0:
+				pics["say"] = now_s()
+				qa("in", {"gap": roundi(gap), "his": Warhead.tile_word(foe, foe.types.find(Warhead.LAUNCHER)), "plate": str(ctl()._incoming.text).replace("\n", " / ") if ctl()._incoming.visible else ""})
+			if gap < 150.0 and not pics.has("in"):
+				pics["in"] = true
+				await shot("close_in")
+		elif up and told >= 0.0 and now_s() - told > react and how == "order":
 			if ctl().pilot_locked():
 				await click(MOUSE_BUTTON_RIGHT)
 			key(KEY_W, false)
 			if not air.is_empty():
-				steer_to(air[0].at)
+				if "--qa-front-off" in OS.get_cmdline_user_args():   # show it the side: a quarter turn from it
+					var way: Vector3 = air[0].at - s.global_position
+					var right_works: bool = s.shield_arc_for(s.global_position + s.global_basis.x * 200.0) >= 0
+					steer_to(s.global_position + (s.global_basis.y.cross(way) if right_works else way.cross(s.global_basis.y)))
+				else:
+					steer_to(air[0].at)
 				if said.contains("shoot") and s.seat_full_charge("helm") >= 1.0:
 					await click(MOUSE_BUTTON_LEFT)
 		else:   # my own fight
@@ -5088,3 +5120,47 @@ func scene_wardock() -> void:
 	await tap(Keybinds.key("shells"))
 	await wait(1.0)
 	await says.call("d8_switched_back")
+
+
+## At the gun (--warhead-gunner): the target slips in under 150 m while the
+## doors stand open, stays 4 s, goes out again; the second time J closes the doors.
+func scene_warclose() -> void:
+	var foe = _foe_ship()
+	var s = ship()
+	var part: int = s.types.find(Warhead.LAUNCHER)
+	while not Warhead.loaded(s, part) or me().get("seat", "") != s.seat_of[part]:
+		await wait(0.2)
+	for turn in 2:
+		if not Warhead.armed(s, part):
+			await tap(Keybinds.key("shells"))
+		var t0 := now_s()
+		while s.doors_part < 0 and now_s() - t0 < 60.0:
+			if s.target_id != foe.ship_id:
+				await tap(KEY_T)
+			var local: Vector3 = s.global_basis.inverse() * (foe.global_position - s.global_position).normalized()
+			ctl()._aim_yaw = atan2(-local.x, -local.z)
+			ctl()._aim_pitch = asin(clampf(local.y, -1.0, 1.0))
+			await click_here(MOUSE_BUTTON_LEFT)
+			await wait(0.2)
+		qa("doors", {"word": Warhead.tile_word(s, part), "open": s.doors_part >= 0})
+		await wait(1.5)
+		var dir: Vector3 = (foe.global_position - s.global_position).normalized()
+		for k in 5:
+			foe.global_position = s.global_position + dir * 125.0
+			foe.velocity = s.velocity
+			await wait(0.8)
+			qa("near", {"word": Warhead.tile_word(s, part), "gap": roundi(foe.global_position.distance_to(s.global_position)), "open": s.doors_part >= 0})
+			if k == 2:
+				await shot("near%d" % turn)
+		if turn == 0:
+			await tap(Keybinds.key("shells"))
+			await wait(1.0)
+			qa("j_closes", {"word": Warhead.tile_word(s, part), "open": s.doors_part >= 0, "loaded": Warhead.loaded(s, part)})
+			await shot("j_closes")
+		foe.global_position = s.global_position + dir * 420.0
+		if turn == 1:
+			for k in 8:
+				await wait(0.7)
+				qa("far", {"word": Warhead.tile_word(s, part), "open": s.doors_part >= 0, "loaded": Warhead.loaded(s, part)})
+			await shot("far")
+		await wait(3.0)
