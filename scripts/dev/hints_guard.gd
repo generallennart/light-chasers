@@ -1127,8 +1127,26 @@ func _sawn() -> String:
 	await _wait(1.0)
 	var two: bool = NearEnd.is_line(_ctl.notice_now())
 	foe.saws = PackedInt32Array([arm, _me.ship_id, brain])
+	var stood: Vector3 = foe.global_position
+	foe.global_position += _me.global_transform * _me.cell_pos(brain) - foe.global_transform * Saws.disc(foe, arm)
 	var last: String = _ctl._saw_text(_me)
+	# Its teeth only scrape there: backing off is free, so it says that. And with
+	# one part left before the cockpit it says what comes next.
+	foe.global_position += _me.global_basis.x * 1.5 * _me.CELL
+	var scrape: String = _ctl._saw_text(_me) if Saws.scrapes(_me, brain, foe) else "SAW AT YOUR \nit bites"
+	foe.global_position -= _me.global_basis.x * 1.5 * _me.CELL
+	var hps: PackedFloat32Array = _me.hp.duplicate()
+	var near: Array = range(_me.types.size()).filter(func(i): return i != brain and _me.hp[i] > 0.0 and not Saws.vital(_me, i))
+	near.sort_custom(func(a, b): return _me.cell_pos(a).distance_to(_me.cell_pos(brain)) < _me.cell_pos(b).distance_to(_me.cell_pos(brain)))
+	for i: int in near.slice(1):
+		_me.hp[i] = 0.0
+	foe.saws = PackedInt32Array([arm, _me.ship_id, near[0]])
+	var next: String = _ctl._saw_text(_me)
+	_me.hp = hps
+	foe.global_position = stood
 	_me.hp[brain] = whole
+	if not scrape.begins_with("SAW AT YOUR ") or not "get clear" in scrape or not " NEXT\n" in next:
+		return "at the cockpit: scraping '%s', one part before it '%s'" % [scrape.replace("\n", " / "), next.replace("\n", " / ")]
 	if two:
 		return "with a saw in the hull a second plate says '%s'" % _ctl.notice_now().replace("\n", " / ")
 	if not "\nthe ship is lost in " in last:

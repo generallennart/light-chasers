@@ -711,10 +711,10 @@ func _crew_drone_checks() -> void:
 	var aboard: bool = CrewDrones.on(m) and not arena.bot_at(m, "helm")
 	arena.crew[9950].ship = s.ship_id
 	CrewDrones.step(arena, m, 0.05)
-	var left: bool = arena.bot_at(m, "helm")
+	var left: bool = not arena.bot_at(m, "helm")
 	arena.crew[9950].ship = m.ship_id
 	CrewDrones.step(arena, m, 0.05)
-	_check(said == [true, false, true] and aboard and left and m.drones_lost == 1, "an empty miner is flown by a bot for three people, not for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
+	_check(said == [false, false, false] and aboard and left and m.drones_lost == 1, "an empty miner is flown by nobody, for three people as for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
 	m.remove_meta("crew_rule")
 	CrewDrones.taken(m)
 	m.remove_meta("crew_start")

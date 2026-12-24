@@ -4109,6 +4109,12 @@ func _saw_text(ship: Node) -> String:
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
+	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost) and Saws.scrapes(ship, lost, on[1]):
+		var back := "pilot: back off, it only scrapes yet"
+		if pilot:
+			var k0 := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
+			back = ("[%s] + [HOLD %s]  " % [k0, Keybinds.label("cruise").to_upper()] if boosts else "[HOLD %s]  " % k0) + "get clear, it only scrapes yet"
+		return "SAW AT YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), back]
 	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
 		# Torn free, the ship loses it too and is gone (QA round 95): no such order.
 		# Only a shot-off arm saves it, and that is said only while it can be done.
@@ -4127,7 +4133,9 @@ func _saw_text(ship: Node) -> String:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
 			way += "tear free: you lose it" + both
-		return "SAW IN YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), way]
+		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
+		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"
