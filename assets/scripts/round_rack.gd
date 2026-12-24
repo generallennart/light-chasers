@@ -23,8 +23,9 @@ var _pale: StandardMaterial3D
 var _dark: StandardMaterial3D
 
 
-## wall = towards the launcher's outer wall, where the cage's rail leads.
-static func make(type: String, wall: Vector3) -> RoundRack:
+## wall = towards the launcher's outer wall, reach = m to it: there the rounds
+## go out, along a rail and through a hatch.
+static func make(type: String, wall: Vector3, reach: float) -> RoundRack:
 	var r := RoundRack.new()
 	r.name = "RoundRack"
 	r._wall = wall
@@ -37,7 +38,33 @@ static func make(type: String, wall: Vector3) -> RoundRack:
 	else:
 		r._build_cradles(clampi(roundi(Supply.capacity(type)), 1, 4))
 		r.follow(0, "")
+	r._rail(reach)
 	return r
+
+
+## Two rails with ties on the floor to a closed hatch in the wall. Flat and
+## unlit: it is what the room does, not something to use.
+func _rail(reach: float) -> void:
+	var b := {"root": self, "metal": null}
+	var steel := FabArt._metal(Color(0.62, 0.64, 0.68), 0.45)
+	var side := _wall.cross(Vector3.UP)
+	var turned := absf(_wall.x) > 0.5
+	var size := func(across: float, high: float, along: float) -> Vector3:
+		return Vector3(along, high, across) if turned else Vector3(across, high, along)
+	var from := 0.30
+	var to := reach - 0.34
+	if to - from > 0.2:
+		for s in [-0.19, 0.19]:
+			RoomArt._box(b, _wall * (from + to) * 0.5 + side * s + Vector3(0, 0.045, 0), size.call(0.06, 0.05, to - from), steel)
+		var n := maxi(2, roundi((to - from) / 0.34))
+		for k in n:
+			RoomArt._box(b, _wall * lerpf(from + 0.1, to - 0.1, float(k) / (n - 1)) + Vector3(0, 0.02, 0), size.call(0.56, 0.03, 0.10), _dark)
+	var at := _wall * (reach - 0.24)
+	RoomArt._box(b, at + Vector3(0, 0.60, 0), size.call(0.98, 1.14, 0.20), steel)
+	for s in [-0.215, 0.215]:      # two leaves
+		RoomArt._box(b, at - _wall * 0.10 + side * s + Vector3(0, 0.58, 0), size.call(0.40, 0.98, 0.05), _dark)
+	for y in [0.32, 0.84]:
+		RoomArt._box(b, at - _wall * 0.13 + Vector3(0, y, 0), size.call(0.74, 0.07, 0.04), steel)
 
 
 func _build_cradles(n: int) -> void:
@@ -96,11 +123,6 @@ func _build_cage() -> void:
 		t.rings = 6
 		t.ring_segments = 4
 		RoomArt._mesh(b, t, Vector3(0, y, 0), steel, Vector3(0, PI / 6.0, 0))
-	# The rail it travels on, to the launcher's wall.
-	var side := _wall.cross(Vector3.UP)
-	for s in [-0.2, 0.2]:
-		var c: Vector3 = _wall * 0.95 + side * s
-		RoomArt._box(b, c + Vector3(0, 0.03, 0), Vector3(0.06, 0.05, 0.9) if absf(_wall.z) > 0.5 else Vector3(0.9, 0.05, 0.06), steel)
 	RoomArt._box(b, Vector3(0, 0.72, -0.40), Vector3(0.42, 1.10, 0.03), _dark)
 	_empty = _outline(b, Vector3(0, 0.22, -0.375), 0.96)
 

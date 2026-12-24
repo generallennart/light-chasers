@@ -853,7 +853,7 @@ const ROOM_KIT := {
 	"deep_scanner": [Color(0.3, 1.0, 0.72), "cabinet", "scope", "scope", ""],
 	"pd": [Color(1.0, 0.5, 0.32), "ammo", "pd_mount", "pd_mount", ""],
 	"rocket": [Color(1.0, 0.62, 0.25), "ammo", "breech", "rocket_rack", ""],
-	"strange_launcher": [Color(0.72, 0.52, 1.0), "coolant", "breech", "rocket_rack", ""],   # one warhead, no stacks of rounds on its walls
+	"strange_launcher": [Color(0.86, 0.90, 0.96), "coolant", "breech", "rocket_rack", ""],   # one warhead, no stacks of rounds on its walls
 	"clone": [Color(1.0, 0.62, 0.86), "medcab", "clone_vat", "clone_vat", ""],
 	"pod": [Color(0.45, 0.95, 0.85), "cabinet", "pod_tube", "pod_tube", ""],
 	"teleporter": [Color(0.78, 0.6, 1.0), "capbank", "telepad", "telepad", ""],

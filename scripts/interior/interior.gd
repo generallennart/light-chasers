@@ -1826,16 +1826,16 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var tank := TankInside.build(spot, PackedVector3Array([Vector3(h - 0.32, 0, 0.0), Vector3(h - 0.32, 0, 0.5), Vector3(spot.x + TankInside.FOOT_R + 0.10, 0, 0.5)]))
 		tank.position = cell0
 		root.add_child(tank)
-		for old in (machine.get("models", []) as Array).duplicate():   # a wall unit stood there
-			if ((node.transform * (old as Node3D).position) - cell0 - spot).length() < 0.45:
-				(machine.models as Array).erase(old)
-				old.queue_free()
+		_clear_units(machine, node, cell0 + spot, 0.45)
 		machine["respawn_bed"] = tank
 	var face: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 	var ahead: Vector3 = {"back": Vector3.BACK, "left": Vector3.LEFT, "right": Vector3.RIGHT}.get(face, Vector3.FORWARD)
 	if Defs.family(type) == "rocket" and machine.has("hero_pos"):
-		var rr := RoundRack.make(type, ahead)
-		rr.position = node.transform * (machine.hero_pos as Vector3)
+		var spot0: Vector3 = node.transform * (machine.hero_pos as Vector3)
+		var reach := absf(ahead.x) * foot.x * TILE * 0.5 + absf(ahead.z) * foot.y * TILE * 0.5 - (spot0 - floor_center).dot(ahead)
+		var rr := RoundRack.make(type, ahead, reach)
+		rr.position = spot0
+		_clear_units(machine, node, spot0 + ahead * (reach - 0.24), 0.72)
 		root.add_child(rr)
 		machine["rounds"] = rr
 	elif type == "halberd":
@@ -4032,6 +4032,15 @@ func _vent_tiles(t: Vector3i) -> Array:
 
 
 var _stock_next := 0.0
+
+## Takes the wall units off a place where something else now stands.
+func _clear_units(machine: Dictionary, node: Node3D, at: Vector3, near: float) -> void:
+	for old in (machine.get("models", []) as Array).duplicate():
+		var gap := node.transform * (old as Node3D).position - at
+		if Vector2(gap.x, gap.z).length() < near:
+			(machine.models as Array).erase(old)
+			old.queue_free()
+
 
 ## The Halberd's glass tube on the long wall with fewer doors, the outer one if
 ## both have as many: high up, so it crosses only the top of a doorway.
