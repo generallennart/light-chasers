@@ -31,7 +31,7 @@ func _ready() -> void:
 			continue
 		var row := HBoxContainer.new()
 		var l := Label.new()
-		l.text = a[1]
+		l.text = Keybinds.title(a[0])
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
 		var b := Button.new()
