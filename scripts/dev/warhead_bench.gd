@@ -129,18 +129,15 @@ func _arrive(target: String) -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	var w: Dictionary = Defs.WEAPONS[Warhead.WEAPON]
-	for start in [0.0, 200.0, 250.0, 300.0]:
-		arena.deck_from = start
-		for far in [200.0, 300.0, 450.0, 700.0]:
-			var out := []
-			for tilt in [-0.3, 0.0, 0.3]:   # the launcher below, level, above
-				var dir := Vector3(0, tilt, -1).normalized()
-				var from: Vector3 = b.global_position + dir * far
-				b.velocity = -b.global_basis.z * 12.0
-				b.force_update_transform()
-				var a: Dictionary = Warhead.arrival(arena, from, Vector3.UP * Clarity.speed(w) * float(w.launch), 0.0, b, -1, Vector3.UP)
-				out.append("none" if a.is_empty() else "%d deg above, arc %d, %.1f s" % [roundi(rad_to_deg(asin(a.from.y))), a.arc, a.secs])
-			print("WARHEAD ARRIVE %s deck from %d m, fired from %d m: %s" % [target, start, far, out])
+	for far in [160.0, 200.0, 250.0, 300.0, 450.0, 700.0]:
+		var out := []
+		for tilt in [-0.5, 0.0, 0.3, 0.5]:   # the launcher below, level, above
+			var dir := Vector3(0, tilt, -1).normalized()
+			b.velocity = -b.global_basis.z * 12.0
+			b.force_update_transform()
+			var a: Dictionary = Warhead.arrival(arena, b.global_position + dir * far, Vector3.UP * Clarity.speed(w) * float(w.launch), 0.0, b, -1, Vector3.UP)
+			out.append("none" if a.is_empty() else "%d deg above, %s, %.1f s" % [roundi(rad_to_deg(asin(a.from.y))), "shield" if a.arc >= 0 else "NO SHIELD", a.secs])
+		print("WARHEAD ARRIVE %s, fired from %d m below, level, above, high above: %s" % [target, far, out])
 
 
 func _flights(target: String) -> void:
