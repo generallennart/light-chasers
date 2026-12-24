@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bbpbfg70hl0y8"
-path="res://.godot/imported/onyou.png-bd438431c014f6ed783fb844e1388638.ctex"
+uid="uid://dpojyhe1si0cd"
+path="res://.godot/imported/hook.png-d291612fcbe33f8e5857f800134368e1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/mines/onyou.png"
-dest_files=["res://.godot/imported/onyou.png-bd438431c014f6ed783fb844e1388638.ctex"]
+source_file="res://assets/guides/saw/hook.png"
+dest_files=["res://.godot/imported/hook.png-d291612fcbe33f8e5857f800134368e1.ctex"]
 
 [params]
 

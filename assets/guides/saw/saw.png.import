@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bkqisb82oanph"
-path="res://.godot/imported/saw.png-c86b2803e34a05481d98baa3365c8498.ctex"
+uid="uid://bdd6esriy5c68"
+path="res://.godot/imported/saw.png-3053c7fc950e4b19ecaabe17a33ea0e1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/mines/saw.png"
-dest_files=["res://.godot/imported/saw.png-c86b2803e34a05481d98baa3365c8498.ctex"]
+source_file="res://assets/guides/saw/saw.png"
+dest_files=["res://.godot/imported/saw.png-3053c7fc950e4b19ecaabe17a33ea0e1.ctex"]
 
 [params]
 
