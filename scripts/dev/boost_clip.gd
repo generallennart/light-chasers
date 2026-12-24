@@ -890,6 +890,8 @@ func _wave2_clip() -> void:
 		if part == "hit":
 			mark.call("charges go off alongside")
 		var was: Dictionary = arena.crew.get(me, {}).duplicate()
+		_hooker.inputs["helm"] = {"detonate": 0}
+		await _frames(2)
 		_hooker.inputs["helm"] = {"detonate": 1}
 		await _frames(120)
 		if was.is_empty():

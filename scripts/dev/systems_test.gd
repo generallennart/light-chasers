@@ -121,6 +121,8 @@ func _bomber_blast() -> void:
 			b.global_position = a.global_position + mine[1] - b.global_basis * its[1] + to * (mine[0] + its[0] + b.CELL)
 			var was: PackedFloat32Array = b.hp.duplicate()
 			_occupy(a, "helm")
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD - 0.1, "detonate": a._det_seen}
+			ShipSystems._step_detonate(a, arena)   # the pilot is there and holds K
 			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
 			ShipSystems._step_detonate(a, arena)
 			var lost := 0

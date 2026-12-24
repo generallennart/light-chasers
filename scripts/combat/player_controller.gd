@@ -43,7 +43,7 @@ const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
 var walk_hud: Control      # guards read its rows
 var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
-const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and hold {fix} to defuse it"
+const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and defuse it"
 var _charges_off := 0
 var _det_blocked := false
 var _aboard_told := 0   # the ship whose charges this boarder was told of

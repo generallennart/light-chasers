@@ -395,7 +395,7 @@ func _touch(size: Vector2i) -> String:
 	_snap("charge_hold", size)
 	var tile := str(ctl._volley_bar.tiles_now.get(-1, ""))
 	var n := ShipSystems.crew_in_blast(me, arena)
-	if not _head().begins_with("DETONATING   let go") or not tile.begins_with("3 CHARGES") or tile.contains("IN THE BLAST") != (n > 0):
+	if not _head().begins_with("DETONATING   let go") or not tile.begins_with("%d CHARGES" % me.count_alive("charge")) or tile.contains("IN THE BLAST") != (n > 0):
 		return "holding K reads '%s' / '%s' with %d in reach" % [_head(), tile, n]
 	if me.charge_hold < 0.5:
 		return "the hold is not synced (%.1f)" % me.charge_hold
@@ -537,7 +537,7 @@ func _boarder(size: Vector2i) -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.6).timeout
 	_snap("boarder_next_room", size)
-	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges (%s), the arrow says '%s' (%d drawn)" % [arena.crew[multiplayer.get_unique_id()], ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
 	# The notice at the top never lies under it, from wherever it points.
 	ctl._show_notice("A %s SHOOTS AT YOU: [CLICK] the marked one, 2 hits" % CrewDrones.word(foe))
@@ -562,7 +562,15 @@ func _boarder(size: Vector2i) -> String:
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold " % roundi(Defs.DETONATE_HOLD - 1.0))
+	if ctl.walk_hud.run_said != ["HOLD " + Keybinds.label("fix"), "defuse it: calls the blast off"]:
+		return "at a charge about to go off the plate offers %s" % [ctl.walk_hud.run_said]
+	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, helm)
+	arena._sync_crew.rpc(arena.crew)
+	await _frames(20)
+	_snap("boarder_charge_far", size)
+	if ctl.walk_hud.run_said != ["", "go to a CHARGE"]:
+		return "a room away from the charge the plate offers %s" % [ctl.walk_hud.run_said]
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open" % roundi(Defs.DETONATE_HOLD - 1.0))
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 

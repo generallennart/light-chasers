@@ -689,7 +689,7 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 			best = d
 			pick = i
 	if pick >= 0 and Interior.work_target(s, here, false) != pick:
-		job_said = Keybinds.fmt("CHARGE: go to it, hold {fix}")
+		job_said = "CHARGE: go to it"
 		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
 
 
