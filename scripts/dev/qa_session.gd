@@ -3036,17 +3036,18 @@ func scene_ram() -> void:
 				back_until = now_s() + 5.0
 				top = 0.0
 			hp0 = foe.health_fraction() if is_instance_valid(foe) else 0.0
-		if (blow and gap < 30.0 or soft and gap < 3.0 and absf(closing) < 0.5 and now_s() - t0 > 5.0) and not hold:
+		if (blow and gap < 1.0 and closing < 8.0 and range(s.types.size()).any(func(i): return Defs.family(s.types[i]) == "charge" and s.hp[i] > 0.0) or soft and gap < 3.0 and absf(closing) < 0.5 and now_s() - t0 > 5.0) and not hold:
 			if soft:
 				qa("touch", {"gap": snappedf(gap, 0.1), "foe_lost": range(foe.types.size()).filter(func(i): return foe.hp[i] <= 0.0).map(func(i): return foe.types[i]), "foe_hull": snappedf(foe.health_fraction(), 0.01)})
 			hold = true
 			blew = now_s() - t0
 			key(KEY_K, true)
 			await shot("ram_k")
-		if hold and gap > 60.0:
+		if hold and gap > (60.0 if soft else 6.0):   # let go when it slips away
 			hold = false
 			key(KEY_K, false)
-		var back: bool = now_s() < back_until and not blow
+		var loaded: bool = range(s.types.size()).any(func(i): return Defs.family(s.types[i]) == "charge" and s.hp[i] > 0.0)
+		var back: bool = now_s() < back_until and not (blow and loaded)   # charges gone: back off and ram again
 		key(KEY_S, back)
 		if soft:
 			back = closing > clampf(gap / 8.0, 2.0, 25.0) + 1.5
@@ -3675,3 +3676,30 @@ func _run() -> void:
 	stats["rounds"] = round_n
 	print("QA DONE ", JSON.stringify(stats))
 	get_tree().quit(0)
+
+
+## A third of a ship shot away, mine and theirs: what does the hull number say?
+func scene_hullnum() -> void:
+	var foe = _foe_ship()
+	await click(MOUSE_BUTTON_RIGHT)
+	for s in [ship(), foe]:
+		var all: float = 0.0
+		for i in s.max_hp.size():
+			all += s.max_hp[i]
+		var order := range(s.types.size()).filter(func(i): return not Defs.family(s.types[i]) in ["reactor", "helm", "control", "bridge", "o2"] and not s.types[i] in Defs.BRAINS)
+		order.sort_custom(func(a, b): return s.cells[a].z > s.cells[b].z)   # from the stern
+		var gone := 0.0
+		for i in order:
+			if gone / all >= 0.33:
+				break
+			if s.hp[i] > 0.0:
+				gone += s.max_hp[i]
+				for n in 6:
+					s._hurt(i, s.max_hp[i] * 1.5, arena)
+		await wait(1.5)
+		qa("hull_number", {"ship": s.display_name(), "shot_away_share": snappedf(gone / all, 0.01), "shown": roundi(s.health_fraction() * 100), "of_what_is_left": roundi(s.rest_fraction() * 100), "gone": Array(s.ghost).count(1), "alive": s.alive})
+	await shot("hull_number")
+	key(KEY_TAB, true)
+	await wait(1.0)
+	await shot("hull_number_tab")
+	key(KEY_TAB, false)
