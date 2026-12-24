@@ -91,6 +91,19 @@ func _ready() -> void:
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
 			await _clip(g, s, one.normalized() * Gen.radius_of(s) * (0.8 if not "--cool-in" in args else 0.4), Vector3.ZERO, 100.0, 24.0)
 			return
+		if "--cool-kind=site" in args and s.homes.is_empty() and not s.get("sites", []).is_empty():   # with --landing-sites
+			# From cruise height, on the way down, and an enemy post from a raider's seat.
+			var si: Dictionary = s.sites[0]
+			var up: Vector3 = si.up
+			var side := up.cross(Vector3(0.3, 0.2, 1.0)).normalized()
+			var post := func():
+				var p: Node = rules.arena.economy.posts.raise(1, s.offset + si.pos + up * (PostGround.HALF + PostGround.PAD_H), 0.0, int(s.id), {"pos": s.offset + si.pos, "up": up})
+				p.global_basis = PostGround.stand(Vector3.ZERO, up).basis
+				rules.arena.economy.posts.finish(p)
+			var t0: float = rules.arena._time
+			await _views(g, s, func(): return [[si.pos + up * 9000.0 + side * 3000.0, si.pos], [si.pos + up * 1500.0 + side * 900.0, si.pos], [si.pos + up * 500.0 + side * 900.0, si.pos + up * 40.0, t0, post],
+				[(s.jumps.values()[0] as Vector3) * 0.9, si.pos]])   # and the map from far off
+			return
 		if "--cool-kind=echo_clip" in args and LightEcho.here(s):
 			var hid := one.normalized() * Gen.radius_of(s) * 0.62
 			await _clip(g, s, hid, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + hid.length() / Gen.radius_of(s) * LightEcho.CROSS - 10.0, 24.0)
@@ -153,8 +166,10 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	var hidden: Array = []
 	for k in (spots.call() as Array).size():
 		var one: Array = spots.call()[k]
+		if one.size() > 3:
+			one[3].call()   # what changes before this picture
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
-		for i in (50 if k > 0 else 700):   # the camera settles, the arrival's notices are gone
+		for i in (700 if k == 0 else (400 if one.size() > 3 else 50)):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
 			if one.size() > 2:
 				rules.arena._time = one[2]   # the moment to show, held

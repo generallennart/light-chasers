@@ -865,6 +865,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
 		_draw_finds(sys_id, to_map)
+		_draw_sites(sys, to_map)
 	else:
 		# What a crew knows from afar (vision 19 Dec): the star, its heat, the
 		# worlds, the big regions and the gates. Fields, nests, traders, the
@@ -987,6 +988,21 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 		_height_tick(p, local.y, FIND_COL)
 		_ml_used.append(Rect2(p - Vector2(10, 9), Vector2(20, 18)))
 		_ml(p, 11, FIND_WORDS[f[0]], 12, FIND_COL)
+
+
+## Where a base can stand on a world (LandingSites): an arrow down onto level
+## ground, on every map from the start, like the worlds themselves.
+const SITE_WORD := "LANDING SITE"
+const SITE_COL := Color(0.9, 0.93, 0.9)
+func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
+	for si in sys.get("sites", []):
+		var p: Vector2 = to_map.call(si.pos)
+		for pass_ in [[Color(0.02, 0.03, 0.06, 0.9), 5.0], [SITE_COL, 2.0]]:
+			draw_line(p + Vector2(-8, 1), p + Vector2(8, 1), pass_[0], pass_[1])
+			draw_line(p + Vector2(0, -12), p + Vector2(0, -4), pass_[0], pass_[1])
+			draw_polyline(PackedVector2Array([p + Vector2(-4, -8), p + Vector2(0, -3), p + Vector2(4, -8)]), pass_[0], pass_[1])
+		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
+		_ml(p + Vector2(0, -5), 11, SITE_WORD, 12, SITE_COL)
 
 
 func _find_mark(p: Vector2, kind: String) -> void:
