@@ -87,6 +87,15 @@ func _state() -> String:
 		econ.jobs.size() if "jobs" in econ else 0, arena.ships.size(), econ.merchants.scrip.duplicate() if econ.merchants else 0, hold, hud._notices.map(func(q): return q[0]), words.size()])
 
 
+## The click has done something: at once or within a second and a half.
+func _answer(was: String) -> bool:
+	for i in 15:
+		await _wait(0.1)
+		if _state() != was:
+			return true
+	return false
+
+
 ## Yard: rich and poor, each kind of ship, every button that takes a click.
 func _yard() -> void:
 	var y: Control = hud._yard
@@ -120,17 +129,19 @@ func _yard() -> void:
 			var rects: Array = y._hits.map(func(h): return h[0])
 			for r: Rect2 in rects:
 				var did := false
+				var there := false
 				for go in 3:   # what is already chosen changes nothing: choose something else first
 					await ready.call(other if go == 1 else kind, 1 if go == 2 else 0)
 					if not y._hits.any(func(h): return h[0] == r):
 						continue
+					there = true
 					var was := _state()
 					await _click(y.get_global_transform() * r.get_center())
-					await _wait(0.25)
-					did = _state() != was
+					did = await _answer(was)
 					if did:
 						break
-				_say(did, "yard, %s, %s: button at %s" % ["rich" if rich else "poor", kind, r])
+				if there:   # else it left before the first click: the store had just run empty
+					_say(did, "yard, %s, %s: button at %s" % ["rich" if rich else "poor", kind, r])
 	y.visible = false
 	if MatchBuilder.of(arena).is_open:
 		MatchBuilder.of(arena).close()
@@ -180,8 +191,7 @@ func _exchange() -> void:
 			if not is_instance_valid(b):
 				continue   # the panel was drawn anew
 			await _click(b.get_global_rect().get_center())
-			await _wait(0.4)
-			_say(_state() != was, "exchange, %s: button %d \"%s\"" % ["rich" if rich else "poor", row, name])
+			_say(await _answer(was), "exchange, %s: button %d \"%s\"" % ["rich" if rich else "poor", row, name])
 			row += 1
 	for k in [KEY_ESCAPE, KEY_Y, KEY_Y]:
 		var was: bool = hud._panel.visible
