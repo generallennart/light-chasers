@@ -114,6 +114,9 @@ func _go() -> void:
 			_aim(_spot(4.2, 0.5) + Vector3(0, 900, 0), _spot(5.0, 0.3), true)
 		elif n == "play_arm":
 			_aim(_spot(2.6, 1.0), _spot(3.2, 1.0), true)
+		elif n.begins_with("star"):   # any system with one star: star4 = from 4 of its radii away
+			var r := float(GalaxyGen.star_of(_sys).r)
+			_aim(Vector3(0.35, 0.22, -1.0).normalized() * r * float(n.trim_prefix("star")), Vector3.ZERO)
 		elif n == "play":
 			_aim(_spot(4.2, 0.45) + Vector3(0, 900, 0), Vector3.ZERO, true)
 		else:

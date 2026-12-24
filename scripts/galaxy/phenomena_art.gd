@@ -698,7 +698,14 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	# Up at the heat band the halo would lay a flat white veil over the
 	# whole surface (vision): it fades as you close in, the surface stays.
 	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
+	(halo.material_override as ShaderMaterial).set_shader_parameter("solid", true)
 	n.add_child(halo)
+	if ty == "wolf_rayet":   # it stands in the middle of its own dust
+		var shine := glow(r, r * 1.3, Color(0.8, 0.9, 1.0), 1.0)
+		shine.name = "Face"
+		(shine.material_override as ShaderMaterial).set_shader_parameter("face", 0.5)
+		shine.material_override.render_priority = 1   # after the dust, or the dust swallows it
+		n.add_child(shine)
 	# Scale cues (vision rule 1): drifting rubble round the star, from
 	# ship-sized to hill-sized. Seen against the disc they slide past with
 	# parallax as you move, so the star reads as huge and far, not a
@@ -713,6 +720,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" or wolf else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
+		(hb.material_override as ShaderMaterial).set_shader_parameter("solid", true)
 		n.add_child(hb)
 	return n
 
