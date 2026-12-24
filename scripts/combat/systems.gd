@@ -1551,12 +1551,34 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		if not o.alive or not arena.same_system(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * center) / o.CELL
+		# Nearest first; charges that go off together are one bang, and one bang
+		# breaks no more than CHARGE_ROOMS rooms of another ship. What it reaches
+		# beyond them is left hanging by a thread.
+		var near := []
 		for k in o.cells.size():
 			if (o == s and k == i) or o.hp[k] <= 0.0:
 				continue
 			var d := part_gap(o, k, local)
 			if d <= Defs.CHARGE_RADIUS:
-				o._hurt(k, Defs.CHARGE_DAMAGE * charge_share(d), arena)
+				near.append([d, k])
+		near.sort()
+		for n in near:
+			var k: int = n[1]
+			if o.hp[k] <= 0.0:
+				continue
+			var hit: float = Defs.CHARGE_DAMAGE * charge_share(n[0])
+			if o != s and hit >= o.hp[k]:
+				if not o.has_meta("bang_rooms"):
+					o.set_meta("bang_rooms", 0)
+					(func():
+						if is_instance_valid(o):
+							o.remove_meta("bang_rooms")).call_deferred()
+				var broken: int = o.get_meta("bang_rooms")
+				if broken >= Defs.CHARGE_ROOMS:
+					hit = o.hp[k] - 1.0
+				else:
+					o.set_meta("bang_rooms", broken + 1)
+			o._hurt(k, hit, arena)
 		blast_people(o, local, arena)
 		if o != s:
 			o._check_destroyed(arena)

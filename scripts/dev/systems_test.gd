@@ -129,7 +129,7 @@ func _bomber_blast() -> void:
 			for i in b.types.size():
 				lost += int(was[i] > 0.0 and b.hp[i] <= 0.0)
 			print("[bomber] %s a %s: %d rooms broken of %d, it %s, the Bomber %s" % [how[0], t, lost, b.types.size(), "lives" if b.alive else "dies", "lives" if a.alive else "dies"])
-			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= 14, "a Bomber %s a %s blows two rooms or more off it (%d)" % [how[0], t, lost])
+			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 
 
 ## Hull = what is left of the ship as it was built (vision 24 Dec).
