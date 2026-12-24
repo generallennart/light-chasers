@@ -148,6 +148,8 @@ static func key_name(k: int) -> String:
 	if k <= 0:
 		return "?"
 	var s := OS.get_keycode_string(_letter(k))
+	if s == "AsciiCircum":   # the key beside 1 on a German keyboard
+		return "^"
 	return s if s != "" else OS.get_keycode_string(k)
 
 

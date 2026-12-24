@@ -92,6 +92,8 @@ func run(gun: bool) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--whole-secs="):
 			secs = float(a.trim_prefix("--whole-secs="))
+	if "--alone" in OS.get_cmdline_user_args():
+		pt.ship().set_meta("bots_gone", true)   # nobody else aboard; the enemy keeps its crew
 	RenderingServer.render_loop_enabled = _drawn()
 	if gun:
 		if not "--warhead-gunner" in OS.get_cmdline_user_args():   # that one seats you at the launcher
@@ -338,6 +340,8 @@ func _gunner() -> void:
 	var stills := 0
 	var why := {}
 	var sens: float = pt.ctl().AIM_SENS
+	if "--warhead-gunner" in OS.get_cmdline_user_args():   # the launcher starts on its missiles
+		await pt.tap(Keybinds.key("shells"))
 	while now() - t0 < secs:
 		await pt.get_tree().physics_frame
 		var at := now() - t0
