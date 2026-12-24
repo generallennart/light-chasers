@@ -490,7 +490,7 @@ func _rammed(size: Vector2i) -> String:
 		_snap("rammed_%d_%d" % [e[0], e[1]], size)
 		if ctl._incoming.text.contains("RAM") != e[2]:
 			return "%d m/s from %d m off reads '%s' (%s)" % [e[0], e[1], ctl._incoming.text, ShipSystems.ram_ahead(foe, arena)]
-	if not ctl._incoming.text.ends_with(" s\npilot: break sideways"):
+	if not ctl._incoming.text.ends_with(" s\n%sbreak sideways" % ("" if arena.crew[multiplayer.get_unique_id()].seat == "helm" else "pilot: ")):
 		return "a ram comes and the pilot reads '%s'" % ctl._incoming.text
 	var said := float(ctl._incoming.text.get_slice("   ", 1)) - 0.5   # whole seconds, rounded up
 	var t0 := Defs.game_time()
