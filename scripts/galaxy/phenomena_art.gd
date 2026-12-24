@@ -440,7 +440,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	if white:
 		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
 		var sd := float(seed % 97)
-		n.add_child(CueClock.make("sp_white_burst", kill * 8.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
+		n.add_child(CueClock.make("sp_white_burst", kill * 3.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
 	return n
 
 
@@ -1104,34 +1104,27 @@ static func dyson_plate(size: float, seed: int, live := false) -> Node3D:
 		_beam_mat.metallic = 0.8
 		_beam_mat.roughness = 0.6
 	var depth := size * 0.12
+	var beams: Array[Transform3D] = []
 	for k in 7:
 		var z := lerpf(-w * 0.45, w * 0.45, k / 6.0)
 		var len := h * rng.randf_range(0.55, 1.0)
-		var b := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(size * 0.018, len, size * 0.018)
-		b.mesh = bm
-		b.material_override = _beam_mat
-		b.position = Vector3(depth, rng.randf_range(-0.1, 0.1) * h, z)
-		root.add_child(b)
+		beams.append(Transform3D(Basis.from_scale(Vector3(size * 0.018, len, size * 0.018)), Vector3(depth, rng.randf_range(-0.1, 0.1) * h, z)))
 	for k in 4:
 		var y := lerpf(-h * 0.4, h * 0.4, k / 3.0)
-		var b := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(size * 0.015, size * 0.015, w * rng.randf_range(0.6, 0.95))
-		b.mesh = bm
-		b.material_override = _beam_mat
-		b.position = Vector3(depth * 0.6, y, rng.randf_range(-0.1, 0.1) * w)
-		root.add_child(b)
+		beams.append(Transform3D(Basis.from_scale(Vector3(size * 0.015, size * 0.015, w * rng.randf_range(0.6, 0.95))), Vector3(depth * 0.6, y, rng.randf_range(-0.1, 0.1) * w)))
 	# Struts tying the lattice to the sheet.
 	for k in 6:
-		var b := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(depth * 1.1, size * 0.01, size * 0.01)
-		b.mesh = bm
-		b.material_override = _beam_mat
-		b.position = Vector3(depth * 0.5, rng.randf_range(-0.35, 0.35) * h, rng.randf_range(-0.4, 0.4) * w)
-		root.add_child(b)
+		beams.append(Transform3D(Basis.from_scale(Vector3(depth * 1.1, size * 0.01, size * 0.01)), Vector3(depth * 0.5, rng.randf_range(-0.35, 0.35) * h, rng.randf_range(-0.4, 0.4) * w)))
+	var truss := MultiMesh.new()   # one piece: 17 a plate, and a swarm has 17 plates
+	truss.transform_format = MultiMesh.TRANSFORM_3D
+	truss.mesh = BoxMesh.new()
+	truss.instance_count = beams.size()
+	for k in beams.size():
+		truss.set_instance_transform(k, beams[k])
+	var tn := MultiMeshInstance3D.new()
+	tn.multimesh = truss
+	tn.material_override = _beam_mat
+	root.add_child(tn)
 	return root
 
 

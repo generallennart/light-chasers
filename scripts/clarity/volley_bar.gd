@@ -491,8 +491,8 @@ func _draw() -> void:
 		note = ship.offline_note(seat)
 		if (head.begins_with("OFF BY ") or head.begins_with("HACKED")) and (note.begins_with("OFF ") or note.begins_with("HACKED")) and not note.contains(" need"):
 			note = ""   # the head has said it
-	elif note == "" and seat != "helm" and not ship.helm_manned:
-		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
+	elif note == "" and seat != "helm" and not ship.helm_manned and HelmLines.count(ship) != "":
+		note = HelmLines.count(ship)   # only what really goes off, and only while it counts
 	elif note == "":
 		note = OutDrones.line(arena, ship)
 		if note == "" and ship.hand_foe != 0:
@@ -509,17 +509,20 @@ func _draw() -> void:
 		tool_now = tool
 		if tool_now != "":
 			_tool_row(tool_now, 91.0 + note_dy)
-	if note.begins_with("OFF:") and note.contains(" need"):
+	if note.begins_with("OFF:") and (note.contains(" need") or note.contains(", the ")):
 		# Clean two lines: what is off, then the cure and the key.
 		if note != _off_told:
 			_off_told = note
 			_off_at = Defs.game_time()
 		var cut := note.find(" need")
+		if cut < 0:
+			cut = note.find(", the ")   # a lost bridge, not a lack of crew
 		var what := note.substr(0, cut)
 		if _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > (W if W < W_MAX else W + 200.0):
 			what = "OFF: %d systems" % (what.count(",") + 1)
-		var cure := note.substr(cut + 1)
-		var line := "%s %s" % [what, cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
+		var by_loss := note[cut] == ","
+		var cure := note.substr(cut + (2 if by_loss else 1))
+		var line := "%s%s%s" % [what, ", " if by_loss else " ", cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
 		if Defs.game_time() - _off_at > OFF_WHOLE and not Clarity.informed:
 			_tool_row(off_short(note, ship.offline_parts("control").size()), 91.0 + note_dy, ink)
 			note = ""
