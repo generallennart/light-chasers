@@ -43,13 +43,15 @@ static func away(arena: Node, s: Node, seat: String) -> bool:
 	return false
 
 
-## Are bots of ship s aboard `on`, or in a pod on the way?
-static func aboard_of(arena: Node, s: Node, on: Node) -> bool:
+## Are bots of this team aboard `on`, or in a pod on the way? Not for longer
+## than their friends' patience.
+const HOLD_FIRE := 45.0   # s
+static func aboard_of(arena: Node, team: int, on: Node) -> bool:
 	if on == null or arena.bot_minds.is_empty():
 		return false
 	for p in arena.bot_minds:
 		var c: Dictionary = arena.crew.get(p, {})
-		if c.has("bot") and c.bot[0] == s.ship_id and (int(c.get("walk", 0)) == on.ship_id or c.has("pod") and int(arena.bot_minds[p].get("on", 0)) == on.ship_id):
+		if c.has("bot") and c.team == team and float(arena.bot_minds[p].aboard) < HOLD_FIRE and (int(c.get("walk", 0)) == on.ship_id or c.has("pod") and int(arena.bot_minds[p].get("on", 0)) == on.ship_id):
 			return true
 	return false
 
@@ -391,6 +393,7 @@ static func _out(arena: Node, id: int, c: Dictionary, s: Node, d: Dictionary, m:
 
 static var FIRST := 900.0       # s of a match without any (vision 24 Dec: the first quarter hour)
 static var FOUGHT := 20.0       # s against this enemy: never the opening
+const FOUGHT_THIN := 8.0        # ... against one with few stations: it would not last 20 s
 const PAUSE := 15.0             # s without an enemy after which a fight is over
 const CLEAR := 3.0              # s without a working shield in the pod's way
 const NEAR := 200.0             # m
@@ -478,6 +481,65 @@ static func pick(arena: Node, s: Node) -> Node:
 	return best
 
 
+## A shuttle is no ship to board: it is shot apart before a pod is across.
+static func big(design: Dictionary) -> bool:
+	return not design.get("class", "") in ["Shuttle", DesignLib.CLASS_BELOW]
+
+
+## Host, a bot team's boarding ship and where it goes (MatchRules._bot_decide):
+## in a match nobody comes to it, so once the team may try again it goes for a
+## miner or a lone warship, first in this system, else where the nearest enemy
+## mines. {} = no trip now.
+const TRIP := 300.0         # s of looking there before it gives up; the next one waits half as long as after a landing
+const WAY := 480.0          # s the way there takes: it sets out so much earlier
+const SEARCH_OUT := 1200.0  # m from the enemy's base: its miners are there, its guns are not
+static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
+	if not _pair(s) or s.has_meta("hand_lost") or rules.clock < FIRST - WAY or arena._team_has_humans(s.team) or s.rest_fraction() < 0.7 \
+			or arena._time - float(arena.get_meta("board_try", {}).get(s.team, -INF)) < EVERY - WAY or rules._raids.get(s.team, {}).get("go", false):
+		s.remove_meta("board_trip")
+		s.remove_meta("board_there")
+		return {}
+	var since: float = s.get_meta("board_trip", arena._time)
+	s.set_meta("board_trip", since)
+	if arena._time - since > TRIP + WAY * 2.0 or arena._time - float(s.get_meta("board_there", arena._time)) > TRIP:
+		s.remove_meta("board_trip")
+		var tries: Dictionary = arena.get_meta("board_try", {})
+		tries[s.team] = arena._time - EVERY * 0.5
+		arena.set_meta("board_try", tries)
+		return {}
+	var gal: Node = rules.galaxy
+	var here: int = gal.ship_system(s)
+	var prey: Node = null
+	for id in gal.contacts.get(s.team, []):
+		var e = arena.ships.get(id)
+		if e == null or not e.alive or e.team >= 4 or not big(e.design) or rules.is_base(e) or gal.ship_system(e) != here or _spared(arena, e) or _shot_down(e):
+			continue
+		var b = rules.home_base(e.team)
+		if b != null and arena.same_system(b, e) and b.global_position.distance_to(e.global_position) < b.radius + rules.HOME_GUNS or rules._outmatched(s, e):
+			continue
+		if prey == null or stations(arena, e) < stations(arena, prey) or stations(arena, e) == stations(arena, prey) and s.global_position.distance_to(e.global_position) < s.global_position.distance_to(prey.global_position):
+			prey = e
+	if prey != null:
+		if s.global_position.distance_to(prey.global_position) < Defs.FIGHT_RANGE and s.target_id != prey.ship_id:
+			s.target_id = prey.ship_id
+			s.target_module = -1
+		return {"goal": "hunt", "dest": prey.global_position, "sys": here}
+	var best: Node = null
+	var hops := 99
+	for t in rules.teams:
+		var b = rules.home_base(t) if t != s.team and not rules.out.has(t) else null
+		if b != null and gal.route(here, gal.ship_system(b)).size() < hops:
+			hops = gal.route(here, gal.ship_system(b)).size()
+			best = b
+	if best == null:
+		return {}
+	if hops == 0 and not s.has_meta("board_there"):
+		s.set_meta("board_there", arena._time)
+	# Round the base, a new side every 40 s.
+	var a: float = floorf((arena._time - since) / 40.0) * 2.4 + s.ship_id
+	return {"goal": "hunt", "dest": gal.inside(gal.ship_system(best), best.global_position + Vector3(cos(a), 0.0, sin(a)) * (best.radius + SEARCH_OUT)), "sys": gal.ship_system(best)}
+
+
 ## Its stations with somebody at work: what fires and steers is seen from
 ## outside. Never how many people are aboard, or where.
 static func stations(arena: Node, o: Node) -> int:
@@ -501,7 +563,7 @@ static func _full(arena: Node, s: Node) -> Array:
 
 
 static func _target(arena: Node, s: Node, on: Node) -> bool:
-	return on.alive and on.team != s.team and not on.design.get("base", false) and not FieldPost.is_post(on) and arena.same_system(s, on) \
+	return on.alive and on.team != s.team and (ANY or big(on.design)) and not on.design.get("base", false) and not FieldPost.is_post(on) and arena.same_system(s, on) \
 		and not Cloak.hides(on, s.team) and on.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE and not on.cruise
 
 
@@ -545,8 +607,8 @@ static func ready(arena: Node, s: Node, on: Node, fight: Array) -> bool:
 ## What still speaks against sending somebody, "" = nothing.
 static func why_not(arena: Node, s: Node, on: Node, fight: Array) -> String:
 	var clock: float = arena.match_rules.clock if arena.match_rules else arena._time
-	if not ANY and (clock < FIRST or fight[1] < FOUGHT or not s.design_name in SHIPS):
-		return "too early" if clock < FIRST else "the fight is young" if fight[1] < FOUGHT else "no boarding ship"
+	if not ANY and (clock < FIRST or fight[1] < (FOUGHT_THIN if stations(arena, on) <= ALONE else FOUGHT) or not s.design_name in SHIPS):
+		return "too early" if clock < FIRST else "the fight is young" if s.design_name in SHIPS else "no boarding ship"
 	if arena._time - float(arena.get_meta("board_try", {}).get(s.team, -INF)) < EVERY and not ANY:
 		return "the team tried not long ago"
 	if _full(arena, s).size() < (2 if _pair(s) else 1):

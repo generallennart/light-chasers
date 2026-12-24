@@ -1713,6 +1713,9 @@ func _bot_decide(s: Node) -> Dictionary:
 	for ot in cores:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos, "sys": int(cores[ot].get("sys", galaxy.ship_system(s)))}
+	var party := BotBoard.trip(arena, s, self)
+	if not party.is_empty():
+		return party
 	# Enemy ships our team senses close by in this system: go for them.
 	var here_sys: int = galaxy.ship_system(s)
 	var prey = null

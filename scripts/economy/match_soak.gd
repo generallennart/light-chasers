@@ -256,6 +256,7 @@ func _physics_process(_delta: float) -> void:
 		_track_raids(rules, t)
 		_track_thefts(rules, t)
 		_stage_theft(rules, t)
+		_stage_trip(rules, t)
 		_track_still(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
@@ -485,6 +486,31 @@ func _stage_theft(rules: Node, t: float) -> void:
 			n += 1
 		b.hp[rules.vault_index(b)] = 0.0
 		print("[soak] a theft is staged with ", parts[1])
+
+
+## --board-trip: each team has a Prospector at home and a Wasp 5 km from
+## the enemy's base from the start, and the boarding ships go out from the start (CombatArena): prints their way.
+var _trip_t := -1.0
+
+func _stage_trip(rules: Node, t: float) -> void:
+	if t < maxf(_trip_t, 5.0) or not "--board-trip" in OS.get_cmdline_user_args():
+		return
+	if _trip_t < 0.0:
+		for team in rules.teams:
+			var b = rules.home_base(team)
+			for ot in rules.teams:
+				arena.spawn_ship_at(ot, "Prospector" if ot == team else "Wasp", rules.with_jump_drive(DesignLib.get_design("Prospector" if ot == team else "Wasp")), b.global_position + Vector3(0, 0, b.radius + (250.0 if ot == team else 5000.0)), 0.0, arena.galaxy.ship_system(b))
+	_trip_t = t + 15.0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.has_meta("board_trip"):
+			var st: Dictionary = rules._bot_state.get(id, {})
+			var on = arena.ships.get(s.target_id)
+			print("[trip] t%d %s of team %d for %d s, system %d goal %s in system %s, %s, hull %.2f" % [int(t), s.design_name, s.team, int(arena._time - float(s.get_meta("board_trip"))), arena.galaxy.ship_system(s), st.get("goal", "-"), st.get("sys", "-"),
+				"on %s at %d m, stations %d" % [on.design_name, int(s.global_position.distance_to(on.global_position)), BotBoard.stations(arena, on)] if on != null else "no target", s.health_fraction()])
+			if "--soak-debug" in OS.get_cmdline_user_args():
+				var b = rules.home_base(1 - s.team)
+				print("   speed %d, on speed %d, cruise %s, move %s, base %d m, helm %s, dest %s" % [int(s.velocity.length()), int(on.velocity.length()) if on else -1, s.cruise_state, s.inputs.get("helm", {}).get("move"), int(b.global_position.distance_to(s.global_position)), s.inputs.get("helm", {}), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO)))])
 
 
 func _theft_over(team: int, t: float, what: String) -> void:

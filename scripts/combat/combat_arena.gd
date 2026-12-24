@@ -203,6 +203,8 @@ func _ready() -> void:
 		if a == "--board-soon":   # dev duels: no quarter hour of peace, no wait between two tries
 			BotBoard.FIRST = 0.0
 			BotBoard.EVERY = 0.0
+		if a == "--board-trip":   # with --match-soak: boarding ships from the start (MatchSoak)
+			BotBoard.FIRST = 10.0
 		if a.begins_with("--board-fly"):
 			var bf: Node = load("res://scripts/dev/board_fly.gd").new()
 			bf.arena = self
@@ -8566,7 +8568,18 @@ func _crew_test_party(fails: Array) -> void:
 		s.hp[room] = 0.0
 		if BotBoard._prize(s, m) >= 0 or not m.has("done"):
 			fails.append("boarder: its room is broken and it does not go home")
+	if BotBoard.big(DesignLib.get_design("Dart")) or not BotBoard.big(made[2].design) or not BotBoard.big(DesignLib.get_design("Prospector")):
+		fails.append("boarder: a shuttle is boarded, or a corvette is not")
 	var id := BotBoard.make(self, home, BotBoard.HAND)
+	# Aboard an enemy: its whole team holds fire at that ship, not for ever.
+	var held := []
+	crew[id].walk = made[2].ship_id
+	for secs: float in [0.0, BotBoard.HOLD_FIRE + 1.0]:
+		bot_minds[id].aboard = secs
+		held.append([BotBoard.aboard_of(self, home.team, made[2]), BotBoard.aboard_of(self, home.team, made[1]), BotBoard.aboard_of(self, made[1].team, made[2])])
+	if held != [[true, false, false], [false, false, false]]:
+		fails.append("boarder: its team's guns hold fire wrongly: %s" % [held])
+	crew[id].walk = 0
 	var down: int = home.drones_down.size()
 	_kill(id)
 	if not home.has_meta("hand_lost") or home.drones_down.size() != down:

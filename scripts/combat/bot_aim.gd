@@ -220,9 +220,10 @@ static func boarding(ship: Node, target: Node, arena: Node) -> bool:
 
 
 ## Keep the shot for later? The stun EMP of a ship that boards, and everything
-## while its own bots are aboard that enemy: they would die with it.
+## that hurts while bots of its team are aboard that enemy: they would die with
+## it (soak 24 Dec: two did, 7 s after they landed).
 static func holds(ship: Node, weapon: String, target: Node, arena: Node) -> bool:
-	if BotBoard.aboard_of(arena, ship, target):
+	if BotBoard.aboard_of(arena, ship.team, target) and not effect(weapon) in ["hook", "tractor"]:
 		return true
 	return Defs.WEAPONS.get(weapon, {}).get("stun", false) and can_board(ship) and not boarding(ship, target, arena)
 
