@@ -57,17 +57,6 @@ static func brain_word(ship: Node) -> String:
 	return "COCKPIT"
 
 
-## What this ship's power room is called on its own bar: a small ship has a
-## POWER CORE, never a REACTOR (QA, 24 Dec: "take a BATTERY from the REACTOR").
-## The word itself is crew's (ShipInterior.source_word).
-static func reactor_word(ship: Node) -> String:
-	if ship != null:
-		for t in ship.types:
-			if Defs.family(t) == "reactor":
-				return ShipInterior.source_word(t)
-	return "REACTOR"
-
-
 ## 0..1: how deep the viewed ship is in a solar prominence (1 = inside the
 ## tube, burning; eases to 0 within PROM_NEAR m outside). Set by body_warn
 ## from the same tube test as the burn; art's screen-edge heat shimmer
@@ -101,12 +90,12 @@ static func lost_where() -> String:
 			return "TANGLED SPACE"
 		"STELLAR WIND":
 			return "THE DUST"
-		"SOOT CLOUD":
+		"SOOT":
 			return "THE SOOT"
 	return "THE NEBULA"
 
 
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT CLOUD" or ""
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null
@@ -170,6 +159,8 @@ static func fog_sees(eye: Vector3, s: Node) -> bool:
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
 		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		if "design" in s:
+			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
 	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of

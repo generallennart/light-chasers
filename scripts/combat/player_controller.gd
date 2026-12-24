@@ -656,7 +656,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]):
+			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -673,7 +673,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s):
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -2296,7 +2296,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR", "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE " + Hulk.source(ship), "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
@@ -2711,7 +2711,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if left != "":
 				lines.append(left)
 			# A key only in a cap, and only where it works (vision, 24 Dec).
-			lines.append("CLICK: shoot crew" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot crew, or step to a machine to sabotage it")
+			# Only machines left aboard: no crew to shoot (vision, 24 Dec).
+			var shoot := "CLICK: shoot" if left != "" else "CLICK: shoot crew"
+			lines.append(shoot if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else shoot + ", or step to a machine to sabotage it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")
@@ -3976,7 +3978,7 @@ func _pilot_toggle_lock() -> void:
 	# (one the crew chose) counts only when no enemy is in front, and never
 	# one a bot chose at the helm or one you let go of (_forget_target).
 	var pick := _pilot_pick(ship, true)
-	if pick == 0 and ship.lock_ok(arena) and not _forget_target:
+	if pick == 0 and ship.lock_ok(arena) and not _forget_target and not _own_wreck_waits(ship, arena.ships.get(ship.target_id)):
 		pick = ship.target_id
 	if pick == 0:
 		pick = _pilot_pick(ship)
@@ -4017,6 +4019,16 @@ func _pilot_next_target() -> void:
 const WRECK_PICK := 40.0
 
 
+## Your team's own wreck is no target while a living foe is in sight of a fight
+## (QA 24 Dec: back from the dead, the wreck lay under the nose and took the lock
+## from the enemy who was shooting).
+func _own_wreck_waits(ship: Node, t: Node) -> bool:
+	if t == null or t.alive or t.team != ship.team:
+		return false
+	return arena.ships.values().any(func(o): return o.alive and o.visible and ShipSystems.fight_foe(ship, o) and arena.same_system(o, ship) \
+		and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_SIGHT)
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -4024,7 +4036,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship):
+		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship) or _own_wreck_waits(ship, s):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:

@@ -2,29 +2,27 @@ name: Hive
 const: HIVE
 category: Offensive
 size: M
-note: Drone carrier for two: two fighting bays and a guard bay, a laser for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
-// The bays look out: nothing may ever stand beside them.
+note: Drone carrier for two: two fighting bays and a guard bay at the stern, lasers for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+// The bays look out over the stern: nothing may ever stand behind them.
 deck 1:
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . l1. . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
-. . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . l1. . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
 deck 0:
-. . . ^f. . . 
-. Tblp# lpTb. 
-. Tbh h h Tb. 
-7 7 h h # 7 7 
-7 7 R R # 7 7 
-TrB R R h h Tl
-TrB h h H h Tl
-6 6 h m h QbQb
-6 6 h i h QbQb
-T ~ h J h # T 
-T . . . . . T 
+. . TbLp^fLpTb. . 
+. . TbLp# LpTb. . 
+. # h h # h h # . 
+~ h h h # h h h # 
+TrR R h # m h B Tl
+TrR R h H h i B Tl
+# QbQbh h h QaQa# 
+# QbQbh h h QaQa# 
+T 7 7 6 6 h 7 7 T 
+T 7 7 6 6 J 7 7 T 

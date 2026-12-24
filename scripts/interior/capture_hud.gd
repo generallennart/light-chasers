@@ -80,8 +80,8 @@ func _draw() -> void:
 	if _hot != null:
 		# Aboard a wreck: the clock, and the two ways out of it.
 		var end: bool = _hot.wreck <= Hulk.WARN
-		_plate(Vector2(cx, top), Clarity.reactor_word(_hot) + (" BLOWS: GET OUT" if end else " RUNNING HOT"),
-			Keybinds.fmt("or hold {use} at the %s for %d s to shut it down" % [Clarity.reactor_word(_hot).to_lower(), roundi(Hulk.SHUT)]) if end else Keybinds.fmt("Hold {use} at the %s for %d s, or it blows with everyone aboard" % [Clarity.reactor_word(_hot).to_lower(), roundi(Hulk.SHUT)]),
+		_plate(Vector2(cx, top), Hulk.source(_hot) + (" BLOWS: GET OUT" if end else " RUNNING HOT"),
+			Keybinds.fmt("or hold {use} at the %s for %d s to shut it down" % [Hulk.source(_hot).to_lower(), roundi(Hulk.SHUT)]) if end else Keybinds.fmt("Hold {use} at the %s for %d s, or it blows with everyone aboard" % [Hulk.source(_hot).to_lower(), roundi(Hulk.SHUT)]),
 			_hot.wreck / Hulk.MELT, _hot.wreck, Color("d55e00"), end, 6)
 		row += 1
 	for p in _seen:

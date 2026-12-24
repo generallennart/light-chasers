@@ -125,6 +125,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 120 godot --headless --path . -s tools/arm_check.gd
 
+      - name: The starless void (cruise is seen by all, slow ships by nobody past 300 m, a shot shows you for 5 s)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rogue,common --void-guard
+
       - name: Landing sites (equal for every home, clear sky, not in the heat; off without the setting)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: SITE_SEEDS=12 timeout 300 godot --headless --path . -s tools/site_check.gd
@@ -343,6 +347,10 @@ jobs:
         run: |
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
+
+      - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 600 godot --headless --path . -s tools/calm_check.gd
 
       - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
         if: ${{ !cancelled() && matrix.part == 'travel' }}

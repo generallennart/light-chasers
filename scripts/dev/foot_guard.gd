@@ -397,6 +397,8 @@ func _hunted() -> String:
 		bad = "the cap in the notice stands at %s of %s" % [ctl.notice_caps, ctl._notice.size]
 	elif bad == "" and clicks.size() != 1:
 		bad = "aboard an enemy ship the rows read %s" % [ctl.walk_info.get("acts", [])]
+	elif bad == "" and (DronesLeft.row(arena, _foe, ctl._walk_pos) == "" or str(clicks[0][1]).contains("crew")):
+		bad = "only a drone aboard, and the key row says '%s'" % clicks[0][1]
 	_foe.house_drones = {}
 	_foe.types[b] = was
 	arena.set_physics_process(true)

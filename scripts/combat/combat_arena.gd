@@ -315,6 +315,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
+		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
+		vg.rules = match_rules
+		add_child(vg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules
@@ -1556,7 +1560,7 @@ func capture_block(s: Node, team: int) -> String:
 	if Hulk.is_wreck(s):
 		# Route A: anyone may, its old owners too, once it can fly.
 		if s.wreck > 0.0:
-			return "%s RUNNING HOT: shut it down first" % Clarity.reactor_word(s)
+			return Hulk.source(s) + " RUNNING HOT: shut it down first"
 		if others_aboard(s, team) > 0:
 			return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
 		return Hulk.take_line(s, team) if not Hulk.needs(s).is_empty() else ""
@@ -8585,6 +8589,13 @@ func _crew_test_wrecks(fails: Array) -> void:
 	# What outsiders are told: the clock first, what can be done with it after.
 	if StationMark.line(self, a, false) != "WAY IN AT THE LIGHT" or not "60 s" in Hulk.clock_text(a):
 		fails.append("wreck: its reactor's clock is not told (%s)" % StationMark.line(self, a, false))
+	# A shuttle's wreck names its power core, and the plate holds the longer name.
+	var tiny: Node = kill.call("Gleaner", Defs.BRAINS, 1200.0)
+	var hot_sub := Keybinds.fmt("Hold {use} at the power core for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT))
+	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "power core blows in 60 s" in Hulk.clock_text(tiny) \
+			or ThemeDB.fallback_font.get_string_size(hot_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > preload("res://scripts/interior/capture_hud.gd").PLATE_W - 32.0:
+		fails.append("wreck: a shuttle's calls it %s: '%s'" % [Hulk.source(tiny), Hulk.clock_text(tiny)])
+	Hulk.scrap(self, tiny)
 	tick.call(a, Hulk.MELT - 1.0)
 	if a.wreck <= 0.0 or a.count_alive("reactor") == 0:
 		fails.append("wreck: blew before its time")

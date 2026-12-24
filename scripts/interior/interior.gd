@@ -706,7 +706,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	if s.wreck >= 0.0:
 		# A wreck gives and takes nothing; its reactor can be shut down.
 		var r := Hulk.reactor_here(s, local) if s.wreck > 0.0 else -1
-		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE " + Clarity.reactor_word(s)}
+		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE " + source_word(s.types[r])}
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1

@@ -679,7 +679,7 @@ static func wreck_job(s: Node, here: Vector3) -> Array:
 		for k in s.types.size():
 			if Defs.family(s.types[k]) == "reactor" and s.hp[k] > 0.0:
 				i = k
-		word = Clarity.reactor_word(s) + ": hold {use}"
+		word = Hulk.source(s) + ": hold {use}"
 	elif n[1] >= 0:
 		i = n[1]
 		word = ("THRUSTER" if n[0] == "thruster" else Clarity.brain_word(s)) + ": hold {fix}"
