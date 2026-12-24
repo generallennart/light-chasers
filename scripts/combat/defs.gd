@@ -252,11 +252,11 @@ const MODULES := {
 	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
 	# fires a harpoon on a line; it bites the tile it hits and holds.
 	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
-	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
-	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
+	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
+	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
-	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2, "hidden": true},
+	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
 	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2)},
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
@@ -497,6 +497,7 @@ const RAM_SPIKE_DEALS := 3.0
 const RAM_SPIKE_TAKES := 0.2
 # Vision 24 Dec: a run-in can be dodged, and a blow wrecks a front, not a ship.
 const RAM_ROOMS := 2             # a spike's blow reaches this many rooms deep, no further (the card says "two")
+const RAM_AGAIN := 2.0           # s before the same two ships can take another blow from a spike
 const RAM_RUN_TURN := 0.14       # share of its turning a ship with a spike keeps while it boosts
 const RAM_RUN_SIDE := 0.1       # and of its sideways push
 const RAM_RUN_AFTER := 1.5       # s this lasts after the boost ends (letting go at the last moment does not help)

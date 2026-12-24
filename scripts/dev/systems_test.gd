@@ -697,6 +697,13 @@ func _run() -> void:
 	hp1 = 0.0
 	for v in b.hp:
 		hp1 += v
+	for k in 20:   # still pressed against it: one run, one blow
+		a.velocity = (b.global_position - a.global_position).normalized() * 25.0
+		await _frames(1)
+	var hp2 := 0.0
+	for v in b.hp:
+		hp2 += v
+	_check(hp2 >= hp1 - 1.0, "one ram run, one blow (%.0f, then %.0f)" % [hp0 - hp1, hp1 - hp2])
 	_check(hp0 - hp1 > 2.0 * (a0 - a1) and hp0 > hp1, "ram spike deals more than it takes (%.0f vs %.0f)" % [hp0 - hp1, a0 - a1])
 	_check(str(b.get_meta("last_harm", "")).begins_with("rammed by ") and str(a.get_meta("last_harm", "")).begins_with("rammed ") and not str(a.get_meta("last_harm", "")).begins_with("rammed by"),
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
