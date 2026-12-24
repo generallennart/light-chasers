@@ -48,11 +48,18 @@ func _run() -> void:
 		if arena.ships[id] != _me:
 			_foe = arena.ships[id]
 	var bad := ""
+	# --foot-size=1280: one size only, to run the two side by side.
+	var only := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--foot-size="):
+			only = int(a.trim_prefix("--foot-size="))
 	for size: Vector2i in SIZES:
+		if only != 0 and size.x != only:
+			continue
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_arrows, _ahead, _health_line, _hunted]:
+		for part: Callable in [_plate_at_once, _arrows, _ahead, _below, _health_line, _hunted]:
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -164,6 +171,76 @@ func _ahead() -> String:
 	return bad if bad != "" or tried > 0 else "no two spots to test with"
 
 
+## A notice has its dark plate, cut to its words, from its first frame (it
+## stood bare over lit walls, vision 24 Dec).
+func _plate_at_once() -> String:
+	for words: String in ["WATCH DRONE has seen you", "A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits"]:
+		ctl._notice.text = ""
+		await _wait(0.2)
+		ctl._show_notice(words)
+		var box := ctl._notice.get_theme_stylebox("normal") as StyleBoxFlat
+		var w: float = ctl._notice.get_theme_font("font").get_string_size(ctl._notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, ctl._notice.get_theme_font_size("font_size")).x
+		if box == null or box.bg_color.a < 0.7:
+			return "'%s' has no dark plate at once" % words
+		if absf(ctl._notice.size.x - w) > 40.0:
+			return "the plate of '%s' is %.0f px wide for %.0f px of words" % [words, ctl._notice.size.x, w]
+	return ""
+
+
+## The nearest bot is on the deck below or above: at the ladder and round it
+## the arrow and its word keep off your own figure too (vision, 24 Dec).
+func _below() -> String:
+	Net.settings["bots"] = 1
+	var bad := await _ladders()
+	Net.settings["bots"] = 0
+	_foe.drones_down = PackedStringArray()
+	return bad
+
+
+func _ladders() -> String:
+	_foe.drones_down = PackedStringArray()
+	var decks := {}
+	for q: String in arena.drone_seats(_foe):
+		decks[ShipInterior.tile_of(BotFix.spot(_foe, q)).y] = true
+	var tried := {}
+	for deck: int in range(ShipInterior.deck_range(_foe).x, ShipInterior.deck_range(_foe).y + 1):
+		var goal := deck + 1 if decks.has(deck + 1) else deck - 1
+		if not decks.has(goal):
+			continue
+		_foe.drones_down = PackedStringArray(arena.drone_seats(_foe).filter(func(q): return ShipInterior.tile_of(BotFix.spot(_foe, q)).y != goal))
+		var up: bool = goal > deck
+		var foot: Array = ShipInterior.tiles(_foe).keys().filter(func(t): return t.y == deck and ShipInterior.has_ladder(_foe, t, 1 if up else -1))
+		if foot.is_empty():
+			continue
+		var from := ShipInterior.tile_center(foot[0])
+		for off: float in [0.0, 1.2, 2.4]:
+			for k in (1 if off == 0.0 else 8):
+				var at := from + Vector3(off, 0, 0).rotated(Vector3.UP, k * PI / 4.0)
+				if not ShipInterior.can_stand(_foe, at) or not ShipInterior.line_of_sight(_foe, from, at):
+					continue
+				ctl._walk_yaw = 0.0
+				arena._put_on_foot(1, _foe.ship_id, at)
+				await _wait(0.5 if tried.is_empty() else 0.25)
+				if over.drone_said == "":
+					continue   # one is in sight through the ladder's hole
+				tried[up] = int(tried.get(up, 0)) + 1
+				await _snap("below_%s_%d_%d" % ["up" if up else "down", int(off * 10), k])
+				if not over.drone_said.ends_with("up" if up else "down"):
+					return "a bot %s: the arrow says '%s'" % ["above" if up else "below", over.drone_said]
+				# It stands at the ladder, not somewhere beyond it.
+				var rung := RoomSeal.ladder_at(_foe, foot[0], foot[0] + Vector3i(0, 1 if up else -1, 0))
+				var rp: Vector2 = ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (rung + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0)))
+				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rp.distance_to(rp.clamp(q[1].position, q[1].end)) > 80.0):
+					return "%.1f m from the ladder %s the arrow %s is not at it (%s)" % [off, "up" if up else "down", Clarity._pointers[0][1], rp]
+				if over.arrows_drawn != 1:
+					return "a bot %s, %.1f m from the ladder: %d arrows" % ["above" if up else "below", off, over.arrows_drawn]
+				var you: Rect2 = over._own_figure(_foe, ctl._range.main_cam())
+				for q: Array in Clarity._pointers:
+					if (q[1] as Rect2).intersects(you.grow(-6.0)):
+						return "%.1f m from the ladder %s the arrow %s lies on your figure %s" % [off, "up" if up else "down", q[1], you]
+	return "" if tried.size() == 2 else "no ladder both ways to test with: %s" % tried
+
+
 func _health_line() -> String:
 	var gun: int = -1
 	var at := Vector3.ZERO
@@ -207,6 +284,10 @@ func _health_line() -> String:
 	arena.crew[1].hp = Defs.CREW_HP
 	await _wait(0.3)
 	return "" if seen.size() == 4 else "HEALTH beside a job's bar: %s" % [seen]
+
+
+static func _reaches(box: Rect2, p: Vector2, r: float) -> bool:
+	return p.distance_to(p.clamp(box.position, box.end)) < r
 
 
 func _hunted() -> String:
@@ -257,11 +338,15 @@ func _hunted() -> String:
 				bad = "no place for the name of a drone in view (%d)" % k
 			elif over.plate_drawn.has_area():
 				told += 1
+				var cam: Camera3D = ctl._range.main_cam()
+				var wp := cam.unproject_position((_foe.interior.get_meta("bay_figs")[b] as Node3D).global_position + Vector3(0, 0.3, 0))
 				var you: Rect2 = over._own_figure(_foe, get_viewport().get_camera_3d() if ctl._range == null else ctl._range.main_cam())
 				if over.plate_said != ("WATCH DRONE: HUNTS YOU" if after else "WATCH DRONE"):
 					bad = "after you %s, and its name reads '%s'" % [after, over.plate_said]
 				elif you.has_point(over.frame_drawn.get_center()) and over.frame_drawn.has_area():
 					bad = "its frame %s lies on your own figure %s" % [over.frame_drawn, you]
+				elif after and over.turn_ring > over.RING_BODY + 0.5 and _reaches(you, wp, over.turn_ring):
+					bad = "its ring of %.0f px crosses your own figure %s" % [over.turn_ring, you]
 				elif over.plate_drawn.intersects(you):
 					bad = "its name %s lies on your own figure %s" % [over.plate_drawn, you]
 			if bad != "":
