@@ -2052,6 +2052,8 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 	# edge let go of its cruise, and stood there for good (blue variable, 24 Dec).
 	var high: float = (s.global_position - ph.system(ph.ship_system(s)).offset).y
 	var climb := signf(high) if absf(high) > ph.PLANE_H * GalaxyGen.radius_of(ph.system(ph.ship_system(s))) * CLIMB_MOST else 0.0
+	var nose: Vector3 = -s.global_basis.z
+	var rocky := label == "an asteroid"
 	for deg in [15.0, 30.0, 45.0, 60.0, 90.0]:
 		for k in 8:
 			var a := TAU * k / 8.0
@@ -2059,9 +2061,15 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + off * sin(deg_to_rad(deg))).normalized()
 			if cand.y * climb > 0.05:
 				continue
+			# Among boulders: the clear heading nearest to where the nose points. The
+			# first one found was always the same side, so boulder after boulder
+			# turned a Dart along the rock ring, 25 km off its way (24 Dec).
+			if best != Vector3.ZERO and cand.dot(nose) <= best.dot(nose):
+				continue
 			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
 				best = cand
-				break
+				if not rocky:
+					break
 		if best != Vector3.ZERO:
 			break
 	if best != Vector3.ZERO:

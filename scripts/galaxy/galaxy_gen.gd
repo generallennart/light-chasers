@@ -5667,22 +5667,26 @@ static func _pace_belts(s: Dictionary) -> void:
 	var pace := 1.0
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
-			var n := 0
-			var was := false
+			# Slantwise it is longer in the rock than straight through (4.0 clear ways
+			# at a protoplanetary star, flown 24 Dec); gas on the way costs too.
+			var n := 0.0
+			var gas := 0.0
+			var step := (gates[i] as Vector3).distance_to(gates[j]) / 400.0
 			for k in 401:
 				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
 				var rho := Vector2(p.x, p.z).length()
-				var rock := belts.any(func(f): return rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0)
-				n += int(rock and not was)
-				was = rock
+				for f in belts:
+					if rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0:
+						n += step / (float(f.radius) - float(f.inner))
+				gas += 0.78 * step / 1000.0 * int(s.features.any(func(f): return CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and CloudShape.inside(f, p - (f.pos as Vector3))))
 			var way := clear_way(s, gates[i], gates[j], free)
 			var far := 0.0
 			for k in range(1, way.size()):
 				far += (way[k - 1] as Vector3).distance_to(way[k])
 			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
-			pace = maxf(pace, 45.0 * n / (2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0))
+			pace = maxf(pace, 45.0 * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
 	for f in belts:
-		f["pace"] = minf(pace, 2.0)
+		f["pace"] = minf(pace, 3.0)
 
 
 static func _empty_way(s: Dictionary, stood := false) -> bool:
