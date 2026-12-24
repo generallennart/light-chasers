@@ -10,6 +10,7 @@ extends RefCounted
 ## Host decides (step); ship.saws is synced: [part, ship id or 0, its part, ...]
 ## for every arm that turns.
 
+const BOT := preload("res://scripts/combat/bot.gd")
 const REACH := 3           # cells from the part's front to the disc's middle (6 m)
 const TOUCH := 1.9         # cells round the disc's middle that count as touched: just inside the teeth (SawArt.R)
 const BITE := 1.0          # cells: this deep it eats in full and holds the other hull; farther out the teeth only scrape
@@ -20,6 +21,8 @@ const GRIP := 4.0          # m/s2 it holds two hulls together with
 const LEAP := 45.0         # m from which a bot boosts in when the gap does not close
 const BACKS := 3.0         # m/s: it backs off this fast
 const TORN := 6.0          # s after it last touched a hull in which a bot does not leap again: a boost tears free
+const HOOK_AT := 150.0      # m from which a bot fires its hook on the way in
+const HOOK_REST := 20.0     # s after a line came off in which a bot does not fire the next
 const SLOW := 4.0          # s after which the slowest bot pilot answers a saw
 const SHOOT_IT := 250.0    # m from which bots aim at an enemy's saw arm
 const TOLD := 20.0         # m: bots start their saw this close
@@ -71,14 +74,11 @@ static func reels(s: Node) -> bool:
 		and arms(s).any(func(i): return s.is_online(i))
 
 
-## Every peer: which way ship s gets free of that saw: true = it is ahead, so
-## back off (a boost ahead only drives the nose into the disc, QA round 44).
+## Every peer: which way ship s gets free of that saw: true = back off, away
+## from where his nose pushes (a boost ahead only drives the hull into the disc,
+## QA round 44; counted from every side, standing and flying).
 static func back_off(s: Node, by: Node) -> bool:
-	var at: Vector3 = by.global_position
-	for n in range(0, by.saws.size(), 3):
-		if by.saws[n + 1] == s.ship_id:
-			at = by.global_transform * disc(by, by.saws[n])
-	return (s.global_transform.affine_inverse() * at).z < 0.0
+	return by.global_basis.z.dot(s.global_basis.z) < 0.0
 
 
 ## Every peer: the enemy whose pilot is reeling ship s in to his saw, null = nobody.
@@ -177,6 +177,12 @@ static func bot_wants(s: Node, target: Node) -> bool:
 	return not target.design.get("base", false) and arms(s).any(func(i): return s.is_online(i)) and target.types.size() <= s.types.size() * 2.5
 
 
+## Its saw is shot off: what it came for is gone, so it lets go of the hook and
+## leaves, unless its guns are a match for theirs (vision 24 Dec).
+static func spent(s: Node) -> bool:
+	return "saw" in s.types and arms(s).is_empty()
+
+
 ## Brings the disc to the nearest part of the target and stays with it.
 static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 	var i: int = arms(s)[0]
@@ -193,7 +199,13 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 				goal = target.global_transform * target.cell_pos(k)
 	best = sqrt(best)
 	# The nose goes on the part, the ship closes at a speed it can still take off.
-	var nose: Vector3 = (s.global_basis.inverse() * (goal - s.global_position)).normalized()
+	var line: Vector3 = goal - s.global_position
+	if s.hook_on != "":
+		s.set_meta("line_on", Defs.game_time())
+	var hooks: bool = s.hook_on == "" and Defs.game_time() - float(s.get_meta("line_on", -INF)) > HOOK_REST and best < HOOK_AT and best > TOLD and range(s.types.size()).any(func(k): return s.types[k] == "hook" and s.seat_of[k] == "helm" and s.hp[k] > 0.0 and s.cooldown[k] <= 0.0)
+	if hooks:   # the harpoon goes where they will be
+		line += (target.velocity - s.velocity) * line.length() / Clarity.speed(Defs.WEAPONS.hook)
+	var nose: Vector3 = (s.global_basis.inverse() * line).normalized()
 	var want: Vector3 = target.velocity + (goal - at).normalized() * minf(best * 0.35, 25.0)
 	var push: Vector3 = (s.global_basis.inverse() * (want - s.velocity)) * 0.3
 	var turn := Vector3(clampf(nose.y * 2.5, -1, 1), clampf(-nose.x * 2.5, -1, 1), 0.0)
@@ -208,7 +220,7 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 	if leaps:
 		push = Vector3(0, 0, -1)
 	return {"move": push.limit_length(1.0), "turn": turn, "boost": leaps or (best > 120.0 and nose.z < -0.95 and not cloak[1]), "cloak": cloak[0],
-		"volley": s.get_meta("bot_volley_helm", 0), "saw": best < TOLD or reels(s)}
+		"volley": BOT._volley(s, "helm", hooks and nose.z < -0.995 and BOT._clear_shot(s, "helm", -s.global_basis.z)), "saw": best < TOLD or reels(s)}
 
 
 ## Somebody saws on this bot's ship: it boosts away from him, if it looks.

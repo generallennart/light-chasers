@@ -6,7 +6,8 @@ extends "res://scripts/dev/ram_bench.gd"
 ## Run: -- --offline --spectate --pirates=0 --saw-bench=Ranger,Vanguard
 
 static var sawyer := "Ranger@laser>saw"   # --saw-by=Sawfish
-const REACT := 1.0
+static var REACT := 1.0   # --saw-react=
+static var way := "plate"  # --saw-way=plate (what the words say), ahead (SHIFT), back (S and SHIFT), turn (nose away, SHIFT)
 const TRIES := 6
 const LONG := 12.0     # s of watching
 
@@ -19,23 +20,29 @@ func _ready() -> void:
 			ships = a.trim_prefix("--saw-bench=").split(",")
 		elif a.begins_with("--saw-by="):
 			sawyer = a.trim_prefix("--saw-by=")
+		elif a.begins_with("--saw-react="):
+			REACT = float(a.trim_prefix("--saw-react="))
+		elif a.begins_with("--saw-way="):
+			way = a.trim_prefix("--saw-way=")
 	for i in 3:
 		await get_tree().physics_frame
 	for s in ships:
 		var said := []
-		for flees in [true, false]:
+		for flees in ([true, false] if way == "plate" else [true]):
 			var free := 0
+			var dead := 0
 			var bitten := 0.0
 			var rooms := 0.0
 			var sides := []   # s sawn on from astern, then round by the bow (the fourth)
 			for k in TRIES:
 				var r: Array = await _cut(s, flees, k)
 				free += int(r[0])
+				dead += int(r[3])
 				bitten += float(r[1]) / TRIES
 				rooms += float(r[2]) / TRIES
 				sides.append(snappedf(r[1], 0.1))
-			said.append("%s: free in %d of %d, sawn on for %.1f s, %.1f rooms lost, each %s" % ["boosts away" if flees else "does nothing", free, TRIES, bitten, rooms, sides])
-		print("SAW BENCH %s | %s" % [s, " | ".join(said)])
+			said.append("%s: free in %d of %d, dead %d, sawn on for %.1f s, %.1f rooms lost, each %s" % ["boosts away" if flees else "does nothing", free, TRIES, dead, bitten, rooms, sides])
+		print("SAW BENCH %s, %s after %.0f s | %s" % [s, way, REACT, " | ".join(said)])
 	get_tree().quit()
 
 
@@ -84,16 +91,20 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 			first = t if first < 0.0 else first
 			bitten += dt
 			last = t
-		var give := {"pilot": 1, "move": Vector3.ZERO, "heading": -b.global_basis.z, "boost": false}
+		var give := {"pilot": 1, "move": Vector3(0, 0, -1) if "--saw-flies" in OS.get_cmdline_user_args() else Vector3.ZERO, "heading": -b.global_basis.z, "boost": false}
 		if flees and first >= 0.0 and t > first + REACT:
 			# Away from him: nose along the way out it already points to most.
 			var away: Vector3 = (b.global_position - a.global_position).normalized()
 			var nose: Vector3 = -b.global_basis.z
 			give.heading = nose if nose.dot(away) > -0.2 else (nose - away * nose.dot(away)).normalized()
 			give.move = Vector3(0, 0, -1)
-			if Saws.back_off(b, a):   # the plate's advice: S and Shift with the saw ahead
+			if way == "back" or way == "plate" and Saws.back_off(b, a):   # S and SHIFT with the saw ahead
 				give.heading = nose
 				give.move = Vector3(0, 0, 1)
+			elif way == "ahead":
+				give.heading = nose
+			elif way == "turn":
+				give.heading = away
 			give.boost = true
 		b.inputs = {"helm": give}
 		await get_tree().physics_frame
@@ -102,6 +113,6 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 		if first >= 0.0 and t > first + LONG:
 			break
 	if not is_instance_valid(b):
-		return [false, bitten, 0]
+		return [false, bitten, 0, true]
 	var lost := range(b.types.size()).filter(func(i): return b.hp[i] <= 0.0).size()
-	return [first >= 0.0 and b.alive and bitten < 5.0, bitten, lost]
+	return [first >= 0.0 and b.alive and bitten < 5.0, bitten, lost, not b.alive]
