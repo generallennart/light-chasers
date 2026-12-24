@@ -890,6 +890,35 @@ static func line_order(crew: Array, n: int) -> Array:
 	return keep
 
 
+## The crew's line (CrewLine) has its place over the ship's name in every match
+## with bases, words or not: the rows never jump when it changes.
+const LINE_ROW := 21.0
+var _line_y := -1.0
+var line_drawn: Array = []   # guard: [words, width, room for them]
+
+func line_shown() -> bool:
+	return _ship != null and controller.arena.economy != null and _ship.team == controller.my().get("team", -1) and not _ship.design.get("base", false) and _ship.wreck < 0.0
+
+
+func _draw_line() -> void:
+	line_drawn = []
+	if _line_y < 0.0:
+		return
+	var said: Dictionary = controller.crew_line()
+	var l := [said.text, said.warn]
+	if l[0] == "":
+		return
+	var r := Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
+	draw_rect(r, Color(1, 1, 1, 0.1))
+	draw_rect(Rect2(r.position, Vector2(3.0, r.size.y)), Clarity.AMBER if l[1] else Color.WHITE)
+	var f := ThemeDB.fallback_font
+	var fs := 13
+	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 14.0:
+		fs -= 1
+	_txt(r.position + Vector2(9.0, 13.0), l[0], fs, Clarity.AMBER if l[1] else Color.WHITE)
+	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - 14.0]
+
+
 ## Lays out every chip and row; rows of one-line chips allowed (0 = full
 ## chips, -1 = none, to measure the rest). Returns the height.
 func _place(line_rows: int) -> float:
@@ -957,6 +986,10 @@ func _place(line_rows: int) -> float:
 				x += CREW_W + GAP
 			y += BOT_H + GAP
 		y += 2.0
+	_line_y = -1.0
+	if line_shown():
+		_line_y = y
+		y += LINE_ROW
 	if not _sys.is_empty():
 		var x := PAD
 		y += HEAD_H
@@ -1074,7 +1107,9 @@ func _foot_line() -> String:
 						elif rounds == "":
 							rounds = str(p[2])
 		if batt or rounds == "":
-			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""])
+			# No order to fetch what is not there (vision, 24 Dec).
+			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""] if ready == null or float(ready) >= 1.0
+				else "No battery ready yet: the %s is making one" % SupplyBars.source_name(_ship))
 		else:
 			out.append("Carry %s from a storage room" % rounds if not _no_spares(rounds) else "NO SPARE %s: %s" % [rounds.to_upper(), _spares_hint()])
 	return "\n".join(out)
@@ -1253,6 +1288,7 @@ func _draw() -> void:
 			var tag := Rect2(rr.position.x + 26.0, rr.position.y + 1.0, tw + 8.0, 15.0)
 			draw_rect(tag, Color.WHITE)
 			draw_string(f, tag.position + Vector2(4, 12), FabGear.THROUGH, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.03, 0.04, 0.07))
+	_draw_line()
 	if _foot != "":
 		var hush: bool = controller.supply_bars != null and controller.supply_bars.has_method("hushed") and controller.supply_bars.hushed()
 		var fl := _foot.split("\n")
@@ -1302,10 +1338,16 @@ static func free_words(ship: Node, guns: Array) -> String:
 	return "FREE SHOTS saved up by the %s's skill: %s" % [who, ", ".join(guns.map(func(g): return "%d %%" % roundi(g[1] * 100.0)))]
 
 
+## A chip has the short name of a room, for a boarder as for your crew.
+static func short_room(room: String) -> String:
+	return room if room.begins_with("GUN ") else room.trim_suffix(" ROOM")
+
+
 ## A bot's chip: its room; away from its station the job stands first.
 static func bot_words(e: Dictionary) -> String:
 	var job: String = {"fire": "FIRE", "seal": "SEALING"}.get(e.kind, "")
-	return "%s · %s" % [job, e.where] if job != "" and e.where != "" else (job if job != "" else str(e.where))
+	var where := short_room(str(e.where))
+	return "%s · %s" % [job, where] if job != "" and where != "" else (job if job != "" else where)
 
 
 static func bots_words(bots: Array) -> String:
@@ -1767,7 +1809,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if all:
 		_draw_skills(e, tx + 4.0, r.position.y + 26.0)
 		return
-	var where: String = e.where if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
+	var where: String = short_room(e.where) if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.foe:
@@ -1857,7 +1899,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
 	if hot:
 		draw_rect(r.grow(1.0), PALE, false, 2.0)
-	var where: String = (str(e.where) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")
+	var where: String = (short_room(str(e.where)) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")
 	var word: String = job_word(e.kind, e.job) if e.seat == "" else ""
 	var end := r.end.x - 5.0
 	if e.get("stuck", false):

@@ -494,7 +494,10 @@ func _step_bases(delta: float) -> void:
 		var b := docked_base(s)
 		if b == null:
 			s.remove_meta("dock_load")
+			s.remove_meta("dock_did")
 			continue
+		if not s.has_meta("dock_did"):
+			_dock_did(s, "came")
 		_unload(s, b, delta)
 		_unload_rare(s, b)
 		_rearm_at_dock(s)
@@ -504,8 +507,18 @@ func _step_bases(delta: float) -> void:
 
 ## The dock is unloading, arming or mending this ship right now (every screen
 ## hears it, DockSound).
-func _dock_works(s: Node) -> void:
+func _dock_works(s: Node, what := "") -> void:
 	s.set_meta("dock_works", time)
+	_dock_did(s, "last")
+	if what != "":
+		_dock_did(s, what)
+
+
+## When the dock last did what for this ship, for the crew's line (CrewLine).
+func _dock_did(s: Node, what: String, value: Variant = null) -> void:
+	var did: Dictionary = s.get_meta("dock_did", {})
+	did[what] = time if value == null else value
+	s.set_meta("dock_did", did)
 
 
 ## Base staff mend ONE medbay when a base has no working one, once the base is
@@ -583,7 +596,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 			continue
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
-		_dock_works(s)
+		_dock_works(s, "unload")
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -599,7 +612,7 @@ func _unload_rare(s: Node, b: Node) -> void:
 			continue   # never used up unasked, and an unshielded base cannot hold strange matter
 		var n: float = store().put(b, kind, store().count(s, kind))
 		if n > 0.0:
-			_dock_works(s)
+			_dock_works(s, "unload")
 		store().take(s, kind, n)
 
 
@@ -633,14 +646,16 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 	for i in s.types.size():
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
-			_dock_works(s)
+			_dock_works(s, "mend")
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
 			continue
 		var cost := EconDefs.part_cost(s.types[i])
 		if not team_can_pay(s.team, cost):
+			_dock_did(s, "short", _short_of(s.team, cost))
+			_dock_did(s, "short_t")
 			return
-		_dock_works(s)
+		_dock_works(s, "mend")
 		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
@@ -785,7 +800,7 @@ func _rearm_at_dock(s: Node) -> void:
 		while s.ammo_room(i) > 0 and team_can_pay(s.team, cost):
 			if s.load_ammo(i, 1) < 1:
 				break
-			_dock_works(s)
+			_dock_works(s, "arm")
 			team_pay(s.team, cost)
 	BayDrones.refill(s, team_can_pay.bind(s.team), team_pay.bind(s.team))
 
@@ -844,7 +859,7 @@ func _load_hold(s: Node, delta: float) -> void:
 			if EconDefs.value_of(team_refined(s.team)) - EconDefs.value_of(cost) < EconDefs.DOCK_RESERVE or not team_can_pay(s.team, cost):
 				got[3] = 1
 				break
-			_dock_works(s)
+			_dock_works(s, "arm")
 			if due < 1.0:
 				break
 			due -= 1.0
@@ -1819,7 +1834,13 @@ func _on_spill(s: Node, lost: Dictionary) -> void:
 
 ## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
 func has_fuel(s: Node, n: float) -> bool:
-	return jumps_left.get(s.ship_id, 0) > 0 or refined(s.ship_id, "volatiles") + 0.001 >= n
+	return fuel_jumps(jumps_left.get(s.ship_id, 0), refined(s.ship_id, "volatiles"), n) > 0
+
+
+## Jumps a ship has fuel for: the free ones in its tanks, then n Volatiles each.
+## The jump and the store plate both ask here.
+static func fuel_jumps(free: int, volatiles: float, n: float) -> int:
+	return free + floori((volatiles + 0.001) / n)
 
 
 ## Starting fuel goes first, then the cargo's refined Volatiles.

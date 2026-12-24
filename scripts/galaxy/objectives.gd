@@ -12,6 +12,15 @@ class_name Objectives
 const DEFEND := Color("ff8a4a")
 
 
+## How a match is won, in one place: said at its start and kept on Tab.
+const WIN := "Bring an enemy Core to your Outpost and hold it there until it breaks. That team is then out."
+
+
+## A match about Cores that still runs, for a team that is still in it.
+static func told(rules: Node, team: int) -> bool:
+	return Net.settings.get("objectives", true) and rules.cores.size() > 1 and rules.winner == -2 and rules.cores.has(team) and not rules.out.has(team)
+
+
 static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node) -> Array:
 	var out: Array = []
 	if rules.winner != -2 or rules.out.has(team):

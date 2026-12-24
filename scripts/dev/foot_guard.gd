@@ -63,13 +63,45 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
-			if part_only != "" and part.get_method() != part_only:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## A room has one name (vision, 24 Dec): the header, your chip and a boarder's in
+## the same room say the same, and no room is called like a machine.
+func _one_name() -> String:
+	var seen := {}
+	arena.crew[RAIDER] = {"team": _foe.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var bad := ""
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var here := ShipInterior.tile_center(t)
+		var room: String = ShipInterior.room_here(_me, here)
+		if bad != "" or seen.has(room) or not ShipInterior.walkable(_me, t):
+			continue
+		seen[room] = true
+		arena._put_on_foot(1, _me.ship_id, here)
+		arena._sync_crew.rpc(arena.crew)
+		_raider = here
+		ctl._walk_pos = here
+		await _wait(0.4)
+		var chips := {}
+		for e: Dictionary in ctl.ship_bar._crew:
+			chips[e.foe] = ctl.ship_bar.short_room(e.where)
+		if ctl.walk_hud.room_drawn != room or chips.get(false) != ctl.ship_bar.short_room(room) or chips.get(true) != chips.get(false):
+			bad = "one room has several names: header %s, chips %s, room %s" % [ctl.walk_hud.room_drawn, chips, room]
+		elif not room.get_slice(" ", room.get_slice_count(" ") - 1) in ShipInterior.PLACES:
+			bad = "the header calls a room %s" % room
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	_raider = null
+	if bad == "" and seen.size() < 4:
+		bad = "only %s were walked for their names" % [seen.keys()]
+	return bad
 
 
 ## A spot far from the cockpit and everything on `off`.
@@ -276,8 +308,24 @@ func _airless_helm() -> String:
 	await hold.call(true, 0.5)
 	await _snap("airless_helm_in")
 	var inside: Array = [hud.air_drawn, over.job_said, hud.leaving]
+	var offers := func() -> bool: return hud.rows_drawn.any(func(r): return str(r[0]).begins_with("fly the ship")) or not hud.air_drawn.is_empty() and hud.air_drawn[1][1] == "fly the ship"
+	var sat := [offers.call()]
+	# The same with a fire there; and well again, the seat is offered.
 	_me.breaches = {}
 	_me.air = air
+	for q: Vector3i in ShipInterior.tiles(_me):
+		_me.air[q] = 100.0
+	for k in 10:
+		_me.fires = {helm: 0.8}
+		arena.crew[1].hp = Defs.CREW_HP
+		await _wait(0.05)
+	sat.append(offers.call())
+	await _snap("burning_helm_in")
+	_me.fires = {}
+	await _wait(0.6)
+	sat.append(offers.call())
+	if sat != [false, false, true]:
+		return "the seat of a cockpit without air, on fire and well again is offered: %s, rows %s, plate %s" % [sat, hud.rows_drawn, hud.air_drawn]
 	if out[0].size() != 4 or out[0][0] != hud.NOBODY or not str(out[0][1][1]).contains("seal the hull breach") or not str(out[1]).begins_with("HULL BREACH"):
 		return "a cockpit without air, seen from outside: %s" % [out]
 	if inside[2] or inside[0].size() != 4 or not str(inside[0][1][1]).contains("hull breach"):
@@ -351,6 +399,33 @@ func _never_deadly() -> String:
 			return "the O2 generator and the hatch are broken, and the arrow says %s" % first
 	_foe.global_position = was
 	return ""
+
+
+## A system that hovers round its half and a reactor that has a battery one
+## moment and none the next: the order to fetch one does not come and go.
+func _fetch_stands() -> String:
+	var store: PackedFloat32Array = _me.store.duplicate()
+	var pool: float = _me.reactor_store
+	var was: Vector3 = _foe.global_position
+	_foe.global_position = _me.global_position + Vector3(0, 0, -9000)
+	var low := range(_me.types.size()).filter(func(i): return Supply.kind(_me.types[i]) == "energy" and _me.store_max[i] > 0.0 and _me.hp[i] > 0.0)
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	arena._sync_crew.rpc(arena.crew)
+	var said := []
+	var words := {}
+	for k in 60:
+		for i: int in low:
+			_me.store[i] = _me.store_max[i] * ((0.45 if k % 10 < 5 else 0.55) if k < 40 else 1.0)
+		_me.reactor_store = 1.0 if k % 14 < 7 else 0.0
+		await _wait(0.05)
+		said.append("battery" in over.job_said.to_lower())
+		words[[over.job_said, over.troubles_said]] = true
+	_me.store = store
+	_me.reactor_store = pool
+	_foe.global_position = was
+	if said.slice(5, 40).has(false):
+		return "the order to fetch a battery comes and goes: %s" % [words]
+	return "all systems are full and the order to fetch a battery stands" if said.slice(45).has(true) else ""
 
 
 ## Good air at the goal, none on the way there: no arrow through it, neither to
