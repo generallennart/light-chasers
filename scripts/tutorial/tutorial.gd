@@ -36,7 +36,7 @@ const ACTS := [
 ## School). Aspects agreed with vision 2026-12-18.
 ## The one respawn sentence every lesson uses (vision: it changes when the
 ## respawn stations / medbay are built; keep it only here).
-const RESPAWN_LINE := "Shot down? You come back at your base or a ship."
+const RESPAWN_LINE := "Shot down? You respawn in a medbay, a clone cockpit or at your Outpost."
 
 ## "length": game minutes a first read takes, rounded up, measured by the
 ## reading-pace autoplay (--tutorial-autoplay --tutorial-reading prints it;

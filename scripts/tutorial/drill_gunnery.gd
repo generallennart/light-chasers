@@ -267,7 +267,7 @@ func _steps_all() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [530, 300, 800, 460]}, {"to": "gunnery/zoom", "box": [490, 270, 790, 470], "pair": ["view", [490, 270, 790, 470]], "captions": ["normal", "holding RMB"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
+		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 295, 845, 455]}, {"to": "gunnery/zoom", "box": [565, 295, 845, 455], "pair": ["view", [565, 295, 845, 455]], "captions": ["normal", "holding RMB"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
 			"sheet_pre": func(): await beat_pre(); await wait(1.2), "sheet_post": beat_post,
 			"text": "Hold {RMB} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (tut.sheet_shots == "" or _beat_go),
@@ -278,7 +278,7 @@ func _steps_all() -> Array:
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await beat(); await tap(KEY_Z)},
-		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [860, 250, 1280, 480], "pair": ["view", [520, 330, 760, 460]], "height": 230, "captions": ["gun view", "target window"], "caption_size": 26}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
+		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 306], "pair": ["view", [565, 295, 845, 455]], "height": 230, "captions": ["gun view", "target window"], "caption_size": 26}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
 			# The still waits for the target window to be fully up (a still
 			# taken while it fades in left the HUD flag flickering).
 			"sheet_pre": func():
