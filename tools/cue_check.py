@@ -10,7 +10,8 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 """
 import array, cmath, glob, math, os, re, sys, wave
 
-CUES = ["warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
+CUES = ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
+        "warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
@@ -69,6 +70,10 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("saw_cut_loop", "door_pry_loop"), ("saw_cut_loop", "hatch_force_loop"), ("saw_cut_loop", "array_eat_loop"), ("saw_cut_loop", "saw_free_loop"), ("saw_cut_loop", "shield_drain_loop"),
             ("grinder_jam", "hit_hull"), ("grinder_jam", "break_machine"), ("grinder_jam", "hook_bite"), ("grinder_loop", "hook_strain_loop"), ("grinder_loop", "saw_free_loop"),
             ("line_strain_loop", "grinder_loop"), ("line_strain_loop", "hook_bite"), ("line_strain_loop", "saw_cut_loop"), ("cloak_go", "cloak_back"), ("cloak_go", "field_off"), ("cloak_go", "power_off"), ("cloak_go", "jump_go"), ("cloak_go", "cruise_wind"), ("cloak_back", "field_on"), ("cloak_back", "jump_arrive"), ("cloak_back", "cruise_charge"), ("cloak_back", "echo_charge")]
+# Work: a mining laser is no saw in your hull and no door being forced; what comes aboard is no hit.
+TOGETHER += [(a, b) for a in ("mine_rock_loop", "mine_metal_loop") for b in ("saw_cut_loop", "saw_free_loop", "door_pry_loop", "hatch_force_loop", "grinder_loop", "shield_drain_loop")]
+TOGETHER += [(a, b) for a in ("bin_stone", "bin_metal", "mine_piece") for b in ("hit_hull", "rock_hit", "hold_full")]
+TOGETHER += [("hold_full", b) for b in ("hit_hull", "door_bolt", "pod_land", "spike_hit", "power_off", "mine_rock_loop", "mine_metal_loop")] + [("bin_stone", "bin_metal"), ("mine_rock_loop", "mine_metal_loop")]
 # The antimatter warhead: its doors, its way to you, its end in flight, its blast.
 TOGETHER += [("warhead_doors", "hatch_force_loop"), ("warhead_doors", "door_bolt"), ("warhead_doors_loop", "grinder_loop"), ("warhead_doors", "warhead_away"),
              ("warhead_away", "missile_launch_l"), ("warhead_away", "missile_ignite"),

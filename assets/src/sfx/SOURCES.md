@@ -193,6 +193,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Coll Anderson - Guns | EFX EXT Mortar Explosion 08.wav |
 | GDC 2024 | Jake Fielding - Drill - Foley & Bursts | TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Scree Rock_RBD 06.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Debris Brick_RBD 02.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Hit Rock Debris_RBD 02.wav |
 | GDC 2019 | Pole Position - Boeing B-17G 1945 | Boeing_B17_t25_Var_SFX_Bomb_Bay_Doors_Close_Interior_Nose_Left_DPA4061.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
@@ -363,3 +366,8 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [244230](https://freesound.org/s/244230/) | SyntaxSeed | Gas Torch Burn | antimatter warhead: away, and flying past |
 | [778358](https://freesound.org/s/778358/) | YannSauvin | Hot air balloon burner | antimatter warhead flying at you |
 | [251401](https://freesound.org/s/251401/) | felix.blume | Dynamite explosion in the mountain | antimatter warhead: the blast |
+| [337096](https://freesound.org/s/337096/) | ivolipa | Construction_Site_Pickhammer.WAV | mining laser on rock |
+| [386382](https://freesound.org/s/386382/) | ldezem | Torch - Full work cycle of cutting metal | mining laser on a wreck |
+| [212039](https://freesound.org/s/212039/) | monotraum | shoveling stones.wav | ore comes aboard |
+| [586544](https://freesound.org/s/586544/) | DanielPickens | Ammo Box, Open-Close, Moving Handle.wav | scrap comes aboard, hold full |
+| [488221](https://freesound.org/s/488221/) | Irolan | Opening and closing a small metal hatch | hold full |

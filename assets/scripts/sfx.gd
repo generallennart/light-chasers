@@ -44,6 +44,7 @@ const MIX := {
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
 	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
+	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-13.0, 40.0],
 	"warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
 	"warhead_roar_loop": [-6.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
@@ -111,6 +112,8 @@ const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
+## Work is no fight, and space goes on sounding under it (WorkSound).
+const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
@@ -309,7 +312,7 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 		var ear = Ear.at(p)
 		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
 	_track(name, p)
-	if not name.begins_with("sp_"):
+	if not name.begins_with("sp_") and not name in WORK:
 		combat_ms = Time.get_ticks_msec()
 		if category(name) == "combat":
 			fight_ms = combat_ms
@@ -784,7 +787,7 @@ static func category(name: String) -> String:
 		return "space"
 	if name in ALERTS or name.begins_with("alert_") or name.ends_with("_good") or name.ends_with("_bad"):
 		return "alerts"
-	if name in INSIDE or name in CREW_EXTRA:
+	if name in INSIDE or name in CREW_EXTRA or name in WORK:
 		return "crew"
 	return "combat"
 

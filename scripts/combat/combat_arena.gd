@@ -456,6 +456,10 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--work-clip" in OS.get_cmdline_user_args():
+		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
+		kc.arena = self
+		add_child(kc)
 	if "--warhead-clip" in OS.get_cmdline_user_args():
 		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
 		wc.arena = self
@@ -5805,6 +5809,7 @@ func _boost_sounds() -> void:
 	_jump_sounds(mine)
 	_cloak_sounds()
 	WarheadSound.step(self)
+	WorkSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()

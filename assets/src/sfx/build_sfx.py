@@ -936,3 +936,17 @@ out("warhead_crack", [[L(S("Metal_Plate_Hit_02_06"), dur=0.22, pitch=0.95, hp=70
 # It goes off: dynamite in a mountain valley, with a large open-air blast under it. The second file is what a raised shield lets through.
 for name, top in (("warhead_blast", None), ("warhead_blast_shield", 1100)):
     out(name, [[L(F("wh", 251401), dur=2.4, pitch=0.85, hp=45, lp=top, sat=9, gain=-2, fout=1.6, snap=True), L(F("wh", 251401), dur=0.5, pitch=1.0, hp=2200, lp=top and 3500, sat=16, gain=-2 if top is None else -10, fout=0.45, snap=True), L(S("explosion_outdoors_large_005"), dur=2.4, pitch=0.8, hp=45, lp=top, gain=-5, fout=1.8, snap=True)]], tilt=(0.6, 0.8), peak=-1.0)
+# ==== work: mining (specs/sound-work-plan.md, passed by vision 24 Dec) =============================
+# A machine doing it, heard where it is done; when it stops, the silence is the news. Quiet, never a warning.
+# Rock: a pick hammer breaking up a street, with real grit running off. Hammering, so it is no saw. A wreck: a torch cutting through steel sheet, all hiss.
+out("mine_rock_loop", [[L(F("wk", 337096), start=11.1, dur=4.9, pitch=1.08, hp=230), L(S("Scree Rock_RBD 06"), start=0.3, dur=4.9, pitch=0.7, hp=400, lp=5000, gain=-20, fin=0.1, fout=0.4)]], loop=True, peak=-4.0)
+out("mine_metal_loop", [[L(F("wk", 386382), start=62.0, dur=6.6, pitch=0.9, hp=300)]], loop=True, tilt=(0.5, 0.4), peak=-4.0)
+# The rock gives up a piece.
+out("mine_piece", [[L(S("Debris Brick_RBD 02"), dur=0.7, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
+    [L(S("Hit Rock Debris_RBD 02"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
+    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
+# It comes aboard: stones shovelled into a bucket, an ammunition box set down.
+out("bin_stone", [[L(F("wk", 212039), start=t, dur=0.5, pitch=0.65, hp=150, lp=4500, sat=26, fout=0.3)] for t in (0.78, 8.5, 12.0, 23.55)], tilt=(0.5, 0.4))
+out("bin_metal", [[L(F("wk", 586544), start=t, dur=0.4, pitch=0.65, hp=150, lp=4500, sat=24, fout=0.28)] for t in (4.05, 9.45, 24.35, 36.85)], tilt=(0.5, 0.4))
+# The hold is full: an old metal hatch falls shut, and its handle.
+out("hold_full", [[L(F("wk", 488221), start=0.95, dur=0.32, pitch=0.8, hp=220, sat=10, gain=-3, fin=0.02, fout=0.05), L(F("wk", 586544), start=51.98, at=0.3, dur=0.6, pitch=0.7, hp=170, sat=26, fout=0.4, snap=True), L(F("wk", 488221), start=9.95, dur=0.5, at=0.32, pitch=0.8, hp=170, sat=16, gain=-2, fout=0.3), L(F("wk", 586544), start=28.4, at=0.72, dur=0.45, pitch=0.85, hp=250, sat=22, gain=-3, fout=0.3, snap=True)]], tilt=(0.6, 0.6))
