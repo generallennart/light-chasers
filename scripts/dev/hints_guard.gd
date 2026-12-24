@@ -69,7 +69,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _jumped, _seeds, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_outpost, _arrives, _jumped, _seeds, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -187,6 +187,74 @@ func _seeds() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)
 	return out
+
+
+## A new system says one line about itself, then one line for all finds; a known
+## one its name and type; in a fight only the name, small, the rest after it
+## (vision, 24 Dec; specs/arrival-plan.md).
+func _arrives() -> String:
+	_hold = Callable()
+	var g = arena.galaxy
+	var team: int = _me.team
+	var home: int = _me.system
+	var there := -1
+	for k in g.system_count():
+		if g.known[team][k] == 0 and not g.system(k).get("finds", []).is_empty():
+			there = k
+	if there < 0:
+		return "no unknown system with a find in this galaxy"
+	var more: Dictionary = g.system(there).finds[0].duplicate()   # always two at least
+	more.pos += Vector3(200, 0, 0)
+	g.system(there).finds.append(more)
+	var name: String = str(g.system(there).name).to_upper()
+	var said: Array = []   # [what, from, until]
+	var watch := func(secs: float, shot: String) -> void:
+		var t := 0.0
+		var taken := false
+		while t < secs:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			var now: String = _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else ""
+			if not Clarity.side_notices.is_empty():
+				now += " + %d small ones" % Clarity.side_notices.size()
+			var w: Dictionary = _ctl._body_warn._w
+			if t < 3.0 and int(w.get("level", 0)) == 2 and float(w.d) > 3000.0:
+				now += " + TURN AWAY at %d m" % int(w.d)
+			if said.is_empty() or said[-1][0] != now:
+				said.append([now, t, t])
+			said[-1][2] = t
+			if not taken and now != "":
+				taken = true
+				await _snap(shot)
+			elif " FINDS" in now and shot != "":
+				shot = ""
+				await _snap("arrives_finds")
+	var spot: Vector3 = g.to_world(there, more.pos) + Vector3(0, 250, 0)   # clear of every gate (one says what SPACE does) and star
+	g.place(_me, there, spot)
+	await watch.call(14.0, "arrives_new")
+	print("  a new system: ", said)
+	var lines := said.filter(func(l): return l[0] != "")
+	if lines.size() != 2 or not lines[0][0].begins_with(name + " · ") or not " FINDS" in lines[1][0] or not "map" in lines[1][0]:
+		return "a new system says %s" % [lines]
+	if lines[0][2] - lines[0][1] < 4.0:
+		return "the line about a new system goes after %.1f s" % (lines[0][2] - lines[0][1])
+	said.clear()
+	g.place(_me, home, g.outpost_pos(team) + Vector3(0, 500, 0))
+	await watch.call(8.0, "arrives_known")
+	lines = said.filter(func(l): return l[0] != "")
+	if lines.size() != 1 or not lines[0][0].begins_with(str(g.system(home).name).to_upper() + " · ") or lines[0][2] - lines[0][1] > 4.5:
+		return "a known system says %s" % [lines]
+	# Into a fight: only the name, small; the line itself once it is over.
+	said.clear()
+	_hold = func() -> void: _me.set_meta("foe_hit_t", Defs.game_time())
+	_hold.call()
+	g.place(_me, there, spot)
+	await _wait(1.0)
+	await _snap("arrives_fight")
+	if _ctl.plates.aside.get("text", "") != name or _ctl._notice.modulate.a > 0.5:
+		return "arriving into a fight says '%s', small '%s'" % [_ctl._notice.text, _ctl.plates.aside.get("text", "")]
+	_hold = Callable()
+	return ""
 
 
 ## Held before a real rock for four seconds: the line stands the whole time.
@@ -535,11 +603,12 @@ func _warhead() -> String:
 	# [picture, how we lie, shields down, the order]
 	var from := Vector3.FORWARD   # the last stretch comes in flat, from ahead
 	var flat := Basis.IDENTITY
-	for e: Array in [["front", flat, [], "keep your shield to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[HOLD D]  turn your front to it"],
+	for e: Array in [["front", flat, [], "keep your front to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[HOLD D]  turn your front to it"],
 			["left", flat, not_left, "[HOLD D]  turn your left side to it"], ["right", flat, not_right, "[HOLD A]  turn your right side to it"],
-			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your shield to it"], ["none", flat, sides.keys(), "shoot it down"]]:
+			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your left side to it"], ["none", flat, sides.keys(), "shoot it down"]]:
 		pose[0] = e[1]
 		pose[1] = e[2]
+		WarheadWarn.clear()   # a new flight: else the order before stands its 3 s
 		_ctl._set_heading_from(_me)
 		await _wait(0.8)
 		var text: String = _ctl._incoming.text

@@ -11422,6 +11422,33 @@ func _run_crew_test() -> void:
 			[[[0.1, "A", "laser_lite"], [0.6, "B", "cannon"], [0.7, "C", "cannon_m"], [0.8, "D", "cannon_l"], [0.9, "E", "laser_m"], [1.5, "Cheap rockets", "rocket_lite"]], "INCOMING  1 cheap rocket   1.5 s\n1 B 0.6 s   1 C 0.7 s   1 D 0.8 s   +2 more"]]:
 		if fx19.incoming_words(w24[0], true) != w24[1]:
 			fails.append("INCOMING reads '%s', should be '%s'" % [fx19.incoming_words(w24[0], true), w24[1]])
+	# Guard (vision, 2026-12-24): a new place says one line, then its finds in one.
+	var ar := Arrival.new()
+	var ar_said: Array = []
+	ar.say = func(t: String, _s: float) -> void: ar_said.append(t)
+	ar.whisper = func(t: String) -> void: ar_said.append("small " + t)
+	var ar_other := func(t: String) -> void: ar_said.append("other " + t)
+	ar.step(0.0, 1, 0, "Kera", "Red giant", false)
+	ar.holds("FOUND in Vasni: a derelict to salvage. Fly there and have a look", 0.0, ar_other)   # a teammate is there
+	for tick in 400:
+		var now := 0.1 * tick
+		if tick == 30:
+			ar.holds("SCOUTING: Discovered Tirsen: Merging black holes · unusual: rogue planet", now, ar_other)
+			ar.holds("FOUND in Tirsen: a cache of drifting goods. Fly there and have a look", now, ar_other)
+			ar.holds("FOUND in Tirsen: a derelict to salvage. Fly there and have a look", now, ar_other)
+		ar.step(now, 1, 0 if tick < 31 or tick >= 200 else 1, "Kera" if tick < 31 or tick >= 200 else "Tirsen", "Merging black holes" if tick < 200 else "Red giant", tick > 199 and tick < 260)
+	if ar_said != ["other FOUND in Vasni: a derelict to salvage. Fly there and have a look", "TIRSEN · Merging black holes · unusual: rogue planet",
+			"2 FINDS: a cache of drifting goods, a derelict to salvage   [M] map", "small KERA", "KERA · Red giant"]:
+		fails.append("arriving says %s" % [ar_said])
+	for w26: Array in [[["a derelict to salvage", "a derelict to salvage"], "2 FINDS: derelicts to salvage   [M] map"], [["a derelict to salvage", "an abandoned ship", "a derelict to salvage"], "3 FINDS: 2 derelicts to salvage, an abandoned ship   [M] map"]]:
+		if Arrival.finds_line(w26[0]) != w26[1]:
+			fails.append("finds read '%s'" % Arrival.finds_line(w26[0]))
+	for kind: String in Finds.WORDS.values():
+		if not Arrival.MANY.has(kind):
+			fails.append("no plural for '%s'" % kind)
+	for w25: String in ["KERA · Red giant", "2 FINDS   [M] map", "FOUND: a derelict to salvage   [M] map"]:
+		if TopPlates.rank_of(w25) != TopPlates.NEWS:
+			fails.append("'%s' is no news" % w25)
 	# Guard (vision, 2026-12-24): one order at the top of a fight. Boarders cut
 	# news of your own, that comes back; an answer to a key is dropped, not late;
 	# a survey waits for the fight's end; your Core never waits over 2 s.

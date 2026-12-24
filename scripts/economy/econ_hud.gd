@@ -447,6 +447,12 @@ func notice(text: String) -> void:
 	var t = econ().arena.get("tutorial")
 	if t != null and is_instance_valid(t) and t.holds_back(text):
 		return
+	var ctl = econ().arena.controller
+	if ctl == null or not ctl.arrival.holds(text, ctl._plate_t, _say):
+		_say(text)
+
+
+func _say(text: String) -> void:
 	for n in _notices:
 		if n[0] == text:   # the same words never stand twice: one line, which counts finds
 			n[1] = _clock + 4.0
