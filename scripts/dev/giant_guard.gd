@@ -101,6 +101,26 @@ func _look(to: String) -> void:
 ## Nothing is offered as a place to stand where ground and solid differ.
 func _standing() -> void:
 	_check("stand rule", GiantAsteroid.stands(Vector3(194.8, -150.1, -77.5), 12.0) and not GiantAsteroid.stands(Vector3(-55, 170, 8), 60.0), "one good and one bad place are told apart")
+	# Two level places, as like as two: a post's slab fits, and neither is walled in.
+	var open: Array = []
+	for f in GiantAsteroid.FLATS:
+		_check("level place", GiantAsteroid.stands(f[0], PostGround.PAD), "ground and solid agree under the whole slab")
+		var worst := 0.0
+		for q in GiantAsteroid._ground:
+			if q.distance_to(f[0]) < PostGround.PAD + 6.0:
+				worst = maxf(worst, absf((q - (f[0] as Vector3)).dot(f[1])))
+		_check("level place", worst < 0.5, "drawn ground at most %.2f m off level" % worst)
+		var free := 0
+		var top: Vector3 = f[0] + f[1] * (PostGround.HALF + PostGround.PAD_H)
+		for k in 400:
+			var y := 1.0 - 2.0 * (k + 0.5) / 400.0
+			var way := Vector3(cos(k * 2.39996) * sqrt(1.0 - y * y), y, sin(k * 2.39996) * sqrt(1.0 - y * y))
+			var shut := false
+			for d in range(50, 1200, 15):
+				shut = shut or GiantAsteroid.height(top + way * d) < 0.0
+			free += int(not shut)
+		open.append(free / 4.0)
+	_check("level places", absf(open[0] - open[1]) < 4.0, "open to %.0f and %.0f %% of all ways" % open)
 	var bad := 0
 	var sites := 0
 	for s in rules.galaxy.data.systems:
