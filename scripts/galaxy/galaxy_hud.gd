@@ -302,6 +302,7 @@ static func _far(m: float) -> String:
 
 var _way_used: Array[Rect2] = []   # edge arrows placed this frame
 var _way_frame := -1
+var _way_mine: Array = []   # the arrows' own marks of the last frames: no reason to step off itself
 
 static var _steps: Array[Vector2] = []
 
@@ -407,6 +408,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \
 				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(piece)) \
+				and not (tries < spots.size() and Clarity.on_marks(piece, _way_mine)) \
 				and not _way_used.any(func(u: Rect2) -> bool: return u.intersects(piece)):
 			found = true
 			_way_used.append(piece)
@@ -421,6 +423,9 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_text_c(tp, text, 14, col)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
+	if _way_mine.size() > 24:   # a few arrows, a few frames
+		_way_mine = _way_mine.slice(12)
 	Clarity.goal_rect = Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 	Clarity.goal_rect_frame = Engine.get_process_frames()
 

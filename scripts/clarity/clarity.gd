@@ -306,6 +306,13 @@ static func under_marks(r: Rect2, but := Rect2()) -> bool:
 	return false
 
 
+## The same for a mark that moves: `mine` = its own places of the last frames.
+static func on_marks(r: Rect2, mine: Array) -> bool:
+	if Engine.get_process_frames() - _marks_frame > 2:
+		return false
+	return (_marks + _marks_prev).any(func(b: Rect2) -> bool: return b.intersects(r) and not b in mine)
+
+
 ## World labels (Label3D: gates, fields, stations) get a dark outline so
 ## they read on a white or orange star disc (space rescale: stars fill the
 ## view now). Called once per label.
