@@ -41,6 +41,10 @@ func step(_delta: float, now: float) -> void:
 	if not on():
 		return
 	var arena: Node = econ.arena
+	# None while a lesson runs: one cruised into a learner at 250 m/s and broke
+	# its saw. They start once you fly free.
+	if arena.tutorial and not arena.tutorial.free_play:
+		return
 	for id in trips.keys():
 		var s = arena.ships.get(id)
 		# Shot down (or already removed): its station launches a new one
@@ -115,7 +119,7 @@ func navigate(s: Node) -> void:
 	if there < 0:
 		there = g.system_of(dest)   # stage-A fallback for trips without sys
 	if here != there:
-		var path: Array = g.route(here, there)
+		var path: Array = g.route(here, there, s)
 		if path.is_empty():
 			return
 		var jp: Vector3 = g.jump_point(here, path[0])

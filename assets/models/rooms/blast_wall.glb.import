@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bgiw7j01wan5i"
-path="res://.godot/imported/gun_barrels.glb-3cdfe39edf064fdc59d604e880a64bd8.scn"
+uid="uid://dxtu80f7y1coi"
+path="res://.godot/imported/blast_wall.glb-adcef4d254666fb10436948b94eb9d01.scn"
 
 [deps]
 
-source_file="res://assets/models/rooms/gun_barrels.glb"
-dest_files=["res://.godot/imported/gun_barrels.glb-3cdfe39edf064fdc59d604e880a64bd8.scn"]
+source_file="res://assets/models/rooms/blast_wall.glb"
+dest_files=["res://.godot/imported/blast_wall.glb-adcef4d254666fb10436948b94eb9d01.scn"]
 
 [params]
 

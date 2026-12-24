@@ -639,7 +639,7 @@ static func firepower(ship: Node) -> float:
 	var v := 0.0
 	for i in ship.types.size():
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
-		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or ShipSystems.mag_dead(ship, i):
 			continue
 		v += gun_worth(md.weapon)
 	return v
