@@ -27,7 +27,7 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	if "--shot-notice" in OS.get_cmdline_user_args():
 		# QA r16 repro (clarity): the yard's refusal over a crowded view.
-		_notices.append(["The yard can't print this ship. NO COCKPIT: nobody can fly it. Add a Cockpit (Command tab).", 1.0e6])
+		_notices.append(["The yard can't print this ship. NO COCKPIT: nobody can fly it. Add a Cockpit (Command tab).", 1.0e6, 1])
 	_build_panel()
 	_yard = load("res://scripts/economy/shipyard_panel.gd").new()
 	_yard.hud = self
@@ -437,7 +437,12 @@ func notice(text: String) -> void:
 	var t = econ().arena.get("tutorial")
 	if t != null and is_instance_valid(t) and t.holds_back(text):
 		return
-	_notices.append([text, _clock + 4.0])
+	for n in _notices:
+		if n[0] == text:   # the same words never stand twice: one line, which counts finds
+			n[1] = _clock + 4.0
+			n[2] += int(text.begins_with("FOUND in"))
+			return
+	_notices.append([text, _clock + 4.0, 1])
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -560,7 +565,15 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var name := Label.new()
 		name.text = Items.label(kind).capitalize() if Items.label(kind) == Items.label(kind).to_lower() else Items.label(kind)
 		name.custom_minimum_size = Vector2(150, 0)
-		grid.add_child(name)
+		# Its sign from the hold in front: one sign for one thing, wherever it is listed.
+		var sign := Control.new()
+		sign.custom_minimum_size = Vector2(18, 18)
+		sign.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sign.draw.connect(_kind_icon.bind(Vector2(9, 9), kind, 16.0, sign))
+		var row := HBoxContainer.new()
+		row.add_child(sign)
+		row.add_child(name)
+		grid.add_child(row)
 		for txt in [Items.num(have), "%.2f" % sp, ("%.2f" % bp) if bp > 0.0 else "not sold"]:
 			var c := Label.new()
 			c.text = txt
@@ -608,11 +621,11 @@ func _later_refresh() -> void:
 
 # --- Drawing ----------------------------------------------------------------------
 
-func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
-	EconDefs.draw_sign(self, at, m, size)
+func _icon(at: Vector2, m: String, size: float, raw := false, on: CanvasItem = self) -> void:
+	EconDefs.draw_sign(on, at, m, size)
 	if raw:
 		# Raw crates have a jagged edge: a dark notch marks them.
-		draw_line(at + Vector2(-size * 0.5, size * 0.5), at + Vector2(size * 0.5, -size * 0.5), Color(0, 0, 0, 0.7), 2.0)
+		on.draw_line(at + Vector2(-size * 0.5, size * 0.5), at + Vector2(size * 0.5, -size * 0.5), Color(0, 0, 0, 0.7), 2.0)
 
 
 ## Scrip: a ringed coin (shape, not colour, tells it apart).
@@ -627,45 +640,45 @@ func _scrip_icon_on(c: CanvasItem, at: Vector2, size: float) -> void:
 
 
 ## Any item's icon: shape first, colour second (colourblind rule).
-func _kind_icon(at: Vector2, kind: String, size: float) -> void:
+func _kind_icon(at: Vector2, kind: String, size: float, on: CanvasItem = self) -> void:
 	var m := Items.material(kind)
 	if m != "":
-		_icon(at, m, size, Items.is_ore(kind))
+		_icon(at, m, size, Items.is_ore(kind), on)
 		return
 	var col: Color = Items.KINDS.get(kind, {}).get("color", Color.WHITE)
 	var h := size * 0.5
 	match Items.KINDS.get(kind, {}).get("shape", ""):
 		"bullet":
-			draw_rect(Rect2(at + Vector2(-h * 0.45, -h * 0.4), Vector2(h * 0.9, h * 1.4)), col)
-			draw_circle(at + Vector2(0, -h * 0.4), h * 0.45, col)
+			on.draw_rect(Rect2(at + Vector2(-h * 0.45, -h * 0.4), Vector2(h * 0.9, h * 1.4)), col)
+			on.draw_circle(at + Vector2(0, -h * 0.4), h * 0.45, col)
 		"rocket":
-			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.5, h), at + Vector2(-h * 0.5, h)]), col)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.5, h), at + Vector2(-h * 0.5, h)]), col)
 		"warhead":
-			EconDefs.draw_warhead(self, at, kind, size)
+			EconDefs.draw_warhead(on, at, kind, size)
 		"battery":
-			draw_rect(Rect2(at + Vector2(-h * 0.5, -h * 0.7), Vector2(h, h * 1.6)), col, false, 1.5)
-			draw_rect(Rect2(at + Vector2(-h * 0.5, 0), Vector2(h, h * 0.9)), col)
+			on.draw_rect(Rect2(at + Vector2(-h * 0.5, -h * 0.7), Vector2(h, h * 1.6)), col, false, 1.5)
+			on.draw_rect(Rect2(at + Vector2(-h * 0.5, 0), Vector2(h, h * 0.9)), col)
 		"diamond":
-			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.8, 0), at + Vector2(0, h), at + Vector2(-h * 0.8, 0)]), col)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.8, 0), at + Vector2(0, h), at + Vector2(-h * 0.8, 0)]), col)
 		"hexagon":
 			var hp := PackedVector2Array()
 			for k in 6:
 				hp.append(at + Vector2.from_angle(k * TAU / 6.0) * h * 0.9)
-			draw_colored_polygon(hp, col)
+			on.draw_colored_polygon(hp, col)
 		"star":
 			var sp := PackedVector2Array()
 			for k in 10:
 				sp.append(at + Vector2.from_angle(-PI / 2 + k * TAU / 10.0) * h * (0.95 if k % 2 == 0 else 0.42))
-			draw_colored_polygon(sp, col)
+			on.draw_colored_polygon(sp, col)
 		"ring":
-			draw_arc(at, h * 0.7, 0.0, TAU, 18, col, 2.5)
+			on.draw_arc(at, h * 0.7, 0.0, TAU, 18, col, 2.5)
 		"cross":
-			draw_line(at + Vector2(-h, 0), at + Vector2(h, 0), col, 3.0)
-			draw_line(at + Vector2(0, -h), at + Vector2(0, h), col, 3.0)
+			on.draw_line(at + Vector2(-h, 0), at + Vector2(h, 0), col, 3.0)
+			on.draw_line(at + Vector2(0, -h), at + Vector2(0, h), col, 3.0)
 		"triangle":
-			draw_colored_polygon(PackedVector2Array([at + Vector2(0, h), at + Vector2(h, -h * 0.7), at + Vector2(-h, -h * 0.7)]), col)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, h), at + Vector2(h, -h * 0.7), at + Vector2(-h, -h * 0.7)]), col)
 		_:
-			draw_circle(at, h * 0.7, col)
+			on.draw_circle(at, h * 0.7, col)
 
 
 ## My ship's storage squares, one box each: what kind sits in it, how full.
@@ -682,6 +695,26 @@ func _squares(at: Vector2, sid: int) -> void:
 		draw_rect(Rect2(p, Vector2(size, size)), Color(1, 1, 1, 0.25), false, 1.0)
 		if sq[k].kind != "":
 			_kind_icon(p + Vector2(size, size) * 0.5, sq[k].kind, size - 3)
+	# A storage room holds one kind and counts whole: a room in use has one bright
+	# frame round all its boxes, so three of them explain "24/32 sq".
+	var kinds := {}
+	for q in sq:
+		if q.kind != "":
+			kinds[q.zone] = true
+	for k in mini(sq.size(), 16):
+		if not kinds.has(sq[k].zone):
+			continue
+		var p := at + Vector2((k % per_row) * (size + 2), (k / per_row) * (size + 2)) - Vector2.ONE
+		var far := p + Vector2.ONE * (size + 2)
+		var same := func(o: int) -> bool: return o >= 0 and o < mini(sq.size(), 16) and sq[o].zone == sq[k].zone
+		if not (k % per_row > 0 and same.call(k - 1)):
+			draw_line(p, Vector2(p.x, far.y), TEXT, 2.0)
+		if not (k % per_row < per_row - 1 and same.call(k + 1)):
+			draw_line(Vector2(far.x, p.y), far, TEXT, 2.0)
+		if not same.call(k - per_row):
+			draw_line(p, Vector2(far.x, p.y), TEXT, 2.0)
+		if not same.call(k + per_row):
+			draw_line(Vector2(p.x, far.y), far, TEXT, 2.0)
 	if sq.size() > 16:
 		_text(at + Vector2(per_row * (size + 2) + 2, size), "+%d" % (sq.size() - 16), DIM, 11)
 
@@ -1211,6 +1244,11 @@ func _draw_notices() -> void:
 	# They queue at the top, under your own plate and the big notice, never in
 	# the middle of the view, where you steer (vision 24 Dec).
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
+	# Over an open panel there is less room: from the top of the screen, and what
+	# would run behind the panel waits until it is closed (vision, 24 Dec).
+	var modal := Clarity.modal_rect
+	if modal.has_area():
+		ny = 25.0
 	var rects: Array = []
 	var vw := get_viewport_rect().size.x
 	for ni in _notices.size():
@@ -1218,10 +1256,11 @@ func _draw_notices() -> void:
 		# Wider than half the screen: two whole lines at its first sentence
 		# end (never cut mid-thought), so it fits between the globe and the
 		# target window.
-		var lines: Array = [str(n[0])]
+		var said: String = str(n[0]) + ("  (%d of them)" % n[2] if n[2] > 1 else "")
+		var lines: Array = [said]
 		var cut := str(n[0]).find(". ")
-		if _font.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x > vw * 0.5 and cut > 0:
-			lines = [str(n[0]).substr(0, cut + 1), str(n[0]).substr(cut + 2)]
+		if _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x > vw * 0.5 and cut > 0:
+			lines = [said.substr(0, cut + 1), said.substr(cut + 2)]
 		var tw := 0.0
 		for l in lines:
 			tw = maxf(tw, _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x)
@@ -1241,6 +1280,10 @@ func _draw_notices() -> void:
 			if not Clarity.under_hud_but(box, mine) and not Clarity.notice_now().intersects(box):
 				break
 			box.position.y += 8.0
+		if box.intersects(modal):
+			for w in _notices.slice(ni):
+				w[1] += get_process_delta_time()
+			break
 		ny = box.position.y - global_position.y + 19.0
 		draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.82))
 		for l in lines:

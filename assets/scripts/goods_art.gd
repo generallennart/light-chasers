@@ -55,17 +55,18 @@ static func item(kind: String) -> Node3D:
 			RoomArt._cyl(b, Vector3(0, -0.12, 0), 0.15, 0.07, FabArt._metal(DARK, 0.5), Vector3.ZERO, -1.0, 8)
 			RoomArt._box(b, Vector3(0, -0.02, -0.08), Vector3(0.05, 0.18, 0.05), FabArt._metal(STEEL, 0.5))
 		"antimatter":
-			# A violet cross that touches nothing, in a dark open cage.
+			# A violet cross that touches nothing, in an open steel cage.
+			var cage := FabArt._metal(Color(0.55, 0.57, 0.62), 0.5)
 			var w := FabArt._shine(col, 0.75)   # any brighter and the glow washes the violet out
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.20, 0.06, 0.06), w)
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.06, 0.20, 0.06), w)
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.06, 0.06, 0.20), w)
 			for y in [-0.15, 0.15]:
 				for k in [-1, 1]:
-					RoomArt._box(b, Vector3(k * 0.15, y, 0), Vector3(0.035, 0.035, 0.335), FabArt._metal(DARK, 0.5))
-					RoomArt._box(b, Vector3(0, y, k * 0.15), Vector3(0.335, 0.035, 0.035), FabArt._metal(DARK, 0.5))
+					RoomArt._box(b, Vector3(k * 0.15, y, 0), Vector3(0.035, 0.035, 0.335), cage)
+					RoomArt._box(b, Vector3(0, y, k * 0.15), Vector3(0.335, 0.035, 0.035), cage)
 			for k in 4:
-				RoomArt._box(b, Vector3(0.15 if k % 2 else -0.15, 0, 0.15 if k < 2 else -0.15), Vector3(0.035, 0.30, 0.035), FabArt._metal(DARK, 0.5))
+				RoomArt._box(b, Vector3(0.15 if k % 2 else -0.15, 0, 0.15 if k < 2 else -0.15), Vector3(0.035, 0.30, 0.035), cage)
 		_:
 			# A field post, folded: a pale case with corner irons.
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.36, 0.26, 0.36), FabArt._metal(col.darkened(0.2), 0.7))
