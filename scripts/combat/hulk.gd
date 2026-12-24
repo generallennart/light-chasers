@@ -84,8 +84,8 @@ static func start(arena: Node, s: Node) -> void:
 	var blows := "%s blows in %d s. Shut it down aboard " % [source(s).to_lower(), roundi(MELT)]
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
-		arena._warn_team(by, "%s IS A WRECK" % s.display_name(), blows + "to take it")   # by its name: you may stand aboard another ship
-	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.display_name(), blows + "or lose it")
+		arena._warn_team(by, "%s IS A WRECK" % s.mark_title(), blows + "to take it")   # by its name: you may stand aboard another ship
+	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.mark_title(), blows + "or lose it")
 	# One too many: the oldest one nobody is aboard of breaks up.
 	var all: Array = arena.ships.values().filter(func(o): return o != s and is_wreck(o))
 	all.sort_custom(func(a, b): return float(a.get_meta("wreck_born", 0.0)) < float(b.get_meta("wreck_born", 0.0)))

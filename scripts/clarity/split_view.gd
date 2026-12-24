@@ -1009,6 +1009,26 @@ func _tile_px(i: int, ship: Node) -> float:
 const NEAR_BREAK := 0.3
 
 
+## Where the other ships near your target stand in the big view, those big enough to
+## carry a name by mistake.
+func _other_hulls(t: Node) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for id in arena.ships:
+		var o: Node = arena.ships[id]
+		if o == t or o == mine or not Clarity.here(o) or not Clarity.in_sight(mine, o):
+			continue
+		var at = _project(0, o.global_position)
+		if at == null:
+			continue
+		var r: float = _tile_px(0, o) * o.radius * 0.55
+		if r >= 14.0:
+			out.append(Rect2(at - Vector2(r, r * 0.7), Vector2(r * 2.0, r * 1.4)))
+	return out
+
+
+var rings_drawn := []   # guard: [view, ship id, part] of this frame
+
+
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	if Clarity.sheet_no_marks:
 		return   # a sheet still of the ship itself
@@ -1018,7 +1038,12 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
+	var ending := NearEnd.of(ship)   # the part that ends this ship next, when that is near
+	var end_part: int = ending.get("part", -1)
+	var ring_at := Vector2.INF
+	var ring_r := 0.0
 	if i == 0:
+		rings_drawn.clear()
 		own_labels.clear()
 		corners_drawn.clear()
 	for m in ship.cells.size():
@@ -1038,7 +1063,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
 			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
-		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] == "helm"
+		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] in Defs.BRAINS   # a frigate's bridge had no mark
 		# Only parts about to break (G: "red or smoking or cracked tiles"):
 		# lighter damage shows on the model itself (art's charring).
 		if frac >= NEAR_BREAK and not critical:
@@ -1054,6 +1079,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			# panels, which turn olive for deutan/protan eyes.
 			draw_polyline(dia, Color.BLACK, 5.0)
 			draw_polyline(dia, cc, 2.0)
+			if m == end_part:
+				ring_at = p
+				ring_r = d + 7.0
+				rings_drawn.append([i, ship.ship_id, m])
 			if not small and frac < 0.999:
 				# Only once it is hurt: a healthy helm/core needs no words.
 				# Percent only on Tab (G: no numbers in the default view).
@@ -1075,6 +1104,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
 			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
+	if ring_at != Vector2.INF:   # over every other mark; its sign on the side away from the ship's middle
+		var mid = _project(i, ship.global_position)
+		var out: Vector2 = ring_at - mid if mid != null and ring_at.distance_to(mid) > 2.0 else Vector2(-1, -1)
+		NearEnd.ring(self, ring_at, ring_r, ending, Vector2(signf(out.x) if out.x != 0.0 else -1.0, -0.8))
 
 
 var _you_at := []      # the YOU label and arrow of the target window
@@ -1553,7 +1586,7 @@ func _simple_marks(font: Font) -> void:
 				# room for all of it, the class word and "reactor" go.
 				var words: Array[String] = [tt]
 				if hot != "":
-					words.append("WRECK  %s  %s%s" % [s.mark_name(), far, hot.replace("reactor ", "")])
+					words.append("WRECK  %s · %s%s" % [s.mark_name(), far, hot.replace("reactor ", "")])
 				var tries: Array = []
 				for wd in words:
 					var ww := font.get_string_size(wd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
@@ -1567,6 +1600,14 @@ func _simple_marks(font: Font) -> void:
 							tries.append([Vector2(minf(p.x - r, _rects[1].position.x - 14.0 - ww), y), wd, ww])
 					tries.append([below + Vector2(0, 28), wd, ww])
 					tries.append([above - Vector2(0, 28), wd, ww])
+				# Off the other ships first: TARGET printed across a second enemy
+				# reads as that one's name (close fight, 24 Dec).
+				var others := _other_hulls(s)
+				if not others.is_empty():
+					var bare := func(tr: Array) -> bool:
+						var lr := Rect2(tr[0] - Vector2(6, 20), Vector2(tr[2] + 12.0, 27))
+						return not others.any(func(o: Rect2): return o.intersects(lr))
+					tries = tries.filter(bare) + tries.filter(func(tr): return not bare.call(tr))
 				for tr in tries:
 					var sp: Vector2 = tr[0]
 					tt = tr[1]
@@ -1630,13 +1671,13 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif dead:
-				_mark_label(font, p, r, "WRECK %s %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
-			elif firing and _mark_label(font, p, r, "%s %s" % [s.mark_name(), far], col, 14, true, true, "FIRING AT YOU:  ", s):
+				_mark_label(font, p, r, "WRECK %s · %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
+			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "FIRING AT YOU:  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			else:
-				_mark_label(font, p, r, "%s %s" % [s.mark_name(), far], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
@@ -1651,7 +1692,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s %s" % [s.mark_name(), far])
+			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
 			var named: bool = is_t or dead or s.team != mine.team
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it

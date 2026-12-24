@@ -472,6 +472,13 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - A boarder's chip is filled like a row on fire: it carries the alarm once the plate has gone.
 - SHIP CARGO, one box a storage room (a room holds one kind and is taken whole by it): the good's sign, how much, a bar for how full; a free room is a thin empty box. In words beside it: `1 room free`, `3 rooms free`, and in amber `no room free`.
 - The same find told twice: `FOUND in Vasni: a cache of drifting goods. Fly there and have a look  (2 of them)`.
+- A ship's name and its distance (24 Dec): ` · ` between them wherever they stand side by side, `Vanguard 2 · 321 m`, `FIRING AT YOU:  Vanguard 1 · 143 m`: ships of one kind carry a number, and "Vanguard 2 321 m" read as one.
+- Tractors that hold your ship: one chip, `TRACTOR HOLDS US`, `3 TRACTORS HOLD US`. The death line says which ship it was: `killed by RED Frigate Vanguard 2`.
+- What ends a ship next (NearEnd, vision, 24 Dec): the last cockpit or the last reactor from 60 % down, or the whole ship from 50 %. Amber plate at STANDS, 4 s, again from 30 %: `COCKPIT 53 %: lose it and the ship is lost`, below it `turn that side away` only at the helm and only when more of the ship would stand in between; `SHIP 48 %: it breaks up at 35 %`. It goes at once when it is no longer so. A warhead, a jet, TURN AWAY and an armed strange seed come first, NO AIR does not. Its row in the ship bar has a thick edge and the share, the part on the hull a ring (red with a sign from 30 %), also in the OUTSIDE picture on foot; an enemy's ring has no number.
+- After it: `YOUR SHIP WAS DESTROYED: killed by RED Frigate Vanguard 2: your COCKPIT was lost` / `your REACTOR was lost` / `too little of the ship was left`. In the replay a ring on that ship: `KILLED YOU: Vanguard 2`.
+- INCOMING counts what flies: `7 missiles M`, never "missile racks".
+- One order on the screen (vision, 24 Dec): while `turn that side away` stands, the plate of air or fire at your seat is one small row without its order, `NO AIR HERE IN 9 s`. When you are dying of it, a boarder shoots at you or a ram comes, their plate is the large one and the cockpit's keeps only its first line.
+- A wreck of your side has its number: `YOUR Corvette Ranger 3 IS A WRECK: ...`; you may sit in a Ranger yourself.
 
 ## Builder, what a change does (vision, 24 Dec)
 - Bar `Guns`: `51 damage/s, on shields 39`, small under it `reach 560 to 640 m, one load lasts 30 to 48 s, plus bombs`. Damage a second of plain guns only; what has no number is named after `plus` (GunSum, the one source, also of the `(25/s)` on a gun's own card). A ship with only such parts: `none with a number`.

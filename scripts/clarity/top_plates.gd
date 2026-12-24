@@ -5,7 +5,7 @@ extends RefCounted
 ## plain data, so it can be tested without a screen. Out of a fight a new notice
 ## replaces the old one at once, as it always did.
 
-enum {TAKE, BOARD, LOSS, OWN, REPLY, NEWS, HINT}
+enum {ENDS, TAKE, BOARD, LOSS, OWN, REPLY, NEWS, HINT}
 
 const STANDS_Y := 73.0      # top of the plate at 720 px high, and of the YOU plate
 const STANDS_END := 146.0   # INCOMING's plate begins right under it
@@ -38,6 +38,8 @@ const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES D
 static func rank_of(text: String) -> int:
 	if text.begins_with("Running slow"):
 		return HINT
+	if NearEnd.is_line(text):
+		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
 			or text.begins_with("LOW HEALTH") or (text.begins_with("YOUR ") and text.contains(" IS A WRECK")):
 		return TAKE
@@ -86,6 +88,8 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 func _may_cut(e: Dictionary, t: float) -> bool:
 	if now.is_empty() or now.text == e.text:
 		return true
+	if now.rank == ENDS:   # it stands its 4 s in one piece; only a taker at your cockpit goes before
+		return e.rank == ENDS or e.text.begins_with(TAKING) and t - now.since >= LEAST
 	if e.rank == REPLY:
 		return now.rank >= REPLY
 	if e.rank <= LOSS and e.rank < now.rank:
@@ -145,7 +149,7 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 	for i in waiting.size():
 		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
-	if best >= 0 and (now.is_empty() or t - now.since >= LEAST):
+	if best >= 0 and (now.is_empty() or now.rank != ENDS and t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
 		_put(e, t)
 	return was != now.get("text", "")

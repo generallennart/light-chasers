@@ -89,6 +89,11 @@ func _process(delta: float) -> void:
 		sm.set_shader_parameter("breathe", (0.85 + 0.15 * sin(_t * 2.2)) if _room_air < ShipInterior.AIR_PULSE else 1.0)
 
 
+## One chip, however many tractors hold: three in a row lay over the fight.
+static func held_words(n: int) -> String:
+	return "TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n
+
+
 static func plural(n: int, one: String, many: String) -> String:
 	return "%d %s" % [n, one if n == 1 else many]
 
@@ -407,6 +412,7 @@ func _chips(ship: Node) -> Array:
 		chips.append(["air", "SHIP AIR LOW"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
+	var tractors := 0
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not Clarity.here(o):
@@ -417,7 +423,9 @@ func _chips(ship: Node) -> Array:
 			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
 				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
-			chips.append(["held", "TRACTOR HOLDS US"])
+			tractors += 1
+	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
+		chips.append(["held", held_words(tractors)])
 	var hk := str(ship.get("hook_on"))
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
@@ -505,7 +513,8 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 func _chip(p: Vector2, kind: String, words: String) -> float:
 	chips_drawn.append(words)
 	var fs := 14
-	var w := 30.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
+	var tx := 30.0 if _tex.has(kind) else 10.0   # no sign: no hole where one would stand
+	var w := tx + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
 	var r := Rect2(p, Vector2(w, 26.0))
 	var col: Color = COL[kind]
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
@@ -513,7 +522,7 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 	draw_rect(r, Color(col, pulse), false, 1.5)
 	if _tex.has(kind):
 		draw_texture_rect(_tex[kind], Rect2(p + Vector2(5, 3), Vector2(20, 20)), false, col)
-	_text(p + Vector2(30, 18), words, fs, Color(1, 1, 1, 0.95))
+	_text(p + Vector2(tx, 18), words, fs, Color(1, 1, 1, 0.95))
 	return w
 
 
@@ -683,6 +692,21 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	return r
 
 
+## The same without its order: one line, right under what stands above it.
+func _small_plate(vs: Vector2, words: String) -> Rect2:
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 46.0
+	var r := Rect2(controller.incoming_place(w, 28.0, vs.x, _big_top(), [Net.quiet_rect(), Clarity.card_rect(), controller._incoming_rect] + Clarity.card_windows), Vector2(w, 28.0))
+	Clarity.add_block(r)
+	draw_rect(r, DANGER_PLATE)
+	draw_rect(r, COL.fire, false, 2.0)
+	var m := r.position + Vector2(19.0, 15.0)
+	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -10), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
+	draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 2.5)
+	draw_circle(m + Vector2(0, 5.6), 1.5, Color.BLACK)
+	_text(r.position + Vector2(36.0, 20.0), words, 16, Color.WHITE)
+	return r
+
+
 ## The air where you are, seated or on foot (Hazards.breath), and the plate it
 ## puts at the centre while it costs you health.
 var _breath := {}
@@ -699,7 +723,7 @@ func _health() -> float:
 
 ## The plate says you are dying: the words of the work at hand wait.
 func dying_now() -> bool:
-	return visible and not air_drawn.is_empty() and (air_drawn[1][1] == DYING_OUT or str(air_drawn[1][1]).begins_with("stand up"))
+	return visible and not air_drawn.is_empty() and (air_drawn[1][1] == DYING_OUT or str(air_drawn[1][1]).begins_with("stand up: "))
 
 
 ## Who shoots at you on your own side's ship, "" = nobody.
@@ -710,7 +734,7 @@ func _shooter() -> String:
 
 ## At your seat: no air soon, or dying. INCOMING gives its place to that.
 func get_out_now() -> bool:
-	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
+	return visible and not air_small and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or shot_now() or dying_now())
 
 
 ## The plate says that a boarder shoots at you.
@@ -773,8 +797,11 @@ func _nobody_plate(vs: Vector2) -> void:
 	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 
 
+var air_small := false   # the plate is only its words and seconds: the cockpit's plate has the order
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
+	air_small = false
 	leaving = false
 	nobody = false
 	if seated:
@@ -848,6 +875,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 				act = ["", "you are dying: seal the hull breach"]
 			else:
 				act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
+	if seated and NearEnd.ordering and hp > DYING:
+		air_small = true
+		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
+		return
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
