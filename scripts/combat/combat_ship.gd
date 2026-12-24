@@ -273,6 +273,7 @@ var wind: Array = []
 ## none) and the s until it flies (Warhead).
 var doors_part := -1
 var doors_t := 0.0
+var doors_bow := Vector3.UP   # synced: the side it will bow to; ZERO = no clear way yet
 var _wind_t := {}                       # host: gun part -> seconds left
 var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
@@ -936,7 +937,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
