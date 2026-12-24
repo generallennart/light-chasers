@@ -719,6 +719,9 @@ func _outpost() -> String:
 	var words: String = _ctl._notice.text
 	if words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
 		return "our Outpost is hit, and the plate reads '%s'" % words
+	await _wait(0.1)
+	if _ctl._notice.get_theme_color("font_color") != Clarity.AMBER:
+		return "our Outpost is hit, and the plate is not amber"
 	await _snap("outpost")
 	await _wait(8.0)   # the first plate goes
 	if await heard.call(own, 3.0):
