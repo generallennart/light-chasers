@@ -126,6 +126,10 @@ func _places(mine: int) -> String:
 	for t: int in had:
 		if t in [mine, foe]:
 			arena.match_rules.cores[t].merge({"state": "dropped", "pos": _me.global_position + Vector3(900.0 - 1800.0 * t, 0, 500), "sys": int(_me.system), "holder": -1}, true)
+	# A pirate nest beside them, to see that its skull is none of the shapes.
+	var here: Dictionary = arena.galaxy.system(int(_me.system))
+	if here.get("nests", []).is_empty():
+		here["nests"] = [Vector3(60000, 0, 60000)]
 	arena.match_rules.process_mode = Node.PROCESS_MODE_DISABLED
 	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	await _wait(0.4)

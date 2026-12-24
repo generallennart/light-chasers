@@ -857,7 +857,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		if low != "":
 			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
 		for n in sys.get("nests", []):
-			_icon(to_map.call(n), "star", 7.0, Clarity.NPC_GLOW)
+			skull(self, to_map.call(n), 9.0)
+			_ml_used.append(Rect2(to_map.call(n) - Vector2(10, 10), Vector2(20, 20)))
 			_ml(to_map.call(n), 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
@@ -1320,6 +1321,19 @@ func _height_tick(p: Vector2, y: float, col: Color) -> void:
 	else:
 		draw_line(p, p + Vector2(0, l), Color(col, 0.6), 1.0)
 		draw_arc(p + Vector2(0, l), 2.0, 0, TAU, 8, Color(col, 0.6), 1.0)
+
+
+## Pirates and their nests: a skull, in no frame. It was a star, and team red's
+## shape is one (vision, 24 Dec).
+static func skull(on: CanvasItem, p: Vector2, r: float) -> void:
+	var dark := Color(0.02, 0.03, 0.06)
+	for ink: Array in [[dark, 1.5], [Clarity.NPC_GLOW, 0.0]]:
+		on.draw_circle(p + Vector2(0, -r * 0.18), r * 0.82 + ink[1], ink[0])
+		on.draw_rect(Rect2(p + Vector2(-r * 0.46, r * 0.35), Vector2(r * 0.92, r * 0.6)).grow(ink[1]), ink[0])
+	for x: float in [-1.0, 1.0]:
+		on.draw_circle(p + Vector2(x * r * 0.36, -r * 0.1), r * 0.25, dark)
+		on.draw_line(p + Vector2(x * r * 0.16, r * 0.6), p + Vector2(x * r * 0.16, r * 0.98), dark, maxf(1.0, r * 0.13))
+	on.draw_colored_polygon(PackedVector2Array([p + Vector2(0, r * 0.16), p + Vector2(r * 0.14, r * 0.42), p + Vector2(-r * 0.14, r * 0.42)]), dark)
 
 
 ## Material shapes (bible): square, diamond, droplet, hexagon, star. Shape
@@ -1833,7 +1847,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Star: pirate nest, with a number: pirates seen. Disc: merchant."
+const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: merchant."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -1944,7 +1958,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				TeamSign.draw(self, p + Vector2(-52, -14 - 29 * s.homes.find(h)), TeamSign.LEAST, h)
 		if known:
 			if not s.get("nests", []).is_empty():
-				_icon(p + Vector2(26, -18), "star", 6.0, Clarity.NPC_GLOW)
+				skull(self, p + Vector2(-52, -14 - 29 * s.homes.size()), 9.0)   # where homes stand; no home has one
 			if s.get("merchant", false):
 				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))
 		# Ships: yours always, enemies your sensors see.
@@ -1969,7 +1983,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			if st < 4:
 				TeamSign.draw(self, at, TeamSign.LEAST, st)
 			else:
-				_icon(at, "star", 8.0, Clarity.NPC_GLOW)
+				skull(self, at, 9.0)
 			draw_string(_font, at + Vector2(16, 5), "%d" % seen[st], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 			row += 1
 	var known_cores: Dictionary = rules.cores_for(_my_team())
