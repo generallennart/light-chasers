@@ -3163,7 +3163,7 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
 		return dest
 	if not _way_free.has(sd.id) or (sd.get("turns", false) and arena._time - float(_way_free_t.get(sd.id, -99.0)) > 15.0):
-		_way_free[sd.id] = Gen.clear_way_free(sd)   # (a dust arm turns: look again)
+		_way_free[sd.id] = Gen.fly_free(sd)   # (a dust arm turns: look again)
 		_way_free_t[sd.id] = arena._time
 	var w: Dictionary = ship.get_meta("way_round", {})
 	var now: float = arena._time

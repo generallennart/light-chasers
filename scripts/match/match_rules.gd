@@ -1784,7 +1784,7 @@ func _raid_together(s: Node, b: Node) -> bool:
 			continue
 		if not here and ShipSystems.can_jump_size(o) != "":
 			continue   # its jump drive is shot out: nobody waits for it
-		var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+		var w := _raid_worth(o)
 		all += w
 		if here and o.global_position.distance_to(place) < GATHER_NEAR:
 			there += w
@@ -1977,13 +1977,15 @@ func _armed_value(t: int) -> float:
 		var o = arena.ships[id]
 		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) and not _adrift(o) \
 				and not (arena.economy and FarmBot.wants(o, arena.economy)):
-			var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
-			# Shuttles barely scratch an Outpost (galaxy's vault bench):
-			# they count half towards a raid fleet.
-			if DesignLib.class_of(o.design.cells) in ["Shuttle", DesignLib.CLASS_BELOW]:
-				w *= 0.5
-			v += w
+			v += _raid_worth(o)
 	return v
+
+
+## What a ship counts for in a raid fleet. Shuttles barely scratch an Outpost
+## (galaxy's vault bench): they count half, at home and at the gathering place.
+func _raid_worth(o: Node) -> float:
+	var w: float = EconDefs.design_value(o.design) if arena.economy else 500.0
+	return w * 0.5 if DesignLib.class_of(o.design.cells) in ["Shuttle", DesignLib.CLASS_BELOW] else w
 
 
 ## Finish it (vision 23 Dec): an enemy with no armed ship left is raided by any
@@ -3786,6 +3788,7 @@ func _least_gap(ids: Array) -> float:
 # --- Test: --bots-way-test: bots cross a system whose dust stops a cruise ----------
 # Without the way round it they flew in, lost their cruise and crawled for
 # half an hour (soak seed 7). Two bots cross it, one each way, on every map given.
+# --lone-dust: the dust is one cloud of its own, not one of the big regions.
 
 const WAY_LIMIT := 480.0      # s for the whole crossing, jump charge included
 const WAY_CRAWL := 60.0       # s in all below 100 m/s with more than 10 km to go
@@ -3798,10 +3801,34 @@ func run_bots_way_test() -> void:
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(1.0).timeout
 	var sid := -1
+	var lone := "--lone-dust" in OS.get_cmdline_user_args()
 	for sy in galaxy.data.systems:
-		if sy.links.size() >= 2 and not sy.has("tangle") and "dust" in ClearWay.kinds_in(sy):
+		if sy.links.size() >= 2 and not sy.has("tangle") and (lone or "dust" in ClearWay.kinds_in(sy)):
 			sid = sy.id
 			break
+	if lone and sid >= 0:
+		# One cloud that is no lane region, put on the way ships took before it
+		# stood there, where a way round it is left (soak seed 7: a Ranger and
+		# a Shell stood before such a cloud for 14 minutes).
+		var sl: Dictionary = galaxy.system(sid)
+		var ja: Vector3 = galaxy.jump_point(sid, sl.links[0]) - sl.offset
+		var jb: Vector3 = galaxy.jump_point(sid, sl.links[1]) - sl.offset
+		var way: Array = [ja] + GalaxyGen.clear_way(sl, ja, jb)
+		var put := false
+		for k in range(1, way.size()):
+			for q in [0.5, 0.25, 0.75]:
+				var at: Vector3 = (way[k - 1] as Vector3).lerp(way[k], q)
+				at.y = ja.y
+				if put or minf(at.distance_to(ja), at.distance_to(jb)) < GalaxyGen.radius_of(sl) * 0.25:
+					continue
+				var cloud := {"kind": "dust", "radius": GalaxyGen.radius_of(sl) * 0.12, "pos": at}
+				sl.features.append(cloud)
+				put = not GalaxyGen.clear_way(sl, ja, jb, GalaxyGen.fly_free(sl)).is_empty()
+				if not put:
+					sl.features.erase(cloud)
+		galaxy._way_free.clear()   # kept from before the cloud stood there
+		if not put:
+			return fail.call("setup: no room for a cloud on this map")
 	if sid < 0:
 		return fail.call("setup: no system with dust between two gates on this map")
 	var links: Array = galaxy.system(sid).links
