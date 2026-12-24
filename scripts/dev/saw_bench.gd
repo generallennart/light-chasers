@@ -52,7 +52,12 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 		var think := Saws.bot_think(a, b, arena)
 		think["volley"] = 0
 		a.inputs = {"helm": think}
-		var on := not Saws.on_us(b, arena).is_empty()
+		# A scrape of the outer teeth holds nobody: only a deep bite counts.
+		var on := false
+		if not Saws.on_us(b, arena).is_empty():
+			for arm: int in Saws.arms(a):
+				var hit := Saws.touched(a, arm, arena)
+				on = on or (not hit.is_empty() and hit[2] < Saws.BITE)
 		if on:
 			first = t if first < 0.0 else first
 			bitten += dt

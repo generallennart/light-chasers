@@ -146,7 +146,7 @@ func _mine_rules() -> void:
 	var p := {"team": 1, "owner": b.ship_id, "weapon": "laser", "sys": -1}
 	_check(not Mines.shot_meets(arena, p, Vector3(50, 910, 0), Vector3(-50, 910, 0)) and arena.mines.has(901), "a shot 10 m off misses it")
 	_check(Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0)) and arena.mines.has(901), "a mine survives one stray bolt")
-	for i in 9:
+	for i in 12:
 		if arena.mines.has(901):
 			Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0))
 	_check(not arena.mines.has(901), "enough of them kill it, without a blast")

@@ -21,9 +21,10 @@ const DAMAGE := 450.0      # on a hull without a shield there: one room, the res
 const ROOMS := 1           # it breaks no more (vision 24 Dec: a corvette loses about a room, a shuttle a third of its hull)
 const PARTS := 6           # ...and reaches no further
 const EDGE := 25.0         # m from the hull: beyond this the blast does nothing
-const HP := 150.0          # a laser volley or a cannon shot alone does not end it (QA round 41: one stray bolt did)
-const PD_SECS := 4.0       # s one point defence gun has to shoot at it
-const BODY := 3.0          # m: a shot this close hits it
+const HP := 320.0          # a volley or the biggest frigate shell alone does not end it (QA round 41: one stray bolt did)
+const PD_SECS := 8.0       # s one point defence gun has to shoot at it
+const PD_REACH := 60.0     # m from the gun: it wakes late, so flying slowly gets a way shot free, rushing in does not
+const BODY := 1.8          # m: a shot this close hits it (at 3 m the shots meant for the layer cleared the field)
 const BRAKE := 1.5         # 1/s: it stops after its speed / BRAKE metres
 const PUSH := 12.0         # m/s out of the stern
 const NO_LAY := 200.0      # m round gates and docks
@@ -287,6 +288,7 @@ static func wear(arena: Node, id: int, amount: float, by: String) -> void:
 
 ## The enemy mine point defence can reach from `origin`: [id, spot, metres], [] = none.
 static func for_pd(arena: Node, s: Node, origin: Vector3, reach: float) -> Array:
+	reach = minf(reach, PD_REACH)
 	var now := Defs.game_time()
 	var out := []
 	for id in arena.mines:
