@@ -8313,10 +8313,10 @@ func _issue_number(i: int) -> int:
 
 
 ## The free spots NO REVERSE and NO STRAFE offer are drawn once the tips are
-## open: a fresh ship starts with a clean grid. So is a ram's reach: most small
-## ships have it, and a mark on each would shout.
+## open: a fresh ship starts with a clean grid. So are a ram's reach and an open line: most
+## small ships have them, and a mark on each would shout.
 func _mark_folded(i: int) -> bool:
-	return (_issues[i].fix.has("put") or _issues[i].kind == "ram_reach") and _tips_open == 0 and i != _focus_issue
+	return (_issues[i].fix.has("put") or _issues[i].kind in ["ram_reach", "open_line"]) and _tips_open == 0 and i != _focus_issue
 
 
 ## The issue whose marked cells hold this cell, or -1.
