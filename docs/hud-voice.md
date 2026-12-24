@@ -315,7 +315,6 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - On an open map the same lines drop what the map shows: no `M: maps`, no `to 61 km`, no `result in`. While the big notice says the same news, the side line waits for it to go.
 - Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
 - Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
-- Your own Core out of its vault: `YOUR CORE is aboard your ship: hidden from enemies, ship flies slower`; at the dock `The vault takes it back once you have been 2 km away`. Enemies are told of the place only: `BLUE VAULT`.
 
 ## Cool things a crew can use (variety, 23 Dec)
 - World labels, name · what it does: `COSMIC STRING · ...`, `WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills`, `ROGUE PLANET · hides ships close to it and carries them across`, `DYSON PLATE · still works, fills the batteries of ships close to it`, `COMET · the core kills on touch, the tail hides you`, `ANTIMATTER TRAP · do not shoot, tow it or empty it by hand` (`EMPTY TRAP · harmless`).
