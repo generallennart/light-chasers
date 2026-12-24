@@ -118,6 +118,7 @@ func _host() -> void:
 		s.set_meta("built_by", 1 - theirs)
 	if arena.economy:
 		await _wait(6.0)
+		arena.economy.store().store(id).clear()   # a room keeps one kind: whatever lies there already may take both rooms
 		for m in ["ferrite", "volatiles"]:
 			print("CAPTURE host puts %d %s into the wreck's hold" % [arena.economy.store().put(s, m, 90.0), m])
 	if not await _until(func(): return Hulk.needs(s).is_empty(), 60.0):
