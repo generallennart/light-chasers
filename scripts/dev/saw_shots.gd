@@ -98,6 +98,9 @@ func _worst(me: Node, foe: Node) -> void:
 				_bad = "hint %s stands on the key row %s (locked %s, holds %s)" % [tool, row, locked, holds]
 			elif tool.position.x < left + 4.0 or tool.end.x > get_viewport().get_visible_rect().size.x - 4.0:
 				_bad = "hint %s runs into the panels at the left (%d)" % [tool, left]
+	me.hook_on = "ship:%d:0" % foe.ship_id
+	if _bad == "" and ("[E]" in ctl.tool_line(me, "helm") or "[Q]" in ctl.tool_line(me, "helm")):
+		_bad = "the pilot is offered keys that fly the ship: %s" % ctl.tool_line(me, "helm")
 	me.types[gun] = was
 	me.hook_on = ""
 	me.tractor_on = ""

@@ -3774,19 +3774,22 @@ func _systems_line(ship: Node, seat: String) -> String:
 ## what holds is told.
 static func tool_line(ship: Node, seat: String) -> String:
 	var out := []
-	var idle: bool = not Saws.holds(ship) or seat != "helm"
+	# Q and E fly the ship up and down in the pilot's seat: they work the line
+	# only at a gun (systems.gd), so only there they are offered.
+	var pilot := seat == "helm"
+	var idle: bool = not Saws.holds(ship) or not pilot
 	for w: String in ["hook", "tractor"]:
 		if not range(ship.types.size()).any(func(i): return ship.types[i] == w and ship.seat_of[i] == seat and ship.hp[i] > 0.0 and not ship.ghost[i]):
 			continue
 		if w == "hook" and ship.hook_on != "":
-			out.append("HOOK HOLDS, %d m line   [E] reel in   [Q] pay out   [CLICK] let go" % int(ship.hook_len))
+			out.append("HOOK HOLDS, %d m line%s   [CLICK] let go" % [int(ship.hook_len), "" if pilot else "   [E] reel in   [Q] pay out"])
 		elif w == "tractor" and ship.tractor_on != "":
-			out.append("TRACTOR HOLDS %s   [Q] push   [CLICK] let go" % ship.tractor_on.to_upper())
+			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [ship.tractor_on.to_upper(), "" if pilot else "   [Q] push"])
 		elif idle:
 			out.append("[CLICK] fire the hook, 260 m" if w == "hook" else "[CLICK] grab with the tractor, 300 m")
 	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):
 		# The keys work both at once: one line that still can be read.
-		return "HOOK, %d m line, AND TRACTOR HOLD   [E] reel in   [Q] pay out and push   [CLICK] let go" % int(ship.hook_len)
+		return "HOOK, %d m line, AND TRACTOR HOLD%s   [CLICK] let go" % [int(ship.hook_len), "" if pilot else "   [E] reel in   [Q] pay out and push"]
 	return "   ".join(out)
 
 
