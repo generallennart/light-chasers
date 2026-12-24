@@ -82,6 +82,7 @@ func _tab_clear() -> void:
 	var words: Rect2 = Clarity.target_label_rect
 	_check(not v._other_hulls(target()).any(func(q: Rect2) -> bool: return q.intersects(words)), "the target's words lie on another ship, its bracket or bar")
 	_check(NearEnd.signs.any(func(r: Array) -> bool: return r[0] == _beside.ship_id), "with Tab the weak ship beside the target lost its ring")
+	_check(Engine.get_process_frames() - v.names_said.get(_beside.ship_id, ["", Rect2(), -99])[2] <= 1, "with Tab the weak ship beside the target lost its name, with free sky over it")
 	_check(words.has_area() and v.lock_line.size() == 2, "no words or no line at the target")
 	if v.lock_line.size() == 2:
 		for k in 21:

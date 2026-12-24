@@ -81,6 +81,9 @@ static func state(arena: Node, s: Node) -> Array:
 			return ["dock", snappedi(roundi(100.0 * health(s)), 5) if runs[0] else -1, runs[1], runs[2], short]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
+	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
+	if shop >= 0:
+		return ["shop", shop]
 	for b in econ.beams:
 		if b[0] == s.ship_id:
 			s.set_meta("mined_t", econ.time)
@@ -170,6 +173,9 @@ static func words(arena: Node, s: Node) -> Array:
 			if l[4] != "":
 				bits.append("repair waits for " + Items.label(l[4]))
 			return [" · ".join(bits), l[4] != ""]
+		"shop":
+			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
+			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
 		"ready":
 			return ["DOCKED · ready", false]
 		"mine":

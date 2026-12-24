@@ -506,6 +506,10 @@ func _ready() -> void:
 			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
 			cs.arena = self
 			add_child(cs)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-air=")):
+		var sa: Node = load("res://scripts/dev/saw_air.gd").new()
+		sa.arena = self
+		add_child(sa)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-shots=")):
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
