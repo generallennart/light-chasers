@@ -5164,3 +5164,117 @@ func scene_warclose() -> void:
 				qa("far", {"word": Warhead.tile_word(s, part), "open": s.doors_part >= 0, "loaded": Warhead.loaded(s, part)})
 			await shot("far")
 		await wait(3.0)
+
+
+## The warhead's target, five ways (vision's test, 24 Dec): shields up, I do what
+## the plate says, --qa-react=S after it says it, and nothing else. --qa-do= how I
+## fly when it comes: at (free, W held at him), flank (locked on, my side to him),
+## away (free, W held, my stern to him), fight (locked on, D held round him),
+## still (free, side on, nothing held).
+func scene_warplate() -> void:
+	var how := _qa_opt("do", "at")
+	var react := float(_qa_opt("react", "0.8"))
+	var t0 := now_s()
+	var foe = _foe_ship()
+	var said := ""
+	var said_at := 0.0
+	var began := -1.0
+	var hull0 := 1.0
+	var sh0 := []
+	var flown := false
+	var orders := []
+	var did := {}
+	var pics := {}
+	var turns := {"[HOLD A]": KEY_A, "[HOLD D]": KEY_D}
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
+		var s = ship()
+		var way: Vector3 = foe.global_position - s.global_position
+		var side: Vector3 = way.cross(s.global_basis.y)
+		if side.dot(-s.global_basis.z) < 0.0:
+			side = -side
+		var air := _war_in_air().filter(func(w): return w.target == s.ship_id)
+		var words: String = str(ctl()._incoming.text) if ctl()._incoming.visible else ""
+		var line := words.get_slice("\n", 1) if words.contains("ANTIMATTER") else ""
+		if line != "" and began < 0.0:
+			began = now_s()
+			hull0 = s.health_fraction()
+			sh0 = Array(s.shield_arc_hp).map(func(v): return roundi(v))
+			qa("plate_up", {"doors": air.is_empty(), "gap": roundi(way.length()), "nose_off": roundi(nose_to_deg(way)), "shield": sh0, "hull": snappedf(hull0, 0.01), "text": words.replace("\n", " / ")})
+		if line != said:
+			if line != "":
+				orders.append([snappedf(now_s() - began, 0.1), line, words.get_slice("\n", 0).trim_prefix("ANTIMATTER WARHEAD").strip_edges()])
+				if pics.size() < 9:
+					pics[pics.size()] = true
+					await shot("w%d" % pics.size())
+			said = line
+			said_at = now_s()
+			for k in turns.values():
+				key(k, false)
+		var obey := line != "" and now_s() - said_at > react
+		if not air.is_empty():
+			flown = true
+		if obey:
+			var pressed := false
+			for w: String in turns:
+				if line.begins_with(w):
+					pressed = true
+					did[w] = true
+					key(turns[w], true)
+			if line.contains("nose to the mark") and WarheadWarn.plan.has("nose"):
+				pressed = true
+				did["mouse"] = true
+				steer_to(s.global_position + (WarheadWarn.plan.nose as Vector3) * 2000.0)
+			elif line.begins_with("[P]") and not did.has(line):
+				did[line] = true
+				for q in maxi(1, line.trim_prefix("[P]").strip_edges().to_int()):
+					await tap(KEY_P)
+					await wait(0.25)
+			elif line.contains("shoot it down") and not air.is_empty():
+				pressed = true
+				did["shoot"] = true
+				steer_to(air[0].at)
+				if s.seat_full_charge("helm") >= 1.0:
+					await click(MOUSE_BUTTON_LEFT)
+			if not pressed and ctl().get("_stick_px") != null and not ctl().pilot_locked():
+				steer_to(s.global_position - s.global_basis.z * 2000.0)   # hand off the mouse: the nose stays
+		elif line == "" or not obey:   # my own flight until the hand answers
+			match how:
+				"at":
+					steer_to(foe.global_position)
+				"away":
+					steer_to(s.global_position - way if now_s() - t0 > 20.0 else foe.global_position)
+				"still":
+					steer_to(s.global_position + side)
+				"flank":
+					if not ctl().pilot_locked():
+						steer_to(foe.global_position)
+						if nose_to_deg(way) < 6.0:
+							await click(MOUSE_BUTTON_RIGHT)
+							await wait(0.3)
+					else:
+						steer_to(s.global_position + side)
+				"fight":
+					if not ctl().pilot_locked():
+						steer_to(foe.global_position)
+						if nose_to_deg(way) < 6.0:
+							await click(MOUSE_BUTTON_RIGHT)
+							await wait(0.3)
+			if line == "":
+				key(KEY_D, how == "fight")
+		key(KEY_W, how in ["at", "away"] and way.length() > 250.0)
+		if flown and air.is_empty():
+			var late := s.health_fraction() as float
+			var sh1 := Array(s.shield_arc_hp).map(func(v): return roundi(v))
+			await wait(0.6)
+			qa("struck", {"do": how, "ship": s.display_name(), "end": Warhead.last_end, "plate_s": snappedf(now_s() - began - 0.6, 0.1), "hull": [snappedf(hull0, 0.01), snappedf(late, 0.01), snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0],
+				"shield": [sh0, sh1], "orders": orders, "did": did.keys(), "alive": alive_on_ship(), "gap": roundi(way.length())})
+			await shot("struck")
+			break
+		await get_tree().physics_frame
+		await tick("warplate")
+	qa("warplate_end", {"do": how, "alive": alive_on_ship(), "foe": is_instance_valid(foe) and foe.alive, "flown": flown, "orders": orders})
+	await shot("end")
+
+
+func nose_to_deg(way: Vector3) -> float:
+	return rad_to_deg((-ship().global_basis.z).angle_to(way))
