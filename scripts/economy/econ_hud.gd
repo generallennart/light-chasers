@@ -252,6 +252,8 @@ func _yard_shots(prefix: String) -> void:
 ## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
 func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
+		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
+			return   # only the maps while it is attacked
 		await get_tree().create_timer(wait).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
 		print("post shot: ", what, "  ", _kit_line())
@@ -308,11 +310,34 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	# It is hit: the line, and the mark on both maps.
+	ShipSystems.mark_foe_hit(p, 1)
+	await snap.call("10hit", 2.0)
+	g.place(s, sys, p.global_position + Vector3(2500, 0, 0))
+	s.look_at(s.global_position + Vector3(1, 0, 0.4))
+	ShipSystems.mark_foe_hit(p, 1)
+	await snap.call("10hit_arrow", 2.0)
+	arena.match_rules._hud.map_mode = 1
+	await snap.call("10hit_map", 1.0)
+	arena.match_rules._hud.map_mode = 2
+	await snap.call("10hit_galaxy", 1.0)
+	arena.match_rules._hud.map_mode = 0
+	if "--post-shots-hit" in OS.get_cmdline_user_args():
+		get_tree().quit(0)
+		return
 	# Its reactor is gone: from outside, then aboard with the reactor mended.
 	var r: int = p.types.find("reactor")
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
 	await snap.call("11silent", 3.0)
+	# Locked, before and after somebody shot at it.
+	g.place(s, sys, p.global_position + Vector3(0, 60, 260))
+	s.look_at(p.global_position)
+	arena.controller._lock_on = true
+	s.target_id = p.ship_id
+	await snap.call("11window", 2.0)
+	p.set_meta("apart_dmg", 0.38 * FieldPost.SHOT_APART)
+	await snap.call("11window_shot", 2.0)
 	var my_id := multiplayer.get_unique_id()
 	arena._put_on_foot(my_id, p.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm")))
 	arena._sync_crew(arena.crew)
@@ -1105,6 +1130,11 @@ func _draw_notices() -> void:
 		_notice_rects = []
 		Clarity.side_notices = []
 		return
+	if Clarity.fight_now:
+		# In a fight one plate stands at the top, by rank: these go there.
+		for n in _notices:
+			econ().arena.controller._show_notice(str(n[0]))
+		_notices = []
 	# They queue at the top, under your own plate and the big notice, never in
 	# the middle of the view, where you steer (vision 24 Dec).
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)

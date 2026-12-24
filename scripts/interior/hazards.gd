@@ -325,6 +325,74 @@ static func breath(s: Node, t: Vector3i, c := {}) -> Dictionary:
 	return out
 
 
+## Seconds until the air at tile t starts to hurt, from the moment something
+## drains it, -1 = that is not coming within LOOK s. The rooms open to it are run
+## ahead by the rules of _step_air, so the count is the real one. Any peer.
+const LOOK := 30.0
+const ENDS_EVERY := 0.5
+
+static func air_ends(s: Node, t: Vector3i, c := {}) -> float:
+	if Skill.race(c).has("airless") or s.wreck >= 0.0:
+		return -1.0
+	var now := Defs.game_time()
+	var air: float = s.air.get(t, 100.0)
+	if air < O2_DANGER:
+		return breath(s, t, c).left
+	var memo: Dictionary = s.get_meta("air_ends", {})
+	s.set_meta("air_ends", memo)
+	var e: Array = memo.get(t, [-1.0, -1.0, 0])
+	var stamp: int = hash(s.breaches.keys()) ^ hash(s.fires.keys()) ^ hash(s.doors)
+	if now - e[0] >= ENDS_EVERY or now < e[0] or e[2] != stamp:
+		var left := _look_ahead(s, t) if _why_cached(s, t) != "" else -1.0
+		e = [now, now + left if left >= 0.0 else -1.0, stamp]
+		memo[t] = e
+	return maxf(0.0, e[1] - now) if e[1] >= 0.0 else -1.0
+
+
+static func _look_ahead(s: Node, t: Vector3i) -> float:
+	var vents := open_hatches(s)
+	for h: Vector3i in Interior.severed_tiles(s):
+		for d: Vector3i in Interior.NEIGHBOURS:
+			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
+				vents[h + d] = true
+	var at := {t: 0}
+	var todo: Array[Vector3i] = [t]
+	var flows := []
+	var k := 0
+	while k < todo.size():
+		var q: Vector3i = todo[k]
+		k += 1
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var n := q + d
+			if not s.air.has(n) or not Interior.walkable(s, n) or not Interior.edge_open(s, q, n):
+				continue
+			if not at.has(n):
+				at[n] = todo.size()
+				todo.append(n)
+			if at[n] > at[q]:
+				flows.append(Vector2i(at[q], at[n]))
+	var refill := o2_refill(s)
+	var v := PackedFloat32Array()
+	var rate := PackedFloat32Array()
+	for q: Vector3i in todo:
+		v.append(s.air.get(q, 100.0))
+		rate.append(refill - (O2_BREACH_DRAIN if float(s.breaches.get(q, 1.0)) < 1.0 else 0.0) - (O2_VENT_DRAIN if vents.has(q) else 0.0)
+			- float(s.air_eaters.get(q, 0.0)) - (O2_FIRE_USE if s.fires.has(q) else 0.0))
+	var dt := 0.1 if todo.size() <= 12 else 0.25
+	var secs := 0.0
+	while secs < LOOK:
+		secs += dt
+		for i in v.size():
+			v[i] = clampf(v[i] + rate[i] * dt, 0.0, 100.0)
+		for f: Vector2i in flows:
+			var x := (v[f.x] - v[f.y]) * minf(O2_FLOW * dt, 0.5)
+			v[f.x] -= x
+			v[f.y] += x
+		if v[0] < O2_DANGER:
+			return secs + SUFFOCATE_AFTER
+	return -1.0
+
+
 const AIR_LOW := 50.0      # below it the room is worth a word
 const WHY_EVERY := 0.2     # the search through the rooms, per ship and tile
 

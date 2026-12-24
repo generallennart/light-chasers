@@ -87,6 +87,7 @@ const NOTICE_RANGE := 1500.0   # unused in galaxies now: Bot.sees (contacts) dec
 ## tries to flee; the chaser then shoots for thrusters (and jump drives).
 ## PROVISIONAL knobs. A bot flees when its hull is below FLEE_HEALTH and the
 ## enemy clearly outguns or outlasts it, or when it has no working guns.
+const APART_HELP := 8.0          # s they go on after your last shot
 const FLEE_HEALTH := 0.45
 const FLEE_GUN_SHARE := 0.6      # my firepower below this share of theirs
 const FLEE_HULL_GAP := 0.2       # or my hull this far below theirs
@@ -107,9 +108,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var target = arena.ships.get(ship.target_id)
 	if target != null and not arena.same_system(ship, target):
 		target = null
-	if target != null and not sees(ship, target, arena):
+	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
+	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
 		target = null
-	if target == null or not target.alive or target.team == ship.team:
+	if not apart and (target == null or not target.alive or target.team == ship.team):
 		target = _target(ship, arena)
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
@@ -274,6 +276,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		point = target.global_transform * target.cell_pos(purpose)
 	elif ship.target_module >= 0 and ship.target_module < target.cells.size():
 		point = target.global_transform * target.cell_pos(ship.target_module)
+	if apart:
+		if float(w.get("damage", 0.0)) <= 0.0:
+			return {}   # a tractor or a hook would only pull us into it
+		point = target.global_transform * target.cell_pos(FieldPost.thickest(target))
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
@@ -510,11 +516,18 @@ const STAFF_LOOK := 5.0
 ## front of it. Staff who picked any part shot for minutes at a stern engine
 ## through the whole hull, and the raider left unhurt (1 raid in 5).
 static func _staff_part(base: Node, target: Node) -> int:
+	if not FieldPost.is_post(base) or str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+		return _open_part(base, target, Outpost.STAFF_AIM)
+	var part := _open_part(base, target, FieldPost.STAFF_AIM)
+	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
+
+
+static func _open_part(base: Node, target: Node, want: Array) -> int:
 	var open := []
 	for i in target.types.size():
-		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in Outpost.STAFF_AIM and _open_to(base, target, i):
+		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in want and _open_to(base, target, i):
 			open.append(i)
-	return open.pick_random() if open else _pick_tile(target, Outpost.STAFF_AIM)
+	return open.pick_random() if open else _pick_tile(target, want)
 
 
 ## Does the line from the base to part i of this ship reach it first?
@@ -545,7 +558,27 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s))) and d <= VoidSight.limit(g, s)
 
 
+## A silent post is left alone (somebody may want to take it) until a person
+## aboard shoots at it: then this ship's gunners help to shoot it apart.
+static func _shoots_apart(ship: Node, target: Node, arena: Node) -> bool:
+	if not FieldPost.is_post(target) or not Hulk.is_wreck(target):
+		return false
+	var now := Defs.game_time()
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.ship != ship.ship_id or c.seat == "":
+			continue
+		var n: int = ship.inputs.get(c.seat, {}).get("volley", 0)
+		var had: Dictionary = ship.get_meta("apart_by", {})
+		if n != int(had.get(p, n)):
+			ship.set_meta("apart_t", now)
+		had[p] = n
+		ship.set_meta("apart_by", had)
+	return now - float(ship.get_meta("apart_t", -100.0)) < APART_HELP
+
+
 static func _target(ship: Node, arena: Node):
+	var bot_posts := BotPosts.of(arena)
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
@@ -561,6 +594,8 @@ static func _target(ship: Node, arena: Node):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
+			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
+				continue   # a field post is a raid, not a chance meeting
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if d < best_d:
 				best_d = d

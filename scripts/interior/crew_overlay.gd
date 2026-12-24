@@ -1552,7 +1552,7 @@ func _cap_text(at: Vector2, txt: String, sz: int, col: Color) -> void:
 	var cap := Rect2(x, at.y - sz + 1.0, kw + 10.0, sz + 3.0)
 	draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
 	draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
-	draw_string(_font, Vector2(x + 5.0, at.y - 1.0), p[1], HORIZONTAL_ALIGNMENT_LEFT, -1, sz - 3, Color.WHITE)
+	Clarity.key_string(self, _font, Vector2(x + 5.0, at.y - 1.0), p[1], sz - 3, Color.WHITE)
 	if p[2] != "":
 		_text_at(Vector2(cap.end.x + 8.0, at.y), p[2], sz, col)
 

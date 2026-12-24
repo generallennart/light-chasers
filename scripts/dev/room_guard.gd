@@ -31,6 +31,7 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = _air
+	_me.fire_clock = 0.0   # a set fire never creeps on: once in 300 it reached your feet as the far one was looked at
 	if _thin >= 0.0:
 		_me.air[ShipInterior.seat_tile(_me, "helm")] = _thin
 	if arena.crew.has(RAIDER):
@@ -139,10 +140,10 @@ func _doors() -> String:
 		if hurt.size() != 1:
 			return "one door is attacked, %d rows say so" % hurt.size()
 		await _snap("door_" + fam)
-		# Nobody has eyes on the raider: aboard, and no more than that. (The
-		# pilot sits two rooms away; then the control room's cameras.)
+		# Nobody has eyes on the raider: the true room, but not the spot (vision, 24
+		# Dec). (The pilot sits two rooms away; then the control room's cameras.)
 		var chip: Array = bar._crew.filter(func(e): return e.foe)
-		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null:
+		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, int(chip[0].peer)) or chip[0].tile != null:
 			return "an unseen boarder's chip reads %s" % [chip]
 		arena.crew[1].seat = "control"
 		await _wait(0.3)
@@ -242,6 +243,10 @@ func _skills() -> String:
 		await _wait(SkillSigns.SAID)
 		if SkillSigns.line(me) != "":
 			return "the line stays"
+	# A lone I in a cap has serifs, no other letter does (weapons, 24 Dec).
+	var kf := ThemeDB.fallback_font
+	if Clarity.key_serifs(kf, "I", 13).size() != 2 or Clarity.key_serifs(kf, "HOLD I", 13).size() != 2 or not Clarity.key_serifs(kf, "F1", 13).is_empty() or not Clarity.key_serifs(kf, "HOLD SHIFT", 13).is_empty():
+		return "the key I has no serifs"
 	# A good gunner's extra pip on the gun's load.
 	var gun := range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "gun1" and Supply.source_of(_me, i) == i)
 	if gun.is_empty():
@@ -273,8 +278,11 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var got: Array = hud.air_drawn
 	await _snap("no_air_seat")
-	if got.size() != 4 or got[0] != "THIS ROOM: NO AIR" or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
+	if got.size() != 4 or not str(got[0]).begins_with("NO AIR HERE IN ") or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
 		return "a seated pilot without air reads %s" % [got]
+	await _wait(Hazards.SUFFOCATE_AFTER)   # the count is over: now it hurts
+	if hud.air_drawn.size() != 4 or hud.air_drawn[0] != "THIS ROOM: NO AIR":
+		return "a pilot out of air reads %s" % [hud.air_drawn]
 	var r: Rect2 = got[2]
 	if Clarity.card_windows.any(func(c): return c.intersects(r)) or not hud.get_viewport_rect().encloses(r) or absf(r.get_center().x - hud.size.x / 2.0) > hud.size.x * 0.2:
 		return "the NO AIR plate at %s lies on a window or off the centre" % r
@@ -295,7 +303,7 @@ func _lost_air() -> String:
 	var dying: Array = hud.air_drawn
 	await _snap("dying_seat")
 	arena.crew[1].hp = Defs.CREW_HP
-	if dying.size() != 4 or dying[1][1] != "you are dying: go now" or dying[3] > 0.25 or fire[3] < 0.5:
+	if dying.size() != 4 or dying[1][1] != "stand up: you are dying here" or dying[3] > 0.25 or fire[3] < 0.5:
 		return "nearly dead at a burning seat you read %s, before %s" % [dying, fire]
 	_me.fires = {}
 	await _wait(0.3)
@@ -327,8 +335,9 @@ func _lost_air() -> String:
 	if far.is_empty():
 		return "no room with a fire out of reach to test with"
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far[0]))
-	_me.fires = {far[1]: 0.8}
-	await _wait(0.4)
+	for k in 8:
+		_me.fires = {far[1]: 0.8}   # it does not creep nearer while we look
+		await _wait(0.05)
 	var off: Array = hud.air_drawn
 	await _snap("fire_far")
 	if off.size() != 4 or off[0] != "THIS ROOM: FIRE" or off[1] != ["", "step to the fire"]:
