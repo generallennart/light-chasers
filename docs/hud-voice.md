@@ -464,3 +464,5 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `LOCKED ON: HOLDING 243 m, LETS IT CLOSE IN` stands for 4 s after the lock, after your keys changed it or when the way it holds changes, then only with Tab.
 - A bot of theirs aboard: chip `ENEMY BOT`, never plain `BOT`, the word for your own free crew. Every boarder's chip, person or bot, shows its team's shape (vision, 24 Dec).
 - A boarder's chip is filled like a row on fire: it carries the alarm once the plate has gone.
+- SHIP CARGO, one box a storage room (a room holds one kind and is taken whole by it): the good's sign, how much, a bar for how full; a free room is a thin empty box. In words beside it: `1 room free`, `3 rooms free`, and in amber `no room free`.
+- The same find told twice: `FOUND in Vasni: a cache of drifting goods. Fly there and have a look  (2 of them)`.

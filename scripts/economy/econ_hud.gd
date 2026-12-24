@@ -681,42 +681,46 @@ func _kind_icon(at: Vector2, kind: String, size: float, on: CanvasItem = self) -
 			on.draw_circle(at, h * 0.7, col)
 
 
-## My ship's storage squares, one box each: what kind sits in it, how full.
-func _squares(at: Vector2, sid: int) -> void:
-	var s = econ().arena.ships.get(sid)
-	var st: Storage = Storage.current
-	if s == null or st == null:
-		return
-	var sq: Array = st.squares(s, st.view(sid))
-	var size := 11.0
-	var per_row := 8
-	for k in mini(sq.size(), 16):
-		var p := at + Vector2((k % per_row) * (size + 2), (k / per_row) * (size + 2))
-		draw_rect(Rect2(p, Vector2(size, size)), Color(1, 1, 1, 0.25), false, 1.0)
-		if sq[k].kind != "":
-			_kind_icon(p + Vector2(size, size) * 0.5, sq[k].kind, size - 3)
-	# A storage room holds one kind and counts whole: a room in use has one bright
-	# frame round all its boxes, so three of them explain "24/32 sq".
-	var kinds := {}
-	for q in sq:
+## My ship's storage rooms: [{kind, n, full 0..1}], those in use first. A room
+## holds one kind and is taken whole by it (storage.gd).
+static func hold_rooms(squares: Array) -> Array:
+	var rooms := {}
+	for q in squares:
+		var r: Dictionary = rooms.get_or_add(q.zone, {"kind": "", "n": 0.0, "boxes": 0, "full": 0.0})
+		r.boxes += 1
 		if q.kind != "":
-			kinds[q.zone] = true
-	for k in mini(sq.size(), 16):
-		if not kinds.has(sq[k].zone):
+			r.kind = q.kind
+			r.n += q.n
+			r.full += q.n / q.cap
+	for r in rooms.values():
+		r.full /= r.boxes
+	return rooms.values().filter(func(r): return r.kind != "") + rooms.values().filter(func(r): return r.kind == "")
+
+
+static func free_rooms_words(rooms: Array) -> String:
+	var free := rooms.filter(func(r): return r.kind == "").size()
+	return "no room free" if free == 0 else "%d room%s free" % [free, "" if free == 1 else "s"]
+
+
+const ROOM_BOX := Vector2(42, 15)
+
+## One box a storage room: the sign of what lies in it, how much, and a bar for
+## how full it is. A free room is a thin empty box (vision, 24 Dec: number and
+## boxes must be one thing).
+func _hold(at: Vector2, rooms: Array) -> void:
+	for k in mini(rooms.size(), 6):
+		var r: Dictionary = rooms[k]
+		var box := Rect2(at + Vector2((k % 3) * (ROOM_BOX.x + 2.0), (k / 3) * (ROOM_BOX.y + 3.0)), ROOM_BOX)
+		if k == 5 and rooms.size() > 6:
+			_text(box.position + Vector2(2, 12), "+%d" % (rooms.size() - 5), DIM, 11)
+			break
+		if r.kind == "":
+			draw_rect(box, Color(1, 1, 1, 0.25), false, 1.0)
 			continue
-		var p := at + Vector2((k % per_row) * (size + 2), (k / per_row) * (size + 2)) - Vector2.ONE
-		var far := p + Vector2.ONE * (size + 2)
-		var same := func(o: int) -> bool: return o >= 0 and o < mini(sq.size(), 16) and sq[o].zone == sq[k].zone
-		if not (k % per_row > 0 and same.call(k - 1)):
-			draw_line(p, Vector2(p.x, far.y), TEXT, 2.0)
-		if not (k % per_row < per_row - 1 and same.call(k + 1)):
-			draw_line(Vector2(far.x, p.y), far, TEXT, 2.0)
-		if not same.call(k - per_row):
-			draw_line(p, Vector2(far.x, p.y), TEXT, 2.0)
-		if not same.call(k + per_row):
-			draw_line(Vector2(p.x, far.y), far, TEXT, 2.0)
-	if sq.size() > 16:
-		_text(at + Vector2(per_row * (size + 2) + 2, size), "+%d" % (sq.size() - 16), DIM, 11)
+		draw_rect(box, TEXT, false, 1.0)
+		_kind_icon(box.position + Vector2(8, 6.5), r.kind, 9.0)
+		_text(box.position + Vector2(15, 11), Items.num(r.n), TEXT, 10)
+		draw_rect(Rect2(box.position + Vector2(1, 12), Vector2(maxf(1.0, (ROOM_BOX.x - 2.0) * r.full), 2)), TEXT)
 
 
 # --- Where to go and what to do next ------------------------------------------------
@@ -1096,9 +1100,12 @@ func _draw() -> void:
 		y += 19
 		_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
 		if e[4] > 0:
-			var su: int = e[10] if e.size() > 10 else 0
-			_text(Vector2(x + 250, y), "%d/%d sq" % [su, int(e[4])], WARN if su >= e[4] else DIM, 13)
-			_squares(Vector2(x + 335, y - 11), sid)
+			var ship = econ().arena.ships.get(sid)
+			if ship != null and Storage.current != null:
+				var rooms := hold_rooms(Storage.current.squares(ship, Storage.current.view(sid)))
+				var none := rooms.all(func(r): return r.kind != "")
+				_text(Vector2(x + 240, y), free_rooms_words(rooms), WARN if none else DIM, 13)
+				_hold(Vector2(x + 335, y - 12), rooms)
 		y += 19
 		var xs := x
 		if e[6] > 0:
