@@ -51,9 +51,15 @@ static func why_changed(s: Node) -> String:
 	return LOST[s.auto_lost] if CrewDrones.on(s) else ""
 
 
+## The enemy it held when the pilot left, by name ("" = none).
+static func lost_name(s: Node) -> String:
+	return s.auto_name
+
+
 static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 	if s.helm_empty_for == 0.0:
 		s.auto_lost = 0   # somebody just got up
+		s.auto_name = arena.ships[s.target_id].display_name() if s.autopilot.has("lock") and arena.ships.has(s.target_id) else ""
 	var brake := {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
 	if arena.crew_outside(s.ship_id):
 		return _say(s, "waits", brake)

@@ -434,13 +434,13 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else Supply.wants_battery(s, i)
 		elif k == "ammo" and holding != "" and holding == Supply.ammo_kind(s.types[i]):
 			want = s.ammo_room(i) > 0 if s.has_method("ammo_room") else false
-		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * low_line:
+		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * low_line and _used(s, i):
 			low_any = true
 		if want and not _can_reach(s, i, reach):
 			want = false
 		if want:
 			wants[i] = true
-			var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
+			var d: float = Interior.tile_center(s.cells[i]).distance_to(here) + (0.0 if _used(s, i) else 1000.0)
 			if d < best_d and not way_shut(s, i):
 				best_d = d
 				best = i
@@ -1012,6 +1012,32 @@ const FETCH_UNTIL := 0.8    # ... and at which the order ends
 const FETCH_WAITS := 5.0    # s the order stands while the reactor makes the next one
 var _fetch_at := -1.0
 var _ready_at := -1.0
+var _rounds_at := -1.0
+
+
+## Does anybody use part i? Not a gun nobody sits at; the pilot's own guns
+## also while the pilot is up.
+func _used(s: Node, i: int) -> bool:
+	return s.seat_of[i] == "helm" or CrewDrones.worked(s, i)
+
+
+## "SHELLS" or "MISSILES" when a gun somebody uses runs short of them and the
+## hold has some, "" = none. Stands until it is well filled, like a battery's.
+func _dry_gun(s: Node) -> String:
+	var st := Supply.storage()
+	if st == null:
+		return ""
+	var line := FETCH_UNTIL if _rounds_at >= 0.0 and _t - _rounds_at < 1.0 else FETCH_FROM
+	var worst := line
+	var kind := ""
+	for i in s.types.size():
+		if s.hp[i] <= 0.0 or i >= s.store_max.size() or s.store_max[i] <= 0.0 or Supply.kind(s.types[i]) != "ammo" or not _used(s, i):
+			continue
+		var k := Supply.ammo_kind(s.types[i])
+		if s.store[i] / s.store_max[i] < worst and st.count(s, k) >= 1.0:
+			worst = s.store[i] / s.store_max[i]
+			kind = k
+	return {"": "", "shell": "SHELLS", "rocket": "MISSILES"}.get(kind, "")
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
@@ -1061,6 +1087,18 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					# A key only where it works at once (QA's played round: the
 					# cap stood there from two rooms away).
 					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE %s: take a battery" % Interior.source_word(s.types[i])
+	# A gun somebody fires is short of rounds: from the hold. What the ship bar
+	# marks is what the arrow wants (QA: it said "TO GUN 1" beside LOW MISSILES).
+	var dry := _dry_gun(s) if CrewDrones.on(s) and not "job_battery" in quiet and not low_any else ""
+	if dry != "" and pick < 0:
+		_rounds_at = _t
+		for i in s.types.size():
+			if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not _shut(s, s.cells[i]):
+				var d := Interior.tile_center(s.cells[i]).distance_to(here)
+				if d < best_d:
+					best_d = d
+					pick = i
+					word = Keybinds.fmt("TAKE %s: hold {use}") % dry if Interior.in_reach(s, here, i) else "TO THE STORAGE: take %s" % dry
 	# 4. A free station.
 	if pick < 0 and not "job_seat" in quiet and not _foe_near:
 		for i in s.types.size():

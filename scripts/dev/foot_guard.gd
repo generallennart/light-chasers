@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -504,6 +504,45 @@ func _nobody_flies() -> String:
 	if near.size() != 4 or near[1] != [Keybinds.fmt("{man}").to_upper(), "fly the ship"]:
 		return "nobody flies, and at the helm you read %s" % [near]
 	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
+
+
+## A gun runs dry. Nobody sits at it: the arrow leaves it alone. Somebody does:
+## to the hold, then to that gun.
+func _fetch_rounds() -> String:
+	var st := Supply.storage()
+	var gun := range(_foe.types.size()).find_custom(func(i): return Supply.kind(_foe.types[i]) == "ammo" and str(_foe.seat_of[i]).begins_with("gun"))
+	var seat: String = _foe.seat_of[gun]
+	var team: int = _foe.team
+	var mine: Dictionary = arena.crew[1].duplicate(true)
+	_foe.team = _me.team
+	_foe.set_meta("crew_rule", true)
+	arena.crew[1].item = {}
+	arena.crew[1].carry = 0
+	arena._put_on_foot(1, _foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm")))
+	st.put(_foe, Supply.ammo_kind(_foe.types[gun]), 10.0)
+	_foe.store[gun] = 0.0
+	var said := []
+	for who in ["", seat]:
+		if who != "":
+			arena.crew[89] = {"team": _foe.team, "ship": _foe.ship_id, "seat": who, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		else:
+			arena.crew[89] = {"team": _foe.team, "ship": _foe.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.8)
+		said.append(over.job_said)
+	await _snap("fetch_rounds")
+	arena.crew[1].item = {"kind": Supply.ammo_kind(_foe.types[gun]), "n": 1.0}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.3)
+	arena.crew.erase(89)
+	arena.crew[1] = mine
+	_foe.team = team
+	_foe.remove_meta("crew_rule")
+	_foe.store[gun] = _foe.store_max[gun]
+	arena._sync_crew.rpc(arena.crew)
+	if said[0].contains("STORAGE") or not said[1].begins_with("TO THE STORAGE: take "):
+		return "a dry gun with nobody / somebody at it: the arrow says %s" % [said]
+	return ""
 
 
 ## The pilot gets up and sits down again: lock, distance and the side shown are
