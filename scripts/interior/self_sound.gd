@@ -7,7 +7,7 @@ extends RefCounted
 
 const LOOK := 0.2
 const AGAIN := 10.0        # s of good air before it may warn anew
-const DEADLY_DB := 4.0     # the second time, louder
+const DEADLY_DB := 3.0     # the second time, louder; still under a hit on your hull (vision)
 
 static var _next := 0.0
 static var _stage := 0     # 0 = said nothing, 1 = low, 2 = it hurts
