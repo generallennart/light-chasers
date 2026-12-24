@@ -884,7 +884,7 @@ static func module_label(type: String) -> String:
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "CHARGE\npilot holds K", "saw": Keybinds.fmt("SAW ARM\npilot holds {saw}"), "mines": Keybinds.fmt("MINE RACK\npilot: {mine}"), "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
+		"charge": "CHARGE\npilot holds K", "saw": Keybinds.fmt("SAW ARM\npilot holds {saw}"), "grinder": "GRINDER", "cloak": Keybinds.fmt("CLOAK GENERATOR\npilot: {cloak}"), "mines": Keybinds.fmt("MINE RACK\npilot: {mine}"), "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
 		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
 
 
@@ -2472,6 +2472,8 @@ func _process(delta: float) -> void:
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		RoomArt.set_working(m.machine, frac, online or burning, now)
+		if ship.types[i] == "cloak" and ship.get("_cloak_look"):
+			RoomArt.set_veil(m.machine, ship._cloak_look._lit)
 		if burning:   # a wreck's reactor: its glow is the clock you can see
 			for gm: StandardMaterial3D in (m.machine as Dictionary).get("lights", []):
 				gm.emission_energy_multiplier *= _wreck_glow()
