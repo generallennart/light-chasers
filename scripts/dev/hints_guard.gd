@@ -65,7 +65,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _calm]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead]:
 		if bad == "":
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -260,6 +260,90 @@ func _sawn() -> String:
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
 		if not text.begins_with("SAW ON YOU") or text.get_slice("\n", 1) != keys[side]:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
+	return ""
+
+
+## His pilot reels us in: warned from the first pull, before the disc touches.
+## The same line in our own hands: the saw's key reels in, and only then.
+func _reeled() -> String:
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	var at: Vector3 = _me.global_position
+	var pulls := [true]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.inputs["helm"] = {}
+		foe.saws = PackedInt32Array()
+		foe.global_basis = Basis(Vector3.UP, PI)
+		foe.global_position = at + Vector3(0, 0, -120)
+		foe.hook_on = "ship:%d:0" % _me.ship_id if pulls[0] else ""
+		foe.reeling = pulls[0]
+		_me.online.fill(1)
+		_me.hook_on = "" if pulls[0] else "ship:%d:0" % foe.ship_id
+		_me.hook_mod = _me.types.find("hook")
+	await _wait(0.6)
+	var text: String = _ctl._incoming.text
+	await _snap("reeled_in")
+	if text != "SAW PULLS YOU IN\n[S] + [HOLD SHIFT]  back off":
+		return "reeled in to a saw the plate reads '%s'" % text.replace("\n", " / ")
+	pulls[0] = false
+	await _wait(0.6)
+	var mine := Saws.words(_me, arena)
+	await _snap("reel_in")
+	_me.hook_on = ""
+	foe.hook_on = ""
+	_hold = Callable()
+	if mine != [true, "reel in"] or _ctl._incoming.text.contains("SAW"):
+		return "with our hook in them the saw's key reads %s, the plate '%s'" % [mine, _ctl._incoming.text]
+	await _wait(0.3)
+	return "" if Saws.words(_me, arena)[0] == false else "without a hook the saw's key still reads %s" % [Saws.words(_me, arena)]
+
+
+## A warhead on its way: one order, by the shield, and never "fly away".
+func _warhead() -> String:
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	var spot: Vector3 = _me.global_position
+	var way := [Basis.IDENTITY]
+	var bare := [false]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = way[0]
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot + Vector3(0, 0, -600)
+		foe.inputs["helm"] = {}
+		if bare[0]:
+			for k in _me.shield_arc_hp.size():
+				_me.shield_arc_hp[k] = 0.0
+	await _wait(0.5)
+	foe.target_id = _me.ship_id
+	arena.fire(foe, Warhead.WEAPON, foe.global_position + Vector3(0, 0, foe.radius + 6.0), Vector3(0, 0, 45), "helm")
+	await _wait(4.0)
+	var node: Node3D = null
+	for id in arena._proj_nodes:
+		if arena._proj_nodes[id].get_meta("weapon") == Warhead.WEAPON:
+			node = arena._proj_nodes[id]
+	if node == null:
+		return "the warhead does not fly"
+	var said := {}
+	for k in 3:   # shielded, turned away from it, without a shield
+		way[0] = Basis(Vector3.UP, PI if k == 1 else 0.0)
+		bare[0] = k == 2
+		_ctl._set_heading_from(_me)
+		await _wait(0.8)
+		var text: String = _ctl._incoming.text
+		var shielded: bool = Array(_me.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
+		var on: bool = _me.shield_arc_for(node.global_position) >= 0
+		var want := "shoot it down" if not shielded else ("keep your shield to it" if on else "turn your shield to it")
+		said[want] = true
+		await _snap("warhead_%d" % k)
+		if not text.begins_with("ANTIMATTER WARHEAD   ") or text.get_slice("\n", 1) != want or text.contains("away") or text.contains("outrun"):
+			return "with a shield %s, facing it %s, the plate reads '%s'" % [shielded, on, text.replace("\n", " / ")]
+	if not said.has("shoot it down") or said.size() < 2:
+		return "only one order was seen: %s" % said.keys()
 	return ""
 
 
