@@ -313,8 +313,22 @@ static func own_of(p: Node) -> Array:
 	return p.get_meta("post_own", [])
 
 
+## Silent posts: id -> how far they are shot apart, for everyone's target window.
+func silent() -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var p = arena.ships[id]
+		if FieldPost.is_post(p) and Hulk.is_wreck(p):
+			out[id] = snappedf(FieldPost.apart(p), 0.01)
+			p.set_meta("apart", out[id])
+	return out
+
+
 ## Clients: what the snapshot says about the posts; repaints what changed.
 static func receive(ships: Dictionary, snap: Dictionary) -> void:
+	for id in snap.get("silent", {}):
+		if ships.has(id) and is_instance_valid(ships[id]):
+			ships[id].set_meta("apart", float(snap.silent[id]))
 	for id in snap.get("posts", {}):
 		var p = ships.get(id)
 		if p == null or not is_instance_valid(p) or not p.design.has("places"):

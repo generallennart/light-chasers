@@ -964,10 +964,35 @@ func _post_site_checks(s: Node) -> void:
 
 
 ## A post whose reactor died: a wreck to take, by power alone, or to shoot apart.
+## Your gunners leave a silent post alone until you shoot at it, then they help,
+## and stop again after your last shot.
+func _post_gunners(p: Node) -> void:
+	var s = arena.ships[arena.spawn_ship_at(0, "Vanguard", DesignLib.get_design("Vanguard"), p.global_position + Vector3(150, 40, 0), 0.0, p.system)]
+	arena.crew[902] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	s.target_id = p.ship_id
+	s.inputs = {"helm": {"volley": 4}}
+	var gun := ""
+	for seat in s.seats():
+		if seat.begins_with("gun"):
+			gun = seat
+			break
+	var before := BotBrain._shoots_apart(s, p, arena)
+	s.inputs = {"helm": {"volley": 5}}
+	var joins := BotBrain._shoots_apart(s, p, arena)
+	var does: Dictionary = BotBrain.think(s, gun, arena)
+	s.set_meta("apart_t", Defs.game_time() - BotBrain.APART_HELP - 0.1)
+	_check(gun != "" and not before and joins and does.has("aim") and not BotBrain._shoots_apart(s, p, arena), "gunners help to shoot a silent post apart only while you do (%s %s %s)" % [before, joins, does])
+	arena.crew.erase(902)
+	s.alive = false
+	s.destroyed.emit(s)
+
+
 func _post_wreck_checks(p: Node) -> void:
 	var r: int = p.types.find("reactor")
+	_check(FieldPost.built_to(p) == "takes a frigate or three corvettes", "a post with guns says what it takes (%s)" % FieldPost.built_to(p))
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
+	_check(FieldPost.built_to(p) == "" and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it, or shoot it apart", "a silent one says how to take it (%s)" % StationMark.line(arena, p, false))
 	_check(not p.alive and p.wreck == 0.0 and p.count_alive("laser") > 0 and not p in econ.team_bases(0), "a post without its reactor is a wreck with no clock, and nobody's base")
 	var at: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm"))
 	arena.crew[901] = {"team": 1, "ship": 0, "seat": "", "walk": p.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
@@ -990,7 +1015,9 @@ func _post_wreck_checks(p: Node) -> void:
 			var n: float = minf(p.hp[i] - 1.0, FieldPost.SHOT_APART - 50.0 - hurt)
 			p.hp[i] -= n
 			hurt += n
+	_post_gunners(p)
 	Hulk.step(arena, p, 0.1)
+	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.98 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  98 % shot apart", "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
 	var stood: bool = p.wreck >= 0.0
 	for i in p.types.size():
 		if p.hp[i] > 60.0:

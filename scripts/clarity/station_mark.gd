@@ -68,6 +68,8 @@ static func draw(ci: CanvasItem, at: Vector2, fs: int, col: Color, st: String, a
 ## The target window's line, or "". A working medbay is named only once you
 ## went for it: its tile is declared, or one of yours is aboard (vision).
 static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
+	if FieldPost.is_post(s) and Hulk.is_wreck(s):
+		return FieldPost.silent_words(s)
 	if s._hulk != null:
 		if s.wreck > 0.0 and wreck(s) == "open":   # the clock stands behind its name (vision: one clock)
 			return "WAY IN AT THE LIGHT"
