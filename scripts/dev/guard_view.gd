@@ -11,6 +11,7 @@ func _process(_d: float) -> void:
 
 
 func _set_all() -> void:
+	Clarity.knob_killcam = not on   # the replay films the world a second time, ten times a second
 	get_tree().root.disable_3d = on
 	for w: WeakRef in preload("res://scripts/ui/quality.gd")._viewports:
 		var vp: Viewport = w.get_ref()

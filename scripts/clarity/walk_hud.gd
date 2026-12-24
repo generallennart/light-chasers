@@ -580,7 +580,7 @@ func _run_plate(vs: Vector2, words: String, act := []) -> void:
 
 
 func _big_top() -> float:
-	return controller.INCOMING_Y + (0.0 if controller._incoming.text == "" else 68.0 if "\n" in controller._incoming.text else 44.0)
+	return controller.INCOMING_Y + (0.0 if controller._incoming.text == "" else controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0 if "\n" in controller._incoming.text else 44.0)
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =

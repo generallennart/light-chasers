@@ -148,9 +148,12 @@ func _war_shots(prefix: String) -> void:
 	var seat: String = s.seat_of[s.types.find(Warhead.LAUNCHER)]
 	e.arena._put_in_seat(me, s.ship_id, seat)
 	e.arena._sync_crew(e.arena.crew)
-	for shot in ["short", "offer", "wait", "sold"]:
+	for shot in ["short", "offer", "card", "wait", "sold"]:
+		e.arena.controller._shot_info = shot == "card"
 		if shot in ["short", "offer"]:
-			e.set_materials(b, {"ferrite": 480, "volatiles": 150} if shot == "short" else {"ferrite": 1500, "volatiles": 400})
+			e.set_materials(b, {"ferrite": 60, "volatiles": 20} if shot == "short" else {"ferrite": 1500, "volatiles": 400})
+		elif shot == "card":
+			pass
 		elif shot == "wait":
 			e.war.press(s, seat, me)
 		else:
@@ -605,6 +608,8 @@ func _kind_icon(at: Vector2, kind: String, size: float) -> void:
 			draw_circle(at + Vector2(0, -h * 0.4), h * 0.45, col)
 		"rocket":
 			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -h), at + Vector2(h * 0.5, h), at + Vector2(-h * 0.5, h)]), col)
+		"warhead":
+			EconDefs.draw_warhead(self, at, kind, size)
 		"battery":
 			draw_rect(Rect2(at + Vector2(-h * 0.5, -h * 0.7), Vector2(h, h * 1.6)), col, false, 1.5)
 			draw_rect(Rect2(at + Vector2(-h * 0.5, 0), Vector2(h, h * 0.9)), col)
@@ -855,6 +860,35 @@ func _text(at: Vector2, s: String, col := TEXT, size := 16) -> float:
 	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 
+## The same with keys in square brackets drawn as caps.
+func _caps(at: Vector2, line: String, col := TEXT, size := 13) -> float:
+	var x := at.x
+	for r: Array in econ().arena.controller.cap_runs(line):
+		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		if r[1]:
+			draw_rect(Rect2(x + 1.0, at.y - _font.get_ascent(size) - 1.0, tw + 10.0, _font.get_height(size) + 1.0), Color(1, 1, 1, 0.8), false, 1.5)
+			Clarity.key_string(self, _font, Vector2(x + 6.0, at.y), r[0], size, TEXT)
+			x += tw + 14.0
+		else:
+			x += _text(Vector2(x, at.y), r[0], col, size)
+	return x - at.x
+
+
+## A card you call up: its title, then its lines, in the middle under the aim
+## (the left side is full while Tab is held).
+func _card(lines: Array) -> void:
+	if lines.is_empty():
+		return
+	var w: float = lines.map(func(l): return _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x).max() + 24.0
+	var vs := get_viewport_rect().size
+	var r := Rect2(floorf((vs.x - w) * 0.5), floorf(vs.y * 0.54), w, 12 + lines.size() * 19)
+	draw_rect(r, Color(0.03, 0.04, 0.07, 0.92))
+	draw_rect(r, Color(1, 1, 1, 0.35), false, 1.0)
+	Clarity.add_block(r)
+	for k in lines.size():
+		_text(r.position + Vector2(12, 20 + k * 19), lines[k], TEXT if k == 0 else DIM, 14 if k == 0 else 13)
+
+
 ## One row of material counts; returns the x after it.
 func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -> float:
 	x += _text(Vector2(x, y), label, DIM, 14) + 10
@@ -923,6 +957,7 @@ func _draw() -> void:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
 	rows += war.size()
+	var war_card: Array = WarheadDock.card(docked, str(me.get("seat", "")), snap.get("war", {})) if is_docked else []
 	# Calm flight: one compact line (G's "focus on play"). The full block
 	# shows at a yard, with cargo aboard, with the shipyard panel or map
 	# open, or while Alt is held (clarity HUD pass, v1).
@@ -1025,7 +1060,7 @@ func _draw() -> void:
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		if is_docked:
-			_text(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing.  Y: %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
+			_caps(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing   [Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
@@ -1034,11 +1069,15 @@ func _draw() -> void:
 					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
 				y += 19
 			for l in war:
-				var xw := x + _text(Vector2(x, y + 38), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12
+				var xw := x + _caps(Vector2(x, y + 38), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12
 				for m in l[1]:
 					_icon(Vector2(xw, y + 33), m, 10.0)
 					xw += 9 + _text(Vector2(xw + 9, y + 38), "%d" % roundi(l[1][m]), TEXT, 13) + 12
+				if not war_card.is_empty() and not Clarity.informed:
+					_caps(Vector2(xw + 6, y + 38), "[HOLD TAB] about it", DIM, 13)
 				y += 19
+			if Clarity.informed:
+				_card(war_card)
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit

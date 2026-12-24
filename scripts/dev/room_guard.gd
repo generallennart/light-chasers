@@ -354,6 +354,8 @@ func _lost_air() -> String:
 	await _snap("fire_incoming")
 	if ctl._incoming_rect.size.x <= 0.0 or hud.air_drawn.is_empty() or (hud.air_drawn[2] as Rect2).intersects(ctl._incoming_rect):
 		return "the fire plate %s lies on INCOMING %s" % [hud.air_drawn, ctl._incoming_rect]
+	if ctl._incoming_rect.size.y > 30.0 or "\n" in ctl._incoming.text:
+		return "on foot INCOMING is not one small line: '%s', %s" % [ctl._incoming.text, ctl._incoming_rect]
 	if not ctl._incoming_back.is_visible_in_tree() or absf(ctl._incoming_back.get_global_rect().position.x - ctl._incoming_rect.position.x) > 1.0:
 		return "on foot INCOMING stands without its dark plate"
 	var over: Node = ctl._crew_overlay
