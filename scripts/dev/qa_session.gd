@@ -707,6 +707,14 @@ func steer_to(p: Vector3) -> float:
 		var gain: float = maxf(0.6, lim * dt * 2.5)
 		var want: Vector2 = (err / gain).limit_length(1.0) * ctl().STICK_PX
 		e.relative = want - ctl()._stick_px
+	elif ctl().pilot_locked() and is_instance_valid(arena.ships.get(s.target_id)):
+		# Locked on, the mouse turns the pose against the line to the target.
+		var los: Basis = s.los_basis(s.global_position, arena.ships[s.target_id].global_position, s.global_basis.y)
+		var l: Vector3 = los.inverse() * (p - s.global_position).normalized()
+		var d := Vector2(wrapf(atan2(-l.x, -l.z) - ctl()._face_raw.y, -PI, PI), asin(clampf(l.y, -1.0, 1.0)) - ctl()._face_raw.x)
+		if d.length() < 0.05:
+			return s.global_position.distance_to(p)
+		e.relative = (-d / ctl().FACE_SENS).limit_length(200.0)
 	else:
 		var to: Vector3 = (p - s.global_position).normalized()
 		var dyaw := wrapf(atan2(-to.x, -to.z) - ctl()._head_yaw, -PI, PI)
@@ -5206,13 +5214,16 @@ func scene_warplate() -> void:
 			sh0 = Array(s.shield_arc_hp).map(func(v): return roundi(v))
 			qa("plate_up", {"doors": air.is_empty(), "gap": roundi(way.length()), "nose_off": roundi(nose_to_deg(way)), "shield": sh0, "hull": snappedf(hull0, 0.01), "text": words.replace("\n", " / ")})
 		if line != said:
+			if line != "" and line.contains("the mark") and said.contains("the mark"):
+				said_at -= 9.0   # the hand is on the mark already: no new thought
+			else:
+				said_at = now_s()
 			if line != "":
 				orders.append([snappedf(now_s() - began, 0.1), line, words.get_slice("\n", 0).trim_prefix("ANTIMATTER WARHEAD").strip_edges()])
 				if pics.size() < 9:
 					pics[pics.size()] = true
 					await shot("w%d" % pics.size())
 			said = line
-			said_at = now_s()
 			for k in turns.values():
 				key(k, false)
 		var obey := line != "" and now_s() - said_at > react
@@ -5220,7 +5231,8 @@ func scene_warplate() -> void:
 			flown = true
 			if words != "" and WarheadWarn.active and trace_f != Engine.get_process_frames():   # the count, the moment it was worked out
 				trace_f = Engine.get_process_frames()
-				trace.append([snappedf(now_s(), 0.1), snappedf(WarheadWarn.secs, 0.1), words.get_slice("\n", 0).get_slice("   ", 1), roundi(float((air[0].at as Vector3).distance_to(s.global_position))), Array(s.shield_arc_hp).map(func(v): return roundi(v)), roundi(nose_to_deg(air[0].at - s.global_position))])
+				trace.append([snappedf(now_s(), 0.1), snappedf(WarheadWarn.secs, 0.1), words.get_slice("\n", 0).get_slice("   ", 1), roundi(float((air[0].at as Vector3).distance_to(s.global_position))), Array(s.shield_arc_hp).map(func(v): return roundi(v)), roundi(nose_to_deg(air[0].at - s.global_position)),
+					roundi(nose_to_deg(WarheadWarn.plan.nose)) if WarheadWarn.plan.has("nose") else -1, roundi(rad_to_deg((WarheadWarn.plan.nose as Vector3).signed_angle_to(foe.global_position - s.global_position, s.global_basis.y))) if WarheadWarn.plan.has("nose") else -1])
 		if obey:
 			var pressed := false
 			for w: String in turns:
@@ -5228,7 +5240,7 @@ func scene_warplate() -> void:
 					pressed = true
 					did[w] = true
 					key(turns[w], true)
-			if line.contains("nose to the mark") and WarheadWarn.plan.has("nose"):
+			if (line.contains("nose to the mark") or line.contains("nose on the mark")) and WarheadWarn.plan.has("nose"):
 				pressed = true
 				did["mouse"] = true
 				steer_to(s.global_position + (WarheadWarn.plan.nose as Vector3) * 2000.0)
