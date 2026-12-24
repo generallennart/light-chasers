@@ -4165,3 +4165,158 @@ func scene_sawed() -> void:
 		key(k, false)
 	qa("sawed_end", {"do": how, "secs": roundi(now_s() - t0), "bouts_from_long_lost": bouts, "still_on": on > 0.0, "me_up": ship() != null and alive_on_ship(), "my_hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0, "foe_up": is_instance_valid(foe) and foe.alive, "foe_hull": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0})
 	await shot("sawed_end")
+
+
+func _cloak_hurt(s: Node, share: float) -> void:
+	for i in s.types.size():
+		if s.types[i] in ["armor", "laser", "hull"] and s.health_fraction() > 0.55:
+			s._destroy_part(i)
+	var k: float = share / s.health_fraction()
+	for i in s.types.size():
+		if s.hp[i] > 0.0:
+			s.set_module_hp(i, s.hp[i] * k)
+
+
+## The hunted seat of a cloak (--my-ship=Vanguard "--enemy-ship=Ranger@control>cloak"):
+## the runner is hurt and flees. We lock and shoot; it fades. --qa-do=search (fly
+## to LAST SEEN and on along its way) | wait | blind (shoot at the empty place).
+func scene_cloaked() -> void:
+	var how := _qa_opt("do", "search")
+	var t0 := now_s()
+	var foe = _foe_ship()
+	_cloak_hurt(foe, float(_qa_opt("hull", "0.35")))
+	foe.set_meta("bot_flee", true)
+	var was: int = Cloak.OFF
+	var since := now_s()
+	var pics := {}
+	var hides := 0
+	var stopped := 0
+	var found := []
+	var told := -9.0
+	var relock := -9.0
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
+		var s = ship()
+		var gap: float = s.global_position.distance_to(foe.global_position)
+		if foe.cloak != was:
+			if was == Cloak.FADING and foe.cloak != Cloak.HIDDEN:
+				stopped += 1
+			hides += int(foe.cloak == Cloak.HIDDEN)
+			qa("cloak_state", {"t": snappedf(now_s() - t0, 0.1), "state": foe.cloak, "gap": roundi(gap), "foe_hull": snappedf(foe.health_fraction(), 0.02), "locked": ctl().pilot_locked()})
+			was = foe.cloak
+			since = now_s()
+			pics = {}
+		var gone: bool = Cloak.hides(foe, s.team)
+		var marks: Array = {Cloak.FADING: [0.4, 1.6, 2.7], Cloak.HIDDEN: [0.3, 1.2, 4.0, 9.0, 15.0], Cloak.RESTING: [0.3, 1.2, 4.0]}.get(foe.cloak, [])
+		for m in marks:
+			if now_s() - since >= m and not pics.has(m) and hides + stopped <= 2:
+				pics[m] = true
+				await shot("%s_%s_%s" % [["off", "fading", "hidden", "back"][foe.cloak], str(m).replace(".", "p"), "gone" if gone else "seen"])
+		if foe.cloak == Cloak.HIDDEN and not gone and (found.is_empty() or now_s() - float(found[-1][3]) > 5.0):
+			found.append([hides, snappedf(now_s() - since, 0.1), roundi(gap), now_s()])
+			await shot("shimmer")
+		if now_s() - told > 3.0:
+			told = now_s()
+			qa("hunt", {"state": foe.cloak, "gone": gone, "gap": roundi(gap), "locked": ctl().pilot_locked(), "last_seen": CloakWords.drawn.duplicate(), "window": CloakWords.window(foe), "foe_hull": snappedf(foe.health_fraction(), 0.02)})
+		if gone:
+			var l := Cloak.last_seen(foe, s.team)
+			if ctl().pilot_locked() and now_s() - relock > 1.0:
+				relock = now_s()
+				await click(MOUSE_BUTTON_RIGHT)
+			if how != "wait" and not l.is_empty():
+				var at: Vector3 = l[0] + (l[1] as Vector3) * float(l[2])
+				steer_to(at)
+				key(KEY_W, how == "search")
+				key(KEY_SHIFT, how == "search" and s.global_position.distance_to(at) > 300.0)
+				if how == "blind" and s.seat_full_charge("helm") >= 1.0 and rad_to_deg((-s.global_basis.z).angle_to(at - s.global_position)) < 5.0:
+					await click(MOUSE_BUTTON_LEFT)
+			else:
+				key(KEY_SHIFT, false)
+		else:
+			key(KEY_SHIFT, gap > 700.0 and not ctl().pilot_locked())
+			key(KEY_W, gap > 350.0)
+			if not ctl().pilot_locked():
+				steer_to(foe.global_position)
+				if now_s() - relock > 1.0:
+					relock = now_s()
+					await click(MOUSE_BUTTON_RIGHT)
+			elif s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0 and (hides > 0 or not "--qa-letgo" in OS.get_cmdline_user_args()):
+				await click(MOUSE_BUTTON_LEFT)
+		await get_tree().physics_frame
+		await tick("cloaked")
+	for k in [KEY_W, KEY_SHIFT]:
+		key(k, false)
+	qa("cloaked_end", {"do": how, "secs": roundi(now_s() - t0), "hides": hides, "stopped": stopped, "found": found, "me_up": alive_on_ship(), "foe_up": is_instance_valid(foe) and foe.alive, "gap": roundi(ship().global_position.distance_to(foe.global_position)) if ship() != null and is_instance_valid(foe) else -1})
+
+
+## The seat of the one who cloaks (--my-ship="Ranger@control>cloak"
+## --enemy-ship=Vanguard): hurt, I flee, press I, turn off sideways, and hold
+## SPACE for the jump. --qa-do=side | straight, --qa-jump, --qa-lull (press
+## right after the hunter's volley).
+func scene_cloaker() -> void:
+	var how := _qa_opt("do", "side")
+	var jump := "--qa-jump" in OS.get_cmdline_user_args()
+	var lull := "--qa-lull" in OS.get_cmdline_user_args()
+	var t0 := now_s()
+	var foe = _foe_ship()
+	var s = ship()
+	_cloak_hurt(s, float(_qa_opt("hull", "0.35")))
+	var was := 0
+	var since := now_s()
+	var pressed := -9.0
+	var tries := 0
+	var hides := 0
+	var side := Vector3.ZERO
+	var told := -9.0
+	var seen_s := 0.0
+	var pics := {}
+	var at0: Vector3 = s.global_position
+	var last := now_s()
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
+		s = ship()
+		var gap: float = s.global_position.distance_to(foe.global_position)
+		var away: Vector3 = (s.global_position - foe.global_position).normalized()
+		if s.global_position.distance_to(at0) > 600.0:
+			qa("jumped", {"t": roundi(now_s() - t0), "gap": roundi(gap), "state": s.cloak})
+		at0 = s.global_position
+		if s.cloak != was:
+			hides += int(s.cloak == Cloak.HIDDEN)
+			qa("my_cloak", {"t": snappedf(now_s() - t0, 0.1), "state": s.cloak, "after": snappedf(now_s() - since, 0.1), "gap": roundi(gap), "hull": snappedf(s.health_fraction(), 0.02), "foe_locks_me": foe.target_id == s.ship_id})
+			if s.cloak == Cloak.HIDDEN:
+				side = (away * 0.4 + away.cross(Vector3.UP).normalized()).normalized() if how == "side" else away
+			was = s.cloak
+			since = now_s()
+			pics = {}
+		var seen: String = CloakWords.seen_by(s, arena)
+		if seen != "":
+			seen_s += now_s() - last
+		last = now_s()
+		for m in [0.5, 2.0, 8.0]:
+			if s.cloak != Cloak.OFF and now_s() - since >= m and not pics.has(m) and hides <= 1:
+				pics[m] = true
+				await shot("own_%s_%s" % [["off", "fading", "hidden", "rest"][s.cloak], str(m).replace(".", "p")])
+		if now_s() - told > 3.0:
+			told = now_s()
+			qa("flee", {"state": s.cloak, "words": CloakWords.pilot(s, arena), "gap": roundi(gap), "hull": snappedf(s.health_fraction(), 0.02), "foe_locks_me": foe.target_id == s.ship_id, "v": roundi(s.velocity.length()), "jump": snappedf(s.jump_charge, 0.02)})
+		if s.cloak == Cloak.OFF and now_s() - t0 > float(_qa_opt("press", "2.0")) and now_s() - pressed > 4.0 and (not lull or foe.seat_full_charge("helm") < 0.35):
+			key(KEY_SHIFT, false)
+			await wait(0.15)
+			if Cloak.why_not(arena, s) == "":
+				pressed = now_s()
+				tries += 1
+				key(KEY_I, true)
+				await wait(0.1)
+				key(KEY_I, false)
+			else:
+				qa("no_cloak", {"why": Cloak.why_not(arena, s)})
+				pressed = now_s() - 3.0
+		steer_to(s.global_position + (side if s.cloak == Cloak.HIDDEN else away) * 500.0)
+		key(KEY_W, true)
+		key(KEY_SHIFT, s.cloak == Cloak.RESTING and not jump)
+		if jump:
+			key(KEY_SPACE, s.jump_charge <= 0.0 and int(now_s() * 2.0) % 4 != 0)
+		await get_tree().physics_frame
+		await tick("cloaker")
+	for k in [KEY_W, KEY_SHIFT, KEY_SPACE]:
+		key(k, false)
+	qa("cloaker_end", {"do": how, "jump": jump, "secs": roundi(now_s() - t0), "presses": tries, "hides": hides, "seen_s": snappedf(seen_s, 0.1), "me_up": ship() != null and alive_on_ship(), "my_hull": snappedf(ship().health_fraction(), 0.02) if ship() != null else 0.0, "gap": roundi(ship().global_position.distance_to(foe.global_position)) if ship() != null and is_instance_valid(foe) else -1})
+	await shot("cloaker_end")
