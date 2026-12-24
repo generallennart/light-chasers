@@ -171,6 +171,7 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 	Warhead.last_end = ""
 	var id: int = arena._next_proj_id
 	arena.fire(a, Warhead.WEAPON, a.global_position - dir * (a.radius + 3.0), -dir * 45.0, "gun1")
+	var verbose := "--warhead-verbose" in OS.get_cmdline_user_args()
 	var f := 0
 	while arena._projectiles.has(id) and f < 60 * 40:
 		a.online.fill(1)
@@ -191,7 +192,14 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 		f += 1
 		if "--warhead-verbose" in OS.get_cmdline_user_args() and f % 60 == 0:
 			print("WARHEAD f k%d %d s: %.0f m, ship %.0f m/s, war %.0f m/s, arcs %s, face %d, move %s boost %s" % [k, f / 60, p.pos.distance_to(b.global_position), b.velocity.length(), p.vel.length(), b.shield_arc_hp, b.shield_arc_for(p.pos), b.inputs.helm.get("move"), b.inputs.helm.get("boost", false)])
+		var says: Dictionary = Warhead.arrival(arena, p.pos, p.vel, p.age, b, int(p.get("module", -1)), p.get("bow", Vector3.UP)) if verbose and f % 15 == 0 else {}
+		if not says.is_empty() and says.secs < 4.0:
+			var side_of: Vector3 = b.global_basis.inverse() * says.from
+			print("WARHEAD s k%d %.2f s left, from %d deg round, %d up, shield %d of %s %s, turning %d deg/s, moves %.0f m/s" % [k, says.secs, roundi(rad_to_deg(atan2(side_of.x, -side_of.z))), roundi(rad_to_deg(asin(side_of.y))), says.arc,
+				range(b.shield_mods.size()).map(func(q): return "%d:%d deg" % [q, roundi(rad_to_deg(atan2(b.arc_dir(q).x, -b.arc_dir(q).z)))]), b.shield_arc_hp.map(func(v): return roundi(v)) if b.shield_arc_hp is Array else b.shield_arc_hp, roundi(rad_to_deg(b.ang_velocity.length())), b.velocity.length()])
 		await get_tree().physics_frame
+		if verbose and not arena._projectiles.has(id):
+			print("WARHEAD end k%d %s: struck %s from the middle, hull %.2f" % [k, Warhead.last_end, (b.global_basis.inverse() * (p.pos - b.global_position)).snapped(Vector3.ONE * 0.1), b.health_fraction()])
 		if not arena._projectiles.has(id) and Warhead.last_end == "":
 			Warhead.last_end = "shot down" if p.hp <= 0.0 else "never arrived"
 	return {"end": Warhead.last_end, "dead": not b.alive, "secs": f / 60.0, "hull": b.health_fraction() if b.alive else 0.0}
