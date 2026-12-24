@@ -731,7 +731,7 @@ func _spike_plates() -> void:
 		var was_a: PackedFloat32Array = a.hp.duplicate()
 		var was_b: PackedFloat32Array = b.hp.duplicate()
 		ShipSystems._collide_pair(a, b, arena)
-		_check((a.hp[ram] <= 0.0) == (who == "SpikeTest"), "%s: the ram spike %s" % [who, "breaks on spike plates" if who == "SpikeTest" else "lives through plain armour"])
+		_check(range(a.types.size()).any(func(i): return a.types[i] == "ram" and a.hp[i] <= 0.0) == (who == "SpikeTest"), "%s: the ram spike %s" % [who, "breaks on spike plates" if who == "SpikeTest" else "lives through plain armour"])
 		got[who] = [_hp_gone(a, was_a), _hp_gone(b, was_b)]
 	var bare: Array = got.PlateTest
 	var plated: Array = got.SpikeTest
