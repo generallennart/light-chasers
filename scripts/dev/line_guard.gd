@@ -207,7 +207,7 @@ func _fights() -> String:
 	return "" if got == ["", "OUTSIDE"] else "aboard an enemy ship the line and the picture say %s" % [got]
 
 
-## A person at a gunner's laser takes pieces off the rock; the pilot, a bot, and
+## A person at a gunner's laser takes pieces off the rock; nobody at the gun, and
 ## a ship with mining switched off do not. It is no fight.
 func _cuts() -> String:
 	var pro := _spawn(_me.team, "Prospector", Vector3(0, 6000, 400))
@@ -251,8 +251,13 @@ func _cuts() -> String:
 		await _wait(1.0)
 		var before := _sum(m)
 		await _wait(8.0)
-		if who == "person" and not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
-			return "a bot flies, a person is at the gun, and the mining lasers rest"
+		if who == "person":   # nobody at the helm: nobody runs the mining lasers (no automation)
+			if ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
+				return "nobody flies and the mining lasers run"
+			pro.set_meta("dev_people", ["helm"])
+			if not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
+				return "somebody flies, a person is at the gun, and the mining lasers rest"
+			pro.remove_meta("dev_people")
 		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text,
 			ctl.find_child("GunSight", true, false).keys_now.any(func(q): return q[0] == "CLICK")]
 		await _snap("cut_" + who)
@@ -279,7 +284,7 @@ func _cuts() -> String:
 	if had.off[0] > 0.0 or "cut ore" in had.off[2]:
 		return "mining is off and the gunner still cuts: %s" % [had.off]
 	if had.bot[0] > 0.0:
-		return "a bot's gun cuts ore: %s" % [had.bot]
+		return "a gun with nobody at it cuts ore: %s" % [had.bot]
 	return ""
 
 

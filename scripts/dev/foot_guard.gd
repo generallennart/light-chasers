@@ -664,7 +664,7 @@ func _boarder_breaks() -> String:
 
 
 ## In a fight no row offers to mend a scratch; where batteries are handed out
-## the same key does not bolt the door; a bot's seat is no free station.
+## the same key does not bolt the door; a crewmate's seat is no free station.
 func _rows() -> String:
 	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
 	var src: int = range(_me.types.size()).filter(func(i): return Defs.MODULES.get(_me.types[i], {}).has("power_out"))[0]
@@ -687,14 +687,20 @@ func _rows() -> String:
 		if ctl.trifle(_me, src) == c[1]:
 			return "a part at %d %% in a fight: offered %s" % [roundi(c[0] * 100), not c[1]]
 	_me.hp[src] = _me.max_hp[src]
-	Net.settings["bots"] = 1
+	# Nobody at any station: the arrow names an empty one. A crewmate at each: it
+	# says whose place it is.
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	await _wait(0.5)
+	var bare: String = over.job_said
+	_me.set_meta("dev_people", Array(_me.seats()))
 	await _wait(0.5)
 	var word: String = over.job_said
 	await _snap("bot_seats")
-	Net.settings["bots"] = 0
+	_me.remove_meta("dev_people")
 	await _wait(0.1)
-	return "bots at every station, and the arrow says '%s'" % word if word.contains("free station") or word.contains("fly the ship") else ""
+	if not (bare.contains("free station") or bare.contains("fly the ship")):
+		return "nobody at any station, and the arrow says '%s'" % bare
+	return "a crewmate at every station, and the arrow says '%s'" % word if word.contains("free station") or word.contains("fly the ship") else ""
 
 
 ## A hole a few steps ahead lies behind your own figure on the screen: its

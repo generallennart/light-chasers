@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _empty_seats, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -270,7 +270,7 @@ func _alone() -> String:
 	_me.remove_meta("bots_gone")
 	_hold = Callable()
 	await _wait(1.5)
-	if not read.nobody.begins_with("BOARDERS IN THE") or not (order + ": the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS)) in read.nobody:
+	if not read.nobody.begins_with("BOARDERS IN THE") or not (order + ": " + _ctl._flies_on(_me)) in read.nobody:
 		return "boarders, the pilot alone aboard, and the plate says '%s'" % read.nobody
 	var gun: String = I.alarm_room(_me, _me.cells_of(_me.types.find("hook"))[0])
 	if not gun.ends_with(" ROOM") or I.alarm_room(_me, I.seat_tile(_me, "helm")) != "COCKPIT":
@@ -1127,11 +1127,29 @@ func _sawn() -> String:
 	await _wait(1.0)
 	var two: bool = NearEnd.is_line(_ctl.notice_now())
 	foe.saws = PackedInt32Array([arm, _me.ship_id, brain])
+	var stood: Vector3 = foe.global_position
+	foe.global_position += _me.global_transform * _me.cell_pos(brain) - foe.global_transform * Saws.disc(foe, arm)
 	var last: String = _ctl._saw_text(_me)
+	# Its teeth only scrape there: backing off is free, so it says that. And with
+	# one part left before the cockpit it says what comes next.
+	foe.global_position += _me.global_basis.x * 1.5 * _me.CELL
+	var scrape: String = _ctl._saw_text(_me) if Saws.scrapes(_me, brain, foe) else "SAW AT YOUR \nit bites"
+	foe.global_position -= _me.global_basis.x * 1.5 * _me.CELL
+	var hps: PackedFloat32Array = _me.hp.duplicate()
+	var near: Array = range(_me.types.size()).filter(func(i): return i != brain and _me.hp[i] > 0.0 and not Saws.vital(_me, i))
+	near.sort_custom(func(a, b): return _me.cell_pos(a).distance_to(_me.cell_pos(brain)) < _me.cell_pos(b).distance_to(_me.cell_pos(brain)))
+	for i: int in near.slice(1):
+		_me.hp[i] = 0.0
+	foe.saws = PackedInt32Array([arm, _me.ship_id, near[0]])
+	var next: String = _ctl._saw_text(_me)
+	_me.hp = hps
+	foe.global_position = stood
 	_me.hp[brain] = whole
+	if not scrape.begins_with("SAW AT YOUR ") or not "get clear" in scrape or not " NEXT\n" in next:
+		return "at the cockpit: scraping '%s', one part before it '%s'" % [scrape.replace("\n", " / "), next.replace("\n", " / ")]
 	if two:
 		return "with a saw in the hull a second plate says '%s'" % _ctl.notice_now().replace("\n", " / ")
-	if not "\nthe ship is lost in " in last:
+	if not last.contains("get clear") and not last.ends_with("shoot the saw arm") or "lost" in last:
 		return "with the saw in the last cockpit the plate reads '%s'" % last.replace("\n", " / ")
 	return ""
 
@@ -1367,7 +1385,6 @@ func _empty_seats() -> String:
 		_hold = func() -> void:
 			_me.velocity = Vector3.ZERO
 			_me.global_position = spot
-			_me.drones_down = PackedStringArray(["gun1", "gun2", "gun3", "gun4", "control"])
 		await _wait(1.5)
 		var rows: Array = guns.call()
 		await _snap("empty_" + name.to_lower())
@@ -1392,9 +1409,6 @@ func _empty_seats() -> String:
 				out = "four empty guns: %s, with Tab %d rows" % [rows.map(func(g): return g.name), open]
 		elif out == "":
 			arena.crew[950] = {"team": _me.team, "ship": id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-			for p in [951, 952, 953]:   # people enough for its Command Points
-				arena.crew[p] = arena.crew[950].merged({"ship": 0, "seat": "", "walk": id}, true)
-				arena.avatar_pos[p] = [id, ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm")), 0.0]
 			await _wait(1.0)
 			var room: Array = bar._sys.filter(func(g): return g.key == "control")
 			var run: Array = guns.call().filter(func(g): return g.has("linked"))
@@ -1402,9 +1416,7 @@ func _empty_seats() -> String:
 			var n: int = run.reduce(func(a, g): return a + int(g.linked), 0)
 			if n == 0 or room[0].runs != n or run.any(func(g): return bar._row_tag(g) in ["NO ONE", ""]):
 				out = "in the control room %s, the guns %s" % [room.map(func(g): return g.runs), run.map(func(g): return [g.name, g.linked, bar._row_tag(g)])]
-			for p in [950, 951, 952, 953]:
-				arena.crew.erase(p)
-				arena.avatar_pos.erase(p)
+			arena.crew.erase(950)
 		if out != "":
 			break
 	_hold = Callable()
@@ -1415,7 +1427,174 @@ func _empty_seats() -> String:
 	return out
 
 
-## A locked fight in a Vanguard flown alone, after its free bots have left.
+## Another ship of ours under me, at `seat`; `done` brings me back.
+func _board(name: String) -> int:
+	var was: int = _me.ship_id
+	var id: int = arena.spawn_ship_at(int(_me.team), name, DesignLib.get_design(name), _me.global_position + Vector3(0, 1600, 0), 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	_me.set_meta("tutorial_safe", true)
+	await _wait(1.0)
+	return was
+
+
+func _leave(was: int) -> void:
+	_hold = Callable()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
+	await _wait(0.5)
+
+
+func _helm_says() -> Array:
+	return _ctl.walk_hud.helm_drawn.map(func(l): return l[0])
+
+
+## I leave the helm of a moving ship: the words and the seconds, against what
+## the ship really does (specs/no-automation-screen-plan.md, sections 4 and 9).
+func _empty_helm() -> String:
+	var was := await _board("Citadel")
+	var bad := await _helm_left()
+	arena.crew.erase(951)
+	arena.evas.erase(951)
+	await _leave(was)
+	return bad
+
+
+func _helm_left() -> String:
+	var s: Node = _me
+	var bar: Control = _ctl.ship_bar
+	var foot := func() -> void:
+		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, ShipInterior.seat_tile(s, "helm"), ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))))
+		arena._sync_crew.rpc(arena.crew)
+	s.velocity = Vector3(0, 0, -12)
+	s.target_id = 0
+	var tail: String = _ctl._flies_on(s)
+	var then: Array = HelmLines.off_then(s)
+	var on: PackedByteArray = s.online.duplicate()
+	foot.call()
+	await _wait(0.5)
+	await _snap("helm_0")
+	var first := _helm_says()
+	var row: Dictionary = bar._sys.filter(func(g): return g.key == "helm")[0]
+	var says_row := [row.get("auto", ""), bar._row_tag(row)]
+	if first.is_empty() or not str(first[0]).begins_with("AUTOPILOT KEEPS COURSE: 5:00") and not str(first[0]).begins_with("AUTOPILOT KEEPS COURSE: 4:5") or not str(says_row[0]).begins_with("AUTOPILOT 4:5") and says_row[0] != "AUTOPILOT 5:00" or says_row[1] != "":
+		return "just left: %s, the bar's row %s" % [first, says_row]
+	if then.is_empty() != (first.size() < 2) or then.is_empty() != tail.begins_with("the autopilot"):
+		return "goes off: %s, on foot it says %s, at the helm '%s'" % [then, first, tail]
+	# The last second it names is the second in which they go.
+	var shot := false
+	var n := 0.0
+	var last := ""
+	while s.online == on and n < 15.0:
+		last = str(_helm_says()[1]) if _helm_says().size() > 1 else ""
+		if not shot and "IN 4 s" in last:
+			shot = true
+			await _snap("helm_9")
+		await _wait(0.1)
+		n += 0.1
+	var gone := range(s.types.size()).filter(func(i): return on[i] == 1 and s.online[i] != 1 and not s.types[i] in Defs.BRAINS and CrewDrones.worked(s, i))
+	await _wait(0.4)
+	await _snap("helm_13")
+	if not then.is_empty() and (not " OFF IN 1 s: nobody at the helm" in last or gone != then or _helm_says().size() < 2 or not str(_helm_says()[1]).ends_with(" OFF: nobody at the helm")):
+		return "the last word before it was '%s', named %s, gone %s, then %s" % [last, then, gone, _helm_says()]
+	if then.is_empty():
+		return "nothing goes off on a Citadel: pick a ship that shows it"
+	var c: int = Supply.cockpit_of(s)
+	s.store[c] = s.store_max[c] * 0.15
+	await _wait(0.5)
+	await _snap("helm_low")
+	if not _ctl.walk_hud.helm_drawn[0][1] or not ": 0:4" in _helm_says()[0]:
+		return "45 s of energy: %s" % [_ctl.walk_hud.helm_drawn]
+	s.store[c] = 0.0
+	await _wait(0.5)
+	await _snap("helm_dry")
+	if _helm_says()[0] != "NO ENERGY: the ship drifts. Bring a battery to the bridge" and not str(_helm_says()[0]).begins_with("NO ENERGY: the ship drifts. Bring a battery to the "):
+		return "no energy: %s" % [_helm_says()]
+	Supply.charge(s, 1.0)
+	arena.crew[951] = {"team": s.team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "eva": true, "out_of": s.ship_id}
+	Net.players[951] = "Anna"
+	arena.evas[951] = {"pos": s.global_position + Vector3(0, 60, 0), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 80.0, "team": s.team, "sys": int(s.system), "from": s.ship_id}
+	await _wait(0.5)
+	await _snap("helm_waits")
+	if _helm_says()[0] != "THE SHIP WAITS FOR ANNA":
+		return "somebody is outside: %s" % [_helm_says()]
+	return ""
+
+
+## A bought crewmate: its chip, and its job by a real click with Tab held.
+func _crewmate() -> String:
+	var was := await _board("Vanguard")
+	_me.crew_drones = 2
+	var spot: Vector3 = _me.global_position
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+	await _wait(1.0)
+	var bad := await _mate_told()
+	_tab(false)
+	await _leave(was)
+	return bad
+
+
+func _mate_told() -> String:
+	var bar: Control = _ctl.ship_bar
+	var chip := func(n: int) -> Dictionary:
+		var m: Array = bar._crew.filter(func(e): return e.get("mate", -1) == n)
+		return m[0] if not m.is_empty() else {}
+	if chip.call(0).get("does", "") != "CARRIES" or chip.call(1).is_empty() or bar._crew[0].has("mate"):
+		return "two crewmates: %s" % [bar._crew.map(func(e): return [e.name, e.get("does", "")])]
+	await _snap("mate_carries")
+	_tab(true)
+	await _wait(0.4)
+	var shots: int = _ctl._volley
+	var rect := Rect2()
+	for r in bar._rects:
+		if r[1] == "crew" and bar._crew[r[2]].get("mate", -1) == 0:
+			rect = r[0]
+	await _click(bar.global_position + rect.get_center() * bar._scale)
+	await _snap("mate_choice")
+	var rows: Array = bar.menu_rows.duplicate()
+	if rows.map(func(r): return r[1]) != ["carry", "gun1", "gun2", "gun3"]:
+		return "a click on its chip offers %s" % [rows]
+	await _click((rows[1][0] as Rect2).get_center())
+	_tab(false)
+	await _wait(0.5)
+	if Array(_me.crew_jobs) != ["gun1", "carry"] or _ctl._volley != shots:
+		return "after the click its jobs are %s, shots %d" % [_me.crew_jobs, _ctl._volley - shots]
+	var went: String = chip.call(0).get("does", "")
+	var t := 0.0
+	while not "gun1" in _me.hand_seats and t < 60.0:
+		await _wait(0.25)
+		t += 0.25
+	await _wait(0.5)
+	await _snap("mate_gun")
+	var row: Dictionary = bar._sys.filter(func(g): return g.key == "gun1")[0]
+	if went != "TO GUN 1" or chip.call(0).get("does", "") != "GUN 1" or bar._row_tag(row) != "CREWMATE" or row.word == "NO ONE":
+		return "sent to GUN 1: '%s', then '%s', its row says %s" % [went, chip.call(0).get("does", ""), bar._row_tag(row)]
+	arena.drone_down(_me, "gun1")
+	await _wait(0.6)
+	await _snap("mate_dead")
+	return "" if chip.call(0).get("does", "") == "AT THE MEDBAY" and chip.call(0).has("dead") else "shot at its gun, its chip says %s" % [chip.call(0)]
+
+
+func _click(at: Vector2) -> void:
+	get_viewport().warp_mouse(at)
+	await _wait(0.2)
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = at
+		ev.global_position = at
+		Input.parse_input_event(ev)
+		await _wait(0.1)
+	await _wait(0.3)
+
+
+## A locked fight in a ship with too few people for all of it.
 func _calm() -> String:
 	_hold = Callable()
 	var foe = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
@@ -1423,7 +1602,7 @@ func _calm() -> String:
 		foe = await _foe("Sawfish", _me.global_position + Vector3(0, -3000, 0))
 	foe.inputs = {}
 	var spot: Vector3 = _me.global_position + Vector3(0, 900, 0)
-	var id: int = arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), spot, 0.0, int(_me.system))
+	var id: int = arena.spawn_ship_at(int(_me.team), "Citadel", DesignLib.get_design("Citadel"), spot, 0.0, int(_me.system))
 	await _wait(0.5)
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)

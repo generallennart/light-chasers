@@ -904,7 +904,7 @@ var alone_said := {}   # ship id -> true
 
 ## "" = nothing to explain: somebody else is aboard, or one person runs it all.
 func alone_words(s: Node) -> String:
-	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1:
+	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1 or s.crew_drones > 0:   # who bought crewmates knows
 		return ""
 	var empty := []
 	var guns := 0
@@ -1214,7 +1214,16 @@ func _fight_tail() -> String:
 	var s = arena.ships.get(int(_my().get("ship", 0)))
 	if s == null or str(_my().get("seat", "")) != "helm" or not Defs.CP_HOLD_WHEN_HELM_EMPTY or not alone_aboard(s):
 		return ""
-	return "\n[{man}] stand up and fight: " + ("a bot flies on" if arena.bot_at(s, "helm") else "the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS))
+	return "\n[{man}] stand up and fight: " + _flies_on(s)
+
+
+## What the empty seat costs: named only if something really goes off.
+static func _flies_on(s: Node) -> String:
+	var off := HelmLines.off_then(s)
+	if off.is_empty():
+		return "the autopilot flies on"
+	var words := HelmLines.parts(s, off).to_lower()
+	return "%s stay%s on for %d s" % [words, "s" if off.size() == 1 else "", roundi(Defs.CP_HOLD_SECONDS)]
 
 
 ## No crew, no gun bot and no watch drone here that could meet a boarder.
@@ -4113,13 +4122,18 @@ func _saw_text(ship: Node) -> String:
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
 	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
-		# Torn free, the ship loses it too and is gone (QA round 95): no such order.
-		# Only a shot-off arm saves it, and that is said only while it can be done.
-		var left: float = ship.hp[lost] / Saws.EAT
-		var title := "SAW IN YOUR %s\n" % Clarity.part_name(ship.types[lost]).to_upper()
-		if pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * left > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
+		# No count and no "lost": too late to act on, and untrue once (QA round
+		# 96, vision). The arm shot off saves it for sure; else the way out, which
+		# costs nothing while the teeth only scrape.
+		var scrapes := Saws.scrapes(ship, lost, on[1])
+		var title := "SAW %s YOUR %s\n" % ["AT" if scrapes else "IN", Clarity.part_name(ship.types[lost]).to_upper()]
+		if not scrapes and pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * ship.hp[lost] / Saws.EAT > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
 			return title + "shoot the saw arm"
-		return title + "the ship is lost in %d s" % ceili(left)
+		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
+		if not pilot:
+			return title + "pilot: " + free
+		var k0 := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
+		return title + ("[%s] + [HOLD %s]  " % [k0, Keybinds.label("cruise").to_upper()] if boosts else "[HOLD %s]  " % k0) + free
 	if lost >= 0 and lost < ship.types.size():
 		# The key away from the arm: a boost with the bow to it goes into the
 		# disc (QA round 50). Without a boost to give, that key alone, held longer.
@@ -4130,7 +4144,9 @@ func _saw_text(ship: Node) -> String:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
 			way += "tear free: you lose it" + both
-		return "SAW IN YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), way]
+		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
+		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"
