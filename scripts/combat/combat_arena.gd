@@ -1533,7 +1533,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if stays:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
-		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME, "was": ship.ship_id})
 	if stays:
 		Hulk.start(self, ship)
 		return
@@ -4868,7 +4868,10 @@ func _step_respawns(delta: float) -> void:
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
-			_spawn_ship(r.team, r.design, r.slot)
+			var new_id: int = _spawn_ship(r.team, r.design, r.slot)
+			for peer in crew:   # whoever was with the old one is crew of this one: they may wake there in a fight (QA r78)
+				if crew[peer].team == r.team and r.has("was") and int(crew[peer].get("last_ship", 0)) == r.was:
+					crew[peer]["last_ship"] = new_id
 			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
 			# A new ship comes with its crew in their seats, like at the start
 			# of the match: only a ship that lived on has a station to wake at.
