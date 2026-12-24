@@ -47,7 +47,6 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2019 | Airborne Sound - Battlefield Howitzers | Howitzer,M101,C1,105 mm,Distant,Right Side,Shot,Pound,Thick.wav |
 | GDC 2019 | Airborne Sound - Battlefield Howitzers | Howitzer,M101,C3,105 mm,Distant,Right Side,Shot,Explode,Crack,Sweetener.wav |
 | GDC 2019 | Airborne Sound - Battlefield Howitzers | Howitzer,M101,C3,105 mm,Medium Distant,Right Side,Shot,Firm,Heavy,EQ Version,Soft Attack.wav |
-| GDC 2019 | BlueZone - Cargo Spaceship Sound Effects | Bluezone_BC0243_cockpit_alarm_006.wav |
 | GDC 2019 | BlueZone - Heavy Metal Impact Sound Effects | Bluezone_BC0251_heavy_metal_impact_large_tank_01_03.wav |
 | GDC 2019 | BlueZone - Heavy Metal Impact Sound Effects | Bluezone_BC0251_heavy_metal_impact_metal_plate_medium.wav |
 | GDC 2019 | BlueZone - Heavy Metal Impact Sound Effects | Bluezone_BC0251_heavy_metal_impact_steel_barrel_01.wav |
@@ -388,3 +387,4 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [69512](https://freesound.org/s/69512/) | audible-edge | Winter wind whistling through window.mp3 | a Lanius draws a room's air out |
 | [322021](https://freesound.org/s/322021/) | Burningmonkey | Servo motor | a hired crew drone comes aboard |
 | [12677](https://freesound.org/s/12677/) | Peter_Gross | Sonar_pings.ogg | somebody searches for you |
+| [870838](https://freesound.org/s/870838/) | CHallSmith | Large Wooden Ratchet | rockets on their way to your ship |

@@ -299,7 +299,6 @@ out("alert_fire", [[L(S("Plate_Impact_Hard_02"), dur=0.14, gain=0, hp=900, fout=
 out("alert_breach", [[L(S("Landing Gear Warning"), start=0.22, dur=0.5, pitch=0.7, fin=0.005, fout=0.18, lp=3000), L(S("Steam Blast,Tube or Pipe"), start=1.5, dur=0.55, gain=-2, hp=1500, fin=0.02, fout=0.3)]], tilt=(0.5, 0.6))   # + air rushing out
 out("alert_reactor", [[L(S("heavy_metal_impact_steel_barrel_01"), dur=0.3, lp=2500, fout=0.15, snap=True), L(S("Mechanical Stall Warning Short 01"), start=0.22, at=0.02, dur=0.45, pitch=0.85, gain=-3, fin=0.003, fout=0.2, lp=3500, env=[(0, 1.0), (0.45, 0.35)])]])   # v4.1: hit first, then the clacker
 out("low_energy", [[L(S("Impact 038"), dur=0.45, lp=1400, fout=0.25, snap=True), L(S("Weapon Power Down 04"), start=0.4, dur=0.6, pitch=0.8, gain=-9, hp=250, lp=1600, fin=0.03, fout=0.35)]], tilt=(0.6, 0.6))
-out("incoming_warning", [[L(S("cockpit_alarm_006"), dur=0.9, fout=0.2)]])
 out("ui_click", [[L(OC + "UIClick_ScifiTraditionalConfirm_OS_01.ogg", fout=0.05)]])
 out("ui_lock", [[L(OC + "UIClick_ScifiHightechConfirm_OS_01.ogg", fout=0.08)]])
 out("ui_volley_ready", [[L(OC + "UIClick_ScifiHightechOpen_OS_01.ogg", fout=0.08)]])
@@ -898,6 +897,8 @@ out("spike_snap", [[L(SNAP, start=t, dur=0.3, pitch=0.7, hp=900, sat=10, fout=0.
 out("post_blow", [[L(S("explosion_far_distant_02"), dur=1.8, pitch=2.2, hp=250, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.95, at=0.1, dur=1.6, pitch=0.9, hp=200, lp=1200, fin=0.05, fout=0.9)]], tilt=(0.5, 0.4))
 # The same news about an Outpost: nearer the heart, heavier, longer.
 out("base_blow", [[L(S("explosion_far_distant_02"), dur=2.0, pitch=1.7, hp=200, sat=8, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.9, at=0.08, dur=2.0, pitch=0.7, hp=180, lp=1500, sat=6, gain=2, fout=1.0)]], tilt=(0.6, 0.5))
+# Rockets are on their way to your ship: a wooden alarm rattle, three dry clacks.
+out("rocket_rattle", [[L(F("b", 870838), start=1.33, dur=1.0, pitch=1.5, hp=250, lp=3000, sat=5, fout=0.12, snap=True)]], tilt=(0.6, 0.5))
 # A hired crew drone comes aboard: set down on the deck, then its motor takes up.
 out("drone_aboard", [[L(S("Metal_Plate_Hit_02_06"), dur=0.3, pitch=0.7, hp=200, lp=2500, gain=-4, fout=0.2, snap=True), L(F("dt", 322021), start=0.5, at=0.22, dur=0.9, pitch=0.9, hp=300, fin=0.05, fout=0.3)]], tilt=(0.6, 0.6))
 # A black hole throws you: the hull is pulled long, and a rush.

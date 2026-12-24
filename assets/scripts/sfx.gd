@@ -109,7 +109,7 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["low_air", "post_blow", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
+const ALERTS := ["low_air", "post_blow", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
@@ -557,9 +557,9 @@ static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := fals
 
 
 ## A shot on a shield, or the shot that takes it down.
-static func shield_hit(down: bool, pos: Vector3, own := false) -> void:
+static func shield_hit(down: bool, pos: Vector3, own := false, mine := false) -> void:
 	var snd := "shield_down" if down else "hit_shield"
-	_own_through(play(snd, pos), snd, own)
+	_own_through(play(snd, pos, YOUR_HIT if mine and not own and not down else 0.0), snd, own)
 
 
 ## Your own ship's damage is never lowered by a strange warhead's silence.
@@ -635,8 +635,13 @@ static func break_sound(type: String) -> String:
 ## chunk). frac = damage / the part's max hp.
 ## What hit is told by the sound (hit_sound). inside = how far through your own
 ## ship it is from your ears, -1 when it lands on another ship.
-static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0) -> void:
-	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)), inside)
+## mine = your own ship fired it at another: whether your volley lands was lost in
+## every third volley under your own point defence and parts breaking (mix round).
+static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0, mine := false) -> void:
+	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)) + (YOUR_HIT if mine and inside < 0.0 else 0.0), inside)
+
+
+const YOUR_HIT := 6.0
 
 
 const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room
