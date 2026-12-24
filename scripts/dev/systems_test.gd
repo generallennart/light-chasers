@@ -877,7 +877,9 @@ func _tear_rules() -> void:
 		_check(Saws.back_off(b, a) == ahead, "a saw %s: the plate names the way it does not push" % ("ahead" if ahead else "astern"))
 		saws.call(-1.0 if ahead else 1.0, 90)
 		_check(not b.ghost[bit] and Saws.price(b, arena) == bit and a.hook_on != "", "a boost into the disc frees nobody")
+		var second: int = Saws.price_behind(b, arena)
 		saws.call(1.0 if ahead else -1.0, 90)
+		_check(second == -1 if ahead else second >= 0 and b.ghost[second] == 1 and not b.types[second] in ["helm", "reactor"], "the part behind it goes too, never what the ship lives by (%s)" % (b.types[second] if second >= 0 else "none"))
 		_check(b.ghost[bit] == 1 and a.hook_on == "" and Saws.on_us(b, arena).is_empty() and (b.velocity - a.velocity).length() > Saws.OFF, "a boost away from it tears free: the part it was in is lost, the line is off")
 		_check(b.alive == not ahead, "its only cockpit bitten, that ends the ship" if ahead else "a thruster less, the ship lives")
 	var pr2: Array = await _pair("Sawfish", "Ranger", 120.0)
@@ -2028,6 +2030,21 @@ func _warhead_way() -> void:
 		if (p.pos as Vector3).distance_to(b.global_position) < b.radius:
 			break
 	_check(near > 25.0 and (p.pos as Vector3).distance_to(b.global_position) < b.radius, "in flight it turns away from what stands in its bow")
+	# The moment and the side it strikes, for the plate: against the flight itself, their ship under way.
+	b.velocity = Vector3(9, 0, 9)
+	var ends: Dictionary = Warhead.arrival(arena, from, vel, 0.0, b, -1, free)
+	var spot: Vector3 = from
+	var fast: Vector3 = vel
+	var real := -1.0
+	for f in 60 * 20:
+		fast = arena.missile_step(b, -1, spot, fast, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0, f / 60.0, free)
+		var next: Vector3 = spot + (fast - b.velocity) / 60.0
+		if not b.shield_blocks(spot, next).is_empty() or b.hull_entry(spot, next) != null:
+			real = f / 60.0
+			break
+		spot = next
+	_check(not ends.is_empty() and absf(ends.secs - real) < 0.3 and (ends.at as Vector3).distance_to(spot) < 5.0, "the plate's count ends when it strikes (%.1f s, really %.1f)" % [ends.get("secs", -1.0), real])
+	b.velocity = Vector3.ZERO
 	# Shut in: the doors stay open, nothing flies.
 	arena.rocks.append([from.lerp(b.global_position, 0.5), 200.0])
 	arena.rock_gone(-1)
