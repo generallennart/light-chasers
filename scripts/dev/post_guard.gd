@@ -194,7 +194,7 @@ func _silent(me: Node, foe: Node) -> String:
 	foe.set_module_hp(foe.types.find("reactor"), 0.0)
 	foe._check_destroyed(arena)
 	await _wait(1.0)
-	foe.set_meta("silent_hp", FieldPost.hull_points(foe) + 0.38 * FieldPost.SHOT_APART)
+	foe.set_meta("apart_dmg", 0.38 * FieldPost.SHOT_APART)
 	_place(me, foe.global_position + Vector3(0, 60, 420), foe.global_position)
 	ctl._lock_on = true
 	me.target_id = foe.ship_id
