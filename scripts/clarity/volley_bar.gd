@@ -414,8 +414,8 @@ func _draw() -> void:
 			if Defs.MODULES[ship.types[i]].has("weapon") and ControlLinks.gun_seat(ship, i, ship.control_guns) == st0:
 				has_gun = true
 				break
-		if not has_gun:
-			continue
+		if not has_gun or st0 != seat and seat_out(ship, st0) == "NO ONE":
+			continue   # a gun nobody can fire has no place in the row a pilot looks at (vision, 24 Dec)
 		seats.append(st0)
 		if st0 != seat and (Clarity.seat_player(arena, ship.ship_id, st0) != "" or (arena.bot_at(ship, st0) if CrewDrones.on(ship) else arena.has_method("_bots_allowed") and arena._bots_allowed(ship.team, ship))):
 			others = true

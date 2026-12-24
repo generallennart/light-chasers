@@ -363,7 +363,7 @@ func _collect() -> void:
 		if not groups.has(key) or foreign:
 			continue
 		var who := Clarity.seat_player(arena, s.ship_id, seat)
-		if who == "" and (arena.bot_at(s, seat) if CrewDrones.on(s) else arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s)):
+		if who == "" and (arena.bot_at(s, seat) if CrewDrones.on(s) else arena.has_method("_bots_allowed") and arena._bots_allowed(s.team, s) and not seat in s.drones_down):   # a dead one works nothing
 			who = "bot"
 		groups[key].by = who
 		if who == "bot" and s.bot_out.has(seat):
@@ -374,6 +374,8 @@ func _collect() -> void:
 			var o: Dictionary = arena.crew[p]
 			if p != me_id and o.get("ship", 0) == s.ship_id and o.get("seat", "") == seat and SeatSwap.gone(o):
 				groups[key]["idle"] = "is designing" if o.get("designing", false) else "is away"
+	if not foreign:
+		_note_empty(groups)
 	# Who waits to respawn here: on the MEDBAY row, or on the COCKPIT row of
 	# a ship designed without a medbay (vision, 23 Dec).
 	if not foreign and not Respawn.is_base(s):
@@ -464,6 +466,8 @@ func _collect() -> void:
 		if worse:
 			if true:
 				_since[g.key] = Time.get_ticks_msec() / 1000.0
+	if not foreign and not Clarity.informed:
+		_sys = _folded(_sys)
 	# Crew aboard: your team's bodies, bots in seats, boarders you can see.
 	_crew = []
 	for p in arena.crew:
@@ -544,7 +548,7 @@ func _collect() -> void:
 			# A bot whose station is lost says NO STATION, not its lost room
 			# (vision r13; "BOT CONTROL" stood beside "Its bot has no
 			# station until it is rebuilt").
-			if CrewDrones.on(s) and not seat in s.hand_seats:
+			if CrewDrones.on(s) and not seat in s.hand_seats or seat in s.drones_down:
 				continue
 			if Clarity.seat_player(arena, s.ship_id, seat) == "":
 				_bots.append({"peer": 0, "name": "CREW DRONE" if CrewDrones.on(s) else "BOT", "you": false, "hp": 1.0, "where": "NO STATION" if _seat_lost(s, seat) else _seat_room(seat), "tile": Interior.seat_tile(s, seat),
@@ -779,6 +783,76 @@ func _row_text(g: Dictionary) -> String:
 	return str(g.name)
 
 
+# --- Empty seats (specs/no-automation-screen-plan.md, vision 24 Dec) ------------------
+# NO ONE = here a person could do something. What works alone has no tag at all.
+
+const FOLD := 4   # that many empty gun stations share one row, until Tab
+
+
+## A gun nobody sits at has one cause, the one you can change: NO ONE, never TOO
+## FEW CREW as well. Guns the control room fires carry the mark of who is in it.
+func _note_empty(groups: Dictionary) -> void:
+	var room: Dictionary = groups.get("control", {})
+	var runs := 0
+	var could := []
+	for key: String in groups:
+		var g: Dictionary = groups[key]
+		if not key.begins_with("gun") or not g.has("seat"):
+			continue
+		var linked: Array = g.parts.filter(func(i): return not _ship.ghost[i] and _ship.hp[i] > 0.0 and ControlLinks.gun_seat(_ship, i, true) == "control")
+		if g.by == "" and _ship.control_guns and not room.is_empty() and str(room.by) != "" and not linked.is_empty():
+			g.by = room.by
+			g["linked"] = linked.size()
+			runs += linked.size()
+		elif g.by == "":
+			g["empty"] = true
+			g.off = g.zap
+			if g.zap == 0:
+				g.why = ""
+		if not linked.is_empty():
+			could.append(str(g.name).trim_prefix("GUN "))
+	if room.is_empty():
+		return
+	room["runs"] = runs
+	room["could"] = could
+	room["gunroom"] = room.parts.any(func(i): return "guns" in Defs.MODULES[_ship.types[i]].get("controls", []))
+
+
+## Four and more empty gun stations without any trouble: "GUNS 2 TO 5: NO ONE".
+func _folded(rows: Array) -> Array:
+	var quiet := rows.filter(func(g): return g.has("empty") and g.word == "" and int(g.state) <= 1)
+	if quiet.size() < FOLD:
+		return rows
+	var one: Dictionary = quiet[0].duplicate()
+	one["fold"] = quiet.map(func(g): return g.name)
+	one.name = "GUNS " + numbers(one.fold)
+	one.parts = []
+	one.pips = []
+	one.supply = []
+	one.types = {}
+	for g: Dictionary in quiet:
+		one.parts += g.parts
+		one.pips += g.pips
+		for t in g.types:
+			one.types[t] = int(one.types.get(t, 0)) + int(g.types[t])
+	var out := []
+	for g: Dictionary in rows:
+		if g == quiet[0]:
+			out.append(one)
+		elif not g in quiet:
+			out.append(g)
+	return out
+
+
+## ["GUN 2", "GUN 3", "GUN 4"] -> "2 TO 4"; with a gap in it "1, 3 AND 4".
+static func numbers(names: Array) -> String:
+	var n: Array = names.map(func(s): return int(str(s).trim_prefix("GUN ")))
+	n.sort()
+	if n.size() > 2 and n[-1] - n[0] == n.size() - 1:
+		return "%d TO %d" % [n[0], n[-1]]
+	return ", ".join(n.slice(0, -1).map(func(k): return str(k))) + " AND %d" % n[-1] if n.size() > 1 else str(n[0])
+
+
 ## Teammates headed for ship s: {n, secs (-1 = nothing counts), frac,
 ## fight (a real line, one at a time)}.
 static func station_line(a: Node, s: Node) -> Dictionary:
@@ -817,6 +891,8 @@ func _row_tag(g: Dictionary) -> String:
 		return "BOT AWAY" if g.has("away") else "DRONE" if CrewDrones.on(_ship) else "BOT"   # nobody works it meanwhile
 	if g.by != "":
 		return Clarity.initials(g.by)
+	if g.key == "control" and not g.get("gunroom", true):
+		return ""   # the small one fires no guns: the ship fights without anybody in it
 	return "NO ONE" if g.has("seat") else ""
 
 
@@ -837,7 +913,7 @@ func _row_need(g: Dictionary) -> float:
 	var w := 30.0 + f.get_string_size(_row_text(g), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 6.0
 	var tag := _row_tag(g)
 	if tag != "":
-		w += f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if tag in ["NO ONE", "BOT AWAY"] else 10).x + 9.0
+		w += f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if tag == "BOT AWAY" else 10).x + 9.0
 	return w
 
 
@@ -1571,12 +1647,12 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_string(f, er.position + Vector2(4.0, 11.0), es, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.BLACK)
 		line2_right = er.position.x - 3.0
 	if tag != "":
-		var ts := 9 if none else 10
+		var ts := 9 if tag == "BOT AWAY" else 10
 		var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + 6.0
 		var tr := Rect2(right - tw, r.position.y + 3.0, tw, 13.0)
 		draw_rect(tr, PALE if g.you else Color(0.05, 0.06, 0.09))
 		draw_rect(tr, Color(1, 1, 1, 0.45) if none else Color.WHITE, false, 1.0)
-		draw_string(f, tr.position + Vector2(3.0, 10.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, Color.BLACK if g.you else (Color(1, 1, 1, 0.75) if none else Color.WHITE))
+		draw_string(f, tr.position + Vector2(3.0, 10.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, Color.BLACK if g.you else (Color(1, 1, 1, 0.85) if none else Color.WHITE))
 	var tx := r.position.x + 30.0
 	_txt(Vector2(tx, r.position.y + 13.0), _row_text(g), 11, Color.WHITE if not dead else Color(1, 1, 1, 0.7))
 	# Line 2: health first (a pip per part; hollow = broken, faint = gone;
@@ -1618,6 +1694,10 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		var bw := bay_word(g.bay)
 		_txt(Vector2(hx, py + 9.0), bw, 10, Color.WHITE)
 		hx += f.get_string_size(bw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
+	elif int(g.get("runs", 0)) > 0:
+		var rw := "runs %d gun%s" % [g.runs, "" if g.runs == 1 else "s"]
+		_txt(Vector2(hx, py + 9.0), rw, 10, Color.WHITE)
+		hx += f.get_string_size(rw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
 	elif str(g.get("job", {}).get("word", "")) != "":
 		# The fabricator: seconds and a filling bar, then READY on a pale
 		# plate, so somebody comes back for what lies there.
@@ -2040,6 +2120,12 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append(["A crew drone is at this station" if CrewDrones.on(_ship) else "A bot is at this station", Color(1, 1, 1, 0.8)])
 			if CrewDrones.on(_ship):
 				out.append([_sentence(CrewDrones.line(arena, _ship)), PALE])
+		elif g.has("linked"):
+			out.append(["%s fires %s from the control room" % [g.by, "it" if g.linked == n else "%d of %d" % [g.linked, n]], Color(1, 1, 1, 0.8)])
+		elif g.has("fold"):
+			out.append([Keybinds.fmt("NO ONE at %d gun stations: walk to one, {man} to man it") % g.fold.size(), WARN])
+		elif g.key == "control" and g.by == "" and not g.get("gunroom", true):
+			out.append(["It works doors and cameras, no guns", Color(1, 1, 1, 0.8)])
 		elif g.by != "":
 			if g.has("idle"):
 				out.append([Keybinds.fmt("%s %s: walk to it, {man} takes it") % [g.by, g.idle], WARN])
@@ -2047,6 +2133,8 @@ func _sys_lines(g: Dictionary) -> Array:
 				out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
 		else:
 			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
+			if g.key == "control" and not g.get("could", []).is_empty():
+				out.append(["One person here fires GUN%s %s" % ["S" if g.could.size() > 1 else "", numbers(g.could)], Color(1, 1, 1, 0.8)])
 			var hire := CrewDrones.empty_line(_ship, str(g.get("seat", "")))
 			if hire != "":
 				out.append([hire, Color(1, 1, 1, 0.8)])
