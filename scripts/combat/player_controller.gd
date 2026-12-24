@@ -39,6 +39,8 @@ static var SPACE_HOLD := 0.6
 var _space_down_at := -1.0
 var _space_held := 0.0   # seconds held, counted per frame (max 0.1 s a frame: a hitch never turns a tap into a hold)
 var _space_hold_fired := false
+const TAP_ANSWER := 4.0
+var _jump_tap_at := -INF
 var _det_hold := 0.0      # seconds K held at the helm
 const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
@@ -369,7 +371,12 @@ func _ready() -> void:
 	vb.arena = arena
 	layer.add_child(vb)
 	_volley_bar = vb
-	layer.add_child.call_deferred(_help_overlay)   # last, so it draws on top
+	# Over the store and the names of stars and worlds, which are layers of their
+	# own: they lay across its boxes (24 Dec).
+	var over := CanvasLayer.new()
+	over.layer = 60
+	over.add_child(_help_overlay)
+	add_child(over)
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -1735,6 +1742,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and not event.pressed and event.physical_keycode == Keybinds.key("jump") and _space_down_at >= 0.0:
 		if not _space_hold_fired:
 			_jump_presses += 1   # tap: the normal jump
+			_jump_tap_at = Defs.game_time()
 		_space_down_at = -1.0
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
@@ -3783,6 +3791,8 @@ func _update_dead_view(me: Dictionary) -> void:
 		_was_dead = true   # a respawn timer runs: this is a death, not a first join
 	if _dead_since < 0.0:
 		_dead_since = now
+		if plates.drop_all(Hulk.OURS):
+			_notice.modulate.a = 0.0   # you can shut no reactor down now
 		if _was_dead and not (_death_fade != null and _death_fade.visible):
 			_fade_from_life()
 		_watch_i = 0
@@ -4671,7 +4681,9 @@ func _systems_line(ship: Node, seat: String) -> String:
 				or ship.jump_note.begins_with("Too deep") or ship.jump_note.begins_with("Can't jump")
 			# A SPACE reason is already on the pilot's travel row (greyed with
 			# its reason); repeat it here only while locked on (row hidden).
-			if (bare or pilot_locked() or seat != "helm") and not ship.jump_note.begins_with("LEAVING"):   # LEAVING: on the top plate
+			# The row now offers the emergency jump there, so a tap far from a
+			# gate had no answer at all: say it for a few seconds.
+			if (bare or pilot_locked() or seat != "helm" or Defs.game_time() - _jump_tap_at < TAP_ANSWER) and not ship.jump_note.begins_with("LEAVING"):   # LEAVING: on the top plate
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).

@@ -350,7 +350,7 @@ func _draw() -> void:
 			words[dry[gi]] = true
 		if words.size() == 1:
 			var w0: String = words.keys()[0]
-			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": carry %s from a storage room" % w0.trim_prefix("NO ").to_lower())
+			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": " + _carry(w0.trim_prefix("NO ").to_lower()))
 		else:
 			head = "NOTHING LOADED AT THIS SEAT"
 	elif can_fire.is_empty() and not offs.is_empty():
@@ -790,3 +790,12 @@ func _new_foe(ship: Node) -> bool:
 		_foe = ship.hand_foe
 		_foe_t = Time.get_ticks_msec() / 1000.0
 	return _foe != 0 and Time.get_ticks_msec() / 1000.0 - _foe_t < 6.0
+
+
+## Where more rounds come from. With none in the stores "carry them from a
+## storage room" sends you to an empty room: the ship bar's words then.
+func _carry(what: String) -> String:
+	var dock_only: bool = what == "warheads" and Supply.warhead_at_dock   # never a hand load
+	if dock_only or Storage.current != null and Storage.current.count(_ship(), "shell" if what == "shells" else "rocket") < 1.0:
+		return "none aboard" + (", dock at your base" if Economy.current != null else "")
+	return "carry %s from a storage room" % what

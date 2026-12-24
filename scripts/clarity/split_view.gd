@@ -1210,6 +1210,10 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		var off := func(at: Vector2) -> bool: return not _target_box.intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13)))
 		var free: Array = tries.filter(off)
 		tries = free + tries.filter(func(at: Vector2) -> bool: return not at in free and not _target_corners.any(func(q: Rect2) -> bool: return q.grow(6.0).intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13)))))
+	# Off the line to your target first (three ships behind it, 24 Dec).
+	if lock_line.size() == 2:
+		var crossed := func(at: Vector2) -> bool: return line_before(lock_line[0], lock_line[1], Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))[1] != lock_line[1]
+		tries = tries.filter(func(at: Vector2) -> bool: return not crossed.call(at)) + tries.filter(crossed)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		if tm > 0.0:
@@ -1525,6 +1529,29 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 	_label(font, lp, txt, Color(0.95, 0.96, 1.0, a), 15)
 
 
+var pack := ShipPack.new()   # far enemies on one spot of the screen: one plate
+
+
+## `s` = the nearest ship of the pack.
+func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> void:
+	var col: Color = Clarity.glow(s.team)
+	var box: Rect2 = spot.rect
+	for k in 4:
+		var side := Vector2(1 if k % 2 else -1, 1 if k > 1 else -1)
+		var corner := box.get_center() + side * box.size * 0.5
+		var leg := side * minf(box.size.x, box.size.y) * 0.3
+		var room := Rect2(corner, Vector2.ZERO).expand(corner - leg).grow(3.0)   # your target's own corners stay clean
+		if not Clarity.corner_covered(corner, corner - leg) and not _target_corners.any(func(q: Rect2) -> bool: return q.intersects(room)):
+			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
+			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
+	var r := maxf(box.size.x, box.size.y) * 0.5
+	if _mark_label(font, box.get_center(), r, ShipPack.words(spot, spot.ids.map(func(i: int) -> String: return str(arena.ships[i].design.get("class", "")))), col, 14, true, true, ShipPack.head(spot), s):
+		for i: int in spot.ids:
+			if shooters.has(i):
+				fire_marked[i] = true
+	Clarity.add_mark(box.grow(4.0))
+
+
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
 	_names_placed.clear()
@@ -1545,13 +1572,20 @@ func _simple_marks(font: Font) -> void:
 	_target_box = Rect2()
 	_target_corners = []
 	lock_line = []
+	var pack_marks := {}
+	var pack_far := {}
 	for id in order:
 		var o = arena.ships[id]
 		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
 			var oe := _screen_or_edge(o.global_position, 28.0)
 			if oe[1]:
 				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * o.radius * 0.8)
-				_marks_at.append(Rect2(oe[0] - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
+				var mark := Rect2(oe[0] - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
+				_marks_at.append(mark)
+				if ShipPack.may(o, mine, locked) and not (_holders[1].visible and _rects[1].grow(16.0).has_point(oe[0])):
+					pack_marks[id] = mark
+					pack_far[id] = o.global_position.distance_to(mine.global_position)
+	pack.find(pack_marks, pack_far, shooters, Defs.game_time())
 	for id in order:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
@@ -1571,6 +1605,11 @@ func _simple_marks(font: Font) -> void:
 		# Friends wear their team colour; one that is nearly lost gets its name.
 		var friend: bool = s.team == mine.team and s.alive
 		if friend and not NearEnd.weak(s) or Clarity.sheet_no_marks:
+			continue
+		var in_pack := pack.of(id)
+		if in_pack:
+			if in_pack.ids[0] == id:
+				_pack_mark(font, s, in_pack, shooters)
 			continue
 		var is_t: bool = s == locked
 		var dead: bool = not s.alive
