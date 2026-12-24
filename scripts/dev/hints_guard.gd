@@ -1116,7 +1116,7 @@ func _nobody() -> String:
 		if not foe.visible:
 			return "a Ranger at 135 m is not in sight"
 		await _snap("somebody_in_sight")
-		if _ctl.notice_now() != "":
+		if _ctl.notice_now().begins_with("No enemy in sight"):   # other news may take its place
 			return "a Ranger at 135 m and the line still reads '%s'" % _ctl.notice_now()
 		await _right_click()
 		if not _ctl.pilot_locked() or _me.target_id != foe.ship_id:

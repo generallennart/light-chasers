@@ -86,7 +86,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Someone else's: `GUN 1 BROKEN: Anna's station`
 - Lost with it: what you can do next, once, in the same line, oxygen first (vision, 23 Dec): `O2 GENERATOR LOST: air runs out, suit up or rebuild` / `O2 GENERATOR BROKEN: air runs out, go there and hold R`; `JUMP DRIVE LOST: you cannot jump` / `JUMP DRIVE BROKEN: you cannot jump, go there and hold R`. Only when no other one aboard still works.
 - Beam array: `BEAM ARRAY OVERHEATED: hold R at the array to cool it`
-- Supply: `EMPTY: Cockpit`, `Fetch a battery at the POWER CORE (3 ready)`, `THRUSTERS EMPTY: the ship hardly moves. Fetch a battery at the POWER CORE (3 ready)`, `2 of 8 THRUSTERS EMPTY: the ship is slower`, `COCKPIT EMPTY: your guns can't fire` (from another seat: `the pilot's guns`; the ship flies on, so it never says it cannot), `THRUSTERS AND COCKPIT EMPTY: the ship hardly moves, no pilot guns`
+- Supply: `EMPTY: Cockpit`, `Fetch a battery at the POWER CORE (3 ready)`, `THRUSTERS EMPTY: the ship hardly moves. Fetch a battery at the POWER CORE (3 ready)`, `2 of 8 THRUSTERS EMPTY: the ship is slower`, or with none ready `No battery ready yet: the POWER CORE is making one`
 - Battery return: `2 batteries back in the core`
 
 ## Space (body_warn, phenomena labels, galaxy)
