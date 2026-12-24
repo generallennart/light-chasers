@@ -183,6 +183,10 @@ func _ready() -> void:
 			var dl: Node = load("res://scripts/dev/drones_lan_test.gd").new()
 			dl.arena = self
 			add_child(dl)
+		if a.begins_with("--core-shots="):
+			var cs: Node = load("res://scripts/dev/core_shots.gd").new()
+			cs.arena = self
+			add_child(cs)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
@@ -270,6 +274,11 @@ func _ready() -> void:
 			bg.arena = self
 			bg.dir = a.trim_prefix("--bomb-guard").trim_prefix("=")
 			add_child(bg)
+		if a.begins_with("--hole-shots="):
+			var hs: Node = load("res://scripts/dev/hole_shots.gd").new()
+			hs.arena = self
+			hs.dir = a.trim_prefix("--hole-shots=")
+			add_child(hs)
 		if a.begins_with("--wave2-guard"):
 			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
 			w2.arena = self
@@ -462,6 +471,10 @@ func _ready() -> void:
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
 		add_child(md)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--shape-guard")):
+		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
+		mg.arena = self
+		add_child(mg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
@@ -1337,7 +1350,8 @@ func _guard_hud_audit(fails: Array) -> void:
 
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
-	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
+	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1),
+		"hull": snappedf(ship.health_fraction(), 0.01), "cockpit": range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "helm" and ship.hp[i] > 0.0)})
 	var stays := Hulk.stays(self, ship)
 	if stays:
 		_wreck_fx.rpc(ship.ship_id)
@@ -3590,6 +3604,7 @@ func _place_name_tag(a: Node3D) -> void:
 	tag.offset.x = 0.0 if d == INF else d / per_px
 	tag.modulate.a = 0.0 if d == INF else 1.0
 	tag.outline_modulate.a = tag.modulate.a
+	TeamSign.beside(tag, int(a.get_meta("team", -1)) if d != INF else -1)
 
 
 func _update_avatars() -> void:
@@ -3839,6 +3854,7 @@ func _other_race(a: Node3D, peer: int) -> bool:
 
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
+	a.set_meta("team", team)
 	var body := RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
 	body.name = "Body"
 	a.add_child(body)
@@ -10319,7 +10335,12 @@ func _run_crew_test() -> void:
 	# with its hull, or an unharmed ship stands in the middle of its own fire.
 	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
 	dying._far_hull.visible = true
+	dying._destroy_part(dying.types.find("hull"))
 	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	for d19 in dying.types.size():
+		dying._paint(d19)
+	if dying._meshes.any(func(n19): return n19.visible) or dying.get_meta("hole_edge").visible:
+		fails.append("ship death: plates or torn edges stay standing in the explosion")
 	if dying._far_hull.visible:
 		fails.append("ship death: the far plating stays standing in the explosion")
 	ships.erase(dying.ship_id)

@@ -65,6 +65,18 @@ func _ready() -> void:
 	for i in me.types.size():
 		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS):
 			return _end("%s without a pilot reads %s" % [me.types[i], ctl.ship_bar._why_off(i)])
+	# NO CREW only where nobody is.
+	var down: PackedStringArray = me.drones_down
+	for all_dead in [false, true]:
+		me.drones_down = PackedStringArray(me.seats()) if all_dead else PackedStringArray()
+		for i in me.types.size():
+			var st: String = me.seat_of[i]
+			if me.hp[i] <= 0.0 or ShipSystems.off_secs(me, i) > 0 or st == "" or me.types[i] in Defs.BRAINS:
+				continue
+			var there: bool = arena.seat_taken(me.ship_id, st) or st in arena.drone_seats(me)
+			if ctl.ship_bar._why_off(i) != ("TOO FEW CREW" if there else "NO CREW"):
+				return _end("%s at %s, somebody there %s, reads %s" % [me.types[i], st, there, ctl.ship_bar._why_off(i)])
+	me.drones_down = down
 	if _n.sign == 0 or _n.name == 0 or _n.big == 0 or _n.plate == 0:
 		return _end("saw %s" % _n)
 	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view, %d plates)" % [_n.sign, _n.name, _n.big, _n.plate])

@@ -447,6 +447,24 @@ func _run() -> void:
 		_check(jet != null and jet.visible and jet.global_basis.y.x < -0.9, "%s turning right blows its jet out to the left" % bn)
 		ball.queue_free()
 
+	# Bots break away from some bombs, not from all (vision: people do not always look).
+	var seen := 0
+	for k in 400:
+		seen += int(BotDodge.notices(sb, 1000 + k))
+	_check(absf(seen / 400.0 - BotDodge.LOOKS) < 0.1 and BotDodge.LOOKS > 0.2 and BotDodge.LOOKS < 0.8, "bots notice some bombs, not all (%d of 400)" % seen)
+	sa.target_id = sb.ship_id
+	sa.target_module = part
+	var bomb_id: int = arena._next_proj_id
+	while not BotDodge.notices(sb, bomb_id):
+		bomb_id += 1
+	arena._next_proj_id = bomb_id
+	arena.fire(sa, "firebomb", sb.global_position + Vector3(0, 0, 250), Vector3(0, 0, -60))
+	var at_once: Vector3 = BotDodge.way_out(sb, arena)
+	sb.set_meta("dodge_from", Defs.game_time() - 2.0)
+	var breaks: Vector3 = BotDodge.way_out(sb, arena)
+	_check(at_once == Vector3.ZERO and breaks != Vector3.ZERO and absf(breaks.z) < 0.1, "a bot that noticed breaks across the bomb's way, a second later (%s)" % breaks)
+	arena._projectiles.erase(bomb_id)
+
 	# A bot pilot leads for the bomb that is loaded, and its guns never wait 13 s for it.
 	await _clear()
 	var fire_id: int = arena._next_ship_id

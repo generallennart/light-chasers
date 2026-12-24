@@ -597,6 +597,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
 	for plan: Node3D in _plans.values():
 		_set_layers(plan, Clarity.LAYER_OUTSIDE if on else 1)
+	if has_meta("hole_edge"):
+		_set_layers(get_meta("hole_edge"), Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _hulk:
@@ -712,7 +714,7 @@ const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
 
 
 func _hides(i: int) -> bool:
-	return part_gone(i) or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
@@ -741,6 +743,7 @@ func _paint(i: int) -> void:
 	var node := _meshes[i]
 	node.visible = not _hides(i)
 	_show_plan(i)
+	HoleEdge.mark(self, i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
