@@ -1842,6 +1842,8 @@ func _step_drone_returns(s: Node, delta: float) -> void:
 	if not s.alive or Respawn.is_base(s) or Respawn.fighting(self, s) or Respawn.station(s).why != "" \
 			or crew.values().any(func(c): return int(c.get("rs", {}).get("to", 0)) == s.ship_id):
 		s.set_meta("drone_back_t", 0.0)
+		if s.crew_back != -1:
+			s.crew_back = -1
 		return
 	if bought:
 		var bt: float = float(s.get_meta("drone_back_t", 0.0)) + delta
@@ -1850,6 +1852,9 @@ func _step_drone_returns(s: Node, delta: float) -> void:
 			s.drones_lost -= 1
 			log_event("crew_drone_back", {"ship": s.display_name(), "left": s.drones_lost})
 		s.set_meta("drone_back_t", bt)
+		var secs := ceili(Respawn.queue_time(s) - bt) if s.drones_lost > 0 else -1
+		if s.crew_back != secs:
+			s.crew_back = secs
 		return
 	if s.has_meta("bots_gone"):
 		s.remove_meta("bots_gone")
@@ -8882,7 +8887,9 @@ func _crew_test_hired(fails: Array) -> void:
 	if not Respawn.fighting(self, s) and Respawn.station(s).why == "":
 		for k in int(Respawn.queue_time(s) * 20.0) + 40:
 			_step_drone_returns(s, 0.05)
-		if s.drones_lost != 0 or s.crew_drones != 1:
+			if k == 20 and (CrewDrones.back_in(s) != ceili(Respawn.queue_time(s) - 1.05) or CrewDrones.health(s, 0) > 0.0):
+				fails.append("hired: a second in the queue the chip says %d s, health %.1f" % [CrewDrones.back_in(s), CrewDrones.health(s, 0)])
+		if s.drones_lost != 0 or s.crew_drones != 1 or CrewDrones.back_in(s) != -1:
 			fails.append("hired: the medbay does not bring it back (%d lost)" % s.drones_lost)
 	else:
 		fails.append("hired: the test ship has no quiet medbay (%s, fighting %s)" % [Respawn.station(s), Respawn.fighting(self, s)])
