@@ -8140,9 +8140,46 @@ func _crew_test_drones(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## A bot at the helm works the mining lasers also with a person at the gun; a
+## station of two guns is manned at the one that is left.
+func _crew_test_manned(fails: Array) -> void:
+	var team: int = crew[1].team
+	var pro: Node = ships[spawn_design(team, "Prospector", Vector3(0, 9000, 0), 0.0, 0)]
+	crew[779] = {"team": team, "ship": pro.ship_id, "seat": "gun1", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	pro.manned_seats = PackedStringArray(["gun1"])
+	var laser: int = pro.types.find("mining")
+	var bots = Net.settings.get("bots", 1)
+	Net.settings.bots = 1
+	if not bot_at(pro, "helm"):
+		fails.append("miner: no bot at the helm to test with")
+	elif not ControlLinks.mining_manned(pro, laser, self):
+		fails.append("miner: a person at the gun, a bot at the helm, and the mining lasers rest")
+	pro.bot_out["helm"] = true
+	if ControlLinks.mining_manned(pro, laser, self):
+		fails.append("miner: nobody at the helm, and the mining lasers work")
+	Net.settings.bots = bots
+	crew.erase(779)
+	var van: Node = ships[spawn_design(team, "Vanguard", Vector3(0, 9000, 400), 0.0, 0)]
+	var two := []
+	for q in van.seats():
+		var on: Array = range(van.types.size()).filter(func(i): return q != "helm" and van.seat_of[i] == q)
+		if on.size() > 1 and two.is_empty():
+			two = [q, on]
+	if two.is_empty():
+		fails.append("station: no seat with two guns to test with")
+	else:
+		van.hp[two[1][0]] = 0.0
+		if Interior.seat_part(van, two[0]) != two[1][1] or Interior.seat_tile(van, two[0]) != Interior.nearest_walkable(van, van.cells[two[1][1]]):
+			fails.append("station: its first gun is gone and one still sits there")
+	for s in [pro, van]:
+		ships.erase(s.ship_id)
+		s.queue_free()
+
+
 ## STATION: a load lasts 15 % longer a level, for guns and the boost, never
 ## added to a Zoltan's saving; no faster fire, no more damage.
 func _crew_test_station(fails: Array) -> void:
+	_crew_test_manned(fails)
 	var keep: Dictionary = crew[1].duplicate(true)
 	var c: Dictionary = crew[1]
 	var s: Node = null

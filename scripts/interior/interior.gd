@@ -188,14 +188,15 @@ const NEIGHBOURS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vect
 
 
 ## Tiles a crew member at `from` can walk to (own crew pass closed doors).
-static func reachable(s: Node, from: Vector3i) -> Dictionary:
+## `past` (tile, next tile -> bool) false = no step from the one to the other.
+static func reachable(s: Node, from: Vector3i, past := Callable()) -> Dictionary:
 	var seen := {from: true}
 	var todo := [from]
 	while not todo.is_empty():
 		var t: Vector3i = todo.pop_back()
 		for d: Vector3i in NEIGHBOURS:
 			var n: Vector3i = t + d
-			if not seen.has(n) and walkable(s, n) and connected(s, t, n):
+			if not seen.has(n) and walkable(s, n) and connected(s, t, n) and (not past.is_valid() or past.call(t, n)):
 				seen[n] = true
 				todo.append(n)
 	return seen
@@ -822,11 +823,28 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 static func seat_tile(s: Node, seat: String) -> Vector3i:
 	if seat == "helm" and FieldPost.is_post(s):
 		return nearest_walkable(s, s.cells[Hulk.brain(s)])   # only to take it (Hulk)
+	var i := seat_part(s, seat)
+	if i < 0:
+		return nearest_walkable(s, Vector3i.ZERO)
+	var t: Vector3i = s.cells[i]
+	return t if walkable(s, t) else nearest_walkable(s, t)
+
+
+## The part you sit at for this seat: the first that works, else the first that
+## is still there, else the first (QA r76: a station of two guns could not be
+## manned once its first was shot off). -1 = none.
+static func seat_part(s: Node, seat: String) -> int:
+	var best := -1
+	var rank := 0
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
-			var t: Vector3i = s.cells[i]
-			return t if walkable(s, t) else nearest_walkable(s, t)
-	return nearest_walkable(s, Vector3i.ZERO)
+			if s.hp[i] > 0.0 and not s.ghost[i]:
+				return i
+			var r := 1 if s.ghost[i] or s.part_gone(i) else 2
+			if r > rank:
+				rank = r
+				best = i
+	return best
 
 
 static func nearest_walkable(s: Node, t: Vector3i) -> Vector3i:
