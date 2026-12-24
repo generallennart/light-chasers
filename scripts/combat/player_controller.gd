@@ -3991,6 +3991,8 @@ func _weigh_life(ship: Node, ram: Array, sawn: bool) -> void:
 	ship_first = now - _threat_at < 0.5 and life_left >= Hazards.GET_OUT and (was or now - _life_at >= WarheadWarn.STANDS)
 	if was and not ship_first and life_left < INF:
 		_life_at = now
+	if not ship_first and life_left < INF and (sawn or not ram.is_empty() or WarheadWarn.active):
+		_incoming.text = ""   # the way out has the plate, alone
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
