@@ -66,6 +66,11 @@ var _aboard := false   # you stand in the other ship, and its pilot holds K
 var _flying := false   # a ram run: nobody holds the ships
 
 
+func _physics_process(_d: float) -> void:
+	if is_instance_valid(foe):
+		foe.set_meta("bot_arming", 0.0)   # its bot held K through the ram and blew up whoever boarded next
+
+
 func _process(_d: float) -> void:
 	if _flying:   # no autopilot in the way of the run
 		for s in _run:
@@ -510,9 +515,6 @@ func _rammed(size: Vector2i) -> String:
 			s.hp[i] = s.max_hp[i]
 	if size != SIZES[-1]:
 		return ""
-	# A shot from our own ship could set off a charge beside you while the
-	# next part reads the words: no shot hurts it now.
-	foe.set_meta("tutorial_safe", true)
 	return await _boarder(size)
 
 

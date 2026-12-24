@@ -227,11 +227,22 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var dir := (p - cen) * (-1.0 if behind else 1.0)
 		dir = Vector2.UP if dir.length() < 1.0 else dir.normalized()
 		var tt := minf((vs.x / 2.0 - 60.0) / maxf(absf(dir.x), 0.001), (vs.y / 2.0 - 60.0) / maxf(absf(dir.y), 0.001))
+		# The word stands behind its arrow, and both step inward off the key
+		# rows and panels (played round, 24 Dec: the arrow lay under a row).
+		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else CrewDrones.word(s)
+		var nw := _font.get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var back := 24.0 + absf(dir.x) * (nw * 0.5 + 8.0) + absf(dir.y) * 12.0
 		var e := cen + dir * tt
+		for share: float in [1.0, 0.88, 0.76, 0.64, 0.52]:
+			e = cen + dir * tt * share
+			edge_mark = [Rect2(e - Vector2(20, 20), Vector2(40, 40)), Rect2(e - dir * back - Vector2(nw * 0.5 + 4.0, 11.0), Vector2(nw + 8.0, 22.0))]
+			if not Clarity.under_hud(edge_mark[0]) and not Clarity.under_hud(edge_mark[1]) and Rect2(Vector2.ZERO, vs).encloses(edge_mark[1]):
+				break
+		_placed.append(edge_mark[0])
 		var tip := e + dir * 20.0
 		draw_colored_polygon(PackedVector2Array([tip, e + dir.rotated(2.5) * 17.0, e + dir.rotated(-2.5) * 17.0]), Color(0, 0, 0, 0.9))
 		draw_colored_polygon(PackedVector2Array([tip - dir * 4.0, e + dir.rotated(2.5) * 12.0, e + dir.rotated(-2.5) * 12.0]), Color.WHITE if fired else col)
-		_label(e - dir * 28.0 + Vector2(0, 6.0), _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else CrewDrones.word(s), 15, col, 7)
+		_label(e - dir * back + Vector2(0, 5.0), name_, 15, col, 7)
 	# The one-time "SHOOTS AT YOU" notice goes as soon as no drone
 	# can see you (vision r6: it must not claim a shooter that is not there).
 	if not seen and controller._notice and str(controller._notice.text).contains(" SHOOTS AT YOU:"):
@@ -270,6 +281,7 @@ func _own_figure(s: Node, cam: Camera3D) -> Rect2:
 	return Rect2(h.x - 54.0, h.y - 10.0, 108.0, 160.0).merge(Rect2(h.x - 84.0, h.y - 34.0, 168.0, 44.0))
 
 
+var edge_mark := []   # guard: [arrow, word] of the last drone out of view
 var plate_drawn := Rect2()   # guard: a drone's name and bar last drawn
 var plate_said := ""
 var plate_missed := false
@@ -1023,6 +1035,10 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	# there: arrows and their words stay left of it (QA r2).
 	var free := Rect2(Vector2(40, 40), Vector2(vs.x - 40.0 - RIGHT_COLUMN, vs.y - 80.0))
 	var inside := p != null and free.has_point(p)
+	# Far beyond you and behind your own figure: an arrow on your head says
+	# "you" (played round, 24 Dec). The one at the edge says "that way".
+	if inside and wpos.distance_to(s.interior.global_transform * controller._walk_pos) > 4.0 and _own_figure(s, cam).intersects(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
+		inside = false
 	# On screen but under a panel is not on screen: it gets an edge arrow.
 	if inside and via_strict and Clarity.under_hud(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
 		inside = false

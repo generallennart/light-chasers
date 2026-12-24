@@ -691,7 +691,15 @@ func _run() -> void:
 	for v in b.hp:
 		hp0 += v
 	_occupy(a, "helm")
-	a.inputs["helm"] = {"detonate": 1}
+	# A pilot who has blown three ships before takes the helm, then leaves it:
+	# no press, no blast.
+	a.inputs["helm"] = {"detonate": 3}
+	await _frames(3)
+	a.inputs["helm"] = {}
+	await _frames(3)
+	_check(a.count_alive("charge") > 0 and a._det_seen == 3, "charges: taking the helm of a ship is no press of K")
+	b.global_position = a.global_position + Vector3(0, 0, -(a.radius * 0.5 + b.radius * 0.5))
+	a.inputs["helm"] = {"detonate": 4}
 	await _frames(3)
 	hp1 = 0.0
 	for v in b.hp:

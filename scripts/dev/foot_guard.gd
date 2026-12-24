@@ -235,6 +235,39 @@ func _hunted() -> String:
 			break
 	if bad == "" and told < 4:
 		bad = "its name was drawn %d times only" % told
+	# Out of view: arrow and word clear of each other, the rows and the panels.
+	var pairs := []   # [metres, you, it] in one line of sight, the farthest first
+	var spots: Array = ShipInterior.tiles(_foe).keys().map(func(t): return ShipInterior.tile_center(t)).filter(func(p): return ShipInterior.can_stand(_foe, p))
+	for p: Vector3 in spots:
+		for q: Vector3 in spots:
+			var d := p.distance_to(q)
+			if absf(p.y - q.y) < 0.1 and d > 5.0 and d < Defs.PISTOL_RANGE and ShipInterior.line_of_sight(_foe, p, q):
+				pairs.append([d, p, q])
+	pairs.sort_custom(func(x, y): return x[0] > y[0])
+	var turns := 0
+	for k in range(0, pairs.size(), maxi(1, pairs.size() / 12)):
+		if bad != "" or turns >= 3:
+			break
+		var way: Vector3 = pairs[k][2] - pairs[k][1]
+		ctl._walk_pos = pairs[k][1]
+		arena.avatar_pos[1] = [_foe.ship_id, pairs[k][1], 0.0]
+		ctl._walk_yaw = atan2(way.x, way.z) + [0.0, 0.6, -0.6][turns]   # it is behind you
+		_foe.house_drones = {b: {"kind": "watch", "hp": 90.0, "at": pairs[k][2], "yaw": 0.0, "job": "shoot", "foe": 1, "aim": 0.0}}
+		for f in 20:
+			BayDrones.look(_foe)
+			await get_tree().process_frame
+		over.edge_mark = []
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if over.edge_mark.is_empty():
+			continue
+		turns += 1
+		await _snap("behind_%d" % turns)
+		if (over.edge_mark[0] as Rect2).intersects(over.edge_mark[1]) or over.edge_mark.any(func(r): return Clarity.under_hud(r)):
+			bad = "a drone out of view: arrow %s, word %s" % over.edge_mark
+	ctl._walk_yaw = 0.0
+	if bad == "" and turns == 0:
+		bad = "no drone stood out of view (%d places tried)" % pairs.size()
 	# A click is a key: in a cap, in the notice and in the row below.
 	ctl._show_notice("A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits")
 	await _wait(0.3)
