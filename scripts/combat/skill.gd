@@ -118,6 +118,8 @@ static func lasts(s: Node, seat: String) -> float:
 static func hit(arena: Node, ship_id: int, seat: String) -> void:
 	if arena.ships.has(ship_id):
 		arena.ships[ship_id].set_meta("did_hit_t", Defs.game_time())
+	if StationMeter.on:
+		StationMeter.hit(arena, ship_id, seat)
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if int(c.get("ship", 0)) == ship_id and str(c.get("seat", "")) == seat and c.has("skill"):
@@ -142,6 +144,8 @@ static func steady(s: Node, seat: String) -> bool:
 ## Host, a few times a second: what the people aboard do to their ships.
 ## Two of a kind in one room count once.
 static func step_races(arena: Node) -> void:
+	if StationMeter.on:
+		StationMeter.step(arena)
 	var thrift := {}
 	var drain := {}
 	for peer in arena.crew:
