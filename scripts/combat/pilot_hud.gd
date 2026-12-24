@@ -939,6 +939,21 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		_shift_flash = now
 	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:
 		_space_flash = now
+	var mine_key := Keybinds.label("mine").to_upper()
+	if ship.count_alive("mines") > 0:
+		var no_mine: String = Mines.why_not(arena, ship)
+		var laid := "%d of %d mines out" % [Mines.out_of(arena, ship).size(), Mines.MAX_OUT]
+		if no_mine == "":   # a key cap means: it works now
+			whites.append([mine_key, "lay a mine, " + laid.replace(" mines", "")])
+		else:
+			greys.append(["", "%s, %s" % [no_mine.to_lower(), laid]])
+	var saw := Saws.words(ship, arena)
+	if not saw.is_empty():
+		var saw_key := "HOLD " + Keybinds.label("saw").to_upper()
+		if saw[0]:
+			whites.append([saw_key, saw[1]])
+		else:
+			greys.append(["", saw[1]])
 	if arena.get("galaxy") == null:
 		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
 		var size_why: String = ShipSystems.can_jump_size(ship)
@@ -1012,14 +1027,16 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
 	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
 	gcol.a *= row_in
-	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
+	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE,
+	# a mine rack's K last.
 	var row := []
-	for pass_shift in [true, false]:
+	var place := func(k: String) -> int: return 0 if k == shift else 2 if k in [mine_key, ""] else 1
+	for at in 3:
 		for wi in whites:
-			if (wi[0] == shift) == pass_shift:
+			if place.call(wi[0]) == at:
 				row.append(wi)
 		for gi in greys:
-			if (gi[0] == shift) == pass_shift:
+			if place.call(gi[0]) == at:
 				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)

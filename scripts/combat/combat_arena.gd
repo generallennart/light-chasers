@@ -162,6 +162,7 @@ func _ready() -> void:
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	else:
+		_ask_mines.rpc_id(1)
 		_ask_strange_clouds.rpc_id(1)   # joined late: what already hangs in space
 		ask_scraps.rpc_id(1)
 	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
@@ -434,6 +435,34 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-shots=")):
+		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
+		ss.arena = self
+		add_child(ss)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--plate-shots=")):
+		var pls: Node = load("res://scripts/dev/plate_shots.gd").new()
+		pls.arena = self
+		add_child(pls)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--probe-bench=")):
+		var pb: Node = load("res://scripts/dev/probe_bench.gd").new()
+		pb.arena = self
+		add_child(pb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-bench=")):
+		var sb: Node = load("res://scripts/dev/saw_bench.gd").new()
+		sb.arena = self
+		add_child(sb)
+	if "--mine-keys" in OS.get_cmdline_user_args():
+		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
+		mk.arena = self
+		add_child(mk)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
+		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
+		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
+		ms.arena = self
+		add_child(ms)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--ram-bench=")):
 		var rb: Node = load("res://scripts/dev/ram_bench.gd").new()
 		rb.arena = self
@@ -1009,7 +1038,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -4625,6 +4654,40 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	return best
 
 
+## Mines that lie in space (Mines), the same on every machine.
+var mines := {}
+var next_mine := 1
+
+
+@rpc("authority", "call_local", "reliable")
+func mine_add(id: int, p0: Vector3, v0: Vector3, sys: int, team: int, owner: int, age: float) -> void:
+	if not mines.has(id):
+		mines[id] = {"p0": p0, "v0": v0, "born": Defs.game_time() - age, "sys": sys, "team": team, "owner": owner}
+		MineArt.add(self, id)
+
+
+@rpc("authority", "call_local", "reliable")
+func mine_gone(id: int, how: int) -> void:
+	if mines.has(id):
+		MineArt.gone(self, id, how)
+		mines.erase(id)
+
+
+@rpc("authority", "call_local", "unreliable")
+func mine_hit(id: int) -> void:
+	if mines.has(id):
+		MineArt.hit(self, id)
+
+
+@rpc("any_peer", "reliable")
+func _ask_mines() -> void:
+	if not multiplayer.is_server():
+		return
+	for id in mines:
+		var m: Dictionary = mines[id]
+		mine_add.rpc_id(multiplayer.get_remote_sender_id(), id, m.p0, m.v0, m.sys, m.team, m.owner, Defs.game_time() - float(m.born))
+
+
 ## Strangelet clouds a strange warhead left (host): any ship inside meets
 ## strangelets like near a strange star (shield facing them holds, else a
 ## part starts converting). Uses the galaxy's rules when there is one.
@@ -4724,6 +4787,7 @@ func _step_drifting_wrecks(delta: float) -> void:
 
 
 func _step_projectiles(delta: float) -> void:
+	Mines.step(self)
 	_step_drifting_wrecks(delta)
 	_step_strange_clouds(delta)
 	for id in _projectiles.keys():
@@ -4763,7 +4827,7 @@ func _step_projectiles(delta: float) -> void:
 				hit = true
 				break
 		if not hit:
-			hit = OutDrones.shot_meets(self, p, from, to)
+			hit = OutDrones.shot_meets(self, p, from, to) or Mines.shot_meets(self, p, from, to)
 		for sid in ships:
 			if hit:
 				break
@@ -5110,6 +5174,11 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 			at = there
 			drone = e
 			suit = -1
+	var mine := Mines.for_pd(self, ship, origin, minf(rng, best))
+	if not mine.is_empty():
+		Mines.wear(self, mine[0], Mines.HP / Mines.PD_SECS * float(d.get("pd_cooldown", Defs.PD_COOLDOWN)) + 0.01, "pd")
+		_tracer_fx.rpc(origin, mine[1], spot != null)
+		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	if best == INF:
 		return 0.0
 	if not drone.is_empty():

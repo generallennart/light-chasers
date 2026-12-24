@@ -146,6 +146,8 @@ const MODULES := {
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
+	# Spike plates: armour that gives half of a ram's blow back (RAM_BACK).
+	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true, "hidden": true},
 	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
@@ -262,6 +264,10 @@ const MODULES := {
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
 	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2)},
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2)},
+	# Mine rack (Mines): the pilot presses C, a mine stays behind the ship.
+	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
+	"saw":     {"hp": 200.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
+	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
 	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 45, "cp": 0},
@@ -307,7 +313,7 @@ static func part_hp(t: String) -> float:
 ## 2.7 m/s2 a Ranger pulls sideways. At 0.1 (6 m/s2) 67 of 72 hit a Ranger that
 ## dodged (QA round 33); at 0.02 12 of 18 missed, and one that sits still is hit.
 const BOMB_TURNS := 0.02
-const PROBE_SPEED := 46.0  # m/s; at 70 only 8 of 42 got away from QA's pilot, at 46 about half
+const PROBE_SPEED := 46.0  # m/s; at 70 only 8 of 42 got away from QA's pilot, at 46 about half (--probe-bench)
 const PROBE_TURNS := 0.016   # rad/s; a pilot who breaks away within a second escapes about half of them (vision 24 Dec)
 const BOMB_KEEP := 200.0   # m a bot keeps from its target while it carries bombs: thrown from nearer, nobody can dodge
 const BOMB_NEAR := 130.0   # m under which it holds the bombs back
@@ -501,6 +507,7 @@ const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
 const RAM_SPIKE_TAKES := 0.2
 # Vision 24 Dec: a run-in can be dodged, and a blow wrecks a front, not a ship.
+const RAM_BACK := 0.5            # share of a blow that spike plates send back into whoever flew into them
 const RAM_ROOMS := 2             # a spike's blow reaches this many rooms deep, no further (the card says "two")
 const RAM_AGAIN := 2.0           # s before the same two ships can take another blow from a spike
 const RAM_RUN_TURN := 0.14       # share of its turning a ship with a spike keeps while it boosts
