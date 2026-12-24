@@ -240,7 +240,8 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 			tag.render_priority = 22
 			tag.outline_render_priority = 21
 			tag.position = Vector3.ZERO
-			tag.offset = Vector2(0, 70)
+			tag.set_script(preload("res://scripts/combat/scrap_tag.gd"))   # clear of the target's bracket and the panels
+			tag.arena = arena
 		root.add_child(tag)
 	if p.wid >= 0 and arena.economy and arena.economy.view:
 		arena.economy.view.adopt_wreck(p.wid, root)

@@ -504,18 +504,27 @@ func _grinder_checks() -> void:
 	var i: int = s.types.find("grinder")
 	var had := EconDefs.value_of(Storage.current.store(s.ship_id))
 	var mouth: Vector3 = s.global_transform * Grinder.mouth(s, i)
-	var w: int = econ.add_wreck(mouth - s.global_basis.z * 60.0, 10.0, {"ferrite": 400.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(s))
+	var w: int = econ.add_wreck(mouth - s.global_basis.z * 60.0, 10.0, {"ferrite": 800.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(s))
 	for f in 120:
 		Grinder.step(s, 1.0 / 60.0, arena)
-	var idle: bool = is_equal_approx(econ.wrecks[w].pool.ferrite, 400.0)
+	var idle: bool = is_equal_approx(econ.wrecks[w].pool.ferrite, 800.0)
 	econ.wrecks[w].pos = mouth - s.global_basis.z * 12.0
 	for f in 1800:
 		Grinder.step(s, 1.0 / 60.0, arena)
-	var took: float = (400.0 - econ.wrecks[w].pool.ferrite) * EconDefs.MATERIALS.ferrite.value
+	var meal: Dictionary = Grinder.meal(s, arena)
+	var took: float = (800.0 - econ.wrecks[w].pool.ferrite) * EconDefs.MATERIALS.ferrite.value
 	var due: float = EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * Grinder.RATE * 30.0
 	var got := EconDefs.value_of(Storage.current.store(s.ship_id)) - had
-	_check(i >= 0 and idle and absf(took - minf(due, 400.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
+	_check(i >= 0 and idle and absf(took - minf(due, 800.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
+	_check(782.0 / (due / 30.0) > 60.0 and 782.0 / (due / 30.0) < 90.0, "a Ranger's wreck is gone in %d s" % roundi(782.0 / (due / 30.0)))
+	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(float(meal.get("hold", -1.0)) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(float(meal.get("hold", 0.0)))])
 	econ.wrecks.erase(w)
+	b.wreck = 40.0
+	var b_at: Vector3 = b.global_position
+	b.global_position = s.global_transform * Grinder.mouth(s, i) - s.global_basis.z * (b.radius + 5.0)
+	_check(Grinder.meal(s, arena).get("hot", 0.0) == 40.0, "a wreck still hot says for how long")
+	b.wreck = -1.0
+	b.global_position = b_at
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
 
@@ -738,6 +747,18 @@ func _base_room_checks(b: Node) -> void:
 	econ._pay_bank(b)
 	_check(EconDefs.value_of(econ.team_refined(b.team)) > before + 100.0, "the owed bank follows when storage frees up")
 	econ.bank_owed.erase(b.team)
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
+	# Income that finds no room is lost, and the plate says so while it lasts.
+	var said := []
+	for left in [[0.0, 0.0], [0.0, 99999.0], [500.0, 0.0]]:   # Ferrite full, both full, spent
+		st.take(b, "ferrite", left[0])
+		st.put(b, "volatiles", left[1])
+		if left[0] > 0.0:
+			st.take(b, "volatiles", 250.0)
+		econ._step_income(1.0)
+		said.append(preload("res://scripts/economy/econ_hud.gd").waiting_words({"lost_income": econ.income_lost}, b.team))
+	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
 	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
@@ -1060,10 +1081,36 @@ func _post_site_checks(s: Node) -> void:
 
 
 ## A post whose reactor died: a wreck to take, by power alone, or to shoot apart.
+## Your gunners leave a silent post alone until you shoot at it, then they help,
+## and stop again after your last shot.
+func _post_gunners(p: Node) -> void:
+	var s = arena.ships[arena.spawn_ship_at(0, "Vanguard", DesignLib.get_design("Vanguard"), p.global_position + Vector3(150, 40, 0), 0.0, p.system)]
+	arena.crew[902] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	s.target_id = p.ship_id
+	s.inputs = {"helm": {"volley": 4}}
+	var gun := ""
+	for seat in s.seats():
+		if seat.begins_with("gun"):
+			gun = seat
+			break
+	var before := BotBrain._shoots_apart(s, p, arena)
+	s.inputs = {"helm": {"volley": 5}}
+	var joins := BotBrain._shoots_apart(s, p, arena)
+	var does: Dictionary = BotBrain.think(s, gun, arena)
+	s.set_meta("apart_t", Defs.game_time() - BotBrain.APART_HELP - 0.1)
+	_check(gun != "" and not before and joins and does.has("aim") and not BotBrain._shoots_apart(s, p, arena), "gunners help to shoot a silent post apart only while you do (%s %s %s)" % [before, joins, does])
+	arena.crew.erase(902)
+	s.alive = false
+	s.destroyed.emit(s)
+
+
 func _post_wreck_checks(p: Node) -> void:
 	var r: int = p.types.find("reactor")
+	_check(FieldPosts.own_here(arena, arena.ships.values().filter(func(q): return q.team == p.team and q.alive and q.system == p.system)[0])[0] == p, "the way to your own post is known to the HUD")
+	_check(FieldPost.built_to(p) == "takes a frigate or three corvettes", "a post with guns says what it takes (%s)" % FieldPost.built_to(p))
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
+	_check(FieldPost.built_to(p) == "" and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it, or shoot it apart", "a silent one says how to take it (%s)" % StationMark.line(arena, p, false))
 	_check(not p.alive and p.wreck == 0.0 and p.count_alive("laser") > 0 and not p in econ.team_bases(0), "a post without its reactor is a wreck with no clock, and nobody's base")
 	var at: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm"))
 	arena.crew[901] = {"team": 1, "ship": 0, "seat": "", "walk": p.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
@@ -1080,18 +1127,18 @@ func _post_wreck_checks(p: Node) -> void:
 	_check(p.alive and p.wreck < 0.0 and p.team == 1 and arena.crew[901].walk == p.ship_id and p in econ.team_bases(1), "the usual hold at the reactor takes it, and you stay on your feet")
 	p.hp[r] = 0.0
 	p._check_destroyed(arena)
-	var hurt := 0.0
-	for i in p.types.size():
-		if hurt < FieldPost.SHOT_APART - 50.0 and p.hp[i] > 0.0:
-			var n: float = minf(p.hp[i] - 1.0, FieldPost.SHOT_APART - 50.0 - hurt)
-			p.hp[i] -= n
-			hurt += n
+	# Every hit counts, on what is broken already too, and the number never falls.
+	p.ghost[r] = 0
+	FieldPost.count_hit(p, FieldPost.SHOT_APART - 150.0)
+	p._hurt(r, 50.0, arena)
+	var told: float = FieldPost.apart(p)
+	p.ghost[r] = 1   # the dead reactor breaks off
+	_check(is_equal_approx(told, 1.0 - 100.0 / FieldPost.SHOT_APART) and FieldPost.apart(p) >= told, "a hit on its broken reactor counts, and a part that breaks off takes nothing back (%.3f)" % told)
+	_post_gunners(p)
 	Hulk.step(arena, p, 0.1)
+	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.96 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  %d %% shot apart" % roundi(100.0 * p.get_meta("apart")), "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
 	var stood: bool = p.wreck >= 0.0
-	for i in p.types.size():
-		if p.hp[i] > 60.0:
-			p.hp[i] -= 55.0
-			break
+	FieldPost.count_hit(p, 101.0)
 	Hulk.step(arena, p, 0.1)
 	_check(stood and p.wreck < 0.0 and not p.alive, "shot at after that it breaks up at %d damage" % int(FieldPost.SHOT_APART))
 	arena.crew.erase(901)

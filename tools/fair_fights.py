@@ -5,7 +5,7 @@ a shuttle dies fast, and its description says so.
 
 Plays bot duels headless: every armed ship players can pick against the
 nearest ships that cost the same or less, and against its own twin.
-  python3 tools/fair_fights.py [--ships=Redoubt,Ranger] [--foes=2] [--gaps=250,400] [--jobs=4] [--secs=240]
+  python3 tools/fair_fights.py [--ships=Redoubt,Ranger] [--foes=2] [--gaps=250,400] [--jobs=4] [--secs=240] [--all-parts]
 Prints one line per ship; FAIL = at least half of its fights ended that way.
 """
 import concurrent.futures as cf, json, os, re, subprocess, sys, tempfile
@@ -15,6 +15,8 @@ OPT = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "
 FOES = int(OPT.get("foes", 2))
 GAPS = [int(g) for g in OPT.get("gaps", "250,400").split(",")]
 SECS = int(OPT.get("secs", 240))
+# Ships whose parts are still kept back fight too.
+ALL = ["--all-parts"] if "--all-parts" in sys.argv else []
 SOON, STANDING = 60.0, 0.6
 # No gun to fight with, or not a ship: nobody expects them to win a duel.
 UNARMED = ("Gleaner", "Prospector", "Outpost")
@@ -33,7 +35,7 @@ def godot(args, limit):
 def ships():
     """{name: value} of the ships in the list, without the group Test."""
     out = {}
-    for line in godot(["--", "--builder", "--preset-audit"], 40).split("\n"):
+    for line in godot(["--", "--builder", "--preset-audit"] + ALL, 60).split("\n"):
         f = line.split("|")
         v = re.search(r"value (\d+)", line)
         if f[0] == "AUDIT" and v and (f[3] != "Shuttle" or f[1] in OPT.get("ships", "").split(",")) and f[2] not in ("Test", "Base") and f[1] not in UNARMED:

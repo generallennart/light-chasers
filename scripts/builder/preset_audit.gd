@@ -33,6 +33,11 @@ const OWES := {"thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay
 const SHUTTLE_HULL := 7000.0
 
 
+## A frigate by its power, but few big rooms (44 parts). It carries the large
+## drive all the same.
+const FEW_PARTS := ["Redoubt", "Anvil"]
+
+
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
 static func faults() -> Array:
 	var out := []
@@ -48,6 +53,13 @@ static func faults() -> Array:
 			for side in _open_sides(n):
 				if not side.trim_prefix("the ") in r.note.get_slice("Weakness:", 1):
 					out.append("%s: a Defensive ship, but from %s no armour or shield covers its cockpit or bridge, and its weakness does not say so" % [n, side])
+		var cells: Array = DesignLib.get_design(n).cells
+		if r.stats.get("class", "") != "Base":
+			if not cells.any(func(c): return int(Defs.MODULES[c[0]].get("jump", 0)) > 0):
+				out.append("%s: no jump drive: a galaxy match would hang one on its stern" % n)
+			# A small drive moves anything up to a corvette (vision 24 Dec).
+			if r.stats.get("class", "") == "Frigate" and cells.size() <= int(Defs.MODULES.jump.jump) and not n in FEW_PARTS:
+				out.append("%s: a frigate that a Jump drive S could move (%d parts)" % [n, cells.size()])
 		if r.hatches == 0:
 			out.append("%s: no outer hatch" % n)
 		for it in r.issues:
