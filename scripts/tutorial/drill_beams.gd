@@ -227,9 +227,6 @@ func tick(delta: float) -> void:
 		return
 	_watch_mine()
 	_watch_foe()
-	if Engine.get_physics_frames() % 60 == 0 and my_ship() and my_ship().array_mod >= 0:   # DEBUG
-		var q := my_ship()
-		print("[arr] on %s heat %.0f locked %s cd %.1f online %s bear '%s' burned %.1f" % [q.array_on, q.array_heat, q.array_locked, q.cooldown[q.array_mod], q.is_online(q.array_mod), Gunnery.can_bear(q, q.array_mod, q._aim_for(SEAT).normalized()), _burned])
 	var s := my_ship()
 	if s and s.array_on:
 		_burned += delta
@@ -347,7 +344,7 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "BEAMS",
 			"text": "Two guns that burn along a line. The **Halberd** cuts once and you see it coming. The **beam array** burns on and gets hot. You sit at a Halberd; nothing here can hurt you."},
 		{"id": "stroke", "sheet": 0.0, "enter": func(): _put_hull(); _next_cut(0.0),
-			"text": "Aim at the hull and click {LMB}. It winds up for 3 s, then cuts through a line of rooms.",
+			"text": "Aim at the hull and {LMB}. It winds up for 3 s, then cuts through a line of rooms.",
 			"sheet_pre": func(): await until(func(): return _winding_any(my_ship()), 30.0),
 			"sheet_moment": func(): await until(func(): return not _winding_any(my_ship()), 12.0); await frames(3),
 			"check": func(): return _cuts > 0,
