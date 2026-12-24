@@ -7289,6 +7289,15 @@ func take_galaxy_shots(prefix: String) -> void:
 					_hud.shot_sys = int(sy.id)
 				break
 			await get_tree().create_timer(5.0).timeout
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--clutter-audit="):
+			var ca: Node = load("res://scripts/dev/clutter_audit.gd").new()
+			ca.arena = arena
+			ca.dir = a.trim_prefix("--clutter-audit=")
+			add_child(ca)
+			await ca.done
+			get_tree().quit(0)
+			return
 	for mode in [0, 1, 2]:
 		if _hud:
 			_hud.map_mode = mode
