@@ -6,7 +6,7 @@ extends Node3D
 ##   saw      motor, belt and the root of the arm; the belt runs while the disc does
 ##   mines    the slide under the ceiling: as many mines as can still be laid
 ##            before the oldest one goes, a bare outline for each one that is out
-##   probe    the launching tube with its probe, which moves up as it charges
+##   probe    the launching tube and the lift that raises the next probe to it as it charges
 ## True metres, no lamp that is not a real state, and never the shape of a door.
 
 const STEEL := Color(0.62, 0.64, 0.68)
@@ -329,17 +329,20 @@ func _tube(heavy: bool) -> void:
 	var r := 0.27 if heavy else 0.23
 	RoomArt._cyl(_b, Vector3(TUBE_X, TUBE_Y, 0.07), r + 0.07, 0.14, _steel, out, -1.0, 14)       # through the wall
 	RoomArt._cyl(_b, Vector3(TUBE_X, TUBE_Y, 0.15), r + 0.02, 0.03, _hole(), out, -1.0, 14)
-	for a in [-1.2, 0.0, 1.2]:   # an open cradle, not a pipe: the probe shows
-		RoomArt._box(_b, Vector3(TUBE_X + sin(a) * (r + 0.03), TUBE_Y - cos(a) * (r + 0.03), 0.70), Vector3(0.045, 0.045, 0.92), _steel)
-	for z in [0.55, 1.08]:
-		RoomArt._box(_b, Vector3(TUBE_X, (TUBE_Y - r) * 0.5, z), Vector3(0.14, TUBE_Y - r, 0.08), _dark)
+	for a in [-1.35, 1.35]:   # an open cradle, not a pipe: the probe shows
+		RoomArt._box(_b, Vector3(TUBE_X + sin(a) * (r + 0.03), TUBE_Y - cos(a) * (r + 0.03), 0.36), Vector3(0.045, 0.045, 0.44), _steel)
+	# The lift that brings the next one up. All of it stays on the corner's own
+	# metre, clear of a door in the side wall.
+	RoomArt._box(_b, Vector3(TUBE_X, 0.04, 0.38), Vector3(0.62, 0.08, 0.60), _dark)
+	for x in [-1.0, 1.0]:
+		RoomArt._box(_b, Vector3(TUBE_X + x * (r + 0.06), TUBE_Y * 0.5, 0.12), Vector3(0.06, TUBE_Y, 0.06), _steel)
 	RoomArt._box(_b, Vector3(TUBE_X, TUBE_Y + r + 0.13, 0.12), Vector3(0.36, 0.07, 0.14), _lamp)
 	var u := 0.21 if heavy else 0.18
-	var p := RoomArt._mesh(_b, ShotLook.probe_mesh(u, heavy, false), Vector3(TUBE_X, TUBE_Y, 0.95), FabArt._metal(Color(0.55, 0.58, 0.64), 0.4), out)
+	var p := RoomArt._mesh(_b, ShotLook.probe_mesh(u, heavy, false), Vector3(TUBE_X, TUBE_Y, 0.42), FabArt._metal(Color(0.55, 0.58, 0.64), 0.4), out)
 	_items.append(p)
 	# Where a ready one lies: its outline as long as none is there.
 	var seat := Node3D.new()
-	seat.position = Vector3(TUBE_X, TUBE_Y, 0.52)
+	seat.position = Vector3(TUBE_X, TUBE_Y, 0.50)
 	add_child(seat)
 	var pale := StandardMaterial3D.new()
 	pale.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -383,7 +386,7 @@ func follow(on: bool, what: Variant, delta: float) -> void:
 			_lit(on and left > 0 and wait <= 0.0)
 		_:
 			var full := clampf(float(what), 0.0, 1.0)
-			_items[0].position.z = lerpf(1.12, 0.58, full)
+			_items[0].position.y = lerpf(0.26, TUBE_Y, full)
 			_hollows[0].visible = full < 0.999
 			_lit(on and full >= 0.999)
 

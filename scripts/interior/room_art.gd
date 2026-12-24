@@ -1656,10 +1656,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		else:
 			bare = true
 	# Hero machine on the biggest cluster (3+ spots), small units elsewhere.
+	var works: bool = type in ["grinder", "saw", "mines"]   # its machine is a RoomWorks, set in by the interior
+	if works:
+		b["hero_pos"] = Vector3.ZERO
 	var hero := -1
 	for k in clusters.size():
 		var cl2: Array = clusters[k]
-		if cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
+		if not works and cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
 			hero = k
 	if f == "rocket" and hero >= 0:
 		# Several as big: the one nearest the middle, where the rounds are lifted.
@@ -1764,9 +1767,6 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			# machine spots are low kerbs with a grate, so the painted room
 			# symbol shows and the room reads as symbol + one silhouette +
 			# console. A room with no hero keeps one unit as its machine.
-			var works: bool = type in ["grinder", "saw", "mines"]   # its machine is a RoomWorks on the front wall, set in by the interior
-			if works and not b.has("hero_pos"):
-				b["hero_pos"] = Vector3.ZERO
 			if ONE_HERO and (works or hero >= 0 or c != cl3[0] or k != _largest(clusters)):
 				var wall := Vector2i.ZERO
 				for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
