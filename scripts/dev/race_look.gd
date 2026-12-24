@@ -139,6 +139,9 @@ func _figure(team: int, race: String, pose: String, t: float, at: Vector3) -> No
 	var fig := RoomArt.crew_figure(team, race)
 	fig.position = at
 	match pose:
+		"core0", "core1", "core2", "core3":   # wearing that team's Core
+			load("res://scripts/combat/combat_arena.gd")._wear_core(fig, int(pose.right(1)))
+			RoomArt.crew_pose(fig, "walk", 4.0, t)
 		"carry8", "carry12":
 			RoomArt.crew_hold(fig, CrewProps.make_stack("cell", int(pose.trim_prefix("carry"))), "pile")
 			RoomArt.crew_pose(fig, "walk", 4.0, t)

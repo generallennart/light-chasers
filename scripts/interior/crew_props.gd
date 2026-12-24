@@ -80,10 +80,56 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 	return out
 
 
-## The match Core as it rides on a carrier's back. Stand-in until art's look.
+## The match Core as it rides on a carrier's back: a tall crystal
+## in an open cage. Whose it is stands on the sign below as the team's first
+## letter (G is colour-blind) with a rim in its colour; the light is nobody's.
+const CORE_LIGHT := Color(1.0, 0.95, 0.86)
+
 static func core_pack(team: int) -> Node3D:
-	var p := Art.prop("core", Clarity.hull(team))
-	p.position.y = 0.3   # between the shoulders
+	var p := Art.prop("core_pack", Clarity.hull(team))
+	var tilt := Basis(Vector3.RIGHT, -PI / 4.0)
+	var dark := MeshInstance3D.new()   # black under the letter in any light
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.35, 0.31)
+	dark.mesh = dq
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.albedo_color = Color(0.03, 0.03, 0.045)
+	dark.material_override = dm
+	dark.transform = Transform3D(tilt, Vector3(0, 0.0905, 0.3625))
+	p.add_child(dark)
+	var sign := Label3D.new()
+	sign.text = str(Clarity.TEAM_NAMES[team % 4]).left(1)
+	sign.font_size = 96
+	sign.outline_size = 0
+	sign.pixel_size = 0.0036
+	sign.modulate = Color(0.95, 0.96, 1.0)
+	sign.double_sided = false
+	sign.position = Vector3(0, 0.094, 0.366)
+	sign.basis = tilt
+	p.add_child(sign)
+	var stone := ShaderMaterial.new()
+	stone.shader = preload("res://assets/shaders/core_crystal.gdshader")
+	(p.get_node("core_pack__g") as MeshInstance3D).material_override = stone
+	# A soft halo, so that it reads as the lit thing in the room from any side.
+	var halo := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE   # the shader sizes it
+	halo.mesh = q
+	halo.position = Vector3(0, 0.45, 0.06)
+	var hm := ShaderMaterial.new()
+	hm.shader = preload("res://assets/shaders/core_halo.gdshader")
+	halo.material_override = hm
+	halo.custom_aabb = AABB(Vector3(-2, -2, -2), Vector3(4, 4, 4))
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.add_child(halo)
+	var l := OmniLight3D.new()
+	l.light_color = CORE_LIGHT
+	l.light_energy = 0.7
+	l.omni_range = 3.2
+	l.shadow_enabled = false
+	l.position = Vector3(0, 0.75, 0.45)
+	p.add_child(l)
 	return p
 
 
