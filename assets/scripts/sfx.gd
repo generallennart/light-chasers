@@ -22,7 +22,7 @@ const MIX := {
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
 	"fire_loop": [-10.0, 10.0], "breach_loop": [-10.0, 10.0], "repair_loop": [-12.0, 8.0],
-	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-10.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
+	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-13.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
 	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
 	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
