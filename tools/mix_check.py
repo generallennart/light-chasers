@@ -53,9 +53,10 @@ def main():
         for g in sys.argv[sys.argv.index("--gain") + 1].split(","):
             gains[g.split("=")[0]] = float(g.split("=")[1])
     cues = {}       # id -> {name, t0, own: [bands per step], over: [margin per step]}
+    yours = {r[0] for st in steps for r in st["p"] if len(r) > 9 and r[9]}
     for st in steps:
         rows = []
-        for pid, file, at, db, bus, cut, pitch, dist, damp in st["p"]:
+        for pid, file, at, db, bus, cut, pitch, dist, damp, *mine in st["p"]:
             path = os.path.join(sfx, file)
             if not os.path.exists(path):
                 continue
@@ -82,7 +83,7 @@ def main():
             for j in range(1, len(mask)):
                 mask[j] = max(mask[j], mask[j - 1] * 10 ** (-SPREAD / 10))
             m = 10 * np.log10(np.maximum(pw, 1e-12) / np.maximum(mask, 10 ** (FLOOR / 10)))
-            c = cues.setdefault(pid, {"name": name, "t0": st["t"], "dist": dist, "rows": []})
+            c = cues.setdefault(pid, {"name": name + (" yours" if pid in yours else ""), "t0": st["t"], "dist": dist, "rows": []})
             j = int(np.argmax(m))
             others = [(r[3][j], r[1]) for r in rows if r[1] != name]
             top = max(others)[1] if others else "-"
