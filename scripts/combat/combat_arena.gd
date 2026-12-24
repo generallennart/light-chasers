@@ -4895,6 +4895,7 @@ func _step_projectiles(delta: float) -> void:
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0, p.weapon)
+				p["met"] = closest
 				ShipSystems.on_shield_hit(self, p, s, arc)
 				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)

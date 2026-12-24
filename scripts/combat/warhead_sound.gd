@@ -14,7 +14,7 @@ const BURN_HEAR := 250.0     # m: it flies past at somebody else
 const CRACK_HEAR := 300.0
 const NEAR := 40.0           # m from the hull: the roar at its fullest ...
 const FAR := 500.0           # ... and at its least, still over a fight
-const FAR_DB := -8.0
+const FAR_DB := -6.0
 const DIP := [-18.0, -6.0]   # dB: the fight, and everything under it (warnings: lowered, never cut)
 const DIP_SECS := 0.15
 

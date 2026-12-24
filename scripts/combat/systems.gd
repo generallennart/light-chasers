@@ -331,7 +331,8 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
 		"antimatter":
-			Warhead.arrive(arena, p, p.pos)
+			# Just outside the bubble it met: this step's end lies inside, where no shield is in the way.
+			Warhead.arrive(arena, p, (p.get("met", p.pos) as Vector3) - (p.vel as Vector3).normalized() * 0.5)
 		"ion":
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME

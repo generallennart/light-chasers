@@ -2027,6 +2027,13 @@ func _warhead_rules() -> void:
 	var arc: int = b.shield_arc_for(out)
 	Warhead.blast(arena, out, -1, Warhead.REACH, {"team": 5, "owner": 0, "seat": "", "struck": 0})
 	_check(arc >= 0 and _hp_sum(b) == was and b.shield_arc_hp[arc] == 0.0, "a raised shield takes all of it and goes down")
+	# The same in flight: the step that meets the bubble ends inside it.
+	b.shield_arc_hp.fill(100.0)
+	var met: Array = b.shield_blocks(out, b.global_position)
+	var inward: Vector3 = (b.global_position - out).normalized()
+	ShipSystems.on_shield_hit(arena, {"weapon": Warhead.WEAPON, "owner": 0, "team": 5, "seat": "", "sys": -1, "vel": inward * 45.0,
+		"met": met[0].point, "pos": (met[0].point as Vector3) + inward * 0.7}, b, met[0].arc)
+	_check(_hp_sum(b) == was and b.shield_arc_hp[met[0].arc] == 0.0, "also when it flew into it")
 	# Whoever carries one lives beside it.
 	pr = await _pair("Watchtower", "Vanguard", 400.0)
 	a = pr[0]

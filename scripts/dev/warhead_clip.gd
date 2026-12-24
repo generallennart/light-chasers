@@ -2,13 +2,13 @@ extends Node
 ## Dev: how an antimatter warhead sounds and looks from a seat (WarheadSound).
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading
 ##      --my-ship=Vanguard --enemy-ship=Watchtower --warhead-clip [--shelled] [--blind]
-## Four of them, 24 s apart: it hits our bare hull; our shield takes it; it is shot
-## down half way; ours at them (the shooter's seat). --shelled = cannon shells land on us too.
+## It hits our bare hull; our shield takes it; it is shot down half way; then one at
+## them and their ship dying, both at 150 m. --shelled = cannon shells land on us too.
 
-const GAP := 420.0
 var arena: Node
 var _hold: Callable
 var _n := 0
+var gap := 420.0
 
 
 func _ready() -> void:
@@ -49,6 +49,8 @@ func _go() -> void:
 	var round := [""]
 	_hold = func() -> void:
 		_n += 1
+		if not is_instance_valid(foe) or not foe.alive:
+			return
 		for s in [me, foe]:
 			s.online.fill(1)
 			s.velocity = Vector3.ZERO
@@ -59,16 +61,16 @@ func _go() -> void:
 			arena.crew[1].hp = Defs.CREW_HP * 50.0   # the blast would kill the listener
 		me.global_position = home
 		me.global_basis = basis
-		foe.global_position = home - basis.z * GAP + basis.x * 60.0
+		foe.global_position = home - basis.z * gap + basis.x * 60.0
 		foe.global_basis = Basis.looking_at(home - foe.global_position, Vector3.UP)
 		if shelled and _n % 8 == 0:
 			var at: Vector3 = me.to_global(me.cell_pos((_n / 8 * 7) % me.cells.size()))
 			arena.fire(foe, "cannon", at + me.global_basis.y * 60.0, -me.global_basis.y * float(Defs.WEAPONS.cannon.speed), "")
 	await _wait(3.0)
-	for r in ["bare", "shield", "stopped", "ours"]:
+	for r in ["bare", "shield", "stopped"]:
 		round[0] = r
-		var by: Node = me if r == "ours" else foe
-		var to: Node = foe if r == "ours" else me
+		var by: Node = foe
+		var to: Node = me
 		var i: int = by.types.find("rocket_l")
 		if i < 0:
 			_say("%s: no large launcher aboard" % r)
@@ -89,10 +91,26 @@ func _go() -> void:
 				if not flown:
 					flown = true
 					_say("%s: away" % r)
-				if r == "stopped" and (p.pos as Vector3).distance_to(home) < GAP * 0.5:
+				if r == "stopped" and (p.pos as Vector3).distance_to(home) < gap * 0.5:
 					arena._projectiles[id].life = 0.0
 			if flown and not arena._projectiles.values().any(func(p): return p.weapon == Warhead.WEAPON):
 				_say("%s: over (%s)" % [r, Warhead.last_end])
 				break
 		await _wait(3.5)
+	# For the size of it: one at them, then their ship dying, both from 150 m.
+	gap = 150.0
+	await _wait(3.0)
+	_say("theirs: blast at 150 m")
+	Warhead.blast(arena, foe.global_position, -1)
+	await _wait(5.0)
+	_say("their ship dies at 150 m")
+	foe.max_hp.fill(1.0)
+	foe.hp.fill(1.0)
+	Warhead.last_end = ""
+	foe.set_meta("last_harm", "")
+	foe._hurt(foe.types.find("bridge") if "bridge" in foe.types else 0, 1e9, arena)
+	for i in foe.types.size():
+		foe._hurt(i, 1e9, arena)
+	foe._check_destroyed(arena)
+	await _wait(9.0)
 	get_tree().quit()
