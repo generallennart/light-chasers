@@ -51,7 +51,19 @@ func setup_host() -> void:
 
 # --- Stage --------------------------------------------------------------------
 
+## The ships of the step before go far behind you, and your lock lets go of
+## them: a hull left in the line catches the next bomb and the next lock.
+func _send_off() -> void:
+	if ctl().pilot_locked():
+		ctl()._pilot_toggle_lock()
+	for old in [ship_of("drone"), ship_of("foe")]:
+		if old:
+			place(old, old.global_position + Vector3(0, 0, AWAY).rotated(Vector3.UP, my_ship().rotation.y))
+			old.set_meta("lesson_done", true)
+
+
 func _put_target(evades: bool) -> void:
+	_send_off()
 	_evades = evades
 	_layers = -1.0
 	_hits = 0
@@ -66,10 +78,7 @@ func _put_target(evades: bool) -> void:
 
 ## The ship across from you that throws them. It never flies.
 func _put_bomber(front: String, throws: int) -> void:
-	for old in [ship_of("drone"), ship_of("foe")]:
-		if old:
-			place(old, old.global_position + Vector3(0, 0, AWAY).rotated(Vector3.UP, my_ship().rotation.y))
-			old.set_meta("lesson_done", true)
+	_send_off()
 	var p := _clear_spot(THROWN_FROM, 0.0)
 	var e := _spawn_pirate("foe", boat(front, "Practice bomber"), p, _face_me(p), 1.0)
 	if e:

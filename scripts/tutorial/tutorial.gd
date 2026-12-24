@@ -242,7 +242,7 @@ const COURSES := [
 			"cards": [
 				["FIRE BOMB", "Lights the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire"],
 				["BREACH BOMB", "Tears a hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach"],
-				["WHEN TO THROW", "Lock on first: a bomb turns a little toward a locked ship. Throw when that ship sits still or is busy.", "away"],
+				["WHEN TO THROW", "A bomb only turns to a ship the thrower locked, so lock on first. Throw when that ship sits still or is busy.", "away"],
 				["BREAK SIDEWAYS", "The warning shows from the throw. Locked on, hold {A} or {D} at once: a bomb turns only a little.", "dodge"],
 				["PUT IT OUT, SEAL IT", "Hold {fix} at the fire or at the hole. A shut door keeps both in one room.", "seal"],
 				["BOMB WARD", "Stops one bomb every %d s, anywhere on your ship. Point defence shoots them down too." % int(Defs.WARD_RECHARGE), "ward"],
