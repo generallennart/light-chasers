@@ -26,7 +26,7 @@ func steps() -> Array:
 		{"id": "up", "text": "Stand up ({MAN}) and walk to the **planned laser**: the see-through part at the front.",
 			"check": func(): return near_part(my_ship(), laser(), 1.3),
 			"marker": func(): return part_world(my_ship(), laser()), "label": "PLANNED LASER",
-			"hint": "Planned parts are drawn see-through. Your crew builds them from what's in the hold.",
+			"hint": "Planned parts are drawn see-through. You build them by hand, from what's in the hold.",
 			"solve": _solve_up},
 		{"id": "build", "text": "Hold {FIX} to build it. It takes %s from your hold." % _cost_text(),
 			"check": _built,
