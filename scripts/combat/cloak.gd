@@ -334,7 +334,7 @@ static func look(s: Node, arena: Node) -> void:
 	var near := INF
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == s.team or o.team < 0 or not o.alive or o.stowed or not arena.same_system(o, s):
+		if o.team == s.team or o.team < 0 or not o.alive or o.stowed or not arena.same_space(o, s):
 			continue
 		var d := apart(o.global_position, s)
 		if d <= maxf(_reach(s, o.team), SCAN[mini(o.scan_tier(), SCAN.size() - 1)]):
@@ -378,7 +378,7 @@ static func _step_lock(s: Node, arena: Node) -> void:
 	if s.cloak_lock == 0:
 		return
 	t = arena.ships.get(s.cloak_lock)
-	if s.target_id != 0 or t == null or not t.alive or not arena.same_system(s, t):
+	if s.target_id != 0 or t == null or not t.alive or not arena.same_space(s, t):
 		s.cloak_lock = 0
 	elif not hides(t, s.team):
 		if apart(s.global_position, t) <= Clarity.SIGHT_RADIUS:
@@ -415,7 +415,7 @@ static func _knows(arena: Node, team: int, s: Node) -> bool:
 		return s.ship_id in g.contacts[team]
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == team and o.alive and arena.same_system(o, s) and apart(o.global_position, s) <= Clarity.SIGHT_RADIUS:
+		if o.team == team and o.alive and arena.same_space(o, s) and apart(o.global_position, s) <= Clarity.SIGHT_RADIUS:
 			return true
 	return false
 

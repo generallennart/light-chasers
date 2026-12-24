@@ -45,6 +45,33 @@ func _ready() -> void:
 				var md := (mg * Vector3(1, 0, 1)).normalized()
 				await _views(g, s, func(): return [[mg - md * 4000.0 + Vector3.UP * 1500.0, Vector3.ZERO], [md * (mr + 3500.0), Vector3.ZERO], [md * mr * 0.7, md.cross(Vector3.UP) * mr]])
 				return
+			if "--cool-kind=boson" in args and f.kind == "boson_cloud":
+				# From each gate, beside a lump, in it, and after a collapse.
+				var bo := (f.pos as Vector3).cross(Vector3.UP).normalized()
+				await _views(g, s, func(): return _from_gates(s, Vector3.ZERO) + [[(f.pos as Vector3) + bo * float(f.radius) * 1.8, f.pos], [f.pos, Vector3.ZERO],
+					[(s.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO, 0.0, func(): g.phenomena._empty_halo(int(s.id), g.phenomena.clock() - 10.0)]])
+				return
+			if "--cool-kind=thrown" in args and f.get("thrown", false):
+				# From each gate, then a ring on its way: far off, close, in its way
+				# with the line, and from high above.
+				var tg0: Vector3 = s.jumps.values()[0]
+				var tR := Gen.radius_of(s)
+				var throw := func(share: float, spot: Vector3):
+					return func(): s["thrown"] = [_clear_throw(s, g.phenomena.clock() - RockRing.CROSS * share, spot)]
+				var side := tg0.rotated(Vector3.UP, 0.5) * 0.45
+				await _views(g, s, func(): return _from_gates(s, Vector3.ZERO) + [[tg0 * 0.985, Vector3.ZERO, 500.0, throw.call(0.3, tg0)], [side, Vector3.ZERO, 500.0, throw.call(0.33, side)],
+					[tg0 * 0.8 + Vector3.UP * tR * 0.17, Vector3.ZERO, 500.0, throw.call(0.55, tg0)]])
+				return
+			if "--cool-kind=merger" in args and f.get("arm", {}).has("band"):
+				# From each gate, in the lane between ring and streams at three
+				# times, and the ring torn open after the burst.
+				var mt := float(f.arm.burst_at)
+				var mb := WindArm.rim(f.arm)
+				var ml := Vector3(cos(2.0), 0, sin(2.0)) * (float(mb[0]) - float(mb[1]) * 1.25)
+				var g0: Vector3 = s.jumps.values()[0]
+				await _views(g, s, func(): return _from_gates(s, Vector3.ZERO) + [[ml, Vector3.ZERO], [g0 * 0.9 + Vector3.UP * Gen.radius_of(s) * 0.14, Vector3.ZERO],
+					[g0 * 0.9 + Vector3.UP * Gen.radius_of(s) * 0.14, Vector3.ZERO, mt - 20.0], [g0 * 0.9 + Vector3.UP * Gen.radius_of(s) * 0.14, Vector3.ZERO, mt + 15.0], [g0 * 0.985, Vector3.ZERO, mt + 15.0]])
+				return
 			if "--cool-kind=tail" in args and f.get("arm", {}).has("gas"):
 				# From the gate, from high above, and inside it.
 				var tg: Vector3 = s.jumps.values()[0]
@@ -94,6 +121,23 @@ func _ready() -> void:
 				if Phenomena.grit_cloud(s, f) and f.has("radius") and not f.has("orbit"):
 					await _dust(g, s, f)
 					return
+		if "--cool-kind=throw_clip" in args and RockRing.here(s):
+			# A ring is thrown 3 s in and passes me about 15 s later.
+			var tc: Vector3 = (s.jumps.values()[0] as Vector3).rotated(Vector3.UP, 0.5) * 0.4
+			s["thrown"] = [_clear_throw(s, 503.0, tc)]
+			await _clip(g, s, tc, Vector3.ZERO, 500.0, 24.0)
+			return
+		if "--cool-kind=merge_clip" in args and s.has("merge_at"):
+			# The last turns and the burst, from halfway in: 4 s before it to 8 s after.
+			var mc: Vector3 = (s.jumps.values()[0] as Vector3) * 0.4
+			await _clip(g, s, mc, Vector3.ZERO, float(s.merge_at) - 4.0, 12.0)
+			return
+		if "--cool-kind=gates" in args and s.homes.is_empty():   # any type, as you arrive (with --cool-cost: what a picture of it costs)
+			await _views(g, s, func(): return _from_gates(s, Vector3.ZERO))
+			return
+		if "--cool-kind=kept" in args and int(s.id) in g.data.get("cool", []) and s.homes.is_empty():
+			await _kept(g, s)
+			return
 		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
 			for a in [16.0, 26.0]:   # seen from outside, twice
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
@@ -167,11 +211,26 @@ func _ready() -> void:
 
 ## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at,
 ## and, if it matters, the clock].
+## When a ring was thrown so that `spot` lies in no gap of it.
+func _clear_throw(s: Dictionary, t0: float, spot: Vector3) -> float:
+	while RockRing.misses(s, t0, spot * Vector3(1, 0, 1), t0):
+		t0 -= 0.1
+	return t0
+
+
+## What a player sees who has just come through each gate, turned to `at`.
+func _from_gates(sy: Dictionary, at: Vector3) -> Array:
+	return sy.jumps.values().map(func(j): return [(j as Vector3) * 0.985 + Vector3.UP * 200.0, at])
+
+
 func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	var to := ""
+	var settle := 700
 	for x in OS.get_cmdline_user_args():
 		if x.begins_with("--cool-shots="):
 			to = x.trim_prefix("--cool-shots=")
+		if x.begins_with("--cool-settle="):   # a quick look: fewer frames before the first picture
+			settle = int(x.trim_prefix("--cool-settle="))
 	if to == "":
 		return false
 	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
@@ -181,7 +240,7 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 		if one.size() > 3:
 			one[3].call()   # what changes before this picture
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
-		for i in (700 if k == 0 else (400 if one.size() > 3 else 50)):   # the camera settles, the arrival's notices are gone
+		for i in (settle if k == 0 else (400 if one.size() > 3 else 50)):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
 			if one.size() > 2:
 				rules.arena._time = one[2]   # the moment to show, held
@@ -201,6 +260,8 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 			await RenderingServer.frame_post_draw
 		print("COOL view %d: %.0f ms a frame on %s" % [k, (Time.get_ticks_usec() - t0) / 8000.0, RenderingServer.get_video_adapter_name()])
 		get_viewport().get_texture().get_image().save_jpg("%s%d_bare.jpg" % [to, k], 0.92)
+		if "--cool-cost" in OS.get_cmdline_user_args():
+			await _cost(k)
 		for c in hidden:
 			c.visible = true
 		hidden.clear()
@@ -213,6 +274,71 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	get_viewport().get_texture().get_image().save_jpg("%s_map.jpg" % to, 0.92)
 	get_tree().quit(0)
 	return true
+
+
+## Does the promised thing keep its name in the view, from every gate it may be
+## seen from, until one of the team has been there? And never a fourth name.
+func _kept(g: Node, sy: Dictionary) -> void:
+	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	g.place(s, sy.id, sy.offset + (sy.jumps.values()[0] as Vector3) * 0.985)
+	for i in 60:
+		await get_tree().physics_frame
+	var names: Array = get_tree().root.find_children("*", "Label3D", true, false).filter(func(l): return l.has_meta("cool") and int(l.get_meta("cool")[0]) == int(sy.id))
+	if names.is_empty():
+		print("COOL KEPT FAILED %s: the promised thing (%s) has no name" % [sy.type, sy.get("cool", "")])
+		get_tree().quit(1)
+		return
+	var l: Label3D = names[0]
+	var look := func(from: Vector3) -> bool:
+		g.place(s, sy.id, from)
+		for i in 90:
+			var to: Vector3 = l.global_position
+			s.velocity = Vector3.ZERO
+			s.global_position = from
+			s.look_at(to, Vector3.UP)
+			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": (to - from).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+		await RenderingServer.frame_post_draw
+		return g._flat_labels.any(func(q): return str(q[0]) == l.text)   # (what stands in the view is drawn flat)
+	var seen: Array = []
+	for j in sy.jumps.values():
+		seen.append(await look.call(sy.offset + (j as Vector3) * 0.985 + Vector3.UP * 200.0))
+	var most := 0
+	for q in g._flat_labels:
+		most += int(" · " in str(q[0]) and not str(q[0]).begins_with("JUMP"))
+	var before: bool = g._cool_met(l)
+	var mate: Node = rules.arena.ships[rules.arena.spawn_ship_at(s.team, "Dart", {}, l.global_position, 0.0, int(sy.id))]
+	g.place(mate, sy.id, l.global_position + Vector3(0, 0, 3000))
+	for i in 10:
+		await get_tree().physics_frame
+	var after: bool = g._cool_met(l)
+	var ok: bool = seen.any(func(x): return x) and not before and after
+	print("COOL KEPT %s %s seed %d: '%s' named from the gates %s; met before a visit %s, after a teammate came %s; %d names with a line in view" % ["PASS" if ok else "FAILED", sy.type, int(g.data.seed), l.text.get_slice(" · ", 0), seen, before, after, most])
+	get_tree().quit(0 if ok else 1)
+
+
+## What the gas, the halo and the thrown rock cost: turn by turn with and
+## without them, so other work on the machine weighs on both alike.
+func _cost(k: int) -> void:
+	var art: Array = get_tree().root.find_children("*", "GeometryInstance3D", true, false).filter(func(m):
+		var mat = m.material_override
+		return m.visible and mat is ShaderMaterial and mat.shader and mat.shader.resource_path.get_file().get_basename() in ["wind_arm", "rock_ring_rock", "rock_ring_dust"] + (["cloud_volume"] if "--cool-kind=boson" in OS.get_cmdline_user_args() or "--cool-kind=gates" in OS.get_cmdline_user_args() else []))
+	var lay: Array = art.map(func(m): return m.layers)
+	var took := {true: [], false: []}
+	for turn in 9:
+		for on: bool in took:
+			for i in art.size():   # (their own code sets visible anew every frame)
+				art[i].layers = lay[i] if on else 0
+			await RenderingServer.frame_post_draw
+			var t := Time.get_ticks_usec()
+			for i in 2:
+				await RenderingServer.frame_post_draw
+			took[on].append((Time.get_ticks_usec() - t) / 2000.0)
+	for i in art.size():
+		art[i].layers = lay[i]
+	for on: bool in took:
+		took[on].sort()
+	print("COOL cost view %d: %d pieces, %.0f ms with, %.0f ms without" % [k, art.size(), took[true][4], took[false][4]])
 
 
 ## A ship with empty batteries 800 m off the plate: how fast does it fill?
@@ -525,10 +651,12 @@ func _tow_views(g: Node, sy: Dictionary, k: String) -> void:
 ## In the tail others lose you, beside it they see you.
 func _comet(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var arena: Node = rules.arena
+	var c0 := Gen.feature_pos(f, g.phenomena.clock())
+	print("COOL comet in %s: at %s km, tail %.0f km along %s, gates %s" % [sy.type, c0 / 1000.0, float(f.tail) / 1000.0, Gen.comet_back(f, c0), sy.jumps.values().map(func(j): return j / 1000.0)])
 	if await _views(g, sy, func():
 		var c := Gen.feature_pos(f, g.phenomena.clock())
 		var b: Vector3 = Gen.comet_back(f, c)
-		return [[c + b * float(f.tail) * 0.3 + b.cross(Vector3.UP) * float(f.tail) * 0.7, c + b * float(f.tail) * 0.3], [c + b * float(f.tail) * 0.35, c]]):
+		return _from_gates(sy, c + b * float(f.tail) * 0.4) + [[c + b * float(f.tail) * 0.3 + b.cross(Vector3.UP) * float(f.tail) * 0.7, c + b * float(f.tail) * 0.3], [c + b * float(f.tail) * 0.35, c]]):
 		return
 	var id: int = arena.spawn_ship_at(0, "Dart", {}, sy.offset, 0.0, int(sy.id))
 	for k in 3:

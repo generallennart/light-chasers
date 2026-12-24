@@ -346,6 +346,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if "--giant-guard" in OS.get_cmdline_user_args() and match_rules:
+		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
+		gg.rules = match_rules
+		add_child(gg)
 	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
@@ -528,6 +532,10 @@ func _ready() -> void:
 		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
 		kc.arena = self
 		add_child(kc)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mix-match=")):
+		var mm: Node = load("res://scripts/dev/mix_match.gd").new()
+		mm.arena = self
+		add_child(mm)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
@@ -560,6 +568,10 @@ func _ready() -> void:
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--asteroid-shots=")):
+		var gs: Node = load("res://scripts/dev/asteroid_shots.gd").new()
+		gs.arena = self
+		add_child(gs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
 		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
 		ms.arena = self
@@ -1002,7 +1014,8 @@ func same_system(a: Node, b: Node) -> bool:
 
 ## True when two ships can reach each other as they are: the same system and, in
 ## tangled space, the same hollow. Another hollow counts like another system
-## for a lock (vision 24 Dec): it ends at a throat.
+## (vision 24 Dec): locks, hooks, drones, bots' guns and docked ships let go at
+## a throat. This is the one rule; getting there is same_system's business.
 func same_space(a: Node, b: Node) -> bool:
 	return galaxy == null or (a.system == b.system and galaxy.same_hollow(int(a.system), a.global_position, b.global_position))
 
@@ -3705,7 +3718,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	# Everyone near sees it coming: the enemy crews get the alarm.
 	for id in ships:
 		var s = ships[id]
-		if Hulk.boardable(s, c.team) and s != home and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+		if Hulk.boardable(s, c.team) and s != home and same_space(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
 			_warn_team(s.team, "BOARDING POD INCOMING", "")
 			break
 	_sync_crew.rpc(crew)
@@ -5383,6 +5396,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and Cloak.hides(tgt, int(p.team)):
 		p.target = 0   # lost for good: it flies on straight
 		tgt = null
+	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
+		p.target = 0   # it went through a throat: the missile flies on straight
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5696,6 +5712,9 @@ func _step_projectile_visuals(delta: float) -> void:
 				var vt = ships.get(m.get_meta("target"))
 				if vt != null and galaxy and int(m.get_meta("sys", -1)) >= 0 and int(vt.system) != int(m.get_meta("sys", -1)):
 					vt = null   # its target is in another system: fly on
+				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
+					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
 					m.set_meta("target", 0)
@@ -6411,7 +6430,7 @@ func _array_sounds() -> void:
 				if is_instance_valid(lps[k]):
 					var share := lerpf(1.0, 0.5, h) if k == 0 else smoothstep(0.35, 1.0, h)
 					lps[k].volume_db = float(Sfx.MIX[["array_loop", "array_hot_loop"][k]][0]) + linear_to_db(maxf(share, 0.001))
-			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_system(mine, s):
+			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_space(mine, s):
 				var end: Vector3 = mine.to_local(s.array_end)
 				var part: int = mine.nearest_module(end, 1.5)
 				if part >= 0:

@@ -129,7 +129,7 @@ static func meal(s: Node, arena: Node) -> Dictionary:
 		var at: Vector3 = s.global_transform * mouth(s, i)
 		for id in arena.ships:
 			var o = arena.ships[id]
-			if o != s and o.wreck > 0.0 and arena.same_system(o, s) and o.global_position.distance_to(at) < o.radius + HOT_NEAR:
+			if o != s and o.wreck > 0.0 and arena.same_space(o, s) and o.global_position.distance_to(at) < o.radius + HOT_NEAR:
 				return {"hot": o.wreck}
 	return {}
 

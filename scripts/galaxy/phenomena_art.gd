@@ -2,7 +2,7 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
-const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "ion_storm": "ION STORM"}
+const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "boson_cloud": "BOSON CLOUD", "ion_storm": "ION STORM"}
 
 
 ## The region's name in this system ("" if the kind has none here): a
@@ -11,6 +11,7 @@ const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
 const ECHO_LINE := "SOOT · slow, hides you until the star's light comes by"
 const SOOT_LINE := "SOOT · slow, but nobody sees you"
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
+const BOSON_CLOUD_LINE := "BOSON CLOUD · cruise crawls, fills shields and batteries"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
 const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
@@ -38,6 +39,8 @@ static func belt_line(f: Dictionary) -> String:
 		return "TORN PLANET · Ferrite, cruise crawls, the open side is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
+	if f.get("thrown", false):
+		return "THROWN ROCK · a broken shell, cruise crawls, openings are faster"
 	if f.get("stand", false) and not f.has("shards"):
 		return "ASTEROID BELT · cruise crawls, openings are faster"
 	if f.has("arcs") or f.has("shards"):
@@ -153,6 +156,8 @@ static func centre(s: Dictionary) -> Node3D:
 				for k in 2:
 					var one := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s) * 2 + k, false, s.type, float(st.binary) * PAIR_DISC)
 					one.name = "Star%d" % k
+					if s.has("merge_at"):
+						(one.get_node("HoleWatch") as HoleWatch).sys = s   # the merged one is drawn as big as it kills
 					root.add_child(one)
 			else:
 				var orbit := 0.0
@@ -162,6 +167,11 @@ static func centre(s: Dictionary) -> Node3D:
 				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s), false, s.type, orbit)
 				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
 				root.add_child(bh)
+			if WindArm.of(s).get("arm", {}).has("gas"):
+				# It bends the sky without the gas, so it is drawn before the gas
+				# (WindPair): after it, it cut a dark hole into the bank behind it.
+				for hm in root.find_children("*", "MeshInstance3D", true, false):
+					hm.sorting_offset = -3.0e7
 			# Sits on the rim of the point of no return and only shows when
 			# you are near enough for it to matter (galaxy QA: it floated
 			# over the hole from everywhere).
@@ -229,6 +239,10 @@ static func centre(s: Dictionary) -> Node3D:
 			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.6, Color(0.8, 0.88, 1.0), 0.3)
 			(wg.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
 			root.add_child(wg)
+			# Drawn before the dust its eruptions throw (RockRingArt): that came and
+			# went from one frame to the next as the order of the two flipped.
+			for hm in root.find_children("*", "MeshInstance3D", true, false):
+				hm.sorting_offset = -3.0e7
 	if s.type == "boson":
 		var bs := MeshInstance3D.new()
 		bs.name = "BosonStar"
@@ -240,12 +254,15 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
-	if s.type == "black_widow" and not WindArm.of(s).is_empty():
+	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
 		root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)))
-	if s.type in ["colliding_wind", "binary"]:
+	if s.type in ["colliding_wind", "binary"] or (s.type == "merging_bh" and not WindArm.of(s).is_empty()):
 		root.add_child(WindPair.make(s))
+		if s.type == "merging_bh":
+			var gas := WindArm.rim(WindArm.of(s).arm)
+			root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)))
 		if s.type == "binary" and not WindArm.of(s).is_empty():
 			var ra: Dictionary = WindArm.of(s).arm
 			root.add_child(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)))
@@ -275,6 +292,7 @@ static func centre(s: Dictionary) -> Node3D:
 		var hl := label(words, Vector3(0, float(st.kill) * 1.7, 0), Color(0.88, 0.9, 1.0))
 		hl.set_meta("no_leader", true)
 		hl.set_meta("label_first", true)
+		hl.name = "HoleLabel"
 		root.add_child(hl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
 		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * (2.8 if st.kind == "white_hole" else 1.5)), 0), Color(1.0, 0.75, 0.45))
@@ -1348,6 +1366,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			_inside_look(jl, 0.28, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.27, 0.2, 0.52), 0.62))
 			n.add_child(label(JET_LOBE_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.82, 0.78, 1.0)))
+		"boson_cloud":
+			# A lump of the boson star's field: hardly matter at all, a pale green
+			# shimmer with nothing sharp in it.
+			var bc := cloud(f, Color(0.42, 0.78, 0.66), 0.2, {"seed": seed, "noise_scale": 2.2, "speed": 0.02, "lit": 0.3, "flicker": 0.15})
+			n.add_child(bc)
+			_inside_look(bc, 0.25, 0.45)
+			n.add_child(label(BOSON_CLOUD_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.98, 0.88)))
+			n.add_child(HaloFade.make(f, bc))
 		"soot" when f.get("shed", false):
 			# A red giant's shed shell outside the homes: soot by its rule, rust
 			# red by its look (the giant lights it from inside).
@@ -1538,6 +1564,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				cl.set_meta("no_leader", true)
 				cl.set_meta("label_first", true)
 			n.add_child(cl)
+		GiantAsteroid.KIND:
+			var ga := GiantAsteroid.make(Basis.from_euler(f.turn).inverse() * -(f.pos as Vector3), int(f.get("seed", 1)))
+			ga.rotation = f.turn
+			n.add_child(ga)
+			var gl := label("GIANT ASTEROID", Vector3(0, 560.0, 0), Color(0.85, 0.80, 0.72))
+			gl.set_meta("own_hulls", true)
+			gl.set_meta("steps_aside", true)
+			n.add_child(gl)
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 5))

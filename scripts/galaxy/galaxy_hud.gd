@@ -636,7 +636,7 @@ func _on_belt(r: Rect2) -> float:
 func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false, low := false) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	# low: a ring's word goes under it first, where it reads as the ring's own
-	# (beside it PLASMA STORM lay on a nebula, under that one's name).
+	# (beside it ION STORM lay on a nebula, under that one's name).
 	var cands: Array = [anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0)] if low else []
 	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
 		var o: float = off + far
@@ -1579,9 +1579,9 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var ph0 = galaxy.get("phenomena")
 	var lvl: int = 5 if galaxy.is_lone_hole(sys_id) or (ph0 and ph0.seed_progress(galaxy.system(sys_id)) >= 1.0) else int(inf.level)
 	var gc := _level_col(lvl)
-	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
-	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], inf.tldr if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
 	var sysd: Dictionary = galaxy.system(sys_id)
+	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
+	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], ("The two holes have merged" if ph0 and ph0.merged(sysd) else inf.tldr) if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
 	# From afar (vision 19 Dec): name, type, size, hostility, the type's
 	# hazards and what it tends to hold. Traders, pirates, homes and finds
 	# read "not scouted", the same on every system, until your team goes
@@ -1779,7 +1779,7 @@ static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
 
 
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "jet_lobe": Color(0.62, 0.52, 1.0), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "jet_lobe": Color(0.62, 0.52, 1.0), "boson_cloud": Color(0.45, 0.85, 0.7), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
@@ -1960,6 +1960,11 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		var er := LightEcho.front(sys, now)
 		if er < Gen.radius_of(sys):   # the ring of light, on its way out
 			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
+	for fr in RockRing.fronts(sys, now) if known else []:   # thrown rock on its way out, its gaps open
+		var gs: Array = RockRing.gaps(sys, fr[0])
+		for k in gs.size():
+			var a0: float = float(gs[k]) + RockRing.GAP
+			draw_arc(to_map.call(Vector3.ZERO), float(fr[1]) * scale, a0, a0 + fposmod(float(gs[(k + 1) % gs.size()]) - RockRing.GAP - a0, TAU), 48, Color(RockRing.COL, 0.9), 2.5, true)
 	if OS.has_environment("MAP_ROUTE"):
 		_draw_route_debug(sys, to_map, scale)
 	for f in sys.features:
@@ -2027,6 +2032,13 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var cw := "CHARGED BELT"
 				_ml(c + Vector2(0, (qi + qo) * 0.5), -_font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5, cw, 12, Color(0.8, 0.94, 1.0, 0.95))
 				continue
+			GiantAsteroid.KIND:   # its own outline: two lumps
+				var gx := (GiantAsteroid.at(f).basis.x * Vector3(1, 0, 1)).normalized()
+				var way := Vector2(gx.x, gx.z)
+				for lump in [[way * -3.0, 5.0], [way * 4.0, 3.2]]:
+					draw_circle(c + lump[0], lump[1] + 1.0, Color.BLACK)
+				for lump in [[way * -3.0, 5.0], [way * 4.0, 3.2]]:
+					draw_circle(c + lump[0], lump[1], Color(0.78, 0.71, 0.62))
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
