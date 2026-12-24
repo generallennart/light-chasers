@@ -11,11 +11,14 @@ extends Node
 ##      AND no sensor contact of the buyer with any of its ships.
 ## The clock alone never opens it, so scouting stays the way to find people.
 ## The target is told at once; after a 20 s charge the buyer sees rough
-## areas (0.5 R, then 0.2 R, then exact markers), each use dearer. The found
+## areas (0.5 R, then 0.2 R, then exact markers), each use dearer; from the
+## second exact one on they get cheaper again (vision 24 Dec: a team that runs
+## at every warning held out for half an hour while the hunters saved). The found
 ## team sees the same areas. Everything runs on game time.
 ## Host owns the state; clients get it through MatchRules' sync.
 
-const PRICES := [400.0, 800.0, 1600.0]   # Scrip, 1st / 2nd / 3rd+ use against a team
+const PRICES := [400.0, 800.0, 1600.0]   # Scrip, 1st / 2nd / 3rd use against a team
+const REPEAT := 0.5                      # each further exact one costs this share of the last, never below the 1st price (knob "survey_repeat")
 const AREA := [0.5, 0.2, 0.0]            # area radius as a share of the system radius (0 = exact)
 const CHARGE := 20.0                     # s between buying and the result
 const SHOW := 90.0                       # s the areas stay on the map
@@ -77,8 +80,11 @@ static func knob(n: String, d: float) -> float:
 
 
 func price(by: int, on: int) -> float:
-	var n: int = mini(int(uses.get(key(by, on), 0)), PRICES.size() - 1)
-	return PRICES[n] * knob("survey_price", PRICES[0]) / PRICES[0]
+	var used := int(uses.get(key(by, on), 0))
+	var p: float = PRICES[mini(used, PRICES.size() - 1)]
+	if used >= PRICES.size():
+		p = maxf(PRICES[0], p * pow(knob("survey_repeat", REPEAT), used - PRICES.size() + 1))
+	return p * knob("survey_price", PRICES[0]) / PRICES[0]
 
 
 func stage_next(by: int, on: int) -> int:
