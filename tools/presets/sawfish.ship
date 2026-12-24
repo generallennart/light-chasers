@@ -2,7 +2,7 @@ name: Sawfish
 const: SAWFISH
 category: Boarding
 size: M
-note: Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold G and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.
+note: Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold the saw to it and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.
 // The disc turns 6 m ahead of the arm and is 8 m across: nothing within two cells left or right may stand farther forward than the arm.
 deck 1:
 . . . . . . . 
@@ -21,11 +21,11 @@ deck 0:
 . . . < . . . 
 Tb( # < # LpTb
 Tb( # h # LpTb
-# h # H # h # 
+# h # h # h # 
 # h h h h h # 
 TrR R h SfSfTl
 TrR R h SfSfTl
-~ h h h SfSf# 
+~ h H h SfSf# 
 # QaQah B B # 
 # QaQah m i # 
 T T h h h T T 
