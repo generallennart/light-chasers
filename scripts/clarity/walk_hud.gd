@@ -829,6 +829,12 @@ var helm_drawn: Array = []   # guard: what stands there while nobody flies (Helm
 const NOBODY_AFTER := 1.5   # s: a bot that takes over at once is no news
 var _empty_for := 0.0
 var _i_flew := 0       # the ship whose helm I left myself: I know
+const LEFT_FOR := 12.0  # s: as long as the seat is held for me (Autopilot); then only a job the fight needs keeps the plate away
+
+
+## I stood up from this ship's helm to do something.
+func left_helm(s: Node) -> bool:
+	return _i_flew == s.ship_id
 
 
 ## Nobody at the helm while somebody shoots (the bot fled the cockpit): below
@@ -842,8 +848,9 @@ func _nobody_plate(vs: Vector2) -> void:
 			_i_flew = 0   # a bot had it since
 		return
 	_empty_for += get_process_delta_time()
-	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id or not over.action.is_empty():   # at work: the bar over your head has the place
+	if _empty_for < NOBODY_AFTER or left_helm(s) and (_empty_for < LEFT_FOR or over.mends_first(s)) or not over.action.is_empty():   # at work: the bar over your head has the place
 		return
+	_i_flew = 0   # told once, it stands until somebody sits
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	var act := ["", "go to the " + place]
 	var at := ShipInterior.seat_tile(s, "helm")
@@ -874,6 +881,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_small = false
 	leaving = false
 	nobody = false
+	if controller.my().get("dead", 0.0) > 0.0:
+		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:
 		_i_flew = int(controller.my().ship) if controller.my().seat == "helm" else 0
 	if Clarity.dialog_open():
