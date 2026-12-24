@@ -637,6 +637,8 @@ func _bomber_blast() -> void:
 			print("[bomber] %s a %s: %d rooms broken of %d, it %s, the Bomber %s" % [how[0], t, lost, b.types.size(), "lives" if b.alive else "dies", "lives" if a.alive else "dies"])
 			if how[2] == 0.0:
 				_check(("%d room" % lost) in ShipSystems.bang_words(a, arena), "its pilot reads what it took: " + ShipSystems.bang_words(a, arena))
+				a.set_meta("det_by_hand", -5)
+				_check(ShipSystems.bang_words(a, arena).begins_with("YOUR CHARGE WAS HIT"), "a charge a hit set off is not told as fired by hand")
 				_check(range(a.types.size()).filter(func(i): return a.types[i] == "charge" and not a.part_gone(i) and a.hp[i] <= 0.0).is_empty(), "a charge that went off is gone, not broken")
 			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 

@@ -1549,6 +1549,7 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 	s._det_seen = d
 	if other or off or stunned(s, "helm"):
 		return
+	s.set_meta("det_by_hand", Engine.get_physics_frames())
 	for i in s.types.size():
 		if s.types[i] == "charge" and s.hp[i] > 0.0:
 			s._hurt(i, s.hp[i] + 1.0, arena)   # dying charges blow (on_part_destroyed)
@@ -1633,7 +1634,8 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			o._check_destroyed(arena)
 
 
-## What one bang of our charges broke, for the pilot who set it off (QA round 41).
+## What one bang of our charges broke, for the pilot who set it off (QA round 41),
+## or that one went off by itself: a hit on it does that, and nobody chose it.
 static func bang_words(s: Node, arena: Node) -> String:
 	var took := []
 	for id in arena.ships:
@@ -1641,7 +1643,10 @@ static func bang_words(s: Node, arena: Node) -> String:
 		var n: int = o.get_meta("bang_rooms", 0) if is_instance_valid(o) and o != s else 0
 		if n > 0:
 			took.append("%d %s of %s" % [n, "room" if n == 1 else "rooms", o.display_name()])
-	return "CHARGES WENT OFF: " + (", ".join(took) + " broken" if not took.is_empty() else "no ship close enough")
+	var rooms: String = ", ".join(took) + " broken" if not took.is_empty() else ""
+	if s.get_meta("det_by_hand", -1) != Engine.get_physics_frames():
+		return "YOUR CHARGE WAS HIT and blew up" + (": " + rooms if rooms != "" else "")
+	return "CHARGES WENT OFF: " + (rooms if rooms != "" else "no ship close enough")
 
 
 const ARRAY_BLEW := "BEAM ARRAY BLEW UP: "

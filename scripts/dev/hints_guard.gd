@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -310,6 +310,39 @@ func _foe(design: String, at: Vector3) -> Node:
 
 
 ## The answer hangs on the last target alone, never on where the nose points.
+## An empty supply says what it takes from the pilot, and that is true: a dry
+## cockpit stops the guns, not the ship; only dry thrusters all round do.
+func _dry() -> String:
+	var full: PackedFloat32Array = _me.store_max.duplicate()
+	var drives: Array = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "thruster")
+	var brain: Array = range(_me.types.size()).filter(func(i): return _me.types[i] in Defs.BRAINS)
+	for c: Array in [[brain, "COCKPIT EMPTY: your guns can't fire", true], [drives.slice(0, 1), "1 of %d THRUSTERS EMPTY: the ship is slower" % drives.size(), true],
+			[drives, "THRUSTERS EMPTY: the ship hardly moves", false], [drives + brain, "THRUSTERS AND COCKPIT EMPTY: the ship hardly moves, no pilot guns", false]]:
+		_hold = func() -> void:
+			var s := full.duplicate()
+			for i: int in c[0]:
+				s[i] = 0.0
+			_me.store = s
+		var said := ""
+		for i in 24:   # other news may come first
+			await _wait(0.25)
+			said = _ctl._notice.text
+			if said.begins_with(c[1]):
+				break
+		_me.simulate(0.016, arena)
+		var push: float = _me.fwd_accel
+		var flies: bool = push > Defs.DRIFT_ACCEL * 2.0
+		_hold = Callable()
+		_me.store = full.duplicate()
+		await _wait(0.5)
+		_ctl._notice.text = ""
+		if not said.begins_with(c[1]):
+			return "dry %s: the notice reads '%s'" % [c[1], said]
+		if flies != c[2]:
+			return "'%s', and its push forward is %.1f" % [c[1], push]
+	return ""
+
+
 func _cloaked() -> String:
 	var at: Vector3 = _me.global_position
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -500))
