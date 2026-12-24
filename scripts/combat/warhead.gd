@@ -134,6 +134,8 @@ static func tile_word(s: Node, i: int) -> String:
 		if s.doors_t > 0.0:
 			return "DOORS OPEN  %d s" % ceili(s.doors_t)
 		return "NO CLEAR WAY" if s.doors_bow == NO_WAY else "AIM TO LAUNCH"
+	if covered(s, i):
+		return "ROOF COVERED"
 	return "WARHEAD ON" if armed(s, i) else "WARHEAD"
 
 
@@ -193,12 +195,12 @@ static func bot_wants(s: Node, foe: Node, arena: Node, slack := 0.0) -> bool:
 
 ## The gunner clicked: the doors open (one launcher at a time).
 static func open(s: Node, i: int, seat: String, arena: Node) -> void:
-	if s.doors_part >= 0:
+	if s.doors_part >= 0 or covered(s, i):
 		return
 	s.doors_part = i
 	s.doors_t = DOORS
 	s.set_meta("doors_seat", seat)
-	s.doors_bow = Vector3.UP
+	s.doors_bow = up_of(s)
 	s.set_meta("bow_next", 0.0)
 	arena.log_event("warhead_doors", {"ship": s.display_name()})
 
@@ -208,7 +210,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	var i: int = s.doors_part
 	if i < 0:
 		return
-	if not s.alive or s.hp[i] <= 0.0 or not loaded(s, i) or not s.is_online(i):
+	if not s.alive or s.hp[i] <= 0.0 or not loaded(s, i) or not s.is_online(i) or covered(s, i):
 		_shut(s)
 		return
 	s.doors_t = maxf(0.0, s.doors_t - delta)
@@ -220,7 +222,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		t = arena.ships.get(arena._nearest_enemy(s.team, s.global_position, int(s.system)))
 	if Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
 		s.set_meta("bow_next", Defs.game_time() + LOOK)
-		s.doors_bow = Vector3.UP if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), dir * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, s.doors_bow)
+		s.doors_bow = up_of(s) if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, s.doors_bow)
 	if s.doors_t > 0.0:
 		return
 	if s.doors_bow == NO_WAY or Gunnery.can_bear(s, i, dir) != "":
@@ -230,7 +232,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_mark(s, "warhead", i, false)
 	s.cooldown[i] = Defs.WEAPONS[Defs.MODULES[LAUNCHER].weapon].charge
 	s.last_fired = Defs.game_time()
-	arena.fire(s, WEAPON, s.global_transform * s.cell_pos(i), dir * float(w.speed) + s.velocity, seat)
+	arena.fire(s, WEAPON, s.global_transform * s.cell_pos(i), up_of(s) * float(w.speed), seat)   # out of its roof (covered), then it turns
 	var id: int = arena._next_proj_id - 1
 	arena._projectiles[id]["bow"] = s.doors_bow
 	arena._projectiles[id]["bow_id"] = id
@@ -246,6 +248,11 @@ const ROOM := 10.0      # m it keeps from rocks and ships it must not touch
 const NO_WAY := Vector3.ZERO
 const STEP := 0.2       # s, for the way worked out ahead
 const FLAT := 0.02      # share of the height that is as good as straight
+
+
+## The way out of the launcher: through its roof, so covered() asks for that way.
+static func up_of(s: Node) -> Vector3:
+	return s.global_basis.y.normalized()
 
 
 ## Where it will fly from here, a point every STEP s until it reaches the target.
@@ -300,7 +307,9 @@ static func choose_bow(arena: Node, from: Vector3, vel: Vector3, age: float, t: 
 	if now != NO_WAY and (things.is_empty() or is_clear(way(arena, from, vel, age, t, module, now), things)):
 		return now
 	var line: Vector3 = (t.global_position - from).normalized()
-	var up := Vector3.UP if absf(line.y) < 0.9 else Vector3.RIGHT
+	var up: Vector3 = up_of(by) if by != null else Vector3.UP
+	if absf(line.dot(up)) > 0.9:
+		up = Vector3.UP if absf(line.y) < 0.9 else Vector3.RIGHT
 	up = (up - line * up.dot(line)).normalized()
 	for high in [1.0, 0.5]:
 		for turn in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]:
@@ -333,7 +342,7 @@ static func doors_way(arena: Node, s: Node) -> PackedVector3Array:
 		return PackedVector3Array()
 	var from: Vector3 = s.global_transform * s.cell_pos(s.doors_part)
 	var w: Dictionary = Defs.WEAPONS[WEAPON]
-	return way(arena, from, (t.global_position - from).normalized() * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module, s.doors_bow)
+	return way(arena, from, up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module, s.doors_bow)
 
 
 ## The warheads in flight on this screen: [{"at", "vel", "target", "owner", "way"}].
