@@ -278,6 +278,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Pointing at a room names it first, calmly, white: `Medbay S` / `Crew wake, heals.` / `Right-click removes it.` Orange (`X  Medbay S is in the way (right-click removes it)`) only after a click there was refused.
 - Loading a ship empties the hand: `IN YOUR HAND: Nothing. Pick a part above to build. Point at a room to read what it is.` A click then says `Your hand is empty: pick a part on the left.`
 - Tips order: with a Fix, with a place on the grid, general. Folded, tips with a Fix still show: `7 more tips (click to open)`. First click: three, then `5 more tips`; second click: all. The count is always what is hidden. Must-fix past eight: `... and 3 more to fix`. Only while a ram or a charge can be built: `A RAM OR CHARGE REACHES THIS`, `Cockpit and Reactor: in the first 2 rooms from the front, as deep as either breaks. Put one more room or armour in front.`
+- `OPEN LINE` (vision, 24 Dec): `A shot from the front meets no armour and no shield on its way to the bridge. Put one block of armour in between.` Quiet like the ram line: no mark on the grid until the tips are open.
 - One part, one name: CHECKS, cards and status use the tile's name (`DesignLib.PART_NAMES`): `Cockpit`, `Power core`, `The gunner's Laser S is buried`. A guard runs every preset and every part.
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.
 - Mirror keeps copying medbays and O2 generators; the first time per ship: `One medbay is enough: right-click the second to save its cost.` / `One O2 generator is enough: ...`
@@ -382,6 +383,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## What beats a special part (builder cards, vision 24 Dec)
 - One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
 - Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
+- Explosive charge (vision, 24 Dec): tile `you lose your bow`, card `Breaks up to 3 rooms of a ship within 4 m. You lose your bow. The pilot holds K.`
 
 ## Crew drones you buy (crew, vision 24 Dec): only where the host chose them
 - Menu, `Empty stations:` `Free bots` / `Crew drones you buy` / `One crew drone, buy more`; which ships start with one stands in its tip, and `Teams of fewer than four: free bots still fly their empty mining ships.`
