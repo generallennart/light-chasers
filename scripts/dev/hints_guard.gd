@@ -410,7 +410,7 @@ func _warhead() -> String:
 		var text: String = _ctl._incoming.text
 		var shielded: bool = Array(_me.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
 		var on: bool = _me.shield_arc_for(node.global_position) >= 0
-		var want := "shoot it down" if not shielded else ("keep your shield to it" if on else ("turn your nose to the mark" if _ctl.pilot_locked() else "[HOLD "))
+		var want := "shoot it down" if not shielded else ("keep your shield to it" if on else ("[MOUSE]  turn your nose to the mark" if _ctl.pilot_locked() else "[HOLD "))
 		said[want] = true
 		await _snap("warhead_%d" % k)
 		if not text.begins_with("ANTIMATTER WARHEAD   ") or not text.get_slice("\n", 1).begins_with(want) or text.contains("away") or text.contains("outrun"):
