@@ -294,7 +294,7 @@ func _works(p: Node, posts, place: Vector3, up: Vector3) -> void:
 	check.call(p.global_position.distance_to(place) < 0.1, "the post has not moved")
 	# A ship pushed into a leg is stopped by it.
 	var me: Node = arena.ships.values().filter(func(s): return s != p and s.alive)[0]
-	var leg: Array = g.solids[4]
+	var leg: Array = g.solids[8]
 	me.system = p.system
 	me.global_position = leg[0] + (leg[0] - g.at).slide(up).normalized() * (float(leg[1]) + me.radius * 0.3)
 	me.velocity = Vector3.ZERO
@@ -326,9 +326,9 @@ func _land(p: Node, sy: Dictionary, place: Vector3, up: Vector3) -> void:
 	var s: Node = arena.ships[id]
 	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
 	g.place(s, int(sy.id), place + up * 1500.0 + side * 300.0)
-	print("POST LAND %s, half length %.0f m, post top %.0f m over the ground" % [s.design.name, s.radius, PostGround.HALF * 2.0 + PostGround.PAD_H])
+	print("POST LAND %s, half length %.0f m, post top %.0f m over the ground" % [s.design.name, s.radius, PostGround.HALF + 9.5 * Unit.CELL + PostGround.PAD_H])
 	var bad := []
-	for leg in [["to the dock", up * (PostGround.HALF + s.radius + 12.0), 150.0], ["off again", up * 300.0 + side * 200.0, 90.0], ["beside the slab", side * (PostGround.PAD + s.radius + 25.0) - up * (PostGround.HALF - s.radius * 0.7 - 12.0), 120.0]]:
+	for leg in [["to the dock", up * (9.5 * Unit.CELL + s.radius + 12.0), 150.0], ["off again", up * 300.0 + side * 200.0, 120.0], ["beside the slab", side * (PostGround.PAD + s.radius + 25.0) - up * (PostGround.HALF - s.radius * 0.7 - 12.0), 120.0]]:
 		var goal: Vector3 = place + leg[1]
 		var hull: float = s.health_fraction()
 		var held := 0.0
@@ -336,15 +336,15 @@ func _land(p: Node, sy: Dictionary, place: Vector3, up: Vector3) -> void:
 		s.set_meta("last_harm", "-")
 		while t < float(leg[2]) and held < 6.0:
 			var gap: Vector3 = goal - s.global_position
-			var fast: bool = gap.length() > maxf(150.0, s.velocity.length() * 6.0) and (-s.global_basis.z).dot(gap.normalized()) > 0.9   # SHIFT held, let go in time
-			# Far off the nose points where it goes, near the spot it is level.
-			var nose: Vector3 = gap.normalized() if gap.length() > 150.0 else side.cross(up)
-			var push: Vector3 = s.global_basis.inverse() * gap.normalized() * clampf(gap.length() / 120.0, 0.0, 1.0)
+			# SHIFT held while far, let go in time; far off the nose points where it goes, near the spot it is level.
+			var fast: bool = gap.length() > maxf(200.0, s.velocity.length() * 9.0) and (-s.global_basis.z).dot(gap.normalized()) > 0.9
+			var nose: Vector3 = gap.normalized() if gap.length() > 60.0 else side.cross(up)
+			var push: Vector3 = s.global_basis.inverse() * (gap.normalized() * minf(6.0, gap.length() / 5.0) - s.velocity).limit_length(1.0)
 			s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": nose, "move": push if not fast else Vector3(0, 0, -1), "volley": 0, "cruise": fast})
 			await get_tree().physics_frame
 			t += get_physics_process_delta_time()
 			if fmod(t, 10.0) < 0.017:
-				print("POST LAND   %3.0f s  %5.0f m off  %4.1f m/s  accel %.1f  charge %.2f" % [t, gap.length(), s.velocity.length(), s.fwd_accel, Supply.charged(s)])
+				print("POST LAND   %3.0f s  %5.0f m off  %4.1f m/s  accel %.1f  %s" % [t, gap.length(), s.velocity.length(), s.fwd_accel, s.jump_note])
 			held = held + get_physics_process_delta_time() if gap.length() < 12.0 and s.velocity.length() < 4.0 else 0.0
 		var docked: bool = arena.economy.docked_base(s) == p
 		print("POST LAND %s: %.0f s, ends %.0f m from the spot at %.1f m/s, docked %s, hull %.0f%% -> %.0f%%, hit by %s, %s" % [leg[0], t, goal.distance_to(s.global_position), s.velocity.length(), docked, hull * 100.0, s.health_fraction() * 100.0, s.get_meta("last_harm", "-"), "held" if held >= 6.0 else "NOT HELD"])
