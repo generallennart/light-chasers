@@ -208,7 +208,10 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var p := cam.unproject_position(wp)
 		if not behind and Rect2(Vector2(40, 40), vs - Vector2(80, 80)).has_point(p):
 			var rr := 42.0 + 6.0 * pulse + (8.0 if fired else 0.0)
-			for k in 4:
+			# Right on top of you for a moment: no frame on your own figure,
+			# its name stands beside you (vision, 24 Dec).
+			frame_drawn = Rect2() if _own_figure(s, cam).has_point(p) else Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
+			for k in 4 if frame_drawn.has_area() else 0:
 				var a := PI / 4.0 + k * PI / 2.0
 				var d := Vector2(cos(a), sin(a))
 				var q := p + d * rr
@@ -282,6 +285,7 @@ func _own_figure(s: Node, cam: Camera3D) -> Rect2:
 
 
 var edge_mark := []   # guard: [arrow, word] of the last drone out of view
+var frame_drawn := Rect2()   # guard: the frame of the last drone in view
 var plate_drawn := Rect2()   # guard: a drone's name and bar last drawn
 var plate_said := ""
 var plate_missed := false

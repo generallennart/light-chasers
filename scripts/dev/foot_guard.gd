@@ -203,8 +203,8 @@ func _hunted() -> String:
 	arena.set_physics_process(false)   # it stands where the test puts it
 	var bad := ""
 	var told := 0
-	for k in 8:
-		var at := here + Vector3(1.6, 0, 0).rotated(Vector3.UP, k * PI / 4.0)
+	for k in 12:   # all round you, then nearly in your place
+		var at := here + Vector3(1.6 if k < 8 else 0.5, 0, 0).rotated(Vector3.UP, k * PI / 4.0)
 		if not ShipInterior.can_stand(_foe, at) or not ShipInterior.line_of_sight(_foe, here, at):
 			continue
 		for after: bool in [false, true]:
@@ -227,6 +227,8 @@ func _hunted() -> String:
 				var you: Rect2 = over._own_figure(_foe, get_viewport().get_camera_3d() if ctl._range == null else ctl._range.main_cam())
 				if over.plate_said != ("WATCH DRONE: HUNTS YOU" if after else "WATCH DRONE"):
 					bad = "after you %s, and its name reads '%s'" % [after, over.plate_said]
+				elif you.has_point(over.frame_drawn.get_center()) and over.frame_drawn.has_area():
+					bad = "its frame %s lies on your own figure %s" % [over.frame_drawn, you]
 				elif over.plate_drawn.intersects(you):
 					bad = "its name %s lies on your own figure %s" % [over.plate_drawn, you]
 			if bad != "":

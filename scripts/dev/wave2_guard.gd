@@ -523,7 +523,7 @@ func _rammed(size: Vector2i) -> String:
 
 ## You aboard a ship with charges, while its pilot holds K: how long, and what to do.
 func _boarder(size: Vector2i) -> String:
-	arena.projectiles.clear()   # nor one on its way already
+	arena._projectiles.clear()   # nor one on its way already
 	var c: int = foe.types.find("charge")
 	var near: Vector3i = ShipInterior.nearest_walkable(foe, foe.cells[c])
 	var at: Vector3 = ShipInterior.open_spot(foe, near, ShipInterior.tile_center(foe.cells[c]))
