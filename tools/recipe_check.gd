@@ -124,6 +124,15 @@ func _hands() -> int:
 		var h: Dictionary = n.systems[i]
 		var R := Gen.radius_of(h)
 		var flat := func(v: Vector3) -> Vector2: return Vector2(v.x, v.z) / R
+		var again: Dictionary = Gen.to_recipe(n).systems[i]
+		var want: Dictionary = got[0].systems[i].duplicate(true)
+		if again.get("extra", "") != want.get("extra", ""):
+			# What was moved left the old cool thing no room (or took the only one
+			# away): it got another. Saved once more, nothing may change.
+			var twice := Gen.to_recipe(Gen.generate(0, {"recipe": Gen.to_recipe(n)}, 2))
+			if again.has("extra") and var_to_str(twice.systems[i]) == var_to_str(again):
+				again.erase("extra")
+				want.erase("extra")
 		var asked := {"gate": absf(angle_difference(atan2(h.jumps[to].z, h.jumps[to].x), 1.25)) < 0.002,
 			"world": flat.call(h.planets[0][0]).distance_to(Vector2(0.3, -0.4)) < 0.002 and absf(float(h.planets[0][1]) / float(s.planets[0][1]) - 1.5) < 0.01,
 			"ore": h.pockets.is_empty() or flat.call(h.pockets[0].pos).distance_to(Vector2(-0.5, 0.5)) < 0.002,
@@ -135,7 +144,7 @@ func _hands() -> int:
 			"region": Gen.shapes_of(h).any(func(x): return x.kind == "dust" and absf(float(x.r) - 0.55) < 0.05),
 			"belt": h.features.any(func(f): return f.get("hand", false) and BeltField.is_wall(f)),
 			"homes": n.systems.all(func(x): return x.homes.is_empty() or x.has("tangle") or Gen.shapes_of(x).any(func(y): return y.kind == "nebula_ion")),
-			"again": var_to_str(Gen.to_recipe(n).systems[i]) == var_to_str(got[0].systems[i])}
+			"again": var_to_str(again) == var_to_str(want)}
 		for what in asked:
 			if not asked[what]:
 				print("FAIL hands %d (%s): %s" % [k, h.type, what]); bad += 1
@@ -151,6 +160,8 @@ func _hands() -> int:
 				continue
 			if not x.planets.is_empty() or x.features.any(func(f): return int(f.get("planet", -1)) >= 0) or x.has("station_planet"):
 				print("FAIL emptied %d %s: %d worlds" % [k, x.type, x.planets.size()]); bad += 1
+			if x.has("cool_extra"):
+				continue   # an added cool thing may bring its own ore (Dyson plates)
 			if not x.pockets.is_empty() or x.rocks.any(func(q): return int(q[5]) >= 0):
 				print("FAIL emptied %d %s: %d fields" % [k, x.type, x.pockets.size()]); bad += 1
 	for p in [5, {"gates": 3}, {"gates": {"x": 1}}, {"gates": {"9": 1.0}}, {"worlds": {"0": [1, 2]}}, {"ore": {"0": "a"}}, {"station": [1]}, {"nests": [1]}, {"worlds": {"0": [NAN, 0, 1]}}, {"no_ore": [-1]}, {"more_worlds": [[0, 0, 1, "moon"]]}, {"more_ore": [[0, 0, "gold", true]]}]:

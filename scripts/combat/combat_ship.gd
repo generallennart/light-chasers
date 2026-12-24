@@ -2686,8 +2686,9 @@ func _check_destroyed(arena: Node) -> void:
 	if has_meta("tutorial_safe"):
 		return
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
-	# room shuts things down, only wrecking the whole structure ends it.
-	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
+	# room shuts things down, only wrecking the whole structure ends it. A field
+	# post without its reactor is a wreck to take (vision 24 Dec).
+	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else health_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false

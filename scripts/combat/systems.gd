@@ -972,6 +972,11 @@ static func rock_in_system(arena: Node, k: int, s: Node) -> bool:
 
 # --- Tractor beam -----------------------------------------------------------------------
 
+static func _traps(arena: Node) -> Traps:
+	var g = arena.get("galaxy")
+	return g.phenomena.traps if g and g.phenomena else null
+
+
 static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> bool:
 	if s.has_meta("let_go") and not arena._has_human(s.ship_id):
 		return false   # bots on the way with a Core, or to one (match_rules)
@@ -994,6 +999,12 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		if off <= rk[1] + 8.0 and t < best_d:
 			best_d = t
 			best = "rock:%d" % k
+	# An antimatter trap (vision 23 Dec): towed like a rock, but never tires the beam.
+	var traps := _traps(arena)
+	if traps:
+		var t := traps.on_ray(muzzle, dir, w.range, int(s.system))
+		if not t.is_empty() and float(t[1]) < best_d:
+			best = "trap:" + str(t[0])
 	if best == "":
 		# Fall back to the declared target if it is in range.
 		var tgt = arena.ships.get(s.target_id)
@@ -1013,6 +1024,10 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 
 ## World position and mass of what the tractor holds, or [] if it is gone.
 static func _tractor_end(s: Node, arena: Node) -> Array:
+	if s.tractor_on.begins_with("trap:"):
+		var traps := _traps(arena)
+		var key: String = s.tractor_on.trim_prefix("trap:")
+		return [traps.world(key), Traps.TOW_MASS, null] if traps and traps.there(key) and int(key.split(":")[0]) == int(s.system) else []
 	var parts: PackedStringArray = s.tractor_on.split(":")
 	if parts.size() != 2:
 		return []
@@ -1038,13 +1053,15 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 		return
 	var i: int = s.tractor_mod
 	var end := _tractor_end(s, arena)
-	s.tractor_time -= delta
+	var trap: String = s.tractor_on.trim_prefix("trap:") if s.tractor_on.begins_with("trap:") else ""
+	if trap == "":
+		s.tractor_time -= delta
 	# A boosting target strains the beam: it lets go sooner (never refused).
 	if not end.is_empty() and end[2] != null:
 		s.tractor_time -= delta * maxf(0.0, boost_pull(end[2]) / hold_force(s) - 1.0) * Defs.TRACTOR_STRAIN
 	var w: Dictionary = Defs.WEAPONS.tractor
 	if end.is_empty() or i < 0 or s.hp[i] <= 0.0 or not s.is_online(i) or s.tractor_time <= 0.0 \
-			or s.global_position.distance_to(end[0]) > w.range * 1.25 or not s.has_power():
+			or s.global_position.distance_to(end[0]) > w.range * 1.25 + (60.0 if trap != "" else 0.0) or not s.has_power():
 		s.tractor_on = ""
 		return
 	var seat: String = s.seat_of[i]
@@ -1069,12 +1086,18 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 		other.velocity -= rel * k * (m_self / total)
 		s.velocity += rel * k * (m_other / total)
 	var min_gap: float = s.radius + (other.radius if other else 0.0) + 4.0
+	if trap != "":
+		min_gap = s.radius + float(_traps(arena).feature(trap).radius) + 25.0
 	if mode < 0.0 and dist <= min_gap:
 		mode = 0.0
 	var a := Defs.TRACTOR_ACCEL * mode * delta   # mode -1 pull, +1 push
 	if other:
 		other.velocity += n * a * (m_self / total) * 2.0
 		s.velocity -= n * a * (m_other / total) * 2.0
+	elif trap != "":
+		# It rides along; only the pull or push changes the gap.
+		var gap: float = clampf((dist - min_gap) * 0.5, -40.0, maxf(40.0, s.velocity.length() * 0.25)) if mode <= 0.0 else -40.0
+		_traps(arena).tow(trap, s.velocity - n * gap)
 	else:
 		# Rocks: the ship is far heavier than a pebble; it moves the rock.
 		var k2: int = int(s.tractor_on.split(":")[1])
@@ -1797,6 +1820,9 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		return
 	# The ship's own system (space-local: positions alone no longer say which).
 	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
+	if str(s.tractor_on).begins_with("trap:"):   # not from the trap it tows itself
+		var own: Vector3 = ph.phenomena.traps.world(s.tractor_on.trim_prefix("trap:"))
+		zones = zones.filter(func(z): return z[2] != "antimatter" or (z[0] as Vector3).distance_to(own) > 1.0)
 	var dt: float = s.get_physics_process_delta_time()
 	var spd: float = s.velocity.length()
 	if ph.belts and ph.belts.has_belt(ph.ship_system(s)):
@@ -2154,7 +2180,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		if is_dust_note(s.jump_note):
 			s.jump_note = ""
 		return false
-	var d := dust_ahead(g, s, t)
+	var d := dust_ahead(g, s, t) if g.get("phenomena") == null or not g.phenomena.carried(s) else 0   # on a cosmic string or slung, dust does not stop it
 	var now: float = arena._time
 	if d != 0:
 		s.set_meta("dust_seen", now)
@@ -2271,6 +2297,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 			s.jump_note = ""
 		_cruise_avoid(s, arena)
 		_cruise_hazards(s, arena)
+		if arena.get("galaxy") and arena.galaxy.phenomena:
+			arena.galaxy.phenomena.ride_string(s, delta)
 	if s.jump_charge <= 0.0:
 		return
 	var size_ok := can_jump_size(s)

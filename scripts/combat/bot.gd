@@ -116,7 +116,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO} if seat == "helm" else {}
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
-	if seat == "helm" and not arena._has_human(ship.ship_id):
+	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
 		if ship.design.get("base", false) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
@@ -310,7 +310,7 @@ static func _volley(ship: Node, seat: String, want: bool) -> int:
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
 		return n  # Moving target dummies never shoot.
-	if want and BotAim.seat_ready(ship, seat):
+	if want and BotAim.seat_ready(ship, seat) and (not FieldPost.is_post(ship) or FieldPost.turn_of(ship, seat)):
 		n += 1
 		ship.set_meta(key, n)
 	return n

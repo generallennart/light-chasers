@@ -407,7 +407,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
-	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock, four storages, two lasers and two point defence guns. Unfold it beside a far ore field, unload there, and add to it later.", r.size.x - 270.0, TEXT, 14) + 6
+	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock, a refinery, four storages, two lasers and two point defence guns. Unfold it beside a far ore field, unload there, and add to it later.", r.size.x - 270.0, TEXT, 14) + 6
 	for l in ["1.  Print it here (%d s)." % int(EconDefs.print_time(FieldPost.KIT_VALUE)),
 			"2.  Dock here with one empty storage room and load it at the helm (%s)." % Keybinds.label("kit"),
 			"3.  Fly to the place, slow down and hold %s. It takes %d s: stay close." % [Keybinds.label("kit"), int(FieldPost.UNFOLD_TIME)]]:
