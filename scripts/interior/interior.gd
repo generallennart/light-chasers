@@ -1082,7 +1082,9 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 		var side := Vector3(into.z, 0, -into.x)
 		# Letters read from the crew's camera or are not there (vision 24 Dec):
 		# beside a door in a side wall they would have to lie on their side.
-		if absf(into.z) < 0.5:
+		# In a room one cell wide they would run into the wall.
+		var next := t + Vector3i(roundi(side.x), 0, roundi(side.z))
+		if absf(into.z) < 0.5 or not layout.has(next) or layout[next][0] != main:
 			continue
 		# A step in from the door and to its side (clear of the doorway and of
 		# the room symbol).
@@ -1829,6 +1831,15 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 				(machine.models as Array).erase(old)
 				old.queue_free()
 		machine["respawn_bed"] = tank
+	var face: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+	var ahead: Vector3 = {"back": Vector3.BACK, "left": Vector3.LEFT, "right": Vector3.RIGHT}.get(face, Vector3.FORWARD)
+	if Defs.family(type) == "rocket" and machine.has("hero_pos"):
+		var rr := RoundRack.make(type, ahead)
+		rr.position = node.transform * (machine.hero_pos as Vector3)
+		root.add_child(rr)
+		machine["rounds"] = rr
+	elif type == "halberd":
+		machine["tube"] = _halberd_tube(i, floor_center, ahead, root)
 	var bay: String = Defs.MODULES[type].get("bay", "")
 	if bay != "" and machine.has("hero_pos"):
 		var rack := BayRack.make(ship.team, bay)      # bodies at crew scale: beside the squeezed machinery
@@ -2497,6 +2508,11 @@ func _process(delta: float) -> void:
 				gm.emission_energy_multiplier *= _wreck_glow()
 			if (m.machine as Dictionary).has("key"):
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
+		if (m.machine as Dictionary).has("rounds"):
+			var t0: String = ship.types[i]
+			(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
+		if (m.machine as Dictionary).has("tube"):
+			(m.machine.tube as ChargeTube).follow(ship.charges[i] if frac > 0.0 and i < ship.charges.size() else 0.0)
 		if (m.machine as Dictionary).has("bay_rack"):
 			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
 			var mine: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
@@ -4016,6 +4032,32 @@ func _vent_tiles(t: Vector3i) -> Array:
 
 
 var _stock_next := 0.0
+
+## The Halberd's glass tube on the long wall with fewer doors, the outer one if
+## both have as many: high up, so it crosses only the top of a doorway.
+func _halberd_tube(i: int, floor_center: Vector3, ahead: Vector3, root: Node3D) -> ChargeTube:
+	var side := Vector3i(ahead.cross(Vector3.UP).round())
+	var best := side
+	var least := INF
+	for d: Vector3i in [side, -side]:
+		var n := 0.0
+		for c: Vector3i in ship.cells_of(i):
+			var hole: bool = links(ship).has(Doorways.key(c, c + d))
+			n += 1.0 if hole else (0.0 if not ship.cell_owner.has(c + d) else 0.1)
+		if n < least:
+			least = n
+			best = d
+	var tube := ChargeTube.make(ship.cells_of(i).size() * TILE - 0.2)
+	tube.basis = Basis(Vector3(best), Vector3.UP, Vector3(best).cross(Vector3.UP))
+	if tube.basis.z.dot(ahead) > 0.0:
+		tube.basis = Basis(-tube.basis.x, Vector3.UP, -tube.basis.z)
+		for m: Node3D in tube.get_children():     # its brackets reach for the wall
+			if m is MeshInstance3D and (m as MeshInstance3D).mesh is BoxMesh:
+				m.position.x = -m.position.x
+	tube.position = floor_center + Vector3(best) * (TILE * 0.5 - 0.30)
+	root.add_child(tube)
+	return tube
+
 
 ## The storages' trays hold what the ship holds (the same squares the hold's
 ## window shows). Four looks a second are plenty.

@@ -853,6 +853,7 @@ const ROOM_KIT := {
 	"deep_scanner": [Color(0.3, 1.0, 0.72), "cabinet", "scope", "scope", ""],
 	"pd": [Color(1.0, 0.5, 0.32), "ammo", "pd_mount", "pd_mount", ""],
 	"rocket": [Color(1.0, 0.62, 0.25), "ammo", "breech", "rocket_rack", ""],
+	"strange_launcher": [Color(0.72, 0.52, 1.0), "coolant", "breech", "rocket_rack", ""],   # one warhead, no stacks of rounds on its walls
 	"clone": [Color(1.0, 0.62, 0.86), "medcab", "clone_vat", "clone_vat", ""],
 	"pod": [Color(0.45, 0.95, 0.85), "cabinet", "pod_tube", "pod_tube", ""],
 	"teleporter": [Color(0.78, 0.6, 1.0), "capbank", "telepad", "telepad", ""],
@@ -901,8 +902,9 @@ const ROOM_KIT := {
 
 
 static func _room_mood(b: Dictionary, f: String) -> void:
-	if ROOM_KIT.has(f):
-		var kit: Array = ROOM_KIT[f]
+	var own: String = b.get("type", "")   # a type's own kit goes before its family's
+	if ROOM_KIT.has(f) or ROOM_KIT.has(own):
+		var kit: Array = ROOM_KIT[own if ROOM_KIT.has(own) else f]
 		b["screen"] = kit[0]
 		b["glow"] = kit[0]
 		b["dress"] = kit[1]
@@ -1659,6 +1661,16 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		var cl2: Array = clusters[k]
 		if cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
 			hero = k
+	if f == "rocket" and hero >= 0:
+		# Several as big: the one nearest the middle, where the rounds are lifted.
+		var off := func(k: int) -> float:
+			var m := Vector2.ZERO
+			for c: Vector2i in clusters[k]:
+				m += Vector2(c)
+			return (m / clusters[k].size() - Vector2(w - 1, h - 1) * 0.5).length()
+		for k in clusters.size():
+			if (clusters[k] as Array).size() == (clusters[hero] as Array).size() and off.call(k) < off.call(hero) - 0.01:
+				hero = k
 	var rack_spot := Vector2i(-1, -1)
 	var power: bool = Defs.MODULES.get(type, {}).has("power_out")
 	for k in clusters.size():
@@ -1712,6 +1724,9 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var far: Array = plan.keys().filter(func(c): return c.y == 0 and plan[c] == "x")
 			far.sort()
 			_stock(b, StockShelf.bins(far.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
+			continue
+		if k == hero and f == "rocket":
+			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5   # its rounds: RoundRack, set in by the interior
 			continue
 		if k == hero:
 			var sub := Node3D.new()

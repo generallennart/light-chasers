@@ -847,12 +847,11 @@ def tool_wall(b, p, g, s, k):
     box(k, (0.96, 0.62, 0.03), c, 1.0, rot=t)
     def on(x, y):
         return tilt(c, t, (x, y, 0.03))
-    box(b, (0.13, 0.36, 0.04), on(-0.24, -0.08), 1.0, rot=t)                           # wrench: shaft,
-    box(b, (0.30, 0.11, 0.04), on(-0.24, 0.10), 1.0, rot=t)
-    for sx in (-1, 1):
-        box(b, (0.10, 0.12, 0.04), on(-0.24 + sx * 0.10, 0.21), 1.0, rot=t)            # jaw
-    box(b, (0.08, 0.42, 0.04), on(0.24, -0.05), 0.75, rot=t)                           # hammer
-    box(p, (0.32, 0.15, 0.08), on(0.24, 0.18), 1.0, rot=t)
+    box(b, (0.50, 0.17, 0.05), on(0.10, 0.0), 1.0, rot=t)                              # one wrench, as wide as the board:
+    box(p, (0.24, 0.19, 0.06), on(0.27, 0.0), 1.0, rot=t)                              # painted grip,
+    box(b, (0.16, 0.44, 0.05), on(-0.20, 0.0), 1.0, rot=t)                             # head,
+    for sy in (-1, 1):
+        box(b, (0.17, 0.14, 0.05), on(-0.35, sy * 0.15), 1.0, rot=t)                   # jaw
     box(p, (0.30, 0.13, 0.13), (0.30, 0.10, 0.27), 1.0, bevel=0.015)                   # toolbox
     box(k, (0.15, 0.04, 0.05), (0.30, 0.18, 0.27), 1.0)
 

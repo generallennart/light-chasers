@@ -107,6 +107,12 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.saws = PackedInt32Array([i, 0, -1]) if s.saws is PackedInt32Array else [i, 0, -1]
 		"damaged":
 			s.set_module_hp(i, s.max_hp[i] * 0.3)
+		"part":            # a gun charged to four tenths when the picture is taken
+			s.cooldown[i] = wait + 0.6 * float(Defs.WEAPONS[Defs.MODULES[s.types[i]].weapon].charge)
+		"empty", "full":   # a gun's own store
+			var was: float = s.store[i]
+			s.store[i] = 0.0 if state == "empty" else s.store_max[i]
+			return func(): s.store[i] = was
 		"off":
 			ShipSystems.ion(s, i, 120.0)
 		"fire":
