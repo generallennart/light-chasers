@@ -1195,7 +1195,7 @@ func _shot_at(id: int, bot: int) -> String:
 	await _wait(0.3)
 	var after: Array = hud.air_drawn.duplicate()
 	_me.fires.erase(seat)
-	if said.is_empty() or said[0] != "ENEMY BOT SHOOTS YOU" or said[1] != ["F", "stand up and shoot back"]:
+	if said.is_empty() or said[0] != "ENEMY CREW SHOOTS YOU" or said[1] != ["F", "stand up and shoot back"]:
 		return "shot at in the seat the plate reads %s" % [said]
 	if Clarity.card_windows.any(func(c): return c.intersects(said[2])):
 		return "the shooter's plate %s lies on the target window" % said[2]
@@ -1491,7 +1491,7 @@ func _calm() -> String:
 	await _wait(0.5)
 	if shot != "":
 		return shot
-	if names != ["BOARDER", "ENEMY BOT"]:
+	if names != ["BOARDER", "ENEMY CREW"]:
 		return "a person and a bot aboard read %s" % [names]
 	if not shape:
 		return "the two boarders' chips do not both show their team's shape (%s)" % [TeamSign.drawn]

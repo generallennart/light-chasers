@@ -1783,7 +1783,7 @@ func capture_block(s: Node, team: int) -> String:
 	if crew_aboard_of(s) > 0:
 		return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
 	if _bots_allowed(s.team, s) and not drone_seats(s).is_empty():
-		return "ENEMY %sS ABOARD: shoot them, then take the %s" % [CrewDrones.word(s), Clarity.brain_word(s)]
+		return "ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(s)), Clarity.brain_word(s)]
 	if _bots_allowed(s.team, s):
 		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
 	if BayDrones.guards(s) > 0:
@@ -1955,7 +1955,7 @@ func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, wh
 	if not c.has("drone_told"):
 		# Once per boarding: who is shooting you and what to do.
 		c["drone_told"] = true
-		notify_peer(p, "A %s SHOOTS AT YOU: [CLICK] the marked one, %d hits" % [who if who != "" else CrewDrones.word(s), shots])
+		notify_peer(p, "%s SHOOTS AT YOU: [CLICK] the marked one, %d hits" % ["A " + who if who != "" else "ENEMY " + CrewDrones.word(s), shots])
 	c.hp = float(c.hp) - damage
 	log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
 	var dead: bool = c.hp <= 0.0
@@ -2082,7 +2082,7 @@ func boarder_on_you() -> String:
 		return ""
 	if float(c.get("dead", 0.0)) > 0.0 or int(c.get("walk", 0)) != s.ship_id or _aboard() != s.ship_id or c.team == me.team:
 		return ""
-	return "ENEMY BOT" if c.has("bot") else "BOARDER"
+	return "ENEMY CREW" if c.has("bot") else "BOARDER"
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -4279,7 +4279,7 @@ func _tag_word(peer: int) -> String:
 	var c: Dictionary = crew.get(peer, {})
 	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
 	if BotBoard.is_bot(self, peer):
-		return "BOT" if int(c.team) == mine else "ENEMY BOT"
+		return "CREW" if int(c.team) == mine else "ENEMY CREW"
 	if int(c.get("team", mine)) == mine:
 		return str(Net.players.get(peer, "Crew"))
 	var s = ships.get(int(c.get("walk", 0)))

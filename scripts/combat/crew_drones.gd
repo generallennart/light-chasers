@@ -47,10 +47,14 @@ static func on(s: Node) -> bool:
 	return s.crew_drones >= 0
 
 
-## What everybody calls the crew at its stations (vision 24 Dec): NPCs
-## are BOTs, bought ones CREWMATEs. A machine out of a bay has its own name.
+## What everybody calls the crew at its stations (vision 24 Dec): NPCs are
+## CREW, bought ones CREWMATEs. A machine out of a bay has its own name.
 static func word(s: Node) -> String:
-	return "CREWMATE" if on(s) else "BOT"
+	return "CREWMATE" if on(s) else "CREW"
+
+
+static func several(one: String) -> String:
+	return one if one == "CREW" else one + "S"
 
 
 ## Command Points they bring, whatever their job (a person: Defs.CP_PER_PLAYER).
