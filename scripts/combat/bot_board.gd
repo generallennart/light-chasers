@@ -277,7 +277,7 @@ static func _break(arena: Node, s: Node, d: Dictionary, i: int, delta: float) ->
 ## nothing to go back to: it fights on.
 static func _enough(arena: Node, id: int, c: Dictionary, s: Node, m: Dictionary) -> String:
 	var home = arena.ships.get(c.bot[0])
-	if m.has("shut_in") or home == null or not home.alive or home.team != c.team or not arena.same_system(home, s) or home.global_position.distance_to(s.global_position) > HOME_REACH:
+	if m.has("shut_in") or home == null or not home.alive or home.team != c.team or not arena.same_space(home, s) or home.global_position.distance_to(s.global_position) > HOME_REACH:
 		return ""
 	if c.hp < WEAK and not arena._captures.has(id):
 		return "hurt"
@@ -363,7 +363,7 @@ static func plan(arena: Node, s: Node, delta: float) -> void:
 
 
 static func _target(arena: Node, s: Node, on: Node) -> bool:
-	return on.alive and on.team != s.team and not on.design.get("base", false) and not FieldPost.is_post(on) and arena.same_system(s, on) \
+	return on.alive and on.team != s.team and not on.design.get("base", false) and not FieldPost.is_post(on) and arena.same_space(s, on) \
 		and not Cloak.hides(on, s.team) and on.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE and not on.cruise
 
 
@@ -445,7 +445,7 @@ static func _way_free(arena: Node, s: Node, on: Node) -> bool:
 		if Geometry3D.get_closest_point_to_segment(rk[0], a, b).distance_to(rk[0]) < rk[1] + 6.0:
 			return false
 	for o in arena.ships.values():
-		if o != s and o != on and o.alive and arena.same_system(o, s) and Geometry3D.get_closest_point_to_segment(o.global_position, a, b).distance_to(o.global_position) < o.radius + 6.0:
+		if o != s and o != on and o.alive and arena.same_space(o, s) and Geometry3D.get_closest_point_to_segment(o.global_position, a, b).distance_to(o.global_position) < o.radius + 6.0:
 			return false
 	return true
 

@@ -396,6 +396,10 @@ func _ready() -> void:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
+		var tt: Node = load("res://scripts/match/throat_test.gd").new()
+		match_rules.add_child(tt)
+		tt.run(match_rules)
 	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return a == "--survey-test" or a.begins_with("--survey-shots=")):
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
@@ -980,6 +984,14 @@ func same_system(a: Node, b: Node) -> bool:
 	return galaxy == null or a.system == b.system
 
 
+## True when two ships can reach each other as they are: the same system and, in
+## tangled space, the same hollow. Another hollow counts like another system
+## (vision 24 Dec): locks, hooks, drones, bots' guns and docked ships let go at
+## a throat. This is the one rule; getting there is same_system's business.
+func same_space(a: Node, b: Node) -> bool:
+	return galaxy == null or (a.system == b.system and galaxy.same_hollow(int(a.system), a.global_position, b.global_position))
+
+
 ## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
 ## able to just spawn ships freely"). The spawn panel (builder,
 ## lab_spawn_panel.gd) calls these on the host. Lab ships are marked with
@@ -1134,7 +1146,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -3677,7 +3689,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	# Everyone near sees it coming: the enemy crews get the alarm.
 	for id in ships:
 		var s = ships[id]
-		if Hulk.boardable(s, c.team) and s != home and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+		if Hulk.boardable(s, c.team) and s != home and same_space(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
 			_warn_team(s.team, "BOARDING POD INCOMING", "")
 			break
 	_sync_crew.rpc(crew)
@@ -4238,6 +4250,8 @@ func lock_target(ship_id: int, target_id: int) -> void:
 		return
 	if Cloak.hides(ships.get(target_id), c.team):
 		return
+	if ships.has(target_id) and not same_space(ships[ship_id], ships[target_id]):
+		return   # it went through a throat or a gate while the order was on its way
 	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
@@ -4258,7 +4272,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team):
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -5326,6 +5340,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and Cloak.hides(tgt, int(p.team)):
 		p.target = 0   # lost for good: it flies on straight
 		tgt = null
+	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
+		p.target = 0   # it went through a throat: the missile flies on straight
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5639,6 +5656,9 @@ func _step_projectile_visuals(delta: float) -> void:
 				var vt = ships.get(m.get_meta("target"))
 				if vt != null and galaxy and int(m.get_meta("sys", -1)) >= 0 and int(vt.system) != int(m.get_meta("sys", -1)):
 					vt = null   # its target is in another system: fly on
+				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
+					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
 					m.set_meta("target", 0)
@@ -6354,7 +6374,7 @@ func _array_sounds() -> void:
 				if is_instance_valid(lps[k]):
 					var share := lerpf(1.0, 0.5, h) if k == 0 else smoothstep(0.35, 1.0, h)
 					lps[k].volume_db = float(Sfx.MIX[["array_loop", "array_hot_loop"][k]][0]) + linear_to_db(maxf(share, 0.001))
-			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_system(mine, s):
+			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_space(mine, s):
 				var end: Vector3 = mine.to_local(s.array_end)
 				var part: int = mine.nearest_module(end, 1.5)
 				if part >= 0:

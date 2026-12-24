@@ -318,6 +318,10 @@ jobs:
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test
           timeout 150 godot --headless --path . -- --offline --spectate --ejump-test --seed=1 --system-pick=tangle
 
+      - name: Throat test, offline (tangled space - lock, hook, bot's guns, fighting drone and homing missile let go at a throat, and the words for it)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 150 godot --headless --path . -- --offline --spectate --throat-test --pirates=0 --seed=1 --system-pick=tangle
+
       - name: Hangar test, offline (spares stowed in the Outpost hangar, launch away from enemies, spill out when the yard breaks)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 150 godot --headless --path . -- --offline --spectate --hangar-test

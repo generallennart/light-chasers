@@ -1703,7 +1703,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return Hulk.boardable(t, team) and arena.same_system(self, t)
+	return Hulk.boardable(t, team) and arena.same_space(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
@@ -1964,7 +1964,7 @@ func pilot_scatter() -> float:
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
 	var t = arena.ships.get(target_id)
-	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_system(self, t):
+	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
@@ -2906,7 +2906,7 @@ func _blast_outward(i: int, arena: Node) -> void:
 	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == self or not o.alive or not arena.same_system(self, o) or o.global_position.distance_to(center) > o.radius + reach:
+		if o == self or not o.alive or not arena.same_space(self, o) or o.global_position.distance_to(center) > o.radius + reach:
 			continue
 		var hit := false
 		for k in o.cells.size():

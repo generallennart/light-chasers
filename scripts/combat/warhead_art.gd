@@ -132,7 +132,7 @@ func _draw_way(key: String, it: Dictionary, delta: float) -> void:
 	# that it takes them too. From the target's own seat the arcs would be half
 	# off the screen and tell nothing (vision 24 Dec).
 	var marks: bool = me != int(it.target) and ((by != null and me == by.ship_id) \
-			or (mine != null and mine.alive and arena.same_system(mine, t) and mine.global_position.distance_to(at) < Warhead.REACH + mine.radius))
+			or (mine != null and mine.alive and arena.same_space(mine, t) and mine.global_position.distance_to(at) < Warhead.REACH + mine.radius))
 	var team: int = by.team if by != null else -1
 	var col: Color = arena.shot_color(arena.relation(by.ship_id if by != null else 0, team, ""), team)
 	var lm: ShaderMaterial = g.line.material_override
