@@ -81,33 +81,25 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 
 
 ## The match Core as it rides on a carrier's back: a tall crystal
-## in an open cage. Whose it is stands on the sign below as the team's first
-## letter (G is colour-blind) with a rim in its colour; the light is nobody's.
+## in an open cage. Whose it is stands on the sign below, as the team's
+## shape (TeamSign) with a rim in its colour; the light is nobody's.
 const CORE_LIGHT := Color(1.0, 0.95, 0.86)
 
 static func core_pack(team: int) -> Node3D:
 	var p := Art.prop("core_pack", Clarity.hull(team))
 	var tilt := Basis(Vector3.RIGHT, -PI / 4.0)
-	var dark := MeshInstance3D.new()   # black under the letter in any light
-	var dq := QuadMesh.new()
-	dq.size = Vector2(0.35, 0.31)
-	dark.mesh = dq
-	var dm := StandardMaterial3D.new()
-	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dm.albedo_color = Color(0.03, 0.03, 0.045)
-	dark.material_override = dm
-	dark.transform = Transform3D(tilt, Vector3(0, 0.0905, 0.3625))
-	p.add_child(dark)
-	var sign := Label3D.new()
-	sign.text = str(Clarity.TEAM_NAMES[team % 4]).left(1)
-	sign.font_size = 96
-	sign.outline_size = 0
-	sign.pixel_size = 0.0036
-	sign.modulate = Color(0.95, 0.96, 1.0)
-	sign.double_sided = false
-	sign.position = Vector3(0, 0.094, 0.366)
-	sign.basis = tilt
-	p.add_child(sign)
+	var ground := QuadMesh.new()   # black under the sign in any light
+	ground.size = Vector2(0.35, 0.31)
+	for k in 2:
+		var part := MeshInstance3D.new()
+		part.mesh = ground if k == 0 else TeamSign.mesh(team % 4, 0.125)
+		var pm := StandardMaterial3D.new()
+		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pm.albedo_color = TeamSign.DARK if k == 0 else TeamSign.PALE
+		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		part.material_override = pm
+		part.transform = Transform3D(tilt, Vector3(0, 0.0905 + 0.004 * k, 0.3625 + 0.004 * k))
+		p.add_child(part)
 	var stone := ShaderMaterial.new()
 	stone.shader = preload("res://assets/shaders/core_crystal.gdshader")
 	(p.get_node("core_pack__g") as MeshInstance3D).material_override = stone
