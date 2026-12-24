@@ -1095,17 +1095,13 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			# Clear of the parked ships and Core drawn around it (audit 2), on a
 			# dark backing.
 			var bn: String = s.display_name()
+			if FieldPost.is_post(s):
+				_draw_post_name(s, p, col)
+				continue
 			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
 			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 			_ml_used.append(Rect2(p.x + 21.0, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
-			if mine and s.get_meta("post_hit", false):
-				# A field post that is hit calls (vision 24 Dec): ring and words.
-				draw_arc(p, 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
-				var hw: float = _font.get_string_size("UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-				draw_rect(Rect2(p + Vector2(20, 2), Vector2(hw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-				draw_string(_font, p + Vector2(23, 14), "UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.AMBER)
-				_ml_used.append(Rect2(p.x + 21.0, p.y + 2.0, hw + 4.0, 15.0))
 			if not mine and s.count_alive("vault") > 0:
 				# The place, never what is inside it (the Core may be elsewhere).
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
@@ -1131,6 +1127,25 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
+
+
+## A field post's name, a line higher while another base's name is in the way
+## (here a few km are a few pixels). One of yours that is hit calls (vision
+## 24 Dec): a ring, and UNDER ATTACK behind its name.
+func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
+	var hit: bool = s.team == _my_team() and s.get_meta("post_hit", false)
+	var name := str(s.mark_name())
+	var w: float = _font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var more: float = _font.get_string_size("UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8.0 if hit else 0.0
+	var box := Rect2(p + Vector2(20, -34), Vector2(w + more + 6.0, 15.0))
+	while _ml_used.any(func(b): return b.intersects(box)):
+		box.position.y -= 16.0
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+	draw_string(_font, box.position + Vector2(3, 12), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+	if hit:
+		draw_arc(p, 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
+		draw_string(_font, box.position + Vector2(11 + w, 12), "UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.AMBER)
+	_ml_used.append(box)
 
 
 ## Third survey: the nearest three found ships here, as marks in space.
@@ -1923,7 +1938,9 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if h.alive and h.team == team and h.get_meta("post_hit", false):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
 			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
-			_survey_plate(hp + Vector2(0, -50), "%s UNDER ATTACK" % h.mark_name().to_upper(), Clarity.AMBER)
+			var call := "%s UNDER ATTACK" % h.mark_name().to_upper()
+			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
+			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0), call, Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]

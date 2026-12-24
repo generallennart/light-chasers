@@ -219,6 +219,8 @@ func _yard_shots(prefix: String) -> void:
 ## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
 func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
+		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
+			return   # only the maps while it is attacked
 		await get_tree().create_timer(wait).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
 		print("post shot: ", what, "  ", _kit_line())
@@ -275,6 +277,17 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	# It is hit: the line, and the mark on both maps.
+	ShipSystems.mark_foe_hit(p, 1)
+	await snap.call("10hit", 2.0)
+	arena.match_rules._hud.map_mode = 1
+	await snap.call("10hit_map", 1.0)
+	arena.match_rules._hud.map_mode = 2
+	await snap.call("10hit_galaxy", 1.0)
+	arena.match_rules._hud.map_mode = 0
+	if "--post-shots-hit" in OS.get_cmdline_user_args():
+		get_tree().quit(0)
+		return
 	# Its reactor is gone: from outside, then aboard with the reactor mended.
 	var r: int = p.types.find("reactor")
 	p.set_module_hp(r, 0.0)
