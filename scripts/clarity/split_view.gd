@@ -1151,6 +1151,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		if not plate_free(plate) or Clarity.own_ship_rect.intersects(plate):
 			continue
 		_names_placed.append(plate)
+		Clarity.add_mark(plate)   # a cloud's or a world's name gives way (vision, 24 Dec: DUST CLOUD on LAST SEEN)
 		# Near-black at 0.86: on dark sky it melts into the sky (no clutter),
 		# on a bright star or nebula it is the dark ground the red name needs
 		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
@@ -1163,6 +1164,11 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		_label(font, at + Vector2(hw, 0), text, col, size)
 		return true
 	return false
+
+
+## The plates of the ships' names drawn this frame.
+func names_now() -> Array:
+	return _names_placed if Engine.get_process_frames() == _names_frame else []
 
 
 ## FIRING AT YOU breathes between 60 and 100 % white, 1.7 times a second.
@@ -1695,6 +1701,7 @@ func _last_seen(font: Font) -> void:
 			if spot[2]:
 				var pr := Rect2(spot[1] + Vector2(-5, -14), Vector2(tw + 10, 21))
 				_names_placed.append(pr)
+				Clarity.add_mark(pr)
 				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
 				_label(font, spot[1], words, CloakWords.INK, 13)
 		CloakWords.drawn.append([l[0].ship_id, words, se[1]])

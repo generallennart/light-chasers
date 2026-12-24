@@ -2793,7 +2793,7 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
-			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r)   # combat marks win
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
 			if not clash and Clarity.incoming_keep.size.x > 0.0 and Clarity.incoming_keep.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y).intersects(r):
 				clash = true
 			# Never on the aim ring (vision, WR gap still: the belt line's
@@ -2948,6 +2948,18 @@ func window_faults() -> Array:
 			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
 			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
 				bad.append("%s across the target window %s" % [str(it[0]).get_slice(" · ", 0), w])
+	return bad
+
+
+## Guard: labels drawn over a ship's name or LAST SEEN this frame.
+func name_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = []
+	for w: Rect2 in arena.controller._split.names_now():
+		for it in _flat_labels:
+			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
+				bad.append("%s at %s across a ship's name %s" % [str(it[0]).get_slice(" · ", 0), it[1], w])
 	return bad
 
 

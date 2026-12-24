@@ -779,8 +779,15 @@ func _take_stands() -> bool:
 	return _cap_hud != null and Engine.get_process_frames() - int(_cap_hud.stands_frame) <= 1
 
 
+## A plate that says what kills you stands: at NOW, or on foot (walk_hud).
+func _danger_now() -> bool:
+	return _body_warn != null and _body_warn.now_words() != "" \
+		or walk_hud != null and walk_hud.visible and (not walk_hud.air_drawn.is_empty() or walk_hud.run_drawn.has_area())
+
+
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
+	plates.hush = _danger_now()
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -812,6 +819,9 @@ func _boarder_watch(delta: float) -> void:
 		if not arena.crew.has(p) or int(arena.crew[p].get("walk", 0)) != s.ship_id or float(arena.crew[p].get("dead", 0.0)) > 0.0:
 			_board_rooms.erase(p)
 			_board_breaks.erase(p)
+	var up: String = plates.now.get("text", "")
+	if _board_rooms.is_empty() and _plate_t - float(plates.now.get("since", 0.0)) > 1.0 and (up.begins_with(TopPlates.ROOMS) or up.begins_with("BOARDER BREAKING")):
+		plates.now = {}   # the last one is dead or gone
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0 or not arena.avatar_pos.has(p):

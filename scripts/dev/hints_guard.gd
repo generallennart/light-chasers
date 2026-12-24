@@ -203,6 +203,9 @@ func _cloaked() -> String:
 			return "turned by %d degrees a right click reads '%s' (cloak %d, %.0f s left, lost lock %d, locked %s)" % [roundi(rad_to_deg(turn)), _ctl._notice.text, foe.cloak, foe.cloak_t, _me.cloak_lock, _ctl.pilot_locked()]
 		if turn == 0.0:
 			await _snap("cloaked_right_click")
+			var over: Array = arena.galaxy.name_faults()
+			if not over.is_empty():
+				return over[0]
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()

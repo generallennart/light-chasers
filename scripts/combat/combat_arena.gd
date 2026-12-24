@@ -10812,6 +10812,16 @@ func _run_crew_test() -> void:
 	if told != ["BOAR", "CORE 2", "BOAR 4", "SCOU 15"]:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
+	tp.hush = true
+	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
+	tp.step(0.5, false)
+	if not tp.now.is_empty():
+		fails.append("the CLOAKED line does not wait below a danger plate")
+	tp.hush = false
+	tp.step(1.0, false)
+	if tp.now.is_empty():
+		fails.append("the CLOAKED line is lost once the danger is over")
+	tp = TopPlates.new()
 	tp.say("BOARDERS IN THE BRIDGE", TopPlates.BOARD, 0.0, true)
 	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 0.6, true)
 	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():

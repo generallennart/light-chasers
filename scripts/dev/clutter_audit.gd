@@ -10,6 +10,7 @@ const Interior := preload("res://scripts/interior/interior.gd")
 const FOES := [["Ranger", Vector3(-60, 20, -330)], ["Bomber", Vector3(190, -30, -420)], ["Lancer", Vector3(-420, 40, 60)]]
 
 signal done
+var _over := false
 var _heard: Array = []
 var bad: Array = []      # what the guard found, each once
 var _said := {}
@@ -49,6 +50,13 @@ func _look() -> void:   # after the drawing: every plate is this frame's
 				["the target's name", Clarity.target_label_rect if Clarity.target_label_on() else Rect2()]]:
 			if (w[1] as Rect2).has_area() and r.intersects(w[1]):
 				_fail("%s %s lies on %s %s" % [k, r, w[0], w[1]])
+	# Two frames in a row: a label sees a name's place one frame after it.
+	var over: Array = arena.galaxy.name_faults()
+	if not over.is_empty() and _over:
+		_fail(over[0])
+	_over = not over.is_empty()
+	if not ctl.plates.now.is_empty() and ctl.plates.now.text.contains("CLOAKED") and ctl._danger_now():
+		_fail("the CLOAKED line stands over a danger plate")
 	if ctl.plates.now.get("rank", 0) > TopPlates.LOSS and ctl.plates.waiting.any(func(e): return e.rank == TopPlates.BOARD and ctl._plate_t - e.t0 > 2.5):
 		_fail("boarders wait behind '%s'" % ctl.plates.now.text)
 
@@ -80,7 +88,7 @@ func _ready() -> void:
 	await get_tree().create_timer(2.0).timeout
 	s.target_id = foes[0]
 	arena.controller._lock_on = true
-	for k in 20:
+	for k in 23:
 		if k == 4:
 			Net.players[9001] = "Mara"
 			arena.crew[9001] = {"team": s.team, "ship": s.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
@@ -107,6 +115,11 @@ func _ready() -> void:
 			var warn: Control = arena.controller._body_warn
 			warn._scan = 60.0   # keeps this one: too near a star, as _pick says it
 			warn._w = {"kind": "STAR", "name": "Kera", "line": "corona", "d": 212.0, "secs": 5.0, "level": 2, "pos": Vector3.ZERO, "deadly": true, "land": false}
+			arena.controller._show_notice("Ranger is CLOAKED: nothing to lock on to")   # waits its turn
+		if k == 20:
+			arena.crew.erase(9100)   # the boarder is dead, the star far: now it comes
+			arena.avatar_pos.erase(9100)
+			arena.controller._body_warn._scan = 0.0
 		if k == 14:
 			arena._warn_team(s.team, "BOARDERS IN THE BRIDGE", "")
 		await get_tree().create_timer(0.8).timeout

@@ -491,7 +491,7 @@ func _collect() -> void:
 		else:
 			var local = controller._walk_pos if p == me_id else (arena.avatar_pos[p][1] if arena.avatar_pos.has(p) else null)
 			if local != null:
-				e.where = Interior.room_here(s, local)
+				e.where = Interior.alarm_room(s, Interior.tile_of(local)) if foe else Interior.room_here(s, local)   # as the alarm says it
 				e.tile = Interior.tile_of(local)
 			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
 			if p == me_id and controller.has_method("my_job"):

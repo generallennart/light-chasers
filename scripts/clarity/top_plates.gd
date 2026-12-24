@@ -19,6 +19,9 @@ const TAKING := "ALARM: an enemy is in your"
 
 var now := {}        # {text, rank, since, until, t0}, or empty
 var waiting: Array = []
+## What kills you is on the screen (TURN AWAY, no air, a fuse): answers and news
+## wait below it, in a fight or not (vision, 24 Dec: the CLOAKED line).
+var hush := false
 
 
 static func rank_of(text: String) -> int:
@@ -53,7 +56,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 	if blocked and text.begins_with(TAKING):
 		return false
 	var e := {"text": text, "rank": rank, "t0": t, "left": stay_of(rank)}
-	if blocked or (fight and not _may_cut(e, t)):
+	if blocked or (hush and rank >= REPLY) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -93,7 +96,7 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 		return was != ""
 	var best := -1
 	for i in waiting.size():
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank >= REPLY):
 			best = i
 	if best >= 0 and (now.is_empty() or t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
