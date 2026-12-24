@@ -5,11 +5,14 @@ extends Node
 ## Run: -- --offline --spectate --ram-bench=Ranger,Vanguard [--ram-react=1.0,99]
 ## --ram-answer=nose,turn,break: the target faces the rammer, as the lock makes
 ## a pilot do, and after the first reaction time stays so, turns its side to
-## it, or breaks sideways. Counts who lives.
+## it, or breaks sideways. bot: it flies as a bot does from the start (with
+## --bot-looks=1 one that looks). Counts who lives, 4 s after the blow, whose
+## spike broke, and what the ram touched first.
 ## Prints per ship and reaction: dodged n of 10, blow, what was left.
 
 const RAMMER := "Bomber"
-const RUNS := 10
+static var RUNS := 10   # --ram-runs=N
+const BOT := preload("res://scripts/combat/bot.gd")
 
 var arena: Node
 
@@ -26,6 +29,8 @@ func _ready() -> void:
 			ships = a.trim_prefix("--ram-bench=").split(",")
 		elif a.begins_with("--ram-react="):
 			reacts = Array(a.trim_prefix("--ram-react=").split_floats(","))
+		elif a.begins_with("--ram-runs="):
+			RUNS = int(a.trim_prefix("--ram-runs="))
 		elif a.begins_with("--ram-answer="):
 			answers = a.trim_prefix("--ram-answer=").split(",")
 	for i in 3:
@@ -90,12 +95,25 @@ func _answer(target: String, react: float, what: String) -> void:
 	var n := {"missed": 0, "hit": 0, "dead": 0}
 	var lost := 0.0
 	var spike := 0.0
+	var broke := 0
+	var brain := 0
+	var hits := 0
+	var bows := 0
+	var touched := {}
 	for k in RUNS:
-		var r: Dictionary = await run(target, react, k, false, what)
+		var r: Dictionary = await run(target, react, k, false, what, 4.0)
+		if r.hit:
+			hits += 1
+			if "--ram-trace" in OS.get_cmdline_user_args():
+				print("RAM HIT run %d: %s, %d deg off the bow, touched %s, spike down %d%%, %s" % [k, "dead" if r.dead else "alive", r.off, r.touched, r.spikes * 100.0, r.get("why", "")])
+			broke += int(r.spikes > 0.99)
+			brain += int(not r.dead)
+			bows += int(r.off < 45.0)
+			touched[r.touched] = touched.get(r.touched, 0) + 1
 		spike += float(r.spikes) / RUNS
 		n["dead" if r.dead else ("hit" if r.hit else "missed")] += 1
 		lost += float(r.lost) / RUNS
-	print("RAM ANSWER %s, %s after %s s: missed %d, hit and alive %d, dead %d, hull lost %d%% on average, the ram spike down %d%%" % [target, what, react, n.missed, n.hit, n.dead, roundi(lost * 100.0), roundi(spike * 100.0)])
+	print("RAM ANSWER %s, %s after %s s: missed %d, hit and alive %d, dead %d, hull lost %d%% on average, the ram spike down %d%%; of %d hits: spike broken %d, cockpit kept %d, bow to the rammer %d, touched %s" % [target, what, react, n.missed, n.hit, n.dead, roundi(lost * 100.0), roundi(spike * 100.0), hits, broke, brain, bows, touched])
 
 
 func _hull(s: Node) -> float:
@@ -106,20 +124,21 @@ func _hull(s: Node) -> float:
 
 
 ## close: starts on the run-in itself, 220 m off at speed (the guard's short way).
-func run(target: String, react: float, k: int, close := false, answer := "") -> Dictionary:
+func run(target: String, react: float, k: int, close := false, answer := "", after := 0.0) -> Dictionary:
 	await _clear()
 	var at := Vector3(0, 400, 0)
 	var side := TAU * float(k) / RUNS
 	var a: Node = _spawn(0, RAMMER, at + Vector3(sin(side), 0.12 * float(k % 3 - 1), cos(side)) * (220.0 if close else 320.0), side)
 	var b: Node = _spawn(1, target, at, 0.0)
 	_occupy(a)
-	_occupy(b)
+	if answer != "bot":
+		_occupy(b)
 	for i in 3:
 		await get_tree().physics_frame
 	if close:
 		b.velocity = Vector3(0, 0, -9.0)   # already at the pace it flies on with
 		a.velocity = (b.global_position - a.global_position).normalized() * 30.0
-	var out := {"hit": false, "speed": 0.0, "dead": false, "near": INF, "warned": -1.0, "lost": 0.0, "spikes": 0.0}
+	var out := {"hit": false, "speed": 0.0, "dead": false, "near": INF, "warned": -1.0, "lost": 0.0, "spikes": 0.0, "touched": "-", "off": 180.0}
 	var since := -1.0
 	var full := _hull(b)
 	var way := Vector3.RIGHT if k % 2 == 0 else Vector3.LEFT
@@ -151,7 +170,10 @@ func run(target: String, react: float, k: int, close := false, answer := "") -> 
 			head = off.normalized()
 			move = Vector3(0, 0, -1)
 			boost = true
-		b.inputs = {"helm": {"pilot": 1, "move": move, "heading": head, "boost": boost}}
+		b.inputs = {"helm": {"pilot": 1, "move": move, "heading": head, "boost": boost} if answer != "bot" else BOT.think(b, "helm", arena)}
+		var was: PackedFloat32Array = PackedFloat32Array(b.hp)
+		var types: PackedStringArray = b.types
+		var off: float = rad_to_deg((-b.global_basis.z).angle_to(a.global_position - b.global_position))
 		var closing: float = (a.velocity - b.velocity).length()
 		await get_tree().physics_frame
 		if "--ram-trace" in OS.get_cmdline_user_args() and f % 30 == 0 and is_instance_valid(b):
@@ -163,14 +185,33 @@ func run(target: String, react: float, k: int, close := false, answer := "") -> 
 			out.speed = closing
 			out.dead = true
 			out.lost = 1.0
+			out.off = off
+			out.why = "%s, last harm: %s" % [out.get("why", ""), b.get_meta("last_harm", "") if is_instance_valid(b) else "?"]
 			break
 		if not is_instance_valid(a) or not a.alive:
 			break
 		var gap: float = a.global_position.distance_to(b.global_position) - a.radius - b.radius
 		out.near = minf(out.near, gap)
-		if _hull(b) < full - 1.0:
+		# In the long run only the ram's own blow counts, not its pilot's laser.
+		if _hull(b) < full - 1.0 if after <= 0.0 else a.get_meta("ram_struck", {}).has(b.ship_id):
 			out.hit = true
 			out.speed = closing
+			out.off = off
+			var most := 0.0
+			for i in was.size():
+				if was[i] - maxf(b.hp[i], 0.0) > most:
+					most = was[i] - maxf(b.hp[i], 0.0)
+					out.touched = types[i]
+			if after > 0.0:   # what the hulls and the charges still do to each other
+				for g in int(after * 60.0):
+					if not is_instance_valid(b) or not b.alive or not is_instance_valid(a):
+						break
+					a.inputs = {"helm": BotRam.think(a, b, arena)}
+					await get_tree().physics_frame
+				if not is_instance_valid(b):
+					out.dead = true
+					out.lost = 1.0
+					break
 			out.dead = not b.alive
 			out.lost = 1.0 if out.dead else 1.0 - _hull(b) / full
 			break
