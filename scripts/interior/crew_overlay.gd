@@ -557,6 +557,7 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 ## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
 const WORTH := {"BOARDER HERE": -100.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
 const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
+const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, whatever the way (QA r76)
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
 const DECK_WAY := 12.0      # a ladder trip, m
 const JOB_STAYS := 2.0      # s the arrow keeps its job, so it does not jump between two holes
@@ -618,6 +619,27 @@ func _no_air(s: Node, t: Vector3i) -> bool:
 	return float(Hazards.breath(s, t, controller.my()).left) >= 0.0   # as the plate judges it
 
 
+func _burns(s: Node, t: Vector3i) -> bool:
+	return s.fires.keys().any(func(f): return Hazards.same_room(s, f, t))
+
+
+## An arrow never leads into a room that kills who follows it (vision, 24 Dec):
+## one that burns or has no air, unless fit for the work there.
+func _kills(s: Node, t: Vector3i) -> bool:
+	return (_burns(s, t) or _no_air(s, t)) and not _fit_for(s, t)
+
+
+## No place for calm work: it burns or has no air.
+func _shut(s: Node, t: Vector3i) -> bool:
+	return _burns(s, t) or _no_air(s, t)
+
+
+## A room that is about to be shot off, in a fight: nobody is sent there but for
+## what keeps the ship alive.
+func _breaking(s: Node, i: int) -> bool:
+	return float(s.part_doom(i)) > 0.0 and ShipSystems.in_fight(s, arena) and not s.types[i] in Defs.BRAINS and not Defs.family(s.types[i]) in ["reactor", "o2"]
+
+
 ## The plate sends you out of a room without air: the one arrow leads to air.
 func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 	if controller.walk_hud == null or not controller.walk_hud.leaving:
@@ -666,17 +688,23 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	var found := {}   # part index (a boarder: -peer) -> [cost, kind, deck, tile or exact place]
 	var mend := mend_here(s) if controller.walk_hud != null else []
 	var helm_cure: Array = cure(s, Interior.seat_tile(s, "helm")) if _cockpit_empty(s) and _no_air(s, Interior.seat_tile(s, "helm")) else []
+	var o2 := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "o2" and not s.ghost[i])
+	var airless: bool = not o2.is_empty() and o2.all(func(i): return s.hp[i] <= 0.0) and o2.any(func(i): return not s.part_gone(i) and _can_reach(s, i, reach))
 	var add := func(i: int, t: Vector3i, kind: String) -> void:
 		# Never into a room the plate sends you out of again: only to what ends
 		# the bad air, and only while you are fit for it.
+		if kind != "BOARDER" and _kills(s, t):
+			return
 		if kind != "BOARDER" and _no_air(s, t):
-			if not _fit_for(s, t) or kind == "COCKPIT" \
+			if kind == "COCKPIT" \
 					or kind == "BROKEN" and cure(s, t).slice(0, 2) != ["BROKEN", i]:
 				return
 		# Another deck costs a ladder trip.
 		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * DECK_WAY + WORTH[kind]
 		if kind == "BROKEN":
 			d += WORTH_PART.get(Defs.family(s.types[i]), 0.0 if Defs.MODULES[s.types[i]].has("weapon") or s.types[i] in Defs.BRAINS else WORTH_REST)
+			if airless and not Defs.family(s.types[i]) in ["o2", "reactor"]:
+				d += AIR_FIRST
 		if not found.has(i) or d < found[i][0]:
 			found[i] = [d, kind, t.y, t]
 	if not "job_fire" in quiet:
@@ -714,7 +742,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		for i in s.types.size():
 			if s.hp[i] > 0.0 or s.ghost[i] or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) in ["hull", "armor"] or not _can_reach(s, i, reach):
 				continue
-			if s.part_gone(i):
+			if s.part_gone(i) or _breaking(s, i):
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
@@ -903,7 +931,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	for t: Vector3i in ({} if "job_fire" in quiet else s.fires):
 		var col: Array = layout.get(t, [])
 		var d := Interior.tile_center(t).distance_to(here)
-		if not col.is_empty() and d < best_d and (reach.is_empty() or reach.has(t)):
+		if not col.is_empty() and d < best_d and (reach.is_empty() or reach.has(t)) and not _kills(s, t):
 			best_d = d
 			pick = col[0]
 			pick_spot = t
@@ -913,7 +941,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 		for i in s.types.size():
 			if s.hp[i] > 0.0 or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) == "hull" or not _can_reach(s, i, reach):
 				continue
-			if s.part_gone(i) and s.battle_left > 0.0:
+			if s.part_gone(i) and s.battle_left > 0.0 or _shut(s, s.cells[i]) or _breaking(s, i):
 				continue
 			var d := Interior.tile_center(s.cells[i]).distance_to(here)
 			if d < best_d:
@@ -923,7 +951,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
-			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and Supply.battery_ready(s, i):   # no order to fetch what is not there
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and Supply.battery_ready(s, i) and not _shut(s, s.cells[i]):   # no order to fetch what is not there
 				var d := Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:
 					best_d = d
@@ -935,7 +963,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	if pick < 0 and not "job_seat" in quiet and not _foe_near:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
-			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach):
+			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):
 				continue
 			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
