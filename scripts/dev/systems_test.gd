@@ -210,11 +210,13 @@ func _looks_guard() -> void:
 	# The DISRUPT sheet says the game's own seconds, and hides with its parts.
 	var c := GlanceSheet.course_by_id("disrupt")
 	var says: Array = c.sheet.cards.map(func(k): return str(k[1]))
-	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME], [5, Defs.WARD_RECHARGE]]:
+	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME]]:
 		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
 	_check(str(c.sheet.cards[0][3]).contains(" %d layers" % int(Defs.MODULES.shield_l.shield_hp / Defs.SHIELD_LAYER)) and says[0].contains(" %d shots" % int(Defs.WEAPONS.ion.burst)), "DISRUPT sheet, card 1: layers and shots")
 	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
 	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
+	var bc := GlanceSheet.course_by_id("bombs")
+	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
 	# The BEAMS sheet and the Halberd's card say what the guns do.
 	c = GlanceSheet.course_by_id("beams")

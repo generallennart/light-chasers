@@ -616,6 +616,18 @@ static func turn_db(arena: Node, s: Node, d: Dictionary, me: int) -> float:
 	return -8.0 if far <= NEAR or far <= Defs.PISTOL_RANGE and ShipInterior.line_of_sight(s, a[1], d.at) else -INF
 
 
+## False while the turn of drone `i` on the same person is still sounding: at a door
+## frame it loses them for a blink and aims on. Kept on the ship, a body may be made anew.
+static func turn_due(s: Node, i: int, foe: int, now: float) -> bool:
+	var told: Dictionary = s.get_meta("drone_turns", {})
+	var last: Array = told.get(i, [0, -INF])
+	if last[0] == foe and now - float(last[1]) < AIM and now >= float(last[1]):
+		return false
+	told[i] = [foe, now]
+	s.set_meta("drone_turns", told)
+	return true
+
+
 ## Bodies: WalkerArt. The legs follow the way really made, not a clock.
 static func look(s: Node) -> void:
 	if s.interior == null:
@@ -657,8 +669,8 @@ static func look(s: Node) -> void:
 		if d.job == "aim" and f.get_meta("job", "") != "aim":
 			var arena: Node = s.interior._arena()
 			var db := turn_db(arena, s, d, s.multiplayer.get_unique_id()) if arena != null else -INF
-			if db > -INF:
-				Sfx.play("drone_turn", f.global_position, db, 0.02)   # it has seen somebody: a second to act
+			if db > -INF and turn_due(s, i, int(d.get("foe", 0)), now):
+				Sfx.drone_turn(f.global_position, db)   # it has seen somebody: a second to act
 		f.set_meta("job", d.job)
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
