@@ -6073,6 +6073,8 @@ func scene_cut() -> void:
 	var down := false
 	var told := 0.0
 	var seen := -1
+	var shut := {}
+	var aimed := now_s()
 	var words := ""
 	while now_s() - t0 < qa_secs and is_instance_valid(s) and s.alive and me().get("seat", "") == "gun1":
 		var dt := now_s() - last
@@ -6084,7 +6086,7 @@ func scene_cut() -> void:
 			var way: Vector3 = arena.rocks[i][0] - s.global_position
 			var gap: float = way.length() - arena.rocks[i][1]
 			if gap < EconDefs.MINING_RANGE and econ.rock_info[i].amount > 0.01 and econ.asteroids.minable(i) and econ.same_sys(econ.sys_of(s), econ.rock_sys(i)):
-				if (s.global_basis.inverse() * way.normalized()).y < 0.05:
+				if now_s() - float(shut.get(i, -99.0)) < 12.0:   # the sight said: blocked, or out of arc
 					gap += 1000.0
 				if i == rock:
 					gap -= 15.0
@@ -6095,14 +6097,21 @@ func scene_cut() -> void:
 		var on := cue.contains("cut ore") and _qa_opt("do", "cut") != "idle"
 		if on:
 			sums.offered += dt
+		if k == rock and k >= 0 and now_s() - aimed > 2.5 and not Clarity.gun_bears:
+			shut[k] = now_s()
+			sums["shut"] = int(sums.get("shut", 0)) + 1
+		if Clarity.gun_bears and k >= 0:
+			sums["bears"] = float(sums.get("bears", 0.0)) + dt
+			sums["bears_cue"] = float(sums.get("bears_cue", 0.0)) + (dt if cue.contains("cut ore") else 0.0)
 		if k != rock:
 			rock = k
+			aimed = now_s()
 			sums.rocks += int(k >= 0)
 			sums.gaps += int(k < 0)
 		var pic := Engine.get_process_frames()   # one move of the hand per picture, else it overshoots
 		if k >= 0 and pic != seen:
 			seen = pic
-			var local: Vector3 = s.global_basis.inverse() * (arena.rocks[k][0] - s.global_position).normalized()
+			var local: Vector3 = s.global_basis.inverse() * (arena.rocks[k][0] - ctl()._turret_pos(s, "gun1")).normalized()
 			var e := InputEventMouseMotion.new()
 			var need := Vector2(-wrapf(atan2(-local.x, -local.z) - ctl()._aim_yaw, -PI, PI), -(asin(clampf(local.y, -1.0, 1.0)) - ctl()._aim_pitch))
 			if need.length() > 0.12:   # a hand turns only when the rock has left the ring
