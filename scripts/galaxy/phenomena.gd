@@ -1142,7 +1142,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				return   # past its horizon: _step_holes runs the fall
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
-		if f.has("arm") and ship.velocity.length() > WindArm.SPEED:
+		if f.has("arm") and held == INF and ship.velocity.length() > WindArm.SPEED:   # (held: this map's own pace, above)
 			# A bank stops a run-up: a cruise does not coast through a turn.
 			var into := WindArm.at(f.arm, local, clock())
 			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(WindArm.SPEED), 1.0 - exp(-WindArm.DRAG * into * delta))

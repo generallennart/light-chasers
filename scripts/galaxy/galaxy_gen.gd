@@ -468,6 +468,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_lay_plates(s)
 		_lay_lens(s)
 		_lay_near(s)
+		_only_in_reach(s)
 	# After the wanderers are laid: only one that found its place is of use.
 	if pins.is_empty():
 		_ensure_cool(g, settings)
@@ -1771,6 +1772,18 @@ static func _ensure_cool(g: Dictionary, settings: Dictionary) -> void:
 	_add_cool(g, s, "antimatter" if avoid != COOL_ALSO.antimatter else "comet", settings)
 
 
+## A hole or a working plate nobody passes is scenery: the galaxy needs another cool thing. Known
+## only when all is laid and the clear ways are final.
+static func _only_in_reach(s: Dictionary) -> void:
+	for f in s.features:
+		if str(f.kind) == "wandering_bh" and f.has("between") and off_trip(trips(s), _flat(f.pos)) > NEAR_WAY[1]:
+			f.erase("between")
+		if str(f.kind) == "dyson_plates":
+			for pl in f.plates:
+				if pl.get("live", false) and off_trip(trips(s), _flat(pl.pos)) > NEAR_WAY[1]:
+					pl.erase("live")
+
+
 ## False (and nothing added) when it has no room to be of use here.
 static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> bool:
 	var had: int = s.features.size()
@@ -1781,9 +1794,13 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 	_add_feature(s, rng, kind, settings, star_reach(s))
 	match kind:
 		"cosmic_string": _lay_strings(s)
-		"wandering_bh": _lay_holes(s)
+		"wandering_bh":
+			_lay_holes(s)
+			_only_in_reach(s)
 		"rogue_planet": _lay_rogues(s)
-		"dyson_plates": _lay_plates(s)
+		"dyson_plates":
+			_lay_plates(s)
+			_only_in_reach(s)
 		"dark_knot": _lay_lens(s)
 		"antimatter", "derelict": _lay_near(s)
 	if s.features.size() == had or not _cool_usable(s.features[-1]):
