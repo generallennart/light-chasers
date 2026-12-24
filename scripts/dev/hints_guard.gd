@@ -409,6 +409,7 @@ func _warhead() -> String:
 		sides[k] = _me.arc_dir(k)
 	var not_right: Array = sides.keys().filter(func(k): return sides[k].x < 0.7)
 	var not_left: Array = sides.keys().filter(func(k): return sides[k].x > -0.7)
+	var not_front: Array = sides.keys().filter(func(k): return sides[k].z > -0.7)
 	if not_right.size() == sides.size() or not_left.size() == sides.size():
 		return "the Redoubt's shields point %s" % [sides]
 	await _wait(0.5)
@@ -419,9 +420,9 @@ func _warhead() -> String:
 	if nodes.call().is_empty():
 		return "the warhead does not fly"
 	# [picture, how we lie, shields down, the order]
-	var from := Vector3(0, 0.6, -0.8)   # its bow brings it in from above
+	var from := Vector3.FORWARD   # the last stretch comes in flat, from ahead
 	var flat := Basis.IDENTITY
-	for e: Array in [["level", flat, [], "turn your FRONT shield to it"], ["front", Basis(Quaternion(Vector3.FORWARD, from)), [], "keep your shield to it"],
+	for e: Array in [["front", flat, [], "keep your shield to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[D]  turn your FRONT shield to it"],
 			["left", flat, not_left, "[D]  turn your LEFT shield to it"], ["right", flat, not_right, "[A]  turn your RIGHT shield to it"],
 			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your shield to it"], ["none", flat, sides.keys(), "shoot it down"]]:
 		pose[0] = e[1]
@@ -434,7 +435,7 @@ func _warhead() -> String:
 		if not text.begins_with("ANTIMATTER WARHEAD   ") or order != e[3]:
 			return "a warhead, %s: the plate reads '%s'" % [e[0], text.replace("\n", " / ")]
 	# What the order promises is what happens, and when.
-	pose[0] = Basis(Quaternion(Vector3.FORWARD, from))
+	pose[0] = flat
 	pose[1] = []
 	pose[2] = true
 	var struck := false
