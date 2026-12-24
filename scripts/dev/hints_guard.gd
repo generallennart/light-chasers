@@ -65,7 +65,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _own_head]:
 		if bad == "":
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -252,13 +252,12 @@ func _sawn() -> String:
 				k = i
 		_me.hp[k] = _me.max_hp[k]
 		foe.global_position += _me.global_transform * _me.cell_pos(k) - foe.global_transform * Saws.disc(foe, arm)
-	var keys := {true: "[S] + [HOLD SHIFT]  back off", false: "[W] + [HOLD SHIFT]  boost away"}
 	for side: bool in [true, false]:
 		front[0] = side
 		await _wait(1.0)
 		var text: String = _ctl._incoming.text
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
-		if not text.begins_with("SAW ON YOU") or text.get_slice("\n", 1) != keys[side]:
+		if not text.begins_with("SAW ON YOU") or "\n" in text:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
 	return ""
 
@@ -287,7 +286,7 @@ func _reeled() -> String:
 	await _wait(0.6)
 	var text: String = _ctl._incoming.text
 	await _snap("reeled_in")
-	if text != "SAW PULLS YOU IN\n[S] + [HOLD SHIFT]  back off":
+	if text != "SAW PULLS YOU IN\n[HOLD SHIFT]  boost, it tears the line":
 		return "reeled in to a saw the plate reads '%s'" % text.replace("\n", " / ")
 	pulls[0] = false
 	await _wait(0.6)
@@ -300,6 +299,65 @@ func _reeled() -> String:
 		return "with our hook in them the saw's key reads %s, the plate '%s'" % [mine, _ctl._incoming.text]
 	await _wait(0.3)
 	return "" if Saws.words(_me, arena)[0] == false else "without a hook the saw's key still reads %s" % [Saws.words(_me, arena)]
+
+
+## A bot of theirs shoots at us in our seat, the room on fire: the shooter is
+## told first, with the key to stand up; when it is gone, the fire again. On
+## foot, one step from it, its name keeps off our own figure.
+func _shot_at(id: int, bot: int) -> String:
+	var I := preload("res://scripts/interior/interior.gd")
+	var hud: Control = _ctl.walk_hud
+	var seat: Vector3i = I.seat_tile(_me, "helm")
+	var from: Vector3 = arena.avatar_pos[bot][1]
+	_me.fires[seat] = 1.0
+	for k in 3:
+		arena._hand_shot_fx.rpc(id, from, I.tile_center(seat), arena.crew[bot].team, 1, bot)
+		await _wait(0.3)
+	var said: Array = hud.air_drawn.duplicate()
+	await _snap("shot_at")
+	arena.crew[bot]["walk"] = 0   # it is gone: nothing may claim a shooter
+	await _wait(0.3)
+	var after: Array = hud.air_drawn.duplicate()
+	arena.crew[bot]["walk"] = id
+	_me.fires.erase(seat)
+	if said.is_empty() or said[0] != "ENEMY BOT SHOOTS YOU" or said[1] != ["F", "stand up and shoot back"]:
+		return "shot at in the seat the plate reads %s" % [said]
+	if Clarity.card_windows.any(func(c): return c.intersects(said[2])):
+		return "the shooter's plate %s lies on the target window" % said[2]
+	if after.is_empty() or after[0] != "THIS ROOM: FIRE":
+		return "with the shooter gone the plate reads %s" % [after]
+	return ""
+
+
+## On foot, an enemy one step behind: its name keeps off our own figure.
+func _own_head() -> String:
+	if _ctl.is_person("YOUR Mosquito IS A WRECK") or not _ctl.is_person("Mara") or _ctl.is_person("EMERGENCY JUMP"):
+		return "a warning's title counts as a person who pinged"
+	var I := preload("res://scripts/interior/interior.gd")
+	var here: Vector3 = I.tile_center(I.nearest_walkable(_me, I.seat_tile(_me, "helm") + Vector3i(1, 0, 2)))
+	arena._put_on_foot(1, _me.ship_id, here)
+	arena.crew[961] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	var bad := ""
+	var near := 0
+	for step: Vector3 in [Vector3(0, 0, -0.6), Vector3(0.4, 0, 0.3), Vector3(-0.4, 0, 0.5)]:
+		arena.avatar_pos[961] = [_me.ship_id, here + step, 0.0]
+		await _wait(1.2)
+		var cam := get_viewport().get_camera_3d()
+		var you: Rect2 = _ctl._crew_overlay._own_figure(_me, cam)
+		var fig: Node3D = arena._avatars.get(961)
+		if fig == null or not you.has_area():
+			bad = "no figure of the boarder (%s) or of us (%s)" % [fig, you]
+			break
+		var word: Rect2 = fig.get_meta("tag_at", Rect2())
+		near += int(word.has_area())
+		if near == 1:
+			await _snap("beside_you")
+		if word.intersects(you):
+			bad = "the boarder's name %s lies on our own figure %s" % [word, you]
+	arena.crew.erase(961)
+	arena.avatar_pos.erase(961)
+	return bad if bad != "" or near > 0 else "the boarder's name never shows"
 
 
 ## A warhead on its way: one order, by the shield, and never "fly away".
@@ -413,8 +471,12 @@ func _calm() -> String:
 	names.sort()
 	var bar_at: Rect2 = _ctl.ship_bar.get_global_rect()
 	var shape: bool = TeamSign.drawn.filter(func(n): return n[0] == foe.team and bar_at.intersects(n[1])).size() == 2
+	var shot: String = await _shot_at(id, bot)
 	arena.crew.erase(bot)
 	arena.avatar_pos.erase(bot)
+	await _wait(0.5)
+	if shot != "":
+		return shot
 	if names != ["BOARDER", "ENEMY BOT"]:
 		return "a person and a bot aboard read %s" % [names]
 	if not shape:

@@ -1832,7 +1832,7 @@ func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, wh
 ## ["bot", seat] or ["drone", bay], place].
 func boarder_shoots(id: int, s: Node, foe: Array) -> void:
 	var on: int = foe[0][1] if foe[0][0] == "person" else 0
-	_hand_shot_fx.rpc(s.ship_id, (avatar_pos[id][1] as Vector3) + Vector3(0, 0.9, 0), foe[1] + Vector3(0, 0.4 if foe[0][0] == "drone" else 1.0, 0), crew[id].team, on)
+	_hand_shot_fx.rpc(s.ship_id, (avatar_pos[id][1] as Vector3) + Vector3(0, 0.9, 0), foe[1] + Vector3(0, 0.4 if foe[0][0] == "drone" else 1.0, 0), crew[id].team, on, id)
 	if randf() > BotBoard.HITS:
 		return
 	match foe[0][0]:
@@ -1891,14 +1891,16 @@ const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means
 ## sparks where it lands. In the shooter team's glow colour; yours are
 ## near-white (G's shot rule: your own shots fffbe8).
 @rpc("authority", "call_local", "unreliable")
-func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0) -> void:   # by: the peer who shot, 0 = a drone
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0) -> void:   # by: the peer or BotBoard id who shot, 0 = a drone
 	RoomAlarm.note_shot(self, ship_id, from_l)
+	if victim != 0 and victim == multiplayer.get_unique_id():
+		_shot_at_me = [by, ship_id, Defs.game_time()]
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
 	if s and _aboard() == ship_id:   # heard all over that ship, and nowhere else
 		var mine_db := HAND_OWN_DB if by == multiplayer.get_unique_id() else 0.0
-		Sfx.through_hull("hand_shot_drone" if by == 0 else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
+		Sfx.through_hull("hand_shot_drone" if by == 0 or by >= BotBoard.FIRST_ID else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
 		if victim != 0 and victim == multiplayer.get_unique_id():
 			Sfx.ui("hand_hit", HAND_HIT_DB + 4.0)   # ui() takes 4 off
 	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
@@ -1927,6 +1929,22 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
 	ArtFx.sparks(self, b, 8, 3.0, 0.3)
 	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
+
+
+var _shot_at_me := [0, 0, -INF]   # [who, on which ship, when]: the last shot at you, hit or miss
+const SHOT_STAYS := 3.0           # s a shooter is told after its last shot
+
+
+## The boarder who shoots at you on your own side's ship, "" = nobody does.
+func boarder_on_you() -> String:
+	var s = ships.get(_shot_at_me[1])
+	var c: Dictionary = crew.get(_shot_at_me[0], {})
+	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if s == null or c.is_empty() or me.is_empty() or Defs.game_time() - _shot_at_me[2] > SHOT_STAYS or not Hulk.ours(s, int(me.team)):
+		return ""
+	if float(c.get("dead", 0.0)) > 0.0 or int(c.get("walk", 0)) != s.ship_id or _aboard() != s.ship_id or c.team == me.team:
+		return ""
+	return "ENEMY BOT" if c.has("bot") else "BOARDER"
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -3785,7 +3803,13 @@ func _place_name_tag(a: Node3D) -> void:
 	if per_px <= 0.0:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
-	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
+	# Nor on your own figure: at one step an enemy's name stood on your head (QA round 45).
+	var clear: Array = Clarity.card_windows
+	var on = ships.get(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)))
+	if on != null and on.interior and controller and controller.get("_crew_overlay") != null:
+		clear = clear + [controller._crew_overlay._own_figure(on, cam)]
+	var d := tag_slide(Rect2(at - size / 2.0, size), clear)
+	a.set_meta("tag_at", Rect2(at + Vector2(d, 0.0) - size / 2.0, size) if d != INF else Rect2())   # guard
 	tag.offset.x = 0.0 if d == INF else d / per_px
 	tag.modulate.a = 0.0 if d == INF else 1.0
 	tag.outline_modulate.a = tag.modulate.a
