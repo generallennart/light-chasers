@@ -1260,9 +1260,17 @@ func _i_am_here() -> void:
 		_call("still_here")
 
 
-func _menu_up() -> bool:
+## A page you work with the pointer is on the screen: the Esc menu, or anything
+## in the group "mouse_page" (shipyard, trade, field post, end of match,
+## Flight School's cards). Then a click no button used is not "back to the game".
+func _page_up() -> bool:
 	var gm := arena.get_node_or_null("GameMenu") as GameMenu
-	return gm != null and gm.is_open()
+	if gm != null and gm.is_open():
+		return true
+	for p in get_tree().get_nodes_in_group("mouse_page"):
+		if (p as CanvasItem).is_visible_in_tree():
+			return true
+	return false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1270,8 +1278,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if GlanceSheet.any_open(get_tree()):
 		return   # an AT A GLANCE sheet is up: it takes its own keys
-	if event is InputEventMouse and _menu_up():
-		return   # a wheel turned past the end of Settings, or a click beside the menu, took the pointer away for good
+	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and _page_up():
+		return   # a wheel turned past the end of Settings, or a click beside the shipyard, took the pointer away
 	if _show_help and event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		# F1 help -> the AT A GLANCE sheet for what you are doing.
