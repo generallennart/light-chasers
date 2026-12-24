@@ -398,9 +398,35 @@ func kit_place(p: Vector3i) -> void:
 # --- The recipe above the tiles -------------------------------------------------
 
 class Recipe extends Control:
+	## A picture was clicked: that piece goes into the hand.
+	signal picked(piece: String)
+	const KINDS := ["emitter", "prism", "aperture"]
+	var _over := -1
+
 	func _init() -> void:
 		custom_minimum_size = Vector2(310, 76)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mouse_exited.connect(func(): _point(-1))
+
+	static func spot(i: int) -> Rect2:
+		return Rect2(34 + i * 66 - 25, 0, 50, 68)
+
+	func _point(i: int) -> void:
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if i >= 0 else Control.CURSOR_ARROW
+		if i != _over:
+			_over = i
+			queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		if not event is InputEventMouse:
+			return
+		var at := -1
+		for i in 3:
+			if spot(i).has_point(event.position):
+				at = i
+		_point(at)
+		if at >= 0 and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			picked.emit(KINDS[at])
+			accept_event()
 
 	func _draw() -> void:
 		var font := ThemeDB.fallback_font
@@ -413,7 +439,7 @@ class Recipe extends Control:
 			var hue: Color = ArrayView.HUE[kinds[i][0]]
 			var r := Rect2(c - Vector2(21, 21), Vector2(42, 42))
 			draw_rect(r, Color(0.03, 0.045, 0.08))
-			draw_rect(r, Color(hue, 0.24))
+			draw_rect(r, Color(hue, 0.45 if i == _over else 0.24))
 			draw_rect(r, hue, false, 2.0)
 			ArrayView.symbol(self, c, 13.0, kinds[i][0], Color.WHITE if i == 2 else hue, Vector2.RIGHT)
 			var tw := font.get_string_size(kinds[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
