@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djpq1gbas6vse"
-path="res://.godot/imported/pieces.png-fa0869ffab959303166adc15603be64b.ctex"
+uid="uid://bwq331rcpug4s"
+path="res://.godot/imported/hotter.png-ea7891abea8aa2f39f71c1f1b0b92936.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/beamarray/pieces.png"
-dest_files=["res://.godot/imported/pieces.png-fa0869ffab959303166adc15603be64b.ctex"]
+source_file="res://assets/guides/beams/hotter.png"
+dest_files=["res://.godot/imported/hotter.png-ea7891abea8aa2f39f71c1f1b0b92936.ctex"]
 
 [params]
 

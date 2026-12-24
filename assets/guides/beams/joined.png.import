@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bwq331rcpug4s"
-path="res://.godot/imported/hotter.png-0c3e5351d0299c96ad90541546fd2ddd.ctex"
+uid="uid://b25d5irbs4soi"
+path="res://.godot/imported/joined.png-c0c04c2bdcdfb445de472840c7d2c5b3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/beamarray/hotter.png"
-dest_files=["res://.godot/imported/hotter.png-0c3e5351d0299c96ad90541546fd2ddd.ctex"]
+source_file="res://assets/guides/beams/joined.png"
+dest_files=["res://.godot/imported/joined.png-c0c04c2bdcdfb445de472840c7d2c5b3.ctex"]
 
 [params]
 
