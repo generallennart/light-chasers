@@ -9041,7 +9041,7 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 		fails.append("empty helm: it flew %s, after 20 s %s; %.0f s of energy, then %.0f" % [v, s.velocity, had, Autopilot.left(s)])
 	s.store[cock] = 0.0
 	fly.call(20.0)
-	if s.velocity.distance_to(v) > 1.0 or Autopilot.state(s) != "drifts" or Autopilot.left(s) != 0.0:
+	if s.velocity.distance_to(v) > 1.0 or Autopilot.state(s) != "drifts" or Autopilot.left(s) != 0.0 or Autopilot.why_changed(s) != "no energy":
 		fails.append("empty helm: no energy, it %s at %s" % [Autopilot.state(s), s.velocity])
 	# Locked on: the distance. The enemy is gone: the movement of that moment.
 	Supply.charge(s, 1.0)
@@ -9054,8 +9054,8 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	s.target_id = 0
 	s.velocity = Vector3(10, 0, 0)
 	fly.call(1.0)
-	if [one, Autopilot.state(s)] != ["distance", "course"]:
-		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s" % [one, Autopilot.state(s)])
+	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
+		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
 	# Nobody aboard: it stops.
 	crew[1].walk = 0
 	fly.call(20.0)

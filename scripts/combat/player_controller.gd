@@ -119,6 +119,7 @@ static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the no
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
+var _pilot_away := false   # out of the helm since the last tick at it
 var _pilot_xform := Transform3D.IDENTITY
 var _pilot_hud: Control
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
@@ -2335,6 +2336,7 @@ func _physics_process(delta: float) -> void:
 		dead_watch = null
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
+		_pilot_away = true
 		_det_hold = 0.0
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
@@ -4895,9 +4897,18 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	if _pilot_ship != ship.ship_id:
 		_pilot_ship = ship.ship_id
 		_set_heading_from(ship)
-		_lock_on = false
-		_forget_target = true   # a target a bot chose at this helm is not yours
-		_face_raw = Vector3.ZERO
+		# The autopilot holds a friend's distance to an enemy: you take over that,
+		# target and side shown (vision, 24 Dec).
+		_lock_on = CrewDrones.on(ship) and ship.helm_mode == "lock" and ship.lock_ok(arena)
+		_forget_target = not _lock_on   # a target a bot chose at this helm is not yours
+		_face_raw = ship.helm_face if _lock_on else Vector3.ZERO
+		if _lock_on:
+			stance_face = -1
+	if _pilot_away:
+		_pilot_away = false
+		if not _lock_on:
+			_set_heading_from(ship)   # where the nose is now, not where it was
+			_acro_q = ship.global_basis.get_rotation_quaternion()
 	if _lock_on and not ship.lock_ok(arena):
 		_lock_on = false
 		_note_held_keys()
