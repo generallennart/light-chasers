@@ -1568,7 +1568,10 @@ var hold_set := false
 ## Vision 19 Dec (QA r14): does the lock hold let a closing enemy come in?
 ## Yes beyond our own longest reach, and whenever the pilot set no distance;
 ## inside reach a distance set by hand is held, backing off if need be.
+## Nobody at the helm: never, the autopilot holds what it has (vision, 25 Dec).
 func hold_yields(dist: float) -> bool:
+	if Autopilot.state(self) == "distance":
+		return false
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
 ## Cannot move itself: a station, or a ship with no working thruster.
 func is_stuck() -> bool:
@@ -1912,8 +1915,6 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var f := los_basis(global_position, t.global_position, global_basis.y)
 		want = f * Basis.from_euler(face)
 		var dist: float = global_position.distance_to(t.global_position)
-		# Nobody at the helm: the distance is held whatever the enemy does.
-		var yields: bool = not helm.has("auto") and hold_yields(dist)
 		var min_range: float = radius + t.radius + 12.0
 		if hold_range <= 0.0:
 			hold_range = dist
@@ -1937,7 +1938,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			# pilot set this distance inside their own reach (hold_yields; QA
 			# r14: a locked, idle player ran from a closing Vanguard at its own
 			# speed and no duel ever began).
-			if yields and t.velocity.dot(f.z) > 0.0:
+			if hold_yields(dist) and t.velocity.dot(f.z) > 0.0:
 				hold_range = minf(hold_range, dist)
 			hold_range = maxf(hold_range, min_range)
 			var err := hold_range - dist
@@ -1963,7 +1964,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			side = Vector3.ZERO
 		if manual:
 			var t_vel: Vector3 = t.velocity
-			if absf(move.z) <= 0.1 and yields:
+			if absf(move.z) <= 0.1 and hold_yields(dist):
 				t_vel -= f.z * maxf(t_vel.dot(f.z), 0.0)   # don't match its approach
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
 			v_want = _rock_avoid(arena, top, v_want)
