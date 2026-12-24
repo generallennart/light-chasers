@@ -1809,7 +1809,9 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		if inward < 0.0:
 			s.velocity -= out_dir * inward
 		s.velocity += out_dir * maxf(60.0, spd) * dt
-		s.jump_note = "DANGER: %s. Pulling out" % here[0]
+		var sy: Dictionary = ph.system(ph.ship_system(s))
+		var site: bool = sy.get("sites", []).any(func(si): return LandingSites.over(sy, s.global_position - sy.offset, sy.planets[si.world][0]))
+		s.jump_note = "Climbing from the landing site" if site else "DANGER: %s. Pulling out" % here[0]
 		return
 	if spd < 5.0:
 		return
