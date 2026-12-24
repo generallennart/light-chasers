@@ -383,8 +383,11 @@ func _steps_all() -> Array:
 			"solve": func():
 				await until(func(): return _their_drone >= 0, 10.0)
 				await until(func(): return _downed or _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_out(ship_of("foe"), "drones_fight")) < 160.0, 30.0)
-				await _fire_until(func(): return _downed, _meet, 60.0), "limit": 120.0},
+				await _fire_until(func(): return _downed, _meet, 60.0)
+				my_ship().fires = {my_ship().cells[0]: 1.0},   # guard: the end puts it out
+			"limit": 120.0},
 			"beat", [420, 172, 1156, 586], _pose_beat),
-		{"id": "end", "card": true, "title": "DRONES OUTSIDE",
+		{"id": "end", "enter": func(): my_ship().fires = {},   # their drone's shots can light one
+			"card": true, "title": "DRONES OUTSIDE",
 			"text": "Stay behind a rock and send drones by locking on. A drone that is shot down stays gone: start the next one, and at a dock new ones cost material."},
 	]
