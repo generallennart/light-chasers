@@ -174,7 +174,9 @@ void fragment() {
 			vec2 inward = -normalize(holes[k].xy);
 			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
 		}
-		if (seen > 0.4 && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
+		// Above the highest crest there is nothing to look up (the same sum as below).
+		float over = 0.53 + 0.3 * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+		if (seen > 0.4 && abs(p.y) < over * arm_half_h && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
 			float yk = p.y / arm_half_h;
 			// The pattern belongs to the dust: along the arm by when it was made,

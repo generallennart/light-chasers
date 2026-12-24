@@ -67,7 +67,10 @@ func _dust() -> void:
 	var am := ShaderMaterial.new()
 	am.shader = ARM
 	am.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
-	am.set_shader_parameter("steps", 26 if Quality.low() else 44)
+	am.set_shader_parameter("steps", 14 if Quality.low() else 44)   # Low: coarser banks (vision, 24 Dec)
+	if Quality.low():
+		am.set_shader_parameter("stride", 2.0)
+		am.set_shader_parameter("full", 0.92)
 	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
 	if sys.has("merge_at"):
 		# Two holes are big: thinned as round a star, the ring had a black hole of
@@ -83,7 +86,7 @@ func _dust() -> void:
 		am.set_shader_parameter("hot", Color(1.0, 0.66, 0.6))
 		am.set_shader_parameter("cold", Color(0.66, 0.34, 0.4))
 		if Quality.low():   # its banks fill the view from the gates on: these systems may cost no more than before
-			am.set_shader_parameter("steps", 12)
+			am.set_shader_parameter("steps", 12 if sys.has("merge_at") else 8)
 			am.set_shader_parameter("stride", 2.2)
 			am.set_shader_parameter("full", 0.9)
 		PhenomenaArt._inside_look(n._arm, 0.42, 0.7)

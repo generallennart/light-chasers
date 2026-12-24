@@ -22,7 +22,12 @@ func _ready() -> void:
 			shots = x.trim_prefix("--site-shots=")
 	var sy: Dictionary = g.system(g.home_system(0))
 	var si: Dictionary = sy.sites.filter(func(q): return q.team == 0)[0]
-	var world: Array = sy.planets[si.world]
+	var here: Dictionary = {}
+	if "--site-rock" in OS.get_cmdline_user_args():   # the one on the giant asteroid, from either of its places
+		sy = g.data.systems.filter(func(q): return q.has("rock_site"))[0]
+		si = sy.rock_site
+		here = GiantAsteroid.of(sy)
+	var world: Array = sy.planets[si.world] if here.is_empty() else []
 	var up: Vector3 = si.up
 	var s: Node = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
 	var bad := 0
@@ -30,7 +35,7 @@ func _ready() -> void:
 	for c in [["way down", up, 700.0, 25.0, 4.0, ""], ["last metres", up, 90.0, 5.0, 4.0, ""], ["standing", up, 60.0, 0.0, 2.0, ""],
 			["too fast", up, 500.0, 80.0, 2.0, "SLOW DOWN"], ["beside the site", -up, 250.0, 5.0, 3.0, "TURN AWAY"]]:
 		var out: Vector3 = c[1]
-		var ground: Vector3 = sy.offset + (world[0] as Vector3) + out * float(world[1])
+		var ground: Vector3 = sy.offset + ((world[0] as Vector3) + out * float(world[1]) if here.is_empty() else (si.pos if out == up else _far_side(here, si)))
 		var said := {}
 		var t0 := Defs.game_time()
 		while Defs.game_time() - t0 < float(c[4]):
@@ -50,3 +55,8 @@ func _ready() -> void:
 		print("SITE GUARD %s: %s, %d m up at %d m/s, says %s, wanted '%s'" % ["ok" if ok else "FAIL", c[0], c[2], c[3], said, c[5]])
 	print("SITE GUARD %s" % ("PASS" if bad == 0 else "FAIL (%d)" % bad))
 	get_tree().quit(0 if bad == 0 else 1)
+
+
+## The asteroid's other level place: no site, so there it warns.
+func _far_side(f: Dictionary, si: Dictionary) -> Vector3:
+	return GiantAsteroid.flats(f).filter(func(q): return (q.pos as Vector3).distance_to(si.pos) > 10.0)[0].pos

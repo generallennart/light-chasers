@@ -118,7 +118,7 @@ static func no_lay(arena: Node, p: Vector3, sys: int) -> String:
 			if Economy.same_sys(sys, int(st.sys)) and (st.pos as Vector3).distance_to(p) < Merchants.DOCK_RANGE + NO_LAY:
 				return "NO MINES AT A DOCK"
 	var local: Vector3 = p - g.to_world(sys, Vector3.ZERO)
-	for si in sd.get("sites", []):
+	for si in LandingSites.all(sd):
 		if (si.pos as Vector3).distance_to(local) < NO_LAY:
 			return "NO MINES AT A LANDING SITE"
 	for f in sd.get("features", []):

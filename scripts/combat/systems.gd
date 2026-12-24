@@ -2226,7 +2226,7 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 			s.velocity -= out_dir * inward
 		s.velocity += out_dir * maxf(60.0, spd) * dt
 		var sy: Dictionary = ph.system(ph.ship_system(s))
-		var site: bool = sy.get("sites", []).any(func(si): return LandingSites.over(sy, s.global_position - sy.offset, sy.planets[si.world][0]))
+		var site: bool = LandingSites.all(sy).any(func(si): return LandingSites.over(sy, s.global_position - sy.offset, LandingSites.centre(sy, si)))
 		s.jump_note = "Climbing from the landing site" if site else "DANGER: %s. Pulling out" % here[0]
 		return
 	if spd < 5.0:
@@ -2301,10 +2301,10 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 static func _cruise_lands(s: Node, ph) -> bool:
 	var sy: Dictionary = ph.system(ph.ship_system(s))
 	var spd: float = s.velocity.length()
-	for si in sy.get("sites", []):
+	for si in LandingSites.all(sy):
 		var local: Vector3 = s.global_position - sy.offset
 		var down: float = s.velocity.dot(-(si.up as Vector3))
-		if down < spd * 0.5 or not LandingSites.over(sy, local, sy.planets[si.world][0]):
+		if down < spd * 0.5 or not LandingSites.over(sy, local, LandingSites.centre(sy, si)):
 			continue
 		var height: float = (local - (si.pos as Vector3)).dot(si.up) - s.radius
 		var most: float = maxf(LAND_SPEED, height * 0.2)

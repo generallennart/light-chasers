@@ -208,12 +208,12 @@ static func place(g: Dictionary) -> void:
 		var spot := _spot(s)
 		if not spot.is_empty() and apart * 1.0e6 + float(spot[1]) < least:
 			least = apart * 1.0e6 + float(spot[1])
-			put = {"s": s, "pos": spot[0]}
+			put = {"s": s, "pos": spot[0], "fair": apart == 0}
 	if put.is_empty():
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(put.s.seed), "giant asteroid"])
-	put.s.features.append({"kind": KIND, "pos": put.pos, "radius": REACH, "seed": rng.randi_range(1, 9999),
+	put.s.features.append({"kind": KIND, "pos": put.pos, "radius": REACH, "seed": rng.randi_range(1, 9999), "fair": put.fair,   # fair: as many jumps from every home
 		"turn": Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(0.0, TAU), rng.randf_range(-0.35, 0.35))})
 	put.s.keep.append([put.pos, REACH])
 

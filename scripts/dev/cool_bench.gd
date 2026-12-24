@@ -129,7 +129,8 @@ func _ready() -> void:
 			return
 		if "--cool-kind=merge_clip" in args and s.has("merge_at"):
 			# The last turns and the burst, from halfway in: 4 s before it to 8 s after.
-			var mc: Vector3 = (s.jumps.values()[0] as Vector3) * 0.4
+			# From far out, where a Vanguard lives through it: no death, no cut in the film.
+			var mc: Vector3 = (s.jumps.values()[0] as Vector3) * 0.8
 			await _clip(g, s, mc, Vector3.ZERO, float(s.merge_at) - 4.0, 12.0)
 			return
 		if "--cool-kind=gates" in args and s.homes.is_empty():   # any type, as you arrive (with --cool-cost: what a picture of it costs)
