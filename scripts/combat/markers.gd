@@ -13,6 +13,8 @@ var controller: Node
 var _hit_until := 0.0
 var _hit_kind := 0
 var _edge_used: Array[Rect2] = []
+var edge_arrows: Array[Rect2] = []   # guard: this frame's arrows at the edge
+var edge_words: Array = []           # guard: [words, box]
 var _hatch_arrow_frame := -1   # the suit's YOUR HATCH arrow drew this frame
 var _seen := {}   # ship id -> last time its mark showed (lost in murk fades, vision)
 
@@ -44,6 +46,8 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	_edge_used.clear()
+	edge_arrows.clear()
+	edge_words.clear()
 	_names_placed.clear()
 	mouth_said = Rect2()
 	var me: Dictionary = controller.my()
@@ -284,6 +288,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			draw_polyline(tri, col, 2.0)
 		else:
 			draw_colored_polygon(tri, col)
+		# The arrow's own box is taken: no words lie over it, its own neither.
+		var arrow := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(2.0)
+		_edge_used.append(arrow)
+		edge_arrows.append(arrow)
 		# Label kept fully on screen and stacked so edge labels never overlap.
 		var txt := label.get_slice("  ", 0)
 		var w := sign_w + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
@@ -306,6 +314,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if not free:
 			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
+		edge_words.append([txt, box])
 		if sign_w > 0.0:
 			TeamSign.before(self, box.position + Vector2(0, down), 12, team)
 		draw_string_outline(font, box.position + Vector2(sign_w, down), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * col.a))

@@ -3,7 +3,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## ship bar; the picture from outside names the fight; a gunner's laser cuts ore
 ## and nothing else does (specs/crew-line-plan.md). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --line-guard[=DIR]
-## [--line-size=1280|1920] [--line-part=states|cuts]
+## [--line-size=1280|1920] [--line-part=states|cuts] [--line-ship=Lighthouse]
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 
@@ -66,7 +66,11 @@ func _run() -> void:
 	ctl = arena.controller
 	var team: int = arena.crew[1].team
 	base = econ.team_bases(team)[0]
-	_me = _spawn(team, "Vanguard", Vector3(0, 6000, 0))
+	var design := "Vanguard"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--line-ship="):   # the bar of a ship with many rooms
+			design = a.get_slice("=", 1)
+	_me = _spawn(team, design, Vector3(0, 6000, 0))
 	_foe = _spawn(1 - team, "Ranger", Vector3(0, 6000, -30000))
 	var bad := ""
 	for size: Vector2i in SIZES:
@@ -108,6 +112,9 @@ func _look(state: String, want: String, warn: bool, hold: Callable) -> String:
 		if ctl.crew_line().warn != warn:
 			return "%s: amber is %s" % [state, not warn]
 		var drawn: Array = ctl.ship_bar.line_drawn
+		for w in ctl._markers.edge_words:   # Mosquito 1 lay over its own arrow
+			if ctl._markers.edge_arrows.any(func(r): return r.grow(-2.0).intersects(w[1])):
+				return "%s, %s: '%s' lies over an arrow at the edge" % [state, seat, w[0]]
 		if want != "" and (drawn.is_empty() or drawn[1] > drawn[2]):
 			return "%s, %s: not whole on the bar: %s" % [state, seat, drawn]
 	return ""
