@@ -427,7 +427,8 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var kind: int = kinds[rng.randi() % kinds.size()]
 	# The galaxy decides what a world is (gas giants are flown into, solid
 	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava,
-	# 4 strange matter (dark crystal, crawling seams, no air).
+	# 4 strange matter (dark crystal, crawling seams, no air), 5 a rogue planet
+	# (frozen, no sun: starlight, frost and its own last heat).
 	if force_kind >= 0:
 		kind = force_kind
 	var palettes := {
@@ -436,6 +437,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 		2: [[Color("d8e2ea"), Color("9fb2c2"), Color("5a7a98")]],
 		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
 		4: [[Color("8f8aa8"), Color("2c2838"), Color("e8d6ff")], [Color("9aa8b0"), Color("283038"), Color("d8f0ff")]],
+		5: [[Color("aebccb"), Color("3a3f49"), Color("ff9a5a")]],
 	}
 	var pal: Array = palettes[kind][rng.randi() % palettes[kind].size()]
 	var sm := SphereMesh.new()
@@ -457,7 +459,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	body.material_override = mat
 	body.scale = Vector3.ONE * radius
 	root.add_child(body)
-	if kind != 4 and (kind != 3 or rng.randf() < 0.5):
+	if kind < 4 and (kind != 3 or rng.randf() < 0.5):
 		var atmo := MeshInstance3D.new()
 		atmo.mesh = sm
 		var am := ShaderMaterial.new()
