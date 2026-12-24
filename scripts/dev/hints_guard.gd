@@ -21,6 +21,7 @@ func _ready() -> void:
 		if a.begins_with("--hints-guard="):
 			_dir = a.trim_prefix("--hints-guard=")
 	process_physics_priority = 1000
+	process_priority = 1000
 	add_child(_view)
 	_run.call_deferred()
 
@@ -28,6 +29,14 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if _hold.is_valid():
 		_hold.call()
+
+
+## Fog where there is none: after body_warn, which writes it five times a second.
+var _fog := 0.0
+
+func _process(_delta: float) -> void:
+	if _fog > 0.0:
+		Clarity.fog_limit = _fog
 
 
 func _snap(what: String) -> void:
@@ -270,7 +279,7 @@ func _nobody() -> String:
 		_ctl._set_heading_from(_me)
 		await _wait(1.0)
 		await _right_click()
-		if _ctl.notice_now() != "No enemy in sight to lock on to" or _ctl.pilot_locked():
+		if not _ctl.notice_now().begins_with("No enemy in sight to lock on to") or _ctl.pilot_locked():
 			return "nobody in sight, a right click reads '%s'" % _ctl.notice_now()
 		await _snap("nobody_in_sight")
 		way[0] = spot
@@ -283,12 +292,39 @@ func _nobody() -> String:
 		await _right_click()
 		if not _ctl.pilot_locked() or _me.target_id != foe.ship_id:
 			return "a Ranger 135 m off at %s is not locked on" % spot
-	var lim := Clarity.fog_limit
-	Clarity.fog_limit = 600.0
-	var words := CloakWords.no_lock(_me, arena)
-	Clarity.fog_limit = lim
-	if words != "No enemy in sight to lock on to · you see only 600 m here":
-		return "in fog it reads '%s'" % words
+	# The longest form, in fog, right after a ship slipped out of sight: on the
+	# screen, on one line. Its window goes with it; should one stand at the right
+	# all the same, there is room for the whole line beside it.
+	_fog = 600.0
+	if _ctl.pilot_locked():
+		await _right_click()
+	way[0] = Vector3(-135, 0, 0)
+	await _wait(1.5)
+	var cards := Clarity.card_windows.duplicate()
+	if cards.is_empty():
+		return "a Ranger at 135 m has no window"
+	_me.target_id = 0
+	way[0] = Vector3(0, 0, -900)
+	await _wait(0.15)
+	await _right_click()
+	await _snap("nobody_in_fog")
+	if _ctl.notice_now() != "No enemy in sight to lock on to · you see only 600 m here":
+		return "in fog a right click reads '%s'" % _ctl.notice_now()
+	var plate: Rect2 = _ctl._notice.get_global_rect()
+	var vs := get_viewport().get_visible_rect()
+	if not vs.encloses(plate) or _ctl._notice.get_line_count() != 1:
+		return "in fog the line stands at %s on %d lines" % [plate, _ctl._notice.get_line_count()]
+	for card: Rect2 in Clarity.card_windows:
+		if card.intersects(plate):
+			return "in fog the line %s lies on a target window %s" % [plate, card]
+	var blocks: Array[Rect2] = []
+	blocks.append_array(cards)
+	blocks.append_array(Clarity.hud_blocks.filter(func(b: Rect2) -> bool: return b.size.x < vs.size.x * 0.6 and not b.intersects(plate)))
+	var room: Vector2 = _ctl.notice_span(plate.position.y, plate.size.y - 12.0, plate.size.x, vs.size.x, blocks)
+	if room.y - room.x < plate.size.x:
+		return "beside the target window %s there is room from %d to %d, the line needs %d" % [cards, room.x, room.y, plate.size.x]
+	print("[hints] in fog: line %s, windows %s now, %s before, room beside it %s" % [plate, Clarity.card_windows, cards, room])
+	_fog = 0.0
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
