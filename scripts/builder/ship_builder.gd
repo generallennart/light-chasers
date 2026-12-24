@@ -7324,7 +7324,7 @@ func _selftest_hidden_wave(fails: Array) -> void:
 			fails.append("hidden wave: the card of %s takes %d lines" % [_pname(t), _tool_card.get_line_count()])
 	# What a player reads names no part that is still kept back.
 	for t in BEST_FOR:
-		if DesignLib.is_later(t):
+		if not Defs.MODULES.has(t) or DesignLib.is_later(t):
 			continue
 		_card_say(t)
 		var said: String = (_tool_card.get_parsed_text() + " " + BEST_FOR[t]).to_lower()
