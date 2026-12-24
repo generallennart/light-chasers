@@ -6042,3 +6042,138 @@ func scene_nolock() -> void:
 		foe.queue_free()
 		arena.ships.erase(foe.ship_id)
 		await wait(6.0)
+
+
+## A mining trip as the gunner (crew-line): a bot flies the Prospector from rock to rock, I sit
+## at the gun and cut, with the real mouse, holding the button only when the screen offers it.
+func scene_cut() -> void:
+	var econ = arena.economy
+	var base: Node = econ.team_bases(me().get("team", 0))[0]
+	var near := Vector3.ZERO
+	var least := INF
+	for i in econ.rock_info.size():
+		if econ.asteroids.minable(i) and econ.same_sys(econ.rock_sys(i), int(base.system)):
+			var d: float = arena.rocks[i][0].distance_to(base.global_position)
+			if d < least:
+				least = d
+				near = arena.rocks[i][0]
+	var id: int = arena.spawn_ship_at(me().get("team", 0), "Prospector", DesignLib.get_design("Prospector"), near + Vector3(0, 0, 200), 0.0, int(base.system))
+	arena.crew[901] = {"team": me().get("team", 0), "ship": 0, "seat": "", "walk": base.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	await wait(0.5)
+	arena._put_in_seat(multiplayer.get_unique_id(), id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.0)
+	var s = arena.ships[id]
+	qa("cut", {"seat": me().get("seat", ""), "at": 0})
+	await shot("cut_start")
+	var t0 := now_s()
+	var last := now_s()
+	var sums := {"offered": 0.0, "work": 0.0, "clicks": 0, "turned_deg": 0.0, "rocks": 0, "gaps": 0}
+	var rock := -1
+	var down := false
+	var told := 0.0
+	var seen := -1
+	var words := ""
+	while now_s() - t0 < qa_secs and is_instance_valid(s) and s.alive and me().get("seat", "") == "gun1":
+		var dt := now_s() - last
+		last = now_s()
+		# A person takes a rock they can see from the gun: above the own deck first.
+		var k := -1
+		var best := INF
+		for i in mini(econ.rock_info.size(), arena.rocks.size()):
+			var way: Vector3 = arena.rocks[i][0] - s.global_position
+			var gap: float = way.length() - arena.rocks[i][1]
+			if gap < EconDefs.MINING_RANGE and econ.rock_info[i].amount > 0.01 and econ.asteroids.minable(i) and econ.same_sys(econ.sys_of(s), econ.rock_sys(i)):
+				if (s.global_basis.inverse() * way.normalized()).y < 0.05:
+					gap += 1000.0
+				if i == rock:
+					gap -= 15.0
+				if gap < best:
+					best = gap
+					k = i
+		var cue: String = str(ctl()._volley_bar.get("tool_now"))
+		var on := cue.contains("cut ore") and _qa_opt("do", "cut") != "idle"
+		if on:
+			sums.offered += dt
+		if k != rock:
+			rock = k
+			sums.rocks += int(k >= 0)
+			sums.gaps += int(k < 0)
+		var pic := Engine.get_process_frames()   # one move of the hand per picture, else it overshoots
+		if k >= 0 and pic != seen:
+			seen = pic
+			var local: Vector3 = s.global_basis.inverse() * (arena.rocks[k][0] - s.global_position).normalized()
+			var e := InputEventMouseMotion.new()
+			var need := Vector2(-wrapf(atan2(-local.x, -local.z) - ctl()._aim_yaw, -PI, PI), -(asin(clampf(local.y, -1.0, 1.0)) - ctl()._aim_pitch))
+			if need.length() > 0.12:   # a hand turns only when the rock has left the ring
+				e.relative = (need / ctl().AIM_SENS).limit_length(80.0)
+				Input.parse_input_event(e)
+				sums.turned_deg += roundi(rad_to_deg(minf(need.length(), 80.0 * ctl().AIM_SENS)))
+		if on != down:
+			down = on
+			sums.clicks += int(on)
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = on
+			b.position = get_viewport().get_visible_rect().size / 2.0
+			Input.parse_input_event(b)
+		if down:
+			sums.work += dt
+		var line: String = str(ctl().crew_line().text)
+		if line.left(14) + str(on) != words:
+			words = line.left(14) + str(on)
+			qa("cut_line", {"at": roundi(now_s() - t0), "line": line, "cue": cue, "rock": k})
+			await shot("cut_line")
+		if now_s() - told > 20.0:
+			told = now_s()
+			var st: Dictionary = econ.stats[me().get("team", 0)]
+			qa("cut_sum", {"at": roundi(now_s() - t0), "mined": roundi(float(st.get("mined", 0))), "aboard": roundi(float(st.get("collected", 0))), "sums": sums.duplicate(), "state": s.get_meta("farm_state", "-")})
+			await shot("cut")
+		await get_tree().physics_frame
+	qa("cut_end", {"secs": roundi(now_s() - t0), "sums": sums, "seat": me().get("seat", "")})
+
+
+## I drift outside when my ship is lost, and it is rebuilt far away (--scenario=1): am I back
+## aboard the new one, and what do I read meanwhile?
+func scene_rebuilt() -> void:
+	var foe = _foe_ship()
+	if foe != null:
+		foe.set_meta("no_bots", true)
+	await tap(Keybinds.key("man"))   # stand up
+	await wait(1.0)
+	var s := walk_ship()
+	var hatch = null
+	for k in s.doors:
+		if Interior.is_hatch(k) and Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+			hatch = k
+			break
+	if hatch == null or not await walk_to(Vector3i(hatch.x, hatch.y, hatch.z), 25.0, "to_hatch"):
+		qa("rebuilt_end", {"why": "no way to the hatch"})
+		return
+	await tap(Keybinds.key("use"))
+	await wait(1.0)
+	key(KEY_W, true)
+	await wait(9.0)
+	key(KEY_W, false)
+	var old: int = s.ship_id
+	qa("rebuilt", {"eva": me().get("eva", false), "was": old})
+	await shot("out")
+	while is_instance_valid(s) and s.alive:
+		for i in s.types.size():
+			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0:
+				s.damage_module(i, 200.0, 0.0, arena)
+		s._check_destroyed(arena)
+		await get_tree().physics_frame
+	var t0 := now_s()
+	var was := ""
+	while now_s() - t0 < 60.0:
+		var c := me()
+		var st := "eva %s dead %d ship %d walk %d seat %s hp %d" % [c.get("eva", false), int(ceilf(float(c.get("dead", 0.0)))) > 0, int(c.get("ship", 0)), int(c.get("walk", 0)), c.get("seat", ""), roundi(float(c.get("hp", 0)) / 25.0)]
+		if st != was:
+			was = st
+			qa("rebuilt", {"s": snappedf(now_s() - t0, 0.1), "st": st})
+			await wait(0.6)
+			await shot("rebuilt")
+		await get_tree().physics_frame
+	qa("rebuilt_end", {"st": was})
+	await shot("rebuilt_end")
