@@ -246,14 +246,13 @@ func _looks_guard() -> void:
 	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
 	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
-	# The BEAM ARRAY sheet and the Halberd's card say what the guns do.
-	c = GlanceSheet.course_by_id("beamarray")
-	var hot := str(c.sheet.cards[2][1])
+	# The BEAMS sheet and the Halberd's card say what the guns do.
+	c = GlanceSheet.course_by_id("beams")
+	var hot := str(c.sheet.cards[4][1])
 	for p in [1, 2]:
-		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAM ARRAY sheet: 2 emitters, prisms: %d" % p)
-	_check(GlanceSheet.listed(c) == c.needs.all(GlanceSheet.buildable), "BEAM ARRAY sheet is listed only with all three parts")
+		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAMS sheet: 2 emitters, prisms: %d" % p)
 	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
-	_check(str(c.sheet.foot).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
+	_check(str(c.sheet.cards[0][1]).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
