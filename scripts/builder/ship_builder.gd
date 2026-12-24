@@ -6672,6 +6672,7 @@ func _selftest() -> void:
 	_selftest_swap(fails)
 	_selftest_drones(fails)
 	_selftest_out_drones(fails)
+	_selftest_ram_reach(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 
@@ -7715,6 +7716,23 @@ func _place_test_wall(at: Array) -> void:
 	_set_tool("hull")
 	for q in at:
 		_place(q)
+
+
+## How deep a ram breaks from the bow: a small ship's cockpit is in reach, one
+## behind three rooms is not, and the check only speaks once a ram can be built.
+func _selftest_ram_reach(fails: Array) -> void:
+	for row in [["Ranger", true], ["Redoubt", false], ["Hive", false]]:
+		var d := DesignLib.get_design(row[0])
+		var occ := {}
+		for i in d.cells.size():
+			for q in DesignLib.covered(d.cells[i]):
+				occ[q] = i
+		var hit: Array = d.cells.filter(func(c): return Defs.family(c[0]) in ["helm", "bridge", "reactor"] and DesignLib.ram_reaches(occ, c))
+		if hit.is_empty() == row[1]:
+			fails.append("ram reach: %s, in reach %s" % [row[0], hit.map(func(c): return c[0])])
+		var said: bool = DesignLib.check(d).issues.any(func(it): return it.kind == "ram_reach")
+		if said != (row[1] and (DesignLib.all_parts() or not DesignLib.is_later("ram"))):
+			fails.append("ram reach: the check on %s says %s" % [row[0], said])
 
 
 ## The bays whose drone flies outside: a way out in the builder is the way out
