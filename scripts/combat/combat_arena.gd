@@ -2113,16 +2113,22 @@ var _shot_at_me := [0, 0, -INF]   # [who, on which ship, when]: the last shot at
 const SHOT_STAYS := 3.0           # s a shooter is told after its last shot
 
 
-## The boarder who shoots at you on your own side's ship, "" = nobody does.
-func boarder_on_you() -> String:
+## The boarder who shoots at you on your own side's ship, 0 = nobody does.
+func shooter_on_you() -> int:
 	var s = ships.get(_shot_at_me[1])
 	var c: Dictionary = crew.get(_shot_at_me[0], {})
 	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
 	if s == null or c.is_empty() or me.is_empty() or Defs.game_time() - _shot_at_me[2] > SHOT_STAYS or not Hulk.ours(s, int(me.team)):
-		return ""
+		return 0
 	if float(c.get("dead", 0.0)) > 0.0 or int(c.get("walk", 0)) != s.ship_id or _aboard() != s.ship_id or c.team == me.team:
-		return ""
-	return "ENEMY CREW" if c.has("bot") else "BOARDER"
+		return 0
+	return _shot_at_me[0]
+
+
+## Its word: who came aboard your ship is a BOARDER, person or bot; ENEMY CREW
+## are the people aboard their own (vision, 25 Dec).
+func boarder_on_you() -> String:
+	return "BOARDER" if shooter_on_you() != 0 else ""
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -4318,12 +4324,11 @@ func _other_race(a: Node3D, peer: int) -> bool:
 func _tag_word(peer: int) -> String:
 	var c: Dictionary = crew.get(peer, {})
 	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
-	if BotBoard.is_bot(self, peer):
-		return "CREW" if int(c.team) == mine else "ENEMY CREW"
+	var bot: bool = BotBoard.is_bot(self, peer)
 	if int(c.get("team", mine)) == mine:
-		return str(Net.players.get(peer, "Crew"))
+		return "CREW" if bot else str(Net.players.get(peer, "Crew"))
 	var s = ships.get(int(c.get("walk", 0)))
-	return "BOARDER" if s != null and Hulk.ours(s, mine) else str(Net.players.get(peer, "ENEMY"))
+	return "BOARDER" if s != null and Hulk.ours(s, mine) else "ENEMY CREW" if bot else str(Net.players.get(peer, "ENEMY"))
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -9034,11 +9039,14 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	s.inputs["helm"] = {"pilot": 1, "move": Vector3(0, 0, -1)}
 	fly.call(0.2)
 	var v: Vector3 = s.velocity
+	var sat: PackedByteArray = s.online.duplicate()
 	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
 	fly.call(DT)
 	var says: Array = Autopilot.off_next(s)
 	var secs: float = Autopilot.off_in(s)
 	var was: PackedByteArray = s.online.duplicate()
+	if was != sat:
+		fails.append("empty helm: standing up alone switches something: %s" % [range(s.types.size()).filter(func(i): return was[i] != sat[i]).map(func(i): return s.types[i])])
 	if says.is_empty() or absf(secs - Defs.CP_HOLD_SECONDS) > 0.2 or Autopilot.state(s) != "course":
 		fails.append("empty helm: %s, %s go off in %.1f s" % [Autopilot.state(s), says, secs])
 	# Its own clock runs with the engine's: count the ticks it needs.
@@ -9074,6 +9082,17 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	fly.call(1.0)
 	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
 		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
+	# It only cloaked: hidden, not destroyed.
+	s.target_id = foe.ship_id
+	s.autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	s.hold_range = 300.0
+	fly.call(DT)
+	s.cloak_lock = foe.ship_id
+	s.target_id = 0
+	fly.call(DT)
+	if Autopilot.why_changed(s) != "target hidden":
+		fails.append("empty helm: the enemy cloaked and the pilot reads '%s'" % Autopilot.why_changed(s))
+	s.cloak_lock = 0
 	# Nobody aboard: it stops.
 	crew[1].walk = 0
 	fly.call(20.0)
@@ -11887,6 +11906,12 @@ func _run_crew_test() -> void:
 		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
 	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
 		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
+	for c in [[{"hits": 1, "shots": 1, "notes": ["-90 SHIELD"]}, "LAST VOLLEY  1/1 HIT   THEIR SHIELD HELD"],
+			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "SHIELD DOWN"]}, "LAST VOLLEY  2/2 HIT   SHIELD DOWN"],
+			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "-40 LASER S"]}, "LAST VOLLEY  2/2 HIT"],
+			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT   SPIKE PLATES LOST"]]:
+		if fx19.volley_line(c[0], false) != c[1]:
+			fails.append("volley line: '%s' instead of '%s'" % [fx19.volley_line(c[0], false), c[1]])
 	# Guard (HUD thread, QA r15 + builder cold run 3).
 	var gs15: String = FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd")
 	var gx15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd")

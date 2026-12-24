@@ -71,7 +71,8 @@ static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 		# The target is gone, or nobody flew yet: the movement of this moment.
 		if hold.has("lock"):
 			var t = arena.ships.get(s.target_id)
-			s.auto_lost = 1 if t == null or not t.alive or t.wreck >= 0.0 else 2
+			# A cloak takes the lock too (cloak_lock): that ship is hidden, not dead.
+			s.auto_lost = 2 if s.cloak_lock != 0 else 1 if t == null or not t.alive or t.wreck >= 0.0 else 2
 		hold = {"auto": 1, "hold_vel": s.velocity}
 	if hold.has("hold_vel"):
 		# Cruise ends with the pilot: what is above the drive's own speed goes.

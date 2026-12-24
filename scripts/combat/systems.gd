@@ -1224,8 +1224,7 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	var b: Vector3 = hook_bite_point(o, k, a)
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
-	if not Saws.reels(s):   # its pull to a saw has its own plate, with another way out
-		_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
+	# The held ship's crew reads it at the bite or on the chip, not here as well.
 	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
 
 
@@ -2081,7 +2080,7 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram" if a_ram or b_ram else "crash")
 	arena.ships_crashed.rpc(at, a.ship_id, b.ship_id, closing, b.ship_id if a_ram else (a.ship_id if b_ram else 0))
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
-		"to_a": roundi(to_a), "to_b": roundi(to_b)})
+		"to_a": roundi(to_a), "to_b": roundi(to_b), "part_a": a.types[ia], "part_b": b.types[ib]})
 
 
 ## A ram that ran onto spike plates has spent its spike (vision 24 Dec, after

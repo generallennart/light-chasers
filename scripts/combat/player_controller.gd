@@ -119,6 +119,7 @@ static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the no
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
+var _back_said := ""       # why the ship was not as you left it, said on sitting down
 var _pilot_away := false   # out of the helm since the last tick at it
 var _pilot_xform := Transform3D.IDENTITY
 var _pilot_hud: Control
@@ -1153,6 +1154,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
@@ -1195,17 +1197,28 @@ func _boarder_watch(delta: float) -> void:
 		known[1] = room
 		# Half a second in it: running through a doorway is no news. A corridor
 		# leads somewhere, the room it leads to is said.
-		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR":
+		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR" and p != arena.shooter_on_you():
 			known[0] = room
 			var words := "BOARDERS IN THE %s" % room
 			if not breaks and not (plates.now.get("rank", -1) == TopPlates.BOARD and str(plates.now.text).contains(room)):
 				_show_notice(words)
 	# The plate names the room where they are, as the ship bar's chip does: one
-	# that ran on takes the plate along, with the seconds it has left.
+	# that ran on takes the plate along, with the seconds it has left. The one who
+	# shoots at you has a line of its own: this one names where the others are, and
+	# goes if there are none (vision, 25 Dec).
+	var shooter: int = arena.shooter_on_you()
+	if shooter == 0 and _shot_cut != 0:
+		if _board_rooms.has(_shot_cut):
+			_board_rooms[_shot_cut][0] = ""   # it lives and shoots no more: its room is told again
+		_shot_cut = 0
 	if str(plates.now.get("text", "")).begins_with(TopPlates.ROOMS):
-		var live: Array = _board_rooms.keys().map(func(p): return boarder_room(s, p))
+		var others: Array = _board_rooms.keys().filter(func(p): return p != shooter)
+		if shooter != 0 and others.is_empty():
+			plates.now = {}
+			_shot_cut = shooter
+		var live: Array = others.map(func(p): return boarder_room(s, p))
 		live.erase("")
-		if not live.is_empty() and not _plate_room() in live:
+		if not plates.now.is_empty() and not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
 
@@ -2034,7 +2047,8 @@ func _process(delta: float) -> void:
 			_eye_xf = _eye.global_transform
 			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
-	if seat_snd != _seat_sound and seat_snd != "helm" and _notice and _notice.text != "":   # what was said on sitting down stays
+	# What was said on sitting down at the helm belongs to this seat, not the last one.
+	if seat_snd != _seat_sound and _notice and _notice.text != "" and not (seat_snd == "helm" and _notice.text == _back_said):
 		for pre in SEAT_NOTICES:
 			if _notice.text.begins_with(pre):
 				_notice.text = ""
@@ -4921,6 +4935,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	if _pilot_away:
 		_pilot_away = false
 		back = HelmLines.back(ship)
+		_back_said = back
 		if back != "":
 			_show_notice(back)
 		if not _lock_on:

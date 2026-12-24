@@ -639,6 +639,8 @@ static var stick_ring_frame := -10
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
+## Frame in which the words at a hook's bite last said who holds your ship.
+static var hook_said := -10
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
 ## The locked target's "TARGET name N m" line as drawn last frame (split

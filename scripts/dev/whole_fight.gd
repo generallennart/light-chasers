@@ -148,6 +148,13 @@ func _pilot() -> void:
 	var dists: Array = []
 	var specials: Array = []
 	var stills := 0
+	# --careful: stays at the edge of the own reach and boosts away for 3 s
+	# when the last shield is down, then comes back once one is up.
+	var careful: bool = "--careful" in OS.get_cmdline_user_args()
+	var stand: float = 0.95 if careful else 0.8
+	var had_shield: bool = s.has_family("shield")
+	var backing := -1.0
+	var backs := 0
 	pt.key(KEY_W, true)
 	var closing := true
 	while now() - t0 < secs:
@@ -166,8 +173,24 @@ func _pilot() -> void:
 			lost_lock.append(snappedf(at, 0.1))
 			await pt.click(MOUSE_BUTTON_RIGHT)
 		was_locked = locked
+		if careful and had_shield:
+			var up: bool = s.shield_up()
+			if backing < 0.0 and not up and s.shield_mods.any(func(i): return s.hp[i] > 0.0):
+				backing = at
+				backs += 1
+				pt.key(KEY_W, false)
+				pt.key(KEY_S, true)
+				pt.key(Keybinds.key("cruise"), true)
+			elif backing >= 0.0 and at > backing + 3.0:
+				pt.key(KEY_S, false)
+				pt.key(Keybinds.key("cruise"), false)
+				if up or at > backing + 12.0:
+					backing = -1.0
+					closing = false   # W again only when out of reach
 		# Into reach, then around it.
-		if closing and d < s.weapon_reach() * 0.8:
+		if careful and not closing and backing < 0.0:
+			pt.key(KEY_S, d < s.weapon_reach() * 0.85)
+		if closing and d < s.weapon_reach() * stand:
 			closing = false
 			in_reach = at
 			pt.key(KEY_W, false)
@@ -209,7 +232,7 @@ func _pilot() -> void:
 				pt.click(MOUSE_BUTTON_LEFT)
 				full_since = -1.0
 		# SHIFT for 2 s now and then.
-		if at > next_boost:
+		if at > next_boost and not careful:
 			next_boost = at + 14.0
 			var v0: float = s.velocity.length()
 			var top := v0
@@ -241,8 +264,10 @@ func _pilot() -> void:
 		if at > 20.0 * (stills + 1) and stills < 3:
 			stills += 1
 			await still("fight%d" % stills)
-	for k in [KEY_W, KEY_A, KEY_D, Keybinds.key("cruise")]:
+	for k in [KEY_W, KEY_A, KEY_S, KEY_D, Keybinds.key("cruise")]:
 		pt.key(k, false)
+	if careful:
+		out["backed_off"] = backs
 	var good := clicks.filter(func(c): return c[1] >= 0.0)
 	out.merge({"secs": snappedf(now() - t0, 0.1), "in_reach_s": snappedf(in_reach, 0.1), "metres": dists,
 		"on_screen": snappedf(float(seen) / maxi(n, 1), 0.01), "lost_lock": lost_lock,
@@ -277,6 +302,7 @@ func ram() -> void:
 	var armed := -1.0
 	var blew := -1.0
 	var let := -1.0
+	var hit := -1.0
 	pt.key(KEY_W, true)
 	while now() - t0 < 60.0:
 		await pt.get_tree().physics_frame
@@ -316,10 +342,16 @@ func ram() -> void:
 			await still("bang")
 		if let >= 0.0 and at > let + 4.0:
 			break
+		if had == 0 and hit < 0.0 and s.has_meta("ram_struck"):   # a ram without charges
+			hit = at
+			await pt.frames(8)
+			await still("hit")
+			await pt.wait(1.5)
+			await still("after")
 		if touch < 0.0 and s.hp.has(0.0) and pt.hp_sum(t) < hp0 - 100.0 and gap < 8.0:
 			touch = at
 			await still("touch")
-		if touch >= 0.0 and at > touch + 5.0:
+		if touch >= 0.0 and at > touch + 5.0 or hit >= 0.0 and at > hit + 6.0:
 			break
 	for key in [KEY_W, Keybinds.key("cruise"), KEY_K]:
 		pt.key(key, false)

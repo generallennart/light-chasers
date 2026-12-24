@@ -395,8 +395,7 @@ func _draw_seated() -> void:
 	for c in chips:
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
-	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
-	# the big line instead ("break that part or out-pull the line").
+	# Standing up fixes fires and broken parts, not a hook.
 	if fixable and air_drawn.is_empty():
 		var key := Keybinds.fmt("{man}").to_upper()
 		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
@@ -439,7 +438,7 @@ func _chips(ship: Node) -> Array:
 		if o == ship or not o.alive:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
-			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
+			if not controller._incoming.text.begins_with("SAW ") and Engine.get_process_frames() - Clarity.hook_said > 2:   # one event, one plate (vision, 24 Dec)
 				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			tractors += 1
@@ -691,8 +690,12 @@ func _seed_row(vs: Vector2, words: String) -> void:
 	_text(seed_row.position + Vector2(12.0, 21.0), words, 18, Color.WHITE)
 
 
+## In a fight the plate keeps one height, with INCOMING's room always free above
+## it: it hopped with every volley (vision, 25 Dec).
 func _big_top() -> float:
-	return controller.INCOMING_Y + (0.0 if controller._incoming.text == "" else controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0 if "\n" in controller._incoming.text else 44.0)
+	if controller._incoming.text == "" and not Clarity.fighting:
+		return controller.INCOMING_Y
+	return controller.INCOMING_Y + (controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0)
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
