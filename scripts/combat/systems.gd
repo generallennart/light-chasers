@@ -2343,7 +2343,7 @@ static func can_jump_size(s: Node) -> String:
 	if reach == 0:
 		return "No working jump drive"
 	if s.types.size() > reach:
-		return "Jump drive S moves %d tiles at most (ship has %d): fit a Jump drive L" % [reach, s.types.size()]
+		return "Jump drive S moves %d parts at most (ship has %d): fit a Jump drive L" % [reach, s.types.size()]
 	return ""
 
 
