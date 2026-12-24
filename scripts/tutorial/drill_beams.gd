@@ -14,7 +14,7 @@ const SHIELDED := {
 	"layers": {0: [
 		". TbLp^fLpTb. ",
 		". + + H + + . ",
-		"TrSf+ h h m Tl",
+		"Tr+ Sfh h m Tl",
 		"+ + + h QaQa+ ",
 		"~ + + h QaQa# ",
 		"# h R + i h # ",
@@ -266,7 +266,7 @@ func _watch_foe() -> void:
 			_foe_cuts += 1
 			var took: float = _my0[0] - _shield_hp(s)
 			var hurt: float = _my0[1] - _hull_hp(s)
-			print("[beams] cut at you: shield -%.0f, hull -%.0f" % [took, hurt])
+			print("[beams] cut at you: shield -%.0f, hull -%.0f, nose %.0f deg off" % [took, hurt, rad_to_deg(nose_off(e.global_position))])
 			if took > 50.0 and hurt < 20.0:
 				_saved += 1
 	_foe_winding = now
@@ -352,11 +352,9 @@ func _steps_all() -> Array:
 			"marker": func(): return _mark("foe"), "label": "HALBERD",
 			"hint": "Turn first, then wait there: it winds up again every 10 s.",
 			"solve": func():
-				await wait(1.0)
-				for k in 60:
-					if _saved > 0:
-						return
-					await steer_to(_mark("foe"), 1.0),
+				await until(func():
+					aim_step(_mark("foe"))
+					return _saved > 0, 60.0),
 			"limit": 90.0},
 		{"id": "on", "enter": _put_array,
 			"text": "This is a **beam array**, built from pieces. Aim at the hull and click {LMB}: it burns until you click again.",
