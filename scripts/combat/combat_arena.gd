@@ -4809,6 +4809,14 @@ func _step_drifting_wrecks(delta: float) -> void:
 		w.pos = WreckChunk.drift_pos(d.p0, d.vel, d.t)
 
 
+## The shields of s a shot runs into this tick. s has flown on since the last one: a
+## shot that was just outside its bubble then may lie inside now, and a shield stops
+## only what comes from outside. So it starts where s would have seen it. Without this
+## a ship flying at 20 m/s towards a slow rocket (45 m/s) slipped its shield past one in three.
+static func shields_met(s: Node, from: Vector3, to: Vector3, w: Dictionary, delta: float) -> Array:
+	return s.shield_blocks(from + s.velocity * delta, to, ShipSystems.shield_min_frac(w))
+
+
 func _step_projectiles(delta: float) -> void:
 	Mines.step(self)
 	_step_drifting_wrecks(delta)
@@ -4861,7 +4869,7 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var sb: Array = s.shield_blocks(from, to, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else []
+			var sb: Array = shields_met(s, from, to, w, delta) if dist <= s.shield_radius() + s.velocity.length() * delta else []
 			var arc: int = sb[0].arc if not sb.is_empty() else -1
 			if not sb.is_empty():
 				closest = sb[0].point
@@ -10776,6 +10784,35 @@ func _run_crew_test() -> void:
 			[[[0.1, "A", "laser_lite"], [0.6, "B", "cannon"], [0.7, "C", "cannon_m"], [0.8, "D", "cannon_l"], [0.9, "E", "laser_m"], [1.5, "Cheap rockets", "rocket_lite"]], "INCOMING  1 Cheap rocket   1.5 s\n1 A   1 B 0.6 s   1 C 0.7 s   +2 more"]]:
 		if fx19.incoming_words(w24[0], true) != w24[1]:
 			fails.append("INCOMING reads '%s', should be '%s'" % [fx19.incoming_words(w24[0], true), w24[1]])
+	# Guard (clarity, 2026-12-24): a ship that flies towards a shot meets it with its
+	# shield, wherever the shot stood between two ticks.
+	for sid24 in ships:
+		var s24: Node = ships[sid24]
+		if s24.shield_mods.is_empty() or s24.hp[s24.shield_mods[0]] <= 0.0:
+			continue
+		var was24: float = s24.shield_arc_hp[0]
+		var v24: Vector3 = s24.velocity
+		var at24: Vector3 = s24.global_position
+		var face24: Vector3 = (s24.global_basis * s24.arc_dir(0)).normalized()
+		s24.shield_arc_hp[0] = 100.0
+		s24.velocity = face24 * 20.0
+		var slipped := 0
+		for k24 in 40:
+			s24.global_position = at24
+			var shot24: Vector3 = s24.global_transform * s24.cell_pos(s24.shield_mods[0]) + face24 * (s24.shield_reach(0) + 5.0 + k24 * 0.03)
+			var met := false
+			for t24 in 30:
+				s24.global_position += s24.velocity / 60.0
+				var next24: Vector3 = shot24 - face24 * 45.0 / 60.0
+				met = met or shields_met(s24, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0).any(func(b): return b.arc == 0)
+				shot24 = next24
+			slipped += 0 if met else 1
+		s24.global_position = at24
+		s24.velocity = v24
+		s24.shield_arc_hp[0] = was24
+		if slipped > 0:
+			fails.append("%d of 40 shots slip past the shield of a ship that flies towards them" % slipped)
+		break
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
 	var hb := Rect2(600, 300, 80, 80)
