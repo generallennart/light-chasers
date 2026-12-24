@@ -228,7 +228,7 @@ func _run() -> void:
 	arena._projectiles.clear()
 	_check(pd_cd > 0.0, "flak keeps firing while missiles are in range")
 
-	# --- Energy (Supply): a laser holds 3 volleys, then waits for a battery.
+	# --- Energy (Supply): a laser holds 4 volleys, then waits for a battery.
 	await _clear()
 	arena._projectiles.clear()
 	a = _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
@@ -236,20 +236,20 @@ func _run() -> void:
 	_occupy(a, "gun1")
 	_occupy(a, "helm")
 	g = _find(a, "laser")
-	_check(ShipSystems.shots_left(a, g) == Vector2i(3, 3) and ShipSystems.supply_kind(a, g) == "energy", "laser starts with 3 of 3 shots")
+	_check(ShipSystems.shots_left(a, g) == Vector2i(4, 4) and ShipSystems.supply_kind(a, g) == "energy", "laser starts with 4 of 4 shots")
 	var id0: int = arena._next_proj_id
-	for k in 4:
+	for k in 5:
 		a.cooldown[g] = 0.0
 		a.inputs["gun1"] = {"aim": -a.global_basis.z, "volley": 10 + k}
 		await _frames(30)
 	var fired: int = arena._next_proj_id - id0
-	_check(ShipSystems.shots_left(a, g).x == 0 and fired == 9, "3 volleys empty the battery, the 4th holds fire (%d bolts)" % fired)
+	_check(ShipSystems.shots_left(a, g).x == 0 and fired == 12, "4 volleys empty the battery, the 5th holds fire (%d bolts)" % fired)
 	var r: int = _find(a, "reactor")
 	a.reactor_store = 1.0
 	_check(a.cell_source_ready(r) and a.cell_source_take(r) and not a.cell_source_ready(r), "the reactor hands over one ready battery")
 	_check(a.cell_sink_wants(g), "an empty laser wants a battery")
 	a.cell_sink_add(g)
-	_check(ShipSystems.shots_left(a, g).x == 3, "one battery refills the laser completely")
+	_check(ShipSystems.shots_left(a, g).x == 4, "one battery refills the laser completely")
 	await _frames(60)
 	_check(a.reactor_store > 0.05, "the reactor makes the next battery over time (%.2f)" % a.reactor_store)
 	# Thrusters burn battery and give no thrust when empty.
@@ -310,15 +310,16 @@ func _run() -> void:
 			await _frames(25)
 			if arena._next_proj_id > id1:
 				n += 1
-		_check(n >= 4 and n <= 6, "%s: %d pilot volleys per cockpit battery (want 4-6)" % [sname, n])
+		_check(n >= 6 and n <= 9, "%s: %d pilot volleys per cockpit battery (want 6-9)" % [sname, n])
 
 	# --- Ammo: built-in magazine, loaded by hand.
 	pr = await _two("ArcTest", "Wall", 1)
 	a = pr[0]
 	g = _find(a, "cannon")
-	_check(ShipSystems.shots_left(a, g) == Vector2i(6, 6) and Supply.ammo_kind("cannon") == "shell", "cannon magazine holds 6 shells")
+	_check(ShipSystems.shots_left(a, g) == Vector2i(9, 9) and Supply.ammo_kind("cannon") == "shell", "cannon magazine holds 9 shells")
+	_stores()
 	a.store[g] = 2.0
-	_check(a.ammo_room(g) == 4 and a.load_ammo(g, 10) == 4 and ShipSystems.shots_left(a, g).x == 6, "load_ammo takes only what fits")
+	_check(a.ammo_room(g) == 7 and a.load_ammo(g, 10) == 7 and ShipSystems.shots_left(a, g).x == 9, "load_ammo takes only what fits")
 
 	# --- Fragile parts: a thruster pops and hurts its neighbours.
 	await _clear()
@@ -1371,3 +1372,18 @@ class RockField extends Node:
 	var rocks: Array = []
 	func rocks_near(_pos: Vector3, _sys := -1) -> Array:
 		return rocks
+
+
+## Batteries and magazines hold 1.5 times Defs' number (G 24 Dec: no
+## automation), one of one stays one, and a friend's PC gets the same number.
+func _stores() -> void:
+	var off := []
+	for t: String in Defs.MODULES:
+		var cap := Supply.capacity(t)
+		var def: Dictionary = Defs.MODULES[t]
+		var w: Dictionary = Defs.WEAPONS.get(def.get("weapon", ""), {})
+		var plain := float(def.get("battery", w.get("battery", w.get("mag", 0))))
+		if cap != floorf(plain * 1.5) or cap * Supply.SCALE > 255.0:
+			off.append(t)
+	_check(off.is_empty() and Supply.capacity("helm") == 9.0 and Supply.capacity("rocket_l") == 1.0, "every battery and magazine holds 1.5 times as much and fits its sync byte %s" % [off])
+	_check(DesignLib.pilot_volleys(DesignLib.get_design("Sparrow").cells) == int(Supply.capacity("helm")), "the builder counts the pilot's volleys from the same number")

@@ -41,7 +41,7 @@ static func of(cells: Array) -> Dictionary:
 			continue
 		var t := str(c[0])
 		if int(Defs.MODULES[t].get("cp_supply", 0)) > 0:
-			cockpit = maxf(cockpit, float(Defs.MODULES[t].get("battery", 0.0)))
+			cockpit = maxf(cockpit, Supply.capacity(t))
 		if not plain(t):
 			if ALSO.has(t) and not ALSO[t] in out.plus:
 				out.plus.append(ALSO[t])

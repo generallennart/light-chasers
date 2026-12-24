@@ -31,6 +31,8 @@ func _ready() -> void:
 			_n = int(a.trim_prefix("--duel-n="))
 		elif a.begins_with("--duel-time="):
 			_limit = float(a.trim_prefix("--duel-time="))
+		elif a.begins_with("--store-mult="):   # 1 = batteries and magazines as before
+			Supply.store_mult = float(a.trim_prefix("--store-mult="))
 		elif a.begins_with("--duel-station="):
 			_station = int(a.trim_prefix("--duel-station="))
 		elif a.begins_with("--duel-crew="):   # aim error, patience of crew drones

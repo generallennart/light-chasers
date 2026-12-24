@@ -1715,7 +1715,7 @@ static func pilot_volleys(cells: Array) -> int:
 	var bat := 0
 	for c in cells:
 		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0:
-			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)))
+			bat = maxi(bat, int(Supply.capacity(c[0])))
 	return int(floor(bat / Supply.PILOT_VOLLEY_COST))
 
 
