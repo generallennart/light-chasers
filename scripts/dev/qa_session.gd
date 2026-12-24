@@ -5185,6 +5185,11 @@ func scene_warplate() -> void:
 	var orders := []
 	var did := {}
 	var pics := {}
+	var trace := []
+	var trace_f := -1
+	# Drawn shots move by at most 0.25 s a frame (combat_arena._process): slower
+	# than 4 pictures a second they fall behind the real ones, and so does the plate.
+	Engine.max_physics_steps_per_frame = 9
 	var turns := {"[HOLD A]": KEY_A, "[HOLD D]": KEY_D}
 	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
@@ -5213,6 +5218,9 @@ func scene_warplate() -> void:
 		var obey := line != "" and now_s() - said_at > react
 		if not air.is_empty():
 			flown = true
+			if words != "" and WarheadWarn.active and trace_f != Engine.get_process_frames():   # the count, the moment it was worked out
+				trace_f = Engine.get_process_frames()
+				trace.append([snappedf(now_s(), 0.1), snappedf(WarheadWarn.secs, 0.1), words.get_slice("\n", 0).get_slice("   ", 1), roundi(float((air[0].at as Vector3).distance_to(s.global_position)))])
 		if obey:
 			var pressed := false
 			for w: String in turns:
@@ -5235,7 +5243,7 @@ func scene_warplate() -> void:
 				steer_to(air[0].at)
 				if s.seat_full_charge("helm") >= 1.0:
 					await click(MOUSE_BUTTON_LEFT)
-			if not pressed and ctl().get("_stick_px") != null and not ctl().pilot_locked():
+			if (not pressed or "--qa-hand-off" in OS.get_cmdline_user_args()) and ctl().get("_stick_px") != null and not ctl().pilot_locked():
 				steer_to(s.global_position - s.global_basis.z * 2000.0)   # hand off the mouse: the nose stays
 		elif line == "" or not obey:   # my own flight until the hand answers
 			match how:
@@ -5267,7 +5275,7 @@ func scene_warplate() -> void:
 			var sh1 := Array(s.shield_arc_hp).map(func(v): return roundi(v))
 			await wait(0.6)
 			qa("struck", {"do": how, "ship": s.display_name(), "end": Warhead.last_end, "plate_s": snappedf(now_s() - began - 0.6, 0.1), "hull": [snappedf(hull0, 0.01), snappedf(late, 0.01), snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0],
-				"shield": [sh0, sh1], "orders": orders, "did": did.keys(), "alive": alive_on_ship(), "gap": roundi(way.length())})
+				"shield": [sh0, sh1], "orders": orders, "did": did.keys(), "alive": alive_on_ship(), "gap": roundi(way.length()), "struck_at": snappedf(now_s() - 0.6, 0.1), "count": trace})
 			await shot("struck")
 			break
 		await get_tree().physics_frame
