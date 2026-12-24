@@ -130,21 +130,21 @@ func _matter_shots(prefix: String) -> void:
 			for k in 2:
 				e.drift.spawn(["antimatter", "strange_matter"][k], 1, s.global_position + Vector3(-6 + 12 * k, 9, -s.radius - 6.0), Vector3.ZERO, shot[2])
 		await get_tree().create_timer(1.0).timeout
-		if shot[0] == "drift":   # the hold's bars: a room full, one half full, one with two of a rare thing
-			get_viewport().get_texture().get_image().save_png(prefix + "_drift.png")
-			Storage.current.store(id).clear()
-			var zs: Array = Storage.current.zones(s)
-			Storage.current.put(s, "strange_matter", 2)
-			Storage.current.put(s, "volatiles_ore", zs[1].squares * Items.per_square("volatiles_ore") * 0.5)
-			Storage.current.put(s, "ferrite_ore", 1e6)
-			await get_tree().create_timer(0.05).timeout   # the dock unloads it
-			get_viewport().get_texture().get_image().save_png(prefix + "_bars.png")
-			continue
 		if shot[0] == "market":
 			_panel.visible = true
 			_refresh_panel()
 			await get_tree().create_timer(1.0).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot[0]])
+		if shot[0] == "market":   # the bars: a room full, one half full, one with two of a rare thing
+			_panel.visible = false
+			e.arena.controller._shot_info = true
+			var zs: Array = Storage.current.zones(s)
+			Storage.current.store(id).clear()
+			Storage.current.put(s, "ferrite_ore", zs[0].squares * Items.per_square("ferrite_ore"))
+			Storage.current.put(s, "volatiles_ore", zs[1].squares * Items.per_square("volatiles_ore") * 0.5)
+			Storage.current.put(s, "strange_matter", 2)
+			await get_tree().create_timer(1.5).timeout
+			get_viewport().get_texture().get_image().save_png(prefix + "_bars.png")
 	get_tree().quit(0)
 
 
