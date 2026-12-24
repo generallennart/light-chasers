@@ -848,7 +848,7 @@ static func burn_ring_at(s: Dictionary, local: Vector3) -> Dictionary:
 ## first and hold while recharge beats it): crossing off the streams costs,
 ## lingering kills (hostile type stays hostile).
 const BURN_RING_DPS := 1.5
-const BURN_CRUISE := 0.35   # cruise share inside the burning disc (crossing ~2x the stream route)
+const BURN_CRUISE := 1.25   # times plain cruise inside the burning disc: straight costs about 3 clear ways (at 0.35 it took 7, flown 24 Dec)
 
 
 ## Thrust multiplier from the environment (cold, dust, slow time).

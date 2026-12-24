@@ -1406,7 +1406,7 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		return [1.0, 0.0]   # dust stops it
 	var crawl: float = belts.crawl_at(sys, local) if belts else 1.0
 	var burn: bool = not Phenomena.burn_ring_at(sd, local).is_empty()
-	if shadow != "" or crawl < 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
+	if shadow != "" or crawl != 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
 		pulse = minf(pulse, PULSE_SPOOL)
 	var k := clampf((pulse - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k) * Space.of(str(sd.type))
@@ -1414,7 +1414,7 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
-	if crawl < 1.0:
+	if crawl != 1.0:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
 		m *= Phenomena.BURN_CRUISE
@@ -1512,7 +1512,7 @@ func cruise_mult(ship: Node) -> float:
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
 	if free:
 		pass   # no cloud, belt or disc holds it
-	elif crawl < 1.0:
+	elif crawl != 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary

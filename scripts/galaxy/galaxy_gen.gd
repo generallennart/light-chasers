@@ -5503,7 +5503,10 @@ static func _thin_dust(s: Dictionary) -> void:
 			f.radius = float(f.radius) * 0.9
 
 
-## Does this cloud lie across a straight way from gate to gate?
+## Does this cloud lie across a straight way from gate to gate, or within
+## ACROSS m beside it? (A rock or a turn carries a ship off the line, and cruise
+## stops before dust: a Dart stood 3 km before a bank for 5 minutes, 24 Dec.)
+const ACROSS := 3500.0
 static func _across(f: Dictionary, gates: Array) -> bool:
 	var c: Vector3 = f.pos
 	for i in gates.size():
@@ -5512,9 +5515,11 @@ static func _across(f: Dictionary, gates: Array) -> bool:
 			var ab: Vector3 = (gates[j] as Vector3) - a
 			if a.lerp(gates[j], clampf((c - a).dot(ab) / maxf(ab.length_squared(), 1.0), 0.0, 1.0)).distance_to(c) > float(f.radius) * 1.3:
 				continue
+			var side := ab.cross(Vector3.UP).normalized() * ACROSS
 			for k in 401:
-				if CloudShape.inside(f, a + ab * (k / 400.0) - c):
-					return true
+				for off in [-1.0, 0.0, 1.0]:
+					if CloudShape.inside(f, a + ab * (k / 400.0) + side * off - c):
+						return true
 	return false
 
 

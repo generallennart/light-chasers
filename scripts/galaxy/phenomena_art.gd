@@ -8,6 +8,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
 const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
+const ECHO_LINE := "SOOT · slow, hides you until the star's light comes by"
 const SOOT_LINE := "SOOT · slow, but nobody sees you"
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
@@ -1353,7 +1354,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(cloud(f, Color(0.2, 0.15, 0.12), 0.62, {"seed": seed, "noise_scale": 3.0, "speed": 0.004, "lit": 0.2, "shed": 0.7}))
 			n.set_meta("echo_cloud", float(f.radius))
 			n.add_child(NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.12, 0.085, 0.065)))
-			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.68)))
+			n.add_child(label(ECHO_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.68)))
 		"soot":
 			# A carbon star's soot (vision 24 Dec: never drawn as dust): big soft
 			# rolls of near-black smoke, lit a deep ember red on the star side.

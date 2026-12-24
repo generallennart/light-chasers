@@ -149,6 +149,15 @@ static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
 	return n
 
 
+## Light from elsewhere falls into it (LightEcho): `col`, 0..1.
+func shine(col: Color, amount: float) -> void:
+	if not has_meta("own_tint"):
+		set_meta("own_tint", tint)
+	tint = (get_meta("own_tint") as Color).lerp(col, amount)
+	for sh in _shells:
+		sh[1].set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+
+
 ## Region mode, for clouds you can see through (ion, dust regions): no sight
 ## limit. Inside, the cloud itself steps back (inside_k: its cap and cover) and
 ## the region shows by HUE and STRUCTURE instead of light: a cast of its own

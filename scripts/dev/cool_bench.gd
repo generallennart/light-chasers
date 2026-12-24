@@ -137,7 +137,7 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 		for i in (50 if k > 0 else 700):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
 			if one.size() > 2:
-				rules.clock = one[2]   # the moment to show, held
+				rules.arena._time = one[2]   # the moment to show, held
 			s.look_at(sy.offset + (one[1] as Vector3), Vector3.UP)
 			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": ((one[1] as Vector3) - (one[0] as Vector3)).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
 			await get_tree().physics_frame
@@ -208,6 +208,8 @@ func _echo(g: Node, sy: Dictionary) -> void:
 			break
 	var due := hid.length() / R * LightEcho.CROSS
 	var spots := [[gate * 0.98, Vector3.ZERO, 0.34 * LightEcho.CROSS], [gate * 0.7 + Vector3.UP * R * 0.35, Vector3.ZERO, 0.64 * LightEcho.CROSS], [hid, hid * 2.0, due - 14.0], [hid, hid * 2.0, due + 1.5]]
+	for one in spots:
+		one[2] += Phenomena.PULSE_PERIOD * 0.25   # the star is brightest a quarter into its beat
 	await _views(g, sy, func(): return spots)
 
 

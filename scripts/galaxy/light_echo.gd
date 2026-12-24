@@ -73,10 +73,15 @@ static func shade(root: Node, s: Dictionary, t: float) -> void:
 	var r := front(s, t)
 	var w := LIT / CROSS * GalaxyGen.radius_of(s)
 	for c in root.get_children():
-		var f = c.get_meta("echo_cloud", null)
-		if f == null:
+		if not c.has_meta("echo_cloud"):
 			continue
 		for v in c.find_children("CloudVolume", "MeshInstance3D", true, false):
-			var k := float(f) * 1.03
+			var k := float(c.get_meta("echo_cloud")) * 1.03
 			v.material_override.set_shader_parameter("echo_r", r / k)
 			v.material_override.set_shader_parameter("echo_w", w / k)
+		var fog := c.get_node_or_null("NebulaFog") as NebulaFog
+		var cam := root.get_viewport().get_camera_3d()
+		if fog and fog.k > 0.0 and cam:   # and the murk round the camera, as softly
+			var d: float = r - (cam.global_position - root.global_position).length()
+			var g := 1.0 - (smoothstep(0.0, w, d) if d > 0.0 else smoothstep(0.0, w * 0.5, -d))
+			fog.shine(COL * 0.62, g)

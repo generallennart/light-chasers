@@ -96,3 +96,7 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 	r.done = loc.distance_to(b) < 3000.0
 	if r.done or fmod(t, 30.0) < dt:   # a flight that hangs shows where
 		printerr("CROSS at %.0f s: %s %s, %.0f km to go, %.0f m/s" % [t, "clear way" if r.way else "straight", "there" if r.done else "under way", loc.distance_to(b) / 1000.0, v])
+		if not r.done and v < 300.0:
+			print("CROSS   slow at %s (%.0f km out): cruise %s, charged %.2f, shadow '%s', cloud %s, rock band %s, dust %s" % [loc.round(), loc.length() / 1000.0, r.me.cruise_state, Supply.charged(r.me), g.phenomena.shadow_why(r.me.global_position, int(s.id)), g._cloud_at(s, loc), g.belts.in_band(int(s.id), loc, 0.0) if g.belts else false, Phenomena.grit_at(s, loc, g.phenomena.clock())])
+			var gone: Array = range(r.me.types.size()).filter(func(i): return r.me.hp[i] <= 0.0 or not r.me.is_online(i)).map(func(i): return "%s %.0f%s" % [r.me.types[i], r.me.hp[i], "" if r.me.is_online(i) else " off"])
+			print("CROSS   parts down: %s of %d; nose off the way %.0f deg; %s" % [gone, r.me.types.size(), rad_to_deg((-r.me.global_basis.z).angle_to(s.offset + b - r.me.global_position)), [r.me.jump_note, r.me.normal_top, ShipSystems.dust_ahead(g, r.me, g.phenomena.clock())]])
