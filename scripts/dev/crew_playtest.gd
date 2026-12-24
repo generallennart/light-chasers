@@ -224,6 +224,9 @@ func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 	if at_job:
 		ctl.bot_move = Vector2.ZERO
 		var key: int = Keybinds.key("fix") if _job.kind in ["fire", "breach", "repair"] else Keybinds.key("use")
+		if key == Keybinds.key("fix") and ctl.bot_keys.get(key, false) and ctl._fix_mem.done:
+			ctl.bot_keys = {}   # one hold, one job: let go, then press again
+			return
 		if not ctl.bot_keys.get(key, false):
 			ctl._use_first = key == Keybinds.key("use")
 			_shot("%s_start" % _job.kind)

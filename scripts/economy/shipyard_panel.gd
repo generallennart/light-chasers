@@ -676,7 +676,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 func _draw_crew_drones(b: Rect2, s: Node) -> void:
 	draw_rect(b, Color(1, 1, 1, 0.05))
 	draw_rect(b, Color(LINE, 0.6), false, 1.0)
-	_t(b.position + Vector2(10, 18), "CREW DRONES on %s: %d of %d" % [s.design.name, s.crew_drones, CrewDrones.room(s)], TEXT, 13)
+	_t(b.position + Vector2(10, 18), "CREW DRONES aboard: %d of %d" % [s.crew_drones, CrewDrones.room(s)], TEXT, 13)
 	var why := CrewDrones.refusal(s)
 	var short: bool = not econ().team_can_pay(s.team, CrewDrones.COST) if multiplayer.is_server() else CrewDrones.COST.keys().any(func(m): return float(econ().team_refined(s.team).get(m, 0.0)) < CrewDrones.COST[m])
 	if why == "" and econ().docked_base(s) == null:

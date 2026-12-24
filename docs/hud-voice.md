@@ -346,8 +346,8 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - A stun during a take: `PAUSED: STUNNED. It goes on by itself, nothing is lost`.
 
 ## Crew drones you buy (crew, vision 24 Dec): only where the host chose them
-- Menu, `Empty stations:` `Free bots at every empty station` / `Crew drones you buy, one per starting ship` / `One crew drone per ship, more for money`.
-- Shipyard: `CREW DRONES on Vanguard: 1 of 4`, `BUY ONE`. Refused: `Dock at your base to buy a crew drone`, `Board your ship to buy crew drones for it`, `Not enough Ferrite for a crew drone`.
+- Menu, `Empty stations:` `Free bots` / `Crew drones you buy` / `One crew drone, buy more`; which ships start with one stands in its tip.
+- Shipyard: `CREW DRONES aboard: 1 of 4`, `BUY ONE`. Refused: `Dock at your base to buy a crew drone`, `Board your ship to buy crew drones for it`, `Not enough Ferrite for a crew drone`.
 - Ship bar: `NO ONE` at an empty station; pointed at: `A crew drone can man it: buy one at your base's shipyard`, or `Its crew drone is dead: a working medbay brings it back after the fight`. Under the weapon bar an empty gun has an empty strip and `GUN 2 NO ONE`.
 - One line under the weapon bar, for 6 s also over a lasting OFF line when its target changes: `CREW DRONE: shoots at Ranger`, `CREW DRONES: shoot at Ranger`.
 

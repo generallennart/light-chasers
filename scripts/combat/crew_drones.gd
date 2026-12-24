@@ -22,7 +22,7 @@ extends RefCounted
 ##   hand_foe     the ship they shoot at (0 = none)
 
 const MODES := ["free", "bought", "one"]
-const MODE_NAMES := ["Free bots at every empty station", "Crew drones you buy, one per starting ship", "One crew drone per ship, more for money"]
+const MODE_NAMES := ["Free bots", "Crew drones you buy", "One crew drone, buy more"]
 const COST := {"ferrite": 60, "volatiles": 30}   # value 120, a knob economy checks
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
 static var PATIENCE := 2.0        # it lets a full gun wait this many reloads before it fires
