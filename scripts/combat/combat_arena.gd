@@ -4746,7 +4746,14 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 		_tile_notice.rpc_id(peer, title, note)
 
 
+## Dev, --ride: you are aboard a bot team that goes on as if you were not, to
+## see a match from a gun or on foot while a bot flies.
+static var RIDE := "--ride" in OS.get_cmdline_user_args()
+
+
 func _team_has_humans(team: int) -> bool:
+	if RIDE:
+		return false
 	for p in crew:
 		if crew[p].team == team and BotBoard.person(crew[p]):
 			return true
@@ -4833,6 +4840,8 @@ func crew_outside(ship_id: int) -> bool:
 
 
 func _has_human(ship_id: int) -> bool:
+	if RIDE:
+		return false
 	for p in crew:
 		if crew[p].ship == ship_id or (crew[p].walk == ship_id and BotBoard.person(crew[p]) and ships[ship_id].team == crew[p].team):
 			return true
