@@ -69,11 +69,96 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_outpost, _seeds, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## An armed strange seed: what it is, its seconds and one order that can be met,
+## in its own room only; its crew elsewhere read the same seconds.
+func _seeds() -> String:
+	_hold = Callable()
+	var I := preload("res://scripts/interior/interior.gd")
+	var shots := preload("res://scripts/dev/fab_shots.gd")
+	var d: Dictionary = shots.design()
+	d.cells = d.cells.duplicate(true) + [["strange_seeder", 5, 0, 0, "", "", 0, false]]
+	var was: Array = [_me.ship_id, arena.crew[1].duplicate(true)]
+	var hud: Control = _ctl.walk_hud
+	var out := ""
+	for own in [true, false]:
+		var team: int = _me.team if own else 1 - int(_me.team)
+		var s: Node = arena.ships[arena.spawn_design(team, "Seeder", _me.global_position + Vector3(0, 900 if own else 1500, 0), 0.0, 0, d)]
+		var i: int = s.types.find("strange_seeder")
+		var at: Vector3 = I.tile_center(I.nearest_walkable(s, s.cells_of(i)[0]))
+		var far: Vector3 = I.tile_center(I.nearest_walkable(s, I.seat_tile(s, "helm")))
+		arena._put_on_foot(1, s.ship_id, at)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+		var side := "own" if own else "boarder"
+		var told := {}
+		for step: Array in [["door", 16.4, at], ["at", 16.4, at], ["late", 0.0 if own else 5.0, at], ["fire", 16.4, at], ["far", 16.4, far]]:
+			if step[1] <= 0.0:
+				continue
+			s.fires.clear()
+			if step[0] == "door" and own:
+				continue
+			arena._put_on_foot(1, s.ship_id, step[2])
+			var to: Vector3 = s.cell_pos(i) - at
+			_ctl._walk_yaw = PI / 2.0 if step[0] == "door" else atan2(-to.x, -to.z)
+			arena._sync_crew.rpc(arena.crew)
+			s.seed_part = i
+			s.seed_t = 1000.0
+			await _wait(0.6)
+			if step[0] == "far" and own:
+				arena._warn_team(team, "STRANGE SEED ARMED", Boarding.SEED_LINE % 20)
+			if step[0] == "fire":
+				s.fires[I.tile_of(at)] = 0.6
+			s.seed_t = step[1]
+			await _wait(0.15)
+			await _snap("seed_%s_%s" % [side, step[0]])
+			told[step[0]] = [hud.seed_drawn.duplicate(true), hud.run_said.duplicate(), hud.run_drawn.has_area(), hud.seed_row.has_area(),
+				hud.rows_drawn.map(func(r): return r[0]), _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else "", ceili(s.seed_t)]
+			if step[0] == "at":   # the key does what the plate says
+				var key := "use" if own else "fix"
+				var whole: float = s.hp[i]
+				_press(key, true)
+				await _wait(0.4)
+				_press(key, false)
+				await _wait(0.1)
+				if s.seed_part == i if own else s.hp[i] >= whole:
+					out = "%s at the seed: the key on the plate does nothing" % side
+			print("  a seed, %s %s: %s" % [side, step[0], told[step[0]]])
+		s.seed_part = -1
+		await _wait(0.3)
+		var want: Array = [Keybinds.label("use"), "call it off"] if own else ["HOLD " + Keybinds.label("fix"), "break it"]
+		if out != "":
+			pass
+		elif not own and told.door[1] != ["", "turn to it to break it"]:
+			out = "a boarder at the seed who faces a door is told %s" % [told.door[1]]
+		elif told.at[1] != want or not told.at[0][0].begins_with("STRANGE SEED ARMED   1") or not told.at[2] or told.at[3]:
+			out = "an armed seed's room tells %s %s" % [side, told.at]
+		elif told.at[4].any(func(l): return "strange seed" in l or "the SEEDER" in l):
+			out = "the key of the plate stands below a second time: %s" % [told.at[4]]
+		elif not own and (told.late[1] != ["", "too late: leave this system"]):
+			out = "with 5 s left a boarder is told %s" % [told.late[1]]
+		elif told.fire[2] or not told.fire[3]:
+			out = "with a fire in the room the seed's small row is gone (%s): %s" % [side, told.fire]
+		elif not told.far[0].is_empty():
+			out = "%s far from the seed reads the plate of its room" % side
+		elif own and told.far[5] != "STRANGE SEED ARMED: " + Boarding.SEED_LINE % told.far[6] and told.far[5] != "STRANGE SEED ARMED: " + Boarding.SEED_LINE % (told.far[6] + 1):
+			out = "its crew elsewhere read '%s' at %d s" % [told.far[5], told.far[6]]
+		elif own and _ctl._notice.modulate.a > 0.5 and "ARMED" in _ctl._notice.text and str(_ctl.plates.now.get("text", "")) != "":
+			out = "the line about the seed stays after it was called off"
+		elif hud.seed_drawn.size() > 0:
+			out = "the plate stays after the seed was called off"
+		if out != "":
+			break
+	arena.crew[1].merge(was[1], true)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	return out
 
 
 ## Held before a real rock for four seconds: the line stands the whole time.

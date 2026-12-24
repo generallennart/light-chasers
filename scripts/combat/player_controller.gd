@@ -791,8 +791,24 @@ func _danger_now() -> bool:
 		or walk_hud != null and walk_hud.visible and (not walk_hud.air_drawn.is_empty() or walk_hud.run_drawn.has_area())
 
 
+## "STRANGE SEED ARMED: in 16 s ...": the same seconds as the plate in its room.
+## It goes when the seed is off, and where that plate stands.
+func _run_seed_line() -> void:
+	if not str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED: "):
+		return
+	var secs := Boarding.team_seed(arena, int(_my().get("team", -1)))
+	if secs < 0.0 or walk_hud != null and walk_hud.visible and Clarity.walking and not walk_hud.seed_drawn.is_empty():
+		plates.now.until = _plate_t
+		return
+	var line := "STRANGE SEED ARMED: " + Boarding.SEED_LINE % maxi(1, ceili(secs))
+	if line != plates.now.text:
+		plates.now.text = line
+		_notice.text = line
+
+
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
+	_run_seed_line()
 	plates.hush = _danger_now()
 	plates.busy = _incoming != null and _incoming.text != ""
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
@@ -2944,6 +2960,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			use = {}
 	var vault: String = arena.match_rules.vault_prompt(ship, _walk_pos, me.get("team", -1)) if use.is_empty() and arena.match_rules else ""
 	var on_hatch: bool = friendly and use.is_empty() and _on_own_hatch()
+	var on_spot: bool = not on_hatch and not _on_pod_bay() and _on_boarding_spot()
+	if on_spot:
+		use = {}   # {use} works the pad, the spike or the seeder before anything else here
 	if vault != "":
 		lines.append(vault)
 	var off_line := _off_line(ship) if friendly else ""
@@ -2951,6 +2970,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(use.text)
 	if off_line != "":
 		lines.append(off_line)
+	if on_spot:
+		var spot := Boarding.spot_line(arena, ship, Interior.tile_of(_walk_pos), int(me.get("team", -1)))
+		if spot != "" and (off_line == "" or spot.begins_with("{use}")):
+			lines.append(spot)
 	var fab_line := _fab_line(ship, me) if friendly and off_line == "" else ""
 	if fab_line.contains("ready: take") and use.get("do", "") == "econ_take":
 		fab_line = ""   # the E line above says it
@@ -3008,7 +3031,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and seal_line == "" and vault == "" else []
+		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKED · you pass in %d s, boarders need %d s" % [roundi(Defs.LOCK_PASS), roundi(Defs.LOCK_BREAK)])
