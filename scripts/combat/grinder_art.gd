@@ -106,8 +106,7 @@ func _process(delta: float) -> void:
 ## The rollers, for whoever could be drawn into them: only people in a suit hear
 ## them, and the faster they turn the higher and the louder.
 func _sound(i: int, a: Dictionary) -> void:
-	var arena := ship.get_parent()
-	var man: Array = arena._eva_view.get(multiplayer.get_unique_id(), []) if "_eva_view" in arena else []
+	var man: Array = ship.arena_node._eva_view.get(multiplayer.get_unique_id(), []) if ship.arena_node else []
 	var near: bool = not man.is_empty() and (man[0] as Vector3).distance_to((a.root as Node3D).global_position) < HEARD
 	var lp = _loops.get(i)
 	if not near or not a.root.visible or a.speed < SPIN * 0.2:
