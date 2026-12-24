@@ -9,6 +9,7 @@ extends "res://scripts/dev/playtest.gd"
 const Interior := preload("res://scripts/interior/interior.gd")
 
 var qa_secs := 600.0
+var only := ""   # --qa-only=pilot|foot: stay in the pilot's seat, or do everything else
 var shot_every := 20.0
 var _t0 := 0
 var _last_shot := -999.0
@@ -35,6 +36,12 @@ func _ready() -> void:
 			dive = true
 		if a.begins_with("--qa-shot-every="):
 			shot_every = float(a.trim_prefix("--qa-shot-every="))
+		if a.begins_with("--mix-probe="):
+			var probe: Node = load("res://scripts/dev/mix_probe.gd").new()
+			probe.path = a.trim_prefix("--mix-probe=")
+			add_child(probe)
+		if a.begins_with("--qa-only="):
+			only = a.trim_prefix("--qa-only=")
 
 
 var _phys_frames := 0
@@ -3812,7 +3819,13 @@ func _run() -> void:
 		# locked last time (hidden by the sight radius, a structure, ...).
 		if arena.galaxy != null and not stay and (_enemies_near(1500.0).is_empty() or not _last_pilot_locked):
 			await phase_travel(minf(150.0, qa_secs - now_s()))
-		await phase_pilot(minf(50.0, qa_secs - now_s()))
+		if only != "foot":
+			await phase_pilot(minf(50.0, qa_secs - now_s()))
+		if only == "pilot":
+			if _enemies().is_empty():
+				await tick("wait")
+				await wait(1.0)
+			continue
 		if alive_on_ship() and now_s() < qa_secs:
 			await phase_crew(minf(45.0, qa_secs - now_s()))
 		if alive_on_ship() and now_s() < qa_secs and walk_ship() != null:

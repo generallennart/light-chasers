@@ -3965,9 +3965,13 @@ func _update_avatars() -> void:
 			# the R job the HUD names is the one the body shows.)
 			var ov_kind: String = str(controller._crew_overlay.action.get("kind", "")) if controller._crew_overlay else ""
 			fixing = fixing_here(s, tl, Interior.work_target(s, target, s.team == c.team, false, avatar_pos[peer][2]), ov_kind)
-		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
-		var walked: float = a.get_meta("walked", 0.0) + step
-		if walked > 0.75:
+		# Footsteps: one take per stride really walked (step is how far the body
+		# still has to go, it moves 0.4 of that a frame), about as often as the
+		# legs swing; the repair tool loops while R works.
+		var walked: float = a.get_meta("walked", 0.0) + step * 0.4
+		if spd < 0.3:
+			walked = maxf(walked, STRIDE * 0.7)   # the first step comes soon
+		if walked > STRIDE:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
@@ -4092,6 +4096,8 @@ func _update_avatars() -> void:
 		if peer != multiplayer.get_unique_id():
 			_place_name_tag(a)
 
+
+const STRIDE := 1.7   # metres between two footfalls
 
 ## Lift 2: does the job in `act` really move forward? True while its
 ## progress (act.frac: part HP share, or sabotage share) rose within the last
