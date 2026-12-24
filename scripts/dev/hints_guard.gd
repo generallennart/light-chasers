@@ -279,6 +279,7 @@ func _reeled() -> String:
 		foe.global_basis = Basis(Vector3.UP, PI)
 		foe.global_position = at + Vector3(0, 0, -120)
 		foe.hook_on = "ship:%d:0" % _me.ship_id if pulls[0] else ""
+		foe.hook_mod = foe.types.find("hook")
 		foe.reeling = pulls[0]
 		_me.online.fill(1)
 		_me.hook_on = "" if pulls[0] else "ship:%d:0" % foe.ship_id
