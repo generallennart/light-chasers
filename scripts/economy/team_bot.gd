@@ -15,7 +15,9 @@ const THINK_EVERY := 5.0
 const FARMERS := 3
 const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmers
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
-const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Boarding"]
+# No Boarding: bots do not board, and those ships are weak in a gunfight (soak
+# 24 Dec: a team printed 8 Needles and lost them all). Until bots can.
+const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Allrounder"]
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2

@@ -145,6 +145,20 @@ func _give_posts(n: int) -> void:
 			worth[at] = worth.get(at, 0.0) + info.amount * EconDefs.MATERIALS[info.material].value
 	var spots := worth.keys()
 	spots.sort_custom(func(a, b): return worth[a] > worth[b])
+	if "--soak-post-front" in OS.get_cmdline_user_args():   # with guns, in the system half way to the enemy instead
+		var way: Array = g.route(sys, g.home_system(1))
+		sys = way[(way.size() - 1) / 2]
+		for at: Vector3 in arena.match_rules.bot_places(sys):
+			for k in 60:
+				var by: Vector3 = at + Vector3(0, 200, 0) + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (600.0 + 60.0 * k)
+				if econ.posts.refusal(0, by, sys) == "":
+					var q: Node = econ.posts.raise(0, by, 0.0, sys)
+					econ.posts.finish(q)
+					econ.posts.buy(q, "guns")
+					econ.posts.finish(q)
+					econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE))
+					print("[soak] POST in %s, %d systems from home" % [g.system(sys).name, (way.size() - 1) / 2 + 1])
+					return
 	if _far > 0:
 		for at: Vector3 in spots:
 			if econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":

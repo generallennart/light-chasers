@@ -96,6 +96,7 @@ var _hud_plate: StyleBoxFlat
 ## lock-on holds a pose toward the target (mouse turns it) while the keys
 ## move you around the target.
 var _lock_on := false
+var _lock_was := 0   # the last ship held: one that dies takes itself off target_id
 var _head_yaw := 0.0
 ## Free-flight stick (G 2026-12-11): a mouse drag pulls the ship that way,
 ## the pull eases off by itself, and moving the mouse back ends it.
@@ -3842,13 +3843,15 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_lock_on = false
 		_note_held_keys()
 		_set_heading_from(ship)
-		var gone = arena.ships.get(ship.target_id)
+		var gone = arena.ships.get(ship.target_id if ship.target_id != 0 else _lock_was)
 		if gone != null and gone.wreck >= 0.0:
 			pass   # the news line names the wreck and its chance
 		elif gone == null or not gone.alive:
 			_show_notice("WRECK BLEW UP: scrap only" if gone != null and gone._hulk != null else "TARGET DESTROYED   (right click: lock the next one)")
 		else:
 			_show_notice("Lock lost: back to free flight (right click locks again)")
+	if _lock_on:
+		_lock_was = ship.target_id
 	for h in held_keys.keys():
 		if pilot_locked() or not _key_down(h):
 			held_keys.erase(h)   # let go (or circling again): the key works

@@ -27,7 +27,10 @@ func _ready() -> void:
 	var ground := false
 	var side := Vector3(1, 0.1, 0)
 	var kind := ""   # --post-kind=moon
+	var leave := -1.0
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--post-leave="):
+			leave = float(a.trim_prefix("--post-leave="))
 		if a.begins_with("--post-kind="):
 			kind = a.trim_prefix("--post-kind=")
 	var size := 0.0   # --post-size=M: the world nearest to this radius, else the smallest
@@ -139,9 +142,13 @@ func _ready() -> void:
 	var crashed := 0
 	var log_at := 0.0
 	var low := INF
+	var hurt := {}   # raider -> when its hull was first hit
 	while rules.clock - t0 < SECS:
 		await get_tree().physics_frame
 		var t: float = rules.clock - t0
+		if leave >= 0.0 and _leave(ids, hurt, leave, t, p):
+			get_tree().quit()
+			return
 		var alive: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
 		var gone: bool = not is_instance_valid(p) or not p.alive
 		for i in alive:
@@ -160,7 +167,7 @@ func _ready() -> void:
 			print("POST t %3.0f  post %3.0f%% shield %s hit by %s   raiders %s" % [t, 100.0 * p.health_fraction(), str(Array(p.shield_arc_hp).map(func(x): return roundi(x))), str(p.get_meta("last_harm", "-")), ", ".join(alive.map(func(i): return "%.0f%% at %.0f m" % [100.0 * arena.ships[i].health_fraction(), arena.ships[i].global_position.distance_to(place)]))])
 		var silent: bool = is_instance_valid(p) and Hulk.is_wreck(p)
 		var away: bool = not alive.is_empty() and alive.all(func(i): return arena.ships[i].global_position.distance_to(place) > 3000.0)
-		if gone or silent or away or alive.is_empty():
+		if gone or silent or away or alive.is_empty() and leave < 0.0:
 			var why := []
 			for i in ids:
 				if not i in alive and arena.ships.has(i):
@@ -172,6 +179,34 @@ func _ready() -> void:
 			return
 	print("POST RAID DONE %s: undecided after %.0f s, post %.0f%%" % ["GROUND" if ground else "SPACE", SECS, 100.0 * p.health_fraction()])
 	get_tree().quit()
+
+
+## --post-leave=SECS: every raider breaks off that long after its hull was first
+## hit, the way a person does: nose away, full thrust, boost, no emergency jump.
+## True once nobody is left inside the reach of the post's guns.
+func _leave(ids: Array, hurt: Dictionary, secs: float, t: float, p: Node) -> bool:
+	var open := false
+	for i in ids:
+		var s = rules.arena.ships.get(i)
+		var d: float = s.global_position.distance_to(p.global_position) if s != null else 0.0
+		if not hurt.has(i) and s != null and s.health_fraction() < 0.999:
+			hurt[i] = t
+		if hurt.has(i) and t - hurt[i] >= secs and s.alive and not s.has_meta("bench_left"):
+			s.set_meta("bench_left", [t, d, s.health_fraction(), s.count_alive("thruster")])
+		if s.has_meta("bench_left") and not s.has_meta("bench_done"):
+			var way: Vector3 = (s.global_position - p.global_position).normalized()
+			s.set_meta("test_helm", {"pilot": 1, "heading": way, "move": Vector3(0, 0, -1), "boost": true})
+			if Engine.get_physics_frames() % 200 == 0 and s.alive:
+				print("LV %.0f d %.0f v %.1f %.0f%% thr %d" % [t, d, s.velocity.length(), 100.0 * s.health_fraction(), s.count_alive("thruster")])
+			if d > 700.0 or not s.alive:
+				var l: Array = s.get_meta("bench_left")
+				s.set_meta("bench_done", true)
+				print("POST LEFT %s: %s, broke off at %.0f s (%.0f m, %.0f%%, %d thrusters), %.0f s later %.0f m, %.0f%%, %d thrusters" % ["%.0f s" % secs, "AWAY" if s.alive else "DEAD", l[0], l[1], 100.0 * l[2], l[3], t - l[0], d, 100.0 * s.health_fraction(), s.count_alive("thruster")])
+		elif not s.alive and not s.has_meta("bench_done"):
+			s.set_meta("bench_done", true)
+			print("POST LEFT %.0f s: DEAD before it broke off, %.0f s" % [secs, t])
+		open = open or not s.has_meta("bench_done")
+	return not open
 
 
 ## Bots leave wrecks alone: the silent post plays a living one until it has

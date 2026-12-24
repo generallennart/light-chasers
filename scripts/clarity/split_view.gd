@@ -1647,11 +1647,11 @@ func _simple_card(font: Font) -> void:
 			_label(font, hr.position + Vector2(12, 54 + 19 * ln), lt, Color.WHITE, 15)
 			ln += 1
 		_off_lines = ln
-	elif s.shield_max > 0.0 and s.shield_hp <= 1.0:
+	elif s.alive and s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	# Where its crew comes back (vision 23 Dec): a thing to aim at.
 	var sl := StationMark.line(arena, s, _knows_medbay(s))
-	station_said = sl if s.team != mine.team else ""
+	station_said = sl if s.team != mine.team or FieldPost.is_post(s) else ""
 	if station_said != "":
 		_label(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), sl, Color(1, 1, 1, 0.9), 14)
 	_ship_parts(1, s, font)

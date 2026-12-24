@@ -58,9 +58,11 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 
 ## Nearest rock or wreck with material, sticky so the bot does not dither.
 static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
+	var bot_posts := BotPosts.of(arena)   # no rock under the guns of an enemy's field post
 	var cur: int = ship.get_meta("farm_rock", -1)
 	if cur >= 0 and cur < econ.rock_info.size() and econ.rock_info[cur].amount > 0.5 and econ.asteroids.minable(cur):
-		return [arena.rocks[cur][0], arena.rocks[cur][1]]
+		if bot_posts == null or not bot_posts.covered(ship, arena.rocks[cur][0]):
+			return [arena.rocks[cur][0], arena.rocks[cur][1]]
 	# Wrecks close by, but only ones that pay at least WRECK_MIN_RATE: soak
 	# 2026-12-10, farmers hovered for 10+ min over a 4,000-value enemy wreck
 	# at the 0.35 enemy rate while 20,000 of rock sat in the system.
@@ -101,6 +103,8 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 			continue
 		if here >= 0 and int(r.get("system", here)) != here:
 			continue   # galaxy: farm the system the ship is in (no blind jumps)
+		if bot_posts and bot_posts.covered(ship, arena.rocks[k][0]):
+			continue
 		# Prefer rocks no other farmer of the team is on.
 		var taken := false
 		for id in arena.ships:
@@ -129,6 +133,9 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 
 ## Simple flight toward a point, stopping at `stop` metres.
 static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictionary:
+	var bot_posts := BotPosts.of(arena)
+	if bot_posts:
+		dest = bot_posts.way(ship, dest)
 	if arena.get("galaxy") and arena.galaxy.has_method("nav_local"):
 		var nav: Vector3 = arena.galaxy.nav_local(ship.global_position, dest, ship.system)
 		if nav != dest:
