@@ -988,8 +988,21 @@ const TUG := {
 
 const BOMBER := {
 	"name": "Bomber", "category": "Boarding", "size": "S",
-	"note": "Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, and a front shield to get there. Job: ram the target, touch it with your bow or a flank, hold K to tear a hole where you touch it. Weakness: a shot at a charge sets it off and opens its own bow, and it only flies forward: it hardly brakes or sidesteps.",
+	"note": "Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target, touch it with your bow or a flank, hold K to tear a hole where you touch it. Weakness: a shot at a charge sets it off and opens its own bow, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
+		1: [
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . lp. . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+			". . . . . ",
+		],
 		0: [
 			"! V V V ! ",
 			"# h h h # ",
