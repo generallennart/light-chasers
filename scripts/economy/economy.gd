@@ -502,6 +502,12 @@ func _step_bases(delta: float) -> void:
 		_dock_repair(s, b, delta)
 
 
+## The dock is unloading, arming or mending this ship right now (every screen
+## hears it, DockSound).
+func _dock_works(s: Node) -> void:
+	s.set_meta("dock_works", time)
+
+
 ## Base staff mend ONE medbay when a base has no working one, once the base is
 ## out of a fight (vision 2026-12-23). Nothing else repairs a base's own parts,
 ## so without this a team whose players are all dead could never wake again.
@@ -577,6 +583,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 			continue
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
+		_dock_works(s)
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -590,7 +597,10 @@ func _unload_rare(s: Node, b: Node) -> void:
 	for kind in Fabricator.RECIPES:
 		if kind in Fabricator.ASK_FIRST:
 			continue   # never used up unasked, and an unshielded base cannot hold strange matter
-		store().take(s, kind, store().put(b, kind, store().count(s, kind)))
+		var n: float = store().put(b, kind, store().count(s, kind))
+		if n > 0.0:
+			_dock_works(s)
+		store().take(s, kind, n)
 
 
 func _refine(b: Node, delta: float) -> void:
@@ -623,12 +633,14 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 	for i in s.types.size():
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
+			_dock_works(s)
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
 			continue
 		var cost := EconDefs.part_cost(s.types[i])
 		if not team_can_pay(s.team, cost):
 			return
+		_dock_works(s)
 		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
@@ -773,6 +785,7 @@ func _rearm_at_dock(s: Node) -> void:
 		while s.ammo_room(i) > 0 and team_can_pay(s.team, cost):
 			if s.load_ammo(i, 1) < 1:
 				break
+			_dock_works(s)
 			team_pay(s.team, cost)
 	BayDrones.refill(s, team_can_pay.bind(s.team), team_pay.bind(s.team))
 
@@ -831,6 +844,7 @@ func _load_hold(s: Node, delta: float) -> void:
 			if EconDefs.value_of(team_refined(s.team)) - EconDefs.value_of(cost) < EconDefs.DOCK_RESERVE or not team_can_pay(s.team, cost):
 				got[3] = 1
 				break
+			_dock_works(s)
 			if due < 1.0:
 				break
 			due -= 1.0
@@ -1213,8 +1227,14 @@ func cancel_print(index: int) -> void:
 	prints.remove_at(index)
 
 
+## What each yard is at: ship_id -> [printing (false = its material is short), prints finished].
+var yards_at := {}
+
+
 func _step_prints(delta: float) -> void:
 	var busy := {}
+	for id in yards_at:
+		yards_at[id][0] = false
 	for j in prints.duplicate():
 		if j.free:
 			j.left -= delta
@@ -1244,10 +1264,13 @@ func _step_prints(delta: float) -> void:
 				j.started = true
 				arena.log_event("print_started", {"team": j.team, "design": j.design, "value": j.value})
 		j.left = EconDefs.print_time(j.value - j.paid)
+		var at: Array = yards_at.get_or_add(yard.ship_id, [false, 0])
+		at[0] = j.short == ""
 		var done: bool = j.next >= j.order.size()
 		if done or (j.launch and j.next >= j.core):
 			j.ghosts = j.order.slice(j.next)
 			prints.erase(j)
+			at[1] += 1
 			if j.get("kit", false):
 				posts.kits[yard.ship_id] = int(posts.kits.get(yard.ship_id, 0)) + 1
 				_tell_team(j.team, "FIELD POST KIT ready at your shipyard: dock a ship with an empty storage room and load it")
@@ -1994,7 +2017,7 @@ func _snapshot() -> Dictionary:
 		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
-			s.get_meta("dock_load", []), hold_full(s)]
+			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):
@@ -2016,7 +2039,7 @@ func _snapshot() -> Dictionary:
 	var mend := {}
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
-	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
+	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "yards": yards_at.duplicate(true), "beams": beams.duplicate(), "rocks": rock_amounts(),
 		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],

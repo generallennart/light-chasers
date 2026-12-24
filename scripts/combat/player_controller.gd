@@ -794,12 +794,14 @@ func _danger_now() -> bool:
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	plates.hush = _danger_now()
+	plates.busy = _incoming != null and _incoming.text != ""
+	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands():
+		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
@@ -1696,6 +1698,7 @@ func _process(delta: float) -> void:
 		want = float(WALK_CAMS[_walk_cam].fov)
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
+	_camera.near = Clarity.NEAR_OUTSIDE if _my().get("seat", "") == "helm" else 0.05   # on foot walls come close, over a gun the hull
 	# The split view draws the world itself; the main camera then only clears.
 	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
 	_markers.visible = not _split_on() and not Clarity.map_open and _kc_at < 0.0   # no live marks over the replay
@@ -2071,12 +2074,17 @@ func _step_door_key(ship: Node, delta: float) -> void:
 		_door_key = null
 	else:
 		_door_held += delta
-		if _door_held >= Defs.LOCK_HOLD and _can_lock(ship, _door_key):
+		if _door_held >= _lock_secs(ship) and _can_lock(ship, _door_key):
 			_call("lock_door", [ship.ship_id, _door_key, not ship.door_locked(_door_key)])
 			_door_key = null
 
 
+## Not where batteries are handed out: the same key held takes one there, and a
+## moment later it bolted the door on the crew (played aboard, 24 Dec). An own
+## LOCKED door opens from anywhere.
 func _can_lock(ship: Node, k: Vector4i) -> bool:
+	if not ship.door_locked(k) and range(ship.types.size()).any(func(i): return Defs.MODULES.get(ship.types[i], {}).has("power_out") and ship.hp[i] > 0.0 and Interior.in_reach(ship, _walk_pos, i)):
+		return false
 	return ship.wreck < 0.0 and ship.team == _my().get("team", -1) and not Interior.is_hatch(k) and ship.doors.get(k, 0) != Interior.DOOR_BROKEN
 
 
@@ -2086,8 +2094,12 @@ func door_ring(ship: Node) -> Array:
 	if _pass_key != null and _pass_t > 0.0:
 		return [_pass_key, minf(1.0, _pass_t / Defs.LOCK_PASS)]
 	if _door_key != null and _door_held > DOOR_TAP and _can_lock(ship, _door_key):
-		return [_door_key, _door_held / Defs.LOCK_HOLD]
+		return [_door_key, _door_held / _lock_secs(ship)]
 	return []
+
+
+func _lock_secs(ship: Node) -> float:
+	return Defs.UNLOCK_HOLD if ship.door_locked(_door_key) else Defs.LOCK_HOLD
 
 
 ## Your own LOCKED door holds you until the host lets you through (it counts
@@ -2647,6 +2659,14 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 
 
 ## What F, G and R would act on where you stand (module index per key).
+## A scratch in a fight: R still mends it, but no row offers it while other
+## things burn (vision, 24 Dec: "REPAIR the REACTOR (99 %)").
+const TRIFLE := 0.9
+
+func trifle(ship: Node, i: int) -> bool:
+	return ship.hp[i] > ship.max_hp[i] * TRIFLE and not ship.ghost[i] and not key_down(Keybinds.key("fix")) and ShipSystems.in_fight(ship, arena)
+
+
 func _key_targets(ship: Node, target: int) -> Dictionary:
 	var out := {}
 	var me := _my()
@@ -2661,7 +2681,8 @@ func _key_targets(ship: Node, target: int) -> Dictionary:
 		if use.get("module", -1) >= 0:
 			out["use"] = use.module
 	if not fix_now.is_empty() and fix_now[0] in ["part", "charge", "array"]:
-		out["fix"] = fix_now[1]
+		if not friendly or fix_now[0] != "part" or not trifle(ship, fix_now[1]):
+			out["fix"] = fix_now[1]
 	elif not fix_now.is_empty():
 		out["fix_at"] = fix_now   # a door, a fire, a hole, a probe
 	return out
@@ -2958,7 +2979,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
-			else: lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
+			elif not friendly or not trifle(ship, target): lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	# A Crystal's closed room, from either side; and the Crystal's own key.
 	var sealed: int = RoomSeal.near(ship, _walk_pos)
@@ -3614,14 +3635,11 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 ## An antimatter warhead on its way to us: one order, by whether a shield still
 ## works. Never "fly away": nobody can (vision, 24 Dec).
 func _warhead_text(ship: Node) -> String:
-	if ship == null or not ship.alive or _fx.warhead.is_empty():
+	WarheadWarn.update(arena, ship)
+	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
-	var out := "shoot it down"
-	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(_fx.warhead[1]) >= 0
-		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
-	return "ANTIMATTER WARHEAD   %d s\n%s" % [maxi(1, ceili(_fx.warhead[0])), out]
+	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

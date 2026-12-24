@@ -187,7 +187,11 @@ func _draw() -> void:
 		var os := ShipSystems.off_secs(ship, g)
 		if os > 0:
 			offs[g] = os
-	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
+	var dead := {}   # dead in a magnetar's field, as long as the ship is in it
+	for g in guns:
+		if ShipSystems.mag_dead(ship, g):
+			dead[g] = true
+	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not dead.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
 	# The locked target beyond every gun's reach: nothing here is "ready to
 	# fire" (QA r14: "VOLLEY READY - CLICK TO FIRE" at 996 m). Distance from
 	# the one range source, reach = the longest gun that can fire.
@@ -259,7 +263,9 @@ func _draw() -> void:
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
-		if offs.has(g):
+		if dead.has(g):
+			tail = "  OFF" if dead.size() == guns.size() else "  OFF · " + MagField.CAUSE
+		elif offs.has(g):
 			tail = "  %s %d s" % [ShipSystems.off_word(ship, g), offs[g]]
 		elif hot.has(g):
 			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
@@ -298,11 +304,16 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# Its doors stand open: the click has been made, the launcher says what it waits for.
+	if ship.doors_part in guns:
+		head = Warhead.tile_word(ship, ship.doors_part).replace("  ", " ")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
+	elif can_fire.is_empty() and not dead.is_empty():
+		head = "%s OFF · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
 	elif can_fire.is_empty() and not dry.is_empty():
 		# Nothing loaded anywhere at this seat: the head says what is out and
 		# where it comes from, in the ship bar's words.

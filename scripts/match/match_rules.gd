@@ -1552,6 +1552,8 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	var st: Dictionary = _bot_state.get(s.ship_id, {"goal": "guard", "at": -99.0})
 	if clock - st.at > 2.0 or (st.goal == "fetch" and carried_core(s.ship_id) >= 0):   # got it: leave at once
 		st = _bot_decide(s)
+		if galaxy.rots(s, int(st.get("sys", galaxy.ship_system(s)))):
+			st = _bot_guard(s)
 		st.at = clock
 		_bot_state[s.ship_id] = st
 	_raid_aim(s, st)
@@ -1575,7 +1577,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	var here: int = galaxy.ship_system(s)
 	var there: int = int(st.get("sys", here))   # every goal names its system (stacked space)
 	if here != there:
-		var path: Array = galaxy.route(here, there)
+		var path: Array = galaxy.route(here, there, s)
 		if path.is_empty():
 			return
 		dest = galaxy.jump_point(here, path[0])
@@ -1769,6 +1771,12 @@ func _bot_decide(s: Node) -> Dictionary:
 		var trip := _patrol(s, home)
 		if not trip.is_empty():
 			return trip
+	return _bot_guard(s)
+
+
+func _bot_guard(s: Node) -> Dictionary:
+	var home := home_base(s.team)
+	if home:
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
 	var last := _last_hunt(s)
@@ -2034,7 +2042,7 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		if b and leg % 4 == 3 and not galaxy.is_known(s.team, galaxy.ship_system(b)):
 			continue   # nobody of the team has found that home yet
 		if b:
-			var r: Array = galaxy.route(galaxy.ship_system(home), galaxy.ship_system(b))
+			var r: Array = galaxy.route(galaxy.ship_system(home), galaxy.ship_system(b), s)
 			if not r.is_empty() and (way.is_empty() or r.size() < way.size()):
 				way = r
 				them = b
@@ -2104,9 +2112,9 @@ func _scout_dest(s: Node) -> Dictionary:
 	var best := -1
 	var best_hops := 99
 	for sy in galaxy.data.systems:
-		if galaxy.is_known(s.team, sy.id):
+		if galaxy.is_known(s.team, sy.id) or galaxy.rots(s, sy.id):
 			continue
-		var hops: int = galaxy.route(here, sy.id).size()
+		var hops: int = galaxy.route(here, sy.id, s).size()
 		if hops > 0 and hops < best_hops:
 			best_hops = hops
 			best = sy.id
@@ -2115,7 +2123,7 @@ func _scout_dest(s: Node) -> Dictionary:
 		# Watch a neutral system next to an enemy home, moving between the
 		# places other ships come to (vision: fights come from where bots go).
 		for sy in galaxy.data.systems:
-			if sy.homes.is_empty() and not galaxy.no_entry(sy.id):
+			if sy.homes.is_empty() and not galaxy.no_entry(sy.id) and not galaxy.rots(s, sy.id):
 				return {"goal": "scout", "dest": _place_in(sy.id, s.ship_id + int(clock / 90.0)), "sys": sy.id}
 		return {}
 	return {"goal": "scout", "dest": _place_in(best, s.ship_id), "sys": best}
@@ -6610,7 +6618,7 @@ func sweep_guard() -> String:
 			for n in 10:
 				var clk := 37.0 * n
 				var d := R * (0.1 + 0.08 * n)
-				var edge: float = Phenomena.JET_RADIUS + rad if t == "microquasar" else SweepWarn.PULSAR_H
+				var edge: float = Phenomena.JET_RADIUS + rad if t == "microquasar" else Phenomena.pulsar_half(d).y
 				var off := edge * lerpf(-0.9, 0.9, n / 9.0)
 				var p: Vector3
 				if t == "microquasar":
@@ -6620,10 +6628,7 @@ func sweep_guard() -> String:
 					p = Vector3(cos(n * 1.7) * d, off, sin(n * 1.7) * d)
 				var on := func(q: Vector3, c: float) -> bool:   # the rule itself
 					if t == "pulsar":
-						var a := TAU * fmod(c / Phenomena.PULSAR_PERIOD, 1.0)
-						var b := Vector2(cos(a), sin(a))
-						var fl := Vector2(q.x, q.z)
-						return absf(q.y) < 200.0 and absf(b.x * fl.y - b.y * fl.x) < 40.0 and b.dot(fl) > 0.0
+						return Phenomena.in_pulsar_beam(q, c)
 					for k in 2:
 						var jd := PhenomenaArt.jet_dir_at(sy, c, q.length() / R, k)
 						if q.dot(jd) > 0.0 and (q - jd * q.dot(jd)).length() < Phenomena.JET_RADIUS + rad:
@@ -6638,6 +6643,8 @@ func sweep_guard() -> String:
 					return "sweep warning: %s at %.0f km comes in %.1f s, warned for %s" % [t, d / 1000.0, real, h.get("eta", "never")]
 				var ahead := SweepWarn.ahead_for(edge, acc)
 				ahead_max = maxf(ahead_max, ahead)
+				if t == "pulsar" and edge > 300.0:
+					continue   # far out only a cruise gets over it in time
 				if real < ahead:
 					continue   # already closer than the warning when the test starts
 				# Reads it, turns, flies out; the beam must miss.
@@ -7241,7 +7248,7 @@ func _glare_spot() -> Dictionary:
 				for m: float in [1300.0, 300.0]:
 					var p := mid + out * (d + m)
 					free = free and BODY_WARN.whole_line(sy, p).begins_with("STAR GLARE") and p.length() > float(GalaxyGen.star_of(sy).get("heat", 0.0)) * 1.2 \
-						and not sy.features.any(func(o: Dictionary) -> bool: return o != f and o.get("pos") is Vector3 and p.distance_to(GalaxyGen.feature_pos(o, now)) < float(o.get("radius", 0.0)) + 600.0)
+						and not sy.features.any(func(o: Dictionary) -> bool: return o != f and o.get("pos") is Vector3 and (CloudShape.inside(o, p - GalaxyGen.feature_pos(o, now)) if o.has("arm") else p.distance_to(GalaxyGen.feature_pos(o, now)) < float(o.get("radius", 0.0)) + 600.0))   # a black widow's tail turns through the whole system
 				if free:
 					return {"sy": sy, "mid": mid, "out": out, "edge": mid + out * d}
 	return {}

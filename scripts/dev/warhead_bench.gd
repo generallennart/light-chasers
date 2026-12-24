@@ -23,6 +23,8 @@ func _ready() -> void:
 	for s in ships:
 		if "--warhead-duel" in OS.get_cmdline_user_args():
 			await _duel(s)
+		elif "--warhead-arrive" in OS.get_cmdline_user_args():
+			await _arrive(s)
 		elif "--warhead-flight" in OS.get_cmdline_user_args():
 			await _flights(s)
 		else:
@@ -118,17 +120,38 @@ func go(target: String, k: int, n: int) -> Dictionary:
 	return {"alive": s.alive, "rooms": float(left) / maxi(rooms, 1), "hull": s.health_fraction(), "wide": wide, "why": why, "vault": _vault(s)}
 
 
+## --warhead-arrive: from which height it comes in at the end, and whether the
+## shield takes it when the nose is turned to it in the plane.
+func _arrive(target: String) -> void:
+	await _clear()
+	var b: Node = _place(target, Vector3(0, 400, 0))
+	for i in 3:
+		await get_tree().physics_frame
+	var w: Dictionary = Defs.WEAPONS[Warhead.WEAPON]
+	for far in [160.0, 200.0, 250.0, 300.0, 450.0, 700.0]:
+		var out := []
+		for tilt in [-0.5, 0.0, 0.3, 0.5]:   # the launcher below, level, above
+			var dir := Vector3(0, tilt, -1).normalized()
+			b.velocity = -b.global_basis.z * 12.0
+			b.force_update_transform()
+			var a: Dictionary = Warhead.arrival(arena, b.global_position + dir * far, Vector3.UP * Clarity.speed(w) * float(w.launch), 0.0, b, -1, Vector3.UP)
+			out.append("none" if a.is_empty() else "%d deg above, %s, %.1f s" % [roundi(rad_to_deg(asin(a.from.y))), "shield" if a.arc >= 0 else "NO SHIELD", a.secs])
+		print("WARHEAD ARRIVE %s, fired from %d m below, level, above, high above: %s" % [target, far, out])
+
+
 func _flights(target: String) -> void:
 	for bare in [false, true]:
 		var ends := {}
 		var dead := 0
 		var secs := []
+		var hull := []
 		for k in RUNS:
 			var r: Dictionary = await fly(target, k, bare)
 			ends[r.end] = ends.get(r.end, 0) + 1
 			dead += int(r.dead)
 			secs.append(roundi(r.secs))
-		print("WARHEAD FLIGHT at %s, shields %s: %s, dead %d of %d, flown s %s" % [target, "down" if bare else "up", ends, dead, RUNS, secs])
+			hull.append(roundi(r.hull * 100.0))
+		print("WARHEAD FLIGHT at %s, shields %s: %s, dead %d of %d, flown s %s, hull left %% %s" % [target, "down" if bare else "up", ends, dead, RUNS, secs, hull])
 
 
 func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
@@ -138,7 +161,8 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 	var b: Node = _place(target, Vector3(0, 400, 0))
 	var a: Node = _spawn(0, "Vanguard", b.global_position + dir * (from + b.radius), side)
 	_occupy(a)
-	_occupy(b)
+	# Nobody aboard it: with a person there the bots leave the helm alone and no
+	# shield was ever turned.
 	for i in 3:
 		await get_tree().physics_frame
 	a.target_id = b.ship_id
@@ -146,6 +170,7 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 	Warhead.last_end = ""
 	var id: int = arena._next_proj_id
 	arena.fire(a, Warhead.WEAPON, a.global_position - dir * (a.radius + 3.0), -dir * 45.0, "gun1")
+	var verbose := "--warhead-verbose" in OS.get_cmdline_user_args()
 	var f := 0
 	while arena._projectiles.has(id) and f < 60 * 40:
 		a.online.fill(1)
@@ -166,10 +191,17 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 		f += 1
 		if "--warhead-verbose" in OS.get_cmdline_user_args() and f % 60 == 0:
 			print("WARHEAD f k%d %d s: %.0f m, ship %.0f m/s, war %.0f m/s, arcs %s, face %d, move %s boost %s" % [k, f / 60, p.pos.distance_to(b.global_position), b.velocity.length(), p.vel.length(), b.shield_arc_hp, b.shield_arc_for(p.pos), b.inputs.helm.get("move"), b.inputs.helm.get("boost", false)])
+		var says: Dictionary = Warhead.arrival(arena, p.pos, p.vel, p.age, b, int(p.get("module", -1)), p.get("bow", Vector3.UP)) if verbose and f % 15 == 0 else {}
+		if not says.is_empty() and says.secs < 4.0:
+			var side_of: Vector3 = b.global_basis.inverse() * says.from
+			print("WARHEAD s k%d %.2f s left, from %d deg round, %d up, shield %d of %s %s, turning %d deg/s, moves %.0f m/s" % [k, says.secs, roundi(rad_to_deg(atan2(side_of.x, -side_of.z))), roundi(rad_to_deg(asin(side_of.y))), says.arc,
+				range(b.shield_mods.size()).map(func(q): return "%d:%d deg" % [q, roundi(rad_to_deg(atan2(b.arc_dir(q).x, -b.arc_dir(q).z)))]), b.shield_arc_hp.map(func(v): return roundi(v)) if b.shield_arc_hp is Array else b.shield_arc_hp, roundi(rad_to_deg(b.ang_velocity.length())), b.velocity.length()])
 		await get_tree().physics_frame
+		if verbose and not arena._projectiles.has(id):
+			print("WARHEAD end k%d %s: struck %s from the middle, hull %.2f" % [k, Warhead.last_end, (b.global_basis.inverse() * (p.pos - b.global_position)).snapped(Vector3.ONE * 0.1), b.health_fraction()])
 		if not arena._projectiles.has(id) and Warhead.last_end == "":
 			Warhead.last_end = "shot down" if p.hp <= 0.0 else "never arrived"
-	return {"end": Warhead.last_end, "dead": not b.alive, "secs": f / 60.0}
+	return {"end": Warhead.last_end, "dead": not b.alive, "secs": f / 60.0, "hull": b.health_fraction() if b.alive else 0.0}
 
 
 func _duel(target: String) -> void:

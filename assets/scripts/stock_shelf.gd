@@ -4,21 +4,21 @@ extends Node3D
 ## part's squares (Storage.squares), filled piece by piece with the same things
 ## the crew carry. Shells and rockets stand there one by one, so what you count
 ## is what the ship has; goods by the armful. A tray with nothing in it is a
-## dark well with a pale rim. The big storage has a stepped rack of eight in its
-## middle, the one-cell one a tray in each of its two far corners: far, so that
-## you look into both past nobody and no wall.
+## dark well with a pale rim. The big storage has a table of eight in its middle,
+## the one-cell one a tray in each of its four corners. All stand high: whichever
+## way you look, you see into them over the near wall (QA round 51).
 ##
 ## Lives in RoomArt's squeezed room and undoes the squeeze: true metres here.
 
 const RACK := Vector2(0.325, 0.60)     # m, one of the rack's trays: 4 wide, 2 deep
-const RACK_Y := [0.40, 0.86]           # near step, far step
-const BIN := Vector2(0.52, 0.52)
-const BIN_Y := 0.50
+const RACK_Y := 0.86
+const BIN := Vector2(0.62, 0.62)
+const BIN_Y := 0.98
 const BIG := 1.45                      # a small thing may stand this much bigger than in the hands
 
 static var _baked := {}   # kind -> [mesh, AABB]
 
-const SHADE := Color(0.6, 0.6, 0.6)     # the hold's lamp hangs right over the shelves
+const SHADE := Color(0.85, 0.85, 0.85)
 
 var _trays: Array = []    # [[floor middle, size], ...]
 var _slots: Array = []    # last content: [kind, pieces] for each tray
@@ -34,7 +34,7 @@ static func rack(at: Vector3, paint: Color, glow: Color, squeeze: float) -> Stoc
 	r.frame.append(m)
 	for row in 2:
 		for k in 4:
-			r._trays.append([Vector3((k - 1.5) * RACK.x, RACK_Y[row], (0.5 - row) * (RACK.y + 0.04)), RACK - Vector2(0.03, 0.06)])
+			r._trays.append([Vector3((k - 1.5) * RACK.x, RACK_Y, (0.5 - row) * (RACK.y + 0.04)), RACK - Vector2(0.03, 0.06)])
 	return r
 
 

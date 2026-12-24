@@ -865,7 +865,7 @@ const ROOM_KIT := {
 	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "tool_wall", "drone_bay", "drone_bay", ""],
 	"drones_watch": [Color(1.0, 0.5, 0.32), "boot_rack", "drone_bay", "drone_bay", ""],
-	"drones_fight": [Color(1.0, 0.62, 0.42), "gun_barrels", "drone_bay", "drone_bay", ""],
+	"drones_fight": [Color(1.0, 0.62, 0.42), "ammo_drums", "drone_bay", "drone_bay", ""],
 	"drones_guard": [Color(0.5, 0.9, 0.85), "flak_drums", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
@@ -873,11 +873,11 @@ const ROOM_KIT := {
 	"jump": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"strange_seeder": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
-	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
-	"grinder": [Color(1.0, 0.64, 0.24), "capbank", "breech", "capbank", ""],
-	"saw": [Color(1.0, 0.64, 0.24), "capbank", "breech", "capbank", ""],
-	"cloak": [Color(0.74, 0.6, 1.0), "capbank", "veil", "veil", ""],
-	"mines": [Color(1.0, 0.64, 0.24), "breech", "rocket_rack", "rocket_rack", ""],
+	"ward": [Color(0.42, 0.95, 0.95), "capbank", "capbank", "capbank", ""],   # its ring hangs over the middle: WardRing
+	"grinder": [Color(0.86, 0.90, 0.96), "gear_wall", "gear_wall", "", ""],
+	"saw": [Color(0.86, 0.90, 0.96), "pulley_wall", "pulley_wall", "", ""],
+	"cloak": [CloakWords.INK, "mirror_wall", "veil", "veil", ""],
+	"mines": [Color(0.86, 0.90, 0.96), "blast_wall", "blast_wall", "", ""],
 	"charge": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"ram": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"booster": [Color(1.0, 0.64, 0.24), "coolant", "capbank", "capbank", ""],
@@ -891,8 +891,8 @@ const ROOM_KIT := {
 	"aperture": [Color(1.0, 0.88, 0.65), "lens_wall", "breech", "gun_laser", ""],
 	"firebomb": [Color(1.0, 0.5, 0.22), "bomb_cradle", "breech", "rocket_rack", ""],
 	"breachbomb": [Color(0.7, 0.82, 0.95), "clamp", "breech", "rocket_rack", ""],
-	"probe": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
-	"probe2": [Color(0.45, 0.95, 0.85), "probe_tube", "breech", "rocket_rack", ""],
+	"probe": [Color(0.45, 0.95, 0.85), "cabinet", "breech", "rocket_rack", ""],
+	"probe2": [Color(0.45, 0.95, 0.85), "cabinet", "breech", "rocket_rack", ""],
 	"control": [Color(0.45, 0.78, 1.0), "cabinet", "", "holo_table", ""],
 	"cargo": [Color(1.0, 0.78, 0.45), "cabinet", "crates", "crates", ""],
 	"hatch": [Color(1.0, 0.85, 0.32), "", "locker", "", ""],
@@ -1564,10 +1564,13 @@ static func wake_spot(ship: Node, part: int) -> Vector3:
 	var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
 	var plan := FloorPlan.of_part(type, size, rot, ship.facing_of[part] if part < ship.facing_of.size() else "")
 	for cl: Array in _clusters(plan):
-		if cl.size() != 2:
+		if cl.size() != (4 if mini(size.x, size.z) == 2 else 2):
 			continue
-		var wall := _bank_wall(plan, cl)
-		var at := (Vector2(cl[0]) + Vector2(cl[1])) * 0.5 - Vector2(wall) * 1.0
+		var at := Vector2.ZERO
+		if cl.size() == 4:   # the big medbay's stands free in the middle, its front to the stern
+			at = Vector2(size.x * FloorPlan.SPOTS - 1, size.z * FloorPlan.SPOTS - 1) * 0.5 + Vector2(0, RespawnBed.WAKE.z / FloorPlan.SPOT)
+		else:
+			at = (Vector2(cl[0]) + Vector2(cl[1])) * 0.5 - Vector2(_bank_wall(plan, cl)) * 1.0
 		at -= Vector2(size.x * FloorPlan.SPOTS - 1, size.z * FloorPlan.SPOTS - 1) * 0.5
 		var mid := Vector3.ZERO
 		var tiles: Array = ship.cells_of(part)
@@ -1609,6 +1612,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var hp: Vector3 = at.call(corner)
 			b["hero_pos"] = hp
 			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
+		_key_light(b, f, w, h)
+		return b
+	if f == "pod":   # the pod and its battery post: PodStand, set in by the interior
+		b["models"] = []
+		for c in [Vector2i(0, 0), Vector2i(w - 1, h - 1)]:
+			_wall_unit(b, at.call(c), Vector2i(0, -1 if c.y == 0 else 1) if h > w else Vector2i(-1 if c.x == 0 else 1, 0))
+		b["hero_pos"] = Vector3.ZERO
 		_key_light(b, f, w, h)
 		return b
 	if f == Fabricator.PART:
@@ -1656,10 +1666,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		else:
 			bare = true
 	# Hero machine on the biggest cluster (3+ spots), small units elsewhere.
+	var works: bool = type in ["grinder", "saw", "mines"]   # its machine is a RoomWorks, set in by the interior
+	if works:
+		b["hero_pos"] = Vector3.ZERO
 	var hero := -1
 	for k in clusters.size():
 		var cl2: Array = clusters[k]
-		if cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
+		if not works and cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
 			hero = k
 	if f == "rocket" and hero >= 0:
 		# Several as big: the one nearest the middle, where the rounds are lifted.
@@ -1684,6 +1697,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			k0 = mini(k0, c.y)
 			i1 = maxi(i1, c.x)
 			k1 = maxi(k1, c.y)
+		if f == "medbay" and cl3.size() == 4:
+			var rb := RespawnBed.make(b.team)
+			rb.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
+			rb.set_meta("solid", true)
+			b.root.add_child(rb)
+			b["respawn_bed"] = rb
+			b["hero_pos"] = rb.position
+			continue
 		if f == "medbay" and cl3.size() == 2 and RoomModels.has("medbed"):
 			# Medbay hero (rooms-allin): a bed with a scanner arch on each
 			# two-spot bank, along the wall, crew side to the room.
@@ -1697,7 +1718,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				out = Vector3(along.z, 0, -along.x)
 			# Model: length on x, crew side +z -> +z points away from the wall.
 			var yaw := atan2(-out.x, -out.z)
-			if not b.has("respawn_bed") and RoomModels.has("respawn_bed"):
+			if mini(w, h) == 3 and not b.has("respawn_bed"):
 				# The first bed is the respawn bed (respawn stations).
 				var rb := RespawnBed.make(b.team)
 				rb.position = mid + out * 0.08
@@ -1705,11 +1726,10 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				rb.set_meta("solid", true)
 				b.root.add_child(rb)
 				b["respawn_bed"] = rb
-				if mini(w, h) == 3:
-					# 1x2 room: the symbol fills the middle, the line lies in
-					# the clear floor past it, on the side away from the station.
-					var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
-					rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
+				# 1x2 room: the symbol fills the middle, the line lies in
+				# the clear floor past it, on the side away from the station.
+				var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
+				rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
 				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue
@@ -1718,12 +1738,12 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
 			_stock(b, StockShelf.rack(b.hero_pos, b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
 			continue
-		if type == "cargo" and k0 == 0:
+		if type == "cargo":
 			if b.has("stock"):
-				continue   # both far corners are on it already
-			var far: Array = plan.keys().filter(func(c): return c.y == 0 and plan[c] == "x")
-			far.sort()
-			_stock(b, StockShelf.bins(far.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
+				continue   # all its corners are on it already
+			var corners: Array = plan.keys().filter(is_x)
+			corners.sort()
+			_stock(b, StockShelf.bins(corners.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
 			continue
 		if k == hero and f == "rocket":
 			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5   # its rounds: RoundRack, set in by the interior
@@ -1764,7 +1784,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			# machine spots are low kerbs with a grate, so the painted room
 			# symbol shows and the room reads as symbol + one silhouette +
 			# console. A room with no hero keeps one unit as its machine.
-			if ONE_HERO and (hero >= 0 or c != cl3[0] or k != _largest(clusters)):
+			if ONE_HERO and (works or hero >= 0 or c != cl3[0] or k != _largest(clusters)):
 				var wall := Vector2i.ZERO
 				for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
 					if not plan.has(c + d):
@@ -1927,6 +1947,8 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		var yaw := 0.0 if b.kit[3] == "drone_bay" else float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
 		hm.set_meta("solid", true)
+		if b.kit[3] == "drone_bay":
+			hm.scale.y = 1.0   # the room is squeezed on the floor only
 		if b.kit[3] == "engine_block":
 			# The engine fills its nozzle cluster (stretched, not scaled).
 			var across := span.x if absf(sin(yaw)) < 0.5 else span.y

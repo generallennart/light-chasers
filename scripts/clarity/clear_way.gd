@@ -28,10 +28,10 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
 	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt",
-	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring"}
+	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
 const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
-	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring"}
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
@@ -107,6 +107,8 @@ static func why(g, ship: Node) -> Array:
 		k = "soot"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
+	elif MagField.at(sy, local):
+		k = "field"
 	if k == "":
 		_crawl_t = -1.0
 		return ["", false]
@@ -276,6 +278,8 @@ static func kinds_in(sy: Dictionary) -> Array:
 			k = "dust"
 		elif f.kind == "soot":
 			k = "soot"
+		elif f.kind == "mag_field":
+			k = "field"
 		elif f.has("arm"):
 			k = WindArm.word(sy)
 		elif f.get("burn", false):
@@ -462,7 +466,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "disc", "wind", "arm"]:
+			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "disc", "wind", "arm", "field", "tail"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

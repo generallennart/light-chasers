@@ -215,7 +215,7 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
 	"drones": "Puts out fires, then closes holes, then mends parts, half as fast as a person.",
-	"drones_watch": "Walks to boarders and shoots them. Nobody can take your ship while it stands.",
+	"drones_watch": "Walks to boarders and shoots them. Guards your ship while it stands.",
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
@@ -7290,6 +7290,15 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	put.call("mines", Vector3i(0, 0, 3))
 	if tags.call("no_way_out").is_empty() or not "mine" in tags.call("no_way_out")[0].text:
 		fails.append("hidden wave: a boxed-in mine rack: %s" % [tags.call("no_way_out").map(func(it): return it.text)])
+	# A pod leaves through the roof, else the floor, else an outer long wall.
+	hull.call()
+	put.call("pod", Vector3i(0, 0, 3))
+	for y in [1, -1]:
+		if not tags.call("pod_shut").is_empty():
+			fails.append("pod room: boxed in with %s free" % ("roof and floor" if y == 1 else "the floor"))
+		put.call("hull", Vector3i(0, y, 3))
+	if tags.call("pod_shut").is_empty():
+		fails.append("pod room: hull above, below and all round, and no word of it")
 	# The two ships that carry them stay without a fault of these.
 	for n in ["Minelayer", "Sawfish"]:
 		_apply_design(DesignLib.get_design(n))
@@ -7315,7 +7324,7 @@ func _selftest_hidden_wave(fails: Array) -> void:
 			fails.append("hidden wave: the card of %s takes %d lines" % [_pname(t), _tool_card.get_line_count()])
 	# What a player reads names no part that is still kept back.
 	for t in BEST_FOR:
-		if DesignLib.is_later(t):
+		if not Defs.MODULES.has(t) or DesignLib.is_later(t):
 			continue
 		_card_say(t)
 		var said: String = (_tool_card.get_parsed_text() + " " + BEST_FOR[t]).to_lower()

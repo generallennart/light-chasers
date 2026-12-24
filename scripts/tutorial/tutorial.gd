@@ -281,7 +281,7 @@ const COURSES := [
 			"cards": [
 				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far: a raised shield stops it." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
 				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour.", "saw"],
-				["SAW ON YOU", "Boost away from the arm. When it is ahead of you, that is {S} and {cruise}.", "onyou"],
+				["SAW ON YOU", "Boost away from the arm. When it is ahead of you, that is {S} and {cruise}. You lose the part the blade is in and the one behind it.", "onyou"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
@@ -307,7 +307,7 @@ const COURSES := [
 				["THE BAY", "Holds %d drones on racks, one works at a time. A destroyed one stays gone; a dock fills the racks again." % BayDrones.BODIES, "bay"],
 				["START IT", "Carry a battery to the bay and hold {use} for %d s. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
 				["MENDING DRONE", "Puts out fires, then closes holes, then mends parts, half as fast as a person.", "mend"],
-				["WATCH DRONE", "Walks to boarders and shoots them. Nobody can take your ship while it stands.", "watch"],
+				["WATCH DRONE", "Walks to boarders and shoots them. Guards your ship while it stands.", "watch"],
 				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
 				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
 			]}},
@@ -818,6 +818,9 @@ func _autoplay() -> void:
 			await get_tree().create_timer(DONE_PAUSE + 0.3).timeout
 		else:
 			print("[tutorial] ok %s %s (%.1f s after solve)" % [acts[a].id, st.get("id", "?"), t])
+		# Guard: no cargo ship may cross a lesson (one rammed the SAW learner).
+		if not free_play and arena.ships.values().any(func(x): return x.team == Haulers.TRADER_TEAM and str(x.design.get("name", "")) == Haulers.DESIGN):
+			fails.append("%s/%s a cargo ship flies in the lesson" % [acts[a].id, st.get("id", "?")])
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_free_play")
 	# Vision (QA r15): a drill hands the ship back with every fire out.
