@@ -566,7 +566,7 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
 		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
-		controller._incoming_rect]), size_)   # INCOMING may stand on two lines (QA r30)
+		controller._incoming_rect] + Clarity.card_windows), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
@@ -605,6 +605,7 @@ var _breath := {}
 var _burns := false       # your room is on fire, and fire hurts you
 var air_drawn := []   # guard: [words, act, rect, health shown] of the plate last frame, [] = none
 
+const SHOOTS := " SHOOTS YOU"
 const DYING := 0.25   # of your health: no more fixing, out (vision, 23 Dec)
 
 func _health() -> float:
@@ -617,6 +618,11 @@ func dying_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
 
 
+## The plate says that a boarder shoots at you.
+func shot_now() -> bool:
+	return visible and not air_drawn.is_empty() and str(air_drawn[0]).ends_with(SHOOTS)
+
+
 ## On foot: is a fire or a hole near enough for the repair key?
 func _in_reach(kind: String) -> bool:
 	return Hazards.at_hand(controller.arena.ships.get(controller.my().get("walk", 0)), controller._walk_pos).get("kind", "") == kind \
@@ -625,7 +631,17 @@ func _in_reach(kind: String) -> bool:
 
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
-	if _breath.is_empty() or Clarity.dialog_open():
+	if Clarity.dialog_open():
+		return
+	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
+	var shot: Dictionary = arena.under_fire()
+	var home = arena.ships.get(int(controller.my().get("ship" if seated else "walk", 0)))
+	if not shot.is_empty() and shot.id != 0 and home != null and Hulk.ours(home, int(controller.my().get("team", -1))):
+		var foe := "ENEMY BOT" if shot.bot else "BOARDER"
+		var up := [Keybinds.fmt("{man}").to_upper(), "stand up and shoot back"] if seated else ["CLICK", "shoot back"]
+		air_drawn = [foe + SHOOTS, up, _big_plate(vs, foe + SHOOTS, _big_top(), up, _health() if seated else -1.0), _health() if seated else -1.0]
+		return
+	if _breath.is_empty():
 		return
 	var words := ""
 	var act := []
