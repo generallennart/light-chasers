@@ -11,6 +11,7 @@ const FOES := [["Ranger", Vector3(-60, 20, -330)], ["Bomber", Vector3(190, -30, 
 
 signal done
 var _over := false
+var _apart := 0
 var _heard: Array = []
 var bad: Array = []      # what the guard found, each once
 var _said := {}
@@ -55,8 +56,17 @@ func _look() -> void:   # after the drawing: every plate is this frame's
 	if not over.is_empty() and _over:
 		_fail(over[0])
 	_over = not over.is_empty()
-	if not ctl.plates.now.is_empty() and ctl.plates.now.text.contains("CLOAKED") and ctl._danger_now():
-		_fail("the CLOAKED line stands over a danger plate")
+	if ctl.plates.now.get("rank", -1) == TopPlates.NEWS and ctl._danger_now():
+		_fail("news stands over a danger plate")
+	if not ctl.plates.aside.is_empty() and (not ctl.answer_rect.has_area() or ctl.answer_rect.position.y < 420.0):
+		_fail("an answer to a key has no place at the key row: %s" % ctl.answer_rect)
+	# One boarder, one room: the plate and the ship bar's chip.
+	var told: String = ctl._plate_room()
+	for e: Dictionary in ctl.ship_bar._crew:
+		if e.foe and told != "" and e.where != told:
+			_apart += 1
+			if _apart > 20:
+				_fail("the plate says %s, the chip %s" % [told, e.where])
 	if ctl.plates.now.get("rank", 0) > TopPlates.LOSS and ctl.plates.waiting.any(func(e): return e.rank == TopPlates.BOARD and ctl._plate_t - e.t0 > 2.5):
 		_fail("boarders wait behind '%s'" % ctl.plates.now.text)
 
@@ -88,13 +98,19 @@ func _ready() -> void:
 	await get_tree().create_timer(2.0).timeout
 	s.target_id = foes[0]
 	arena.controller._lock_on = true
-	for k in 23:
+	# Beside the pilot: the bridge's own floor, not the room next to it.
+	var bridge: Vector3i = Interior.seat_tile(s, "helm")
+	for t: Vector3i in Interior.tiles(s):
+		if t != bridge and Interior.tiles(s)[t][0] == Interior.tiles(s)[bridge][0] and Interior.walkable(s, t):
+			bridge = t
+			break
+	for k in 26:
 		if k == 4:
 			Net.players[9001] = "Mara"
 			arena.crew[9001] = {"team": s.team, "ship": s.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 			Net.players[9100] = "Raider"
 			arena.crew[9100] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP * 0.7, "dead": 0.0, "carry": 0, "item": {}}
-			arena.avatar_pos[9100] = [s.ship_id, Interior.tile_center(Interior.nearest_walkable(s, Interior.seat_tile(s, "helm") + Vector3i(1, 0, 2))), 0.0]
+			arena.avatar_pos[9100] = [s.ship_id, Interior.tile_center(bridge), 0.0]
 			arena._warn_team(s.team, "BOARDERS IN THE BRIDGE", "")   # as Arena says it when a pod lands
 			for i in s.types.size():
 				if Defs.family(s.types[i]) == "medbay":
@@ -108,19 +124,24 @@ func _ready() -> void:
 			var gun := Interior.nearest_walkable(s, Interior.seat_tile(s, "gun1"))
 			arena.avatar_pos[9100] = [s.ship_id, Interior.tile_center(gun), 0.0]
 		if k == 16:
-			# They take the ship: the small plate has STANDS, the notices wait.
+			# They take the ship, beside you: the small plate has STANDS, the notices wait.
 			arena.crew[9100]["capture"] = {"ship": s.ship_id, "need": Defs.CAPTURE_HOLD}
 		if k == 18:
 			arena.crew[9100].erase("capture")
 			var warn: Control = arena.controller._body_warn
 			warn._scan = 60.0   # keeps this one: too near a star, as _pick says it
 			warn._w = {"kind": "STAR", "name": "Kera", "line": "corona", "d": 212.0, "secs": 5.0, "level": 2, "pos": Vector3.ZERO, "deadly": true, "land": false}
-			arena.controller._show_notice("Ranger is CLOAKED: nothing to lock on to")   # waits its turn
+			arena.controller._show_notice("Sensor globe: turns with your heading")   # a key's answer: at once, at the key row
 		if k == 20:
-			arena.crew.erase(9100)   # the boarder is dead, the star far: now it comes
+			arena.crew.erase(9100)   # the boarder is dead, the star far
 			arena.avatar_pos.erase(9100)
 			arena.controller._body_warn._scan = 0.0
+		if k == 23:
+			# Your own room burns and you are nearly dead: the way out has NOW.
+			s.fires = {Interior.seat_tile(s, "helm"): 0.8}
+			arena.crew[1].hp = Defs.CREW_HP * 0.2
 		if k == 14:
+			arena.avatar_pos[9100] = [s.ship_id, Interior.tile_center(bridge), 0.0]
 			arena._warn_team(s.team, "BOARDERS IN THE BRIDGE", "")
 		await get_tree().create_timer(0.8).timeout
 		var note: String = arena.controller.notice_now()

@@ -491,7 +491,7 @@ func _collect() -> void:
 		else:
 			var local = controller._walk_pos if p == me_id else (arena.avatar_pos[p][1] if arena.avatar_pos.has(p) else null)
 			if local != null:
-				e.where = Interior.alarm_room(s, Interior.tile_of(local)) if foe else Interior.room_here(s, local)   # as the alarm says it
+				e.where = Interior.room_here(s, local)
 				e.tile = Interior.tile_of(local)
 			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
 			if p == me_id and controller.has_method("my_job"):
@@ -508,13 +508,13 @@ func _collect() -> void:
 		if foe:
 			# An enemy at a glance, never plain BOT: that is your own free crew (vision).
 			e.name = "BOARDER" if not robot else "ENEMY BOT"
-			# That one is aboard you always know; where, only if somebody sees
-			# them (PeopleSeen, vision 23 Dec).
+			# That one is aboard and in which room you always know (vision, 24 Dec);
+			# the very spot and the job only if somebody sees them (PeopleSeen).
 			if PeopleSeen.level(arena, s, int(me.get("team", -1)), p) == PeopleSeen.NOT:
-				e.where = ""
 				e.tile = null
 				e.job = ""
 				e.kind = ""
+			e.where = controller.boarder_room(s, p)   # the same as the alarm at the top
 		_crew.append(e)
 	# Who went out from here (vision, 23 Dec): still your crew, with their air.
 	if not foreign:
@@ -2153,7 +2153,7 @@ func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	if e.foe and e.tile == null:
-		return [["Somewhere aboard, nobody sees them now", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot them or lock the doors", BAD.lightened(0.3)]]
+		return [["In the %s, but nobody sees them" % where if e.where != "" else "Somewhere aboard", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot them or lock the doors", BAD.lightened(0.3)]]
 	var dk := _deck_word(e.tile)
 	if e.get("dead", false):
 		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])

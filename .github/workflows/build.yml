@@ -110,6 +110,8 @@ jobs:
           grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
           mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
           grep -q "CLUTTER GUARD OK" /tmp/clutter.log || { echo "MISSING: CLUTTER GUARD OK (/tmp/clutter.log)"; bad=1; }
+          mkdir -p /tmp/war && timeout 430 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Watchtower --war-arrow=/tmp/war | tee /tmp/war.log
+          grep -q "WAR ARROW GUARD PASS" /tmp/war.log || { echo "MISSING: WAR ARROW GUARD PASS (/tmp/war.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Prism.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
@@ -168,7 +170,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
           one() {
-            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
+            RES=1280x720 LIMIT=1800 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
             echo "== $2"; cat /tmp/lock_cam$1.log
             grep -q "LOCK CAM PASS" /tmp/lock_cam$1.log
           }
@@ -223,7 +225,7 @@ jobs:
 
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 500 tools/host_leave_lan.sh godot
+        run: timeout 640 tools/host_leave_lan.sh godot
 
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

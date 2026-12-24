@@ -1130,6 +1130,11 @@ func _draw_notices() -> void:
 		_notice_rects = []
 		Clarity.side_notices = []
 		return
+	if Clarity.fight_now:
+		# In a fight one plate stands at the top, by rank: these go there.
+		for n in _notices:
+			econ().arena.controller._show_notice(str(n[0]))
+		_notices = []
 	# They queue at the top, under your own plate and the big notice, never in
 	# the middle of the view, where you steer (vision 24 Dec).
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
