@@ -379,6 +379,14 @@ static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
 	return disc_radius(float(st.heat), disc_seed(s), s.type, orbit)
 
 
+## A small hole in a system with gas or dust: see black_hole.gdshader, tight.
+static func lens_among_gas(n: Node) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m := (mi as MeshInstance3D).material_override as ShaderMaterial
+		if m and m.shader == BLACK_HOLE:
+			m.set_shader_parameter("tight", 1.0)
+
+
 static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false, type := "", max_r := 0.0) -> Node3D:
 	var n := Node3D.new()
 	n.name = "BlackHole"
@@ -1254,6 +1262,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	# march per cloud through its bounding sphere, all lobes tested inside
 	# the shader (vision r3: cost).
 	var r: float = maxf(float(f.radius), 1.0)
+	var size := r * 1.03   # the sphere it is drawn in; the billows lie in it where the game counts them
 	var form := float(absi(CloudShape._seed(f)) % 4)
 	var lcs := PackedVector3Array()
 	var ixs := PackedVector3Array()
@@ -1262,10 +1271,10 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	var lws := PackedFloat32Array()
 	for l in lobes.slice(0, 12):
 		var inv: Basis = l.inv
-		lcs.append((l.c as Vector3) / r)
-		ixs.append(inv.x * r)
-		iys.append(inv.y * r)
-		izs.append(inv.z * r)
+		lcs.append((l.c as Vector3) / size)
+		ixs.append(inv.x * size)
+		iys.append(inv.y * size)
+		izs.append(inv.z * size)
 		lws.append(1.0 if l.wisp else 0.0)
 	while lcs.size() < 12:
 		lcs.append(Vector3.ZERO)
@@ -1297,13 +1306,18 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("steps", Quality.cloud_steps())
 	m.set_shader_parameter("max_steps", Quality.cloud_max_steps())
 	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
+	if opts.get("lean", false):   # its lumps fill the view: on Low they are drawn more simply (every billow, though: each is outline)
+		var lean := func():
+			m.set_shader_parameter("lean", int(Quality.low()))
+		lean.call()
+		mi.set_meta("grade", lean)
 	m.set_shader_parameter("lc", lcs)
 	m.set_shader_parameter("ix", ixs)
 	m.set_shader_parameter("iy", iys)
 	m.set_shader_parameter("iz", izs)
 	m.set_shader_parameter("lw", lws)
 	mi.material_override = m
-	mi.scale = Vector3.ONE * r * 1.03
+	mi.scale = Vector3.ONE * size
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group("cloud_volumes")
 	# Main view only: target cards and other small views skip the march (cost).
@@ -1369,7 +1383,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"boson_cloud":
 			# A lump of the boson star's field: hardly matter at all, a pale green
 			# shimmer with nothing sharp in it.
-			var bc := cloud(f, Color(0.42, 0.78, 0.66), 0.2, {"seed": seed, "noise_scale": 2.2, "speed": 0.02, "lit": 0.3, "flicker": 0.15})
+			var bc := cloud(f, Color(0.42, 0.78, 0.66), 0.2, {"seed": seed, "noise_scale": 2.2, "speed": 0.02, "lit": 0.3, "flicker": 0.15, "lean": true})
 			n.add_child(bc)
 			_inside_look(bc, 0.25, 0.45)
 			n.add_child(label(BOSON_CLOUD_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.98, 0.88)))

@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_outpost, _store, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -307,6 +307,79 @@ func _foe(design: String, at: Vector3) -> Node:
 	arena.crew[900 + id] = {"team": 1 - int(_me.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	await _wait(0.5)
 	return arena.ships.get(id)
+
+
+## A fight at your own base, and with Tab anywhere: what stands at the top never
+## lies under the team store's plate (24 Dec: BOARDERS IN THE ... was half hidden).
+func _store() -> String:
+	var base: Node = arena.economy.team_bases(int(_me.team))[0]
+	var at: Vector3 = base.global_position - Vector3(0, 0, base.radius + _me.radius + 20.0)   # docked, nose away from it
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -420))
+	foe.set_meta("tutorial_safe", true)
+	_me.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		_me.target_id = foe.ship_id
+		_me.last_hit = Defs.game_time()
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = at + Vector3(0, 0, -420)
+	await _wait(2.0)
+	for tab: bool in [false, true]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_TAB
+		e.physical_keycode = KEY_TAB
+		e.pressed = tab
+		Input.parse_input_event(e)
+		await _wait(0.6)
+		for text: String in ["BOARDERS IN THE CHEAP CANNON", "JUMP DRIVE BROKEN: you cannot jump, go there and hold R"]:
+			_ctl.plates.now = {}
+			_ctl._show_notice(text)
+			_ctl._shot_incoming = true
+			await _wait(0.5)
+			await _snap("store_%s%s" % ["tab_" if tab else "", text.get_slice(" ", 0).to_lower()])
+			var where := "at the base%s" % (", with Tab" if tab else "")
+			if Engine.get_process_frames() - Clarity.store_frame > 6 or not Clarity.fight_now:
+				return "%s: no fight or no store plate, nothing tested" % where
+			var n := Clarity.notice_now()
+			if not n.has_area():
+				return "%s '%s' does not stand" % [where, text]
+			for r: Rect2 in [Clarity.store_plate, Clarity.incoming_now, Clarity.tab_info_rect if tab else Rect2(), Clarity.core_line_rect if tab else Rect2()] + Clarity.card_windows:
+				if r.intersects(n):
+					return "%s '%s' %s lies on %s" % [where, text, n, r]
+			if Clarity.incoming_now.intersects(Clarity.store_plate):
+				return "%s INCOMING %s lies on the store %s" % [where, Clarity.incoming_now, Clarity.store_plate]
+			_ctl.plates.now = {}
+			await _wait(0.2)
+	var up := InputEventKey.new()
+	up.keycode = KEY_TAB
+	up.physical_keycode = KEY_TAB
+	Input.parse_input_event(up)
+	_ctl._shot_incoming = false
+	# "Y or Esc closes": Esc shuts the panel and opens no menu over it.
+	var eh: Control = arena.economy.view.hud
+	var menu: Node = arena.get_children().filter(func(c): return c is GameMenu).front()
+	for panel: Control in [eh._yard, eh._panel]:
+		panel.visible = true
+		await _wait(0.2)
+		for down: bool in [true, false]:
+			var esc := InputEventKey.new()
+			esc.keycode = KEY_ESCAPE
+			esc.physical_keycode = KEY_ESCAPE
+			esc.pressed = down
+			Input.parse_input_event(esc)
+		await _wait(0.3)
+		if panel.visible or menu.is_open():
+			return "Esc at an open panel: panel open %s, menu open %s" % [panel.visible, menu.is_open()]
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.global_position += Vector3(0, 0, -20000)
+	await _wait(4.5)
+	return ""
 
 
 ## The answer hangs on the last target alone, never on where the nose points.

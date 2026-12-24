@@ -1072,7 +1072,7 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 ## Where a base can stand on a world (LandingSites): an arrow down onto level
 ## ground, on every map from the start, like the worlds themselves.
 func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
-	for si in sys.get("sites", []):
+	for si in LandingSites.all(sys):
 		var p: Vector2 = to_map.call(si.pos)
 		LandingSites.draw_sign(self, p)
 		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
@@ -2252,6 +2252,7 @@ func show_end() -> void:
 	add_child(over)
 	over.add_child(shade)
 	_end = PanelContainer.new()
+	_end.add_to_group("mouse_page")
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Solid: the flight HUD goes on behind it and showed through the numbers.
 	var sb := StyleBoxFlat.new()

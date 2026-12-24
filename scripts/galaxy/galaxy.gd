@@ -690,6 +690,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		elif "jets" in SystemTypes.T[s.type].effects:
 			for k in 2:
 				_sweep_label(root, s, SweepWarn.JET_LINE, k, Color(1.0, 0.72, 0.5))
+	if s.has("rock_site"):
+		if DisplayServer.get_name() != "headless":
+			var lamps := GiantAsteroid.site_marks(int(s.rock_site.giant))
+			root.add_child(lamps)
+			lamps.transform = GiantAsteroid.at(GiantAsteroid.of(s))
+		_name_site(root, s.rock_site, GiantAsteroid.of(s).pos, GiantAsteroid.ROUND)
 	# Worlds: real surfaces (art), the gameplay kind picks the look.
 	for p in s.planets:
 		var to_star: Vector3 = -(p[0] as Vector3).normalized() if (p[0] as Vector3).length() > 1.0 else Vector3.UP
@@ -756,6 +762,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			rl.set_meta("ring_f", f)
 			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
+		if f.kind in ["wandering_bh", "primordial_bh"] and s.features.any(func(q): return q.has("arm") or PhenomenaArt.REGION_NAME.has(str(q.kind))):
+			PhenomenaArt.lens_among_gas(fnode)
 		if str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
 			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
 			# its own name on label, plate and map.
@@ -3658,9 +3666,13 @@ func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
 	var marks := PostGround.site_marks(r, LandingSites.WIDE)
 	root.add_child(marks)
 	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)
-	# Its name in the world, with the map's sign on the spot (vision, 24 Dec).
+	_name_site(root, si, si.pos - si.up * r, r)
+
+
+## Its name in the world, with the map's sign on the spot (vision, 24 Dec).
+func _name_site(root: Node3D, si: Dictionary, middle: Vector3, r: float) -> void:
 	var l := PhenomenaArt.label(LandingSites.WORD, si.pos, LandingSites.COL)
-	l.set_meta("site", [si.pos, si.pos - si.up * r, r])
+	l.set_meta("site", [si.pos, middle, r])
 	root.add_child(l)
 
 

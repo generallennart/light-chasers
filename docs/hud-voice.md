@@ -473,3 +473,12 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - A boarder's chip is filled like a row on fire: it carries the alarm once the plate has gone.
 - SHIP CARGO, one box a storage room (a room holds one kind and is taken whole by it): the good's sign, how much, a bar for how full; a free room is a thin empty box. In words beside it: `1 room free`, `3 rooms free`, and in amber `no room free`.
 - The same find told twice: `FOUND in Vasni: a cache of drifting goods. Fly there and have a look  (2 of them)`.
+
+## Builder, what a change does (vision, 24 Dec)
+- Bar `Guns`: `51 damage/s, on shields 39`, small under it `reach 560 to 640 m, one load lasts 30 to 48 s, plus bombs`. Damage a second of plain guns only; what has no number is named after `plus` (GunSum, the one source, also of the `(25/s)` on a gun's own card). A ship with only such parts: `none with a number`.
+- The card at the mouse, before the click, only what moves: `CLICK: swap Laser S for Rapid laser, both sides` / `Guns 51 → 65 damage/s, on shields 39 → 46` / `Shortest reach 560 → 480 m, first gun empty after 30 → 24 s`. Other parts: `Turn 33 → 32 deg/s, hull 9,840 → 11,160 HP, speed 6 → 11 m/s`, losses first. Never "better" or "worse", no green or red: the player judges a trade.
+- After the click a white tick on each bar shows where it stood before.
+- The list `Open a ship` shows the ship you point at: drawing, class and crew, value, speed, guns, then job and weakness as the shipyard tells them. `Point at a ship to read about it.`
+- With a part in hand that has a rule about its place (thrusters, boosters, saw, grinder, drone bays that send drones out, mine rack, pod bay), thin pale outlines show where it fits and works, the twelve nearest to the mouse, gone while you point at a good place. None on this deck: `No good place for Thruster on this deck, but on deck +1 (E).` None at all: `No deck has a good place for Saw arm: make room first.`
+- A part in front of one of your guns, before the click: `CLICK: place Hull (corridor), LINE BLOCKED after`, `A gun behind it would shoot into it.`
+- Build School points at one place at a time: while it says `REACTOR HERE`, the suggested places of the checks stay in the list only. The door lesson outlines the one door, `RIGHT-CLICK`, no other wall is lit, and the status line reads `DOORS: right-click the outlined door to take it out.`
