@@ -156,6 +156,19 @@ func active() -> bool:
 	return index >= 0 and index < steps.size()
 
 
+## True while the step points at a place on the grid.
+func points() -> bool:
+	return active() and steps[index].has("cells")
+
+
+## The one door this step is about, null when it is about none.
+func one_door():
+	if not active() or not steps[index].has("door") or not b.door_mode:
+		return null
+	var k: Vector4i = steps[index].door.call()
+	return k if b.doors.has(k) else null
+
+
 func _go(i: int) -> void:
 	index = i
 	_flash = 0.0
@@ -263,12 +276,15 @@ func draw_grid(ed: Control) -> void:
 	if not active() or _flash > 0.0:
 		return
 	var st: Dictionary = steps[index]
-	if not st.has("cells"):
+	var at_door = one_door()
+	if not st.has("cells") and at_door == null:
 		return
 	var font := ThemeDB.fallback_font
 	var pulse := 0.5 + 0.5 * sin(_t * 6.0)
 	var box := Rect2()
-	for q: Vector3i in st.cells.call():
+	if at_door != null:
+		box = b._door_lit_rect(at_door).grow(b._ed_cs * 0.18)
+	for q: Vector3i in (st.cells.call() if st.has("cells") else []):
 		if q.y != b.layer:
 			continue
 		var r: Rect2 = b._cell_rect(q)
@@ -359,9 +375,10 @@ func _steps() -> Array:
 			"check": func(): return _has("hatch")},
 		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
 			"ui": func(): return b._door_box if not b.door_mode else null,
+			"door": func(): return Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1)), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("no_door") >= 0},
 		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
-			"ui": func(): return b._checks,
+			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
 			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
 		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead.",
 			"ui": func(): return _part_button("laser_lite"),
@@ -372,10 +389,10 @@ func _steps() -> Array:
 			"ui": func(): return b._deck_up_btn,
 			"check": func(): return b.layer == 1},
 		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
-			"ui": func(): return _part_button("laser") if b.tool != "laser" else b._seat_buttons.get("gun1"),
+			"ui": func(): return _part_button("laser") if b.tool != "laser" else (b._seat_buttons.get("gun1") if b.seat != "gun1" else null),
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
 			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
-		{"text": "A [b]triangle[/b] mark is advice: the ship works, but could be better. Hover the mark on the grid, or click it in the list, to read it. Marks warn, they never stop you.",
+		{"text": "A [b]triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at a mark on the ship to read it. Tips never stop you.",
 			"ui": func(): return b._checks,
 			"enter": func(): b._set_layer(0),
 			"check": func(): return _hovered_advice()},
