@@ -43,8 +43,12 @@ var _edge_who := ""
 ## Playing against staying home: --soak-people=4 lets only that many ships per
 ## team fly, like four people would; --soak-stay=2 keeps two of them at home in
 ## team --soak-stay-team=0 (home_market.gd pays them). The rest stand parked.
+## --soak-miners: the empty mining ships fly too, as until v0.19.
+## --soak-lone=Gleaner: one person per team in that mining ship, nobody buys anything:
+## how soon has a lone player earned a second ship?
 var _people := 0
 var _stay := 0
+var _lone := ""
 var _stay_team := 0
 var _next_crew := 0.0
 var _posts := 0
@@ -95,6 +99,9 @@ func _ready() -> void:
 			_far = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-people="):
 			_people = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-lone="):
+			_lone = a.get_slice("=", 1)
+			_people = 1
 		elif a.begins_with("--soak-stay="):
 			_stay = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-stay-team="):
@@ -107,6 +114,8 @@ func _ready() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
+	if _lone != "":
+		econ.team_bots_on = false
 	print("[soak] started, limit %d min" % int(limit_min))
 
 
@@ -190,6 +199,8 @@ func _seat_people() -> void:
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				if _lone != "" and s.design.get("name", "") != _lone:
+					continue
 				(farm if FarmBot.wants(s, econ) else war).append([EconDefs.design_value(s.design), id])
 		farm.sort()
 		war.sort()
@@ -198,6 +209,9 @@ func _seat_people() -> void:
 			var from: Array = farm if (k % 2 == 0 and not farm.is_empty()) or war.is_empty() else war
 			if not from.is_empty():
 				fly[from.pop_back()[1]] = true
+		if "--soak-miners" in OS.get_cmdline_user_args():
+			for f in farm:
+				fly[f[1]] = true
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
@@ -317,11 +331,24 @@ func _physics_process(_delta: float) -> void:
 			var s = arena.ships[id]
 			if s.alive and s.team == 0 and FarmBot.wants(s, econ) and not s.has_meta("farm_at"):
 				s.set_meta("farm_at", _post_field)
+	if _lone != "" and t > 2.0 and not has_meta("lone_miner"):   # the start bank buys a mining shuttle first
+		set_meta("lone_miner", true)
+		var d: Dictionary = DesignLib.get_design(_lone)
+		for team in 2:
+			var b: Node = econ.team_bases(team)[0]
+			arena.spawn_design(team, _lone, b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, econ.sys_of(b))
+			econ.team_pay(team, EconDefs.design_cost(d))
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()
 	if t >= _next:
 		_next += 60.0
+		if _lone != "":
+			econ.team_bots_on = false
+			for team in 2:
+				var who: Array = arena.ships.values().filter(func(s): return s.alive and s.team == team and not econ.is_base(s) and not econ.parked.has(s.ship_id) and not _is_spare(s.ship_id))
+				print("[soak] LONE min %d T%d flies %s, mined %d, refined %d, trickle %d, store %d" % [int(t / 60.0), team, who.map(func(s): return s.design.get("name", "?")),
+					int(econ.stats[team].get("mined", 0.0)), int(econ.stats[team].get("refined", 0.0)), int(econ.stats[team].get("income", 0.0)), int(EconDefs.value_of(econ.team_refined(team)))])
 		_report(t)
 		_posts_look(rules)
 	var won: bool = rules != null and int(rules.get("winner")) != -2
