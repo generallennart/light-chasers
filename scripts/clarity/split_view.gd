@@ -286,6 +286,7 @@ func _process(delta: float) -> void:
 		return
 	var me: Dictionary = controller.my()
 	_pick_cards()
+	_keep_picture()
 	_fade_window(delta)
 	target = cards[0] if not cards.is_empty() else null
 	_layout(0 if Clarity.sheet_bare else cards.size())
@@ -332,6 +333,13 @@ func _fade_window(delta: float) -> void:
 	if Clarity.map_open:
 		cards = []
 		_win_a = 0.0
+	elif _gone_ship() != null and not Clarity.sheet_bare and (mine.cloak_lock > 0 or want == null):
+		cards = []
+		_win_ship = _gone_ship()
+		_win_alive = true
+		_win_a = 1.0
+		_holders[1].modulate.a = 1.0
+		return
 	var step := delta / WINDOW_FADE
 	if _win_ship != null and _win_alive and not _win_ship.alive:
 		_win_died = true   # killed while you looked, wreck or not: it fades, then the next one
@@ -812,6 +820,8 @@ func _draw() -> void:
 			_simple_marks(font)
 		if not cards.is_empty() and _rects[1].size.x > 0.0:
 			_simple_card(font)
+		elif _gone_ship() != null and _win_a > 0.0:
+			_gone_card(font, _gone_ship())
 		elif _win_a > 0.0:
 			_card_frame(_card_last, _lock_a, _win_a)
 	else:
@@ -819,6 +829,7 @@ func _draw() -> void:
 		_ship_parts(0, mine, font)
 		_facing(0, mine)
 		_brackets(font)
+		_last_seen(font)
 		_own_header(font)
 		for c in cards.size():
 			if _rects[c + 1].size.x > 0.0:
@@ -887,7 +898,8 @@ func _draw() -> void:
 				# Dark first: on a white star the pale ring was gone (vision).
 				# In a window only what lies on its picture: it crossed the title
 				# and the line about its clone cockpit.
-				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35), _rects[i].size - Vector2(6, 38 if station_said == "" else 64))
+				var words := 26 if target != null and target.cloak == Cloak.FADING else 0   # they stand under the title
+				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35 + words), _rects[i].size - Vector2(6, 38 + words + (0 if station_said == "" else 26)))
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
 					if pic.encloses(Rect2(np, Vector2.ZERO).grow(ring + 8.0)):
 						draw_arc(np, ring, 0, TAU, 48, w[0], w[1])
@@ -1425,6 +1437,7 @@ func _simple_marks(font: Font) -> void:
 		var col: Color = TARGET_COL if is_t else (Hulk.MARK_COL if dead else Clarity.glow(s.team))
 		var hot := Hulk.clock_text(s)
 		var dist := roundi(s.global_position.distance_to(mine.global_position))
+		var far := Clarity.metres(dist) + CloakWords.plate(s)
 		var se := _screen_or_edge(s.global_position, 40.0 if is_t else 28.0)
 		var p: Vector2 = se[0]
 		var firing: bool = shooters.has(id)
@@ -1450,7 +1463,7 @@ func _simple_marks(font: Font) -> void:
 				# The line from you to your target: where it is from you.
 				if me_p != null:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
-				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(dist), hot]
+				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), far, hot]
 				var tm := TeamSign.ROOM if s.alive and TeamSign.named(s.team) else 0.0
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
 				var lp := p + Vector2(-r, -r - 10)
@@ -1474,7 +1487,7 @@ func _simple_marks(font: Font) -> void:
 				# room for all of it, the class word and "reactor" go.
 				var words: Array[String] = [tt]
 				if hot != "":
-					words.append("WRECK  %s  %s%s" % [s.mark_name(), Clarity.metres(dist), hot.replace("reactor ", "")])
+					words.append("WRECK  %s  %s%s" % [s.mark_name(), far, hot.replace("reactor ", "")])
 				var tries: Array = []
 				for wd in words:
 					var ww := font.get_string_size(wd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
@@ -1527,13 +1540,13 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif dead:
-				_mark_label(font, p, r, "WRECK %s %s%s" % [s.mark_name(), Clarity.metres(dist), hot], col, 14, true, false, "", s)
-			elif firing and _mark_label(font, p, r, "%s %s" % [s.mark_name(), Clarity.metres(dist)], col, 14, true, true, "FIRING AT YOU:  ", s):
+				_mark_label(font, p, r, "WRECK %s %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
+			elif firing and _mark_label(font, p, r, "%s %s" % [s.mark_name(), far], col, 14, true, true, "FIRING AT YOU:  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			else:
-				_mark_label(font, p, r, "%s %s" % [s.mark_name(), Clarity.metres(dist)], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
@@ -1548,7 +1561,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s %s%s" % [Clarity.target_word(s), s.mark_name(), Clarity.metres(dist), hot]) if is_t or dead else ("%s %s" % [s.mark_name(), Clarity.metres(dist)])
+			var txt := ("%s %s %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s %s" % [s.mark_name(), far])
 			var named: bool = is_t or dead or s.team != mine.team
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it
@@ -1589,6 +1602,79 @@ func _simple_marks(font: Font) -> void:
 				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
+	_last_seen(font)
+
+
+## Where your team saw a cloaked ship last: a ring with a short tail, no arrow
+## (arrows say where to fly). It places its words after every threat.
+func _last_seen(font: Font) -> void:
+	CloakWords.drawn = []
+	for l in CloakWords.lost(arena, mine.team):
+		var se := _screen_or_edge(l[1], 28.0)
+		var p: Vector2 = se[0]
+		var words := CloakWords.last(l[0], l[3])
+		if se[1]:
+			var q = _project(0, l[1] + (l[2] as Vector3).normalized() * 40.0)
+			CloakWords.ring(self, p, q - p if q != null else Vector2.ZERO)
+			_mark_label(font, p, CloakWords.RING_PX, words, CloakWords.INK, 14, true)
+		else:
+			var dir := (p - _rects[0].get_center()).normalized()
+			var tw := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var spot := edge_spot(p, dir, tw, 13, false, true)
+			CloakWords.edge(self, spot[0], dir)
+			if spot[2]:
+				var pr := Rect2(spot[1] + Vector2(-5, -14), Vector2(tw + 10, 21))
+				_names_placed.append(pr)
+				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
+				_label(font, spot[1], words, CloakWords.INK, 13)
+		CloakWords.drawn.append([l[0].ship_id, words, se[1]])
+
+
+## The target window of a ship that is gone: its last picture, dimmed and
+## still, under the words. It belongs to the lost lock (mine.cloak_lock); a new
+## target takes it at once.
+var _gone_pic: ImageTexture
+var _gone_id := 0
+
+func _gone_ship() -> Node:
+	if mine == null:
+		return null
+	# The lock, or else the ship the window showed when it began to fade.
+	var s = arena.ships.get(mine.cloak_lock if mine.cloak_lock > 0 else _gone_id)
+	return s if s != null and is_instance_valid(s) and Cloak.hides(s, mine.team) else null
+
+
+## A picture of the whole ship, kept from the moment it began to fade.
+func _keep_picture() -> void:
+	var t = arena.ships.get(mine.target_id) if mine != null else null
+	if t == null and not cards.is_empty():
+		t = cards[0]
+	if t == null or t.cloak != Cloak.FADING:
+		if _gone_ship() == null:
+			_gone_id = 0
+		return
+	if _gone_id == t.ship_id or not cards.has(t) or _win_a < 1.0 or DisplayServer.get_name() == "headless":
+		return
+	_gone_id = t.ship_id
+	_gone_pic = ImageTexture.create_from_image(_subs[1].get_texture().get_image())
+
+
+func _gone_card(font: Font, s: Node) -> void:
+	var hr := _card_last
+	draw_rect(hr, Color(0.02, 0.03, 0.06, 0.92))
+	if _gone_id == s.ship_id and _gone_pic != null:
+		draw_texture_rect(_gone_pic, hr, false, Color(0.42, 0.45, 0.5))
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))
+	_card_frame(hr, 0.0, 1.0)
+	_label(font, hr.position + Vector2(12, 24), s.mark_title(), Clarity.glow(s.team), 18)
+	_window_words(font, hr, CloakWords.window(s))
+
+
+func _window_words(font: Font, hr: Rect2, words: String) -> void:
+	var fs := 16
+	while fs > 11 and font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > hr.size.x - 22.0:
+		fs -= 1
+	_label(font, hr.position + Vector2(12, 54), words, Color.WHITE, fs)
 
 
 ## A white frame needs a dark edge: in front of a bright star it had none.
@@ -1637,7 +1723,9 @@ func _simple_card(font: Font) -> void:
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), roof, Color(1, 1, 1, 0.9), 14)
 	var off := OffMarks.status(s)
 	_off_lines = 1
-	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
+	if s.cloak == Cloak.FADING and s.team != mine.team:
+		_window_words(font, hr, CloakWords.window(s))
+	elif s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
 		TakeWords.figure(self, hr.position + Vector2(20, 41), 16.0)
 		var cw := "YOUR CREW ABOARD: " + TakeWords.WARN
 		if font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > hr.size.x - 44.0:
