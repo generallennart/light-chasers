@@ -6,7 +6,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabl
 
 uniform vec3 foot : source_color = vec3(0.42, 1.0, 0.86);
 uniform vec3 crown : source_color = vec3(0.55, 0.36, 1.0);
-uniform float strength = 0.6;
+uniform float strength = 1.7;
 uniform float seed = 0.0;
 uniform float folds = 40.0;      // rays round the whole ring, in tens
 uniform float near_from = 300.0;  // clear air round the camera
@@ -46,12 +46,12 @@ void fragment() {
 	float sway = vn(vec2(x * folds + 7.0, t * 0.12 + seed * 3.0), folds);
 	float rays = vn(vec2(x * folds * 10.0 + sway * 6.0, t * 0.35 + y * 0.6), folds * 10.0);
 	float fine = vn(vec2(x * folds * 40.0 + sway * 14.0, t * 0.8 + y), folds * 40.0);
-	float top = 0.45 + 0.55 * sway;
-	float body = smoothstep(0.0, 0.07 + 0.05 * rays, y - 0.12 * big) * (1.0 - smoothstep(top * 0.25, top, y));
+	float top = 0.7 + 0.3 * sway;
+	float body = smoothstep(0.0, 0.07 + 0.05 * rays, y - 0.12 * big) * (1.0 - smoothstep(top * 0.4, top, y));
 	float light = body * (0.3 + 0.9 * rays * rays + 0.5 * fine * rays) * smoothstep(0.15, 0.6, big);
 	float d = distance(world, CAMERA_POSITION_WORLD);
 	light *= smoothstep(near_from, near_to, d);
 	// Seen along its face a curtain would add up to a wall of white.
 	light *= smoothstep(0.02, 0.3, abs(dot(normalize(NORMAL), normalize(VIEW))));
-	ALBEDO = mix(foot, crown, smoothstep(0.08, 0.6, y)) * light * strength;
+	ALBEDO = mix(foot, crown, smoothstep(0.15, 0.75, y)) * light * strength;
 }

@@ -7,7 +7,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
-const RING_LINE := "DUST RING · cruise crawls, grit wears you down, the openings are clear"
+const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
 const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
@@ -237,6 +237,9 @@ static func centre(s: Dictionary) -> Node3D:
 		root.add_child(bs)
 	if s.type in ["colliding_wind", "binary"]:
 		root.add_child(WindPair.make(s))
+		if s.type == "binary" and not WindArm.of(s).is_empty():
+			var ra: Dictionary = WindArm.of(s).arm
+			root.add_child(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)))
 	var gz := GalaxyGen.giant_zone(s)
 	if gz > 0.0 and st.kind == "star":
 		# Giants (vision 20 Dec): the zone edge in the world, graded like the
@@ -1376,7 +1379,9 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			bend.visible = true
 			n.add_child(bend)
 			n.add_child(volume(float(f.radius), Color(0.45, 0.42, 0.75), 0.1, {"edge": 1.2, "rings": 3.0, "speed": 0.03}))
-			n.add_child(label("DARK MATTER · see right across the system from here", Vector3(0, float(f.radius) * 1.05, 0), Color(0.85, 0.85, 1.0)))
+			var dl := label("DARK MATTER · see right across the system from here", Vector3(0, float(f.radius) * 0.5, 0), Color(0.85, 0.85, 1.0))
+			dl.set_meta("namesake", true)
+			n.add_child(dl)
 		"cosmic_string":
 			var line := MeshInstance3D.new()
 			var im := ImmediateMesh.new()
@@ -1515,10 +1520,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
 		"charged_belt":
 			n.add_child(aurora_belt(f, seed))
-			var cr := (float(f.inner) + float(f.radius)) * 0.5
-			for k in 3:   # (a ring is met from any side)
-				var cl := label(CHARGED_LINE, Vector3(cos(TAU * k / 3.0) * cr, (float(f.radius) - float(f.inner)) * 0.5 * CloudShape.BELT_FLAT, sin(TAU * k / 3.0) * cr), Color(0.75, 0.93, 1.0))
-				n.add_child(cl)
+			n.add_child(ring_label(CHARGED_LINE, (float(f.inner) + float(f.radius)) * 0.5, float(f.radius) - float(f.inner), Color(0.75, 0.93, 1.0)))
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
 			var tm := TorusMesh.new()
@@ -1540,6 +1542,15 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label(RAD_BELT_LINE, Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
+
+
+## The name of a ring round the star: the declutter moves it to the band where
+## you look (galaxy.gd _place_ring_label).
+static func ring_label(text: String, mid: float, width: float, col: Color) -> Label3D:
+	var l := label(text, Vector3(mid, width * 0.15, 0), col)
+	l.set_meta("ring_f", {"mid": mid, "width": width})
+	l.set_meta("namesake", true)   # what the system is about: never crowded out
+	return l
 
 
 const CHARGED_BELT := preload("res://assets/shaders/charged_belt.gdshader")

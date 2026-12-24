@@ -430,6 +430,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_lay_holes(s)
 		_lay_rogues(s)
 		_lay_plates(s)
+		_lay_lens(s)
 	# After the wanderers are laid: only one that found its place is of use.
 	if pins.is_empty():
 		_ensure_cool(g, settings)
@@ -1646,6 +1647,7 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		"wandering_bh": _lay_holes(s)
 		"rogue_planet": _lay_rogues(s)
 		"dyson_plates": _lay_plates(s)
+		"dark_knot": _lay_lens(s)
 	if s.features.size() == had or not _cool_usable(s.features[-1]):
 		s.features.resize(had)
 		if s.has("keep"):
@@ -5085,6 +5087,52 @@ static func _hole_room(s: Dictionary, p: Vector3, kill: float) -> bool:
 
 static func _flat(p: Vector3) -> Vector3:
 	return Vector3(p.x, 0.0, p.z)
+
+
+## The dark matter lens lies in clear space, the sky behind it is what one sees
+## of it: out of every cloud, belt and world, and as evenly between the gates
+## as the system allows. No such place: no lens.
+static func _lay_lens(s: Dictionary) -> void:
+	var drop: Array = []
+	var laid := false
+	for f in s.features:
+		if str(f.kind) != "dark_knot":
+			continue
+		if laid:
+			drop.append(f)   # one is enough
+			continue
+		var clouds: Array = s.features.filter(func(o): return CloudShape.is_cloud(o) or o.has("arm"))
+		var storms: Array = s.get("storms", [])
+		var best := INF
+		for ring in [0.35, 0.45, 0.55, 0.65, 0.75, 0.85]:
+			for k in 72:
+				var p: Vector3 = Vector3(cos(TAU * k / 72.0), 0, sin(TAU * k / 72.0)) * radius_of(s) * ring
+				var far: Array = s.jumps.values().map(func(j): return _flat(j).distance_to(p))
+				if far.is_empty() or far.min() < 20000.0:
+					continue
+				var apart: float = far.max() - far.min()
+				if apart >= best or not _string_free(s, p, p, Phenomena.LENS_R * 1.5) or not is_free(s, p, Phenomena.LENS_R):
+					continue
+				if storms.any(func(st): return p.distance_to(st.pos) < float(st.radius) + Phenomena.LENS_R):
+					continue
+				if clouds.any(func(o): return _cloud_near(o, p, Phenomena.LENS_R)):
+					continue
+				best = apart
+				f.pos = p
+		laid = best < INF
+		if not laid:
+			drop.append(f)
+	for f in drop:
+		s.features.erase(f)
+
+
+## Does a cloud reach within r of a point? (asked at the point and round it)
+static func _cloud_near(f: Dictionary, p: Vector3, r: float) -> bool:
+	for k in 9:
+		var q := p if k == 8 else p + Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0)) * r
+		if WindArm.at(f.arm, q, 0.0) > 0.0 if f.has("arm") else CloudShape.inside(f, q - feature_pos(f, 0.0)):
+			return true
+	return false
 
 
 static func _string_free(s: Dictionary, a: Vector3, b: Vector3, room := 2000.0) -> bool:

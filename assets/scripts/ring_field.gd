@@ -77,6 +77,7 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 			m.set_shader_parameter("dust_col", Color(0.62, 0.43, 0.29))
 			m.set_shader_parameter("dust_k", 0.0007)
 			m.set_shader_parameter("haze_max", 0.5)
+			m.set_shader_parameter("arc_soft", BeltField.ARC_SOFT * 4.0)
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR

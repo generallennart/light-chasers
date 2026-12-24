@@ -20,6 +20,18 @@ func _ready() -> void:
 	var g: Node = rules.galaxy
 	for s in g.data.systems:
 		for f in s.features:
+			if "--cool-kind=torn" in args and f.get("torn", false):
+				var c: Vector3 = f.shards[0][0]
+				await _views(g, s, func(): return [[c + c.normalized() * 26000.0 + Vector3.UP * 5000.0, c], [c * 0.6 + c.cross(Vector3.UP).normalized() * 18000.0, c]])
+				get_tree().quit(0)
+				return
+			if "--cool-kind=ring" in args and f.has("arm") and f.arm.has("ring"):
+				var gate: Vector3 = s.jumps.values()[0]
+				var hole: Vector4 = f.arm.holes[0]
+				var inward := -Vector3(hole.x, 0, hole.y).normalized()
+				await _views(g, s, func(): return [[gate * 0.97, gate * 0.5], [Vector3(hole.x, 0, hole.y) - inward * float(f.arm.ring) * 0.25, Vector3.ZERO]])
+				get_tree().quit(0)
+				return
 			if "--cool-kind=dark_knot" in args and f.kind == "dark_knot":
 				await _lens(g, s, f)
 				return
@@ -71,7 +83,7 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	for k in (spots.call() as Array).size():
 		var one: Array = spots.call()[k]
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
-		for i in 50:   # the camera settles, the thing itself moves on
+		for i in (50 if k > 0 else 700):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
 			s.look_at(sy.offset + (one[1] as Vector3), Vector3.UP)
 			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": ((one[1] as Vector3) - (one[0] as Vector3)).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
@@ -160,7 +172,7 @@ func _charged(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var half := (float(f.radius) - float(f.inner)) * 0.5
 	if await _views(g, sy, func(): return [[Vector3(mid * 1.7, half * 0.25, mid * 0.4), Vector3(mid * 0.2, 0, 0)], [Vector3(mid, 0, 0), Vector3(mid * 0.7, 0, mid * 0.7)], [Vector3(mid + half * 1.3, 0, 0), Vector3(mid, 0, mid * 0.5)]]):
 		return
-	var who := "Bulwark"
+	var who := "Vanguard"
 	for x in OS.get_cmdline_user_args():
 		if x.begins_with("--cool-ship="):
 			who = x.trim_prefix("--cool-ship=")
@@ -174,6 +186,8 @@ func _charged(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	for a in two:
 		for i in a.store.size():
 			a.store[i] = 0.0
+	for a in two:
+		print("COOL gen %s power %s online %s types %s" % [a.shield_mods, a.has_power(), Array(a.shield_mods).map(func(i): return a.is_online(i)), Array(a.shield_mods).map(func(i): return a.types[i])])
 	print("COOL charged belt %.0f to %.0f km of %.0f, %.1f km high at most, star %.1f km" % [float(f.inner) / 1000.0, float(f.radius) / 1000.0, Gen.radius_of(sy) / 1000.0, half * CloudShape.BELT_FLAT / 500.0, float(Gen.star_of(sy).r) / 1000.0])
 	var more: Array = []
 	for k in 13:
