@@ -90,7 +90,7 @@ func _run() -> void:
 	await wait(0.6)
 	_check(NearEnd.ordering and c.walk_hud.air_small, "two large plates with an order each: %s, %s, fight %s worse %s shooter %s turn %s in %s" % [c.walk_hud.air_drawn, c.plates.now, Clarity.fight_now, c._worse_order(), c._fx.last_shooter, NearEnd.turning_helps(s, brain, foes[0].global_position), c._incoming.text])
 	await _still("no_air")
-	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.2
+	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.06   # under Hazards.GET_OUT s left, the seconds until it hurts counted in
 	await wait(0.5)
 	_check(c.walk_hud.dying_now() and not c.walk_hud.air_small and not NearEnd.ordering, "dying of it: the air's plate is not back alone: %s, %s" % [c.walk_hud.air_drawn, c.plates.now.get("text", "")])
 	await _still("dying")

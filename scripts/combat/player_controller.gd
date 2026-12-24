@@ -962,7 +962,7 @@ var window_ringed := -1   # guard: the part ringed in the picture of your ship o
 ## Another plate has an order that comes first: a boarder shoots at you, you are
 ## dying where you sit, or a ram is on its way.
 func _worse_order() -> bool:
-	return walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
+	return walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now() or life_left < Hazards.GET_OUT) \
 		or _incoming != null and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
 
 
