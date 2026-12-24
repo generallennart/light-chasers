@@ -128,10 +128,19 @@ func _draw() -> void:
 ## A watch drone has just turned on you (vision, 24 Dec): a ring closes on it
 ## while it takes aim and a line runs from its barrel to you. When the ring
 ## is shut it shoots.
+const RING_BODY := 34.0   # px round the drone's own body
+var turn_ring := 0.0      # guard: the ring's radius last drawn
+
+
 func _turned_on_you(p: Vector2, left: float, cam: Camera3D, col: Color) -> void:
-	for w in [[9.0, Color(0, 0, 0, 0.8)], [5.0, col]]:
-		draw_arc(p, 50.0 + 110.0 * left, 0.0, TAU, 48, w[1], w[0], true)
 	var s = arena.ships.get(controller.my().get("walk", 0))
+	# It never crosses you or the bar over your head: that close it draws in
+	# to the drone's own body (vision, 24 Dec).
+	var me := _own_figure(s, cam)
+	var gap := p.distance_to(p.clamp(me.position, me.end)) - 8.0 if me.has_area() else INF
+	turn_ring = lerpf(RING_BODY, clampf(gap, RING_BODY, 160.0), left)
+	for w in [[9.0, Color(0, 0, 0, 0.8)], [5.0, col]]:
+		draw_arc(p, turn_ring, 0.0, TAU, 48, w[1], w[0], true)
 	var you: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 0.5, 0))
 	if cam.is_position_behind(you):
 		return
@@ -221,7 +230,14 @@ func _drones(s: Node, cam: Camera3D) -> void:
 					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
 			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 			if not m.has("bay"):
-				_label(p + Vector2(0, -rr - 8.0), CrewDrones.word(s), 18, col, 7)
+				# Its name too keeps off your own figure: it steps to the side.
+				var at_ := p + Vector2(0, -rr - 8.0)
+				var tw := _font.get_string_size(CrewDrones.word(s), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
+				var you := _own_figure(s, cam)
+				if you.intersects(Rect2(at_ - Vector2(tw, 20.0), Vector2(tw * 2.0, 26.0))):
+					at_.x = you.end.x + tw if p.x >= you.get_center().x else you.position.x - tw
+				word_drawn = Rect2(at_ - Vector2(tw - 6.0, 18.0), Vector2(tw * 2.0 - 12.0, 22.0))
+				_label(at_, CrewDrones.word(s), 18, col, 7)
 			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
 				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
@@ -276,17 +292,20 @@ func _drone_turns(s: Node) -> void:
 	_hunted = now
 
 
-## You on the screen, head to boots, with your health bar over the head.
+## You on the screen, head to boots, with your health bar over the head and
+## the bar of the work at hand.
 func _own_figure(s: Node, cam: Camera3D) -> Rect2:
 	var w: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
 		return Rect2()
 	var h := cam.unproject_position(w)
-	return Rect2(h.x - 54.0, h.y - 10.0, 108.0, 160.0).merge(Rect2(h.x - 84.0, h.y - 34.0, 168.0, 44.0))
+	var up := OVER_JOB if not action.is_empty() else 0.0
+	return Rect2(h.x - 54.0, h.y - 10.0, 108.0, 160.0).merge(Rect2(h.x - 84.0, h.y - 34.0 - up, 168.0, 44.0 + up))
 
 
 var edge_mark := []   # guard: [arrow, word] of the last drone out of view
 var frame_drawn := Rect2()   # guard: the frame of the last drone in view
+var word_drawn := Rect2()    # guard: the word at a bot in view, as asked for
 var plate_drawn := Rect2()   # guard: a drone's name and bar last drawn
 var plate_said := ""
 var plate_missed := false
@@ -1021,9 +1040,42 @@ static func _notice_end() -> float:
 	return Clarity.notice_now().end.y if Clarity.notice_now().size.x > 0.0 else 0.0
 
 
+const BESIDE := 3.0   # m: this near an arrow at the edge would point past it
+
+
+## Close to you an arrow from above would stand on your own figure: it comes
+## from the far side and touches the thing. False = no room for it there.
+func _side_arrow(p: Vector2, figure: Rect2, word: String, wpos: Vector3) -> bool:
+	var out := 1.0 if p.x >= figure.get_center().x else -1.0
+	var tip := Vector2(maxf(p.x + 6.0, figure.end.x + 6.0) if out > 0.0 else minf(p.x - 6.0, figure.position.x - 6.0), p.y)
+	if absf(tip.x - p.x) > 70.0:
+		return false
+	var lw := _cap_width(word, 16)
+	var box := Rect2(minf(tip.x, tip.x + out * (lw + 50.0)), tip.y - 15.0, lw + 50.0, 30.0)
+	if Clarity.under_hud(box) or Clarity.notice_now().intersects(box.grow(4.0)) or not get_viewport_rect().encloses(box) or (_edge_used + _scene_arrows).any(func(u: Rect2): return u.intersects(box)):
+		return false
+	var o := Vector2(out, 0)
+	var u := Vector2(0, 1)
+	var x := tip + o * (4.0 + 4.0 * sin(_t * 7.0))
+	var pts := PackedVector2Array([x, x + o * 18.0 + u * 13.0, x + o * 18.0 + u * 5.0, x + o * 34.0 + u * 5.0, x + o * 34.0 - u * 5.0, x + o * 18.0 - u * 5.0, x + o * 18.0 - u * 13.0])
+	var rim := pts.duplicate()
+	rim.append(x)
+	_placed.append(Rect2(minf(tip.x, tip.x + out * 44.0), tip.y - 14.0, 44.0, 28.0))
+	_scene_arrows.append(box)
+	Clarity.add_mark(box)
+	Clarity.add_pointer(wpos, box)
+	_label(Vector2(tip.x + out * (48.0 + lw / 2.0), tip.y + 6.0), word, 16, WANT, 3, false, func():
+		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
+		draw_colored_polygon(pts, WANT)
+		draw_polyline(rim, Color.BLACK, 1.5, true)
+		arrows_drawn += 1)
+	return true
+
+
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
 	var p = _anchor(s, cam, maxi(i, 0), 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(maxi(i, 0))   # a boarder is no part: `spot` says where
+	var way_deck: int = spot.y if spot is Vector3i else s.cells[maxi(i, 0)].y
 	if spot != null:
 		# Standing on it: your HOLD R row and head tag say it already; an
 		# arrow here would land on your own body (vision: one thing, once).
@@ -1035,7 +1087,10 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		p = null if cam.is_position_behind(wpos) else cam.unproject_position(wpos)
 	if via != null:
 		# Trouble on another deck: point at the ladder that leads there.
-		wpos = s.interior.global_transform * (Interior.tile_center(via) + Vector3(0, 2.6 - Interior.BODY_Y, 0))
+		# The ladder stands in a corner of its tile: the tip is over it, not
+		# high in the middle of the room.
+		var foot := RoomSeal.ladder_at(s, via, via + Vector3i(0, 1 if way_deck > via.y else -1, 0))
+		wpos = s.interior.global_transform * (foot + Vector3(0, 0.9 - Interior.BODY_Y, 0))
 		p = null if cam.is_position_behind(wpos) else cam.unproject_position(wpos)
 	var vs := get_viewport_rect().size
 	# The right column (OUTSIDE inset, status lines) covers the screen edge
@@ -1046,8 +1101,18 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	# "you" (played round, 24 Dec). The one at the edge says "that way".
 	var you: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 0.9 - Interior.BODY_Y, 0))
 	var ahead := Vector2.ZERO   # then: the way from your feet to it, not from the middle of the screen
-	if inside and wpos.distance_to(you) > 1.5 and _own_figure(s, cam).intersects(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
+	var figure := _own_figure(s, cam)
+	var half := _cap_width(word, 16) / 2.0 + 8.0
+	var piece := Rect2(p + Vector2(-half, -86), Vector2(half * 2.0, 80)) if p != null else Rect2()
+	if inside and figure.intersects(piece):
+		var up := s.interior.global_basis.y.normalized() as Vector3
+		var flat := (wpos - you) - up * up.dot(wpos - you)
+		if flat.length() < 0.8 and via == null:
+			return   # at your feet: the key row has it
+		if flat.length() < BESIDE and _side_arrow(p, figure, word, wpos):
+			return
 		inside = false
+	if not inside and ahead == Vector2.ZERO and p != null and figure.intersects(piece):
 		ahead = (cam.unproject_position(wpos + s.interior.global_basis.y * s.interior.global_basis.y.normalized().dot(you - wpos)) - cam.unproject_position(you)).normalized()
 	# On screen but under a panel is not on screen: it gets an edge arrow.
 	if inside and via_strict and Clarity.under_hud(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
@@ -1104,7 +1169,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 				# the tip, and a slanting arrow's word touched the notice).
 				var rr := Rect2(a2 - d * back + Vector2(-lw * 0.5 - 6.0, -12.0), Vector2(lw + 12.0, 24.0)).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
 				var bad: bool = Clarity.under_hud(rr) or Clarity.notice_now().intersects(rr.grow(4.0)) or not Rect2(Vector2.ZERO, vs).encloses(rr)
-				for u: Rect2 in _edge_used + _scene_arrows:
+				for u: Rect2 in _edge_used + _scene_arrows + [figure]:
 					bad = bad or u.intersects(rr)
 				if not bad:
 					at = a2
