@@ -10,7 +10,6 @@ const NEED := 3.0              # a frigate or bigger counts 3, a corvette 1, a s
 const STILL := 1.5             # raiders on the way in go on down to this
 const GATHER_WAIT := 240.0     # s the first one waits for the rest
 const RAID_TIME := 480.0       # s a raid may take
-const ON_WAY_TIME := 300.0     # s raiders on their way to an Outpost may spend on a post they pass
 const REST := 600.0            # s before a post that held is tried again
 const CALL_AGAIN := 60.0       # s without a hit before the next one is news
 const HELP_TIME := 30.0        # s after the last hit that help still sets out
@@ -111,8 +110,6 @@ func goal(s: Node) -> Dictionary:
 	if rules.clock < float(Net.settings.get("bot_patrol_minute", rules.PATROL_MINUTE)) * 60.0 or weight(s) <= 0.0:
 		return {}
 	var r: Dictionary = raids.get(t, {})
-	if r.get("way", false):
-		return {}
 	if not r.get("go", false) and _sum(group) < NEED:
 		return {}
 	if r.is_empty():
@@ -127,31 +124,7 @@ func goal(s: Node) -> Dictionary:
 	return {"goal": "strike_gather", "dest": rules.gather_at(t, at.pos, at.sys) + rules._beside(s), "base": r.base, "sys": at.sys}
 
 
-## A frigate on its way to raid an Outpost, not gone in yet, silences a post it
-## knows in the system it passes, then flies on. (Matches 24 Dec: a team with a
-## frigate is always on an Outpost raid, so without this no post was ever raided.)
-func on_way(s: Node) -> Dictionary:
-	var t: int = s.team
-	var sys: int = rules.galaxy.ship_system(s)
-	if weight(s) <= 0.0:
-		return {}
-	var r: Dictionary = raids.get(t, {})
-	if r.is_empty():
-		var id := _best(t, s, sys)
-		if id < 0:
-			return {}
-		var with: Array = arena.ships.values().filter(func(o): return o.alive and o.team == t and rules.galaxy.ship_system(o) == sys and rules.st_prev(o) in ["gather", "strike"])
-		if _sum(with) < NEED:
-			return {}
-		r = {"base": id, "since": rules.clock, "go": true, "went": rules.clock, "way": true}
-		raids[t] = r
-		arena.log_event("post_raid_on_way", {"team": t, "ships": with.size()})
-	if not r.get("way", false) or int(known[t][r.base].sys) != sys:
-		return {}
-	return {"goal": "strike", "dest": known[t][r.base].pos, "base": r.base, "sys": sys}
-
-
-func _best(t: int, s: Node, only_sys := -1) -> int:
+func _best(t: int, s: Node) -> int:
 	var best := -1
 	var best_far := INF
 	for id in known.get(t, {}):
@@ -161,8 +134,6 @@ func _best(t: int, s: Node, only_sys := -1) -> int:
 		if p != null and rules.out.has(p.team):
 			continue
 		var at: Dictionary = known[t][id]
-		if only_sys >= 0 and int(at.sys) != only_sys:
-			continue
 		var far: float = rules.galaxy.route(rules.galaxy.ship_system(s), at.sys).size() * 1e7
 		if far == 0.0:
 			far = s.global_position.distance_to(at.pos)
@@ -192,7 +163,7 @@ func _step_raid(t: int) -> void:
 			if rules.galaxy.ship_system(s) == at.sys and s.global_position.distance_to(place) < rules.GATHER_NEAR:
 				there.append(s)
 	if r.go:
-		if rules.clock - r.went > 10.0 and (_sum(on_it) < STILL or rules.clock - r.went > (ON_WAY_TIME if r.get("way", false) else RAID_TIME)):
+		if rules.clock - r.went > 10.0 and (_sum(on_it) < STILL or rules.clock - r.went > RAID_TIME):
 			arena.log_event("post_raid_off", {"team": t, "secs": int(rules.clock - r.went), "left": on_it.size()})
 			rest.get_or_add(t, {})[r.base] = rules.clock + REST
 			raids.erase(t)

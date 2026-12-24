@@ -1727,9 +1727,6 @@ func _bot_decide(s: Node) -> Dictionary:
 				best = b
 		if best:
 			if not best.team in beaten and not _raid_together(s, best):
-				var pass_by := bot_posts.on_way(s) if bot_posts else {}
-				if not pass_by.is_empty():
-					return pass_by
 				return {"goal": "gather", "dest": _gather_place(t, best) + _beside(s), "base": best.ship_id, "sys": galaxy.ship_system(best)}
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
@@ -1797,7 +1794,7 @@ func _raid_together(s: Node, b: Node) -> bool:
 		# Who went in and chases a miner there is still at it (a raid was
 		# called off after 20 s because all of them did, soak 24 Dec).
 		at_it = at_it or here and st_prev(o) in ["raid", "hunt"]
-		if not (o == s or st_prev(o) in ["raid", "gather"] or (bot_posts and bot_posts.raids.get(s.team, {}).get("way", false) and st_prev(o) == "strike")):
+		if not (o == s or st_prev(o) in ["raid", "gather"]):
 			continue
 		if not here and ShipSystems.can_jump_size(o) != "":
 			continue   # its jump drive is shot out: nobody waits for it
@@ -2074,7 +2071,7 @@ func _raid_need() -> float:
 func _raid_ready(t: int, prev: String) -> bool:
 	var need := _raid_need()
 	var have := _armed_value(t)
-	return have >= (need * 0.5 if prev in ["raid", "gather"] or (prev == "strike" and bot_posts.raids.get(t, {}).get("way", false)) else need)   # after a post on the way: all of it, or home first (vision)
+	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
 
 
 ## A ship no human flies gets out of a jet's swept path before the beam comes
