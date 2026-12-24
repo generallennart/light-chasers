@@ -794,12 +794,14 @@ func _danger_now() -> bool:
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	plates.hush = _danger_now()
+	plates.busy = _incoming != null and _incoming.text != ""
+	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands():
+		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
@@ -2649,7 +2651,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 		var work: Array = ShipSystems.work_now(ship, _walk_pos)
 		if not work.is_empty():   # what R really does here: the host works on this before any repair
 			return {"frac": work[1], "label": work[0], "kind": "repair"}
-	if target >= 0:
+	if target >= 0 and not (friendly and ship.part_gone(target) and ship.battle_left > 0.0):   # the row says when
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
 		return {"frac": f if friendly else 1.0 - f, "label": (("BUILDING THE " if ship.ghost[target] else "REPAIRING THE ") if friendly else "SABOTAGING THE ") + name, "kind": "repair"}
@@ -2899,7 +2901,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if tl != "" and not me.has("capture"):
 			var at_helm: bool = arena.nearest_free_seat(ship, _walk_pos) == "helm"
 			lines.append("{man}: take the %s (%d s)" % [ship.display_name(), roundi(Defs.CAPTURE_HOLD)] if at_helm and Hulk.needs(ship).is_empty() else tl)
-	if friendly and not hulk:
+	# "Leave: follow the arrow" stands over you: no key here may say stay (QA r54).
+	var out: bool = friendly and not hulk and walk_hud != null and walk_hud.leaving
+	if friendly and not hulk and not out:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
 			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
@@ -2921,8 +2925,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if lad.size() > 1:
 			row += "\t" + lad[1][0] + "\t" + lad[1][1]
 		lines.append(row)
-	if ext:
-		lines.append("Hold {fix}: spray a fire (3x faster)   {use} at its cabinet: put it back")
+	if ext and Hazards.at_hand(ship, _walk_pos, _face_yaw).get("kind", "") != "fire":   # else its own row says it
+		# {fix} does another job out of the fire's reach (QA r54: it built the armour).
+		lines.append("EXTINGUISHER in hand: " + ("go to the fire" if not ship.fires.is_empty() else "{use} at its cabinet puts it back"))
 	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
 	# Flight School: a step may hush prompts that would contradict its card.
 	# "do@family" hushes it only at that kind of part ("econ_put@cargo").
@@ -2957,7 +2962,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append(hz)
 	elif mends:
 		lines.append("Hold {fix}: MEND %s" % Interior.door_name(ship, job.door, _walk_pos))
-	elif target >= 0 and not (hulk and ship.hp[target] >= ship.max_hp[target]):
+	elif target >= 0 and not out and not (hulk and ship.hp[target] >= ship.max_hp[target]):
 		var t: String = Defs.family(ship.types[target])
 		var doom: float = ship.part_doom(target) if ship.has_method("part_doom") else 0.0
 		if friendly and ship.part_gone(target) and ship.battle_left > 0.0:
@@ -3633,14 +3638,11 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 ## An antimatter warhead on its way to us: one order, by whether a shield still
 ## works. Never "fly away": nobody can (vision, 24 Dec).
 func _warhead_text(ship: Node) -> String:
-	if ship == null or not ship.alive or _fx.warhead.is_empty():
+	WarheadWarn.update(arena, ship)
+	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
-	var out := "shoot it down"
-	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(_fx.warhead[1]) >= 0
-		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
-	return "ANTIMATTER WARHEAD   %d s\n%s" % [maxi(1, ceili(_fx.warhead[0])), out]
+	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

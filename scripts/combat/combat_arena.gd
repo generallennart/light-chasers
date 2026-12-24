@@ -481,7 +481,7 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
-	for flag in [["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"], ["--hide-bench=", "hide_bench"]]:
+	for flag in [["--warhead-shots=", "warhead_shots"], ["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"], ["--hide-bench=", "hide_bench"]]:
 		if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with(flag[0])):
 			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
 			cs.arena = self
@@ -490,6 +490,20 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--warhead-play" in OS.get_cmdline_user_args():
+		var wp: Node = load("res://scripts/dev/warhead_play.gd").new()
+		wp.arena = self
+		add_child(wp)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--war-arrow="):
+			var wa: Node = load("res://scripts/dev/war_arrow.gd").new()
+			wa.arena = self
+			wa.dir = a.trim_prefix("--war-arrow=")
+			add_child(wa)
+	if "--warhead-clip" in OS.get_cmdline_user_args():
+		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
+		wc.arena = self
+		add_child(wc)
 	if "--silent-clip" in OS.get_cmdline_user_args():
 		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
 		qc.arena = self
@@ -4732,7 +4746,14 @@ func _tile_notice_to(peer: int, title: String, note: String) -> void:
 		_tile_notice.rpc_id(peer, title, note)
 
 
+## Dev, --ride: you are aboard a bot team that goes on as if you were not, to
+## see a match from a gun or on foot while a bot flies.
+static var RIDE := "--ride" in OS.get_cmdline_user_args()
+
+
 func _team_has_humans(team: int) -> bool:
+	if RIDE:
+		return false
 	for p in crew:
 		if crew[p].team == team and BotBoard.person(crew[p]):
 			return true
@@ -4819,6 +4840,8 @@ func crew_outside(ship_id: int) -> bool:
 
 
 func _has_human(ship_id: int) -> bool:
+	if RIDE:
+		return false
 	for p in crew:
 		if crew[p].ship == ship_id or (crew[p].walk == ship_id and BotBoard.person(crew[p]) and ships[ship_id].team == crew[p].team):
 			return true
@@ -5052,6 +5075,14 @@ func _step_drifting_wrecks(delta: float) -> void:
 		w.pos = WreckChunk.drift_pos(d.p0, d.vel, d.t)
 
 
+## The shields of s a shot runs into this tick. s has flown on since the last one: a
+## shot that was just outside its bubble then may lie inside now, and a shield stops
+## only what comes from outside. So it starts where s would have seen it. Without this
+## a ship flying at 20 m/s towards a warhead slipped its shield past one in three.
+static func shields_met(s: Node, from: Vector3, to: Vector3, w: Dictionary, delta: float) -> Array:
+	return s.shield_blocks(from + s.velocity * delta, to, ShipSystems.shield_min_frac(w))
+
+
 func _step_projectiles(delta: float) -> void:
 	Mines.step(self)
 	_step_drifting_wrecks(delta)
@@ -5108,7 +5139,7 @@ func _step_projectiles(delta: float) -> void:
 				continue
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
-			var sb: Array = s.shield_blocks(from, to, ShipSystems.shield_min_frac(w)) if dist <= s.shield_radius() else []
+			var sb: Array = shields_met(s, from, to, w, delta) if dist <= s.shield_radius() + s.velocity.length() * delta else []
 			var arc: int = sb[0].arc if not sb.is_empty() else -1
 			if not sb.is_empty():
 				closest = sb[0].point
@@ -5122,6 +5153,7 @@ func _step_projectiles(delta: float) -> void:
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0, p.weapon)
+				p["met"] = closest
 				ShipSystems.on_shield_hit(self, p, s, arc)
 				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)
@@ -5163,7 +5195,7 @@ func _step_projectiles(delta: float) -> void:
 				break
 		if not hit and p.life <= 0.0 and w.has("homing"):
 			# Missiles that found nothing in time pop where they are (G Q20).
-			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, _casing(p))
 		elif not hit and p.life <= 0.0 and p.near < 40.0:
 			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false, p.weapon)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
@@ -5273,7 +5305,7 @@ func _shot_interactions(delta: float) -> void:
 				kill_b = (m_dies if is_same(m, pb) else stop)
 			if kill_a or kill_b:
 				sim_shots_met += 1
-				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false)
+				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false, _casing(pa))
 				log_event("shots_met", {"a": pa.weapon, "b": pb.weapon})
 			if kill_a:
 				dead[ia] = true
@@ -5399,7 +5431,7 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	if w.has("turns"):   # where the spot will be, if the ship flies on as it does now
 		aim += t.velocity * (aim - pos).length() / maxf(1.0, vel.length())
 	if w.has("loft"):
-		aim += loft(aim - pos, float(w.loft), bow)
+		aim += loft(aim - pos, float(w.loft), bow) + deck_way(t, aim - pos)
 	# Keeps the missile's current speed (missile_step accelerates it).
 	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
@@ -5414,15 +5446,30 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	return cur.rotated(axis.normalized(), step) * speed
 
 
+## The last stretch of a missile with "loft": it sinks to the target's own deck
+## level and comes in flat, so that a shield turned to it is in its way (vision
+## 24 Dec; in a bow to the end it fell in at 31 to 89 degrees, shields cover 45).
+const DECK_FROM := 300.0   # m from the target at which it goes down to its deck level
+const DECK_LEAD := 0.6   # how far out on that level it aims, as a share of what is left
+static func deck_way(t: Node, to: Vector3) -> Vector3:
+	var d := to.length()
+	var up: Vector3 = t.global_basis.y.normalized()
+	var out := -(to - up * to.dot(up))
+	if out.length() < 1.0:   # right over it: over the bow, as good as any side
+		out = -t.global_basis.z
+	return out.normalized() * d * DECK_LEAD * clampf((DECK_FROM - d) / 80.0, 0.0, 1.0)
+
+
 ## A missile with "loft" (m) flies in a bow over the line to its target, so the
 ## fire of the ships duelling along that line does not meet it by chance. `bow`:
 ## the side it bows to, its length the share of the height (Warhead.choose_bow).
+const LOFT_FROM := 150.0   # m from the target at which the bow has come down to the line
 static func loft(to: Vector3, high: float, bow := Vector3.UP) -> Vector3:
 	var d := to.length()
 	high *= bow.length()
 	var up := bow if absf(to.dot(bow)) < d * bow.length() * 0.9 else Vector3(bow.y, bow.z, bow.x)
 	var line := to / maxf(d, 0.1)
-	return (up - line * up.dot(line)).normalized() * high * clampf((d - 90.0) / 200.0, 0.0, 1.0)
+	return (up - line * up.dot(line)).normalized() * high * clampf((d - LOFT_FROM) / 200.0, 0.0, 1.0)
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
@@ -5490,7 +5537,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 				down = down or spot == null
 				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
-					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, _casing(p))
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
@@ -5550,7 +5597,7 @@ func _end_proj_visual(id: int) -> void:
 	if not m.get_meta("stopped", false):
 		var lp: Vector3 = m.get_meta("lp", m.position)
 		var vel: Vector3 = m.get_meta("vel")
-		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")])
+		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")], 2.0 / 60.0)
 		if stop != null:
 			m.set_meta("lp", stop)
 			m.set_meta("stopped", true)
@@ -5610,7 +5657,7 @@ func _step_projectile_visuals(delta: float) -> void:
 					m.visible = false
 				elif adv.size() > 3 and adv[3]:
 					m.visible = galaxy.phenomena.shot_visible(nxt, int(m.get_meta("sys", -1)))
-			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w)
+			var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, nxt, w, delta)
 			if stop != null:
 				nxt = stop
 				m.set_meta("stopped", true)
@@ -5639,7 +5686,7 @@ func _step_projectile_visuals(delta: float) -> void:
 
 ## Where a shot moving from a to b first meets a shield surface or a hull
 ## part (null if it meets nothing). Display only: the host decides hits.
-func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
+func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary, delta: float):
 	var best = null
 	var best_d := INF
 	for sid in ships:
@@ -5648,9 +5695,9 @@ func visual_stop(owner: int, team: int, a: Vector3, b: Vector3, w: Dictionary):
 			continue
 		var c := Geometry3D.get_closest_point_to_segment(s.global_position, a, b)
 		var d := c.distance_to(s.global_position)
-		if d > s.shield_radius():
+		if d > s.shield_radius() + s.velocity.length() * delta:
 			continue
-		var sb: Array = s.shield_blocks(a, b, ShipSystems.shield_min_frac(w))
+		var sb: Array = shields_met(s, a, b, w, delta)
 		if not sb.is_empty() and a.distance_to(sb[0].point) < best_d:
 			best = sb[0].point
 			best_d = a.distance_to(best)
@@ -5668,6 +5715,12 @@ const IMPACT_SHIELD := 1
 const IMPACT_ROCK := 2
 const IMPACT_MISS := 3
 const IMPACT_SHOT := 4   # two shots met in flight (G Q19)
+
+
+## What broke in flight, where that has a sound of its own.
+func _casing(p: Dictionary) -> String:
+	return p.weapon if p.weapon == Warhead.WEAPON else ""
+
 const REL_ME := 0
 const REL_CREW := 1
 const REL_ALLY := 2
@@ -5766,9 +5819,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 		IMPACT_SHOT:
-			ArtFx.shot_pop(_fx_root, pos, big)
-			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			Sfx.play("shot_intercept", pos)
+			if weapon == Warhead.WEAPON:   # no blast, so nothing that looks like one
+				WarheadArt.crack(self, pos, team)
+				WarheadSound.crack(self, pos, owner)
+			else:
+				ArtFx.shot_pop(_fx_root, pos, big)
+				_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
+				Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -6017,6 +6074,8 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	WarheadSound.step(self)
+	WarheadArt.step(self)
 	WorkSound.step(self, get_physics_process_delta_time())
 	RaceSound.step(self, get_physics_process_delta_time())
 	SelfSound.step(self, get_physics_process_delta_time())
@@ -11374,6 +11433,20 @@ func _run_crew_test() -> void:
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")
+	# A hint about the settings waits while any danger plate is up, then comes.
+	tp = TopPlates.new()
+	var slow24 := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
+	tp.say(slow24, TopPlates.rank_of(slow24), 0.0, false)
+	var at_first: bool = not tp.now.is_empty()
+	tp.busy = true
+	tp.step(1.0, false)
+	var in_danger: bool = tp.now.is_empty()
+	tp.step(60.0, false)
+	in_danger = in_danger and tp.now.is_empty()
+	tp.busy = false
+	tp.step(61.0, false)
+	if not (at_first and in_danger and tp.now.get("text", "") == slow24):
+		fails.append("the slow hint stands over a danger plate, or never comes")
 	tp = TopPlates.new()
 	tp.say("BOARDING POD INCOMING", TopPlates.BOARD, 0.0, true)
 	tp.say("BOARDERS IN THE BRIDGE", TopPlates.BOARD, 3.0, true)
@@ -11386,6 +11459,43 @@ func _run_crew_test() -> void:
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
 			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
+	# Guard (clarity, 2026-12-24): a ship that flies towards a shot meets it with its
+	# shield, wherever the shot stood between two ticks.
+	for sid24 in ships:
+		var s24: Node = ships[sid24]
+		if s24.shield_mods.is_empty() or s24.hp[s24.shield_mods[0]] <= 0.0:
+			continue
+		var was24: float = s24.shield_arc_hp[0]
+		var v24: Vector3 = s24.velocity
+		var at24: Vector3 = s24.global_position
+		var face24: Vector3 = (s24.global_basis * s24.arc_dir(0)).normalized()
+		s24.shield_arc_hp[0] = 100.0
+		s24.velocity = face24 * 20.0
+		var slipped := 0
+		var drawn_in := 0   # and its picture ends there too, not on the hull behind
+		for k24 in 40:
+			s24.global_position = at24
+			var shot24: Vector3 = s24.global_transform * s24.cell_pos(s24.shield_mods[0]) + face24 * (s24.shield_reach(0) + 5.0 + k24 * 0.03)
+			var met := false
+			var seen24 = null
+			for t24 in 30:
+				s24.global_position += s24.velocity / 60.0
+				var next24: Vector3 = shot24 - face24 * 45.0 / 60.0
+				met = met or shields_met(s24, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0).any(func(b): return b.arc == 0)
+				if seen24 == null:
+					seen24 = visual_stop(0, -1, shot24, next24, Defs.WEAPONS.rocket, 1.0 / 60.0)
+					if seen24 != null and (seen24 - s24.global_transform * s24.cell_pos(s24.shield_mods[0])).dot(face24) < s24.shield_reach(0) - 0.1:
+						drawn_in += 1
+				shot24 = next24
+			slipped += 0 if met else 1
+		s24.global_position = at24
+		s24.velocity = v24
+		s24.shield_arc_hp[0] = was24
+		if slipped > 0:
+			fails.append("%d of 40 shots slip past the shield of a ship that flies towards them" % slipped)
+		if drawn_in > 0:
+			fails.append("%d of 40 shots are drawn past the shield that stops them" % drawn_in)
+		break
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
 	var hb := Rect2(600, 300, 80, 80)

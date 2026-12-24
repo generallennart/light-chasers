@@ -10,7 +10,8 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 """
 import array, cmath, glob, math, os, re, sys, wave
 
-CUES = ["base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+CUES = ["base_blow", "warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
+        "sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
         "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
@@ -70,6 +71,12 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("saw_cut_loop", "door_pry_loop"), ("saw_cut_loop", "hatch_force_loop"), ("saw_cut_loop", "array_eat_loop"), ("saw_cut_loop", "saw_free_loop"), ("saw_cut_loop", "shield_drain_loop"),
             ("grinder_jam", "hit_hull"), ("grinder_jam", "break_machine"), ("grinder_jam", "hook_bite"), ("grinder_loop", "hook_strain_loop"), ("grinder_loop", "saw_free_loop"),
             ("line_strain_loop", "grinder_loop"), ("line_strain_loop", "hook_bite"), ("line_strain_loop", "saw_cut_loop"), ("cloak_go", "cloak_back"), ("cloak_go", "field_off"), ("cloak_go", "power_off"), ("cloak_go", "jump_go"), ("cloak_go", "cruise_wind"), ("cloak_back", "field_on"), ("cloak_back", "jump_arrive"), ("cloak_back", "cruise_charge"), ("cloak_back", "echo_charge")]
+# The antimatter warhead: its doors, its way to you, its end in flight, its blast.
+TOGETHER += [("warhead_doors", "hatch_force_loop"), ("warhead_doors", "door_bolt"), ("warhead_doors_loop", "grinder_loop"), ("warhead_doors", "warhead_away"),
+             ("warhead_away", "missile_launch_l"), ("warhead_away", "missile_ignite"),
+             ("warhead_roar_loop", "sp_jet_loop"), ("warhead_roar_loop", "missile_launch_l"), ("warhead_roar_loop", "blast_rise"), ("warhead_roar_loop", "shield_drain_loop"),
+             ("warhead_crack", "hand_hit"), ("warhead_crack", "shot_intercept"), ("warhead_crack", "hit_hull"), ("warhead_crack", "warhead_blast"),
+             ("warhead_blast", "charge_bang"), ("warhead_blast", "reactor_blast"), ("warhead_blast", "strange_take"), ("warhead_blast", "hit_heavy")]
 # Work: a mining laser is no saw in your hull and no door being forced; what comes aboard is no hit.
 TOGETHER += [(a, b) for a in ("mine_rock_loop", "mine_metal_loop") for b in ("saw_cut_loop", "saw_free_loop", "door_pry_loop", "hatch_force_loop", "grinder_loop", "shield_drain_loop")]
 TOGETHER += [(a, b) for a in ("bin_stone", "bin_metal", "mine_piece") for b in ("hit_hull", "rock_hit", "hold_full")]
@@ -104,7 +111,7 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 # Warnings played flat to everybody it threatens (Sfx.danger): never under it either.
-DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop", "line_strain_loop"]
+DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop", "line_strain_loop", "warhead_roar_loop", "warhead_crack"]
 # Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
 FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one

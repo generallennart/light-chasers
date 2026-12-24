@@ -869,6 +869,8 @@ func _paint(i: int) -> void:
 
 
 func _flash_module(i: int) -> void:
+	if Time.get_ticks_msec() < int(get_meta("blast_until", 0)):
+		return   # an antimatter blast struck all of it at once: a whole ship in white is a flash
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
@@ -2102,32 +2104,18 @@ static func cp_group(type: String) -> String:
 	return "defence"
 
 
-## Host: switch systems on in the pilot's priority order until the budget
-## runs out. Broken parts cost nothing (Cosmoteer).
-func assign_control() -> void:
-	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
-	if helm_manned:
-		helm_empty_for = 0.0
-	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
-		helm_empty_for += get_physics_process_delta_time()
-		return   # nobody at the helm: what was on runs on stored power for a bit
-	# Perf: same parts alive, same crew, same mode as last tick: same answer.
-	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch]
-	if key == _ctl_key and online.size() == types.size():
-		return
-	_ctl_key = key
-	online.resize(types.size())
+## What a priority would switch on and off now: [Command Points used, {parts off: true}].
+func control_plan(prio: int) -> Array:
+	var off := {}
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
-		online[i] = 1
 		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
-			online[i] = 0
+			off[i] = true
 			groups[cp_group(types[i])].append(i)
 	# Defence: shields before point defence. Guns keep layout order.
 	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
 	var order := []
-	var mode: Dictionary = Defs.CP_MODES[clampi(cp_mode, 0, Defs.CP_MODES.size() - 1)]
+	var mode: Dictionary = Defs.CP_MODES[clampi(prio, 0, Defs.CP_MODES.size() - 1)]
 	if mode.order[0] == "mix":
 		# Round robin: one shield, one gun, one PD, ... then the pod.
 		var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
@@ -2150,7 +2138,30 @@ func assign_control() -> void:
 		var c: int = Defs.MODULES[types[i]].cp
 		if used + c <= budget:
 			used += c
-			online[i] = 1
+			off.erase(i)
+	return [used, off]
+
+
+## Host: switch systems on in the pilot's priority order until the budget
+## runs out. Broken parts cost nothing (Cosmoteer).
+func assign_control() -> void:
+	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
+	if helm_manned:
+		helm_empty_for = 0.0
+	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
+		helm_empty_for += get_physics_process_delta_time()
+		return   # nobody at the helm: what was on runs on stored power for a bit
+	# Perf: same parts alive, same crew, same mode as last tick: same answer.
+	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
+	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch]
+	if key == _ctl_key and online.size() == types.size():
+		return
+	_ctl_key = key
+	online.resize(types.size())
+	var plan := control_plan(cp_mode)
+	for i in types.size():
+		online[i] = 0 if plan[1].has(i) else 1
+	var used: int = plan[0]
 	if not helm_manned and Defs.SOLO_STATION_STAYS_ON:
 		# The station a player physically mans keeps working (vision knob).
 		for i in types.size():

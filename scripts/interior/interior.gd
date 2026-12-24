@@ -681,6 +681,8 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		if friendly:
 			if frac < REPAIRED_FRAC:   # (85 / 85 after rounding is not a job)
 				score = frac * 10.0 + d * 0.1 + turn * 20.0
+				if s.part_gone(i) and s.battle_left > 0.0:
+					score += 1000.0   # nothing you can do now: any other job goes first (QA r54)
 		elif s.hp[i] > 0.0:
 			score = -100.0 if s.types[i] == "charge" else d + turn * 4.0 + (20.0 if is_structure(s.types[i]) else 0.0)
 		if score < best_score:
@@ -2538,7 +2540,10 @@ func _process(delta: float) -> void:
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
 		if (m.machine as Dictionary).has("rounds"):
 			var t0: String = ship.types[i]
-			(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
+			if Warhead.loaded(ship, i) and frac > 0.0:   # inside, the cage is the only sign of it
+				(m.machine.rounds as RoundRack).follow(1, "antimatter_warhead")
+			else:
+				(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
 		if (m.machine as Dictionary).has("works"):
 			(m.machine.works as RoomWorks).follow(online and frac > 0.0, _works_state(i), get_process_delta_time())
 		if (m.machine as Dictionary).has("tube"):

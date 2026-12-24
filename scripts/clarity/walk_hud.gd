@@ -673,6 +673,8 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
+const MEND_HOLE := "seal the hull breach: follow the arrow"
+const MEND_FIRE := "put out the fire: follow the arrow"
 const LEAVE := "leave: follow the arrow"
 const DYING_OUT := "you are dying: follow the arrow"
 var leaving := false   # the plate sends you out: the one arrow leads to a room with air
@@ -697,8 +699,22 @@ func _nobody_plate(vs: Vector2) -> void:
 	_empty_for += get_process_delta_time()
 	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id or not over.action.is_empty():   # at work: the bar over your head has the place
 		return
+	var place: String = SeatSwap.place(s, "helm").to_lower()
+	var act := ["", "go to the " + place]
+	var at := ShipInterior.seat_tile(s, "helm")
+	if over._no_air(s, at):
+		# No order that the plate inside takes back (QA r54: in and out nine
+		# times until the ship was dead): first what ends it, else said plainly.
+		if _health() <= over.FIT:
+			return
+		var c: Array = over.cure(s, at)
+		# Where no hand can end it nobody is sent in (vision, 24 Dec).
+		act = ["", "no air in the " + place if c.is_empty() else "no air in the %s: %s first" % [place, {"HULL BREACH": "seal the hull breach",
+			"FIRE": "put out the fire", "BROKEN": "repair the " + ShipInterior.part_name(s.types[c[1]])}[c[0]]]]
+		nobody = true
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
 	nobody = true
-	var act := ["", "go to the " + SeatSwap.place(s, "helm").to_lower()]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
 		act = [Keybinds.fmt("{man}").to_upper(), "fly the ship"]
 	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
@@ -737,7 +753,19 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, _source())
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
-		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), _source())
+		var why: String = _breath.why
+		var mend := ""
+		if not seated:
+			var ship: Node = arena.ships[controller.my().walk]
+			var here := ShipInterior.tile_of(controller._walk_pos)
+			var over: Control = controller._crew_overlay
+			# Fit, and a hole or a fire takes the air: end it.
+			var c: Array = over.mend_here(ship)
+			if not c.is_empty() and c[0] in ["HULL BREACH", "FIRE"]:
+				why = c[0] + " in this room"
+				if not Hazards.same_room(ship, here, c[2]):
+					mend = MEND_FIRE if c[0] == "FIRE" else MEND_HOLE
+		act = ["", mend] if mend != "" else air_act(why, seated, not seated and _at_o2(), _in_reach("fire" if why.begins_with("FIRE") else "breach"), _source())
 	else:
 		if not seated:
 			_nobody_plate(vs)
