@@ -78,6 +78,8 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 	var dt := get_physics_process_delta_time()
 	var g: Node = rules.galaxy
 	var v: float = r.me.velocity.length()
+	if OS.has_environment("CROSS_TRACE") and not r.way and t > 60.0 and t < 100.0 and Engine.get_physics_frames() % 6 == 0:
+		print("TRACE %.1f st %d v %.0f %s note '%s' boost %s fight '%s' hp %.0f shadow %s" % [t, r.me.cruise_state, v, (r.me.global_position - s.offset).round(), r.me.jump_note, r.me.shift_boost, ShipSystems._fight_why(r.me, rules.arena), rules._hp_sum(r.me), g.phenomena.shadow_why(r.me.global_position, int(s.id))])
 	r.hp_now = rules._hp_sum(r.me)
 	r.path += v * dt
 	r.top = maxf(r.top, v)

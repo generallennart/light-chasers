@@ -119,6 +119,14 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rogue,common --void-guard
 
+      - name: Magnetar guard (its field kills guns and shield inside, every place says why, outside all comes back)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,magnetar,common --mag-guard
+
+      - name: Echo guard (the cepheid's ring of light shows who hides in the soot, for 6 s, and the plate counts down to it)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,cepheid,common --echo-guard
+
       - name: Landing sites (equal for every home, clear sky, not in the heat; off without the setting)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: SITE_SEEDS=12 timeout 300 godot --headless --path . -s tools/site_check.gd

@@ -58,6 +58,12 @@ static func list(ship: Node) -> Array:
 	return out
 
 
+## The parts a magnetar's field holds dead, as entries like list()'s: a sign
+## each and no name, the window's line says it once.
+static func dead(ship: Node) -> Array:
+	return range(ship.types.size()).filter(func(i): return ShipSystems.mag_dead(ship, i) and ShipSystems.off_secs(ship, i) <= 0).map(func(i): return [99, i, 0, "DEAD"])
+
+
 ## Draws signs, then names, on ci. at: part -> Vector2 or null (not in the
 ## picture). h = half a sign. Everything stays inside area and off taken.
 ## aim = where you aim: no sign there, the name still stands beside it. What
@@ -72,7 +78,7 @@ static func draw(ci: CanvasItem, font: Font, ship: Node, at: Callable, area: Rec
 	var all := list(ship)
 	var sh := ShipSystems.shield_off_secs(ship) > 0
 	var alone := all.filter(func(e): return not sh or e[0] != 0).size() == 1
-	for e in all:
+	for e in all + dead(ship):
 		var p = at.call(e[1])
 		if p == null:
 			continue
@@ -84,7 +90,7 @@ static func draw(ci: CanvasItem, font: Font, ship: Node, at: Callable, area: Rec
 			used.append(r)
 			sign_at(ci, p, h, e[3] == "HACKED")
 			drawn.append([r, ""])
-		if named and names.size() < NAMES and not alone and not (sh and e[0] == 0):
+		if named and e[3] != "DEAD" and names.size() < NAMES and not alone and not (sh and e[0] == 0):
 			names.append([p, "%s %d s" % [Clarity.part_name(ship.types[e[1]]).to_upper(), e[2]]])
 	# Names after all signs, each on its own dark plate beside its sign.
 	for n in names:
@@ -110,7 +116,8 @@ static func draw(ci: CanvasItem, font: Font, ship: Node, at: Callable, area: Rec
 ## its bracket, never over the ship. aim = the part you aim at: it has a mark
 ## of its own, a square too, so it stays free.
 static func on_target(ci: CanvasItem, font: Font, ship: Node, at: Callable, bracket: Rect2, tile_px: float, area: Rect2, taken: Array, aim: int) -> Array:
-	if list(ship).is_empty():
+	var all := list(ship) + dead(ship)
+	if all.is_empty():
 		return []
 	var used := taken.duplicate()
 	for c in [Clarity.gun_sight_at, bracket.get_center(), at.call(aim) if aim >= 0 and aim < ship.types.size() else null]:
@@ -127,7 +134,7 @@ static func on_target(ci: CanvasItem, font: Font, ship: Node, at: Callable, brac
 			var c := mid + Vector2(dx, dy)
 			var r := Rect2(c - Vector2(11, 11), Vector2(22, 22))
 			if area.encloses(r) and not used.any(func(q): return q.intersects(r)):
-				sign_at(ci, c, 8.0, list(ship).all(func(e): return e[3] == "HACKED"))
+				sign_at(ci, c, 8.0, all.all(func(e): return e[3] == "HACKED"))
 				return [[r, ""]]
 	return []
 

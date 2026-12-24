@@ -79,6 +79,21 @@ func _ready() -> void:
 				await _charged(g, s, f)
 				return
 	for s in g.data.systems:
+		# Uncut clips for the flash check, with --write-movie X.avi --fixed-fps 30:
+		# the pulsar's beam over you, the ring of light over you, and from the gate.
+		var one: Vector3 = s.jumps.values()[0]
+		if "--cool-kind=beam_clip" in args and s.type == "pulsar":
+			var at := one.normalized() * Gen.radius_of(s) * 0.5
+			await _clip(g, s, at, Vector3.ZERO, Phenomena.PULSAR_PERIOD * (10.0 + atan2(at.z, at.x) / TAU) - 8.0, 30.0)
+			return
+		if "--cool-kind=echo_clip" in args and LightEcho.here(s):
+			var hid := one.normalized() * Gen.radius_of(s) * 0.62
+			await _clip(g, s, hid, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + hid.length() / Gen.radius_of(s) * LightEcho.CROSS - 10.0, 24.0)
+			return
+		if "--cool-kind=echo_far_clip" in args and LightEcho.here(s):
+			await _clip(g, s, one * 0.98, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + 12.0, 60.0)
+			return
+	for s in g.data.systems:
 		if "--cool-kind=beam" in args and s.type == "pulsar":
 			# The fan from the gate, ahead of you, behind you, from above.
 			var bg: Vector3 = s.jumps.values()[0]
@@ -211,6 +226,22 @@ func _echo(g: Node, sy: Dictionary) -> void:
 	for one in spots:
 		one[2] += Phenomena.PULSE_PERIOD * 0.25   # the star is brightest a quarter into its beat
 	await _views(g, sy, func(): return spots)
+
+
+## My own ship stands at `at` and looks at `to` for `secs`, from this clock on.
+func _clip(g: Node, sy: Dictionary, at: Vector3, to: Vector3, from: float, secs: float) -> void:
+	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	g.place(s, sy.id, sy.offset + at)
+	for i in int((8.0 + secs) * 60.0):
+		if i == 480:   # the arrival's notices are gone
+			rules.arena._time = from
+			print("COOL CLIP from movie frame %d" % Engine.get_frames_drawn())
+		s.global_position = sy.offset + at
+		s.velocity = Vector3.ZERO
+		s.look_at(sy.offset + to, Vector3.UP)
+		rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": (to - at).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+		await get_tree().physics_frame
+	get_tree().quit(0)
 
 
 ## The starless void in pictures: two enemies cruise far off (24 and 60 km), one

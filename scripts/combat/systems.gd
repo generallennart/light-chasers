@@ -1939,6 +1939,7 @@ const BELT_LOOK_STEP := 500.0       # spacing of the spheres strung along the pa
 const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 
 
+const CLIMB_MOST := 0.3   # share of the plane's height past which a way round goes sideways only
 static func _cruise_hazards(s: Node, arena: Node) -> void:
 	var ph = arena.get("galaxy")
 	if ph == null:
@@ -2008,11 +2009,17 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 	side = side.normalized()
 	var up: Vector3 = side.cross(dir).normalized()
 	var best := Vector3.ZERO
+	# Round a big star, not over it: a Dart was led up and up until the plane's
+	# edge let go of its cruise, and stood there for good (blue variable, 24 Dec).
+	var high: float = (s.global_position - ph.system(ph.ship_system(s)).offset).y
+	var climb := signf(high) if absf(high) > ph.PLANE_H * GalaxyGen.radius_of(ph.system(ph.ship_system(s))) * CLIMB_MOST else 0.0
 	for deg in [15.0, 30.0, 45.0, 60.0, 90.0]:
 		for k in 8:
 			var a := TAU * k / 8.0
 			var off: Vector3 = (side * cos(a) + up * sin(a) * 0.6).normalized()
 			var cand: Vector3 = (dir * cos(deg_to_rad(deg)) + off * sin(deg_to_rad(deg))).normalized()
+			if cand.y * climb > 0.05:
+				continue
 			if _path_hit(ph, zones, s.global_position, cand, reach, s.radius, ph.ship_system(s)) < 0.0:
 				best = cand
 				break
@@ -2034,6 +2041,8 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 				# 9 km/s. Never turn further than the clear heading found.
 				if dir.angle_to(v) > dir.angle_to(best):
 					v = best * spd
+		if v.y * climb > 0.0 and absf(v.y) < spd * 0.9:
+			v = Vector3(v.x, 0.0, v.z).normalized() * spd
 		s.velocity = v
 		s.set_meta("cruise_detour", [best, Engine.get_physics_frames()])
 	else:

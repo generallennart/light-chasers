@@ -5496,6 +5496,8 @@ static func _thin_dust(s: Dictionary) -> void:
 			if f.get("region", "") != "lane":
 				f.kind = "nebula_emission"
 				break
+			if tries == 0 and _dust_aside(s, f, gates):
+				break
 			tries += 1
 			if tries > 8:
 				s.features.erase(f)
@@ -5503,10 +5505,34 @@ static func _thin_dust(s: Dictionary) -> void:
 			f.radius = float(f.radius) * 0.9
 
 
+## Shifts a bank of a disc's dust sideways off the straight ways, as big as it
+## is, if there is room: not into an opening, a gate or the Exchange.
+static func _dust_aside(s: Dictionary, f: Dictionary, gates: Array) -> bool:
+	var was: Vector3 = f.pos
+	var ab: Vector3 = ((gates[1] as Vector3) - (gates[0] as Vector3)) * Vector3(1, 0, 1) if gates.size() > 1 else Vector3.RIGHT
+	var side := ab.cross(Vector3.UP).normalized()
+	if side.dot(was - (gates[0] as Vector3)) < 0.0:
+		side = -side
+	var keep: Array = gates.duplicate()
+	if s.has("station"):
+		keep.append(s.station)
+	for km in range(2, 32, 2):
+		for way in [1.0, -1.0]:
+			f.pos = was + side * way * km * 1000.0
+			if (f.pos as Vector3).length() + float(f.radius) * 0.5 > radius_of(s) * 0.62 or _across(f, gates):
+				continue
+			if keep.any(func(h): return (h as Vector3).distance_to(f.pos) < float(f.radius) + 2500.0) \
+					or not _fill_clear_of(f, s.get("fill_tunnels", []), radius_of(s) * 0.03):
+				continue
+			return true
+	f.pos = was
+	return false
+
+
 ## Does this cloud lie across a straight way from gate to gate, or within
 ## ACROSS m beside it? (A rock or a turn carries a ship off the line, and cruise
 ## stops before dust: a Dart stood 3 km before a bank for 5 minutes, 24 Dec.)
-const ACROSS := 3500.0
+const ACROSS := 6000.0
 static func _across(f: Dictionary, gates: Array) -> bool:
 	var c: Vector3 = f.pos
 	for i in gates.size():
