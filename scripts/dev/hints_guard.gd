@@ -92,11 +92,16 @@ func _jumped() -> String:
 		while t < 1.5:
 			await get_tree().process_frame
 			t += get_process_delta_time()
+			for i in _me.types.size():
+				if _me.hp[i] < _me.max_hp[i]:
+					_me.set_module_hp(i, _me.max_hp[i])
 			var w: Dictionary = _ctl._body_warn._w
 			if int(w.get("level", 0)) == 2 and float(w.d) > 3000.0:
 				out = "%.1f s after a jump it says TURN AWAY from something %d m away" % [t, int(w.d)]
 	await _wait(0.5)
 	_me.remove_meta("tutorial_safe")
+	for i in _me.types.size():   # what the star burned away the next parts need
+		_me.set_module_hp(i, _me.max_hp[i])
 	return out
 
 
