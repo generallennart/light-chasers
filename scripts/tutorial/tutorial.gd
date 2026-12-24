@@ -228,7 +228,7 @@ const COURSES := [
 			"cards": [
 				["HALBERD", "One cut through a line of rooms, at most %d %% of a room. {LMB} winds it up for 3 s, then it goes where the gun points." % roundi(Defs.HALBERD_CUT * 100.0), "stroke"],
 				["SEE IT COMING", "Aimed at you, its line shows for 3 s. Turn your shield to it: one layer halves the cut, two layers stop it.", "aimed"],
-				["BEAM ARRAY", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the Beam muzzle (arrow) is where it leaves.", "pieces"],
+				["BEAM ARRAY", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the beam muzzle (arrow) is where it leaves.", "pieces"],
 				["TOUCHING, OR NOTHING", "Pieces work only while they touch. NOT JOINED marks one that touches no part of the array.", "joined"],
 				["STRONGER, BUT HOTTER", "Two emitters and one prism: 60 damage a second for 20 s. Two prisms: 80 for 10 s. Then it shuts down until someone holds {fix} at it.", "hotter"],
 				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. It hurts the rooms beside it: keep the cockpit away.", "blast"],
