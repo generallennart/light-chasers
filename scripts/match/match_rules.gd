@@ -2278,6 +2278,7 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 			if way != dest:
 				dest = way
 				stop = 0.0
+				cruise_min = minf(cruise_min, BASE_NEAR)   # only passing: past a giant asteroid it crawled 1.5 km
 		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
 	# ... and round every Outpost on the way: a bot that starts behind its own
