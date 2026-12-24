@@ -2075,6 +2075,47 @@ func dodge_sweep(s: Node) -> void:
 		s.inputs["helm"] = {"pilot": 1, "lock": false, "volley": s.inputs.get("helm", {}).get("volley", 0), "heading": way.dir, "move": Vector3(0, 0, -1)}
 
 
+## Fresh ships cruised through their own Outpost: a Dart three seconds out of
+## the yard hit it at 157 m/s, 8 of 76 losses in three matches (soak 24 Dec).
+const BASE_ROOM := 40.0          # m kept free between hull and Outpost
+const BASE_NEAR := 400.0         # m from an Outpost in which a cruise needs a free nose
+
+## `dest`, or a point beside the Outpost that stands on the way there.
+func _round_base(s: Node, dest: Vector3) -> Vector3:
+	var a: Vector3 = s.global_position
+	for t in teams:
+		var b := home_base(t)
+		if b == null or not arena.same_system(s, b):
+			continue
+		var c: Vector3 = b.global_position
+		var r: float = b.radius + s.radius + BASE_ROOM
+		if dest.distance_to(c) < r or a.distance_to(c) > a.distance_to(dest):
+			continue   # it goes there, or stops short of it
+		if a.distance_to(c) < r:
+			if (dest - a).dot(c - a) <= 0.0:
+				continue   # leaving already
+			return a + (a - c).normalized() * r * 2.0
+		var near := Geometry3D.get_closest_point_to_segment(c, a, dest)
+		if near.distance_to(c) < r:
+			var side: Vector3 = near - c
+			if side.length() < 1.0:
+				side = (dest - a).cross(Vector3.UP)
+			return c + side.normalized() * r * 1.5
+	return dest
+
+
+## Close to an Outpost and the nose points at it: no cruise now.
+func _base_ahead(s: Node) -> bool:
+	for t in teams:
+		var b := home_base(t)
+		if b == null or not arena.same_system(s, b) or b.global_position.distance_to(s.global_position) > BASE_NEAR:
+			continue
+		var a: Vector3 = s.global_position
+		if Geometry3D.get_closest_point_to_segment(b.global_position, a, a - s.global_basis.z * BASE_NEAR * 2.0).distance_to(b.global_position) < b.radius + s.radius + BASE_ROOM * 0.5:
+			return true
+	return false
+
+
 ## Helm input toward a point, like Bot.think's helm but to a place.
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
@@ -2096,6 +2137,11 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 				stop = 0.0
 		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
+	# ... and round an Outpost, last: a ship leaves the yard right beside one.
+	var round_it := _round_base(s, dest)
+	if round_it != dest:
+		dest = round_it
+		stop = 0.0
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
 	var volley = s.inputs.get("helm", {}).get("volley", 0)
@@ -2123,7 +2169,7 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 			break
 	# Long legs: cruise like a player holding Space (it drops near enemies),
 	# letting go early enough to coast in rather than skid past (G: no scuffs).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9}
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9 and not _base_ahead(s)}
 
 
 # --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------
@@ -3868,6 +3914,54 @@ func run_bots_way_test() -> void:
 			return fail.call("a bot does not get across %s (%s)" % [galaxy.system(sid).name, galaxy.system(sid).type])
 	print("BOTS WAY TEST PASSED")
 	get_tree().quit(0)
+
+
+# --- Test: --bots-roof-test: fresh ships do not fly into their own Outpost ---------
+# A Dart and a Ranger start at eight places round it, each with its goal behind it.
+
+const ROOF_SECS := 60.0
+
+func run_bots_roof_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var b := home_base(0)
+	var sid: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	var bad := false
+	for k in 8:   # one after the other: together they would bump into each other
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 8.0)
+		var design: String = ["Dart", "Ranger"][k % 2]
+		var id: int = arena.spawn_ship_at(0, design, with_jump_drive(DesignLib.get_design(design)), b.global_position + dir * 95.0, TAU * k / 8.0, sid)
+		_bot_state[id] = {"goal": "patrol", "dest": b.global_position - dir * 9000.0, "sys": sid, "at": 1e9}
+		var s = arena.ships[id]
+		var hp := _hull_sum(s)
+		var least := 1e9
+		var t0 := clock
+		while clock - t0 < ROOF_SECS and s.alive and s.global_position.distance_to(b.global_position) < 2000.0:
+			await get_tree().physics_frame
+			least = minf(least, s.global_position.distance_to(b.global_position))
+		var off: bool = s.alive and s.global_position.distance_to(b.global_position) >= 2000.0
+		var hurt := hp - _hull_sum(s)
+		print("bots roof: %s from place %d: %s after %.0f s, %.0f m from its middle at the closest, damage %.0f" % [design, k,
+			"2 km off" if off else ("still there" if s.alive else "LOST"), clock - t0, least, hurt])
+		# (A scratch from a ship the yard has just printed is not its fault.)
+		bad = bad or not off or least < b.radius + 20.0
+		arena.ships.erase(id)
+		s.queue_free()
+	print("BOTS ROOF TEST ", "FAILED" if bad else "PASSED")
+	get_tree().quit(1 if bad else 0)
+
+
+func _hull_sum(s: Node) -> float:
+	var v := 0.0
+	for h in s.hp:
+		v += maxf(h, 0.0)
+	return v
 
 
 ## --takeout-shots=PREFIX (xvfb, player in team 0): the real path, keys and
