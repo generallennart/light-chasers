@@ -285,9 +285,16 @@ func _others(me: Node, foe: Node) -> void:
 	await _wait(1.5)
 	var i: int = by.types.find("rocket_l")
 	Warhead.load_one(by, i)
-	Warhead.open(by, i, "helm", arena)
+	Warhead.open(by, i, by.seat_of[i] if gunner else "helm", arena)
 	await _wait(3.0)
 	await _still("1_doors")
+	if gunner:   # from the launcher's own seat: nothing of it may stand in the view
+		arena.request_seat(by.ship_id, by.seat_of[i])
+		await _wait(0.5)
+		Warhead.arm(by, i, true)
+		Warhead.open(by, i, by.seat_of[i], arena)
+		await _wait(3.0)
+		await _still("2_at_the_gun")
 
 
 func _cost(me: Node, foe: Node) -> void:
