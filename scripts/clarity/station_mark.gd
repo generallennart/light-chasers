@@ -89,7 +89,7 @@ static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
 ## A wreck, in the same place (vision's three readings, art's look: light out
 ## of an opening / one dark piece / pieces).
 const WRECK := {"open": "TAKEABLE · way in at the light", "shut": "CUT A WAY IN · no opening yet",
-	"scrap": "SCRAP ONLY · reactor gone"}
+	"scrap": "NOT TAKEABLE · reactor gone"}
 
 
 ## "" (no wreck), "open", "shut" or "scrap". Crew's rule sets the ship's meta

@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
+	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -49,16 +49,16 @@ const MIX := {
 	# Boarding: teleporter leaving / arriving, pod off / in, docking spike, a hatch being forced, spacewalk out / in.
 	# Respawn stations, taking a ship, bolted doors (vision 23 Dec). A take's throws are timed by combat_arena._take_sounds.
 	"wake_medbay": [-6.0, 30.0], "wake_clone": [-9.0, 30.0], "take_throw": [-3.0, 40.0], "hand_shot": [-1.2, 30.0], "hand_shot_drone": [-2.8, 30.0], "take_drop": [-3.0, 40.0],
-	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-6.0, 25.0],
+	"door_bolt": [-8.0, 20.0], "door_unbolt": [-9.0, 20.0], "door_pry_loop": [-4.0, 25.0],
 	# Weapons that switch off, burn and let the air out (vision 23 Dec, wave 1): their launch, and what a hit does to you.
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# Hidden weapons, wave 2.
-	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0],
+	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
-	"charge_bang": [-1.0, 110.0], "charge_tick": [-3.0, 10.0],
+	"charge_bang": [-1.0, 110.0], "charge_tick": [-1.0, 10.0], "charge_defused": [-6.0, 20.0],
 	"probe_launch": [-1.0, 60.0], "probe_land": [-5.0, 60.0], "probe_pulse": [-5.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],
@@ -148,6 +148,8 @@ static func _buses() -> void:
 			AudioServer.add_bus(i)
 			AudioServer.set_bus_name(i, cat_bus(c[0], parent))
 			AudioServer.set_bus_send(i, parent)
+			if parent == BUS_OUT and c[0] == "combat":   # the strange warhead dips the fight alone
+				AudioServer.add_bus_effect(i, AudioEffectAmplify.new())
 	_apply_volumes()
 
 
@@ -247,6 +249,15 @@ static func _fade_out(p: Node, secs: float) -> void:
 	var tw: Tween = p.create_tween()
 	tw.tween_property(p, "volume_db", -60.0, secs)
 	tw.tween_callback(p.queue_free)
+
+
+## Something that was running up and is called off: it runs down and is gone.
+static func run_down(p: Node, secs: float) -> void:
+	if not is_instance_valid(p):
+		return
+	if p.is_inside_tree():
+		p.create_tween().tween_property(p, "pitch_scale", 0.5, secs)
+	_fade_out(p, secs)
 
 
 ## A sound at a world position. pitch_var: random pitch spread (+-).
@@ -502,8 +513,43 @@ static func boom(pos: Vector3, radius: float) -> void:
 
 ## A part broke off: its family's own sound (G: "more than one for any kind
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
-static func part_break(type: String, pos: Vector3, volume_db := 0.0) -> void:
-	play(break_sound(type), pos, volume_db, 0.07)
+static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
+	_own_through(play(break_sound(type), pos, volume_db, 0.07), break_sound(type), own)
+
+
+## A shot on a shield, or the shot that takes it down.
+static func shield_hit(down: bool, pos: Vector3, own := false) -> void:
+	var snd := "shield_down" if down else "hit_shield"
+	_own_through(play(snd, pos), snd, own)
+
+
+## Your own ship's damage is never lowered by a strange warhead's silence.
+static func _own_through(p: AudioStreamPlayer3D, snd: String, own: bool) -> void:
+	if p and own and Time.get_ticks_msec() < _strange_ms:
+		p.bus = cat_bus(category(snd), BUS_IN)
+
+
+## The strange warhead's death: STRANGE_TAKE seconds of ice, then STRANGE_HUSH of
+## silence. Other fight sounds outside drop by STRANGE_DIP meanwhile; a second
+## warhead close behind adds no second dip.
+const STRANGE_TAKE := 1.24
+const STRANGE_HUSH := 0.7
+const STRANGE_DIP := -12.0
+static var _strange_ms := -1
+
+static func strange_take(pos: Vector3, aboard: bool) -> void:
+	var p := play("strange_take", pos)
+	if p == null:
+		return
+	p.bus = cat_bus("combat", BUS_BIG)
+	if aboard:   # around you, wherever you stand
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	p.attenuation_filter_db = 0.0   # cracks are all top end: distance must not take them
+	var now := Time.get_ticks_msec()
+	if now < _strange_ms:
+		return
+	_strange_ms = now + int((STRANGE_TAKE + STRANGE_HUSH + 0.6) * 1000.0)
+	duck(STRANGE_DIP, STRANGE_TAKE + STRANGE_HUSH, 0.6, [cat_bus("combat", BUS_OUT)])
 
 
 ## One cut can break many parts at once: at most CHAIN_VOICES of them are heard,

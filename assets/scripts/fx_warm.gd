@@ -145,9 +145,9 @@ func _build() -> void:
 				add_child(pr)
 	# 6. Shaders made in code (not .gdshader files, so step 1 misses them):
 	#    nebula fog shells (first nebula you fly into), shield hit ripple
-	#    (first shield hit). Perf: each was a multi-second first draw on the
+	#    (first shield hit), a giant's zone seen from inside. Perf: each was a multi-second first draw on the
 	#    software renderer.
-	var inline: Array = [NebulaFog.shell_shader()]
+	var inline: Array = [NebulaFog.shell_shader(), ZoneEdge.inside_shader()]
 	var cfx: Script = load("res://scripts/clarity/clarity_fx.gd")
 	if cfx and cfx.get_script_constant_map().has("RIPPLE_SHADER"):
 		var rs: Shader = cfx.get("_ripple_shader")
@@ -156,6 +156,7 @@ func _build() -> void:
 			rs.code = cfx.get_script_constant_map()["RIPPLE_SHADER"]
 			cfx.set("_ripple_shader", rs)   # the same Shader object the game then uses
 		inline.append(rs)
+	inline.append_array(preload("res://scripts/clarity/wind_line.gd").all_shaders())   # a Halberd's first wind-up
 	for sh in inline:
 		var im := ShaderMaterial.new()
 		im.shader = sh

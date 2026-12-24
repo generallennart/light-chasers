@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 src, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 W, H = 640, 340
-MARK = (240, 228, 66)        # hud yellow (callouts)
+MARK = (255, 251, 232)       # fffbe8 = Clarity.ACT (callouts); yellow is only the yellow team
 STOP = (230, 120, 20)        # must-fix orange
 DARK = (5, 8, 13)
 FONT = None

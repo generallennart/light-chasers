@@ -20,14 +20,24 @@ def L(rel, **kw):
     """One layer, loaded lazily (only sounds being built need their library)."""
     return lambda: _layer(rel, **kw)
 
-def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False, notch=()):
-    """pitch < 1 = lower and longer (tape style). at = offset in the mix (s). sat = drive (dB) into a soft clip."""
+def _layer(rel, start=0.0, dur=None, pitch=1.0, gain=0.0, at=0.0, hp=None, lp=None, fin=0.002, fout=0.05, rev=False, env=None, sat=0.0, snap=False, notch=(), glide=None):
+    """pitch < 1 = lower and longer (tape style). at = offset in the mix (s). sat = drive (dB) into a soft clip.
+    glide = (from, to): the pitch climbs evenly over dur, like a tape run up by hand (instead of pitch)."""
     if rel not in _cache:
         _cache[rel] = load(rel)
     x = _cache[rel]
     a = int(start * SR)
     b = len(x) if dur is None else a + int(dur * SR * pitch)   # dur in output seconds
     y = x[a:b].copy()
+    if glide:
+        n = int(dur * SR)
+        rate = glide[0] * (glide[1] / glide[0]) ** (np.arange(n) / n)
+        at_ = a + np.cumsum(rate) - rate[0]
+        z = x[a:int(at_[-1]) + 8]
+        if max(glide) > 1.0:
+            z = signal.sosfiltfilt(signal.butter(8, SR * 0.45 / max(glide), 'lp', fs=SR, output='sos'), z)
+        from scipy.interpolate import CubicSpline
+        y = CubicSpline(np.arange(len(z)), z)(at_ - a)
     if pitch != 1.0:
         n = int(len(y) / pitch)
         y = signal.resample_poly(y, 1000, int(round(1000 * pitch)))[:max(n, 1)] if len(y) > 0 else y
@@ -729,6 +739,11 @@ out("ram_punch", [[L(S("texture_heavy_impact_011"), dur=0.5, pitch=p, hp=170, en
 # Halberd: the arc strikes, then it saws through the hull as long as the sweep takes (Defs.HALBERD_SWEEP_TIME) and stops dead.
 out("halberd_fire", [[L(W2(256915), start=s, dur=0.35, pitch=p, hp=200, fout=0.2, sat=6, snap=True), L(W2(362975), start=1.0 + i, dur=0.7, pitch=0.7, gain=-6, hp=400, fin=0.005, fout=0.25)]
     for i, (s, p) in enumerate(((0.75, 0.9), (5.25, 0.8)))], tilt=(0.5, 0.5))
+# ... before that it winds up for Defs.HALBERD_WIND: a motor's contactor slams shut, a big drill run up by hand, and the whine of a camera flash charging in it.
+WIND_ENV = [(0, 0.45), (0.15, 0.6), (2.9, 1.0), (3.0, 1.0)]
+out("halberd_wind", [[L(F("w3", 807384), start=c, dur=0.25, pitch=0.8, gain=0, hp=220, fout=0.15), L(F("w3", 95562), start=d, dur=3.0, glide=(0.24, 1.15), hp=260, env=WIND_ENV, fin=0.01, fout=0.03),
+    L(F("w3", 95562), start=5.7, dur=3.0, glide=(0.27, 1.0), gain=-3, hp=260, env=WIND_ENV, fin=0.01, fout=0.03),   # a second run of the same drill: no pitch stands out (all under +12 dB)
+    L(F("w3", 842933), start=1.0, dur=3.0, glide=(0.22, 0.5), gain=-11, hp=400, env=WIND_ENV, fin=0.02, fout=0.03)] for d, c in ((11.4, 66.585), (11.6, 77.385))], tilt=(0.5, 0.3))
 CUT_ENV = [(0, 0.5), (0.1, 0.9), (0.55, 1.0), (0.64, 0.0)]
 out("halberd_cut", [[L(W2(386094), start=s, dur=0.66, pitch=0.62, hp=220, env=CUT_ENV, notch=()), L(S("hand sawing metal 2"), start=h, dur=0.66, pitch=0.7, gain=-2, hp=300, env=CUT_ENV), L(W2(396240), start=1.55 + i, dur=0.66, gain=-7, hp=800, env=CUT_ENV)]
     for i, (s, h) in enumerate(((0.95, 10.5), (9.6, 8.75)))], tilt=(0.5, 0.6))
@@ -746,7 +761,9 @@ out("array_burst", [[L(S("Glass,Plate Glass,Thick"), start=0.35, dur=1.2, pitch=
 # Demolition charge: flat, short, over at once. No boom under it, no tail: nothing like a reactor.
 FLAT = [(0, 1.0), (0.06, 0.9), (0.12, 0.05), (0.3, 0.0)]
 out("charge_bang", [[L(F("w2", 609588), dur=0.8, pitch=p, hp=170, env=FLAT, sat=8, snap=True), L(S("EFX EXT Mortar Explosion 08"), start=0.2, dur=0.8, pitch=1.3, gain=-4, hp=170, env=FLAT, snap=True)] for p in (0.5, 0.43)], tilt=(0.6, 0.6))
-out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fout=0.06)]], peak=-6.0)
+out("charge_tick", [[L(W2(112844), start=1.495, dur=0.12, pitch=1.15, hp=300, fout=0.06)]], peak=-2.5)   # a boarder must hear it at the far end too: over -19 dB
+# ... defused: a bolt cutter goes through a bolt. The silence after it says the rest.
+out("charge_defused", [[L(F("w3", 516591), dur=0.45, pitch=p, hp=200, env=[(0, 1.0), (0.12, 0.6), (0.25, 0.15), (0.45, 0.0)], sat=4, snap=True)] for p in (0.8, 0.72)], tilt=(0.4, 0.5))
 # Hacking probe: a click and a small motor on its way; a clamp and a drill where it lands; relays chattering and the part
 # running down each time it bites; a wrench and a snap when the crew tear it off.
 DRILL = S("TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22")
@@ -766,6 +783,44 @@ out("sp_worm_transit", [[L(S("Howl,Forceful,Tonal"), start=3.2, dur=6.5, pitch=0
 # Tangled space, through a throat: water, not wind. A drain gulping under water (hydrophone 422655), then the swirl closing.
 out("sp_throat", [[L(F("wb", 422655), start=s, dur=1.1, pitch=0.6 * p, hp=130, fin=0.02, fout=0.4), L(S("Water-Swirled_M_012"), at=0.55, dur=1.5, pitch=0.7 * p, hp=150, gain=-3, fin=0.1, fout=0.9)]
     for s, p in ((10.1, 1.0), (13.0, 0.9))], tilt=(0.5, 0.6))
+# ---- Weapons that switch off, burn and let the air out (vision 2026-12-23, weapons wave 1) ------
+# EMP launch: a tube coughs (a canister's air let go), no rocket burn. Bombs: a heavy lever thrown, the same cough lower.
+out("emp_launch", [[L(S("QuickAirReleaseSuckIn"), start=0.0, dur=0.6, pitch=0.55 * p, hp=130, lp=5000, fout=0.35, snap=True), L(F("st", 130153), start=0.04, at=0.0, dur=0.3, pitch=0.5 * p, hp=150, gain=-5, fout=0.15, snap=True)] for p in (1.0, 0.9)], tilt=(0.6, 0.5))
+out("bomb_launch", [[L(S("Designed Mega Steam Lever"), start=0.0, dur=0.6, pitch=0.7 * p, hp=120, fout=0.3, snap=True), L(S("QuickAirReleaseSuckIn"), start=0.0, at=0.16, dur=0.6, pitch=0.4 * p, hp=120, lp=3500, gain=-3, fout=0.35, snap=True)] for p in (1.0, 0.88)], tilt=(0.6, 0.5))
+# EMP and stun EMP hit: the same hard spark. EMP: a motor cut off, running down to nothing (327511, a real one switched off).
+# Stun: the machines keep running but choke, on and off (the mower's motor, cut by hand), over a lamp that can't catch (484157).
+SLAP = lambda p: [L(F("wv", 189630), dur=0.3, pitch=0.55 * p, hp=250, fout=0.2, snap=True), L(S("Electric_Arc_Reverberant_Shock_Long_05"), start=1.0, dur=0.3, pitch=0.8 * p, hp=250, gain=-5, fout=0.2)]
+STUTTER = [(0.0, 0.0), (0.12, 0.0), (0.13, 1.0), (0.2, 1.0), (0.21, 0.0), (0.29, 0.0), (0.3, 1.0), (0.42, 1.0), (0.43, 0.0), (0.49, 0.0), (0.5, 1.0), (0.55, 1.0), (0.56, 0.0), (0.7, 0.0), (0.71, 0.9), (0.85, 0.9), (0.86, 0.0), (1.0, 0.0), (1.01, 0.7), (1.08, 0.7), (1.09, 0.0), (1.3, 0.0)]
+out("emp_hit", [SLAP(p) + [L(F("wv", 327511), start=6.9, at=0.06, dur=1.9, pitch=0.66 * p, hp=200, gain=-2, fin=0.02, env=[(0, 1), (0.6, 0.7), (1.9, 0.0)])] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+out("stun_hit", [SLAP(p) + [L(S("Electric_Mower_Engine_Isolated_running_turn_on_off"), start=1.8, dur=1.3, pitch=1.1 * p, hp=250, gain=-2, env=STUTTER), L(F("wv", 484157), start=0.45, at=0.2, dur=1.1, pitch=1.0 * p, hp=400, gain=-7, fout=0.3)] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
+# Ion hit: real high-voltage sparks (396470) crawling over the part, thinning out.
+out("ion_hit", [[L(F("wv", 396470), start=s, dur=0.9, pitch=0.6, hp=300, env=[(0, 1), (0.18, 0.8), (0.2, 0.1), (0.3, 0.1), (0.31, 0.7), (0.4, 0.6), (0.42, 0.05), (0.58, 0.05), (0.59, 0.45), (0.7, 0.35), (0.9, 0)]), L(F("wv", 189630), dur=0.15, pitch=0.9, hp=400, gain=-4, fout=0.1, snap=True)] for s in (2.0, 6.0)], tilt=(0.6, 0.6))
+# Fire bomb: a bottle breaks, the fire catches (a torch swung past the microphone, 483322).
+out("fire_hit", [[L(S(g) if isinstance(g, str) else F("wv", g), start=gs, dur=0.7, pitch=0.8, hp=250, fout=0.4, snap=True), L(F("wv", 483322), start=s, at=0.18, dur=1.3, pitch=0.9, hp=130, gain=-1, fin=0.12, fout=0.7)] for g, gs, s in (("glass_bottle_smash_005", 0.0, 12.6), (118198, 0.3, 15.2))], tilt=(0.6, 0.6))
+# Breach bomb: a drill bites, one dull blow, the air tears out. Escaping air is right here: it is a real breach.
+out("breach_hit", [[L(F("wv", 455339), start=s, dur=0.28, pitch=0.5, hp=200, lp=2200, fout=0.04), L(S("Metal_Sheets_Sledgehammer_Hit_02"), at=0.26, dur=0.5, pitch=0.5 * p, hp=120, gain=0, fout=0.3, snap=True),
+    L(S("Steam Blast,Tube or Pipe"), start=0.2, at=0.36, dur=1.5, pitch=0.7 * p, hp=300, gain=-3, fin=0.03, fout=1.1)] for s, p in ((13.3, 1.0), (15.6, 0.9))], tilt=(0.6, 0.6))
+# Bomb ward: one clean dull clap (a big book slapped on the floor, 162356). 20 ms of quiet first: the engine fades a 3D
+# sound in over its first few milliseconds, which would eat the clap.
+out("ward_clap", [[L(F("wv", 162356), start=s, at=0.02, dur=0.45, pitch=p, hp=130, lp=6000, fout=0.3, snap=True)] for s, p in ((1.62, 0.75), (1.62, 0.84))], tilt=(0.6, 0.6))
+far("emp_hit", 2, -11.9)
+far("stun_hit", 2, -12.9)
+far("ion_hit", 2, -21.9)
+far("fire_hit", 2, -10.9)
+far("breach_hit", 2, -11.9)
+far("ward_clap", 2, -17.9)
+
+# ---- strange warhead: the one death that takes sound away (vision 2026-12-23): a clear dry crack of ice, the cracks
+# racing outward finer and faster, a breath drawn in through a chimney, cut off. The silence after it is the game's.
+def _ICE(n=26, span=0.85):
+    starts = (0.40, 0.55, 1.90, 2.50, 4.50, 4.62, 5.30)   # i_342546: single cracks
+    v = []
+    for k in range(n):
+        u = 1.0 - (1.0 - k / n) ** 1.7   # wide apart first, then ever closer
+        v.append(L(F("i", 342546), start=starts[k * 3 % 7], at=0.10 + span * u, dur=0.10 - 0.05 * u, pitch=0.8 + 1.1 * u, gain=-4 - 4 * u, hp=600, fout=0.04, snap=True))
+    return v
+out("strange_take", [[L(S("thick ice hits impacts debris bright 03"), start=0.0, dur=0.5, gain=4, hp=120, fout=0.3, snap=True), L(S("Ice,Impact,Medium,Slide_04"), start=0.18, dur=0.6, pitch=0.85, gain=0, hp=150, fout=0.35, snap=True)] + _ICE()
+    + [L(F("i", 453850), start=0.4, at=0.62, dur=0.62, pitch=1.5, gain=-5, hp=130, lp=2500, fin=0.02, fout=0.012, env=[(0, 0.02), (0.3, 0.25), (0.55, 1.0), (0.62, 1.0)])]], tilt=(0.4, 0.5))
 # ---- Respawn stations, taking a ship, locked doors (vision 2026-12-23) -----------------------
 # Waking at a medbay: the bed's latch and its motor (a real hospital bed, 125300), then two feet on deck plate.
 out("wake_medbay", [[L(F("st", 125300), start=b, dur=0.6, pitch=0.8, hp=200, fout=0.2, snap=True), L(F("st", 125300), start=9.25, at=0.25, dur=0.7, pitch=0.7, hp=200, gain=-8, fin=0.1, fout=0.3),
@@ -816,29 +871,3 @@ out("ping", [[L(F("hg", 530216), start=4.75, dur=0.14, pitch=0.7, hp=250, lp=500
 # The ship you ordered is ready: the clamps spring open, the air lets go.
 out("ship_ready", [[L(F("hg", 644245), start=0.75, dur=0.7, pitch=0.8, hp=130, fout=0.5, snap=True), L(F("hg", 644245), start=4.0, at=0.32, dur=0.7, pitch=0.9, hp=130, gain=-2, fout=0.5, snap=True),
         L(F("hg", 131302), start=0.33, at=0.5, dur=0.8, pitch=0.8, hp=300, lp=7000, gain=-5, fin=0.03, fout=0.5)]], tilt=(0.6, 0.6), peak=-5.0)
-# ---- Weapons that switch off, burn and let the air out (vision 2026-12-23, weapons wave 1) ------
-# EMP launch: a tube coughs (a canister's air let go), no rocket burn. Bombs: a heavy lever thrown, the same cough lower.
-out("emp_launch", [[L(S("QuickAirReleaseSuckIn"), start=0.0, dur=0.6, pitch=0.55 * p, hp=130, lp=5000, fout=0.35, snap=True), L(F("st", 130153), start=0.04, at=0.0, dur=0.3, pitch=0.5 * p, hp=150, gain=-5, fout=0.15, snap=True)] for p in (1.0, 0.9)], tilt=(0.6, 0.5))
-out("bomb_launch", [[L(S("Designed Mega Steam Lever"), start=0.0, dur=0.6, pitch=0.7 * p, hp=120, fout=0.3, snap=True), L(S("QuickAirReleaseSuckIn"), start=0.0, at=0.16, dur=0.6, pitch=0.4 * p, hp=120, lp=3500, gain=-3, fout=0.35, snap=True)] for p in (1.0, 0.88)], tilt=(0.6, 0.5))
-# EMP and stun EMP hit: the same hard spark. EMP: a motor cut off, running down to nothing (327511, a real one switched off).
-# Stun: the machines keep running but choke, on and off (the mower's motor, cut by hand), over a lamp that can't catch (484157).
-SLAP = lambda p: [L(F("wv", 189630), dur=0.3, pitch=0.55 * p, hp=250, fout=0.2, snap=True), L(S("Electric_Arc_Reverberant_Shock_Long_05"), start=1.0, dur=0.3, pitch=0.8 * p, hp=250, gain=-5, fout=0.2)]
-STUTTER = [(0.0, 0.0), (0.12, 0.0), (0.13, 1.0), (0.2, 1.0), (0.21, 0.0), (0.29, 0.0), (0.3, 1.0), (0.42, 1.0), (0.43, 0.0), (0.49, 0.0), (0.5, 1.0), (0.55, 1.0), (0.56, 0.0), (0.7, 0.0), (0.71, 0.9), (0.85, 0.9), (0.86, 0.0), (1.0, 0.0), (1.01, 0.7), (1.08, 0.7), (1.09, 0.0), (1.3, 0.0)]
-out("emp_hit", [SLAP(p) + [L(F("wv", 327511), start=6.9, at=0.06, dur=1.9, pitch=0.66 * p, hp=200, gain=-2, fin=0.02, env=[(0, 1), (0.6, 0.7), (1.9, 0.0)])] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
-out("stun_hit", [SLAP(p) + [L(S("Electric_Mower_Engine_Isolated_running_turn_on_off"), start=1.8, dur=1.3, pitch=1.1 * p, hp=250, gain=-2, env=STUTTER), L(F("wv", 484157), start=0.45, at=0.2, dur=1.1, pitch=1.0 * p, hp=400, gain=-7, fout=0.3)] for p in (1.0, 0.9)], tilt=(0.6, 0.6))
-# Ion hit: real high-voltage sparks (396470) crawling over the part, thinning out.
-out("ion_hit", [[L(F("wv", 396470), start=s, dur=0.9, pitch=0.6, hp=300, env=[(0, 1), (0.18, 0.8), (0.2, 0.1), (0.3, 0.1), (0.31, 0.7), (0.4, 0.6), (0.42, 0.05), (0.58, 0.05), (0.59, 0.45), (0.7, 0.35), (0.9, 0)]), L(F("wv", 189630), dur=0.15, pitch=0.9, hp=400, gain=-4, fout=0.1, snap=True)] for s in (2.0, 6.0)], tilt=(0.6, 0.6))
-# Fire bomb: a bottle breaks, the fire catches (a torch swung past the microphone, 483322).
-out("fire_hit", [[L(S(g) if isinstance(g, str) else F("wv", g), start=gs, dur=0.7, pitch=0.8, hp=250, fout=0.4, snap=True), L(F("wv", 483322), start=s, at=0.18, dur=1.3, pitch=0.9, hp=130, gain=-1, fin=0.12, fout=0.7)] for g, gs, s in (("glass_bottle_smash_005", 0.0, 12.6), (118198, 0.3, 15.2))], tilt=(0.6, 0.6))
-# Breach bomb: a drill bites, one dull blow, the air tears out. Escaping air is right here: it is a real breach.
-out("breach_hit", [[L(F("wv", 455339), start=s, dur=0.28, pitch=0.5, hp=200, lp=2200, fout=0.04), L(S("Metal_Sheets_Sledgehammer_Hit_02"), at=0.26, dur=0.5, pitch=0.5 * p, hp=120, gain=0, fout=0.3, snap=True),
-    L(S("Steam Blast,Tube or Pipe"), start=0.2, at=0.36, dur=1.5, pitch=0.7 * p, hp=300, gain=-3, fin=0.03, fout=1.1)] for s, p in ((13.3, 1.0), (15.6, 0.9))], tilt=(0.6, 0.6))
-# Bomb ward: one clean dull clap (a big book slapped on the floor, 162356). 20 ms of quiet first: the engine fades a 3D
-# sound in over its first few milliseconds, which would eat the clap.
-out("ward_clap", [[L(F("wv", 162356), start=s, at=0.02, dur=0.45, pitch=p, hp=130, lp=6000, fout=0.3, snap=True)] for s, p in ((1.62, 0.75), (1.62, 0.84))], tilt=(0.6, 0.6))
-far("emp_hit", 2, -11.9)
-far("stun_hit", 2, -12.9)
-far("ion_hit", 2, -21.9)
-far("fire_hit", 2, -10.9)
-far("breach_hit", 2, -11.9)
-far("ward_clap", 2, -17.9)

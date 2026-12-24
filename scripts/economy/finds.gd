@@ -25,15 +25,79 @@ const HALF_GHOST := Vector2(0.4, 0.7) # share of the other parts left unbuilt
 ## Kept built so a lone newcomer can fly it home: cockpit, one power source,
 ## a few thrusters, the jump drive, hatches.
 const KEEP_THRUSTERS := 3
+const CACHE_NEAR := 400.0             # a cache is gone when nothing floats this close to its place
+const WORDS := {"cache": "a cache of drifting goods", "derelict": "a derelict to salvage", "half_ship": "an abandoned ship"}
 
 var econ: Node
 var arena: Node
+var placed: Array = []                # {kind, pos, sys, id} of the galaxy's finds still there
+var _opened := {}                     # system id -> true: its finds are out
 var ships := {}                       # half ship id -> find dict (until claimed)
 
 
 func _init(the_econ: Node) -> void:
 	econ = the_econ
 	arena = the_econ.arena
+
+
+## Host, once a second: the galaxy's finds (GalaxyGen s.finds) appear when the
+## first team scouts their system, and leave the map when they are used up.
+func step() -> void:
+	var g = arena.get("galaxy")
+	if g == null or not g.built:
+		return
+	for sys in g.system_count():
+		var s: Dictionary = g.system(sys)
+		if s.get("finds", []).is_empty() or _opened.has(sys):
+			continue
+		for team in g.known:
+			if int(g.known[team][sys]) == 1:
+				_opened[sys] = true
+				for f in s.finds:
+					open(f, s, team)
+				break
+	placed = placed.filter(_still_there)
+
+
+func open(f: Dictionary, s: Dictionary, team: int) -> void:
+	var find := f.duplicate()
+	find.pos = arena.galaxy.to_world(int(s.id), f.pos)
+	var id := spawn_find(find)
+	if id == 0:
+		return
+	var piece := _strange_piece(find, int(s.id)) if int(find.get("strange", 0)) > 0 else 0
+	placed.append({"kind": f.kind, "pos": find.pos, "sys": int(s.id), "id": id, "piece": piece})
+	econ._tell_team(team, "FOUND in %s: %s%s. Fly there and have a look" % [s.name, WORDS[f.kind], ", Strange matter beside it" if piece != 0 else ""])
+	arena.log_event("find_placed", {"kind": f.kind, "system": s.name, "tier": f.tier})
+
+
+## One piece of strange matter (GalaxyGen.STRANGE_MATCH) floats beside the find.
+## Unlike other pickups it stays until somebody takes it.
+func _strange_piece(find: Dictionary, sys: int) -> int:
+	var id: int = econ.drift.spawn("strange_matter", float(find.strange), find.pos + Vector3(0, 60, 0), Vector3.ZERO, sys)
+	if id != 0:
+		econ.drift.items[id].born = INF
+	return id
+
+
+func _still_there(p: Dictionary) -> bool:
+	if econ.drift.items.has(p.get("piece", 0)):
+		return true
+	match p.kind:
+		"derelict":
+			return econ.wrecks.has(p.id)
+		"half_ship":
+			return ships.has(p.id) and arena.ships.has(p.id) and arena.ships[p.id].alive
+	for id in econ.drift.items:
+		var it: Dictionary = econ.drift.items[id]
+		if Economy.same_sys(int(it.get("sys", -1)), p.sys) and it.pos.distance_to(p.pos) < CACHE_NEAR:
+			return true
+	return false
+
+
+## For the map: [[kind, world position, system id]] of the finds still there.
+func snapshot() -> Array:
+	return placed.map(func(p): return [p.kind, p.pos, p.sys])
 
 
 static func _tier(find: Dictionary) -> int:
@@ -90,8 +154,11 @@ func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 			var take := minf(left, piece)
 			left -= take
 			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * 18.0
-			var vel := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * 0.6
-			if econ.drift.spawn(kind, take, pos + off, vel, sys) != 0:
+			var piece_id: int = econ.drift.spawn(kind, take, pos + off, Vector3.ZERO, sys)
+			if piece_id != 0:
+				# It has lain here for ages: still there for whoever comes, not
+				# gone minutes after the first look like fresh loot.
+				econ.drift.items[piece_id].born = INF
 				n += 1
 	return n
 

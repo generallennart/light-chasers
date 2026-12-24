@@ -20,7 +20,7 @@ void vertex() {
 	vec3 tv = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	vec3 s = cross(normalize(tv + vec3(1e-5)), normalize(vp));
 	s = length(s) > 1e-4 ? normalize(s) : vec3(1.0, 0.0, 0.0);
-	float px = 2.0 * max(-vp.z, 0.1) / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float px = 2.0 * max(-vp.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	float w = max(width_m, min_px * px) * 0.5 * mix(0.3, 1.0, COLOR.a);
 	vp += s * UV.y * w;
 	side = UV.y;

@@ -129,9 +129,62 @@ func _host() -> void:
 		await _end("the client did not mend and take the wreck (%s)" % Hulk.take_line(s, theirs))
 		return
 	await _wait(2.0)
-	if not (s.alive and s.team == theirs and arena.crew[foe].ship == id):
+	if not s.alive or s.team != theirs or arena.crew[foe].ship != id:
 		await _end("the taken wreck did not stay theirs")
 		return
+	# A LOCKED door: the client locks it, the host breaks it from the other side.
+	var d := _locked_door(s)
+	arena.crew[1].dead = 0.0
+	arena._put_on_foot(1, id, d[1])
+	arena._put_on_foot(foe, id, d[2])
+	arena._sync_crew.rpc(arena.crew)
+	if not await _until(func(): return s.door_locked(d[0]), 15.0):
+		await _end("the client did not lock the door")
+		return
+	# The client walks through it: a second late, and only once let through.
+	var side := Interior.tile_of(d[2])
+	if not await _until(func(): return Interior.tile_of(arena.avatar_pos[foe][1]) != side, 12.0):
+		await _end("the client did not get through its own locked door")
+		return
+	if not s.door_locked(d[0]):
+		await _end("the lock did not hold behind it")
+		return
+	await _wait(1.0)   # let the client see that it is through
+	arena._put_on_foot(foe, id, d[2])
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	var t0 := Time.get_ticks_msec()
+	var last := [t0]
+	if not await _until(func():
+		var now := Time.get_ticks_msec()
+		arena.work(id, -1, (now - last[0]) / 1000.0)
+		last[0] = now
+		return s.doors[d[0]] == Interior.DOOR_BROKEN, 20.0):
+		await _end("the locked door did not break (%s)" % [s.door_work])
+		return
+	print("CAPTURE locked door broken in %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+	await _wait(3.0)
+	# Outside: the client hangs on the hull and mends a plate (EvaMend).
+	var o := _outside(s)
+	s.set_module_hp.rpc(o[0], 1.0)
+	arena.crew[foe].skill.fix = [1, 199.0]   # one second of work short of a level
+	arena.eva_start(foe, s.global_transform * (o[1] as Vector3), s.velocity, s)
+	if not await _until(func(): return arena.evas.get(foe, {}).has("mend"), 10.0):
+		await _end("the client does not mend from outside")
+		return
+	if not await _until(func(): return s.hp[o[0]] >= s.max_hp[o[0]], 12.0):
+		await _end("the plate is not whole after mending from outside (%d of %d)" % [s.hp[o[0]], s.max_hp[o[0]]])
+		return
+	await _wait(1.0)
+	arena.evas.erase(foe)
+	arena.crew[foe].erase("eva")
+	arena._put_on_foot(foe, id, d[2])
+	arena._sync_crew.rpc(arena.crew)
+	if arena.crew[foe].get("race", "") != "slug":
+		await _end("the race the client picked in its menu did not arrive (%s)" % arena.crew[foe].get("race", ""))
+		return
+	arena._seal_room.rpc(id, s.types.find("medbay") if "medbay" in s.types else 0, foe)
+	await _wait(1.0)
 	# Step 3: without its reactor it falls into two pieces, the same for both.
 	s.global_position += Vector3(0, 900, 0)   # its blast took the ship next to it too
 	s.velocity = Vector3(6, 0, 3)
@@ -140,6 +193,33 @@ func _host() -> void:
 	s._check_destroyed(arena)
 	await _wait(9.0)
 	await _end("" if arena.scraps.size() == 2 else "no reactor left, but %d pieces" % arena.scraps.size())
+
+
+## [a plate on the rim, a free spot outside of it] (ship space).
+func _outside(s: Node) -> Array:
+	for i in s.types.size():
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+			var at: Vector3 = s.cell_pos(i) + d * (Vector3(s.sizes[i]).dot(d.abs()) * Unit.CELL * 0.5 + 1.5)
+			if Interior.is_structure(s.types[i]) and not range(s.types.size()).any(func(j): return EvaMend._off(s, j, at) < 1.0):
+				return [i, at]
+	return []
+
+
+## [door, a spot this side, a spot that side] for a door both can work.
+func _locked_door(s: Node) -> Array:
+	for k: Vector4i in Interior.door_edges(s):
+		if Interior.is_hatch(k) or s.doors[k] == Interior.DOOR_BROKEN:
+			continue
+		var ts: Array = Interior.door_tiles(k)
+		var a: Vector3 = Interior.tile_center(ts[0])
+		var b: Vector3 = Interior.tile_center(ts[1])
+		var mid := Interior.door_mid(k)
+		mid.y = a.y
+		var one := mid + (a - b).normalized() * 0.6
+		var two := mid + (b - a).normalized() * 0.6
+		if Interior.can_stand(s, one) and Interior.can_stand(s, two) and Interior.nearest_door(s, one, 1.6) == [k] and Interior.nearest_door(s, two, 1.6) == [k]:
+			return [k, one, two]
+	return []
 
 
 func _thrusters(s: Node) -> Array:
@@ -264,7 +344,68 @@ func _client() -> void:
 	if not await _until(func(): return w.alive and w.wreck < 0.0 and w._hulk == null and arena.crew[me].seat == "helm", Defs.CAPTURE_HOLD + 8.0):
 		await _end("the mended wreck is not a ship here (alive %s, clock %.1f, seat '%s')" % [w.alive, w.wreck, arena.crew[me].seat])
 		return
-	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 12.0):
+	var d := _locked_door(w)
+	if not await _until(func(): return arena.crew[me].get("walk", 0) == id and Interior.nearest_door(w, here.call(), 1.6) == [d[0]], 20.0):
+		await _end("not at the door to lock")
+		return
+	arena.lock_door.rpc_id(1, id, d[0], true)
+	if not await _until(func(): return w.door_locked(d[0]), 3.0):
+		await _end("the door I locked is not locked here")
+		return
+	# Cheat first: straight across without the wait. The host puts me back.
+	var c = arena.controller
+	var side := Interior.tile_of(d[2])
+	c._walk_pos = d[1]
+	arena.avatar_state.rpc_id(1, id, d[1], 0.0, "")
+	if not await _until(func(): return Interior.tile_of(c._walk_pos) == side, 3.0):
+		await _end("walked through a locked door without the wait")
+		return
+	await _wait(0.5)
+	var way: Vector3 = d[1] - d[2]
+	c._walk_yaw = 0.0
+	c.bot_move = Vector2(way.x, way.z).normalized()
+	c.bot_drive = true
+	var p0 := Time.get_ticks_msec()
+	var through: bool = await _until(func(): return Interior.tile_of(c._walk_pos) != side, 6.0)
+	c.bot_drive = false
+	c.bot_move = Vector2.ZERO
+	var took := (Time.get_ticks_msec() - p0) / 1000.0
+	if not through or took < Defs.LOCK_PASS or took > Defs.LOCK_PASS + 1.0:
+		await _end("own locked door: through %s after %.1f s" % [through, took])
+		return
+	print("CAPTURE own locked door passed in %.1f s" % took)
+	if not await _until(func(): return w.door_work.get(d[0], [0, false])[1] and w.door_work[d[0]][0] >= 20, 12.0):
+		await _end("I do not see it being broken (%s)" % [w.door_work])
+		return
+	arena.lock_door.rpc_id(1, id, d[0], true)   # refused while he is at it
+	if not await _until(func(): return w.doors[d[0]] == Interior.DOOR_BROKEN, 14.0) or w.door_locked(d[0]) or w.door_work.has(d[0]):
+		await _end("the broken door reads %s, work %s" % [w.doors[d[0]], w.door_work])
+		return
+	var o: int = _outside(w)[0]
+	if not await _until(func(): return arena._eva_view.has(me) and w.hp[o] < w.max_hp[o] * 0.5, 15.0):
+		await _end("not outside at a hurt plate")
+		return
+	var low: float = w.hp[o]
+	var m0 := Time.get_ticks_msec()
+	var worked := [false]
+	if not await _until(func():
+		arena.eva_mend.rpc_id(1)
+		worked[0] = worked[0] or arena._eva_view.get(me, []).size() > 5
+		return w.hp[o] >= w.max_hp[o], 10.0) or not worked[0]:
+		await _end("mending from outside: %d of %d here, seen at work %s" % [w.hp[o], w.max_hp[o], worked[0]])
+		return
+	if not await _until(func(): return Skill.level(arena.crew[me], "fix") == 2, 3.0):
+		await _end("the level I earned is not here (%s)" % [arena.crew[me].get("skill")])
+		return
+	print("CAPTURE plate mended from outside, %d to %d in %.1f s" % [low, w.hp[o], (Time.get_ticks_msec() - m0) / 1000.0])
+	if arena.crew[me].get("race", "") != "slug":
+		await _end("my race here is %s" % arena.crew[me].get("race", ""))
+		return
+	if not await _until(func(): return not w.sealed.is_empty(), 5.0) or arena.seal_wait <= 0.0:
+		await _end("the crystal wall is not here")
+		return
+	print("CAPTURE my race and the crystal wall are here")
+	if not await _until(func(): return arena.scraps.size() == 2 and arena.scraps[0].t > 1.5, 20.0):
 		await _end("its two pieces are not here (%d)" % arena.scraps.size())
 		return
 	var off := _off_host()

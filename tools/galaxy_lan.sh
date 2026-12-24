@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Saved galaxies over the network: the host plays a galaxy from a code, a
+# friend without any file joins LATE, and both have built the same map.
+# Usage: tools/galaxy_lan.sh [godot-binary] [galaxy code]
+GODOT="${1:-godot}"
+cd "$(dirname "$0")/.." || exit 1
+CODE="${2:-$(GEN_SEEDS=1 GEN_FROM=5 RECIPE_CODE=1 timeout 200 "$GODOT" --headless --path . -s tools/recipe_check.gd 2>/dev/null | sed -n 's/^CODE //p')}"
+[ -z "$CODE" ] && { echo "GALAXY LAN FAIL: no code"; exit 1; }
+T=$(mktemp -d)
+timeout 100 "$GODOT" --headless --path . -- --host --name=HostBot --galaxy "--galaxy-code=$CODE" --map-hash > "$T/host.log" 2>&1 &
+for i in $(seq 60); do grep -q "^\[galaxy\] map" "$T/host.log" && break; sleep 1; done
+sleep 5
+timeout 60 "$GODOT" --headless --path . -- --play --name=LateBot --map-hash > "$T/late.log" 2>&1 &
+for i in $(seq 55); do grep -q "^\[galaxy\] map" "$T/late.log" && break; sleep 1; done
+kill %1 %2 2>/dev/null
+A=$(sed -n 's/^\[galaxy\] map //p' "$T/host.log"); B=$(sed -n 's/^\[galaxy\] map //p' "$T/late.log")
+grep -h "^\[galaxy\] built" "$T"/*.log
+if [ -n "$A" ] && [ "$A" = "$B" ]; then echo "GALAXY LAN PASS (map $A on both)"; else echo "GALAXY LAN FAIL: host '$A', friend '$B' (logs in $T)"; exit 1; fi

@@ -236,9 +236,17 @@ func _solve_laser() -> void:
 func _solve_fly() -> void:
 	var p = rock_pos()
 	await steer_to(p, 1.5)
-	key(KEY_W, true)
-	await until(func(): aim_step(rock_pos()); return _rock_gap() < NEAR + 5.0, 90.0)
+	var on := [false]
+	await until(func():
+		aim_step(rock_pos())
+		var go: bool = nose_off(rock_pos()) < (0.6 if on[0] else 0.3)   # past it: turn back first
+		if go != on[0]:
+			on[0] = go
+			key(KEY_W, go)
+		return _rock_gap() < NEAR + 5.0, 90.0)
 	key(KEY_W, false)
+	if _rock_gap() >= NEAR + 5.0:
+		print("[tutorial] (fly: %.0f m from the rock, nose %.2f off, %.0f m/s)" % [_rock_gap(), nose_off(rock_pos()), _speed()])
 
 
 func _solve_stop() -> void:

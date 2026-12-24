@@ -14,16 +14,16 @@ CUES = ["jump_lost", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
-        "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hand_shot", "hand_shot_drone", "hand_hit", "power_off", "ping", "ship_ready",
-        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
         "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
-        "charge_bang", "charge_tick", "probe_launch", "probe_land", "probe_pulse", "probe_off",
-        "hit_laser", "hit_missile", "hit_heavy"]
+        "charge_bang", "charge_tick", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
+        "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take",
+        "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
+        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
-HITS = ["hit_laser", "hit_missile", "hit_heavy"]
+HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
               "charge_bang", "probe_land", "ram_punch", "ship_ram", "spike_hit", "pod_land", "ward_clap", "explosion_small", "explosion_large", "reactor_blast"]
 # Parts breaking: every take of these opens unlike every take of the other breaks.
@@ -34,8 +34,6 @@ SHIP_WIDE = ["break_medbay", "break_bridge", "break_oxygen", "break_jump"]
 TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spike_hit"), ("tele_in", "pod_land"), ("eva_out", "eva_in"),
             ("tractor_grab", "jump_lost"), ("tractor_grab", "hook_bite"), ("core_taken_good", "core_home_good"),
             ("rock_hit", "rock_crash"), ("rock_hit", "hit_hull"), ("rock_hit", "cannon_fire_s"), ("rock_crash", "hit_hull"), ("rock_crash", "spike_hit"),
-            ("sp_worm_transit", "sp_throat"), ("sp_throat", "jump_go"), ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
-            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
             ("hand_shot", "hand_hit"), ("power_off", "ship_taken_bad"), ("power_off", "break_machine"), ("hand_shot", "take_throw"), ("hand_shot", "hit_hull"), ("hand_shot", "laser_fire_s"), ("hand_shot", "cannon_fire_s"), ("hand_shot", "footstep_metal"),
             ("hand_hit", "alarm_hit_on_you"), ("hand_hit", "footstep_metal"), ("ping", "take_throw"), ("ping", "ui_volley_ready"), ("ping", "ui_lock"), ("ping", "hand_shot"),
             ("ship_ready", "ship_taken_good"), ("ship_ready", "core_home_good"), ("ship_ready", "door_unbolt"),
@@ -51,14 +49,19 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("array_catch", "halberd_fire"), ("array_catch", "missile_launch_s"), ("array_burst", "break_laser"), ("array_burst", "break_medbay"), ("array_burst", "reactor_blast"),
             ("charge_bang", "reactor_blast"), ("charge_bang", "hit_hull"), ("charge_bang", "explosion_small"), ("charge_bang", "explosion_large"), ("charge_bang", "break_cannon"), ("charge_bang", "ward_clap"),
             ("probe_launch", "missile_launch_s"), ("probe_launch", "emp_launch"), ("probe_launch", "bomb_launch"), ("probe_land", "breach_hit"), ("probe_land", "pod_land"), ("probe_land", "spike_hit"),
-            ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready")]
+            ("probe_pulse", "emp_hit"), ("probe_pulse", "stun_hit"), ("probe_pulse", "probe_land"), ("probe_off", "door_broken"), ("probe_off", "probe_land"), ("charge_tick", "ui_volley_ready"),
+            ("halberd_wind", "incoming_warning"), ("halberd_wind", "missile_launch_s"), ("halberd_wind", "missile_launch_m"), ("halberd_wind", "missile_ignite"), ("halberd_wind", "alert_fire"),
+            ("halberd_wind", "alert_breach"), ("halberd_wind", "alert_reactor"), ("halberd_wind", "halberd_fire"), ("halberd_wind", "boost_burst"), ("halberd_wind", "cruise_charge"), ("halberd_wind", "array_catch"),
+            ("halberd_wind", "probe_pulse"), ("charge_defused", "charge_tick"), ("charge_defused", "hit_hull"), ("charge_defused", "door_broken"), ("charge_defused", "probe_off"), ("charge_defused", "charge_bang"),
+            ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
+            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
 MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # Boarders arriving: near and at the far end of any ship ("_far"), never under
 # a light volley (loudest tenth of a second with the game's level, dB).
-ARRIVE = ["tele_in", "pod_land", "spike_hit", "take_throw", "take_drop", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse"]
+ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 # Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
 FOOT = -3.0

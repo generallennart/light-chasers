@@ -28,6 +28,11 @@ static var view_sys := -1
 static var view_far := 0.0
 
 
+## A distance as every sign writes it: "720 m", "1,000 m" (vision).
+static func metres(d: float) -> String:
+	return Items.num(roundf(d)) + " m"
+
+
 static func far() -> float:
 	return view_far if view_far > 0.0 else Space.FAR
 
@@ -104,6 +109,8 @@ static var sheet_bare := false
 static var sheet_no_aim := false
 ## Dev sheet stills (training): no ship brackets or name plates.
 static var sheet_no_marks := false
+## Dev sheet stills (training): no wreck clock or take plate.
+static var sheet_no_clock := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()
@@ -118,6 +125,9 @@ static func notice_now() -> Rect2:
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()
 static var tab_info_frame := -10
+## The Core lines under the globe (top right on foot): notices step below them.
+static var core_line_rect := Rect2()
+static var core_line_frame := -10
 static var top_plate_frame := -10
 static var travel_row_rect := Rect2()   # the pilot's SHIFT/SPACE row last frame
 static var travel_row_frame := -10
@@ -159,6 +169,14 @@ const TEAM_GLOW := [Color("38c0ff"), Color("ff4a1c"), Color("ffd21f"), Color("c3
 ## Dec: gold was team yellow's glow and the health ramp's "damaged"; one
 ## meaning per colour). Same family as your own shots.
 const TARGET := Color("fffbe8")
+## Something for you to do now: the words and arrows over the rooms, the keys of
+## a changed row, the part of an enemy to hit. Never yellow: yellow is a team and
+## nothing else (vision, 23 Dec; tools/yellow_check.py).
+const ACT := Color("fffbe8")
+## Between white (a state) and orange (it kills you).
+const AMBER := Color("ff9a1f")
+## Half worn, between whole (blue) and nearly gone (vermillion).
+const WORN := Color("e6dcc4")
 const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
@@ -220,6 +238,11 @@ static func pointer_at(world: Vector3, metres := 2.5) -> Rect2:
 	return Rect2()
 
 
+## The mark back to a system's middle: its name while it shows ("STAR"), and
+## what else the world label there would say (" · burns close, ..."), so that
+## one plate says both.
+static var way_home := ""
+static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
 static var goal_rect := Rect2()
@@ -237,15 +260,16 @@ static func add_mark(r: Rect2) -> void:
 	_marks.append(r)
 
 
-static func under_marks(r: Rect2) -> bool:
+## `but`: your own piece, drawn last frame.
+static func under_marks(r: Rect2, but := Rect2()) -> bool:
 	var age := Engine.get_process_frames() - _marks_frame
 	if age > 2:
 		return false
 	for b in _marks:
-		if b.intersects(r):
+		if b.intersects(r) and b != but:
 			return true
 	for b in _marks_prev:
-		if b.intersects(r):
+		if b.intersects(r) and b != but:
 			return true
 	return false
 
@@ -384,6 +408,19 @@ static func _in_extra(r: Rect2, skip := Rect2()) -> bool:
 	return false
 
 
+## Every HUD block and window known now (for one pass over many labels).
+static func all_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	out.append_array(hud_blocks)
+	out.append_array(card_windows)
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 1:
+		out.append_array(_extra_prev)
+	return out
+
+
 ## This frame's add_block rects (empty when stale).
 static func extra_blocks() -> Array[Rect2]:
 	if Engine.get_process_frames() - _extra_frame <= 1:
@@ -397,6 +434,14 @@ static func under_hud(r: Rect2) -> bool:
 		if b.intersects(r):
 			return true
 	return _in_extra(r)
+
+## Where the INCOMING line comes and goes in a fight. World labels keep off it
+## for the whole fight, so a name does not jump each time a volley is on its
+## way (builder's overlap note, 23 Dec). Empty outside a fight.
+static var incoming_keep := Rect2()
+## The ring of a way mark on the screen (body_warn): world labels keep off it.
+static var way_ring := Rect2()
+static var way_ring_frame := -10
 
 ## under_hud, ignoring one rect (your own block from the last frame, so a
 ## row that steps clear of the HUD does not keep stepping away from itself).
@@ -684,6 +729,13 @@ static func part_name(type: String) -> String:
 	return " ".join(out)
 
 
+## The colour of what is left, 0..1: blue, pale at half, vermillion near nothing.
+static func wear(f: float) -> Color:
+	if f < 0.5:
+		return Color("d55e00").lerp(WORN, clampf(f * 2.0, 0.0, 1.0))
+	return WORN.lerp(Color("8ccbff"), clampf(f * 2.0 - 1.0, 0.0, 1.0))
+
+
 ## Fighting strength under a ship's bracket (systems weigh more than hull):
 ## the clarity health ramp, a black edge, and 4 notches so "half gone" can be
 ## read without colour.
@@ -693,9 +745,7 @@ static func health_bar(ci: CanvasItem, c: Vector2, w: float, f: float) -> void:
 	w = minf(w, 120.0)
 	var r := Rect2(c - Vector2(w * 0.5, 0), Vector2(w, 5))
 	ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.8))
-	var col := Color("8ccbff").lerp(Color("f0e442"), clampf((1.0 - f) * 2.0, 0, 1))
-	if f < 0.5:
-		col = Color("f0e442").lerp(Color("d55e00"), clampf((0.5 - f) * 2.0, 0, 1))
+	var col := wear(f)
 	ci.draw_rect(Rect2(r.position, Vector2(w * clampf(f, 0.0, 1.0), 5)), col)
 	for k in range(1, 4):
 		var x := r.position.x + w * k / 4.0
@@ -786,6 +836,8 @@ static func panel_env(world: World3D) -> Environment:
 
 
 ## What a locked ship is called before its name: a wreck is no target
-## (vision 23 Dec: a wreck's title starts with WRECK).
+## (vision 23 Dec). WRECK = can be taken, SCRAP = only its material.
 static func target_word(s: Node) -> String:
-	return "WRECK" if s != null and s.get("_hulk") != null else "TARGET"
+	if s == null or s.get("_hulk") == null:
+		return "TARGET"
+	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

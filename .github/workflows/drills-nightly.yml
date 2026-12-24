@@ -35,7 +35,7 @@ jobs:
       - name: All drills autoplay + sheet stills
         run: |
           fail=0
-          for n in 1 2 3 4 5 6 7 8 9 10 11; do
+          for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
             mkdir -p /tmp/sh/$n
             if timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
               echo "drill $n PASS"
@@ -53,8 +53,8 @@ jobs:
       - name: AT A GLANCE HUD check (flags pictures whose HUD changed)
         if: always()
         run: |
-          ids=(flying travel power shields hazards eva finding mining match gunnery crew)
-          for n in $(seq 1 11); do
+          ids=(flying travel power shields hazards eva take wreck finding mining match vault gunnery crew)
+          for n in $(seq 1 14); do
             [ -d /tmp/sh/$n ] || continue
             python3 tools/guides/sheet_crop.py /tmp/sh/$n /tmp/guides ${ids[$((n-1))]} | grep "HUD CHANGED" | sed 's/^ */::warning::/' || true
           done
@@ -79,3 +79,29 @@ jobs:
 
       - name: Dust guard, 50 seeds
         run: timeout 6600 tools/dust_guard.sh godot 50 0
+
+  regions:
+    # Generator rules on 200 seeds (every gate reaches every place, belts have
+    # openings, no standout twice in a row) and the flare rule (vision 23 Dec:
+    # shade reached in time saves the ship, one flare never kills a full hull).
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+
+      - name: Import project
+        run: godot --headless --path . --import || true
+
+      - name: Flare shelter guard (14 points, Dart and Gleaner, hiding and not)
+        run: timeout 2400 tools/flare_guard.sh godot
+
+      - name: Generator check, 200 seeds
+        if: always()
+        run: timeout 7200 tools/gen_check.sh godot 200

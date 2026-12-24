@@ -1,7 +1,7 @@
 name: Lighthouse
 category: Behemoth
 size: L
-note: Bible-size Behemoth (value about 10,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Slow. Runs fully with five aboard: the pilot and three gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: The biggest ship of all (value about 12,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Weakness: slow, and turns slower than any other ship, so get behind it. Runs fully with five aboard: the pilot and three gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.
 const: LIGHTHOUSE
 facing -7,1,-13: front
 facing 6,1,-13: front
@@ -69,10 +69,10 @@ Trh h h h h h h h h h h h h h h h h h h Tl
 . # h h h h h h h j j h h h h M M h h # . 
 . # QaQah h h h h h h h h h h h h QbQb# . 
 . # QaQah h h h h h h h h h h h h QbQb# . 
-. # h h h h h h h W W h h h h h h h h # . 
-. # h h h h h h h W W h h m h h h h h # . 
-. # h h h h h h h W W h h h h h h h h # . 
-. # h h h h h h h h h h h h h h h h h # . 
+. # QaQah h h h h W W h h h h h h QbQb# . 
+. # QaQah h h h h W W h h m h h h QbQb# . 
+. # QaQah h h h h W W h h h h h h QbQb# . 
+. # QaQah h h h h h h h h h h h h QbQb# . 
 Trh h h h h h h h h h h h h h h h h h h Tl
 Trh h h h R R h h h h h h h R R h h h h Tl
 . # h h h R R h h h i h h h R R h h h # . 

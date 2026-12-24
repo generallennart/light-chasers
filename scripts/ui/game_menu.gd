@@ -12,6 +12,7 @@ var _glance_btn: Button
 var _list: PanelContainer
 var _elsewhere_btn: Button   # held: leave your body and wake somewhere else
 var _elsewhere_t := 0.0
+var _race_btn: Button
 const ELSEWHERE_HOLD := 2.0
 
 
@@ -31,11 +32,13 @@ func _ready() -> void:
 	t.text = "MENU (the match keeps running)"
 	box.add_child(t)
 	for b in [["Resume", close], ["At a glance", _open_mine], ["All AT A GLANCE sheets", _open_list],
-			["Settings", open_settings], ["Respawn elsewhere", Callable()], ["Leave match", _leave]]:
+			["Settings", open_settings], ["Race", open_races], ["Respawn elsewhere", Callable()], ["Leave match", _leave]]:
 		var btn := Button.new()
 		btn.name = b[0].replace(" ", "")
 		btn.text = b[0]
 		btn.custom_minimum_size = Vector2(300, 40)
+		if b[0] == "Race":
+			_race_btn = btn
 		if b[0] == "Respawn elsewhere":
 			_elsewhere_btn = btn
 		else:
@@ -44,6 +47,8 @@ func _ready() -> void:
 		if b[0] == "At a glance":
 			_glance_btn = btn
 	_panel.visible = false
+	if TestFlight.on():
+		TestFlight.way_back(self)
 	add_child(_panel)
 	_build_list(sb)
 	for a in OS.get_cmdline_user_args():
@@ -120,7 +125,7 @@ func _build_list(sb: StyleBox) -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
 	for c in GlanceSheet.courses():
-		if not c.has("sheet") and not c.has("builder"):
+		if not c.has("sheet") and not c.has("builder") or not GlanceSheet.listed(c):
 			continue
 		if c.has("builder") and str(c.get("builder", "")) != "school":
 			continue   # one builder sheet (Build School and Fix this ship share it)
@@ -173,19 +178,23 @@ func _show_sheet(id: String) -> void:
 
 
 func is_open() -> bool:
-	return _panel.visible or _list.visible or (_settings != null and is_instance_valid(_settings))
+	return _panel.visible or _list.visible or (_races != null and is_instance_valid(_races)) or (_settings != null and is_instance_valid(_settings))
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
 		return
-	if GlanceSheet.any_open(get_tree()):
-		return   # the sheet closes on Esc itself
+	if GlanceSheet.any_open(get_tree()) or MatchBuilder.showing():
+		return   # the sheet (or the builder) closes on Esc itself
 	get_viewport().set_input_as_handled()
-	if _list.visible:
+	if TestFlight.on() or Net.settings.has("fly_here"):   # out of the builder, or a look at your own system: Esc is the way back
+		_leave()
+	elif _list.visible:
 		_list.visible = false
 		_panel.visible = true
+	elif _races != null and is_instance_valid(_races):
+		_races.close()
 	elif _settings != null and is_instance_valid(_settings):
 		_settings.close()
 	elif _panel.visible:
@@ -195,6 +204,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 var _offer_btns: Array = []
+var _races: RacePanel
 
 
 func open() -> void:
@@ -203,6 +213,9 @@ func open() -> void:
 	var c := GlanceSheet.course_by_id(_my_sheet())
 	_glance_btn.text = "At a glance: %s" % str(c.get("title", "THE MATCH")) if not c.is_empty() else "At a glance"
 	_glance_btn.visible = not c.is_empty()
+	_race_btn.visible = "crew" in get_parent()
+	if _race_btn.visible:
+		_race_btn.text = "Race: %s" % str(get_parent().crew.get(multiplayer.get_unique_id(), {}).get("race", "human")).to_upper()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await get_tree().process_frame
 	_panel.position = (_panel.get_viewport_rect().size - _panel.size) * 0.5
@@ -223,9 +236,26 @@ func open_settings() -> void:
 		_panel.visible = true)
 
 
+## Your race: the same row as in the main menu. Another one starts your
+## levels again, so the title says so before you click.
+func open_races() -> void:
+	var arena := get_parent()
+	_panel.visible = false
+	var p := RacePanel.new()
+	p.now = str(arena.crew.get(multiplayer.get_unique_id(), {}).get("race", "human"))
+	p.block = Skill.change_block(arena, multiplayer.get_unique_id())
+	p.in_match = true
+	add_child(p)
+	_races = p
+	p.picked.connect(func(r): arena.controller._call("change_race", [r]))
+	p.closed.connect(func():
+		_races = null
+		_panel.visible = true)
+
+
 func _leave() -> void:
 	get_tree().root.get_node("Net").leave()
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	get_tree().change_scene_to_file(TestFlight.BUILDER if TestFlight.on() else "res://scenes/main_menu.tscn")
 
 
 ## Host, Skirmish on a network: ships players offered for their team (cold

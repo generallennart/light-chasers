@@ -60,6 +60,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Stefano Cremona - Explosions | BigExplosion02.wav |
 | GDC 2020 | Stefano Cremona - Explosions | DeepExplosion02.wav |
 | GDC 2020 | Stefano Cremona - Explosions | FarExplosion03.wav |
+| GDC 2017 | Mindful Audio - Elements - Ice | thick ice hits impacts debris bright 03.wav |
+| GDC 2017 | Mattia Cellotto - Glacier Ice | Ice,Impact,Medium,Slide_04.wav |
 | GDC 2018 | Olivier Girardot - Guns & Explosions | Explosion 8.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 021.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 038.wav |
@@ -333,3 +335,9 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [436470](https://freesound.org/s/436470/) | rabban625 | ShovelSizzle8_mod.MP3 | laser hit (hot shovel in water) |
 | [560510](https://freesound.org/s/560510/) | Nox_Sound | Explosion_Debris_Short_Stereo.wav | missile hit |
 | [244394](https://freesound.org/s/244394/) | Werra | Bang/Explosion Metallic | heavy missile hit |
+| [342546](https://freesound.org/s/342546/) | timbreknight | Ice cracking | strange warhead (cracks) |
+| [453850](https://freesound.org/s/453850/) | kyles | cool hollow wind cavern effect chimney fireplace air suck.flac | strange warhead (air drawn in) |
+| [95562](https://freesound.org/s/95562/) | j1987 | drill.wav | halberd winding up |
+| [842933](https://freesound.org/s/842933/) | sammerz_ | [Loud] Camera Flash Charge-Up | halberd winding up |
+| [807384](https://freesound.org/s/807384/) | tt_runscript | Contactor/motor overload relay noises | halberd winding up |
+| [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |

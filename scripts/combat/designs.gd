@@ -14,7 +14,7 @@ class_name Designs
 ## clear cells behind them (Cosmoteer).
 const FRAME_S := {
 	"name": "Sparrow", "category": "Frame", "size": "S",
-	"note": "The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it.",
+	"note": "The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: one good hit ends it, and it brakes slowly.",
 	"layers": {
 		0: [
 			". ^f^f. ",
@@ -27,7 +27,7 @@ const FRAME_S := {
 
 const FRAME_M := {
 	"name": "Frame M", "category": "Frame", "size": "M",
-	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a small medbay. Job: learn crewing together. Weakness: no specialty, average at everything. Runs fully with two aboard: the pilot and a gunner; a 3rd can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a small medbay. Job: learn crewing together. Weakness: slow, no specialty, average at everything. Runs fully with two aboard: the pilot and a gunner; a 3rd can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-1": "front"},
 	"layers": {
 		1: [
@@ -61,7 +61,7 @@ const FRAME_M := {
 
 const FRAME_L := {
 	"name": "Frame L", "category": "Frame", "size": "L",
-	"note": "Adaptable crew frigate for three: bridge, side shields, cannon turrets on top and broadside cannons. Job: holds a line. Weakness: slow to turn. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Adaptable crew frigate for three: bridge, side shields, cannon turrets on top and broadside cannons. Job: holds a line. Weakness: slow, also to turn. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "-6,0,1": "left", "2,1,-3": "front", "5,0,1": "right"},
 	"layers": {
 		1: [
@@ -89,8 +89,8 @@ const FRAME_L := {
 			"+ + h h h h i h h h h + + ",
 			"C2+ h M + h h h h O h C2+ ",
 			"+ + h + + h h h h + h + + ",
-			"D h h QaQah h h QbQbh h D ",
-			"# h h QaQah h h QbQbh h # ",
+			"D h QaQaQaQah h QbQbh h D ",
+			"# h QaQaQaQah h QbQbh h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
 		],
@@ -99,7 +99,7 @@ const FRAME_L := {
 
 const WAYFARER := {
 	"name": "Wayfarer", "category": "Allrounder", "size": "S",
-	"note": "Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else.",
+	"note": "Free ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: one gun, nothing else, and it brakes slowly.",
 	"layers": {
 		0: [
 			". Lp^f. ",
@@ -145,7 +145,7 @@ const RANGER := {
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: flanks and stern are bare. Runs fully with four aboard: the pilot and three gunners; a 5th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Allrounder frigate for four: bridge, a front shield, every weapon type and a tractor beam on top. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump. Weakness: slow, and flanks and stern are bare. Runs fully with four aboard: the pilot and three gunners; a 5th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,-1,1": "back", "-3,1,-4": "front", "0,1,0": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
@@ -171,10 +171,10 @@ const VANGUARD := {
 			"D h h R + h Sf+ h @ + h D ",
 			"# h h + + h + + h + + h # ",
 			"# h m h h h + + h h i h # ",
-			"# h M + h h h h h h O h # ",
-			"# h + + h h h h h h + h # ",
-			"# h h QaQah h h QbQbh h # ",
-			"# h h QaQah h h QbQbh h # ",
+			"# h M + h QcQch h h O h # ",
+			"# h + + h QcQch h h + h # ",
+			"# h h QaQaQah QbQbQbh h # ",
+			"# h h QaQaQah QbQbQbh h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
 		],
@@ -198,7 +198,7 @@ const VANGUARD := {
 
 const GLEANER := {
 	"name": "Gleaner", "category": "Farming", "size": "S",
-	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots.",
+	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: anything that shoots, and it brakes slowly.",
 	"layers": {
 		0: [
 			"& N + J ",
@@ -215,7 +215,7 @@ const GLEANER := {
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
 	"layers": {
 		1: [
 			". . . . . . . . . ",
@@ -244,7 +244,7 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields and turrets. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room.",
+	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields and turrets. Weakness: slow, and only two guns, both on gunners. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
@@ -344,14 +344,14 @@ const WATCHTOWER := {
 		0: [
 			". . . . TbLp^fLpTb. . . . ",
 			". . . . + + # + + . . . . ",
-			". . # h h Wt+ + h h # . . ",
-			". ~ h h h + + + h Y h # . ",
+			". . # QbQbWt+ + h h # . . ",
+			". ~ h QbQb+ + + h Y h # . ",
 			"Sl+ h R + h h Z + + h Sr+ ",
 			"+ + h + + h m + + + h + + ",
 			"+ + h h h h i + + + h + + ",
-			"# h M + h h h h h h O h # ",
-			"# h + + h QaQah h h + h # ",
-			"# h h h h QaQah h h h h # ",
+			"# h M + QaQaQaQah h O h # ",
+			"# h + + QaQaQaQah h + h # ",
+			"# h h h QaQaQaQah h h h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
 		],
@@ -360,7 +360,7 @@ const WATCHTOWER := {
 
 const SHELL := {
 	"name": "Shell", "category": "Defensive", "size": "S",
-	"note": "Armoured shuttle: a front shield and armour around the cockpit, one laser. Job: soak hits and block. Weakness: slow, little damage.",
+	"note": "Armoured shuttle: a front shield and armour around the cockpit, one laser. Job: soak hits and block. Weakness: slow, little damage, and it brakes slowly.",
 	"layers": {
 		0: [
 			"/fLp# /r",
@@ -399,8 +399,8 @@ const REDOUBT := {
 			"Sl+ h R + h m Sr+ ",
 			"+ + h + + h i + + ",
 			"+ + h h h h h + + ",
-			"TrB QaQah h h h Tl",
-			"+ + QaQah h h h + ",
+			"TrB QaQah h QbQbTl",
+			"+ + QaQah h QbQb+ ",
 			". T h j + h h T . ",
 			". + . + + . . + . ",
 		],
@@ -409,7 +409,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-2,1,3": "left", "-5,1,-1": "front", "2,1,3": "right", "3,1,-1": "front"},
 	"layers": {
 		1: [
@@ -439,8 +439,8 @@ const CITADEL := {
 			"+ + h h h h h h h h h + + ",
 			"# h h m h M + h O h i h # ",
 			"# h h h h + + h + h h h # ",
-			"# h h QaQah h h h QbQbh # ",
-			"# h h QaQah m h h QbQbh # ",
+			"# h QaQaQaQah h h QbQbh # ",
+			"# h QaQaQaQam h h QbQbh # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
 		],
@@ -465,7 +465,7 @@ const CITADEL := {
 
 const DART := {
 	"name": "Dart", "category": "Offensive", "size": "S",
-	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage. Job: burst a weak spot. Weakness: dies to anything, runs dry fast.",
+	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage. Job: burst a weak spot. Weakness: dies to anything, runs dry fast, brakes slowly.",
 	"layers": {
 		0: [
 			"cp^f^fup",
@@ -485,8 +485,9 @@ const LANCER := {
 			". . + h H h + . . ",
 			"K1+ h h h h h K1+ ",
 			"+ + h Sf+ h m + + ",
-			"~ h h + + h i h # ",
-			"TrR + + + h QaQaTl",
+			"~ QbQb+ + h i Qa# ",
+			"# QbQb+ + h QaQa# ",
+			"TrR + h h h QaQaTl",
 			"+ + + h h h QaQa+ ",
 			". T ) h h h ) T . ",
 			". + + . J . + + . ",
@@ -509,6 +510,7 @@ const RAVAGER := {
 			". + + + . . . . . + + + . ",
 			". + + + . . . . . + + + . ",
 			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
 			". . . . . + + . . . . . . ",
 			". . . . . + + . . . . . . ",
 		],
@@ -519,9 +521,10 @@ const RAVAGER := {
 			"D h h h h + + + h h h h D ",
 			"# h m h R + Sf+ M + h i # ",
 			"# h h h + + + + + + h h # ",
-			"# h O h h h + + h h h h # ",
-			"# h + h QaQa@ + h h h h # ",
-			"# h h h QaQa+ + h h h h # ",
+			"# h O h QaQa+ + QbQbh h # ",
+			"# h + h QaQa@ + QbQbh h # ",
+			"# h QcQcQaQa+ + QbQbh h # ",
+			"# h QcQcQaQah h Qbh h h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
 		],
@@ -530,7 +533,7 @@ const RAVAGER := {
 
 const NEEDLE := {
 	"name": "Needle", "category": "Boarding", "size": "S",
-	"note": "One-player boarding capsule: get close, launch the pod, fight inside. Job: deliver you. Weakness: a cheap laser, nothing else.",
+	"note": "One-player boarding capsule: get close, launch the pod, fight inside. Job: deliver you. Weakness: a cheap laser, a bare power core at the back, no storage, and it brakes slowly.",
 	"layers": {
 		0: [
 			". lp. ",
@@ -586,7 +589,7 @@ const WASP := {
 
 const SIEGE_BARGE := {
 	"name": "Siege Barge", "category": "Boarding", "size": "L",
-	"note": "Boarding carrier for four: six pod bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: weak guns. Runs fully with four aboard: the pilot and two gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Boarding carrier for four: six pod bays, two medbays. Job: puts a whole team aboard the enemy. Weakness: slow, with weak guns. Runs fully with four aboard: the pilot and two gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-3,1,3": "left", "-5,1,-2": "left", "3,1,3": "right", "4,1,-2": "right"},
 	"layers": {
 		1: [
@@ -613,8 +616,8 @@ const SIEGE_BARGE := {
 			"+ h + + h m h h h + + h + ",
 			"O h h h R + h h h h h h O ",
 			"+ h h h + + h h h h h h + ",
-			"Sl+ h h h h QaQah h h Sr+ ",
-			"+ + h h h h QaQah h h + + ",
+			"Sl+ h QbQbh QaQah h h Sr+ ",
+			"+ + h QbQbh QaQah h h + + ",
 			"+ + h h h h h h h h h + + ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
@@ -624,7 +627,7 @@ const SIEGE_BARGE := {
 
 const BEACON := {
 	"name": "Beacon", "category": "Behemoth", "size": "L",
-	"note": "Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Slow. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Smallest Behemoth: just over the line on size and power. For five: command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Weakness: slow, and nothing guards the stern. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-6,-1,-3": "left", "-6,-1,2": "back", "-6,1,-4": "front", "-8,1,1": "front", "4,1,-4": "front", "5,-1,-3": "right", "5,-1,2": "back", "7,1,1": "front"},
 	"layers": {
 		1: [
@@ -649,17 +652,17 @@ const BEACON := {
 			". . . . . . . . . . . . . . . . . ",
 			". . . . /fTbLp# Lp# LpTb/r. . . . ",
 			". . . # # + + h + h + + # # . . . ",
-			"# D h h Sf+ X + + + Sf+ h h h D # ",
-			"# h h h + + + + + + + + h h h h # ",
-			"~ h h h + + + + + + + + @ + h h # ",
-			"# h h h h h + + + + h h + + h h # ",
-			"Sl+ h h R + h h h h h R + h h Sr+ ",
-			"+ + h h + + h W + h h + + h h + + ",
+			"# D QbQbSf+ X + + + Sf+ QcQch D # ",
+			"# h QbQb+ + + + + + + + QcQch h # ",
+			"~ h QbQb+ + + + + + + + @ + h h # ",
+			"# h QbQbh h + + + + h h + + h h # ",
+			"Sl+ QbQbR + h h h h h R + h h Sr+ ",
+			"+ + QbQb+ + h W + h h + + h h + + ",
 			"+ + h h h h h + + h h h h h h + + ",
 			"# h O h h h h + + h R + h h h h # ",
 			"# h + h M + h h h h + + h h h m # ",
-			"# h h h + + h QaQah h h h h h i # ",
-			"# D h h h h h QaQah h h h h h D # ",
+			"# h h h + + h QaQaQaQaQaQah h i # ",
+			"# D h h h h h QaQaQaQaQaQah h D # ",
 			"TrT T h T T h j + h h T T h T T Tl",
 			"+ + + . + + . + + . . + + . + + + ",
 		],
@@ -686,7 +689,7 @@ const BEACON := {
 
 const LIGHTHOUSE := {
 	"name": "Lighthouse", "category": "Behemoth", "size": "L",
-	"note": "Bible-size Behemoth (value about 10,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Slow. Runs fully with five aboard: the pilot and three gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "The biggest ship of all (value about 12,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Weakness: slow, and turns slower than any other ship, so get behind it. Runs fully with five aboard: the pilot and three gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-7,-1,-3": "left", "-7,1,-13": "front", "-7,1,-5": "left", "5,1,-5": "right", "6,1,-13": "front", "7,-1,-3": "right"},
 	"layers": {
 		1: [
@@ -750,10 +753,10 @@ const LIGHTHOUSE := {
 			". # h h h h h h h + + h h h h + + h h # . ",
 			". # QaQah h h h h h h h h h h h h QbQb# . ",
 			". # QaQah h h h h h h h h h h h h QbQb# . ",
-			". # h h h h h h h W + h h h h h h h h # . ",
-			". # h h h h h h h + + h h m h h h h h # . ",
-			". # h h h h h h h + + h h h h h h h h # . ",
-			". # h h h h h h h h h h h h h h h h h # . ",
+			". # QaQah h h h h W + h h h h h h QbQb# . ",
+			". # QaQah h h h h + + h h m h h h QbQb# . ",
+			". # QaQah h h h h + + h h h h h h QbQb# . ",
+			". # QaQah h h h h h h h h h h h h QbQb# . ",
 			"Trh h h h h h h h h h h h h h h h h h h Tl",
 			"+ h h h h R + h h h h h h h R + h h h h + ",
 			". # h h h + + h h h i h h h + + h h h # . ",
@@ -802,7 +805,7 @@ const LIGHTHOUSE := {
 
 const MALLET := {
 	"name": "Mallet", "category": "Test", "size": "M",
-	"note": "Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT.",
+	"note": "Test ship: two pilot cannons and a rocket. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.",
 	"layers": {
 		0: [
 			"TbCp+ Kp+ Cp+ Tb",
@@ -810,7 +813,8 @@ const MALLET := {
 			"# h h H h h ~ # ",
 			"TrR + h h QaQaTl",
 			"+ + + m i QaQa+ ",
-			"T h h h h h h T ",
+			"# QbQbh h QcQc# ",
+			"T QbQbh h QcQcT ",
 			"+ . . J . . . + ",
 		],
 	},
@@ -826,6 +830,9 @@ const CATEGORIES := {
 	"Offensive": ["Dart", "Lancer", "Ravager"],
 	"Boarding": ["Needle", "Wasp", "Siege Barge"],
 }
+## Ships that wait for a part kept back (vision 23 Dec): DesignLib.group adds
+## them once every part of theirs can be built.
+const JOINS_LATER := {"Allrounder": ["Tug"], "Offensive": ["Halberdier", "Prism", "Ionizer", "Firestarter"], "Boarding": ["Hacker", "Bomber"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------
@@ -834,112 +841,203 @@ const CATEGORIES := {
 # j jump drive L, k bomb ward, d repair drones.
 
 const IONIZER := {
-	"name": "Ionizer", "category": "Test", "size": "",
-	"note": "Shield breaker shuttle: two ion pulsers and an EMP for one pilot. Strips shields, does little damage itself.",
+	"name": "Ionizer", "category": "Test", "size": "M",
+	"note": "Shield-breaker corvette: a gunner's ion pulser and heavy laser on top, the pilot's EMP and one Laser S below. Job: take the shields down, then burn through. A small medbay. Weakness: slow to kill, and only its front is shielded. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . I1. . . . ",
+			". . . . . . . ",
+			". . . w1+ . . ",
+			". . . + + . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
 		0: [
-			"IpEpIp",
-			"h H h ",
-			"J R + ",
-			"h + + ",
-			"T h T ",
-			"+ . + ",
+			". . Lp^fEp. . ",
+			". Tb+ H h Tb. ",
+			". + h h h + . ",
+			"TrR + h Sf+ Tl",
+			"+ + + h + + + ",
+			"~ QaQah + + i ",
+			"h QaQah Bt+ m ",
+			"T . . J . . T ",
+			"+ . . . . . + ",
+		],
+	},
+}
+
+const STUN_RANGER := {
+	"name": "Stun Ranger", "category": "Test", "size": "M",
+	"note": "Ranger with a stun EMP and fire bombs for the pilot, a cannon turret for the gunner. Job: switch a ship off, then burn it. Weakness: no shield, and point defence stops both special weapons. Runs fully with two aboard: the pilot and a gunner.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Up^fFp. . ",
+			". Tbh H h Tb. ",
+			". + h h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h Bt+ # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
+		],
+	},
+}
+
+const WARD_RANGER := {
+	"name": "Ward Ranger", "category": "Test", "size": "M",
+	"note": "Ranger with a bomb ward in place of one laser. Job: fly where fire and breach bombs rain. Weakness: no shield, and only one pilot laser. Runs fully with two aboard: the pilot and a gunner.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Lp^fkp. . ",
+			". Tb+ H h Tb. ",
+			". + h h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h Bt+ # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
 		],
 	},
 }
 
 const HALBERDIER := {
-	"name": "Halberdier", "category": "Test", "size": "",
-	"note": "Beam corvette: a Halberd beam (3 cells long) for the gunner that sweeps a line of rooms, pilot lasers.",
+	"name": "Halberdier", "category": "Test", "size": "M",
+	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
-			"|1. Lp",
-			"+ H + ",
-			"+ h B ",
-			"R + + ",
-			"+ + h ",
-			"T J T ",
-			"+ . + ",
+			". . |1^fLp. . ",
+			". Tb+ H + Tb. ",
+			". + + h h + . ",
+			"TrR + h @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h Bt+ # ",
+			"# QaQah m i # ",
+			"T QaQah h h T ",
+			"+ . J . . . + ",
 		],
 	},
 }
 
 const PRISM := {
-	"name": "Prism", "category": "Test", "size": "",
-	"note": "Beam array corvette: 2 emitters + 2 prisms feed one aperture (100 dmg/s while it burns). Fragile: a heavy hit on the aperture blows the array.",
+	"name": "Prism", "category": "Test", "size": "S",
+	"note": "Beam array ship: 2 emitters and 2 prisms feed one muzzle, 80 damage a second for 10 s. Job: burn through one spot. Weakness: shoot the muzzle, or any piece while it glows, and the whole array blows up. Runs fully with two aboard: the pilot and a gunner.",
 	"layers": {
 		0: [
-			"# A1# ",
-			"# q # ",
-			"e q e ",
-			"h H h ",
-			"R + B ",
-			"+ + + ",
-			"T J T ",
-			"+ . + ",
+			". . # A1# . . ",
+			". Tb# q # Tb. ",
+			". + e q e + . ",
+			". # h h h # . ",
+			"TrR + H @ + Tl",
+			"+ + + h + + + ",
+			"~ h h h Bt+ # ",
+			"# QaQah m i # ",
+			"T QaQah h h T ",
+			"+ . J . . . + ",
 		],
 	},
 }
 
 const TUG := {
 	"name": "Tug", "category": "Test", "size": "S",
-	"note": "Tractor tug: a 3x3 tractor beam and no guns; the gunner grabs ships or small rocks within 300 m, pulls them in (Q pushes). Runs fully with two aboard: the pilot and a gunner.",
+	"note": "Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, and it brakes slowly. Runs fully with two aboard: the pilot and a gunner.",
 	"layers": {
 		0: [
 			". G1+ + . ",
 			". + + + . ",
 			". + + + . ",
-			"# h H h # ",
+			"~ h H h # ",
 			"# R + B # ",
-			"~ + + + # ",
-			"T h J h T ",
-			"+ . . . + ",
+			"# + + + # ",
+			"= T J T = ",
+			". + . + . ",
 		],
 	},
 }
 
 const BOMBER := {
 	"name": "Bomber", "category": "Test", "size": "",
-	"note": "Suicide bomber: ram spikes and three explosive charges. Ram the target, hold K to blow it all up.",
+	"note": "Suicide ship: ram spikes, three charges and a front shield to get there. Job: ram the target, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		0: [
-			"V V V ",
-			"! ! ! ",
-			"h H h ",
-			"h R + ",
-			"h + + ",
-			"T T T ",
-			"+ + + ",
+			". V V V . ",
+			". ! ! ! . ",
+			"# h H h # ",
+			"# R + h ~ ",
+			"# + + h # ",
+			"# Sf+ h # ",
+			"h + + h h ",
+			"h + + h h ",
+			"T T T T T ",
+			"+ + + + + ",
 		],
 	},
 }
 
 const FIRESTARTER := {
 	"name": "Firestarter", "category": "Test", "size": "",
-	"note": "FTL bomber shuttle: fire bombs and a breach bomb. Slow shots that point defence can stop.",
+	"note": "Bomb corvette: a front shield, two fire bomb launchers and a breach bomb launcher. Job: set rooms on fire straight through shields. Weakness: point defence and bomb wards stop its slow bombs, it has no other gun, and it brakes slowly.",
 	"layers": {
 		0: [
-			"FpbpFp",
-			"h H h ",
-			"J R + ",
-			"h + + ",
-			"T h T ",
-			"+ . + ",
+			". FpbpFp. ",
+			"# h h h # ",
+			"TrR + h Tl",
+			"+ + + h + ",
+			"# Sf+ h ~ ",
+			"# + + h # ",
+			"# + + h # ",
+			"# Bt+ h # ",
+			"# h H h # ",
+			"# QaQah # ",
+			"= QaQaJ = ",
+			". T . T . ",
+			". + . + . ",
 		],
 	},
 }
 
 const HACKER := {
 	"name": "Hacker", "category": "Test", "size": "",
-	"note": "Hacking shuttle: a probe switches off the declared system until the enemy crew tears it off; lasers to finish.",
+	"note": "Hacking corvette: a probe switches off the system you choose until the enemy crew tears it off, two lasers finish the job. Job: make a bigger ship helpless. Weakness: light guns, no shield, and it brakes slowly.",
 	"layers": {
 		0: [
-			"LpPpLp",
-			"+ H + ",
-			"J R + ",
-			"h + + ",
-			"T h T ",
-			"+ . + ",
+			". LpPpLp. ",
+			"# + H + # ",
+			"# R + h # ",
+			"# + + h ~ ",
+			"# Bt+ h # ",
+			"# QaQah # ",
+			"= QaQaJ = ",
+			". T . T . ",
+			". + . + . ",
 		],
 	},
 }
@@ -950,7 +1048,7 @@ const HACKER := {
 ## Cargo is split into six storage rooms (Qa..Qf): one kind per room (G Q6).
 const OUTPOST := {
 	"name": "Outpost", "category": "Base", "size": "L",
-	"note": "Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, a medbay.",
+	"note": "Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, a medbay. Weakness: it can't move.",
 	"layers": {
 		0: [
 			". QaQaQbQbQcQcQdQd. ",
@@ -968,7 +1066,7 @@ const OUTPOST := {
 
 const ANVIL := {
 	"name": "Anvil", "category": "Test", "size": "L",
-	"note": "Big-part test ship: big reactor, big shield, big thrusters. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Big-part test ship: big reactor, big shield, big thrusters. Weakness: four small lasers are all it shoots with, and no storage. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "4,1,-3": "front"},
 	"layers": {
 		1: [
@@ -1003,7 +1101,7 @@ const ANVIL := {
 }
 
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
-	"Ionizer", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
+	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
 const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
-	"Ionizer": IONIZER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
+	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST, "Anvil": ANVIL}

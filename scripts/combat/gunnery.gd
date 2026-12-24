@@ -7,7 +7,8 @@ class_name Gunnery
 ## Public (also reachable as ShipSystems.gun_dir / can_bear / predict_hit):
 ##   gun_dir(ship, i) -> Vector3        ship-local facing of gun i
 ##   arc_deg(type) -> float             half-angle of its cone
-##   can_bear(ship, i, dir) -> String   "" fires, "arc" out of arc, "blocked"
+##   can_bear(ship, i, dir) -> String   "" fires, "slow" can't follow a target
+##                                      this small, "arc" out of arc, "blocked"
 ##   predict_hit(ship, i, dir) -> Dictionary  {point, ship_id, module, ally,
 ##       own_block, rock, shield, in_arc, enemy}
 ##   bearing(ship, seat, aim) -> Vector2i  guns that can fire / guns of the seat
@@ -93,11 +94,32 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 	return -1
 
 
-## "" = gun i can fire along dir; "arc" = outside its cone; "blocked" = one of
+## A gun with "tracks" turns too slowly for ships of any other class. Never
+## true without a target: a gunner may still shoot into the open.
+static func too_slow_for(s: Node, i: int, target: Node) -> bool:
+	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
+	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
+		and not str(target.design.get("class", "")) in tracks
+
+
+## A base's slow roof lasers: do they shoot at us? Players must see why a
+## corvette is spared (vision 23 Dec). "" without such guns alive.
+static func roof_gun_words(target: Node, mine: Node) -> String:
+	if target == null or mine == null:
+		return ""
+	for i in target.types.size():
+		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:
+			return "ROOF LASERS: too slow to hit a ship this small" if too_slow_for(target, i, mine) else "ROOF LASERS: can hit a ship your size"
+	return ""
+
+
+## "" = gun i can fire along dir; "slow" = can't follow a target this small; "arc" = outside its cone; "blocked" = one of
 ## our own parts is in the way (Cosmoteer: guns never shoot through you).
 static func can_bear(s: Node, i: int, dir: Vector3) -> String:
 	if dir.length() < 0.0001:
 		return "arc"
+	if too_slow_for(s, i, s.enemy_target()):
+		return "slow"
 	if not in_arc(s, i, dir):
 		return "arc"
 	if blocker(s, i, dir) >= 0:
@@ -234,11 +256,12 @@ static func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
 
 ## A shot reaches a ship's hull: hit the first part, then pierce on through
 ## the line, each part taking the hit less its armour soak. Returns
-## [[module, damage dealt, destroyed], ...] in order.
-static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: Dictionary, a: Node) -> Array:
+## [[module, damage dealt, destroyed, reached through armour by a dense shell], ...] in order.
+static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: Dictionary, a: Node, dense := false) -> Array:
 	var hits := []
 	var budget: int = int(w.get("pierce", 0))
 	var dmg: float = w.damage
+	var passed := false   # a dense shell has gone through armour
 	var m := first
 	var seen := {}
 	var local_dir: Vector3 = (s.global_basis.inverse() * vel_dir).normalized()
@@ -247,16 +270,27 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 		seen[m] = true
 		var soak: float = Defs.MODULES[s.types[m]].get("soak", 0.0)
 		var deal := maxf(dmg - soak, dmg * Defs.MIN_DAMAGE_SHARE)
+		# A dense shell goes through bare armour: a hole there, all of its
+		# remaining force on what is behind (FabGear). A neutronium plate stops it.
+		var through: bool = dense and soak > 0.0 and not FabGear.plated(s, m)
+		if through:
+			deal = dmg * FabGear.DENSE_HOLE
+		elif passed:
+			deal = minf(deal, s.max_hp[m] * FabGear.DENSE_ROOM)   # never a whole room at once
 		var before: float = s.hp[m]
 		var was_ghost: int = s.ghost[m]
 		s._hurt(m, deal, a)
 		# Dealt: HP lost, or for a broken part the wear toward destroying it.
 		var dealt: float = before - s.hp[m] if before > 0.0 else deal
-		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost)])
-		budget -= Defs.ARMOR_PIERCE_COST if soak > 0.0 else 1
-		if budget < 0:
-			break
-		dmg *= Defs.PIERCE_FALLOFF
+		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost), passed])
+		if through:
+			dmg *= 1.0 - FabGear.DENSE_HOLE   # what the hole took is missing behind it
+			passed = true
+		else:
+			budget -= Defs.ARMOR_PIERCE_COST if soak > 0.0 else 1
+			if budget < 0:
+				break
+			dmg *= Defs.PIERCE_FALLOFF
 		# Next part along the line.
 		var nxt := -1
 		var t := 0.4

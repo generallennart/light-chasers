@@ -235,7 +235,10 @@ func _take(stills: bool) -> void:
 	_foe.set_module_hp.rpc(brain, _foe.max_hp[brain] * 0.42)
 	await _wait(3.0)
 	_press("fix", false)
-	_foe.set_module_hp.rpc(brain, _foe.max_hp[brain] * 0.55)
+	if stills:
+		_foe.set_module_hp.rpc(brain, _foe.max_hp[brain] * 0.55)
+	else:
+		await _wait(0.6)   # no blow while the figure straightens up
 	var kept := {}
 	for i in thr:
 		kept[i] = _foe.hp[i]

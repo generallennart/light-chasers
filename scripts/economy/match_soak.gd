@@ -6,6 +6,9 @@ extends Node
 ##   godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate
 ##         --bots=1 --seed=4 --match-soak=60
 ##
+## --soak-hide=MIN: at that minute team 1 is beaten (no Outpost, two ships) and
+## hides far from everything with its Core aboard; does the match still end?
+##
 ## Prints "[soak] min N ..." lines and a final "[soak] END ..." line.
 
 var econ: Node
@@ -37,11 +40,161 @@ var _edge_max := 0.0
 var _edge_who := ""
 
 
+## Playing against staying home: --soak-people=4 lets only that many ships per
+## team fly, like four people would; --soak-stay=2 keeps two of them at home in
+## team --soak-stay-team=0 (home_market.gd pays them). The rest stand parked.
+var _people := 0
+var _stay := 0
+var _stay_team := 0
+var _next_crew := 0.0
+var _posts := 0
+var _hide_at := -1.0
+
+
+func _beat_and_hide(rules: Node, t: float) -> void:
+	var g = arena.galaxy
+	var home: Node = rules.home_base(1)
+	var from: int = g.ship_system(home)
+	# A system that is nobody's home, at the spot farthest from every place
+	# ships come to.
+	var sys := from
+	for sy in g.data.systems:
+		if sy.homes.is_empty() and not g.no_entry(sy.id):
+			sys = sy.id
+	var spot := Vector3.ZERO
+	var best := -1.0
+	for k in 48:
+		var p: Vector3 = g.to_world(sys, Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 48.0) * GalaxyGen.radius_of(g.system(sys)) * (0.55 + 0.1 * (k % 4)))
+		var near := INF
+		for q in rules.bot_places(sys):
+			near = minf(near, p.distance_to(q))
+		if near > best:
+			best = near
+			spot = p
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if o.team == 1:
+			o.queue_free()
+			arena.ships.erase(id)
+	econ.prints = econ.prints.filter(func(j): return j.team != 1)
+	var a: int = arena.spawn_ship_at(1, "Needle", DesignLib.get_design("Needle"), spot, 0.0, sys)
+	arena.spawn_ship_at(1, "Mosquito", DesignLib.get_design("Mosquito"), spot + Vector3(200, 0, 0), 0.0, sys)
+	var c: Dictionary = rules.cores[1]
+	c.state = "carried"
+	c.carrier = a
+	c.base = 0
+	c.holder = -1
+	print("[soak] HIDE min %.1f: team 1 has no Outpost, two ships in system %d, %.0f km from any place, Core aboard" % [t / 60.0, sys, best / 1000.0])
+
+
 func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--soak-posts="):
+			_posts = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-far="):
+			_far = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-people="):
+			_people = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-stay="):
+			_stay = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-stay-team="):
+			_stay_team = int(a.get_slice("=", 1))
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--soak-hide="):
+			_hide_at = float(arg.trim_prefix("--soak-hide="))
+		if arg.begins_with("--survey-price="):   # price of the first survey (400), for a quick look
+			Net.settings["survey_price"] = float(arg.trim_prefix("--survey-price="))
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
 	print("[soak] started, limit %d min" % int(limit_min))
+
+
+## --soak-far=N: nothing but N Prospectors of team 0, all working the richest
+## far field of the home system: what a post there is worth (--soak-posts=1)
+## against flying home.
+var _far := 0
+var _next_far := 0.0
+var _earned := -1.0   # what reached the bases as material (taken out at once: a full store stops the miners)
+var _next_sweep := 0.0
+
+func _send_miners(at: Vector3, sys: int) -> void:
+	econ.team_bots_on = false
+	econ.bank_owed.erase(0)
+	econ.clear_materials(econ.team_bases(0)[0])
+	_earned = 0.0
+	for k in _far:
+		var id: int = arena.spawn_design(0, "Prospector", at + Vector3(60 + 60 * k, 500, 0), 0.0, 0, {}, sys)
+		arena.ships[id].set_meta("farm_at", at)
+
+
+const POST_AT := 300.0
+var _post_field := Vector3.INF
+
+## --soak-posts=N: team 0 owns N field posts with a refinery, each beside the
+## richest ore field of its home system that may hold one. With --soak-far from
+## the start and free; else it pays for them at minute 5 and its miners work there.
+func _give_posts(n: int) -> void:
+	var g = arena.galaxy
+	var sys: int = g.home_system(0)
+	var worth := {}
+	for k in econ.rock_info.size():
+		var info: Dictionary = econ.rock_info[k]
+		if int(info.get("system", -1)) == sys and EconDefs.MATERIALS.has(info.material):
+			var at: Vector3 = (arena.rocks[k][0] / 1500.0).round() * 1500.0
+			worth[at] = worth.get(at, 0.0) + info.amount * EconDefs.MATERIALS[info.material].value
+	var spots := worth.keys()
+	spots.sort_custom(func(a, b): return worth[a] > worth[b])
+	if _far > 0:
+		for at: Vector3 in spots:
+			if econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
+				_send_miners(at, sys)
+				break
+	for at: Vector3 in spots:
+		if n > 0 and econ.posts.refusal(0, at + Vector3(0, 250, 0), sys) == "":
+			n -= 1
+			var p: Node = econ.posts.raise(0, at + Vector3(0, 250, 0), 0.0, sys)
+			econ.posts.finish(p)
+			econ.posts.buy(p, "refinery")
+			econ.posts.finish(p)
+			if _far == 0:
+				_post_field = at
+				econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE + FieldPost.price("refinery")))
+			print("[soak] POST at a field worth %d, %d m from home" % [int(worth[at]), int(at.distance_to(econ.team_bases(0)[0].global_position))])
+
+
+func _is_spare(id: int) -> bool:
+	return arena.match_rules != null and arena.match_rules.spares.has(id)
+
+
+## Each team's people take the best farmer, then the best warship, and so on.
+func _seat_people() -> void:
+	for team in econ.stats.size():
+		var stay: int = _stay if team == _stay_team else 0
+		if econ.home:
+			econ.home.extra_home[team] = stay
+		var farm := []
+		var war := []
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				(farm if FarmBot.wants(s, econ) else war).append([EconDefs.design_value(s.design), id])
+		farm.sort()
+		war.sort()
+		var fly := {}
+		for k in _people - stay:
+			var from: Array = farm if (k % 2 == 0 and not farm.is_empty()) or war.is_empty() else war
+			if not from.is_empty():
+				fly[from.pop_back()[1]] = true
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				if fly.has(id):
+					econ.parked.erase(id)
+					s.remove_meta("test_helm")
+				else:
+					econ.parked[id] = true
+					s.set_meta("test_helm", {})   # nor does the galaxy's bot
 
 
 func _physics_process(_delta: float) -> void:
@@ -52,9 +205,41 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next_cb and rules != null and rules.has_method("_armed_value"):
 		_next_cb = t + 1.0
 		_track_comebacks(rules, t)
+	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
+		_hide_at = -1.0
+		_beat_and_hide(rules, t)
 	if t >= _next_fc:
 		_next_fc = t + 1.0
 		_scan_fights(t)
+	if _far == 0 and not _post_field.is_finite() and _posts > 0 and t < POST_AT:
+		pass   # a real match: the team buys its post when it can spare the money
+	elif (_posts > 0 or _far > 0) and t > 2.0:
+		_give_posts(_posts)
+		_posts = 0
+		_far = 0
+	if _earned >= 0.0 and t >= _next_sweep:
+		_next_sweep = t + 5.0
+		var got: Dictionary = econ.team_refined(0)
+		for b in econ.team_bases(0):
+			for m in got:
+				_earned += econ.store().take(b, m, got[m]) * EconDefs.MATERIALS[m].value
+		if int(t / 60.0) != int((t - 5.0) / 60.0):
+			print("[soak] PAY min %d earned %d" % [int(t / 60.0), int(_earned)])
+	if t >= _next_far and "--soak-debug" in OS.get_cmdline_user_args():
+		_next_far = t + 10.0
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.has_meta("farm_at"):
+				var home: Vector3 = econ.team_bases(0)[0].global_position
+				print("[far] t%d #%d %s home %d field %d speed %d cruise %d hold %d hp %.2f top %.0f charge %s" % [int(t), id, s.get_meta("farm_state", "?"), int(s.global_position.distance_to(home)), int(s.global_position.distance_to(s.get_meta("farm_at"))), int(s.velocity.length()), int(s.cruise_state), int(econ.used(id)), s.health_fraction(), s.own_top, str(s._thruster_list().map(func(e): return snappedf(Supply.fill(s, e[0]), 0.01)))])
+	if _post_field.is_finite():
+		for id in arena.ships:
+			var s = arena.ships[id]
+			if s.alive and s.team == 0 and FarmBot.wants(s, econ) and not s.has_meta("farm_at"):
+				s.set_meta("farm_at", _post_field)
+	if _people > 0 and t >= _next_crew:
+		_next_crew = t + 2.0
+		_seat_people()
 	if t >= _next:
 		_next += 60.0
 		_report(t)
@@ -68,8 +253,20 @@ func _physics_process(_delta: float) -> void:
 		var first: float = float(_fights[0][0]) / 60.0 if not _fights.is_empty() else -1.0
 		print("[soak] FIGHTS bot-vs-bot %d (first at min %.1f, %.2f per 10 min); pirate fights %d" % [_fights.size(), first, _fights.size() * 600.0 / maxf(t, 1.0), _pirate_fights])
 		print("[soak] EDGE NPC ship-seconds past %.1f radii: %d (furthest %.2f radii: %s)" % [Galaxy.EDGE_WARN, _edge_out, _edge_max, _edge_who])
+		if rules != null and rules.get("survey"):
+			var sv = rules.survey
+			print("[soak] SURVEY open minutes (all team pairs) A %.1f, B %.1f, C %.1f; bought %d" % [sv.open_secs.A / 60.0, sv.open_secs.B / 60.0, sv.open_secs.C / 60.0, sv.bought.size()])
+			for b in sv.bought:
+				var nf := -1.0
+				for f in _fights:
+					if float(f[0]) / 60.0 >= float(b[0]):
+						nf = float(f[0]) / 60.0 - float(b[0])
+						break
+				print("[soak] SURVEY T%d->T%d at min %.1f (rule %s, stage %d), next fight %s" % [b[1], b[2], b[0], b[3], b[4], "%.1f min later" % nf if nf >= 0.0 else "none"])
 		for f in _fights:
 			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
+		for team in econ.stats.size():
+			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		get_tree().quit(0)
@@ -117,12 +314,12 @@ func _report(t: float) -> void:
 				if rules != null and rules._bot_state.has(id):
 					var gk: String = "g_" + str(rules._bot_state[id].goal)
 					classes[gk] = classes.get(gk, 0) + 1
-				if OS.get_cmdline_user_args().has("--soak-debug") and rules != null and rules._bot_state.has(id) and rules._bot_state[id].goal == "raid":
+				if OS.get_cmdline_user_args().has("--soak-debug") and rules != null and rules._bot_state.has(id) and rules._bot_state[id].goal in ["raid", "gather"]:
 					var bs: Dictionary = rules._bot_state[id]
 					var g = arena.galaxy
 					var tg = arena.ships.get(s.target_id)
 					print("  [raid] T%d %s sys %d -> %d dist %d v %d jump_note '%s' target %s thr %d" % [team, s.design.get("name", "?"),
-						g.ship_system(s), g.system_of(bs.dest), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
+						g.ship_system(s), int(bs.get("sys", -1)), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
 						str(s.get("jump_note")), (tg.design.get("name", "?") + " " + str(int(tg.global_position.distance_to(s.global_position))) + "m") if tg else "-",
 						s.count_alive("thruster")])
 				if FarmBot.wants(s, econ):

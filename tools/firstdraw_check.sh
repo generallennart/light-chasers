@@ -12,7 +12,7 @@ GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAIL=0
 # Code-built shaders and where they are warmed (FxWarm section 6) or why not.
-ALLOW='assets/scripts/nebula_fog.gd|assets/scripts/fx_warm.gd|scripts/clarity/clarity_fx.gd|scripts/clarity/globe.gd|scripts/galaxy/phenomena_art.gd|scripts/galaxy/galaxy.gd'
+ALLOW='assets/scripts/nebula_fog.gd|assets/scripts/zone_edge.gd|assets/scripts/fx_warm.gd|scripts/clarity/clarity_fx.gd|scripts/clarity/globe.gd|scripts/galaxy/phenomena_art.gd|scripts/galaxy/galaxy.gd|scripts/clarity/wind_line.gd'
 # globe.gd: drawn from the first frame of every match (inside the loading cover).
 # phenomena_art.gd: debug_effect_rims, a dev aid only. galaxy.gd _star: unused legacy.
 BAD=$(cd "$ROOT" && grep -rn "Shader.new()" scripts assets --include=*.gd | grep -v "^scripts/dev/" | grep -vE "^($ALLOW)" || true)

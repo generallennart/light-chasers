@@ -65,20 +65,23 @@ const WIND_SIGHT := 600.0            # Wolf-Rayet shell gas (vision 19 Dec): uns
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
-const SHELL_WIND_SHARE := 0.65     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out)
-const SHELL_BLOWN := 2.0           # cruising outward in a WR shell: the wind carries you (out through the wall beats the gap route)
+const SHELL_WIND_SHARE := 0.3     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out; 23 Dec: straight in 2-3.5x the gap, was 0.65 when the gap took 123 s, now about 45 s)
+const SHELL_BLOWN := 2.5           # cruising outward in a WR shell: the wind carries you (times 1 + the share above: 3.3, as with 2.0 and 0.65)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
 const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
 const RADIATION_RANGE := 10000.0
 const RADIATION_SHIELD := 8.0      # shield HP/s drained near a blue giant
+const BELT_SHIELD := 10.0          # shield HP/s per arc in a radiation cloud or belt
 const COLD_THRUST := 0.8
 const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
 const PULSAR_PERIOD := 40.0
 const PULSAR_WARN := 5.0
-const FLARE_GAP := [110.0, 320.0]
-const FLARE_WARN := 20.0
+const FLARE_GAP := [240.0, 420.0]
+const FLARE_WARN := 60.0       # vision 23 Dec: time to reach shade (--flare-shelter), rare enough to be read
+const FLARE_FLOOR := 0.25      # a star's flare never takes a part below this share: no full-hull ship dies of one
+const BLAST_FLOOR := 0.45      # ...and a nova or eruption, which can reach every part of a small ship (a ship is lost under 35% in all)
 const QUAKE_GAP := [80.0, 220.0]
 const QUAKE_WARN := 10.0
 const ERUPT_GAP := [80.0, 220.0]
@@ -88,14 +91,15 @@ const SHELL_SPEED := 14.0          # m/s, supernova shock front
 const SHELL_THICK := 200.0
 const PULSE_PERIOD := 190.0        # Cepheid beat (s)
 const PULSE_SWING := 0.25          # +-25% corona and heat band
-const NOVA_GAP := [150.0, 360.0]
-const NOVA_WARN := 25.0
-const LBV_GAP := [180.0, 420.0]
-const LBV_WARN := 30.0
+const NOVA_GAP := [240.0, 480.0]   # novae and giant eruptions: the flare rule (60 s, rare); 25 s left 2 of 8 Darts no way to shade
+const NOVA_WARN := 60.0
+const LBV_GAP := [240.0, 480.0]
+const LBV_WARN := 60.0
 const JET_PERIOD := 150.0          # microquasar jet precession (s)
 const JET_CONE := 0.6              # radians: half-angle of the precession cone
 const JET_RADIUS := 90.0           # metres: a jet's thickness
-const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (kilonova)
+const LAVA_HEAT := 1.15            # a lava world burns out to this share of its radius
+const HOT_RADIATION := 15.0        # shield HP/s drained everywhere (colliding-wind binary)
 const PBH_PULL := 25.0             # primordial black hole: m/s^2 at 150 m
 const DEEP_PULL := 15.0            # lone black hole: m/s^2 at 1 km (falls as d^-1.5)
 const DEEP_PULL_FLOOR := 1.0       # ...and at least this anywhere in the system
@@ -185,7 +189,7 @@ func setup() -> void:
 		if st.kind == "star":   # white holes: the horizon throws you back (_step_holes), no surface
 			if st.binary > 0.0:
 				for k in 2:
-					list.append([s.offset, st.r, "body", "star", s.id, {"binary": k}])
+					list.append([s.offset, float(Gen.pair_star(s, k).r), "body", "star", s.id, {"binary": k}])
 			elif st.r > 0.0:
 				list.append([s.offset, st.r, "body", "star", s.id, {}])
 		for i in s.planets.size():
@@ -262,12 +266,14 @@ func movers() -> Array:
 func _process(_delta: float) -> void:
 	if galaxy == null or not galaxy.built or arena == null:
 		return
+	WindArm.clock = clock()
 	_move(clock())
 
 
 func _physics_process(_delta: float) -> void:
 	if galaxy == null or not galaxy.built or arena == null:
 		return
+	WindArm.clock = clock()
 	_move(clock())
 
 
@@ -331,7 +337,7 @@ func stars(s: Dictionary) -> Array:
 			out = [[s.offset + Gen.binary_pos(s, now)[0], big]]
 		elif st.binary > 0.0:
 			var bp: Array = Gen.binary_pos(s, now)
-			out = [[s.offset + bp[0], st], [s.offset + bp[1], st]]
+			out = [[s.offset + bp[0], st], [s.offset + bp[1], Gen.pair_star(s, 1)]]
 		else:
 			out = [[s.offset, st]]
 	# Companion stars (being eaten by a compact star).
@@ -548,6 +554,11 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 					return str(f.kind)
 				continue
 			if local.distance_to(fp) < rr + 400.0:
+				# A cloud holds the pulse only where it is drawn: its bounding
+				# sphere reaches up to 5 km past the way round (CLEAR WAY), and
+				# ships crawled there for 40 s in open space.
+				if (CloudShape.is_cloud(f) or f.has("arm")) and not CloudShape.inside(f, local - fp):
+					continue
 				return str(f.kind)
 	return ""
 
@@ -593,7 +604,7 @@ static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
 
 ## Does this dust cloud grind hulls (grit)? A stellar wind's shell does not.
 static func grit_cloud(s: Dictionary, f: Dictionary) -> bool:
-	return str(f.kind) == "dust" and not (f.get("shell", false) and "wind" in ST.T.get(str(s.type), {}).get("effects", []))
+	return str(f.kind) == "dust" and not f.has("arm") and not (f.get("shell", false) and "wind" in ST.T.get(str(s.type), {}).get("effects", []))
 
 
 ## Inside grit dust at a system-local point? Host cruise and the HUD share it.
@@ -724,7 +735,10 @@ func step(delta: float) -> void:
 		var t: float = _t.get(id, randf() * TICK) - delta
 		if t <= 0.0:
 			t += TICK
+			ship.wearing = true   # mending this trains nobody (Skill.earn_mend)
 			_tick(ship, s, local, TICK)
+			if is_instance_valid(ship):
+				ship.wearing = false
 		_t[id] = t
 	_step_antimatter(now)
 
@@ -844,6 +858,10 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				return   # past its horizon: _step_holes runs the fall
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
+		if f.has("arm") and ship.velocity.length() > WindArm.SPEED:
+			# A bank stops a run-up: a cruise does not coast through a turn.
+			var into := WindArm.at(f.arm, local, clock())
+			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(WindArm.SPEED), 1.0 - exp(-WindArm.DRAG * into * delta))
 		if f.kind == "rogue_planet" and not _anchored(ship):
 			_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
 		if f.kind == "dark_knot":
@@ -877,6 +895,29 @@ func _gas(ship: Node, d: float, r: float, delta: float) -> void:
 	ship.velocity *= 1.0 - clampf((0.15 + GAS_DRAG * depth) * delta, 0.0, 0.5)
 	if depth >= 1.0:
 		_destroy(ship, "was crushed deep in a gas giant", "crushed_in_gas")
+
+
+## Does something at this spot burn like a star does (the same places _tick
+## burns a ship)? [] or [where it comes from, can a shield hold it].
+func heat_on(pos: Vector3, sys: int) -> Array:
+	if sys < 0:
+		return []
+	var s: Dictionary = galaxy.system(sys)
+	var local: Vector3 = pos - s.offset
+	for sp in stars(s):
+		var st: Dictionary = sp[1]
+		if st.kind == "gas" or st.dps <= 0.0 or pos.distance_to(sp[0]) >= st.heat:
+			continue
+		if st.kind != "hole":
+			return [sp[0], true]
+		if absf(local.y) <= 260.0:
+			return [sp[0], false]
+	if not burn_ring_at(s, local).is_empty():
+		return [s.offset, true]
+	for p in s.planets:
+		if p[3] == "lava" and local.distance_to(p[0]) < float(p[1]) * 1.15:
+			return [s.offset + p[0], true]
+	return []
 
 
 ## Every TICK: heat, crush, harvest, features, radiation.
@@ -922,6 +963,9 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		var inward := clampf(1.0 - (rho - float(br.inner)) / maxf(float(br.radius) - float(br.inner), 1.0), 0.0, 1.0)
 		_tell_ship_once(ship, "burn_ring", "BURNING DISC", "Hot gas burns you while you stay in it. Fly out through an infall stream, where the disc is clear.")
 		_burn_even(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, "burned up in a black hole's disc")
+	if s.get("turns", false) and WindArm.arm_at(s, local, clock()) > 0.5 and ship.velocity.length() > GRIT_SPEED:
+		# Its grit wears every part alike; cruise crawls (galaxy.gd).
+		_burn_even(ship, ship.global_position + ship.velocity, WindArm.GRIT * _hull_max(ship) * dt, "was worn away by a dust arm")
 	_touch_prominences(ship, s, dt)
 	# Gas: crush and skim.
 	var st0 := Gen.star_of(s)
@@ -933,8 +977,8 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			gas_list.append([p[0], p[1], {"volatiles_ore": 0.7}])
 		elif p[3] == "lava":
 			var pd: float = local.distance_to(p[0])
-			if pd < float(p[1]) * 1.15:
-				_heat(ship, s.offset + p[0], 12.0 * dt, 0.2)
+			if pd < float(p[1]) * LAVA_HEAT:
+				_heat(ship, s.offset + p[0], 12.0 * dt, 0.2, "burned up over a lava world")
 	for gl in gas_list:
 		var d: float = local.distance_to(gl[0])
 		var r: float = gl[1]
@@ -1011,7 +1055,8 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 		"radiation", "radiation_belt":
 			var inside: bool = CloudShape.belt_inside(f, local - fp) if f.kind == "radiation_belt" else CloudShape.inside(f, local - fp)
 			if inside:
-				_drain_shields(ship, 10.0 * dt)
+				_hold_recharge(ship)
+				_drain_shields(ship, BELT_SHIELD * dt)
 				if ship.shield_hp <= 0.0:
 					_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
 		"ion_storm":
@@ -1089,6 +1134,13 @@ func _heat(ship: Node, from: Vector3, amount: float, frac: float, why := "burned
 			Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
 
 
+func _hull_max(ship: Node) -> float:
+	var tot := 0.0
+	for i in ship.types.size():
+		tot += float(ship.max_hp[i])
+	return tot
+
+
 ## Hot gas all round (burning disc): shields facing the hole drain first,
 ## then every part loses the same SHARE of its health, so a ship wears
 ## down evenly instead of losing its reactor first. amount = total HP.
@@ -1121,7 +1173,8 @@ func _crush(ship: Node, amount: float) -> void:
 
 
 ## Damage the parts that face a world point most. Returns their indices.
-func _hit_facing(ship: Node, from: Vector3, count: int, amount: float) -> Array:
+## floor_k: no part is taken below this share of its full health by this hit.
+func _hit_facing(ship: Node, from: Vector3, count: int, amount: float, floor_k := 0.0) -> Array:
 	var dir: Vector3 = ship.global_transform.basis.inverse() * (from - ship.global_position).normalized()
 	var scored: Array = []
 	for i in ship.types.size():
@@ -1132,7 +1185,11 @@ func _hit_facing(ship: Node, from: Vector3, count: int, amount: float) -> Array:
 	for k in mini(count, scored.size()):
 		var i: int = scored[k][1]
 		out.append(i)
-		ship.damage_module(i, amount, 0.0, arena)
+		var dmg := amount
+		if floor_k > 0.0:
+			dmg = minf(amount, float(ship.hp[i]) - float(ship.max_hp[i]) * floor_k)
+		if dmg > 0.0:
+			ship.damage_module(i, dmg, 0.0, arena)
 		if not ship.alive:
 			break
 	return out
@@ -1153,6 +1210,22 @@ func _hit_random(ship: Node, count: int, amount: float, outer := false) -> void:
 			return
 
 
+## Inside a world's radiation belt (the drawn torus).
+func in_radiation_belt(s: Dictionary, local: Vector3) -> bool:
+	for f in s.get("features", []):
+		if str(f.kind) == "radiation_belt" and CloudShape.belt_inside(f, local - Gen.feature_pos(f, clock())):
+			return true
+	return false
+
+
+## The generators can't recharge while you are in it, as after a hit (vision
+## 23 Dec): a corvette's recharge made good all of BELT_SHIELD, so a bar under
+## "drains shields" never moved until the battery was empty.
+func _hold_recharge(ship: Node) -> void:
+	for a in ship._arc_delay.size():
+		ship._arc_delay[a] = maxf(ship._arc_delay[a], TICK * 2.0)
+
+
 func _drain_shields(ship: Node, amount: float) -> void:
 	if ship.shield_hp <= 0.0:
 		return
@@ -1161,6 +1234,21 @@ func _drain_shields(ship: Node, amount: float) -> void:
 		ship.shield_arc_hp[a] = maxf(0.0, ship.shield_arc_hp[a] - amount)
 		total += ship.shield_arc_hp[a]
 	ship.shield_hp = total
+
+
+## One blast of amount HP from a point: every arc between it and the ship
+## takes its turn. Returns the share (0..1) that gets through.
+func _shield_blast(ship: Node, from: Vector3, amount: float) -> float:
+	var dir: Vector3 = (ship.global_position - from).normalized()
+	var src: Vector3 = ship.global_position - dir * (ship.radius * 2.0 + 30.0)
+	var left := amount
+	for b in ship.shield_blocks(src, ship.global_position):
+		var held: float = ship.shield_arc_hp[b.arc]
+		ship.damage_shield(left, b.arc)
+		left = maxf(0.0, left - held)
+		if left <= 0.0:
+			break
+	return left / maxf(amount, 0.001)
 
 
 func _strip_shields(ship: Node) -> void:
@@ -1247,7 +1335,7 @@ func _contain(ship: Node, dt: float) -> void:
 	var store = Storage.current
 	if store == null:
 		return
-	var n: float = store.count(ship, "strange_matter")
+	var n: float = store.count(ship, "strange_matter") + Fabricator.strange_in(ship)
 	if n <= 0.0:
 		return
 	var need := minf(STRANGE_HOLD * n, STRANGE_HOLD_MAX) * dt
@@ -1262,11 +1350,11 @@ func _contain(ship: Node, dt: float) -> void:
 	if randf() < 0.3 * dt:
 		var bays: Array = []
 		for i in ship.types.size():
-			if ship.hp[i] > 0.0 and Defs.family(ship.types[i]) == "cargo":
+			if ship.hp[i] > 0.0 and (Defs.family(ship.types[i]) == "cargo" or Fabricator.holds_strange(Fabricator.state(ship, i))):
 				bays.append(i)
 		if not bays.is_empty():
 			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
-			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating the hold. Raise a shield or dump it")
+			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating your ship. Raise a shield or dump it")
 
 
 func _infect(ship: Node, from: Vector3) -> void:
@@ -1444,11 +1532,11 @@ func _step_events(s: Dictionary, now: float) -> void:
 	if "ejecta" in t.effects:
 		_event(s, "erupt", now, ERUPT_GAP, ERUPT_WARN, "ERUPTION", "The white hole erupts in %d s: rocks incoming, free material after")
 	if "novae" in t.effects:
-		_event(s, "nova", now, NOVA_GAP, NOVA_WARN, "NOVA", "Nova in %d s: get behind a planet")
+		_event(s, "nova", now, NOVA_GAP, NOVA_WARN, "NOVA", "Nova in %d s: get behind a planet or a big rock")
 	if "strange_bursts" in effects(s):
 		_event(s, "sburst", now, STRANGE_BURST_GAP, STRANGE_BURST_WARN, "STRANGELET BURST", "Strangelet burst in %d s: face the star with a strong shield or hide behind a planet")
 	if "lbv" in t.effects:
-		_event(s, "lbv", now, LBV_GAP, LBV_WARN, "GIANT ERUPTION", "The hypergiant erupts in %d s: hide behind a planet or leave")
+		_event(s, "lbv", now, LBV_GAP, LBV_WARN, "GIANT ERUPTION", "The hypergiant erupts in %d s: get behind a planet or leave")
 	if "bosenova" in t.effects:
 		_event(s, "bosenova", now, BOSENOVA_GAP, BOSENOVA_WARN, "BOSENOVA", "The boson star collapses in %d s: get out of it")
 	if s.has("merge_at"):
@@ -1472,7 +1560,7 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 	var key := "%d:%s" % [s.id, kind]
 	var e: Dictionary = _events.get(key, {})
 	if e.is_empty():
-		e = {"next": now + randf_range(gap[0], gap[1]) * 0.6, "warned": false}
+		e = {"next": now + maxf(randf_range(gap[0], gap[1]) * 0.6, warn), "warned": false}
 		_events[key] = e
 	if not e.warned and now >= e.next - warn:
 		e.warned = true
@@ -1510,27 +1598,93 @@ func _ships_in(s: Dictionary) -> Array:
 	return out
 
 
-## Is the ship in the shadow of a planet or a big rock (seen from the star)?
-func in_shadow(s: Dictionary, ship: Node) -> bool:
-	var star: Vector3 = s.offset
-	var pos: Vector3 = ship.global_position
+## Smallest rock that shelters a ship, and how far behind it the shade reaches
+## (m). The warning says "a planet or a big rock": ring and belt boulders count.
+const SHADE_ROCK := 30.0
+const SHADE_REACH := 1500.0
+
+
+## [local centre, radius, reach behind it] of everything near `local` that can
+## shade a ship: worlds (their shadow has no end), rocks and boulders.
+func _shades(s: Dictionary, local: Vector3, range_m: float) -> Array:
+	var out: Array = []
 	for p in s.planets:
-		var c: Vector3 = s.offset + p[0]
-		if Geometry3D.get_closest_point_to_segment(c, star, pos).distance_to(c) < float(p[1]) and c.distance_to(star) < pos.distance_to(star):
-			return true
-	# Big rocks near the ship (within 1.5 km, on the star side).
-	var to_star: Vector3 = (star - pos).normalized()
+		if not Gen.planet_consumed(p, clock()):
+			# Last: how far off its surface a ship can wait (lava heat, gas air).
+			var off: float = {"lava": LAVA_HEAT - 1.0, "gas": ATMO - 1.0, "ice_giant": ATMO - 1.0}.get(p[3], 0.0)
+			out.append([Gen.planet_pos(p, clock()), float(p[1]), INF, float(p[1]) * maxf(off, 0.0)])
 	for i in arena.rocks.size():
 		var rk: Array = arena.rocks[i]
-		if float(rk[1]) < 30.0 or rk.size() > 2:
+		if float(rk[1]) < SHADE_ROCK or rk.size() > 2:
 			continue
-		var rel: Vector3 = rk[0] - pos
-		if rel.length() > 1500.0 or rel.dot(to_star) < 0.0:
+		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", s.id)) != int(s.id):
+			continue   # systems are stacked: another system's rock is not here
+		var c: Vector3 = rk[0] - s.offset
+		if c.distance_to(local) < range_m:
+			out.append([c, float(rk[1]), SHADE_REACH])
+	if galaxy.belts:
+		for b in galaxy.belts.near(int(s.id), local, range_m):
+			if float(b[1]) >= SHADE_ROCK:
+				out.append([b[0], float(b[1]), SHADE_REACH])
+	return out
+
+
+## Is the ship in the shadow of a planet or a big rock (seen from the star)?
+func in_shadow(s: Dictionary, ship: Node) -> bool:
+	var local: Vector3 = ship.global_position - s.offset
+	for sh in _shades(s, local, SHADE_REACH):
+		var c: Vector3 = sh[0]
+		if c.length() >= local.length() or c.distance_to(local) > float(sh[2]):
 			continue
-		var c := Geometry3D.get_closest_point_to_segment(rk[0], pos, pos + to_star * 1500.0)
-		if c.distance_to(rk[0]) < float(rk[1]) - ship.radius * 0.3:
+		var wide: float = float(sh[1]) - (0.0 if is_inf(sh[2]) else ship.radius * 0.3)
+		if Geometry3D.get_closest_point_to_segment(c, Vector3.ZERO, local).distance_to(c) < wide:
 			return true
 	return false
+
+
+## Nearest place in the shade for this ship: [local pos, distance, kind
+## "world"/"rock", shading body's centre, its radius], or [] when there is
+## none. Looks at every world, the rocks within range_m, and the boulders at
+## the nearest edge of a belt or rock ring. `worlds`: worlds only (a wide
+## shadow, easy to hit; a boulder's is as narrow as the boulder).
+func shelter_for(s: Dictionary, ship: Node, range_m := 3000.0, worlds := false) -> Array:
+	var local: Vector3 = ship.global_position - s.offset
+	var all := _shades(s, local, 0.0 if worlds else range_m)
+	if worlds:
+		all = all.filter(func(sh): return is_inf(sh[2]))
+	for f in s.features:
+		if worlds or f.kind != "belt" or galaxy.belts == null:
+			continue
+		var at := _belt_spot(f, local)
+		if at.distance_to(local) > range_m * 0.5:
+			for b in galaxy.belts.near(int(s.id), at, 1500.0):
+				if float(b[1]) >= SHADE_ROCK:
+					all.append([b[0], float(b[1]), SHADE_REACH])
+	var best: Array = []
+	for sh in all:
+		var c: Vector3 = sh[0]
+		var away := c.normalized()
+		var near_m: float = c.length() + float(sh[1]) + ship.radius + (400.0 + float(sh[3]) if is_inf(sh[2]) else 40.0)
+		var far_m: float = INF if is_inf(sh[2]) else c.length() + float(sh[2]) * 0.8
+		var q: Vector3 = away * clampf(local.dot(away), near_m, far_m)
+		var d := q.distance_to(local)
+		if best.is_empty() or d < float(best[1]):
+			best = [q, d, "world" if is_inf(sh[2]) else "rock", c, float(sh[1])]
+	return best
+
+
+## The place in a belt's rock nearest to `local` (1 km in from its edges).
+static func _belt_spot(f: Dictionary, local: Vector3) -> Vector3:
+	var rho := clampf(Vector2(local.x, local.z).length(), float(f.inner) + 1000.0, float(f.radius) - 1000.0)
+	var ang := atan2(local.z, local.x)
+	var best := INF
+	var out := ang
+	for k in range(-60, 61):
+		var a2 := ang + k * TAU / 120.0
+		if absf(k) < best and BeltField.arc_k(f, Vector3(cos(a2), 0, sin(a2)) * rho) > 0.9:
+			best = absf(k)
+			out = a2
+	return Vector3(cos(out) * rho, local.y, sin(out) * rho)
 
 
 func _flare(s: Dictionary, power := 1.0) -> void:
@@ -1539,17 +1693,22 @@ func _flare(s: Dictionary, power := 1.0) -> void:
 		if in_shadow(s, ship):
 			_notice(ship, "FLARE", "Safe in the shadow")
 			continue
+		# G: shields protect the hull. The arcs facing the star take the blast;
+		# only the share they cannot hold reaches the ship.
+		var through := _shield_blast(ship, s.offset, roundi(5 * power) * 45.0 * power)
+		if through <= 0.0:
+			_notice(ship, "FLARE", "Your shield took it")
+			continue
 		ship.set_meta("last_harm", "was caught in a stellar flare")
-		_strip_shields(ship)
 		var alive: Array = []
 		for i in ship.types.size():
 			if ship.hp[i] > 0.0 and not Interior.is_structure(ship.types[i]):
 				alive.append(i)
 		alive.shuffle()
-		for k in mini(roundi(3 * power), alive.size()):
+		for k in mini(ceili(3 * power * through), alive.size()):
 			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power)
-		var hit := _hit_facing(ship, s.offset, roundi(5 * power), 45.0 * power)
-		for i in hit.slice(0, roundi(2 * power)):
+		var hit := _hit_facing(ship, s.offset, ceili(5 * power * through), 45.0 * power, FLARE_FLOOR if power <= 1.0 else BLAST_FLOOR)
+		for i in hit.slice(0, mini(roundi(2 * power * through), 2 + ship.types.size() / 15)):
 			if not Interior.is_structure(ship.types[i]):
 				Hazards._set_fire(ship, _room_tile(ship, i), 1.0)
 		arena.log_event("flare_hit", {"ship": ship.display_name(), "team": ship.team})
@@ -1720,15 +1879,30 @@ func _fx(kind: int, a: Vector3, b: Vector3) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _alert(sys: int, kind: String, secs: float) -> void:
-	_alerts[sys] = {"kind": kind, "until": Time.get_ticks_msec() / 1000.0 + secs}
+	_alerts[sys] = {"kind": kind, "until": Defs.game_time() + secs}
 
 
 ## Client: a running warning for the system, or {} (HUD reads it).
 func alert(sys: int) -> Dictionary:
 	var a: Dictionary = _alerts.get(sys, {})
-	if a.is_empty() or Time.get_ticks_msec() / 1000.0 > float(a.until):
+	if a.is_empty() or Defs.game_time() > float(a.until):
 		return {}
 	return a
+
+
+## Blasts a pilot hides from: event kind -> its name on screen.
+const BLASTS := {"flare": "FLARE", "nova": "NOVA", "lbv": "GIANT ERUPTION"}
+
+
+## Seconds until a blast (BLASTS) hits a system, or -1. Every peer has it.
+func flare_due(sys: int) -> float:
+	var a := alert(sys)
+	return float(a.until) - Defs.game_time() if BLASTS.has(a.get("kind", "")) else -1.0
+
+
+## Its name ("FLARE", "NOVA", "GIANT ERUPTION"), or "".
+func flare_name(sys: int) -> String:
+	return str(BLASTS.get(alert(sys).get("kind", ""), ""))
 
 # --- Relativity near holes -----------------------------------------------------------
 

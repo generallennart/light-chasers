@@ -38,7 +38,7 @@ static func fighting(arena: Node, s: Node) -> bool:
 
 
 static func is_base(s: Node) -> bool:
-	return bool(s.design.get("base", false))
+	return Outpost.is_base(s)
 
 
 ## Designed without a medbay. Broken medbays never make a ship one of these.
@@ -129,7 +129,7 @@ static func offer(arena: Node, peer: int, s: Node) -> Dictionary:
 
 
 ## Every place a dead player could go: their last ship, the base(s), the
-## team's other ships. Spares parked in the hangar are taken with Y at the
+## team's other ships, nearest first. Spares parked in the hangar are taken with Y at the
 ## base, not woken into.
 static func places(arena: Node, peer: int) -> Array:
 	var c: Dictionary = arena.crew[peer]
@@ -148,6 +148,14 @@ static func places(arena: Node, peer: int) -> Array:
 			last.append(s)
 		else:
 			rest.append(s)
+	# The nearest one first, from where you died (vision, 23 Dec, after QA was
+	# woken 17 km from its own ship): your system before any other.
+	var from: Array = c.get("died_at", [])
+	if not from.is_empty():
+		var far := func(s: Node) -> float:
+			return s.global_position.distance_to(from[1]) + (0.0 if arena.galaxy_system_of(s) == int(from[0]) else 1.0e9)
+		bases.sort_custom(func(a, b): return far.call(a) < far.call(b))
+		rest.sort_custom(func(a, b): return far.call(a) < far.call(b))
 	return last + bases + rest
 
 
@@ -215,6 +223,15 @@ static func died(arena: Node, peer: int) -> void:
 		with = arena.ships.get(int(arena.evas[peer].get("from", 0)))
 	if with != null and with.team == c.team:
 		c["last_ship"] = with.ship_id   # else what _put_in_seat / _put_on_foot noted last (pods, boarders)
+	var near = arena.ships.get(int(c.get("walk", 0)))
+	if near == null:
+		near = with
+	if arena.evas.has(peer):
+		c["died_at"] = [int(arena.evas[peer].get("sys", -1)), arena.evas[peer].pos]
+	elif near != null:
+		c["died_at"] = [arena.galaxy_system_of(near), near.global_position]
+	else:
+		c.erase("died_at")
 	c["cool"] = 0.0
 	c.erase("pick")
 	c.erase("rs")
@@ -332,7 +349,7 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	var i: int = station(s).part
 	var at := wake_spot(s, i, _people(arena, s))
 	c.dead = 0.0
-	c.hp = Defs.CREW_HP
+	c.hp = Skill.top_hp(c)
 	c["woke"] = arena._time
 	_clear(c)
 	arena._put_on_foot(peer, s.ship_id, at)

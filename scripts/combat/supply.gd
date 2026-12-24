@@ -69,12 +69,36 @@ static func kind(type: String) -> String:
 	return ""
 
 
+## A strange warhead is no missile from the hold: with materials in the match
+## only a dock loads one, at its own price (730), or a 15-value rocket carried
+## to the launcher would erase a ship. Set by Economy, on every peer.
+static var warhead_at_dock := false
+
+static func is_warhead(type: String) -> bool:
+	return Defs.WEAPONS.get(Defs.MODULES.get(type, {}).get("weapon", ""), {}).get("effect", "") == "strange"
+
+
 static func ammo_kind(type: String) -> String:
 	var f := Defs.family(type)
+	if warhead_at_dock and is_warhead(type):
+		return ""
 	if f == "cannon" and kind(type) == "ammo":
 		return "shell"
 	if f == "rocket" and kind(type) == "ammo":
 		return "rocket"
+	return ""
+
+
+## What part type is out of when its store is empty, as the bars say it after
+## NO and LOW: "battery", "missiles", "bombs", "shells"; "" = needs no store.
+static func store_word(type: String) -> String:
+	match kind(type):
+		"energy": return "battery"
+		"ammo":
+			if is_warhead(type):
+				return "warheads"
+			var f := Defs.family(type)
+			return "bombs" if f in ["firebomb", "breachbomb"] else ("missiles" if ammo_kind(type) == "rocket" else "shells")
 	return ""
 
 
@@ -197,10 +221,12 @@ static func touching(s: Node, a: int, b: int) -> bool:
 
 
 static func can_fire(s: Node, i: int) -> bool:
+	if FabGear.armed(s, i):
+		return true   # its dense shells lie beside the magazine
 	var src := source_of(s, i)
 	if src < 0:
 		return false
-	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) - 0.001
+	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0) - 0.001
 
 
 ## Segments or rounds one volley of part i spends.
@@ -219,12 +245,26 @@ static func cost(s: Node, i: int) -> float:
 static func use(s: Node, i: int) -> void:
 	var src := source_of(s, i)
 	if src >= 0 and s.store_max[src] > 0.0:
-		s.store[src] = maxf(0.0, s.store[src] - cost(s, i))
+		var share: float = s.thrift.get(src, 1.0) if kind(s.types[src]) == "energy" else 1.0
+		var skilled := 1.0 / Skill.lasts(s, s.seat_of[i])
+		if skilled < share and src == i:
+			# A gun's few shots are whole ones: a good gunner saves up for a
+			# free shot (ship.shots_saved, 0..1), also over a reload.
+			share = 1.0
+			var saved: Dictionary = s.shots_saved.duplicate()
+			saved[i] = float(saved.get(i, 0.0)) + 1.0 - skilled
+			if saved[i] >= 0.999:
+				saved[i] -= 1.0
+				share = 0.0
+			s.shots_saved = saved
+		else:
+			share = minf(share, skilled)   # a Zoltan's saving and a level do not multiply (vision): the larger counts
+		s.store[src] = maxf(0.0, s.store[src] - cost(s, i) * share)
 
 
 ## Thrusters: how much of full thrust is used this tick (0..1) drains every
-## working thruster's battery.
-static func thrust_drain(s: Node, usage: float, delta: float) -> void:
+## working thruster's battery. `longer`: a skilled pilot's boost (Skill.lasts).
+static func thrust_drain(s: Node, usage: float, delta: float, longer := 1.0) -> void:
 	# Cruising between jump points (Space held) coasts on the drive and burns
 	# nothing: travel must not be a chore (QA 2026-12-09). Fights still drain.
 	if usage <= 0.0 or s.get("cruise"):
@@ -236,7 +276,7 @@ static func thrust_drain(s: Node, usage: float, delta: float) -> void:
 		usage *= TRAVEL_DRAIN_SHARE
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0 and s.store_max[i] > 0.0:
-			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta)
+			s.store[i] = maxf(0.0, s.store[i] - THRUST_DRAIN * usage * delta * minf(float(s.thrift.get(i, 1.0)), 1.0 / longer))
 
 
 const TRAVEL_RANGE := 1500.0
@@ -271,7 +311,7 @@ static func has_charge(s: Node, i: int) -> bool:
 static func shield_draw(s: Node, i: int, want_hp: float) -> float:
 	if s.store_max[i] <= 0.0:
 		return want_hp
-	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0)
+	var per: float = Defs.MODULES[s.types[i]].get("seg_hp", 100.0) / float(s.thrift.get(i, 1.0))
 	var can: float = s.store[i] * per
 	var got := minf(want_hp, can)
 	s.store[i] = maxf(0.0, s.store[i] - got / per)
@@ -355,7 +395,7 @@ static func bot_hands(s: Node, arena: Node) -> int:
 
 static func _bot_help(s: Node, delta: float, arena: Node) -> void:
 	var t: float = float(s.get_meta("bot_haul_t", 0.0)) + delta * bot_hands(s, arena)
-	if t < BOT_HELP_TIME:
+	if t < BOT_HELP_TIME or "--no-bot-help" in OS.get_cmdline_user_args():
 		s.set_meta("bot_haul_t", t)
 		return
 	var i := _emptiest(s, true)

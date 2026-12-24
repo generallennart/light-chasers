@@ -98,6 +98,9 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 		for side in [["a", "a_tile", "b", "b_tile"], ["b", "b_tile", "a", "a_tile"]]:
 			if d[side[0]] == s.ship_id and Vector3i(d[side[1]]) == tile and arena.ships.has(d[side[2]]):
 				var other: Node = arena.ships[d[side[2]]]
+				if other.sealed.has(Vector3i(d[side[3]])):
+					arena._tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
+					return
 				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
 				if other.team != s.team:
 					arena._warn_team(other.team, "ALARM", "BOARDERS coming through the docking spike!")
@@ -117,7 +120,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			return
 		if s.store_max[i] > 0.0:
 			s.store[i] -= 1.0
-		var to := _target_tile(t, s.target_module)
+		var to := RoomSeal.beside(t, _target_tile(t, s.target_module))
 		arena.board_heard.rpc("tele_out", s.ship_id, s.cell_pos(i), peer, 0.0)
 		arena.board_heard.rpc("tele_in", t.ship_id, Interior.tile_center(to), peer, 0.3)
 		arena._put_on_foot(peer, t.ship_id, Interior.tile_center(to))
@@ -191,6 +194,9 @@ static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
 	if g == null or g.get("phenomena") == null:
 		arena._tile_notice_to(peer, "STRANGE SEED", "Only works in a galaxy: there is no system here to seed")
 		return
+	if FabGear.seedless(s, i):
+		arena._tile_notice_to(peer, "SEEDER EMPTY", "Needs a Strange seed: a fabricator makes one from 6 Strange matter")
+		return
 	var arm: Dictionary = s.get_meta("seed_arm", {})
 	if arm.get("i", -1) == i:
 		s.remove_meta("seed_arm")
@@ -220,7 +226,10 @@ static func _step_seeders(arena: Node) -> void:
 			arena._warn_team(s.team, "STRANGE SEED", "Not inside a system: the seed fizzled. It is still aboard")
 			continue
 		g.phenomena.seed_system(sys, s.team)
-		s._destroy_part.rpc(arm.i)   # the seed is spent
+		if Fabricator.on():
+			FabGear.set_seedless(s, arm.i, true)   # a new seed can be carried in
+		else:
+			s._destroy_part.rpc(arm.i)   # the seed is spent
 		arena._warn_team(s.team, "STRANGE SEED", "Seed released: this system is turning into strange matter. Leave within minutes")
 
 

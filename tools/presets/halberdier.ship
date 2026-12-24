@@ -1,13 +1,15 @@
 name: Halberdier
 const: HALBERDIER
 category: Test
-size: 
-note: Beam corvette: a Halberd beam (3 cells long) for the gunner that sweeps a line of rooms, pilot lasers.
+size: M
+note: Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 deck 0:
-|1. Lp
-|1H Lp
-|1h B 
-R R B 
-R R h 
-T J T 
-T . T 
+. . |1^fLp. . 
+. Tb|1H LpTb. 
+. Tb|1h h Tb. 
+TrR R h @ @ Tl
+TrR R h @ @ Tl
+~ h h h B B # 
+# QaQah m i # 
+T QaQah h h T 
+T . J . . . T 

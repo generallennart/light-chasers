@@ -9,6 +9,7 @@ extends Control
 
 signal closed
 signal play_school   # "Play Build School" pressed (the builder starts the guide)
+signal start_here
 signal play_fix      # "Fix this ship" pressed (the builder starts that lesson)
 
 const PICS := "res://assets/guides/building/%d.png"
@@ -23,8 +24,9 @@ const CARDS := [
 const HUE := Color("8ccbff")
 
 
-static func open(parent: Node, with_school := true) -> BuildGlance:
+static func open(parent: Node, with_school := true, over_match := false) -> BuildGlance:
 	var g := BuildGlance.new()
+	g._over_match = over_match
 	g._with_school = with_school
 	var cl := CanvasLayer.new()
 	cl.layer = 90
@@ -34,6 +36,7 @@ static func open(parent: Node, with_school := true) -> BuildGlance:
 
 
 var _with_school := true
+var _over_match := false   # opened over a running match: T prints there
 
 
 func _ready() -> void:
@@ -77,6 +80,11 @@ func _ready() -> void:
 	foot.add_theme_constant_override("separation", 10)
 	v.add_child(foot)
 	if _with_school:
+		var card := Button.new()
+		card.text = "Show START HERE again"
+		card.add_theme_font_size_override("font_size", 15)
+		card.pressed.connect(func(): start_here.emit(); _close())
+		foot.add_child(card)
 		var school := Button.new()
 		school.text = "Play Build School  (guided, 3 min)"
 		school.add_theme_font_size_override("font_size", 15)
@@ -124,6 +132,8 @@ func _card(i: int) -> Control:
 	v.add_child(h)
 	var tx := Label.new()
 	tx.text = CARDS[i][1]
+	if _over_match and i == 5:
+		tx.text = "In the main menu's builder T flies your ship at once. Over a match T prints it at your base instead."
 	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tx.add_theme_font_size_override("font_size", 13)
 	tx.custom_minimum_size = Vector2(200, 0)

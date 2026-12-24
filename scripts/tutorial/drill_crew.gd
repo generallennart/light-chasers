@@ -22,6 +22,7 @@ func setup_host() -> void:
 		return
 	place(s, p)
 	s.velocity = Vector3.ZERO
+	old.set_meta("slot", -1)   # the start ship is only parked: one ship is called YOUR SHIP
 	arena.request_seat(s.ship_id, "helm")
 
 

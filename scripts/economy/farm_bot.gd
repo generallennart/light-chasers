@@ -7,6 +7,7 @@ class_name FarmBot
 const HOVER := 28.0       # metres from the rock's surface
 const FULL := 0.95
 const TRIP := 1200.0      # metres a farmer flies happily for a rock
+const CRUISE_MIN := 250.0 # metres left worth a cruise
 const WRECK_MIN_RATE := 0.6   # salvage share worth stopping for (own 0.95, derelict 0.6, enemy 0.35)
 
 
@@ -96,7 +97,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 	var hold_value: float = econ.capacity(ship) * 15.0 * 2.0   # squares x ore per square x ~value
 	for k in econ.rock_info.size():
 		var r: Dictionary = econ.rock_info[k]
-		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k):
+		if r.amount <= 0.5 or r.get("kind", "rock") == "gas" or not econ.asteroids.minable(k) or Items.is_rare(r.material):
 			continue
 		if here >= 0 and int(r.get("system", here)) != here:
 			continue   # galaxy: farm the system the ship is in (no blind jumps)
@@ -106,7 +107,7 @@ static func _pick(ship: Node, arena: Node, econ: Node) -> Array:
 			var o = arena.ships[id]
 			if o != ship and o.team == ship.team and o.get_meta("farm_rock", -1) == k:
 				taken = true
-		var d: float = arena.rocks[k][0].distance_to(ship.global_position) * (3.0 if taken else 1.0)
+		var d: float = arena.rocks[k][0].distance_to(ship.get_meta("farm_at", ship.global_position)) * (3.0 if taken else 1.0)
 		if want != "" and r.material != want:
 			d *= 4.0   # prefer what the team needs, but not across the system
 		if room.get(r.material, 0.0) < 1.0:
@@ -134,6 +135,10 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			dest = nav
 			stop = 0.0   # tangled space: fly into the throat
 		elif arena.galaxy.has_method("safe_detour"):
+			var clear: Vector3 = arena.galaxy.way_round(ship, dest)
+			if clear != dest:
+				dest = clear
+				stop = 0.0   # round the dust that would stop its cruise
 			var way: Vector3 = arena.galaxy.safe_detour(ship.global_position, dest, 400.0, ship.system)
 			if way != dest:
 				dest = way
@@ -184,4 +189,8 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			move.y = side.y
 			move.z = minf(move.z, 0.0) * 0.7
 			break
-	return {"move": move, "turn": turn}
+	# Long legs: cruise like a player holding the key, and let go early enough
+	# to coast in (a cruise runs out over 1.25 s of its speed). A laden miner
+	# makes 7 m/s without it, so the last kilometre is cruised too.
+	var cruise: bool = dist - stop > maxf(CRUISE_MIN, speed * 1.6) and local.z < -0.9
+	return {"move": move, "turn": turn, "cruise": cruise}

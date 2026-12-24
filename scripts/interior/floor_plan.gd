@@ -47,6 +47,7 @@ const PLANS := {
 	"rocket_m": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
 	"pd_l": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
 	"laser_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
+	"laser_heavy": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"cannon_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"rocket_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"mining": ["xxx", "xxx", "xxx", "x.x", ".s.", "..."],
@@ -55,6 +56,9 @@ const PLANS := {
 	"pod": ["x.x", ".s.", "...", "x.x", "...", "x.x"],
 	"deep_scanner": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
 	"o2": ["x..", ".s.", "..."],
+	# IN tray left, press in the middle, OUT tray right, all on the far wall.
+	# (One spot deep: a machine on the middle of an inner cell edge makes a wall.)
+	"fabricator": ["x.xx.x", "......", "......", "......", "......", "......"],
 	"cargo": ["x.x", "...", "x.x"],
 	"storage_l": ["x.xx.x", "......", "x.xx.x", "x.xx.x", "......", "x.xx.x"],
 }

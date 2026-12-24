@@ -17,7 +17,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open
+	visible = controller.my().get("seat", "") == "helm" and not Clarity.map_open \
+		and Clarity.modal_rect.size.x <= 0.0   # a panel never cuts its key rows in half
 	if visible:
 		# The key rows fade once used: the clock runs only while you fly
 		# (vision r11: focused HUD).
@@ -74,7 +75,7 @@ func _draw() -> void:
 	if not controller._split_on():
 		tx = mid.x
 	var white := Color(1, 1, 1, 0.9)
-	var yellow := Color("f0e442")
+	var act := Clarity.ACT
 	if Clarity.simple() or not controller._split_on():
 		_draw_simple(ship, v, rect, white)
 		return
@@ -85,12 +86,12 @@ func _draw() -> void:
 			var s := 26.0
 			for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 				var corner: Vector2 = tp + c * s
-				draw_line(corner, corner - Vector2(c.x * 10, 0), yellow, 3.0)
-				draw_line(corner, corner - Vector2(0, c.y * 10), yellow, 3.0)
+				draw_line(corner, corner - Vector2(c.x * 10, 0), act, 3.0)
+				draw_line(corner, corner - Vector2(0, c.y * 10), act, 3.0)
 		var dist: float = ship.global_position.distance_to(t.global_position)
 		var face: Vector3 = controller.pilot_face()
-		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, yellow)
-		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %d m (holding %d)" % [controller.face_name(face), roundi(dist), roundi(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
+		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, act)
+		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %s (holding %s)" % [controller.face_name(face), Clarity.metres(dist), Clarity.metres(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
 		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
 		if not controller._split_on():
 			pose_at = Vector2(mid.x + 330, mid.y + 60)
@@ -116,8 +117,8 @@ func _draw() -> void:
 func _draw_pose(c: Vector2, face: Vector3) -> void:
 	var b := Basis.from_euler(face)
 	draw_circle(c, 46.0, Color(0, 0, 0, 0.45))
-	draw_line(c, c + Vector2(0, -44), Color("f0e442"), 2.0)
-	_text(c + Vector2(0, -50), "target", 12, Color("f0e442"))
+	draw_line(c, c + Vector2(0, -44), Clarity.ACT, 2.0)
+	_text(c + Vector2(0, -50), "target", 12, Clarity.ACT)
 	# Top-down: the ship's nose arrow projected on the plane.
 	var nose := b * Vector3.FORWARD
 	var right := b * Vector3.RIGHT
@@ -145,6 +146,24 @@ static func hold_words(ship: Node, target: Node, dist: float) -> String:
 	return "LETS IT CLOSE IN" if ship.hold_yields(dist) else "BACKS OFF IF IT CLOSES"
 
 
+## SHIFT and SPACE after a lock: not in the frame that broke it (a kill already
+## lights up the screen, vision 23 Dec), but ROW_WAIT later, over ROW_FADE. A
+## press shows them at once. Returns how much of the row is there, 0..1.
+const ROW_WAIT := 0.35
+const ROW_FADE := 0.3
+var _free_t := 99.0
+var row_in := 1.0
+
+func travel_row_in(locked: bool, delta: float) -> float:
+	if locked:
+		_free_t = 0.0
+		return 0.0
+	_free_t += delta
+	if Input.is_physical_key_pressed(Keybinds.key("cruise")) or Input.is_physical_key_pressed(Keybinds.key("jump")):
+		_free_t = 99.0
+	return clampf((_free_t - ROW_WAIT) / ROW_FADE, 0.0, 1.0)
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -153,7 +172,15 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
 	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
+	var was := _miner
+	_miner = _miner_of(ship)
+	_say_full(was, rect)
 	cx = _fly_cx(cx, y)
+	if not _miner.is_empty():
+		var nw: float = _row_parts([MINER_WIDE], 14)[1]
+		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
+		cx -= nw / 2.0   # N is the row's last key
+	row_in = travel_row_in(controller.pilot_locked(), get_process_delta_time())
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
@@ -167,13 +194,13 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# a second key set mid-flight): the same keys stay in the same places,
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
-		var yel := Color("f0e442")
-		var state := [["", "LOCKED ON: HOLDING %d m, %s" % [roundi(hr), how]]]
+		var act := Clarity.ACT
+		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
-		_keycaps(cx, y - 34.0, state, yel)
+		_keycaps(cx, y - 34.0, state, act)
 		var ha := 0.8 * Clarity.hint_alpha()
-		var mark := Color(yel, ha)
+		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
 	else:
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
@@ -183,9 +210,35 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if not Clarity.sheet_no_aim:
 			_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
-			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Color("f0e442"))
+			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Clarity.ACT)
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
-		_keycaps(cx, y, FLY_ROW, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()), false, LOCK_ROW)
+		# A key held since the target died waits to be let go: say it at that key.
+		var row := FLY_ROW.duplicate()
+		var like := LOCK_ROW.duplicate()
+		var waits := false
+		for slot in [[2, ["move_left", "move_right"]], [3, ["move_down", "move_up"]], [-1, ["Z", "X"]]]:
+			var w: String = controller.waiting_keys(slot[1])
+			if w == "":
+				continue
+			waits = true
+			var it := [FLY_ROW[slot[0]][0] if slot[0] >= 0 else "Z X", "let go of %s to steer" % w, Clarity.TARGET, true]
+			if slot[0] >= 0:
+				row[slot[0]] = it
+			else:
+				row.append(it)
+				like.append(it)
+		# The row grows to the right only: nothing before that key moves, and its
+		# left end stays clear of the ship bar.
+		if waits:
+			var usual: Array = _row_parts(FLY_ROW, 14)[0]
+			var now: Array = _row_parts(row, 14)[0]
+			var held_to: Array = _row_parts(like, 14)[0]
+			for k in now.size():
+				var old := 0.0
+				if k < usual.size():
+					old = usual[k][0] + maxf(usual[k][1], held_to[k][1]) + 28.0
+				cx += (now[k][0] + maxf(now[k][1], held_to[k][1]) + 28.0 - old) / 2.0
+		_keycaps(cx, y, row, Color(1, 1, 1, 0.8 if waits else 0.8 * Clarity.hint_alpha()), false, like)
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -196,7 +249,7 @@ func _draw_spot(ship: Node, v: Array) -> void:
 	var sp: Vector3 = controller.spot
 	if t == null or sp.z <= 0.0:
 		return
-	var yel := Color("f0e442")
+	var act := Clarity.ACT
 	var pin = _project(v, CombatShip.spot_point(t, sp))
 	var edit: bool = controller.spot_edit
 	if edit:
@@ -207,15 +260,15 @@ func _draw_spot(ship: Node, v: Array) -> void:
 			var p = _project(v, CombatShip.spot_point(t, Vector3(a, 0.0, sp.z)))
 			if p == null:
 				if ring.size() > 1:
-					_poly(ring, Color(yel, 0.45))
+					_poly(ring, Color(act, 0.45))
 				ring = PackedVector2Array()
 			else:
 				ring.append(p)
 			var q = _project(v, CombatShip.spot_point(t, Vector3(sp.x, -1.4 + 2.8 * k / 48.0, sp.z)))
 			if q != null:
 				arc.append(q)
-		_poly(ring, Color(yel, 0.45))
-		_poly(arc, Color(yel, 0.25))
+		_poly(ring, Color(act, 0.45))
+		_poly(arc, Color(act, 0.25))
 		# Its nose: where "ahead of it" is.
 		var tp = _project(v, t.global_position)
 		var fp = _project(v, CombatShip.spot_point(t, Vector3(0.0, 0.0, sp.z)))
@@ -223,16 +276,16 @@ func _draw_spot(ship: Node, v: Array) -> void:
 			draw_line(tp, fp, Color(1, 1, 1, 0.35), 1.5)
 			_text(fp + Vector2(0, -8), "ITS NOSE", 12, Color(1, 1, 1, 0.7))
 		if tp != null and pin != null:
-			draw_line(tp, pin, Color(yel, 0.8), 2.0)
+			draw_line(tp, pin, Color(act, 0.8), 2.0)
 	if pin != null:
 		# A pin, not a ring: the pilot has exactly one circle (the nose).
 		var s := 9.0 if edit else 6.0
 		var tri := PackedVector2Array([pin + Vector2(-s, -s * 1.6), pin + Vector2(s, -s * 1.6), pin])
 		draw_colored_polygon(tri, Color.BLACK)
 		tri = PackedVector2Array([pin + Vector2(-s + 2.0, -s * 1.6 + 1.5), pin + Vector2(s - 2.0, -s * 1.6 + 1.5), pin + Vector2(0, -2.0)])
-		draw_colored_polygon(tri, Color(yel, 1.0 if edit else 0.75))
+		draw_colored_polygon(tri, Color(act, 1.0 if edit else 0.75))
 		if edit:
-			_text(pin + Vector2(0, -s * 1.6 - 8.0), controller.spot_name(), 16, yel)
+			_text(pin + Vector2(0, -s * 1.6 - 8.0), controller.spot_name(), 16, act)
 
 
 func _poly(pts: PackedVector2Array, col: Color) -> void:
@@ -248,15 +301,89 @@ const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], 
 const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
 
 
-## Centre for the bottom key row and its state line: the screen's centre,
-## or right of it when the row would run under a left panel (vision 19 Dec:
-## at 1280x720 the MOUSE cap was cut by the ship bar).
-func _fly_cx(cx: float, y: float) -> float:
+## A ship with a mining laser has one key more, the last (QA round 19): N says
+## the state it is in, and HOLD FULL stands on a plate joined to it, until
+## something fits again (specs/hud-doors-shots-hold-xp-plan.md, 3).
+const MINER_WIDE := ["N", "mining laser off"]
+var _miner := []          # [on, hold full], empty without a mining laser
+var full_plate := Rect2() # guard: where HOLD FULL stands
+const FULL_SAID := 3.0    # s it also stands at the centre when the hold fills (vision)
+const FULL_AGAIN := 30.0  # not again sooner: a square may come free and fill at once
+var _full_at := -100.0
+var full_centre := Rect2()
+
+
+func _miner_of(ship: Node) -> Array:
+	var econ = arena.get("economy") if arena else null
+	if econ == null or econ.view == null:
+		return []
+	var e: Array = econ.view.snap.get("ships", {}).get(ship.ship_id, [])
+	if e.size() < 15 or not range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "mining" and ship.hp[i] > 0.0):
+		return []
+	return [not e[7], e.size() > 14 and bool(e[14])]
+
+
+func _draw_miner(cx: float, y: float) -> void:
+	# The hints fade once learned; a laser switched off or a full hold is a
+	# state, so it stays.
+	var a := 0.8 if _miner[1] or not _miner[0] else 0.8 * Clarity.hint_alpha()
+	_keycaps(cx, y, [["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [MINER_WIDE])
+	full_plate = Rect2()
+	if not _miner[1] or Clarity.dialog_open():
+		return
+	var words := "HOLD FULL"
+	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
+	var x: float = cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0
+	var r := Rect2(x, y - 55.0, w, 25.0)
+	draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
+	draw_rect(r, PLATE_PALE)
+	_crate(Rect2(r.position + Vector2(7.0, 6.0), Vector2(13, 13)), 2.0)
+	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
+	Clarity.add_mark(r)
+	full_plate = r
+
+
+func _say_full(was: Array, view: Rect2) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if was.size() == 2 and not was[1] and _miner.size() == 2 and _miner[1] and now - _full_at > FULL_AGAIN:
+		_full_at = now
+	full_centre = Rect2()
+	if now - _full_at > FULL_SAID or _miner.size() < 2 or not _miner[1] or Clarity.dialog_open():
+		return
+	var w := 52.0 + _font.get_string_size("HOLD FULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 16.0
+	var r := Rect2(view.get_center().x - w / 2.0, controller.INCOMING_Y, w, 42.0)
+	for i in 4:   # what attacks you keeps the place
+		if not Clarity.under_hud(r):
+			break
+		r.position.y += 44.0
+	draw_rect(r, PLATE_PALE)
+	_crate(Rect2(r.position + Vector2(16.0, 10.0), Vector2(22, 22)), 3.0)
+	draw_string(_font, r.position + Vector2(52.0, 30.0), "HOLD FULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.BLACK)
+	Clarity.add_mark(r)
+	full_centre = r
+
+
+func _crate(b: Rect2, w: float) -> void:
+	draw_rect(b, Color.BLACK, false, w)
+	draw_line(b.position, b.end, Color.BLACK, w * 0.75)
+	draw_line(Vector2(b.end.x, b.position.y), Vector2(b.position.x, b.end.y), Color.BLACK, w * 0.75)
+
+
+## Width of the fly row with every key it has now.
+func _fly_w() -> float:
 	var total := 0.0
 	var a: Array = _row_parts(FLY_ROW, 14)[0]
 	var b: Array = _row_parts(LOCK_ROW, 14)[0]
 	for k in a.size():
 		total += a[k][0] + 6.0 + maxf(a[k][1], b[k][1]) + 22.0
+	return total if _miner.is_empty() else total + float(_row_parts([MINER_WIDE], 14)[1])
+
+
+## Centre for the bottom key row and its state line: the screen's centre,
+## or right of it when the row would run under a left panel (vision 19 Dec:
+## at 1280x720 the MOUSE cap was cut by the ship bar).
+func _fly_cx(cx: float, y: float) -> float:
+	var total := _fly_w()
 	var left_end := 0.0
 	for bk: Rect2 in Clarity.hud_blocks:
 		if bk.position.x < 60.0 and bk.end.x < get_viewport_rect().size.x * 0.5 and bk.position.y < y + 8.0 and bk.end.y > y - 24.0:
@@ -267,6 +394,9 @@ func _fly_cx(cx: float, y: float) -> float:
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
 	if Clarity.dialog_open():
 		return
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	if ship != null and ShipSystems.stunned(ship, str(controller.my().get("seat", ""))):
+		col.a *= 0.3   # stunned: no key does anything for these seconds
 	var fa := clampf(col.a / 0.8, 0.0, 1.0) if col.a < 0.8 else 1.0
 	if fa <= 0.01:
 		return   # learned: the hint row has faded out (F1 brings it back)
@@ -389,7 +519,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if kw > 0.0:   # an empty key = a plain status word, no cap
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
 			var kc: Color = items[k][2] if items[k].size() > 2 else col
-			draw_rect(r, Color(kc, 0.9 * fa), false, 1.5)
+			draw_rect(r, Color(kc, 0.9 * fa), false, 3.5 if items[k].size() > 3 else 1.5)   # heavy frame: this key waits for you
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
 		draw_string(_font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, items[k][2] if items[k].size() > 2 else col)
@@ -402,6 +532,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(items[k][2], 0.85 * fa), false)
 		elif fa >= 0.99:
 			_text(Vector2(x + kw + 6.0, y), items[k][1], fs, Color(1, 1, 1, 0.85), false)
+		if big and _plates.has(items[k][0]):
+			_draw_plate(items[k][0], x + kw + 6.0 + float(parts[k][1]) - _plate_w(items[k][0], fs), y, fs)
 		else:
 			draw_string(_font, Vector2(x + kw + 6.0, y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * fa))
 		x += kw + 6.0 + parts[k][1] + 22.0
@@ -417,9 +549,40 @@ func _row_parts(items: Array, fs: int) -> Array:
 		var lw := 0.0
 		for ln in str(it[1]).split("\n"):
 			lw = maxf(lw, _font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3 if str(it[1]).find("\n") >= 0 else fs).x)
+		lw += _plate_w(it[0], fs)
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	return [parts, total]
+
+
+## What a key does to somebody outside stands on a filled plate joined to its
+## words, never in the key's own voice (vision, 23 Dec): key -> [words, danger].
+var _plates := {}
+var plates_drawn := {}   # guard: words -> rect
+const PLATE_AMBER := Color("ff9a1f")
+const PLATE_PALE := Color("fffbe8")
+
+
+func _plate_w(key: String, fs: int) -> float:
+	return 0.0 if not _plates.has(key) else 10.0 + 26.0 + _font.get_string_size(_plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 8.0
+
+
+## Joined to the words by a bar, a triangle (danger) or a helmet before it.
+func _draw_plate(key: String, x: float, y: float, fs: int) -> void:
+	var danger: bool = _plates[key][1]
+	var col := PLATE_AMBER if danger else PLATE_PALE
+	var r := Rect2(x + 10.0, y - fs - 4.0, _plate_w(key, fs) - 10.0, fs + 12.0)
+	draw_rect(Rect2(x + 3.0, r.get_center().y - 2.0, 8.0, 4.0), col)
+	draw_rect(r, col)
+	var m := Vector2(r.position.x + 14.0, r.get_center().y)
+	if danger:
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -9), m + Vector2(9, 7), m + Vector2(-9, 7)]), Color.BLACK)
+		draw_line(m + Vector2(0, -3.5), m + Vector2(0, 2.0), col, 2.2)
+		draw_circle(m + Vector2(0, 4.6), 1.3, col)
+	else:
+		Outside.helmet(self, m - Vector2(0, 3.5), 4.5, Color.BLACK, false)
+	draw_string(_font, Vector2(r.position.x + 26.0, y), _plates[key][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.BLACK)
+	plates_drawn[_plates[key][0]] = r
 
 
 ## The greyed SHIFT reason on the travel row, short enough to stay on one
@@ -571,21 +734,65 @@ func _no_jump_words(why: String) -> String:
 ## It shrinks back to the middle as the pull eases off.
 func _draw_stick(c: Vector2) -> void:
 	var st: Vector2 = controller.stick
+	if "--shot-stick" in OS.get_cmdline_user_args():
+		st = Vector2(0.25, -0.95)   # dev still: pulled hard up
+		c.y = 330.0
 	# Round the reticle, not on it; faint at rest, bright while pulling.
 	var r := 54.0
 	Clarity.stick_ring = Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 	Clarity.stick_ring_frame = Engine.get_process_frames()
-	var a := 0.25 + 0.7 * clampf(st.length() * 2.0, 0.0, 1.0)
-	draw_arc(c, r, 0, TAU, 56, Color(0, 0, 0, 0.6 * a), 5.0)
-	draw_arc(c, r, 0, TAU, 56, Color(1, 1, 1, a), 2.5)
-	if st.length() > 0.02:
-		var tip := c + st * r
+	var a := stick_ink(st.length(), _has_target())
+	if a <= 0.0 and not controller.show_stick_trace:
+		return
+	var cut := stick_cut(c, r, st, func(p: Vector2) -> bool: return Clarity.under_hud(Rect2(global_position + p, Vector2.ZERO).grow(STICK_AIR)))
+	for ink in [[Color(0, 0, 0, 0.6 * a), 5.0], [Color(1, 1, 1, a), 2.5]]:
+		for run: PackedVector2Array in cut[0]:
+			draw_polyline(run, ink[0], ink[1])
+	if st.length() > 0.02 and cut[1] != Vector2.INF:
+		var tip: Vector2 = cut[1]
 		draw_line(c, tip, Color(0, 0, 0, 0.7), 6.0)
 		draw_line(c, tip, Color(1, 1, 1, 0.95), 3.0)
 		draw_circle(tip, 8.0, Color(0, 0, 0, 0.8))
 		draw_circle(tip, 6.0, Color(1, 1, 1, 1.0))
 	if controller.show_stick_trace:
 		_draw_mouse_trace(c)
+
+
+func _has_target() -> bool:
+	var ship = arena.ships.get(controller.my().get("ship", 0))
+	var t = arena.ships.get(ship.target_id) if ship != null else null
+	return t != null and t.alive
+
+
+## How strong the stick's ring is: with a lock it is there only while the mouse
+## pulls, so one ring stands on the target, the one your bolts fall in (vision).
+static func stick_ink(pull: float, locked: bool) -> float:
+	return (0.0 if locked else 0.25) + 0.7 * clampf(pull * 2.0, 0.0, 1.0)
+
+
+const STICK_AIR := 9.0   # px between the dot and the words it must not cover
+
+## What of the stick may be drawn: the ring's runs, and where the dot stands.
+## Words win (tutorial's find: the dot lay on the YOU plate): the ring breaks at
+## a plate and the dot waits at its edge, so the direction still shows.
+static func stick_cut(c: Vector2, r: float, st: Vector2, taken: Callable) -> Array:
+	var runs: Array[PackedVector2Array] = []
+	var run := PackedVector2Array()
+	for k in 57:
+		var p := c + Vector2.from_angle(TAU * k / 56.0) * r
+		if not taken.call(p):
+			run.append(p)
+		if (taken.call(p) or k == 56) and not run.is_empty():
+			if run.size() > 1:
+				runs.append(run)
+			run = PackedVector2Array()
+	var tip := Vector2.INF
+	for k in range(12, -1, -1):
+		var p := c + st * r * (k / 12.0)
+		if not taken.call(p):
+			tip = p
+			break
+	return [runs, tip]
 
 
 ## Clips only: a ghost mouse (where the virtual mouse is) with a fading trail.
@@ -599,11 +806,11 @@ func _draw_mouse_trace(c: Vector2) -> void:
 	for e in tr:
 		var p: Vector2 = c + (e[1] as Vector2) * k
 		if prev != null:
-			draw_line(prev, p, Color(1, 0.85, 0.2, 0.25 + 0.6 * (1.0 - (now - float(e[0])) / 1.5)), 3.0)
+			draw_line(prev, p, Color(1, 1, 1, 0.25 + 0.6 * (1.0 - (now - float(e[0])) / 1.5)), 3.0)
 		prev = p
 	var m: Vector2 = c + controller._stick_px * k
 	var arrow := PackedVector2Array([m, m + Vector2(0, 22), m + Vector2(6, 16), m + Vector2(11, 25), m + Vector2(14, 23), m + Vector2(9, 14), m + Vector2(17, 14)])
-	draw_colored_polygon(arrow, Color(1, 0.85, 0.2, 0.95))
+	draw_colored_polygon(arrow, Color(1, 1, 1, 0.95))
 	draw_polyline(arrow + PackedVector2Array([m]), Color(0, 0, 0, 0.9), 1.5)
 
 
@@ -614,6 +821,7 @@ var _jump_at := -10.0
 
 ## The SHIFT entry's words this frame (guards read it).
 static var shift_words := ""
+static var space_words := ""
 var _shift_flash := -10.0
 var _space_flash := -10.0
 var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
@@ -643,7 +851,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	Clarity.own_ship_rect = sr if sr != null else Rect2()
 	if sr != null:
 		y = minf(y, maxf(sr.end.y + 8.0 + 17.0 + 8.0, sr.get_center().y))
-	var white := Color(1, 1, 1, 0.9)
+	var white := Color(1, 1, 1, 0.9 * row_in)
 	var grey := Color(0.6, 0.6, 0.6, 0.75)
 	var shift := "HOLD " + Keybinds.label("cruise").to_upper()
 	var space := Keybinds.label("jump").to_upper()
@@ -680,7 +888,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if e.size() > 2 and e[2]:
 			greys.append([shift, "no cruise: leaving the plane, turn back %s" % ("down" if (e[1] as Vector3).y > 0.0 else "up")])
 		else:
-			greys.append([shift, "no cruise: leaving %s, turn back to its star" % str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper()])
+			greys.append([shift, "no cruise: leaving %s, turn back to its %s" % [str(g.system(g.ship_system(ship)).get("name", "the system")).to_upper(), g.middle_word(g.ship_system(ship))]])
 	else:
 		# The cruise state lives here, not in the status line on the ship
 		# (vision edge r2: said once, off the hull).
@@ -692,6 +900,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
 		whites.append([shift, cw])
+	# Somebody on the hull: said, never blocked (vision, 23 Dec).
+	var out_there := Outside.out_words(arena, ship)
+	_plates.clear()
+	plates_drawn.clear()
+	if out_there != "":
+		for w in whites:
+			if w[0] == shift:
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[shift] = [out_there, false]
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -747,21 +964,32 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(Defs.EMERGENCY_CHARGE)]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(ShipSystems.emergency_secs(ship, arena))]])
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
 				# Away from a gate the key is always the held one, allowed or
 				# not (vision 23 Dec: SPACE here, HOLD SPACE everywhere else).
 				greys.append(["HOLD " + space, "no jump: " + _no_jump_words(why)])
+	var behind := Outside.left_words(arena, ship)
+	if behind != "":
+		for w in whites:
+			if str(w[0]).ends_with(space):   # also beside "cancel the jump": there is still time
+				w[1] = str(w[1]).get_slice(" (", 0)
+				_plates[w[0]] = [behind, true]
+	space_words = ""
+	for e in whites + greys:
+		if str(e[0]).ends_with(space):
+			space_words = str(e[1])
 	var lit: bool = now - _shift_flash < 1.5 and not greys.is_empty() and greys[0][0] == shift
 	# Holding SPACE toward the emergency jump: a filling bar under the row.
 	var hf: float = controller.space_hold_frac()
 	if hf > 0.0:
 		var br := Rect2(cx - 90.0, y + 12.0, 180.0, 6.0)
 		draw_rect(br.grow(1.5), Color(0, 0, 0, 0.8))
-		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color(1.0, 0.93, 0.6))
-	var gcol := Color(1.0, 0.93, 0.6, 0.95) if lit else Color(0.78, 0.78, 0.78, 0.9)
+		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
+	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
+	gcol.a *= row_in
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
 	var row := []
 	for pass_shift in [true, false]:
@@ -773,6 +1001,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
+	_plates.clear()   # the travel row's alone
 
 
 

@@ -43,6 +43,7 @@ const RECIPES := {
 	"strange_launcher": {"ferrite": 140, "lumen": 40, "exotics": 20},
 	"laser_m":  {"ferrite": 42, "lumen": 32},
 	"laser_l":  {"ferrite": 90, "lumen": 80},
+	"laser_heavy": {"ferrite": 60, "lumen": 40},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
 	"cannon_m": {"ferrite": 74, "lumen": 10},
 	"cannon_l": {"ferrite": 182, "lumen": 22},
@@ -72,9 +73,38 @@ const RECIPES := {
 	"door":     {"ferrite": 4, "lumen": 1},
 	"refinery": {"ferrite": 60, "lumen": 20},
 	"dock":     {"ferrite": 60},
+	"fabricator": {"ferrite": 150, "volatiles": 50},
 	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
 	# The room that holds the Core. It had no recipe, so a lost one came back
 	# for the 10 Ferrite fallback (vision 23 Dec: a fault). Only bases carry it.
+	# Had no recipe before 23 Dec and cost the 10 Ferrite fallback. Values are
+	# the builder's (DesignLib.BIBLE); econ_test holds the two tables together.
+	"control":  {"ferrite": 30, "lumen": 10},
+	"control_l": {"ferrite": 70, "lumen": 30},
+	"scanner":  {"ferrite": 20, "lumen": 10},
+	"deep_scanner": {"ferrite": 30, "lumen": 20},
+	"jump":     {"ferrite": 30, "volatiles": 15},
+	"jump_l":   {"ferrite": 60, "volatiles": 30},
+	"booster_s": {"ferrite": 16, "volatiles": 7},
+	"booster":  {"ferrite": 36, "volatiles": 17},
+	"ion":      {"ferrite": 30, "lumen": 15},
+	"emp":      {"ferrite": 30, "lumen": 15},
+	"stunner":  {"ferrite": 40, "lumen": 15},
+	"halberd":  {"ferrite": 230, "lumen": 70},   # the strongest single gun (vision 23 Dec)
+	"emitter":  {"ferrite": 30, "lumen": 15},
+	"prism":    {"ferrite": 25, "lumen": 20},
+	"aperture": {"ferrite": 30, "lumen": 10},
+	"firebomb": {"ferrite": 20, "volatiles": 20},
+	"breachbomb": {"ferrite": 40, "volatiles": 10},
+	"probe":    {"ferrite": 30, "lumen": 15},
+	"probe2":   {"ferrite": 50, "lumen": 20},
+	"ward":     {"ferrite": 40, "lumen": 10},
+	"drones":   {"ferrite": 35, "lumen": 10},
+	"drones_watch": {"ferrite": 45, "lumen": 10},
+	"drones_guard": {"ferrite": 40, "lumen": 15},
+	"drones_fight": {"ferrite": 63, "lumen": 25},
+	"charge":   {"ferrite": 4, "volatiles": 3},
+	"ram":      {"ferrite": 20},
 	"vault":    {"ferrite": 200, "lumen": 80, "biomass": 5},
 }
 ## Value-neutral stand-ins (Lumen 3 = 1 Ferrite + 1 Volatiles, and so on).
@@ -132,6 +162,12 @@ const PICKUP_LIFE := 300.0
 
 # --- Bases ----------------------------------------------------------------------
 const DOCK_RANGE := 100.0
+## Spare rounds a dock loads into a hold per second, and the value it always
+## leaves in the team's store (more than a Dart costs).
+const DOCK_ROUNDS_PER_S := 1.0
+const DOCK_RESERVE := 600
+## A full load of spares costs at most this share of the ship's value.
+const SPARES_SHARE := 0.15
 const UNLOAD_RATE := 40.0          # units per second moved from a docked ship
 ## Refined units per second per refinery tile on a base. The bible's Outpost
 ## does 2/s; with three tiles a team of four farmers is not throttled.
@@ -148,7 +184,11 @@ const PRINT_VALUE_PER_S := 20.0
 const SPARE_SHARE := 0.51
 ## Starting and spare ships alternate through this list.
 const START_SHIPS := ["Gleaner", "Wayfarer"]
-const START_BANK := 1500
+## Was 1500 until every part had a real price (23 Dec 2026, vision).
+const START_BANK := 1750
+## Share of the base's storage the starting bank may fill. Rough homes get up to
+## twice the bank, more than an Outpost holds; the rest follows as room frees up.
+const BANK_FILL := 0.75
 ## Starting ships and spares come with fuel for this many jumps in their
 ## tanks (no cargo needed); after that a jump burns refined Volatiles.
 const START_JUMPS := 2
@@ -158,6 +198,10 @@ const START_JUMPS := 2
 ## 75/min = a Sparrow (~280) in under 4 minutes, a Prospector in ~10.
 const BASE_INCOME_PER_MIN := 75.0
 ## How the starting bank splits by value: the rest is Volatiles.
+## A rock of rare matter holds this many times the value of a Ferrite rock of
+## its size (at most RARE_ROCK_MAX) and takes as long to cut (rare-matter-plan.md).
+const RARE_ROCK_WORTH := 2.0
+const RARE_ROCK_MAX := 800.0
 const START_FERRITE_SHARE := 0.6
 
 ## Seconds the base staff need to get a broken base medbay working, counted
@@ -190,11 +234,21 @@ const AMMO := {
 	"rocket":   {"name": "rocket", "cost": {"ferrite": 6, "volatiles": 9}},
 	"rocket_m": {"name": "missile salvo", "cost": {"ferrite": 15, "volatiles": 22}},
 	"rocket_l": {"name": "HE missile", "cost": {"ferrite": 36, "volatiles": 54}},
-	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 30, "exotics": 70}},
+	"strange_launcher": {"name": "Strange warhead", "cost": {"ferrite": 310, "volatiles": 210}},
 }
 
 
 # --- Helpers --------------------------------------------------------------------
+
+## What a rock can hold: value, colour and shape of a material or of rare matter.
+static func ore_info(m: String) -> Dictionary:
+	if MATERIALS.has(m):
+		return MATERIALS[m]
+	if Items.is_rare(m):
+		var k: Dictionary = Items.KINDS[m]
+		return {"name": k.name, "value": k.value, "icon": k.shape, "color": k.color}
+	return {"name": m, "value": 1, "icon": "square", "color": MATERIALS.ferrite.color}
+
 
 static func knob(key: String, fallback):
 	return Net.settings.get(key, fallback)
