@@ -31,6 +31,27 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## The charges' plate goes over into the weapon bar in 0.4 s: dark amber to a
+## pale READY bar in one frame was a flash (tools/flash_check.py), and it came
+## together with the blast.
+const LEAVE := 0.4
+var _left := ColorRect.new()
+
+func _leave_plate(delta: float) -> void:
+	if _left.get_parent() == null:
+		_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_left.color = Color(HEAT, 0.0)
+		add_child(_left)
+	var held: float = controller._det_hold if controller.my().get("seat", "") == "helm" and controller._det_hold < Defs.DETONATE_HOLD else 0.0
+	if held > 0.0:
+		_left.position = Vector2(-3.0, 8.0)
+		_left.size = Vector2(W + 6.0, 32.0)
+		_left.color = Color(Color.BLACK.lerp(HEAT, minf(held / Defs.DETONATE_HOLD, 1.0)), 1.0)
+	elif _left.color.a > 0.0:
+		_left.color.a = maxf(0.0, _left.color.a - delta / LEAVE)
+	_left.visible = held <= 0.0 and _left.color.a > 0.0
+
+
 func _ship() -> Node:
 	return arena.ships.get(controller.my().get("ship", 0))
 
@@ -47,6 +68,7 @@ func _process(delta: float) -> void:
 		_was_shown = false
 		return
 	_pulse_t += delta
+	_leave_plate(delta)
 	var vs := get_viewport_rect().size
 	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
 	W = W_MAX
