@@ -87,6 +87,9 @@ static var fog_limit := INF
 ## Names on the where-you-are plate (body_warn), e.g. "ION NEBULA": the
 ## same name's world labels hide while you are in it (vision r13).
 static var plate_names: Array = []
+## The body the distance plate at the top names just now ("" without one): its
+## own label in space stays away meanwhile (vision, 24 Dec: one name at a time).
+static var plate_body := ""
 ## Where a ship lost in the fog is lost ("LOST IN ..."), by fog_kind.
 static func lost_where() -> String:
 	match fog_kind:

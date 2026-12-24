@@ -338,6 +338,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if "--giant-guard" in OS.get_cmdline_user_args() and match_rules:
+		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
+		gg.rules = match_rules
+		add_child(gg)
 	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
@@ -404,6 +408,10 @@ func _ready() -> void:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
+		var tt: Node = load("res://scripts/match/throat_test.gd").new()
+		match_rules.add_child(tt)
+		tt.run(match_rules)
 	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return a == "--survey-test" or a.begins_with("--survey-shots=")):
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
@@ -524,6 +532,10 @@ func _ready() -> void:
 		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
 		kc.arena = self
 		add_child(kc)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mix-match=")):
+		var mm: Node = load("res://scripts/dev/mix_match.gd").new()
+		mm.arena = self
+		add_child(mm)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
@@ -556,6 +568,10 @@ func _ready() -> void:
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--asteroid-shots=")):
+		var gs: Node = load("res://scripts/dev/asteroid_shots.gd").new()
+		gs.arena = self
+		add_child(gs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
 		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
 		ms.arena = self
@@ -988,6 +1004,14 @@ func same_system(a: Node, b: Node) -> bool:
 	return galaxy == null or a.system == b.system
 
 
+## True when two ships can reach each other as they are: the same system and, in
+## tangled space, the same hollow. Another hollow counts like another system
+## (vision 24 Dec): locks, hooks, drones, bots' guns and docked ships let go at
+## a throat. This is the one rule; getting there is same_system's business.
+func same_space(a: Node, b: Node) -> bool:
+	return galaxy == null or (a.system == b.system and galaxy.same_hollow(int(a.system), a.global_position, b.global_position))
+
+
 ## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
 ## able to just spawn ships freely"). The spawn panel (builder,
 ## lab_spawn_panel.gd) calls these on the host. Lab ships are marked with
@@ -1142,7 +1166,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or "--bots-theft-test" in args:
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1541,7 +1565,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if stays:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
-		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME, "was": ship.ship_id})
 	if stays:
 		Hulk.start(self, ship)
 		return
@@ -1604,6 +1628,7 @@ func team_count() -> int:
 ## Crew experience (Skill): bars to send, and whose they are by name.
 var skills_dirty := false
 var skills_clock := 0.0
+var fight_paid := {}  # peer -> what this fight has taught them (Skill._in_fight)
 var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
@@ -3685,7 +3710,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	# Everyone near sees it coming: the enemy crews get the alarm.
 	for id in ships:
 		var s = ships[id]
-		if Hulk.boardable(s, c.team) and s != home and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
+		if Hulk.boardable(s, c.team) and s != home and same_space(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
 			_warn_team(s.team, "BOARDING POD INCOMING", "")
 			break
 	_sync_crew.rpc(crew)
@@ -4246,6 +4271,8 @@ func lock_target(ship_id: int, target_id: int) -> void:
 		return
 	if Cloak.hides(ships.get(target_id), c.team):
 		return
+	if ships.has(target_id) and not same_space(ships[ship_id], ships[target_id]):
+		return   # it went through a throat or a gate while the order was on its way
 	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
@@ -4266,7 +4293,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team):
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -4876,17 +4903,34 @@ func _step_respawns(delta: float) -> void:
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
-			_spawn_ship(r.team, r.design, r.slot)
-			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
-			# A new ship comes with its crew in their seats, like at the start
-			# of the match: only a ship that lived on has a station to wake at.
-			for peer in crew:
-				if crew[peer].dead > 0.0 and crew[peer].team == r.team and crew[peer].get("home", -1) == r.slot \
-						and crew[peer].get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
-					crew[peer].dead = 0.0
+			_rebuilt(r)
 			changed = true
 	if changed:
 		_sync_crew.rpc(crew)
+
+
+## Host: a destroyed ship comes back, a new one with its crew in their seats,
+## like at the start of the match: only a ship that lived on has a station to
+## wake at. Whoever was with the old one is crew of this one, else no place of
+## theirs would open while it fights; whoever drifted outside when it was lost
+## comes back with it, for it stands where no suit reaches (QA r78).
+func _rebuilt(r: Dictionary) -> int:
+	var id: int = _spawn_ship(r.team, r.design, r.slot)
+	log_event("ship_rebuilt", {"team": r.team, "design": r.design})
+	for peer in crew:
+		var c: Dictionary = crew[peer]
+		if c.team != r.team:
+			continue
+		if r.has("was") and int(c.get("last_ship", 0)) == r.was:
+			c["last_ship"] = id
+			if c.get("eva", false) and c.dead <= 0.0:
+				evas.erase(peer)
+				c.erase("eva")
+				if not _seat_anywhere(peer):
+					_put_on_foot(peer, id, Interior.tile_center(Interior.seat_tile(ships[id], "helm")))
+		if c.dead > 0.0 and c.get("home", -1) == r.slot and c.get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
+			c.dead = 0.0
+	return id
 
 
 # --- Projectiles ----------------------------------------------------------------
@@ -5334,6 +5378,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and Cloak.hides(tgt, int(p.team)):
 		p.target = 0   # lost for good: it flies on straight
 		tgt = null
+	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
+		p.target = 0   # it went through a throat: the missile flies on straight
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5647,6 +5694,9 @@ func _step_projectile_visuals(delta: float) -> void:
 				var vt = ships.get(m.get_meta("target"))
 				if vt != null and galaxy and int(m.get_meta("sys", -1)) >= 0 and int(vt.system) != int(m.get_meta("sys", -1)):
 					vt = null   # its target is in another system: fly on
+				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
+					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
 					m.set_meta("target", 0)
@@ -6362,7 +6412,7 @@ func _array_sounds() -> void:
 				if is_instance_valid(lps[k]):
 					var share := lerpf(1.0, 0.5, h) if k == 0 else smoothstep(0.35, 1.0, h)
 					lps[k].volume_db = float(Sfx.MIX[["array_loop", "array_hot_loop"][k]][0]) + linear_to_db(maxf(share, 0.001))
-			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_system(mine, s):
+			if sid != me and mine and is_instance_valid(mine) and mine.alive and same_space(mine, s):
 				var end: Vector3 = mine.to_local(s.array_end)
 				var part: int = mine.nearest_module(end, 1.5)
 				if part >= 0:
@@ -7405,7 +7455,7 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	var words := [says.call(at, -1), says.call(off, 0)]
 	s.team = mine
 	words.append(says.call(off, 0))
-	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
+	if words != ["BREAKING A DOOR", "BREAKING", "REPAIRING"]:
 		fails.append("lock: the chips say %s" % [words])
 	# The bar over a defused charge fills (it was put back to nothing every frame).
 	var was_type: String = s.types[0]
@@ -8112,9 +8162,46 @@ func _crew_test_drones(fails: Array) -> void:
 		avatar_pos[1] = at0
 
 
+## A bot at the helm works the mining lasers also with a person at the gun; a
+## station of two guns is manned at the one that is left.
+func _crew_test_manned(fails: Array) -> void:
+	var team: int = crew[1].team
+	var pro: Node = ships[spawn_design(team, "Prospector", Vector3(0, 9000, 0), 0.0, 0)]
+	crew[779] = {"team": team, "ship": pro.ship_id, "seat": "gun1", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	pro.manned_seats = PackedStringArray(["gun1"])
+	var laser: int = pro.types.find("mining")
+	var bots = Net.settings.get("bots", 1)
+	Net.settings.bots = 1
+	if not bot_at(pro, "helm"):
+		fails.append("miner: no bot at the helm to test with")
+	elif not ControlLinks.mining_manned(pro, laser, self):
+		fails.append("miner: a person at the gun, a bot at the helm, and the mining lasers rest")
+	pro.bot_out["helm"] = true
+	if ControlLinks.mining_manned(pro, laser, self):
+		fails.append("miner: nobody at the helm, and the mining lasers work")
+	Net.settings.bots = bots
+	crew.erase(779)
+	var van: Node = ships[spawn_design(team, "Vanguard", Vector3(0, 9000, 400), 0.0, 0)]
+	var two := []
+	for q in van.seats():
+		var on: Array = range(van.types.size()).filter(func(i): return q != "helm" and van.seat_of[i] == q)
+		if on.size() > 1 and two.is_empty():
+			two = [q, on]
+	if two.is_empty():
+		fails.append("station: no seat with two guns to test with")
+	else:
+		van.hp[two[1][0]] = 0.0
+		if Interior.seat_part(van, two[0]) != two[1][1] or Interior.seat_tile(van, two[0]) != Interior.nearest_walkable(van, van.cells[two[1][1]]):
+			fails.append("station: its first gun is gone and one still sits there")
+	for s in [pro, van]:
+		ships.erase(s.ship_id)
+		s.queue_free()
+
+
 ## STATION: a load lasts 15 % longer a level, for guns and the boost, never
 ## added to a Zoltan's saving; no faster fire, no more damage.
 func _crew_test_station(fails: Array) -> void:
+	_crew_test_manned(fails)
 	var keep: Dictionary = crew[1].duplicate(true)
 	var c: Dictionary = crew[1]
 	var s: Node = null
@@ -8158,10 +8245,23 @@ func _crew_test_station(fails: Array) -> void:
 	# Earned by hits, at most one a second; the pilot only while shots land.
 	c.skill["station"] = [0, 0.0]
 	shot_paid = {}
+	fight_paid = {}
 	for k in 5:
 		Skill.hit(self, s.ship_id, c.seat)
 	if absf(c.skill.station[1] - Skill.PER_SHOT * 1.5) > 0.01:
 		fails.append("station: five hits at once gave %.1f points" % c.skill.station[1])
+	# One fight, however many hits, pays PER_FIGHT; the next pays again.
+	for k in 20:
+		shot_paid = {}
+		Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[1] - Skill.PER_FIGHT * 1.5) > 0.01 or c.skill.station[0] != 0:
+		fails.append("station: twenty hits in one fight gave level %d and %.1f points" % [c.skill.station[0], c.skill.station[1]])
+	fight_paid[1][1] -= Skill.FIGHT_QUIET + 1.0
+	shot_paid = {}
+	Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[0] * Skill.NEED_STATION[0] + c.skill.station[1] - (Skill.PER_FIGHT + Skill.PER_SHOT) * 1.5) > 0.01:
+		fails.append("station: the next fight does not pay")
+	fight_paid = {}
 	var v0: Vector3 = s.velocity
 	var hit0 = s.get_meta("foe_hit_t", -99.0)
 	c.seat = "helm"
@@ -10248,6 +10348,20 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(40.0)
 	if crew[a].dead <= 0.0 and crew[a].walk == own.ship_id:
 		fails.append("respawn: someone who was not aboard joined a ship in a fight")
+	# Its ship is rebuilt: the dead one is crew of the new ship, the one who
+	# drifted outside comes back with it.
+	crew[a]["last_ship"] = 777777
+	crew[778] = {"team": own.team, "ship": 0, "seat": "", "walk": 0, "eva": true, "last_ship": 777777, "hp": 50.0, "dead": 0.0, "carry": 0, "item": {}, "home": -1}
+	evas[778] = {"pos": own.global_position + Vector3(0, 0, 900)}
+	var again: int = _rebuilt({"team": own.team, "design": own.design_name, "slot": 0, "was": 777777})
+	if crew[a].last_ship != again:
+		fails.append("respawn: a rebuilt ship is a stranger's to who died with the old one")
+	if crew[778].has("eva") or evas.has(778) or crew[778].ship == 0 and crew[778].walk == 0:
+		fails.append("respawn: who drifted outside does not come back with the rebuilt ship: %s" % crew[778])
+	crew.erase(778)
+	avatar_pos.erase(778)
+	ships[again].queue_free()
+	ships.erase(again)
 	# Boarders make it a fight too.
 	fight.call(false)
 	dead2.call([a])
