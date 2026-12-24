@@ -189,6 +189,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--core-shots="):
+			var cs: Node = load("res://scripts/dev/core_shots.gd").new()
+			cs.arena = self
+			add_child(cs)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
