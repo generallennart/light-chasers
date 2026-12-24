@@ -72,6 +72,9 @@ func _run() -> void:
 	_foe.set_meta("tutorial_safe", true)
 	_me.set_meta("tutorial_safe", true)
 	Net.players[RAIDER] = "Raider"
+	for i in _foe.types.size():   # no medbay: its crew comes back in a clone cockpit
+		if Defs.family(_foe.types[i]) in Respawn.STATIONS:
+			_foe.types[i] = "hull"
 	await _wait(1.0)
 	var bad := said if _me != null and hud != null else "no ship or no galaxy HUD"
 	for size: Vector2i in SIZES:
@@ -104,6 +107,8 @@ func _places(mine: int) -> String:
 	await _wait(1.5)
 	await _snap("target_window")
 	bad = _seen("target window", [foe])
+	if bad == "" and ctl._split.station_said != "CLONE COCKPIT · crew respawn here":
+		bad = "the target window says '%s' of a clone cockpit, without Tab" % ctl._split.station_said
 	if bad != "":
 		return bad
 	# INCOMING never lies on a close target's name (QA r32).

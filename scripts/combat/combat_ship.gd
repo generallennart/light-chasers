@@ -597,6 +597,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
 	for plan: Node3D in _plans.values():
 		_set_layers(plan, Clarity.LAYER_OUTSIDE if on else 1)
+	if has_meta("hole_edge"):
+		_set_layers(get_meta("hole_edge"), Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _hulk:
@@ -712,7 +714,7 @@ const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
 
 
 func _hides(i: int) -> bool:
-	return part_gone(i) or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
@@ -741,6 +743,7 @@ func _paint(i: int) -> void:
 	var node := _meshes[i]
 	node.visible = not _hides(i)
 	_show_plan(i)
+	HoleEdge.mark(self, i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -889,7 +892,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1303,7 +1306,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
-			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
+			charges[i] = maxf(0.0, 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0)))   # a share is never below zero
 		var gseat := ControlLinks.gun_seat(self, i, control_guns) if def.has("weapon") else seat_of[i]
 		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off
@@ -1687,6 +1690,11 @@ var manned_seats := PackedStringArray()
 var drones_down := PackedStringArray()
 ## Drones walking aboard and the bodies left per drone bay, synced: BayDrones.
 var house_drones := {}
+## Crew the team bought for this ship, synced: CrewDrones.
+var crew_drones := -1
+var drones_lost := 0
+var hand_seats := PackedStringArray()
+var hand_foe := 0
 var drone_rack := {}
 
 

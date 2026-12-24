@@ -22,10 +22,10 @@ tmp, out = sys.argv[1:]
 def cut(shot, x, y, w, h):
     return Image.open(f"{tmp}/{shot}.png").convert("RGB").crop((x, y, x + w, y + h))
 cut("two", 780, 285, 640, 284).save(f"{out}/pieces.png")
-cut("loose", 960, 285, 740, 329).save(f"{out}/joined.png")
-pair = Image.new("RGB", (1284, 284), (90, 110, 140))   # one prism beside two, a thin line between
-pair.paste(cut("one", 780, 285, 640, 284), (0, 0))
-pair.paste(cut("two", 780, 285, 640, 284), (644, 0))
+cut("loose", 1032, 285, 658, 300).save(f"{out}/joined.png")
+pair = Image.new("RGB", (640, 472), (90, 110, 140))   # one prism over two, a thin line between
+pair.paste(cut("one", 780, 352, 640, 234), (0, 0))
+pair.paste(cut("two", 780, 290, 640, 234), (0, 238))
 pair.save(f"{out}/hotter.png")
 cut("array_050_4blown2", 80, 130, 1000, 475).resize((800, 380), Image.LANCZOS).save(f"{out}/blast.png")
 PY

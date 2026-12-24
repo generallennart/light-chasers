@@ -343,7 +343,7 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "BEAMS",
 			"text": "Two guns that burn along a line. The **Halberd** cuts once and you see it coming. The **beam array** burns on and gets hot. You sit at a Halberd; nothing here can hurt you."},
-		{"id": "stroke", "sheet": 0.0, "enter": func(): _put_hull(); _next_cut(0.0),
+		{"id": "stroke", "sheet": 0.0, "sheet_out": [{"box": [370, 270, 910, 574]}], "enter": func(): _put_hull(); _next_cut(0.0),
 			"text": "Aim at the hull and {LMB}. It winds up for 3 s, then cuts through a line of rooms.",
 			"sheet_pre": func(): await until(func(): return _winding_any(my_ship()), 30.0),
 			"sheet_moment": func(): await until(func(): return not _winding_any(my_ship()), 12.0); await frames(3),
@@ -361,7 +361,7 @@ func _steps_all() -> Array:
 			"check": func(): return _cuts > 0,
 			"marker": _drone_at, "label": "SHIELD: 2 LAYERS",
 			"solve": _cut_solve, "limit": 60.0},
-		{"id": "aimed", "enter": _put_foe, "sheet": 0.0,
+		{"id": "aimed", "enter": _put_foe, "sheet": 0.0, "sheet_out": [{"box": [335, 150, 935, 540]}],
 			"text": "Now one aims at **you**. Its line shows for 3 s before the cut: turn your nose to it, your shield is in front.",
 			"sheet_pre": func(): await until(func(): return _winding_any(ship_of("foe")), 40.0); await wait(0.8),
 			"check": func(): return _saved > 0,
