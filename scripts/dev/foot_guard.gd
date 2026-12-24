@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and part.get_method() != part_only:
 				continue
 			if bad == "":
@@ -351,6 +351,52 @@ func _never_deadly() -> String:
 			return "the O2 generator and the hatch are broken, and the arrow says %s" % first
 	_foe.global_position = was
 	return ""
+
+
+## Good air at the goal, none on the way there: no arrow through it, neither to
+## a station nor, once you are weak, to a fire (QA r76: ten turns in 40 s).
+func _way_shut() -> String:
+	var air: Dictionary = _me.air.duplicate()
+	var was: Vector3 = _foe.global_position
+	_foe.global_position = _me.global_position + Vector3(0, 0, -9000)
+	var floor_: Array = ShipInterior.tiles(_me).keys().filter(func(q): return ShipInterior.walkable(_me, q))
+	var parts: Array = range(_me.types.size()).filter(func(i): return _me.hp[i] > 0.0 and (_me.types[i] in Defs.BRAINS or _me.seat_of[i] != ""))
+	var got := []   # [from, room between, part behind it]
+	for from: Vector3i in floor_:
+		for mid: Vector3i in floor_:
+			if Hazards.same_room(_me, from, mid) or not got.is_empty():
+				continue
+			var way: Dictionary = ShipInterior.reachable(_me, from, func(a, b): return not Hazards.same_room(_me, mid, a) or Hazards.same_room(_me, a, b))
+			for i in parts:
+				if not way.has(_me.cells[i]) and not over._can_reach(_me, i, way) and not Hazards.same_room(_me, mid, _me.cells[i]):
+					got = [from, mid, i]
+	if got.is_empty():
+		return "no room lies on the way to a station of this ship"
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(got[0]))
+	arena._sync_crew.rpc(arena.crew)
+	var bad := ""
+	for burns in [false, true]:
+		var said := {}
+		for k in 24:
+			for q: Vector3i in ShipInterior.tiles(_me):
+				_me.air[q] = 3.0 if Hazards.same_room(_me, got[1], q) else 100.0
+			_me.breaches = {got[1]: 0.0}
+			_me.fires = {_me.cells[got[2]]: 1.0} if burns else {}
+			arena.crew[1].hp = Defs.CREW_HP * (0.6 if burns else 1.0)
+			await _wait(0.05)
+			if k > 8:
+				said[[over.job_said, over.job_part >= 0 and over.way_shut(_me, over.job_part)]] = true
+				if not over.way_shut(_me, got[2]):
+					bad = "the way through a room without air counts as open"
+		await _snap("way_shut_%s" % ("fire" if burns else "calm"))
+		if said.keys().any(func(w): return w[1]):
+			bad = "an arrow leads through a room without air: %s" % [said.keys()]
+	_me.fires = {}
+	_me.breaches = {}
+	_me.air = air
+	arena.crew[1].hp = Defs.CREW_HP
+	_foe.global_position = was
+	return bad
 
 
 ## The bot at the helm is gone in a fight: said large until somebody sits there.
