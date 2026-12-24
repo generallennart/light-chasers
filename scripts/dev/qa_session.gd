@@ -7,6 +7,7 @@ extends "res://scripts/dev/playtest.gd"
 ## Prints "[qa] {...}" lines (samples, events, issues) and "QA DONE {...}".
 
 const Interior := preload("res://scripts/interior/interior.gd")
+const GalaxyG := preload("res://scripts/galaxy/galaxy_gen.gd")
 
 var qa_secs := 600.0
 var only := ""   # --qa-only=pilot|foot: stay in the pilot's seat, or do everything else
@@ -5647,3 +5648,55 @@ func _step_to(s: Node, goal: Vector3i, words: String) -> bool:
 		qa("stuck_door", {"words": words, "at": str(my_tile()), "next": str(next)})
 		return false
 	return true
+
+
+## Slung by a wandering black hole in a galaxy match: I cruise past it by hand,
+## --qa-k= its kill radii beside it, W and SHIFT held.
+func scene_slung() -> void:
+	var gx = arena.galaxy
+	var hole := {}
+	var sys := -1
+	for i in gx.data.systems.size():
+		for f in gx.system(i).get("features", []):
+			if str(f.kind) == "wandering_bh" and hole.is_empty():
+				hole = f
+				sys = i
+	if hole.is_empty():
+		qa("no_hole", {})
+		return
+	var k := float(_qa_opt("k", "3.0"))
+	var kill := float(hole.kill)
+	var at := func() -> Vector3: return gx.to_world(sys, GalaxyG.feature_pos(hole, gx.phenomena.clock() if gx.get("phenomena") != null else 0.0))
+	var local: Vector3 = GalaxyG.feature_pos(hole, 0.0)
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), sys, local + Vector3(1, 0, 0) * kill * 9.0 + Vector3(0, 0, 1) * kill * k, local)
+	stock_ship(s)
+	s.global_position = at.call() + Vector3(kill * 9.0, 0, kill * k)
+	s.look_at(at.call() + Vector3(0, 0, kill * k))
+	await wait(1.0)
+	qa("hole", {"kill": roundi(kill), "sys": gx.system(sys).get("type", ""), "from_m": roundi(s.global_position.distance_to(at.call()))})
+	var t0 := now_s()
+	var was: Array = [1.0, 0.0]
+	var slung := -1.0
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	var pics := 0
+	while now_s() - t0 < qa_secs and alive_on_ship() and ship() != null and (slung < 0.0 or now_s() - slung < 12.0):
+		s = ship()
+		var h: Vector3 = at.call()
+		var rel: Vector3 = s.global_position - h
+		var side: Vector3 = Vector3(-1, 0, 0) if rel.x < 0.0 and rel.length() > kill * 3.0 else rel.cross(Vector3.UP).normalized() * signf(rel.cross(Vector3.UP).dot(s.velocity) + 0.001)
+		steer_to(s.global_position + side * 3000.0 + rel.normalized() * (kill * k - rel.length()) * 1.5 if rel.length() < kill * 5.0 else h + Vector3(0, 0, kill * k))
+		var now: Array = gx.phenomena.sling(s) if gx.get("phenomena") != null else [1.0, 0.0]
+		if float(now[1]) > 0.0 and float(was[1]) <= 0.0:
+			slung = now_s()
+			qa("slung", {"gain": now[0], "speed": roundi(s.velocity.length()), "k": snappedf(rel.length() / kill, 0.1), "movie_t": snappedf(Engine.get_process_frames() / 20.0, 0.1), "note": str(s.jump_note)})
+			await shot("slung")
+		was = now
+		if int((now_s() - t0) / 6.0) > pics:
+			pics += 1
+			qa("pass", {"k": snappedf(rel.length() / kill, 0.1), "speed": roundi(s.velocity.length()), "row": str(s.jump_note)})
+			await shot("pass")
+		await get_tree().physics_frame
+		await tick("slung")
+	qa("slung_end", {"slung": slung >= 0.0, "alive": alive_on_ship(), "speed": roundi(ship().velocity.length()) if ship() != null else 0})
+	await shot("slung_end")
