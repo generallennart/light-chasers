@@ -24,6 +24,8 @@ const LEG_FOOT := 21.0
 const LEG_TOP := 5.0
 const HALF := 28.5        # the post's middle over the slab
 
+static var show_all := false   # stills: also what my team does not see
+
 
 # --- Which works stand where -----------------------------------------------------
 
@@ -70,7 +72,7 @@ static func step(arena: Node) -> void:
 			g.post = 0
 			_show(arena, g)
 		elif g.node:   # an enemy post nobody sees gives nothing away
-			g.node.visible = p.visible
+			g.node.visible = p.visible or show_all
 
 
 static func _add(arena: Node, at: Vector3, up: Vector3, r: float, sys: int, team: int, post: int) -> void:
@@ -269,17 +271,52 @@ static func _hall(root: Node3D, steel: Material, dark: Material, lamp: Material,
 	_box(h, lamp, Vector3(0.3, 0.8, 1.5), Vector3(HALL_R - 0.2, 1.5, long * 0.25), 0.0)   # one window
 
 
-static func _pool(world_r: float, r: float) -> MeshInstance3D:
+## The marked ground of a landing site (scripts/galaxy/landing_sites.gd), post
+## or no post: lamps let into the ground, each with its patch of light, in a
+## circle broken in four places. Flat, so there is nothing to run into.
+## The levelled, paler floor inside is the world's own shader (site_dir).
+static func site_marks(world_r: float, wide: float) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SiteMarks"
+	var lamp := StandardMaterial3D.new()
+	lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lamp.albedo_color = Color(1.0, 0.93, 0.8)
+	var glow := _pool(world_r, 13.0, 0.6, 3, 12)
+	for k in 24:
+		if k % 6 == 0:
+			continue
+		var tilt := Basis(Vector3.UP, TAU * k / 24.0) * Basis(Vector3.RIGHT, wide / world_r)
+		var at := Transform3D(tilt, tilt.y * world_r - Vector3(0, world_r, 0))
+		var m := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 1.2
+		c.bottom_radius = 1.6
+		c.height = 1.4
+		c.radial_segments = 8
+		c.rings = 1
+		m.mesh = c
+		m.material_override = lamp
+		m.transform = at
+		root.add_child(m)
+		var g := MeshInstance3D.new()
+		g.mesh = glow.mesh
+		g.material_override = glow.material_override
+		g.transform = at
+		root.add_child(g)
+	glow.free()
+	_bake(root)
+	return root
+
+
+static func _pool(world_r: float, r: float, strong := 0.55, rings := 10, segs := 40) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings := 10
-	var segs := 40
 	for i in rings:
 		for k in segs:
 			for q in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
 				var rr: float = r * (i + q[0]) / rings
 				var a: float = TAU * (k + q[1]) / segs
-				st.set_color(Color(1.0, 0.86, 0.62, pow(1.0 - rr / r, 1.4) * 0.55))
+				st.set_color(Color(1.0, 0.86, 0.62, pow(1.0 - rr / r, 1.4) * strong))
 				st.add_vertex(Vector3(cos(a) * rr, 0.5 - (world_r - sqrt(maxf(world_r * world_r - rr * rr, 0.0))), sin(a) * rr))
 	var m := MeshInstance3D.new()
 	m.mesh = st.commit()

@@ -12,6 +12,7 @@ render_mode cull_back, unshaded, fog_disabled;
 uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter, 5 rogue (no sun), 6 moon (bare rock)
 uniform int sort = 0;               // moons: 0 grey rock, 1 ice, 2 sulphur
 uniform bool plain_relief = false;   // moons on Graphics: Low: slopes from the neighbour pixels
+uniform vec4 site_dir = vec4(0.0);   // a landing site: its direction (as the mesh lies) and size, in radii
 uniform vec3 col_a : source_color = vec3(0.6, 0.5, 0.4);
 uniform vec3 col_b : source_color = vec3(0.3, 0.25, 0.2);
 uniform vec3 col_c : source_color = vec3(0.15, 0.2, 0.3);
@@ -207,18 +208,23 @@ void fragment() {
 		// no cloud, no air: it reads as the small body it is.
 		float fine = 1.0 - smoothstep(0.7, 2.5, away);
 		vec3 q = sp;
+		vec3 wx = dFdx(q), wy = dFdy(q);
+		float px = max(length(wx), length(wy));   // what is smaller than a pixel only shimmers
+		fine *= 1.0 - smoothstep(0.008, 0.025, px);
 		float st = mix(0.004, 0.03, smoothstep(0.3, 3.0, away));
 		float e = regolith(q, fine);
 		vec3 grad;
 		if (plain_relief) {
-			vec3 qx = dFdx(q), qy = dFdy(q);
-			vec3 r1 = cross(qy, p), r2 = cross(p, qx);
-			float det = dot(qx, r1);
+			vec3 r1 = cross(wy, p), r2 = cross(p, wx);
+			float det = dot(wx, r1);
 			grad = (dFdx(e) * r1 + dFdy(e) * r2) / (abs(det) < 1e-9 ? 1e-9 : det);
 			grad *= min(1.0, 4.0 / max(length(grad), 0.001));
 		} else {
 			grad = (vec3(regolith(q + vec3(st, 0, 0), fine), regolith(q + vec3(0, st, 0), fine), regolith(q + vec3(0, 0, st), fine)) - e) / st;
 		}
+		float flat_ground = site_dir.w > 0.0 ? smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)) : 0.0;
+		grad *= 1.0 - 0.9 * flat_ground;
+		grad *= 1.0 - 0.85 * smoothstep(0.03, 0.1, px);
 		grad -= p * dot(grad, p);
 		bump = normalize(p - grad * 0.6);
 		bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
@@ -245,6 +251,7 @@ void fragment() {
 		fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5 + vec3(TIME * 0.01)) - 0.5));
 		emit = vec3(1.0, 0.35, 0.08) * fis * 1.4 * pulse;
 	}
+	if (site_dir.w > 0.0) alb = mix(alb, vec3(dot(alb, vec3(0.33))) * 1.15 + 0.05, 0.45 * smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)));   // levelled ground
 	vec3 L = normalize(light_dir);
 	float ndl = dot(normalize(wn), L);
 	float day = smoothstep(-0.12, 0.35, ndl);
