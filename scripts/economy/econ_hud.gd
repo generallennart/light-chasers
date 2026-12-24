@@ -655,8 +655,6 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		elif farmer and full:
 			step = "HOLD FULL: fly home and dock at your Outpost"
 			to_home = true
-		elif farmer and _at_giant(s):
-			step = "TOO BIG TO MINE: point the nose at a smaller rock"
 		elif farmer:
 			step = "MINE: point the nose at an asteroid within %d m (N: miners on/off)" % int(EconDefs.MINING_RANGE)
 		elif not e.is_empty() and e[6] > 0 and e[5] == 0:
@@ -706,9 +704,11 @@ func _view_cam() -> Camera3D:
 const ROCK_NAME_RANGE := 600.0
 var _aim_rock := -1          # the ore rock the nose points at
 var _aim_rock_t := 0.0
+var _aim_giant := INF        # m to the giant asteroid's ground under a miner's nose
 
 ## What the rock ahead is made of, beside the aim: "FERRITE ROCK", or
-## "RARE · Neutronium" (the spikes say rare from afar, this says which).
+## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
+## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
 	if s.target_id != 0:
 		return   # a fight: the target's own labels stand there
@@ -734,19 +734,29 @@ func _draw_rock_name(s: Node3D) -> void:
 			if (to - nose * along).length() < float(e.arena.rocks[i][1]) + along * 0.02:
 				best = along
 				_aim_rock = i
-	if _aim_rock < 0 or _aim_rock >= e.rock_info.size():
-		return
-	var m := str(e.rock_info[_aim_rock].material)
-	var rare := Items.is_rare(m)
-	if not rare and not EconDefs.MATERIALS.has(m):
-		return
-	var at: Vector3 = e.arena.rocks[_aim_rock][0]
-	var d := maxf(from.distance_to(at) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+		_aim_giant = INF
+		if g != null and "mining" in s.types:      # a miner's nose on the giant asteroid
+			var sys: Dictionary = g.system(here)
+			_aim_giant = GiantAsteroid.ahead(sys, from - (sys.get("offset", Vector3.ZERO) as Vector3), nose, ROCK_NAME_RANGE)
+	var words := ""
+	var at := from + nose * minf(_aim_giant, ROCK_NAME_RANGE)
+	var d := _aim_giant
+	if _aim_rock >= 0 and _aim_rock < e.rock_info.size():
+		var m := str(e.rock_info[_aim_rock].material)
+		var rare := Items.is_rare(m)
+		var to: Vector3 = e.arena.rocks[_aim_rock][0]
+		var off := maxf(from.distance_to(to) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+		if off < d and (rare or EconDefs.MATERIALS.has(m)):   # a rock before it is what you mine
+			at = to
+			d = off
+			words = ("RARE · %s" if rare else "%s rock") % Items.label(m) + "  " + Clarity.metres(d)
+	if words == "":
+		if _aim_giant == INF:
+			return
+		words = "TOO BIG TO MINE"      # how far it is stands on its own plate
 	var cam := _view_cam()
 	if cam == null or cam.is_position_behind(at):
 		return
-	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
-	words += "  " + Clarity.metres(d)
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the aim, on a side where no star or world lies behind the name
 	# (clarity: a plain name must not lie on another body). It stays there as
@@ -1285,13 +1295,3 @@ func _refresh_panel() -> void:
 			l.text = "Launch %s now: %d unbuilt parts fly as ghosts, filled in at a dock" % [j[1], j[7]]
 			l.pressed.connect(func(): econ().launch_print.rpc_id(1, idx))
 			_list.add_child(l)
-
-
-## Does the nose of ship s point at the giant asteroid in mining range, with
-## nothing else under the laser?
-func _at_giant(s: Node) -> bool:
-	var g = econ().arena.get("galaxy")
-	if g == null or econ().view.snap.get("beams", []).any(func(b): return int(b[0]) == s.ship_id):
-		return false
-	var sys: Dictionary = g.system(g.ship_system(s))
-	return GiantAsteroid.under_nose(sys, s.global_position - sys.get("offset", Vector3.ZERO), -s.global_basis.z, s.radius + EconDefs.MINING_RANGE)

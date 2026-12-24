@@ -23,6 +23,7 @@ func _ready() -> void:
 	var arena: Node = rules.arena
 	var g: Node = rules.galaxy
 	var list: Array = g.data.systems.filter(func(s): return not GiantAsteroid.of(s).is_empty())
+	list.sort_custom(func(a, b): return a.type != "rogue" and b.type == "rogue")   # seen best under a star
 	if list.is_empty():
 		_check("place", false, "no system holds one")
 		_end()
@@ -30,6 +31,10 @@ func _ready() -> void:
 	_s = list[0]
 	_at = GiantAsteroid.at(GiantAsteroid.of(_s))
 	print("GIANT in %s (%s), seed %d" % [_s.name, _s.type, int(g.data.seed)])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--giant-look="):
+			await _look(a.trim_prefix("--giant-look="))
+			return
 	if not "--no-shots" in OS.get_cmdline_user_args():
 		await _shots(arena)
 	await _flights(true)
@@ -52,6 +57,38 @@ func _spawn(design: String, at: Vector3, to: Vector3, team := 0) -> Node:
 	rules.galaxy.place(ship, _s.id, at)
 	ship.look_at(to, Vector3.UP)
 	return ship
+
+
+## Stills from my own seat with the whole HUD: coming from far off, close by with
+## the nose on it, passing it, and the system map. Not headless, no --spectate:
+##   --offline --galaxy --economy --bots=0 --systems=3 --seed=5 --giant-asteroid
+##   --giant-guard --giant-look=PREFIX
+func _look(to: String) -> void:
+	var arena: Node = rules.arena
+	var peer: int = multiplayer.get_unique_id()
+	var me: Node = _spawn("Gleaner", _world(Vector3(0, 9000, 0)), _world(Vector3.ZERO), int(arena.crew[peer].team))
+	arena.crew[peer].ship = me.ship_id   # a miner, which is told TOO BIG TO MINE
+	arena.crew[peer].walk = 0
+	arena.crew[peer].seat = "helm"
+	arena._sync_crew.rpc(arena.crew)
+	rules.galaxy.known[int(arena.crew[peer].team)][int(_s.id)] = 1
+	var sun: Vector3 = (-_at.origin).normalized()
+	var side := sun.cross(Vector3.UP).normalized()
+	for q: Array in [["night", -3000.0, 0.0], ["pass", 900.0, 900.0], ["near", 800.0, 0.0], ["far", 14000.0, 0.0]]:
+		var from: Vector3 = _at.origin + (sun * 0.8 + side * 0.6).normalized() * float(q[1])
+		var aim: Vector3 = _at.origin + side * float(q[2])
+		for k in 8:
+			rules.galaxy.place(me, _s.id, _s.offset + from)
+			me.global_transform = Transform3D(Basis.looking_at(aim - from), _s.offset + from)
+			me.velocity = Vector3.ZERO
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("%s%s.png" % [to, q[0]])
+		print("GIANT look ", q[0])
+	rules._hud.shot_sys = int(_s.id)
+	rules._hud.map_mode = 1
+	await get_tree().create_timer(1.5).timeout
+	get_viewport().get_texture().get_image().save_png(to + "map.png")
+	get_tree().quit()
 
 
 ## Shots from all round at its middle: where each ends against the ground.

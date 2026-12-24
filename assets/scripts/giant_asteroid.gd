@@ -34,6 +34,21 @@ const BALLS := [
 	[Vector3(70, 8, 5), 150.0],
 	[Vector3(20, -20, -30), 160.0],
 ]
+## The drawn ground lies up to 13 m over those balls. What is solid is each of
+## them PAD thicker, and these under the highest places: there no more than 8 m
+## of ground covers the solid (the smallest ship's middle keeps 9 m from it, so
+## none sinks out of sight), and no solid stands more than 6 m out of the ground.
+const PAD := 3.0
+const FILL := [
+	[Vector3(-55, -12, 8), 182.0],
+	[Vector3(198, 11, 9), 161.0],
+	[Vector3(13, -2, 49), 132.0],
+	[Vector3(147, -7, -42), 132.0],
+	[Vector3(-425, -76, 66), 183.0],
+	[Vector3(239, 48, 45), 176.0],
+	[Vector3(-63, -14, -26), 180.0],
+	[Vector3(-348, -155, 90), 167.0],
+]
 
 
 ## The body, turned as wanted by whoever places it. light = towards the star.
@@ -115,7 +130,7 @@ static func at(f: Dictionary) -> Transform3D:
 
 ## The balls where it stands: [[middle, radius], ...].
 static func solids(where: Transform3D) -> Array:
-	return BALLS.map(func(b): return [where * (b[0] as Vector3), b[1]])
+	return BALLS.map(func(b): return [where * (b[0] as Vector3), float(b[1]) + PAD]) + FILL.map(func(b): return [where * (b[0] as Vector3), b[1]])
 
 
 ## Its two lumps as whole balls round everything of theirs: what hides a name
@@ -138,21 +153,22 @@ static func gap(s: Dictionary, local: Vector3) -> float:
 	return height(at(f).affine_inverse() * local) if not f.is_empty() else INF
 
 
-## Does a look from a point along dir meet its ground within reach metres?
-static func under_nose(s: Dictionary, local: Vector3, dir: Vector3, reach: float) -> bool:
+## How far a look from a point along dir goes before it meets its ground, INF
+## when it meets none within reach metres.
+static func ahead(s: Dictionary, local: Vector3, dir: Vector3, reach: float) -> float:
 	var f := of(s)
 	if f.is_empty() or local.distance_to(f.pos) > REACH + reach:
-		return false
+		return INF
 	var back := at(f).affine_inverse()
 	var p := back * local
 	var gone := 0.0
 	while gone < reach:
 		var h := height(p)
 		if h < 1.0:
-			return true
+			return gone
 		p += back.basis * dir * h
 		gone += h
-	return height(p) < 1.0
+	return INF
 
 
 ## Dev, until the generator finds its place: beside the straight way between
@@ -165,9 +181,11 @@ static func place_test(g: Dictionary) -> void:
 		s.features.append({"kind": KIND, "pos": (ways[0] as Vector3).lerp(ways[1], 0.35), "radius": REACH, "turn": Vector3(0.2, 0.7, 0.35), "seed": 1})
 
 
-## How far a point (in the asteroid's own space) lies over the balls.
+## How far a point (in the asteroid's own space) lies over its solid ground.
 static func height(p: Vector3) -> float:
 	var h := INF
 	for b in BALLS:
+		h = minf(h, p.distance_to(b[0]) - float(b[1]) - PAD)
+	for b in FILL:
 		h = minf(h, p.distance_to(b[0]) - float(b[1]))
 	return h

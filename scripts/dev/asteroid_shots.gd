@@ -13,6 +13,8 @@ const VIEWS := {
 	"lit": [Vector3(700, 500, 1100), Vector3(-60, 0, 0)],
 	"dark3km": [Vector3(-1500, 300, -2600), Vector3.ZERO],
 	"dark": [Vector3(-900, 200, -1300), Vector3(-60, 0, 0)],
+	"over": [Vector3.ZERO, Vector3.ZERO],     # my ship touching the solid where the drawn ground lies deepest under it
+	"out": [Vector3.ZERO, Vector3.ZERO],      # ... and where the drawn ground stands highest over the solid
 	"beside": [Vector3(-150, 150, 700), Vector3(-310, 40, 300)],
 	"neck": [Vector3(300, 160, 900), Vector3(85, 0, 160)],
 	"neck_above": [Vector3(85, 1100, 250), Vector3(85, 0, 160)],
@@ -72,6 +74,16 @@ func _go() -> void:
 			var spot := _over(Vector3(-430, 60, 900), _me.radius + 45.0)
 			_hold = Transform3D(Basis(Vector3.UP, -1.2), AT + spot)
 			v = [spot + Vector3(35, 25, 105), spot + Vector3(-12, -8, 0)]
+		elif w in ["over", "out"]:
+			var worst := _worst(body, w == "over")
+			var up: Vector3 = worst[1]
+			var side := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+			var spot: Vector3 = worst[0] + up * _me.radius
+			while GiantAsteroid.height(spot) < _me.radius:   # in the neck the other lump holds it off too
+				spot += Vector3(0, spot.y, spot.z).normalized()
+			_hold = Transform3D(Basis(side, up, side.cross(up)), AT + spot)
+			v = [spot + side * 95.0 + up * 26.0, spot - up * 6.0] if w == "over" else [spot + Vector3(30, spot.y, spot.z).normalized() * 130.0, spot]
+			print("[asteroid] %s: solid %.1f m over the drawn ground, facing the light %.2f; ship of radius %.0f m at %s, %.0f m from the solid" % [w, worst[2], up.dot(LIGHT.normalized()), _me.radius, spot, GiantAsteroid.height(spot)])
 		elif w.begins_with("neck"):   # as deep as its hull goes
 			var p := _over(Vector3(85, 0, 700), _me.radius)
 			_hold = Transform3D(Basis(Vector3.UP, 0.0), AT + p)
@@ -92,6 +104,25 @@ func _over(p: Vector3, high: float) -> Vector3:
 	while GiantAsteroid.height(p) > high:
 		p.z -= 1.0
 	return p
+
+
+## Where the solid balls and the drawn ground differ most: [place on the solid,
+## the way up, metres of the solid over the ground]. most = the farthest over it.
+func _worst(body: Node3D, most: bool) -> Array:
+	var ground: Mesh = body.find_children("*", "MeshInstance3D", true, false)[0].mesh
+	var got := []
+	for f: PackedVector3Array in [ground.get_faces()]:
+		for k in range(0, f.size(), 3):
+			var p := (f[k] + f[k + 1] + f[k + 2]) / 3.0 * (GiantAsteroid.UNIT if f[k].length() < 10.0 else 1.0)
+			var h := -GiantAsteroid.height(p)        # m the ground lies inside the solid
+			if not got.is_empty() and (h <= got[2]) == most:
+				continue
+			var up := Vector3.ZERO                    # the nearest ball's way out
+			for b in GiantAsteroid.solids(Transform3D.IDENTITY):
+				if absf(p.distance_to(b[0]) - float(b[1]) + h) < 0.01:
+					up = (p - (b[0] as Vector3)).normalized()
+			got = [p + up * h, up, h]
+	return got
 
 
 ## Turn by turn: empty, a grey moon, the asteroid, each filling the view from
