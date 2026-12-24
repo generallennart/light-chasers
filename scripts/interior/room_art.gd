@@ -873,7 +873,7 @@ const ROOM_KIT := {
 	"jump": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"strange_seeder": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
-	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
+	"ward": [Color(0.42, 0.95, 0.95), "capbank", "capbank", "capbank", ""],   # its ring hangs over the middle: WardRing
 	"grinder": [Color(0.86, 0.90, 0.96), "gear_wall", "gear_wall", "", ""],
 	"saw": [Color(0.86, 0.90, 0.96), "pulley_wall", "pulley_wall", "", ""],
 	"cloak": [CloakWords.INK, "mirror_wall", "veil", "veil", ""],
@@ -1612,6 +1612,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			var hp: Vector3 = at.call(corner)
 			b["hero_pos"] = hp
 			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
+		_key_light(b, f, w, h)
+		return b
+	if f == "pod":   # the pod and its battery post: PodStand, set in by the interior
+		b["models"] = []
+		for c in [Vector2i(0, 0), Vector2i(w - 1, h - 1)]:
+			_wall_unit(b, at.call(c), Vector2i(0, -1 if c.y == 0 else 1) if h > w else Vector2i(-1 if c.x == 0 else 1, 0))
+		b["hero_pos"] = Vector3.ZERO
 		_key_light(b, f, w, h)
 		return b
 	if f == Fabricator.PART:

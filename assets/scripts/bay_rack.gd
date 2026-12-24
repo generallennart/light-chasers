@@ -24,11 +24,8 @@ static var _bar_lit: StandardMaterial3D
 static var _bar_dark: StandardMaterial3D
 
 const POST := Vector3(-0.44, 0, -0.26)     # in the gap between the two nests
-const POST_H := 0.50
 
-var _cell: Node3D
-var _hollow: Node3D
-var _ring: MeshInstance3D
+var _post: BatteryPost
 var _awake: Node3D
 var _asleep: Node3D
 var _gone: Node3D
@@ -71,7 +68,9 @@ static func make(team: int, kind: String) -> BayRack:
 		b.transform = Transform3D(turn, turn * Vector3(0, NEST - 0.01, -0.66))
 		r.add_child(b)
 		r._bars.append(b)
-	r._socket()
+	r._post = BatteryPost.make()
+	r._post.position = POST
+	r.add_child(r._post)
 	r.follow(BayDrones.BODIES, true, false)
 	return r
 
@@ -134,58 +133,9 @@ func _outline(parts: Array, key: Array) -> Node3D:
 	return n
 
 
-func _socket() -> void:
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.07, 0.075, 0.09)
-	dark.roughness = 0.6
-	var pale := StandardMaterial3D.new()
-	pale.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pale.albedo_color = Color(0.55, 0.60, 0.66)
-	var post := Node3D.new()
-	post.position = POST
-	add_child(post)
-	_slab(post, Vector3(0, POST_H * 0.5, 0), Vector3(0.12, POST_H, 0.12), dark)
-	_slab(post, Vector3(0, POST_H, 0), Vector3(0.30, 0.05, 0.24), dark)
-	_slab(post, Vector3(0, POST_H + 0.26, -0.10), Vector3(0.30, 0.52, 0.03), dark)
-	_hollow = Node3D.new()
-	_hollow.position = Vector3(0, POST_H + 0.25, -0.08)
-	post.add_child(_hollow)
-	for q: Array in [[Vector3(-0.085, -0.02, 0), Vector3(0.022, 0.34, 0.01)], [Vector3(0.085, -0.02, 0), Vector3(0.022, 0.34, 0.01)], [Vector3(0, -0.19, 0), Vector3(0.192, 0.022, 0.01)],
-			[Vector3(0, 0.15, 0), Vector3(0.192, 0.022, 0.01)], [Vector3(0, 0.185, 0), Vector3(0.08, 0.05, 0.01)]]:
-		_slab(_hollow, q[0], q[1], pale)
-	_cell = CrewProps.make("battery")
-	_cell.position = Vector3(0, POST_H + 0.175, 0.01)
-	post.add_child(_cell)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.20
-	ring.outer_radius = 0.235
-	ring.rings = 20
-	ring.ring_segments = 6
-	_ring = MeshInstance3D.new()
-	_ring.mesh = ring
-	_ring.position = Vector3(0, POST_H + 0.03, 0)
-	_ring.material_override = CrewArt.glow_mat(CrewArt.WANT, 2.0, 1.0)
-	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	post.add_child(_ring)
-	socket(false, false)
-
-
-static func _slab(to: Node3D, at: Vector3, size: Vector3, m: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.position = at
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	to.add_child(mi)
-
-
 ## full = a battery is in it (its drone is out), wants = you carry one for it.
 func socket(full: bool, wants: bool) -> void:
-	_cell.visible = full
-	_hollow.visible = not full
-	_ring.visible = wants
+	_post.follow(full, wants)
 
 
 ## left = bodies in the bay, on = it has power, out = one of its drones is at work.
