@@ -319,7 +319,7 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 		mat.set_shader_parameter("seg_b", b)
 
 
-func _camera() -> Camera3D:
+func seen_from() -> Camera3D:
 	var mv: Dictionary = PhenomenaArt.main_view(self)
 	if mv.get("cam") != null:
 		return mv.cam
@@ -337,7 +337,7 @@ static func _env(from: Node) -> Environment:
 
 
 func _process(dt: float) -> void:
-	var cam := _camera()
+	var cam := seen_from()
 	var parent := get_parent() as Node3D
 	if cam == null or parent == null:
 		return

@@ -106,7 +106,7 @@ static func node(f: Dictionary) -> Node3D:
 
 ## A field line turned round the axis. UV.x = round, UV.y = pole to pole.
 static func _sheet(r: float) -> ArrayMesh:
-	const ROUND := 72
+	const ROUND := 144   # four and six columns a line: each line lies on an edge, or it zigzags up close
 	const LONG := 96
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()

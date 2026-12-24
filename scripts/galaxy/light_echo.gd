@@ -80,8 +80,8 @@ static func shade(root: Node, s: Dictionary, t: float) -> void:
 			v.material_override.set_shader_parameter("echo_r", r / k)
 			v.material_override.set_shader_parameter("echo_w", w / k)
 		var fog := c.get_node_or_null("NebulaFog") as NebulaFog
-		var cam := root.get_viewport().get_camera_3d()
+		var cam: Camera3D = fog.seen_from() if fog else null   # the seat's own view, not the window's first camera
 		if fog and fog.k > 0.0 and cam:   # and the murk round the camera, as softly
 			var d: float = r - (cam.global_position - root.global_position).length()
 			var g := 1.0 - (smoothstep(0.0, w, d) if d > 0.0 else smoothstep(0.0, w * 0.5, -d))
-			fog.shine(COL * 0.62, g)
+			fog.shine(COL * 0.34, g)   # bright enough to know it, dark enough for white marks
