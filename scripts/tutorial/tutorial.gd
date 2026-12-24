@@ -268,7 +268,7 @@ const COURSES := [
 		"length": "2 min",
 		"sheet": {"sub": "holding a place while you are gone",
 			"cards": [
-				["LAY A MINE", "Press {mine}: it stays behind you and wakes after %d s. %d per ship at most, one more takes the oldest away." % [int(Mines.WAKE), Mines.MAX_OUT], "lay"],
+				["LAY A MINE", "Press {mine}: it stays behind you and wakes after %d s. The next one takes %d s. %d per ship at most, one more takes the oldest away." % [int(Mines.WAKE), int(Mines.COOLDOWN), Mines.MAX_OUT], "lay"],
 				["WHAT IT DOES", "Goes off %d m from an enemy hull and breaks one room. A raised shield takes the blow and loses a layer." % int(Mines.NEAR), "works"],
 				["MINE AHEAD", "No map shows mines. Fly round, shoot them, or go slowly: point defence clears them from %d m." % int(Mines.PD_REACH), "ahead"],
 			]}},
