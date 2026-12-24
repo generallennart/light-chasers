@@ -91,6 +91,11 @@ static func draw(c: Control, held: String, types: Array) -> void:
 		_name(c, font, _label(g[0]), (g[1] + g[2]) * 0.5, y - 3.0, free, box.end.x, Color.WHITE)
 
 
+## The words at the bar: what a drone does at its end is part of the number.
+static func _say(held: String) -> String:
+	return "%s  %s m%s" % [DesignLib._plain(held), Items.num(roundf(reach(held))), {"drones_fight": ", then it turns back", "drones_guard": " round it"}.get(held, "")]
+
+
 const CUT_W := 176.0
 const CUT_ON := "Ranger"
 
@@ -128,11 +133,6 @@ static func _draw_cut(c: Control, r: Rect2) -> void:
 	var say := "cuts %d m, %d cells across" % [roundi(Defs.HALBERD_SWEEP), roundi(cut_cells())]
 	var sw := font.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	c.draw_string(font, Vector2(r.get_center().x - sw * 0.5, r.end.y - 7.0), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HELD)
-
-
-## The words at the bar: what a drone does at its end is part of the number.
-static func _say(held: String) -> String:
-	return "%s  %s m%s" % [DesignLib._plain(held), Items.num(roundf(reach(held))), {"drones_fight": ", then it turns back", "drones_guard": " round it"}.get(held, "")]
 
 
 static func _label(names: Array) -> String:

@@ -85,6 +85,45 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 		arena.avatar_pos[id] = was_at
 
 
+## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
+## and never a whole ship; the run-in is committed, so a break in time dodges it.
+func _ram_rules() -> void:
+	for t in ["Redoubt", "Vanguard", "Wayfarer"]:
+		var pr: Array = await _pair("Bomber", t, 120.0)
+		var a: Node = pr[0]
+		var b: Node = pr[1]
+		var front := 0
+		for i in b.types.size():
+			if b.hp[i] > 0.0 and b.cell_pos(i).z < b.cell_pos(front).z:
+				front = i
+		var was: PackedFloat32Array = b.hp.duplicate()
+		ShipSystems.ram_blow(b, front, 5000.0, b.global_basis.z, arena)
+		var hurt := 0
+		var other := 0
+		for i in b.types.size():
+			if b.hp[i] < was[i] - 0.5 or b.ghost[i]:
+				if (b.cell_pos(i) - b.cell_pos(front)).length() < b.CELL * 5.0:
+					hurt += 1
+				else:
+					other += 1
+		_check(hurt >= 1 and other == 0, "a ram's blow at a %s's front stays there (%d parts near, %d far)" % [t, hurt, other])
+		a.set_meta("ram_run_until", 0.0)
+		var free: Vector2 = a.turn_limits(a.turn_thrusters(), float(a.total_cells))
+		a.inputs = {"helm": {"boost": true, "move": Vector3(0, 0, -1)}}
+		_occupy(a, "helm")
+		await _frames(4)
+		var held: Vector2 = a.turn_limits(a.turn_thrusters(), float(a.total_cells))
+		_check(held.x < free.x * 0.5, "a ram that boosts in hardly turns (%.2f of %.2f)" % [held.x, free.x])
+	var bench: Node = load("res://scripts/dev/ram_bench.gd").new()
+	bench.arena = arena
+	add_child(bench)
+	var flew_on: Dictionary = await bench.run("Vanguard", 99.0, 1, true)
+	var broke: Dictionary = await bench.run("Ranger", 1.0, 1, true)
+	_check(flew_on.hit and flew_on.warned > 2.5, "a ship that flies on is rammed, and was warned %.1f s before" % flew_on.warned)
+	_check(not broke.hit and broke.warned > 0.0, "a ship that breaks sideways a second after the warning is missed")
+	bench.queue_free()
+
+
 ## A big ship's pilot scatters more, but never beyond the cap, and every bolt
 ## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
 ## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
@@ -662,6 +701,8 @@ func _run() -> void:
 	_check(str(b.get_meta("last_harm", "")).begins_with("rammed by ") and str(a.get_meta("last_harm", "")).begins_with("rammed ") and not str(a.get_meta("last_harm", "")).begins_with("rammed by"),
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
+	await _ram_rules()
+
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")
 	a = pr[0]
@@ -877,7 +918,7 @@ func _fighting_drone() -> void:
 	_check(OutDrones.line(arena, a).begins_with("FIGHTING DRONE: attacks "), "its crew reads whom it attacks: %s" % OutDrones.line(arena, a))
 	_check(near > 15.0 and hull > 0.0, "it comes no closer than %.0f m, and stays out of its own hull (%.0f m)" % [near, hull])
 	var n: int = arena._projectiles.size()
-	_check(n >= 15 and n <= 24, "a volley of 3 every 9 s: %d bolts in 60 s" % n)
+	_check(n >= 9 and n <= 15, "a volley of 3 every 15 s: %d bolts in 60 s" % n)
 	arena._projectiles.clear()
 	var home: Vector3 = b.global_position
 	b.global_position = a.global_position + Vector3(0, 0, -900.0)

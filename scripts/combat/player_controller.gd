@@ -1547,7 +1547,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [ceili(ram[0]), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [maxi(1, ceili(ram[0])), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap rocket   1.3 s\n2 Laser S   1 Cheap cannon 0.8 s"   # dev still
 	_place_incoming()
@@ -4445,12 +4445,8 @@ func _publish_hud_blocks() -> void:
 	Clarity.hud_blocks = out
 	# The split view's target windows, apart: marks drawn in the main view
 	# (tutorial ring) keep out of them; their own part labels still draw.
-	var cards: Array[Rect2] = []
-	if _split_on():
-		for k in range(1, _split._rects.size()):
-			if _split._rects[k].size.x > 0.0 and _split._holders[k].visible:
-				cards.append(_split._rects[k])
-	Clarity.card_windows = cards
+	# (_split writes them again once it has laid them out for this frame).
+	Clarity.card_windows = _split.windows() if _split != null else ([] as Array[Rect2])
 
 
 ## Mouse motion on the free-flight stick. The mouse moves a virtual point

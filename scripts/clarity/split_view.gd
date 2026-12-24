@@ -272,18 +272,31 @@ func _process(delta: float) -> void:
 		for s in _subs:
 			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_cover_main(false)
+		Clarity.card_windows = []
 		return
 	var me: Dictionary = controller.my()
 	_pick_cards()
 	_fade_window(delta)
 	target = cards[0] if not cards.is_empty() else null
 	_layout(0 if Clarity.sheet_bare else cards.size())
+	Clarity.card_windows = windows()   # this frame's: whoever draws after us keeps off it at once
 	# Perf: when our views cover the whole screen the main 3D view behind
 	# them is never seen; rendering it anyway cost a full extra frame.
 	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
 	_place_cameras(delta, me.get("seat", ""))
 	_update_hover(me)
 	queue_redraw()
+
+
+## Screen rects of the target windows that are there, also one that is still
+## fading out after its ship is gone.
+func windows() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if visible:
+		for k in range(1, _holders.size()):
+			if _holders[k].visible:
+				out.append(Rect2(_holders[k].position, _holders[k].size))
+	return out
 
 
 ## The SIMPLE target window opens softly, and fades with a ship that is gone
@@ -862,8 +875,9 @@ func _draw() -> void:
 				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
 				pilot_ring = ring if i == 0 else pilot_ring
 				# Dark first: on a white star the pale ring was gone (vision).
-				# In a window only what lies on its picture: it crossed the title.
-				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35), _rects[i].size - Vector2(6, 38))
+				# In a window only what lies on its picture: it crossed the title
+				# and the line about its clone cockpit.
+				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35), _rects[i].size - Vector2(6, 38 if station_said == "" else 64))
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
 					if pic.encloses(Rect2(np, Vector2.ZERO).grow(ring + 8.0)):
 						draw_arc(np, ring, 0, TAU, 48, w[0], w[1])

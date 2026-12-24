@@ -1028,7 +1028,7 @@ static func star_of(s: Dictionary) -> Dictionary:
 
 
 ## Surface gravity of a world (m/s^2) by kind and size.
-const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0}
+const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0, "dwarf": 1.2}
 
 
 ## Star k of a pair as it is (0 the big one = star_of). The second star of a

@@ -1617,18 +1617,67 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 	return best
 
 
-## The ram about to hit s: [seconds, ship], or [] (it hurts, and within 4 s).
-const RAM_WARN := 4.0
+## A ship with a working spike that boosts, or did a moment ago, flies its
+## run-in: it hardly turns, so a target that breaks sideways in time is missed.
+static func ram_committed(s: Node) -> bool:
+	return Defs.game_time() < float(s.get_meta("ram_run_until", 0.0)) and s.count_alive("ram") > 0
+
+
+## The spike's blow goes in along dir through the rooms behind part i, at most
+## RAM_ROOMS of them. What the last one does not take is spent: no splash, and
+## never from the nose to the cockpit at the other end.
+static func ram_blow(s: Node, i: int, amount: float, dir: Vector3, arena: Node) -> void:
+	var rooms := [i]
+	var from: Vector3 = s.cell_pos(i)
+	var way: Vector3 = (s.global_basis.inverse() * dir).normalized()
+	while rooms.size() < Defs.RAM_ROOMS:
+		var best := INF
+		var next := -1
+		for j in s.cells.size():
+			if s.ghost[j] or j in rooms:
+				continue
+			for c in s.cells_of(j):
+				var to: Vector3 = Vector3(c) * s.CELL - from
+				var deep: float = to.dot(way)
+				var off: float = (to - way * deep).length()
+				if deep > 0.1 and off < s.CELL * 0.75 and deep + off < best:
+					best = deep + off
+					next = j
+		if next < 0:
+			break
+		rooms.append(next)
+	for j in rooms:
+		if amount <= 0.0:
+			break
+		var takes: float = s.hp[j] + s.max_hp[j] * Defs.RUIN_SHARE
+		s.damage_module(j, minf(amount, takes), 0.0, arena)
+		amount -= takes
+
+
+## The ram about to hit s: [seconds, ship], or []. It counts from the moment
+## the rammer is committed and its way leads through the ship or close by:
+## asking for a sure hit showed the line 0.3 s before the blow.
+const RAM_WARN := 5.0
+const RAM_NEAR := 1.3     # how far beside the hull its way may still pass, in ship radii
 
 static func ram_coming(s: Node, arena: Node) -> Array:
 	var out := []
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == s.team or not o.alive or not "ram" in o.types:
+		if o.team == s.team or not o.alive or not "ram" in o.types or o.count_alive("ram") == 0 or not arena.same_system(s, o):
 			continue
-		var r := ram_ahead(o, arena)
-		if not r.is_empty() and r.ship == s and r.hits and r.speed >= Defs.RAM_MIN_SPEED and r.secs <= RAM_WARN and (out.is_empty() or r.secs < out[0]):
-			out = [r.secs, o]
+		var to: Vector3 = s.global_position - o.global_position
+		var rv: Vector3 = o.velocity - s.velocity
+		var speed := rv.length()
+		if speed < Defs.RAM_MIN_SPEED or rv.dot(to) <= 0.0 or (-o.global_basis.z).dot(to.normalized()) < 0.7:
+			continue
+		var along: float = to.dot(rv) / speed
+		if (to - rv / speed * along).length() > s.radius * RAM_NEAR + o.radius * 0.5:
+			continue
+		var sure := ram_ahead(o, arena)
+		var secs: float = sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
+		if secs <= RAM_WARN and (out.is_empty() or secs < out[0]):
+			out = [secs, o]
 	return out
 
 
@@ -1697,8 +1746,14 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var a_did: bool = a_ram if a_ram != b_ram else a_came
 	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + a.display_name())
 	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + b.display_name())
-	b.damage_module(ib, to_b, 1.5, arena)
-	a.damage_module(ia, to_a, 1.5, arena)
+	if a_ram and not b_ram:
+		ram_blow(b, ib, to_b, n, arena)
+	else:
+		b.damage_module(ib, to_b, 1.5, arena)
+	if b_ram and not a_ram:
+		ram_blow(a, ia, to_a, -n, arena)
+	else:
+		a.damage_module(ia, to_a, 1.5, arena)
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
 	if a_ram:
@@ -1753,6 +1808,7 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 ## velocity; when the line is blocked it bends toward the nearest clear
 ## heading, brakes if none is close, and pushes out if already inside.
 const CRUISE_DANGER_LOOK := 4.0     # seconds ahead
+const LAND_SPEED := 15.0            # m/s, cruise never comes down to a landing site slower than this
 const CRUISE_DANGER_MIN := 600.0    # metres ahead at least
 const BELT_LOOK_MAX := 6000.0       # metres of belt looked at ahead (perf)
 const BELT_LOOK_STEP := 500.0       # spacing of the spheres strung along the path
@@ -1762,6 +1818,8 @@ const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 static func _cruise_hazards(s: Node, arena: Node) -> void:
 	var ph = arena.get("galaxy")
 	if ph == null:
+		return
+	if _cruise_lands(s, ph):
 		return
 	# The ship's own system (space-local: positions alone no longer say which).
 	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
@@ -1806,7 +1864,9 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		if inward < 0.0:
 			s.velocity -= out_dir * inward
 		s.velocity += out_dir * maxf(60.0, spd) * dt
-		s.jump_note = "DANGER: %s. Pulling out" % here[0]
+		var sy: Dictionary = ph.system(ph.ship_system(s))
+		var site: bool = sy.get("sites", []).any(func(si): return LandingSites.over(sy, s.global_position - sy.offset, sy.planets[si.world][0]))
+		s.jump_note = "Climbing from the landing site" if site else "DANGER: %s. Pulling out" % here[0]
 		return
 	if spd < 5.0:
 		return
@@ -1856,6 +1916,26 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
+
+
+## On the way down to a landing site the ground is where the pilot wants to go:
+## cruise does not steer round it, it slows down with the height left (art 24
+## Dec: on a big world it threw a Vanguard 9 km away from the site).
+static func _cruise_lands(s: Node, ph) -> bool:
+	var sy: Dictionary = ph.system(ph.ship_system(s))
+	var spd: float = s.velocity.length()
+	for si in sy.get("sites", []):
+		var local: Vector3 = s.global_position - sy.offset
+		var down: float = s.velocity.dot(-(si.up as Vector3))
+		if down < spd * 0.5 or not LandingSites.over(sy, local, sy.planets[si.world][0]):
+			continue
+		var height: float = (local - (si.pos as Vector3)).dot(si.up) - s.radius
+		var most: float = maxf(LAND_SPEED, height * 0.2)
+		if spd > most:
+			s.velocity = s.velocity * (maxf(most, spd * (1.0 - 3.0 * s.get_physics_process_delta_time())) / spd)
+		s.jump_note = "Slowing down for the landing site"
+		return true
+	return false
 
 
 ## Cruise also keeps out of where a jet WILL be (vision 23 Dec): the check
