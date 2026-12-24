@@ -283,6 +283,7 @@ func _physics_process(_delta: float) -> void:
 		_track_raids(rules, t)
 		_track_thefts(rules, t)
 		_stage_theft(rules, t)
+		_stage_trip(rules, t)
 		_track_still(rules, t)
 		_track_quiet(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
@@ -564,6 +565,44 @@ func _stage_theft(rules: Node, t: float) -> void:
 		print("[soak] a theft is staged with ", parts[1])
 
 
+## --board-trip=METRES: each team has a Prospector at home and a Wasp so far from
+## the enemy's base from the start, and the boarding ships go out from the start (CombatArena): prints their way.
+var _trip_t := -1.0
+
+func _stage_trip(rules: Node, t: float) -> void:
+	var home := "--board-home" in OS.get_cmdline_user_args()   # a Wasp at each team's own base instead, nothing else
+	var out := 0.0
+	for a in OS.get_cmdline_user_args():
+		out = float(a.get_slice("=", 1)) if a.begins_with("--board-trip=") else out
+	var stage := home or out > 0.0
+	if t < maxf(_trip_t, 5.0) or not (stage or "--board-why" in OS.get_cmdline_user_args()):
+		return
+	if _trip_t < 0.0 and stage:
+		for team in rules.teams:
+			var b = rules.home_base(team)
+			if home:
+				arena.spawn_ship_at(team, "Wasp", rules.with_jump_drive(DesignLib.get_design("Wasp")), b.global_position + Vector3(0, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
+			for ot in [] if home else rules.teams:
+				arena.spawn_ship_at(ot, "Prospector" if ot == team else "Wasp", rules.with_jump_drive(DesignLib.get_design("Prospector" if ot == team else "Wasp")), b.global_position + Vector3(0, 0, b.radius + (250.0 if ot == team else out)), 0.0, arena.galaxy.ship_system(b))
+	_trip_t = t + 20.0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.has_meta("board_trip"):
+			var st: Dictionary = rules._bot_state.get(id, {})
+			var on = arena.ships.get(s.target_id)
+			print("[trip] t%d %s of team %d for %d s, %d m/s, %d m to go, cruise %s, hit %d s ago, system %d goal %s in system %s, %s, hull %.2f" % [int(t), s.design_name, s.team, int(arena._time - float(s.get_meta("board_trip"))), int(s.velocity.length()), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO))), s.cruise, int(Defs.game_time() - s.last_hit), arena.galaxy.ship_system(s), st.get("goal", "-"), st.get("sys", "-"),
+				"on %s at %d m, stations %d" % [on.design_name, int(s.global_position.distance_to(on.global_position)), BotBoard.stations(arena, on)] if on != null else "no target", s.health_fraction()])
+			# What there is to board here, and how far from the guns at home.
+			var other = rules.home_base(1 - s.team)
+			if other != null and arena.same_system(other, s):
+				for e in arena.ships.values():
+					if e.alive and e.team == 1 - s.team and BotBoard.big(e.design) and not rules.is_base(e):
+						print("   there: %s, %s, seen %s, %d m from its base, %d m from us" % [e.design_name, "flies" if arena.same_system(e, s) else "elsewhere", e.ship_id in arena.galaxy.contacts.get(s.team, []), int(e.global_position.distance_to(other.global_position)), int(e.global_position.distance_to(s.global_position))])
+			if "--soak-debug" in OS.get_cmdline_user_args():
+				var b = rules.home_base(1 - s.team)
+				print("   speed %d, on speed %d, cruise %s, move %s, base %d m, helm %s, dest %s" % [int(s.velocity.length()), int(on.velocity.length()) if on else -1, s.cruise_state, s.inputs.get("helm", {}).get("move"), int(b.global_position.distance_to(s.global_position)), s.inputs.get("helm", {}), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO)))])
+
+
 func _theft_over(team: int, t: float, what: String) -> void:
 	var on: Dictionary = _thefts[team]
 	_thefts.erase(team)
@@ -671,6 +710,8 @@ func _report(t: float) -> void:
 			npc[str(o.team)] = npc.get(str(o.team), 0) + 1
 	var trips: int = econ.haulers.trips.size() if econ.haulers else 0
 	print("[soak] min %d | %s | npc %s trips %d" % [int(t / 60.0), " | ".join(parts), JSON.stringify(npc), trips])
+	if BotBoard.TALLY and not BotBoard.tally.is_empty():
+		print("[soak] why no bot goes boarding: %s" % [BotBoard.tally])
 
 
 func _scan_fights(t: float) -> void:

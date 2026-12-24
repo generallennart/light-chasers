@@ -12,6 +12,7 @@ const LIMIT := 150.0
 const HOLDS := {"nobody": [0, 0.1], "locked": [0, 0.1], "one": [0.55, 1], "gunner": [0.55, 1], "two": [0.7, 1], "watch": [0.9, 1]}   # share held, from..to
 var react := 1.5
 var landings := 20
+var party := 1   # --board-party=2: that many bot boarders land together
 var paid := 99   # --board-paid=N: crew drones bought for "hired"
 var only := []   # --board-who=bots,one
 
@@ -21,6 +22,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--board-paid="):
 			paid = int(a.get_slice("=", 1))
+		if a.begins_with("--board-party="):
+			party = int(a.get_slice("=", 1))
 		if a.begins_with("--board-who="):
 			only = Array(a.trim_prefix("--board-who=").split(","))
 		for kv: String in a.trim_prefix("--board-bench=").split(",") if a.begins_with("--board-bench=") else []:
@@ -92,8 +95,8 @@ func _land_on(s: Node, title: String) -> void:
 			print("BOARD   point defences on at the end: %d of %d" % [pd.filter(func(i): return s.is_online(i)).size(), pd.size()])
 		if how[0] == "bots":
 			title = "%s (%d bots)" % [title.get_slice(" (", 0), arena.drone_seats(s).size()]
-		print("BOARD %-9s %-7s held %2d of %d | ship lost after %5.1f s (first %5.1f, at the helm for %4.1f) | person loses %3.0f, killed %d, away from the station %4.1f s%s" % [title, how[0], held, landings, _mean(lost.map(func(r): return r.secs)),
-			lost.reduce(func(x, r): return minf(x, r.secs), 999.0) if not lost.is_empty() else 0.0, _mean(lost.map(func(r): return r.stood)), _mean(all.map(func(r): return r.lost)), all.reduce(func(x, r): return x + r.dead, 0), _mean(all.map(func(r): return r.gone)), "" if all.all(func(r): return r.over) else " | NOT OVER in %d" % all.filter(func(r): return not r.over).size()])
+		print("BOARD %-9s %-7s held %2d of %d | ship lost after %5.1f s (first %5.1f, at the helm for %4.1f) | person loses %3.0f, killed %d, away from the station %4.1f s%s | aboard %4.1f s, cost a room in %d" % [title, how[0], held, landings, _mean(lost.map(func(r): return r.secs)),
+			lost.reduce(func(x, r): return minf(x, r.secs), 999.0) if not lost.is_empty() else 0.0, _mean(lost.map(func(r): return r.stood)), _mean(all.map(func(r): return r.lost)), all.reduce(func(x, r): return x + r.dead, 0), _mean(all.map(func(r): return r.gone)), "" if all.all(func(r): return r.over) else " | NOT OVER in %d" % all.filter(func(r): return not r.over).size(), _mean(all.map(func(r): return r.secs)), all.filter(func(r): return r.broke > 0).size()])
 		if how[0] == "hired" and mini(paid, CrewDrones.room(s)) >= CrewDrones.HOLD and held < landings * 0.9:
 			bad.append("%s: three crew drones held %d of %d, but the shipyard says that they defend it" % [title, held, landings])
 		if HOLDS.has(how[0]) and (float(held) / landings < HOLDS[how[0]][0] or float(held) / landings > HOLDS[how[0]][1]):
@@ -151,12 +154,15 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		arena.avatar_pos[id] = [s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(s, seats[k])), 0.0]
 		people.append({"id": id, "see": 0.0, "shot": 0.0, "been": false, "lost": 0.0, "last": null})
 	var bot := BotBoard.FIRST_ID
-	arena.crew[bot] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": BotBoard.HP, "dead": 0.0, "carry": 0, "item": {}, "bot": [0, "gun1"]}
-	arena.bot_minds[bot] = BotBoard.mind()
-	arena.avatar_pos[bot] = [s.ship_id, ShipInterior.tile_center(from), 0.0, ""]
+	var bots := range(bot, bot + party)
+	for b: int in bots:
+		arena.crew[b] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": BotBoard.HP, "dead": 0.0, "carry": 0, "item": {}, "bot": [0, "gun1"]}
+		arena.bot_minds[b] = BotBoard.mind()
+		arena.avatar_pos[b] = [s.ship_id, ShipInterior.tile_center(from), 0.0, ""]
 	var t := 0.0
 	var stood := 0.0
 	var over := false
+	var went := false
 	var gone := 0.0   # s a station stands empty for this landing
 	s.set_meta("boarded_at", from)
 	while t < LIMIT and not over:
@@ -181,14 +187,23 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		if t > react:
 			for p in people:
 				if arena.avatar_pos.has(p.id):
-					_defend(s, bot, from, goal, p, t, s.hp[brain] < s.max_hp[brain])
-		if arena.avatar_pos.has(bot):
-			if ShipInterior.tile_of(arena.avatar_pos[bot][1]) == goal:
+					var one := bots.filter(func(b): return arena.avatar_pos.has(b))
+					if one.is_empty():
+						break
+					one.sort_custom(func(x, y): return arena.avatar_pos[x][1].distance_to(arena.avatar_pos[p.id][1]) < arena.avatar_pos[y][1].distance_to(arena.avatar_pos[p.id][1]))
+					_defend(s, one[0], from, goal, p, t, s.hp[brain] < s.max_hp[brain])
+		var left := bots.filter(func(b): return arena.avatar_pos.has(b))
+		if not left.is_empty() and left.any(func(b): return arena.bot_minds[b].has("done")) and how != "nobody":
+			over = true   # it has what it came for and goes home
+			went = true
+		elif not left.is_empty():
+			if left.any(func(b): return ShipInterior.tile_of(arena.avatar_pos[b][1]) == goal):
 				stood += DT
-			over = s.hp[brain] <= 0.5 or float(arena._captures.get(bot, {}).get("t", 0.0)) >= Defs.CAPTURE_HOLD - 0.1
+			over = s.hp[brain] <= 0.5 or left.any(func(b): return float(arena._captures.get(b, {}).get("t", 0.0)) >= Defs.CAPTURE_HOLD - 0.1)
 		else:
 			over = true
-	var held: bool = not arena.avatar_pos.has(bot)
+	var held: bool = went or not bots.any(func(b): return arena.avatar_pos.has(b))
+	var broke := range(hp.size()).filter(func(i): return hp[i] > 0.0 and s.hp[i] <= 0.0 and Defs.family(s.types[i]) in ["shield", "reactor", "bridge", "cockpit"] or hp[i] > 0.0 and s.hp[i] <= 0.0 and Defs.MODULES[s.types[i]].has("weapon") or i == brain and s.hp[i] <= 0.5).size()
 	if how == "bots":
 		var back := t
 		while held and not s.bot_out.is_empty() and back < t + 60.0:
@@ -205,12 +220,12 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		CrewDrones.taken(s)
 		s.remove_meta("crew_rule")
 		s.hand_seats = PackedStringArray()
-	var out := {"held": held, "over": over, "gone": gone, "secs": t, "stood": stood, "lost": _mean(people.map(func(p): return p.lost)), "dead": people.filter(func(p): return not arena.avatar_pos.has(p.id)).size()}
+	var out := {"held": held, "over": over, "gone": gone, "broke": broke, "secs": t, "stood": stood, "lost": _mean(people.map(func(p): return p.lost)), "dead": people.filter(func(p): return not arena.avatar_pos.has(p.id)).size()}
 	arena._captures.clear()
-	for id in people.map(func(p): return p.id) + [bot]:
+	for id in people.map(func(p): return p.id) + bots:
 		arena.crew.erase(id)
 		arena.avatar_pos.erase(id)
-	arena.bot_minds.erase(bot)
+		arena.bot_minds.erase(id)
 	arena._door_hurt.clear()
 	s.doors = shut
 	s.locked_doors = {}

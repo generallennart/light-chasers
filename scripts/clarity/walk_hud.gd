@@ -789,6 +789,21 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
+## A hole at an open door to a lost room: shutting it is quicker than sealing it
+## (vision, 24 Dec). The plate says the nearer of the two.
+const SHUT_IT := "shut the door: it holds the air"
+func _door_order() -> String:
+	var s: Node = arena.ships[controller.my().walk]
+	var at: Vector3 = controller._walk_pos
+	var hole: Vector3i = Hazards.leak_now(s, ShipInterior.tile_of(at))[1]
+	var door: Array = Hazards.hole_door(s, hole)
+	if door.is_empty() or ShipInterior.nearest_door(s, at, 2.2) != door:
+		return ""
+	var mid := ShipInterior.door_mid(door[0])
+	var tile := ShipInterior.tile_center(hole)
+	return SHUT_IT if not _in_reach("breach") or Vector2(mid.x - at.x, mid.z - at.z).length() <= Vector2(tile.x - at.x, tile.z - at.z).length() else ""
+
+
 const MEND_HOLE := "seal the hull breach: follow the arrow"
 const MEND_FIRE := "put out the fire: follow the arrow"
 const LEAVE := "leave: follow the arrow"
@@ -859,10 +874,6 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	if _breath.is_empty():
 		return
-	# A warhead on its way kills first and has the nearer answer (vision, 24 Dec, QA
-	# round 55): until you are dying, the air keeps its small row in the ship bar.
-	if seated and WarheadWarn.active and _health() > DYING:
-		return
 	var words := ""
 	var act := []
 	var ends := -1.0
@@ -890,7 +901,9 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 				why = c[0] + " in this room"
 				if not Hazards.same_room(ship, here, c[2]):
 					mend = MEND_FIRE if c[0] == "FIRE" else MEND_HOLE
-		act = ["", mend] if mend != "" else air_act(why, seated, not seated and _at_o2(), _in_reach("fire" if why.begins_with("FIRE") else "breach"), _source())
+		if mend == "" and not seated and why.begins_with("HULL BREACH in this room"):
+			mend = _door_order()
+		act = [Keybinds.fmt("{use}").to_upper(), mend] if mend == SHUT_IT else ["", mend] if mend != "" else air_act(why, seated, not seated and _at_o2(), _in_reach("fire" if why.begins_with("FIRE") else "breach"), _source())
 	else:
 		if not seated:
 			if seed_drawn.is_empty():
@@ -901,7 +914,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	if foe:
 		act = ["", LEAVE]
 	var hp := _health()
-	if hp <= DYING:
+	# In your seat the seconds you last say it, where they can be counted (vision, 24 Dec).
+	if (hp <= DYING if not seated or controller.life_left == INF else controller.way_out_first):
 		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
 	if not seated and act[1] in [LEAVE, DYING_OUT]:
 		var on = arena.ships.get(controller.my().get("walk", 0))
@@ -916,7 +930,14 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 				act = ["", "you are dying: seal the hull breach"]
 			else:
 				act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
-	if seated and NearEnd.ordering and hp > DYING:
+	# What ends the ship sooner has the plate and the order: the air says only how
+	# long you last (vision, 24 Dec). Under GET_OUT s the way out has it.
+	if seated and controller.ship_first:
+		air_small = true
+		words = ("FIRE HERE" if _burns else "NO AIR HERE") + ": you last %d s" % maxi(1, floori(controller.life_left))
+		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
+		return
+	if seated and NearEnd.ordering and not controller.way_out_first:
 		air_small = true
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return

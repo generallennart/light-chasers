@@ -61,7 +61,7 @@ func _client() -> void:
 		await _end("I see somebody at %s" % [empty])
 		return
 	var said := CrewDrones.empty_line(s, empty[0])
-	if not said.contains("crew drone can man it"):
+	if not said.contains("crewmate can man it"):
 		await _end("the empty gun says '%s'" % said)
 		return
 	arena.economy.request_crew_drone.rpc_id(1)

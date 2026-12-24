@@ -159,11 +159,77 @@ func _by(s: Node, sys: int, at: Vector3, far: float) -> void:
 
 func _trip(s: Node) -> void:
 	var g: Node = arena.galaxy
-	var econ: Node = arena.economy
 	var rules: Node = arena.match_rules
 	var team := int(s.team)
 	var home: int = g.home_system(team)
 	s.set_meta("tutorial_safe", true)
+	var base: Node = rules.home_base(team)
+	if not "--newcomer-from=core" in OS.get_cmdline_user_args():   # the second half alone
+		await _trade(s, home, base)
+	# 5 Their Outpost, their vault, their Core.
+	var foe: Node = rules.home_base(1 - team)
+	var there: int = g.home_system(1 - team)
+	_by(s, there, foe.global_position, foe.radius + 900.0)
+	await _wait(8.0)
+	await _still("34_their_outpost")
+	await _tab("35_their_outpost_tab")
+	_by(s, there, foe.global_position, foe.radius + 60.0)
+	_foot(foe, "vault")
+	await _wait(3.0)
+	await _still("36_their_vault")
+	_key(KEY_E, true)
+	await _wait(3.0)
+	await _still("37_taking")
+	await _wait(6.0)
+	_key(KEY_E, false)
+	await _wait(1.0)
+	await _still("38_core_on_foot")
+	print("[newcomer] core ", rules.cores[1 - team])
+	_by(s, there, foe.global_position, foe.radius + s.radius + 400.0)
+	await _wait(1.5)
+	await _still("38b_ship_too_far")
+	s.jump_charge = 0.0
+	var c: Dictionary = rules.cores[1 - team]
+	c.state = "carried"
+	c.carrier = s.ship_id
+	c.base = 0
+	_helm(s)
+	_by(s, there, foe.global_position, foe.radius + 500.0)
+	rules._sync_all()
+	await _wait(4.0)
+	await _still("39_core_aboard")
+	_by(s, home, base.global_position, base.radius + 900.0)
+	await _wait(6.0)
+	await _still("40_core_nearly_home")
+	_by(s, home, base.global_position, base.radius + 40.0)
+	await _wait(3.0)
+	await _still("41_core_delivered")
+	await _wait(9.0)
+	await _still("42_core_held")
+	await _tab("43_core_held_tab")
+	# 6 The other way round: they fly off with yours.
+	var thief: Node = arena.ships[arena.spawn_design(1 - team, "Ranger", base.global_position + Vector3(900, 0, -900), 0.0, 0, {}, home)]
+	thief.set_meta("tutorial_safe", true)
+	var mine: Dictionary = rules.cores[team]
+	mine.state = "carried"
+	mine.carrier = thief.ship_id
+	mine.base = 0
+	mine.holder = 1 - team
+	mine.countdown = 296.0
+	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
+	rules._sync_all()
+	await _wait(3.0)
+	await _still("44_ours_stolen")
+	await _wait(8.0)
+	await _still("45_ours_stolen_later")
+	await _tab("46_ours_stolen_tab")
+
+
+## Ore, home with it, the merchant, a gate.
+func _trade(s: Node, home: int, base: Node) -> void:
+	var g: Node = arena.galaxy
+	var econ: Node = arena.economy
+	var team := int(s.team)
 	# 1 Ore: the nearest rock worth it.
 	var rock := -1
 	for k in econ.rock_info.size():
@@ -183,7 +249,6 @@ func _trip(s: Node) -> void:
 	await _wait(6.0)
 	await _still("25_hold_full_later")
 	# 2 Home with it.
-	var base: Node = rules.home_base(team)
 	_by(s, home, base.global_position, base.radius + 700.0)
 	await _wait(3.0)
 	await _still("26_home_ahead")
@@ -213,55 +278,4 @@ func _trip(s: Node) -> void:
 	await _tap(KEY_SPACE)
 	await _wait(3.0)
 	await _still("33_gate_jump")
-	# 5 Their Outpost, their vault, their Core.
-	var foe: Node = rules.home_base(1 - team)
-	var there: int = g.home_system(1 - team)
-	_by(s, there, foe.global_position, foe.radius + 900.0)
-	await _wait(8.0)
-	await _still("34_their_outpost")
-	await _tab("35_their_outpost_tab")
-	_by(s, there, foe.global_position, foe.radius + 60.0)
-	_foot(foe, "vault")
-	await _wait(3.0)
-	await _still("36_their_vault")
-	_key(KEY_E, true)
-	await _wait(3.0)
-	await _still("37_taking")
-	await _wait(6.0)
-	_key(KEY_E, false)
-	await _wait(1.0)
-	await _still("38_core_on_foot")
-	print("[newcomer] core ", rules.cores[1 - team])
-	var c: Dictionary = rules.cores[1 - team]
-	c.state = "carried"
-	c.carrier = s.ship_id
-	c.base = 0
-	_helm(s)
-	_by(s, there, foe.global_position, foe.radius + 500.0)
-	rules._sync_all()
-	await _wait(4.0)
-	await _still("39_core_aboard")
-	_by(s, home, base.global_position, base.radius + 900.0)
-	await _wait(6.0)
-	await _still("40_core_nearly_home")
-	_by(s, home, base.global_position, base.radius + 40.0)
-	await _wait(3.0)
-	await _still("41_core_delivered")
-	await _wait(9.0)
-	await _still("42_core_held")
-	await _tab("43_core_held_tab")
-	# 6 The other way round: they fly off with yours.
-	var thief: Node = arena.ships[arena.spawn_design(1 - team, "Ranger", base.global_position + Vector3(900, 0, -900), 0.0, 0, {}, home)]
-	thief.set_meta("tutorial_safe", true)
-	var mine: Dictionary = rules.cores[team]
-	mine.state = "carried"
-	mine.carrier = thief.ship_id
-	mine.base = 0
-	mine.holder = 1 - team
-	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
-	rules._sync_all()
-	await _wait(3.0)
-	await _still("44_ours_stolen")
-	await _wait(8.0)
-	await _still("45_ours_stolen_later")
-	await _tab("46_ours_stolen_tab")
+	s.jump_charge = 0.0   # (that jump is over)

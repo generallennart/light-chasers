@@ -302,8 +302,7 @@ static func _gun_at(ship: Node, seat: String) -> Vector3:
 	return ship.global_position
 
 
-## A bought crew drone at a gun (CrewDrones): the pilot's lock, else the nearest
-## ship that fired on us, like the fighting drone. It aims worse than a bot and
+## A bought crewmate at a gun (CrewDrones): the pilot's lock, nobody else. It aims worse than a bot and
 ## lets a full gun wait.
 static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var target = arena.ships.get(ship.hand_foe)
@@ -595,6 +594,8 @@ static func _target(ship: Node, arena: Node):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
+			if ship.has_meta("board_trip") and not BotBoard.trip_fights(arena, ship, s):
+				continue   # out to board a miner: neither the Outpost nor a chase after a shuttle
 			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
 				continue   # a field post is a raid, not a chance meeting
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
