@@ -1145,7 +1145,7 @@ func _sawn() -> String:
 	_me.hp = hps
 	foe.global_position = stood
 	_me.hp[brain] = whole
-	if not scrape.begins_with("SAW AT YOUR ") or not "get clear" in scrape or not " NEXT\n" in next:
+	if not scrape.begins_with("SAW AT YOUR ") or not "get clear" in scrape or not " NEXT\n" in next or not next.ends_with("now: you lose only it"):
 		return "at the cockpit: scraping '%s', one part before it '%s'" % [scrape.replace("\n", " / "), next.replace("\n", " / ")]
 	if two:
 		return "with a saw in the hull a second plate says '%s'" % _ctl.notice_now().replace("\n", " / ")
@@ -1475,6 +1475,8 @@ func _helm_left() -> String:
 	var then: Array = HelmLines.off_then(s)
 	var on: PackedByteArray = s.online.duplicate()
 	foot.call()
+	s.autopilot = {}
+	s.velocity = Vector3(0, 0, -12)
 	await _wait(0.5)
 	await _snap("helm_0")
 	var first := _helm_says()
@@ -1498,6 +1500,10 @@ func _helm_left() -> String:
 	var gone := range(s.types.size()).filter(func(i): return on[i] == 1 and s.online[i] != 1 and not s.types[i] in Defs.BRAINS and CrewDrones.worked(s, i))
 	await _wait(0.4)
 	await _snap("helm_13")
+	# Each of them says so in its row of the bar as well, never NO CREW.
+	for g: Dictionary in bar._sys:
+		if g.parts.any(func(i): return i in then) and g.word == "" or g.word == "NO CREW":
+			return "nobody at the helm, and the row %s says '%s'" % [g.name, g.word]
 	if not then.is_empty() and (not " OFF IN 1 s: nobody at the helm" in last or gone != then or _helm_says().size() < 2 or not str(_helm_says()[1]).ends_with(" OFF: nobody at the helm")):
 		return "the last word before it was '%s', named %s, gone %s, then %s" % [last, then, gone, _helm_says()]
 	if then.is_empty():
@@ -1521,6 +1527,36 @@ func _helm_left() -> String:
 	await _snap("helm_waits")
 	if _helm_says()[0] != "THE SHIP WAITS FOR ANNA":
 		return "somebody is outside: %s" % [_helm_says()]
+	arena.crew.erase(951)
+	arena.evas.erase(951)
+	# Back at the helm: nothing said when it is as I left it, one line when not.
+	var read := []
+	for why in ["as it was", "gone"]:
+		var foe: Node = await _foe("Dart", s.global_position + Vector3(0, 0, -350))
+		arena._put_in_seat(1, s.ship_id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.6)
+		arena.lock_target(s.ship_id, foe.ship_id)
+		await _wait(0.4)
+		_ctl._lock_on = true
+		await _wait(0.6)
+		foot.call()
+		await _wait(1.0)
+		await _snap("helm_holds_" + why.get_slice(" ", 0))
+		read.append(_helm_says()[0])
+		if why == "gone":
+			for i in foe.types.size():
+				foe.set_module_hp(i, 0.0)
+			await _wait(1.0)
+		_ctl.plates.now = {}
+		_ctl._notice.text = ""
+		arena._put_in_seat(1, s.ship_id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.6)
+		await _snap("helm_back_" + why.get_slice(" ", 0))
+		read.append(_ctl.notice_now())
+	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART: " in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
+		return "locked on, away and back: %s" % [read]
 	return ""
 
 
@@ -1577,7 +1613,8 @@ func _mate_told() -> String:
 	arena.drone_down(_me, "gun1")
 	await _wait(0.6)
 	await _snap("mate_dead")
-	return "" if chip.call(0).get("does", "") == "AT THE MEDBAY" and chip.call(0).has("dead") else "shot at its gun, its chip says %s" % [chip.call(0)]
+	var dead: String = chip.call(0).get("does", "")
+	return "" if (dead == "DEAD" or dead.begins_with("BACK IN ")) and chip.call(0).has("dead") else "shot at its gun, its chip says %s" % [chip.call(0)]
 
 
 func _click(at: Vector2) -> void:
@@ -1607,7 +1644,11 @@ func _calm() -> String:
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(id)
-	# Somebody at a gun, so that the crew's volleys show.
+	# Somebody at a gun, so that the crew's volleys show, and all guns are theirs:
+	# more than two people have Command Points for.
+	for i in _me.types.size():
+		if str(_me.seat_of[i]).begins_with("gun"):
+			_me.seat_of[i] = "gun1"
 	arena.crew[950] = {"team": _me.team, "ship": id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO

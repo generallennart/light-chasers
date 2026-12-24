@@ -7,6 +7,7 @@ extends RefCounted
 ## battery at the end.
 
 const SOON := 60.0        # s: the time turns amber
+const FIRST := ["THRUSTER", "GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
 const KINDS := 2          # so many kinds of part are named, the rest counted
 
 
@@ -57,6 +58,20 @@ static func count(s: Node) -> String:
 	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
 
 
+## Back at the helm: why the ship is not as you left it; "" = it is (vision).
+static func back(s: Node) -> String:
+	var name := Autopilot.lost_name(s)
+	name = name if name != "" else "your target"
+	match Autopilot.why_changed(s):
+		"target lost":
+			return "LOCK LOST: %s destroyed" % name
+		"target hidden":
+			return "LOCK LOST: %s out of sight" % name
+		"no energy":
+			return "THE SHIP DRIFTED: the %s had no energy" % SeatSwap.place(s, "helm").to_lower()
+	return ""
+
+
 ## What would run with somebody at the helm and does not.
 static func off_now(s: Node) -> Array:
 	var then: PackedByteArray = s.online_plan(true)
@@ -79,6 +94,7 @@ static func parts(s: Node, which: Array) -> String:
 		var one: String = {"shield": "SHIELD", "pd": "POINT DEFENCE", "thruster": "THRUSTER", "medbay": "MEDBAY"}.get(f, "GUN" if Defs.MODULES[s.types[i]].has("weapon") else ShipInterior.part_name(s.types[i]))
 		n[one] = int(n.get(one, 0)) + 1
 	var said := n.keys()
+	said.sort_custom(func(a, b): return FIRST.find(a) > FIRST.find(b))   # what saves you first
 	if said.size() == 1 and n[said[0]] == 1:
 		return said[0]
 	var bits: Array = said.slice(0, KINDS).map(func(k): return "%d %s%s" % [n[k], k, "" if n[k] == 1 or k == "POINT DEFENCE" or k.ends_with("S") else "S"])

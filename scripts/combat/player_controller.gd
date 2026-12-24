@@ -1890,7 +1890,7 @@ func _gun_turn(delta: float) -> void:
 
 
 ## Notices that belong to a seat: gone the moment you stand up.
-const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP"]
+const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP", "LOCK LOST:", "THE SHIP DRIFTED:"]
 
 
 ## Who mans what, when it breaks: one loud line for the whole crew.
@@ -4138,13 +4138,14 @@ func _saw_text(ship: Node) -> String:
 		# The key away from the arm: a boost with the bow to it goes into the
 		# disc (QA round 50). Without a boost to give, that key alone, held longer.
 		# It costs the part the disc is in and the one behind it, if any may go.
-		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 else ""
-		var way := "pilot: tear free, you lose it" + both   # one colon a line
+		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 and after < 0 else ""
+		var costs := ": you lose it" + both if after < 0 else " now: you lose only it"   # never as if it cost the cockpit (QA round 97)
+		var way := "pilot: tear free" + costs.replace(":", ",")   # one colon a line
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
-			way += "tear free: you lose it" + both
-		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+			way += "tear free" + costs
 		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
 		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
 	if Saws.reeled_by(ship, arena) == null:
@@ -4905,8 +4906,12 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_face_raw = ship.helm_face if _lock_on else Vector3.ZERO
 		if _lock_on:
 			stance_face = -1
+	var back := ""
 	if _pilot_away:
 		_pilot_away = false
+		back = HelmLines.back(ship)
+		if back != "":
+			_show_notice(back)
 		if not _lock_on:
 			_set_heading_from(ship)   # where the nose is now, not where it was
 			_acro_q = ship.global_basis.get_rotation_quaternion()
@@ -4915,8 +4920,8 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_note_held_keys()
 		_set_heading_from(ship)
 		var gone = arena.ships.get(ship.target_id if ship.target_id != 0 else _lock_was)
-		if gone != null and gone.wreck >= 0.0:
-			pass   # the news line names the wreck and its chance
+		if back != "" or gone != null and gone.wreck >= 0.0:
+			pass   # said just now, or the news line names the wreck and its chance
 		elif gone == null or not gone.alive:
 			_show_notice("WRECK BLEW UP: scrap only" if gone != null and gone._hulk != null else "TARGET DESTROYED   (right click: lock the next one)")
 		else:
