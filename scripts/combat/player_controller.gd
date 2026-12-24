@@ -550,7 +550,7 @@ func _place_volley_label() -> void:
 			# Any free height: down from where it stood first, then up.
 			for st in 12:
 				tries.append(plate.position.y + 26.0 * (st + 1))
-			for st in 16:
+			for st in 32:
 				tries.append(plate.position.y - 26.0 * (st + 1))
 			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible and _volley_bar.shows else vs.y
 			for ty in tries:
@@ -2009,6 +2009,7 @@ func _physics_process(delta: float) -> void:
 		dead_watch = null
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
+		_det_hold = 0.0
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -2048,13 +2049,15 @@ func _physics_process(delta: float) -> void:
 		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
 			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
 			_charges_off = ship.charges_off
+			_det_hold = 0.0
+		if ship.stun.get("helm", 0.0) > 0.0:
+			_det_blocked = k_down   # the hand came off: the host sets them off or calls it off
+			_det_hold = 0.0
 		if k_down and not _det_blocked and ship.count_alive("charge") > 0:
-			var before := _det_hold
-			_det_hold += delta
-			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
-				_detonates += 1
-				_show_notice("CHARGES DETONATED")
+			_det_hold = minf(_det_hold + delta, Defs.DETONATE_HOLD)   # full = armed, for as long as K stays down
 		else:
+			if _det_hold >= Defs.DETONATE_HOLD and ship.count_alive("charge") > 0:
+				_detonates += 1   # the host sees the hand come off too; this one a lost packet cannot hide
 			_det_hold = 0.0
 		input["mine"] = _mine_taps
 		input["cloak"] = _cloak_taps
@@ -4242,7 +4245,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
-			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])
+			out.append("HOLD K %d s: arm %d charge%s, opens every inner door" % [int(Defs.DETONATE_HOLD), nc, "" if nc == 1 else "s"])
 		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
 			out.append(Mines.line(arena, ship))
 	var has_array: bool = range(ship.types.size()).any(func(i): return ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "aperture")
@@ -4260,7 +4263,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		for k in ship.hacks:
 			names.append("%s%s" % [Clarity.part_name(ship.types[ship.hacks[k][3]]).to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
 		out.append(Keybinds.fmt("ENEMY PROBE ON: %s (crew: hold {fix} on it)") % ", ".join(names))
-	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" and _det_hold <= 0.0 else {}
+	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" else {}
 	if not ram_now.is_empty():
 		return RamBar.words(ram_now) + ("\n" + "   ".join(out) if not out.is_empty() else "")
 	return "   ".join(out)

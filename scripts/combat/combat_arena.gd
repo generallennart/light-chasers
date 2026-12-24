@@ -6484,6 +6484,7 @@ const TICK_HULL := 0.25   # how much of the usual fall through the hull: loud en
 const WalkHud := preload("res://scripts/clarity/walk_hud.gd")
 var _ticked := 0
 var _tick_ship := 0
+var _armed_for := 0.0
 
 func _charge_sounds() -> void:
 	var c: Dictionary = crew.get(multiplayer.get_unique_id(), {})
@@ -6500,6 +6501,11 @@ func _charge_sounds() -> void:
 	if hold <= 0.0:
 		return
 	var n := ticks_at(hold)
+	if hold >= Defs.DETONATE_HOLD:   # armed: one a second, until they go off
+		_armed_for += get_process_delta_time()
+		n += int(_armed_for)
+	else:
+		_armed_for = 0.0
 	if n > _ticked:
 		_charge_tick(s, c.get("seat", "") == "helm")
 	_ticked = n

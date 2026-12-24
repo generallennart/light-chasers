@@ -138,7 +138,7 @@ func _draw() -> void:
 		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
 			guns.append(i)
 	var dazed: float = ship.stun.get(seat, 0.0)
-	if seat == "helm" and controller._det_hold > 0.0 and controller._det_hold < Defs.DETONATE_HOLD and dazed <= 0.0:
+	if seat == "helm" and controller._det_hold > 0.0 and dazed <= 0.0:
 		_detonate_plate(ship, controller._det_hold)
 		return
 	if guns.is_empty() and dazed > 0.0:
@@ -578,12 +578,13 @@ func _detonate_plate(ship: Node, held: float) -> void:
 	shows = true
 	var n: int = ship.count_alive("charge")
 	var in_it := ShipSystems.crew_in_blast(ship, arena)
-	head_now = "DETONATING   let go to stop"
+	var is_armed := held >= Defs.DETONATE_HOLD
+	head_now = "ARMED · let go: detonate" if is_armed else "HOLD K %d s more: arm · let go: stop" % maxi(1, ceili(Defs.DETONATE_HOLD - held - 0.05))
 	var bar := Rect2(0.0, 12.0, W, 34.0)
 	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
 	_heat(bar, held / Defs.DETONATE_HOLD, false)
 	draw_rect(bar.grow(3), READY, false, 2.0)
-	var t := plural_charges(n) + ("   %d CREW IN THE BLAST" % in_it if in_it > 0 else "")
+	var t := plural_charges(n) + ("   GO OFF AT THE TOUCH" if is_armed and n > 1 else "   GOES OFF AT THE TOUCH" if is_armed else "") + ("   %d CREW IN THE BLAST" % in_it if in_it > 0 else "")
 	tiles_now[-1] = t
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var at := Vector2((W - w) / 2.0, bar.position.y + 23.0)

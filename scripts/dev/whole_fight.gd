@@ -244,8 +244,9 @@ func _pilot() -> void:
 	pt.report("whole", out)
 
 
-## A ram by hand: lock on, W all the way, SHIFT for the run-in, K held so that
-## the charges go off at the touch. What the pilot is told on the way, and how
+## A ram by hand: lock on, W all the way, SHIFT for the run-in, K held from
+## afar so that the charges are armed and go off at the touch. --whole-miss: the
+## target steps aside at the last moment, K stays down past it and is let go behind it. What the pilot is told on the way, and how
 ## the ship can still be steered in it.
 func ram() -> void:
 	RenderingServer.render_loop_enabled = _drawn()
@@ -262,8 +263,13 @@ func ram() -> void:
 	var touch := -1.0
 	var least := INF
 	var n := 0
+	var miss: bool = "--whole-miss" in OS.get_cmdline_user_args()
+	var had: int = s.count_alive("charge")
+	var armed := -1.0
+	var blew := -1.0
+	var let := -1.0
 	pt.key(KEY_W, true)
-	while now() - t0 < 40.0:
+	while now() - t0 < 60.0:
 		await pt.get_tree().physics_frame
 		var at := now() - t0
 		_listen(t0)
@@ -279,10 +285,28 @@ func ram() -> void:
 			run = at
 			pt.key(KEY_SHIFT, true)
 			await still("run")
-		if k < 0.0 and closing > 3.0 and gap / closing < Defs.DETONATE_HOLD and s.count_alive("charge") > 0:
+		if k < 0.0 and closing > 3.0 and gap / closing < Defs.DETONATE_HOLD + 6.0 and had > 0:
 			k = at
 			pt.key(KEY_K, true)
 			await still("arm")
+		if k >= 0.0 and armed < 0.0 and at > k + 4.0 and at < k + 4.1:
+			await still("half")
+		if armed < 0.0 and ShipSystems.armed(s):
+			armed = at
+			await pt.frames(4)
+			await still("armed")
+		if miss and gap < 45.0:   # it breaks sideways
+			t.velocity = s.global_basis.x * 22.0
+		if miss and armed >= 0.0 and let < 0.0 and least < 45.0 and gap > least + 25.0:
+			let = at
+			await still("past")
+			pt.key(KEY_K, false)
+		if blew < 0.0 and had > 0 and s.count_alive("charge") == 0:
+			blew = at
+			await pt.wait(0.3)
+			await still("bang")
+		if let >= 0.0 and at > let + 4.0:
+			break
 		if touch < 0.0 and s.hp.has(0.0) and pt.hp_sum(t) < hp0 - 100.0 and gap < 8.0:
 			touch = at
 			await still("touch")
@@ -291,6 +315,7 @@ func ram() -> void:
 	for key in [KEY_W, KEY_SHIFT, KEY_K]:
 		pt.key(key, false)
 	pt.report("whole_ram", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead", "run_s": snappedf(run, 0.1), "k_s": snappedf(k, 0.1), "touch_s": snappedf(touch, 0.1),
+		"armed_s": snappedf(armed, 0.1), "let_go_s": snappedf(let, 0.1), "charges_s": snappedf(blew, 0.1),
 		"least_gap": roundi(least), "gap_closing_nose": trace, "dealt": roundi(hp0 - (pt.hp_sum(t) if is_instance_valid(t) else 0.0)), "took": roundi(my0 - pt.hp_sum(s)), "died": not s.alive})
 	for l in _said:
 		print("[playtest] told %5.1f %-5s %s" % l)
