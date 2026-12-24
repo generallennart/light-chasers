@@ -503,6 +503,16 @@ func _boarder_breaks() -> String:
 			await get_tree().process_frame
 		said.append([over.troubles_said.slice(0, 1), CrewLine.outside_title(arena, _me)[0], CrewLine.state(arena, _me)[0]])
 	await _snap("boarder_breaks")
+	# Hurt: the words name the cure of now, also once the boarder is dead.
+	var hurt := []
+	arena.crew[1].hp = 0.3 * Skill.top_hp(arena.crew[1])
+	await _wait(0.3)
+	hurt.append(ctl.plates.now.get("text", ""))
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	await _wait(0.3)
+	hurt.append(ctl.plates.now.get("text", ""))
+	arena.crew[1].hp = Skill.top_hp(arena.crew[1])
 	arena.crew.erase(RAIDER)
 	arena.avatar_pos.erase(RAIDER)
 	_me.breaches = {}
@@ -510,6 +520,8 @@ func _boarder_breaks() -> String:
 	_foe.global_position = foe_at
 	if said[1] != [["BOARDER"], "FIGHT", "fight"] or said[0].slice(1) != ["FIGHT", "fight"] or calm:
 		return "a boarder breaks the cockpit: [arrow, picture, line] = %s, still boarded after = %s" % [said, calm]
+	if hurt != ["LOW HEALTH: get away from the boarders", "LOW HEALTH: stand in the MEDBAY to heal"]:
+		return "low health with a boarder aboard, then without: %s" % [hurt]
 	return ""
 
 

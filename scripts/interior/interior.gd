@@ -899,6 +899,8 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 	var seat: String = s.seat_of[col[0]]
 	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
 		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
+	if seat == "helm" and Defs.family(s.types[col[0]]) != "pd" and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
+		return "PILOT GUNS ROOM"   # the ship bar's name for all of them
 	return place_name(s.types[col[0]])
 
 

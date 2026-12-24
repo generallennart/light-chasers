@@ -8757,7 +8757,7 @@ func _crew_test_hired(fails: Array) -> void:
 	s.drones_lost = 1
 	if CrewDrones.alone(self, s).size() != 2:
 		fails.append("hired: one of three is dead, and nothing says that boarders can take the ship")
-	var bay: int = s.types.find("medbay")
+	var bay: int = Array(s.types).find_custom(func(t): return Defs.family(t) == "medbay")
 	if bay < 0:
 		bay = s.types.find("cargo")
 	var was: String = s.types[bay]

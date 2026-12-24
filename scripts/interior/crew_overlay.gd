@@ -1533,6 +1533,20 @@ var health_thin := Rect2()   # guard: your health as a line under a job's bar, l
 var bar_named := Rect2()   # guard: the bar and its word last frame, while they warn
 
 
+## What to do at low health, as it is now.
+func _low_words(s: Node, boarding: bool, bad_room: bool) -> String:
+	if boarding:
+		return "LOW HEALTH: get behind a wall or a closed door"
+	if bad_room:
+		return "LOW HEALTH: get out of this room"   # no cause: the room changes under it; the plate names it
+	if CrewLine.boarded(arena, s):
+		return "LOW HEALTH: get away from the boarders"
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0 and not s.ghost[i]:
+			return "LOW HEALTH: stand in the MEDBAY to heal"
+	return "LOW HEALTH: stay out of the fight"
+
+
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	bar_named = Rect2()
 	health_thin = Rect2()
@@ -1546,14 +1560,18 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if hp < _hp_last - 0.005:
 		_hit_at = _t
 	_hp_last = hp
+	# No number in the words: they stand for seconds, the bar over the head has it.
+	var said: String = controller.plates.now.get("text", "")
 	if not low:
 		_low_told = false
-	elif not _low_told:
-		_low_told = true
-		controller._show_notice("LOW HEALTH %d %%: get behind a wall or a closed door" % roundi(hp * 100.0)
-			if boarding else ("LOW HEALTH %d %%: get out of this room" if fire or thin   # no cause: it stands for seconds, the room changes under it; the plate names it
-			else ("LOW HEALTH %d %%: stand in the MEDBAY to heal" if s.types.has("medbay")
-			else "LOW HEALTH %d %%: get away from the danger")) % roundi(hp * 100.0))
+	else:
+		var words := _low_words(s, boarding, fire or thin)
+		if not _low_told:
+			_low_told = true
+			controller._show_notice(words)
+		elif said.begins_with("LOW HEALTH") and said != words:   # the boarder is dead, the room burns: the cure has changed
+			controller.plates.now.text = words
+			controller._stand_notice()
 	if not fire and not thin and not boarding and hp >= 0.999:
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
