@@ -1475,6 +1475,8 @@ func _helm_left() -> String:
 	var then: Array = HelmLines.off_then(s)
 	var on: PackedByteArray = s.online.duplicate()
 	foot.call()
+	s.autopilot = {}
+	s.velocity = Vector3(0, 0, -12)
 	await _wait(0.5)
 	await _snap("helm_0")
 	var first := _helm_says()
@@ -1607,7 +1609,11 @@ func _calm() -> String:
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(id)
-	# Somebody at a gun, so that the crew's volleys show.
+	# Somebody at a gun, so that the crew's volleys show, and all guns are theirs:
+	# more than two people have Command Points for.
+	for i in _me.types.size():
+		if str(_me.seat_of[i]).begins_with("gun"):
+			_me.seat_of[i] = "gun1"
 	arena.crew[950] = {"team": _me.team, "ship": id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
