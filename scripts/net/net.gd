@@ -22,6 +22,9 @@ const GAME_TIMEOUT := 6.0
 const PROTOCOL := "light-chasers/0"
 
 var player_name := "Pilot"
+## The race picked in the menu (Skill.RACES), and on the host everyone's.
+var race := "human"
+var races: Dictionary = {}
 ## peer_id -> name. Kept in sync by the host.
 var players: Dictionary = {}
 ## Match settings chosen by the host. Every player always sees them.
@@ -63,6 +66,10 @@ func _ready() -> void:
 		get_tree().root.size_changed.connect(_fit_ui)
 		_fit_ui()
 	player_name = _default_name()
+	race = RacePanel.saved()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--race=") and Skill.RACES.has(a.trim_prefix("--race=")):
+			race = a.trim_prefix("--race=")
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -176,6 +183,7 @@ func host(port: int = GAME_PORT) -> Error:
 		return err
 	multiplayer.multiplayer_peer = peer
 	players = {1: player_name}
+	races = {1: race}
 	# Free the discovery port so another copy on this PC can still find us.
 	_listener.close()
 	_announcer = PacketPeerUDP.new()
@@ -192,6 +200,7 @@ func host(port: int = GAME_PORT) -> Error:
 func start_offline() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players = {1: player_name}
+	races = {1: race}
 	_announcer = null
 	_stop_announcing()
 	session_started.emit()
@@ -363,6 +372,11 @@ func _service_then_close(old: MultiplayerPeer) -> void:
 	var host := (old as ENetMultiplayerPeer).host
 	var bye := PackedByteArray([3]) + GOODBYE.to_ascii_buffer()
 	_leaving = old
+	for ep: ENetPacketPeer in (host.get_peers() if host else []):
+		# ENet gives up on a friend that is silent for 5 s and more: a hanging
+		# PC was dropped here before it had heard the goodbye.
+		if ep.get_state() == ENetPacketPeer.STATE_CONNECTED:
+			ep.set_timeout(32, int(GOODBYE_SECS * 1000.0), int(GOODBYE_SECS * 1000.0))
 	for i in int(GOODBYE_SECS * 10.0):
 		var here := false
 		for ep: ENetPacketPeer in (host.get_peers() if host else []):
@@ -411,7 +425,7 @@ func _on_connected_to_server() -> void:
 	# ENet's 30 s default (QA r17). Not sooner: a host generating a big galaxy
 	# stalls up to ~10 s and must not lose its players.
 	_last_beat = Time.get_ticks_msec()
-	_register.rpc_id(1, player_name)
+	_register.rpc_id(1, player_name, race)
 	session_started.emit()
 
 
@@ -420,17 +434,19 @@ func _on_peer_connected(_id: int) -> void:
 
 
 func _on_peer_disconnected(id: int) -> void:
+	races.erase(id)
 	if players.erase(id) and multiplayer.is_server():
 		_sync_players.rpc(players)
 	players_changed.emit()
 
 
 @rpc("any_peer", "reliable")
-func _register(name: String) -> void:
+func _register(name: String, picked := "human") -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
 	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
+	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
 	_sync_settings.rpc_id(id, settings, "Match settings: bots %s" % BOT_MODES[settings.bots])
 	players_changed.emit()

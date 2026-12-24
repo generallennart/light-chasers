@@ -1,0 +1,384 @@
+extends Node
+## Dev: does a cool thing change a trip? (--cool-bench, vision 23 Dec)
+## Flies one preset gate to gate with the pilot's own controls, through the
+## system that holds a cosmic string: once along the string, or with
+## --cool-way by the clear way every pilot is shown.
+## godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate \
+##   --pirates=0 --no-bot-teams --system-types=,rogue --cool-kind=cosmic_string \
+##   --cool-bench [--cool-way] [--cool-ship=Dart] [--cool-no-sling]
+## Prints "COOL DONE ..." with the time.
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const BodyWarn := preload("res://scripts/clarity/body_warn.gd")
+
+var rules: Node
+
+
+func _ready() -> void:
+	await get_tree().create_timer(6.0).timeout
+	var args := OS.get_cmdline_user_args()
+	var g: Node = rules.galaxy
+	for s in g.data.systems:
+		for f in s.features:
+			if f.kind == "cosmic_string" and f.get("gates", []).size() == 2:
+				await _string(g, s, f, args)
+				return
+			if f.kind == "wandering_bh" and f.has("between"):
+				await _string(g, s, f, args)
+				return
+			if f.kind == "rogue_planet" and f.has("gates"):
+				await _rogue(g, s, f)
+				return
+	for s in g.data.systems:
+		for i in s.features.size():
+			if s.homes.is_empty() and s.features[i].kind == "antimatter" and "--cool-kind=antimatter" in args:
+				await _trap(g, s, i)
+				return
+	for s in g.data.systems:
+		for f in s.features:
+			if s.homes.is_empty() and f.kind == "dyson_plates" and Gen._cool_usable(f):
+				await _plate(g, s, f)
+				return
+	for s in g.data.systems:
+		for f in s.features:
+			if s.homes.is_empty() and f.kind == "comet":
+				await _comet(g, s, f)
+				return
+	for s in g.data.systems:
+		print("COOL ", s.type, " homes ", s.homes.size(), " gates ", s.jumps.size(), " ", s.features.filter(func(f): return f.kind == "cosmic_string"))
+	print("COOL no string from gate to gate")
+	get_tree().quit(1)
+
+
+## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at].
+func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
+	var to := ""
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cool-shots="):
+			to = x.trim_prefix("--cool-shots=")
+	if to == "":
+		return false
+	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var hidden: Array = []
+	for k in (spots.call() as Array).size():
+		var one: Array = spots.call()[k]
+		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
+		for i in 50:   # the camera settles, the thing itself moves on
+			one = spots.call()[k]
+			s.look_at(sy.offset + (one[1] as Vector3), Vector3.UP)
+			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": ((one[1] as Vector3) - (one[0] as Vector3)).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [to, k], 0.92)
+		for c in get_tree().root.find_children("*", "CanvasLayer", true, false):   # and without the display
+			if c.visible and not c.find_children("*", "SubViewportContainer", true, false).is_empty():
+				continue
+			if c.visible:
+				c.visible = false
+				hidden.append(c)
+		var t0 := Time.get_ticks_usec()
+		for i in 8:
+			await RenderingServer.frame_post_draw
+		print("COOL view %d: %.0f ms a frame on %s" % [k, (Time.get_ticks_usec() - t0) / 8000.0, RenderingServer.get_video_adapter_name()])
+		get_viewport().get_texture().get_image().save_jpg("%s%d_bare.jpg" % [to, k], 0.92)
+		for c in hidden:
+			c.visible = true
+		hidden.clear()
+	get_tree().quit(0)
+	return true
+
+
+## A ship with empty batteries 800 m off the plate: how fast does it fill?
+func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var pl: Dictionary = f.plates.filter(func(p): return p.get("live", false))[0]
+	if await _views(g, sy, func():
+		var n: Vector3 = (pl.pos as Vector3).normalized()
+		var q := n.cross(Vector3.UP)
+		return [[pl.pos + (n + q * 0.8) * float(pl.size) * 4.0, pl.pos], [pl.pos + (n + q * 0.7).normalized() * (float(pl.size) * 0.5 + 900.0), pl.pos]]):
+		return
+	var at: Vector3 = pl.pos + (pl.pos as Vector3).normalized() * (float(pl.size) * 0.5 + 800.0)
+	var id: int = arena.spawn_ship_at(0, "Vanguard", {}, sy.offset + at, 0.0, int(sy.id))
+	for k in 3:
+		await get_tree().physics_frame
+	var a: Node = arena.ships[id]
+	g.place(a, sy.id, sy.offset + at)
+	for i in a.store.size():
+		a.store[i] = 0.0
+	print("COOL plate %.1f km wide, %s, %s, %.0f km from the centre, gates %s km off" % [float(pl.size) / 1000.0, sy.name, sy.type, (pl.pos as Vector3).length() / 1000.0, sy.jumps.values().map(func(j): return roundi((pl.pos as Vector3).distance_to(j) / 1000.0))])
+	for k in 6:
+		print("COOL t %d  charged %.2f  %s" % [k * 5, Supply.charged(a), BodyWarn.plate_line(g, a, sy)])
+		for i in 300:
+			await get_tree().physics_frame
+	var ok: bool = a.alive and Supply.charged(a) > 0.95
+	print("COOL DONE plate %s" % ("ok" if ok else "FAILED"))
+	get_tree().quit(0 if ok else 1)
+
+
+## The antimatter trap: grabbed, towed at cruise, let go, emptied by hand
+## (then a shot does nothing), and shot while full.
+func _trap(g: Node, sy: Dictionary, i: int) -> void:
+	var arena: Node = rules.arena
+	var tr: Traps = g.phenomena.traps
+	var k := Traps.key(sy.id, i)
+	var at: Vector3 = tr.feature(k).pos
+	if "--cool-tow" in OS.get_cmdline_user_args():
+		await _tow_views(g, sy, k)
+		return
+	if await _views(g, sy, func(): return [[at + Vector3(500, 120, 500), at], [at + Vector3(130, 20, 130), at]]):
+		return
+	var bad: Array = []
+	var id: int = arena.spawn_ship_at(0, "Vanguard", {}, sy.offset + at + Vector3(0, 0, 250), 0.0, int(sy.id))
+	for n in 3:
+		await get_tree().physics_frame
+	var a: Node = arena.ships[id]
+	g.place(a, sy.id, sy.offset + at + Vector3(0, 0, 250))
+	var part: int = a.types.find("tractor")
+	var muzzle: Vector3 = a.global_transform * a.cell_pos(part)
+	ShipSystems._tractor_grab(a, part, (tr.world(k) - muzzle).normalized(), Defs.WEAPONS.tractor, arena)
+	if a.tractor_on != "trap:" + k:
+		bad.append("not grabbed (%s)" % a.tractor_on)
+	var top := 0.0
+	for n in 1500:
+		a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": Vector3(0, 0, 1), "move": Vector3(0, 0, -1), "volley": 0, "cruise": n > 300})
+		await get_tree().physics_frame
+		top = maxf(top, a.velocity.length())
+		if n % 150 == 0:
+			print("COOL  %4.1f s  %.0f m/s  gap %.0f  mult %.0f  %s" % [n / 60.0, a.velocity.length(), tr.world(k).distance_to(a.global_position), g.cruise_mult(a), a.jump_note])
+	var gone: float = tr.feature(k).pos.distance_to(at)
+	print("COOL trap towed %.1f km in 25 s, top speed %.0f m/s, %.0f m from the ship, holding '%s'" % [gone / 1000.0, top, tr.world(k).distance_to(a.global_position), a.tractor_on])
+	if a.tractor_on == "" or gone < 1000.0:
+		bad.append("not towed")
+	a.tractor_on = ""
+	for n in 900:
+		a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": Vector3(0, 0, 1), "move": Vector3.ZERO, "volley": 0, "cruise": false})
+		await get_tree().physics_frame
+	print("COOL trap let go: %.1f m/s after 15 s" % (tr.state[k].vel as Vector3).length())
+	if (tr.state[k].vel as Vector3).length() > 1.0:
+		bad.append("still drifts")
+	g.place(a, sy.id, tr.world(k) + Vector3(0, 0, 250))
+	var hp: float = rules._hp_sum(a)
+	var c := {"item": {}}
+	var secs := 0
+	while tr.left(k) > 0 and secs < 60:
+		tr.take(77, k, c, 1.0)
+		if int(c.item.get("n", 0)) >= Items.per_hand("antimatter") * Defs.CARRY_LOADS:
+			c.item = {}   # put away
+		secs += 1
+	print("COOL trap emptied by hand in %d s, body still there %s" % [secs, tr.there(k)])
+	var body: Array = [tr.world(k), tr.feature(k).radius, "body", "antimatter", sy.id, {"feature": i}]
+	g.phenomena.body_shot(body, body[0])
+	if rules._hp_sum(a) < hp or secs != 20:
+		bad.append("empty trap blew up, or %d s" % secs)
+	tr.state[k].left = 1
+	g.phenomena.body_shot(body, body[0])
+	await get_tree().physics_frame
+	print("COOL full trap shot: hull %.0f%%, there %s" % [100.0 * rules._hp_sum(a) / hp, tr.there(k)])
+	if rules._hp_sum(a) >= hp or tr.there(k):
+		bad.append("full trap did not blow up")
+	print("COOL DONE trap %s" % ("ok" if bad.is_empty() else "FAILED " + ", ".join(bad)))
+	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## Pictures of my own ship towing a trap (--cool-tow --cool-shots=PREFIX, needs a ship with a tractor beam).
+func _tow_views(g: Node, sy: Dictionary, k: String) -> void:
+	var arena: Node = rules.arena
+	var tr: Traps = g.phenomena.traps
+	var to := ""
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cool-shots="):
+			to = x.trim_prefix("--cool-shots=")
+	# the starter ship has no tractor beam: over into a bigger one
+	var id: int = arena.spawn_ship_at(0, "Vanguard", {}, tr.world(k) + Vector3(0, 0, 250), 0.0, int(sy.id))
+	for n in 3:
+		await get_tree().physics_frame
+	var s: Node = arena.ships[id]
+	arena.crew[multiplayer.get_unique_id()].ship = id
+	var part: int = s.types.find("tractor")
+	g.place(s, sy.id, tr.world(k) + Vector3(0, 0, 250))
+	s.look_at(tr.world(k), Vector3.UP)
+	for n in 60:
+		arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": Vector3(0, 0, -1), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+		if n == 30:
+			var muzzle: Vector3 = s.global_transform * s.cell_pos(part)
+			ShipSystems._tractor_grab(s, part, (tr.world(k) - muzzle).normalized(), Defs.WEAPONS.tractor, arena)
+		await get_tree().physics_frame
+	for n in 7:
+		for i in 120:
+			arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": Vector3(1, 0, 0), "move": Vector3(0, 0, -1) if n > 0 else Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [to, n], 0.92)
+		print("COOL tow view %d: holding '%s', %.0f m/s, trap %.0f m off" % [n, s.tractor_on, s.velocity.length(), tr.world(k).distance_to(s.global_position)])
+	get_tree().quit(0)
+
+
+## In the tail others lose you, beside it they see you.
+func _comet(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var arena: Node = rules.arena
+	if await _views(g, sy, func():
+		var c := Gen.feature_pos(f, g.phenomena.clock())
+		var b: Vector3 = Gen.comet_back(f, c)
+		return [[c + b * float(f.tail) * 0.3 + b.cross(Vector3.UP) * float(f.tail) * 0.7, c + b * float(f.tail) * 0.3], [c + b * float(f.tail) * 0.35, c]]):
+		return
+	var id: int = arena.spawn_ship_at(0, "Dart", {}, sy.offset, 0.0, int(sy.id))
+	for k in 3:
+		await get_tree().physics_frame
+	var a: Node = arena.ships[id]
+	var res: Array = []
+	for side in [0.0, float(f.tail_w) * 3.0]:
+		var fp := Gen.feature_pos(f, g.phenomena.clock())
+		var back: Vector3 = Gen.comet_back(f, fp)
+		g.place(a, sy.id, sy.offset + fp + back * float(f.tail) * 0.5 + back.cross(Vector3.UP).normalized() * side)
+		res.append(g.phenomena.sight_limit(a.global_position, sy.id))
+		print("COOL comet tail %.0f m long, %.0f m aside: seen within %.0f m  %s" % [float(f.tail), side, res[-1], BodyWarn.rogue_line(g, a, sy)])
+	var ok: bool = res[0] == Phenomena.COMET_SIGHT and res[1] > res[0]
+	print("COOL DONE comet %s" % ("ok" if ok else "FAILED"))
+	get_tree().quit(0 if ok else 1)
+
+
+## Two ships, hands off, for 60 s: one beside the rogue planet, one 9 km further
+## out. Is the first carried, unhurt, and can the other see it?
+func _rogue(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var out: Vector3 = (f.motion.dir as Vector3).cross(Vector3.UP).normalized()
+	if await _views(g, sy, func():
+		var c := Gen.feature_pos(f, g.phenomena.clock())
+		var r := float(f.radius)
+		return [[c + out * r * 5.0, c], [c + out * r * 1.45 - (f.motion.dir as Vector3) * r * 0.6, c + out * r * 0.9 + (f.motion.dir as Vector3) * r * 2.0],
+			[c + out * r * 1.4, c + Vector3.UP * r * 0.2], [c - out * r * 1.6 + Vector3.UP * r * 0.5, c]]):
+		return
+	var ships: Array = []
+	for team in 2:
+		var at: Vector3 = Gen.feature_pos(f, g.phenomena.clock()) + out * (float(f.radius) * 1.5 + 9000.0 * team)
+		var id: int = arena.spawn_ship_at(team, "Dart", {}, sy.offset + at, 0.0, int(sy.id))
+		for k in 3:
+			await get_tree().physics_frame
+		ships.append(arena.ships[id])
+		g.place(ships[team], sy.id, sy.offset + at)
+	var a: Node = ships[0]
+	var hp: float = rules._hp_sum(a)
+	var from: Vector3 = a.global_position
+	var open := (a.global_position as Vector3).distance_to(ships[1].global_position)
+	print("COOL rogue planet, radius %.1f km, %s, %s, %.0f m/s, gates %s, others see from %.0f m, base range %.0f" % [float(f.radius) / 1000.0, sy.name, sy.type, float(f.motion.speed), f.gates, open, g.sensor_range(ships[1])])
+	for k in 6:
+		for i in 600:
+			await get_tree().physics_frame
+		var rel: Vector3 = a.global_position - sy.offset - Gen.feature_pos(f, g.phenomena.clock())
+		print("COOL t %d  %.2f radii off  carried %.0f m  seen %s (limit %.0f)  %s" % [(k + 1) * 10, rel.length() / float(f.radius), a.global_position.distance_to(from), a.ship_id in g.contacts.get(1, []), g.phenomena.sight_limit(a.global_position, sy.id), BodyWarn.rogue_line(g, a, sy)])
+	var ok: bool = a.alive and a.global_position.distance_to(from) > float(f.motion.speed) * 50.0 and not a.ship_id in g.contacts.get(1, [])
+	print("COOL DONE rogue %s, hull lost %.0f%%" % ["ok" if ok else "FAILED", 100.0 * (1.0 - rules._hp_sum(a) / hp)])
+	get_tree().quit(0 if ok else 1)
+
+
+func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) -> void:
+	var by_way := "--cool-way" in args
+	var name := "Dart"
+	for x in args:
+		if x.begins_with("--cool-ship="):
+			name = x.trim_prefix("--cool-ship=")
+	var hole: bool = f.kind == "wandering_bh"
+	var a := Vector3.ZERO
+	var b := Vector3.ZERO
+	var along := Vector3.ZERO
+	var wps: Array = []
+	if hole:
+		for j in sy.jumps.values():
+			if Vector2(j.x, j.z).distance_to(Vector2(f.between[0].x, f.between[0].z)) < 10.0:
+				a = j
+			if Vector2(j.x, j.z).distance_to(Vector2(f.between[1].x, f.between[1].z)) < 10.0:
+				b = j
+		# By the way, but close round the hole on the way's side.
+		var near := INF
+		var turn := Vector3.ZERO
+		var pos: Vector3 = f.pos
+		var from := a
+		for w in GalaxyGen.clear_way(sy, a, b):
+			var q := Geometry3D.get_closest_point_to_segment(pos, from, w)
+			if q.distance_to(pos) < near:
+				near = q.distance_to(pos)
+				turn = q
+			from = w
+		var side: Vector3 = (turn - pos)
+		side.y = 0.0
+		var p: Vector3 = pos + side.normalized() * float(f.kill) * 2.6
+		wps = GalaxyGen.clear_way(sy, a, p) + GalaxyGen.clear_way(sy, p, b)
+		for i in wps.size():
+			if (wps[i] as Vector3).distance_to(p) < 3000.0:
+				wps[i] = p
+	else:
+		a = sy.jumps[f.gates[0]]
+		b = sy.jumps[f.gates[1]]
+		along = (f.b - f.a).normalized()
+		wps = [f.a + along * 500.0 - Vector3(0, 400, 0), f.b - along * 100.0 - Vector3(0, 400, 0), b]
+	if by_way:
+		wps = GalaxyGen.clear_way(sy, a, b)
+	var arena: Node = rules.arena
+	var start: Vector3 = a + ((wps[0] as Vector3) - a).normalized() * 800.0
+	# --cool-shots=PREFIX: my own ship, with a picture every 2 s (needs a screen, no --spectate).
+	var shots := ""
+	for x in args:
+		if x.begins_with("--cool-shots="):
+			shots = x.trim_prefix("--cool-shots=")
+	var s: Node = null
+	if shots == "":
+		var id: int = arena.spawn_ship_at(0, name, {}, sy.offset + start, 0.0, int(sy.id))
+		for k in 3:
+			await get_tree().physics_frame
+		s = arena.ships[id]
+	else:
+		s = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var next_shot := 0.0
+	var n_shot := 0
+	g.place(s, sy.id, sy.offset + start)
+	s.look_at(sy.offset + (wps[0] as Vector3), Vector3.UP)
+	var hp: float = rules._hp_sum(s)
+	print("COOL %s %.0f km, %s %s, %s, gates %.0f km apart" % ["hole, horizon" if hole else "string", (float(f.kill) if hole else f.a.distance_to(f.b)) / 1000.0, sy.name, sy.type, "clear way" if by_way else "by it", a.distance_to(b) / 1000.0])
+	var t := 0.0
+	var on := 0.0
+	var close := INF
+	var slung := 1.0
+	var log_at := 0.0
+	var wi := 0
+	while t < 900.0 and is_instance_valid(s) and s.alive:
+		var loc: Vector3 = s.global_position - sy.offset
+		var v: float = s.velocity.length()
+		if hole and g.phenomena.sling(s)[1] > 0.0 and not "--cool-no-sling" in args:
+			wi = wps.size() - 1   # slung, no cloud holds it: straight for the gate
+		var to: Vector3 = (wps[wi] as Vector3) - loc
+		if wi < wps.size() - 1 and (to.length() < clampf(v * 1.5, 1200.0, 5000.0) or (not by_way and not hole and wi == 1 and to.dot(along) < 0.0)):
+			wi += 1
+			continue
+		if hole:
+			close = minf(close, loc.distance_to(Gen.feature_pos(f, g.phenomena.clock())) / float(f.kill))
+		if "--cool-no-sling" in args:   # the same trip without its gift, to compare
+			s.remove_meta("sling")
+		var riding: Dictionary = g.phenomena.riding(s)
+		var head: Vector3 = riding.dir if not riding.is_empty() else to.normalized()
+		var inp := {"pilot": 1, "lock": false, "heading": head, "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-s.global_basis.z).dot(head) > 0.6 and not (wi == wps.size() - 1 and to.length() < v * 1.2)}   # lets go before the gate, as a pilot does
+		if shots == "":
+			s.set_meta("dev_helm", inp)
+		else:
+			arena.get_node("Controller").dev_input = inp
+			if t >= next_shot:
+				next_shot += 2.0
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_jpg("%s%02d.jpg" % [shots, n_shot], 0.9)
+				n_shot += 1
+		await get_tree().physics_frame
+		var dt: float = get_physics_process_delta_time()
+		t += dt
+		on += dt if not riding.is_empty() else 0.0
+		slung = maxf(slung, float(g.phenomena.sling(s)[0]))
+		if t >= log_at:
+			log_at += 10.0
+			print("COOL t %4.0f  left %6.1f km  speed %6.0f  wp %d/%d  %s  y %.0f  %s" % [t, to.length() / 1000.0, v, wi + 1, wps.size(), "RIDING" if not riding.is_empty() else ("SLING %.1f" % g.phenomena.sling(s)[0] if g.phenomena.sling(s)[1] > 0.0 else ""), loc.y, s.jump_note])
+		if wi == wps.size() - 1 and to.length() < maxf(1500.0, v * 0.5):
+			print("COOL DONE %s %s %s in %.0f s (%.0f s riding, nearest %.1f horizons), hull lost %.0f%%" % [sy.type, name, "clear way" if by_way else "by it", t, on, close if hole else 0.0, 100.0 * (1.0 - rules._hp_sum(s) / hp)])
+			var used: bool = by_way or "--cool-no-sling" in args or (slung > 1.5 if hole else on > 3.0)
+			if not used:
+				print("COOL FAILED it gave nothing")
+			get_tree().quit(0 if used else 1)
+			return
+	print("COOL FAILED after %.0f s, %s" % [t, str(s.get_meta("last_harm", "still flying")) if is_instance_valid(s) else "ship gone"])
+	get_tree().quit(1)

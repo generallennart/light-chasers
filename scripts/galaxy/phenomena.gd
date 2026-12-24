@@ -167,7 +167,7 @@ var _strange_t: Dictionary = {}
 var _string_cd: Dictionary = {}
 var _shell_cd: Dictionary = {}
 var _events: Dictionary = {}       # "sys:kind" -> {next, warned}
-var _antimatter_dead: Dictionary = {}   # "sys:i" -> time it comes back
+var traps: Traps                        # antimatter traps: towed, emptied, shot
 var bodies_world: Array = []       # [pos, r, "body", kind, sys, extra] for arena.rocks_near
 var _body_by_sys: Dictionary = {}
 var _movers: Array = []            # arena.rocks indices that move
@@ -181,6 +181,10 @@ func _init(g: Node = null) -> void:
 
 func setup() -> void:
 	arena = galaxy.arena
+	if traps == null:
+		traps = Traps.new(self)
+		add_child(traps)
+	traps.setup()
 	# Solid bodies (stars, worlds, moons, Dyson plates, antimatter knots): they
 	# block flight and shots through arena.rocks_near, like huge rocks.
 	for s in galaxy.data.systems:
@@ -247,13 +251,21 @@ func bodies_near(pos: Vector3, in_sys := -1) -> Array:
 				if pos.distance_to(b[0]) < b[1] + 700.0:
 					out.append(b)
 	for b in _body_by_sys.get(sys, []):
-		if b[3] == "antimatter" and _antimatter_dead.has("%d:%d" % [sys, b[5].feature]):
+		if b[3] == "antimatter" and not traps.there(Traps.key(sys, b[5].feature)):
 			continue
 		if pos.distance_to(b[0]) < b[1] + 700.0:
 			out.append(b)
 	if galaxy.belts:
 		out.append_array(galaxy.belts.rocks_near(pos, sys))
 	return out
+
+
+## A trap was towed: its body goes along.
+func move_body(k: String, pos: Vector3) -> void:
+	var p := k.split(":")
+	for b in _body_by_sys.get(int(p[0]), []):
+		if b[3] == "antimatter" and int(b[5].feature) == int(p[1]):
+			b[0] = galaxy.system(int(p[0])).offset + pos
 
 
 ## Moving rocks: arena indices whose position changes every frame.
@@ -561,18 +573,181 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 	return ""
 
 
-## Cosmic string: pulse runs faster flying along it.
-func string_boost(ship: Node) -> float:
-	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
-	var local: Vector3 = ship.global_position - s.offset
-	for f in s.features:
+## Riding a cosmic string (vision 23 Dec): cruise along one, near it, and it
+## carries you: STRING_RIDE times as fast, kept beside it, and no cloud holds
+## you back (its wake has swept them thin). Turn away or let go of cruise and
+## it lets go. {} = not riding, else {dir, line (nearest point, local), left (m to its end)}.
+const STRING_RIDE := 1.5
+const STRING_REACH := 1500.0     # m from the string: it takes hold
+const STRING_SIDE := 250.0       # m beside it: where it holds you
+const STRING_ALONG := 0.9        # how well you must fly along it (cosine)
+static func ride_at(s: Dictionary, local: Vector3, vel: Vector3) -> Dictionary:
+	var n := string_near(s, local)
+	if n.is_empty() or vel.length() < 5.0:
+		return {}
+	var k: float = vel.normalized().dot(n.along)
+	if absf(k) < STRING_ALONG:
+		return {}
+	var dir: Vector3 = n.along * signf(k)
+	var left: float = (n.b if k > 0.0 else n.a).distance_to(n.line)
+	return {"dir": dir, "line": n.line, "left": left} if left > 50.0 else {}
+
+
+## The string within reach of a local point: {a, b, along, line} or {}.
+static func string_near(s: Dictionary, local: Vector3, reach := STRING_REACH) -> Dictionary:
+	for f in s.get("features", []):
 		if f.kind == "cosmic_string":
 			var c := Geometry3D.get_closest_point_to_segment(local, f.a, f.b)
-			if c.distance_to(local) < 250.0:
-				var along: Vector3 = (f.b - f.a).normalized()
-				if ship.velocity.length() > 5.0 and absf(ship.velocity.normalized().dot(along)) > 0.8:
-					return 1.5
-	return 1.0
+			if c.distance_to(local) < reach:
+				return {"a": f.a, "b": f.b, "along": (f.b - f.a).normalized(), "line": c}
+	return {}
+
+
+## Slinging round a wandering black hole (vision 23 Dec): cruise past it inside
+## its band, SLING_IN to SLING_OUT horizons from the middle, and once you leave
+## it you go SLING_MIN to SLING_MAX times as fast for SLING_SECS s: the closer
+## you passed, the faster, and like a thrown stone no cloud slows you. The horizon itself is the pale ring: past it a ship
+## is lost, and a ship that does not cruise is pulled at all the way there.
+const SLING_IN := 2.0            # cruise keeps ships outside this by itself (Galaxy.hazard_volumes)
+const SLING_OUT := 4.0
+const SLING_MIN := 1.6
+const SLING_MAX := 3.0
+const SLING_SECS := 30.0
+const SLING_SWEEP := 0.5         # rad round it that count as a pass
+const SLING_SPEED := 300.0       # m/s on leaving: a cruise, not a drift
+static func hole_near(s: Dictionary, local: Vector3, t: float) -> Dictionary:
+	for f in s.get("features", []):
+		if f.kind == "wandering_bh":
+			var rel: Vector3 = local - Gen.feature_pos(f, t)
+			if rel.length() < float(f.kill) * SLING_OUT:
+				return {"f": f, "rel": rel, "k": rel.length() / float(f.kill)}
+	return {}
+
+
+## What a pass at k horizons gives.
+static func sling_gain(k: float) -> float:
+	return lerpf(SLING_MAX, SLING_MIN, clampf((k - SLING_IN) / (SLING_OUT - SLING_IN), 0.0, 1.0))
+
+
+## [factor, seconds left] of the sling a ship has now, or [1, 0].
+func sling(ship: Node) -> Array:
+	var m: Array = ship.get_meta("sling", [1.0, -1.0])
+	var left: float = float(m[1]) - clock()
+	return [float(m[0]), left] if left > 0.0 else [1.0, 0.0]
+
+
+## Host, every frame: follows a pass round the hole.
+func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
+	var n := hole_near(s, local, clock())
+	var run: Dictionary = ship.get_meta("sling_run", {})
+	if not n.is_empty():
+		if run.is_empty():
+			run = {"k": n.k, "from": n.rel}
+		run.k = minf(run.k, n.k)
+		run["at"] = n.rel
+		ship.set_meta("sling_run", run)
+	elif not run.is_empty():
+		ship.remove_meta("sling_run")
+		if (run.from as Vector3).angle_to(run.at) > SLING_SWEEP and ship.velocity.length() > SLING_SPEED:
+			_set_sling(ship, sling_gain(run.k), clock() + SLING_SECS)
+			arena.log_event("sling", {"ship": ship.display_name(), "gain": snappedf(sling_gain(run.k), 0.01)})
+
+
+## The one Dyson plate that still works: {"on": close enough, "d": m to its
+## edge, "f": its feature}, or {}. Within PLATE_REACH m it fills batteries, an
+## empty ship in PLATE_FILL s.
+const PLATE_REACH := 1500.0
+const PLATE_FILL := 25.0
+static func plate_near(s: Dictionary, local: Vector3) -> Dictionary:
+	for f in s.get("features", []):
+		if f.kind != "dyson_plates":
+			continue
+		for pl in f.plates:
+			if pl.get("live", false):
+				var d: float = local.distance_to(pl.pos) - float(pl.size) * 0.5
+				if d < PLATE_REACH * 4.0:
+					return {"on": d < PLATE_REACH, "d": d, "f": f}
+	return {}
+
+
+## Inside a comet's tail others see a ship only this close (vision 23 Dec).
+const COMET_SIGHT := 400.0
+static func in_comet_tail(s: Dictionary, local: Vector3, t: float) -> bool:
+	for f in s.get("features", []):
+		if f.kind != "comet":
+			continue
+		var fp := Gen.feature_pos(f, t)
+		var back: Vector3 = Gen.comet_back(f, fp)
+		var along := (local - fp).dot(back)
+		if along > 0.0 and along < float(f.tail) and (local - fp - back * along).length() < Gen.comet_tail_r(f, along / float(f.tail)):
+			return true
+	return false
+
+
+## Hiding by a rogue planet (vision 23 Dec): within ROGUE_NEAR of its radii it
+## carries a ship along, and others see that ship only within ROGUE_SIGHT m.
+const ROGUE_NEAR := 1.8
+const ROGUE_SIGHT := 1500.0
+static func rogue_near(s: Dictionary, local: Vector3, t: float) -> Dictionary:
+	for f in s.get("features", []):
+		if f.kind == "rogue_planet":
+			var at := Gen.feature_pos(f, t)
+			# Past the rim it lets go: nobody is carried out of the system.
+			if local.distance_to(at) < float(f.radius) * ROGUE_NEAR and Vector2(at.x, at.z).length() < Gen.radius_of(s) * 1.1:
+				return f
+	return {}
+
+
+## [gate id, s until the planet passes it] for the next gate on its way, or [].
+static func rogue_next(s: Dictionary, f: Dictionary, t: float) -> Array:
+	var at := Gen.feature_pos(f, t)
+	var best: Array = []
+	for g in f.get("gates", []):
+		var ahead: float = ((s.jumps[g] as Vector3) - at).dot(f.motion.dir)
+		if ahead > 0.0 and (best.is_empty() or ahead / float(f.motion.speed) < float(best[1])):
+			best = [g, ahead / float(f.motion.speed)]
+	return best
+
+
+## On a cosmic string or slung: clouds, belts and dust do not hold the ship.
+func carried(ship: Node) -> bool:
+	return float(sling(ship)[1]) > 0.0 or not riding(ship).is_empty()
+
+
+func _set_sling(ship: Node, gain: float, until: float) -> void:
+	_sling_rpc.rpc(int(ship.ship_id), gain, until)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sling_rpc(id: int, gain: float, until: float) -> void:
+	var ship = arena.ships.get(id)
+	if ship == null:
+		return
+	ship.set_meta("sling", [gain, until])
+
+
+func riding(ship: Node) -> Dictionary:
+	if not ship.get("cruise"):
+		return {}
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
+	return ride_at(s, ship.global_position - s.offset, ship.velocity)
+
+
+## Host, while cruising: keeps the ship STRING_SIDE m from the string, on the
+## side it is on, and its motion along it.
+func ride_string(ship: Node, delta: float) -> void:
+	var r := riding(ship)
+	if r.is_empty():
+		return
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
+	var off: Vector3 = ship.global_position - s.offset - r.line
+	var side: Vector3 = off - r.dir * off.dot(r.dir)
+	side = side.normalized() if side.length() > 1.0 else Vector3.DOWN
+	var want: Vector3 = (side * (STRING_SIDE + ship.radius) - off) * 0.8
+	var v: Vector3 = ship.velocity
+	var run: float = v.dot(r.dir)
+	var across: Vector3 = v - r.dir * run
+	ship.velocity = r.dir * run + across.lerp(want.limit_length(400.0), minf(1.0, delta * 4.0))
 
 
 ## Inside a Wolf-Rayet dust shell, where the stellar wind shoves outward
@@ -683,11 +858,15 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 	var sys: int = galaxy.system_of(to) if in_sys < 0 else in_sys
 	if galaxy.system(sys).has("tangle"):
 		return EMISSION_SIGHT   # the hollows' fog
+	if not rogue_near(galaxy.system(sys), to - galaxy.system(sys).offset, clock()).is_empty():
+		return minf(ROGUE_SIGHT, DARK_SIGHT if nebula_at(to, sys) == "nebula_dark" else INF)
 	match nebula_at(to, sys):
 		"nebula_dark":
 			return DARK_SIGHT
 		"nebula_emission":
 			return EMISSION_SIGHT
+	if in_comet_tail(galaxy.system(sys), to - galaxy.system(sys).offset, clock()):
+		return COMET_SIGHT
 	if soot_at(to, sys):
 		return SOOT_SIGHT
 	if wind_at(to, sys):
@@ -728,14 +907,18 @@ func step(delta: float) -> void:
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset
 		_step_forces(ship, s, local, delta)
+		_step_sling(ship, s, local)
 		if not ship.alive or ship.has_meta("infall"):
 			continue   # inside a horizon only the fall itself counts
 		var t: float = _t.get(id, randf() * TICK) - delta
 		if t <= 0.0:
 			t += TICK
+			ship.wearing = true   # mending this trains nobody (Skill.earn_mend)
 			_tick(ship, s, local, TICK)
+			if is_instance_valid(ship):
+				ship.wearing = false
 		_t[id] = t
-	_step_antimatter(now)
+	traps.step(delta, now)
 
 
 ## Every frame: pulls, pushes, drag, instant deaths.
@@ -854,7 +1037,11 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
 		if f.kind == "rogue_planet" and not _anchored(ship):
-			_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
+			if rogue_near(s, local, clock()) == f:
+				# Close to it a ship is held and carried along (never smashed by it).
+				ship.global_position += (f.motion.dir as Vector3) * float(f.motion.speed) * delta
+			else:
+				_pull(ship, s.offset + Gen.feature_pos(f, clock()), float(f.radius), 2.0, delta)
 		if f.kind == "dark_knot":
 			var to: Vector3 = f.pos - local
 			var dk := to.length()
@@ -1026,7 +1213,7 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 				_drain_shields(ship, 20.0 * dt)
 		"dust":
 			var v: float = ship.velocity.length()
-			if v > GRIT_SPEED and grit_cloud(s, f) and CloudShape.inside(f, local - fp):
+			if v > GRIT_SPEED and not carried(ship) and grit_cloud(s, f) and CloudShape.inside(f, local - fp):
 				var now := clock()
 				if float(ship.get_meta("grit_now", -1.0)) == now:
 					return   # one grit step per tick, however many clouds overlap
@@ -1062,6 +1249,9 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			var along := rel.dot(back)
 			if along > 0.0 and along < f.tail and (rel - back * along).length() < Gen.comet_tail_r(f, along / f.tail):
 				_harvest(ship, {"volatiles_ore": 1.4}, 1.0 - along / f.tail)
+		"dyson_plates":
+			if plate_near(s, local).get("on", false):
+				Supply.charge(ship, dt / PLATE_FILL)
 		"strangelet":
 			if CloudShape.inside(f, local - fp):
 				var v: Vector3 = ship.velocity
@@ -1475,10 +1665,10 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 func body_shot(b: Array, at: Vector3) -> void:
 	if b[3] != "antimatter":
 		return
-	var key := "%d:%d" % [b[4], b[5].feature]
-	if _antimatter_dead.has(key):
-		return
-	_antimatter_dead[key] = clock() + ANTIMATTER_RESPAWN
+	var key := Traps.key(b[4], b[5].feature)
+	if traps.left(key) <= 0:
+		return   # gone already, or emptied by hand
+	traps.gone(key, clock() + ANTIMATTER_RESPAWN)
 	var f: Dictionary = galaxy.system(b[4]).features[b[5].feature]
 	var blast: float = f.blast
 	arena.log_event("antimatter_blast", {"system": galaxy.system(b[4]).name})
@@ -1494,12 +1684,6 @@ func body_shot(b: Array, at: Vector3) -> void:
 			_strip_shields(ship)
 			_hit_facing(ship, b[0], clampi(int(ship.types.size() * (0.2 + 0.6 * k)), 1, 120), 80.0 + 420.0 * k)
 			ship.velocity += (ship.global_position - b[0]).normalized() * 40.0 * k
-
-
-func _step_antimatter(now: float) -> void:
-	for k in _antimatter_dead.keys():
-		if now >= _antimatter_dead[k]:
-			_antimatter_dead.erase(k)
 
 
 # --- Timed events (random gaps, always warned) ----------------------------------------

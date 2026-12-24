@@ -357,6 +357,9 @@ func _fab_gear_checks() -> void:
 	var bare: bool = FabGear.armed(s, g)
 	FabGear.bot_choice(s, seat, s)
 	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
+	FabGear.person_sits(s, s.seat_of[g], 901, arena)
+	_check(not FabGear.armed(s, g) and FabGear.dense(s, g) > 0, "a person who sits down starts on normal shells")
+	FabGear.switch_seat(s, s.seat_of[g])
 	while FabGear.spend(s, g):
 		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
@@ -378,9 +381,17 @@ func _fab_gear_checks() -> void:
 	var dense: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
 	s.hp[front] = s.max_hp[front]
 	s.hp[behind] = s.max_hp[behind]
+	w = w.duplicate()
+	w.damage = 100000.0
+	w.splash = 0.0
+	Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
+	var half: float = s.hp[behind] / s.max_hp[behind]
+	w = Defs.WEAPONS.cannon
+	s.hp[front] = s.max_hp[front]
+	s.hp[behind] = s.max_hp[behind]
 	FabGear.fit(s, front)
 	var stopped: Array = Gunnery.pierce_hit(s, front, Vector3.ZERO, dir, w, arena, true)
-	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
+	_check(plain.size() == 1 and dense.size() >= 2 and dense[1][0] == behind and stopped.size() == 1 and absf(half - 0.5) < 0.01, "a dense shell passes bare armour (%s behind it took %d, a normal shell %d), a plate stops it, and no shell takes more than half a room" % [s.types[behind], int(dense[1][1]) if dense.size() > 1 else 0, int(splash)])
 	s._hurt(i, 1000.0, arena)
 	FabGear.step(s)
 	_check(not FabGear.plated(s, i) and s.max_hp[i] == hp0, "a block that breaks loses its plate")

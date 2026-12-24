@@ -102,6 +102,8 @@ func _init() -> void:
 				print("FAIL seed %d home region costs the approach nothing (%.2f R)" % [seed, mn]); fails += 1
 			if mx - mn > 0.10 or mx == INF:   # grid walk noise ~0.03 R
 				print("FAIL seed %d home routes differ: %s" % [seed, str(hl.map(func(h): return "%s %s %.2f R" % [h[0].name, h[0].lane.shape, h[1]]))]); fails += 1
+		if g.systems.size() >= 3 and not Gen.cool_fair(g):
+			print("FAIL seed %d no usable thing evenly between the homes" % seed); fails += 1
 		var cool_t: String = g.systems[g.cool[0]].cool if not g.get("cool", []).is_empty() else ""
 		cool_count[cool_t] = int(cool_count.get(cool_t, 0)) + 1
 		if not g.wormholes.is_empty():

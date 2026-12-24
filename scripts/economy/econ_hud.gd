@@ -701,7 +701,7 @@ func _draw_rock_name(s: Node3D) -> void:
 	if cam == null or cam.is_position_behind(at):
 		return
 	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
-	words += "  %d m" % int(d)
+	words += "  " + Clarity.metres(d)
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the aim, on a side where no star or world lies behind the name
 	# (clarity: a plain name must not lie on another body). It stays there as

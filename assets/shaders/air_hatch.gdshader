@@ -21,7 +21,7 @@ void fragment() {
 	float f = fract(u);
 	float line = smoothstep(0.0, 0.04, f) * (1.0 - smoothstep(0.22, 0.26, f));
 	float wa = mix(0.3, 0.5, amount);
-	float sa = mix(0.35, 0.6, amount);
+	float sa = mix(0.25, 0.3, amount);   // faint: you must see the room you work in (vision, 24 Dec)
 	ALBEDO = mix(wash.rgb, stripe.rgb, line);
 	ALPHA = mix(wa, sa, line);
 }

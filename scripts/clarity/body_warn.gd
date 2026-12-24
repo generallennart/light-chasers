@@ -215,6 +215,7 @@ var _whole_line := ""  # what the whole system does to you (colliding winds, whi
 var zone_names := {}       # zone -> its plate in a duel (_draw_zone_names)
 var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
+var _string_line := "" # beside a cosmic string: whether it carries you
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 var _region_soot := false   # in a carbon star its dust is soot
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
@@ -274,6 +275,7 @@ func _fog() -> void:
 	# Inside a region cloud: its fight effect, from your own ship (the fog
 	# line above is about sight, from the camera).
 	_region = ""
+	_string_line = ""
 	_burn_line = ""
 	_whole_line = ""
 	_near_line = ""
@@ -289,6 +291,9 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
+		_string_line = tow_line(g, ms)
+		if _string_line == "":
+			_string_line = string_line(g, ms, bs)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
@@ -361,6 +366,70 @@ func _fog() -> void:
 	if _region == "" and not (ms and ms.alive):
 		_region = _region_at(g, at, sys)
 		_region_soot = str(g.system(sys).get("type", "")) == "carbon_star"
+
+
+## By the Dyson plate that still works, or in a comet's tail.
+static func plate_line(g, ship: Node, s: Dictionary) -> String:
+	var local: Vector3 = ship.global_position - s.get("offset", Vector3.ZERO)
+	var n := Phenomena.plate_near(s, local)
+	if not n.is_empty():
+		if not n.on:
+			return "DYSON PLATE · come within %d m: it fills your batteries" % roundi(Phenomena.PLATE_REACH)
+		var full: float = Supply.charged(ship)
+		return "DYSON PLATE · batteries full" if full > 0.995 else "DYSON PLATE · fills your batteries, %d %%" % floori(full * 100.0)
+	if Phenomena.in_comet_tail(s, local, g.phenomena.clock()):
+		return "COMET TAIL · others see you only within %d m" % roundi(Phenomena.COMET_SIGHT)
+	return ""
+
+
+## By a rogue planet: hidden, carried, and where to.
+static func rogue_line(g, ship: Node, s: Dictionary) -> String:
+	var f := Phenomena.rogue_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+	if f.is_empty():
+		return plate_line(g, ship, s)
+	var line := "ROGUE PLANET · carries you, others see you only within %d m" % roundi(g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
+	var nx := Phenomena.rogue_next(s, f, g.phenomena.clock())
+	if nx.is_empty():
+		return line + " · lets you go at the rim"
+	var left := int(nx[1])
+	return line + " · passes the gate to %s in %s" % [g.system(int(nx[0])).name, "%d min" % ceili(left / 60.0) if left >= 60 else "%d s" % left]
+
+
+## Round a wandering black hole: what a pass here gives, and how long it lasts.
+static func sling_line(g, ship: Node, s: Dictionary) -> String:
+	var sl: Array = g.phenomena.sling(ship)
+	if float(sl[1]) > 0.0:
+		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
+	var n := Phenomena.hole_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+	if n.is_empty():
+		return rogue_line(g, ship, s)
+	if not ship.get("cruise"):
+		return "BLACK HOLE · pulls you in, cruise past it to be slung"
+	return "BLACK HOLE · this close it slings you %.1fx faster" % Phenomena.sling_gain(n.k)
+
+
+## An antimatter trap on your own tractor beam: what it is good for.
+static func tow_line(g, ship: Node) -> String:
+	var on := str(ship.get("tractor_on"))
+	if not on.begins_with("trap:"):
+		return ""
+	var k := on.trim_prefix("trap:")
+	var traps: Traps = g.phenomena.traps
+	if traps.left(k) <= 0:
+		return "EMPTY TRAP · on your tractor beam, harmless"
+	return "ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within %d m" % roundi(float(traps.feature(k).blast))
+
+
+## Beside a cosmic string: does it carry you, and when does it stop.
+static func string_line(g, ship: Node, s: Dictionary) -> String:
+	var ride: Dictionary = g.phenomena.riding(ship)
+	if not ride.is_empty():
+		if float(ride.left) < ship.velocity.length() * 5.0:
+			return "COSMIC STRING · ends in %d km" % maxi(1, roundi(float(ride.left) / 1000.0))
+		return "COSMIC STRING · carries you, %.1fx faster" % Phenomena.STRING_RIDE
+	if Phenomena.string_near(s, ship.global_position - s.get("offset", Vector3.ZERO)).is_empty():
+		return sling_line(g, ship, s)
+	return "COSMIC STRING · cruise along it: %.1fx faster" % Phenomena.STRING_RIDE
 
 
 ## The world label plus the number it is about: how much shield is left.
@@ -801,6 +870,33 @@ static func plane_line(up: int) -> String:
 	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
 
 
+var _fog_last := Rect2()   # guard and memory: where the plate stood
+
+## The plate's place: top centre, else left of the target window, else lower;
+## never on a panel, a target window or the target's name (QA round 19). It
+## keeps last frame's place while that is still free and just as high.
+static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: Callable) -> Rect2:
+	var free := func(r: Rect2) -> bool:
+		return r.position.x >= 8.0 and r.end.x <= vs.x - 8.0 and not keep.any(func(k): return (k as Rect2).grow(6.0).intersects(r)) and not taken.call(r)
+	var first := vs.y * 0.13 - 21.0
+	var out := Rect2(Vector2(vs.x / 2.0 - sz.x / 2.0, first), sz)
+	for i in 12:
+		var y := first + 30.0 * i
+		var mid := vs.x / 2.0 - sz.x / 2.0
+		var xs := [mid]
+		for k: Rect2 in keep:
+			if k.position.x > vs.x * 0.4:
+				xs.append(k.position.x - 10.0 - sz.x)
+		# Back to the middle only with air around it, or it would hop.
+		if last.size == sz and absf(last.position.y - y) < 1.0 and not free.call(Rect2(Vector2(mid, y), sz).grow(24.0)):
+			xs.push_front(last.position.x)
+		for x: float in xs:
+			var r := Rect2(Vector2(x, y), sz)
+			if free.call(r):
+				return r
+	return out
+
+
 func _draw_fog() -> void:
 	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == ""):
 		Clarity.plate_names = []
@@ -812,7 +908,7 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		lines.append("%s · you see only %d m" % [Clarity.fog_kind, roundi(Clarity.fog_limit)])
+		lines.append("%s · you see only %s" % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -830,6 +926,8 @@ func _draw_fog() -> void:
 		lines.push_front(ShadeWay.line())
 	if SweepWarn.line() != "":
 		lines.push_front(SweepWarn.line())   # it kills: first
+	if _string_line != "":
+		lines.push_front(_string_line)
 	if _burn_line != "":
 		lines.append(_burn_line)
 	if _whole_line != "":
@@ -864,13 +962,11 @@ func _draw_fog() -> void:
 	var cw: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
 	var pad := cw + 18.0
 	var bw := w + pad + 12.0
-	var box := Rect2(size.x / 2.0 - bw / 2.0, size.y * 0.13 - fs - 6.0, bw, lh * lines.size() + 6.0)
-	# Beside the target window, not under it.
-	for cw2: Rect2 in Clarity.card_windows:
-		if cw2.grow(8.0).intersects(box):
-			box.position.x = maxf(cw2.position.x - bw - 10.0, 8.0)
-	box = _top_place(box, _plate_own)
-	_plate_own = box
+	var keep: Array = Clarity.card_windows.duplicate()
+	if Clarity.target_label_on():
+		keep.append(Clarity.target_label_rect)
+	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r))
+	_fog_last = box
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
@@ -887,7 +983,6 @@ func _draw_fog() -> void:
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
-var _plate_own := Rect2()   # where the YOU plate stood last frame
 var _body_own := Rect2()    # and the CAUTION line
 
 ## A free place for a line at the top centre: at its usual height or just
@@ -937,7 +1032,7 @@ func _draw() -> void:
 	# line over the rooms unless something is closing or deadly.
 	if lvl == 0 and controller.my().get("walk", 0) != 0 and not Clarity.informed and float(_w.d) >= 0.0:
 		return
-	var col: Color = [Color(1, 1, 1, 0.85), Color("f0e442"), Color("ff9a1f")][lvl]
+	var col: Color = [Color(1, 1, 1, 0.85), Clarity.ACT, Color("ff9a1f")][lvl]
 	var d: float = _w.d
 	var text: String
 	if d < 0.0:
