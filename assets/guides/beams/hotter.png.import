@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://7r8viha5iglh"
-path="res://.godot/imported/tile_breachbomb.png-551641961418d923fe597dff09d2780e.ctex"
+uid="uid://bwq331rcpug4s"
+path="res://.godot/imported/hotter.png-ea7891abea8aa2f39f71c1f1b0b92936.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/disrupt/tile_breachbomb.png"
-dest_files=["res://.godot/imported/tile_breachbomb.png-551641961418d923fe597dff09d2780e.ctex"]
+source_file="res://assets/guides/beams/hotter.png"
+dest_files=["res://.godot/imported/hotter.png-ea7891abea8aa2f39f71c1f1b0b92936.ctex"]
 
 [params]
 

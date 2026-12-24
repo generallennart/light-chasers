@@ -34,6 +34,7 @@ func _new_foe() -> Node:
 	place(t, p)
 	t.velocity = Vector3.ZERO
 	t.set_meta("tutorial_pirate", true)
+	t.set_meta("lesson_target", true)   # no friend shoots it while you are aboard
 	t.set_meta("drill_wreck", true)   # Hulk.stays lets this one stay
 	for i in t.types.size():
 		if Defs.MODULES[t.types[i]].has("weapon"):

@@ -36,7 +36,7 @@ const ACTS := [
 ## School). Aspects agreed with vision 2026-12-18.
 ## The one respawn sentence every lesson uses (vision: it changes when the
 ## respawn stations / medbay are built; keep it only here).
-const RESPAWN_LINE := "Shot down? You come back at your base or a ship."
+const RESPAWN_LINE := "Shot down? You respawn in a medbay, a clone cockpit or at your Outpost."
 
 ## "length": game minutes a first read takes, rounded up, measured by the
 ## reading-pace autoplay (--tutorial-autoplay --tutorial-reading prints it;
@@ -91,7 +91,7 @@ const COURSES := [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
 				["RED, SMOKE, FIRE", "Hurt parts glow red, then smoke, then crack and burn. Burning means close to breaking.", "hull"],
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
-				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
+				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base.", "lost"],
 			]}},
 	{"id": "hazards", "title": "HAZARDS", "prefix": 4,
 		# A saved galaxy that holds them all (hazard_map.gd): system 3 has the
@@ -105,7 +105,7 @@ const COURSES := [
 			"cards": [
 				["READ THE MAP", "{M} shows every hazard by name. Big regions have openings: plan your way through those.", "map"],
 				["DUST", "Cruise stops at its edge. Go round: grit hurts at speed.", "dust"],
-				["ION STORMS", "Lightning switches parts off: OFF 3 s. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
+				["ION STORMS", "Lightning switches parts off: OFF 6 s. Get out and they come back. In an ION NEBULA shields only recharge slower.", "ion"],
 				["RADIATION", "Drains shields, then hurts crew: cross it fast. STAR GLARE near a hot star drains shields, never hurts crew.", "radiation"],
 				["ROCKS", "Asteroid belts: cruise crawls, use an opening. Meteor fields: rocks keep coming, cruise out.", "rocks"],
 				["WHAT KILLS YOU", "Stars burn you, black holes pull you in. JET, PULSAR BEAM: follow the arrow. FLARE: SHADE leads you behind a planet.", "away"],
@@ -119,7 +119,7 @@ const COURSES := [
 			"cards": [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
-				["SCRAP", "Hold {use} by a wreck: its materials go into your hands. Carry them home.", "scrap"],
+				["SCRAP", "Hold {use} by it: its materials go into your hands. Carry them home.", "scrap"],
 				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
@@ -132,10 +132,10 @@ const COURSES := [
 			"cards": [
 				["FORCE THE HATCH", "Press {use} at an enemy's hatch: 10 s, and you can't shoot meanwhile. A hole in the hull lets you in at once.", "force"],
 				["DOORS", "Hold {fix} to break one: 3 s, a LOCKED one 10 s. You leave the hatch open, so its room loses its air.", "doors"],
-				["DRONES", "Bot crew sits at the stations and shoots. Click, 2 hits each. Shots stop at walls and shut doors.", "drones"],
+				["BOT CREW", "A bot sits at a station and shoots at you. Click it, 2 hits. Shots stop at walls and shut doors.", "drones"],
 				["THE COCKPIT", "Nobody of theirs left alive aboard: press {man} in the cockpit and hold it 20 s.", "sit"],
 				["THEIR MEDBAY", "While it works, their dead wake in it, one every 30 s, and stop you. Hold {fix} to break it.", "medbay"],
-				["YOURS", "It comes with its cargo, its ammo and its damage. Its drones stay dead: bring crew.", "fly"],
+				["YOURS", "It comes with its cargo, its ammo and its damage. Its bots stay dead: bring crew.", "fly"],
 			]}},
 	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
 		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
@@ -186,11 +186,11 @@ const COURSES := [
 		"sheet": {"sub": "what you play for",
 			"cards": [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
-				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
+				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault and their Core drops loose; or board, hold {use} at the vault for 5 s and carry it off.", "vault"],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
-				["HOW IT ENDS", "A team is out when its Core is taken, or with no ships, no spares and no hangar left. Last team standing wins."],
+				["HOW IT ENDS", "A team is out when an enemy holds its Core at home for 5 minutes, or after 5 minutes with no ship and no powered Outpost. Last team standing wins.", "end"],
 			]}},
 	{"id": "vault", "title": "THE VAULT", "prefix": 4,
 		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
@@ -207,7 +207,7 @@ const COURSES := [
 			]}},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
-		"done": "You can aim a turret, fire, lock a target and lead it. Next: CREW AND REPAIRS.",
+		"done": "You can aim a turret, fire, lock a target and lead it. Next: BEAMS.",
 		"acts": [{"id": "drill_gunnery", "title": "GUNNERY", "script": "res://scripts/tutorial/drill_gunnery.gd"}],
 		"length": "1 min",
 		"sheet": {"sub": "manning a gun station: everything the gunner does",
@@ -218,6 +218,34 @@ const COURSES := [
 				["ZOOM", "Hold {RMB} to zoom in on far targets.", "zoom"],
 				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close).", "view"],
 				["BREAK IT", "Hold {LMB} with the crosshair on the lead mark until the drone breaks apart.", "kill"],
+			]}},
+	{"id": "beams", "title": "BEAMS", "prefix": 4,
+		"blurb": "Fire a Halberd and see what a shield does to it, turn your own shield to one, then run a beam array without cooking it.",
+		"done": "You can fire a Halberd, take a cut on your shield, and keep a beam array cool. Next: BOMBS.",
+		"acts": [{"id": "drill_beams", "title": "BEAMS", "script": "res://scripts/tutorial/drill_beams.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "the Halberd cuts once, the beam array burns on",
+			"cards": [
+				["HALBERD", "One cut through a line of rooms, at most %d %% of a room. {LMB} winds it up for 3 s, then it goes where the gun points." % roundi(Defs.HALBERD_CUT * 100.0), "stroke"],
+				["SEE IT COMING", "Aimed at you, its line shows for 3 s. Turn your shield to it: one layer halves the cut, two layers stop it.", "aimed"],
+				["BEAM ARRAY", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the beam muzzle (arrow) is where it leaves.", "pieces"],
+				["TOUCHING, OR NOTHING", "Pieces work only while they touch. NOT JOINED marks one that touches no part of the array.", "joined"],
+				["STRONGER, BUT HOTTER", "Two emitters and one prism: 60 damage a second for 20 s. Two prisms: 80 for 10 s. Then it shuts down until someone holds {fix} at it.", "hotter"],
+				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. It hurts the rooms beside it: keep the cockpit away.", "blast"],
+			]}},
+	{"id": "bombs", "title": "BOMBS", "prefix": 4, "needs": ["firebomb", "breachbomb", "ward"], "whole": true,
+		"blurb": "Throw a fire bomb, break out of the way of one, seal the hole a breach bomb tears, and see what a bomb ward does.",
+		"done": "You know when to throw a bomb, how to dodge one and what to do when it hits. Next: CREW AND REPAIRS.",
+		"acts": [{"id": "drill_bombs", "title": "BOMBS", "script": "res://scripts/tutorial/drill_bombs.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "slow, and they go through any shield",
+			"cards": [
+				["FIRE BOMB", "Lights the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire"],
+				["BREACH BOMB", "Tears a hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach"],
+				["WHEN TO THROW", "A bomb only turns to a ship the thrower locked, so lock on first. Throw when that ship sits still or is busy.", "away"],
+				["BREAK SIDEWAYS", "The warning shows from the throw. Locked on, hold {A} or {D} at once: a bomb turns only a little.", "dodge"],
+				["PUT IT OUT, SEAL IT", "Hold {fix} at the fire or at the hole. A shut door keeps both in one room.", "seal"],
+				["BOMB WARD", "Stops one bomb every %d s, anywhere on your ship. Point defence shoots them down too." % int(Defs.WARD_RECHARGE), "ward"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
@@ -242,27 +270,13 @@ const COURSES := [
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
 	# A sheet without a drill; not listed while its parts are hidden ("needs").
-	{"id": "disrupt", "title": "DISRUPT", "needs": ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward"],
+	{"id": "disrupt", "title": "DISRUPT", "needs": ["ion", "emp", "stunner"],
 		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
 		"sheet": {"sub": "guns that don't break a ship but stop it from working",
 			"cards": [
 				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
 				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
 				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
-				["FIRE BOMBS", "A sure fire in the room it hits, straight through any shield. It burns on until the crew puts it out.", "fire", "STOPS THEM: point defence, or a Bomb ward."],
-				["BREACH BOMBS", "A sure hole in the room it hits, straight through any shield. The air streams out until it is sealed.", "breach", "STOPS THEM: point defence, or a Bomb ward."],
-				["BOMB WARD", "Stops one fire or breach bomb every 12 s, anywhere on your ship. It does nothing against ions and EMPs.", "ward", "NEEDS: a working reactor."],
-			]}},
-	# One gun built from three parts ("whole"): all four cards or no sheet.
-	{"id": "beamarray", "title": "BEAM ARRAY", "needs": ["emitter", "prism", "aperture"], "whole": true,
-		"blurb": "The gun you build from pieces: how it fits together, how hot it gets, and what blows it up.",
-		"sheet": {"sub": "a gun you build from pieces, for one long burning beam",
-			"foot": "THE OTHER BEAM: the Halberd, one big gun in one piece. One stroke takes at most 40 % of a room.",
-			"cards": [
-				["THREE KINDS OF PIECES", "Emitters (sun) make the beam, prisms (triangle) make it stronger, the Beam muzzle (arrow) is where it leaves.", "pieces"],
-				["SIDE BY SIDE, OR IT DOES NOTHING", "Pieces work only while they touch. A yellow NOT JOINED marks a piece that touches no part of the array.", "joined"],
-				["MORE PRISMS: STRONGER, BUT HOTTER", "Two emitters and one prism: 60 damage a second for 20 s. Two prisms: 80 for 10 s. Then it shuts down until someone holds {fix} at it. Prisms beyond the number of emitters add nothing.", "hotter"],
-				["WHAT BLOWS IT UP", "Losing the muzzle, or any piece while it is hot. The whole array goes, and hurts the rooms beside it: keep the cockpit away.", "blast"],
 			]}},
 ]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://l0456f0ai1yt"
-path="res://.godot/imported/breach.png-fd0e3db6a1e79daa7241267e00e27b7b.ctex"
+uid="uid://8wbayuufbltu"
+path="res://.godot/imported/aimed.png-85a7f219a2b4ce0f0c695024dccbf61f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/disrupt/breach.png"
-dest_files=["res://.godot/imported/breach.png-fd0e3db6a1e79daa7241267e00e27b7b.ctex"]
+source_file="res://assets/guides/beams/aimed.png"
+dest_files=["res://.godot/imported/aimed.png-85a7f219a2b4ce0f0c695024dccbf61f.ctex"]
 
 [params]
 

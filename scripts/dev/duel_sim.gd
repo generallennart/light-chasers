@@ -117,7 +117,7 @@ func _matchup(a: Array, b: Array) -> void:
 		for t in 2:
 			for s in sides[t]:
 				if is_instance_valid(s) and not s.alive:
-					why.append("%s:%s" % ["AB"[t], "hull" if s.health_fraction() < 0.35 else ("brain" if s.count_brains() == 0 else "reactor")])
+					why.append("%s:%s" % ["AB"[t], "hull" if s.rest_fraction() < 0.35 else ("brain" if s.count_brains() == 0 else "reactor")])
 		var gap := -1.0
 		if is_instance_valid(sides[0][0]) and is_instance_valid(sides[1][0]):
 			gap = sides[0][0].global_position.distance_to(sides[1][0].global_position)

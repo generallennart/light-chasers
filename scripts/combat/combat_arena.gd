@@ -286,6 +286,11 @@ func _ready() -> void:
 			bg.arena = self
 			bg.dir = a.trim_prefix("--bomb-guard").trim_prefix("=")
 			add_child(bg)
+		if a.begins_with("--hole-shots="):
+			var hs: Node = load("res://scripts/dev/hole_shots.gd").new()
+			hs.arena = self
+			hs.dir = a.trim_prefix("--hole-shots=")
+			add_child(hs)
 		if a.begins_with("--wave2-guard"):
 			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
 			w2.arena = self
@@ -470,6 +475,10 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--end-from=")):
+		var es: Node = load("res://scripts/dev/end_shot.gd").new()
+		es.arena = self
+		add_child(es)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--mend-shots=")):
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
@@ -3932,7 +3941,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size():
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)):
 		return
 	s.target_id = target_id
 	s.target_module = module
@@ -4762,6 +4771,7 @@ func _step_projectiles(delta: float) -> void:
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false, p.weapon)
+				ShipSystems._label(self, closest, Clarity.THROWN_OFF, p)   # both sides read it
 				hit = true
 			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
@@ -5391,7 +5401,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			var gone: bool = s != null and module >= 0 and s.part_gone(module)   # LOST = blown off, BROKEN = at zero (vision)
 			text = ("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
+			text = Clarity.THROWN_OFF if Clarity.thrown_off(weapon) else "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:
@@ -6967,7 +6977,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		if i != brain and i != thrusters[0] and Defs.family(w.types[i]) != "reactor":
 			kept.append(i)
 			w.hp[i] = 0.0
-	if w.health_fraction() < Hulk.HULL_LINE:
+	if w.rest_fraction() < Hulk.HULL_LINE:
 		blocked.call("a hull under the line", "mend any part")
 	else:
 		fails.append("wreck take: the guard's hull is not under the line")
@@ -7859,7 +7869,7 @@ func _crew_test_hold(fails: Array) -> void:
 			_set_door(s, door, Interior.DOOR_BROKEN)
 			s.fires = {tile: 1.0, tile + Vector3i(1, 0, 0): 1.0, tile + Vector3i(0, 0, 1): 1.0}
 			s.breaches = {tile: 0.0}
-			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0]}
+			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0, 0]}
 			for i in near:
 				s.hp[i] = s.max_hp[i] * 0.5
 		else:
@@ -10656,7 +10666,12 @@ func _run_crew_test() -> void:
 	# with its hull, or an unharmed ship stands in the middle of its own fire.
 	var dying: Node = ships[spawn_design(1, "Ranger", Vector3(0, 0, -9000.0), 0.0)]
 	dying._far_hull.visible = true
+	dying._destroy_part(dying.types.find("hull"))
 	ArtFx.hide_hull(dying)   # ship_death itself does nothing headless
+	for d19 in dying.types.size():
+		dying._paint(d19)
+	if dying._meshes.any(func(n19): return n19.visible) or dying.get_meta("hole_edge").visible:
+		fails.append("ship death: plates or torn edges stay standing in the explosion")
 	if dying._far_hull.visible:
 		fails.append("ship death: the far plating stays standing in the explosion")
 	ships.erase(dying.ship_id)

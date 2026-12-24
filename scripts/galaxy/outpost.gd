@@ -31,7 +31,7 @@ const SYSTEMS_HP := 2.5
 ## systems lost, three corvettes in 2 to 3 min, a lone corvette cannot. At 3.6
 ## it was open after 100 s, above 5 the frigate runs dry or loses its cannon
 ## first. Goes with the roof guns' 9 a bolt. Guard: tools/outpost_guard.sh.
-const VAULT_HP := 4.8
+const VAULT_HP := 4.5
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
 ## 0.35): a raid that only came for the vault must not end the whole base

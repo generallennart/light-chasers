@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://wcufojln70yo"
-path="res://.godot/imported/blast.png-b8feadfbdcd7d05da346bc4cfe1b6a18.ctex"
+uid="uid://cn5apqq4bxiq4"
+path="res://.godot/imported/seal.png-f8f51b910280790be23cb23296737b58.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/beamarray/blast.png"
-dest_files=["res://.godot/imported/blast.png-b8feadfbdcd7d05da346bc4cfe1b6a18.ctex"]
+source_file="res://assets/guides/bombs/seal.png"
+dest_files=["res://.godot/imported/seal.png-f8f51b910280790be23cb23296737b58.ctex"]
 
 [params]
 
