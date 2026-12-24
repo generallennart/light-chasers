@@ -42,7 +42,11 @@ static func names() -> Array:
 
 
 ## [team 0 design names, team 1 design names] for the host's settings.
+## Dev: --fleets=Wasp,Ranger/Wasp,Lancer puts these ships against each other.
 static func fleets(settings: Dictionary) -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fleets="):
+			return Array(a.trim_prefix("--fleets=").split("/")).map(func(t): return Array(t.split(",")))
 	var i: int = clampi(int(settings.get("scenario", 0)), 0, LIST.size() - 1)
 	var teams: Array = LIST[i].teams.duplicate(true)
 	if economy(settings):

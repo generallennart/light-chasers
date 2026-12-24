@@ -401,7 +401,7 @@ static func ready(arena: Node, s: Node, on: Node, fight: Array) -> bool:
 		return false
 	if s.rest_fraction() < HULL or s.get_meta("bot_flee", false) or s.jump_charge > 0.0 or open_to(arena, on) == "":
 		return false
-	if _shot_down(on):
+	if _shot_down(on) or _boarded(arena, s, on):
 		return false
 	if s.global_position.distance_to(on.global_position) > NEAR or not _way_free(arena, s, on):
 		return false
@@ -416,6 +416,17 @@ static func ready(arena: Node, s: Node, on: Node, fight: Array) -> bool:
 		if int(c.get("walk", 0)) == on.ship_id:
 			there += 1
 	return there < (2 if Array(s.types).count("pod") > 2 else 1)
+
+
+## Somebody is aboard s or on the way: its gunner stays and defends (two Wasps
+## sent theirs at each other in the same second and swapped ships).
+static func _boarded(arena: Node, s: Node, on: Node) -> bool:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.team != s.team and float(c.get("dead", 0.0)) <= 0.0 \
+				and (int(c.get("walk", 0)) == s.ship_id or int(arena.bot_minds.get(p, {}).get("on", 0)) == s.ship_id):
+			return true
+	return on.get_meta("bot_fix", {}).values().any(func(m): return m.get("goal", "") == "board" and int(m.get("on", 0)) == s.ship_id)
 
 
 ## Its point defence still works: a pod never gets through that.
