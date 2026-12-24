@@ -1086,6 +1086,8 @@ func _process(delta: float) -> void:
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
+	if LightEcho.here(vs) and phenomena:
+		LightEcho.shade(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
 		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
 		if wp:
@@ -1240,6 +1242,7 @@ func _update_contacts() -> void:
 		out[t] = []
 		hulks[t] = []
 	var list: Array = arena.ships.values()
+	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
@@ -1259,6 +1262,9 @@ func _update_contacts() -> void:
 				continue
 			if phenomena and phenomena.in_lens(e):
 				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in echo_lit:
+				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))) and de <= VoidSight.limit(self, e):

@@ -56,6 +56,13 @@ func _ready() -> void:
 						break
 				await _views(g, s, func(): return [[tg * 0.97, Vector3.ZERO], [tg * 0.8 + Vector3.UP * tr * 0.17, Vector3.ZERO], [ti, ti.cross(Vector3.UP)]])
 				return
+			if "--cool-kind=echo" in args and f.get("echo", false):
+				await _echo(g, s)
+				return
+			if "--cool-kind=jet_lobes" in args and f.kind == "jet_lobe":
+				var jg: Vector3 = s.jumps.values()[0]
+				await _views(g, s, func(): return [[jg * 0.98, Vector3.ZERO], [jg * 0.5 + jg.cross(Vector3.UP).normalized() * jg.length() * 0.6 + Vector3.UP * jg.length() * 0.12, Vector3.ZERO], [jg * 0.5, Vector3.ZERO]])
+				return
 			if "--cool-kind=lobes" in args and f.get("lobe", false):
 				var lg: Vector3 = s.jumps.values()[0]
 				var lm := (lg + (s.jumps.values()[1] as Vector3)) * 0.5
@@ -113,7 +120,8 @@ func _ready() -> void:
 	get_tree().quit(1)
 
 
-## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at].
+## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at,
+## and, if it matters, the clock].
 func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	var to := ""
 	for x in OS.get_cmdline_user_args():
@@ -128,6 +136,8 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
 		for i in (50 if k > 0 else 700):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
+			if one.size() > 2:
+				rules.clock = one[2]   # the moment to show, held
 			s.look_at(sy.offset + (one[1] as Vector3), Vector3.UP)
 			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": ((one[1] as Vector3) - (one[0] as Vector3)).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
 			await get_tree().physics_frame
@@ -183,6 +193,22 @@ func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var ok: bool = a.alive and Supply.charged(a) > 0.95
 	print("COOL DONE plate %s" % ("ok" if ok else "FAILED"))
 	get_tree().quit(0 if ok else 1)
+
+
+## The cepheid's ring of light: from the gate as it passes the inner shell, from
+## above as it passes the outer one, and inside the soot before and during it.
+func _echo(g: Node, sy: Dictionary) -> void:
+	var R := Gen.radius_of(sy)
+	var gate: Vector3 = sy.jumps.values()[0]
+	var hid: Vector3 = gate.normalized() * R * 0.62
+	for k in 400:   # a place in the soot near the outer shell's middle
+		var q := gate.normalized().rotated(Vector3.UP, 0.02 * (k % 20 - 10)) * R * (0.56 + 0.006 * (k / 20))
+		if Phenomena.soot_in(sy, q, 0.0):
+			hid = q
+			break
+	var due := hid.length() / R * LightEcho.CROSS
+	var spots := [[gate * 0.98, Vector3.ZERO, 0.34 * LightEcho.CROSS], [gate * 0.7 + Vector3.UP * R * 0.35, Vector3.ZERO, 0.64 * LightEcho.CROSS], [hid, hid * 2.0, due - 14.0], [hid, hid * 2.0, due + 1.5]]
+	await _views(g, sy, func(): return spots)
 
 
 ## The starless void in pictures: two enemies cruise far off (24 and 60 km), one

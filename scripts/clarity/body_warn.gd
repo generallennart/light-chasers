@@ -314,6 +314,8 @@ func _fog() -> void:
 		if _whole_line.begins_with("STAR GLARE"):
 			_near_line = rad_near_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), g.phenomena.clock())
 	_void_line = VoidSight.line(g, arena.get("match_rules"), ms) if ms and ms.alive and not ms.get("stowed") else ""
+	if _void_line == "" and ms and ms.alive and not ms.get("stowed"):
+		_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -1016,7 +1018,7 @@ func _draw_fog() -> void:
 	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or t == ShadeWay.line() else Color(0.92, 0.94, 1.0)
+		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or t == ShadeWay.line() or LightEcho.soon(t) else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 

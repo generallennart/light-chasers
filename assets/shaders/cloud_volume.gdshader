@@ -46,6 +46,11 @@ uniform float wind = 0.0;
 // Red giant shed shell: the star's cast-off outer layers, nested thin arcs
 // round the star (onion layers), sooty rust, lit on the star side.
 uniform float shed = 0.0;
+// A cepheid's light echo: a ring of light running out through the soot, its
+// front at echo_r from the star (cloud space), fading over echo_w behind it.
+uniform float echo_r = -1.0;
+uniform float echo_w = 0.1;
+uniform vec3 echo_col = vec3(1.0, 0.86, 0.6);
 uniform vec3 shell_teal = vec3(0.5, 0.74, 0.69);
 uniform int steps = 8;
 uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
@@ -276,6 +281,13 @@ void fragment() {
 			// as strongly as an ion or glowing one, in grey too (vision regions r2):
 			// light, not more cover. Up close it stays a dark, dull body.
 			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * mix(2.4, 1.3, shed) * rim * rim;
+		}
+		if (echo_r > 0.0) {
+			// Soft in front (half as long as the glow behind it): it rolls over
+			// a ship in seconds, it never flashes.
+			float ed = length(q - star_obj) - echo_r;
+			float ek = ed > 0.0 ? 1.0 - smoothstep(0.0, echo_w * 0.5, ed) : 1.0 - smoothstep(0.0, echo_w, -ed);
+			c += echo_col * ek * (0.22 + 1.1 * d);
 		}
 		if (rim_lit > 0.0) {
 			float edge = smoothstep(0.62, 0.97, rq + (n_rim(q) - 0.5) * 0.3) * (1.0 - smoothstep(0.98, 1.14, rq));

@@ -1347,6 +1347,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# Inside: a tan cast + darker grit sheets (regions are felt, vision r2).
 			n.add_child(NebulaFog.make_cap(f, Color(0.36, 0.28, 0.19), 0.62))
 			n.add_child(label(REGION_NAME["dust"] + " · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
+		"soot" when f.get("echo", false):
+			# A cepheid's old shells: grey-brown soot; the ring of light runs
+			# out through them (LightEcho.shade).
+			n.add_child(cloud(f, Color(0.2, 0.15, 0.12), 0.62, {"seed": seed, "noise_scale": 3.0, "speed": 0.004, "lit": 0.2, "shed": 0.7}))
+			n.set_meta("echo_cloud", float(f.radius))
+			n.add_child(NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.12, 0.085, 0.065)))
+			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.68)))
 		"soot":
 			# A carbon star's soot (vision 24 Dec: never drawn as dust): big soft
 			# rolls of near-black smoke, lit a deep ember red on the star side.

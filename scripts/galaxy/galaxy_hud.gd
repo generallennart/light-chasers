@@ -1798,6 +1798,10 @@ func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
+	if LightEcho.here(sys):
+		var er := LightEcho.front(sys, now)
+		if er < Gen.radius_of(sys):   # the ring of light, on its way out
+			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
 	if OS.has_environment("MAP_ROUTE"):
 		_draw_route_debug(sys, to_map, scale)
 	for f in sys.features:

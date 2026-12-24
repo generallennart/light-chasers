@@ -378,6 +378,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				_jet_lobes(s)
 			if s.type == "lbv":
 				_two_lobes(s)
+			if s.type == "cepheid":
+				_echo_shells(s)
 			if s.type == "black_widow":
 				s.features.append(WindArm.make_tail(s))
 				s["turns"] = true
@@ -483,7 +485,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 ## A red giant's shed shell is the same outside the homes: it was a wall.
 ## Straight, in clear ways, by the estimate below (flown: 2 to 3 in both; a red
 ## giant's shell bends the way more than it costs).
-const SOOT_COST := {"carbon_star": 2.45, "red_giant": 2.0}
+const SOOT_COST := {"carbon_star": 2.45, "red_giant": 2.0, "cepheid": 2.0}
 static func _dust_to_soot(s: Dictionary) -> void:
 	for f in s.features:
 		if f.kind == "dust":
@@ -5430,6 +5432,51 @@ static func _two_lobes(s: Dictionary) -> void:
 			f["lobe"] = true
 			s.features.append(f)
 	s["lane"] = {"kind": "nebula_emission", "shape": "lobes"}
+
+
+## A cepheid's two broken shells of soot (vision 24 Dec, RS Puppis): the straight
+## way crosses both, on both sides of the star; the breaks are turned against
+## each other. The ring of light runs out through them (LightEcho).
+const ECHO_SHELLS := [[0.34, 0.15, 5], [0.62, 0.165, 9]]   # [radius, one cloud's, places round it], system radii
+const ECHO_BREAKS := 2       # places left open in each
+static func _echo_shells(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var ways: Array = s.jumps.values()
+	if ways.is_empty():
+		return
+	var rng := _srng(s, "echo")
+	var broke := -10.0   # bearing of the inner shell's first break
+	for sh in ECHO_SHELLS:
+		var n := int(sh[2])
+		var turn := atan2(ways[0].z, ways[0].x)
+		# The breaks: the places farthest from every gate's bearing, and in the
+		# outer shell from the inner one's break.
+		var places: Array = []
+		for k in n:
+			var a := turn + TAU * k / n
+			var off := INF
+			for w: Vector3 in ways:
+				off = minf(off, absf(wrapf(a - atan2(w.z, w.x), -PI, PI)))
+			if broke > -9.0:
+				off = minf(off, absf(wrapf(a - broke, -PI, PI)))
+			places.append([off, a])
+		places.sort_custom(func(x, y): return x[0] > y[0])
+		if broke < -9.0:
+			broke = places[0][1]
+		for p in places.slice(ECHO_BREAKS):
+			var r := R * float(sh[1]) * rng.randf_range(0.95, 1.05)
+			var c := Vector3(cos(p[1]), 0.0, sin(p[1])) * R * float(sh[0])
+			var keep: Array = [s.station] if s.has("station") else []
+			for w: Vector3 in ways:
+				keep.append(w)
+			for h: Vector3 in keep:
+				r = minf(r, h.distance_to(c) - 3000.0)
+			if r < R * 0.06:
+				continue
+			var f := _shell_cloud("dust", r, c, rng.randi() % 1000000007)   # soot once all is laid (_dust_to_soot)
+			f["echo"] = true
+			s.features.append(f)
+	s["lane"] = {"kind": "soot", "shape": "shells"}
 
 
 ## Dust stops a cruise, so no dust may lie across a straight way from gate to
