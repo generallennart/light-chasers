@@ -706,7 +706,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	if s.wreck >= 0.0:
 		# A wreck gives and takes nothing; its reactor can be shut down.
 		var r := Hulk.reactor_here(s, local) if s.wreck > 0.0 else -1
-		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE REACTOR"}
+		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE " + Clarity.reactor_word(s)}
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1
@@ -758,7 +758,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % Clarity.reactor_word(s)}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}

@@ -231,7 +231,7 @@ static func _way_steps() -> Array[Vector2]:
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
-func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0) -> void:
+func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false) -> void:
 	# The world is drawn by the split view's own camera when it is on; the
 	# root viewport camera then sits unused at the origin.
 	var split: Control = arena.controller._split if arena.controller and arena.controller._split_on() else null
@@ -304,9 +304,15 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		_way_frame = Engine.get_process_frames()
 		_way_used.clear()
 	var along := Vector2(absf(step.y), absf(step.x))
-	for sp: Vector2 in _way_steps():   # nearest to the edge spot first
+	# With no free spot at the full margin, one that only just fits; and with none
+	# at all the edge itself, not the last place tried (post guard, 24 Dec: words
+	# without an arrow). One that may wait (`quiet`) waits.
+	var found := false
+	var spots := _way_steps()   # nearest to the edge spot first
+	for tries in spots.size() * 2 + (0 if quiet else 1):
+		var sp: Vector2 = spots[tries % spots.size()]
 		e = e0 + step * sp.x + along * sp.y
-		if not area.grow(1.0).has_point(e):
+		if not area.grow(1.0).has_point(e) and tries < 2 * spots.size():
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
@@ -314,11 +320,14 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
 		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
-		if not Clarity.under_hud(piece.grow(GOAL_MARGIN)) and not piece.intersects(Clarity.own_ship_rect) \
+		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \
 				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(piece)) \
 				and not _way_used.any(func(u: Rect2) -> bool: return u.intersects(piece)):
+			found = true
 			_way_used.append(piece)
 			break
+	if quiet and not found:
+		return
 	# Long and notched: with three equal sides nobody could tell the tip.
 	var tri := PackedVector2Array([e + dir * 17.0, e - dir * 9.0 + side * 9.0, e - dir * 4.0, e - dir * 9.0 - side * 9.0])
 	draw_colored_polygon(tri, col)
@@ -1147,6 +1156,9 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		_height_tick(p, local.y, col)
 
 
+var posts_shown := 0   # guard: arrows to quiet posts of yours last frame
+
+
 ## In flight: the way to a post of ours that is hit, if it is in this system.
 func _draw_post_calls(vs: Vector2) -> void:
 	var me := _my_ship()
@@ -1155,6 +1167,12 @@ func _draw_post_calls(vs: Vector2) -> void:
 	for h in arena.ships.values():
 		if h != me and h.alive and h.team == me.team and h.get_meta("post_hit", false) and arena.same_system(h, me):
 			_waypoint(vs, h.global_position, "%s UNDER ATTACK" % h.mark_name().to_upper(), Clarity.AMBER)
+	# And to those that stand quietly, like YOUR CORE.
+	posts_shown = 0
+	for p in FieldPosts.own_here(arena, me).slice(0, 2):
+		if p != me and not p.get_meta("post_hit", false) and p.global_position.distance_to(me.global_position) > me.radius + p.radius + 60.0:
+			_waypoint(vs, p.global_position, "YOUR %s" % p.mark_name().to_upper(), Clarity.glow(me.team), 0.0, true)
+			posts_shown += 1
 
 
 ## A field post's name, a line higher while another base's name is in the way

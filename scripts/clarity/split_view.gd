@@ -1594,6 +1594,14 @@ func _title_sign(s: Node) -> float:
 	return TeamSign.ROOM if s.team != mine.team and s.alive and not TeamSign.points(s.team).is_empty() else 0.0
 
 
+var base_said := ""         # guard: what the window says a base takes
+var base_rect := Rect2()    # ... and where the window's lowest line stands
+
+
+static func _label_box(font: Font, at: Vector2, words: String, fs: int) -> Rect2:
+	return Rect2(at.x, at.y - fs, font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, fs + 4.0)
+
+
 ## The target window (SIMPLE): name, distance and hull; the live picture
 ## from your side with clickable tiles (gunners aim here).
 func _simple_card(font: Font) -> void:
@@ -1622,9 +1630,16 @@ func _simple_card(font: Font) -> void:
 		return   # still opening or closing: frame, name and picture only
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
-	var roof := Gunnery.roof_gun_words(s, mine) if locked else ""
+	# A base says what it takes before the first shot, locked or only looked at;
+	# that is the one line there is room for.
+	base_said = FieldPost.base_words(s) if s.team != mine.team else ""
+	var roof := base_said if base_said != "" else (Gunnery.roof_gun_words(s, mine) if locked else "")
 	if roof != "":
-		_label(font, hr.position + Vector2(12, hr.size.y - 12), roof, Color(1, 1, 1, 0.9), 14)
+		var rfs := 14
+		while rfs > 11 and font.get_string_size(roof, HORIZONTAL_ALIGNMENT_LEFT, -1, rfs).x > hr.size.x - 22.0:
+			rfs -= 1
+		base_rect = _label_box(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), roof, rfs)
+		_label(font, base_rect.position + Vector2(0, base_rect.size.y - 4.0), roof, Color(1, 1, 1, 0.9), rfs)
 	var off := OffMarks.status(s)
 	_off_lines = 1
 	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
@@ -1653,7 +1668,11 @@ func _simple_card(font: Font) -> void:
 	var sl := StationMark.line(arena, s, _knows_medbay(s))
 	station_said = sl if s.team != mine.team or FieldPost.is_post(s) else ""
 	if station_said != "":
-		_label(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), sl, Color(1, 1, 1, 0.9), 14)
+		var sfs := 14   # "REBUILD ITS REACTOR to take it  ·  38 % shot apart" in the smallest window
+		while sfs > 11 and font.get_string_size(sl, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x > hr.size.x - 22.0:
+			sfs -= 1
+		base_rect = _label_box(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), sl, sfs)
+		_label(font, base_rect.position + Vector2(0, base_rect.size.y - 4.0), sl, Color(1, 1, 1, 0.9), sfs)
 	_ship_parts(1, s, font)
 	_you_marker(1, s, font)
 	_off_card(s, font)

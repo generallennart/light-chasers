@@ -57,6 +57,17 @@ static func brain_word(ship: Node) -> String:
 	return "COCKPIT"
 
 
+## What this ship's power room is called on its own bar: a small ship has a
+## POWER CORE, never a REACTOR (QA, 24 Dec: "take a BATTERY from the REACTOR").
+## CORE alone is always the team's Core (vision 18 Dec).
+static func reactor_word(ship: Node) -> String:
+	if ship != null:
+		for t in ship.types:
+			if Defs.family(t) == "reactor":
+				return "POWER CORE" if t.begins_with("core") else "REACTOR"
+	return "REACTOR"
+
+
 ## 0..1: how deep the viewed ship is in a solar prominence (1 = inside the
 ## tube, burning; eases to 0 within PROM_NEAR m outside). Set by body_warn
 ## from the same tube test as the burn; art's screen-edge heat shimmer

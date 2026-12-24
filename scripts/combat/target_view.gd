@@ -117,7 +117,9 @@ func _process(delta: float) -> void:
 	var off := OffMarks.status(t)
 	if off != "":
 		_stats.text = preload("res://scripts/clarity/volley_bar.gd").wrap_items(_stats.get_theme_font("font"), off, want.x, 13) + ("" if _stats.text == "" else "\n" + _stats.text)
-	var roof := Gunnery.roof_gun_words(t, mine)
+	var roof := FieldPost.base_words(t) if t.team != mine.team else ""
+	if roof == "":
+		roof = Gunnery.roof_gun_words(t, mine)
 	if roof != "":
 		_stats.text = roof + ("" if _stats.text == "" else "\n" + _stats.text)
 	# Still under its loading cover (clarity's words): said while true,

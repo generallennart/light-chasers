@@ -497,6 +497,10 @@ func _ready() -> void:
 		var fg: Node = load("res://scripts/dev/foot_guard.gd").new()
 		fg.arena = self
 		add_child(fg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--post-guard")):
+		var pg: Node = load("res://scripts/dev/post_guard.gd").new()
+		pg.arena = self
+		add_child(pg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
@@ -1546,7 +1550,7 @@ func capture_block(s: Node, team: int) -> String:
 	if Hulk.is_wreck(s):
 		# Route A: anyone may, its old owners too, once it can fly.
 		if s.wreck > 0.0:
-			return "REACTOR RUNNING HOT: shut it down first"
+			return "%s RUNNING HOT: shut it down first" % Clarity.reactor_word(s)
 		if others_aboard(s, team) > 0:
 			return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
 		return Hulk.take_line(s, team) if not Hulk.needs(s).is_empty() else ""
@@ -10603,7 +10607,7 @@ func _run_crew_test() -> void:
 		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
 	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
 		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
-	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN if"):
 		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
 	# Guard (HUD thread, vision 19 Dec): a Core goal is written for the person
 	# reading it. CARRY when your own ship has it (mark on your Outpost),

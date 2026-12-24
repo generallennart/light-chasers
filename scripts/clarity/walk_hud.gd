@@ -621,12 +621,20 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	var words := ""
 	var act := []
+	var ends := -1.0
+	if seated:
+		var ship: Node = arena.ships[controller.my().ship]
+		ends = Hazards.air_ends(ship, ShipInterior.seat_tile(ship, controller.my().seat), controller.my())
 	if _burns:
 		words = "THIS ROOM: FIRE"
 		act = air_act("FIRE in this room", seated, false, _in_reach("fire"))
+	elif seated and ends > 0.0:
+		# From the first hole on: the clock the pilot is on (vision, 24 Dec).
+		words = "NO AIR HERE IN %d s" % ceili(ends)
+		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, arena.ships[controller.my().ship])
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
-		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"))
+		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), arena.ships.get(controller.my().ship if seated else controller.my().walk))
 	else:
 		return
 	var hp := _health()
@@ -696,7 +704,7 @@ const NO_AIR_MADE := "NO AIR IS COMING: "
 
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
-static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true) -> Array:
+static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, ship: Node = null) -> Array:
 	var job := "get out of this room"
 	var cap := "W"
 	if why.contains("this room") and why.begins_with("HULL BREACH"):
@@ -709,7 +717,7 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true)
 		var what := why.trim_prefix(NO_AIR_MADE)
 		what = what[0].to_upper() + what.substr(1)
 		if why.ends_with("has no power"):
-			what += ": repair the reactor"
+			what += ": repair the " + Clarity.reactor_word(ship).to_lower()
 		elif why.ends_with("is broken"):
 			if at_o2:
 				return [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"]
