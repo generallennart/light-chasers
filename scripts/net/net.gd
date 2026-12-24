@@ -430,8 +430,17 @@ func _on_connected_to_server() -> void:
 	session_started.emit()
 
 
-func _on_peer_connected(_id: int) -> void:
-	pass  # Clients announce their name through _register.
+## How long a friend's PC may stand still before the host lets it go. ENet's
+## own 5 s and more dropped slow PCs in the middle of loading a match, and they
+## did not notice until the host was gone (guard: tools/host_leave_lan.sh).
+const FRIEND_DROP_SECS := 30.0
+
+
+func _on_peer_connected(id: int) -> void:
+	# Clients announce their name through _register.
+	var ep := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if multiplayer.is_server() and ep and ep.get_peer(id):
+		ep.get_peer(id).set_timeout(32, int(FRIEND_DROP_SECS * 1000.0), int(FRIEND_DROP_SECS * 1000.0) + 10000)
 
 
 func _on_peer_disconnected(id: int) -> void:

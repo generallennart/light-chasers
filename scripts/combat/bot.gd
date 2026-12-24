@@ -133,6 +133,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
 				ship.target_module = -1
+		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
+			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
@@ -155,6 +157,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var free := Saws.bot_tears_free(ship, arena)
 		if not free.is_empty():
 			return free
+		if Saws.spent(ship) and ship.hook_on != "" and not arena._has_human(ship.ship_id):
+			ShipSystems.hook_release(ship, arena, "let go")
 		if Saws.bot_wants(ship, target):
 			return Saws.bot_think(ship, target, arena)
 	if seat == "helm" and BotRam.wants(ship, target):
@@ -471,6 +475,10 @@ static func preferred_range(ship: Node, target: Node) -> float:
 	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
 
 
+static func dist_to(a: Node, b: Node) -> float:
+	return a.global_position.distance_to(b.global_position)
+
+
 static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
 	var options := []
 	for i in target.types.size():
@@ -634,6 +642,8 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 		return ship.get_meta("bot_flee", false)
 	var mine := firepower(ship)
 	var theirs := firepower(target)
+	if Saws.spent(ship) and mine < theirs:
+		mine = 0.0
 	var hull: float = ship.rest_fraction()
 	# Every bot pilot has its own nerve (vision: players can't count on the
 	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.

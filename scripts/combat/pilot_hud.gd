@@ -459,6 +459,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			n[1] = _wrap2(str(it[1]))
 			wrapped.append(n)
 		var forms := [items, short, wrapped]
+		# Last: only what a key does now, without the words on what does not work yet.
+		var bare := wrapped.filter(func(it): return it[0] != "")
+		if not bare.is_empty() and bare.size() < wrapped.size():
+			forms.append(bare)
 		var left_end := _left_end()
 		var vw := get_viewport_rect().size.x
 		var top_off := 0.0
