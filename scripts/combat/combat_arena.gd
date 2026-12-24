@@ -65,6 +65,7 @@ var docks: Array = []
 var docks_view: Array = []
 var sim_rock_hits := 0
 var sim_fired := {}
+var sim_landed := {}
 var _smoke_max_crew := 0
 var _first_hit: Dictionary = {}   # ship_id -> time of first hit taken
 var controller: Node
@@ -4482,6 +4483,9 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 		# Missiles home on the PART the shooter aimed at (G Q20).
 		if aim_ship == ship.target_id:
 			module = ship.target_module
+	elif w.has("turns") and aim_ship == ship.target_id:
+		target = aim_ship   # a bomb turns only to the ship that was locked
+		module = ship.target_module
 	var life: float = w.range / Clarity.speed(w)
 	if w.has("launch"):
 		# Missiles leave the launcher slowly and light their motor after a beat.
@@ -4718,6 +4722,7 @@ func _step_projectiles(delta: float) -> void:
 						Skill.hit(self, p.owner, str(p.seat))
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
+					sim_landed[p.weapon] = sim_landed.get(p.weapon, 0) + 1
 					hit = true
 			if hit:
 				break
@@ -4845,12 +4850,15 @@ func _shot_interactions(delta: float) -> void:
 
 
 func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
-	if not w.has("accel") and not w.has("homing"):
+	if not w.has("accel") and not w.has("homing") and not w.has("turns"):
 		return
 	p["age"] = float(p.get("age", 0.0)) + delta
 	var tgt = ships.get(p.target)
 	if tgt != null and not _shot_in(p, tgt):
 		tgt = null   # a target in another system: fly on (or cross, see _missile_cross)
+	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
+		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
+		tgt = null
 	p.vel = missile_step(tgt, int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age)
 
 
@@ -4916,11 +4924,21 @@ static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictiona
 	if age < float(w.get("ignite", 0.0)):
 		return vel
 	var v := vel
-	if w.has("homing") and t != null and is_instance_valid(t) and t.alive:
+	if (w.has("homing") or w.has("turns")) and t != null and is_instance_valid(t) and t.alive:
 		v = steer_missile(t, module, pos, vel, w, delta)
 	var top: float = Clarity.speed(w)
 	var spd := minf(top, v.length() + float(w.get("accel", 0.0)) * Net.settings.get("shot_speed", 1.0) * delta)
 	return v.normalized() * spd
+
+
+## A bomb that "turns" is done steering once the part it was thrown at is
+## beside or behind it: it never comes round for a second pass, and never
+## picks another ship (vision 24 Dec).
+static func flown_past(t, module: int, pos: Vector3, vel: Vector3) -> bool:
+	if t == null or not is_instance_valid(t) or not t.alive:
+		return true
+	var aim: Vector3 = t.global_transform * t.cell_pos(module) if module >= 0 and module < t.hp.size() else t.global_position
+	return (aim - pos).dot(vel) <= 0.0
 
 
 ## Cosmoteer-style missile flight (G Q20): constant speed, the nose turns
@@ -4929,8 +4947,10 @@ static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictiona
 ## part is gone. Host and every peer's visual use the same maths.
 static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float) -> Vector3:
 	var aim: Vector3 = t.global_position
-	if module >= 0 and module < t.hp.size() and t.hp[module] > 0.0:
-		aim = t.global_transform * t.cell_pos(module)
+	if module >= 0 and module < t.hp.size() and (t.hp[module] > 0.0 or w.has("turns")):
+		aim = t.global_transform * t.cell_pos(module)   # a bomb keeps to its spot, gone or not
+	if w.has("turns"):   # where the spot will be, if the ship flies on as it does now
+		aim += t.velocity * (aim - pos).length() / maxf(1.0, vel.length())
 	# Keeps the missile's current speed (missile_step accelerates it).
 	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
@@ -4938,7 +4958,7 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	var ang := cur.angle_to(want)
 	if ang < 0.0001:
 		return want * speed
-	var step := minf(ang, float(w.homing) * delta)
+	var step := minf(ang, float(w.get("homing", w.get("turns", 0.0))) * delta)
 	var axis := cur.cross(want)
 	if axis.length_squared() < 0.000001:
 		axis = Vector3.UP
@@ -5094,14 +5114,20 @@ func _step_projectile_visuals(delta: float) -> void:
 				done.append(id)
 				continue
 		else:
-			if w.has("homing") or w.has("accel"):
+			if w.has("homing") or w.has("accel") or w.has("turns"):
 				var age: float = float(m.get_meta("age", 0.0)) + delta
 				m.set_meta("age", age)
 				var vt = ships.get(m.get_meta("target"))
 				if vt != null and galaxy and int(m.get_meta("sys", -1)) >= 0 and int(vt.system) != int(m.get_meta("sys", -1)):
 					vt = null   # its target is in another system: fly on
+				var was := vel
+				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
+					m.set_meta("target", 0)
+					vt = null
 				vel = missile_step(vt, int(m.get_meta("module", -1)), lp, vel, w, delta, age)
 				m.set_meta("vel", vel)
+				if w.has("turns"):
+					ShotLook.side_jet(m, was, vel, delta)
 			var nxt: Vector3 = lp + vel * delta
 			if galaxy and galaxy.phenomena:
 				var adv: Array = galaxy.phenomena.advance_shot(lp, vel, delta, int(m.get_meta("sys", -1)))

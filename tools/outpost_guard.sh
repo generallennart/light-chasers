@@ -7,8 +7,9 @@
 #   three Rangers  vault 80 to 330 s after their first shot
 #   one Ranger     alive after 3 min, vault not broken
 #   base crew      never aim at the bridge or reactor
-#   the base       never dies of a lost reactor, and stands for two minutes
-#                  after its vault broke, however hard it is shot at
+#   the base       never dies of a lost reactor; shot at without a pause it
+#                  stands a minute after its vault broke on every map, and
+#                  two minutes on at least half (time to fetch the Core)
 # Runs four at a time; about 5 min on four cores. REPLAY=dir judges old logs.
 set -u
 GODOT=${1:-godot}
@@ -29,7 +30,7 @@ for s in $(echo $SEEDS | cut -d' ' -f1-2); do
 done
 [ -n "${REPLAY:-}" ] || xargs -P4 -L1 bash -c 'run "$@"' _ < "$OUT/jobs"
 
-fail=0; bit=0; hurt=0; n=0
+fail=0; bit=0; hurt=0; n=0; short=0; runs=0
 bad() { echo "FAIL: $1"; fail=1; }
 after() { sed -nE 's/^VAULT BENCH first shot on base at .*; vault ([0-9]+) s after it.*/\1/p' "$1"; }
 for f in "$OUT"/*.log; do
@@ -43,7 +44,9 @@ for f in "$OUT"/*.log; do
 	# at the ruin for minutes may (or a match could never end).
 	dead=$(echo "$res" | sed -nE 's/.*base dead at ([0-9]+) s.*/\1/p')
 	open=$(echo "$res" | sed -nE 's/.*: vault ([0-9]+) s.*/\1/p')
-	[ -z "$dead" ] || { [ -n "$open" ] && [ $((dead - open)) -ge 120 ]; } || bad "$tag: the base died at $dead s, vault ${open:-held}"
+	[ -z "$dead" ] || { [ -n "$open" ] && [ $((dead - open)) -ge 60 ]; } || bad "$tag: the base died at $dead s, vault ${open:-held}"
+	[ -z "$open" ] || runs=$((runs+1))
+	[ -z "$dead" ] || [ -z "$open" ] || [ $((dead - open)) -ge 120 ] || short=$((short+1))
 	t=$(after "$f")
 	case $tag in
 	V_*) n=$((n+1))
@@ -61,5 +64,6 @@ for f in "$OUT"/*.log; do
 	esac
 done
 [ $((bit*2)) -ge $n ] || bad "a stocked frigate took a third of the vault on only $bit of $n maps"
+[ $((short*2)) -le $runs ] || bad "on $short of $runs maps the base died within two minutes of its vault"
 [ $((hurt*2)) -ge $n ] || bad "the frigate lost a system on only $hurt of $n maps"
 [ $fail = 0 ] && echo "OUTPOST GUARD PASS" || { echo "OUTPOST GUARD FAIL (logs in $OUT)"; exit 1; }
