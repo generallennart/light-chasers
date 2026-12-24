@@ -304,6 +304,17 @@ func _looks_guard() -> void:
 	c = GlanceSheet.course_by_id("bays")
 	var hits := " %d hits" % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE)
 	_check(str(c.sheet.cards[4][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[5][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
+	# The lessons' own ships: a wall ran through a drone bay where two parts lay on one cell.
+	var old_ones := ["Pirate buoy", "Practice hull", "Practice target", "Shield dummy"]   # still to be rebuilt: their shield lies over other parts
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if not f.trim_suffix(".remap").ends_with(".gd"):
+			continue
+		var all: Dictionary = load("res://scripts/tutorial/" + f.trim_suffix(".remap")).get_script_constant_map()
+		for k in all:
+			if all[k] is Dictionary and all[k].has("layers"):
+				var bad: Array = DesignLib.check(DesignLib.normalize(all[k])).issues.filter(func(q): return q.kind == "overlap")
+				_check(bad.is_empty() or all[k].name in old_ones, "lesson ship %s (%s): no two parts in one cell" % [all[k].name, f])
+	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_bombs.gd").boat("h ", "Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the lessons' corvette: no two parts in one cell")
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
