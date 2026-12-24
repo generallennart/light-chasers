@@ -392,7 +392,7 @@ const WEAPONS := {
 	"antimatter_warhead": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
 		"charge": 11.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"homing": 0.8, "loft": 120.0, "hp": 12.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.4, "ignite": 0.6, "accel": 25.0,
-		"look": "missile", "size": [0.7, 3.2], "color": Color("f4f7ff"), "effect": "antimatter"},
+		"look": "warhead", "size": [0.7, 3.2], "color": Color("f4f7ff"), "effect": "antimatter"},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
