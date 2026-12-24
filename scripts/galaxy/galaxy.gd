@@ -2305,7 +2305,9 @@ func _draw_flat_labels() -> void:
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
-			if dot_ok:
+			if dot_ok and it.size() > 5 and it[5]:
+				LandingSites.draw_sign(_flat_ctl, b2)
+			elif dot_ok:
 				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
 				_flat_ctl.draw_circle(b2, 2.8, it[2])
 			elif b2.distance_to(tip) > 10.0:
@@ -2666,6 +2668,12 @@ func _declutter_labels() -> void:
 			_place_ring_label(l, cam)
 		elif l.has_meta("sweep_k"):
 			_place_sweep_label(l, cam)
+		elif l.has_meta("site"):
+			_place_site_label(l, cam, solids)
+			if cam.global_position.distance_to((l.get_parent() as Node3D).to_global(l.get_meta("site")[0])) < SITE_NEAR:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
+				continue
 		# A strange warhead's zone: silent before its dust, named from 2 km.
 		if l.has_meta("label_zone") and (l.text == "" or cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_zone"))):
 			l.visible = false
@@ -2734,6 +2742,8 @@ func _declutter_labels() -> void:
 		var thing := body   # a far system's beacon hangs near you: its system is far behind
 		if l.has_meta("label_last"):
 			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
+		if l.has_meta("site"):
+			thing = l.global_position   # its own far side is no hiding place, another world is
 		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
 		if not seen and (l.has_meta("label_last") or not " · " in l.text or l.text.get_slice(" · ", 0) in SMALL_NAMES):
 			l.visible = false
@@ -2793,7 +2803,8 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
-		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0)
+		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0) \
+			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring
 		if hazard or plain_disc:
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
@@ -2913,7 +2924,7 @@ func _declutter_labels() -> void:
 				kinds[kind] = true
 				hazards_shown += 1
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD])
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
@@ -3484,3 +3495,24 @@ func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
 	var marks := PostGround.site_marks(r, LandingSites.WIDE)
 	root.add_child(marks)
 	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)
+	# Its name in the world, with the map's sign on the spot (vision, 24 Dec).
+	var l := PhenomenaArt.label(LandingSites.WORD, si.pos, LandingSites.COL)
+	l.set_meta("site", [si.pos, si.pos - si.up * r, r])
+	root.add_child(l)
+
+
+const SITE_NEAR := 2500.0   # m: from here its lights on the ground say it, and a base there has its own name
+## Over the site while you see the ground there; round the back of its world
+## it says so and points at the world itself.
+func _place_site_label(l: Label3D, cam: Camera3D, solids: Array) -> void:
+	var site: Array = l.get_meta("site")
+	var root := l.get_parent() as Node3D
+	var from := cam.global_position
+	var spot := root.to_global(site[0])
+	var mid := root.to_global(site[1])
+	var up := cam.global_basis.y
+	var seen := (from - spot).dot(spot - mid) > 0.0 and not hidden_behind(from, spot, solids)
+	l.text = LandingSites.WORD if seen else LandingSites.WORD + ", far side"
+	l.set_meta("body_local", site[0] if seen else site[1])
+	l.global_position = spot + up * from.distance_to(spot) * 0.1 if seen \
+		else mid + up * (float(site[2]) * 1.15 + from.distance_to(mid) * 0.04)

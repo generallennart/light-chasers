@@ -12,6 +12,9 @@ extends Node
 
 const MOST_WAYS := 3.3   # straight never costs more clear ways than this, on any map (vision 24 Dec)
 const FLARED := "was caught in a stellar flare"   # Phenomena._flare, always warned 60 s ahead
+## Strange matter rots every ship without shields in seconds, by its rule and
+## on any way: there a shielded ship makes the trip.
+const SHIP_FOR := {"strange": "Wayfarer"}
 const MOST := 330.0   # s a trip may take (a straight line that meets a world never gets there)
 
 var rules: Node
@@ -39,8 +42,9 @@ func _ready() -> void:
 		var a: Vector3 = s.jumps.values()[0]
 		var b: Vector3 = s.jumps.values()[1]
 		for way in [false, true]:
-			var r := _start(s, a, b, ship, 130.0 if way else 0.0)
-			r.merge({"way": way, "s": s, "b": b, "far": a.distance_to(b)}, true)
+			var who: String = SHIP_FOR.get(s.type, ship) if type == "all" else ship
+			var r := _start(s, a, b, who, 130.0 if way else 0.0)
+			r.merge({"who": who, "way": way, "s": s, "b": b, "far": a.distance_to(b)}, true)
 			runs.append(r)
 	var t := 0.0
 	while t < MOST and runs.any(func(r): return not r.done):
@@ -52,7 +56,7 @@ func _ready() -> void:
 			_count(r.s, r.b, r, t)
 	var bad := 0
 	for r in runs:
-		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), ship, "clear way" if r.way else "straight",
+		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), r.who, "clear way" if r.way else "straight",
 			"DIED" if r.died else ("there" if r.done else "NOT THERE"), r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.slow, 100.0 * (1.0 - r.hp_now / r.hp), r.zone] + ("; first hurt: " + r.harm if r.has("harm") else ""))
 	for k in range(0, runs.size(), 2):
 		var x: Dictionary = runs[k]

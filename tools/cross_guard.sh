@@ -6,8 +6,10 @@
 GODOT=${1:-godot}
 SEEDS=${2:-1}
 TYPES=${3:-all}
+# No way to judge in two of them: the lone black hole is what a devourer leaves
+# (its gates are dead), tangled space is a chain of hollows.
 if [ "$TYPES" = all ]; then
-	TYPES=$(grep -E '^	"[a-z_]+": \{"name".*"group"' scripts/galaxy/system_types.gd | sed -E 's/^	"([a-z_]+)".*/\1/' | paste -sd,)
+	TYPES=$(grep -E '^	"[a-z_]+": \{"name".*"group"' scripts/galaxy/system_types.gd | grep -v '"lone_bh"\|"tangle"' | sed -E 's/^	"([a-z_]+)".*/\1/' | paste -sd,)
 fi
 T=$(mktemp -d)
 fly() {
