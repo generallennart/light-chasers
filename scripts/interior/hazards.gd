@@ -238,8 +238,9 @@ static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NA
 
 ## A fire or breach on your deck but not yet in reach (QA r15/r16; vision:
 ## "while there is a breach on your deck the R row names the breach"). The
-## urgent job outranks a part repair in the R row: "Hold R: SEAL THE HULL
-## BREACH (step to it first)". It gives way only when you are nearer to the
+## urgent job outranks a part repair in the R row: "SEAL THE HULL BREACH (step
+## to it first)", without a key: a cap means "press this now and it works"
+## (vision, 24 Dec). It gives way only when you are nearer to the
 ## other job (other_d, metres) than to the hole AND facing it. "" when none
 ## on your deck, or one is in reach (work_label speaks then).
 const FACING_DOT := 0.7   # about 45 degrees either side of your nose
@@ -262,10 +263,10 @@ static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := 
 			# Fire first at equal distance (same order as the arrows).
 			if dist < best_d - (0.01 if kind == "breaches" else 0.0):
 				best_d = dist
-				best = "Hold {fix}: PUT OUT THE FIRE (step to it first)" if kind == "fires" else "Hold {fix}: SEAL THE HULL BREACH (step to it first)"
+				best = "PUT OUT THE FIRE (step to it first)" if kind == "fires" else "SEAL THE HULL BREACH (step to it first)"
 	if best == "" or (other_d < best_d and facing_other):
 		return ""
-	return Keybinds.fmt(best)
+	return best
 
 
 ## Damage per second to a crew member standing at local on ship s.

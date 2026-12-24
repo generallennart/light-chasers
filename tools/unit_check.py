@@ -16,6 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 SPAN = re.compile(r"`([^`\n]+)`")
 LOG = re.compile(r"\b(print|printerr|print_rich|push_error|push_warning|_say|notes\.append|whys\.append|near\.append|_check|fails\.append|problems\.append)\(")
+NEGATIVE = re.compile(r"(?<![\w.)–-])-\d+(?:\.\d+)? ?%")   # a share is never below zero (vision, 24 Dec)
 HOLE = r"%[-+0-9.]*[df]"
 GLUED = [
     re.compile(r"(%[-+0-9.]*[dfs]|\{\w+\}|\d)(?=%%)"),
@@ -42,6 +43,10 @@ def main():
         for n, line in enumerate(lines):
             if code and (line.lstrip().startswith("#") or LOG.search(line)):
                 continue
+            for m in (LITERAL if code else SPAN).finditer(line):
+                if NEGATIVE.search(m[1]):
+                    found += 1
+                    print("%s:%d: below zero percent: %s" % (p.relative_to(ROOT), n + 1, line.strip()[:200]))
             new = (LITERAL if code else SPAN).sub(lambda m: m[0][0] + spaced(m[1]) + m[0][-1], line)
             if new == line:
                 continue

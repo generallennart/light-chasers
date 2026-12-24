@@ -121,7 +121,7 @@ func _drones_left(size: Vector2i) -> String:
 	var hud: Control = ctl.walk_hud
 	var said := func() -> String:
 		for r in hud.rows_drawn:
-			if "DRONE" in str(r[0]) and "LEFT" in str(r[0]):
+			if "BOT" in str(r[0]) and "LEFT" in str(r[0]):
 				return str(r[0])
 		return ""
 	foe.drones_down = PackedStringArray()
@@ -147,11 +147,11 @@ func _drones_left(size: Vector2i) -> String:
 	await get_tree().create_timer(0.8).timeout
 	_snap("drones_left", size)
 	var row: String = said.call()
-	if not "%d DRONES LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or over.drone_said == "" or over.arrows_drawn != 1:
+	if not "%d BOTS LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or not over.drone_said.begins_with("BOT") or over.arrows_drawn != 1:
 		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
 	foe.drones_down = PackedStringArray(seats.slice(1))
 	await get_tree().create_timer(0.3).timeout
-	if not "1 DRONE LEFT, on " in said.call():
+	if not "1 BOT LEFT, on " in said.call():
 		return "one drone aboard: the row says '%s'" % said.call()
 	# One person, no drones; then a person and drones.
 	arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
@@ -161,7 +161,7 @@ func _drones_left(size: Vector2i) -> String:
 		foe.drones_down = down
 		await get_tree().create_timer(0.3).timeout
 		_snap("person_aboard_%d" % down.size(), size)
-		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and ("CREW" in str(r[0]) or "DRONE" in str(r[0]))) or said.call() != "":
+		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and ("CREW" in str(r[0]) or "BOT" in str(r[0]))) or said.call() != "":
 			bad = "a person aboard, %d drones down, and the screen tells of a place: arrow '%s' (%d), rows %s" % [down.size(), over.drone_said, over.arrows_drawn, hud.rows_drawn.map(func(r): return r[0])]
 	arena.crew.erase(9901)
 	arena.avatar_pos.erase(9901)
@@ -492,8 +492,8 @@ func _rammed(size: Vector2i) -> String:
 		_snap("rammed_%d_%d" % [e[0], e[1]], size)
 		if ctl._incoming.text.contains("RAM") != e[2]:
 			return "%d m/s from %d m off reads '%s' (%s)" % [e[0], e[1], ctl._incoming.text, ShipSystems.ram_ahead(foe, arena)]
-	if not ctl._incoming.text.contains("break sideways"):
-		return "the ram warning does not say what to do: '%s'" % ctl._incoming.text
+	if not ctl._incoming.text.ends_with(" s\n%sbreak sideways" % ("" if arena.crew[multiplayer.get_unique_id()].seat == "helm" else "pilot: ")):
+		return "a ram comes and the pilot reads '%s'" % ctl._incoming.text
 	var said: float = ShipSystems.ram_coming(me, arena)[0]
 	var t0 := Defs.game_time()
 	foe.set_meta("last_harm", "")
@@ -527,7 +527,7 @@ func _boarder(size: Vector2i) -> String:
 	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
 	# The notice at the top never lies under it, from wherever it points.
-	ctl._show_notice("DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
+	ctl._show_notice("A %s SHOOTS AT YOU: click the marked one, 2 hits" % CrewDrones.word(foe))
 	for turn in 8:
 		ctl._walk_yaw = turn * PI / 4.0
 		await get_tree().create_timer(0.35).timeout
