@@ -68,7 +68,7 @@ func _client() -> void:
 		return "" if all.is_empty() else str(all[0][0])
 	if not await _until(func(): return not gun.call().is_empty() and arena.economy != null, 120.0):
 		return _done(false, "never sat at a large launcher")
-	if not await _until(func(): return said.call() == Keybinds.fmt("{shells}  ANTIMATTER WARHEAD"), 20.0):
+	if not await _until(func(): return said.call() == Keybinds.fmt("[{shells}] buy ANTIMATTER WARHEAD"), 20.0):
 		return _done(false, "docked with 1,500 in the store, and the gunner reads '%s'" % said.call())
 	arena.switch_shells.rpc_id(1)
 	if not await _until(func(): return "stay docked" in said.call(), 10.0):
