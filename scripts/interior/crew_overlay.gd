@@ -1290,7 +1290,11 @@ func _side_arrow(p: Vector2, figure: Rect2, word: String, wpos: Vector3) -> bool
 	return true
 
 
+var arrow_goal := []   # drills: [frame, part, ladder tile or null, place or null]
+
+
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
+	arrow_goal = [Engine.get_process_frames(), i, via, spot]
 	var p = _anchor(s, cam, maxi(i, 0), 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(maxi(i, 0))   # a boarder is no part: `spot` says where
 	var way_deck: int = spot.y if spot is Vector3i else s.cells[maxi(i, 0)].y
