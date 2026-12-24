@@ -60,6 +60,19 @@ static func _good(t: Node, m: int, e: String) -> bool:
 			and not (e == "hack" and t.hacks.has(m))
 
 
+## What a probe is for, a new pick each throw (vision 24 Dec: it was always the
+## same laser): the gun that hurts most twice in five, else something else.
+static func hack_order(roll: float) -> Array:
+	var rest := [GUNS, ["shield"], ENGINES]
+	if roll < 0.4:
+		return rest
+	if roll < 0.6:
+		return [["shield"]] + rest
+	if roll < 0.75:
+		return [["reactor"]] + rest
+	return ([HELM] if roll < 0.9 else [ENGINES]) + rest
+
+
 static func _choose(ship: Node, weapon: String, e: String, t: Node, arena: Node) -> int:
 	var order: Array = []
 	match e:
@@ -73,7 +86,7 @@ static func _choose(ship: Node, weapon: String, e: String, t: Node, arena: Node)
 			else:
 				order = [GUNS, ENGINES, ["shield"]]
 		"hack":
-			order = [ENGINES, ["shield"], GUNS] if BotBrain.is_fleeing(t, arena) else [["shield"], GUNS, ENGINES]
+			order = [ENGINES, ["shield"], GUNS] if BotBrain.is_fleeing(t, arena) else hack_order(randf())
 		"fire":
 			order = [["reactor"], STORES, GUNS]
 		"breach":

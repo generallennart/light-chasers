@@ -710,7 +710,7 @@ static func initials(name: String) -> String:
 static var _builder_names = null
 
 
-const THROWN_OFF := "SHIELD THREW IT OFF"
+const THROWN_OFF := "PROBE STOPPED BY SHIELD"
 
 ## Things that hold on to a hull do nothing on a raised shield.
 static func thrown_off(weapon: String) -> bool:

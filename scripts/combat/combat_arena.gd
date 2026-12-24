@@ -4767,6 +4767,7 @@ func _step_projectiles(delta: float) -> void:
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false, p.weapon)
+				ShipSystems._label(self, closest, Clarity.THROWN_OFF, p)   # both sides read it
 				hit = true
 			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
@@ -7864,7 +7865,7 @@ func _crew_test_hold(fails: Array) -> void:
 			_set_door(s, door, Interior.DOOR_BROKEN)
 			s.fires = {tile: 1.0, tile + Vector3i(1, 0, 0): 1.0, tile + Vector3i(0, 0, 1): 1.0}
 			s.breaches = {tile: 0.0}
-			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0]}
+			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0, 0]}
 			for i in near:
 				s.hp[i] = s.max_hp[i] * 0.5
 		else:
