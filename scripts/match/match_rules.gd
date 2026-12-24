@@ -632,6 +632,8 @@ func _keep_apart(s: Node) -> void:
 func after_simulate(s: Node, _delta: float) -> void:
 	var c := carried_core(s.ship_id)
 	if c >= 0:
+		if s.cruise_state >= 2 and carrier_cruise() > 0.0:
+			return   # cruising, or slowing down from it: cruise_share holds it back
 		var cap := carrier_speed(s)
 		if c == s.team and _fleeing(s):
 			cap *= 1.0 + CORE_ESCAPE_BOOST
@@ -640,6 +642,16 @@ func after_simulate(s: Node, _delta: float) -> void:
 				s.velocity += v.normalized() * CORE_ESCAPE_BOOST * base_speed(s) * Defs.DAMPING * _delta
 		if s.velocity.length() > cap:
 			s.velocity = s.velocity.limit_length(cap)
+
+
+## The part of its cruise speed a ship keeps with a Core aboard (0: the hand
+## flight limit holds in cruise too, as when systems were 6 km across).
+func carrier_cruise() -> float:
+	return float(Net.settings.get("carrier_cruise", 0.0))
+
+
+func cruise_share(s: Node) -> float:
+	return carrier_cruise() if carrier_cruise() > 0.0 and carried_core(s.ship_id) >= 0 else 1.0
 
 
 ## Moving away from the nearest enemy its team can see.
@@ -782,7 +794,7 @@ func _step_bot_spares() -> void:
 		var humans := 0
 		var shipless := 0
 		for p in arena.crew:
-			if arena.crew[p].team == t:
+			if arena.crew[p].team == t and BotBoard.person(arena.crew[p]):
 				humans += 1
 				if _shipless(arena.crew[p]):
 					shipless += 1
@@ -1477,7 +1489,7 @@ func dark_lines(team: int) -> Array:
 ## no one can reach a reactor: only the yard, which the dead can open.
 func _dark_way(team: int) -> String:
 	for p in arena.crew:
-		if arena.crew[p].team == team and float(arena.crew[p].get("dead", 0.0)) <= 0.0:
+		if arena.crew[p].team == team and BotBoard.person(arena.crew[p]) and float(arena.crew[p].get("dead", 0.0)) <= 0.0:
 			return DARK_WAY
 	var yard := false
 	for id in arena.ships:
@@ -3403,6 +3415,58 @@ func _shove_base(b: Node, sid: int) -> Array:
 		arena.ships.erase(s.ship_id)
 		s.queue_free()
 	return gone
+
+
+# --- Test: --core-carry-test: a stolen Core reaches the thief's vault ---------------
+# Soak 24 Dec: a Dart and a Wayfarer took a Core and had it aboard for 13 minutes.
+
+const CARRY_LIMIT := 900.0   # s from the enemy Outpost to the own vault, any map and shuttle
+
+func run_core_carry_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var b := home_base(0)
+	var sid: int = galaxy.ship_system(b)
+	for id in arena.ships.keys():   # only the Outposts and the thief
+		var o = arena.ships[id]
+		if not is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	var bad := []
+	print("core carry: route ", galaxy.route(sid, galaxy.ship_system(home_base(1))))
+	for design in ["Dart", "Wayfarer"]:
+		cores[0].state = "home"
+		var at: Vector3 = b.global_position + Vector3(0, 0, b.radius + 300.0)
+		_drop_core(0, at, "test")
+		cores[0].sys = sid
+		cores[0].countdown = countdown_time()
+		var id: int = arena.spawn_ship_at(1, design, with_jump_drive(DesignLib.get_design(design)), at + Vector3(0, 0, 30.0), 0.0, sid)
+		var s = arena.ships[id]
+		var t0 := clock
+		var next := 0.0
+		var was: Vector3 = s.global_position
+		while cores[0].state != "captured" and clock - t0 < CARRY_LIMIT and s.alive:
+			await get_tree().physics_frame
+			for i in s.hp.size():
+				s.hp[i] = s.max_hp[i]   # it is about the way home, not who wins
+			if clock - t0 >= next:
+				next += 20.0
+				var h: Dictionary = s.inputs.get("helm", {})
+				var here: int = galaxy.ship_system(s)
+				var way: Array = galaxy.route(here, galaxy.ship_system(home_base(1)))
+				var to: Vector3 = home_base(1).global_position if way.is_empty() else galaxy.jump_point(here, way[0])
+				print("  %s %3.0f s: %s in system %d, %.1f km to %s, %.0f m/s, cruise %s (state %d), jump %.1f" % [design, clock - t0, st_prev(s), here, s.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", s.global_position.distance_to(was) / 20.0, h.get("cruise", false), s.cruise_state, s.jump_charge])
+				was = s.global_position
+		if cores[0].state == "captured":
+			print("core carry: %s home after %.0f s" % [design, clock - t0])
+		else:
+			bad.append(design)
+			print("core carry: %s NOT home after %.0f s" % [design, clock - t0])
+		arena.ships.erase(id)
+		s.queue_free()
+	print("CORE CARRY TEST PASSED" if bad.is_empty() else "CORE CARRY TEST FAILED: %s" % [bad])
+	get_tree().quit(0 if bad.is_empty() else 1)
 
 
 # --- Test: --core-fetch-test: a bot takes the Core out of a broken vault ------------

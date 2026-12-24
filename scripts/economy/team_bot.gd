@@ -43,7 +43,7 @@ static func _is_bot_team(arena: Node, t: int) -> bool:
 	if rules != null and rules.out.has(t):
 		return false
 	for p in arena.crew:
-		if arena.crew[p].team == t:
+		if arena.crew[p].team == t and BotBoard.person(arena.crew[p]):
 			return false
 	return true
 

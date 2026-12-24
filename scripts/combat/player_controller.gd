@@ -598,15 +598,19 @@ func show_hit(kind: int) -> void:
 		_markers.show_hit(kind)
 
 
+## A name on the team's line, or the title of a warning? A title carries a word
+## in capitals, also beside a ship's name (YOUR Mosquito IS A WRECK, QA round 45).
+static func is_person(who: String) -> bool:
+	return who in Net.players.values() or not Array(who.split(" ")).any(func(w): return w.length() > 2 and w == w.to_upper() and w != w.to_lower())
+
+
 func on_ping(who: String, label: String) -> void:
 	if _notice:
 		if in_lesson() and arena.tutorial.holds_back(who):
 			return
-		# A team warning (EMERGENCY JUMP, or with a ship's name in it: YOUR Shuttle
-		# Mosquito IS A WRECK) is not a person pinging: "EMERGENCY JUMP: charging
-		# 25 s ..." (one voice).
-		var warning := who == who.to_upper() or who.ends_with(" IS A WRECK")
-		_show_notice(who if label == "" else ("%s: %s" if warning else "%s pinged: %s") % [who, label])
+		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
+		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
+		_show_notice(who if label == "" else ("%s pinged: %s" if is_person(who) else "%s: %s") % [who, label])
 
 
 func send_ping(ship_id: int, local: Vector3, label: String) -> void:
@@ -1880,6 +1884,8 @@ func _update_volley_label() -> void:
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
 %s" % [maxi(1, ceili(ram[0])), dodge_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+	if _dead_since < 0.0 and _warhead_text(ship) != "":
+		_incoming.text = _warhead_text(ship)   # the biggest blow there is
 	if _incoming.text == "" and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
 	if _incoming.text == "" and _dead_since < 0.0:
@@ -3485,6 +3491,8 @@ func _death_cause(me: Dictionary) -> String:
 ## "RED Dana" for the crew member who shot you, "" if they are gone.
 func _shooter_name(cause: String, me: Dictionary) -> String:
 	var peer := int(cause.get_slice(":", 1))
+	if cause.begins_with("shot:") and peer >= BotBoard.FIRST_ID and arena.crew.get(peer, {}).has("bot"):
+		return "%s BOT" % Clarity.TEAM_NAMES[int(arena.crew[peer].team) % 4]
 	if not cause.begins_with("shot:") or not Net.players.has(peer) or not arena.crew.has(peer):
 		return ""
 	var t := int(arena.crew[peer].get("team", 0))
@@ -3525,26 +3533,35 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	return top
 
 
-## An enemy saw in our hull (Saws.on_us): everybody aboard reads which room.
+## An antimatter warhead on its way to us: one order, by whether a shield still
+## works. Never "fly away": nobody can (vision, 24 Dec).
+func _warhead_text(ship: Node) -> String:
+	if ship == null or not ship.alive or _fx.warhead.is_empty():
+		return ""
+	var out := "shoot it down"
+	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
+		var on: bool = ship.shield_arc_for(_fx.warhead[1]) >= 0
+		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
+	return "ANTIMATTER WARHEAD   %d s\n%s" % [maxi(1, ceili(_fx.warhead[0])), out]
+
+
+## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
+## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
+## disc in, no order stands until the way out is counted (vision, 24 Dec).
 func _saw_text(ship: Node) -> String:
 	if ship == null or not ship.alive:
 		return ""
 	var on := Saws.on_us(ship, arena)
-	if on.is_empty() or on[0] < 0 or on[0] >= ship.types.size():
+	if not on.is_empty() and on[0] >= 0 and on[0] < ship.types.size():
+		return "SAW ON YOU   " + Clarity.part_name(ship.types[on[0]]).to_upper()
+	if Saws.reeled_by(ship, arena) == null:
 		return ""
-	# One instruction, the true one (vision, 24 Dec): forward into the ship that
-	# saws would press the disc in. Shift alone pushes nowhere, so the key that
-	# steers stands with it.
-	var back := Saws.ahead(ship, on[1])
-	var out := "pilot: back off" if back else "pilot: boost away"
-	if _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0:
-		var steer := "[%s]" % Keybinds.key_name(KEY_S if back else KEY_W)
-		if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "":
-			steer += " + [HOLD %s]" % Keybinds.label("cruise").to_upper()
-			out = steer + ("  back off" if back else "  boost away")
-		else:
-			out = steer + ("  back off" if back else "  pull away")
-	return "SAW ON YOU   %s\n%s" % [Clarity.part_name(ship.types[on[0]]).to_upper(), out]
+	var out := "shoot its hook launcher"
+	if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "":
+		var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper() if pilot else "pilot: boost, it tears the line"
+	return "SAW PULLS YOU IN\n" + out
 
 
 ## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
