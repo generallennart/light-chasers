@@ -453,7 +453,9 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var mat := ShaderMaterial.new()
 	mat.shader = PLANET
 	mat.set_shader_parameter("kind", kind)
-	mat.set_shader_parameter("plain_relief", Quality.low())
+	# Medium is what we advise when the game stutters: its rocky worlds may not
+	# cost more than they did, so they take the simple land as well.
+	mat.set_shader_parameter("plain_relief", Quality.low() or (kind == 1 and Quality.get_level() == Quality.MEDIUM))
 	mat.set_shader_parameter("sort", pick)   # moons: rock, ice, sulphur
 	mat.set_shader_parameter("col_a", pal[0])
 	mat.set_shader_parameter("col_b", pal[1])
