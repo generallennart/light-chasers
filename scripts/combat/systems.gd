@@ -1846,6 +1846,43 @@ static func ram_from(s: Node, o: Node, arena: Node) -> float:
 	return sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
 
 
+## What spike plates can do against the ram of ship o that strikes in `secs`:
+## "keep" = its way already ends in a plate, "turn" = a plated side comes round
+## to it at least a second before the blow, "" = neither (vision, 24 Dec).
+const PLATES_SPARE := 1.0
+
+static func plates_meet(s: Node, o: Node, secs: float) -> String:
+	if not range(s.types.size()).any(func(i): return s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].get("spiked", false)):
+		return ""
+	var spike: int = range(o.types.size()).filter(func(i): return o.types[i] == "ram" and o.hp[i] > 0.0)[0]
+	var way: Vector3 = (o.velocity - s.velocity).normalized()
+	var from: Vector3 = o.global_transform * o.cell_pos(spike)
+	var own: Vector3 = s.global_position
+	from += way * maxf(0.0, (own - from).dot(way) - s.radius * 1.2)
+	if (own - from).slide(way).length() > s.radius * 0.5:   # still correcting: he aims at the middle
+		from = own - way * s.radius * 1.2
+	if _on_plate(s, from, from + way * s.radius * 2.4):
+		return "keep"
+	var rate: float = maxf(s.turn_limits(s.turn_thrusters(), float(s.types.size())).x, 0.05)
+	for side: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+		var out: Vector3 = s.global_basis.orthonormalized() * side
+		var angle: float = out.angle_to(-way)
+		if angle / rate * BotDodge.COME_ROUND > secs - PLATES_SPARE:
+			continue
+		# The way he comes, seen from the ship once it has turned.
+		var axis: Vector3 = out.cross(-way)
+		var back := Basis(axis.normalized() if axis.length() > 0.001 else s.global_basis.y.normalized(), -angle)
+		var a: Vector3 = own + back * (from - own)
+		if _on_plate(s, a, a + back * way * s.radius * 2.4):
+			return "turn"
+	return ""
+
+
+static func _on_plate(s: Node, from: Vector3, to: Vector3) -> bool:
+	var part: int = s.raycast_module(from, to)
+	return part >= 0 and Defs.MODULES[s.types[part]].get("spiked", false)
+
+
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if not arena.same_system(a, b):
 		return
