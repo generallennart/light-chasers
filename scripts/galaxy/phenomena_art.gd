@@ -581,19 +581,23 @@ static func beam(length: float, width: float, col: Color, strength := 1.0, flow 
 	return mi
 
 
-## The pulsar's sweeping beam along +X (the galaxy spins the node): the
+## The pulsar's two sweeping beams along +X and -X (the galaxy spins the node): the
 ## fan it strips (Phenomena.pulsar_half, matching the rule) and a
 ## faint leading sheet warn_angle ahead.
 static func pulsar_beams(length: float, warn_angle: float) -> Node3D:
 	var root := Node3D.new()
 	# The deadly strip: bright core = the hit strip, plus a faint halo.
-	for k in [[1.0, 0.0, 0.85], [1.9, 0.0, 0.1]]:
-		root.add_child(_pulsar_tube(length, k[0], k[1], k[2], Color("e8f0ff")))
-	# The faint leading glow that warns before the beam arrives.
-	var warn := Node3D.new()
-	warn.rotation.y = -warn_angle
-	warn.add_child(_pulsar_tube(length, 1.0, 0.0, 0.07, Color("cfe0ff")))
-	root.add_child(warn)
+	for pole in 2:
+		var arm := Node3D.new()
+		arm.rotation.y = PI * pole
+		root.add_child(arm)
+		for k in [[1.0, 0.0, 0.85], [1.9, 0.0, 0.1]]:
+			arm.add_child(_pulsar_tube(length, k[0], k[1], k[2], Color("e8f0ff")))
+		# The faint leading glow that warns before the beam arrives.
+		var warn := Node3D.new()
+		warn.rotation.y = -warn_angle
+		warn.add_child(_pulsar_tube(length, 1.0, 0.0, 0.07, Color("cfe0ff")))
+		arm.add_child(warn)
 	return root
 
 
@@ -608,6 +612,7 @@ static func _pulsar_tube(length: float, grow: float, spread: float, strength: fl
 	m.set_shader_parameter("len", length)
 	m.set_shader_parameter("w", Phenomena.PULSAR_LEAST.x)
 	m.set_shader_parameter("h", Phenomena.PULSAR_LEAST.y)
+	m.set_shader_parameter("top", Phenomena.PULSAR_TOP)
 	m.set_shader_parameter("share", Vector2(Phenomena.PULSAR_WIDE, Phenomena.PULSAR_HIGH))
 	m.set_shader_parameter("grow", grow)
 	m.set_shader_parameter("spread", spread)

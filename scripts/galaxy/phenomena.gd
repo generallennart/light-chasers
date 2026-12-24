@@ -84,18 +84,21 @@ const CHARGE_HOLD := 10.0          # s without a shot fired or taken before it f
 const BELT_SHIELD := 10.0          # shield HP/s per arc in a radiation cloud or belt
 const COLD_THRUST := 0.8
 const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
-const PULSAR_PERIOD := 40.0
+const PULSAR_PERIOD := 40.0   # one turn; it has two beams, one from each magnetic pole ...
+const PULSAR_BEAT := 20.0     # ... so one comes by every 20 s
 const PULSAR_WARN := 5.0
-## The beam is a fan (vision 24 Dec, the lighthouse): half its width and height
-## as shares of the way from the star, 3 km wide and 8 km high at a pulsar
-## system's rim, never less than the old strip. Out there it goes round about
-## as fast as a Dart cruises.
+## Each beam is a fan (vision 24 Dec, the lighthouse): half its width and
+## height as shares of the way from the star, 3 km wide at a pulsar system's rim,
+## never less than the old strip. Out there it goes round about as fast as a
+## Dart cruises. It is as high as the straight way between two gates needs
+## (that rises to 9 % of the way out), but never so high that a gate stands in it.
 const PULSAR_WIDE := 0.0205
-const PULSAR_HIGH := 0.055
+const PULSAR_HIGH := 0.1
+const PULSAR_TOP := 3500.0    # m: half its height at most (gates stand 3.8 km and more off the plane)
 const PULSAR_LEAST := Vector2(40.0, 200.0)
 const PULSAR_HOLD := 8.0      # s without cruise after it has passed over you
 static func pulsar_half(from_star: float) -> Vector2:
-	return Vector2(maxf(PULSAR_LEAST.x, from_star * PULSAR_WIDE), maxf(PULSAR_LEAST.y, from_star * PULSAR_HIGH))
+	return Vector2(maxf(PULSAR_LEAST.x, from_star * PULSAR_WIDE), clampf(from_star * PULSAR_HIGH, PULSAR_LEAST.y, PULSAR_TOP))
 
 
 ## Is a system-local point in the beam at time t?
@@ -104,7 +107,7 @@ static func in_pulsar_beam(local: Vector3, t: float) -> bool:
 	var beam := Vector2(cos(ang), sin(ang))   # (x, z), as it is drawn (rotation.y = -ang)
 	var flat := Vector2(local.x, local.z)
 	var half := pulsar_half(flat.length())
-	return flat.length() > 150.0 and absf(local.y) < half.y and beam.dot(flat) > 0.0 and absf(beam.cross(flat)) < half.x
+	return flat.length() > 150.0 and absf(local.y) < half.y and absf(beam.cross(flat)) < half.x   # both ways: two beams
 
 
 const FLARE_GAP := [240.0, 420.0]

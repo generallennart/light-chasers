@@ -1431,6 +1431,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 	return [m, pulse]
 
 
+const BEAM_COAST := 300.0    # m/s: a ship the beam has caught slows down to this ...
+const BEAM_BRAKE := 1.6      # ... in about 1 / this many s
 const BEAM_NOTE := "PULSAR BEAM took your cruise: "
 ## Host: seconds until the cruise runs again after a pulsar's beam.
 static func beam_left(ship: Node) -> float:
@@ -1875,6 +1877,9 @@ func _step_hazards(delta: float) -> void:
 				Supply.drain_energy(s, 1.0, "shield")
 				s.set_meta("beam_hit_t", Defs.game_time())
 			var wait := beam_left(s)
+			if wait > 0.0 and s.velocity.length() > BEAM_COAST:
+				# It stops, it does not coast on at 2 km/s into the next rocks (24 Dec: a Dart died so).
+				s.velocity = s.velocity.lerp(s.velocity.limit_length(BEAM_COAST), 1.0 - exp(-BEAM_BRAKE * delta))
 			if wait > 0.0 and (s.jump_note == "" or s.jump_note.begins_with(BEAM_NOTE)):
 				s.jump_note = BEAM_NOTE + "back in %d s" % ceili(wait)
 			elif wait <= 0.0 and s.jump_note.begins_with(BEAM_NOTE):
@@ -2394,7 +2399,7 @@ func _place_sweep_label(l: Label3D, cam: Camera3D) -> void:
 	var fwd: Vector3 = -cam.global_basis.z
 	var best := INF
 	var on := Vector3.INF
-	for i in range(1, 46):
+	for i: int in (range(1, 46) if s.type != "pulsar" else range(-45, 46)):   # its two beams: one line through the star
 		var fr := i / 50.0
 		var p: Vector3
 		if s.type == "pulsar":

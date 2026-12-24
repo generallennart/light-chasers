@@ -10,7 +10,7 @@ class_name SweepWarn
 
 const WARN_MIN := 15.0      # s ahead at least (a slow ship gets more)
 const WARN_MAX := 60.0      # enough for the slowest preset (design audit)
-const PULSAR_MAX := 20.0    # it comes every 40 s and takes shields only: no standing alarm
+const PULSAR_MAX := 12.0    # it comes every 20 s and takes shields only: no standing alarm
 const REACT := 5.0          # s to read it and turn
 const KEEP := 60.0          # m past the deadly edge before it counts as clear
 const STILL := 60.0         # m more before a shown warning goes (no flicker)
@@ -60,12 +60,12 @@ static func jet_look(s: Dictionary, k: int, local: Vector3, clock: float, half: 
 	return [off, wait, (u * ct - f[0]).normalized() * sg, wide]
 
 
-## The pulsar's one beam: [m above the plane, s until it comes round, up, half
+## The pulsar's two beams: [m above the plane, s until the next comes round, up, half
 ## its width in s].
 static func pulsar_look(local: Vector3, clock: float) -> Array:
 	var r := maxf(Vector2(local.x, local.z).length(), 1.0)
 	var p: float = Phenomena.PULSAR_PERIOD
-	var wait := fposmod(atan2(local.z, local.x) - TAU * fmod(clock / p, 1.0), TAU) / TAU * p
+	var wait := fposmod(atan2(local.z, local.x) - TAU * fmod(clock / p, 1.0), PI) / TAU * p
 	return [local.y, wait, Vector3.UP, Phenomena.pulsar_half(r).x / r / TAU * p]
 
 
@@ -82,7 +82,7 @@ static func next_hit(s: Dictionary, local: Vector3, vel: Vector3, radius: float,
 	var best := {}
 	for b in beams:
 		var edge: float = Phenomena.JET_RADIUS + radius if b[0] == "jet" else Phenomena.pulsar_half(Vector2(local.x, local.z).length()).y
-		var period: float = Phenomena.JET_PERIOD if b[0] == "jet" else Phenomena.PULSAR_PERIOD
+		var period: float = Phenomena.JET_PERIOD if b[0] == "jet" else Phenomena.PULSAR_BEAT
 		var look := func(t: float) -> Array:   # [off, s to it (signed), out, half width]
 			var p := local + vel * t
 			var l: Array = jet_look(s, b[1], p, clock + t, edge) if b[0] == "jet" else pulsar_look(p, clock + t)

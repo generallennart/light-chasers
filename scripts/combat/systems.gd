@@ -2107,12 +2107,28 @@ static func _cruise_sweep(s: Node, ph, zones: Array, spd: float, dt: float) -> b
 
 ## Distance along dir to the first dangerous point (sampled), or -1.
 static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: float, r: float, sys := -1) -> float:
+	# Bodies exactly: eight looks along 12 km step over a pulsar 700 m wide, and
+	# a ship that only held Shift flew into it (24 Dec). Boulders and jets by looks.
+	var first := INF
+	for z in zones:
+		if z[2] == "an asteroid":
+			continue
+		var rel: Vector3 = z[0] - from
+		var along := rel.dot(dir)
+		var wide := float(z[1]) + r + 60.0
+		var off := (rel - dir * along).length()
+		if along > 0.0 and off < wide:
+			var d := maxf(along - sqrt(wide * wide - off * off), 0.0) + 5.0
+			if d <= reach:
+				first = minf(first, d)
 	var n := 8
 	for i in range(1, n + 1):
 		var d := reach * i / n
+		if d >= first:
+			break
 		if not ph.cruise_danger_at(from + dir * d, zones, r + 60.0, sys).is_empty():
 			return d
-	return -1.0
+	return first if first < INF else -1.0
 
 
 ## Emergency jump (disengage): the helm's emergency key starts a slow charge

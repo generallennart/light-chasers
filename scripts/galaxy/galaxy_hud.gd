@@ -1579,20 +1579,21 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 			_sweep_head(tip, to_map.call(PhenomenaArt.jet_dir_at(sys, ph.clock() + 6.0, 0.8, k) * R * 0.8))
 			_ml(tip, 8.0, SweepWarn.NAME.jet, 12, Color(SWEEP_COL, 0.95), true)
 	elif sys.type == "pulsar":
-		var a: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
+		var a0: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
 		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
 		draw_circle(centre, r, Color(SWEEP_COL, 0.06))
 		var fan := atan(Phenomena.PULSAR_WIDE)
-		draw_colored_polygon(PackedVector2Array([centre, at.call(a - fan, 1.0), at.call(a + fan, 1.0)]), Color(SWEEP_COL, 0.6))
-		draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 2.0)
-		_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
-		# Where it will be in the next 10 s: the arc ahead of it.
-		var arc := PackedVector2Array()
-		for n in 13:
-			arc.append(at.call(a + TAU * 10.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
-		draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
-		_sweep_head(arc[11], arc[12], 0.0)
-		_ml(at.call(a, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
+		for a: float in [a0, a0 + PI]:   # one beam from each pole
+			draw_colored_polygon(PackedVector2Array([centre, at.call(a - fan, 1.0), at.call(a + fan, 1.0)]), Color(SWEEP_COL, 0.6))
+			draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 2.0)
+			_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
+			# Where it will be in the next 6 s: the arc ahead of it.
+			var arc := PackedVector2Array()
+			for n in 13:
+				arc.append(at.call(a + TAU * 6.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
+			draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
+			_sweep_head(arc[11], arc[12], 0.0)
+		_ml(at.call(a0, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
 
 
 ## No name lies across a beam's line (vision 23 Dec).
