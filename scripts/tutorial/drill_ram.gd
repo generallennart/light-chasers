@@ -391,8 +391,10 @@ func _pose_armed() -> void:
 			and my_ship().global_position.distance_to(_drone_at()) < 48.0, 120.0)
 	Engine.time_scale = 0.02   # half a second later they touch
 	var s := my_ship()
-	var mid: Vector3 = (s.global_position + (_drone_at() as Vector3)) * 0.5 + Vector3.DOWN * 9.0   # both ships above the bar
-	await sheet_cam(mid, mid + s.global_basis.x * 10.0 + s.global_basis.z * 5.0, 58.0)
+	var mid: Vector3 = (s.global_position + (_drone_at() as Vector3)) * 0.5
+	# Both ships small and right over the bar: the card is about its words.
+	mid += Vector3.UP * 20.0 + s.global_basis.z * 14.0
+	await sheet_cam(mid, mid + s.global_basis.x * 10.0 + s.global_basis.z * 5.0, 85.0)
 
 
 ## Sheet still: the hole your charges tore, and your own open bow beside it.
@@ -487,7 +489,7 @@ func _steps_all() -> Array:
 				await until(func(): return my_ship().arming > 0.5, 8.0)
 				key(KEY_K, false),
 			"limit": 40.0},
-		{"id": "blow", "quiet": ["detonate"], "enter": _put_run_in, "sheet": 0.0, "sheet_out": [{"box": [296, 200, 880, 615]}], "sheet_hide": ["marks", "aim"], "sheet_keep": ["volley"],
+		{"id": "blow", "quiet": ["detonate"], "enter": _put_run_in, "sheet": 0.0, "sheet_out": [{"box": [400, 358, 880, 616]}], "sheet_hide": ["marks", "aim"], "sheet_keep": ["volley"],
 			"sheet_pre": _pose_armed, "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
 			"text": "Hold {K} and fly in with {W}. Keep {K} held: armed after %d s, they go off **at the touch**." % int(Defs.DETONATE_HOLD),
 			"check": func(): return _blew and _torn > 0,
