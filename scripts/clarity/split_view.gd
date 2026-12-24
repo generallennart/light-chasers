@@ -1166,7 +1166,9 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		_names_placed.clear()
 	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if head != "" else 0.0
 	var tm := TeamSign.ROOM if ship != null and ship.alive and TeamSign.named(ship.team) else 0.0
-	hw += tm   # the team's shape first, then the head and the name
+	var weak: bool = ship != null and NearEnd.weak(ship)
+	var rm := NearEnd.SIGN_ROOM if weak else 0.0
+	hw += tm + rm   # the team's shape first, the broken ring, then the head and the name
 	var w := hw + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
 		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
@@ -1203,8 +1205,10 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 		if tm > 0.0:
 			TeamSign.before(self, at, size, ship.team)
+		if weak:
+			NearEnd.before(self, at + Vector2(tm, 0), size, ship, ship.team == mine.team)
 		if head != "":
-			_label(font, at + Vector2(tm, 0), head, _fire_white(), size)
+			_label(font, at + Vector2(tm + rm, 0), head, _fire_white(), size)
 		_label(font, at + Vector2(hw, 0), text, col, size)
 		return true
 	return false
@@ -1435,8 +1439,13 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 	return [p, Vector2.ZERO, false]
 
 
-func _edge_arrow(at: Vector2, dir: Vector2, col: Color, size: float) -> void:
+func _edge_arrow(at: Vector2, dir: Vector2, col: Color, size: float, hollow := false) -> void:
 	var o := dir.orthogonal()
+	if hollow:   # your own team, as in free flight
+		var tri := PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8, at + dir * size])
+		draw_polyline(tri, Color(0, 0, 0, 0.8), 4.5)
+		draw_polyline(tri, col, 2.0)
+		return
 	draw_colored_polygon(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8]), col)
 	draw_polyline(PackedVector2Array([at + dir * size, at - dir * size * 0.6 + o * size * 0.8, at - dir * size * 0.6 - o * size * 0.8, at + dir * size]), Color(0, 0, 0, 0.8), 2.0)
 
@@ -1507,8 +1516,10 @@ func _simple_marks(font: Font) -> void:
 				_fog_seen.erase(id)
 			continue
 		_fog_seen[id] = now_s
-		if (s.team == mine.team and s.alive) or Clarity.sheet_no_marks:
-			continue   # friends wear their team colour; no marks needed
+		# Friends wear their team colour; one that is nearly lost gets its name.
+		var friend: bool = s.team == mine.team and s.alive
+		if friend and not NearEnd.weak(s) or Clarity.sheet_no_marks:
+			continue
 		var is_t: bool = s == locked
 		var dead: bool = not s.alive
 		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
@@ -1524,6 +1535,15 @@ func _simple_marks(font: Font) -> void:
 		# there still says so, on an arrow beside the window that points in.
 		var hid: bool = _holders[1].visible and _rects[1].grow(16.0).has_point(p)
 		if hid and not firing:
+			continue
+		if friend and se[1] and not hid:
+			# The round corners of free flight tie the name to its ship.
+			var fr := maxf(14.0, _tile_px(0, s) * s.radius * 0.8)
+			for k in 4:
+				var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
+				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
+				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
+			_mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			continue
 		if se[1] and not hid:
 			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * s.radius * 0.8)
@@ -1567,6 +1587,9 @@ func _simple_marks(font: Font) -> void:
 				if s.alive and hot == "" and _holders[1].visible and not Clarity.informed:
 					tt = "%s  %s" % [Clarity.target_word(s), far]   # the window beside it has the name
 					tm = 0.0
+				var rm := NearEnd.SIGN_ROOM if NearEnd.weak(s) else 0.0
+				var team_w := tm
+				tm += rm
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
 				# Clear of the corners at their thickest, firing or not: the name
 				# neither lies on them nor jumps when the shooting starts.
@@ -1668,8 +1691,10 @@ func _simple_marks(font: Font) -> void:
 					draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 					_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 					_label(font, lp + Vector2(tm, 0), tt, TARGET_COL, 20)
-					if tm > 0.0:
+					if team_w > 0.0:
 						TeamSign.before(self, lp, 20, s.team)
+					if rm > 0.0:
+						NearEnd.before(self, lp + Vector2(team_w, 0), 20, s, false)
 					Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 					Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
 				else:
@@ -1700,7 +1725,7 @@ func _simple_marks(font: Font) -> void:
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
 			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
-			var named: bool = is_t or dead or s.team != mine.team
+			var named := true
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it
 			# and points at it (vision, 23 Dec), not on the side line.
@@ -1709,7 +1734,9 @@ func _simple_marks(font: Font) -> void:
 				fsz = 15
 			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x if head != "" else 0.0
 			var tm := TeamSign.ROOM if named and s.alive and TeamSign.named(s.team) else 0.0
-			hw += tm
+			var weak: bool = named and NearEnd.weak(s)
+			var rm := NearEnd.SIGN_ROOM if weak else 0.0
+			hw += tm + rm
 			var tw := hw + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 			# Arrow and plate together find a free place (QA r16: two attackers'
 			# names overprinted each other under the weapon bar): along the
@@ -1721,7 +1748,7 @@ func _simple_marks(font: Font) -> void:
 			if hid and se[1]:
 				dir = (p - spot[0]).normalized()
 			p = spot[0]
-			_edge_arrow(p, dir, col, 22.0 if is_t else (16.0 if firing else 12.0))
+			_edge_arrow(p, dir, col, 22.0 if is_t else (16.0 if firing else 12.0), friend)
 			if named and spot[2]:
 				var lp: Vector2 = spot[1]
 				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
@@ -1733,10 +1760,12 @@ func _simple_marks(font: Font) -> void:
 				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
 				if tm > 0.0:
 					TeamSign.before(self, lp, fsz, s.team)
+				if weak:
+					NearEnd.before(self, lp + Vector2(tm, 0), fsz, s, friend)
 				if head != "":
 					fire_marked[id] = true
 					fire_edged[id] = pr
-					_label(font, lp + Vector2(tm, 0), head, _fire_white(), fsz)
+					_label(font, lp + Vector2(tm + rm, 0), head, _fire_white(), fsz)
 				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
