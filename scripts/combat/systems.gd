@@ -1897,6 +1897,8 @@ static func _on_plate(s: Node, from: Vector3, to: Vector3) -> bool:
 	return part >= 0 and Defs.MODULES[s.types[part]].get("spiked", false)
 
 
+const CRASH := 40.0   # m/s: such a crash with a cruising ship is counted in the log
+
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if not arena.same_system(a, b):
 		return
@@ -1961,6 +1963,9 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	b.velocity += n * j_imp * ma / (ma + mb)
 	if closing < Defs.RAM_MIN_SPEED:
 		return
+	if closing > CRASH and (a.cruise_state >= 2 or b.cruise_state >= 2):
+		arena.log_event("cruise_crash", {"ships": [a.display_name(), b.display_name()], "teams": [a.team, b.team], "speed": roundi(closing),
+			"cruising": [a.cruise_state, b.cruise_state]})
 	var base := (closing - Defs.RAM_MIN_SPEED) * Defs.RAM_DAMAGE_PER_SPEED
 	var a_ram: bool = Defs.MODULES[a.types[ia]].get("ram", false)
 	var b_ram: bool = Defs.MODULES[b.types[ib]].get("ram", false)
@@ -2040,6 +2045,7 @@ const CRUISE_DODGE_ACCEL := 40.0
 const CRUISE_DODGE_BRAKE := 400.0   # m/s2 at most, when there is no time to swing round
 const CRUISE_ROCK_BRAKE := 2.5      # m/s at most per metre left to the rock in the way
 const CRUISE_DODGE_FAR := 160.0     # m sideways looked at for a free way
+const SHIP_ROOM := 20.0             # m a cruise keeps from another ship
 const ROCK_HOLDS := 40.0            # m/s: a rock that brakes a cruise under this holds the ship
 const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 24 Dec: the row said CRUISING at 4 m/s)
 
@@ -2051,6 +2057,35 @@ static func _rock_before(s: Node, arena: Node) -> bool:
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(nose)
 		return ahead > 0.0 and ahead - rk[1] - s.radius < ROCK_HOLDS / CRUISE_ROCK_BRAKE and (rel - nose * ahead).length() < rk[1] + s.radius + 6.0)
+
+
+## Ships before a cruise that no person flies: a trader's cargo ship ran into a
+## player who did nothing, at 250 m/s (24 Dec). By how the two move against each
+## other, so ships that cruise side by side stay as they are. A ram goes on at
+## its target; bases have their own way round (MatchRules.round_base).
+## [[sideways offset, room it needs, m left, its speed along our line], ...]
+static func _ships_ahead(s: Node, arena: Node) -> Array:
+	var out := []
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o == s or not o.alive or o.stowed or o.design.get("base", false) or not arena.same_system(s, o):
+			continue
+		if id == s.target_id and s.count_alive("ram") > 0:
+			continue
+		var against: Vector3 = s.velocity - o.velocity
+		var pace: float = against.length()
+		if pace < Defs.RAM_MIN_SPEED:
+			continue
+		var dir: Vector3 = against / pace
+		var rel: Vector3 = o.global_position - s.global_position
+		var ahead: float = rel.dot(dir)
+		if ahead <= 0.0 or ahead > pace * CRUISE_LOOKAHEAD + o.radius:
+			continue
+		var side: Vector3 = rel - dir * ahead
+		var clear: float = o.radius + s.radius + SHIP_ROOM
+		if side.length() < clear + CRUISE_DODGE_FAR:
+			out.append([side, clear, maxf(ahead - o.radius - s.radius, 1.0), maxf(0.0, o.velocity.dot(s.velocity.normalized()))])
+	return out
 
 
 ## Whoever cruises never dies in a rock (QA round 43): what it cannot swing
@@ -2085,9 +2120,18 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 			near.append([side, clear])
 		if side.length() < clear:
 			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
+	var pace := 0.0   # what a ship in the way makes along our line
+	var what := "an asteroid"
+	if not arena.seat_taken(s.ship_id, "helm") and not "--old-ships-ahead" in OS.get_cmdline_user_args():
+		for q in _ships_ahead(s, arena):
+			near.append([q[0], q[1]])
+			if (q[0] as Vector3).length() < q[1] and q[2] < first:
+				first = q[2]
+				pace = q[3]
+				what = "a ship"
 	if first == INF:
 		return
-	var most := maxf(first * CRUISE_ROCK_BRAKE, Defs.ROCK_DAMAGE_SPEED * 0.8)
+	var most := maxf(first * CRUISE_ROCK_BRAKE + pace, Defs.ROCK_DAMAGE_SPEED * 0.8)
 	if spd > most:
 		s.velocity = dir * most
 		spd = most
@@ -2113,7 +2157,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 		s.velocity -= dir * minf(CRUISE_DODGE_BRAKE, spd / maxf(t, 0.5)) * dt
 	if most < ROCK_HOLDS:
 		s.set_meta("rock_holds", Defs.game_time())
-	s.jump_note = "Steering round an asteroid" if most >= ROCK_HOLDS else ROCK_NOTE
+	s.jump_note = "Steering round " + what if most >= ROCK_HOLDS else ROCK_NOTE
 
 
 ## Cruising also never carries a ship into a star's heat, a gas giant, a
