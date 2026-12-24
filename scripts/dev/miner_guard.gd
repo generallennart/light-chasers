@@ -42,6 +42,8 @@ func _run() -> void:
 			get_window().size = size
 			await _wait(0.5)
 			bad = await _miner()
+			if bad == "":
+				bad = await preload("res://scripts/dev/notice_check.gd").run(self, _me, ["helm", "foot"])
 	print("MINER GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 

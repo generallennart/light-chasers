@@ -86,6 +86,7 @@ var _tgt_panel: Control
 var _globe: Control
 var _was_ready := false
 var _incoming: Label
+var _incoming_back: Panel   # its dark plate, on foot
 var _notice_plate: StyleBoxFlat
 var _range: Node
 var _notice_none: StyleBoxEmpty
@@ -378,6 +379,11 @@ func _ready() -> void:
 	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_incoming.custom_minimum_size = Vector2(700, 0)
 	_incoming.position = Vector2(-350, 150)
+	_incoming_back = Panel.new()   # red letters over a lit room could not be read (vision, 24 Dec)
+	_incoming_back.show_behind_parent = true
+	_incoming_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_incoming_back.add_theme_stylebox_override("panel", _notice_plate)
+	_incoming.add_child(_incoming_back)
 	layer.add_child(_incoming)
 	# The declared target tile: a pulsing gold box seen through everything,
 	# in the main view and in the target window.
@@ -1234,7 +1240,6 @@ func _process(delta: float) -> void:
 	nblocks.append_array(Clarity.hud_blocks)
 	nblocks.append_array(Clarity.card_windows)
 	nblocks.append_array(Clarity.extra_blocks())
-	var need := minf(560.0, nvs.x - 40.0)
 	var lo := 16.0
 	var hi := nvs.x - 16.0
 	# The gun seat's target window too (QA r11: a long notice ran out over
@@ -1245,37 +1250,38 @@ func _process(delta: float) -> void:
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
 		nblocks.append(Clarity.top_plate)
-	# A plate in the middle of the top (YOU, SHADE ...): right under it. Taken
-	# for a side panel it sent the notice below the globe, across the view.
-	for again in 3:
-		var under := 0.0
-		for b: Rect2 in nblocks:
-			if b != _notice_block and not b in Clarity.side_notices and b.size.x < nvs.x * 0.6 and b.position.x < nvs.x * 0.45 and b.end.x > nvs.x * 0.55 \
-					and b.end.y < nvs.y * 0.25 and b.intersects(Rect2(0.0, _notice.offset_top, nvs.x, 1.5 * nfs + 12.0)):
-				under = maxf(under, b.end.y + 8.0)
-		if under <= _notice.offset_top:
-			break
-		_notice.offset_top = under
-	for attempt in 2:
-		var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
-		lo = 16.0
-		hi = nvs.x - 16.0
-		var low_edge := 0.0
-		for b: Rect2 in nblocks:
-			if b == _notice_block or b in Clarity.side_notices:
-				continue   # its own plate: it pushed itself from side to side; the small ones queue under it
-			if b.intersects(band) and b.size.x < nvs.x * 0.6:
-				low_edge = maxf(low_edge, b.end.y)
-				if b.get_center().x < nvs.x * 0.5:
-					lo = maxf(lo, b.end.x + 10.0)
-				else:
-					hi = minf(hi, b.position.x - 10.0)
-		if hi - lo >= need or attempt == 1 or low_edge > nvs.y * 0.45:
-			break
-		_notice.offset_top = low_edge + 10.0
+	# As high as its words need in the width that is free, not three lines
+	# always: the gun's T row right below one line pushed the notice down onto
+	# the crosshair (guard, 24 Dec).
+	var nfont := _notice.get_theme_font("font")
+	var line_h := nfont.get_height(nfs)
+	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
+	# Never wider than its words: a short one lay on the target window.
+	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
+	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
+	# First where it always is, then right under what stands there, never as low
+	# as the middle of the view.
+	var tops: Array[float] = [_notice.offset_top]
+	for b: Rect2 in nblocks:
+		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
+			tops.append(b.end.y + 10.0)
+	tops.sort()
+	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
+	var best := -1
+	for k in tops.size():
+		if best < 0 and spans[k].y - spans[k].x >= need:
+			best = k
+	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
+		for k in tops.size():
+			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
+				best = k
 	var plate := false
-	if hi - lo < need:
-		var mid := clampf((lo + hi) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
+	if best >= 0:
+		_notice.offset_top = tops[best]
+		lo = spans[best].x
+		hi = spans[best].y
+	else:
+		var mid := clampf((spans[0].x + spans[0].y) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
 		lo = mid - need * 0.5
 		hi = mid + need * 0.5
 		nfs = 17
@@ -1352,8 +1358,8 @@ func _process(delta: float) -> void:
 	_camera.fov = _fov
 	# The split view draws the world itself; the main camera then only clears.
 	_camera.cull_mask = 0 if _split_on() else (0xFFFFF & ~Clarity.LAYER_OUTSIDE)
-	_markers.visible = not _split_on() and _kc_at < 0.0   # no live marks over the replay
-	_target_view.visible = not _split_on() and not Clarity.simple()
+	_markers.visible = not _split_on() and not Clarity.map_open and _kc_at < 0.0   # no live marks over the replay
+	_target_view.visible = not _split_on() and not Clarity.simple() and not Clarity.map_open
 	if Clarity.gun_pov and Clarity.at_gun:
 		# Gun view: no empty "No target" window (gun_sight says what to do).
 		var me_s = arena.ships.get(_my().get("ship", 0))
@@ -1458,7 +1464,7 @@ func _process(delta: float) -> void:
 	_place_volley_label()
 	var me := _my()
 	var inside_ship = arena.ships.get(me.get("walk", 0))
-	_window.visible = inside_ship != null
+	_window.visible = inside_ship != null and not Clarity.map_open
 	if inside_ship:
 		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	if inside_ship:
@@ -1541,7 +1547,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING  RAM  %s   %.1f s" % [ram[1].display_name(), ram[0]] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM  %d s:  break sideways" % maxi(1, ceili(ram[0])) if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
 	_place_incoming()
@@ -2609,6 +2615,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var cap = me.get("capture")
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
 				pass   # the big plate (capture_hud) says it
+			elif DronesLeft.row(arena, ship, _walk_pos) != "":
+				pass   # the row below says how many and where
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
 				lines.append("ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(ship))
 			elif ship.crew_aboard > 0:
@@ -2621,6 +2629,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("ABANDONED SHIP: nobody owns it. {man} in its cockpit to claim it for your team")
 			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
 		elif not taking and not hauling:
+			var left := DronesLeft.row(arena, ship, _walk_pos)
+			if left != "":
+				lines.append(left)
 			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
@@ -3114,6 +3125,24 @@ static func info_x(x: float, y: float, plan: Rect2) -> float:
 	return maxf(x, plan.end.x + 14.0) if plan.grow(4.0).intersects(Rect2(x, y - 16.0, 380.0, 66.0)) else x
 
 
+## [left, right] free for a notice at `top` between the blocks beside it: as high
+## as one line where the words fit on one, else as three.
+static func notice_span(top: float, line_h: float, words_w: float, view_w: float, blocks: Array[Rect2]) -> Vector2:
+	var span := Vector2(16.0, view_w - 16.0)
+	for lines: float in [1.0, 3.0]:
+		span = Vector2(16.0, view_w - 16.0)
+		var band := Rect2(0.0, top, view_w, 12.0 + line_h * lines)
+		for b in blocks:
+			if b.intersects(band):
+				if b.get_center().x < view_w * 0.5:
+					span.x = maxf(span.x, b.end.x + 10.0)
+				else:
+					span.y = minf(span.y, b.position.x - 10.0)
+		if span.y - span.x >= words_w:
+			break
+	return span
+
+
 ## The notice's top, moved below `block` when it would touch it.
 static func notice_below(top: float, x: float, w: float, h: float, block: Rect2) -> float:
 	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
@@ -3198,6 +3227,8 @@ func _place_incoming() -> void:
 
 func _put_incoming() -> void:
 	_incoming_rect = Rect2()
+	if _incoming_back:
+		_incoming_back.visible = false   # no words, no plate
 	if _incoming == null or _incoming.text == "":
 		return
 	var f: Font = _incoming.get_theme_font("font")
@@ -3225,6 +3256,9 @@ func _put_incoming() -> void:
 			at = at2
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
+	_incoming_back.visible = my().get("walk", 0) != 0
+	_incoming_back.position = _incoming_rect.position - _incoming.position
+	_incoming_back.size = _incoming_rect.size
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
