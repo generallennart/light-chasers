@@ -582,6 +582,7 @@ func _next_act(i: int) -> void:
 	if act > 0 and not lesson.get_meta("set_up", false):
 		lesson.setup_host()
 	lesson.set_meta("set_up", true)
+	_drop_old_news()
 	steps = lesson.steps()
 	step_i = -1
 	if act == _start_act:
@@ -648,6 +649,18 @@ func _drop_prefix_notices() -> void:
 		v.hud._notices.clear()
 
 
+## News the last act let in (an open panel makes it wait) is not the next one's.
+func _drop_old_news() -> void:
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		v.hud._notices = v.hud._notices.filter(func(n): return not quiet(str(n[0])))
+	var ctl = lesson.ctl()
+	if ctl != null:
+		ctl.plates.waiting = ctl.plates.waiting.filter(func(w): return not quiet(str(w.text)))
+		if quiet(str(ctl.plates.now.get("text", ""))):
+			ctl._notice.modulate.a = 0.0
+
+
 ## Match news stays out of a lesson (vision, 24 Dec): only the card and the
 ## hazards' own plates speak. In free play it is all there again; a lesson
 ## that teaches one of them names it in `news`.
@@ -656,12 +669,16 @@ var news_held := 0   # test: lines held back
 
 
 func holds_back(text: String) -> bool:
-	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
-		return false
-	if lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)):
+	if not quiet(text):
 		return false
 	news_held += 1
 	return true
+
+
+func quiet(text: String) -> bool:
+	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
+		return false
+	return not (lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)))
 
 
 ## Test: match news that got onto the screen during a lesson.
