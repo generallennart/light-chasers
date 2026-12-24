@@ -1,6 +1,7 @@
 // The respawn bed in the medbay (RespawnBed): the lit trough and the person
-// forming on it, in the clone tank's language: cold white light, a dark body.
-// Feet to head (+x to -x) up to `cut` the light is full and the body solid;
+// forming on it, in the clone tank's language: dark, and the person
+// who comes back is white.
+// Feet to head (+x to -x) up to `cut` the body is solid;
 // ahead of it both are faint. Opaque, so Low draws the same picture.
 shader_type spatial;
 render_mode fog_disabled, unshaded;
@@ -40,19 +41,20 @@ float figure(vec2 at) {
 void fragment() {
 	float done = forming ? smoothstep(cut - 0.02, cut + 0.02, v_x) : 0.0;
 	if (body) {
-		// dark suit with a little form from above; ahead of the arch a pale ghost
-		vec3 solid = vec3(0.07, 0.085, 0.11) + 0.10 * max(v_up, 0.0);
-		ALBEDO = mix(COLD * 0.40, solid, done);
+		// white and solid behind the arch, with a little form from above;
+		// ahead of it a faint grey ghost: more light is more person
+		vec3 solid = COLD * (0.72 + 0.28 * max(v_up, 0.0));
+		ALBEDO = mix(COLD * 0.24, solid, done);
 	} else {
-		float glow = mix(0.52, 0.95, done);
-		ALBEDO = mix(vec3(0.06, 0.065, 0.075), COLD * glow, power);
+		// a dark trough; behind the arch it glows a little
+		ALBEDO = mix(vec3(0.05, 0.055, 0.065), COLD * mix(0.09, 0.30, done), power);
 		if (!forming) {
-			// nobody: the empty place of a person, an unlit line and nothing
+			// nobody: the empty place of a person, a pale line and nothing
 			// in it, the same sign as in the clone tank
 			float d = figure(v_at);
 			float fw = fwidth(d) + 0.01;
 			float line = 1.0 - smoothstep(0.024, 0.024 + fw, abs(d));
-			ALBEDO = mix(ALBEDO, mix(vec3(0.17, 0.18, 0.20), vec3(0.05, 0.055, 0.065), power), line);
+			ALBEDO = mix(ALBEDO, COLD * mix(0.20, 0.70, power), line);
 		}
 	}
 }

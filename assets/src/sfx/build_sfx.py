@@ -236,7 +236,11 @@ out("cannon_fire_l", [[CRACK(-2), L(S("Shot,Pound,Thick"), dur=2.0, pitch=0.85, 
         L(S("Tank Battle Cannon Fire"), start=0.03, dur=0.45, gain=-3, fout=0.25, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
     [CRACK(-2), L(F("c", 239135), dur=2.2, pitch=0.85, lp=5000, fout=1.1, snap=True), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.4, gain=-4, fout=0.7, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
     [CRACK(-2), L(F("c", 239137), start=0.55, dur=1.8, pitch=0.8, lp=5000, fout=0.9, snap=True), L(S("GS broadside 001"), dur=1.8, pitch=0.75, gain=-4, fout=0.9, snap=True), SUB(91, dur=1.2, gain=-12, fout=0.6)]], tilt=(0.55, 0.7))
-out("pd_fire", [[L(S("Gun Sound Pack/gun_submachine_auto"), start=t, dur=0.22, pitch=0.85, hp=300, fout=0.1)] for t in (0.0, 0.12, 0.24)])
+# (specs/sound-silent-plan.md, passed by vision 24 Dec) Point defence: a small, very fast gun, dry, three or four rounds each time it fires
+# (every 0.25 to 0.35 s), so it runs together into one tear. A drone's: two rounds of a smaller one.
+PPSH = S("PPSh41, Firing, t1, Burst, Long")
+out("pd_fire", [[L(PPSH, start=t, dur=0.27, pitch=0.95, hp=300, sat=14, fout=0.09, snap=True)] for t in (0.13, 0.34, 0.62, 0.86)], tilt=(0.6, 0.7))
+out("pd_drone", [[L(PPSH, start=t, dur=0.16, pitch=1.3, hp=500, sat=12, fout=0.07, snap=True)] for t in (0.2, 0.48, 0.75)], tilt=(0.5, 0.7))
 
 # ---- missiles: a pneumatic kick, then the motor (real rockets: hobby F engine, fireworks) -----------
 out("missile_launch_s", [[L(F("r", 840511), start=t, dur=0.8, pitch=1.3, hp=250, fin=0.01, fout=0.4),
@@ -870,6 +874,23 @@ def nail(f, t, p, sat):
 out("hand_shot", [nail(f, t, p, sat) for (f, t, p), sat in zip(NAIL, (13, 3, 4, 11, 12))], tilt=(0.55, 0.6))
 # A drone's is the same tool a quarter lower: a person or a machine, by ear.
 out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
+# Somebody dies aboard: a body and its gear fall on a steel deck. No voice, and the same for both sides.
+BODY = S("RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10")
+out("crew_fall", [[L(BODY, dur=0.8, pitch=p, hp=110, sat=8, fout=0.3), L(S("foley_soldier_gear_equipment_metal_cloth_heavy"), at=0.02, dur=0.8, pitch=0.95, gain=-6, hp=250, fout=0.3),
+    L(S("Throw_Metal_Thing"), start=1.0, at=0.03, dur=0.6, pitch=0.6, hp=150, lp=1600, gain=-11, fout=0.4)] for p in (0.9, 1.0)], tilt=(0.5, 0.5))
+# A drone is beaten: a small machine snaps and its parts skid over the floor.
+SNAP = S("MECHClik_Tools Metal Snapping")
+out("drone_break", [[L(SNAP, start=t, dur=0.25, pitch=0.65, hp=200, sat=8, fout=0.1, snap=True), L(S("Throw_Metal_Thing"), start=1.0, at=0.1, dur=1.0, pitch=p, hp=350, gain=-3, sat=6, fout=0.4)]
+    for t, p in ((4.38, 1.4), (4.36, 1.15))], tilt=(0.6, 0.6))
+# A Zoltan dies: one spark of several thousand volts, no fire after it.
+out("zoltan_burst", [[L(F("wk", 549878), start=6.64, dur=0.9, pitch=p, hp=1000, fout=0.3, snap=True)] for p in (1.0, 0.85)], tilt=(0.5, 0.3))
+# A Crystal closes a room: stone dragged over stone, then the slab stands. When the 8 s are over the ice cracks and falls.
+out("crystal_close", [[L(F("wk", 347391), start=t, dur=0.42, pitch=1.5, hp=250, sat=6, fin=0.03, fout=0.08), L(S("BC0297_stone_impact_041"), at=0.38, dur=0.9, pitch=p, hp=170, fout=0.3, snap=True)]
+    for t, p in ((3.8, 0.75), (4.5, 0.7))], tilt=(0.6, 0.6))
+out("crystal_open", [[L(S("Ice - HIT - Frozen Lake Surface - Impact - Break Through"), dur=0.9, pitch=p, hp=250, fout=0.3, snap=True), L(S("Crumbling Rock Slide_RBDII 07"), start=t, at=0.07, dur=1.1, pitch=1.3, gain=-8, hp=500, fout=0.6)]
+    for t, p in ((0.4, 1.2), (1.0, 1.05))], tilt=(0.6, 0.6))
+# A Lanius takes a room's air: winter wind drawn through the gaps of a window. Pitch and level follow the air that is left.
+out("airless_loop", [[L(F("wk", 69512), start=144.7, dur=6.4, pitch=1.0, hp=350, lp=7000)]], loop=True, tilt=(0.5, 0.4))
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
 out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
     for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))
@@ -919,8 +940,7 @@ out("cloak_back", [[L(F("dg", 651941), start=0.42, dur=1.0, glide=(0.25, 0.9), h
 # The same strain with you on the hook in a suit: at your own ear, so all rope and spring and no rumble. Three seconds to cut it.
 out("line_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=3.9, pitch=1.3, hp=600, lp=8000, sat=16, gain=-3, **BED),
     L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), dur=3.9, pitch=1.2, hp=900, lp=9000, sat=18, fin=0.02, fout=0.3, notch=(678.0, 1356.0, 2995.0, 3161.0, 6234.0))]], loop=True, tilt=(0.5, 0.6), peak=-1.0)
-# ==== the antimatter warhead (specs/sound-warhead-plan.md, passed by vision 24 Dec) ================
-# Its launcher's doors: the bomb bay doors of a B-17, driven open to a hard stop; the motor then holds them until it flies.
+# ==== the antimatter warhead (specs/sound-warhead-plan.md, passed by vision 24 Dec) =========# Its launcher's doors: the bomb bay doors of a B-17, driven open to a hard stop; the motor then holds them until it flies.
 BAY = "Bomb_Bay_Doors_Close_Interior"
 DOOR_HUM = (161.0, 215.0, 285.0, 151.0, 2390.0, 361.0, 484.0, 1130.0, 1297.0, 2234.0, 318.0, 646.0, 813.0, 969.0, 1453.0, 2083.0, 2595.0)
 out("warhead_doors", [[L(S(BAY), start=0.62, dur=2.0, hp=160, sat=12, gain=-9, fin=0.01, fout=0.2, notch=DOOR_HUM), L(S(BAY), start=19.1, at=1.8, dur=0.7, hp=130, sat=12, fout=0.35, snap=True)]], tilt=(0.6, 0.7))
@@ -936,3 +956,29 @@ out("warhead_crack", [[L(S("Metal_Plate_Hit_02_06"), dur=0.22, pitch=0.95, hp=70
 # It goes off: dynamite in a mountain valley, with a large open-air blast under it. The second file is what a raised shield lets through.
 for name, top in (("warhead_blast", None), ("warhead_blast_shield", 1100)):
     out(name, [[L(F("wh", 251401), dur=2.4, pitch=0.85, hp=45, lp=top, sat=9, gain=-2, fout=1.6, snap=True), L(F("wh", 251401), dur=0.5, pitch=1.0, hp=2200, lp=top and 3500, sat=16, gain=-2 if top is None else -10, fout=0.45, snap=True), L(S("explosion_outdoors_large_005"), dur=2.4, pitch=0.8, hp=45, lp=top, gain=-5, fout=1.8, snap=True)]], tilt=(0.6, 0.8), peak=-1.0)
+=======
+# ==== work: mining (specs/sound-work-plan.md, passed by vision 24 Dec) =============================
+# A machine doing it, heard where it is done; when it stops, the silence is the news. Quiet, never a warning.
+# Rock: a pick hammer breaking up a street, with real grit running off. Hammering, so it is no saw. A wreck: a torch cutting through steel sheet, all hiss.
+out("mine_rock_loop", [[L(F("wk", 337096), start=11.1, dur=4.9, pitch=1.08, hp=230), L(S("Scree Rock_RBD 06"), start=0.3, dur=4.9, pitch=0.7, hp=400, lp=5000, gain=-20, fin=0.1, fout=0.4)]], loop=True, peak=-4.0)
+out("mine_metal_loop", [[L(F("wk", 386382), start=62.0, dur=6.6, pitch=0.9, hp=300)]], loop=True, tilt=(0.5, 0.4), peak=-4.0)
+# The rock gives up a piece.
+out("mine_piece", [[L(S("Debris Brick_RBD 02"), dur=0.7, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
+    [L(S("Hit Rock Debris_RBD 02"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)],
+    [L(S("stone_impact_041"), dur=0.8, pitch=0.8, hp=150, sat=6, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
+# It comes aboard: stones shovelled into a bucket, an ammunition box set down.
+out("bin_stone", [[L(F("wk", 212039), start=t, dur=0.5, pitch=0.65, hp=150, lp=4500, sat=26, fout=0.3)] for t in (0.78, 8.5, 12.0, 23.55)], tilt=(0.5, 0.4))
+out("bin_metal", [[L(F("wk", 586544), start=t, dur=0.4, pitch=0.65, hp=150, lp=4500, sat=24, fout=0.28)] for t in (4.05, 9.45, 24.35, 36.85)], tilt=(0.5, 0.4))
+# The hold is full: an old metal hatch falls shut, and its handle.
+out("hold_full", [[L(F("wk", 488221), start=0.95, dur=0.32, pitch=0.8, hp=220, sat=10, gain=-3, fin=0.02, fout=0.05), L(F("wk", 586544), start=51.98, at=0.3, dur=0.6, pitch=0.7, hp=170, sat=26, fout=0.4, snap=True), L(F("wk", 488221), start=9.95, dur=0.5, at=0.32, pitch=0.8, hp=170, sat=16, gain=-2, fout=0.3), L(F("wk", 586544), start=28.4, at=0.72, dur=0.45, pitch=0.85, hp=250, sat=22, gain=-3, fout=0.3, snap=True)]], tilt=(0.6, 0.6))
+# ==== work: dock and yard (step B) ================================================================
+# The dock's arm: a forklift's lifting arm. Out: its latch lets go, the arm runs. In: the arm runs lower and folds with two clacks.
+ARM = F("wk", 221925)
+out("dock_out", [[L(ARM, start=36.36, dur=0.35, hp=180, fout=0.2, snap=True), L(ARM, start=25.6, at=0.1, dur=2.0, pitch=1.15, hp=200, gain=-3, fin=0.15, fout=0.5)]], tilt=(0.5, 0.5))
+out("dock_in", [[L(ARM, start=36.36, dur=0.3, pitch=0.8, hp=180, fout=0.15, snap=True, gain=-3), L(ARM, start=13.4, at=0.1, dur=1.5, pitch=0.85, hp=200, gain=-4, fin=0.15, fout=0.3), L(ARM, start=21.85, at=1.6, dur=0.6, hp=180, fout=0.4)]], tilt=(0.5, 0.5))
+# At the dock: the conveyor of a parcel centre, the arm at work over it.
+out("dock_work_loop", [[L(F("wk", 519027), start=78.0, dur=9.4, pitch=0.75, hp=180, lp=6500), L(ARM, start=5.0, dur=9.4, hp=300, gain=-18)]], loop=True, peak=-4.0)
+# The yard prints: a heavy steam hammer's strokes, one every 2.02 s, over a press running at half speed (its own beat is 1.01 s). Done: one last stroke, slower, its steam let off.
+YARD = F("wk", 609759)
+out("yard_loop", [[L(F("wk", 209219), start=4.0, dur=8.48, pitch=0.5, hp=150, gain=-15)] + [L(YARD, start=t, at=0.15 + 2.02 * k, dur=1.5, hp=130, sat=8, fin=0.03, fout=0.7) for k, t in enumerate((14.32, 17.95, 28.13, 36.72))]], loop=True, tilt=(0.5, 0.5), peak=-3.0)
+out("yard_done", [[L(YARD, start=28.38, dur=2.4, pitch=0.72, hp=110, sat=10, fin=0.01, fout=1.4)]], tilt=(0.5, 0.5))

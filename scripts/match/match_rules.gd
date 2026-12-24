@@ -6960,7 +6960,7 @@ func _glare_spot() -> Dictionary:
 				for m: float in [1300.0, 300.0]:
 					var p := mid + out * (d + m)
 					free = free and BODY_WARN.whole_line(sy, p).begins_with("STAR GLARE") and p.length() > float(GalaxyGen.star_of(sy).get("heat", 0.0)) * 1.2 \
-						and not sy.features.any(func(o: Dictionary) -> bool: return o != f and o.get("pos") is Vector3 and p.distance_to(GalaxyGen.feature_pos(o, now)) < float(o.get("radius", 0.0)) + 600.0)
+						and not sy.features.any(func(o: Dictionary) -> bool: return o != f and o.get("pos") is Vector3 and (CloudShape.inside(o, p - GalaxyGen.feature_pos(o, now)) if o.has("arm") else p.distance_to(GalaxyGen.feature_pos(o, now)) < float(o.get("radius", 0.0)) + 600.0))   # a black widow's tail turns through the whole system
 				if free:
 					return {"sy": sy, "mid": mid, "out": out, "edge": mid + out * d}
 	return {}

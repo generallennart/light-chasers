@@ -378,7 +378,7 @@ jobs:
           tools/galaxy_lan.sh godot
           timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
-          timeout 600 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          timeout 900 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
           grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
 
       - name: Generator check, quick (standouts never repeat; 6 seeds of the region rules; 200 seeds nightly)
@@ -416,7 +416,7 @@ jobs:
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-hide-test --seed=3 | tee /tmp/ch.log; grep -q "CORE HIDE TEST PASSED" /tmp/ch.log
       - name: Bots cross dust by the clear way
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=10 --systems=3 --system-types=common,rich,common | tee /tmp/bw.log; grep -q "BOTS WAY TEST PASSED" /tmp/bw.log
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log

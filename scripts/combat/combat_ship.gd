@@ -2186,7 +2186,7 @@ func offline_summary(which := "") -> String:
 	return ", ".join(out)
 
 
-## The parts that are off now; `which`: only those off by "ion", "hacked" or "control".
+## The parts that are off now; `which`: only those off by "ion", "hacked", "field" (a magnetic field) or "control".
 func offline_parts(which := "") -> Array:
 	return range(types.size()).filter(func(i): return hp[i] > 0.0 and not is_online(i) \
 		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control")))))
