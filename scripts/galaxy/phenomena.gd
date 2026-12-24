@@ -782,7 +782,7 @@ func _step_rock(ship: Node, s: Dictionary, local: Vector3, delta: float) -> void
 		ship.set_meta("rock_hit", t0)
 		if own < v * RockRing.RIDE:
 			ship.set_meta("last_harm", "was hit by rock from a white hole")
-			arena.board_heard.rpc("rock_crash", ship.ship_id, ship.to_local(s.offset).normalized() * ship.radius * 0.7, 0, 0.0)
+			arena.board_heard.rpc("rock_crash", ship.ship_id, ship.to_local(s.offset).normalized() * ship.radius * 0.7, 0, 0.0, 6.0)   # over -19 dB: a danger (vision)
 			_hit_facing(ship, s.offset, RockRing.HIT_PARTS, RockRing.HIT * clampf(1.0 - own / v, 1.0, RockRing.HIT_AGAINST), BLAST_FLOOR)
 			if not ship.alive:
 				return

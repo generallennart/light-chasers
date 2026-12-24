@@ -346,7 +346,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [386094](https://freesound.org/s/386094/) | ldezem | Angle grinder - Hilti 230mm - Cutting steel | halberd cut, beam array eating the hull |
 | [256915](https://freesound.org/s/256915/) | squashy555 | Arc Welding.wav | halberd, beam array |
 | [384701](https://freesound.org/s/384701/) | bassmosphere | Relay and loud click | hacking probe |
-| [112844](https://freesound.org/s/112844/) | xdrav | rotary_swich_relay.wav | hacking probe |
+| [112844](https://freesound.org/s/112844/) | xdrav | rotary_swich_relay.wav | hacking probe, charges ticking and armed |
 | [181635](https://freesound.org/s/181635/) | CapsLok | Tools Screw Clamp.wav | hacking probe |
 | [786899](https://freesound.org/s/786899/) | xkeril | Squeaking metal clamp | hacking probe |
 | [362975](https://freesound.org/s/362975/) | follytowers | Big Tesla coil sound cut.wav | halberd, beam array |
