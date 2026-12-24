@@ -27,7 +27,7 @@ const ACTIONS := [
 	["peek_deck", "Hold: see the plan of the deck below (look before you climb)", KEY_G],
 	["peek_up", "Hold: see the plan of the deck above", KEY_H],
 	["race", "Crystal: close the room you stand in, nobody gets in for 8 s", KEY_X],
-	["shells", "Switch what a gun or the fabricator uses", KEY_J],
+	["shells", "Buy an antimatter warhead at a dock, switch what your gun fires", KEY_J],
 	["kit", "Helm: load a base kit (tap), unfold it (hold)", KEY_O],
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 ]
@@ -59,7 +59,7 @@ const SPARE := [KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
 
 ## The part an action works. The settings never name what the game does not show
 ## yet (vision, 24 Dec): the row comes when its part does.
-const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak", "shells": "fabricator"}
+const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak"}
 
 static var _map: Dictionary = {}
 static var _loaded := false
@@ -121,9 +121,21 @@ static func action_of(k: int) -> String:
 	return ""
 
 
+## What the settings call an action. A fabricator is named only where there are some.
+static func title(action: String) -> String:
+	if action == "shells" and Fabricator.on():
+		return "Switch what a gun or the fabricator uses"
+	for a in ACTIONS:
+		if a[0] == action:
+			return a[1]
+	return ""
+
+
 static func shown(action: String) -> bool:
 	if action == "kit":
 		return FieldPost.switched_on()
+	if action == "shells":
+		return WarheadDock.on() or Fabricator.on()
 	return not PARTS.has(action) or _part_shown(PARTS[action])
 
 

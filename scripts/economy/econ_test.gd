@@ -418,7 +418,7 @@ func _warhead_checks() -> void:
 	var W := WarheadDock
 	var I := preload("res://scripts/interior/interior.gd")
 	var st := Storage.current
-	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", false)]
+	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", true)]
 	var b: Node = econ.team_bases(0)[0]
 	var bank: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
@@ -473,6 +473,8 @@ func _warhead_checks() -> void:
 	s.hp[i] = 0.0
 	F.step(econ, s, 0.1)
 	_check(W.went_off == bangs + 2, "a fabricator destroyed while it makes one goes off")
+	# Sold with the fabricator off, and no word leads there.
+	Net.settings["fabricator"] = had[0]
 	# Bought: 60 s docked, one at a time, money back when he leaves.
 	Warhead._mark(gun, "warhead", l, false)
 	var seat: String = gun.seat_of[l]
@@ -515,6 +517,8 @@ func _warhead_checks() -> void:
 	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
 		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
 	print("[econ] warhead lines: ", words)
+	var all: String = " ".join(words + why[0].slice(0, 1) + [W.CARD, W.CARD2, W.DANGER, Keybinds.title("shells")]).to_lower()
+	_check(F.on() or not (all.contains("fabricat") or all.contains("craft") or all.contains("make")), "with the fabricator off no word at the dock names it")
 	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
 	var price := EconDefs.value_of(W.cost())
 	Net.settings["warhead_price"] = 1.5
