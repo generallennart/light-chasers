@@ -69,7 +69,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _outpost, _dies]:
 		if bad == "" and (only == "" or part.get_method() == only):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -686,6 +686,43 @@ func _plates() -> String:
 			await _wait(0.3)
 			if _ctl._incoming.text.get_slice("\n", 1) != turns:
 				return "the last plate broke and the line reads '%s'" % _ctl._incoming.text
+	return ""
+
+
+## An Outpost under fire tells its own team, once, and not in the same breath as
+## news of the Core. Nobody else hears of it.
+func _outpost() -> String:
+	_hold = Callable()
+	var rules: Node = arena.match_rules
+	var own: Node = rules.home_base(int(_me.team))
+	var theirs: Node = rules.home_base(1 - int(_me.team))
+	if own == null or theirs == null:
+		return "there are no two Outposts"
+	# Whether the words come up within `secs` of a hit on base b.
+	var heard := func(b: Node, secs: float) -> bool:
+		_ctl._show_notice("")
+		if b != null:
+			ShipSystems.mark_foe_hit(b, 1 - int(b.team))
+		var to: float = Defs.game_time() + secs
+		while Defs.game_time() < to:
+			await get_tree().process_frame
+			if "OUTPOST UNDER ATTACK" in _ctl._notice.text:
+				return true
+		return false
+	if await heard.call(theirs, 3.0):
+		return "the enemy's Outpost is hit, and we read '%s'" % _ctl._notice.text
+	rules._tell_own(int(_me.team), "CORE", "Your Core is back in its vault")
+	if await heard.call(own, 1.0):
+		return "the Outpost's call comes in the same breath as news of the Core"
+	if not await heard.call(null, 3.0):
+		return "our Outpost is hit, and nobody says so"
+	var words: String = _ctl._notice.text
+	if words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
+		return "our Outpost is hit, and the plate reads '%s'" % words
+	await _snap("outpost")
+	await _wait(8.0)   # the first plate goes
+	if await heard.call(own, 3.0):
+		return "the Outpost calls again within a minute"
 	return ""
 
 
