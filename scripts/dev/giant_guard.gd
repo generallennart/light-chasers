@@ -35,10 +35,17 @@ func _ready() -> void:
 		if a.begins_with("--giant-look="):
 			await _look(a.trim_prefix("--giant-look="))
 			return
-	if not "--no-shots" in OS.get_cmdline_user_args():
+	var part := ""   # --giant-part=shots | bots | cruise: one of them alone, to run them side by side
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--giant-part="):
+			part = a.trim_prefix("--giant-part=")
+	_standing()
+	if part in ["", "shots"]:
 		await _shots(arena)
-	await _flights(true)
-	await _flights(false)
+	if part in ["", "bots"]:
+		await _flights(true)
+	if part in ["", "cruise"]:
+		await _flights(false)
 	_end()
 
 
@@ -89,6 +96,23 @@ func _look(to: String) -> void:
 	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(to + "map.png")
 	get_tree().quit()
+
+
+## Nothing is offered as a place to stand where ground and solid differ.
+func _standing() -> void:
+	_check("stand rule", GiantAsteroid.stands(Vector3(194.8, -150.1, -77.5), 12.0) and not GiantAsteroid.stands(Vector3(-55, 170, 8), 60.0), "one good and one bad place are told apart")
+	var bad := 0
+	var sites := 0
+	for s in rules.galaxy.data.systems:
+		var f := GiantAsteroid.of(s)
+		if f.is_empty():
+			continue
+		for q in s.get("sites", []):
+			var p: Vector3 = GiantAsteroid.at(f).affine_inverse() * (q.pos as Vector3)
+			if p.length() < GiantAsteroid.REACH:
+				sites += 1
+				bad += int(not GiantAsteroid.stands(p, PostGround.PAD))
+	_check("sites on it", bad == 0, "%d offered, %d where ground and solid differ by over 1 m" % [sites, bad])
 
 
 ## Shots from all round at its middle: where each ends against the ground.
