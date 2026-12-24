@@ -43,12 +43,18 @@ func _out(s: Node, what: String) -> Variant:
 	return OutDrones.world(s, d) if not d.is_empty() else null
 
 
+## Steps skipped with F10: the guard drone flies and you sit all the same.
+func _at_helm() -> void:
+	var s := my_ship()
+	if _drone(s, "drones_guard").is_empty():
+		BayDrones.start(arena, s, _bay(s, "drones_guard"))
+	if not seated("helm"):
+		arena.request_seat(s.ship_id, "helm")
+
+
 ## A boat that only fires missiles at you.
 func _put_boat() -> void:
-	if _drone(my_ship(), "drones_guard").is_empty():   # the step was skipped (F10)
-		BayDrones.start(arena, my_ship(), _bay(my_ship(), "drones_guard"))
-	if not seated("helm"):
-		arena.request_seat(my_ship().ship_id, "helm")
+	_at_helm()
 	_send_off()
 	var p := _clear_spot(MISSILES_FROM, 0.0)
 	var e := _spawn_pirate("foe", boat("Kp", "Practice missile boat"), p, _face_me(p), 1.0)
@@ -61,6 +67,7 @@ func _put_boat() -> void:
 
 ## The ship to lock, `dist` ahead. Your gunner starts the fighting drone.
 func _put_prey(dist: float) -> void:
+	_at_helm()
 	_send_off()
 	var p := _clear_spot(dist, 0.0)
 	var d := _spawn_pirate("drone", boat("h ", "Practice corvette"), p, _face_me(p), 1.0)
@@ -209,9 +216,12 @@ func _pose_start() -> void:
 
 
 func _pose_guard() -> void:
-	await until(func(): return _drone(my_ship(), "drones_guard").get("job", "") == "shoot", 60.0)
-	var at: Vector3 = _out(my_ship(), "drones_guard")
-	await sheet_cam(at, at + my_ship().global_basis.x * 10.0 + my_ship().global_basis.z * 6.0, 30.0)
+	var s := my_ship()
+	await until(func(): return _gone.values().any(func(p): return p.distance_to(_out(s, "drones_guard")) < 105.0), 60.0)
+	var hot: Vector3 = _gone.values()[0]
+	var way: Vector3 = (hot - s.global_position).normalized()
+	# The hull's nose, the drone before it and the missile coming in, from the side.
+	await sheet_cam(s.global_position + way * (s.radius + 28.0), s.global_position + way * (s.radius + 28.0) + way.cross(Vector3.UP) * 10.0, 62.0)
 
 
 func _pose_send() -> void:
