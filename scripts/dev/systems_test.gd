@@ -298,6 +298,10 @@ func _looks_guard() -> void:
 		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAMS sheet: 2 emitters, prisms: %d" % p)
 	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
 	_check(str(c.sheet.cards[0][1]).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
+	# DRONE BAYS: the watch drone's numbers can change, its cards have to follow.
+	c = GlanceSheet.course_by_id("bays")
+	var hits := " %d hits" % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE)
+	_check(str(c.sheet.cards[4][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[5][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
