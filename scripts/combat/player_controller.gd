@@ -575,6 +575,10 @@ func _place_volley_label() -> void:
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
 		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
 		var tb: Rect2 = Clarity.bracket_now().grow(3.0)
+		# Nor on the target pictures, which grow with Tab: left of them.
+		for win: Rect2 in Clarity.card_windows:
+			if win.position.x > vs.x * 0.5 and win.intersects(plate):
+				plate.position.x = minf(plate.position.x, win.position.x - 8.0 - pw)
 		var hits := func(r: Rect2) -> bool:
 			return (hull.size.x > 0.0 and hull.intersects(r)) or (row.size.x > 0.0 and row.intersects(r)) \
 				or (tl.size.x > 0.0 and tl.intersects(r)) or (tb.size.x > 6.0 and tb.intersects(r))
@@ -607,7 +611,7 @@ func _place_volley_label() -> void:
 		# Plate cut to the text (a 640 px plate reads as a bar over the ship).
 		_volley_label.custom_minimum_size = Vector2(pw, 0)
 		_volley_label.size = Vector2(pw, 0)
-		_volley_label.position.x = vs.x / 2.0 - pw / 2.0
+		_volley_label.position.x = plate.position.x
 		_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _split and _split_on():
 		# Never onto the ship-name / keys row above your ship map (art r10:
@@ -1315,6 +1319,13 @@ func _lay_notice() -> void:
 	for b: Rect2 in nblocks:
 		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
 			tops.append(b.end.y + 10.0)
+	# The Tab lines and the Core's: blocks like the rest, so that under them the
+	# width is measured anew (24 Dec: it ran out over the big target picture).
+	for info: Array in [[Clarity.tab_info_rect, Clarity.tab_info_frame], [Clarity.core_line_rect, Clarity.core_line_frame]]:
+		if Engine.get_process_frames() - int(info[1]) <= 2 and info[0].size.x > 0.0 and info[0].end.y < nvs.y * 0.5:
+			nblocks.append(info[0].grow(4.0))
+			if info[0].end.y + 8.0 > _notice.offset_top:
+				tops.append(info[0].end.y + 8.0)
 	tops.sort()
 	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
 	var best := -1
@@ -3222,6 +3233,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var on_spot: bool = not on_hatch and not _on_pod_bay() and _on_boarding_spot()
 	if on_spot:
 		use = {}   # {use} works the pad, the spike or the seeder before anything else here
+	if vault != "" and _hold_key == "core" and key_down(Keybinds.key("use")) and not "put your Core back" in vault:
+		vault = "Hold {use}: keep holding: the Core comes loose"
 	if vault != "":
 		lines.append(vault)
 	var off_line := _off_line(ship) if friendly else ""

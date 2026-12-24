@@ -1059,6 +1059,9 @@ func _draw() -> void:
 	var armed: bool = docked != null and Array(docked.types).any(func(t): return Supply.ammo_kind(t) != "")
 	if armed and rows == 3:
 		rows = 4
+	var shop: bool = docked != null and not _docked_station(docked).is_empty()   # at an Exchange
+	if shop:
+		rows += 1
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
@@ -1079,7 +1082,7 @@ func _draw() -> void:
 	var income: Array = snap.get("home", {}).get(team, [])
 	var my_id := multiplayer.get_unique_id()
 	var at_home: bool = not income.is_empty() and my_id in income[1]
-	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed or at_home
+	var full: bool = is_docked or shop or _panel.visible or map_open or Clarity.informed or at_home
 	# The yard has its own store line and print queue: this block would only
 	# show half cut behind it (vision 2026-12-23).
 	if _yard.visible or _post.visible:
@@ -1104,9 +1107,10 @@ func _draw() -> void:
 		war = []
 		war_card = []
 		is_docked = false
+		shop = false
 		if not snap.get("lost_income", {}).has(team):
 			waits = ""
-		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "":
+		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "" and not _slow_jump(docked):
 			waits = fuel_words(0, 0)
 		mine_e = []
 		rows = 1
@@ -1185,9 +1189,13 @@ func _draw() -> void:
 			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
-			xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
+			if jumps > 0 or not _slow_jump(s):
+				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
+		if shop:
+			_caps(Vector2(x, y + 19), "[Y] trade", DIM, 13)
+			y += 19
 		if is_docked:
 			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
@@ -1242,6 +1250,11 @@ static func waiting_words(snap: Dictionary, team: int) -> String:
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
 	return "+%d start money comes once there is room" % n
+
+
+## The line by the keys says it while such a jump charges: once is enough.
+static func _slow_jump(s: Node) -> bool:
+	return s != null and s.jump_charge > 0.0 and str(s.jump_note).contains("no jump fuel")
 
 
 ## How many jumps the ship has fuel for; without any it still jumps, slowly.

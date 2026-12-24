@@ -92,7 +92,7 @@ func _draw() -> void:
 	elif s.team != me.get("team", -1):
 		if not me.has("capture"):
 			_reach = {}
-			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
+			if not _refuge_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)) and not _core_arrow(s, cam, 0.55 + 0.45 * sin(_t * 6.0)):   # the plate's order first
 				_charge_arrow(s, cam)
 			if job_said == "":
 				_drone_arrow(s, cam)
@@ -694,6 +694,46 @@ func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 	job_said = _out_to[1]
 	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
 	return true
+
+
+## With a Core in your arms: the way to the nearest outer room, where your ship
+## takes it (vision, 24 Dec). Never through a room that kills who follows it.
+func _core_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
+	if arena.get("match_rules") == null or arena.match_rules.core_on(multiplayer.get_unique_id()) < 0:
+		_core_to = []
+		return false
+	if _core_to.is_empty() or _t - float(_core_to[0]) > 0.4:
+		_core_to = [_t, _outer_way(s, Interior.tile_of(controller._walk_pos))]
+	var to = _core_to[1]
+	if to == null or to == Interior.tile_of(controller._walk_pos):
+		return true   # nowhere to go, or there: the line at the top says what is missing
+	var there: String = Interior.room_here(s, Interior.tile_center(to))
+	job_said = "OUT" if there == Interior.room_here(s, controller._walk_pos) else "OUT · " + there
+	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
+	return true
+
+
+var _core_to: Array = []   # [when looked up, tile or null]
+
+## The nearest tile at the hull that can be walked to past no fire and no bad
+## air (your own room's you are in already), null = none.
+func _outer_way(s: Node, from: Vector3i) -> Variant:
+	var seen := {from: true}
+	var todo: Array[Vector3i] = [from]
+	var head := 0
+	while head < todo.size():
+		var t := todo[head]
+		head += 1
+		if MatchRules._on_edge(s, Interior.tile_center(t)):
+			return t
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var n := t + d
+			if seen.has(n) or not Interior.walkable(s, n) or not Interior.connected(s, t, n):
+				continue
+			seen[n] = true
+			if not _kills(s, n) or Hazards.same_room(s, from, n):
+				todo.append(n)
+	return null
 
 
 ## An extinguisher you could take, nearer than the fire at `at` (any: however

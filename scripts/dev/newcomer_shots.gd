@@ -213,6 +213,7 @@ func _trip(s: Node) -> void:
 	await _tap(KEY_SPACE)
 	await _wait(3.0)
 	await _still("33_gate_jump")
+	s.jump_charge = 0.0   # (that jump is over)
 	# 5 Their Outpost, their vault, their Core.
 	var foe: Node = rules.home_base(1 - team)
 	var there: int = g.home_system(1 - team)
@@ -232,6 +233,10 @@ func _trip(s: Node) -> void:
 	await _wait(1.0)
 	await _still("38_core_on_foot")
 	print("[newcomer] core ", rules.cores[1 - team])
+	_by(s, there, foe.global_position, foe.radius + s.radius + 400.0)
+	await _wait(1.5)
+	await _still("38b_ship_too_far")
+	s.jump_charge = 0.0
 	var c: Dictionary = rules.cores[1 - team]
 	c.state = "carried"
 	c.carrier = s.ship_id
@@ -258,6 +263,7 @@ func _trip(s: Node) -> void:
 	mine.carrier = thief.ship_id
 	mine.base = 0
 	mine.holder = 1 - team
+	mine.countdown = 296.0
 	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
 	rules._sync_all()
 	await _wait(3.0)

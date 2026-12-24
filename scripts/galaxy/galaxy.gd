@@ -822,6 +822,10 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		st.modulate = Color("d8d4c8")
 		st.position = s.station + Vector3(0, 120, 0)
+		# A place you can dock at gives way like a hazard's name and never
+		# vanishes (vision, 24 Dec: ASTEROID BELT had its place).
+		st.set_meta("steps_aside", true)
+		st.set_meta("body_local", s.station)
 		root.add_child(st)
 		# The art thread's Exchange model (branch art) when it is in the build;
 		# the plain disc stands in until then.
@@ -2425,11 +2429,14 @@ func _draw_flat_labels() -> void:
 		if not _label_blocked(spot) and not Clarity.under_marks(spot):
 			_flat_ctl.draw_circle(bd[0], 4.5, Color(0, 0, 0, 0.8))
 			_flat_ctl.draw_circle(bd[0], 2.8, bd[1])
+	var note := Clarity.notice_now()
 	for it in _flat_labels:
 		var fs: int = it[3]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
 		var box := Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3))
+		if note.size.x > 0.0 and note.intersects(box):
+			continue   # the frame a notice appears: no leader without its label
 		# (No lift here any more: a label is lifted off its own dot BEFORE
 		# the overlap test, and a step that lands on the dot is refused, so
 		# a draw-time lift can never push it onto another label: QA r11,
@@ -2507,7 +2514,9 @@ func _label_blocked(r: Rect2, gy: float = 4.0) -> bool:
 	for c: Rect2 in Clarity.card_windows:
 		if c.intersects(g):
 			return true
-	return false
+	# The big notice of this moment too: a label was left out under it at draw
+	# time and its leader hung there alone (24 Dec).
+	return Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(g)
 
 
 func _line_under_hud(a: Vector2, b: Vector2) -> bool:

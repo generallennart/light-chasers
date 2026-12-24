@@ -86,6 +86,7 @@ func _draw() -> void:
 			_draw_compass(vs)
 			_draw_status(vs)
 			_draw_goals(vs)
+			_draw_home(vs)
 		if map_mode == 0:
 			_draw_survey_marks(vs)
 			_draw_post_calls(vs)
@@ -213,6 +214,82 @@ func _draw_goals(vs: Vector2) -> void:
 				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
 		else:
 			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
+
+
+## Your own Outpost carries its name (vision, 24 Dec): small in calm flight, as
+## large as a goal with a full hold or empty magazines, at the helm, out of a
+## fight and not docked. Only a name on the thing itself: no arrow leads there
+## (G, 9 Dec: no waypoints but for a Core), except while Tab is held.
+var home_said := ""   # guard: the words drawn this frame
+var home_rect := Rect2()
+var home_big := false
+
+func _draw_home(vs: Vector2) -> void:
+	home_said = ""
+	home_rect = Rect2()
+	var s := _my_ship()
+	if s == null or map_mode != 0 or Clarity.walking or Clarity.fight_now or str(_me().get("seat", "")) != "helm" or arena.controller.in_lesson():
+		return
+	if _goals.any(func(g): return str(g.mark) == "YOUR OUTPOST"):
+		return   # the goal has the same mark
+	var b: Node = rules.home_base(_my_team())
+	if b == null or b == s or not b.alive or rules.can_walk_in(s, b):
+		return
+	var col := Clarity.glow(_my_team())
+	if not arena.same_system(s, b):
+		var path: Array = galaxy.route(galaxy.ship_system(s), galaxy.ship_system(b)) if Clarity.informed else []
+		if not path.is_empty():
+			home_said = "YOUR OUTPOST via %s" % galaxy.system(path[0]).name
+			_waypoint(vs, galaxy.jump_point(galaxy.ship_system(s), path[0]), home_said, col, 0.0, true)
+		return
+	home_big = _wants_home(s)
+	home_said = "YOUR OUTPOST"
+	home_rect = _name_own(vs, b, home_said, home_big)
+
+
+var _own_last := {}   # ship id -> its plate last time: no reason to step off itself
+
+## A place of yours: its name on it while it is in the picture, small or as large
+## as a goal; the arrow at the edge only while Tab is held. Returns its plate.
+func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
+	var s := _my_ship()
+	var col := Clarity.glow(_my_team())
+	var split: Control = arena.controller._split if arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null or s == null:
+		return Rect2()
+	var at = null if cam.is_position_behind(b.global_position) else split._project(0, b.global_position) if split else cam.unproject_position(b.global_position)
+	var view: Rect2 = split.half_rect(0) if split else Rect2(Vector2.ZERO, vs)
+	var there: bool = at != null and view.grow(-24.0).has_point(at)
+	if Clarity.informed or big and there:
+		_waypoint(vs, b.global_position, name, col, 0.0, true)
+		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
+	if not there:
+		return Rect2()
+	var p: Vector2 = at
+	var text := "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))]
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * b.radius * 0.5 / maxf(cam.global_position.distance_to(b.global_position), 1.0), 6.0, 120.0)
+	for y: float in [half + 8.0, -half - 26.0, half + 32.0, -half - 50.0, half + 56.0]:
+		var r := Rect2(p.x - tw * 0.5 - 6.0, p.y + y, tw + 12.0, 19.0)
+		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) \
+				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(r)):
+			draw_rect(r, Color(0, 0, 0, 0.6))
+			_text_c(Vector2(p.x, r.position.y + 14.0), text, 13, Color(col, 0.9))
+			Clarity.add_mark(r)
+			_own_last[b.ship_id] = r
+			return r
+	return Rect2()
+
+
+## Something to bring home: nothing more goes in, or no round is left.
+func _wants_home(s: Node) -> bool:
+	var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, []) if arena.economy and arena.economy.view else []
+	return e.size() > 14 and bool(e[14]) or e.size() > 6 and e[6] > 0 and e[5] == 0
+
+
+static func _far(m: float) -> String:
+	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % int(m)
 
 
 var _way_used: Array[Rect2] = []   # edge arrows placed this frame
@@ -416,11 +493,29 @@ func _on_incoming(r: Rect2) -> bool:
 
 ## A Core on foot, in the reader's own words: the carrier, their team, the
 ## team that is losing it, everyone else.
+## Would a ship take the Core from the carrier now? The host's own rule: the
+## nearest one counts, whoever flies it (vision, 24 Dec).
+func _ship_close(b: Node, team: int) -> String:
+	var best: Node = null
+	var gap := INF
+	for s in arena.ships.values():
+		if b == null or not s.alive or s.team != team or rules.is_base(s) or not arena.same_system(s, b):
+			continue
+		var d: float = s.global_position.distance_to(b.global_position) - b.radius - s.radius
+		if d < gap:
+			gap = d
+			best = s
+	if best == null:
+		return "no ship of your team is here to take it"
+	var who: String = "your ship" if best.ship_id == int(_me().get("own", 0)) else "the " + best.mark_name()
+	return who + (" is close enough" if gap < MatchRules.HANDOFF_RANGE else " is too far: %s, must be within %d m" % [_far(gap), int(MatchRules.HANDOFF_RANGE)])
+
+
 func _on_foot_line(t: int, team: int, c: Dictionary) -> String:
 	var tn: String = Clarity.TEAM_NAMES[t % 4]
 	var peer: int = int(c.get("peer", 0))
 	if peer == multiplayer.get_unique_id():
-		return ("YOU CARRY YOUR CORE" if t == team else "YOU CARRY THE %s CORE" % tn) + ": to an outer room or a hole, with your ship close"
+		return ("YOU CARRY YOUR CORE" if t == team else "YOU CARRY THE %s CORE" % tn) + ": out through an outer room\n" + _ship_close(arena.ships.get(int(c.get("base", 0))), team)
 	var by: int = int(arena.crew.get(peer, {}).get("team", -1))
 	if by == team:
 		return ("YOUR CORE" if t == team else "%s CORE" % tn) + " is on foot with your crew: cover them, bring a ship close"
@@ -474,8 +569,11 @@ func _draw_status(vs: Vector2) -> void:
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
-				txt = "YOUR CORE is aboard %s: hidden from enemies, ship flies slower" % ("your ship" if cs == _my_ship() or cs.ship_id == _me().get("own", 0) else cs.display_name()) \
-						if cs and int(t) == team and cs.team == team else "%s CORE carried by %s" % [tn, ("your team" if cs.team == team else Clarity.TEAM_NAMES[cs.team % 4]) if cs else "?"]
+				var aboard: String = "" if cs == null else "your ship" if cs == _my_ship() or cs.ship_id == _me().get("own", 0) else "the " + cs.mark_name()
+				if cs and int(t) == team and cs.team == team:
+					txt = "YOUR CORE is aboard %s: hidden from enemies, ship flies slower" % aboard
+				else:   # a ship's name helps your team to escort it (vision, 24 Dec)
+					txt = "%s CORE aboard %s" % [tn, aboard] if cs and cs.team == team else "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
 			"captured":
 				txt = "%s CORE held by %s" % [tn, "your team" if int(c.holder) == team else Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
@@ -489,11 +587,14 @@ func _draw_status(vs: Vector2) -> void:
 			"broken":
 				txt = "%s CORE broke" % tn
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
-			txt += "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
+			var clock := "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
+			txt = txt.replace("\n", clock + "\n") if "\n" in txt else txt + clock
 		if txt != "":
 			# A Core line is match news, not a caption: draw it on a dark plate
 			# with a team-colour stripe so it reads over any planet or star.
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), not c.state in ["home", "vault", "hidden"], int(t))
+			var parts := txt.split("\n")
+			for k in parts.size():
+				y += _core_chip(Vector2(Clarity.under_globe_x, y), parts[k], Clarity.glow(int(t)), not c.state in ["home", "vault", "hidden"], int(t) if k == 0 else -1)
 			if goal:
 				goal_drawn.append(txt)
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
@@ -1260,7 +1361,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 
 
 var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
-var posts_shown := 0   # guard: arrows to quiet posts of yours last frame
+var posts_shown := 0   # guard: names and arrows of quiet posts of yours last frame
 
 
 ## In flight: the way to a post of ours that is hit, if it is in this system.
@@ -1273,12 +1374,13 @@ func _draw_post_calls(vs: Vector2) -> void:
 		if h != me and h.alive and h.team == me.team and h.get_meta("post_hit", false) and arena.same_system(h, me):
 			posts_said.append("YOUR %s UNDER ATTACK" % h.mark_name().to_upper())
 			_waypoint(vs, h.global_position, posts_said[-1], Clarity.AMBER)
-	# And to those that stand quietly, like YOUR CORE.
+	# Those that stand quietly carry their name; an arrow to them only with Tab
+	# (G, 9 Dec: no waypoints but for a Core; vision, 24 Dec).
 	posts_shown = 0
 	for p in FieldPosts.own_here(arena, me).slice(0, 2):
 		if p != me and not p.get_meta("post_hit", false) and p.global_position.distance_to(me.global_position) > me.radius + p.radius + 60.0:
-			_waypoint(vs, p.global_position, "YOUR %s" % p.mark_name().to_upper(), Clarity.glow(me.team), 0.0, true)
-			posts_shown += 1
+			if _name_own(vs, p, "YOUR %s" % p.mark_name().to_upper(), false).has_area():
+				posts_shown += 1
 
 
 ## A field post's name, a line higher while another base's name is in the way
@@ -2367,7 +2469,7 @@ func _next_step(team: int) -> String:
 	if str(c.state) in ["dropped", "carried", "captured", "on_foot"]:
 		var cd: float = float(c.get("countdown", 0.0))
 		if c.get("holder", -1) >= 0 and cd > 0.0:
-			return "your Core was taken: get it back within %d:%02d" % [int(cd) / 60, int(cd) % 60]
+			return ""   # the Core's own line has the clock (vision, 24 Dec: 4:56 stood twice)
 		if c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team == team:
 			return "" if c.get("from", 0) != 0 else "bring your Core home to its vault"
 		return "your Core is out of its vault: get it back"

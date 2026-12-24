@@ -95,12 +95,19 @@ func _window(me: Node, foe: Node) -> String:
 func _way(me: Node, mine: Node) -> String:
 	me.target_id = 0
 	ctl._lock_on = false
-	for side in [1.0, -1.0]:   # ahead, then behind you
+	for k in 3:   # ahead, behind you, behind you with Tab: only then an arrow (G: no waypoints but for a Core)
+		var side := 1.0 if k == 0 else -1.0
 		_place(me, mine.global_position + Vector3(0, 0, 1800), mine.global_position + Vector3(0, 0, 1800) - Vector3(0, 0, side * 1800))
+		if k == 2:
+			_tab(true)
 		await _wait(0.6)
-		await _snap("way_%s" % ("ahead" if side > 0.0 else "behind"))
-		if hud.posts_shown != 1:
-			return "%d arrows to your own post" % hud.posts_shown
+		await _snap("way_%s" % ["ahead", "behind", "behind_tab"][k])
+		var shown: int = hud.posts_shown
+		if k == 2:
+			_tab(false)
+			await _wait(0.2)
+		if shown != [1, 0, 1][k]:
+			return "%d marks of your own post, %s" % [shown, ["ahead", "behind you", "behind you with Tab"][k]]
 	return ""
 
 
@@ -215,3 +222,11 @@ func _silent(me: Node, foe: Node) -> String:
 	if not split._rects[1].grow(-4.0).encloses(split.base_rect):
 		return "the silent post's line %s runs out of the window %s" % [split.base_rect, split._rects[1]]
 	return ""
+
+
+func _tab(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_TAB
+	e.keycode = KEY_TAB
+	e.pressed = down
+	Input.parse_input_event(e)
