@@ -48,6 +48,20 @@ func _run() -> void:
 	await _click(cb)
 	_check(cb.button_pressed != shook, "a click on the page reaches its switch")
 	cb.button_pressed = shook
+	# The wheel moves the page, never the slider that happens to lie under it.
+	var vol := sp.find_child("Vol_master", true, false) as HSlider
+	var loud := vol.value
+	for down in [true, false]:
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed = down
+		wheel.position = vol.get_viewport().get_final_transform() * vol.get_global_rect().get_center()
+		wheel.global_position = wheel.position
+		Input.parse_input_event(wheel)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_check(vol.value == loud, "the wheel over a slider leaves it alone")
+	vol.value = loud
 	await _keys_page(sp)
 	_keys()
 	# Shake switch writes the setting and survives a reload.
