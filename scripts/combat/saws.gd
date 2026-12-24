@@ -189,7 +189,29 @@ static func _pulls_out(s: Node, o: Node, delta: float) -> bool:
 	return t >= PULL
 
 
-## Free: the part the disc is in tears off and is lost, the line goes with it.
+## The part behind part k, seen along the arm of s: it comes off with it. -1 =
+## there is none the ship can live without.
+static func behind(o: Node, k: int, s: Node) -> int:
+	var on: Vector3 = (o.global_basis.inverse() * -s.global_basis.z).normalized()
+	var from: Vector3 = o.cell_pos(k) / o.CELL
+	for wide in [0.8, 1.8]:   # straight behind it, else beside that
+		for deep in [1.0, 1.5, 2.0, 2.5, 3.0]:
+			var best := -1
+			var near: float = wide
+			for n in o.types.size():
+				if n == k or o.hp[n] <= 0.0 or o.ghost[n] or vital(o, n):
+					continue
+				var d: float = ShipSystems.part_gap(o, n, from + on * deep)
+				if d < near:
+					near = d
+					best = n
+			if best >= 0:
+				return best
+	return -1
+
+
+## Free: the part the disc is in tears off and is lost with the one behind it
+## (vision 24 Dec), the line goes too.
 static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 	o.remove_meta("saw_pull")
 	var free: Dictionary = o.get_meta("saw_free", {}).duplicate()
@@ -202,14 +224,19 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 	var both: Vector3 = (s.velocity + o.velocity) * 0.5
 	o.velocity = both + off
 	s.velocity = both - off
-	arena.log_event("saw_torn", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})
+	var gone := [k]
+	if not vital(o, k) and behind(o, k, s) >= 0:
+		gone.append(behind(o, k, s))
+	var names := " and ".join(gone.map(func(n): return Clarity.part_name(o.types[n])))
+	arena.log_event("saw_torn", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k], "behind": o.types[gone[1]] if gone.size() > 1 else ""})
 	o.set_meta("last_harm", "sawn open by " + s.display_name())
-	ShipSystems._label_to_crew(arena, o, "TORN FREE: %s lost" % Clarity.part_name(o.types[k]))
-	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % Clarity.part_name(o.types[k]))
-	if o.hp[k] > 0.0:
-		o._hurt(k, o.hp[k], arena)
-	if not o.ghost[k] and o.hp[k] <= 0.0:
-		o._ruin(k, o.max_hp[k] * Defs.RUIN_SHARE, arena)
+	ShipSystems._label_to_crew(arena, o, "TORN FREE: %s lost" % names)
+	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % names)
+	for n in gone:
+		if o.hp[n] > 0.0:
+			o._hurt(n, o.hp[n], arena)
+		if not o.ghost[n] and o.hp[n] <= 0.0:
+			o._ruin(n, o.max_hp[n] * Defs.RUIN_SHARE, arena)
 	if o.alive:
 		o._check_destroyed(arena)
 
@@ -218,6 +245,12 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 static func price(s: Node, arena: Node) -> int:
 	var on := on_us(s, arena)
 	return -1 if on.is_empty() else int(on[0])
+
+
+## Every peer: the second part it loses then, -1 = none.
+static func price_behind(s: Node, arena: Node) -> int:
+	var on := on_us(s, arena)
+	return -1 if on.is_empty() or vital(s, on[0]) else behind(s, on[0], on[1])
 
 
 static func _grip(s: Node, o: Node, delta: float) -> void:
