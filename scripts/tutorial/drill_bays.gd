@@ -309,14 +309,14 @@ func _use_until(i: int, done: Callable) -> void:
 
 
 func _battery_step(id: String, text: String) -> Dictionary:
-	return {"id": id, "text": text, "sheet": 0.0, "sheet_out": [{"to": "bays/bay", "box": [240, 100, 1040, 550]}], "sheet_pre": _pose_bay, "sheet_post": sheet_cam_off,
+	return {"id": id, "text": text,
 		"check": _has_battery,
 		"marker": func(): return part_world(my_ship(), first_part(my_ship(), "reactor")), "label": "REACTOR: BATTERIES",
 		"solve": func(): await _use_until(first_part(my_ship(), "reactor"), _has_battery), "limit": 60.0}
 
 
 func _start_step(id: String, what: String, label: String, text: String) -> Dictionary:
-	return {"id": id, "text": text, "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": _pose_start, "sheet_post": sheet_cam_off,
+	return {"id": id, "text": text,
 		"check": func():
 			var on: bool = not _drone(my_ship(), what).is_empty()
 			if on:
@@ -327,13 +327,21 @@ func _start_step(id: String, what: String, label: String, text: String) -> Dicti
 		"solve": func(): await _use_until(_bay(my_ship(), what), func(): return not _drone(my_ship(), what).is_empty()), "limit": 60.0}
 
 
+## The two first steps of the mending bay are pictures of the sheet too.
+func _with_still(step: Dictionary, to: String, box: Array, pose: Callable, keep: Array) -> Dictionary:
+	step.merge({"sheet": 0.0, "sheet_out": [{"to": to, "box": box}], "sheet_pre": pose, "sheet_post": sheet_cam_off, "sheet_keep": keep})
+	return step
+
+
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "DRONE BAYS",
 			"text": "A drone bay holds %d drones on racks and does nothing by itself. Somebody carries it a **battery** and starts one. One drone at a time." % BayDrones.BODIES},
-		_battery_step("battery", "Walk to the **reactor** and hold {USE} to take a battery."),
-		_start_step("start", "drones", "MENDING DRONE BAY", "Carry it to the **mending bay** and hold {USE} for %d s." % int(BayDrones.START)),
-		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_post": sheet_cam_off,
+		_with_still(_battery_step("battery", "Walk to the **reactor** and hold {USE} to take a battery."),
+			"bays/bay", [340, 250, 1060, 655], _pose_bay, []),
+		_with_still(_start_step("start", "drones", "MENDING DRONE BAY", "Carry it to the **mending bay** and hold {USE} for %d s." % int(BayDrones.START)),
+			"bays/start", [430, 304, 1170, 720], _pose_start, ["keys"]),
+		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_out": [{"to": "bays/mend", "box": [440, 220, 960, 512]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": func(): await _pose_drone(my_ship(), "drones", "fire", func(): return Interior.tile_center(my_ship().fires.keys()[0]) if not my_ship().fires.is_empty() else Vector3.ZERO, 5.0), "quiet": ["job_fire", "job_seat"],
 			"text": "A room now burns and another has a hole. **Hands off**: the drone puts out the fire, then closes the hole. Half as fast as you, but you are free to fight.",
 			"check": func():
@@ -344,19 +352,19 @@ func steps() -> Array:
 			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_post": sheet_cam_off,
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [320, 180, 960, 540]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": func(): await _pose_drone(my_ship(), "drones_watch", "shoot", func(): return arena.avatar_pos[OWNER][1] if arena.avatar_pos.has(OWNER) else Vector3.ZERO, 6.0),
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
 			"marker": func(): return _drone_world(my_ship(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _boarder_by != "", 40.0), "limit": 60.0},
-		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_post": sheet_cam_off,
+		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_out": [{"to": "bays/turn", "box": [360, 220, 980, 569]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": func(): await _pose_drone(them(), "drones_watch", "aim", func(): return my_local(), 6.0),
 			"text": "Now **you** are the boarder and this is their ship. Its watch drone comes, sees you and turns to you: from then on you have **%d s** before it shoots." % int(BayDrones.AIM),
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
 			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR, 40.0), "limit": 60.0},
-		{"id": "beat", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
+		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [370, 262, 1180, 718]}], "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
 			"sheet_pre": func():
 				await until(func(): return float(_drone(them(), "drones_watch").get("hp", 999.0)) < BayDrones.HP.watch * 0.7, 60.0)
 				await _pose_drone(them(), "drones_watch", "shoot", func(): return my_local(), 5.0),
