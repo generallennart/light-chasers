@@ -3160,6 +3160,7 @@ func scene_bombdodge() -> void:
 	var warn_at := -1.0
 	var pics := 0
 	var side := 1
+	var hacked_at := 0.0
 	var push := {}   # best pull each way while dodging, m/s2 (a bomb turns with 6)
 	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
@@ -3169,6 +3170,14 @@ func scene_bombdodge() -> void:
 			for i in q.types.size():
 				if q.hp[i] < q.max_hp[i] or q.ghost[i]:
 					q.set_module_hp(i, q.max_hp[i])
+				if q == foe and "--qa-tough" in OS.get_cmdline_user_args() and q.hp[i] > 0.0:
+					q.hp[i] = 1e5   # my crew's guns would end the count
+		if s.hacks.is_empty():
+			hacked_at = now_s()
+		elif now_s() - hacked_at > 3.0:   # the next probe only comes when none sits on me
+			qa("probe_on_me", {"parts": s.hacks.values().map(func(h): return s.types[h[3]]), "off_s": s.hacks.values().map(func(h): return snappedf(h[6], 0.1))})
+			s.hacks = {}
+			s.set_meta("hack_rest", {})
 		if seen.is_empty():
 			s.fires = {}
 			s.breaches = {}
@@ -3266,8 +3275,25 @@ func scene_bomber() -> void:
 	var done := []
 	var pics := 0
 	var next := 0.0
+	var parts: PackedStringArray = _qa_opt("parts", "").split(",", false)   # declared one after the other, a probe each
+	var told := -1
+	var hacked_at := 0.0
 	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
+		if not parts.is_empty():
+			if foe.hacks.is_empty():
+				hacked_at = now_s()
+			elif now_s() - hacked_at > 12.0:
+				foe.hacks = {}   # its crew tore it off: a click throws again
+				foe.set_meta("hack_rest", {})
+			var fam: String = parts[done.size() % parts.size()]
+			if ctl().pilot_locked() and told != done.size() and seen.is_empty():
+				told = done.size()
+				for i in foe.types.size():
+					if Defs.family(foe.types[i]) == fam and foe.hp[i] > 0.0:
+						ctl().declare_tile(foe.ship_id, i)
+						qa("declared", {"n": told + 1, "part": foe.types[i], "i": i})
+						break
 		if mend and seen.is_empty():
 			for q in [s, foe]:
 				for i in q.types.size():
@@ -3298,7 +3324,7 @@ func scene_bomber() -> void:
 				var e: Dictionary = seen[pid]
 				seen.erase(pid)
 				done.append([e.kind, "HIT" if e.late < 7.0 else ("shot down" if e.near > 30.0 else "miss"), roundi(e.m0), snappedf(now_s() - e.born, 0.1), snappedf(e.near, 0.1), foe.types[e.part] if e.get("part", -1) >= 0 and e.part < foe.types.size() else "-", "PART GONE" if e.get("gone", false) else "part there"])
-				qa("mybomb", {"n": done.size(), "is": done[-1], "hacks": str(foe.hacks) if "hacks" in foe else ""})
+				qa("mybomb", {"n": done.size(), "is": done[-1], "noticed": Defs.game_time() - float(foe.get_meta("dodge_from", -99.0)) < now_s() - float(e.born) + 0.3, "hacked": foe.hacks.values().map(func(h): return foe.types[h[3]]), "hacks": str(foe.hacks) if "hacks" in foe else ""})
 				if "probe" in str(e.kind) and pics < 9:
 					pics += 1
 					await wait(0.5)
