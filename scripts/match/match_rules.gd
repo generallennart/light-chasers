@@ -3534,6 +3534,8 @@ func run_core_chase_test() -> void:
 				end = "got away through the gate"
 			elif hunter != null and is_instance_valid(hunter) and hunter.global_position.distance_to(thief.global_position) < Galaxy.CRUISE_BLOCK_RANGE:
 				end = "caught %.0f km before the gate" % (thief.global_position.distance_to(gate) / 1000.0)
+				if "--chase-on" in OS.get_cmdline_user_args():   # dev: what comes of it
+					await _chase_on(thief, hunter)
 		runs += 1
 		if end.begins_with("caught"):
 			caught += 1
@@ -3545,6 +3547,27 @@ func run_core_chase_test() -> void:
 				o.queue_free()
 	print("CORE CHASE TEST %s: %d of %d caught at %.2f cruise" % ["PASSED" if caught * 2 >= runs else "FAILED", caught, runs, carrier_cruise()])
 	get_tree().quit(0 if caught * 2 >= runs else 1)
+
+
+## Dev (--core-chase-test --chase-on): five more minutes after the catch.
+func _chase_on(thief: Node, hunter: Node) -> void:
+	var t0 := clock
+	var next := 0.0
+	while is_instance_valid(thief) and thief.alive and is_instance_valid(hunter) and hunter.alive and clock - t0 < 300.0 and arena.same_system(thief, hunter):
+		await get_tree().physics_frame
+		if clock - t0 >= next:
+			next += 20.0
+			print("    %3.0f s: thief %.0f m/s %s hull %d %%, hunter %.0f m off, %.0f m/s, %s, aims at %s" % [clock - t0, thief.velocity.length(), st_prev(thief), roundi(100.0 * _share(thief)), hunter.global_position.distance_to(thief.global_position), hunter.velocity.length(), st_prev(hunter), "the thief" if hunter.target_id == thief.ship_id else str(hunter.target_id)])
+	print("    then: thief %s, hunter %s, after %.0f s" % ["there" if is_instance_valid(thief) and thief.alive else "destroyed", "there" if is_instance_valid(hunter) and hunter.alive else "destroyed", clock - t0])
+
+
+func _share(s: Node) -> float:
+	var have := 0.0
+	var full := 0.0
+	for i in s.hp.size():
+		have += maxf(s.hp[i], 0.0)
+		full += s.max_hp[i]
+	return have / maxf(full, 1.0)
 
 
 # --- Test: --core-fetch-test: a bot takes the Core out of a broken vault ------------
