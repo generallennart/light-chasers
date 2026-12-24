@@ -124,7 +124,7 @@ static var _loaded := false
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
 const LATER_PARTS := ["ion", "emp", "stunner", "halberd", "emitter", "prism", "aperture",
-	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones", "drones_watch"]
+	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "ward", "drones_watch"]
 
 
 static func all_parts() -> bool:
