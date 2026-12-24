@@ -1,6 +1,6 @@
 name: Price soak
 
-# What a bought crew drone is worth in duels (measuring branch).
+# What a team mines when only its people fly, against bots flying the rest (measuring branch).
 on:
   push:
     branches: [price-soak]
@@ -13,12 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fight: ["Ranger*crew1:Ranger*crew0", "Ranger*crew1:Lancer*crew0", "Ranger*crew1:Mallet*crew0", "Ranger*crew1:Ranger*crew0*gunners1", "Vanguard*crew1:Vanguard*crew0", "Vanguard*crew3:Vanguard*crew0", "Vanguard*crew3:Vanguard*crew0*gunners1", "Vanguard*crew3:Vanguard", "Ravager*crew2:Ravager*crew0"]
-        part: [1, 2, 3]
+        seed: [4, 7, 11, 15]
+        extra: ["", "--soak-people=2", "--soak-people=4"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 70ba360d3bcb2635b1df6723b2242849b35a1e77
+          ref: e9b48bfad5458b1ca1f54c68192b145cfd7d1293
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
@@ -27,5 +27,7 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 3000 godot --headless --fixed-fps 60 --path . -- --offline --spectate --duel-sim="${{ matrix.fight }}" --duel-n=10 --duel-time=240 > duel.log 2>&1 || true
-          grep -aE "^DUEL|^SUMMARY|SCRIPT ERROR" duel.log
+          timeout 4000 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=25 --soak-debug ${{ matrix.extra }} > soak.log 2>&1 || true
+          echo "RUN seed ${{ matrix.seed }} ${{ matrix.extra }}"
+          grep -aE "SCRIPT ERROR|\[soak\] min (5|10|15|20|24|25) " soak.log | cut -c1-900
+          tail -n 12 soak.log | cut -c1-600
