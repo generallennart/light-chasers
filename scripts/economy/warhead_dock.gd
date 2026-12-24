@@ -210,7 +210,7 @@ static func lines(s: Node, seat: String, snap: Dictionary, have: Dictionary) -> 
 	if not o.is_empty() or s.team in snap.get("sold", []):
 		return [["ANTIMATTER WARHEAD: your team has one. The next after it has flown", {}, false]]
 	var price: Dictionary = snap.get("cost", cost())
-	var out := [[Keybinds.fmt("[{shells}] ANTIMATTER WARHEAD"), price, false]]
+	var out := [[Keybinds.fmt("[{shells}] buy ANTIMATTER WARHEAD"), price, false]]
 	var n := short_of(price, have)
 	if n > 0.0:
 		out[0] = ["ANTIMATTER WARHEAD: %s short" % Items.num(n), price, true]
