@@ -88,6 +88,7 @@ func _draw() -> void:
 			_draw_goals(vs)
 		if map_mode == 0:
 			_draw_survey_marks(vs)
+			_draw_post_calls(vs)
 			_draw_tangle_beacons(vs)
 	# Nothing on the target cards: the system map fills that column, so the
 	# idle screen still says where to go next (clarity layout pass).
@@ -1144,6 +1145,16 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
+
+
+## In flight: the way to a post of ours that is hit, if it is in this system.
+func _draw_post_calls(vs: Vector2) -> void:
+	var me := _my_ship()
+	if me == null:
+		return
+	for h in arena.ships.values():
+		if h != me and h.alive and h.team == me.team and h.get_meta("post_hit", false) and arena.same_system(h, me):
+			_waypoint(vs, h.global_position, "%s UNDER ATTACK" % h.mark_name().to_upper(), Clarity.AMBER)
 
 
 ## A field post's name, a line higher while another base's name is in the way

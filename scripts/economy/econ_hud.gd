@@ -280,6 +280,10 @@ func _post_shots(prefix: String) -> void:
 	# It is hit: the line, and the mark on both maps.
 	ShipSystems.mark_foe_hit(p, 1)
 	await snap.call("10hit", 2.0)
+	g.place(s, sys, p.global_position + Vector3(2500, 0, 0))
+	s.look_at(s.global_position + Vector3(1, 0, 0.4))
+	ShipSystems.mark_foe_hit(p, 1)
+	await snap.call("10hit_arrow", 2.0)
 	arena.match_rules._hud.map_mode = 1
 	await snap.call("10hit_map", 1.0)
 	arena.match_rules._hud.map_mode = 2

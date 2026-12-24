@@ -2016,7 +2016,7 @@ func st_prev(s: Node) -> String:
 func _raid_ready(t: int, prev: String) -> bool:
 	var need := float(Net.settings.get("bot_raid_value", RAID_VALUE))
 	var have := _armed_value(t)
-	return have >= (need * 0.5 if prev in ["raid", "gather", "strike"] else need)
+	return have >= (need * 0.5 if prev in ["raid", "gather"] or (prev == "strike" and bot_posts.raids.get(t, {}).get("way", false)) else need)   # after a post on the way: all of it, or home first (vision)
 
 
 ## A ship no human flies gets out of a jet's swept path before the beam comes
