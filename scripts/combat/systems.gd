@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND, ANTIMATTER }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -206,6 +206,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	BayDrones.step(arena, s, delta)
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
+	Warhead.step(s, delta, arena)
 	_step_detonate(s, arena)
 	Mines.step_rack(s, arena)
 	Cloak.step(s, delta, arena)
@@ -286,7 +287,7 @@ static func pack_ion(s: Node) -> void:
 ## behemoths can spec against bombs, at a cost in power and budget).
 static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 	var e: String = Defs.WEAPONS[p.weapon].get("effect", "")
-	if e != "fire" and e != "breach":
+	if not e in ["fire", "breach", "antimatter"]:
 		return false
 	for i in s.types.size():
 		if Defs.MODULES[s.types[i]].get("ward", false) and s.hp[i] > 0.0 and s.is_online(i) and s.cooldown[i] <= 0.0 and s.has_power():
@@ -317,6 +318,8 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
+		"antimatter":
+			Warhead.arrive(arena, p, p.pos)
 		"ion":
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
@@ -358,6 +361,8 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 	match w.get("effect", ""):
 		"strange":
 			strange_erase(arena, s, at, int(p.get("owner", 0)))
+		"antimatter":
+			Warhead.arrive(arena, p, at, s.ship_id)
 		"ion":
 			ion(s, m, Defs.ION_TIME)
 			arena.sys_fx.rpc(Fx.ION_HIT, [s.ship_id, s.to_local(at)])
@@ -1206,7 +1211,8 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	var b: Vector3 = hook_bite_point(o, k, a)
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
-	_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
+	if not Saws.reels(s):   # its pull to a saw has its own plate, with another way out
+		_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
 	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
 
 
@@ -1221,12 +1227,12 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
 	if Grinder.hooked(s) != 0 and why in ["they cut the line", "the line snapped"]:
-		_label_to_crew(arena, s, "HOOK GONE: " + why)
+		_label_to_crew(arena, s, "YOUR HOOK IS OFF: " + why)
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
 	if o and why != "let go":
-		_label_to_crew(arena, o, "HOOK GONE: " + why)
+		_label_to_crew(arena, o, "THEIR HOOK IS OFF: " + why)
 
 
 ## The ship our hook holds, or null.
@@ -1691,6 +1697,7 @@ static func blast_people(s: Node, center: Vector3, arena: Node) -> void:
 
 ## Called by combat_ship._hurt when part i drops to 0 HP (host).
 static func on_part_destroyed(s: Node, i: int, arena: Node) -> void:
+	Warhead.on_part_destroyed(s, i, arena)
 	var def: Dictionary = Defs.MODULES[s.types[i]]
 	if def.get("explosive", false):
 		charge_blast(s, i, arena)
@@ -2716,6 +2723,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			if arena.has_method("_jump_fx_sound"):
 				arena._jump_fx_sound(kind == Fx.JUMP_OUT, data[0])
 		Fx.CHARGE:
+			TouchFx.blast(arena, data[0], data[1])
+		Fx.ANTIMATTER:
 			TouchFx.blast(arena, data[0], data[1])
 		Fx.RAM:
 			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])

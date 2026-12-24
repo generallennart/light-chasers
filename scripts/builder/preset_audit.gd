@@ -38,6 +38,19 @@ const SHUTTLE_HULL := 7000.0
 const FEW_PARTS := ["Redoubt", "Anvil"]
 
 
+## Parts a description may promise, in its words, and the families that keep it.
+const NAMES := {"point defence": ["pd"], "medbay": ["medbay"], "shield": ["shield"], "bomb ward": ["ward"], "cargo": ["cargo"],
+	"harpoon": ["hook"], "tractor": ["tractor"], "booster": ["booster"], "scanner": ["scanner"], "collector": ["collector"], "guard bay": ["drones_guard"], "fighting bay": ["drones_fight"]}
+
+
+## Parts the ship is said to carry. What stands after "Weakness:" is about its
+## enemies or what it lacks, and so is a part after "no", "without", "past" or "whose".
+static func named(note: String) -> Array:
+	var own := note.get_slice("Weakness:", 0).to_lower()
+	var lacks := RegEx.create_from_string("(no|without|through|past|enemy|their|whose) [a-z ]*$")
+	return NAMES.keys().filter(func(part): return range(own.get_slice_count(part) - 1).any(func(k): return lacks.search(own.get_slice(part, k).right(24)) == null))
+
+
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
 static func faults() -> Array:
 	var out := []
@@ -54,6 +67,9 @@ static func faults() -> Array:
 				if not side.trim_prefix("the ") in r.note.get_slice("Weakness:", 1):
 					out.append("%s: a Defensive ship, but from %s no armour or shield covers its cockpit or bridge, and its weakness does not say so" % [n, side])
 		var cells: Array = DesignLib.get_design(n).cells
+		for part: String in named(r.note):
+			if not cells.any(func(c): return Defs.family(c[0]) in NAMES[part]):
+				out.append("%s: its description promises a %s that it does not have" % [n, part])
 		if r.stats.get("class", "") != "Base":
 			if not cells.any(func(c): return int(Defs.MODULES[c[0]].get("jump", 0)) > 0):
 				out.append("%s: no jump drive: a galaxy match would hang one on its stern" % n)

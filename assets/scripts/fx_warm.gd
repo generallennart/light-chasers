@@ -150,7 +150,7 @@ func _build() -> void:
 	#    nebula fog shells (first nebula you fly into), shield hit ripple
 	#    (first shield hit), a giant's zone seen from inside. Perf: each was a multi-second first draw on the
 	#    software renderer.
-	var inline: Array = [NebulaFog.shell_shader(), ZoneEdge.inside_shader()]
+	var inline: Array = [NebulaFog.shell_shader(), ZoneEdge.inside_shader(), FoeGhost.shader()]
 	var cfx: Script = load("res://scripts/clarity/clarity_fx.gd")
 	if cfx and cfx.get_script_constant_map().has("RIPPLE_SHADER"):
 		var rs: Shader = cfx.get("_ripple_shader")

@@ -35,6 +35,7 @@ var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host
 var posts: FieldPosts = null     # bases a team builds itself (off by default, see field_posts.gd)
 var home: HomeMarket = null      # passive Scrip and the base's own market (off by default, see home_market.gd)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
+var war: WarheadDock = null      # antimatter warheads bought at the dock (off by default, see warhead_dock.gd)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
@@ -73,6 +74,7 @@ func _ready() -> void:
 	add_child(drift)
 	store().on_spill = _on_spill
 	Fabricator.register(store())
+	war = WarheadDock.new(self)
 	FabGear.register(store())
 	view = EconView.new()
 	view.econ = self
@@ -476,12 +478,14 @@ func docked_base(s: Node) -> Node:
 
 
 func _step_bases(delta: float) -> void:
+	war.step(delta)
 	for id in _sorted_ids():
 		var s = arena.ships[id]
 		if not s.alive:
 			continue
 		Fabricator.step(self, s, delta)
 		FabGear.step(s)
+		WarheadDock.watch(s, arena)
 		if is_base(s):
 			_refine(s, delta)
 			_mend_medbay(s, delta)
@@ -583,8 +587,8 @@ func _unload_rare(s: Node, b: Node) -> void:
 	if b.count_alive(Fabricator.PART) == 0:
 		return
 	for kind in Fabricator.RECIPES:
-		if kind == Fabricator.STRANGE:
-			continue   # never used up unasked, and an unshielded base cannot hold it
+		if kind in Fabricator.ASK_FIRST:
+			continue   # never used up unasked, and an unshielded base cannot hold strange matter
 		store().take(s, kind, store().put(b, kind, store().count(s, kind)))
 
 
@@ -1398,6 +1402,7 @@ func home_boost(team: int) -> float:
 	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
 
 
+var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
 ## The starting bank sits in the Outpost's cargo bays.
@@ -1430,10 +1435,15 @@ func _pay_bank(b: Node) -> void:
 
 ## A player joins: their starting ship is ready at once, and the base gets
 ## spare ships up to 51% of the team's players. Returns true when seated.
-func on_join(peer: int) -> bool:
+## A joining client hears which rocks and pieces are left.
+func send_rocks(peer: int) -> void:
 	if peer != 1 and multiplayer.has_multiplayer_peer() and peer in multiplayer.get_peers():
 		asteroids.send_state(peer)
 		drift.send_state(peer)
+
+
+func on_join(peer: int) -> bool:
+	send_rocks(peer)
 	var c = arena.crew.get(peer)
 	if c == null:
 		return false
@@ -1538,6 +1548,7 @@ func ship_lost(s: Node) -> void:
 		_count(s.team, "lost", EconDefs.design_value(s.design))
 	mining_off.erase(s.ship_id)
 	parked.erase(s.ship_id)
+	WarheadDock.ship_gone(s, arena)
 
 
 ## Returns the wreck's id, -1 if nothing is left. draw = false: Scrap shows it.
@@ -1553,6 +1564,7 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 		return -1
 	for k in int(store().take(s, FieldPost.KIT, 1.0)):
 		drift.spawn(FieldPost.KIT, 1.0, s.global_position, s.velocity * 0.3, sys_of(s))   # anyone may take it
+	WarheadDock.ship_gone(s, arena)   # before its hold is counted as loot
 	var pool := _materials_of(store().store(s.ship_id))
 	for i in s.types.size():
 		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
@@ -1768,6 +1780,12 @@ func _materials_of(st: Dictionary) -> Dictionary:
 ## A cargo bay was shot and its squares' contents no longer fit (Storage):
 ## they spill as a small wreck to salvage.
 func _on_spill(s: Node, lost: Dictionary) -> void:
+	if lost.has(WarheadDock.ITEM):
+		# Its own room is gone: it goes off (WarheadDock.watch). Another room is,
+		# and its place was needed: it floats outside, anyone may take it.
+		if s.get_meta("war_rooms", []).all(func(i): return s.hp[i] > 0.0):
+			drift.spawn(WarheadDock.ITEM, lost[WarheadDock.ITEM], s.global_position + Vector3(0, -s.radius, 0), s.velocity * 0.3, sys_of(s))
+		lost.erase(WarheadDock.ITEM)
 	var pool := _materials_of(lost)
 	if EconDefs.value_of(pool) > 0.5:
 		add_wreck(s.global_position + Vector3(0, -s.radius, 0), 3.0, pool, s.team, null, true, [], Basis.IDENTITY, sys_of(s))
@@ -1906,10 +1924,14 @@ func _step_income(delta: float) -> void:
 	var f: float = per_s * EconDefs.START_FERRITE_SHARE
 	var v: float = per_s * (1.0 - EconDefs.START_FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value
 	for t in players_seen.size():
+		income_lost.erase(t)
 		for b in team_bases(t):
 			if b.count_alive("dock") > 0:
-				var got := store().put(b, "ferrite", f) + store().put(b, "volatiles", v) * EconDefs.MATERIALS.volatiles.value
-				_count(t, "income", got)
+				var fe := store().put(b, "ferrite", f)
+				var vo := store().put(b, "volatiles", v)
+				_count(t, "income", fe + vo * EconDefs.MATERIALS.volatiles.value)
+				if fe < f * 0.99 or vo < v * 0.99:
+					income_lost[t] = "" if fe < f * 0.99 and vo < v * 0.99 else "ferrite" if fe < f * 0.99 else "volatiles"
 				_pay_bank(b)
 				break
 
@@ -1999,4 +2021,6 @@ func _snapshot() -> Dictionary:
 		"finds": finds.snapshot() if finds else [],
 		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
+		"lost_income": income_lost.duplicate(),
+		"war": war.snapshot(),
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

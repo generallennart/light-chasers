@@ -17,9 +17,9 @@ const NEED := [100.0, 200.0, 300.0, 400.0]   # points for level 1, 2, 3, 4 (knob
 const PER_SEC := 1.0         # points for a second of work that did something
 const PER_HIT := 2.0         # a hand shot that hit
 const PER_LOAD := 6.0        # a load that arrived where it was needed
-const PER_SHOT := 2.0        # a hit on an enemy ship from your gun, at most one every SHOT_GAP
+const PER_SHOT := 5.0        # a hit on an enemy ship from your gun, at most one every SHOT_GAP
 const SHOT_GAP := 1.0
-const PER_FLIGHT := 0.5      # a second at the helm of a moving ship that hit an enemy or was hit
+const PER_FLIGHT := 0.75      # a second at the helm of a moving ship that hit an enemy or was hit
 const FLIGHT_MEMORY := 5.0   # ... within this time: circling a harmless one teaches nothing
 const LONGER := 0.15         # STATION, a level
 const RACE_SECS := 0.25
@@ -77,6 +77,8 @@ static func arms(c: Dictionary) -> int:
 
 
 static func top_hp(c: Dictionary) -> float:
+	if c.has("bot"):
+		return BotBoard.HP
 	return Defs.CREW_HP * float(race(c).get("hp", 1.0))
 
 

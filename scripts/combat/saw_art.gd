@@ -17,6 +17,7 @@ var ship: Node3D
 var _arms := {}            # part -> {arm, disc, speed, mat, tail, chips, spot, lamp}
 var _loop: AudioStreamPlayer3D
 static var _disc_mesh: ArrayMesh
+static var _line_mesh: ArrayMesh
 static var _streak: Mesh
 static var _streak_mat: StandardMaterial3D
 
@@ -60,7 +61,14 @@ func _ready() -> void:
 		disc.material_override = mat
 		disc.scale = Vector3(R, 1.0, R)
 		arm.add_child(disc)
-		_arms[i] = {"arm": arm, "disc": disc, "lie": lie, "turn": 0.0, "speed": 0.0, "heat": 0.0, "mat": mat}
+		# From inside the opened ship: lines instead of the machine.
+		var lines := LineGhost.node(arm, _disc_lines(), LineGhost.STEEL)
+		lines.basis = lie
+		var fork := []
+		for side in [1.0, -1.0]:
+			fork.append([Vector3(0, 0.75 * side, long - ship.CELL * 0.5 - 0.3), n * 0.95 * side])
+		LineGhost.node(arm, LineGhost.mesh(fork, 0.07), LineGhost.STEEL)
+		_arms[i] = {"lines": lines, "arm": arm, "disc": disc, "lie": lie, "turn": 0.0, "speed": 0.0, "heat": 0.0, "mat": mat}
 
 
 func _rod(on: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> void:
@@ -90,14 +98,30 @@ func _box(on: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 	_mesh(on, b, mat).position = at
 
 
-## A plate with hooked teeth, radius 1 in xz, 0.3 m thick (y).
-static func _disc() -> ArrayMesh:
-	if _disc_mesh:
-		return _disc_mesh
+static func _rim() -> PackedVector2Array:
 	var rim := PackedVector2Array()
 	for t in TEETH:   # up steeply, down slowly: a hook that points where it turns
 		for q in [[0.0, 0.8], [0.12, 1.0], [0.3, 0.97], [0.75, 0.8]]:
 			rim.append(Vector2.from_angle(TAU * (t + q[0]) / TEETH) * float(q[1]))
+	return rim
+
+
+## The disc as lines: its toothed rim and three spokes, so you see it turn.
+static func _disc_lines() -> ArrayMesh:
+	if _line_mesh == null:
+		var rim := Array(_rim()).map(func(q): return Vector3(q.x, 0, q.y) * R)
+		var lines := LineGhost.closed(rim)
+		for k in 3:
+			lines.append([Vector3.ZERO, Vector3(R * 0.78, 0, 0).rotated(Vector3.UP, TAU * k / 3.0)])
+		_line_mesh = LineGhost.mesh(lines, 0.05)
+	return _line_mesh
+
+
+## A plate with hooked teeth, radius 1 in xz, 0.3 m thick (y).
+static func _disc() -> ArrayMesh:
+	if _disc_mesh:
+		return _disc_mesh
+	var rim := _rim()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var h := 0.15
@@ -205,6 +229,7 @@ func _process(delta: float) -> void:
 		a.speed = move_toward(a.speed, SPIN if turning.has(i) else 0.0, SPIN * delta / WIND_UP)
 		if a.speed > 0.0:
 			a.turn = fposmod(a.turn - a.speed * delta, TAU)
+			(a.lines as Node3D).basis = (a.lie as Basis) * Basis(Vector3.UP, a.turn)
 			(a.disc as Node3D).basis = (a.lie as Basis) * Basis(Vector3.UP, a.turn) * Basis.from_scale(Vector3(R, 1.0, R))
 		var eats: bool = turning.has(i) and int(turning[i][0]) != 0 and a.arm.visible
 		if eats != (a.heat > 0.0) or eats:
