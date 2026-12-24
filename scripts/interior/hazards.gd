@@ -243,18 +243,20 @@ static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NA
 ## (vision, 24 Dec). It gives way only when you are nearer to the
 ## other job (other_d, metres) than to the hole AND facing it. "" when none
 ## on your deck, or one is in reach (work_label speaks then).
+## Only in the room that burns or leaks (vision, 24 Dec): from farther off the
+## one arrow names it.
 const FACING_DOT := 0.7   # about 45 degrees either side of your nose
 
 static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := false) -> String:
 	if work_label(s, local) != "":
 		return ""
-	var deck := Interior.tile_of(local).y
+	var here := Interior.tile_of(local)
 	var best := ""
 	var best_d := INF
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
-			if not (t is Vector3i) or t.y != deck:
+			if not (t is Vector3i) or t.y != here.y or not same_room(s, here, t):
 				continue
 			if kind == "breaches" and float(d[t]) >= 1.0:
 				continue
@@ -267,6 +269,27 @@ static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := 
 	if best == "" or (other_d < best_d and facing_other):
 		return ""
 	return best
+
+
+static func same_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	var on: Array = Interior.tiles(s).get(a, [])
+	return a == b or not on.is_empty() and on[0] in Interior.tiles(s).get(b, [])
+
+
+## The nearest tile, on foot, with good air and no fire: where to run from a
+## room without air. null = nowhere. Remembered for a moment (it searches the ship).
+const REFUGE_AIR := 60.0
+
+static func refuge(s: Node, local: Vector3) -> Variant:
+	var now := Defs.game_time()
+	var memo: Array = s.get_meta("refuge", [])
+	var t := Interior.tile_of(local)
+	if not memo.is_empty() and memo[0] == t and now - float(memo[1]) < 0.4 and now >= float(memo[1]):
+		return memo[2]
+	var way = BayDrones.way(s, local, func(_p, u): return float(s.air.get(u, 100.0)) >= REFUGE_AIR and not s.fires.has(u))
+	var to = null if way == null else t if way.is_empty() else Interior.tile_of(BayDrones._pos(way[-1]))
+	s.set_meta("refuge", [t, now, to])
+	return to
 
 
 ## Damage per second to a crew member standing at local on ship s.

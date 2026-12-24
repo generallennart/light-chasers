@@ -14,10 +14,14 @@ const WHAT := ["fix", "fight", "carry", "station"]
 const TOP := 4
 const BUMP := 0.25
 const NEED := [100.0, 200.0, 300.0, 400.0]   # points for level 1, 2, 3, 4 (knobs)
+## STATION is learned in fights only, and those are few (QA soak, 24 Dec: nobody
+## reached a level in an hour). Vision's pace: level 1 after about 20 min of an
+## ordinary match, 2 after 60, the last not inside 80.
+const NEED_STATION := [50.0, 100.0, 200.0, 800.0]
 const PER_SEC := 1.0         # points for a second of work that did something
 const PER_HIT := 2.0         # a hand shot that hit
 const PER_LOAD := 6.0        # a load that arrived where it was needed
-const PER_SHOT := 5.0        # a hit on an enemy ship from your gun, at most one every SHOT_GAP
+const PER_SHOT := 25.0       # a hit on an enemy ship from your gun, at most one every SHOT_GAP
 const SHOT_GAP := 1.0
 const PER_FLIGHT := 0.75      # a second at the helm of a moving ship that hit an enemy or was hit
 const FLIGHT_MEMORY := 5.0   # ... within this time: circling a harmless one teaches nothing
@@ -63,7 +67,12 @@ static func level(c: Dictionary, what: String) -> int:
 ## 0..1 of the way to the next level (1 at the top).
 static func way(c: Dictionary, what: String) -> float:
 	var l := level(c, what)
-	return 1.0 if l >= TOP else float(c.get("skill", {}).get(what, [0, 0.0])[1]) / NEED[l]
+	return 1.0 if l >= TOP else float(c.get("skill", {}).get(what, [0, 0.0])[1]) / need(what, l)
+
+
+## Points from level l to the next.
+static func need(what: String, l: int) -> float:
+	return NEED_STATION[l] if what == "station" else NEED[l]
 
 
 ## How many times today's speed (or damage) this person works at.
@@ -316,9 +325,9 @@ static func earn(arena: Node, peer: int, what: String, points: float) -> void:
 		return
 	s[1] += points * float(race(c).get("learn", 1.0))
 	arena.skills_dirty = true
-	if s[1] < NEED[s[0]]:
+	if s[1] < need(what, s[0]):
 		return
-	s[1] -= NEED[s[0]]
+	s[1] -= need(what, s[0])
 	s[0] += 1
 	if s[0] >= TOP:
 		s[1] = 0.0
