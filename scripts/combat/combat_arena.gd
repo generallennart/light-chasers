@@ -409,6 +409,10 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--end-from=")):
+		var es: Node = load("res://scripts/dev/end_shot.gd").new()
+		es.arena = self
+		add_child(es)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--mend-shots=")):
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
