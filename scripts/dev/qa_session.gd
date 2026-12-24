@@ -2735,6 +2735,259 @@ func scene_facedoor() -> void:
 	qa("facedoor_end", {"cases": n, "of": cases.size(), "right_door": right, "row_names_it": said_right})
 
 
+## Boarder against watch drones: spawned in an edge room of --qa-boat (Citadel),
+## you make for its cockpit and take it. --qa-do=fight (stop, aim, click) | run
+## (never shoot). --qa-only=watch|seat: only those drones are alive.
+func _qa_opt(what: String, or_else: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--qa-%s=" % what):
+			return a.trim_prefix("--qa-%s=" % what)
+	return or_else
+
+
+## [bay, or -1 for a drone at a seat, world point, seat] of every live drone I could shoot now.
+func _drones_in_sight(s: Node) -> Array:
+	var out := []
+	var here: Vector3 = ctl()._walk_pos
+	for i in s.house_drones:
+		if not OutDrones.is_out(s.house_drones[i].kind):
+			var at: Vector3 = s.house_drones[i].at
+			if at.distance_to(here) < Defs.PISTOL_RANGE and Interior.line_of_sight(s, here, at):
+				out.append([i, s.interior.global_transform * at, ""])
+	for m in s.interior._machines:
+		if m != null and m.get("drone_live", false) and m.get("drone") != null and m.get("drone").visible:
+			var at2: Vector3 = Interior.tile_center(Interior.seat_tile(s, str(m.get("seat", ""))))
+			if at2.y == Interior.tile_center(my_tile()).y and at2.distance_to(here) < Defs.PISTOL_RANGE and Interior.line_of_sight(s, here, at2):
+				out.append([-1, m.get("drone").global_position + Vector3(0, 0.8, 0), str(m.get("seat", ""))])
+	out.sort_custom(func(a, b): return a[1].distance_to(s.interior.global_transform * here) < b[1].distance_to(s.interior.global_transform * here))
+	return out
+
+
+func scene_watchdrone() -> void:
+	var boat := _qa_opt("boat", "Citadel")
+	var how := _qa_opt("do", "fight")
+	var only := _qa_opt("only", "")
+	var id: int = arena.spawn_design((int(me().get("team", 0)) + 1) % 2, boat, ship().global_position + Vector3(0, 3000, 0), 0.0, 0, DesignLib.get_design(boat), ship().system)
+	await wait(1.0)
+	var s = arena.ships[id]
+	if only == "watch":
+		for q in s.seats():
+			arena.drone_down(s, q, 1)
+	elif only == "seat":
+		for i in s.types.size():
+			if s.types[i] == "drones_watch":
+				s.hp[i] = 0.0
+	var goal: Vector3i = Interior.seat_tile(s, "helm")
+	# In at an edge: the walkable tiles by the length of the way to the cockpit.
+	var ts: Array = Interior.tiles(s).keys().filter(func(q): return Interior.walkable(s, q) and q.y == goal.y and not path_to(s, q, goal).is_empty())
+	ts.sort_custom(func(a, b): return path_to(s, a, goal).size() > path_to(s, b, goal).size())
+	var here: Vector3i = ts[mini(int(_qa_opt("from", "0")), ts.size() - 1)]
+	arena._put_on_foot(multiplayer.get_unique_id(), id, Interior.tile_center(here))
+	arena._sync_crew.rpc(arena.crew)
+	await wait(0.6)
+	var t0 := now_s()
+	qa("aboard", {"ship": s.display_name(), "at": str(here), "goal": str(goal), "steps": path_to(s, here, goal).size() - 1, "watch_bays": Array(s.types).count("drones_watch"), "bays_run": range(s.types.size()).filter(func(i): return s.types[i] == "drones_watch" and BayDrones.running(s, i)).size()})
+	await shot("aboard")
+	var hp := 100.0
+	var hits := []        # [secs, health]
+	var out_was := {}
+	var spawned := 0
+	var killed := 0
+	var clicks := 0
+	var next_click := 0.0
+	var seen_at := -1.0
+	var first_seen := -1.0
+	var pics := 0
+	var door_since := -1.0
+	var team: int = s.team
+	var at_goal := -1.0
+	var log_at := 0.0
+	while now_s() - t0 < qa_secs and is_instance_valid(s) and s.alive and s.team == team and float(me().get("dead", 0.0)) <= 0.0:
+		await get_tree().physics_frame
+		if walk_ship() != s:
+			break
+		var el := now_s() - t0
+		for i in s.house_drones:
+			if not out_was.has(i):
+				spawned += 1
+				qa("drone_out", {"secs": snappedf(el, 0.1), "bay": i, "left": BayDrones.bodies(s, i), "m_from_me": snappedf(s.house_drones[i].at.distance_to(ctl()._walk_pos), 0.1)})
+		for i in out_was:
+			if not s.house_drones.has(i):
+				killed += 1
+				qa("drone_gone", {"secs": snappedf(el, 0.1), "bay": i, "clicks": clicks, "crew_hp": roundi(float(me().get("hp", -1.0)))})
+		out_was = s.house_drones.duplicate()
+		var h: float = float(me().get("hp", 100.0))
+		if h < hp - 0.5:
+			hits.append([snappedf(el, 0.1), roundi(h)])
+			if hits.size() in [1, 4]:
+				await shot("hit_%d" % hits.size())
+		hp = h
+		var foes := _drones_in_sight(s) if how == "fight" else []
+		if not foes.is_empty():
+			key(KEY_W, false)
+			key(KEY_R, false)
+			key(Keybinds.key("man"), false)
+			door_since = -1.0
+			if seen_at < 0.0:
+				seen_at = now_s()
+				if first_seen < 0.0:
+					first_seen = el
+				if pics < 3:
+					pics += 1
+					await shot("seen")
+			var cam: Camera3D = ctl()._camera
+			var to: Vector3 = s.interior.global_basis.orthonormalized().inverse() * (foes[0][1] - cam.global_position)
+			var now_f: Vector3 = s.interior.global_basis.orthonormalized().inverse() * -cam.global_basis.z
+			ctl()._walk_yaw += clampf(angle_difference(atan2(-now_f.x, -now_f.z), atan2(-to.x, -to.z)), -0.5, 0.5)
+			ctl()._look_pitch = clampf(ctl()._look_pitch + clampf(asin(to.normalized().y) - asin(now_f.normalized().y), -0.3, 0.3), -1.2, 1.0)
+			if now_s() - seen_at > 0.6 and now_s() >= next_click:   # a hand clicks about 3 times a second
+				next_click = now_s() + 0.36
+				clicks += 1
+				await click_here(MOUSE_BUTTON_LEFT)
+			continue
+		seen_at = -1.0
+		var at := my_tile()
+		if at == goal:
+			key(KEY_W, false)
+			key(KEY_R, false)
+			if at_goal < 0.0:
+				at_goal = el
+				await shot("cockpit")
+				await tap(Keybinds.key("man"))
+			if el > log_at:
+				log_at = el + 3.0
+				qa("taking", {"secs": snappedf(el, 0.1), "block": str(arena.capture_block(s, int(me().get("team", -1)))), "drones": s.house_drones.size()})
+				await tap(Keybinds.key("man"))
+			continue
+		var way := path_to(s, at, goal)
+		if way.size() < 2:
+			await wait(0.3)
+			continue
+		var nx: Vector3 = Interior.tile_center(way[1]) - ctl()._walk_pos
+		ctl()._walk_yaw = atan2(-nx.x, -nx.z)
+		if Interior.door_blocks(s, at, way[1]):   # up to it, then hold R
+			if door_since < 0.0:
+				door_since = now_s()
+			key(KEY_W, now_s() - door_since < 0.4)
+			key(KEY_R, now_s() - door_since > 0.5)
+		else:
+			door_since = -1.0
+			key(KEY_R, false)
+			key(KEY_W, true)
+	for k in [KEY_W, KEY_R, Keybinds.key("man")]:
+		key(k, false)
+	qa("watch_end", {"do": how, "only": only, "secs": snappedf(now_s() - t0, 0.1), "taken": is_instance_valid(s) and s.team != team, "dead": float(me().get("dead", 0.0)) > 0.0, "cause": me().get("cause", ""), "hp": roundi(float(me().get("hp", -1.0))), "first_seen": snappedf(first_seen, 0.1), "at_cockpit": snappedf(at_goal, 0.1), "drones_out": spawned, "drones_shot": killed, "clicks": clicks, "hits": hits, "seats_down": Array(s.drones_down).size() if is_instance_valid(s) else -1, "bodies_left": range(s.types.size()).filter(func(i): return s.types[i] == "drones_watch").map(func(i): return BayDrones.bodies(s, i)) if is_instance_valid(s) else []})
+	await shot("watch_end")
+
+
+## Your own Redoubt under fire (--my-ship=Redoubt --enemy-ship=Firestarter):
+## --qa-do=drone (you fetch a battery, start the mending drone at the first
+## trouble, sit down again) | none (nobody mends) | hand (you mend).
+## Logs how long every hole and fire lived.
+func scene_menddrone() -> void:
+	var how := _qa_opt("do", "drone")
+	var foe = null
+	for id in arena.ships:
+		if arena.ships[id].team != me().get("team", 0):
+			foe = arena.ships[id]
+	var s = ship()
+	var bay: int = Array(s.types).find("drones")
+	var t0 := now_s()
+	var live := {}
+	var gone := []
+	var jobs := {}
+	var started := false
+	var lost := 0
+	var was_out := false
+	var pics := {}
+	var silent := _qa_opt("silent", "")   # this weapon of theirs never fires
+	var hole_at := _qa_opt("hole", "")    # a hole torn at this station at 5 s and again at 45 s
+	var next_hole := 5.0
+	while now_s() - t0 < qa_secs and alive_on_ship() and is_instance_valid(s) and s.alive and is_instance_valid(foe) and foe.alive:
+		var el := now_s() - t0
+		for i in foe.types.size():
+			if foe.types[i] == silent:
+				foe.cooldown[i] = 99.0
+		if hole_at != "" and el >= next_hole:
+			next_hole += 40.0
+			var torn: Dictionary = s.breaches.duplicate()
+			torn[Interior.seat_tile(s, hole_at)] = 0.0
+			s.breaches = torn
+			qa("torn", {"secs": snappedf(el, 0.1), "at": hole_at})
+		for kind in ["hole", "fire"]:
+			var now_set: Dictionary = s.breaches if kind == "hole" else s.fires
+			for q in now_set:
+				if (kind == "fire" or now_set[q] < 1.0) and not live.has([kind, q]):
+					live[[kind, q]] = el
+			for k in live.keys():
+				if k[0] == kind and (not now_set.has(k[1]) or kind == "hole" and now_set[k[1]] >= 1.0):
+					gone.append([kind, str(k[1]), snappedf(el - live[k], 0.1)])
+					live.erase(k)
+		var d: Dictionary = s.house_drones.get(bay, {})
+		if not d.is_empty():
+			jobs[d.job] = snappedf(jobs.get(d.job, 0.0) + get_physics_process_delta_time(), 0.01)
+			if d.job != "" and not pics.has(d.job) and me().get("seat", "") != "":
+				pics[d.job] = true
+				qa("drone_job", {"secs": snappedf(el, 0.1), "job": d.job, "at": str(Interior.tile_of(d.at)), "hp": d.hp})
+				await shot("job_" + str(d.job))
+		if was_out and d.is_empty():
+			lost += 1
+			qa("drone_lost", {"secs": snappedf(el, 0.1), "bay_hp": s.hp[bay]})
+		was_out = not d.is_empty()
+		if how == "drone" and not started and not live.is_empty():
+			started = true
+			await _start_drone(s, bay)
+			await go_sit("helm")
+			qa("seated_again", {"secs": snappedf(now_s() - t0, 0.1), "after": snappedf(now_s() - t0 - el, 0.1)})
+		elif how == "hand" and not live.is_empty():
+			await phase_crew(12.0)
+			await go_sit("helm")
+		else:
+			if not ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			await get_tree().physics_frame
+			await tick("mend")
+	qa("mend_end", {"do": how, "secs": roundi(now_s() - t0), "alive": alive_on_ship(), "hp": roundi(float(me().get("hp", -1.0))), "ship_hp": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "closed": gone, "still_open": live.keys().map(func(k): return [k[0], str(k[1]), snappedf(now_s() - t0 - live[k], 0.1)]), "drone_secs": jobs, "drones_lost": lost, "broken": range(s.types.size()).filter(func(i): return s.hp[i] <= 0.0).size() if is_instance_valid(s) else -1, "foe_up": is_instance_valid(foe) and foe.alive})
+	await shot("mend_end")
+
+
+func _start_drone(s: Node, bay: int) -> void:
+	var t0 := now_s()
+	await tap(Keybinds.key("man"))
+	await wait(0.6)
+	var src := nearest_module(s, func(i): return s.cell_source_ready(i))
+	if src < 0:
+		qa("start_drone", {"note": "no battery ready"})
+		return
+	await walk_to(tile_of_module(s, src), 20.0, "to_reactor")
+	key(Keybinds.key("use"), true)
+	var t1 := now_s()
+	while now_s() - t1 < 6.0 and me().get("carry", 0) == 0:
+		await get_tree().physics_frame
+	key(Keybinds.key("use"), false)
+	var got := now_s() - t0
+	var a := {}
+	for k in reach_tiles(s, bay).slice(0, 4):
+		await walk_to(k, 15.0, "to_bay")
+		a = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+		if a.get("do", "") == "drone_start":
+			break
+		qa("bay_offer", {"tile": str(k), "offer": a.get("text", ""), "carry": me().get("carry", 0)})
+	await shot("bay_row")
+	key(Keybinds.key("use"), true)
+	var t2 := now_s()
+	var pic := false
+	while now_s() - t2 < 6.0 and not s.house_drones.has(bay):
+		await get_tree().physics_frame
+		if not pic and now_s() - t2 > 1.5:
+			pic = true
+			await shot("bay_start")
+	key(Keybinds.key("use"), false)
+	await wait(0.8)
+	await shot("bay_started")
+	qa("start_drone", {"ok": s.house_drones.has(bay), "offer": a.get("text", ""), "battery_s": snappedf(got, 0.1), "secs": snappedf(now_s() - t0, 0.1), "crew_hp": me().get("hp", -1.0)})
+
+
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
 ## R19): do the drawn rock, its marks and what the ship bumps into agree?
 func scene_mine() -> void:
