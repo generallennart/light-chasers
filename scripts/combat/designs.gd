@@ -847,7 +847,7 @@ const CATEGORIES := {
 ## them once every part of theirs can be built.
 ## A group's fourth ship and up stand here too: the three above are the sizes
 ## S, M and L the bot teams buy by.
-const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer"], "Boarding": ["Hacker", "Bomber", "Sawfish"]}
+const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer", "Hacker"], "Scouting": ["Shade"], "Farming": ["Thresher"], "Boarding": ["Bomber", "Sawfish"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------
@@ -856,7 +856,7 @@ const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug"], "Offensive": ["Malle
 # j jump drive L, k bomb ward, d repair drones.
 
 const IONIZER := {
-	"name": "Ionizer", "category": "Test", "size": "M",
+	"name": "Ionizer", "category": "Offensive", "size": "M",
 	"note": "Shield-breaker corvette: a gunner's ion pulser and heavy laser on top, the pilot's EMP and one Laser S below. Job: take the shields down, then burn through. A small medbay. Weakness: slow to kill, and only its front is shielded. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		1: [
@@ -885,7 +885,7 @@ const IONIZER := {
 }
 
 const STUN_RANGER := {
-	"name": "Stun Ranger", "category": "Test", "size": "M",
+	"name": "Stun Ranger", "category": "Allrounder", "size": "M",
 	"note": "Ranger with a stun EMP and fire bombs for the pilot, a cannon turret for the gunner. Job: switch a ship off, then burn it. Weakness: no shield, and point defence stops both special weapons. Runs fully with two aboard: the pilot and a gunner.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
@@ -1000,7 +1000,7 @@ const TUG := {
 
 const BOMBER := {
 	"name": "Bomber", "category": "Boarding", "size": "S",
-	"note": "Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target, touch it with your bow or a flank, hold K to tear a hole where you touch it. Weakness: a shot at a charge sets it off and opens its own bow, and it only flies forward: it hardly brakes or sidesteps.",
+	"note": "One blow. If it misses, go back to a dock. Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target, touch it with your bow or a flank and set the charges off to tear a hole where you touch it. Weakness: a shot at a charge sets it off and opens its own bow, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		1: [
 			". . . . . ",
@@ -1069,7 +1069,7 @@ const FIRESTARTER := {
 }
 
 const HACKER := {
-	"name": "Hacker", "category": "Test", "size": "",
+	"name": "Hacker", "category": "Offensive", "size": "M",
 	"note": "Hacking corvette: a probe launcher on a tower switches off the system you choose until the enemy crew tears it off, three lasers finish the job, a front shield buys the time. Job: make a bigger ship helpless. Flying alone, get up and fetch batteries while the enemy is hacked: a pilot who stays seated runs dry. Weakness: light guns, nothing guards its flanks and stern, and it brakes slowly.",
 	"layers": {
 		2: [
@@ -1211,7 +1211,7 @@ const HIVE := {
 
 const MINELAYER := {
 	"name": "Minelayer", "category": "Offensive", "size": "M",
-	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass, press C and one stays behind you; whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, nothing shields its stern, and a pilot who sees the mines flies round them or shoots them.",
+	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass, each one stays behind you; whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, nothing shields its stern, and a pilot who sees the mines flies round them or shoots them.",
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -1246,9 +1246,73 @@ const MINELAYER := {
 	},
 }
 
+const SHADE := {
+	"name": "Shade", "category": "Scouting", "size": "M",
+	"note": "Scout corvette for two that can hide: a cloak in the middle of the ship, a scanner, a jump drive, the pilot's lasers and a gunner's cannon on top. Job: look at them, and when they come, cloak before the first shot hits and jump away while hidden. Weakness: no shield, and a hit on the hull stops the cloak, so under fire it is too late. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"0,1,-1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . Lp^fLp. . ",
+			". Tb+ Y + Tb. ",
+			". + h h h + . ",
+			"# h h h h h # ",
+			"TrR + h [ + Tl",
+			"+ + + h + + + ",
+			"~ h H h Bt+ # ",
+			"# QaQah m i # ",
+			"T QaQah QbQbT ",
+			"+ . J . QbQb+ ",
+		],
+	},
+}
+
+const THRESHER := {
+	"name": "Thresher", "category": "Farming", "size": "M",
+	"note": "Salvage corvette for two: a grinder at the bow with a grapple hook beside it, two lasers for the pilot, a cannon on top and storage for what it grinds. Job: after a fight, hold the bow against a wreck and it runs into your hold, three times as fast as a Mining laser. Somebody floating outside can be hooked and pulled in: a lucky catch, no plan. Weakness: no shield, and the grinder does nothing to a ship that is whole.",
+	"facings": {"0,1,0": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . Lp. . . . ",
+			". . + C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . (p} Lp. . ",
+			". Tb+ + + Tb. ",
+			". + # h h + . ",
+			"# h h h h h # ",
+			"TrR + h h h Tl",
+			"+ + + h QbQb+ ",
+			"~ h H h QbQb# ",
+			"# QaQah B m # ",
+			"T QaQah + i T ",
+			"+ . . J . . + ",
+		],
+	},
+}
+
 const SAWFISH := {
 	"name": "Sawfish", "category": "Boarding", "size": "M",
-	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold G and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.",
+	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold the saw key to reel it in and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.",
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -1268,11 +1332,11 @@ const SAWFISH := {
 			". . . < . . . ",
 			"Tb( # + # LpTb",
 			"+ + # h # + + ",
-			"# h # H # h # ",
+			"# h # h # h # ",
 			"# h h h h h # ",
 			"TrR + h Sf+ Tl",
 			"+ + + h + + + ",
-			"~ h h h + + # ",
+			"~ h H h + + # ",
 			"# QaQah Bt+ # ",
 			"# QaQah m i # ",
 			"T T h h h T T ",
@@ -1284,7 +1348,7 @@ const SAWFISH := {
 ## Loadable by name for our tests, in no list a player sees.
 const NOT_LISTED := ["Anvil"]
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
-	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Sawfish", "Outpost", "Anvil"]
+	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
 const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
-	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Outpost": OUTPOST, "Anvil": ANVIL}
+	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Outpost": OUTPOST, "Anvil": ANVIL}
