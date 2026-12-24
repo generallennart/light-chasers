@@ -191,7 +191,10 @@ func _draw_all() -> void:
 		var hx0 := x + 182.0 if stack0 else x + 190.0 + 176.0
 		if hx0 + hw <= limit:
 			pw = maxf(pw, hx0 + hw - x)
-	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0)
+	helm_drawn = HelmLines.lines(arena, ship, air_drawn.size() > 1 and str(air_drawn[1][1]) != "") if info.friendly and ship.wreck < 0.0 else []
+	for l: Array in helm_drawn:
+		pw = maxf(pw, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, HELM_FS).x + (20.0 if l[1] else 0.0))
+	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0 + helm_drawn.size() * HELM_H)
 	draw_style_box(_plate_box(), plate)
 	_plate_end = plate.end.y
 	Clarity.add_block(plate)
@@ -216,6 +219,14 @@ func _draw_all() -> void:
 		y += 20.0
 	_bar(Vector2(x if stack else x + 190.0, y), "SUIT AIR" if hulk else "AIR", air, Color("7fd0ff"), air < 0.25 if hulk else air < 0.3 and not _breath.get("back", false))
 	y += 26.0
+	for l: Array in helm_drawn:
+		if l[1]:   # little or no energy: the battery's sign, never the colour alone
+			var b := Rect2(x + 1.0, y - 3.0, 14.0, 9.0)
+			draw_rect(b, Clarity.AMBER, false, 1.5)
+			draw_rect(Rect2(b.end.x, b.position.y + 2.5, 2.0, 4.0), Clarity.AMBER)
+			draw_rect(Rect2(b.position + Vector2(2.5, 2.5), Vector2(2.5, 4.0)), Clarity.AMBER)
+		_text(Vector2(x + (20.0 if l[1] else 0.0), y + 6.0), l[0], HELM_FS, Clarity.AMBER if l[1] else Color(1, 1, 1, 0.95))
+		y += HELM_H
 	var here_t := ShipInterior.tile_of(controller._walk_pos)
 	_room_air = float(ship.air.get(here_t, 100.0)) if info.friendly else 100.0
 	_breath = Hazards.breath(ship, here_t, controller.my()) if not hulk else {}
@@ -812,6 +823,9 @@ var leaving := false   # the plate sends you out: the one arrow leads to a room 
 var nobody := false    # the plate says that nobody flies
 
 const NOBODY := "NOBODY FLIES"
+const HELM_FS := 13
+const HELM_H := 18.0
+var helm_drawn: Array = []   # guard: what stands there while nobody flies (HelmLines)
 const NOBODY_AFTER := 1.5   # s: a bot that takes over at once is no news
 var _empty_for := 0.0
 var _i_flew := 0       # the ship whose helm I left myself: I know

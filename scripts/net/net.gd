@@ -148,6 +148,12 @@ func _host_leave_test(role: String) -> void:
 			_last_frame = Time.get_ticks_msec() - hang
 			_step_heartbeat(0.13)
 			print("HOSTLEAVE after its own long hang: %s" % ("still in" if is_online() else "threw itself out"))
+		# A slow PC may hear the goodbye while it still loads: it never counted
+		# itself in, but its menu owes it the same words.
+		if last_fail != "" and not was_in:
+			was_in = true
+			_stalled_once = true
+			gone_at = Time.get_ticks_msec()
 		if was_in and players.is_empty() and sc and sc.scene_file_path.ends_with("main_menu.tscn") and sc.get("notice"):
 			await get_tree().process_frame
 			var n: Control = sc.notice

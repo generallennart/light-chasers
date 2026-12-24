@@ -93,9 +93,24 @@ static func mesh(team: int, radius: float) -> ArrayMesh:
 const SIDE := 26.0    # the least square, 2 x roundf(LEAST x 1.45)
 const ROOM := 31.0    # what it takes before a name
 
-## Has this team a shape, and is it the moment for it beside names (Tab)?
+## Ships of two or more enemy teams are in sight: each side counts its own, so
+## two of them can be "Ranger 1", and colour alone would tell them apart (G is
+## colour-blind). Held 3 s, so the shapes do not come and go. Game time.
+static var _mixed_until := -INF
+
+static func see(enemy_teams: Array) -> void:
+	if enemy_teams.size() > 1:
+		_mixed_until = Defs.game_time() + 3.0
+
+
+static func mixed() -> bool:
+	return Defs.game_time() < _mixed_until and _mixed_until - Defs.game_time() < 4.0   # a new match starts its clock anew
+
+
+## Has this team a shape, and is it the moment for it beside names (Tab, or
+## several enemy teams in sight)?
 static func named(team: int) -> bool:
-	return Clarity.informed and team >= 0 and team < NAMES.size()
+	return (Clarity.informed or mixed()) and team >= 0 and team < NAMES.size()
 
 
 ## The least sign before a name whose baseline starts at `at`; the words go
