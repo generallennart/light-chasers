@@ -498,6 +498,8 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		var at: Vector3 = arena.avatar_pos[f][1]
 		d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)
 		d.job = "shoot" if m.get("fired", false) else "aim"
+		d["foe"] = f
+		d["aim"] = clampf(m.shot / AIM, 0.0, 1.0)   # of its aiming time left: the ring that closes on it
 		if m.shot <= 0.0:
 			m["fired"] = true
 			d.job = "shoot"
@@ -589,6 +591,9 @@ static func look(s: Node) -> void:
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
+		if d.job == "aim" and f.get_meta("job", "") != "aim":
+			Sfx.play("drone_turn", f.global_position, 0.0, 0.02)   # it has seen somebody: a second to act
+		f.set_meta("job", d.job)
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
 	s.interior.set_meta("bay_figs", figs)
