@@ -579,28 +579,39 @@ static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
 
 ## Crew holding R inside their own ship: tear off hack probes, vent the beam
 ## array. Returns true if it did something.
-static func crew_work(s: Node, local: Vector3, delta: float) -> bool:
+## The probe or hot beam array R works on from here: [kind, key] or [].
+static func crew_job(s: Node, local: Vector3) -> Array:
 	for k in s.hacks.keys():
 		if _near_tile(local, s.hacks[k][0]):
-			var h: Dictionary = s.hacks.duplicate()
-			h[k][1] += delta / Defs.HACK_TIME
-			if h[k][1] >= 1.0:
-				if s.arena_node:
-					s.arena_node.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(h[k][3]), 0, 0.0)
-				var by = Gunnery.arena.ships.get(h[k][4]) if Gunnery.arena else null
-				if by != null:
-					_label(Gunnery.arena, s.global_transform * s.cell_pos(h[k][3]), "PROBE TORN OFF", {"owner": by.ship_id, "team": by.team, "seat": "helm"})
-				h.erase(k)
-			s.hacks = h
-			return true
+			return ["probe", k]
 	if s.array_heat > 0.0 and (s.array_locked or s.array_heat > 30.0):
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
-				s.array_heat = maxf(0.0, s.array_heat - Defs.ARRAY_VENT_RATE * delta)
-				if s.array_heat <= 0.0:
-					s.array_locked = false
-				return true
-	return false
+				return ["array", i]
+	return []
+
+
+static func crew_work(s: Node, local: Vector3, delta: float) -> bool:
+	var j := crew_job(s, local)
+	if j.is_empty():
+		return false
+	if j[0] == "array":
+		s.array_heat = maxf(0.0, s.array_heat - Defs.ARRAY_VENT_RATE * delta)
+		if s.array_heat <= 0.0:
+			s.array_locked = false
+		return true
+	var k = j[1]
+	var h: Dictionary = s.hacks.duplicate()
+	h[k][1] += delta / Defs.HACK_TIME
+	if h[k][1] >= 1.0:
+		if s.arena_node:
+			s.arena_node.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(h[k][3]), 0, 0.0)
+		var by = Gunnery.arena.ships.get(h[k][4]) if Gunnery.arena else null
+		if by != null:
+			_label(Gunnery.arena, s.global_transform * s.cell_pos(h[k][3]), "PROBE TORN OFF", {"owner": by.ship_id, "team": by.team, "seat": "helm"})
+		h.erase(k)
+	s.hacks = h
+	return true
 
 
 ## A crew member at `local` (interior metres) can reach tile t on the same deck.
