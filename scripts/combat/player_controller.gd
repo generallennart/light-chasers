@@ -3784,6 +3784,9 @@ static func tool_line(ship: Node, seat: String) -> String:
 			out.append("TRACTOR HOLDS %s   [Q] push   [CLICK] let go" % ship.tractor_on.to_upper())
 		elif idle:
 			out.append("[CLICK] fire the hook, 260 m" if w == "hook" else "[CLICK] grab with the tractor, 300 m")
+	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):
+		# The keys work both at once: one line that still can be read.
+		return "HOOK, %d m line, AND TRACTOR HOLD   [E] reel in   [Q] pay out and push   [CLICK] let go" % int(ship.hook_len)
 	return "   ".join(out)
 
 

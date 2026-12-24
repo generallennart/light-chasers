@@ -416,6 +416,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Help texts open with what a part is for and never carry its size or health: the grey line has them from the game (builder test).
 
 ## Standing hints (vision, 24 Dec)
-- No sentence of a weapon or tool stands in the middle of the fight, now or for any later weapon. What a click does with it stands under the weapon bar, its key in a cap: `[CLICK] fire the hook, 260 m`, `HOOK HOLDS, 80 m line   [E] reel in   [Q] pay out   [CLICK] let go`, `[CLICK] grab with the tractor, 300 m`, `TRACTOR HOLDS RANGER   [Q] push   [CLICK] let go`. While the saw turns only what holds is told.
+- No sentence of a weapon or tool stands in the middle of the fight, now or for any later weapon. What a click does with it stands under the weapon bar, its key in a cap: `[CLICK] fire the hook, 260 m`, `HOOK HOLDS, 80 m line   [E] reel in   [Q] pay out   [CLICK] let go`, `[CLICK] grab with the tractor, 300 m`, `TRACTOR HOLDS RANGER   [Q] push   [CLICK] let go`, both at once `HOOK, 80 m line, AND TRACTOR HOLD   [E] reel in   [Q] pay out and push   [CLICK] let go`. What holds comes before a lasting OFF, how to fire only when nothing else is told. While the saw turns only what holds is told.
 - On a ship with a saw the pilot's key row stands under the weapon bar too: the disc and the ship it eats stay free.
 - That people live aboard a ship is told only to whoever tries to take its cockpit (`ENEMY CREW ABOARD: kill them, then take the COCKPIT`), never how many or where. Before that the row reads `[F] take this ship (COCKPIT)` as on any other.
+- Too few crew, under the weapon bar, one line: `OFF: Laser S needs 1 more crew aboard   [P] choose what stays on`.

@@ -54,7 +54,10 @@ func _text(pos: Vector2, s: String, size: int, col: Color, center := true) -> vo
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 
+var small_rows: Array[Rect2] = []   # guard: the small key rows and state lines of this frame
+
 func _draw() -> void:
+	small_rows.clear()
 	var me: Dictionary = controller.my()
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null:
@@ -520,6 +523,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	Clarity.add_block(back)
 	if big:
 		_row_back = back
+	else:
+		small_rows.append(back)
 	for k in items.size():
 		var kw: float = parts[k][0]
 		var r := Rect2(x, y - fs - 3.0, kw, fs + 10.0)

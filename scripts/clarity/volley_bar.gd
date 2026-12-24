@@ -75,6 +75,7 @@ func _process(delta: float) -> void:
 ## detonate") sits where every other ship has its weapons (vision 19 Dec).
 var shows := false
 var strip := false   # the crew's volleys stand under the tiles
+const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where a saw ship's key row stands, under the tiles
 var head_now := ""   # guard: the line over the bar
 var tiles_now := {}   # guard: gun -> what its tile says
@@ -85,7 +86,7 @@ var tool_now := ""   # guard: the hook's or tractor's line in that place
 
 
 ## What a click does with the hook or the tractor, its keys in caps.
-func _tool_row(line: String, y: float) -> void:
+func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> void:
 	var fs := 13
 	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
 		fs -= 1
@@ -99,9 +100,9 @@ func _tool_row(line: String, y: float) -> void:
 			draw_rect(Rect2(x + 1.0, note_rect.position.y + 2.0, tw + 10.0, note_rect.size.y - 4.0), Color(1, 1, 1, 0.8), false, 1.5)
 			x += 6.0
 		if r[1]:
-			Clarity.key_string(self, _font, Vector2(x, y), r[0], fs, Color(0.86, 0.92, 1.0, 0.95))
+			Clarity.key_string(self, _font, Vector2(x, y), r[0], fs, ink)
 		else:
-			draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.86, 0.92, 1.0, 0.95))
+			draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 		x += tw + (8.0 if r[1] else 0.0)
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
 
@@ -356,7 +357,7 @@ func _draw() -> void:
 	var note_dy := 0.0
 	strip = seats.size() > 1 and others
 	if not strip and seat == "helm" and "saw" in ship.types:
-		note_dy = 6.0   # the pilot's key row stands between tiles and note
+		note_dy = ROW_LIFT   # the pilot's key row stands between tiles and note
 	if strip:
 		var title := "CREW VOLLEYS"
 		var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
@@ -432,8 +433,12 @@ func _draw() -> void:
 			note = CrewDrones.line(arena, ship)
 		if note != "":
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
-	if note == "":
-		tool_now = controller.tool_line(ship, seat)
+	# What the hook or the tractor holds, and how to let go, comes before an
+	# OFF that lasts; how to fire them only when nothing else is told.
+	var tool: String = controller.tool_line(ship, seat)
+	if note == "" or (tool.contains(" HOLD") and (note.begins_with("OFF") or ink != READY)):
+		note = ""
+		tool_now = tool
 		if tool_now != "":
 			_tool_row(tool_now, 91.0 + note_dy)
 	if note.begins_with("OFF:") and note.contains(" need"):
@@ -442,8 +447,18 @@ func _draw() -> void:
 		var what := note.substr(0, cut)
 		if _font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > (W if W < W_MAX else W + 200.0):
 			what = "OFF: %d systems" % (what.count(",") + 1)
-		note = what + "\n" + note.substr(cut + 1).replace("   (P: what stays on)", "  ·  P: choose what stays on")
-	if note != "":
+		var cure := note.substr(cut + 1)
+		var line := "%s %s" % [what, cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
+		if W < W_MAX:
+			note = what + "\n" + cure.replace("   (P: what stays on)", "  ·  P: choose what stays on")
+		else:
+			# One line, its key in a cap: two reached into the bottom keys
+			# of a ship with a saw (vision's worst case, 24 Dec).
+			_tool_row(line, 91.0 + note_dy, ink)
+			note = ""
+	if note != "" and note_dy == ROW_LIFT:
+		_tool_row(note, 91.0 + note_dy, ink)   # one line's room only
+	elif note != "":
 		var room: float = W if W < W_MAX else W + 200.0
 		note = wrap_items(_font, note, room, 13)
 		var nw := 0.0
