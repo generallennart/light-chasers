@@ -175,7 +175,7 @@ const PART_HELP := {
 	"rocket_lite": "Cheap unguided rocket. Point defence can shoot it.",
 	"rocket": "Homing rocket with a big blast. Point defence can shoot it.",
 	"rocket_m": "A salvo of three homing missiles: swamps point defence.",
-	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area.",
+	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area. Docked at a shipyard, its gunner can buy an antimatter warhead for it.",
 	"pd_l": "Longer reach, and every burst hurts all missiles, bombs and pods near it.",
 	"pd": "Shoots down rockets, bombs and boarding pods nearby.",
 	"medbay_s": "Dead crew wake here, and it heals crew standing in it, half as fast as a Medbay. Every ship but a shuttle wants one of the two.",
