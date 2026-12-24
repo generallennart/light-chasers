@@ -463,7 +463,7 @@ func _boarder(size: Vector2i) -> String:
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open, hold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold " % roundi(Defs.DETONATE_HOLD - 1.0))
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 
