@@ -2,9 +2,10 @@ extends "res://scripts/tutorial/drill_bombs.gd"
 ## TRAINING: RAM AND CHARGES (vision 24 Dec 2026, specs/training-ram-plan.md).
 ## You fly a Bomber into a hull; a Bomber runs at you and you break sideways;
 ## you see what a ram breaks: two rooms deep, no further. Then your bow lies
-## against the hull and you hold K: a hole where you touch it, your own bow
-## gone, the ship lives (vision 24 Dec). Last you are the boarder who stops a
-## blast. About four minutes.
+## against the hull and you hold K and let go: it stops. Then the real thing: K
+## held on the way in arms the charges, the touch sets them off: a hole there,
+## your own bow gone, the ship lives (vision 24 Dec). Last you are the boarder
+## who stops a blast. About four minutes.
 
 const SPIKED := "Bomber"
 ## Four rows of rooms behind each other: what a blow leaves standing shows.
@@ -23,6 +24,8 @@ const WALL := {
 }
 const RUN_UP := 190.0        # m to the hull, and the start of a run at you
 const STEPPED := 6.0         # m beside where you would have been: that was you
+const RUN_IN := 300.0        # m to the hull for the charges: more than the 8 s they take to arm
+const AGAIN := 4.5           # s the pilot reads why they went off at nothing, before the run starts again
 const LET_GO := 0.3          # share of the hold after which letting go counts
 
 var _rooms := []             # the hull's rooms while it was whole
@@ -39,6 +42,9 @@ var _best_hold := 0.0
 var _let_go := false
 var _blew := false          # they went off
 var _torn := 0               # rooms of the hull your charges took with them
+var _torn_before := 0        # rooms it had lost before that
+var _wasted := 0             # blasts that reached nothing: the run starts again
+var _staging := false        # your ship and the hull are being put in place
 var _off0 := 0
 var _stopped_one := false
 var _their_hold := 0.0
@@ -90,6 +96,21 @@ func _put_at_bow() -> void:
 	d.set_meta("lesson_target", true)
 	_rooms = range(d.types.size()).filter(func(i): return not d.ghost[i] and d.hp[i] > 0.0)
 	place(d, s.global_position + fwd * (_bow(s) + _bow(d) + 0.3))
+
+
+## A whole Bomber and a whole hull with a run in between: time to arm on the way.
+func _put_run_in() -> void:
+	_staging = true
+	_take_ship(SPIKED, "helm")
+	await wait(0.5)
+	var ram_broke := _lost   # the end check asks what your ram broke, on another hull
+	_put_wall(RUN_IN)
+	_lost = ram_broke
+	my_ship().remove_meta("tutorial_safe")   # from here on it can be lost
+	_blew = false
+	_torn = 0
+	_torn_before = 0
+	_staging = false
 
 
 ## From a ship's middle to the front edge of its first row (m).
@@ -165,8 +186,7 @@ func seat_input(s: Node, seat: String) -> bool:
 			out = {"arming": _their_hold, "detonate": 0}
 		s.inputs[seat] = out
 		return true
-	s.inputs[seat] = {}
-	return true
+	return super.seat_input(s, seat)   # the ships you left stay where they are: two flew into the hull
 
 
 func before_simulate(s: Node) -> void:
@@ -190,6 +210,10 @@ func tick(delta: float) -> void:
 			_watch_run()
 		"hold", "blow":
 			_watch_hold()
+			if _blew and _torn < 1 and Defs.game_time() - _look_t > AGAIN and not _staging:
+				_wasted += 1
+				print("[ram] they went off at nothing: the run starts again")
+				_put_run_in()
 		"stop":
 			_watch_stop(delta)
 
@@ -265,15 +289,19 @@ func _watch_run() -> void:
 
 
 func _watch_hold() -> void:
+	if _staging:
+		return
 	var s := my_ship()
+	var hull := ship_of("drone")
+	var gone: int = _rooms.filter(func(i): return hull == null or hull.hp[i] <= 0.0).size()
 	if s == null or not s.alive or s.count_alive("charge") == 0:
 		if not _blew:
-			var d := ship_of("drone")
-			_torn = _rooms.filter(func(i): return d == null or d.hp[i] <= 0.0).size()
+			_torn = gone - _torn_before
 			_blew = true
 			_look_t = Defs.game_time()
 			print("[ram] your charges blew: %d rooms of the hull are gone, you %s" % [_torn, "live" if s and s.alive else "are lost"])
 		return
+	_torn_before = gone
 	if s.arming >= LET_GO:
 		_best_hold = maxf(_best_hold, s.arming)
 	elif s.arming <= 0.0 and _best_hold > 0.0 and not _let_go:
@@ -341,6 +369,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/no hold was let go of")
 	if not _blew or _torn < 2:
 		out.append("end/your charges tore %d rooms out of the hull" % _torn)
+	if _wasted < 1:
+		out.append("end/charges that went off at nothing did not start the run again")
 	if not _stopped_one:
 		out.append("end/no charge was defused by hand")
 	return out
@@ -353,6 +383,18 @@ func _pose_run() -> void:
 	var s := my_ship()
 	var mid: Vector3 = (s.global_position + (_drone_at() as Vector3)) * 0.5
 	await sheet_cam(mid, mid + s.global_basis.x * 10.0 + s.global_basis.z * 5.0, 50.0)
+
+
+## Sheet still: armed, the hull close ahead, seen from the side.
+func _pose_armed() -> void:
+	await until(func(): return my_ship() and _wasted > 0 and not _staging and ShipSystems.armed(my_ship()) \
+			and my_ship().global_position.distance_to(_drone_at()) < 48.0, 120.0)
+	Engine.time_scale = 0.02   # half a second later they touch
+	var s := my_ship()
+	var mid: Vector3 = (s.global_position + (_drone_at() as Vector3)) * 0.5
+	# Both ships small and right over the bar: the card is about its words.
+	mid += Vector3.UP * 20.0 + s.global_basis.z * 14.0
+	await sheet_cam(mid, mid + s.global_basis.x * 10.0 + s.global_basis.z * 5.0, 85.0)
 
 
 ## Sheet still: the hole your charges tore, and your own open bow beside it.
@@ -377,6 +419,30 @@ func _ram_solve() -> void:
 	await until(func(): aim_step(_drone_at()); return _blow_t > 0.0, 30.0)
 	key(Keybinds.key("cruise"), false)
 	key(KEY_W, false)
+
+
+## Once like a learner who lets go too soon, then as the step says.
+func _run_in_solve() -> void:
+	await until(func(): return not _staging, 5.0)
+	key(KEY_K, true)
+	await until(func(): return ShipSystems.armed(my_ship()), 12.0)
+	await wait(0.3)
+	key(KEY_K, false)
+	await until(func(): return _wasted > 0 and not _staging, 15.0)
+	await until(func(): aim_step(_drone_at()); return nose_off(_drone_at()) < 0.02, 14.0)
+	var t0 := Defs.game_time()
+	key(KEY_K, true)
+	key(KEY_W, true)
+	var armed_at := [0.0, 0.0]
+	await until(func():
+		aim_step(_drone_at())
+		if armed_at[0] == 0.0 and my_ship() and ShipSystems.armed(my_ship()):
+			armed_at[0] = Defs.game_time() - t0
+			armed_at[1] = my_ship().global_position.distance_to(_drone_at())
+		return _blew, 40.0)
+	print("[ram] armed after %.1f s, %.0f m from the hull; they went off after %.1f s" % [armed_at[0], armed_at[1], Defs.game_time() - t0])
+	key(KEY_W, false)
+	key(KEY_K, false)
 
 
 func _step_aside() -> void:
@@ -414,9 +480,7 @@ func _steps_all() -> Array:
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
 			"hint": "Once it boosts it can hardly turn. Early is better than fast.",
 			"solve": _step_aside, "limit": 120.0},
-		{"id": "hold", "enter": _put_at_bow, "sheet": 0.0, "sheet_out": [{"box": [295, 215, 935, 625]}], "sheet_hide": ["marks", "aim"], "sheet_keep": ["volley"],
-			"sheet_pre": func(): await until(func(): return my_ship() != null and my_ship().arming > 0.25, 30.0); await _cam_at_bow(4.0),
-			"sheet_post": sheet_cam_off,
+		{"id": "hold", "quiet": ["detonate"], "enter": _put_at_bow,
 			"text": "Your bow touches the hull. Hold {K}: every inner door opens, and after %d s the charges are armed. **Let go once** before that: it stops." % int(Defs.DETONATE_HOLD),
 			"check": func(): return _let_go,
 			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
@@ -425,16 +489,17 @@ func _steps_all() -> Array:
 				await until(func(): return my_ship().arming > 0.5, 8.0)
 				key(KEY_K, false),
 			"limit": 40.0},
-		{"id": "blow", "enter": func(): my_ship().remove_meta("tutorial_safe"),   # from here on it can be lost
-			"text": "Now hold {K} until they are **ARMED**. Keep it held and they go off **at the touch**, let go and they go off at once. They tear a hole where you touch it, and your own bow is gone too: that is the price.",
-			"check": func(): return _blew and Defs.game_time() - _look_t > 5.0,
+		{"id": "blow", "quiet": ["detonate"], "enter": _put_run_in, "sheet": 0.0, "sheet_out": [{"box": [400, 358, 880, 616]}], "sheet_hide": ["marks", "aim"], "sheet_keep": ["volley"],
+			"sheet_pre": _pose_armed, "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
+			"text": "Hold {K} and fly in with {W}. Keep {K} held: armed after %d s, they go off **at the touch**." % int(Defs.DETONATE_HOLD),
+			"check": func(): return _blew and _torn > 0,
+			"marker": _drone_at, "label": "HULL",
+			"solve": _run_in_solve, "limit": 150.0},
+		{"id": "gone", "quiet": ["detonate"], "text": "A **hole where you touched it**, and your own bow is gone too: that is the price.",
+			"check": func(): return Defs.game_time() - _look_t > 6.0,
 			"sheet": 0.0, "sheet_out": [{"box": [295, 175, 935, 535]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hole, "sheet_post": sheet_cam_off,
-			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
-			"solve": func():
-				key(KEY_K, true)
-				await until(func(): return _blew, 12.0)
-				key(KEY_K, false),
-			"limit": 40.0},
+			"marker": _drone_at, "label": "HOLE",
+			"solve": func(): await until(func(): return Defs.game_time() - _look_t > 6.0, 12.0), "limit": 20.0},
 		{"id": "stop", "quiet": ["charges_aboard", "sabotage"], "enter": _put_boarder, "sheet": 0.0, "sheet_out": [{"box": [285, 140, 1005, 545]}], "sheet_keep": ["keys"],
 			"sheet_pre": func(): await until(func(): return not Array(ship_of("foe").get_meta("defusing", [])).is_empty(), 40.0); await wait(0.6),
 			"text": "You are aboard an enemy Bomber and its pilot holds K. Run to a **charge** and hold {FIX}: defused, the whole blast is off.",

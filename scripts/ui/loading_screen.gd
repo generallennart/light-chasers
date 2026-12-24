@@ -148,6 +148,8 @@ func _process(delta: float) -> void:
 				get_viewport().get_texture().get_image().save_png(a.trim_prefix("--loading-shot="))
 	if _fading:
 		return
+	if get_index() != get_parent().get_child_count() - 1:
+		get_parent().move_child(self, -1)   # the new scene came after it: first to hear a key again
 	if _world_t < 0.0:
 		_bar.value = minf(0.5, _t / 8.0)
 		if _scene_ready():
@@ -158,6 +160,8 @@ func _process(delta: float) -> void:
 			_finish()
 		return
 	_frames += 1
+	if "--loading-guard" in OS.get_cmdline_user_args() and _frames < 15:
+		_guard_keys()
 	if not _warmed and _frames >= 2:
 		_warmed = true
 		_warm(get_tree().current_scene)
@@ -215,9 +219,40 @@ func _hold_match(on: bool) -> void:
 			print("[loading] match held: time %.2f -> %.2f under the cover" % [float(sc.get_meta("held_at", 0.0)), float(sc.get("_time"))])
 			if "--loading-guard" in OS.get_cmdline_user_args():
 				# Guard test (xvfb): the match clock must not move under the cover.
-				print("LOADING GUARD %s (match moved %.3f s under the cover)" % ["PASS" if moved < 0.02 else "FAIL", moved])
-				get_tree().quit(0 if moved < 0.02 else 1)
+				var heard := _ear.heard if _ear else -1
+				var ok := moved < 0.02 and heard == 0
+				print("LOADING GUARD %s (match moved %.3f s under the cover, heard %d keys)" % ["PASS" if ok else "FAIL", moved, heard])
+				get_tree().quit(0 if ok else 1)
 		get_tree().paused = false
+
+
+## A key or a click means nothing before the match can be seen: Y opened the
+## shipyard under the cover (QA, 24 Dec). Last child of the root = first to hear.
+func _input(event: InputEvent) -> void:
+	if not _fading and event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
+		get_viewport().set_input_as_handled()
+
+
+## Guard: a node of the match that would hear a key pressed under the cover.
+class KeyEar extends Node:
+	var heard := 0
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed:
+			heard += 1
+
+var _ear: KeyEar
+
+func _guard_keys() -> void:
+	if _ear == null:
+		_ear = KeyEar.new()
+		_ear.process_mode = Node.PROCESS_MODE_ALWAYS
+		get_tree().current_scene.add_child(_ear)
+	for down in [true, false]:
+		var k := InputEventKey.new()
+		k.keycode = KEY_Y
+		k.physical_keycode = KEY_Y
+		k.pressed = down
+		Input.parse_input_event(k)
 
 
 func _finish() -> void:

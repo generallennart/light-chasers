@@ -79,7 +79,7 @@ static func span(a: float, b: float) -> String:
 ## The bar's own words.
 static func head(g: Dictionary) -> String:
 	if g.dps <= 0.0:
-		return "none with a number" if not g.plus.is_empty() else "none"
+		return ", ".join(PackedStringArray(g.plus)) if not g.plus.is_empty() else "none"
 	return "%s damage/s, on shields %s" % [Items.num(roundi(g.dps)), Items.num(roundi(g.shield))]
 
 
@@ -90,7 +90,7 @@ static func more(g: Dictionary) -> String:
 		say.append("reach %s\u00a0m" % span(g.near, g.far))
 		if g.long > 0.0:
 			say.append("one load lasts %s\u00a0s" % span(g.short, g.long))
-	if not g.plus.is_empty():
+	if g.dps > 0.0 and not g.plus.is_empty():
 		say.append("plus " + ", ".join(PackedStringArray(g.plus)))
 	return ", ".join(PackedStringArray(say))
 

@@ -178,6 +178,18 @@ static func has(design_name: String) -> bool:
 	return _saved.has(design_name) or Designs.ALL.has(design_name) or _remote.has(design_name)
 
 
+## "My ship", or "My ship 2" when a ship of that name is there already.
+static func free_name(want: String) -> String:
+	var out := want
+	var n := 2
+	var files: Array = names().map(func(s): return _file_name(s))
+	var mk := want.trim_suffix(" mk2")   # Ranger mk2, Ranger mk3
+	while has(out) or _file_name(out) in files:
+		out = "%s %d" % [want, n] if mk == want else "%s mk%d" % [mk, n + 1]
+		n += 1
+	return out
+
+
 ## The design as cells, ready to spawn. Saved designs win over presets of the
 ## same name so a player can tweak a preset and keep its name.
 ## Dev builds only: "Ranger@laser>ion" = the preset with one gun swapped (the last of that type;
@@ -1500,7 +1512,7 @@ static func check(d: Dictionary) -> Dictionary:
 		add.call("slow", ADVICE, "SLOW", "%s m/s forward. %s for a ship this size: add thrusters at the back." % [String.num(s.top_speed, 0), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
 	# Guns that stay off are a fault, not advice (vision 24 Dec).
 	if s.cp_cost > s.cp_supply:
-		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s." % [s.cp_cost, s.cp_supply, _more_cp(cells)])
+		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s." % [s.cp_cost, s.cp_supply, more_cp(cells)])
 	if real_guns.is_empty() and n.get("thruster", 0) > 0 and not d.get("category", "") in ["Farming", "Scouting", "Base"] \
 			and not cells.any(func(c): return c[0] in ["ram", "charge", "mines", "saw", "grinder", "pod", "dock_spike", "mining", "drones_fight"]):   # it fights or works another way
 		add.call("no_gun", ADVICE, "NO GUN", "This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.")
@@ -1534,7 +1546,7 @@ static func tip_first(it: Dictionary) -> bool:
 
 ## Ways out of too few Command Points, the cheapest first, each of them
 ## enough: a gunner costs nothing, then what to take off, then what to build.
-static func _more_cp(cells: Array) -> String:
+static func more_cp(cells: Array) -> String:
 	var cp := cp_of(cells)
 	var gap := cp.x - cp.y
 	var brain := 0
@@ -1627,6 +1639,11 @@ static func push_spots(cells: Array, ways: Array) -> Array:
 			brain = Vector3i(c[1], c[2], c[3])
 	if brain == null:
 		return []
+	# Nothing further forward than the first ram spike: what touches first counts.
+	var bow := -(1 << 20)
+	var rams := cells.filter(func(c): return c[0] == "ram" and not is_ghost(c)).map(func(c): return int(c[3]))
+	if not rams.is_empty():
+		bow = rams.min()
 	var lo := Vector3i(1 << 20, 0, 1 << 20)
 	var hi := Vector3i(-(1 << 20), 0, -(1 << 20))
 	for p: Vector3i in at:
@@ -1643,7 +1660,7 @@ static func push_spots(cells: Array, ways: Array) -> Array:
 			for z in range(lo.z - 2, hi.z + 3):
 				var e := ["thruster", x, brain.y, z, "", way, turned, false]
 				var mine := covered(e)
-				if mine.any(func(q): return at.has(q) or keep.has(q)):
+				if mine.any(func(q): return at.has(q) or keep.has(q) or q.z < bow):
 					continue
 				if out.any(func(o): return covered(o).any(func(q): return q in mine) or exhaust_ray(o).any(func(q): return q in mine)):
 					continue
