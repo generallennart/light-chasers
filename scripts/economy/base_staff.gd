@@ -9,6 +9,11 @@ class_name BaseStaff
 ## when it is done. Stops while the base is in a fight or has an enemy aboard,
 ## and the part in progress starts anew after that.
 
+## Only what lets the team act again: dock, storage and vault (and a reactor when
+## there is no power). With refinery, yard, guns and hull rebuilt too, raids no
+## longer ended an Outpost (vision's rule for that case, 80-minute matches 24 Dec).
+## Knob "bot_base_rebuild_all" = the whole list in ORDER, guns and the rest.
+const FEW := ["dock", "cargo", "vault"]
 const ORDER := ["dock", "cargo", "refinery", "yard", "vault"]
 const GUNS := ["laser", "cannon", "rocket", "pd"]
 const RATE := 0.33   # of the yard's print rate; knob "bot_base_rebuild", 0 = off
@@ -53,7 +58,20 @@ static func _dark(econ: Node, b: Node) -> bool:
 
 
 static func _is_broken(b: Node, i: int) -> bool:
+	return _gone(b, i) and _wanted(b, i)
+
+
+static func _gone(b: Node, i: int) -> bool:
 	return b.hp[i] <= 0.0 and not FieldPosts.planned(b, i)
+
+
+static func _all() -> bool:
+	return bool(Net.settings.get("bot_base_rebuild_all", false))
+
+
+static func _wanted(b: Node, i: int) -> bool:
+	var kind := Defs.family(b.types[i])
+	return _all() or kind in FEW or (kind in ["reactor", "reactor_l"] and not b.has_power())
 
 
 static func _cost(b: Node, i: int) -> Dictionary:
@@ -93,14 +111,21 @@ static func _link(b: Node, i: int, body: Dictionary) -> int:
 	return -1
 
 
+## Something the staff would rebuild is gone.
+static func due(b: Node) -> bool:
+	return range(b.hp.size()).any(func(i): return _is_broken(b, i))
+
+
+## Anything at all: whether there is work for the staff in it, _next decides.
 static func broken(b: Node) -> bool:
 	for i in b.hp.size():
-		if _is_broken(b, i):
+		if _gone(b, i):
 			return true
 	return false
 
 
-## The first part in ORDER that can be paid, then what joins sections that hang
+## The first part in ORDER that can be paid (a lost part between it and the main
+## body comes first); with the knob for everything on, then what joins sections that hang
 ## free, then guns, then the rest. While a step has broken parts and none can be
 ## paid, nothing goes into guns or hull.
 static func _next(econ: Node, b: Node) -> int:
@@ -118,7 +143,7 @@ static func _next(econ: Node, b: Node) -> int:
 			elif at < 0:
 				at = free + (1 if kind in GUNS else 2)
 			build = i if not b.ghost[i] else _link(b, i, body)
-		elif not b.ghost[i] and not body.has(i):
+		elif not b.ghost[i] and not body.has(i) and (_all() or Defs.family(b.types[i]) in FEW):
 			build = _link(b, i, body)
 		if build >= 0:
 			steps.get_or_add(at, []).append(build)

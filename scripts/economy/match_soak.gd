@@ -438,7 +438,7 @@ func _raid_over(team: int) -> void:
 	var b: Node = arena.match_rules.home_base(on.ot)
 	if b != null and on.gone < 0.0:
 		print("[soak] RUIN T%d's Outpost still works with (of): %s" % [on.ot, _parts_left(b)])
-		if BaseStaff.broken(b) and not _ruins.has(on.ot):
+		if BaseStaff.due(b) and not _ruins.has(on.ot):
 			_ruins[on.ot] = on.seen
 
 

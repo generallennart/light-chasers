@@ -3805,7 +3805,8 @@ func _share(s: Node) -> float:
 
 
 # --- Test: --bots-ruin-test: a shot-up Outpost of a bot team -------------------------
-# Vision 24 Dec: its staff rebuild it (dock, storage, refinery, yard, vault, guns),
+# Vision 24 Dec: its staff rebuild dock, storage and vault and nothing else (with
+# --staff-all, as the knob: refinery, yard and guns too),
 # paid, out of a fight; a miner with a full hold waits there and its load pays for
 # the dock; an enemy who saw the ruin raids it with less than a whole one takes.
 # --no-staff shows that the test catches a base nobody mends.
@@ -3858,6 +3859,9 @@ func run_bots_ruin_test() -> void:
 	var foe: Node = arena.ships[arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(b.radius + 200.0, 0, 0), 0.0, sid)]
 	var alive := func(fam: String) -> int:
 		return b.count_alive(fam)
+	var all := "--staff-all" in OS.get_cmdline_user_args()
+	Net.settings["bot_base_rebuild_all"] = all
+	var rest := broke.filter(func(i): return not Defs.family(b.types[i]) in BaseStaff.FEW)
 	await get_tree().create_timer(4.0).timeout
 	if alive.call("dock") > 0:
 		bad.append("the staff worked in the middle of a fight")
@@ -3866,7 +3870,7 @@ func run_bots_ruin_test() -> void:
 	var t0 := clock
 	var order := []
 	var stocked := false
-	while clock - t0 < 120.0 and broke.any(func(i): return b.hp[i] <= 0.0) and not (alive.call("laser") == 4 and alive.call("vault") > 0):
+	while clock - t0 < 120.0 and broke.any(func(i): return b.hp[i] <= 0.0) and not (alive.call("vault") > 0 and (not all or alive.call("laser") == 4)):
 		for fam in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
 			if not fam in order and alive.call(fam) > 0:
 				order.append(fam)
@@ -3880,15 +3884,23 @@ func run_bots_ruin_test() -> void:
 				if econ.store().count(b, k) < 300.0:
 					econ.store().put(b, k, 100.0)
 		await get_tree().physics_frame
+	if not all:
+		await get_tree().create_timer(20.0).timeout
+		# A few of them stand between the body and what it does rebuild.
+		var more: int = rest.filter(func(i): return b.hp[i] > 0.0).size()
+		print("bots ruin: %d of %d other parts came back with it" % [more, rest.size()])
+		if more > rest.size() / 5:
+			bad.append("the staff rebuilt %d of %d other parts too" % [more, rest.size()])
 	for fam in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
 		if not fam in order and alive.call(fam) > 0:
 			order.append(fam)
 	# Cargo rooms are only broken and cost nothing: they may come before the
 	# dock, which waits for the miner's load.
 	# A gun may be on the way to another part.
-	if order.filter(func(f): return not f in ["cargo", "laser"]) != ["dock", "refinery", "yard", "vault"] or order.size() < 6 or order.find("cargo") > 1:
+	var want := ["dock", "refinery", "yard", "vault"] if all else ["dock", "vault"]
+	if order.filter(func(f): return not f in ["cargo", "laser"]) != want or order.size() < (6 if all else 3) or order.find("cargo") > 1:
 		bad.append("back in this order: %s; the miner %d m from the base with %d in its hold" % [", ".join(order), int(m.global_position.distance_to(b.global_position) - b.radius), int(econ.used(m.ship_id))])
-	if float(econ.stats[1].get("spent", 0.0)) < 1000.0:
+	if float(econ.stats[1].get("spent", 0.0)) < (1000.0 if all else 300.0):
 		bad.append("only %d paid" % int(econ.stats[1].get("spent", 0.0)))
 	# What hangs free drifts off at the next hit.
 	var stood := order.map(func(f): return alive.call(f))
