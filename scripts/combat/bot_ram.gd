@@ -55,6 +55,8 @@ static func think(ship: Node, target: Node, arena: Node) -> Dictionary:
 	if back or -local.z < RUN_LOST:
 		run = false
 	elif gap < RUN_FROM and -local.z > RUN_AIM:
+		if not run:
+			ship.set_meta("ram_run_from", now)   # a new run: each is noticed or not (BotDodge)
 		run = true
 	ship.set_meta("ram_run", run)
 	out["boost"] = run
