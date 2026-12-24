@@ -730,7 +730,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "HAZARDS",
 			"text": "Every hazard has a label: **NAME · what it does**. Read it before you go in. Your ship has a front shield, and its parts can't break in this drill."},
-		{"id": "map", "sheet": 1.5, "sheet_out": [{"to": "hazards/map", "box": [345, 125, 770, 415], "ring": [430, 383, 30]}], "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
+		{"id": "map", "sheet": 1.5, "sheet_out": [{"to": "hazards/map", "box": [345, 125, 770, 415], "ring": [445, 354, 21]}], "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
 			"check": func(): return _maps() == 1 and tut._t_step > 3.0,
 			"solve": func(): await _press_map_until(1)},
 		{"id": "close", "text": "Close the map ({M} twice).",
@@ -796,7 +796,7 @@ func steps() -> Array:
 			"marker": func(): return _star_c, "label": "STAR",
 			"hint": "Stars burn what comes close and kill on touch. The plate counts the distance down.",
 			"solve": func(): await _fly_to(_star_c, func(): return _warn_level() >= 2 and _to_star() < STAR_OFF - 150.0, 120.0), "limit": 140.0},
-		{"id": "away", "sheet": 0.3, "sheet_out": [{"to": "hazards/away", "box": [436, 184, 846, 390]}], "text": "Close enough. Turn round and **cruise away** until the warning is gone: {W} + {CRUISE}.",
+		{"id": "away", "sheet": 0.3, "sheet_hide": ["aim"], "sheet_out": [{"to": "hazards/away", "box": [436, 184, 846, 390]}], "text": "Close enough. Turn round and **cruise away** until the warning is gone: {W} + {CRUISE}.",
 			"check": func(): return _warn_level() < 1 and _to_star() > 1300.0,
 			"solve": func():
 				var s := my_ship()

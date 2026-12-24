@@ -478,11 +478,13 @@ func respawn_state() -> Dictionary:
 
 
 var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
-var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+var _worn: PackedInt32Array = []   # whose paints each part wears (a taken ship changes them), Art.BARE = none
+var _take: TakeLook = null   # being taken: its colours are running out (TakeLook)
 
 
 func _build_visuals() -> void:
-	_dressed_team = team
+	_worn.resize(types.size())
+	_worn.fill(team)
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -625,50 +627,34 @@ func set_team(t: int) -> void:
 	team = t
 	if old == t:
 		return
-	var swap := {
-		Art.metal_material(old): Art.metal_material(t),
-		Art.glow_material(old): Art.glow_material(t),
-		Art.hull_paint(old): Art.hull_paint(t),
-	}
-	for n in _meshes:
-		_swap_mats(n, swap)
-	var team_color: Color = Clarity.glow(t)
-	for i in mini(_mats.size(), types.size()):
-		_mats[i].albedo_color = DesignLib.paint_tint(Defs.MODULES[types[i]].color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 	if interior and interior.has_method("retint"):
 		interior.retint()
 	_view_team = -999   # next set_view_team repaints friend/foe looks
-
-
-static func _swap_mats(n: Node, swap: Dictionary) -> void:
-	if n is GeometryInstance3D:
-		var g := n as GeometryInstance3D
-		if g.material_override != null and swap.has(g.material_override):
-			g.material_override = swap[g.material_override]
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			for k in mi.get_surface_override_material_count():
-				var m := mi.get_surface_override_material(k)
-				if m != null and swap.has(m):
-					mi.set_surface_override_material(k, swap[m])
-	for c in n.get_children():
-		_swap_mats(c, swap)
 
 
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
-	if _dressed_team != team:
-		for n in _meshes:
-			Art.reteam(n, _dressed_team, team)
-		_dressed_team = team
+	if _take == null:
+		for i in _meshes.size():
+			dress(i, team, false)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
 	_tag.modulate = glow
 	for i in _mats.size():
+		_paint(i)
+
+
+## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
+func dress(i: int, t: int, paint := true) -> void:
+	if i >= _meshes.size() or _worn[i] == t:
+		return
+	Art.reteam(_meshes[i], _worn[i], t)
+	_worn[i] = t
+	if paint:
 		_paint(i)
 
 
@@ -680,7 +666,7 @@ func _paint(i: int) -> void:
 	if _hulk:
 		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
-	var hull := Clarity.hull(team)
+	var hull := Clarity.hull(_worn[i]) if _worn[i] >= 0 else Art.BARE_STEEL
 	var base: Color = Defs.MODULES[types[i]].color
 	var is_system: bool = types[i] in ["hull", "armor"]
 	var m := _mats[i]
@@ -742,6 +728,11 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	Art.set_damage(node, frac, -1.0, self)
+	if _worn[i] == Art.BARE:   # being taken (TakeLook)
+		m.next_pass = _ink
+		m.albedo_color = Art.BARE_STEEL.darkened(0.55 * (1.0 - frac))
+		m.emission_enabled = false
+		return
 	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -1761,7 +1752,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 
 ## What the ship's size adds to the scatter of its pilot's guns, in radians.
 func helm_scatter() -> float:
-	return minf(Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, float(total_cells) - Defs.HELM_SPREAD_FREE), Defs.HELM_SPREAD_MAX)
+	return Defs.helm_scatter(total_cells)
 
 
 ## How far off its line a bolt of the pilot's guns can go, in radians: the

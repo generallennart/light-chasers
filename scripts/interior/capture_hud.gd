@@ -34,6 +34,14 @@ func _process(delta: float) -> void:
 	for p in arena.crew:
 		if arena.crew[p].has("capture") and not _seen.has(p):
 			_seen[p] = _t
+		elif _seen.has(p) and arena.person_stun(p) > 0.0:
+			_seen[p] += delta   # a stun pauses the take (arena._step_captures)
+	# Everyone sees the ship itself lose its colours (TakeLook).
+	for p in _seen:
+		var cap: Dictionary = arena.crew[p].capture
+		var s = arena.ships.get(int(cap.get("ship", 0)))
+		if s != null and int(arena.crew[p].team) != s.team:
+			TakeLook.hold(s, 1.0 - _left(p) / maxf(float(cap.get("need", Defs.CAPTURE_HOLD)), 0.1))
 	var here = arena.ships.get(int(controller.my().get("walk", 0)))
 	_hot = here if here != null and here.wreck > 0.0 else null
 	visible = not (_seen.is_empty() and _hot == null) and not Clarity.map_open
@@ -84,9 +92,10 @@ func _draw() -> void:
 		var need: float = float(cap.get("need", Defs.CAPTURE_HOLD))
 		var left := _left(p)
 		var frac := 1.0 - left / maxf(need, 0.1)
+		var held: bool = arena.person_stun(p) > 0.0
 		if p == me_id:
 			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP: %s" % s.display_name(),
-				("Stay at the %s. Another team coming aboard stops it" if Hulk.is_wreck(s) else "Stay at the %s. An owner coming back aboard stops it") % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
+				"PAUSED: STUNNED. It goes on by itself, nothing is lost" if held else ("Stay at the %s. Another team coming aboard stops it" if Hulk.is_wreck(s) else "Stay at the %s. An owner coming back aboard stops it") % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
 			row += 1
 		elif s.team == my_team and int(arena.crew[p].team) != my_team:
 			var dist := ""
@@ -98,10 +107,10 @@ func _draw() -> void:
 				where = Respawn.take_race(arena, s, left)
 				dist = ""
 			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), owner_title(s.display_name(), int(arena.crew[p].team)),
-				where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
+				("PAUSED: STUNNED. " if held else "") + where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
 			row += 1
 			if mine != s:
-				_world_mark(s, left)
+				_world_mark(s, left, held)
 
 
 func _metres(d: float) -> String:
@@ -154,7 +163,7 @@ func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, co
 
 ## Over the ship being taken: a pulsing bracket and "BEING TAKEN 7 s"; an
 ## arrow on the screen edge when it is off screen.
-func _world_mark(s: Node, left: float) -> void:
+func _world_mark(s: Node, left: float, held := false) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -163,7 +172,7 @@ func _world_mark(s: Node, left: float) -> void:
 	var behind := cam.is_position_behind(wp)
 	var p := cam.unproject_position(wp)
 	var on := not behind and Rect2(Vector2(40, 40), vs - Vector2(80, 80)).has_point(p)
-	var words := "BEING TAKEN · %d s" % ceili(left)
+	var words := "BEING TAKEN · %s" % ("PAUSED: STUNNED" if held else "%d s" % ceili(left))
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	if on:
 		var rr := 34.0 + 6.0 * pulse

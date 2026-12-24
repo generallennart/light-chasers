@@ -570,6 +570,35 @@ func _drop_prefix_notices() -> void:
 		v.hud._notices.clear()
 
 
+## Match news stays out of a lesson (vision, 24 Dec): only the card and the
+## hazards' own plates speak. In free play it is all there again; a lesson
+## that teaches one of them names it in `news`.
+const NEWS := ["SCOUTING", "FOUND in", "CONTRACT DONE"]
+var news_held := 0   # test: lines held back
+
+
+func holds_back(text: String) -> bool:
+	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
+		return false
+	if lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)):
+		return false
+	news_held += 1
+	return true
+
+
+## Test: match news that got onto the screen during a lesson.
+var _news_seen := ""
+
+func _watch_news() -> void:
+	var said: Array = [lesson.ctl().notice_now()] if lesson and lesson.ctl() else []
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		said.append_array(v.hud._notices.map(func(n): return str(n[0])))
+	for text in said:
+		if NEWS.any(func(n): return text.begins_with(n)) and not lesson.news.any(func(n): return text.begins_with(n)):
+			_news_seen = text
+
+
 func card_continue() -> void:
 	if step().get("card", false):
 		_card_ok = true
@@ -624,6 +653,8 @@ func _process(delta: float) -> void:
 	if not course.is_empty() and act == _start_act and step_i <= 1:
 		_drop_prefix_notices()
 	var st := step()
+	if autoplay:
+		_watch_news()
 	_t_step += delta
 	if _done_t >= 0.0:
 		_done_t += delta
@@ -734,6 +765,8 @@ func _autoplay() -> void:
 			if hit >= 0 and me.hp[hit] < me.max_hp[hit]:
 				fails.append("end/damage under the done panel")
 		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
+	if _news_seen != "":
+		fails.append("end/match news over the lesson: '%s'" % _news_seen)
 	if lesson and lesson.has_method("end_faults"):
 		fails.append_array(lesson.end_faults())
 	if reading and not course.is_empty():
