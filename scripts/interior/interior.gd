@@ -269,6 +269,14 @@ static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
 	return local.x - a.x * TILE
 
 
+## The cell of part i with the lowest x and z: where its floor plan starts.
+static func low_corner(s: Node, i: int) -> Vector3i:
+	var lo: Vector3i = s.cells[i]
+	for c: Vector3i in s.cells_of(i):
+		lo = Vector3i(mini(lo.x, c.x), lo.y, mini(lo.z, c.z))
+	return lo
+
+
 ## Neighbouring tiles joined: free passage or a built door / deck hatch
 ## (open, closed or broken: closed doors only stop enemies, see door_blocks).
 static func connected(s: Node, a: Vector3i, b: Vector3i) -> bool:
@@ -1793,15 +1801,19 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		if not cf.has_meta("canopy_split"):
 			continue
 		var cs: Node3D = cf.get_meta("canopy_split")
-		var lo: Vector3i = ship.cells[i]
-		for c: Vector3i in ship.cells_of(i):
-			lo = Vector3i(mini(lo.x, c.x), lo.y, mini(lo.z, c.z))
-		var t0 := lo + Vector3i(int(cf.get_meta("cell_x", 0)), 0, 0)
+		var t0 := low_corner(ship, i) + Vector3i(int(cf.get_meta("cell_x", 0)), 0, 0)
 		var door := walkable(ship, t0 + Vector3i(0, 0, -1)) and connected(ship, t0, t0 + Vector3i(0, 0, -1))
 		var drop: Node3D = cf if door else cs
 		(cs if door else cf as Node3D).visible = true
 		(machine.get("models", []) as Array).erase(drop)
 		drop.queue_free()
+	for wf in node.get_children():   # pipes on a wall that has a door after all
+		if wf.has_meta("wall_cell"):
+			var wc := low_corner(ship, i) + Vector3i(wf.get_meta("wall_cell").x, 0, wf.get_meta("wall_cell").y)
+			var wn := wc + Vector3i(wf.get_meta("wall_dir").x, 0, wf.get_meta("wall_dir").y)
+			if links(ship).has(Doorways.key(wc, wn)):
+				(machine.get("models", []) as Array).erase(wf)
+				wf.queue_free()
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room

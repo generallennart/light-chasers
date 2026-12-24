@@ -1609,6 +1609,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 	for s0: Vector2i in stations:
 		front_row = mini(front_row, s0.y)
 	var used := {}
+	var bare := false   # a work spot nobody works at: the feeds dress the room instead
 	var socket_spot := Vector2i(-1, -1)
 	for s: Vector2i in stations:
 		var dir := Vector2i.ZERO
@@ -1629,17 +1630,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				b.seat = [sp3 + d3 * 0.12, yaw]
 		elif f in ["helm", "bridge", "command"] and s.y == front_row and RoomModels.has("console") and _cockpit(b, plan, s, sp3, at, used, is_x, f != "helm", w):
 			pass
-		elif RoomModels.has("terminal"):
+		elif seat_part and not b.has("seat"):
 			# No machine beside it: a standing terminal at the spot's front edge.
+			# Only at the seat: a lit stand says "work here" (vision 24 Dec), so
+			# no other spot of a room has one.
 			_model(b, "terminal", b.team, b.acc, sp3 + Vector3(0, 0, -0.42), 0.0).set_meta("solid", true)
-			if seat_part and not b.has("seat"):
-				b["seat"] = [sp3, 0.0]
+			b["seat"] = [sp3, 0.0]
 		else:
-			# No machine beside it: a slim terminal post at the spot's edge.
-			_box(b, sp3 + Vector3(0, 0.55, -0.42), Vector3(0.5, 1.1, 0.1))
-			_box(b, sp3 + Vector3(0, 1.0, -0.36), Vector3(0.42, 0.28, 0.02), _light(b, Color("2f86b8"), 0.7))
-			if seat_part and not b.has("seat"):
-				b["seat"] = [sp3, 0.0]
+			bare = true
 	# Hero machine on the biggest cluster (3+ spots), small units elsewhere.
 	var hero := -1
 	for k in clusters.size():
@@ -1753,6 +1751,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 					_spin_part(b, spin, hp, yaw2, 1.0)
 			else:
 				_unit(b, f, type, at.call(c), _face_open(plan, c, at))
+	if bare and b.has("hero_pos"):
+		_feeds(b, plan, w, h)
 	_key_light(b, f, w, h)
 	# Energy you can see: the reactor's battery rack on a machine spot,
 	# the system's socket on the console beside its station.
@@ -1773,6 +1773,46 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		b["socket"] = sock
 		b["segments"] = seg
 	return b
+
+
+## What feeds the big machine: pipes up the walls, with a flat cable way across
+## the deck where the machine is near. Unlit, no screen, nothing to stand at, so
+## nobody takes them for something to use. They fill the gaps between the wall
+## units; one that would stand in a doorway carries "wall_cell" and "wall_dir"
+## and the interior takes it out (as with the cockpit's canopies).
+const FEED_DUCT := 2.3   # m: a longer way would cut through the room's floor sign
+
+static func _feeds(b: Dictionary, plan: Dictionary, w: int, h: int) -> void:
+	if not RoomModels.has("feed_riser"):
+		return
+	var hero: Vector3 = b.hero_pos
+	var mid := Vector2((w - 1) * 0.5, (h - 1) * 0.5)
+	for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+		var cells := (w if d.x == 0 else h) / FloorPlan.SPOTS
+		for c in cells:
+			# Between this cell and the next no door can be; else its middle.
+			for u: float in ([c * 3 + 2.5, c * 3 + 1.0] if c < cells - 1 else [c * 3 + 1.0]):
+				var edge := Vector2(u, 0.0 if d.y < 0 else h - 1.0) if d.x == 0 else Vector2(0.0 if d.x < 0 else w - 1.0, u)
+				var side := Vector2(0.5, 0) if d.x == 0 else Vector2(0, 0.5)
+				var between := fmod(u, 1.0) > 0.1
+				var spots := [Vector2i(edge - side), Vector2i(edge + side)] if between else [Vector2i(edge)]
+				if spots.any(func(q): return plan.get(q, "x") == "x"):
+					continue
+				if not between and Defs.family(b.type) in ShipInterior.WINDOW_ROOMS:
+					continue   # a window may sit there
+				var out := Vector3(d.x, 0, d.y)
+				var at := Vector3(edge.x - mid.x, 0, edge.y - mid.y) * SPOT
+				var made := [_model(b, "feed_riser", b.get("paint2", b.acc), b.acc, at + out * 0.32, atan2(-out.x, -out.z))]
+				var way := (hero - at).dot(-out) - 0.75   # to the machine's foot
+				if absf((hero - at).dot(Vector3(-out.z, 0, out.x))) < 0.8 and way > 0.3 and way < FEED_DUCT:
+					var duct := _model(b, "floor_duct", b.team, b.acc, at - out * (way * 0.5 - 0.1), atan2(out.x, out.z))
+					duct.scale.z = way + 0.2
+					made.append(duct)
+				if not between:
+					for n: Node3D in made:
+						n.set_meta("wall_cell", Vector2i(edge) / FloorPlan.SPOTS)
+						n.set_meta("wall_dir", d)
+				break
 
 
 ## A seat station with machine spots at its front corners (the helm's

@@ -880,7 +880,35 @@ def queue_mark(b, p, g, s, k):
         box(g, (0.085, 0.012, 0.15), (x * 0.0575, 0.006, 0.16), 1.0)
 
 
-MODELS = {"console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
+def feed_riser(b, p, g, s, k):
+    """Three pipes up a wall in clamps, into a flat header. Nothing on it
+    is lit and nothing on it can be used. Back to the wall (-Z), 0.8 wide."""
+    box(b, (0.78, 0.16, 0.30), (0, 0.08, -0.02), DARK, bevel=0.02)                      # foot the pipes stand in
+    box(b, (0.70, 0.04, 0.24), (0, 0.18, -0.02), SEAM)
+    for x, r in ((-0.24, 0.075), (0.0, 0.105), (0.25, 0.075)):
+        cyl(b, r, r, 1.04, (x, 0.70, -0.04), "y", 12, M)
+        torus(b, r + 0.008, 0.016, (x, 1.12, -0.04), "y", 12, 4, SEAM)
+    box(b, (0.76, 0.18, 0.28), (0, 1.29, -0.03), M, bevel=0.03)                          # header they all end in:
+    box(b, (0.60, 0.02, 0.16), (0, 1.385, -0.03), DARK)                                 # flat on top, or the crew's
+    for x in (-0.24, 0.25):                                                              # camera sees rocket tips
+        box(b, (0.09, 0.025, 0.09), (x, 1.40, -0.03), SEAM)
+    for y in (0.5, 0.92):                                                               # clamps
+        box(b, (0.74, 0.09, 0.06), (0, y, 0.065), DARK, bevel=0.012)
+        for x in (-0.33, -0.12, 0.13, 0.34):
+            cyl(b, 0.016, 0.016, 0.02, (x, y, 0.1), "z", 6, SEAM)
+    cyl(p, 0.112, 0.112, 0.12, (0, 0.71, -0.04), "y", 12, 1.0)                           # what flows here
+
+
+def floor_duct(b, p, g, s, k):
+    """A covered cable way on the deck, flat enough to step on. Runs along Z,
+    1.0 long: laid end to end or stretched to fit."""
+    box(k, (0.40, 0.03, 1.0), (0, 0.015, 0), 1.0)                                       # dark gap at both sides
+    box(b, (0.30, 0.05, 1.0), (0, 0.035, 0), 0.62)
+    for x in (-0.085, 0.085):
+        box(b, (0.05, 0.02, 1.0), (x, 0.062, 0), 0.8)                                   # two raised rails
+
+
+MODELS = {"feed_riser": feed_riser, "floor_duct": floor_duct, "console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
           "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
           "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank,
           "gun_cannon": gun_cannon, "gun_laser": gun_laser,
