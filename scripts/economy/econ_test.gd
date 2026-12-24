@@ -494,6 +494,32 @@ func _strange_checks() -> void:
 
 ## Buying a crew drone: at your base only, paid once, never more than there are
 ## stations, and its worth is in the ship's wreck.
+## A grinder held against a wreck: three times a mining laser, into the hold,
+## without a collector; nothing while it is away from it.
+func _grinder_checks() -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var s = arena.ships[arena.spawn_design(0, "Gleaner@mining>grinder@collector>hull", b.global_position + Vector3(0, b.radius + 4000.0, 0), 0.0)]
+	s.online.fill(1)
+	s.hook_on = ""
+	var i: int = s.types.find("grinder")
+	var had := EconDefs.value_of(Storage.current.store(s.ship_id))
+	var mouth: Vector3 = s.global_transform * Grinder.mouth(s, i)
+	var w: int = econ.add_wreck(mouth - s.global_basis.z * 60.0, 10.0, {"ferrite": 400.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(s))
+	for f in 120:
+		Grinder.step(s, 1.0 / 60.0, arena)
+	var idle: bool = is_equal_approx(econ.wrecks[w].pool.ferrite, 400.0)
+	econ.wrecks[w].pos = mouth - s.global_basis.z * 12.0
+	for f in 1800:
+		Grinder.step(s, 1.0 / 60.0, arena)
+	var took: float = (400.0 - econ.wrecks[w].pool.ferrite) * EconDefs.MATERIALS.ferrite.value
+	var due: float = EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * Grinder.RATE * 30.0
+	var got := EconDefs.value_of(Storage.current.store(s.ship_id)) - had
+	_check(i >= 0 and idle and absf(took - minf(due, 400.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
+	econ.wrecks.erase(w)
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 func _crew_drone_checks() -> void:
 	var b: Node = econ.team_bases(0)[0]
 	var keep: Dictionary = Storage.current.store(b.ship_id).duplicate()
@@ -1350,6 +1376,7 @@ func _econ_test() -> void:
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
 			_crew_drone_checks()
+			_grinder_checks()
 			_fabricator_checks()
 			_fab_gear_checks()
 			_strange_checks()

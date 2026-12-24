@@ -229,6 +229,15 @@ var shield_heat_arc := -1
 var _heat_acc := 0.0
 var _heat_rate := 0.0
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
+## Cloak: synced state, seconds left in it, the teams that see it (a bit each),
+## the nearest ship that does, and on every ship the locked one it lost to a cloak.
+var cloak := 0
+var cloak_t := 0.0
+var cloak_seen := 0
+var cloak_by := 0
+var cloak_lock := 0
+var _cloak_look: CloakArt = null
+var cloak_last := {}                    # every peer: team -> [place, velocity, game time] it was seen last
 var saws := PackedInt32Array()          # synced (Saws): arm, ship id or 0, its part; for every arm that turns
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
@@ -528,6 +537,10 @@ func _build_visuals() -> void:
 	add_child(sfx)
 	if "saw" in types:
 		SawArt.add(self)
+	if "grinder" in types:
+		GrinderArt.add(self)
+	if "cloak" in types:
+		CloakArt.add(self)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -580,7 +593,7 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
-const FAR_LAMPS := ["probe", "probe2", "mines"]
+const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
 
 
 ## Those lamps follow the part and the ship's power, never who is aboard or sits
@@ -738,7 +751,7 @@ const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
 
 
 func _hides(i: int) -> bool:
-	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or CloakArt.hides(self, i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
@@ -917,7 +930,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1333,6 +1346,7 @@ func simulate(delta: float, arena: Node) -> void:
 		if v != _last_volley.get(seat, 0):
 			_last_volley[seat] = v
 			volley_seats.append(seat)
+	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	for i in types.size():
@@ -1359,6 +1373,8 @@ func simulate(delta: float, arena: Node) -> void:
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
+			if Cloak.quiet(self):
+				continue   # it would give the ship away
 			cooldown[i] = arena.point_defense(self, i)
 			continue
 		if not def.has("weapon") or not gseat in volley_seats:
@@ -2205,6 +2221,8 @@ func hull_entry(from: Vector3, to: Vector3):
 	var inv := global_transform.affine_inverse()
 	var a: Vector3 = inv * from
 	var b: Vector3 = inv * to
+	if last_ray_tank != Vector3.INF:
+		return global_transform * last_ray_tank
 	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
 	var hit = box.intersects_segment(a, b)
 	if hit == null:
@@ -2212,13 +2230,55 @@ func hull_entry(from: Vector3, to: Vector3):
 	return global_transform * hit
 
 
+## The clone tank on this hull as a body: [cockpit part, foot, top, radius] in the
+## ship's space, [] without one. A hit on it is a hit on the cockpit (vision, 23 Dec).
+func _tank_body() -> Array:
+	if _tank_for != types.size():
+		_tank_for = types.size()
+		_tank_solid = []
+		var at: Dictionary = CloneTank.spot(self) if Respawn.clone_cockpit(self) else {}
+		if not at.is_empty():
+			var r: float = CloneTank.R * float(at.scale)
+			var foot: Vector3 = at.pos
+			var up: Vector3 = (at.dir as Vector3).normalized()
+			if absf(up.y) < 0.5:
+				up = Vector3.UP   # on a side it stands upright in its bracket
+			_tank_solid = [int(at.part), foot + up * r, foot + up * (CloneTank.TALL * float(at.scale) - r), r]
+	return _tank_solid
+
+
+## Where the way a->b (ship space) first meets the tank, 0..1, or 2 = never.
+func _tank_met(a: Vector3, b: Vector3) -> float:
+	var t := _tank_body()
+	if t.is_empty() or ghost[t[0]] or a.is_equal_approx(b):
+		return 2.0
+	if Geometry3D.get_closest_point_to_segment(a, t[1], t[2]).distance_to(a) < t[3]:
+		return 2.0   # already in it: never stuck there
+	var near := Geometry3D.get_closest_points_between_segments(a, b, t[1], t[2])
+	var off: float = near[0].distance_to(near[1])
+	if off > t[3]:
+		return 2.0
+	return clampf((a.distance_to(near[0]) - sqrt(t[3] * t[3] - off * off)) / a.distance_to(b), 0.0, 1.0)
+
+
+var _tank_for := -1
+var _tank_solid: Array = []
+var last_ray_tank := Vector3.INF   # the last raycast_module met the clone tank here
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
 	var a := inv * from
 	var b := inv * to
+	var tank := _tank_met(a, b)
+	last_ray_tank = Vector3.INF
 	var steps := int(ceil(a.distance_to(b) / (0.35 * CELL))) + 1
 	for s in steps + 1:
+		if float(s) / float(steps) >= tank:
+			last_ray_tank = a.lerp(b, tank)
+			last_ray_cell = cells[_tank_solid[0]]
+			return _tank_solid[0]
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
 		var idx: int = cell_owner.get(c, -1)
@@ -2818,5 +2878,6 @@ func _check_destroyed(arena: Node) -> void:
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else rest_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false
+		cloak = Cloak.OFF
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
 		destroyed.emit(self)

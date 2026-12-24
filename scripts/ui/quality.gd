@@ -11,6 +11,8 @@ const PATH := "user://graphics.cfg"
 
 static var level := HIGH
 static var show_fps := false
+## Own switch, off until a real graphics card has shown what it costs (vision 24 Dec).
+static var sharp_space := false
 static var _loaded := false
 static var _viewports: Array = []   # weak refs of 3D sub-viewports to update
 
@@ -23,9 +25,12 @@ static func load_settings() -> void:
 	if cf.load(PATH) == OK:
 		level = clampi(int(cf.get_value("graphics", "level", HIGH)), LOW, HIGH)
 		show_fps = bool(cf.get_value("graphics", "show_fps", false))
+		sharp_space = bool(cf.get_value("graphics", "sharp_space", false))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--quality="):
 			level = clampi(int(a.trim_prefix("--quality=")), LOW, HIGH)
+		if a == "--sharp-space":
+			sharp_space = true
 		if a == "--show-fps":
 			show_fps = true
 	apply_globals()
@@ -35,6 +40,7 @@ static func save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("graphics", "level", level)
 	cf.set_value("graphics", "show_fps", show_fps)
+	cf.set_value("graphics", "sharp_space", sharp_space)
 	cf.save(PATH)
 
 
@@ -81,6 +87,33 @@ static func msaa() -> Viewport.MSAA:
 ## 3D resolution scale: LOW draws the world at 75 % and scales it up.
 static func scale_3d() -> float:
 	return 0.75 if get_level() <= LOW else 1.0
+
+
+## Space views at the window's real size stop at this many lines: on a 4K
+## screen the step from 1440 to 2160 costs more than twice as much again.
+const MOST_LINES := 1440.0
+
+
+## Pixels a space view draws for one pixel of the layout. The interface is laid
+## out for 900 lines and scaled up to the window; a view that is only scaled up
+## with it looks soft. With the switch on it has the window's own size.
+static func view_px(vp: Viewport) -> float:
+	load_settings()
+	if not sharp_space:
+		return 1.0
+	var lines := vp.get_visible_rect().size.y
+	return clampf(minf(float(vp.get_window().size.y), MOST_LINES) / maxf(lines, 1.0), 1.0, 4.0)
+
+
+## Tells the shaders, so that hairlines and smallest dots keep their width on
+## the screen.
+static func use_view_px(k: float) -> void:
+	if not is_equal_approx(k, _view_px):
+		_view_px = k
+		RenderingServer.global_shader_parameter_set("lc_px", k)
+
+
+static var _view_px := 1.0
 
 
 ## Big screen-space effects (lensing, heavy volumetrics) may simplify below HIGH.

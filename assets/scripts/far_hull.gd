@@ -94,7 +94,7 @@ func _process(_dt: float) -> void:
 
 func _placed(i: int) -> Transform3D:
 	var n: Node3D = ship._meshes[i]
-	if ship.ghost[i]:
+	if ship.ghost[i] or CloakArt.hides(ship, i):
 		return Transform3D(Basis.from_scale(Vector3.ZERO), n.position)
 	return n.transform * _boxes[i]
 

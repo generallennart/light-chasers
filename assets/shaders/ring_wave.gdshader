@@ -3,6 +3,7 @@ shader_type spatial;
 // EMP: it grows to exactly the reach of the switch-off, stands, then goes out.
 // Ion: it closes in on the part that was hit. Additive, no fire, no fill.
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec3 tint = vec3(0.72, 0.88, 1.0);
 uniform float t = 0.0;           // 0 .. 1 over its life
@@ -15,7 +16,7 @@ const float ROOM = 1.25;         // the quad is this much wider than the ring
 void vertex() {
 	float r = length(MODEL_MATRIX[0].xyz);
 	float d = max(-(VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).z, 0.1);
-	px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y) / r;
+	px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px)) / r;
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(r * ROOM, 0, 0, 0), vec4(0, r * ROOM, 0, 0), vec4(0, 0, r, 0), vec4(0, 0, 0, 1));
 }

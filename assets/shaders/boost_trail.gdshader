@@ -4,6 +4,7 @@ shader_type spatial;
 // a boosting ship reads at 200 m (ship ~30 px). Hot white core, team-glow
 // edge; brightness, not hue, says "boost" (deutan/protan safe).
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec4 core : source_color = vec4(1.0, 0.96, 0.88, 1.0);
 uniform vec4 edge : source_color = vec4(0.4, 0.7, 1.0, 1.0);
@@ -20,7 +21,7 @@ void vertex() {
 	vec3 tv = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	vec3 s = cross(normalize(tv + vec3(1e-5)), normalize(vp));
 	s = length(s) > 1e-4 ? normalize(s) : vec3(1.0, 0.0, 0.0);
-	float px = 2.0 * max(-vp.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float px = 2.0 * max(-vp.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float w = max(width_m, min_px * px) * 0.5 * mix(0.3, 1.0, COLOR.a);
 	vp += s * UV.y * w;
 	side = UV.y;

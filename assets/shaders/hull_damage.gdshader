@@ -6,6 +6,7 @@ shader_type spatial;
 // cores glow and pulse (brightness, not hue). Premultiplied: dark lines
 // over the hull plus additive glow in one pass. Compatibility-safe.
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 // Per damage step (one cached material per step, HullDamage.material):
 uniform float amount = 0.0;   // 0..1 how far the cracking has spread
@@ -95,7 +96,7 @@ void fragment() {
 	if (hole_n > 0) {
 		// The ring stays RING pixels of the drawn picture wide, up to half as
 		// wide again: Low draws a coarser one (vision 24 Dec).
-		float m_px = -VERTEX.z / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5);
+		float m_px = -VERTEX.z / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px) * 0.5);
 		float far = smoothstep(0.25, 0.6, m_px);
 		for (int k = 0; k < hole_n; k++) {
 			float w0 = holes[k].w;

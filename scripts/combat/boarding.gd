@@ -120,6 +120,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			return
 		if s.store_max[i] > 0.0:
 			s.store[i] -= 1.0
+		Cloak.end(s, arena, "a boarding beam")
 		var to := RoomSeal.beside(t, _target_tile(t, s.target_module))
 		arena.board_heard.rpc("tele_out", s.ship_id, s.cell_pos(i), peer, 0.0)
 		arena.board_heard.rpc("tele_in", t.ship_id, Interior.tile_center(to), peer, 0.3)
@@ -160,6 +161,8 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "Missed the hull")
 		return
 	s.set_meta("spike_ready_at", arena._time + float(sp.cooldown))
+	Cloak.end(s, arena, "a docking spike")
+	Cloak.hull_hit(t, arena)
 	var cell: Vector3i = t.last_ray_cell
 	t.damage_module(m, float(sp.damage), 0.0, arena)
 	ShipSystems.mark_foe_hit(t, s.team)
