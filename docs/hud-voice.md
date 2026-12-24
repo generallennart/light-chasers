@@ -385,6 +385,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## MINES AND SAW (lesson and sheet, vision 24 Dec)
 - Cards: LAY A MINE, WHAT IT DOES, MINE AHEAD, GET CLOSE, SAW, SAW ON YOU. The keys come from the key settings, never typed in.
 - What the lesson makes easier it says: `This lesson refills your rack at once, in a match the next one takes 20 s.` Point defence stands on the card only: the lesson's ship has none.
+- SAW ON YOU (vision, after QA round 44): the saw is nearly always at your bow, so the card and the lesson teach boosting back: `Boost away from the arm. When it is ahead of you, that is S and SHIFT.`
 - A lesson whose parts are still hidden is never named as the next one.
 
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)

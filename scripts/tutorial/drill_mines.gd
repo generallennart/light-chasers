@@ -193,34 +193,30 @@ func _put_raft() -> void:
 		_rooms = range(d.types.size()).filter(func(i): return not d.ghost[i] and d.hp[i] > 0.0)
 
 
-## Behind you, its disc in your stern: a boost ahead tears you off it.
+## Ahead of you, its disc in your bow, where people meet it (QA round 44): a boost back tears you off it.
 func _put_sawyer() -> void:
 	_send_off()
 	_take_ship(boat("Lp", "Training Corvette"), "helm")
 	await wait(0.5)
 	var s := my_ship()
-	var e := spawn("foe", PIRATE, SAWYER, s.global_position + s.global_basis.z * 60.0, s.rotation.y, true)
+	var e := spawn("foe", PIRATE, SAWYER, s.global_position - s.global_basis.z * 60.0, s.rotation.y + PI, true)
 	if e == null:
 		return
 	e.set_meta("lesson_target", true)
-	var k := _stern(s)
-	e.global_position += s.to_global(s.cell_pos(k)) + s.global_basis.z * s.CELL * 0.4 - e.global_transform * Saws.disc(e, Saws.arms(e)[0])
+	var k := _bow_part(s)
+	e.global_position += s.to_global(s.cell_pos(k)) - s.global_basis.z * s.CELL * 0.8 - e.global_transform * Saws.disc(e, Saws.arms(e)[0])
 	e.velocity = s.velocity
 	_held_by = false
 	_free_t = 0.0
 
 
-## The part at your stern nearest to the middle line.
-func _stern(s: Node) -> int:
-	var best := 0
-	for i in s.types.size():
-		if s.ghost[i] or s.hp[i] <= 0.0:
-			continue
-		var a: Vector3 = s.cell_pos(i)
-		var b: Vector3 = s.cell_pos(best)
-		if a.z - absf(a.x) * 0.5 > b.z - absf(b.x) * 0.5:
-			best = i
-	return best
+## The tip of your left side: between the two arms of the bow the disc would not show.
+func _bow_part(s: Node) -> int:
+	var live := range(s.types.size()).filter(func(i): return not s.ghost[i] and s.hp[i] > 0.0)
+	var left: float = live.map(func(i): return s.cell_pos(i).x).min()
+	var tip := live.filter(func(i): return s.cell_pos(i).x < left + s.CELL * 1.6)
+	tip.sort_custom(func(a, b): return s.cell_pos(a).z < s.cell_pos(b).z)
+	return tip[0]
 
 
 # --- Rules of the stage ---------------------------------------------------------
@@ -414,6 +410,16 @@ func _pose_hook() -> void:
 	await _freeze_cam(mid + Vector3.DOWN * 15.0, s.global_basis.x * 54.0 + s.global_basis.z * 20.0 + Vector3.UP * 40.0)
 
 
+## From their right: the disc leans that way, from the other side only its edge shows.
+func _pose_onyou() -> void:
+	await until(func(): return _held_by, 30.0)
+	await wait(0.5)
+	var e := ship_of("foe")
+	var at: Vector3 = e.global_transform * Saws.disc(e, Saws.arms(e)[0])
+	var b: Basis = my_ship().global_basis
+	await _freeze_cam(at + Vector3.UP * 3.0, b.x * -15.0 - b.z * 6.0 + Vector3.UP * 11.0)
+
+
 # --- Autoplay -------------------------------------------------------------------
 
 func _lay_solve() -> void:
@@ -478,11 +484,11 @@ func _saw_solve() -> void:
 func _free_solve() -> void:
 	await until(func(): return _held_by, 20.0)
 	await wait(1.5)   # a person has to read it first
-	key(KEY_W, true)
+	key(KEY_S, true)
 	key(Keybinds.key("cruise"), true)
 	await until(func(): return _free, 15.0)
 	key(Keybinds.key("cruise"), false)
-	key(KEY_W, false)
+	key(KEY_S, false)
 
 
 func _steps_all() -> Array:
@@ -517,9 +523,9 @@ func _steps_all() -> Array:
 			"marker": _drone_at, "label": "HULL",
 			"hint": "Slower than %d m/s, or you ram them instead." % int(Defs.RAM_MIN_SPEED),
 			"solve": _saw_solve, "limit": 90.0},
-		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 140, 1077, 560]}], "sheet_hide": ["marks", "aim"],
-			"sheet_pre": func(): await until(func(): return _held_by, 30.0); await wait(0.5),
-			"text": "One of theirs saws at your stern; this lesson mends what it eats. Hold {W} and {CRUISE}: a **boost** tears you free.",
+		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
+			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
+			"text": "One of theirs saws at your bow; this lesson mends what it eats. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. {W} would drive you deeper into it.",
 			"check": func(): return _free,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
