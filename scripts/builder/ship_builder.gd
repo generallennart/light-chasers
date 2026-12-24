@@ -204,14 +204,14 @@ const PART_HELP := {
 	"prism": "Only as many prisms count as there are emitters.",
 	"aperture": "If it breaks, or any piece is lost while the array is hot, all of it blows up.",
 	"tractor": "Grabs a ship or small rock within 300 m. Pulls; hold Q to push.",
-	"booster_s": "Pushes only while you boost (hold Shift in a fight), bursts of 2.5 s, then rests 8 s. Needs 2 clear cells behind. Fragile: pops when it dies.",
-	"booster": "A strong push while you boost (hold Shift in a fight), bursts of 3.5 s, then rests 10 s. Needs 2 clear cells behind.",
+	"booster_s": "Pushes only while you boost (hold {cruise} in a fight), bursts of 2.5 s, then rests 8 s. Needs 2 clear cells behind. Fragile: pops when it dies.",
+	"booster": "A strong push while you boost (hold {cruise} in a fight), bursts of 3.5 s, then rests 10 s. Needs 2 clear cells behind.",
 	"hook": "Fires a harpoon on a line (260 m, 60 deg): it bites a tile and holds the ship, so it can't jump away. E reels in, Q pays out.",
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"charge": "Holding K opens every inner door, so boarders can still reach it and defuse it. It also goes off when it is shot.",
 	"ram": "Put it at the very front: only what touches first counts.",
-	"jump": "Jumps a ship of up to {parts} parts. The pilot presses Space at a jump point.",
+	"jump": "Jumps a ship of up to {parts} parts. The pilot presses {jump} at a jump point.",
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
 	"drones": "Puts out fires, then closes holes, then mends parts, half as fast as a person.",
@@ -3799,7 +3799,7 @@ func _build_ui() -> void:
 	_b3_box.tooltip_text = "Swap the grid for a big 3D view and build on the deck slice with the mouse. Decks above are cut away, the deck below is dimmed."
 	var g_plan := _tool_group(mflow, "PLAN")
 	_ghost_box = _toggle(g_plan, "Ghost (G)", ghost_brush, func(on): ghost_brush = on; _say("Ghost on (G): new parts are only planned, crew build them later (R)." if on else "Ghost off (G): parts are built for real."))
-	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. They count for nothing until the crew builds them in the field with R."
+	_ghost_box.tooltip_text = "Plan parts as ghosts: in the blueprint but not built yet. They count for nothing until the crew builds them in the field."
 	var g_help := _tool_group(mflow, "HELPERS")
 	_auto_box = _toggle(g_help, "Skin (K)", auto_skin, func(on):
 		_snapshot()
