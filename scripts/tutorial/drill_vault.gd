@@ -189,7 +189,7 @@ func tick(_delta: float) -> void:
 	_send_off()
 	_disarm()
 	var st := str(_core(RIVAL).get("state", ""))
-	if st == "on_foot" and walking() and str(ctl().walk_info.get("acts", "")).contains("sabotage"):
+	if st == "on_foot" and walking() and str(ctl().walk_info.get("acts", "")).contains("break the "):
 		_offers += 1
 	if st != _was:
 		if st == "on_foot" and not _order.has("in your hands"):

@@ -7428,7 +7428,7 @@ func _crew_test_locks(fails: Array, s: Node) -> void:
 	var words := [says.call(at, -1), says.call(off, 0)]
 	s.team = mine
 	words.append(says.call(off, 0))
-	if words != ["BREAKING A DOOR", "SABOTAGING", "REPAIRING"]:
+	if words != ["BREAKING A DOOR", "BREAKING", "REPAIRING"]:
 		fails.append("lock: the chips say %s" % [words])
 	# The bar over a defused charge fills (it was put back to nothing every frame).
 	var was_type: String = s.types[0]
