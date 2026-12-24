@@ -234,6 +234,19 @@ func cut(ship: Node, module: int, i: int, from: Vector3, amount: float):
 	return at
 
 
+## Host: a gunner's bolt that met rock i at this point takes `amount` off it
+## (GunCut). It works on the piece a mining laser standing there would take.
+func chip(ship: Node, i: int, at: Vector3, amount: float) -> void:
+	var m := model(i)
+	var j := pick_chunk(i, at)
+	if j < 0:
+		return
+	m.hp[j] -= amount
+	if m.hp[j] <= 0.0:
+		_break(i, j, ship)
+		_broken.rpc(i, j)
+
+
 func _break(i: int, j: int, by: Node = null) -> void:
 	var m := model(i)
 	if m.alive[j] == 0:

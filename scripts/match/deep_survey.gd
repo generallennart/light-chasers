@@ -72,6 +72,10 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = 7741
+	if "--map-hash" in OS.get_cmdline_user_args() and not multiplayer.is_server():   # tools/galaxy_lan.sh: what a friend's shipyard shows
+		while arena.economy == null or arena.economy.view.snap.is_empty():
+			await get_tree().process_frame
+		print("[survey] purse %s" % Items.num(scrip(0)))
 
 
 static func key(by: int, on: int) -> String:
@@ -94,12 +98,19 @@ func stage_next(by: int, on: int) -> int:
 	return mini(int(uses.get(key(by, on), 0)) + 1, 3)
 
 
+## The merchants live on the host; a friend's PC has them from the snapshot.
+func _traders() -> Dictionary:
+	return arena.economy.view.snap.get("merchants", {}) if arena.economy != null and arena.economy.view != null else {}
+
+
 func no_cost() -> bool:
-	return arena.economy == null or arena.economy.merchants == null
+	return arena.economy == null or (arena.economy.merchants == null and _traders().is_empty())
 
 
 func scrip(t: int) -> float:
-	return INF if no_cost() else arena.economy.merchants.team_scrip(t)
+	if no_cost():
+		return INF
+	return arena.economy.merchants.team_scrip(t) if arena.economy.merchants != null else float(_traders().get("scrip", {}).get(t, 0.0))
 
 
 ## Which rule opens by's survey of on right now ("" = shut). Host.

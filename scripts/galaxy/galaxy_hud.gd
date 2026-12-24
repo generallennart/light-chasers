@@ -457,6 +457,11 @@ func _draw_status(vs: Vector2) -> void:
 		# the Core line too (stills: HEAT BAND lay over "Survey Data").
 		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, ih)))
 	var known_cores: Dictionary = rules.cores_for(_my_team())
+	goal_drawn = []
+	var goal: bool = Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
+	if goal and not (arena.controller.plates.now.get("text", "") == Objectives.WIN and not arena.controller.notice_idle()):   # not twice at the start
+		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
+		goal_drawn.append(Objectives.WIN)
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team else "YOUR"
@@ -475,6 +480,12 @@ func _draw_status(vs: Vector2) -> void:
 				txt = "%s CORE held by %s" % [tn, "your team" if int(c.holder) == team else Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
 				txt = _on_foot_line(int(t), team, c)
+			"vault", "hidden":
+				# Told only once it is stolen or a deep survey sees it (G, 23 Dec).
+				if goal and not rules.out.has(int(t)):
+					txt = "%s CORE: not found yet" % tn
+					if c.state == "vault" and rules.get("survey") and rules.survey.sees_core(team, int(t)):
+						txt = "%s CORE: in its vault in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"broken":
 				txt = "%s CORE broke" % tn
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
@@ -482,7 +493,9 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			# A Core line is match news, not a caption: draw it on a dark plate
 			# with a team-colour stripe so it reads over any planet or star.
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home", int(t))
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), not c.state in ["home", "vault", "hidden"], int(t))
+			if goal:
+				goal_drawn.append(txt)
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
 				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
@@ -632,8 +645,8 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 			anchor + Vector2(-w * 0.75, o + size), anchor + Vector2(-w * 0.25, o + size), anchor + Vector2(-w * 0.75, -o - 2.0), anchor + Vector2(-w * 0.25, -o - 2.0)])
 	# Then all the way round, nearest first: between those places there may be
 	# a free one (a rogue planet's name at the rim shaved a belt by 5 px²).
-	for step in (6 if must else 0):
-		for k in 24:
+	for step in (10 if must else 0):
+		for k in 24 if step < 6 else 48:   # the far ones denser: a name shaved a belt by 14 px² (24 Dec)
 			var d := Vector2.from_angle(TAU * k / 24.0)
 			var half := Vector2(w * 0.5 + 2.0, size * 0.5 + 1.5)
 			var out: float = off + step * (size + 4.0) + minf(half.x / maxf(absf(d.x), 0.001), half.y / maxf(absf(d.y), 0.001))
@@ -724,6 +737,8 @@ static func map_left_edge(vs: Vector2) -> float:
 
 ## Too long for the room: the line breaks at a word.
 ## `team`: its shape stands at the left in place of the stripe.
+var goal_drawn: Array = []   # guard: the goal and the Core lines Tab showed last
+
 func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> float:
 	var tm := TeamSign.SIDE if not TeamSign.points(team).is_empty() else 0.0
 	var room := _under_globe_room() - 12.0 - tm

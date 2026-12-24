@@ -1127,7 +1127,7 @@ func _center(anchor: Vector3i, sz: Vector3i) -> Vector3:
 
 
 func _state() -> Array:
-	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), doors.duplicate(), _door_off.duplicate()]
+	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), doors.duplicate(), _door_off.duplicate(), _ship_no, design_name, _home]
 
 
 func _restore(s: Array) -> void:
@@ -1136,6 +1136,15 @@ func _restore(s: Array) -> void:
 	_suppressed = s[2]
 	doors = s[3]
 	_door_off = s[4]
+	if s.size() > 5 and s[5] != _ship_no:   # back over New or Paste: the other ship, with its name
+		_ship_no = s[5]
+		design_name = s[6]
+		_home = s[7]
+		_name_edit.text = design_name
+		if DesignLib.has(_home):
+			_load_pick.selected = DesignLib.names().find(_home)
+		else:
+			_unsaved_pick()
 	_say("")
 	_rebuild_owner()
 	_rebuild()
@@ -1194,10 +1203,17 @@ func _sym(p: Vector3i, sz: Vector3i, f: String) -> Array:
 	var seen := {}
 	var uniq := []
 	for k in out:
-		if not seen.has(k[0]):
+		# A wide part on the middle line has no room for its copy: one part,
+		# where you point (it used to land on the other side).
+		if not seen.has(k[0]) and not uniq.any(func(u): return _overlap(u[0], k[0], sz)):
 			seen[k[0]] = true
 			uniq.append(k)
 	return uniq
+
+
+func _overlap(a: Vector3i, b: Vector3i, sz: Vector3i) -> bool:
+	var d := (a - b).abs()
+	return d.x < sz.x and d.y < sz.y and d.z < sz.z
 
 
 ## ONE RULE FOR EVERY CELL (vision 2026-12-19): a click never removes a part
@@ -1225,8 +1241,8 @@ func _blockers(p: Vector3i, sz: Vector3i):
 
 
 ## Swap groups: the held part may replace a part of its own family. Corridor
-## and armour are one group (both plain structure).
-const SWAP_GROUP := {"hull": "structure", "armor": "structure", "spikes": "structure"}
+## and armour are one group (both plain structure), so are the three brains.
+const SWAP_GROUP := {"hull": "structure", "armor": "structure", "spikes": "structure", "helm": "brain", "bridge": "brain", "command": "brain"}
 
 
 func _swap_group(t: String) -> String:
@@ -1275,6 +1291,55 @@ func _touches_ship(p: Vector3i, sz: Vector3i) -> bool:
 				var outs := int(not inside_x) + int(not inside_y) + int(not inside_z)
 				if outs == 1 and _owner.has(p + Vector3i(dx, dy, dz)):
 					return true
+	return false
+
+
+var _jn_rev := -1
+var _jn := {}   # spot and part -> joined, for the ship as it stands
+
+
+## True when a click at p leaves the part joined to the ship: it touches it, or
+## the skin opens a corridor that reaches it (the card said "not attached" and
+## the click joined it, hand play 2026-12-24).
+func _joins(p: Vector3i, sz: Vector3i) -> bool:
+	if _touches_ship(p, sz):
+		return true
+	var f := facing if _faces(tool) else ""
+	if ghost_brush or not auto_skin or array_view.kit or not Doorways.walkable_type(tool) or _why_not(p, sz, f) != "":
+		return false
+	if _jn_rev != _rev:
+		_jn_rev = _rev
+		_jn.clear()
+	var k := "%s|%s|%s|%d" % [p, tool, f, rot]
+	if _jn.has(k):
+		return _jn[k]
+	_jn[k] = false
+	var near := AABB(Vector3(p), Vector3(sz)).grow(_dig_depth + 1.0)
+	if not _owner.keys().any(func(c): return near.has_point(Vector3(c) + Vector3.ONE * 0.5)):
+		return false   # too far for any corridor
+	var ours := {}
+	for a in cells:
+		if not _auto.has(a):
+			ours[a] = true
+	var keep := _try_place(p, sz, f)
+	_jn[k] = _reaches(p, ours)
+	_put_back(keep)
+	return _jn[k]
+
+
+## Is one of these parts face to face with the part at p, over any others?
+func _reaches(p: Vector3i, these: Dictionary) -> bool:
+	var seen := {p: true}
+	var todo := [p]
+	while not todo.is_empty():
+		var c: Vector3i = todo.pop_back()
+		if these.has(_owner.get(c)):
+			return true
+		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+			var n: Vector3i = c + dv
+			if not seen.has(n) and _owner.has(n):
+				seen[n] = true
+				todo.append(n)
 	return false
 
 
@@ -1404,7 +1469,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			if why.contains(": "):
 				var rest := why.substr(head.length() + 2)
 				rows.append([rest[0].to_upper() + rest.substr(1), Color(1, 1, 1, 0.85), 13, ""])
-		elif not _touches_ship(_hover, sz):
+		elif not _joins(_hover, sz):
 			rows.append(["CLICK: place %s, not attached" % nm, WARN, 15, "warn"])
 			rows.append(["It would float free: join it to the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 		else:
@@ -1428,11 +1493,13 @@ func _cursor_card(ed: Control, font: Font) -> void:
 					cp_no = w2
 				elif _swap_at(k[0], sz) != null:
 					cp_swap += 1
+			if mirror and _sym(_hover, sz, f).size() == 1 and _mirror_of(_hover, sz) != _hover:
+				rows.append(["On the middle line: one part, no mirror copy.", Color(1, 1, 1, 0.85), 13, ""])
 			if cp_no != "":
 				rows.append(["Mirror copy left out (%s)" % cp_no.get_slice(" (", 0).get_slice(": ", 0), WARN, 13, ""])
 			elif cp_swap > 0:
 				rows.append(["Mirror copy swaps too.", WARN, 13, ""])
-		if view_axis == 0 and layer != 0 and why == "" and _touches_ship(_hover, sz):
+		if view_axis == 0 and layer != 0 and why == "" and _joins(_hover, sz):
 			var under := 0
 			for dx in sz.x:
 				for dz in sz.z:
@@ -1442,7 +1509,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 				rows.append(["Over open space: allowed, it only has to touch the ship face to face.", Color(1, 1, 1, 0.8), 13, ""])
 			elif under < sz.x * sz.z:
 				rows.append(["Partly over open space: allowed.", Color(1, 1, 1, 0.8), 13, ""])
-		if why == "" and _touches_ship(_hover, sz) and not _same_here(_hover, sz):
+		if why == "" and _joins(_hover, sz) and not _same_here(_hover, sz):
 			var bx := _boxed_after(_hover, sz, f)
 			if bx != "":
 				rows[0] = ["CLICK: place %s, %s after" % [nm, "CUT OFF" if Defs.family(tool) == "hull" else "BOXED IN"], WARN, 15, "warn"]
@@ -1457,12 +1524,12 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			var cp := _cp_after(_hover, sz, f)
 			if cp != Vector2i.ZERO:
 				rows[0] = ["CLICK: place %s, GUNS STAY OFF after" % nm, BAD_COLOR.lightened(0.35), 15, "warn"]
-				rows.insert(1, ["Needs %d Command Points, a full crew gives %d." % [cp.x, cp.y], Color(1, 1, 1, 0.85), 13, ""])
-			var bad := _useless_after(_hover, sz, f) if _touches_ship(_hover, sz) else {}
+				rows.insert(1, ["Needs %d Command Points, a full crew gives %d. %s." % [cp.x, cp.y, DesignLib.more_cp(_cp_list)], Color(1, 1, 1, 0.85), 13, ""])
+			var bad := _useless_after(_hover, sz, f) if _joins(_hover, sz) else {}
 			if not bad.is_empty():
 				rows[0] = ["CLICK: place %s, %s after" % [nm, bad.tag], WARN, 15, "warn"]
 				rows.insert(1, [bad.text, Color(1, 1, 1, 0.85), 13, ""])
-		if why == "" and _touches_ship(_hover, sz) and not _same_here(_hover, sz):
+		if why == "" and _joins(_hover, sz) and not _same_here(_hover, sz):
 			for s in _change_after(_hover, sz, f):
 				rows.append([s, Color(1, 1, 1, 0.95), 13, "", true])   # true: kept whole when the card docks
 		if tool in BeamArray.PIECES and why == "" and not ghost_brush and not _same_here(_hover, sz):
@@ -1472,6 +1539,12 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		if DesignLib.has_nozzle(tool):
 			var pw := push_word([tool, _hover.x, _hover.y, _hover.z, "", f, rot, false])
 			rows.append([("Auto picked: pushes the ship %s" if f == "" else "Pushes the ship %s") % pw, Color(1, 1, 1, 0.92), 13, ""])
+		if why == "" and f == "" and DesignLib.is_weapon(tool) and seat != "helm":
+			# A gunner's gun behind the middle looks astern by itself, and only a
+			# faint fan said so (hand play 2026-12-24).
+			var to := DesignLib.arc_dir_of([tool, _hover.x, _hover.y, _hover.z, seat, "", rot, false])
+			if to != Vector3.FORWARD:
+				rows.insert(1, ["Auto turns it to the %s here. F turns it." % ("back" if to == Vector3.BACK else "side"), WARN if to == Vector3.BACK else Color(1, 1, 1, 0.92), 13, "", true])
 		if why == "" and _scatters(tool, seat):
 			rows.append([SCATTER, Color(1, 1, 1, 0.92), 13, ""])
 		var held := []
@@ -1515,6 +1588,11 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			if not ar.is_empty() and not array_view.told():
 				rows.append_array(ar)
 			rows.append([_best_for(he[0])[0].to_upper() + _best_for(he[0]).substr(1) + ".", Color(1, 1, 1, 0.8), 13, ""])
+		if looking and not _hand_empty and tool != he[0] and _swappable(ho) and not Defs.family(tool) in ["hull", "armor"]:
+			# A Bridge held over the Cockpit: say why it does not just take its place.
+			var stop := _why_not(_hover, DesignLib.footprint(tool, rot), facing if _faces(tool) else "").trim_prefix("X  ").get_slice(" (right-click", 0)
+			if stop != "":
+				rows.append(["No room for %s here, %s." % [_pname(tool), stop], WARN, 13, ""])
 		if looking and not _hand_empty:
 			rows.append(["Right-click removes it.", Color(1, 1, 1, 0.75), 13, ""])
 		if _auto.has(ho) and not he[4]:
@@ -1982,6 +2060,12 @@ func _reskin_cells() -> void:
 	_rebuild_owner()
 	var keep_open := {}
 	var core := {}
+	# Only what touches first counts: no skin further forward than the first
+	# ram spike, or the skin beside it makes it a spike behind plates.
+	var bow := -(1 << 20)
+	for p in cells:
+		if cells[p][0] == "ram" and not cells[p][4]:
+			bow = p.z if bow < -(1 << 19) else mini(bow, p.z)
 	# Ghosts are a plan: the skin wraps only what is built, and a planned
 	# part neither closes nor opens it (vision 2026-12-23).
 	var ghost_cells := {}
@@ -2060,7 +2144,7 @@ func _reskin_cells() -> void:
 	for c in core:
 		for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
 			var q: Vector3i = c + dv
-			if outside.has(q) and not _owner.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q):
+			if outside.has(q) and not _owner.has(q) and not keep_open.has(q) and not _suppressed.has(q) and _in_bounds(q) and q.z >= bow:
 				add[q] = "armor"
 	for q in add:
 		cells[q] = [add[q], "", "", 0, false]
@@ -2089,7 +2173,7 @@ func _bay_reach() -> Dictionary:
 				_bay_val = {"kind": DroneReach.kind(e[0]), "reach": DroneReach.of(_built(), doors.keys(), DesignLib.covered(_entry(a, e))), "list": _built()}
 			return _bay_val
 	var sz := DesignLib.footprint(tool, rot)
-	if _hand_empty or ghost_brush or DroneReach.kind(tool) == "" or _why_not(_hover, sz, "") != "" or not _touches_ship(_hover, sz):
+	if _hand_empty or ghost_brush or DroneReach.kind(tool) == "" or _why_not(_hover, sz, "") != "" or not _joins(_hover, sz):
 		return {}
 	return _bx_bay if _boxed_after(_hover, sz, "") == "" else {}
 
@@ -2164,7 +2248,7 @@ func _bay_gate() -> Dictionary:
 		if DroneGate.needs(cells[a][0]) and not cells[a][4]:
 			return {"type": cells[a][0], "gate": _gate_at(a)}
 	var sz := DesignLib.footprint(tool, rot)
-	if _hand_empty or ghost_brush or not DroneGate.needs(tool) or _why_not(_hover, sz, "") != "" or not _touches_ship(_hover, sz):
+	if _hand_empty or ghost_brush or not DroneGate.needs(tool) or _why_not(_hover, sz, "") != "" or not _joins(_hover, sz):
 		return {}
 	return {"type": tool, "gate": _bx_gate, "twins": _bx_twins} if _boxed_after(_hover, sz, "") == "" and _bx_gate != null else {}
 
@@ -2190,6 +2274,9 @@ func _gate_at(a: Vector3i) -> Dictionary:
 	return DroneGate.of(DesignLib.covered(_entry(a, cells[a])), func(q): return _owner.has(q) and not cells[_owner[q]][4])
 
 
+var _cp_list := []   # the ship _cp_after counted
+
+
 ## Command Points after this click, mirror copies counted: (needs, gives) when
 ## the crew would be too small for it, else zero.
 func _cp_after(p: Vector3i, sz: Vector3i, f: String) -> Vector2i:
@@ -2209,6 +2296,7 @@ func _cp_after(p: Vector3i, sz: Vector3i, f: String) -> Vector2i:
 	for a in cells:
 		if not gone.has(a):
 			add.append(_entry(a, cells[a]))
+	_cp_list = add
 	var cp := DesignLib.cp_of(add)
 	return cp if cp.x > cp.y else Vector2i.ZERO
 
@@ -3168,7 +3256,7 @@ func _update_preview() -> void:
 		var at: Vector3i = spots[i][0]
 		n.position = _center(at, sz)
 		var ok := _fits(at, sz)
-		var col := (OK_COLOR if _touches_ship(at, sz) else WARN) if ok else BAD_COLOR
+		var col := (OK_COLOR if _joins(at, sz) else WARN) if ok else BAD_COLOR
 		var part: Dictionary = n.get_meta("part")
 		var pm := StandardMaterial3D.new()
 		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -4737,6 +4825,16 @@ func _refresh_info() -> void:
 	_info_dirty = true
 
 
+## What this frame still needs to be a ship at all: ["reactor", "thrusters"].
+func _lacks() -> Array[String]:
+	var d := _design()
+	var out: Array[String] = []
+	for m in DesignLib.must_haves(d.cells, DesignLib.check(d).issues).slice(0, 3):
+		if not m[1]:
+			out.append(str(m[0]).to_lower())
+	return out
+
+
 func _refresh_info_now() -> void:
 	_info_dirty = false
 	_ed_dirty = true
@@ -4748,10 +4846,7 @@ func _refresh_info_now() -> void:
 	var ck := DesignLib.check(d)
 	# A frame without cockpit, reactor or thrusters is not a ship: the line says
 	# what is missing instead of a class (vision cold run 2026-12-18).
-	var lacks: Array[String] = []
-	for m in DesignLib.must_haves(d.cells, ck.issues).slice(0, 3):
-		if not m[1]:
-			lacks.append(str(m[0]).to_lower())
+	var lacks := _lacks()
 	if lacks.is_empty():
 		_class_badge.text = str(st["class"]).to_upper() + "  "
 		_class_badge.add_theme_font_size_override("font_size", 22)
@@ -5266,7 +5361,7 @@ func _draw_editor_now() -> void:
 		for k in ([] if f == "kit" else _sym(_hover, sz, f)):
 			var gone = _swap_at(k[0], sz)
 			var ok := _fits(k[0], sz) and _exhaust_conflict(k[0], tool, k[1], rot, gone) == ""
-			var loose := ok and not _touches_ship(k[0], sz)
+			var loose := ok and not _joins(k[0], sz)
 			var swap := ok and gone != null
 			# The outline says what the card says: a click with a fault after it is not blue.
 			var after: bool = ok and not loose and (_boxed_after(_hover, sz, f) != "" or _in_line(_hover, sz) or not _useless_after(_hover, sz, f).is_empty() or (DroneGate.needs(tool) and _bx_gate != null and _bx_gate.is_empty()) or _cp_after(_hover, sz, f) != Vector2i.ZERO)
@@ -6019,6 +6114,8 @@ func _draw_blast_reach() -> void:
 		var r := Defs.CHARGE_RADIUS * _ed_cs
 		_ed.draw_circle(c, r, Color(BAD_COLOR, 0.12))
 		_ed.draw_arc(c, r, 0, TAU, 48, BAD_COLOR, 2.5)
+		if p != at[0]:
+			continue   # the mirror copy's ring needs no second label over the first
 		var w := "BLAST  %s m" % _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)
 		var tp := Vector2(c.x - font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5, c.y - r - 6.0)
 		_ed.draw_string_outline(font, tp, w, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 5, Color(0.02, 0.03, 0.05))
@@ -6245,6 +6342,8 @@ func _render_icons() -> void:
 # --- Files, codes, testing ---------------------------------------------------------------
 
 func _apply_design(d: Dictionary) -> void:
+	_ship_no += 1
+	_home = ""
 	_shown.clear()
 	cells.clear()
 	for c in d.cells:
@@ -6279,6 +6378,7 @@ func _load(n: String) -> void:
 		_refit_after_layout.call_deferred()   # the side view may have opened with it
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
+	_home = design_name
 	_rebuild()
 	_mark_saved()
 	_say(_clone_line(d) if d.has("clone_swap") else "Loaded %s." % n)
@@ -6301,6 +6401,8 @@ func _unsaved_pick() -> void:
 ## UNSAVED WORK (vision 2026-12-23): New, Load, Paste and Menu ask once
 ## before they replace a ship that changed since its last save.
 var _saved_code := ""   # the ship as last saved, loaded or started
+var _home := ""         # the saved ship on the grid: Save writes over this one, never over another
+var _ship_no := 0       # counts the ships on the grid, so Undo knows when it goes back over New
 var _unsaved_dlg: AskBox
 var _unsaved_then := Callable()
 
@@ -6395,7 +6497,9 @@ func _new() -> void:
 		_auto.erase(hs)
 		_rebuild_owner()
 		_reskin()
-	design_name = "My ship"
+	design_name = DesignLib.free_name("My ship")
+	_ship_no += 1
+	_home = ""
 	note = ""
 	_name_edit.text = design_name
 	_unsaved_pick()
@@ -6410,22 +6514,33 @@ func _save() -> bool:
 		_say("Give the ship a name first.")
 		return false
 	var copied := ""
+	var other := ""
 	if DesignLib.is_preset(d.name):
 		copied = d.name
-		d.name = d.name + " mk2"
+		d.name = DesignLib.free_name(d.name + " mk2")
+	elif d.name != _home and DesignLib.has(d.name):
+		other = d.name   # another saved ship has this name: it is never written over
+		d.name = DesignLib.free_name(d.name)
+	if d.name != design_name:
 		design_name = d.name
 		_name_edit.text = d.name
 	var err := DesignLib.save(d)
 	if err != "":
 		_say(err)
 		return false
+	_home = d.name
 	_refresh_lists()
 	_load_pick.selected = DesignLib.names().find(d.name)
 	# Where the ship can be used now (cold run 4); the preset line only when
 	# a copy was really made.
 	var use := "Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match."
+	var lacks := _lacks()
 	if in_match:
 		_say("Saved as %s. Print it with T." % d.name)
+	elif not lacks.is_empty():
+		_say("Saved %s. It can't fly yet: needs %s." % [d.name, ", ".join(lacks)], true)
+	elif other != "":
+		_say("Saved as %s: you already have another ship called %s." % [d.name, other], true)
 	elif copied != "":
 		_say("Saved as %s (presets never change). Fly it from SKIRMISH or a galaxy shipyard (Y)." % d.name, true)
 	else:
@@ -6517,7 +6632,7 @@ func _test(anyway := false) -> void:
 	if not _as_it_is() and not _save():
 		return
 	TestFlight.begin(design_name, _enemy_pick.get_item_text(_enemy_pick.selected), [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected],
-		{"ship": design_name, "undo": _undo, "redo": _redo, "layer": layer, "tool": tool, "seat": seat, "facing": facing, "mirror": mirror})
+		{"ship": design_name, "undo": _undo, "redo": _redo, "layer": layer, "tool": tool, "seat": seat, "facing": facing, "mirror": mirror, "ship_no": _ship_no})
 	_cfg_set("flown_once", true)   # the last step of Build School is a flight too
 	_fs_finish()   # flown once: START HERE has done its work (vision 2026-12-23)
 	if not (_guide and _guide.active()):   # the lesson sets its own target
@@ -6537,6 +6652,7 @@ func _land() -> void:
 		return
 	_undo = was.undo
 	_redo = was.redo
+	_ship_no = was.get("ship_no", _ship_no)
 	seat = was.seat
 	mirror = was.mirror
 	_mirror_box.set_pressed_no_signal(mirror)
@@ -6576,6 +6692,7 @@ func keep_draft() -> void:
 	if key != _draft_was:
 		_draft_was = key
 		_cfg_set("draft_code", code)
+		_cfg_set("draft_home", _home)
 		_cfg_set("draft_unsaved", _is_unsaved())
 
 
@@ -6585,6 +6702,7 @@ func _load_draft() -> bool:
 		return false
 	var d: Dictionary = got[0]
 	_apply_design(d)
+	_home = str(_cfg_get("draft_home", ""))
 	_undo.clear()
 	_redo.clear()
 	_focus()
@@ -7314,7 +7432,7 @@ func _selftest_round3(fails: Array) -> void:
 	for k in 2:
 		cs.append([ "halberd", 6 + k, 0, 0, "gun1", "", 0, false])
 	var need := DesignLib.cp_of(cs)
-	var say := DesignLib._more_cp(cs)
+	var say := DesignLib.more_cp(cs)
 	if need.x <= need.y or not say.begins_with("Take off ") or not ", or build a " in say:
 		fails.append("round 3: %s Command Points, the advice: %s" % [need, say])
 	# Ships people find: no group named Test, no Anvil.
@@ -8189,6 +8307,59 @@ func _selftest_run5(fails: Array) -> void:
 	_do_undo()
 	if not _is_unsaved():
 		fails.append("a change after saving does not count as unsaved")
+	# F1. A ram stays the very front: no skin and no Fix thruster before it. A
+	# wide part on the middle line stands once, where you point. A Bridge
+	# takes the Cockpit's place (hand play 2026-12-24).
+	_new()
+	_set_tool("ram")
+	_place(Vector3i(0, 0, -3))
+	_set_tool("charge")
+	_place(Vector3i(1, 0, -3))
+	if cells.keys().any(func(q): return q.z < -3):
+		fails.append("the skin grows in front of a ram")
+	for c in DesignLib.push_spots(_entries(), ["back"]):
+		if DesignLib.covered(c).any(func(q): return q.z < -3):
+			fails.append("a thruster from Fix stands in front of a ram")
+	cells.erase(Vector3i(0, 0, 1))   # the thruster: its exhaust is kept clear
+	_rebuild_owner()
+	_reskin()
+	_set_tool("bridge")
+	_place(Vector3i(0, 0, 2))
+	if not cells.has(Vector3i(0, 0, 2)) or cells.values().filter(func(e): return e[0] == "bridge").size() != 1:
+		fails.append("a Bridge on the middle line does not stand once, where the mouse was")
+	if not _joins(Vector3i(0, 0, 7), DesignLib.footprint(tool, rot)) or _joins(Vector3i(0, 0, 19), DesignLib.footprint(tool, rot)):
+		fails.append("a corridor's reach: the card is wrong about what a click joins")
+	_new()
+	# F2. A second new ship never writes over the first, and Undo over New
+	# brings the first one back with its name (hand play 2026-12-24).
+	_new()
+	_save()
+	var first := design_name
+	_new()
+	_set_tool("reactor")
+	_place(Vector3i(1, 0, 0))
+	_save()
+	var second := design_name
+	if second == first or DesignLib.get_design(first).cells.size() == DesignLib.get_design(second).cells.size():
+		fails.append("a second new ship is saved over the first (%s, %s)" % [first, second])
+	design_name = first
+	_save()
+	if design_name == first or DesignLib.get_design(first).cells.size() == DesignLib.get_design(design_name).cells.size():
+		fails.append("a ship renamed to another saved ship's name writes over it")
+	var third := design_name
+	_new()
+	_do_undo()
+	if design_name != third or _home != third:
+		fails.append("Undo over New: the ship is called %s, it was %s" % [design_name, third])
+	for n in [first, second, third]:
+		DesignLib.delete(n)
+	_load("Ranger")
+	_set_tool("laser")
+	_place(Vector3i(0, 1, -2))
+	design_name = "Selftest Unsaved"
+	_home = design_name
+	_save()
+	_place(Vector3i(0, 1, 0))
 	# G. Delete asks, Enter and Esc keep the ship, and the list never names
 	# another ship afterwards.
 	for kc in [KEY_ENTER, KEY_ESCAPE]:
@@ -8451,7 +8622,7 @@ func _selftest_swap(fails: Array) -> void:
 				if out == q:
 					continue
 				var sz := DesignLib.footprint(t, rot)
-				if _why_not(out, sz, facing if _faces(t) else "") != "" or not _touches_ship(out, sz):
+				if _why_not(out, sz, facing if _faces(t) else "") != "" or not _joins(out, sz):
 					continue
 				tries += 1
 				_hover = out
@@ -9661,7 +9832,9 @@ func _fix_issue(i: int) -> void:
 		for e in it.fix.put:
 			_do_op({"op": "place", "at": Vector3i(e[1], e[2], e[3]), "e": [e[0], e[4], e[5], e[6], false]})
 		_reskin()   # the skin round them weighs too: say what it costs
-		_say("Added %s, forward %.0f \u2192 %.0f m/s. Undo removes %s." % [_count(it.fix.put.size(), "Thruster"), was, DesignLib.stats(_design()).top_speed, "it" if it.fix.put.size() == 1 else "them"])
+		var speed: float = DesignLib.stats(_design()).top_speed
+		var cost := "" if roundi(was) == roundi(speed) else ", forward %.0f \u2192 %.0f m/s" % [was, speed]
+		_say("Added %s%s. Undo removes %s." % [_count(it.fix.put.size(), "Thruster"), cost, "it" if it.fix.put.size() == 1 else "them"])
 	elif it.fix.has("part"):
 		var spots: Array = [it.fix.at] + it.fix.get("also", [])
 		var med: bool = Defs.family(str(it.fix.part)) == "medbay"
