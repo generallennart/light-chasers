@@ -140,6 +140,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	if seat == "helm":
+		var off := BotDodge.way_out(ship, arena)
+		if off != Vector3.ZERO:
+			return BotDodge.think(ship, off)
 	if seat == "helm" and BotRam.wants(ship, target):
 		return BotRam.think(ship, target, arena)
 	if seat == "helm" and _wants_flee(ship, target, dist, arena):
