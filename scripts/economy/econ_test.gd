@@ -1070,6 +1070,8 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	var frame := {"name": "Frame", "cells": [["helm", 0, 0, 0], ["core_s", 0, 0, 1]]}
+	_check("NO THRUSTERS: can't move" in Panel.lacks(frame) and not "NO REACTOR: has no power" in Panel.lacks(frame), "the yard says a frame without thrusters can't move")
 	_check(rules.home_base(0) == home, "the base with the Core is home")
 	var sys: int = arena.galaxy.ship_system(home)
 	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]
