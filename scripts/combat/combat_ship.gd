@@ -593,7 +593,7 @@ func set_cutaway(on: bool, deck := 0) -> void:
 	# the real hull taking hits.
 	for i in _meshes.size():
 		var node: Node3D = _meshes[i]
-		node.visible = true
+		node.visible = not _hides(i)
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
@@ -648,6 +648,26 @@ func set_view_team(my_team: int) -> void:
 		_paint(i)
 
 
+## This ship is the one you are aboard (or left on a spacewalk): a lost part
+## shows its see-through plan there, since your crew rebuilds it. On any other
+## ship it is a hole and nothing else: against dark space the plan read as a
+## solid box (vision 24 Dec: what looks solid is solid).
+var _view_mine := false
+
+
+func set_view_mine(on: bool) -> void:
+	if on == _view_mine or _mats.is_empty():
+		return
+	_view_mine = on
+	for i in _mats.size():
+		if ghost[i]:
+			_paint(i)
+
+
+func _hides(i: int) -> bool:
+	return (part_gone(i) and not _view_mine) or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+
+
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
 func dress(i: int, t: int, paint := true) -> void:
 	if i >= _meshes.size() or _worn[i] == t:
@@ -672,8 +692,7 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
-	if design.has("places"):
-		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
+	node.visible = not _hides(i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1117,6 +1136,12 @@ func simulate(delta: float, arena: Node) -> void:
 	if Defs.DIRECTIONAL_THRUST:
 		accel = fwd * scale if fwd > 0.0 else Defs.DRIFT_ACCEL
 	fwd_accel = accel
+	# A ram's run-in is committed: it goes where it was aimed.
+	var ram_run := ShipSystems.ram_committed(self)
+	if ram_run:
+		for d in _acc_dir:
+			if d != Vector3i(0, 0, -1):
+				_acc_dir[d] *= Defs.RAM_RUN_SIDE
 	var piloted := false
 	var v_before := velocity
 	var w_before := ang_velocity
@@ -1141,8 +1166,10 @@ func simulate(delta: float, arena: Node) -> void:
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
 		var move: Vector3 = helm.get("move", Vector3.ZERO)
+		if ram_run:
+			move = Vector3(move.x * Defs.RAM_RUN_SIDE, move.y * Defs.RAM_RUN_SIDE, move.z if move.z < 0.0 else move.z * Defs.RAM_RUN_SIDE)
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
-		var turn: Vector3 = helm.get("turn", Vector3.ZERO)
+		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
@@ -1250,6 +1277,8 @@ func simulate(delta: float, arena: Node) -> void:
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
+			continue
+		if w.has("turns") and inputs.get(seat, {}).get("hold_bomb", false):
 			continue
 		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
 			continue   # a bot keeps the probe while a shield would throw it off
@@ -1408,6 +1437,8 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if not want:
 		set_meta("boost_told", false)
 	boosting = want and why == ""
+	if boosting and not cruise:
+		set_meta("ram_run_until", Defs.game_time() + Defs.RAM_RUN_AFTER)
 	var longer := Skill.lasts(self, "helm")
 	for i in types.size():
 		if Defs.family(types[i]) != "booster":
@@ -1504,6 +1535,8 @@ func turn_thrusters() -> float:
 
 func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+	if ShipSystems.ram_committed(self):
+		turn_rate *= Defs.RAM_RUN_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 
@@ -2378,6 +2411,11 @@ func _mark_lost(i: int) -> void:
 	if lost.size() != types.size():
 		lost.resize(types.size())
 	lost[i] = 1
+	# Nobody goes on aiming at a hole.
+	if arena_node and is_inside_tree() and multiplayer.is_server():
+		for o in arena_node.ships.values():
+			if o.target_id == ship_id and o.target_module == i:
+				o.target_module = -1
 var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction (art: cracks/smoke)
 
 

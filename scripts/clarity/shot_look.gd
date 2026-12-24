@@ -480,7 +480,7 @@ const LOOK_OWED := []
 ## the turn (vision 24 Dec). `was` and `now` are its velocities either side of
 ## this frame. The puff stays JET_STAYS seconds, so single nudges are seen.
 const JET_STAYS := 0.15
-const JET_FROM := 0.02   # radians per second: below this it flies straight
+const JET_FROM := 0.008   # radians per second: below this it flies straight
 
 
 static func side_jet(m: MeshInstance3D, was: Vector3, now: Vector3, delta: float) -> void:
