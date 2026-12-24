@@ -180,7 +180,7 @@ const PART_HELP := {
 	"helm": "A brain: the pilot sits here, 10 Command Points. Lose every cockpit/bridge/command deck and the ship is out.",
 	"bridge": "Bigger brain: 24 Command Points. A bigger target too. Extra cockpits are backups that work once someone sits there.",
 	"command": "Behemoth brain: 50 Command Points. The biggest target on the ship: protect it.",
-	"reactor": "The heart: makes power cells for guns and shields. Lose every reactor and the ship is out; it explodes.",
+	"reactor": "The heart: makes batteries for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"reactor_l": "Big reactor, cheaper than four small ones. A bigger blast when it dies.",
 	"thruster": "Pushes the ship one way, the way you face it (F). More of them for the same ship: faster, and turns better. Needs 2 clear cells behind its nozzle.",
 	"core_s": "Makes power, half as much as a Reactor, and cheap. Wants to explode when hit. Crew carry its batteries to the cockpit and thrusters.",

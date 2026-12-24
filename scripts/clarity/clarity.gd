@@ -59,12 +59,12 @@ static func brain_word(ship: Node) -> String:
 
 ## What this ship's power room is called on its own bar: a small ship has a
 ## POWER CORE, never a REACTOR (QA, 24 Dec: "take a BATTERY from the REACTOR").
-## CORE alone is always the team's Core (vision 18 Dec).
+## The word itself is crew's (ShipInterior.source_word).
 static func reactor_word(ship: Node) -> String:
 	if ship != null:
 		for t in ship.types:
 			if Defs.family(t) == "reactor":
-				return "POWER CORE" if t.begins_with("core") else "REACTOR"
+				return ShipInterior.source_word(t)
 	return "REACTOR"
 
 

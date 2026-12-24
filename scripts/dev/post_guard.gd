@@ -131,7 +131,7 @@ func _names(me: Node) -> String:
 	await _wait(0.4)
 	if not rows.any(func(x): return "take a BATTERY from the POWER CORE" in x) or rows.any(func(x): return "REACTOR" in x):
 		return "at the power core the rows read %s" % [rows]
-	var why := preload("res://scripts/clarity/walk_hud.gd").air_act("NO AIR IS COMING: the ship has no power", false, false, true, me)
+	var why := preload("res://scripts/clarity/walk_hud.gd").air_act("NO AIR IS COMING: the ship has no power", false, false, true, ctl.walk_hud._source())
 	return "" if "power core" in str(why[1]) else "no power, and the way out reads %s" % [why]
 
 

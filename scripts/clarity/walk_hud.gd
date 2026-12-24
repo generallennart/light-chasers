@@ -631,10 +631,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	elif seated and ends > 0.0:
 		# From the first hole on: the clock the pilot is on (vision, 24 Dec).
 		words = "NO AIR HERE IN %d s" % ceili(ends)
-		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, arena.ships[controller.my().ship])
+		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, _source())
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
-		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), arena.ships.get(controller.my().ship if seated else controller.my().walk))
+		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), _source())
 	else:
 		return
 	var hp := _health()
@@ -702,9 +702,16 @@ static func air_words(a: float) -> String:
 
 const NO_AIR_MADE := "NO AIR IS COMING: "
 
+## What feeds the ship I am aboard: its reactor, or a shuttle's power core.
+func _source() -> String:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(int(me.get("walk", 0)), arena.ships.get(int(me.get("ship", 0))))
+	return "reactor" if s == null else preload("res://scripts/clarity/supply_bars.gd").source_name(s).to_lower()
+
+
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
-static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, ship: Node = null) -> Array:
+static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, source := "reactor") -> Array:
 	var job := "get out of this room"
 	var cap := "W"
 	if why.contains("this room") and why.begins_with("HULL BREACH"):
@@ -717,7 +724,7 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true,
 		var what := why.trim_prefix(NO_AIR_MADE)
 		what = what[0].to_upper() + what.substr(1)
 		if why.ends_with("has no power"):
-			what += ": repair the " + Clarity.reactor_word(ship).to_lower()
+			what += ": repair the " + source
 		elif why.ends_with("is broken"):
 			if at_o2:
 				return [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"]

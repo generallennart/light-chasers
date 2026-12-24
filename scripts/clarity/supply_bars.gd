@@ -168,7 +168,10 @@ func _critical_alert(ship: Node, delta: float) -> void:
 
 
 static func source_name(ship: Node) -> String:
-	return Clarity.reactor_word(ship)
+	for t in ship.types:
+		if Defs.family(t) == "reactor" and t.begins_with("core"):
+			return ShipInterior.source_word(t)
+	return "REACTOR"
 
 
 func _ship() -> Node:
