@@ -87,6 +87,36 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+## Hull = what is left of the ship as it was built (vision 24 Dec).
+func _hull_number() -> void:
+	var s: Node = (await _pair("Ranger", "Vanguard", 400.0))[0]
+	_check(is_equal_approx(s.health_fraction(), 1.0), "a whole ship reads 100 %")
+	var all := 0.0
+	for v in s.max_hp:
+		all += v
+	var room := _find(s, "laser")
+	s._destroy_part(room)
+	_check(is_equal_approx(s.health_fraction(), 1.0 - s.max_hp[room] / all), "a room shot off takes its share of the hull number (%.3f)" % s.health_fraction())
+	_check(is_equal_approx(s.rest_fraction(), 1.0), "what is left is whole: bots and the 35 % rules read that")
+	s.set_module_hp(room, s.max_hp[room])
+	_check(is_equal_approx(s.health_fraction(), 1.0), "rebuilt, it counts again")
+
+
+## A probe that lands on armour of any shape goes on to the nearest system.
+func _probe_on_armour() -> void:
+	var pr: Array = await _pair("Hacker", "Lancer", 120.0)
+	var b: Node = pr[1]
+	var seen := {}
+	for i in b.types.size():
+		if Interior.is_structure(b.types[i]) and not seen.has(b.types[i]):
+			seen[b.types[i]] = true
+			b.hacks = {}
+			ShipSystems.hack(arena, b, i, {"weapon": "probe", "owner": 0, "team": 0, "seat": "", "aim_ship": b.ship_id, "module": -1})
+			_check(b.hacks.size() == 1 and not Interior.is_structure(b.types[b.hacks.keys()[0]]), "a probe on %s goes on to a system" % b.types[i])
+	_check(seen.has("nose") or seen.has("wedge"), "tried on shaped armour too (%s)" % [seen.keys()])
+	b.hacks = {}
+
+
 func _ram_rules() -> void:
 	for t in ["Redoubt", "Vanguard", "Wayfarer"]:
 		var pr: Array = await _pair("Bomber", t, 120.0)
@@ -360,19 +390,24 @@ func _run() -> void:
 		b._arc_delay[k] = 99.0
 	await _frames(2)
 	_check(not BotAim.probe_waits(a, b), "bots: probe thrown once the shield is down")
-	var gen: int = BotAim._choose(a, "probe", "hack", b, arena)
-	_check(Defs.family(b.types[gen]) == "shield", "bots: probe goes for the shield generator")
+	var kinds := {}
+	for k in 200:
+		var at_part: int = BotAim._choose(a, "probe", "hack", b, arena)
+		var kind := "gun" if Defs.family(b.types[at_part]) in BotAim.GUNS else Defs.family(b.types[at_part])
+		kinds[kind] = kinds.get(kind, 0) + 1
+	_check(kinds.size() >= 5 and int(kinds.get("gun", 0)) > 50 and int(kinds.get("gun", 0)) < 110, "bots: probes go for many things, guns most (%s)" % [kinds])
 	var probes := {}
 	for i in b.types.size():
 		if Defs.family(b.types[i]) == "shield":
-			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
+			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0, 1]
 	b.hacks = probes
-	var best_gun: int = BotAim._choose(a, "probe", "hack", b, arena)
+	var best_gun: int = BotAim._best_gun(b)
+	_check(BotAim._good(b, best_gun, "hack") and range(100).all(func(_i): return not BotAim._choose(a, "probe", "hack", b, arena) in probes), "bots: never at a part with a probe on it")
 	var top := 0.0
 	for i in b.types.size():
 		if Defs.MODULES[b.types[i]].has("weapon") and b.hp[i] > 0.0:
 			top = maxf(top, BotBrain.gun_worth(Defs.MODULES[b.types[i]].weapon))
-	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: next probe at the gun that hurts most (%s)" % b.types[best_gun])
+	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: of the guns the one that hurts most (%s)" % b.types[best_gun])
 	var ps := ""
 	for i in a.types.size():
 		if a.types[i].begins_with("probe"):
@@ -737,6 +772,8 @@ func _run() -> void:
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	await _ram_rules()
+	await _probe_on_armour()
+	await _hull_number()
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")
@@ -757,6 +794,7 @@ func _run() -> void:
 	a.target_id = b.ship_id
 	a.target_module = sh
 	ShipSystems.on_hull_hit(arena, _p("probe", a, "helm"), b, _find(b, "hull"))
+	_check(Clarity.thrown_off("probe") and Clarity.thrown_off("probe2") and not Clarity.thrown_off("laser"), "a shield throws probes off, and it says so")
 	_check(b.hacks.has(sh) and not b.is_online(sh), "hacking probe switches the declared part off")
 	var others_on := true
 	for i in b.types.size():
@@ -778,7 +816,27 @@ func _run() -> void:
 	thrown.merge({"aim_ship": b.ship_id, "module": gun_far})
 	ShipSystems.on_hull_hit(arena, thrown, b, _find(b, "hull"))
 	_check(b.hacks.has(gun_far), "a probe takes the part it was thrown at")
+	# Three rounds, then it drops off by itself (vision 24 Dec).
 	b.hacks = {sh: b.hacks[sh]}
+	_check(ShipSystems.probe_rounds_left(b, sh) == Defs.HACK_ROUNDS - 2, "the rounds left are counted (%d)" % ShipSystems.probe_rounds_left(b, sh))
+	var tired: Dictionary = {sh: b.hacks[sh].duplicate()}
+	tired[sh][7] = Defs.HACK_ROUNDS
+	tired[sh][6] = 0.05
+	b.hacks = tired
+	await _frames(1)
+	_check(b.hacks.has(sh), "its last round runs to the end")
+	await _frames(8)
+	_check(not b.hacks.has(sh) and b.is_online(sh), "after its last round a probe falls off")
+	b.set_meta("hack_rest", {})
+	ShipSystems.hack(arena, b, sh, _p("probe", a, "helm"))
+	var old: Dictionary = {sh: b.hacks[sh].duplicate()}
+	old[sh][6] = 0.0
+	old[sh][2] = Defs.HACK_LIFE
+	b.hacks = old
+	await _frames(3)
+	_check(not b.hacks.has(sh), "nor does one hold on for more than a minute")
+	b.set_meta("hack_rest", {})
+	ShipSystems.hack(arena, b, sh, _p("probe", a, "helm"))
 	b.set_meta("hack_rest", {})
 	for pn in ["probe", "probe2"]:
 		var pw: Dictionary = Defs.WEAPONS[pn]

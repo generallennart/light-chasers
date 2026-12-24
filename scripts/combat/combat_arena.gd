@@ -4771,6 +4771,7 @@ func _step_projectiles(delta: float) -> void:
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false, p.weapon)
+				ShipSystems._label(self, closest, Clarity.THROWN_OFF, p)   # both sides read it
 				hit = true
 			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
@@ -5400,7 +5401,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			var gone: bool = s != null and module >= 0 and s.part_gone(module)   # LOST = blown off, BROKEN = at zero (vision)
 			text = ("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
+			text = Clarity.THROWN_OFF if Clarity.thrown_off(weapon) else "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:
@@ -6976,7 +6977,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		if i != brain and i != thrusters[0] and Defs.family(w.types[i]) != "reactor":
 			kept.append(i)
 			w.hp[i] = 0.0
-	if w.health_fraction() < Hulk.HULL_LINE:
+	if w.rest_fraction() < Hulk.HULL_LINE:
 		blocked.call("a hull under the line", "mend any part")
 	else:
 		fails.append("wreck take: the guard's hull is not under the line")
@@ -7868,7 +7869,7 @@ func _crew_test_hold(fails: Array) -> void:
 			_set_door(s, door, Interior.DOOR_BROKEN)
 			s.fires = {tile: 1.0, tile + Vector3i(1, 0, 0): 1.0, tile + Vector3i(0, 0, 1): 1.0}
 			s.breaches = {tile: 0.0}
-			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0]}
+			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0, 0]}
 			for i in near:
 				s.hp[i] = s.max_hp[i] * 0.5
 		else:
