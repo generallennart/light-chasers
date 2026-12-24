@@ -602,10 +602,12 @@ func _bots_buy() -> void:
 
 
 ## Scrip a bot team still needs for the survey it could buy now (0 = none to
-## buy, or paid for): TeamBot sells cargo for it. While its ships still look
-## through the last areas it does not save for the next one.
+## buy, or paid for): TeamBot sells cargo for it. It saves for the next one
+## while its ships still look through the last areas, as people would: saving
+## only after the ten minutes of looking put half an hour between the first
+## survey and the exact one, whatever they cost (soak 24 Dec).
 func bot_short(by: int) -> float:
-	if no_cost() or rules.clock < float(ready_at.get(by, 0.0)) or not (leads.get(by, {}).get("areas", []) as Array).is_empty():
+	if no_cost():
 		return 0.0
 	for on in rules.teams:
 		if on != by and _bot_wants(on) and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
