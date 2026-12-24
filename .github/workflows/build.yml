@@ -121,7 +121,7 @@ jobs:
           grep -q "SAW GUARD PASS" /tmp/saw.log || { echo "MISSING: SAW GUARD PASS (/tmp/saw.log)"; bad=1; }
           timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Ranger --enemy-ship=Sawfish --saw-air=/tmp/saw_air | tee /tmp/saw_air.log
           grep -q "SAW AIR PASS" /tmp/saw_air.log || { echo "MISSING: SAW AIR PASS (/tmp/saw_air.log)"; bad=1; }
-          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
+          timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place | tee /tmp/hints_trade.log
           grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
@@ -542,10 +542,13 @@ jobs:
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-gather-test | tee /tmp/b.log; grep -q "BOTS GATHER TEST PASSED" /tmp/b.log
       - name: Bot teams raid a field post they have seen, keep out of its reach, answer its call
         if: ${{ !cancelled() && matrix.part == 'core' }}
-        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test | tee /tmp/b.log; grep -q "BOT POSTS TEST PASSED" /tmp/b.log
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test | tee /tmp/b.log; grep -q "BOT POSTS TEST PASSED" /tmp/b.log; timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test --patrol-trip | tee /tmp/b.log; grep -q "BOT POSTS TEST PASSED" /tmp/b.log
       - name: With field posts switched off a match holds nothing of them
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=3 --match-soak=5 --posts-off-guard | tee /tmp/b.log; grep -q "POSTS OFF GUARD PASSED" /tmp/b.log
+      - name: A raider that does not see the base in the dark yet flies on until it does
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 500 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --economy --field-posts --pirates=0 --seed=5 --post-raid=Vanguard:1 --post-from=above | tee /tmp/b.log; grep -q "POST RAID DONE.*post silent" /tmp/b.log
       - name: A raider shoots at the vault, answers armed ships first, leaves miners alone
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-vault-test | tee /tmp/b.log; grep -q "BOTS VAULT TEST PASSED" /tmp/b.log

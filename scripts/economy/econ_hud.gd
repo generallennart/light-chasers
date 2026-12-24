@@ -255,7 +255,7 @@ func _yard_shots(prefix: String) -> void:
 		push_warning("yard shots: no yard")
 		get_tree().quit(1)
 		return
-	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--crew-mode=")):   # the crew drone row needs a ship with guns
+	if "--yard-crew" in OS.get_cmdline_user_args():   # the crewmate row needs a ship with guns
 		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
 		e.arena._put_in_seat(1, id, "helm")
 		await get_tree().create_timer(1.0).timeout
