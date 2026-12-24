@@ -455,10 +455,15 @@ func notice(text: String) -> void:
 	_notices.append([text, _clock + 4.0, 1])
 
 
+## The shipyard, the Exchange or a post's panel lies over the view.
+func panel_open() -> bool:
+	return _panel.visible or _yard.visible or _post.visible
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible or _post.visible)):
-			var open: bool = not (_panel.visible or _yard.visible or _post.visible) and event.keycode == KEY_Y
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
+			var open: bool = not panel_open() and event.keycode == KEY_Y
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
