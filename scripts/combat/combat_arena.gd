@@ -9077,6 +9077,36 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	fly.call(1.0)
 	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
 		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
+	# Up from a lock with no distance set, beyond the guns' reach, the enemy
+	# closing in: it holds the distance of that moment, not the pilot's number.
+	_put_in_seat(1, s.ship_id, "helm")
+	s.global_position = at + Vector3(0, 0, 4000)
+	s.velocity = Vector3.ZERO
+	var far: float = s.weapon_reach() + 60.0
+	foe.global_position = s.global_position + Vector3(0, 0, -far)
+	s.target_id = foe.ship_id
+	s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	fly.call(0.2)
+	s.hold_range = far + 240.0
+	s.hold_set = false
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
+	var held: float = s.hold_range
+	for k in 100:
+		foe.velocity = Vector3(0, 0, 3)
+		foe.global_position.z += 3.0 * DT
+		fly.call(DT)
+	var gap: float = s.global_position.distance_to(foe.global_position)
+	if absf(held - far) > 10.0 or s.hold_range != held or absf(gap - held) > 12.0:
+		fails.append("empty helm: up at %.0f m, it holds %.0f, then %.0f, and stands at %.0f" % [far, held, s.hold_range, gap])
+	_put_in_seat(1, s.ship_id, "helm")
+	s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, 0)}
+	foe.velocity = Vector3.ZERO
+	fly.call(DT)
+	if s.hold_range != far + 240.0 or s.hold_set:
+		fails.append("empty helm: the pilot left %.0f m unset and finds %.0f, set %s" % [far + 240.0, s.hold_range, s.hold_set])
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
 	# It only cloaked: hidden, not destroyed.
 	s.target_id = foe.ship_id
 	s.autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": Vector3.ZERO, "move": Vector3.ZERO}
@@ -11904,7 +11934,7 @@ func _run_crew_test() -> void:
 	for c in [[{"hits": 1, "shots": 1, "notes": ["-90 SHIELD"]}, "LAST VOLLEY  1/1 HIT   THEIR SHIELD HELD"],
 			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "SHIELD DOWN"]}, "LAST VOLLEY  2/2 HIT   SHIELD DOWN"],
 			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "-40 LASER S"]}, "LAST VOLLEY  2/2 HIT"],
-			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT   SPIKE PLATES LOST"]]:
+			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT · their SPIKE PLATES lost"]]:
 		if fx19.volley_line(c[0], false) != c[1]:
 			fails.append("volley line: '%s' instead of '%s'" % [fx19.volley_line(c[0], false), c[1]])
 	# Guard (HUD thread, QA r15 + builder cold run 3).

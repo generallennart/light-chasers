@@ -166,12 +166,22 @@ func _by_myself() -> String:
 	await _wait(8.0)
 	var stands: bool = _ctl.alone_said.has(_me.ship_id)
 	await _snap("alone_aboard")
+	# Somebody comes aboard while it stands: it goes.
+	_ctl.alone_said.clear()
+	var t := 0.0
+	while t < 12.0 and not (_ctl.alone_said.has(_me.ship_id) and _ctl._notice.modulate.a > 0.5):
+		await _wait(0.2)
+		t += 0.2
+	arena.crew[950] = {"team": _me.team, "ship": _me.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(0.5)
+	var stale: bool = t >= 12.0 or _ctl._notice.modulate.a > 0.1 and _ctl._notice.text.begins_with("ALONE")
+	arena.crew.erase(950)
 	_me.seat_of = seats
 	_me.drones_down = down
 	_ctl.alone_said[_me.ship_id] = true
 	if own != "" or one != "ALONE ABOARD: you fly, shoot and carry. GUN 1 needs a second person" or two != "ALONE ABOARD: you fly, shoot and carry. 2 guns need more people" or not stands:
 		return "alone aboard I read '%s', '%s', '%s' (said %s)" % [own, one, two, stands]
-	return ""
+	return "" if not stale else "a second person is aboard and ALONE ABOARD still stands (%.1f s)" % t
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
@@ -1550,14 +1560,34 @@ func _helm_left() -> String:
 		await _wait(0.4)
 		_ctl._lock_on = true
 		await _wait(0.6)
+		s.hold_set = false
 		foot.call()
 		await _wait(1.0)
+		# Nobody at the helm: the distance of that moment is held, set by hand or
+		# not, and it stays that number when the enemy comes closer (vision, 25 Dec).
+		var said: String = _helm_says()[0].get_slice(":", 0)
+		var kept: float = s.hold_range
+		foe.global_position = s.global_position + (foe.global_position - s.global_position).normalized() * (kept - 100.0)
+		foe.velocity = Vector3.ZERO
+		await _wait(0.3)
+		var near: float = s.global_position.distance_to(foe.global_position)
+		var secs := 0.3
+		while secs < 45.0 and absf(s.global_position.distance_to(foe.global_position) - kept) > 8.0:
+			await _wait(0.5)
+			secs += 0.5
+		var stands: float = s.global_position.distance_to(foe.global_position)
+		if not said.begins_with("AUTOPILOT HOLDS") or _helm_says()[0].get_slice(":", 0) != said or near > kept - 80.0 or absf(stands - kept) > 8.0:
+			return "no distance set, the enemy came from %.0f to %.0f m: '%s', then '%s' at %.0f m after %.0f s" % [kept, near, said, _helm_says()[0], stands, secs]
 		await _snap("helm_holds_" + why.get_slice(" ", 0))
 		read.append(_helm_says()[0])
 		if why == "gone":
 			for i in foe.types.size():
-				foe.set_module_hp(i, 0.0)
+				if Defs.family(foe.types[i]) == "reactor":
+					foe.set_module_hp(i, 0.0)
+			foe._check_destroyed(arena)
 			await _wait(1.0)
+			if is_instance_valid(foe) and foe.alive and foe.wreck < 0.0:
+				return "the test's enemy does not die"
 		_ctl.plates.now = {}
 		_ctl._notice.text = ""
 		arena._put_in_seat(1, s.ship_id, "helm")
@@ -1565,7 +1595,7 @@ func _helm_left() -> String:
 		await _wait(0.6)
 		await _snap("helm_back_" + why.get_slice(" ", 0))
 		read.append(_ctl.notice_now())
-	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART: " in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
+	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART" in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
 		return "locked on, away and back: %s" % [read]
 	return ""
 

@@ -25,6 +25,19 @@ static func soon(s: Node) -> bool:
 	return Autopilot.state(s) in ["distance", "course"] and Autopilot.left(s) < SOON
 
 
+## What it does about the enemy it is locked on. A distance the pilot set is
+## held; else the ship lets it come closer and the metres are only today's
+## (QA, 24 Dec: "HOLDS 701 m" read 458 m half a minute later).
+static func held(s: Node, to: Node) -> String:
+	if to == null:
+		return "HOLDS %d m" % roundi(s.hold_range)
+	var name: String = (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+	var dist: float = s.global_position.distance_to(to.global_position)
+	if s.hold_yields(dist) and not to.is_stuck():
+		return "LOCKED ON %s, %s" % [name, Clarity.metres(dist)]
+	return "HOLDS %s TO %s" % [Clarity.metres(s.hold_range), name]
+
+
 ## [[words, amber], ...] for who walks about aboard ship s. `quiet`: another
 ## plate has an order already, so none is given here.
 static func lines(arena: Node, s: Node, quiet: bool) -> Array:
@@ -33,7 +46,7 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	match Autopilot.state(s):
 		"distance":
 			var to = arena.ships.get(s.target_id)
-			out.append(["AUTOPILOT HOLDS %d m%s: %s of energy" % [roundi(s.hold_range), " TO " + CrewLine.called(to).to_upper() if to != null else "", clock(Autopilot.left(s))], soon(s)])
+			out.append(["AUTOPILOT %s: %s of energy" % [held(s, to), clock(Autopilot.left(s))], soon(s)])
 		"course":
 			out.append(["AUTOPILOT KEEPS COURSE: %s of energy" % clock(Autopilot.left(s)), soon(s)])
 		"waits":
