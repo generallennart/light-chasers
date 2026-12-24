@@ -1026,7 +1026,7 @@ func _screen_px(p: Variant) -> Variant:
 		if c and c._split_on() and c._split and not c._split._cams.is_empty():
 			cam = c._split._cams[0]
 			rect = c._split._rects[0]
-			sub = Vector2(c._split._subs[0].size)
+			sub = c._split._subs[0].get_visible_rect().size
 		elif c and c._camera:
 			cam = c._camera
 		if cam == null or cam.is_position_behind(p):

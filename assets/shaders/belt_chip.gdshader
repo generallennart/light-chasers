@@ -3,6 +3,7 @@
 // than the band. COLOR.a = per-chip seed (size, shape, shade).
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec3 tint = vec3(0.86, 0.76, 0.62);
 uniform float px = 4.0;
@@ -13,7 +14,7 @@ float h1(float x) { return fract(sin(x * 91.17 + 7.31) * 43758.5453); }
 
 void vertex() {
 	seed = COLOR.a;
-	POINT_SIZE = px * mix(0.55, 1.6, h1(seed * 13.0) * h1(seed * 13.0 + 1.0) * 1.6);
+	POINT_SIZE = px * lc_px * mix(0.55, 1.6, h1(seed * 13.0) * h1(seed * 13.0 + 1.0) * 1.6);
 }
 
 void fragment() {
