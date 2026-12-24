@@ -123,7 +123,7 @@ func _run() -> void:
 				if row.is_empty() != (did == ""):
 					bad += 1
 					print("ROW %s %s at %s, %s: [%s] %s -> %s" % ["DEAD" if did == "" else "SILENT", "own" if own else "enemy", s.types[i], kind, cap,
-						row.map(func(r): return r[1]), did if did != "" else "nothing"])
+						row.map(func(r): return r[1]), (did if did != "" else "nothing") + ("" if not row.is_empty() else ", the rows say %s" % [rows.map(func(r): return r[1])])])
 				if arena.crew[1].get("walk", 0) != s.ship_id or arena.crew[1].get("seat", "") != "":
 					setup.call()
 					await _wait(0.1)

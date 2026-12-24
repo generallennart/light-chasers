@@ -2,6 +2,7 @@ extends "res://scripts/dev/race_shots.gd"
 ## Dev: what a newcomer sees, one still for each moment of a match, with the
 ## real keys. For reading the whole screen with fresh eyes, not one plate.
 ##   -- --offline --galaxy --economy --seed=3 --bots=3 --no-loading --my-ship=Ranger --newcomer-shots=DIR [--newcomer-ship=Wayfarer]
+## --newcomer-trip: the money and the Core instead: mine, unload, trade, jump, steal, deliver.
 
 
 func _ready() -> void:
@@ -47,6 +48,11 @@ func _go() -> void:
 			arena._put_in_seat(1, s.ship_id, "helm")
 			arena._sync_crew.rpc(arena.crew)
 	await _wait(2.0)
+	if "--newcomer-trip" in OS.get_cmdline_user_args():
+		await _trip(s)
+		print("[newcomer] done")
+		get_tree().quit()
+		return
 	await _still("01_start")
 	s.set_meta("tutorial_safe", true)
 	await _wait(9.0)
@@ -130,3 +136,132 @@ func _go() -> void:
 	await _still("18_dead")
 	print("[newcomer] done")
 	get_tree().quit()
+
+
+func _tap(k: int) -> void:
+	_key(k, true)
+	await _wait(0.1)
+	_key(k, false)
+
+
+func _helm(s: Node) -> void:
+	arena._put_in_seat(1, s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+
+
+## Beside a place, nose to it.
+func _by(s: Node, sys: int, at: Vector3, far: float) -> void:
+	arena.galaxy.place(s, sys, at + Vector3(0, 20, far))
+	s.velocity = Vector3.ZERO
+	s.ang_velocity = Vector3.ZERO
+	s.global_basis = Basis.IDENTITY   # the nose is -z
+
+
+func _trip(s: Node) -> void:
+	var g: Node = arena.galaxy
+	var econ: Node = arena.economy
+	var rules: Node = arena.match_rules
+	var team := int(s.team)
+	var home: int = g.home_system(team)
+	s.set_meta("tutorial_safe", true)
+	# 1 Ore: the nearest rock worth it.
+	var rock := -1
+	for k in econ.rock_info.size():
+		if econ.rock_sys(k) == home and econ.rock_info[k].amount > 50.0 and (rock < 0 or arena.rocks[k][0].distance_to(g.outpost_pos(team)) < arena.rocks[rock][0].distance_to(g.outpost_pos(team))):
+			rock = k
+	_by(s, home, arena.rocks[rock][0], arena.rocks[rock][1] + 400.0)
+	await _wait(3.0)
+	await _still("21_rock_ahead")
+	_by(s, home, arena.rocks[rock][0], arena.rocks[rock][1] + 90.0)
+	await _wait(10.0)
+	await _still("22_mining")
+	await _tab("23_mining_tab")
+	econ.store().put(s, "ferrite_ore", 1e6)
+	s.set_meta("hold_full", true)
+	await _wait(1.5)
+	await _still("24_hold_full")
+	await _wait(6.0)
+	await _still("25_hold_full_later")
+	# 2 Home with it.
+	var base: Node = rules.home_base(team)
+	_by(s, home, base.global_position, base.radius + 700.0)
+	await _wait(3.0)
+	await _still("26_home_ahead")
+	_by(s, home, base.global_position, base.radius + 60.0)
+	await _wait(3.0)
+	await _still("27_docked")
+	await _tab("28_docked_tab")
+	# 3 The merchant.
+	var st: Dictionary = econ.merchants.stations[0]
+	econ.store().put(s, "ferrite_ore", 200.0)
+	_by(s, int(st.sys), st.pos, 900.0)
+	await _wait(8.0)
+	await _still("29_merchant_ahead")
+	_by(s, int(st.sys), st.pos, 150.0)
+	await _wait(3.0)
+	await _still("30_merchant")
+	await _tap(KEY_Y)
+	await _wait(1.2)
+	await _still("31_exchange")
+	await _tap(KEY_ESCAPE)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# 4 A gate.
+	var next: int = g.system(home).links[0]
+	_by(s, home, g.jump_point(home, next), 260.0)
+	await _wait(3.0)
+	await _still("32_gate")
+	await _tap(KEY_SPACE)
+	await _wait(3.0)
+	await _still("33_gate_jump")
+	# 5 Their Outpost, their vault, their Core.
+	var foe: Node = rules.home_base(1 - team)
+	var there: int = g.home_system(1 - team)
+	_by(s, there, foe.global_position, foe.radius + 900.0)
+	await _wait(8.0)
+	await _still("34_their_outpost")
+	await _tab("35_their_outpost_tab")
+	_by(s, there, foe.global_position, foe.radius + 60.0)
+	_foot(foe, "vault")
+	await _wait(3.0)
+	await _still("36_their_vault")
+	_key(KEY_E, true)
+	await _wait(3.0)
+	await _still("37_taking")
+	await _wait(6.0)
+	_key(KEY_E, false)
+	await _wait(1.0)
+	await _still("38_core_on_foot")
+	print("[newcomer] core ", rules.cores[1 - team])
+	var c: Dictionary = rules.cores[1 - team]
+	c.state = "carried"
+	c.carrier = s.ship_id
+	c.base = 0
+	_helm(s)
+	_by(s, there, foe.global_position, foe.radius + 500.0)
+	rules._sync_all()
+	await _wait(4.0)
+	await _still("39_core_aboard")
+	_by(s, home, base.global_position, base.radius + 900.0)
+	await _wait(6.0)
+	await _still("40_core_nearly_home")
+	_by(s, home, base.global_position, base.radius + 40.0)
+	await _wait(3.0)
+	await _still("41_core_delivered")
+	await _wait(9.0)
+	await _still("42_core_held")
+	await _tab("43_core_held_tab")
+	# 6 The other way round: they fly off with yours.
+	var thief: Node = arena.ships[arena.spawn_design(1 - team, "Ranger", base.global_position + Vector3(900, 0, -900), 0.0, 0, {}, home)]
+	thief.set_meta("tutorial_safe", true)
+	var mine: Dictionary = rules.cores[team]
+	mine.state = "carried"
+	mine.carrier = thief.ship_id
+	mine.base = 0
+	mine.holder = 1 - team
+	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
+	rules._sync_all()
+	await _wait(3.0)
+	await _still("44_ours_stolen")
+	await _wait(8.0)
+	await _still("45_ours_stolen_later")
+	await _tab("46_ours_stolen_tab")
