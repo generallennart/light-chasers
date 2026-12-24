@@ -377,6 +377,8 @@ func _touch(size: Vector2i) -> String:
 	var foe0 := _sum(foe)
 	for k in 240:
 		await get_tree().physics_frame
+		if _sum(foe) <= foe0 - 20.0:
+			break   # it has hit: a slow machine need not wait out the rest
 	_flying = false
 	if _sum(foe) > foe0 - 20.0:
 		return "HITS, and the hull lost nothing"

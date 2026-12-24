@@ -7,6 +7,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
@@ -37,6 +38,8 @@ static func belt_name(f: Dictionary) -> String:
 static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
 		return "SOOT CLOUD"
+	if kind == "dust" and sys_type == "colliding_wind":
+		return "DUST ARM"
 	if kind == "dust" and shell and sys_type == "wolf_rayet":
 		return "STELLAR WIND"   # the dust shell's wind pushes you out (Phenomena.SHELL_WIND)
 	return str(REGION_NAME.get(kind, ""))
@@ -120,7 +123,7 @@ static func centre(s: Dictionary) -> Node3D:
 		"star":
 			if st.binary > 0.0:
 				for k in 2:
-					var one := _star_body(st, col.lerp(Color.WHITE, 0.15 * k), s.type, disc_seed(s) * 7 + k, s, k)
+					var one := _star_body(GalaxyGen.pair_star(s, k), _pair_colour(s, col, k), s.type, disc_seed(s) * 7 + k, s, k)
 					one.name = "Star%d" % k
 					root.add_child(one)
 			else:
@@ -222,21 +225,7 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
 	if s.type == "colliding_wind":
-		var sp := MeshInstance3D.new()
-		sp.name = "DustSpiral"
-		var pq := QuadMesh.new()
-		pq.size = Vector2(2, 2)
-		pq.orientation = PlaneMesh.FACE_Y
-		sp.mesh = pq
-		var dm := ShaderMaterial.new()
-		dm.shader = DUST_SPIRAL
-		dm.set_shader_parameter("seed", float(disc_seed(s) % 23))
-		sp.material_override = dm
-		var big := maxf(float(st.binary), float(st.heat)) * 6.0
-		sp.scale = Vector3.ONE * big
-		sp.extra_cull_margin = big
-		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(sp)
+		root.add_child(WindPair.make(s))
 	var gz := GalaxyGen.giant_zone(s)
 	if gz > 0.0 and st.kind == "star":
 		# Giants (vision 20 Dec): the zone edge in the world, graded like the
@@ -269,7 +258,6 @@ static func centre(s: Dictionary) -> Node3D:
 
 
 const BOSON := preload("res://assets/shaders/boson_star.gdshader")
-const DUST_SPIRAL := preload("res://assets/shaders/dust_spiral.gdshader")
 const BLACK_HOLE := preload("res://assets/shaders/black_hole.gdshader")
 
 
@@ -617,6 +605,14 @@ static var _glow_quad: QuadMesh
 ## and a faint shimmering heat band whose edge can still be judged.
 ## Giants: a few huge boiling convection cells and big slow loops.
 const GIANTS := ["red_giant", "carbon_star", "lbv", "cepheid", "blue_giant", "wolf_rayet"]
+
+
+## The two stars of a pair are never quite the same colour; the smaller one of
+## two colliding winds is clearly the bluer (it tells you which end you are at).
+static func _pair_colour(s: Dictionary, col: Color, k: int) -> Color:
+	if s.type == "colliding_wind":
+		return Color(0.62, 0.74, 1.0) if k == WindPair.SMALL else Color(0.9, 0.86, 1.0)
+	return col.lerp(Color.WHITE, 0.15 * k)
 
 
 static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {}, star_index := 0) -> Node3D:
@@ -1257,6 +1253,8 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 static func feature(f: Dictionary, sys_id: int) -> Node3D:
 	var n := Node3D.new()
 	n.position = f.pos
+	if f.has("arm"):
+		return n   # drawn with its stars (build_star)
 	var seed := float(hash([sys_id, int(f.pos.x), int(f.pos.z)]) % 1000) * 0.1
 	match f.kind:
 		"nebula_emission":

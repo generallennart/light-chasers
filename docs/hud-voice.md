@@ -68,7 +68,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Capture plates (capture_hud): taker `TAKING THE SHIP: name` / `Stay at the COCKPIT. An owner coming back aboard stops it`; owners `ENEMY TAKING YOUR NAME: RED team` / `Get aboard and kill them, or it is theirs. 70 m away`; world mark `BEING TAKEN · N s`
 - Capture notices: `TAKE STOPPED: you left the COCKPIT. Go back and press F`, `TAKE STOPPED: an owner came back aboard. Kill them, then press F again` (or `an owner woke in the MEDBAY` / `woke in the CLONE COCKPIT`); on the owners' plate a dead owner reads `An owner wakes in the MEDBAY in 24 s: too late to stop them` (or `that stops them`), or `Nobody can wake aboard: the MEDBAY is broken`; owners `TAKE STOPPED: your crew is back aboard your name. Hold the COCKPIT`, `TAKE STOPPED: the enemy left your Frigate Vanguard's COCKPIT. It is still yours`; alarm when it starts: `ALARM: an enemy is in your Frigate Vanguard's COCKPIT. It is theirs in N s unless you get aboard` (N and every capture time come from Defs.CAPTURE_HOLD, never typed)
 - `You are boarding: sabotage (hold R), shoot crew (click)`
-- A boarder at the last working medbay: `Hold R: break the MEDBAY (100%): stops respawns aboard`; at the only cockpit: `Hold R: break the COCKPIT (100%): destroys the ship`. While you take a ship no R line shows.
+- A boarder at the last working medbay: `Hold R: break the MEDBAY (100 %): stops respawns aboard`; at the only cockpit: `Hold R: break the COCKPIT (100 %): destroys the ship`. While you take a ship no R line shows.
 - Own health over your avatar (crew_overlay): a bar in the health ramp, shown when hurt or aboard an enemy ship. The default view has no number: `HEALTH`, `LOW HEALTH` (below 35 %, pulsing frame), `BURNING`, `NO AIR`. On Tab the number is added: `HEALTH 76%`, `LOW HEALTH 30%`
 - Low health notice (once per life, below 35 %): boarding `LOW HEALTH 30%: get behind a wall or a closed door`; own ship `LOW HEALTH 30%: get out of the fire` / `LOW HEALTH 30%: get to a room with air` / `LOW HEALTH 30%: stand in the MEDBAY to heal`; fallback only when no cause is known: `LOW HEALTH 30%: get away from the danger`
 - Drones: `DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each` (once per boarding). Hand shots stop at walls, closed doors and decks
@@ -212,6 +212,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - `LAST VOLLEY  4/6 HIT`: one volley, one line (vision 19 Dec). Misses are reported a full flight after firing; they join the line their volley's hits opened and the count updates in place. A line of late misses alone (`0/2 HIT` after `4/4 HIT`) never appears.
 - QA r15: a compass letter (N E S W) is never drawn over HUD words; it is dropped, never moved (Galaxy._draw_flat_labels; every key row is a HUD block, the gun sight's too). Core: the state has one place (the chip under the globe); news and the new goal share the one notice line, one after the other (`CORE: BLUE Core is loose: ...`, then `RETAKE YOUR CORE: it is loose in Corlo`). Death lines sit top left at full size in every view; `YOUR SHIP WAS DESTROYED` + the respawn line during the breakup hold, which only happens when you were aboard. Goal words (`CORE 420 m`) step off panels.
 - Pilot presses the fire button on a ship whose guns are all gunner guns: `NO PILOT GUN: bots or crewmates fire these guns` (the builder's CHECKS tip uses the same words).
+- A Core carried on foot is told by who reads it: `YOU CARRY THE RED CORE: to an outer room or a hole, with your ship close`; your crew has it `RED CORE is on foot with your crew: cover them, bring a ship close`; its owners `YOUR CORE taken by a boarder: stop them inside the Outpost`; everyone else only `RED CORE taken by a boarder`.
 - Core news: `CORE: BLUE Core knocked loose (its carrier was destroyed)`; in the drill `(practice)`. One colon, the reason in brackets.
 - An off-screen goal's arrow and its words (`CORE  420 m`) are one piece: they keep the panel margin together, never split by a panel.
 
@@ -294,6 +295,19 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - TEST FLIGHT is `PRINT  (T)` here, with the yard's own price and words before it. `Print anyway` where the menu's builder says `Fly anyway`.
 - `designing` in CREW ABOARD while someone aboard does. Yard tab `Team designs`: `CORVETTE BY DANA`.
 
+## Inside a star system (Galaxies screen, CHANGE INSIDE)
+- Button `CHANGE INSIDE` under the system's picture (a double-click on the system does the same); tangled space: `Knotted space can't be changed inside.`
+- First time, once: `Drag a piece to move it, turn the wheel to size it. You never set a height: clouds fill it from top to bottom.` After that: `Click a piece to take it. Wheel over empty space: nearer. Middle-drag: move the view.`
+- Beside the mouse: the piece's name, what it does to a ship, what the hands can do. A piece in hand shows only the last line, the left panel has the rest. Region names are the world's own (PhenomenaArt.region_name): `Hides ships past 600 m.` / `Slows you, and its grit hurts.` / `Shields recharge slower.` / `Cruise crawls in it. The gaps are the fast way.`
+- Left panel: `IN YOUR HAND`, `HOW LONG` (Ring, Half, Quarter), `HOW THICK`, `MADE OF`, `Open a gap`, `Remove it`; with empty hands `ADD A PIECE  (keys 1 to 6)`: Cloud, Rock ring, World, Ore field, Exchange, Pirate nest. Picked: `Click where it goes. Right-click puts it back.` One that can't be had says why: `A home has no exchange: its Outpost trades.` A home adds `THIS IS A HOME: All homes share their clouds: change one and every home follows.`
+- Checks: `NO WAY OUT` (stops PLAY), `NO WAY IN`, `LONG WAY IN` (the way is dashed on the map), `TOO LITTLE COVER` / `TOO MUCH COVER` (the dotted ring is where it counts; an open system that never had a cloud may have one small one), `TOO CLOSE TO THE STAR`, `ON TOP OF EACH OTHER`, `HOMES NOT EQUAL` (a warning, also under the Galaxies map). Nothing wrong: `✓ Every way is open, nothing burns.`
+- Players never read "region": it is `clouds and rock`. The ore squares have a key under THIS SYSTEM: grey `14 ore fields`, white `6 rich ore fields`.
+- Galaxies screen: `Petal is kept now: ROLL SYSTEMS leaves it alone. Its lock frees it.` after a change inside; `. All homes got new clouds, the same for each` when a change at one home shows at all.
+- Fix says what it did: `Opened a gap on the straight way. Every home follows. Ctrl+Z takes it back.` None found: `No small change helps here. Move or remove a piece by hand.`
+- Galaxies screen: `STOP: nobody can leave the home Quul. Pick it, then CHANGE INSIDE.`
+- System headers use the game's own word: `KADRA   Protoplanetary disc · HOSTILITY 2 · AVERAGE`.
+- `FLY HERE (T)`: your ship alone in that system. In flight, top middle: `TRYING KADRA  [Esc] back to the editor`; Esc goes straight back (no menu). Back: `Back from your flight.`
+
 ## Deep survey and the Core in hiding (clarity, 23 Dec)
 - Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
 - Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
@@ -348,3 +362,12 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## What beats a special part (builder cards, vision 24 Dec)
 - One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
 - Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
+
+## Builder, after the first-timer round (vision 24 Dec)
+- Speed is what pushes forward: `29 m/s, boost 41`, small under it `back 10, side 5 m/s`. SLOW speaks under 6.75 m/s, the slowest third of our own ships, and their text says `slow`.
+- `GUNS STAY OFF` is an orange fault: `This ship needs 24 Command Points, a full crew gives 13. Give one gun to a gunner (+4), or take parts off.` It names only a change that is enough. Before the click: `CLICK: place Halberd beam, GUNS STAY OFF after`. Without any gun aboard: `PARTS STAY OFF`.
+- `NO GUN` is the first tip: `This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.` Not on farming and scouting ships, nor with a ram, charges, pods or a docking spike.
+- NO REVERSE and NO STRAFE have a Fix; their marks show once the tips are open: `Added 2 Thrusters, forward 17 → 11 m/s. Undo removes them.`.
+- Under WHO FIRES IT: `The pilot fires it, straight ahead.` / `Gunner 1 fires it. Fly alone and nobody does.` A thruster's arrows: `WHICH WAY IT PUSHES YOU`; a small one's: `ITS SIDE NOZZLE`.
+- START HERE has a fourth step, `Press TEST FLIGHT (bottom right).`, and stays until that flight. Step 3: `Mend what is orange in CHECKS (right). Yellow is advice.`
+- Help texts open with what a part is for and never carry its size or health: the grey line has them from the game (builder test).

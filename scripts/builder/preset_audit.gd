@@ -24,7 +24,7 @@ static func read(n: String) -> Dictionary:
 ## words its description then owes (vision 23 Dec: no red fault on a ship we
 ## ship; a tip only if the text says so).
 const OWES := {"thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay": ["CLONE COCKPIT"], "exposed": ["bare"],
-	"no_pilot_gun": ["gunner"], "blast_beside": ["its own cockpit"], "base": ["base"]}
+	"no_pilot_gun": ["gunner"], "blast_beside": ["its own cockpit"], "base": ["base"], "slow": ["slow"]}
 
 
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
