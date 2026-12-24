@@ -124,6 +124,12 @@ func _ready() -> void:
 		arena._put_in_seat(me, s.ship_id, "helm")
 		arena._sync_crew.rpc(arena.crew)
 		print("POST PERSON: %s, %d m from a post with %s" % [s.display_name(), roundi(s.global_position.distance_to(place)), ",".join(adds)])
+		await get_tree().physics_frame
+		for n in int(spec.get_slice(":", 1)) - 1:   # --post-raid=Vanguard:3 : bots raid with me
+			var b: int = arena.spawn_ship_at(arena.crew[me].team, ship, rules.with_jump_drive(DesignLib.get_design(ship)), place + side.normalized() * 600.0 + Vector3(0, 0, (n + 1) * 90.0), PI * 0.5, int(sy.id))
+			await get_tree().physics_frame
+			Storage.current.stock_default(arena.ships[b])
+			rules._bot_state[b] = {"goal": "raid", "dest": place, "base": p.ship_id, "sys": int(sy.id), "at": 1e9}
 		return
 	var ids := []
 	for part in spec.split(","):
