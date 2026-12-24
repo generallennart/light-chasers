@@ -224,7 +224,7 @@ func _arrives() -> String:
 				said.append([now, t, t])
 			said[-1][2] = t
 			var names: Array = g.label_texts().filter(func(l: String) -> bool: return " · " in l)
-			if t > 0.2 and t < 4.5 and names.size() > 1:
+			if t > 0.2 and t < 4.5 and names.size() > 2:
 				now += " + the names %s" % [names]
 				said.append([now, t, t])
 			if not taken and now != "":

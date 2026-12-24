@@ -2648,12 +2648,27 @@ func _star_soon(l: Label3D) -> bool:
 ## The first seconds in a system: one danger has its name, the one your ship reaches
 ## first as it flies, else the nearest that kills, else the nearest; of the others only
 ## the dot stands (vision and HUD, 24 Dec, specs/arrival-plan.md C: it was seven lines).
+## What you point your nose at is named as well: two names at most.
 const ARRIVE_ONE := 5.0
 const REACHED_IN := 90.0   # s: a danger farther off is not what comes first
 const HURTS := ["burn", "kill", "die", "destroy", "pull", "crush", "hurt", "drain", "strip", "switches", "hit you"]
 const DEADLY := ["burn", "kill", "die", "destroy", "pull", "crush"]
 var _first := ""           # the name chosen on arrival
 var _bare_dots: Array = [] # [place, colour] of what has no name yet
+
+## The danger under the aim: things as in first_danger; the nearest to where the nose
+## points, within AIM_AT of it. "" = none.
+const AIM_AT := deg_to_rad(12.0)
+static func aimed_danger(things: Array, at: Vector3, nose: Vector3, off := AIM_AT) -> String:
+	var best := ""
+	for t: Array in things:
+		var does: String = str(t[0]).get_slice(" · ", 1)
+		var a := nose.angle_to(t[1] - at)
+		if a < off and HURTS.any(func(w: String) -> bool: return w in does):
+			best = t[0]
+			off = a
+	return best
+
 
 ## things: [name, where (world)]; "" = nothing there is a danger.
 static func first_danger(things: Array, at: Vector3, vel: Vector3) -> String:
@@ -2845,13 +2860,25 @@ func _declutter_labels() -> void:
 	_flat_layer()
 	var arriving := Clarity.since_arrival < ARRIVE_ONE
 	_bare_dots = []
+	var aimed := ""
 	if not arriving:
 		_first = ""
-	elif not items.any(func(i: Array) -> bool: return i[1].text == _first):
-		_first = first_danger(items.filter(func(i: Array) -> bool: return " · " in i[1].text).map(func(i: Array) -> Array: return [i[1].text, _named_at(i[1])]), \
-			cam.global_position, Clarity.me_ship.velocity if is_instance_valid(Clarity.me_ship) else Vector3.ZERO)
+	else:
+		var flies: Node3D = Clarity.me_ship if is_instance_valid(Clarity.me_ship) else null
+		var things: Array = items.filter(func(i: Array) -> bool: return " · " in i[1].text).map(func(i: Array) -> Array: return [i[1].text, _named_at(i[1])])
+		if not items.any(func(i: Array) -> bool: return i[1].text == _first):
+			_first = first_danger(things, cam.global_position, flies.velocity if flies else Vector3.ZERO)
+		if flies:
+			var nose: Vector3 = -flies.global_basis.z
+			# On a sun's or hole's disc it is that one, however far off its middle.
+			var ahead: Vector3 = cam.global_position + nose * 1.0e5
+			var aim = null if cam.is_position_behind(ahead) else split._project(0, ahead) if split else cam.unproject_position(ahead)
+			if aim != null and _star_discs(cam, split).any(func(dr: Rect2) -> bool: return dr.size.x > 24.0 and disc_hits(dr, Rect2(aim, Vector2.ONE))):
+				aimed = aimed_danger(things.filter(func(t: Array) -> bool: return str(t[0]).get_slice(" · ", 0) in DISC_NAMES), cam.global_position, nose, deg_to_rad(60.0))
+			if aimed == "":
+				aimed = aimed_danger(things, cam.global_position, nose)
 	for it in items:
-		if arriving and " · " in it[1].text and it[1].text != _first:
+		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			if it[5] != null:
