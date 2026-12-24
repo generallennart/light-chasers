@@ -1117,7 +1117,7 @@ const ANVIL := {
 
 const HIVE := {
 	"name": "Hive", "category": "Offensive", "size": "M",
-	"note": "Drone carrier for two: two fighting bays and a guard bay, a laser for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner.",
+	"note": "Drone carrier for two: two fighting bays and a guard bay, a laser for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		1: [
 			". . . . . . . ",
