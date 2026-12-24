@@ -420,6 +420,7 @@ func _warhead_checks() -> void:
 	var st := Storage.current
 	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", false)]
 	var b: Node = econ.team_bases(0)[0]
+	var bank: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
 	var i: int = s.types.find(F.PART)
 	Net.settings["warhead"] = false
@@ -511,6 +512,7 @@ func _warhead_checks() -> void:
 	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
 	arena.crew.erase(903)
 	econ.war.orders.clear()
+	st.stores[b.ship_id] = bank
 	for g in [s, gun, home, second]:
 		st.store(g.ship_id).clear()
 		g.alive = false

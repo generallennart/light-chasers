@@ -27,7 +27,7 @@ const MATTER := "antimatter"
 const COST := {"ferrite": 600.0, "volatiles": 200.0}
 const TIME := 60.0
 const DANGER := "If this room is destroyed, it goes off."
-const CARD := "One shot, everything within 40 m, friends too. Point defence always stops it:"
+const CARD := "One shot, all within 40 m, friends too. Point defence always stops it:"
 const CARD2 := "first break their point defence or get their shield down, then fire."
 
 var econ: Node
@@ -37,10 +37,14 @@ var sold := {}     # team -> {"ship", "part"}: the bought one, until it has flow
 
 func _init(the_econ: Node) -> void:
 	econ = the_econ
+	heard = false
 
+
+## A client learns from the host's snapshot that the match has them.
+static var heard := false
 
 static func on() -> bool:
-	return Fabricator.on() and ("--warhead" in OS.get_cmdline_user_args() or bool(Net.settings.get("warhead", false)))
+	return heard or Fabricator.on() and ("--warhead" in OS.get_cmdline_user_args() or bool(Net.settings.get("warhead", false)))
 
 
 ## The empty large launcher this seat fires, or -1. A gun with other special
@@ -119,7 +123,7 @@ func step(delta: float) -> void:
 
 
 func snapshot() -> Dictionary:
-	return {"orders": orders.duplicate(true), "sold": sold.keys()}
+	return {"on": on(), "orders": orders.duplicate(true), "sold": sold.keys()}
 
 
 # --- Where one lies -----------------------------------------------------------------

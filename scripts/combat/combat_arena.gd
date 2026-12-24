@@ -212,6 +212,10 @@ func _ready() -> void:
 			var ht: Node = load("res://scripts/dev/home_test.gd").new()
 			ht.arena = self
 			add_child(ht)
+		if a.begins_with("--war-test="):
+			var wt: Node = load("res://scripts/dev/war_test.gd").new()
+			wt.arena = self
+			add_child(wt)
 		if a.begins_with("--post-test="):
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self

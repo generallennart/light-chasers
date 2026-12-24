@@ -64,6 +64,8 @@ func _ready() -> void:
 			_post_shots(a.trim_prefix("--post-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
+		elif a.begins_with("--war-shots="):
+			_war_shots(a.trim_prefix("--war-shots="))
 
 
 ## Once per player: a galaxy match with saved ships of their own says where
@@ -129,6 +131,33 @@ func _dock_shots(prefix: String) -> void:
 			get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, ship.to_lower(), shot])
 			print("dock shot: ", ship, " ", shot, " ", s.get_meta("dock_load", []))
 		s.global_position += Vector3(0, 1800, 0)
+	get_tree().quit(0)
+
+
+## Dev: a Watchtower's rocket gunner at the dock, what the sale of the
+## antimatter warhead says: PREFIX_short.png, _offer, _wait, _sold.
+func _war_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var first = e.arena.ships.get(_me().get("ship", 0))
+	var b: Node = e.team_bases(first.team)[0]
+	var at: Vector3 = b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0)
+	first.global_position += Vector3(0, 900, 0)
+	var s: Node = e.arena.ships[e.arena.spawn_design(first.team, "Watchtower", at, 0.0, 0, {}, e.sys_of(b))]
+	var seat: String = s.seat_of[s.types.find(Warhead.LAUNCHER)]
+	e.arena._put_in_seat(me, s.ship_id, seat)
+	e.arena._sync_crew(e.arena.crew)
+	for shot in ["short", "offer", "wait", "sold"]:
+		if shot in ["short", "offer"]:
+			e.set_materials(b, {"ferrite": 480, "volatiles": 150} if shot == "short" else {"ferrite": 1500, "volatiles": 400})
+		elif shot == "wait":
+			e.war.press(s, seat, me)
+		else:
+			e.war.orders[s.team].left = 0.1
+		await get_tree().create_timer(2.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot])
+		print("war shot: ", shot, " ", WarheadDock.lines(s, seat, e.war.snapshot(), e.team_refined(s.team)))
 	get_tree().quit(0)
 
 
