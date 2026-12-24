@@ -396,6 +396,10 @@ func _ready() -> void:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
+		var tt: Node = load("res://scripts/match/throat_test.gd").new()
+		match_rules.add_child(tt)
+		tt.run(match_rules)
 	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return a == "--survey-test" or a.begins_with("--survey-shots=")):
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
@@ -980,6 +984,13 @@ func same_system(a: Node, b: Node) -> bool:
 	return galaxy == null or a.system == b.system
 
 
+## True when two ships can reach each other as they are: the same system and, in
+## tangled space, the same hollow. Another hollow counts like another system
+## for a lock (vision 24 Dec): it ends at a throat.
+func same_space(a: Node, b: Node) -> bool:
+	return galaxy == null or (a.system == b.system and galaxy.same_hollow(int(a.system), a.global_position, b.global_position))
+
+
 ## Test Lab (G 2026-12-16: "in an essentially free build mode you should be
 ## able to just spawn ships freely"). The spawn panel (builder,
 ## lab_spawn_panel.gd) calls these on the host. Lab ships are marked with
@@ -1134,7 +1145,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -4238,6 +4249,8 @@ func lock_target(ship_id: int, target_id: int) -> void:
 		return
 	if Cloak.hides(ships.get(target_id), c.team):
 		return
+	if ships.has(target_id) and not same_space(ships[ship_id], ships[target_id]):
+		return   # it went through a throat or a gate while the order was on its way
 	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
@@ -4258,7 +4271,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team):
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
 	s.target_id = target_id
 	s.target_module = module
