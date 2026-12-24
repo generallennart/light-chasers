@@ -78,11 +78,153 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _store, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _alone, _docked, _outpost, _store, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## How a match is won: said at its start until it has been read, never into a
+## fight, and on Tab above the Cores for as long as the match runs.
+func _goal() -> String:
+	_hold = Callable()
+	var told := func() -> bool: return _ctl._notice.modulate.a > 0.5 and str(_ctl.plates.now.get("text", "")) == Objectives.WIN
+	var t := 0.0
+	while _ctl.goal_read == 0.0 and t < 15.0:
+		await _wait(0.2)
+		t += 0.2
+	if not told.call():
+		return "the match began and nobody said how to win it"
+	await _snap("goal_start")
+	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")   # cut off: it comes again
+	await _wait(0.5)
+	var cut: bool = told.call()
+	t = 0.0
+	while _ctl.goal_read < _ctl.GOAL_STAY - 1.0 and t < 25.0:
+		await _wait(0.2)
+		t += 0.2
+	if cut or _ctl.goal_read < _ctl.GOAL_STAY - 1.0:
+		return "cut off after a moment, the goal was not said again (read %.1f s, over the news %s)" % [_ctl.goal_read, cut]
+	await _wait(3.0)
+	if told.call():
+		return "the goal was read and still stands"
+	_ctl.goal_read = 0.0
+	_ctl.plates.hush = true
+	_ctl._step_goal()
+	if told.call():
+		return "the goal is said over a danger"
+	_ctl.plates.hush = false
+	_ctl.goal_read = _ctl.GOAL_STAY
+	var gh: Control = arena.match_rules._hud
+	var rules: Node = arena.match_rules
+	if not gh.goal_drawn.is_empty():
+		return "without Tab the screen says %s" % [gh.goal_drawn]
+	var foe: int = 1 - int(_me.team)
+	var name: String = Clarity.TEAM_NAMES[foe]
+	var core: Dictionary = rules.cores[foe]
+	var was := core.duplicate(true)
+	_tab(true)
+	await _wait(0.6)
+	var calm: Array = gh.goal_drawn.duplicate()
+	await _snap("goal_tab")
+	core.merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
+	await _wait(0.3)
+	var stolen: Array = gh.goal_drawn.duplicate()
+	rules.cores[foe] = was
+	_tab(false)
+	await _wait(0.4)
+	if calm.is_empty() or calm[0] != Objectives.WIN or not ("%s CORE: not found yet" % name) in calm:
+		return "Tab does not say how the match is won: %s" % [calm]
+	if stolen.any(func(l): return "not found" in l) or not stolen.any(func(l): return l.begins_with("%s CORE carried by your team" % name)):
+		return "their Core is with us, and Tab says %s" % [stolen]
+	return ""
+
+
+## Boarders, and the pilot alone aboard: the plate says what to do and what the
+## empty seat costs. With somebody else who can fight it only says where they are.
+func _alone() -> String:
+	var I := preload("res://scripts/interior/interior.gd")
+	var at: Vector3 = I.tile_center(I.nearest_walkable(_me, _me.cells_of(_me.types.find("medbay"))[0]))
+	var spot: Vector3 = _me.global_position
+	arena.crew[963] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "name": "Raider", "own": 0, "item": {}}
+	arena.avatar_pos[963] = [_me.ship_id, at, 0.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+		arena.avatar_pos[963] = [_me.ship_id, at, 0.0]
+		arena.crew[963].hp = 100.0
+	var order := "stand up and fight"
+	var read := {}
+	for who: String in ["nobody", "mate", "gone"]:
+		_me.set_meta("bots_gone", true)
+		if who == "mate":
+			arena.crew[964] = {"team": int(_me.team), "ship": _me.ship_id, "seat": "", "walk": _me.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "name": "Mate", "own": 0, "item": {}}
+			arena.avatar_pos[964] = [_me.ship_id, at + Vector3(0.4, 0, 0), 0.0]
+		else:
+			arena.crew.erase(964)
+			arena.avatar_pos.erase(964)
+		if who != "gone":
+			_ctl._board_rooms.clear()
+			_ctl.plates.now = {}
+		await _wait(1.2)
+		read[who] = _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else ""
+		await _snap("alone_" + who)
+	arena.crew.erase(963)
+	arena.avatar_pos.erase(963)
+	_me.remove_meta("bots_gone")
+	_hold = Callable()
+	await _wait(1.5)
+	if not read.nobody.begins_with("BOARDERS IN THE") or not (order + ": the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS)) in read.nobody:
+		return "boarders, the pilot alone aboard, and the plate says '%s'" % read.nobody
+	if not read.mate.begins_with("BOARDERS IN THE") or order in read.mate:
+		return "boarders, a mate stands beside them, and the pilot reads '%s'" % read.mate
+	if not order in read.gone:
+		return "the mate is gone, and the pilot still reads '%s'" % read.gone
+	return ""
+
+
+## At your own dock no word of the emergency jump, until its key is pressed;
+## in calm flight its seconds, in a fight also that it can be stopped.
+func _docked() -> String:
+	_hold = Callable()
+	var ph: Control = _ctl._pilot_hud
+	var spot: Vector3 = _me.global_position
+	var base: Node = arena.match_rules.home_base(int(_me.team))
+	var place := [base.global_position + Vector3(0, base.radius + 60.0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	await _wait(1.0)
+	var out := ""
+	if arena.economy.docked_base(_me) == null:
+		out = "the ship is not docked at its own base"
+	elif "emergency" in ph.space_words:
+		out = "docked in peace, and the row says '%s'" % ph.space_words
+	ph._force_space = true
+	await _wait(0.3)
+	ph._force_space = false
+	if out == "" and not "emergency" in ph.space_words:
+		out = "docked, the jump key pressed, and nothing answers"
+	place[0] = spot
+	await _wait(1.0)
+	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or not ph.space_words.ends_with(" s)")):
+		out = "in calm flight the row says '%s'" % ph.space_words
+	ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+	await _wait(0.3)
+	if out == "" and not ph.space_words.ends_with("can be stopped)"):
+		out = "in a fight the row says '%s'" % ph.space_words
+	_me.set_meta("foe_hit_t", -100.0)
+	_hold = Callable()
+	return out
+
+
+func _tab(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_TAB
+	e.physical_keycode = KEY_TAB
+	e.pressed = down
+	Input.parse_input_event(e)
 
 
 ## Right after a jump nothing far away "rushes at" you: "71.0 km   TURN AWAY".
@@ -401,7 +543,7 @@ func _store() -> String:
 		_me.global_position = at
 		_me.global_basis = Basis.IDENTITY
 		_me.target_id = foe.ship_id
-		_me.last_hit = Defs.game_time()
+		ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
 		foe.velocity = Vector3.ZERO
 		foe.inputs = {}
 		foe.global_position = at + Vector3(0, 0, -420)

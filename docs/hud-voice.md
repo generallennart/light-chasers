@@ -25,7 +25,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
   - At a gate: `[SPACE] jump to X`
   - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
-  - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s, can be stopped)` (without fuel it takes 60 s, and the row says so)
+  - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s)`, in a fight `(25 s, can be stopped)` (without fuel it takes 60 s, and the row says so); docked at your own base the row leaves it out until the key is pressed (vision, 24 Dec)
   - Grey: `[SPACE] no jump: reason`
   - Flight School: grey `[SPACE] jump at a gate` (one line, never wrapped)
 - Seat line (text form, top left): `Ship  PILOT  F leave seat  Tab info  F1 help`
@@ -62,6 +62,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Fire can jump through an open door (crew lift 1, wording clarity): `FIRE CAN SPREAD: close this door` on a plate over the doorway, one per door, only while the spread rule allows it; it reads with the `[E] close this door` row.
 - Destroyed parts (vision rebuild ruling, 18 Dec; one word LOST everywhere, DESTROYED only for whole ships): full line `LOST: hold R to rebuild after the fight (costs parts), or dock at your base`; short `LOST: rebuild after the fight` + countdown `(calm in 12 s)`; cannot pay `LOST: not enough parts to rebuild`. On foot: `COCKPIT LOST: rebuild after the fight (calm in 12 s)`, then `COCKPIT LOST: hold R to rebuild (costs parts)`; room mark `LOST: hold R`.
 - Part labels: `BROKEN`, `BREAKING UP`: the bottom row carries the key
+- One order, one key: while the big plate says `[HOLD R] put out the fire` (or `seal the hull breach`) the row at the bottom only counts: `FIRE: 43 % out   an extinguisher is 3x faster`, `HULL BREACH: 43 % sealed` (vision, 24 Dec)
 - Breach label: `HULL BREACH  43 %`; progress `Hold R: SEAL THE HULL BREACH (43 % done)`
 - A fire or breach in your own room but not yet in reach outranks a part repair in the R row: `SEAL THE HULL BREACH (step to it first)` / `PUT OUT THE FIRE (step to it first)`, without a key cap: a cap means "press this now and it works" (vision, 24 Dec). The big plate then says `step to the fire`, also without one. While R is held the row names what R really does.
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`
@@ -476,3 +477,5 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - SHIP CARGO, one box a storage room (a room holds one kind and is taken whole by it): the good's sign, how much, a bar for how full; a free room is a thin empty box. In words beside it: `1 room free`, `3 rooms free`, and in amber `no room free`.
 - The same find told twice: `FOUND in Vasni: a cache of drifting goods. Fly there and have a look  (2 of them)`.
 - Your ship comes into a system (vision, 24 Dec), for everybody aboard: new to your team, 5 s, `<system> · <type> · unusual: <what>` with the name in capitals (TIRSENSEN · Merging black holes · unusual: rogue planet); known, 3 s, `<system> · <type>`. Then one line for all finds: `FOUND: a derelict to salvage   [M] map`, `2 FINDS: a derelict to salvage, a cache of drifting goods   [M] map`, too long `4 FINDS   [M] map`. Into a fight only its name, small, over the key row; the rest once it is over. Teammates elsewhere keep `SCOUTING: Discovered ...` and `FOUND in ...`.
+- How a match is won, once at its start (7 s, after the news, never into a fight) and on Tab above the Core lines for the whole match: `Bring an enemy Core to your Outpost and hold it there until it breaks. That team is then out.` Under it each enemy team: `RED CORE: not found yet`, with a deep survey on it `RED CORE: in its vault in KERA` (vision, 24 Dec)
+- Boarders, and nobody aboard but the pilot can meet them: under `BOARDERS IN THE REACTOR` stands `[F] stand up and fight: the ship runs on for 12 s` (`a bot flies on` where a bot takes the helm) (vision, 24 Dec)

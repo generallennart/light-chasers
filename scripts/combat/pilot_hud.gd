@@ -1080,16 +1080,19 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				FirstTime.mark("jump")
 				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
+			var fighting: bool = ShipSystems.in_fight(ship, arena)
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
+			elif not fighting and now - _space_flash >= 4.0 and arena.economy and arena.economy.docked_base(ship) != null:
+				pass   # at your own dock nobody flees (vision, 24 Dec); the key itself still answers
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s, can be stopped)" % [where, int(ShipSystems.emergency_secs(ship, arena))]])
+				whites.append(["HOLD " + space, "emergency jump%s (%d s%s)" % [where, int(ShipSystems.emergency_secs(ship, arena)), ", can be stopped" if fighting else ""]])
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why

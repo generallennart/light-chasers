@@ -850,8 +850,30 @@ func _step_arrival() -> void:
 	arrival.step(_plate_t, s.ship_id, sys, str(g.system(sys).name), g.type_name(sys, s.team), Clarity.fight_now or plates.hush or plates.busy)
 	Clarity.since_arrival = _plate_t - arrival.at   # this frame: else all names flash once
 
+## How a match is won, said once at its start (vision, 24 Dec: nothing on the
+## screen said it). It waits for cover, news, map and danger; cut off early it
+## comes again until it has been read.
+const GOAL_STAY := 7.0
+var goal_read := 0.0
+
+func _step_goal() -> void:
+	if goal_read >= GOAL_STAY - 1.0:
+		return
+	if plates.now.get("text", "") == Objectives.WIN:
+		goal_read += get_process_delta_time()
+		return
+	var rules = arena.match_rules
+	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
+		return
+	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+		return
+	_show_notice(Objectives.WIN)
+	if plates.now.get("text", "") == Objectives.WIN:
+		plates.now.until = _plate_t + GOAL_STAY - goal_read
+
 func _stand_notice() -> void:
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text)))
+	_fight_said = _fight_tail()
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
@@ -1032,6 +1054,33 @@ func _boarder_watch(delta: float) -> void:
 		if not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
+
+
+	if not plates.now.is_empty() and _fight_tail() != _fight_said:
+		_stand_notice()
+
+
+## Boarders, and nobody aboard but the pilot can meet them: the plate says so
+## (vision, 24 Dec). It names what the empty seat costs, the rule's own seconds.
+var _fight_said := ""
+
+func _fight_tail() -> String:
+	var up: String = plates.now.get("text", "")
+	if not up.begins_with(TopPlates.ROOMS) and not up.begins_with("BOARDER BREAKING"):
+		return ""
+	var s = arena.ships.get(int(_my().get("ship", 0)))
+	if s == null or str(_my().get("seat", "")) != "helm" or not Defs.CP_HOLD_WHEN_HELM_EMPTY or not alone_aboard(s):
+		return ""
+	return "\n[{man}] stand up and fight: " + ("a bot flies on" if arena.bot_at(s, "helm") else "the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS))
+
+
+## No crew, no gun bot and no watch drone here that could meet a boarder.
+func alone_aboard(s: Node) -> bool:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if p != multiplayer.get_unique_id() and c.team == s.team and s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and float(c.get("dead", 0.0)) <= 0.0:
+			return false
+	return not arena.drone_seats(s).any(func(q): return str(q).begins_with("gun")) and preload("res://scripts/interior/bay_drones.gd").guards(s) == 0
 
 
 func _plate_room() -> String:
@@ -1802,6 +1851,7 @@ func _process(delta: float) -> void:
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	_step_arrival()
+	_step_goal()
 	_step_notice(delta)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""

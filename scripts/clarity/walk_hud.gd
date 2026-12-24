@@ -277,7 +277,11 @@ func _draw_all() -> void:
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
 	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])) or is_danger_row(str(a[1])))   # out of reach the fire row has no key, and stays where it is
-	acts = warnings_first(place_danger(acts, _danger_top))
+	if not air_drawn.is_empty() and is_fix_row(str(air_drawn[1][0])):
+		_plate_fix = air_drawn[1][1]
+	elif not air_drawn.is_empty() or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire":
+		_plate_fix = ""
+	acts = warnings_first(place_danger(acts.map(under_plate.bind(_plate_fix)), _danger_top))
 	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
@@ -580,8 +584,23 @@ static func charge_alarm(s: Node, at: Vector3) -> bool:
 const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
 
 
+## The big plate has the key and the order: the row under it only counts
+## (vision, 24 Dec: two HOLD R for one fire). While you put it out the plate is
+## gone, but the key is down already.
+var _plate_fix := ""   # the order on the plate that HOLD R carries out
+
+static func under_plate(a: Array, order: String) -> Array:
+	var what := str(a[1])
+	if order == "" or not is_fix_row(str(a[0])) or not what.to_lower().begins_with(order) or not " % done)" in what:
+		return a
+	var share := what.get_slice("(", 1).get_slice(" done)", 0)
+	if what.begins_with("PUT OUT THE FIRE"):
+		return ["", "FIRE: %s out%s" % [share, what.get_slice("done)", 1)]]
+	return ["", "HULL BREACH: %s sealed" % share] if what.begins_with("SEAL THE HULL BREACH") else a
+
+
 static func is_danger_row(what: String) -> bool:
-	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("TOO HOT OUT HERE")
+	return what.begins_with("PUT OUT THE FIRE") or what.begins_with("FIRE: ") or what.begins_with("TOO HOT OUT HERE")
 
 
 ## A warning without a key: the same amber plate, a triangle instead of the
