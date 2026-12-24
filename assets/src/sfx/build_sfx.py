@@ -244,12 +244,18 @@ out("pd_drone", [[L(PPSH, start=t, dur=0.16, pitch=1.3, hp=500, sat=12, fout=0.0
 
 # ---- missiles: a pneumatic kick, then the motor (real rockets: hobby F engine, fireworks) -----------
 out("missile_launch_s", [[L(F("r", 840511), start=t, dur=0.8, pitch=1.3, hp=250, fin=0.01, fout=0.4),
-        L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, gain=0, fout=0.1, snap=True)] for t, k in ((0.0, 0.0), (0.4, 3.0))])
+        L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, gain=0, fout=0.1, snap=True)] for t, k in ((0.0, 0.0), (0.4, 3.0))]
+    # (24 Dec: a rocket ship played the same take 22 times in two minutes)
+    + [[L(rel, start=t, dur=0.8, pitch=p, hp=250, fin=0.01, fout=0.4), L(S("Potato Gun Shot Without"), start=k, dur=0.25, pitch=1.25, fout=0.1, snap=True)]
+        for rel, t, p, k in ((F("r", 555063), 0.05, 1.5, 6.0), (S("Fireworks_Launch_Close_01-03"), 0.15, 1.3, 9.0))])
 out("missile_launch_m", [[L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 840511), dur=1.5, fin=0.005, fout=0.6)],
-    [L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 555063), dur=1.6, pitch=1.1, hp=250, fout=0.7)]])
+    [L(S("Potato Gun Shot Without"), dur=0.35, gain=-1, fout=0.15, snap=True), L(F("r", 555063), dur=1.6, pitch=1.1, hp=250, fout=0.7)]]
+    + [[L(S("Potato Gun Shot Without"), start=k, dur=0.35, gain=-1, fout=0.15, snap=True), L(rel, start=t, dur=1.5, pitch=p, hp=200, fin=0.005, fout=0.6)]
+        for rel, t, p, k in ((F("r", 730041), 4.35, 1.1, 3.0), (S("Fireworks_Launch_Close_01-03"), 0.15, 1.0, 6.0), (F("r", 840511), 0.45, 0.88, 9.0))])
 out("missile_launch_l", [[L(F("r", 730041), start=4.2, dur=2.4, pitch=0.82, fout=1.0), L(S("Potato Gun Shot Without"), dur=0.5, pitch=0.8, gain=-2, fout=0.2),
-        SUB(36, dur=0.8, gain=-6, fout=0.4)]])
-out("missile_ignite", [[L(F("r", 587173), start=0.25, dur=0.9, fin=0.03, fout=0.5, hp=150)]])
+        SUB(36, dur=0.8, gain=-6, fout=0.4)],
+    [L(F("r", 555063), dur=2.2, pitch=0.78, hp=170, fout=1.0), L(S("Potato Gun Shot Without"), start=3.0, dur=0.5, pitch=0.8, gain=-2, fout=0.2), SUB(36, dur=0.8, gain=-6, fout=0.4)]])
+out("missile_ignite", [[L(F("r", 587173), start=t, dur=0.9, pitch=p, fin=0.03, fout=0.5, hp=150)] for t, p in ((0.25, 1.0), (0.4, 1.14), (0.9, 0.9), (0.15, 0.85))])
 # (pod_launch: see Boarding at the end)
 
 # ---- hits: hull = metal (clang, crunch, rattle); shield = electric (arc crack + soft whump) ------------
@@ -272,7 +278,7 @@ out("hit_shield", [[L(F("e", 264779), dur=0.2, gain=-3, hp=400, fout=0.08), L(F(
         L(S("Impact 045"), dur=0.45, gain=-4, lp=500, fout=0.3)] for s0 in (0.3, 1.6, 3.2)])
 out("shield_down", [[L(F("e", 415962), start=1.55, dur=1.3, hp=300, fout=0.6, snap=True, env=[(0, 1.0), (0.25, 0.55), (1.3, 0.25)]), L(F("e", 210878), start=0.3, dur=0.5, gain=0, hp=1000, fout=0.3, snap=True),
         L(S("Weapon Power Down 04"), dur=1.4, gain=-6, hp=200, fout=0.6, env=[(0, 1.0), (1.4, 0.3)]), L(S("Impact 021"), dur=0.8, gain=-12, lp=400, fout=0.4, snap=True)]], tilt=(0.5, 0.5))
-out("shot_intercept", [[L(S("Bullet Impact 22"), dur=0.4, fout=0.15), L(S("short_bright_004"), dur=0.5, pitch=1.3, gain=-7, fout=0.3)]])
+out("shot_intercept", [[L(S("Bullet Impact 22"), dur=0.4, pitch=p, fout=0.15), L(S("short_bright_004"), dur=0.5, pitch=q, gain=-7, fout=0.3)] for p, q in ((1.0, 1.3), (1.06, 1.45), (1.12, 1.15), (1.18, 1.05))])
 
 # ---- explosions: real blasts + a sub thump + metal debris tail; scale with size ------------------------
 out("explosion_small", [[L(S("explosion_large_no_tail_03"), dur=0.9, fout=0.4, snap=True), L(F("m", 587443), start=r, dur=0.8, gain=-5, at=0.03, hp=500, fout=0.4),
