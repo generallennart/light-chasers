@@ -59,6 +59,9 @@ const PLANS := {
 	# IN tray left, press in the middle, OUT tray right, all on the far wall.
 	# (One spot deep: a machine on the middle of an inner cell edge makes a wall.)
 	"fabricator": ["x.xx.x", "......", "......", "......", "......", "......"],
+	# Their machine fills the front wall.
+	"grinder": ["xxx", ".s.", "x.x", "x.x", ".s.", "x.x"],
+	"saw": ["xxx", ".s.", "x.x", "x.x", ".s.", "x.x"],
 	"cargo": ["x.x", "...", "x.x"],
 	"storage_l": ["x.xx.x", "......", "x.xx.x", "x.xx.x", "......", "x.xx.x"],
 }
@@ -72,8 +75,9 @@ static func of_part(type: String, size: Vector3i, rot: int, facing: String) -> D
 	var base_size: Vector3i = Defs.MODULES.get(type, {}).get("size", Vector3i.ONE)
 	var rows: Array = _rows(type, base_size)
 	var q := 1 if rot % 2 == 1 else 0
-	if (fam == "thruster" or fam == "booster") and not Defs.MODULES.get(type, {}).get("side_nozzle", false):
-		# Turn the nozzle to the exhaust: plans have it behind (+z).
+	if type in ["grinder", "saw"] or (fam == "thruster" or fam == "booster") and not Defs.MODULES.get(type, {}).get("side_nozzle", false):
+		# Turn the nozzle to the exhaust: plans have it behind (+z). The
+		# grinder and the saw have their work in front (-z).
 		match facing:
 			"back":
 				q = 2

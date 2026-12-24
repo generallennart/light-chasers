@@ -36,6 +36,16 @@ func _ready() -> void:
 	await tree.create_timer(3.0).timeout
 	var me: int = multiplayer.get_unique_id()
 	var s: Node = arena.ships[arena.crew[me].ship]
+	if Array(rooms).any(func(r): return r.ends_with("@lay")):   # with the pilot's own key, from the seat; the film then shows the rack reload in play
+		wait = 0.3
+		for down in [true, false]:
+			var e := InputEventKey.new()
+			e.physical_keycode = KEY_C
+			e.keycode = KEY_C
+			e.pressed = down
+			Input.parse_input_event(e)
+			await tree.create_timer(0.2).timeout
+		print("ROOM TOUR: laid, %d out" % Mines.out_of(arena, s).size())
 	arena.request_stand()
 	for r in rooms:
 		var type := r.get_slice("@", 0)
@@ -57,6 +67,8 @@ func _ready() -> void:
 			if state == "run":
 				_set_state(s, i, state)
 			await tree.process_frame
+			if state == "lay" and k % 30 == 0:
+				print("ROOM TOUR film %d: next mine in %.1f s" % [k, Mines.ready_in(s, i)])
 			get_viewport().get_texture().get_image().save_jpg("%s%s_%03d.jpg" % [prefix, r.replace("@", "_").replace(":", "_"), k])
 		print("ROOM TOUR %s draws %d ms %.1f" % [r, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			ms])
@@ -96,6 +108,20 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		hold.clear()
 		hold[state.get_slice(":", 0)] = float(state.get_slice(":", 1))
 		return func(): hold.assign(was)
+	if state.begins_with("wait-"):   # its next mine or probe is this far on, in per cent, when the picture is taken; "-3" = and so many mines lie out there
+		var bits := state.split("-")
+		var kind: String = s.types[i]
+		var whole: float = Mines.COOLDOWN if kind == "mines" else float(Defs.WEAPONS[Defs.MODULES[kind].weapon].charge)
+		s.cooldown[i] = wait + whole * (1.0 - float(bits[1]) / 100.0)
+		for k in int(bits[2]) if bits.size() > 2 else 0:
+			arena.mine_add(9000 + k, s.global_position + Vector3(300 + 40 * k, 0, 0), Vector3.ZERO, int(s.system), s.team, s.ship_id, 0.0)
+		return func(): s.cooldown[i] = 0.0
+	if state.begins_with("fab-"):
+		var j := Fabricator._state_rw(s, i)
+		var was := j.duplicate()
+		j.merge({"work": {"kind": "neutronium", "rare": 2, "ferrite": 0, "left": wait + 12.0}, "strange": {"kind": "strange_matter", "rare": 3, "ferrite": 0},
+			"ready": {"kind": "neutronium", "out": 3}}[state.trim_prefix("fab-")], true)
+		return func(): j.assign(was)
 	match state:
 		"out":        # its drone is out: started as by a person
 			BayDrones.start(arena, s, i)
