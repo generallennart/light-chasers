@@ -1485,10 +1485,21 @@ static func _step_detonate(s: Node, arena: Node) -> void:
 	s.charge_hold = 0.0 if off or stunned(s, "helm") or s.count_alive("charge") == 0 else clampf(float(inp.get("arming", 0.0)), 0.0, Defs.DETONATE_HOLD)
 	if s.charge_hold > 0.0:
 		_open_doors(s)
+	if not inp.has("detonate"):
+		return   # nobody at the controls is no press
+	# Every pilot brings the count of their own presses: whoever takes the helm
+	# starts from it. Without this a pilot who had once blown a ship blew the
+	# next one by sitting down in it.
+	var who := 0
+	for p in arena.crew:
+		if arena.crew[p].ship == s.ship_id and arena.crew[p].seat == "helm":
+			who = p
+	var other: bool = s.get_meta("det_pilot", -1) != who
+	s.set_meta("det_pilot", who)
 	if d == s._det_seen:
 		return
 	s._det_seen = d
-	if off or stunned(s, "helm"):
+	if other or off or stunned(s, "helm"):
 		return
 	for i in s.types.size():
 		if s.types[i] == "charge" and s.hp[i] > 0.0:

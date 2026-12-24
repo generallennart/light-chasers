@@ -121,6 +121,8 @@ func _bomber_blast() -> void:
 			b.global_position = a.global_position + mine[1] - b.global_basis * its[1] + to * (mine[0] + its[0] + b.CELL)
 			var was: PackedFloat32Array = b.hp.duplicate()
 			_occupy(a, "helm")
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD - 0.1, "detonate": a._det_seen}
+			ShipSystems._step_detonate(a, arena)   # the pilot is there and holds K
 			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
 			ShipSystems._step_detonate(a, arena)
 			var lost := 0
@@ -531,6 +533,23 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	# Another pilot sits down, who has set charges off before (QA, 24 Dec: the
+	# ship blew up under them): their old count is no press, nor is an empty seat.
+	a.inputs.clear()
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0, "an empty helm sets nothing off")
+	for p in arena.crew.keys():
+		if arena.crew[p].ship == a.ship_id and arena.crew[p].seat == "helm":
+			arena.crew.erase(p)
+	arena.crew[8800] = {"team": a.team, "ship": a.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen + 3}
+	ShipSystems._step_detonate(a, arena)
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0, "a new pilot's old presses set nothing off")
+	a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] <= 0.0, "their own press does")
+	arena.crew.erase(8800)
 	a.inputs.clear()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
@@ -771,7 +790,15 @@ func _run() -> void:
 	for v in b.hp:
 		hp0 += v
 	_occupy(a, "helm")
-	a.inputs["helm"] = {"detonate": 1}
+	# A pilot who has blown three ships before takes the helm, then leaves it:
+	# no press, no blast.
+	a.inputs["helm"] = {"detonate": 3}
+	await _frames(3)
+	a.inputs["helm"] = {}
+	await _frames(3)
+	_check(a.count_alive("charge") > 0 and a._det_seen == 3, "charges: taking the helm of a ship is no press of K")
+	b.global_position = a.global_position + Vector3(0, 0, -(a.radius * 0.5 + b.radius * 0.5))
+	a.inputs["helm"] = {"detonate": 4}
 	await _frames(3)
 	hp1 = 0.0
 	for v in b.hp:
