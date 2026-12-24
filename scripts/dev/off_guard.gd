@@ -53,7 +53,7 @@ func _ready() -> void:
 				if bad != "":
 					return _end("%s, %d x %d, %d m: %s" % [seat, size.x, size.y, gap, bad])
 	# A long INCOMING line, then a short one: the short one is centred again.
-	ctl._incoming.text = "INCOMING  1 Cannon M  3 Missile rack M  1 Cheap rockets  2 Laser S   0.9 s"
+	ctl._incoming.text = "INCOMING  12 Slow roof laser and more words than fit   0.9 s\n3 Missile rack M 1.2 s   1 Cheap rocket 1.4 s   2 Laser S   +2 more"
 	await _frames(2)
 	ctl._incoming.text = "INCOMING  1 Cannon M   0.9 s"
 	ctl._place_incoming()
