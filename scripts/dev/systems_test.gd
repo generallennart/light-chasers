@@ -306,6 +306,35 @@ func _grinder_rules() -> void:
 	_check(a.hook_on == "" and arena.evas.has(77) and not arena.evas[77].has("hook") and (arena.evas[77].vel - a.velocity).length() < 5.5, "one second on R cuts the line, and they do not fly on")
 	arena._broadcast_evas(1.0)
 	_check(Grinder.plate(arena, arena._eva_view.get(77, [])).is_empty(), "then the plate is gone")
+	_check(not Grinder.latch(a, "", 77, arena), "whoever cut free is not hooked again at once")
+	arena.evas[77].free_until[a.ship_id] = arena._time - 0.1
+	_check(Grinder.latch(a, "", 77, arena), "but a few seconds later")
+	ShipSystems.hook_release(a, arena, "let go")
+	# Somebody who holds R on a plate: R goes to the line at once.
+	var patch: Node = pr[1]
+	var plate_at := -1
+	var beside := Vector3.ZERO
+	for i in patch.types.size():
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP]:
+			var q: Vector3 = patch.cell_pos(i) + d * (Vector3(patch.sizes[i]).dot(d.abs()) * Unit.CELL * 0.5 + 1.5)
+			if plate_at < 0 and ShipInterior.is_structure(patch.types[i]) and not range(patch.types.size()).any(func(j): return EvaMend._off(patch, j, q) < 1.0):
+				plate_at = i
+				beside = q
+	patch.set_module_hp(plate_at, 1.0)
+	out.call(patch.global_transform * beside, 1)
+	for f in 20:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(arena.evas[77].has("mend"), "R mends the plate beside them")
+	Grinder.latch(a, "", 77, arena)
+	for f in 12:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(not arena.evas[77].has("mend") and float(arena.evas[77].hook.cut) > 0.15, "hooked, the same held R cuts the line at once")
+	for f in 60:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(a.hook_on == "" and arena.evas.has(77), "and they are free after a second")
 	# A hull in between: they hang there.
 	var b: Node = pr[1]
 	b.velocity = Vector3.ZERO

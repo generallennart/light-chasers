@@ -16,9 +16,11 @@ const HOOK_NEAR := 2.5     # m: so close the harpoon must pass
 const PULL := 30.0         # m/s at most
 const PULL_LEAST := 3.0    # s the pull lasts at least (vision)
 const CUT := 1.0           # s of R (vision)
+const AGAIN := 5.0         # s in which the same ship cannot hook whoever just cut free (vision)
 const BESIDE := 5.0        # m from the launcher: here a ship without a grinder lets go
 const PIECES := 15.0       # m round the mouth: loose pieces go into the hold
 const WRECK_REACH := 4.0   # m from the mouth to a wreck's surface
+const NAMED := 120.0       # m: from here somebody in a suit reads what it is
 const RATE := 3.0          # times a mining laser
 
 
@@ -113,7 +115,7 @@ static func harpoon(arena: Node, peer: int, e: Dictionary, delta: float) -> void
 
 
 static func latch(s: Node, seat: String, peer: int, arena: Node) -> bool:
-	if s.hook_on != "" or not s.alive:
+	if s.hook_on != "" or not s.alive or arena._time < float(arena.evas[peer].get("free_until", {}).get(s.ship_id, -1.0)):
 		return false
 	for i in s.types.size():
 		if s.types[i] == "hook" and s.hp[i] > 0.0 and (seat == "" or s.seat_of[i] == seat):
@@ -159,6 +161,7 @@ static func pull(arena: Node, peer: int, e: Dictionary, delta: float) -> bool:
 	h.cut = float(h.cut) + delta if cutting else 0.0
 	if h.cut >= CUT:
 		ShipSystems.hook_release(s, arena, "they cut the line")
+		e["free_until"] = {s.ship_id: arena._time + AGAIN}
 		_loose(e, s)
 		return false
 	var to: Vector3 = goal(s, e.pos) - (e.pos as Vector3)

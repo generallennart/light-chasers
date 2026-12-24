@@ -37,7 +37,6 @@ var _names_placed: Array[Rect2] = []
 var _brackets: Array[Rect2] = []
 var part_rect := Rect2()   # the words TARGET PART this frame
 var off_drawn := []   # guard: the off signs on the target this frame
-var _names_frame := -1
 
 func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
@@ -45,11 +44,14 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	_edge_used.clear()
+	_names_placed.clear()
+	mouth_said = Rect2()
 	var me: Dictionary = controller.my()
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
 	if Engine.get_process_frames() - controller.eva_frame <= 2:
 		_draw_eva(cam, font)
+		_draw_mouths(cam, font, me.get("team", 0))
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var locked: int = my_ship.target_id if my_ship else 0
@@ -323,7 +325,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
 				var arm := Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k))
-				var faint: bool = Clarity.under_hud(arm) or Clarity.incoming_now.intersects(arm)
+				var faint: bool = Clarity.under_hud(arm) or Clarity.incoming_now.intersects(arm) or _names_placed.any(func(n: Rect2) -> bool: return n.intersects(arm))
 				var cdark := Color(dark, dark.a * 0.3) if faint else dark
 				var ccol := Color(col, col.a * 0.3) if faint else col
 				draw_line(corner, corner - Vector2(cx * k, 0), cdark, 4.5 if not locked else 6.0)
@@ -350,9 +352,6 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
-		if Engine.get_process_frames() != _names_frame:
-			_names_frame = Engine.get_process_frames()
-			_names_placed.clear()
 		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)
 		var taken := false
 		for q in _names_placed:
@@ -459,6 +458,35 @@ func _draw_eva_job(cam: Camera3D, font: Font) -> void:
 	draw_string(font, Vector2(r.end.x + 8.0, r.end.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 
 
+var mouth_said := Rect2()   # guard: where the grinder's words stand this frame
+
+## In a suit, an enemy grinder in sight says what it is, under its mouth.
+func _draw_mouths(cam: Camera3D, font: Font, team: int) -> void:
+	var words := "GRINDER · touching it kills"
+	var w := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	for s in arena.ships.values():
+		if s.team == team or not s.alive or not s.visible:
+			continue
+		for i in Grinder.mouths(s):
+			var at: Vector3 = s.global_transform * Grinder.mouth(s, i)
+			var d := cam.global_position.distance_to(at)
+			if not Grinder.runs(s, i) or d > Grinder.NAMED or cam.is_position_behind(at):
+				continue
+			var p := cam.unproject_position(at)
+			var r := 4.0 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(d, 1.0) * 0.5 + 6.0
+			for lp: Vector2 in [p + Vector2(-w * 0.5, -r - 6.0), p + Vector2(-w * 0.5, r + 16.0), p + Vector2(r + 8.0, 5.0), p + Vector2(-r - 8.0 - w, 5.0)]:
+				var box := Rect2(lp + Vector2(-5, -15), Vector2(w + 10.0, 20.0))
+				if Clarity.under_hud(box) or on_incoming(box) or not Rect2(Vector2.ZERO, size).encloses(box) or _names_placed.any(func(n: Rect2) -> bool: return n.intersects(box)):
+					continue
+				_names_placed.append(box)
+				Clarity.add_mark(box)
+				mouth_said = box
+				draw_rect(box, Color(0.02, 0.03, 0.06, 0.86))
+				draw_string_outline(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.8))
+				draw_string(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.AMBER)
+				break
+
+
 ## Spacewalk (vision: people are most lost there): your own nearest hatch marked in the world, with an
 ## edge arrow when it is off screen. Pale blue = yours, like the health ramp.
 func _draw_eva(cam: Camera3D, font: Font) -> void:
@@ -490,6 +518,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
 		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
 		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
+		_names_placed.append(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)))
 		Clarity.add_pointer(w, Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)).merge(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))))
 		return
 	# Off screen (or under a panel): an arrow on a ring round the centre,
@@ -526,6 +555,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	# ship it points into gets no second arrow (QA r16 EVA pile-up).
 	var taken := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).merge(Rect2(tp + Vector2(-4, -15), Vector2(lw + 8.0, 20.0))).grow(4.0)
 	_edge_used.append(taken)
+	_names_placed.append(taken)   # no ship's name across YOUR HATCH
 	Clarity.add_mark(taken)
 	Clarity.add_pointer(w, taken)   # the tutor's marker for the hatch uses this arrow
 	_hatch_arrow_frame = Engine.get_process_frames()
