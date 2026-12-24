@@ -149,6 +149,7 @@ func update(t: float) -> void:
 		m.set_shader_parameter("arm_" + k, float(p[k]))
 	m.set_shader_parameter("arm_ring", float(p.get("ring", 0.0)))
 	m.set_shader_parameter("arm_n", float(p.get("arms", 1)))
+	m.set_shader_parameter("arm_gas", 1.0 if p.has("gas") else 0.0)
 	m.set_shader_parameter("arm_thin", float(p.swell))
 	m.set_shader_parameter("arm_band", Vector2(float(p.get("band", 0.0)), float(p.get("band_w", 0.0))))
 	m.set_shader_parameter("turns", float(p.turned))

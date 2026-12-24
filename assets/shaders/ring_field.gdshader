@@ -36,6 +36,7 @@ uniform float loose = 0.0;        // 0 = rock ring (faces, dust that closes the 
 uniform vec3 fill : source_color = vec3(0.0);   // starlight on the dark sides of a belt's rocks
 uniform vec3 tint : source_color = vec3(0.5, 0.46, 0.41);
 uniform vec3 dust_col : source_color = vec3(0.145, 0.13, 0.115);
+uniform vec3 glow : source_color = vec3(0.0);   // the star's light in a thick ring's dust: where it stands, seen or not
 uniform float px_rad = 0.0009;    // one pixel in radians (set per frame)
 
 varying vec3 wdir;
@@ -68,7 +69,9 @@ float vn2(vec2 p) {
 
 // Rocks: the same test without the ragged top (cheap, per cell).
 // Returns how much of the full rock density stands here (BeltField.keep_at).
-float in_ring_fast(vec3 q) {
+// `to_end`: rad to the nearer end of the arc it is on.
+float in_ring_fast(vec3 q, out float to_end) {
+	to_end = 1e3;
 	float rho = length(q.xz);
 	if (abs(q.y) > half_h * (loose > 0.5 ? 0.985 : 0.93)) return 0.0;
 	float k0 = 1.0;
@@ -82,6 +85,7 @@ float in_ring_fast(vec3 q) {
 			if (into <= arc_data[k].y) {
 				rho -= arc_data[k].z;
 				if (arc_data[k].w > 0.0) rho = 0.5 * (inner + outer) + (rho - 0.5 * (inner + outer)) / mix(1.0, arc_data[k].w, into / arc_data[k].y);   // BeltField.arc_wide
+				to_end = min(into, arc_data[k].y - into);
 				post = 1.0 - smoothstep(0.03, 0.12, min(into, arc_data[k].y - into));
 				k0 = loose > 0.5 ? smoothstep(0.0, arc_soft, into) * smoothstep(0.0, arc_soft, arc_data[k].y - into) : 1.0;
 				break;
@@ -97,6 +101,14 @@ float in_ring_fast(vec3 q) {
 	float yk = q.y / (half_h * core_h);
 	k0 *= mix(edge_k, 1.0, exp(-yk * yk));
 	return k0 * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u)) * max(post, mix(0.35, 1.0, smoothstep(0.3, 0.7, cl)));
+}
+
+// A thick ring runs in lanes: long along it, some km wide and less high, bright
+// dust and dark dust. Only their light differs: what they hide stays the same.
+float lane_at(vec3 q) {
+	float rho = length(q.xz);
+	float n = vn3(vec3(rho / 5200.0, q.y / 2100.0, atan(q.z, q.x) * 5.0));
+	return mix(0.35, 1.65, smoothstep(0.28, 0.72, n));
 }
 
 // Ray against the ring's bounding slab + outer cylinder: [t0, t1] or none.
@@ -151,6 +163,7 @@ void fragment() {
 	vec3 hit_n = vec3(0.0);
 	vec3 hit_c = vec3(0.0);
 	float hit_id = 0.0;
+	float skip;
 	float cover = 0.0;     // sub-pixel rocks: their summed coverage
 	for (int i = 0; i < 64; i++) {
 		if (i >= steps) break;
@@ -175,7 +188,7 @@ void fragment() {
 				float tn = -b / a2;
 				float rad_px = r / max(tn, 1.0) / px_rad;
 				// The density test last: most rays pass most rocks by.
-				float kd = h > 0.0 && tn > t0 ? in_ring_fast(c) : 0.0;
+				float kd = h > 0.0 && tn > t0 ? in_ring_fast(c, skip) : 0.0;
 				if (kd > 0.0 && (loose < 0.5 || (fract(hv * 57.3 + j.y) < kd && (glare <= 0.0 || fract(hv * 91.7 + j.z) > glare * 0.995)))) {
 					float th = (-b - sqrt(h)) / a2;
 					if (rad_px > 1.2) {
@@ -207,7 +220,8 @@ void fragment() {
 		float share = min((tend - seg) / dlen, 1.0);
 		float tt = seg + jit * share * dlen;
 		vec3 q = o + d * tt;
-		float inr = in_ring_fast(q);
+		float to_end;
+		float inr = in_ring_fast(q, to_end);
 		if (inr <= 0.0) continue;
 		float nz = loose > 0.5 && fine == 0 ? 0.5 : vn3(q / 2000.0);
 		float clump = 0.45 + 1.1 * nz * (fine > 0 ? vn3(q / 650.0 + 5.0) : 0.6);
@@ -215,10 +229,18 @@ void fragment() {
 		float rq = length(q.xz);
 		float depth_in = min(min(rq - inner, outer - rq), half_h * 0.93 - abs(q.y)) + (nz - 0.5) * 1800.0;
 		clump *= loose > 0.5 ? inr : smoothstep(0.0, 2500.0, depth_in);
+		if (loose > 0.5) {
+			// The haze of a tall belt thins out in torn wisps before its limit and
+			// its ends. It used to stop at once and stood there like a pane of
+			// glass. The rocks still reach the limit and show it.
+			float torn = (vn3(q / (half_h * 0.35) + 9.0) - 0.5) * 0.7;
+			clump *= 1.0 - smoothstep(0.15, 0.85, abs(q.y) / half_h + torn);
+			clump *= smoothstep(0.02, 0.5, to_end + torn * 0.7);
+		}
 		float dt = dust_k * clump * dlen * share;
 		// Lit dust from the star side, a little brighter still backlit.
 		float lit = 0.85 + 0.3 * clamp(-dot(normalize(q), d), 0.0, 1.0);
-		dsum += trans * (1.0 - exp(-dt)) * dust_col * lit * (fine > 0 ? (loose > 0.5 ? 0.7 + 0.6 * vn3(q / 260.0) : 0.8 + 0.4 * vn3(q / 300.0)) : 1.0);
+		dsum += trans * (1.0 - exp(-dt)) * dust_col * lit * (fine > 0 ? (loose > 0.5 ? 0.7 + 0.6 * vn3(q / 260.0) : 0.8 + 0.4 * vn3(q / 300.0)) : 1.0) * (loose > 0.5 ? 1.0 : lane_at(q));
 		trans *= exp(-dt);
 	}
 	if (loose > 0.5) {
@@ -229,6 +251,14 @@ void fragment() {
 		// It lights the dark behind it, but never greys a star or a giant.
 		dsum *= 1.0 - face;
 		trans = 1.0 - cap * (1.0 - face);
+	}
+	if (loose < 0.5) {
+		// The star shines through as a soft glow, a wide one and a small bright
+		// one, so an arrival knows where the middle is. No less dust for it.
+		float mu = max(dot(normalize(-o), d), 0.0);
+		float m8 = mu * mu * mu * mu; m8 *= m8;
+		float m64 = m8 * m8; m64 *= m64; m64 *= m64;
+		dsum += glow * (0.22 * m8 + 0.5 * m64 * m64) * (1.0 - trans) * dsum / max(dot(dsum, vec3(0.333)), 1e-3);
 	}
 	// Specks (rocks too small to draw) dim what is behind them.
 	float spk = min(cover, 0.6);

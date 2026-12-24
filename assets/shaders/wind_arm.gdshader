@@ -17,6 +17,7 @@ uniform float arm_w1 = 8000.0;
 uniform float arm_half_h = 15000.0;
 uniform float arm_a2 = 0.0;
 uniform float arm_ring = 0.0;     // > 0: a closed ring with its middle here (WindArm.make_ring)
+uniform float arm_gas = 0.0;     // 1: glowing gas (WindArm "gas"), its pattern turns with the arm
 uniform float arm_n = 1.0;       // arms that wind side by side
 uniform float arm_thin = 1.0;     // their thickness now (WindArm.swell); 0: gone, the band stays
 uniform vec2 arm_band = vec2(0.0);   // a closed ring round the arms: middle, half width
@@ -86,6 +87,13 @@ vec3 arm(vec2 q) {
 	return s;
 }
 
+// How far the crests rise over the solid part: nothing where an arm begins, all
+// of it farther out. A closed ring has no beginning: it had stood there with a
+// top as flat as a table.
+float crests(float rc) {
+	return arm_ring > 0.0 ? 1.0 : smoothstep(-2000.0, 9000.0, rc - arm_r0);
+}
+
 void fragment() {
 	vec3 o = CAMERA_POSITION_WORLD - origin;
 	vec3 d = normalize(wpos - CAMERA_POSITION_WORLD);
@@ -127,6 +135,7 @@ void fragment() {
 		if (at[k] < 1e8) through = min(through, 1.0 - clear_wide.x * smoothstep(0.0, stars[k].w * 3.0, at[k]) * exp(-max(length(c - d * at[k]) / stars[k].w - clear_wide.y, 0.0) * clear_fall));
 	}
 	float first = -1.0;
+	bool solid = false;
 	float hz = sqrt(a);
 	float acc = 0.0;
 	vec3 col = vec3(0.0);
@@ -175,7 +184,7 @@ void fragment() {
 			seen = min(seen, length(h - inward * clamp(dot(h, inward), 0.0, holes[k].w)) / holes[k].z);
 		}
 		// Above the highest crest there is nothing to look up (the same sum as below).
-		float over = 0.53 + 0.3 * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+		float over = 0.53 + 0.3 * crests(s.z);
 		if (seen > 0.4 && abs(p.y) < over * arm_half_h && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
 			float yk = p.y / arm_half_h;
@@ -184,7 +193,11 @@ void fragment() {
 			float gone = (s.z - arm_r0) / arm_step;
 			float grow = mix(1.7, 0.75, clamp(gone * 0.4, 0.0, 1.0));
 			vec3 q = vec3(s.x * grow, p.y * grow, (turns - gone) * 420000.0);
-			if (arm_ring > 0.0) {   // a ring turns as one body
+			// Glowing gas winds in close to its star, where a turn is short: metres
+			// along the arm, or the pattern is squeezed into upright streaks.
+			if (arm_gas > 0.0) q.z = -TAU_ * gone * (arm_r0 + 0.5 * gone * arm_step);
+			// (the band round the arms is a ring too: it has no way along an arm)
+			if (arm_ring > 0.0 || (arm_band.x > 0.0 && s.z == arm_r1)) {   // a ring turns as one body
 				float ca = cos(arm_a2);
 				float sa = sin(arm_a2);
 				q = vec3(p.x * ca + p.z * sa, p.y, p.z * ca - p.x * sa);
@@ -211,11 +224,14 @@ void fragment() {
 			float ay = abs(yk);
 			vec4 pl = vec4(0.5);   // asked for only where it shows: crests and the arm's end
 			if (ay > 0.42 || s.z > arm_r1) pl = tn(vec3(q.x / 5200.0, q.y / 15000.0, q.z / 5200.0) + 7.0);
-			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * smoothstep(-2000.0, 9000.0, s.z - arm_r0);
+			// ... highest over its middle: round shoulders where the bank turns away,
+			// not the upright cut end of a wall.
+			float dome = 1.0 - smoothstep(0.35, 1.05, ae - rag * 0.6);
+			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * dome * crests(s.z);
 			body *= 1.0 - smoothstep(crest - 0.07, crest + 0.03, ay);
 			// Both ends of the arm come apart the same way.
 			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));
-			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + pl.b), s.z - arm_r1);
+			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + 0.75 * pl.b), s.z - arm_r1);   // (gone before the march stops looking, 8 km out)
 			float face = exp(-pow((ae - 0.78) / 0.24, 2.0));
 			float clump = smoothstep(0.32, 0.72, n1.g * 0.45 + n2.r * 0.35 + n3 * 0.2 + rag * 0.25);
 			// Openings round gates: torn too, and only ever smaller than the real ones.
@@ -231,7 +247,11 @@ void fragment() {
 			if (t > at.x) al *= 1.0 - glare.x;
 			if (t > at.y) al *= 1.0 - glare.y;
 			vec3 c = mix(hot, cold, sqrt(far_k)) * lit;
-			if (first < 0.0 && al > 0.02) first = t;
+			// (a wisp close by never brings the whole bank behind it in front of a world)
+			if (!solid && (al > 0.02 && first < 0.0 || acc + al > 0.15)) {
+				first = t;
+				solid = acc + al > 0.15;
+			}
 			col += (1.0 - acc) * al * c;
 			acc += (1.0 - acc) * al;
 		}
