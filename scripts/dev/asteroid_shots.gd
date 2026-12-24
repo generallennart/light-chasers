@@ -11,6 +11,7 @@ const VIEWS := {
 	"far": [Vector3(6000, 3000, 18800), Vector3.ZERO],
 	"near": [Vector3(500, 700, 2900), Vector3.ZERO],
 	"lit": [Vector3(700, 500, 1100), Vector3(-60, 0, 0)],
+	"dark3km": [Vector3(-1500, 300, -2600), Vector3.ZERO],
 	"dark": [Vector3(-900, 200, -1300), Vector3(-60, 0, 0)],
 	"beside": [Vector3(-150, 150, 700), Vector3(-310, 40, 300)],
 	"neck": [Vector3(300, 160, 900), Vector3(85, 0, 160)],

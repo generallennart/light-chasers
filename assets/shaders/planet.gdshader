@@ -446,7 +446,11 @@ void fragment() {
 				if (ahead > 0.0) sun *= smoothstep(lumps[k].w * 0.93, lumps[k].w * 0.99, length(c - ol * ahead));
 			}
 			fill *= 0.35 + 0.65 * lie.y;
+			// Dark rock on a dark sky: its night side shows by the sky's own light, most at the edge.
+			float dim = 1.0 - clamp(sun * 3.0, 0.0, 1.0);
+			fill *= 1.0 + 1.5 * dim;
+			back = vec3(0.30, 0.31, 0.34) * pow(1.0 - mu, 2.5) * 0.30 * dim;
 		}
-		ALBEDO = alb * (1.15 * sun + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb);
+		ALBEDO = alb * (1.15 * sun + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb) + (kind == 7 ? back : vec3(0.0));
 	}
 }

@@ -8,6 +8,7 @@ extends Node3D
 
 const MODEL := "res://assets/models/rocks/giant_asteroid.glb"
 const PLANET := preload("res://assets/shaders/planet.gdshader")
+const KIND := "giant_asteroid"   # of a system's feature: {kind, pos, turn, radius, seed}
 const UNIT := 430.0        # m that count as one radius for the ground's drawing
 const REACH := 800.0       # nothing of it lies farther from its middle
 const LOOSE := 170         # boulders lying about
@@ -106,9 +107,61 @@ static func _lump(b: Array) -> Vector4:
 	return Vector4(p.x, p.y, p.z, float(b[1]) / UNIT)
 
 
+## Where the asteroid of a system's feature f stands, in the system's space.
+static func at(f: Dictionary) -> Transform3D:
+	return Transform3D(Basis.from_euler(f.get("turn", Vector3.ZERO)), f.pos)
+
+
 ## The balls where it stands: [[middle, radius], ...].
-static func solids(at: Transform3D) -> Array:
-	return BALLS.map(func(b): return [at * (b[0] as Vector3), b[1]])
+static func solids(where: Transform3D) -> Array:
+	return BALLS.map(func(b): return [where * (b[0] as Vector3), b[1]])
+
+
+## Its two lumps as whole balls round everything of theirs: what cruise steers
+## round and what hides a name behind it.
+static func hulls(where: Transform3D) -> Array:
+	return [[where * Vector3(-300, 10, 5), 395.0], [where * Vector3(285, 25, 20), 265.0]]
+
+
+## The one in system s, or {}.
+static func of(s: Dictionary) -> Dictionary:
+	for f in s.get("features", []):
+		if str(f.kind) == KIND:
+			return f
+	return {}
+
+
+## Metres from a point in the system's space to its ground, INF without one.
+static func gap(s: Dictionary, local: Vector3) -> float:
+	var f := of(s)
+	return height(at(f).affine_inverse() * local) if not f.is_empty() else INF
+
+
+## Does a look from a point along dir meet its ground within reach metres?
+static func under_nose(s: Dictionary, local: Vector3, dir: Vector3, reach: float) -> bool:
+	var f := of(s)
+	if f.is_empty() or local.distance_to(f.pos) > REACH + reach:
+		return false
+	var back := at(f).affine_inverse()
+	var p := back * local
+	var gone := 0.0
+	while gone < reach:
+		var h := height(p)
+		if h < 1.0:
+			return true
+		p += back.basis * dir * h
+		gone += h
+	return height(p) < 1.0
+
+
+## Dev, until the generator finds its place: beside the straight way between
+## two gates of every system outside the homes.
+static func place_test(g: Dictionary) -> void:
+	for s in g.systems:
+		if not s.homes.is_empty() or s.jumps.size() < 2 or s.has("tangle"):
+			continue
+		var ways: Array = s.jumps.values()
+		s.features.append({"kind": KIND, "pos": (ways[0] as Vector3).lerp(ways[1], 0.35), "radius": REACH, "turn": Vector3(0.2, 0.7, 0.35), "seed": 1})
 
 
 ## How far a point (in the asteroid's own space) lies over the balls.

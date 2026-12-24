@@ -2486,6 +2486,10 @@ func _solids() -> Array:
 			out.append([st[0], float(st[1].r)])
 	for pl in sy.planets:
 		out.append([GalaxyGen.planet_pos(pl, phenomena.clock()) + sy.offset, float(pl[1])])
+	var ga := GiantAsteroid.of(sy)
+	if not ga.is_empty():
+		for b in GiantAsteroid.hulls(GiantAsteroid.at(ga)):
+			out.append([b[0] + sy.offset, float(b[1]) * 0.85])
 	return out
 
 
@@ -3111,6 +3115,9 @@ func hazard_volumes(sys: int) -> Array:
 		match str(f.kind):
 			"wandering_bh", "primordial_bh":
 				out.append([s.offset + Gen.feature_pos(f, now), float(f.kill) * 2.0, "a black hole"])
+			GiantAsteroid.KIND:
+				for b in GiantAsteroid.hulls(GiantAsteroid.at(f)):
+					out.append([s.offset + b[0], float(b[1]) + 60.0, "the giant asteroid"])
 			"rogue_planet":
 				out.append([s.offset + Gen.feature_pos(f, now), float(f.radius) * 1.1, "a rogue planet"])
 			"antimatter":

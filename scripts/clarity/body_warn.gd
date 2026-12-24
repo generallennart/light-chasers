@@ -125,6 +125,9 @@ func _pick() -> Dictionary:
 		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
 		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
 			pos.distance_to(c) - float(p[1]), c, solid])
+	var rock := GiantAsteroid.gap(s, pos - s.offset)
+	if rock < INF:
+		found.append(["giant", "GIANT ASTEROID", s.name, "surface", rock, s.offset + GiantAsteroid.of(s).pos, true])
 	# Cruising (Space held): the cruise already steers round bodies and pulls
 	# out of danger, so closing speed alone must not cry wolf (vision r4);
 	# only real nearness counts then.

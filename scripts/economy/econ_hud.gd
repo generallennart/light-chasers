@@ -655,6 +655,8 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		elif farmer and full:
 			step = "HOLD FULL: fly home and dock at your Outpost"
 			to_home = true
+		elif farmer and _at_giant(s):
+			step = "TOO BIG TO MINE: point the nose at a smaller rock"
 		elif farmer:
 			step = "MINE: point the nose at an asteroid within %d m (N: miners on/off)" % int(EconDefs.MINING_RANGE)
 		elif not e.is_empty() and e[6] > 0 and e[5] == 0:
@@ -1283,3 +1285,13 @@ func _refresh_panel() -> void:
 			l.text = "Launch %s now: %d unbuilt parts fly as ghosts, filled in at a dock" % [j[1], j[7]]
 			l.pressed.connect(func(): econ().launch_print.rpc_id(1, idx))
 			_list.add_child(l)
+
+
+## Does the nose of ship s point at the giant asteroid in mining range, with
+## nothing else under the laser?
+func _at_giant(s: Node) -> bool:
+	var g = econ().arena.get("galaxy")
+	if g == null or econ().view.snap.get("beams", []).any(func(b): return int(b[0]) == s.ship_id):
+		return false
+	var sys: Dictionary = g.system(g.ship_system(s))
+	return GiantAsteroid.under_nose(sys, s.global_position - sys.get("offset", Vector3.ZERO), -s.global_basis.z, s.radius + EconDefs.MINING_RANGE)

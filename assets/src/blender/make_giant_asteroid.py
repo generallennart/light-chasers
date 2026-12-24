@@ -24,7 +24,7 @@ LIST = LIST[:LIST.index("\n]")]
 BALLS = np.array([[float(x) for x in m] for m in re.findall(r"\[Vector3\(([-\d.]+), ([-\d.]+), ([-\d.]+)\), ([-\d.]+)\]", LIST)])
 VOXEL = 17.0
 SOFT = 18.0        # m over which two balls melt into each other
-ROUGH = 5.0        # m the ground may rise over the balls or lie under them
+OVER, UNDER = 7.0, 2.0   # m the ground may lie over the balls, and under them: nobody may crash into what they do not see
 
 
 def field(p):
@@ -66,9 +66,9 @@ def main():
         p = p - slope(p) * (field(p)[0] - lift)[:, None]
     nor = slope(p)
     bump = np.array([noise.fractal(Vector(q / 95.0), 1.0, 2.1, 4) * 0.6 + noise.noise(Vector(q / 240.0 + 9.0)) * 0.5 for q in p])
-    p = p + nor * np.clip(bump, -1, 1)[:, None] * ROUGH
+    p = p + nor * np.clip(bump, -1, 1)[:, None] * 5.0
     low = field(p)[1]
-    p = p - nor * (low - np.clip(low, -ROUGH, ROUGH + 1.0))[:, None] * 0.85
+    p = p - nor * (low - np.where(low < -UNDER, -UNDER, np.where(low > OVER, OVER + (low - OVER) * 0.15, low)))[:, None]
     low = field(p)[1]
     print("verts %d, ground against the balls: median %.1f, 1 %% %.1f, 99 %% %.1f, most %.1f m" % (n, np.median(low), *np.percentile(low, [1, 99]), low.max()))
     # Open to the sky: how much of a fan of rays leaves without meeting the body.

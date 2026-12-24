@@ -216,6 +216,9 @@ func setup() -> void:
 				list.append([s.offset + f.pos, f.radius, "body", "antimatter", s.id, {"feature": fi}])
 			elif f.kind == "comet":
 				list.append([s.offset + f.pos, f.radius, "body", "comet", s.id, {"feature": fi}])
+			elif f.kind == GiantAsteroid.KIND:
+				for b in GiantAsteroid.solids(GiantAsteroid.at(f)):
+					list.append([s.offset + b[0], b[1], "body", "giant", s.id, {"feature": fi}])
 			elif f.kind == "rogue_planet":
 				list.append([s.offset + f.pos, f.radius, "body", "rogue", s.id, {"feature": fi}])
 			elif f.kind == "companion":
@@ -1740,7 +1743,7 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	# the nose, 35 m/s wrecks the ship.
 	var per := (into - CRASH_SAFE) * CRASH_DAMAGE * (VINE_DAMAGE if b[3] == "vine" else 1.0)
 	var count := clampi(int(ship.types.size() * clampf(into / 60.0, 0.08, 0.65)), 2, 120)
-	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
+	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet", "giant": "giant asteroid", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
 	arena.log_event("world_crash", {"ship": ship.display_name(), "team": ship.team, "speed": snappedf(into, 0.1), "parts": count})
 	_hit_facing(ship, contact, count, per)
 	_fx.rpc(2, contact, n)

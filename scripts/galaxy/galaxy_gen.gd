@@ -449,6 +449,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	g.cool.sort()
 	if LandingSites.wanted(settings):
 		LandingSites.add(g)
+	if "--giant-asteroid" in OS.get_cmdline_user_args():
+		GiantAsteroid.place_test(g)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:

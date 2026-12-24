@@ -1934,6 +1934,13 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var cw := "CHARGED BELT"
 				_ml(c + Vector2(0, (qi + qo) * 0.5), -_font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5, cw, 12, Color(0.8, 0.94, 1.0, 0.95))
 				continue
+			GiantAsteroid.KIND:   # its own outline: two lumps
+				var gx := (GiantAsteroid.at(f).basis.x * Vector3(1, 0, 1)).normalized()
+				var way := Vector2(gx.x, gx.z)
+				for lump in [[way * -3.0, 5.0], [way * 4.0, 3.2]]:
+					draw_circle(c + lump[0], lump[1] + 1.0, Color.BLACK)
+				for lump in [[way * -3.0, 5.0], [way * 4.0, 3.2]]:
+					draw_circle(c + lump[0], lump[1], Color(0.78, 0.71, 0.62))
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)

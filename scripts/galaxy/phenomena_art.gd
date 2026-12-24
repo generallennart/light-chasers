@@ -1499,6 +1499,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				cl.set_meta("no_leader", true)
 				cl.set_meta("label_first", true)
 			n.add_child(cl)
+		GiantAsteroid.KIND:
+			var ga := GiantAsteroid.make(Basis.from_euler(f.turn).inverse() * -(f.pos as Vector3), int(f.get("seed", 1)))
+			ga.rotation = f.turn
+			n.add_child(ga)
+			n.add_child(label("GIANT ASTEROID", Vector3(0, 560.0, 0), Color(0.85, 0.80, 0.72)))
 		"rogue_planet":
 			# A dark world with no sun of its own: lit only faintly.
 			n.add_child(WorldArt.planet(float(f.radius), int(f.get("seed", 7)), Vector3(0.3, 0.4, 1.0).normalized(), 5))
