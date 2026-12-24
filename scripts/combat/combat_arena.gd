@@ -299,6 +299,10 @@ func _ready() -> void:
 		var sc: Node = load("res://scripts/dev/system_cost.gd").new()
 		sc.rules = match_rules
 		add_child(sc)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--half-look=")) and match_rules:
+		var hl: Node = load("res://scripts/dev/half_look.gd").new()
+		hl.rules = match_rules
+		add_child(hl)
 	if "--site-guard" in OS.get_cmdline_user_args() and match_rules:
 		var sg: Node = load("res://scripts/dev/site_guard.gd").new()
 		sg.rules = match_rules
