@@ -853,3 +853,10 @@ out("ship_hum_loop", [[L(F("q", 74915), start=6.0, dur=12.4, pitch=0.75, hp=120,
 # A wreck's reactor running hot: a generator's drone with its electric buzz on top. The game swells it with the light
 # and raises its pitch over the last minute (combat_arena._hulk_hum).
 out("hulk_hum_loop", [[L(F("pt", 536509), start=20.0, dur=6.0, pitch=1.2, hp=200, lp=3000, sat=6, notch=(656.0, 240.0, 120.0)), L(F("e", 675760), start=4.0, dur=6.0, pitch=0.35, gain=-6, hp=250, lp=2500, sat=4)]], loop=True, peak=-4.0, tilt=(0.4, 0.5))
+
+# A watch drone has just seen you: its camera's motor slams round, runs up and locks. A real autofocus, old and clunky (116608),
+# with a small servo (723999) in it. Over in 0.6 s: a second later it shoots.
+AF = F("dt", 116608)
+out("drone_turn", [[L(AF, start=c, dur=0.13, pitch=0.7, hp=180, gain=2, sat=10, fout=0.06, snap=True), L(AF, start=r, at=0.09, dur=0.34, glide=(0.65, g), hp=250, gain=-5.5, sat=6, fin=0.01, fout=0.02),
+        L(F("dt", 723999), start=q, at=0.09, dur=0.34, glide=(0.3, 0.75), hp=300, gain=-8.5, fin=0.01, fout=0.02), L(AF, start=e, at=0.41, dur=0.16, pitch=1.1, hp=180, gain=2, sat=10, fout=0.1, snap=True)]
+    for c, r, g, q, e in ((16.98, 2.44, 1.38, 10.2, 2.78), (2.78, 16.52, 1.4, 11.62, 16.98), (16.98, 16.6, 1.5, 12.0, 2.78))], tilt=(0.5, 0.5))
