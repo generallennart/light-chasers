@@ -21,7 +21,7 @@ static var HP := {"mend": 40.0, "watch": 120.0, "guard": 40.0, "fight": 40.0, "c
 const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
-const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREW DRONE"}
+const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREWMATE"}
 const BOT_START := 9.0      # s a bot crew needs to start one, the first or the next: a person's time with a battery (vision, QA round 30)
 static var AIM := 1.0       # s it takes aim before the first shot: you see it first
 # The watch drone (vision 24 Dec, after QA round 35): one person who fights it

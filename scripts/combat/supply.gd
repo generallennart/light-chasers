@@ -13,8 +13,8 @@ class_name Supply
 ##    trickles into systems touching it, or touching a cockpit that touches it
 ##    (G's solo shuttle); a storage square with matching rounds trickles into a
 ##    gun touching it;
-##  - ships with no human aboard are resupplied by their bot crew; with one
-##    aboard, the bots in the other seats still haul, slowly (BOT_HELP_TIME).
+##  - ships of NPCs are resupplied by their crew; on a ship of people nobody
+##    carries but they themselves and the crewmates they paid for (CrewDrones).
 ##
 ## Read API (any peer, every frame): shots_left(ship, i) -> Vector2i(left, max),
 ## kind(type) -> "energy" / "ammo" / "", ammo_kind(type) -> "shell" / "rocket" / "".
@@ -32,14 +32,6 @@ const SELF_RELOAD_TIME := 0.0  # G 2026-12-09 Q22: nothing recharges or reloads 
 ## battery from the reactor, or one hand load of rounds) every BOT_HAUL_TIME
 ## seconds per seat, to whatever is emptiest. Same limits as a human crew.
 const BOT_HAUL_TIME := 9.0
-## With a player aboard the bots in the other seats go on hauling, but at a
-## slow NPC pace, rounds from the ship's own storage (vision 23 Dec, QA r18:
-## a frigate with one friend at the helm ran dry in 90 s and stalled). One
-## delivery per bot every so many seconds; a player walking a battery over
-## takes about 6 s and carries several loads, so carrying stays worth it.
-## An empty hold gives them nothing, as it gives a player nothing (vision 23
-## Dec): they then bring batteries only.
-const BOT_HELP_TIME := 14.0
 const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## Reactors and cores make BATTERIES (Defs "power_out" per second) and hold
 ## "power_store" of them ready; crew carry one at a time; one battery fills
@@ -358,12 +350,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			make += float(d.power_out)
 			hold += float(d.get("power_store", REACTOR_STORE))
 	s.reactor_store = minf(hold, s.reactor_store + make * delta)
-	if CrewDrones.on(s):
-		pass   # bought crew carries on foot (CrewDrones.work)
-	elif bot:
+	if bot and not CrewDrones.on(s):   # bought crew carries on foot (CrewDrones.work)
 		_bot_haul(s, delta)
-	else:
-		_bot_help(s, delta, arena)
 	_clone_drain(s, delta, arena)
 	var has_storage := false
 	for i in s.types.size():
@@ -407,37 +395,6 @@ static func _clone_drain(s: Node, delta: float, arena: Node) -> void:
 	var i := cockpit_of(s)
 	if i >= 0 and s.store[i] > 0.0:
 		s.store[i] = maxf(0.0, s.store[i] - Respawn.drain(s) * delta)
-
-
-## Seats a bot sits in on a ship with players aboard.
-static func bot_hands(s: Node, arena: Node) -> int:
-	# In Flight School and the drills fetching is the player's lesson.
-	if CrewDrones.on(s) or not arena._bots_allowed(s.team, s) or (arena.tutorial and not arena.tutorial.free_play):
-		return 0
-	var n := 0
-	for seat in s.seats():
-		if not arena.seat_taken(s.ship_id, seat):
-			n += 1
-	return n
-
-
-static func _bot_help(s: Node, delta: float, arena: Node) -> void:
-	var t: float = float(s.get_meta("bot_haul_t", 0.0)) + delta * bot_hands(s, arena)
-	if t < BOT_HELP_TIME or "--no-bot-help" in OS.get_cmdline_user_args():
-		s.set_meta("bot_haul_t", t)
-		return
-	var i := _emptiest(s, true)
-	if i < 0:
-		return   # nothing to fetch now: the next gap is filled at once
-	s.set_meta("bot_haul_t", 0.0)
-	if kind(s.types[i]) == "energy":
-		s.reactor_store -= 1.0
-		s.store[i] = s.store_max[i]
-		return
-	var k: String = ammo_kind(s.types[i])
-	var st := storage()
-	var got := 0 if st == null else int(st.take(s, k, mini(int(HAND_ROUNDS.get(k, 1)), ammo_room(s, i))))
-	s.store[i] += got
 
 
 ## The working battery or magazine with the smallest share left (-1 = none to

@@ -985,7 +985,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left", ":manned_seats"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -2136,7 +2136,7 @@ func cp_supply() -> int:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
 		if Respawn.clone_cockpit(self):
 			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
-	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER
+	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
 
 
 func cp_needed() -> int:
@@ -2184,6 +2184,11 @@ func control_plan(prio: int) -> Array:
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
 		order = pds + order.filter(func(i): return not i in pds)
+	# A gun nobody can fire comes last of all: a ship never switches off what its
+	# people can use to feed what nobody sits at (vision, 24 Dec).
+	if CrewDrones.on(self):
+		var idle := order.filter(func(i): return cp_group(types[i]) == "guns" and not CrewDrones.worked(self, i))
+		order = order.filter(func(i): return not i in idle) + idle
 	var budget := cp_supply()
 	var used := 0
 	for i in order:
@@ -2205,7 +2210,7 @@ func assign_control() -> void:
 		return   # nobody at the helm: what was on runs on stored power for a bit
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch]
+	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key
@@ -2258,9 +2263,11 @@ func offline_summary(which := "") -> String:
 	return ", ".join(out)
 
 
-## The parts that are off now; `which`: only those off by "ion", "hacked", "field" (a magnetic field) or "control".
+## The parts that are off now; `which`: only those off by "ion", "hacked", "field" (a magnetic field) or "control"
+## (not a gun nobody sits at: that one waits for a person, not for points).
 func offline_parts(which := "") -> Array:
 	return range(types.size()).filter(func(i): return hp[i] > 0.0 and not is_online(i) \
+		and (which != "control" or CrewDrones.worked(self, i) or not Defs.MODULES[types[i]].has("weapon")) \
 		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control")))))
 
 
