@@ -20,12 +20,17 @@ const UNFOLD_RANGE := 100.0        # m from hull to hull; farther and the work s
 const UNFOLD_SPEED := 20.0         # m/s, the carrier must be slower to start
 const MAX_POSTS := 2               # per team at a time
 const MAX_PLACES := 5              # of the seven drawn
+## On a landing site it stands on its far end: nothing comes from below, so guns
+## and a shield there make no sense, and there is one place less to fill.
+const GROUND_PLACES := 4
+const GROUND_CLOSED := ["guns2", "shield2"]
+const FOOT := 6.0                  # m its far end stands over the ground
 const WALLS := 40.0
 ## In a fight a post is a small Outpost (vision 24 Dec; --post-raid): one
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
 const SYSTEMS_HP := 2.3
-const SHOT_APART := 1500.0          # damage a silent post takes before it breaks up
+const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: a frigate flown by bots needs 55 to 60 s
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 const OWN_CP := 40                # it has no command room: the frame runs its own guns and shields
 
@@ -144,6 +149,33 @@ static func hull_points(p: Node) -> float:
 ## frigate's fire, then the site is free.
 static func shot_apart(p: Node) -> bool:
 	return float(p.get_meta("silent_hp", 0.0)) - hull_points(p) >= SHOT_APART
+
+
+static func on_ground(p: Node) -> bool:
+	return bool(p.get_meta("post", {}).get("ground", p.get_meta("post_ground", false)))
+
+
+## The kit's laser at the far end would fire into the ground: it stays away there.
+static func buried(p: Node, i: int) -> bool:
+	return on_ground(p) and p.design.places[i] == "" and p.types[i] == "laser" and p.seat_of[i] == "gun2"
+
+
+static func max_places(p: Node) -> int:
+	return GROUND_PLACES if on_ground(p) else MAX_PLACES
+
+
+## The places an addition may take at this post.
+static func places(p: Node, what: String) -> Array:
+	return ADDITIONS[what].at.filter(func(pl): return not (pl in GROUND_CLOSED and on_ground(p)))
+
+
+## Its dock to the sky, from its middle down to the ground.
+static func stand(up: Vector3) -> Array:
+	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+	var deep := 0.0
+	for c in design(false).cells:
+		deep = maxf(deep, float(c[3]) * Unit.CELL)
+	return [Basis(side, side.cross(up), up * -1.0), deep + FOOT]
 
 
 static func price(what: String) -> float:

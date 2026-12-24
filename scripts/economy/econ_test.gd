@@ -914,9 +914,53 @@ func _post_checks() -> void:
 	var loose: Array = econ.drift.items.keys().filter(func(k): return not k in before and econ.drift.items[k].kind == FieldPost.KIT)
 	_check(loose.size() == 1, "a carrier's kit floats free when it dies")
 	_post_wreck_checks(p)
+	_post_site_checks(s)
 	for x in [s, p]:
 		arena.ships.erase(x.ship_id)
 		x.queue_free()
+
+
+## The kit on a landing site (LandingSites): onto the ground, dock to the sky.
+func _post_site_checks(s: Node) -> void:
+	var posts: FieldPosts = econ.posts
+	var g = arena.galaxy
+	var sys := -1
+	for x in g.data.systems:
+		if x.homes.is_empty() and not x.has("tangle") and x.planets.any(func(q): return GalaxyGen.ST.PLANETS[q[3]].solid):
+			sys = int(x.id)
+	var sy: Dictionary = g.system(sys)
+	var w: int = sy.planets.find_custom(func(q): return GalaxyGen.ST.PLANETS[q[3]].solid)
+	var up := Vector3(0.6, 0.8, 0.0)
+	var ground: Vector3 = sy.planets[w][0] + up * float(sy.planets[w][1])
+	var above: Vector3 = sy.offset + ground + up * 200.0
+	var had: Array = sy.get("sites", [])
+	sy["sites"] = []
+	var off: String = posts.refusal(0, above, sys)
+	sy["sites"] = [{"pos": ground, "up": up, "world": w, "team": -1, "best": false}]
+	econ.clear_materials(s)
+	Storage.current.put(s, FieldPost.KIT, 1.0)
+	g.place(s, sys, above)
+	s.velocity = Vector3.ZERO
+	var line: Array = posts.helm_lines().get(s.ship_id, ["", ""])
+	var p: Node = posts.unfold(s)
+	_check(off.begins_with("too near a world") and line[0] == "unfold" and line[1].contains("LANDING SITE") and p != null, "a kit unfolds on a landing site and nowhere else on a world (%s)" % line[1])
+	if p == null:
+		return
+	posts.finish(p)
+	var low := INF
+	for i in p.types.size():
+		low = minf(low, (p.global_transform * p.cell_pos(i) - sy.offset - ground).dot(up))
+	_check((-p.global_basis.z).dot(up) > 0.999 and low > 2.0 and low < 12.0, "its dock looks up and its foot stands %d m over the ground" % int(low))
+	var built := posts.buy(p, "guns") and posts.buy(p, "shield") and not posts.buy(p, "guns") and not posts.buy(p, "shield")
+	built = built and posts.buy(p, "medbay") and posts.buy(p, "heavy") and not posts.buy(p, "storage")
+	var far: int = range(p.types.size()).filter(func(i): return FieldPost.buried(p, i))[0]
+	_check(built and p.ghost[far] == 1 and FieldPosts.hidden(p, far), "nothing is built towards the ground, and four places are left")
+	g.place(s, sys, p.global_position + up * (p.radius + 25.0))
+	s.velocity = Vector3.ZERO
+	_check(FieldPosts.held(arena, s) and posts.refusal(0, above, sys).contains("landing site already"), "its dock holds a waiting ship; the site is taken")
+	sy["sites"] = had
+	arena.ships.erase(p.ship_id)
+	p.queue_free()
 
 
 ## A post whose reactor died: a wreck to take, by power alone, or to shoot apart.
