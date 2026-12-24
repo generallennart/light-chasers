@@ -454,7 +454,8 @@ func _arrives() -> String:
 	await watch.call(14.0, "arrives_new")
 	print("  names once settled: ", g.label_texts())
 	print("  a new system: ", said)
-	var lines := said.filter(func(l): return l[0] != "")
+	# A survey bought before may pay out meanwhile: news of its own.
+	var lines := said.filter(func(l): return l[0] != "" and not l[0].begins_with("SCOUTING: Survey of "))
 	if lines.size() != 2 or not lines[0][0].begins_with(name + " · ") or not " FINDS" in lines[1][0] or not "map" in lines[1][0]:
 		return "a new system says %s (in a fight %s, danger up %s, own last act %.0f s ago)" % [lines, Clarity.fight_now, [_ctl._body_warn.now_words(), _ctl.walk_hud.air_drawn, _ctl.walk_hud.run_drawn, _me.display_name(), _me.breaches], Defs.game_time() - ShipSystems.last_action(_me)]
 	if lines[0][2] - lines[0][1] < 4.0:
@@ -462,7 +463,7 @@ func _arrives() -> String:
 	said.clear()
 	g.place(_me, home, g.outpost_pos(team) + Vector3(0, 500, 0))
 	await watch.call(8.0, "arrives_known")
-	lines = said.filter(func(l): return l[0] != "")
+	lines = said.filter(func(l): return l[0] != "" and not l[0].begins_with("SCOUTING: Survey of "))
 	if lines.size() != 1 or not lines[0][0].begins_with(str(g.system(home).name).to_upper() + " · ") or lines[0][2] - lines[0][1] > 4.5:
 		return "a known system says %s" % [lines]
 	# Into a fight: only the name, small; the line itself once it is over.
