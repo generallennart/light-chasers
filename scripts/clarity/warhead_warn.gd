@@ -13,23 +13,39 @@ static var active := false
 static var doors := false             # not away yet: point = the launcher
 static var secs := INF               # s until it reaches your ship
 static var point := Vector3.ZERO     # world
-static var from := Vector3.ZERO      # unit, world: where it comes from as it strikes (it flies a bow)
-static var takes := -1               # the shield that stands there as the ship lies now, -1 = none
-static var arc := -1                 # the shield you are told to turn to it, kept while it works
+## Judged where it strikes, not where it is (QA, 24 Dec: it comes in a bow from above,
+## past a shield that faced it all the way): does a raised shield stand there, and
+## from where it comes in.
+static var covered := false
+static var comes := Vector3(0, 0, -100)   # world, from the ship: a place on its last way in
+static var _module := -1                  # the part it flies at
+static var left := INF                    # s until it strikes, the doors' time counted in
+static var _said := ""               # the order on the plate; a new one must hold HOLD s
+static var _new := ""
+static var _new_at := 0.0
+const HOLD := 0.3
+## How to turn: {} = no way in time, {"key": action} = held until the shield stands
+## there, {"nose": world direction} = where the nose must point.
+static var plan := {}
+static var _plan_at := 0.0
+const PLAN_EVERY := 0.2
+const SAFE := deg_to_rad(12.0)       # a shield is turned this far past its edge ...
+const EDGE := deg_to_rad(4.0)        # ... and with less than this it is no promise
+const SIDES := {"front": "front", "back": "stern", "left": "left side", "right": "right side", "up": "top", "down": "belly"}
+const REACTS := 1.0                  # s a pilot takes to begin
 static var _next := 0.0
 static var _gun_until := -INF        # s: a gun that waits for its battery is still a gun
 static var _frame := -1
-static var _found: Array = []        # [node, s left when looked, clock then, Warhead.arrival]
+static var _found: Array = []        # [node, s left when looked, clock then]
 
 
 static func clear() -> void:
 	active = false
 	doors = false
 	secs = INF
-	from = Vector3.ZERO
-	takes = -1
-	arc = -1
 	_found = []
+	_said = ""
+	plan = {}
 
 
 ## Once a frame, for the ship you are on: who asks first (plate or arrow) looks, so
@@ -45,17 +61,25 @@ static func update(arena: Node, ship: Node) -> void:
 	if now >= _next or not _flies(_found):
 		_next = now + EVERY
 		_found = _nearest(arena, ship, now)
+		if not _found.is_empty():
+			comes = _found[4]
+			_module = int(_found[0].get_meta("module", -1))
+			covered = _found[3] and _covers(ship, ship.global_basis, EDGE if covered else SAFE * 0.8)   # who turns goes on until it is safe
 	if not _found.is_empty():
 		active = true
 		doors = false
 		point = (_found[0] as Node3D).global_position
 		secs = maxf(0.0, float(_found[1]) - (now - float(_found[2])))
-		from = _found[3].get("from", (point - ship.global_position).normalized())
-		takes = _found[3].get("arc", -1)
+		left = secs
 		return
+	if now < _next and doors:
+		return
+	_next = now + EVERY
 	active = false
 	secs = INF
+	left = INF
 	var best := INF
+	var from: Node = null
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not is_instance_valid(o) or not o.alive or o.doors_part < 0 or o.team == ship.team or o.target_id != ship.ship_id or not Clarity.in_sight(ship, o):
@@ -66,12 +90,29 @@ static func update(arena: Node, ship: Node) -> void:
 			best = d
 			active = true
 			point = at
-			var hit := Warhead.arrival(arena, at, Warhead.up_of(o) * Clarity.speed(Defs.WEAPONS[Warhead.WEAPON]) * float(Defs.WEAPONS[Warhead.WEAPON].launch), 0.0, ship, o.target_module, Vector3.UP if Warhead.held(o) else o.doors_bow)
-			from = hit.get("from", (at - ship.global_position).normalized())
-			takes = hit.get("arc", -1)
+			from = o
 	doors = active
 	if not active:
-		arc = -1
+		_said = ""
+		plan = {}
+		return
+	_module = from.target_module
+	var end := {}
+	if not Warhead.held(from):
+		var w: Dictionary = Defs.WEAPONS[Warhead.WEAPON]
+		end = foresee(arena, ship, point, Warhead.up_of(from) * Clarity.speed(w) * float(w.launch), 0.0, from.target_module, from.doors_bow)
+	comes = end.get("comes", point - ship.global_position)
+	covered = end.get("covered", ship.shield_arc_for(point) >= 0) and _covers(ship, ship.global_basis, EDGE)
+	left = end.get("secs", INF) + from.doors_t
+
+
+## Warhead.arrival as {secs, covered, comes}. It answers {} when nothing arrives (so
+## near that it only circles): then by the straight line.
+static func foresee(arena: Node, ship: Node, pos: Vector3, vel: Vector3, age: float, module: int, bow: Vector3) -> Dictionary:
+	var end := Warhead.arrival(arena, pos, vel, age, ship, module, bow)
+	if end.is_empty():
+		return {"secs": pos.distance_to(ship.global_position) / Clarity.speed(Defs.WEAPONS[Warhead.WEAPON]), "covered": ship.shield_arc_for(pos) >= 0, "comes": pos - ship.global_position}
+	return {"secs": end.secs, "covered": int(end.arc) >= 0, "comes": (end.at as Vector3) - ship.global_position + (end.from as Vector3) * 120.0}
 
 
 static func _flies(f: Array) -> bool:
@@ -85,37 +126,10 @@ static func _nearest(arena: Node, ship: Node, now: float) -> Array:
 	for m: Node3D in arena._proj_nodes.values():
 		if m.get_meta("weapon", "") != Warhead.WEAPON or int(m.get_meta("target", 0)) != ship.ship_id or not m.visible or not _flies([m]):
 			continue
-		var hit := Warhead.arrival(arena, m.position, m.get_meta("vel"), float(m.get_meta("age", 0.0)), ship, int(m.get_meta("module", -1)), m.get_meta("bow", Vector3.UP))
-		var left: float = hit.get("secs", m.position.distance_to(ship.global_position) / maxf((m.get_meta("vel") as Vector3).length(), 1.0))
-		if best.is_empty() or left < best[1]:
-			best = [m, left, now, hit]
+		var end := foresee(arena, ship, m.position, m.get_meta("vel"), float(m.get_meta("age", 0.0)), int(m.get_meta("module", -1)), m.get_meta("bow", Vector3.UP))
+		if best.is_empty() or end.secs < best[1]:
+			best = [m, end.secs, now, end.covered, end.comes]
 	return best
-
-
-const SIDES := [[Vector3.FORWARD, "FRONT"], [Vector3.BACK, "REAR"], [Vector3.LEFT, "LEFT"], [Vector3.RIGHT, "RIGHT"], [Vector3.UP, "TOP"], [Vector3.DOWN, "BOTTOM"]]
-
-## The working shield with the shortest way round to where it will strike:
-## [side, "left" or "right" = the way to turn ("" = neither)], [] = no shield left.
-static func turn_to(ship: Node) -> Array:
-	var b: Basis = ship.global_basis.orthonormalized()
-	var works := func(a: int) -> bool: return a >= 0 and a < ship.shield_arc_hp.size() and ship.shield_arc_hp[a] > Defs.SHIELD_LAYER and ship.hp[ship.shield_mods[a]] > 0.0
-	if not works.call(arc):
-		arc = -1
-		var best := INF
-		for a in ship.shield_arc_hp.size():
-			var off: float = (b * ship.arc_dir(a)).angle_to(from)
-			if works.call(a) and off < best:
-				best = off
-				arc = a
-	if arc < 0:
-		return []
-	var out: Vector3 = ship.arc_dir(arc)
-	var side := ""
-	for s in SIDES:
-		if out.dot(s[0]) > 0.7:
-			side = s[1]
-	var up: float = (b * out).cross(from).normalized().dot(b.y)
-	return [side, "" if absf(up) < 0.7 else ("left" if up > 0.0 else "right")]
 
 
 ## What this ship has against one in flight, its shield aside: "gun" = a gun that works
@@ -130,12 +144,174 @@ static func stopper(s: Node) -> String:
 		if Defs.family(s.types[i]) == "pd":
 			pd = true
 			continue
-		var gun: String = Defs.MODULES[s.types[i]].get("weapon", "")
-		if gun != "" and not Defs.WEAPONS[gun].has("kind") and s.arena_node.shot_class(gun) in ["bullet", "laser"]:
+		if _meets(s, i):
 			_gun_until = now + 2.0
 	if now < _gun_until:
 		return "gun"
 	return "pd" if pd else ""
+
+
+## The one order. `pilot`: the reader flies the ship and can follow it. `mode`: "free"
+## (keys and mouse turn it), "lock" (only the mouse does) or "acro".
+static func order(ship: Node, pilot: bool, mode := "free") -> String:
+	var now := Time.get_ticks_msec() / 1000.0
+	var o := _order(ship, pilot, mode)
+	if o != _new:
+		_new = o
+		_new_at = now
+	# KEEP is a promise (vision, 24 Dec): it goes the moment it is not true.
+	if _said == "" or now - _new_at >= HOLD or _said.contains("keep your"):
+		_said = _new
+	return _said
+
+
+static func _order(ship: Node, pilot: bool, mode: String) -> String:
+	var who := "" if pilot else "pilot: "
+	if covered:
+		plan = {}
+		return who + "keep your shield to it"
+	_find_plan(ship, mode)
+	if plan.has("key") and pilot:
+		return "[HOLD %s]  turn your %s to it" % [Keybinds.key_name(KEY_A if plan.key == "move_left" else KEY_D), plan.side]
+	if not plan.is_empty():
+		return "turn your nose to the mark" if pilot else "pilot: turn the %s to it" % plan.side
+	var can := stopper(ship)
+	if can == "gun":
+		return "shoot it down once it flies" if doors else "shoot it down"
+	if can == "pd":
+		return "your point defence must stop it"
+	var p := switch_on(ship)
+	if not p.is_empty():
+		if not pilot:
+			return "pilot: switch the %s on" % p[0]
+		return "[P]  switch your %s on" % p[0] if p[1] == 1 else "[P]  %d times: %s on" % [p[1], p[0]]
+	return "brace: no shield, no gun to stop it" if _best_arc(ship) < 0 else "brace: no time to turn a shield"
+
+
+## How the ship would stand with its nose there.
+static func _stand(ship: Node, nose: Vector3, mode: String) -> Basis:
+	if mode == "acro":
+		var f: Vector3 = -ship.global_basis.z
+		var axis := f.cross(nose)
+		return ship.global_basis if axis.length() < 0.001 else Basis(axis.normalized(), f.angle_to(nose)) * ship.global_basis
+	return ship.los_basis(Vector3.ZERO, nose, ship.global_basis.y)
+
+
+## Would a raised shield take it if the ship stood like that? `spare`: how far inside
+## the shield's edge.
+static func _covers(ship: Node, stand: Basis, spare: float) -> bool:
+	var inv := stand.inverse()
+	var a0 := inv * comes
+	var aim: Vector3 = ship.cell_pos(_module) if _module >= 0 and _module < ship.hp.size() else Vector3.ZERO
+	var dv := (aim - a0).normalized()
+	for a in ship.shield_mods.size():
+		if ship.hp[ship.shield_mods[a]] <= 0.0 or ship.shield_arc_hp[a] <= 1.0:
+			continue
+		var c: Vector3 = ship.cell_pos(ship.shield_mods[a])
+		var rad: float = ship.shield_reach(a)
+		var oc := a0 - c
+		var bq := oc.dot(dv)
+		var disc := bq * bq - (oc.length_squared() - rad * rad)
+		if disc < 0.0 or oc.length() <= rad:
+			continue
+		var pt := a0 + dv * (-bq - sqrt(disc))
+		if ship.arc_dir(a).angle_to(pt - c) <= deg_to_rad(ship.shield_half(a)) - spare:
+			return true
+	return false
+
+
+static func _best_arc(ship: Node) -> int:
+	for a in ship.shield_arc_hp.size():
+		if ship.shield_arc_hp[a] > 1.0 and ship.hp[ship.shield_mods[a]] > 0.0:
+			return a
+	return -1
+
+
+## The least turn that brings a raised shield there in the time left. One that was
+## found is kept while it holds, so the mark stands still.
+static func _find_plan(ship: Node, mode: String) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _plan_at < PLAN_EVERY and now >= _plan_at:
+		return
+	_plan_at = now
+	var was := plan
+	plan = {}
+	if _best_arc(ship) < 0 or not ship.helm_manned or not ship.has_family("thruster") or ShipSystems.brains_working(ship) == 0:
+		return
+	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
+	var can := (left - (0.0 if was.size() > 0 else REACTS) - lim.x / lim.y) * lim.x   # radians
+	var nose: Vector3 = -ship.global_basis.z
+	if was.has("nose") and nose.angle_to(was.nose) <= can and _covers(ship, _stand(ship, was.nose, mode), EDGE):
+		plan = was
+		return
+	var yaw := atan2(-nose.x, -nose.z)
+	var pitch := asin(clampf(nose.y, -1.0, 1.0))
+	# It comes in at the deck's own level (weapons), so one key held does it, the
+	# shorter way. Locked on, A and D fly round the target: then the mouse, to a mark.
+	var near := Warhead.shield_near(ship, comes.normalized())
+	if near.is_empty():
+		return
+	var side: String = SIDES[_axis(ship.arc_dir(near[0]))]
+	if mode != "lock":
+		var by := deg_to_rad(near[1])
+		var right := by > 0.0
+		if was.has("key") and absf(by) > 2.6:
+			right = was.key == "move_right"   # nearly behind: the way that was begun
+		var turn := maxf(0.0, absf(by) - deg_to_rad(ship.shield_half(near[0])) + SAFE)
+		var there: Basis = ship.global_basis * Basis(Vector3.UP, -by)
+		if turn <= can and _covers(ship, there, EDGE):
+			plan = {"key": "move_right" if right else "move_left", "side": side}
+			return
+	var least := can
+	for up in range(-5, 6):
+		for k in range(-12, 13):
+			var to := _nose(yaw + deg_to_rad(15.0 * k), deg_to_rad(15.0 * up))
+			var turn := nose.angle_to(to)
+			if turn < least and _covers(ship, _stand(ship, to, mode), SAFE):
+				least = turn
+				plan = {"nose": to, "side": side}
+
+
+static func _axis(v: Vector3) -> String:
+	var best := "front"
+	for k: String in DesignLib.FACING_DIRS:
+		if v.dot(DesignLib.FACING_DIRS[k]) > v.dot(DesignLib.FACING_DIRS[best]) + 0.001:
+			best = k
+	return best
+
+
+static func _nose(yaw: float, pitch: float) -> Vector3:
+	return Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3.FORWARD
+
+
+## Nothing is up, but a point defence, shield or gun is only OFF for want of Command
+## Points: what the pilot's priority key brings back in time, and after how many
+## presses. [] = nothing.
+static func switch_on(ship: Node) -> Array:
+	if not ship.helm_manned:
+		return []
+	for n in range(1, Defs.CP_MODES.size()):
+		var off: Dictionary = ship.control_plan((int(ship.cp_mode) + n) % Defs.CP_MODES.size())[1]
+		var found := {}
+		for i in ship.types.size():
+			if ship.online[i] == 1 or off.has(i) or ship.hp[i] <= 0.0 or ShipSystems.mag_dead(ship, i) or (i < ship.ion_t.size() and ship.ion_t[i] > 0.0) or ShipSystems.hacked(ship, i):
+				continue
+			var kind: String = Defs.family(ship.types[i])
+			if kind == "pd" and secs > 4.0:
+				found["point defence"] = true
+			elif kind == "shield" and secs > 8.0 and Supply.has_charge(ship, i):
+				found["shield"] = true
+			elif secs > 6.0 and _meets(ship, i) and Supply.can_fire(ship, i):
+				found["guns"] = true
+		for what in ["point defence", "shield", "guns"]:
+			if found.has(what):
+				return [what, n]
+	return []
+
+
+static func _meets(s: Node, i: int) -> bool:
+	var gun: String = Defs.MODULES[s.types[i]].get("weapon", "")
+	return gun != "" and not Defs.WEAPONS[gun].has("kind") and s.arena_node.shot_class(gun) in ["bullet", "laser"]
 
 
 ## "8 s", "doors open": the same words on plate, ring and arrow.
@@ -145,3 +321,7 @@ static func clock() -> String:
 
 static func plate() -> String:
 	return "WARHEAD · " + clock()
+
+
+static func nose_plate() -> String:
+	return "NOSE HERE" if doors else "NOSE HERE · " + clock()

@@ -3,12 +3,12 @@ extends Node
 ## (WarheadWarn, specs/warhead-arrow-plan.md). Needs a window:
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading
 ##      --my-ship=Vanguard --enemy-ship=Watchtower --war-arrow=DIR
-## Four flights from 620 m: locked on to the shooter, turned away, straight over
-## the bow, and in a fight with a shield down. Stills with the doors open and with
+## Staged flights in which the ship cannot turn, and "obey" flights in which a pilot does
+## what the plate says and nothing else, and must lose no hull. --war-cases=a,b flies some. Stills with the doors open and with
 ## the warhead 600, 200 and 60 m away.
 
 const GAP := 620.0
-const CASES := ["locked", "behind", "bow", "bare", "brace"]
+const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "obey_round", "brace"]
 const SLOW := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
 
 var arena: Node
@@ -18,6 +18,7 @@ var _hold: Callable
 var _bad := ""
 var _case := ""
 var _said: Array = []   # [clock, s told] of this flight
+var _order := ""
 var _off := 0           # frames in a row that plate and arrow differ
 var _marks := {}        # case -> how it was shown
 
@@ -60,9 +61,17 @@ func _look() -> void:
 		_off = 0
 		return
 	_said.append([Defs.game_time(), WarheadWarn.secs])
+	var o := text.get_slice("\n", 1)
+	if o != _order:
+		_order = o
+		print("WAR ORDER %s %.1f s: %s (off %s)" % [_case, WarheadWarn.secs, o, _ctl.arena.ships[_ctl.arena._aboard()].offline_summary("control")])
 	var why := ""
 	if not WarheadWarn.active or WarheadWarn.doors:
 		why = "it flies and nothing says so"
+	elif WarheadWarn.plan.has("nose"):
+		_marks[_case + " nose"] = true
+		if not text.contains("turn your nose to the mark") and not text.contains("shield"):
+			why = "a mark for the nose and the plate says '%s'" % text.replace("\n", " / ")
 	elif WarheadWarn.point.distance_to(m.global_position) > 3.0:
 		why = "the mark stands %.0f m from the warhead" % WarheadWarn.point.distance_to(m.global_position)
 	elif not text.begins_with("ANTIMATTER WARHEAD   %s\n" % WarheadWarn.clock()):
@@ -99,6 +108,43 @@ func _snap(what: String) -> void:
 	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, what])
 
 
+## Its pilot's hands: the key on the plate, or the mouse to the mark, SLOW_HANDS s after
+## the order changed.
+const SLOW_HANDS := 0.7
+var _read := ""
+var _since := 0.0
+func _obey(me: Node) -> void:
+	var o := str(_ctl._incoming.text).get_slice("\n", 1)
+	if o != _read:
+		_read = o
+		_since = Defs.game_time()
+	var on := Defs.game_time() - _since > SLOW_HANDS
+	if _case == "obey_fly" or _case == "obey_lock":
+		Input.action_press("move_forward")   # QA round 50: flew at the enemy all the way
+	if o != "turn your nose to the mark" and not _ctl.pilot_locked():
+		_ctl._stick_px = Vector2.ZERO   # lets the mouse go
+	for k in [["move_left", KEY_A], ["move_right", KEY_D]]:
+		if on and o.begins_with("[HOLD %s]" % Keybinds.key_name(k[1])):
+			Input.action_press(k[0])
+		else:
+			Input.action_release(k[0])
+	if on and o == "turn your nose to the mark" and WarheadWarn.plan.has("nose"):
+		var to: Vector3 = me.global_basis.inverse() * (WarheadWarn.plan.nose as Vector3)
+		var pull := Vector2(atan2(to.x, -to.z), -asin(clampf(to.y, -1.0, 1.0))) * 2.5
+		if _ctl.pilot_locked():
+			_ctl.stance_face = -1
+			var f: Vector3 = _ctl._face_raw
+			var d := pull.limit_length(1.0) * 0.6 * get_physics_process_delta_time()
+			_ctl._face_raw = Vector3(f.x - d.y, f.y - d.x, f.z)
+		else:
+			_ctl._stick_px = pull.limit_length(1.0) * _ctl.STICK_PX
+			_ctl._stick_moved = _ctl.stick_clock
+
+
+func _sum(s: Node) -> float:
+	return Array(s.hp).reduce(func(a, b): return a + b, 0.0)
+
+
 func _go() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var me: Node = null
@@ -112,7 +158,8 @@ func _go() -> void:
 			s.max_hp[i] *= 50.0
 			s.hp[i] = s.max_hp[i]
 	var home: Vector3 = me.global_position
-	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP), "brace": Vector3(60, 0, -GAP)}
+	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP), "brace": Vector3(60, 0, -GAP), "moving": Vector3(60, 0, -GAP), "switch": Vector3(60, 0, -GAP),
+		"obey_behind": Vector3(-140, 60, GAP), "obey_side": Vector3(GAP, 0, -100), "obey_fly": Vector3(60, 0, -900), "obey_lock": Vector3(60, 0, -900), "obey_key": Vector3(520, -260, -120), "obey_round": Vector3(500, 0, 360)}
 	await _wait(3.0)
 	var cases: Array = CASES
 	for a in OS.get_cmdline_user_args():
@@ -120,29 +167,58 @@ func _go() -> void:
 			cases = Array(a.trim_prefix("--war-cases=").split(","))
 	for c: String in cases:
 		_said = []
-		var duel := c in ["locked", "bare", "brace"]
+		var duel := c in ["locked", "bare", "brace", "moving", "switch", "obey_lock", "obey_round"]
+		var free := c.begins_with("obey")   # a pilot who does what the plate says and nothing else
+		var fly := Vector3(0, 0, -20.0) if c == "moving" else Vector3.ZERO   # toward it: a fifth less time
+		var place := {"at": home}
 		_hold = func() -> void:
 			for s in [me, foe]:
 				if not is_instance_valid(s):
 					return
 				s.online.fill(1)
-				if s == me and c == "brace":
+				if free and s == me:
+					for k in s.shield_arc_hp.size():
+						s.shield_arc_hp[k] = s.arc_max(k)
+					for i in s.types.size():
+						if Defs.family(s.types[i]) == "pd":
+							s.online[i] = 0   # it would stop it, and nothing were proven
+					if float(place.get("until", 3.0)) <= 0.0:
+						continue
+				if s == me and c in ["switch", "brace"]:   # only switched off, or gone
 					for i in s.types.size():
 						if Defs.MODULES[s.types[i]].has("weapon") or Defs.family(s.types[i]) == "pd":
 							s.online[i] = 0
-				s.velocity = Vector3.ZERO
+							if c == "brace":
+								s.hp[i] = 0.0
+				s.velocity = fly if s == me else Vector3.ZERO
 				s.ang_velocity = Vector3.ZERO
 				s.cooldown.fill(9.0)
 				for k in s.shield_arc_hp.size():
-					s.shield_arc_hp[k] = 0.0 if s == me and c in ["bare", "brace"] else s.arc_max(k)
+					s.shield_arc_hp[k] = 0.0 if s == me and c in ["bare", "brace", "switch"] else s.arc_max(k)
 			arena.crew[1].hp = 100000.0   # the blast must not end the next flight
-			me.global_position = home
+			if free:
+				if float(place.get("until", 3.0)) > 0.0:   # at the start only
+					place["until"] = float(place.get("until", 3.0)) - get_physics_process_delta_time()
+				else:
+					_obey(me)
+					foe.global_position = home + (from[c] as Vector3)
+					foe.global_basis = Basis.looking_at(me.global_position - foe.global_position, Vector3.UP)
+					foe.target_id = me.ship_id
+					return
+			place.at += fly * get_physics_process_delta_time()
+			me.global_position = place.at
 			me.global_basis = Basis.IDENTITY
 			foe.global_position = home + (from[c] as Vector3)
 			foe.global_basis = Basis.looking_at(home - foe.global_position, Vector3.UP)
 			foe.target_id = me.ship_id
 			me.target_id = foe.ship_id if duel else 0
 			_ctl._lock_on = duel
+			if c == "obey_round":   # locked on with its flank to it
+				me.global_basis = Basis.looking_at(foe.global_position - me.global_position, Vector3.UP) * Basis(Vector3.UP, 1.9)
+				_ctl.stance_face = -1
+				_ctl._face_raw = Vector3(0, 1.9, 0)
+			elif c == "obey_lock":
+				_ctl.stance_face = 1
 			if not duel:
 				_ctl._set_heading_from(me)
 		await _wait(1.5)
@@ -153,15 +229,16 @@ func _go() -> void:
 		await _wait(2.5)
 		if not WarheadWarn.doors or not str(_ctl._incoming.text).begins_with("ANTIMATTER WARHEAD   doors open\n"):
 			_fail("the doors stand open and the plate reads '%s'" % _ctl._incoming.text.replace("\n", " / "))
-		var order: String = {"locked": "keep your shield to it", "behind": "turn your shield to it", "bow": "keep your shield to it", "bare": "shoot it down once it flies", "brace": "brace: no shield, no gun to stop it"}[c]
-		# Which shield and which key: the hints guard asks for that.
-		var reads := str(_ctl._incoming.text).get_slice("\n", 1)
-		if reads != order and not (c == "behind" and "turn your " in reads and reads.ends_with(" shield to it")):
+		var order: String = {"locked": "keep your shield to it", "bow": "keep your shield to it", "behind": "[HOLD A]  turn your front to it", "bare": "shoot it down once it flies",
+			"moving": "keep your shield to it", "switch": "[P]  switch your point defence on", "brace": "brace: no shield, no gun to stop it"}.get(c, "")
+		print("WAR ORDER %s doors: %s" % [c, str(_ctl._incoming.text).get_slice("\n", 1)])
+		if not str(_ctl._incoming.text).ends_with(order):
 			_fail("the order reads '%s', not '%s'" % [str(_ctl._incoming.text).get_slice("\n", 1), order])
 		if c == "behind":   # a slow machine, exactly now
 			_ctl._show_notice(SLOW)
 		await _snap(c + "_doors")
 		var next := [600.0, 200.0, 60.0]
+		var hull := _sum(me)
 		var t := 0.0
 		var flown := false
 		while t < 40.0 and _bad == "":
@@ -173,9 +250,16 @@ func _go() -> void:
 					break
 				continue
 			flown = true
-			while not next.is_empty() and m.global_position.distance_to(home) < next[0] + (30.0 if next[0] > 500.0 else 0.0):
+			while not next.is_empty() and m.global_position.distance_to(me.global_position) < next[0] + (30.0 if next[0] > 500.0 else 0.0):
 				await _snap("%s_%d" % [c, int(next.pop_front())])
 		var hit := Defs.game_time()
+		for k in ["move_forward", "move_left", "move_right"]:
+			Input.action_release(k)
+		var held: bool = WarheadWarn.covered
+		await _wait(0.4)
+		print("WAR END %s: said %s, hull lost %d" % [c, "the shield takes it" if held else "bare", roundi(hull - _sum(me))])
+		if (held or c.begins_with("obey")) and hull - _sum(me) > 1.0:
+			_fail("the shield did not take it, and the pilot read: %s" % _order)
 		if not flown:
 			_fail("no warhead flew")
 		await get_tree().process_frame
@@ -184,10 +268,19 @@ func _go() -> void:
 			_fail("it is gone and still told: '%s'" % _ctl._incoming.text)
 		# What was told came true: a second off at most.
 		var worst := 0.0
+		var early := 0.0
 		for e: Array in _said:
-			worst = maxf(worst, absf(e[0] + e[1] - hit))
-		if worst > 1.2:
-			_fail("the seconds were wrong by up to %.1f" % worst)
+			var off := absf(e[0] + e[1] - hit)
+			if e[1] < 8.0:
+				worst = maxf(worst, off)
+			else:
+				early = maxf(early, off)
+		var t0 := Time.get_ticks_usec()
+		for k in 10:
+			WarheadWarn.foresee(arena, me, foe.global_position, Vector3.UP * 18.0, 0.0, -1, Vector3.UP)
+		print("WAR COST %.2f ms a look" % ((Time.get_ticks_usec() - t0) / 10000.0))
+		if worst > 0.8 or early > 2.5:   # who turns or boosts meanwhile changes its end
+			_fail("the seconds were wrong by up to %.1f, early on %.1f" % [worst, early])
 		print("WAR ARROW %s: %d frames, seconds true to %.1f, shown as %s" % [c, _said.size(), worst, _marks.keys().filter(func(k): return k.begins_with(c))])
 		_case = ""
 		if _bad != "":
@@ -196,7 +289,7 @@ func _go() -> void:
 			if not _ctl.plates.waiting.any(func(e): return e.text == SLOW):
 				_fail("the slow hint is lost: it should wait for the fight's end")
 		await _wait(3.0)
-	if _bad == "" and cases == CASES and not (_marks.has("behind arrow") and _marks.has("locked ring")):
+	if _bad == "" and cases == CASES and not (_marks.has("bare arrow") and _marks.has("locked ring")):
 		_bad = "never both a ring and an arrow: %s" % [_marks.keys()]
 	print("WAR ARROW GUARD %s" % ("PASS" if _bad == "" else "FAIL " + _bad))
 	get_tree().quit(0 if _bad == "" else 1)

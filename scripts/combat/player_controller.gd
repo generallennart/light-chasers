@@ -3625,22 +3625,8 @@ func _warhead_text(ship: Node) -> String:
 	WarheadWarn.update(arena, ship)
 	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
-	var out: String = {"gun": "shoot it down once it flies" if WarheadWarn.doors else "shoot it down", "pd": "your point defence must stop it",
-		"": "brace: no shield, no gun to stop it"}[WarheadWarn.stopper(ship)]
-	var turn := WarheadWarn.turn_to(ship)
-	if not turn.is_empty():
-		# Which shield, and the one key of the shorter way; locked on, A and D
-		# circle instead (vision's rule for the ram, 24 Dec).
-		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-		if WarheadWarn.takes >= 0:
-			out = "keep your shield to it"
-		else:
-			out = "turn your %s shield to it" % turn[0] if turn[0] != "" else "turn your shield to it"
-			if helm and turn[1] != "" and ship.helm_mode != "lock":
-				out = "[%s]  " % Keybinds.key_name(KEY_A if turn[1] == "left" else KEY_D) + out
-		if not helm:
-			out = "pilot: " + out
-	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
+	var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), WarheadWarn.order(ship, helm, "lock" if pilot_locked() else ("acro" if acro else "free"))]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
