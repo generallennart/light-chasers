@@ -1,0 +1,107 @@
+extends Node
+## What a kind of system costs to draw: the same view with it and with nothing
+## but sky and ship, turn by turn, so other work on the machine weighs on both.
+## Spots: at a gate, near the centre, inside the biggest cloud or bank, in the
+## belt. One line per system without a home (needs a screen):
+## xvfb-run godot --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy \
+##   --quality=low --pirates=0 --no-bot-teams --systems=5 --system-types=common,TYPE,TYPE,TYPE,common \
+##   --system-cost     (tools/system_cost.sh runs every kind)
+
+const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
+const TURNS := 5
+const SETTLE := 15   # frames after a move: rocks and fog come in
+
+var rules: Node
+
+
+func _ready() -> void:
+	await get_tree().create_timer(4.0).timeout
+	var g: Node = rules.galaxy
+	var arena: Node = rules.arena
+	var s: Node = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	for sy in g.data.systems:
+		if not sy.homes.is_empty():
+			continue
+		var line := ""
+		for spot in _spots(sy):
+			var at: Vector3 = spot[1]
+			var to: Vector3 = spot[2]
+			g.place(s, int(sy.id), sy.offset + at)
+			for i in SETTLE:
+				_hold(g, s, sy, at, to)
+				await RenderingServer.frame_post_draw
+			for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
+				if c.find_children("*", "SubViewportContainer", true, false).is_empty():
+					c.visible = false
+			var art: Array = []
+			for root in [g._roots[int(sy.id)], g._rock_roots[int(sy.id)]]:
+				art.append_array(root.find_children("*", "GeometryInstance3D", true, false))
+			var lay: Array = art.map(func(m): return m.layers)
+			var took := {true: [], false: []}
+			for turn in TURNS:
+				for on: bool in took:
+					for i in art.size():
+						if is_instance_valid(art[i]):
+							art[i].layers = lay[i] if on else 0
+					_hold(g, s, sy, at, to)
+					await RenderingServer.frame_post_draw
+					var t := Time.get_ticks_usec()
+					await RenderingServer.frame_post_draw
+					took[on].append((Time.get_ticks_usec() - t) / 1000.0)
+			for i in art.size():
+				if is_instance_valid(art[i]):
+					art[i].layers = lay[i]
+			for on: bool in took:
+				took[on].sort()
+			var a: float = took[true][TURNS / 2]
+			var b: float = took[false][TURNS / 2]
+			line += " %s=%d/%d" % [spot[0], roundi(a), roundi(b)]
+			if not is_instance_valid(s) or not s.alive:
+				line += "(ship lost)"
+				break
+		print("SYSTEM COST %s %s%s" % [["low", "medium", "high"][Quality.level], sy.type, line])
+	get_tree().quit(0)
+
+
+func _hold(g: Node, s: Node, sy: Dictionary, at: Vector3, to: Vector3) -> void:
+	if not is_instance_valid(s) or not s.alive:
+		return
+	s.global_position = sy.offset + at
+	s.velocity = Vector3.ZERO
+	s.look_at(sy.offset + to, Vector3.UP)
+	s.hp = s.max_hp.duplicate()   # what kills here must not end the measuring
+
+
+## [[name, place, looking at], ...] in the system's space.
+func _spots(sy: Dictionary) -> Array:
+	var gate: Vector3 = sy.jumps.values()[0]
+	var out: Array = [["gate", gate * 0.985 + Vector3.UP * 200.0, Vector3.ZERO]]
+	var st: Dictionary = Gen.star_of(sy)
+	var near := maxf(maxf(float(st.heat) * 1.3, float(st.kill) * 3.0), float(st.r) * 2.5)
+	if near < gate.length() * 0.9:
+		out.append(["centre", gate.normalized() * near, Vector3.ZERO])
+	# Inside: of all points the game counts as cloud, the one deepest in it.
+	var best := 0.0
+	var where := Vector3.INF
+	for f in sy.features:
+		if not (f.has("arm") or PhenomenaArt.REGION_NAME.has(str(f.kind))) or not f.has("pos"):
+			continue
+		if f.has("arm"):
+			for i in 400:
+				var p := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4) * gate.length() * sqrt((i + 0.5) / 400.0)
+				var k := WindArm.at(f.arm, p, WindArm.clock) * 1.0e6
+				if k > best:
+					best = k
+					where = p
+		elif float(f.radius) > best and CloudShape.inside(f, Vector3.ZERO):
+			best = float(f.radius)
+			where = f.pos
+	if where != Vector3.INF:
+		out.append(["inside", where, Vector3.ZERO if where.length() > 1000.0 else gate])
+	for f in sy.features:
+		if BeltField.is_wall(f) and f.has("radius"):
+			var mid := float(f.get("mid", f.radius))
+			var dir := gate.normalized().rotated(Vector3.UP, 0.6)
+			out.append(["belt", dir * mid, dir.rotated(Vector3.UP, 0.4) * mid])
+			break
+	return out
