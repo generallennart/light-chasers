@@ -44,7 +44,7 @@ const MIX := {
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
 	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
-	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-13.0, 40.0],
+	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-11.0, 40.0],
 	"warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
 	"warhead_roar_loop": [-6.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],

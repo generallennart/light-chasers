@@ -83,7 +83,7 @@ func _go() -> void:
 		await _wait(8.0)
 		get_tree().quit()
 		return
-	await _wait(20.0)
+	await _wait(16.0)
 	_say("on foot")
 	arena.crew[901] = {"team": _me.team, "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}   # somebody has to fly on
 	arena.request_stand()
