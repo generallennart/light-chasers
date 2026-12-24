@@ -119,7 +119,6 @@ static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the no
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
-var _back_said := ""       # why the ship was not as you left it, said on sitting down
 var _pilot_away := false   # out of the helm since the last tick at it
 var _pilot_xform := Transform3D.IDENTITY
 var _pilot_hud: Control
@@ -936,6 +935,8 @@ func alone_words(s: Node) -> String:
 
 func _step_alone() -> void:
 	var s: Node = arena.ships.get(int(_my().get("ship", 0)))
+	if str(plates.now.get("text", "")).begins_with("ALONE ABOARD") and plates.now.text != alone_words(s):
+		_notice.modulate.a = 0.0   # somebody came, or it is another ship: the line goes with its reason
 	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
 		return
 	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
@@ -2033,8 +2034,7 @@ func _process(delta: float) -> void:
 			_eye_xf = _eye.global_transform
 			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
-	# What was said on sitting down at the helm belongs to this seat, not the last one.
-	if seat_snd != _seat_sound and _notice and _notice.text != "" and not (seat_snd == "helm" and _notice.text == _back_said):
+	if seat_snd != _seat_sound and seat_snd != "helm" and _notice and _notice.text != "":   # what was said on sitting down stays
 		for pre in SEAT_NOTICES:
 			if _notice.text.begins_with(pre):
 				_notice.text = ""
@@ -4921,7 +4921,6 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	if _pilot_away:
 		_pilot_away = false
 		back = HelmLines.back(ship)
-		_back_said = back
 		if back != "":
 			_show_notice(back)
 		if not _lock_on:

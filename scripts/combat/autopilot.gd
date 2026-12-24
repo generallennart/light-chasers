@@ -65,7 +65,7 @@ static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 			# answer 26: "tries to hold current distance"; vision, 25 Dec).
 			s.auto_kept = [s.target_id, s.hold_range, s.hold_set]
 			s.hold_range = s.global_position.distance_to(arena.ships[s.target_id].global_position)
-		s.auto_name = arena.ships[s.target_id].display_name() if s.autopilot.has("lock") and arena.ships.has(s.target_id) else ""
+		s.auto_name = arena.ships[s.target_id].mark_name() if s.autopilot.has("lock") and arena.ships.has(s.target_id) else ""
 	var brake := {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
 	if arena.crew_outside(s.ship_id):
 		return _say(s, "waits", brake)
