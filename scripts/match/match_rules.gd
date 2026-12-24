@@ -5687,6 +5687,15 @@ func run_galaxy_test() -> void:
 	if ship.velocity.length() > carrier_speed(ship) + 0.5:
 		return fail.call("carrier not slowed (%.1f > %.1f, cruise state %d, pulse %.2f, excess %.1f)" % [ship.velocity.length(), carrier_speed(ship), ship.cruise_state, float(ship.get_meta("pulse_t", 0.0)), ship._cruise_excess.length()])
 	print("core carried, speed cap %.1f m/s (base %.1f)" % [carrier_speed(ship), base_speed(ship)])
+	# Cruise held with an enemy near gives no more and no less than hand flight.
+	ship.set_meta("foe_hit_t", Defs.game_time())
+	ship.cruise = true
+	var held: float = arena.cruise_mult(ship)
+	ship.cruise = false
+	var hand: float = arena.cruise_mult(ship)
+	if not is_equal_approx(held, hand):
+		return fail.call("a Core carrier's blocked cruise moves it at %.2f of its hand flight" % (held / hand))
+	ship.set_meta("foe_hit_t", -100.0)
 	# 4) Deliver to team 0's base: countdown, then the Core breaks.
 	galaxy.place(ship, galaxy.ship_system(b0), b0.global_position + Vector3(0, 0, b0.radius + ship.radius + 40.0))
 	ship.velocity = Vector3.ZERO
