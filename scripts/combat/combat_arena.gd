@@ -25,6 +25,7 @@ var rocks: Array = []               # [position, radius]
 ## {"system", "material", "amount", "max_amount", "size", "pocket", "kind"}.
 var rock_nodes: Array = []
 var rock_info: Array = []
+var ground_works: Array = []         # what field posts stand on (PostGround)
 ## Galaxy matches: [{pos, radius, material, amount, system}] (no collision).
 var gas_clouds: Array = []
 ## Galaxy matches (scripts/galaxy, scripts/match); null in test scenarios.
@@ -243,6 +244,10 @@ func _ready() -> void:
 		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
 		cb.rules = match_rules
 		add_child(cb)
+	if "--site-guard" in OS.get_cmdline_user_args() and match_rules:
+		var sg: Node = load("res://scripts/dev/site_guard.gd").new()
+		sg.rules = match_rules
+		add_child(sg)
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
 	if "--shade-guard" in OS.get_cmdline_user_args() and match_rules:
@@ -879,6 +884,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if sys < 0:
 		sys = galaxy.system_of(pos)
 	var extra: Array = [] if scraps.is_empty() else Scrap.near(self, pos, sys)
+	if not ground_works.is_empty():
+		extra.append_array(PostGround.near(self, pos, sys))
 	if galaxy.phenomena:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
@@ -4013,6 +4020,8 @@ func _physics_process(delta: float) -> void:
 	Sfx.set_inside(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0)
 	if not scraps.is_empty():
 		Scrap.step(self, delta)
+	if FieldPost.switched_on() and Engine.get_physics_frames() % 30 == 0:
+		PostGround.step(self)
 	_ship_alerts()
 	_boost_sounds()
 	_step_seals(delta)
@@ -4385,7 +4394,7 @@ func _bots_allowed(team: int, ship: Node = null) -> bool:
 
 ## Ships bounce off asteroids; the faster the impact, the more it breaks.
 func _collide_rocks(s: Node) -> void:
-	if not s.alive:
+	if not s.alive or FieldPost.is_post(s):   # a post stands still, on a world too
 		return
 	for rk in rocks_near(s.global_position, int(s.system)):
 		var away: Vector3 = s.global_position - rk[0]
@@ -4414,7 +4423,7 @@ func _collide_rocks(s: Node) -> void:
 				var local_hit: Vector3 = s.global_transform.affine_inverse() * (rk[0] + n * rk[1])
 				var m: int = s.nearest_module(local_hit + Vector3(0, 0.9, 0), 99.0)
 				if m >= 0:
-					s.set_meta("last_harm", "hit %s at %d m/s" % ["scrap" if scrap else "an asteroid", roundi(into)])
+					s.set_meta("last_harm", "hit %s at %d m/s" % ["scrap" if scrap else ("a landing site" if PostGround.owns(self, rk) else "an asteroid"), roundi(into)])
 					s.damage_module(m, (into - Defs.ROCK_DAMAGE_SPEED) * Defs.ROCK_DAMAGE_PER_SPEED, 2.0, self)
 					_impact.rpc(rk[0] + n * rk[1], IMPACT_ROCK, 0, -1, "", 0, -1, 0.0, false, "asteroid")
 					board_heard.rpc("rock_crash", s.ship_id, local_hit, 0, 0.0)

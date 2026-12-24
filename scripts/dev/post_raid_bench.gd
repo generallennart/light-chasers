@@ -3,6 +3,9 @@ extends Node
 ## Runs differ a lot from one to the next (rockets, scatter): judge over several.
 ## One field post, raided by bots, on top of a world or in open space.
 ##   --offline --galaxy --spectate --economy --field-posts --pirates=0 --seed=S \
+## A person instead of bots (no --spectate): --post-person seats you in the
+## raider at its helm, 600 m out, and leaves the rest to you. --post-apart: once the post
+## is silent the raiders shoot on, counted until it breaks up.
 ##   --post-raid=Lancer:2 [--post-ground] [--post-adds=guns,shield] [--post-from=side|above|below]
 ## Raiders start 600 m out. Counted is the time until the post is silent (its
 ## reactor dead): a base does not die of that, and bots leave the shell alone.
@@ -13,13 +16,20 @@ var rules: Node
 
 
 func _ready() -> void:
-	Engine.physics_ticks_per_second = 20   # like the vault bench: run with --fixed-fps 20
-	Engine.max_physics_steps_per_frame = 1
+	var person := "--post-person" in OS.get_cmdline_user_args()
+	if not person:
+		Engine.physics_ticks_per_second = 20   # like the vault bench: run with --fixed-fps 20
+		Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(3.0).timeout
+	print("POST ready at %d s" % (Time.get_ticks_msec() / 1000))
 	var spec := "Lancer:2"
 	var adds := PackedStringArray(["guns", "shield"])
 	var ground := false
 	var side := Vector3(1, 0.1, 0)
+	var kind := ""   # --post-kind=moon
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--post-kind="):
+			kind = a.trim_prefix("--post-kind=")
 	var size := 0.0   # --post-size=M: the world nearest to this radius, else the smallest
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--post-raid="):
@@ -42,7 +52,7 @@ func _ready() -> void:
 			shot = a.trim_prefix("--post-shot=")
 	for id in arena.ships.keys():   # nobody else in this fight
 		var s = arena.ships[id]
-		if s.alive and not rules.is_base(s) and not (shot != "" and id == mine):
+		if s.alive and not rules.is_base(s) and not ((shot != "" or person) and id == mine):
 			s.alive = false
 			s.destroyed.emit(s)
 	# A solid world of a system without a home.
@@ -52,32 +62,54 @@ func _ready() -> void:
 		if not x.homes.is_empty() or x.has("tangle"):
 			continue
 		for p in x.planets:
-			if GalaxyGen.ST.PLANETS[p[3]].solid and (body.is_empty() or absf(float(p[1]) - size) < absf(float(body[1]) - size)):
+			if GalaxyGen.ST.PLANETS[p[3]].solid and (kind == "" or p[3] == kind) and (body.is_empty() or absf(float(p[1]) - size) < absf(float(body[1]) - size)):
 				body = p
 				sy = x
+	var up := Vector3.UP
+	if "--post-site" in OS.get_cmdline_user_args():   # on my home's landing site (with --landing-sites)
+		sy = g.system(g.home_system(0))
+		var si: Dictionary = sy.sites.filter(func(q): return q.team == 0)[0]
+		body = sy.planets[si.world]
+		up = si.up
+	if "--post-find" in OS.get_cmdline_user_args():   # which world is it, then stop
+		print("POST WORLD %s %s %s" % [sy.get("type", "-"), body[3] if body.size() > 3 else "-", body[1] if body.size() > 1 else 0])
+		get_tree().quit()
+		return
 	if body.is_empty():
 		print("POST RAID FAILED: no solid world outside the homes")
 		get_tree().quit(1)
 		return
-	var d := FieldPost.design(false)
-	var deep := 0.0   # how far the post reaches behind its dock: it stands on its far end
-	for c in d.cells:
-		deep = maxf(deep, float(c[3] if c[3] is int else c[4]) * Unit.CELL)
-	var up := Vector3.UP
-	var at: Vector3 = body[0] + up * (float(body[1]) + deep + 6.0)
+	var at: Vector3 = body[0] + up * (float(body[1]) + PostGround.HALF + PostGround.PAD_H)
 	if not ground:
 		at = body[0] + up * (float(body[1]) * 2.0 + 6000.0)
 	var posts = arena.economy.posts
-	var p: Node = posts.raise(0 if shot == "" else 1, sy.offset + at, 0.0, int(sy.id))
-	p.global_basis = Basis(Vector3.RIGHT, PI * 0.5)   # its dock (-Z) to the sky, in both places
+	var site := {"pos": sy.offset + body[0] + up * float(body[1]), "up": up} if ground else {}
+	var p: Node = posts.raise(0 if (shot == "" and not person) or "--post-cam" in OS.get_cmdline_user_args() else 1, sy.offset + at, 0.0, int(sy.id), site)
+	p.global_basis = PostGround.stand(Vector3.ZERO, up).basis   # its dock (-Z) to the sky, in both places
 	posts.finish(p)
 	for what in adds:
 		if posts.buy(p, what):
 			posts.finish(p)
-	await get_tree().create_timer(5.0).timeout
+	await get_tree().create_timer(5.0 if shot == "" else 0.5).timeout
 	var place: Vector3 = p.global_position
+	print("POST stands at %d s" % (Time.get_ticks_msec() / 1000))
+	PostGround.step(arena)
+	if "--post-works-test" in OS.get_cmdline_user_args():
+		await _works(p, posts, place, up)
+		return
 	if shot != "":
-		await _still(arena.ships[mine], g, sy, place, shot)
+		await _still(arena.ships[mine], g, sy, place, up, shot)
+		return
+	if person:
+		var ship: String = spec.get_slice(":", 0)
+		var me := multiplayer.get_unique_id()
+		var s = arena.ships[arena.spawn_ship_at(arena.crew[me].team, ship, rules.with_jump_drive(DesignLib.get_design(ship)), place + side.normalized() * 600.0, 0.0, int(sy.id))]
+		await get_tree().physics_frame
+		Storage.current.stock_default(s)
+		s.look_at(place, Vector3.UP if absf(side.y) < 0.9 else Vector3.RIGHT)
+		arena._put_in_seat(me, s.ship_id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		print("POST PERSON: %s, %d m from a post with %s" % [s.display_name(), roundi(s.global_position.distance_to(place)), ",".join(adds)])
 		return
 	var ids := []
 	for part in spec.split(","):
@@ -90,7 +122,7 @@ func _ready() -> void:
 		Storage.current.stock_default(arena.ships[id])
 		rules._bot_state[id] = {"goal": "raid", "dest": place, "base": p.ship_id, "sys": int(sy.id), "at": 1e9}
 	print("POST RAID %s, %s, on %s (%s, radius %.0f m), adds %s" % [spec, "GROUND" if ground else "SPACE", sy.name, body[3], float(body[1]), ",".join(adds)])
-	print("POST dock looks %s, foot %.0f m under its middle, %.0f m over the ground" % [str(-p.global_basis.z.round()), deep, p.global_position.distance_to(sy.offset + body[0]) - float(body[1]) - deep])
+	print("POST dock looks %s, foot %.0f m under its middle, %.0f m over the ground" % [str(-p.global_basis.z.round()), PostGround.HALF, p.global_position.distance_to(sy.offset + body[0]) - float(body[1]) - PostGround.HALF])
 	var t0: float = rules.clock
 	var first := -1.0
 	var crashed := 0
@@ -123,29 +155,149 @@ func _ready() -> void:
 				if not i in alive and arena.ships.has(i):
 					why.append(str(arena.ships[i].get_meta("last_harm", "shot")))
 			print("POST RAID DONE %s: %s after %.0f s (first hull hit %.0f s), raiders left %d of %d %s, lowest over ground %.0f m, lost to: %s" % ["GROUND" if ground else "SPACE", "post silent" if silent else ("post fell" if gone else ("raiders gave up" if away else "post held")), t, first, alive.size(), ids.size(), alive.map(func(i): return "%.0f%%" % (100.0 * arena.ships[i].health_fraction())), low, ", ".join(why)])
+			if silent and "--post-apart" in OS.get_cmdline_user_args():
+				await _apart(p, ids)
 			get_tree().quit()
 			return
 	print("POST RAID DONE %s: undecided after %.0f s, post %.0f%%" % ["GROUND" if ground else "SPACE", SECS, 100.0 * p.health_fraction()])
 	get_tree().quit()
 
 
+## Bots leave wrecks alone: the silent post plays a living one until it has
+## taken what breaks it up.
+func _apart(p: Node, ids: Array) -> void:
+	var arena: Node = rules.arena
+	p.set_meta("tutorial_safe", true)
+	p.wreck = -1.0
+	p.alive = true
+	var t0: float = rules.clock
+	var tell := 0.0
+	while rules.clock - t0 < 180.0 and not FieldPost.shot_apart(p):
+		await get_tree().physics_frame
+		if rules.clock - t0 >= tell:
+			print("POST APART %3.0f s  %.0f damage" % [tell, float(p.get_meta("silent_hp")) - FieldPost.hull_points(p)])
+			tell += 15.0
+		for id in ids:
+			var s = arena.ships.get(id)
+			if s != null and s.alive:
+				s.target_id = p.ship_id
+	print("POST APART after %.0f s, %.0f damage" % [rules.clock - t0, float(p.get_meta("silent_hp")) - FieldPost.hull_points(p)])
+
+
 ## From the raider's seat: my ship on the sunny side of the post, a little
 ## above it, at three distances.
-func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, file: String) -> void:
-	var sun: Vector3 = sy.offset - place
-	sun.y = 0.0
-	sun = sun.normalized().rotated(Vector3.UP, 0.5)
+func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, up: Vector3, file: String) -> void:
+	var sun: Vector3 = (sy.offset - place).slide(up).normalized().rotated(up, 0.5)
+	var post: Node3D = rules.arena.ships.values().filter(func(q): return FieldPost.is_post(q))[0]
 	var k := 0
-	for d in [[300.0, 0.15], [150.0, 0.2], [100.0, 0.12]]:
-		var from: Vector3 = place + (sun + Vector3.UP * float(d[1])).normalized() * float(d[0])
+	var ways: Array = [[700.0, 0.35], [300.0, 0.15], [150.0, 0.2]]
+	if "--post-cam" in OS.get_cmdline_user_args():
+		ways = []
+	for d in ways:
+		var from: Vector3 = place + (sun + up * float(d[1])).normalized() * float(d[0])
 		for n in 40:
 			g.place(s, int(sy.id), from)
 			s.velocity = Vector3.ZERO
-			s.look_at(place, Vector3.UP)
-			s.rotate(Vector3.UP, -0.2)   # the post beside my own ship, not behind it
+			s.look_at(place, up)
+			s.rotate(up, -0.2)   # the post beside my own ship, not behind it
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [file, k], 0.92)
 		k += 1
+	if ways.size() > 0:
+		print("POST SHOT DONE")
+		get_tree().quit()
+		return
+	# The same place from a camera of its own, without the display.
+	var ctl: Node = rules.arena.controller
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		n.visible = false
+	ctl._split.set_process(false)
+	ctl.set_process(false)
+	get_viewport().disable_3d = false
+	var cam := Camera3D.new()
+	cam.far = 200000.0
+	rules.arena.add_child(cam)
+	cam.make_current()
+	g.place(s, int(sy.id), place + sun.rotated(up, 1.6) * 260.0 + up * 120.0)   # near, or the post is not drawn
+	PostGround.show_all = true
+	PostGround.step(rules.arena)
+	k = 0
+	for d in [[900.0, 0.55, 0.0], [260.0, 0.12, 0.0], [110.0, 0.25, 0.5], [150.0, 0.1, PI], [110.0, 0.25, 0.5]]:   # the fourth from the night side, the last one of the ruin
+		if k == 4:
+			post.alive = false
+			PostGround.step(rules.arena)
+		var from: Vector3 = place + (sun.rotated(up, d[2]) + up * float(d[1])).normalized() * float(d[0])
+		cam.look_at_from_position(from, place - up * 8.0, up)
+		for n in 4:
+			await get_tree().process_frame
+			post.visible = k < 4   # whoever sees it or not
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%scam%d.jpg" % [file, k], 0.92)
+		k += 1
 	print("POST SHOT DONE")
 	get_tree().quit()
+
+
+## Guard of the ground works (--post-raid=x --post-ground --post-works-test):
+## the guns see out, rock stops shots, nothing moves the post, a ruin stays.
+func _works(p: Node, posts, place: Vector3, up: Vector3) -> void:
+	var arena: Node = rules.arena
+	var bad := []
+	var check := func(ok: bool, what: String) -> void:
+		print("WORKS %s %s" % ["ok  " if ok else "FAIL", what])
+		if not ok:
+			bad.append(what)
+	for what in ["guns", "guns", "heavy"]:
+		posts.buy(p, what)
+	posts.finish(p)
+	PostGround.step(arena)
+	check.call(arena.ground_works.size() == 1, "one ground works stands under the post")
+	if arena.ground_works.is_empty():
+		get_tree().quit(1)
+		return
+	var g: Dictionary = arena.ground_works[0]
+	# How much of the open sky (level and up) does each gun lose to the works?
+	for i in p.types.size():
+		if p.ghost[i] or not Defs.WEAPONS.has(str(p.types[i])):
+			continue
+		var free := 0
+		var lost := 0
+		for k in 600:   # evenly round a ball
+			var y := 1.0 - 2.0 * (k + 0.5) / 600.0
+			var a := k * 2.39996
+			var dir := Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+			if dir.dot(up) < 0.0 or Gunnery.can_bear(p, i, dir) != "":
+				continue
+			arena.ground_works = []
+			var before: bool = Gunnery.predict_hit(p, i, dir).get("rock", false)
+			arena.ground_works = [g]
+			if not before:
+				free += 1
+				if Gunnery.predict_hit(p, i, dir).get("rock", false):
+					lost += 1
+		var high: float = (p.to_global(p.cell_pos(i)) - g.at).dot(up)
+		print("WORKS gun %d %s at %.0f m: %d ways out, %d closed by the works" % [i, p.types[i], high, free, lost])
+		if free > 40:   # the kit's tail gun points into the ground on any world
+			check.call(lost <= free * 0.15, "gun %d keeps at least 85 %% of its sky" % i)
+	check.call(p.global_position.distance_to(place) < 0.1, "the post has not moved")
+	# A ship pushed into a leg is stopped by it.
+	var me: Node = arena.ships.values().filter(func(s): return s != p and s.alive)[0]
+	var leg: Array = g.solids[4]
+	me.system = p.system
+	me.global_position = leg[0] + (leg[0] - g.at).slide(up).normalized() * (float(leg[1]) + me.radius * 0.3)
+	me.velocity = Vector3.ZERO
+	arena._collide_rocks(me)
+	check.call(me.global_position.distance_to(leg[0]) >= float(leg[1]) + me.radius * 0.69, "a hull does not go through a leg")
+	arena._collide_rocks(p)
+	check.call(p.global_position.distance_to(place) < 0.1, "the works do not push the post")
+	# It falls: the ruin stays, and goes when a post stands there again.
+	p.alive = false
+	PostGround.step(arena)
+	check.call(arena.ground_works.size() == 1 and g.post == 0 and PostGround.ruins(arena).size() == 1, "a ruin stays when the post falls")
+	check.call(PostGround.near(arena, g.at, int(p.system)).size() > 40, "the ruin is solid")
+	var again: Node = posts.raise(1, place, 0.0, int(p.system))
+	PostGround.step(arena)
+	check.call(arena.ground_works.size() == 1 and arena.ground_works[0].post == again.ship_id, "a new post takes the ruin's place")
+	print("WORKS GUARD %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
+	get_tree().quit(0 if bad.is_empty() else 1)
