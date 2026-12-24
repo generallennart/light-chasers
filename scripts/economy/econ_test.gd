@@ -492,6 +492,50 @@ func _strange_checks() -> void:
 		x.queue_free()
 
 
+## Buying a crew drone: at your base only, paid once, never more than there are
+## stations, and its worth is in the ship's wreck.
+func _crew_drone_checks() -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var keep: Dictionary = Storage.current.store(b.ship_id).duplicate()
+	var keep_crew: Dictionary = arena.crew.duplicate(true)
+	var s = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0)]
+	s.set_meta("crew_rule", true)
+	s.set_meta("crew_start", 0)
+	arena.crew[1] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	CrewDrones.step(arena, s, 0.05)
+	econ.set_materials(b, {"ferrite": 1500, "volatiles": 600})
+	var have := EconDefs.value_of(econ.team_refined(0))
+	var at: Vector3 = s.global_position
+	s.global_position += Vector3(0, 30000, 0)
+	econ.request_crew_drone()
+	var away: bool = s.crew_drones == 0 and econ.docked_base(s) == null
+	s.global_position = at
+	econ.request_crew_drone()
+	var paid := have - EconDefs.value_of(econ.team_refined(0))
+	_check(away and s.crew_drones == 1 and absf(paid - EconDefs.value_of(CrewDrones.COST)) < 0.1, "a crew drone is bought at the base only and costs %d value (%d aboard)" % [roundi(paid), s.crew_drones])
+	for k in 12:
+		econ.request_crew_drone()
+	var full: bool = s.crew_drones == CrewDrones.room(s) and absf(have - EconDefs.value_of(econ.team_refined(0)) - s.crew_drones * EconDefs.value_of(CrewDrones.COST)) < 0.1
+	_check(full, "no more than one a station (%d), and a refused one costs nothing" % s.crew_drones)
+	s.crew_drones = 1
+	econ.set_materials(b, {"ferrite": CrewDrones.COST.ferrite - 1, "volatiles": 600})
+	econ.request_crew_drone()
+	_check(s.crew_drones == 1, "without the material there is none")
+	s.set_meta("crew_bought", 0)
+	var w0: int = econ.on_ship_destroyed(s, false)
+	var plain: Dictionary = econ.wrecks[w0].pool.duplicate()
+	s.set_meta("crew_bought", 2)
+	var w1: int = econ.on_ship_destroyed(s, false)
+	var more: float = float(econ.wrecks[w1].pool.get("ferrite", 0.0)) - float(plain.get("ferrite", 0.0))
+	_check(absf(more - 2.0 * CrewDrones.COST.ferrite) < 0.1, "two bought crew drones lie in the wreck with the ship (%d Ferrite more)" % roundi(more))
+	econ.wrecks.erase(w0)
+	econ.wrecks.erase(w1)
+	arena.crew = keep_crew
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	Storage.current.stores[b.ship_id] = keep
+
+
 ## Cosmoteer storage rules (G, 2026-12-09): one kind per square, crew
 ## carry one hand load. Runs on a fresh ship, then empties it again.
 ## The dock fills a hold with spare rounds, paid per round, and leaves the
@@ -1306,6 +1350,7 @@ func _econ_test() -> void:
 			_ids.farmer = arena.spawn_design(0, "Gleaner", arena.TEAM_SPAWNS[0] + Vector3(0, 0, -40), arena.TEAM_YAW[0])
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
+			_crew_drone_checks()
 			_fabricator_checks()
 			_fab_gear_checks()
 			_strange_checks()

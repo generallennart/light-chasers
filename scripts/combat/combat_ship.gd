@@ -593,8 +593,12 @@ func set_cutaway(on: bool, deck := 0) -> void:
 	# the real hull taking hits.
 	for i in _meshes.size():
 		var node: Node3D = _meshes[i]
-		node.visible = true
+		node.visible = not _hides(i)
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	for plan: Node3D in _plans.values():
+		_set_layers(plan, Clarity.LAYER_OUTSIDE if on else 1)
+	if has_meta("hole_edge"):
+		_set_layers(get_meta("hole_edge"), Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _hulk:
@@ -648,6 +652,71 @@ func set_view_team(my_team: int) -> void:
 		_paint(i)
 
 
+## This ship is the one you are aboard (or left on a spacewalk): a lost part
+## shows the edges of its box there, since your crew rebuilds it. On any other
+## ship it is a hole and nothing else. Never a filled box: against dark space
+## it read as solid (vision 24 Dec: what looks solid is solid).
+var _view_mine := false
+
+
+func set_view_mine(on: bool) -> void:
+	if on == _view_mine or _mats.is_empty():
+		return
+	_view_mine = on
+	for i in _mats.size():
+		if ghost[i]:
+			_paint(i)
+
+
+var _plans := {}   # lost part -> the edges of its box, on your own ship
+
+
+func _show_plan(i: int) -> void:
+	var on := part_gone(i) and _view_mine
+	if _plans.has(i):
+		_plans[i].visible = on
+		return
+	if not on:
+		return
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for c: Vector3i in cells_of(i):
+		lo = lo.min(Vector3(c))
+		hi = hi.max(Vector3(c))
+	var half := (hi - lo + Vector3.ONE) * CELL * 0.5 - Vector3.ONE * 0.1
+	var im := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = PLAN_EDGE
+	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+	for axis in 3:
+		for k in 4:
+			var a := -half
+			a[(axis + 1) % 3] *= 1.0 if k & 1 else -1.0
+			a[(axis + 2) % 3] *= 1.0 if k & 2 else -1.0
+			var b := a
+			b[axis] = half[axis]
+			im.surface_add_vertex(a)
+			im.surface_add_vertex(b)
+	im.surface_end()
+	var box := MeshInstance3D.new()
+	box.name = "Plan%d" % i
+	box.mesh = im
+	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box.layers = Clarity.LAYER_OUTSIDE if _cutaway != -999 else 1
+	add_child(box)
+	box.position = cell_pos(i)
+	_plans[i] = box
+
+
+const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
+
+
+func _hides(i: int) -> bool:
+	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+
+
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
 func dress(i: int, t: int, paint := true) -> void:
 	if i >= _meshes.size() or _worn[i] == t:
@@ -672,8 +741,9 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
-	if design.has("places"):
-		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
+	node.visible = not _hides(i)
+	_show_plan(i)
+	HoleEdge.mark(self, i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -822,7 +892,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1236,7 +1306,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
-			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
+			charges[i] = maxf(0.0, 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0)))   # a share is never below zero
 		var gseat := ControlLinks.gun_seat(self, i, control_guns) if def.has("weapon") else seat_of[i]
 		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off
@@ -1263,9 +1333,11 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
 			continue   # a bot keeps the probe while a shield would throw it off
-		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
+		var probe: int = ShipSystems.hack_pulse(self, arena) if w.get("effect", "") == "hack" else ShipSystems.NO_PROBE
+		if probe != ShipSystems.NO_PROBE:
 			# A probe of ours is already on the enemy: this click switches it on.
-			cooldown[i] = w.charge
+			if probe == ShipSystems.PULSED:
+				cooldown[i] = w.charge
 			continue
 		# A hook already biting: a player's next shot lets go (bots hold on).
 		if w.get("effect", "") == "hook" and hook_on != "":
@@ -1620,6 +1692,11 @@ var manned_seats := PackedStringArray()
 var drones_down := PackedStringArray()
 ## Drones walking aboard and the bodies left per drone bay, synced: BayDrones.
 var house_drones := {}
+## Crew the team bought for this ship, synced: CrewDrones.
+var crew_drones := -1
+var drones_lost := 0
+var hand_seats := PackedStringArray()
+var hand_foe := 0
 var drone_rack := {}
 
 
@@ -2392,6 +2469,11 @@ func _mark_lost(i: int) -> void:
 	if lost.size() != types.size():
 		lost.resize(types.size())
 	lost[i] = 1
+	# Nobody goes on aiming at a hole.
+	if arena_node and is_inside_tree() and multiplayer.is_server():
+		for o in arena_node.ships.values():
+			if o.target_id == ship_id and o.target_module == i:
+				o.target_module = -1
 var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction (art: cracks/smoke)
 
 

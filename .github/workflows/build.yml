@@ -368,6 +368,9 @@ jobs:
       - name: Bot teams raid a field post they have seen, keep out of its reach, answer its call
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test | tee /tmp/b.log; grep -q "BOT POSTS TEST PASSED" /tmp/b.log
+      - name: A raider shoots at the vault, answers armed ships first, leaves miners alone
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-vault-test | tee /tmp/b.log; grep -q "BOTS VAULT TEST PASSED" /tmp/b.log
       - name: No ships and no power for 5 minutes means out (only that team sees the clock)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
@@ -392,6 +395,10 @@ jobs:
       - name: A friend's station over LAN (asked, given, taken while away)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 180 bash tools/seats_lan.sh godot
+
+      - name: Crew drones over LAN (the second player buys one, it mans a gun and makes room)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/hired_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
