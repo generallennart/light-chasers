@@ -1831,7 +1831,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var cell0 := floor_center + Vector3(1 - foot.x, 0, 1 - foot.y) * TILE * 0.5
 		var h := TILE * 0.5 - 0.12
 		var spot := Vector3(-h + TankInside.FOOT_R, 0, h - TankInside.FOOT_R)
-		var tank := TankInside.build(spot, PackedVector3Array([Vector3(h - 0.32, 0, 0.0), Vector3(h - 0.32, 0, 0.5), Vector3(spot.x, 0, 0.5)]))
+		var tank := TankInside.build(spot, PackedVector3Array([Vector3(h - 0.32, 0, 0.0), Vector3(h - 0.32, 0, 0.5), Vector3(spot.x + TankInside.FOOT_R + 0.10, 0, 0.5)]))
 		tank.position = cell0
 		root.add_child(tank)
 		for old in (machine.get("models", []) as Array).duplicate():   # a wall unit stood there

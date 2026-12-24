@@ -5,7 +5,7 @@ extends RespawnBed
 ## cockpit's battery to its foot. People come back to life here: the glass fills
 ## and a body stands in it while somebody does. It eats the battery all the time:
 ## dashes run along the cable from the battery to the tank and stop when it is
-## empty. All of it follows respawn_state(), the same as the ship bar's words.
+## empty. On its end sits the ship bar's lightning, lit only while it draws. All of it follows respawn_state(), the same as the ship bar's words.
 
 const SCALE := Vector3(0.42, 0.52, 0.42)   # low: the seat and its desks stay in sight
 const FOOT_R := (CloneTank.R + 0.34) * 0.42
@@ -13,6 +13,7 @@ const PACE := 1.1          # dashes a second past one point: a crawl, no flicker
 
 var _tank: CloneTank
 var _cable: ShaderMaterial
+var _sign: StandardMaterial3D
 var _st := {}
 
 
@@ -26,6 +27,7 @@ static func build(foot: Vector3, way: PackedVector3Array) -> TankInside:
 	r._tank.scale = SCALE
 	r._tank.position = foot
 	r.add_child(r._tank)
+	r._tank.hollow()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var run := 0.0
@@ -50,7 +52,40 @@ static func build(foot: Vector3, way: PackedVector3Array) -> TankInside:
 	mi.material_override = r._cable
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	r.add_child(mi)
+	r._power_sign(way[way.size() - 1])
 	return r
+
+
+## The cable's plug: a dark plate with the lightning the ship bar uses for
+## power, tilted to the crew's camera.
+func _power_sign(at: Vector3) -> void:
+	var plug := Node3D.new()
+	plug.position = at + Vector3(0, 0.30, -0.14)
+	plug.rotation.x = -0.95
+	add_child(plug)
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.albedo_color = Color(0.06, 0.065, 0.075)
+	var box := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.34, 0.40, 0.08)
+	box.mesh = bm
+	box.material_override = dark
+	plug.add_child(box)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v: Vector2 in [Vector2(0.25, 1.0), Vector2(0.1, -0.2), Vector2(-0.55, -0.2), Vector2(-0.1, 0.2), Vector2(-0.25, -1.0), Vector2(0.55, 0.2)]:
+		st.set_normal(Vector3.BACK)
+		st.add_vertex(Vector3(v.x * 0.17, v.y * 0.17, 0.045))
+	var bolt := MeshInstance3D.new()
+	bolt.mesh = st.commit()
+	_sign = StandardMaterial3D.new()
+	_sign.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_sign.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bolt.material_override = _sign
+	plug.add_child(bolt)
+	for mi: MeshInstance3D in [box, bolt]:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func follow(st: Dictionary, part: int, hp_frac: float, _online: bool) -> void:
@@ -71,4 +106,5 @@ func _apply() -> void:
 		return
 	_tank.set_state(_st.works, _p, _st.fed)
 	_cable.set_shader_parameter("pace", PACE if _st.works and _st.fed else 0.0)
+	_sign.albedo_color = Color(0.50, 0.80, 1.0) if _st.works and _st.fed else Color(0.20, 0.21, 0.23)
 	_cable.set_shader_parameter("lit", 1.0 if _st.works and _st.fed else 0.0)

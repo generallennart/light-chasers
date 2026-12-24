@@ -28,6 +28,7 @@ var _mat: ShaderMaterial
 var _up := 1.0
 var _bracket := false
 var _p := -1.0
+var _hollow := false
 var manual := false                  # dev stills set the state themselves
 static var DEV_ALWAYS := false       # dev stills: a tank on any design
 
@@ -142,6 +143,7 @@ func _ready() -> void:
 	_mat.shader = _shader
 	_mat.set_shader_parameter("height", GLASS)
 	_mat.set_shader_parameter("up", _up)
+	_mat.set_shader_parameter("hollow", _hollow)
 	_frame = MeshInstance3D.new()
 	_frame.material_override = _frame_mat
 	add_child(_frame)
@@ -165,6 +167,12 @@ func _process(dt: float) -> void:
 	else:
 		_p = move_toward(_p, want, maxf(absf(want - _p) * 3.0, 0.01) * dt)
 	set_state(st.why != "broken", _p, st.why != "unpowered")
+
+
+## Seen from inside, the empty tank shows where a person will stand. Call it
+## before the tank enters the tree.
+func hollow() -> void:
+	_hollow = true
 
 
 ## progress: 0..1 = someone is forming, -1 = nobody.
