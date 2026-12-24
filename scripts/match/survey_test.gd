@@ -210,7 +210,7 @@ func run(r: Node) -> void:
 		sv.uses[DeepSurvey.key(0, 1)] = n
 		prices.append(sv.price(0, 1))
 	sv.uses[DeepSurvey.key(0, 1)] = had
-	if prices != [1600.0, 800.0, 400.0, 400.0, 400.0]:
+	if prices != [1000.0, 500.0, 400.0, 400.0, 400.0]:
 		return _fail("the exact surveys cost %s" % str(prices))
 
 	# --- a Core on a sun-hugger is pointed at, never moved ---
@@ -231,7 +231,7 @@ func run(r: Node) -> void:
 			return _fail("setup: the hugger does not carry the Core (%s)" % rules.cores[1].state)
 		if rules._core_leak(0, 1) != "":
 			return _fail("before the survey the hidden Core leaks: %s" % rules._core_leak(0, 1))
-		var hr := await _survey(3, 800.0)
+		var hr := await _survey(3, sv.price(0, 1))
 		if _failed:
 			return
 		if not hr.areas.any(func(a): return a.core and int(a.sys) == plain):

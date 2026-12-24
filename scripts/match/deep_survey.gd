@@ -17,7 +17,10 @@ extends Node
 ## team sees the same areas. Everything runs on game time.
 ## Host owns the state; clients get it through MatchRules' sync.
 
-const PRICES := [400.0, 800.0, 1600.0]   # Scrip, 1st / 2nd / 3rd use against a team
+# Scrip, 1st / 2nd / 3rd use against a team. Vision 24 Dec: who hides is found
+# exactly within about 20 minutes of the survey opening, out within about 30
+# (a team earns some 75 Scrip a minute; 400/800/1600 took 36).
+const PRICES := [400.0, 600.0, 1000.0]
 const REPEAT := 0.5                      # each further exact one costs this share of the last, never below the 1st price (knob "survey_repeat")
 const AREA := [0.5, 0.2, 0.0]            # area radius as a share of the system radius (0 = exact)
 const CHARGE := 20.0                     # s between buying and the result
