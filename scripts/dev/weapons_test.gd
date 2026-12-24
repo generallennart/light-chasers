@@ -124,7 +124,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 13 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "13 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 10 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "10 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -452,17 +452,38 @@ func _run() -> void:
 	for k in 400:
 		seen += int(BotDodge.notices(sb, 1000 + k))
 	_check(absf(seen / 400.0 - BotDodge.LOOKS) < 0.1 and BotDodge.LOOKS > 0.2 and BotDodge.LOOKS < 0.8, "bots notice some bombs, not all (%d of 400)" % seen)
+	var second := 0
+	for k in 400:
+		second += int(BotDodge.notices(sb, 5000 + k, 2))
+	_check(second > seen + 40, "a ram that came once is watched for (%d, then %d of 400)" % [seen, second])
 	sa.target_id = sb.ship_id
 	sa.target_module = part
+	sb.set_meta("bomb_volleys", {})
+	# The same duel in another match answers other volleys (vision 24 Dec).
+	var looked := []
+	for roll in [11, 12, 11]:
+		arena.set_meta("bot_luck", roll)
+		looked.append(range(60).map(func(v): return BotDodge.notices(sb, v * 1000 + sa.ship_id)))
+	arena.remove_meta("bot_luck")
+	_check(looked[0] != looked[1] and looked[0] == looked[2], "what a bot notices differs from match to match, not within one")
+	arena.remove_meta("bot_luck")
+	_check(BotDodge.luck(sb) == BotDodge.luck(sa) and arena.has_meta("bot_luck"), "one roll for the whole match")
+	while not BotDodge.notices(sb, BotDodge.volley_of(sb, -1, sa.ship_id)):   # the next volley is one it sees
+		var vs: Dictionary = sb.get_meta("bomb_volleys")
+		vs[sa.ship_id] = [int(vs[sa.ship_id][0]), -INF, {}]
 	var bomb_id: int = arena._next_proj_id
-	while not BotDodge.notices(sb, bomb_id):
-		bomb_id += 1
-	arena._next_proj_id = bomb_id
 	arena.fire(sa, "firebomb", sb.global_position + Vector3(0, 0, 250), Vector3(0, 0, -60))
 	var at_once: Vector3 = BotDodge.way_out(sb, arena)
 	sb.set_meta("dodge_from", Defs.game_time() - 2.0)
 	var breaks: Vector3 = BotDodge.way_out(sb, arena)
 	_check(at_once == Vector3.ZERO and breaks != Vector3.ZERO and absf(breaks.z) < 0.1, "a bot that noticed breaks across the bomb's way, a second later (%s)" % breaks)
+	_check(BotDodge.volley_of(sb, 70001, sa.ship_id) == BotDodge.volley_of(sb, 70002, sa.ship_id), "bombs thrown together get one answer")
+	# A person's ram counts its runs like a bot's: the warning begins them.
+	var one := BotDodge.run_of(sb, sa)
+	var still := BotDodge.run_of(sb, sa)
+	var rs: Dictionary = sb.get_meta("ram_runs_seen")
+	rs[sa.ship_id][1] = Defs.game_time() - BotDodge.RUN_PAUSE - 0.1
+	_check(one == 1 and still == 1 and BotDodge.run_of(sb, sa) == 2, "each ram run is noticed or not on its own, whoever flies it")
 	arena._projectiles.erase(bomb_id)
 
 	# A bot pilot leads for the bomb that is loaded, and its guns never wait 13 s for it.

@@ -593,8 +593,12 @@ func set_cutaway(on: bool, deck := 0) -> void:
 	# the real hull taking hits.
 	for i in _meshes.size():
 		var node: Node3D = _meshes[i]
-		node.visible = true
+		node.visible = not _hides(i)
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	for plan: Node3D in _plans.values():
+		_set_layers(plan, Clarity.LAYER_OUTSIDE if on else 1)
+	if has_meta("hole_edge"):
+		_set_layers(get_meta("hole_edge"), Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _hulk:
@@ -648,6 +652,71 @@ func set_view_team(my_team: int) -> void:
 		_paint(i)
 
 
+## This ship is the one you are aboard (or left on a spacewalk): a lost part
+## shows the edges of its box there, since your crew rebuilds it. On any other
+## ship it is a hole and nothing else. Never a filled box: against dark space
+## it read as solid (vision 24 Dec: what looks solid is solid).
+var _view_mine := false
+
+
+func set_view_mine(on: bool) -> void:
+	if on == _view_mine or _mats.is_empty():
+		return
+	_view_mine = on
+	for i in _mats.size():
+		if ghost[i]:
+			_paint(i)
+
+
+var _plans := {}   # lost part -> the edges of its box, on your own ship
+
+
+func _show_plan(i: int) -> void:
+	var on := part_gone(i) and _view_mine
+	if _plans.has(i):
+		_plans[i].visible = on
+		return
+	if not on:
+		return
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for c: Vector3i in cells_of(i):
+		lo = lo.min(Vector3(c))
+		hi = hi.max(Vector3(c))
+	var half := (hi - lo + Vector3.ONE) * CELL * 0.5 - Vector3.ONE * 0.1
+	var im := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = PLAN_EDGE
+	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+	for axis in 3:
+		for k in 4:
+			var a := -half
+			a[(axis + 1) % 3] *= 1.0 if k & 1 else -1.0
+			a[(axis + 2) % 3] *= 1.0 if k & 2 else -1.0
+			var b := a
+			b[axis] = half[axis]
+			im.surface_add_vertex(a)
+			im.surface_add_vertex(b)
+	im.surface_end()
+	var box := MeshInstance3D.new()
+	box.name = "Plan%d" % i
+	box.mesh = im
+	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box.layers = Clarity.LAYER_OUTSIDE if _cutaway != -999 else 1
+	add_child(box)
+	box.position = cell_pos(i)
+	_plans[i] = box
+
+
+const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
+
+
+func _hides(i: int) -> bool:
+	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+
+
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
 func dress(i: int, t: int, paint := true) -> void:
 	if i >= _meshes.size() or _worn[i] == t:
@@ -672,8 +741,9 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
-	if design.has("places"):
-		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
+	node.visible = not _hides(i)
+	_show_plan(i)
+	HoleEdge.mark(self, i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1263,9 +1333,11 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
 			continue   # a bot keeps the probe while a shield would throw it off
-		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
+		var probe: int = ShipSystems.hack_pulse(self, arena) if w.get("effect", "") == "hack" else ShipSystems.NO_PROBE
+		if probe != ShipSystems.NO_PROBE:
 			# A probe of ours is already on the enemy: this click switches it on.
-			cooldown[i] = w.charge
+			if probe == ShipSystems.PULSED:
+				cooldown[i] = w.charge
 			continue
 		# A hook already biting: a player's next shot lets go (bots hold on).
 		if w.get("effect", "") == "hook" and hook_on != "":
@@ -2397,6 +2469,11 @@ func _mark_lost(i: int) -> void:
 	if lost.size() != types.size():
 		lost.resize(types.size())
 	lost[i] = 1
+	# Nobody goes on aiming at a hole.
+	if arena_node and is_inside_tree() and multiplayer.is_server():
+		for o in arena_node.ships.values():
+			if o.target_id == ship_id and o.target_module == i:
+				o.target_module = -1
 var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction (art: cracks/smoke)
 
 

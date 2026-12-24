@@ -1386,8 +1386,13 @@ func _process(delta: float) -> void:
 	Clarity.me_ship = arena.ships.get(me_id) if me_id != 0 and float(_my().get("dead", 0.0)) <= 0.0 else null
 	var team: int = _my().get("team", -1)
 	if team >= 0:
+		# Out on a spacewalk the hull you left is still yours to mend.
+		var home_id := me_id
+		if _my().get("eva", false):
+			home_id = int(arena.evas.get(multiplayer.get_unique_id(), {}).get("from", 0))
 		for id in arena.ships:
 			arena.ships[id].set_view_team(team)
+			arena.ships[id].set_view_mine(id == home_id)
 			# Your own ship's name tag would sit right on your aim point; the
 			# compact views name ships in the marker and target window, where a
 			# 3D tag is only an unreadable speck.

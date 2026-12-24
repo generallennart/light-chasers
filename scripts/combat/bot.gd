@@ -155,6 +155,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
 		var bomb := BotAim.loaded_bomb(ship, seat) if dist >= Defs.BOMB_NEAR else ""
+		if bomb.begins_with("probe") and BotAim.probe_on(ship, target):
+			bomb = ""   # it sits already: the click only switches it on
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
@@ -514,6 +516,8 @@ static func _target(ship: Node, arena: Node):
 				continue
 			if s.team == Finds.TEAM:
 				continue   # abandoned ships: nobody is aboard to fight
+			if s.has_meta("lesson_target") and not arena._has_human(ship.ship_id):
+				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
 			var d: float = s.global_position.distance_squared_to(ship.global_position)

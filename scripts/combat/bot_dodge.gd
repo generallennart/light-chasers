@@ -1,8 +1,8 @@
 class_name BotDodge
 ## Bot pilots break away from a bomb thrown at them and from a ram's run-in,
 ## the way the warning tells a player to: nose across its way in, full boost.
-## Like people they do not always look (vision 24 Dec): each bomb and each run
-## is noticed or not, once, and answered a moment later.
+## Like people they do not always look (vision 24 Dec): each volley of bombs and
+## each run is noticed or not, once, and answered a moment later.
 
 const LOOKS := 0.5       # share of bombs and rams a bot notices (knob; --bot-looks=0.8)
 const REACT := 1.0       # s until it answers
@@ -22,8 +22,51 @@ static func share() -> float:
 
 
 ## Whether this ship's pilot notices that one: the same answer all the way in.
-static func notices(ship: Node, key: int) -> bool:
-	return float(absi(hash([ship.ship_id, key])) % 1000) < share() * 1000.0
+## nth: a ram that came once is watched, so its next runs surprise less and
+## less (half, three quarters, seven eighths ...).
+static func notices(ship: Node, key: int, nth := 1) -> bool:
+	return float(absi(hash([luck(ship), ship.ship_id, key])) % 1000) < (1.0 - pow(1.0 - share(), nth)) * 1000.0
+
+
+## Rolled once a match: without it ship 2 noticed the same volleys of ship 1 in
+## every match (QA round 38).
+static func luck(ship: Node) -> int:
+	var arena = ship.get("arena_node")
+	if arena == null:
+		return 0
+	if not arena.has_meta("bot_luck"):
+		arena.set_meta("bot_luck", randi())
+	return arena.get_meta("bot_luck")
+
+
+## Which volley a bomb belongs to: bombs of one ship thrown within VOLLEY s are
+## one, with one answer. Asked each on its own, seven volleys of three in eight
+## were noticed (QA round 38).
+const VOLLEY := 1.5
+
+static func volley_of(ship: Node, id: int, thrower: int) -> int:
+	var now := Defs.game_time()
+	var known: Dictionary = ship.get_meta("bomb_volleys", {})   # thrower -> [volley, last new bomb at, {its bombs}]
+	var v: Array = known.get(thrower, [0, -INF, {}])
+	if not v[2].has(id):
+		v = [v[0], now, v[2]] if now - float(v[1]) < VOLLEY else [int(v[0]) + 1, now, {}]
+		v[2][id] = true
+		known[thrower] = v
+		ship.set_meta("bomb_volleys", known)
+	return int(v[0]) * 1000 + thrower % 1000
+
+
+## How often that ship has come at this one with its ram: a new run begins
+## when the warning does, after a pause. Bots and people ram alike.
+const RUN_PAUSE := 2.0
+
+static func run_of(ship: Node, rammer: Node) -> int:
+	var now := Defs.game_time()
+	var seen: Dictionary = ship.get_meta("ram_runs_seen", {})   # rammer -> [runs, last warned at]
+	var r: Array = seen.get(rammer.ship_id, [0, -INF])
+	seen[rammer.ship_id] = [int(r[0]) + (1 if now - float(r[1]) > RUN_PAUSE else 0), now]
+	ship.set_meta("ram_runs_seen", seen)
+	return seen[rammer.ship_id][0]
 
 
 ## The way out (world direction), or ZERO: nothing comes, or nobody looked.
@@ -35,18 +78,22 @@ static func way_out(ship: Node, arena: Node) -> Vector3:
 	var key := 0
 	for id in arena._projectiles:
 		var p: Dictionary = arena._projectiles[id]
-		if int(p.target) != ship.ship_id or not Defs.WEAPONS[p.weapon].has("turns") or not notices(ship, int(id)):
+		if int(p.target) != ship.ship_id or not Defs.WEAPONS[p.weapon].has("turns"):
+			continue
+		var volley := volley_of(ship, int(id), int(p.owner))
+		if not notices(ship, volley):
 			continue
 		var to: Vector3 = ship.global_position - p.pos
 		var secs: float = to.length() / maxf(((p.vel as Vector3) - ship.velocity).dot(to.normalized()), 1.0)
 		if secs < soon:
 			soon = secs
 			from = p.pos
-			key = int(id)
+			key = volley
 	var ram := ShipSystems.ram_coming(ship, arena)
-	if not ram.is_empty() and ram[0] < soon:
-		var run: int = -int(1000.0 * float(ram[1].get_meta("ram_run_from", 0.0))) - ram[1].ship_id
-		if notices(ship, run):
+	if not ram.is_empty():
+		var nth := run_of(ship, ram[1])
+		var run: int = -(nth * 1000 + int(ram[1].ship_id) % 1000)
+		if ram[0] < soon and notices(ship, run, nth):
 			soon = ram[0]
 			from = ram[1].global_position
 			key = run
