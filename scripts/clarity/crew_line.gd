@@ -67,7 +67,7 @@ static func state(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
 	if on != null:
 		return ["fight", on.ship_id]
-	if s.last_hit > Defs.game_time() - HIT:
+	if s.last_hit > Defs.game_time() - HIT or boarded(arena, s):
 		return ["fight", 0]
 	var econ: Node = arena.economy
 	if econ.docked_base(s) != null:
@@ -115,13 +115,18 @@ static func foe(arena: Node, s: Node) -> Node:
 	return on
 
 
+## An enemy lives aboard: no calm words, also when nobody shoots at the ship.
+static func boarded(arena: Node, s: Node) -> bool:
+	return arena.crew.values().any(func(c): return c.team != s.team and int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0)
+
+
 ## The title of the picture from outside, on foot: [words before the metres,
 ## metres or ""], ["OUTSIDE", ""] without a fight.
 static func outside_title(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
 	if on != null:
 		return ["TARGET " + called(on), " · %s m" % Items.num(on.global_position.distance_to(s.global_position))]
-	return ["FIGHT", ""] if s.battle_left > Defs.REBUILD_CALM_SECS - HIT else ["OUTSIDE", ""]
+	return ["FIGHT", ""] if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else ["OUTSIDE", ""]
 
 
 static func called(on: Node) -> String:

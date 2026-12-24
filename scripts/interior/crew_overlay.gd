@@ -560,7 +560,7 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 
 ## What a job is worth, in metres of way it is worth more than the next: a fire
 ## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
-const WORTH := {"BOARDER HERE": -100.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
+const WORTH := {"BOARDER HERE": -100.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
 const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
 const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, whatever the way (QA r76)
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
@@ -758,7 +758,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		# needs no arrow, and of one nobody sees the place is not told.
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or c.get("dead", 0.0) > 0.0 or not arena.avatar_pos.has(p) \
-				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT:
+				or PeopleSeen.level(arena, s, s.team, p) != PeopleSeen.SPOT and not controller._board_breaks.has(p):
 			continue
 		var at: Vector3 = arena.avatar_pos[p][1]
 		var there := cam.unproject_position(s.interior.global_transform * at)
@@ -768,6 +768,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		add.call(-int(p), Interior.tile_of(at), "BOARDER")
 		if Hazards.same_room(s, Interior.tile_of(here), Interior.tile_of(at)):
 			found[-int(p)][0] = WORTH["BOARDER HERE"]   # he kills faster than any fire
+		elif controller._board_breaks.has(p):   # the plate names the room: the arrow leads there, not to a hole
+			found[-int(p)][0] += WORTH["BOARDER BREAKS"] - WORTH["BOARDER"]
 		found[-int(p)][3] = at
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
