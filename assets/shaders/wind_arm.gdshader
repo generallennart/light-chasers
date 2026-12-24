@@ -43,6 +43,7 @@ uniform sampler3D noise_tex : repeat_enable, filter_linear;
 
 const float TAU_ = 6.2831853;
 const float FRAY = 1.12;          // the frayed edge ends here (half thicknesses)
+const float VEIL = 0.42;         // glowing gas: how far its thin veil hangs out past the bank (half heights)
 const float BULGE = 2600.0;      // and its billows (m)
 const float TOP = 0.84;          // the highest crests (half heights); ships are turned back at 0.8
 
@@ -100,7 +101,8 @@ void fragment() {
 	// Slab and outer cylinder.
 	float top = arm_half_h * TOP;
 	if (arm_thin < 0.02 && arm_band.x <= 0.0) discard;
-	float ro = max(arm_r1 + arm_w1 * max(arm_thin, 1.0) * FRAY, arm_band.x + arm_band.y * FRAY) + BULGE;
+	float veil_w = arm_gas * VEIL * arm_half_h;
+	float ro = max(arm_r1 + arm_w1 * max(arm_thin, 1.0) * FRAY, arm_band.x + arm_band.y * FRAY) + BULGE + veil_w;
 	float a = dot(d.xz, d.xz);
 	float b = dot(o.xz, d.xz);
 	float disc = b * b - a * (dot(o.xz, o.xz) - ro * ro);
@@ -146,10 +148,10 @@ void fragment() {
 		if (taken >= steps || t >= t1 || acc > full) break;
 		vec3 p = o + d * t;
 		vec3 s = arm(p.xz);
-		float out_d = abs(s.x) - s.y * FRAY - BULGE;
+		float out_d = abs(s.x) - s.y * FRAY - BULGE - veil_w;
 		// Inside the first turn there is nothing at all: straight to its edge.
 		float rho = length(p.xz);
-		float core = arm_r0 - 6000.0 - arm_w0 * FRAY - BULGE;
+		float core = arm_r0 - 6000.0 - arm_w0 * FRAY - BULGE - veil_w;
 		if (rho < core) out_d = min(abs(out_d) + 100.0, core - rho + 100.0);
 		// Where a turn would be, but the arm has not begun or has ended: empty.
 		if (s.z < arm_r0 - 6000.0 || s.z > arm_r1 + 8000.0) out_d = max(out_d, 2500.0);
@@ -168,7 +170,7 @@ void fragment() {
 			// amount from one column of pixels to the next, which drew seams.
 			vec2 b2 = p.xz - d.xz * 150.0;
 			vec3 s2 = arm(b2);
-			float before = abs(s2.x) - s2.y * FRAY - BULGE;
+			float before = abs(s2.x) - s2.y * FRAY - BULGE - veil_w;
 			float rate = (before - out_d) / 150.0;
 			if (rate > 0.02 && out_d < 60.0) t -= clamp((60.0 - out_d) / rate, 0.0, 700.0 / hz);
 			t += dt * jit * 0.5;
@@ -185,7 +187,7 @@ void fragment() {
 		}
 		// Above the highest crest there is nothing to look up (the same sum as below).
 		float over = 0.53 + 0.3 * crests(s.z);
-		if (seen > 0.4 && abs(p.y) < over * arm_half_h && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25) {
+		if (seen > 0.4 && abs(p.y) < over * arm_half_h && s.z > arm_r0 - 6000.0 && s.z < arm_r1 + 8000.0 && abs(s.x) < s.y + BULGE * 1.25 + veil_w) {
 			float e = s.x / s.y;                    // -1 inner face, +1 outer face
 			float yk = p.y / arm_half_h;
 			// The pattern belongs to the dust: along the arm by when it was made,
@@ -208,7 +210,15 @@ void fragment() {
 			vec4 bl = tn(q / 13000.0 + 21.0);
 			float billow = smoothstep(0.25, 0.75, bl.r * 0.62 + n1.b * 0.38);
 			// Past the farthest its frayed face can reach here (rag at most 0.5): nothing.
-			if (abs(s.x) > s.y * 0.91 + BULGE * (billow * 1.15 + 0.055) + 450.0) {
+			// Glowing gas hangs out past it as a thin veil, widest at half its height
+			// and torn: seen along its face, a bank as thick below as above stood
+			// there with sides as upright as a block's.
+			float veil = 0.0;
+			if (arm_gas > 0.0) {
+				float vr = tn(vec3(q.y / 3600.0, q.z / 26000.0, 3.7 + sign(s.x))).r * 0.75 + n1.r * 0.25;
+				veil = veil_w * max(1.0 - yk * yk * 3.2, 0.0) * smoothstep(0.22, 0.75, vr);
+			}
+			if (abs(s.x) > s.y * 0.91 + BULGE * (billow * 1.15 + 0.055) + 450.0 + veil) {
 				t += dt;
 				continue;
 			}
@@ -219,6 +229,10 @@ void fragment() {
 			// Solid to the edge, frayed past it; the top the same.
 			float edge = s.y * (0.86 + 0.1 * rag) + BULGE * (billow * 1.15 - 0.12 + rag * 0.35);
 			float body = 1.0 - smoothstep(edge - 350.0, edge + 450.0, abs(s.x));
+			if (veil > 0.0) {
+				float vk = clamp(1.0 - (abs(s.x) - edge) / (veil + 450.0), 0.0, 1.0);
+				body = max(body, 0.55 * vk * vk * smoothstep(0.0, 1500.0, veil));
+			}
 			// Top and foot: torn plumes, no ruled line.
 			// Solid as high as a ship may fly (half of it), then torn crests.
 			float ay = abs(yk);
@@ -232,7 +246,7 @@ void fragment() {
 			// Both ends of the arm come apart the same way.
 			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));
 			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + 0.75 * pl.b), s.z - arm_r1);   // (gone before the march stops looking, 8 km out)
-			float face = exp(-pow((ae - 0.78) / 0.24, 2.0));
+			float face = arm_gas > 0.0 && ae > 0.78 ? 1.0 : exp(-pow((ae - 0.78) / 0.24, 2.0));   // (the veil is as full as the face)
 			float clump = smoothstep(0.32, 0.72, n1.g * 0.45 + n2.r * 0.35 + n3 * 0.2 + rag * 0.25);
 			// Openings round gates: torn too, and only ever smaller than the real ones.
 			body *= smoothstep(0.0, 0.1, seen - 0.45 - 0.5 * smoothstep(0.25, 0.7, n1.a * 0.65 + n2.b * 0.35) - rag * 0.2);

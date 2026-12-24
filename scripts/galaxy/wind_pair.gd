@@ -144,6 +144,8 @@ func update(t: float) -> void:
 		return
 	var m := _arm.material_override as ShaderMaterial
 	var reach := maxf(float(p.r1) + float(p.w1) * maxf(float(p.swell), 1.0) * 1.3, float(p.get("band", 0.0)) + float(p.get("band_w", 0.0)) * 1.3)
+	if p.has("gas"):
+		reach += float(p.half_h) * 0.42   # its veil (wind_arm.gdshader VEIL)
 	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.2, reach * 1.01)
 	for k in ["r0", "r1", "step", "w0", "w1", "half_h", "a2"]:
 		m.set_shader_parameter("arm_" + k, float(p[k]))

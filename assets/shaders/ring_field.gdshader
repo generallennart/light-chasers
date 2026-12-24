@@ -252,13 +252,15 @@ void fragment() {
 		dsum *= 1.0 - face;
 		trans = 1.0 - cap * (1.0 - face);
 	}
+	vec3 shine = vec3(0.0);
 	if (loose < 0.5) {
 		// The star shines through as a soft glow, a wide one and a small bright
 		// one, so an arrival knows where the middle is. No less dust for it.
 		float mu = max(dot(normalize(-o), d), 0.0);
 		float m8 = mu * mu * mu * mu; m8 *= m8;
 		float m64 = m8 * m8; m64 *= m64; m64 *= m64;
-		dsum += glow * (0.22 * m8 + 0.5 * m64 * m64) * (1.0 - trans) * dsum / max(dot(dsum, vec3(0.333)), 1e-3);
+		shine = glow * (0.22 * m8 + 0.5 * m64 * m64);
+		dsum += shine * (1.0 - trans) * dsum / max(dot(dsum, vec3(0.333)), 1e-3);
 	}
 	// Specks (rocks too small to draw) dim what is behind them.
 	float spk = min(cover, 0.6);
@@ -293,6 +295,9 @@ void fragment() {
 			float rp = 60.0 * (0.3 + 0.7 * hit_id) / hit_t / px_rad;
 			fin *= mix(0.75, 1.0, clamp(rp / 4.0, 0.0, 1.0)) * mix(1.0, 0.75, smoothstep(5000.0, 25000.0, hit_t));
 		}
+		// Lit dust stands between: a boulder kilometres off is a soft shape in
+		// the haze, only those just past the real ones are dark and sharp.
+		if (loose < 0.5) col = mix(col, dust_col * lane_at(q) + shine * dust_col / dot(dust_col, vec3(0.333)), 0.85 * (1.0 - exp(-(hit_t - start) / 6000.0)));
 		alpha = mix(1.0 - trans, 1.0, fin);
 		col = mix(dsum, col, fin);
 	} else {
