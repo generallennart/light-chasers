@@ -403,7 +403,7 @@ func _steps_all() -> Array:
 			"hint": "Aim before you boost: while you boost in, the ship hardly turns.",
 			"solve": _ram_solve, "limit": 60.0},
 		{"id": "deep", "enter": _look_at_hole, "sheet": 0.5, "sheet_out": [{"box": [300, 170, 960, 541]}], "sheet_hide": ["marks", "aim"],
-			"text": "**Two rooms deep**, no further: the third still stands. Whatever sits in the first two is gone. Keep your cockpit and reactor out of there.",
+			"text": "**Two rooms deep**, no further: the third still stands. Whatever sits in the first two is gone. Keep your cockpit and reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]",
 			"check": func(): return Defs.game_time() - _look_t > 7.0,
 			"marker": _third, "label": "STANDS",
 			"solve": func(): await until(func(): return Defs.game_time() - _look_t > 7.0, 12.0), "limit": 20.0},

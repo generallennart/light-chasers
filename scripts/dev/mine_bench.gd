@@ -2,6 +2,8 @@ extends "res://scripts/dev/ram_bench.gd"
 ## Who gets past a mine that lies on the way: a ship flies straight at one at
 ## PACE, and REACT seconds after MINE AHEAD shows its pilot brakes, flies round
 ## it, or does nothing.
+## --mine-chase: three mines, laid 20 s of flight apart by a ship that runs, and
+## a chaser who comes straight after it at its own pace, guns quiet.
 ## Run: -- --offline --spectate --pirates=0 --mine-bench=Ranger,Vanguard
 
 const PACE := 20.0     # m/s
@@ -19,6 +21,9 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	for s in ships:
+		if "--mine-chase" in OS.get_cmdline_user_args():
+			await _chase(s)
+			continue
 		var said := []
 		for what in ["nothing", "brake", "round"]:
 			var hit := 0
@@ -70,3 +75,48 @@ func _fly(design: String, what: String, k: int) -> Array:
 		if arena.mines.values()[0].p0.z > s.global_position.z + s.radius + 30.0 or (since > 6.0 and s.velocity.length() < 1.0):
 			break
 	return [false, false, 0.0]
+
+
+const CHASES := 10
+
+func _chase(design: String) -> void:
+	var lost_room := 0
+	var went := 0
+	var shot := 0
+	var hull := 0.0
+	var paces := []
+	var each := []
+	for k in CHASES:
+		await _clear()
+		arena.mines.clear()
+		var s: Node = _spawn(1, design, Vector3(0, 400, 0), 0.0)
+		_occupy(s)
+		for i in 3:
+			await get_tree().physics_frame
+		var pace := 14.0 + 3.0 * (k % 5)   # m/s: a hurt corvette to a boost
+		paces.append(pace)
+		for n in 3:
+			var side := Vector3(randf_range(-1, 1), randf_range(-0.6, 0.6), 0) * 7.0   # the runner's own weaving
+			arena.mine_add.rpc(arena.next_mine, s.global_position + side - s.global_basis.z * (s.radius + 200.0 + 240.0 * n), Vector3.ZERO, int(s.system), 0, 999, Mines.WAKE)
+			arena.next_mine += 1
+		var full := _hull(s)
+		var rooms := range(s.types.size()).filter(func(i): return s.hp[i] > 0.0).size()
+		var gone := {}
+		for f in int(60 * 800.0 / pace):
+			s.velocity = -s.global_basis.z * pace
+			s.online.fill(1)
+			await get_tree().physics_frame
+			if "--mine-verbose" in OS.get_cmdline_user_args() and k == 2 and f % 200 == 0:
+				var gaps := []
+				for id in arena.mines:
+					gaps.append([roundi(Mines.gap(s, Mines.at(arena.mines[id], Defs.game_time()))), roundi(arena.mines[id].get("hp", Mines.HP))])
+				print("MINE CHASE  %s %.0f m/s: %s" % [design, s.velocity.length(), gaps])
+			if not s.alive:
+				break
+		var broke: int = rooms - range(s.types.size()).filter(func(i): return s.hp[i] > 0.0).size()
+		lost_room += int(broke > 0)
+		shot += arena.log_events.count("mine_shot") if "log_events" in arena else 0
+		hull += (full - _hull(s)) / full / CHASES
+		went += int(not s.alive)
+		each.append(broke)
+	print("MINE CHASE %s: %d of %d lost a room, %d died, %d %% of the hull on average, at %s m/s, rooms %s" % [design, lost_room, CHASES, went, roundi(hull * 100.0), paces.slice(0, 5), each])

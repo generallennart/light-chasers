@@ -17,6 +17,10 @@ const SCRAPE := 0.2        # share of the damage a scrape does
 const EAT := 120.0         # damage per second
 const BEAT := 0.25         # s between two bites
 const GRIP := 4.0          # m/s2 it holds two hulls together with
+const LEAP := 45.0         # m from which a bot boosts in when the gap does not close
+const BACKS := 3.0         # m/s: it backs off this fast
+const SLOW := 4.0          # s after which the slowest bot pilot answers a saw
+const SHOOT_IT := 250.0    # m from which bots aim at an enemy's saw arm
 const TOLD := 20.0         # m: bots start their saw this close
 
 
@@ -57,6 +61,32 @@ static func touched(s: Node, i: int, arena: Node) -> Array:
 
 static func holds(s: Node) -> bool:
 	return bool(s.inputs.get("helm", {}).get("saw", false)) and not ShipSystems.stunned(s, "helm")
+
+
+## A pilot who fires the hook himself has no free hand for E and Q: on a ship
+## with a saw his line reels in while the saw key is held (vision 24 Dec).
+static func reels(s: Node) -> bool:
+	return s.hook_mod >= 0 and s.hook_on.begins_with("ship:") and s.seat_of[s.hook_mod] == "helm" and s.alive \
+		and arms(s).any(func(i): return s.is_online(i))
+
+
+## Every peer: which way ship s gets free of that saw: true = it is ahead, so
+## back off (a boost ahead only drives the nose into the disc, QA round 44).
+static func back_off(s: Node, by: Node) -> bool:
+	var at: Vector3 = by.global_position
+	for n in range(0, by.saws.size(), 3):
+		if by.saws[n + 1] == s.ship_id:
+			at = by.global_transform * disc(by, by.saws[n])
+	return (s.global_transform.affine_inverse() * at).z < 0.0
+
+
+## Every peer: the enemy whose pilot is reeling ship s in to his saw, null = nobody.
+static func reeled_by(s: Node, arena: Node) -> Node:
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != s and o.reeling and o.alive and o.hook_on.begins_with("ship:%d:" % s.ship_id):
+			return o
+	return null
 
 
 ## Host, once per tick and ship.
@@ -138,6 +168,8 @@ static func words(s: Node, arena: Node) -> Array:
 	# A key only in a cap, and only where it works (vision): on a hull.
 	if all.any(func(i): return s.is_online(i) and not touched(s, i, arena).is_empty()):
 		return [true, "saw"]
+	if reels(s):
+		return [true, "reel in"]
 	return [false, "saw: touch them with the arm"]
 
 
@@ -171,14 +203,32 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 	if nose.z > 0.0:
 		turn.y = 1.0 if nose.x <= 0.0 else -1.0
 	var cloak := Cloak.bot_sneaks(s, target, arena)
-	return {"move": push.limit_length(1.0), "turn": turn, "boost": best > 120.0 and nose.z < -0.95 and not cloak[1], "cloak": cloak[0],
-		"volley": s.get_meta("bot_volley_helm", 0), "saw": best < TOLD}
+	# The last metres are boosted too, or a ship that backs off as fast as this
+	# one closes is never touched (QA round 44).
+	var closing: float = (s.velocity - target.velocity).dot((goal - at).normalized())
+	var leaps: bool = best < LEAP and best > 2.0 and closing < 1.0 and target.velocity.dot((goal - at).normalized()) > BACKS and nose.z < -0.9
+	if leaps:
+		push = Vector3(0, 0, -1)
+	return {"move": push.limit_length(1.0), "turn": turn, "boost": leaps or (best > 120.0 and nose.z < -0.95 and not cloak[1]), "cloak": cloak[0],
+		"volley": s.get_meta("bot_volley_helm", 0), "saw": best < TOLD or reels(s)}
 
 
 ## Somebody saws on this bot's ship: it boosts away from him, if it looks.
 static func bot_tears_free(s: Node, arena: Node) -> Dictionary:
 	var on := on_us(s, arena)
-	if on.is_empty() or not BotDodge.notices(s, 8000000 + int(on[1].ship_id)):
+	if on.is_empty() and reeled_by(s, arena) != null:
+		on = [-1, reeled_by(s, arena)]   # the line pulls it in: now, not when the blade arrives
+	if on.is_empty():
+		return {}
+	# Half of the pilots answer after a second, everybody after SLOW: the plate
+	# stands in front of them and the room beside them is going.
+	var now := Defs.game_time()
+	var known: Array = s.get_meta("sawn_at", [now, now, 0])   # [this time since, last seen, which time]
+	if now - float(known[1]) > 3.0 or int(known[2]) == 0:
+		known = [now, now, int(known[2]) + 1]
+	known[1] = now
+	s.set_meta("sawn_at", known)
+	if now - float(known[0]) < (BotDodge.REACT if BotDodge.notices(s, 8000000 + int(on[1].ship_id), int(known[2])) else SLOW):
 		return {}
 	var away: Vector3 = (s.global_basis.inverse() * (s.global_position - on[1].global_position)).normalized()
 	var turn := Vector3(clampf(away.y * 2.5, -1, 1), clampf(-away.x * 2.5, -1, 1), 0.0)

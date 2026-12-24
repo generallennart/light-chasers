@@ -175,11 +175,13 @@ static func switch_seat(s: Node, seat: String) -> void:
 	var on := not guns.any(func(i): return armed(s, i))
 	for i in guns:
 		_set_armed(s, i, on)
+	Warhead.switch_seat(s, seat)
 
 
 ## Host: a person takes the seat. Normal shells, whatever the bot had chosen
 ## (vision: rare rounds are never spent unasked), and the line that says so.
 static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
+	Warhead.person_sits(s, seat, peer, arena)
 	var n := 0
 	var was := false
 	for i in s.types.size():
@@ -239,6 +241,8 @@ static func warn(s: Node, arena: Node) -> void:
 ## The words on a gun's tile: what is left while dense shells are fired, else
 ## what the key would switch to ("" without any).
 static func tile_word(s: Node, i: int) -> String:
+	if Warhead.loaded(s, i):
+		return Warhead.tile_word(s, i)
 	var n := dense(s, i)
 	if n <= 0:
 		return ""
@@ -282,7 +286,8 @@ static func pack(s: Node) -> Array:
 	var p: Dictionary = s.get_meta("plates", {})
 	var d: Dictionary = s.get_meta("dense", {})
 	var e: Dictionary = s.get_meta("no_seed", {})
-	return [] if p.is_empty() and d.is_empty() and e.is_empty() else [p.keys(), d, s.get_meta("dense_on", {}), e]
+	var w: Dictionary = s.get_meta("warhead", {})
+	return [] if p.is_empty() and d.is_empty() and e.is_empty() and w.is_empty() else [p.keys(), d, s.get_meta("dense_on", {}), e, w, s.get_meta("warhead_on", {})]
 
 
 static func unpack(s: Node, data: Array) -> void:
@@ -300,6 +305,7 @@ static func unpack(s: Node, data: Array) -> void:
 	elif s.has_meta("dense"):
 		s.remove_meta("dense")
 		s.remove_meta("dense_on")
+	Warhead.unpack(s, data[4] if data.size() > 5 else {}, data[5] if data.size() > 5 else {})
 	if data.size() <= 3 and s.has_meta("no_seed"):
 		s.remove_meta("no_seed")
 
