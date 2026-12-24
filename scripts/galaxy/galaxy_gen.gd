@@ -3317,6 +3317,10 @@ static func _disc_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 			ln = TAU - 2.0 * half_open
 		arcs.append([fposmod(a0, TAU), ln, 0.0])
 	var belt := {"kind": "belt", "pos": Vector3.ZERO, "radius": hi_b, "inner": b_in, "mid": b_mid, "width": hi_b - b_in, "arcs": arcs, "disc_ring": true, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}   # stands past the plane limit (vision: no way over)
+	if s.type == "binary_bh":
+		# Twice as wide as a young star's ring and as full, it threw a ship about
+		# that flew straight on: 6 clear ways instead of 3 (flown 24 Dec).
+		belt["thin"] = 0.4
 	if burn:
 		belt.kind = "burn_ring"   # no boulders: BeltField only takes "belt"
 		belt["burn"] = true

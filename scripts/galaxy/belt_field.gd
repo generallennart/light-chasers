@@ -272,7 +272,7 @@ static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -
 	if f.get("stand", false):
 		low = 0.35
 		cl = maxf(cl, arc_post(f, local))
-	return prof * thick * lerpf(low, 1.0, cl) * (1.0 if on_arc else arc_k(f, local))
+	return prof * thick * lerpf(low, 1.0, cl) * (1.0 if on_arc else arc_k(f, local)) * float(f.get("thin", 1.0))
 
 
 ## 1 at the ends of a standing belt's arcs, 0 from 0.12 rad in: the ends stand
