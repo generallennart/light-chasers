@@ -568,7 +568,7 @@ static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := fals
 ## A shot on a shield, or the shot that takes it down.
 static func shield_hit(down: bool, pos: Vector3, own := false, mine := false) -> void:
 	var snd := "shield_down" if down else "hit_shield"
-	_own_through(play(snd, pos, YOUR_HIT if mine and not own and not down else 0.0), snd, own)
+	_own_through(play(snd, pos, YOUR_HIT_SHIELD if mine and not own and not down else 0.0), snd, own)
 
 
 ## Your own ship's damage is never lowered by a strange warhead's silence.
@@ -651,6 +651,8 @@ static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0, mine :=
 
 
 const YOUR_HIT := 6.0
+## The shield takes the damage, not the news (vision): as loud as your hit on a hull.
+const YOUR_HIT_SHIELD := 11.0
 
 
 const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room
