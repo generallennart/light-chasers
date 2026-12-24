@@ -1,0 +1,34 @@
+name: Raid soak
+
+# Whole bot matches on one commit of bots-raid (measuring branch, not for merging).
+on:
+  push:
+    branches: [bots-raid-soak]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [3, 9, 15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 50aec8406e925fdc11722fd050f4e3a88291d9f7
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - run: godot --headless --path . --import || true
+      - run: |
+          timeout 9900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=80 --soak-debug > soak.log 2>&1 || true
+          grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact)|SCRIPT ERROR|^\[soak\] |^\[match\]' soak.log | cut -c1-600
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soak-${{ matrix.seed }}
+          path: soak.log
