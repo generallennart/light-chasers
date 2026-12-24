@@ -370,7 +370,7 @@ static func bot_lays(arena: Node, s: Node) -> bool:
 	var apart: bool = out_of(arena, s).all(func(id): return at(arena.mines[id], now).distance_to(s.global_position) > BOT_APART)
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or o.stowed or o.team == s.team or not arena.same_system(o, s) or o.team in [Haulers.TRADER_TEAM, Finds.TEAM]:
+		if not o.alive or o.stowed or o.team == s.team or not arena.same_space(o, s) or o.team in [Haulers.TRADER_TEAM, Finds.TEAM]:
 			continue
 		var to: Vector3 = o.global_position - s.global_position
 		if to.length() < BOT_REACH + o.radius and (apart or to.normalized().dot(s.global_basis.z) > 0.8):

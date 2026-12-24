@@ -4,6 +4,8 @@ extends Node
 ##      --my-ship=Vanguard --enemy-ship=Watchtower --warhead-clip [--shelled] [--blind]
 ## It hits our bare hull; our shield takes it; it is shot down half way; then one at
 ## them and their ship dying, both at 150 m. --shelled = cannon shells land on us too.
+## --strange [--foot] = strange warheads instead: shot down half way, taken by our
+## shield, then one that erases our ship. --foot = heard walking aboard.
 
 var arena: Node
 var _hold: Callable
@@ -51,6 +53,9 @@ func _go() -> void:
 		_n += 1
 		if not is_instance_valid(foe) or not foe.alive:
 			return
+		if not is_instance_valid(me) or not me.alive:   # erased: nothing left to hold
+			_hold = Callable()
+			return
 		for s in [me, foe]:
 			s.online.fill(1)
 			s.velocity = Vector3.ZERO
@@ -67,6 +72,14 @@ func _go() -> void:
 			var at: Vector3 = me.to_global(me.cell_pos((_n / 8 * 7) % me.cells.size()))
 			arena.fire(foe, "cannon", at + me.global_basis.y * 60.0, -me.global_basis.y * float(Defs.WEAPONS.cannon.speed), "")
 	await _wait(3.0)
+	if "--strange" in OS.get_cmdline_user_args():
+		if "--foot" in OS.get_cmdline_user_args():
+			arena._put_on_foot(1, me.ship_id, preload("res://scripts/interior/interior.gd").tile_center(me.cells[me.types.find("medbay") if "medbay" in me.types else 0]))
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(1.0)
+		await _strange(me, foe, round)
+		get_tree().quit()
+		return
 	var mine := "--ours" in OS.get_cmdline_user_args()   # the shooter's seat: my ship needs the large launcher
 	for r in ["ours", "ours_stopped"] if mine else ["bare", "shield", "stopped"]:
 		round[0] = r
@@ -115,3 +128,26 @@ func _go() -> void:
 	foe._check_destroyed(arena)
 	await _wait(9.0)
 	get_tree().quit()
+
+
+func _strange(me: Node, foe: Node, round: Array) -> void:
+	for r in ["stopped", "shield", "bare"]:
+		round[0] = r
+		foe.target_id = me.ship_id
+		var from: Vector3 = foe.global_position + (me.global_position - foe.global_position).normalized() * (foe.radius + 4.0)
+		_say("%s: away" % r)
+		arena.fire(foe, "strange_warhead", from, (me.global_position - from).normalized() * float(Defs.WEAPONS.strange_warhead.speed), "")
+		var t := 0.0
+		while t < 22.0:
+			await _wait(0.1)
+			t += 0.1
+			var on := false
+			for id in arena._projectiles.keys():
+				if arena._projectiles[id].weapon == "strange_warhead":
+					on = true
+					if r == "stopped" and (arena._projectiles[id].pos as Vector3).distance_to(me.global_position) < gap * 0.4:
+						arena._projectiles[id].life = 0.0
+			if not on:
+				break
+		_say("%s: over" % r)
+		await _wait(3.5)

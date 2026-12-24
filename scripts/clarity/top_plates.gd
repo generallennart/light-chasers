@@ -111,6 +111,22 @@ func _put(e: Dictionary, t: float) -> void:
 	now = {"text": e.text, "rank": e.rank, "since": t, "until": t + e.left}
 
 
+## What it says is no longer true: gone wherever it stands or waits. True when
+## it stood at the top.
+func drop(text: String) -> bool:
+	waiting = waiting.filter(func(w): return w.text != text)
+	if aside.get("text", "") == text:
+		aside = {}
+	if now.get("text", "") != text:
+		return false
+	now = {}
+	return true
+
+
+func holds(text: String) -> bool:
+	return text in [now.get("text", ""), aside.get("text", "")] or waiting.any(func(w): return w.text == text)
+
+
 ## Per frame. True when another notice stands than before (or none).
 func step(t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(e): return t - e.t0 < (NEWS_WAIT if e.rank == NEWS else INF))

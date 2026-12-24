@@ -14,6 +14,8 @@ var _thin = null   # the seat's tile while its room holds little air (a big ship
 
 
 func _physics_process(_d: float) -> void:
+	if ship() != null:   # the dummies never shoot: the fight goes on all the same
+		ship().set_meta("foe_hit_t", arena._time)
 	if _thin != null and ship() != null:
 		ship().air[_thin] = 12.0
 
@@ -86,7 +88,7 @@ func _run() -> void:
 	_check(not c.walk_hud.air_drawn.is_empty() and not c.walk_hud.air_small, "no air alone: its plate is not the large one: %s" % [c.walk_hud.air_drawn])
 	_hurt(s, brain, 0.28)
 	await wait(0.6)
-	_check(NearEnd.ordering and c.walk_hud.air_small, "two large plates with an order each: %s" % [c.walk_hud.air_drawn])
+	_check(NearEnd.ordering and c.walk_hud.air_small, "two large plates with an order each: %s, %s, fight %s worse %s shooter %s turn %s in %s" % [c.walk_hud.air_drawn, c.plates.now, Clarity.fight_now, c._worse_order(), c._fx.last_shooter, NearEnd.turning_helps(s, brain, foes[0].global_position), c._incoming.text])
 	await _still("no_air")
 	arena.crew[1]["hp"] = Skill.top_hp(arena.crew[1]) * 0.2
 	await wait(0.5)

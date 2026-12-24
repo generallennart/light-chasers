@@ -1833,12 +1833,12 @@ func _cross(c: Vector2, k: float) -> void:
 
 
 ## A chip's word for work held with R: the verb of the line over the head
-## itself (REPAIRING, BUILDING, MENDING, SABOTAGING), so both always say the
+## itself (REPAIRING, BUILDING, MENDING, BREAKING), so both always say the
 ## same. `other` = what it says for work without a word.
 static func job_word(kind: String, label: String, other := "") -> String:
 	if kind == "repair":
 		var verb := label.get_slice(" ", 0)
-		return "BREAKING A DOOR" if verb == "BREAKING" else verb
+		return "BREAKING A DOOR" if verb == "BREAKING" and label.ends_with("DOOR") else verb
 	return JOB_WORD.get(kind, other)
 
 

@@ -180,6 +180,8 @@ func _ship() -> void:
 	s.setup({"id": 1, "team": team, "design": design, "pos": Vector3.ZERO})
 	root3d.add_child(s)
 	s.set_view_team(0)
+	if "--empty" in OS.get_cmdline_user_args():   # no rounds aboard
+		s.store.fill(0.0)
 	var mid := Vector3.ZERO
 	for i in s.cells.size():
 		mid += s.cell_pos(i) / s.cells.size()

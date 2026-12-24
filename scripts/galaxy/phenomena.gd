@@ -69,6 +69,7 @@ const WIND_ACCEL := 3.0
 const SHELL_WIND_SHARE := 0.3     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out; 23 Dec: straight in 2-3.5x the gap, was 0.65 when the gap took 123 s, now about 45 s)
 const SHELL_BLOWN := 2.5           # cruising outward in a WR shell: the wind carries you (times 1 + the share above: 3.3, as with 2.0 and 0.65)
 const SHELL_PACE := 1.45          # cruise against the wind, times plain cruise: straight from gate to gate costs about 3 clear ways (vision 24 Dec; was 4)
+const CLOUD_SPEED := 820.0        # m/s: a Dart's plain cruise in a cloud (GalaxyGen._pace_cloud)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
@@ -144,6 +145,9 @@ const BOSENOVA_GAP := [220.0, 480.0]
 const BOSENOVA_WARN := 20.0
 const SEED_MINUTES := 7.0          # strange seed: minutes to convert a 20 km system (scales with size)
 const BOSON_POWER := 20.0          # shield HP/s per arc refilled inside a boson star
+const HALO_POWER := 10.0           # ... and in a lump of its halo
+const HALO_FILL := 25.0            # s in a lump that fill empty batteries
+const HALO_GONE := 60.0            # s the halo stays empty after a collapse
 const BOSON_R := 3000.0            # boson star: radius of its (invisible) mass
 const BOSON_G := 3.0               # m/s^2 at that radius, linear inside
 
@@ -242,6 +246,9 @@ func setup() -> void:
 				list.append([s.offset + f.pos, f.radius, "body", "antimatter", s.id, {"feature": fi}])
 			elif f.kind == "comet":
 				list.append([s.offset + f.pos, f.radius, "body", "comet", s.id, {"feature": fi}])
+			elif f.kind == GiantAsteroid.KIND:
+				for b in GiantAsteroid.solids(GiantAsteroid.at(f)):
+					list.append([s.offset + b[0], b[1], "body", "giant", s.id, {"feature": fi}])
 			elif f.kind == "rogue_planet":
 				list.append([s.offset + f.pos, f.radius, "body", "rogue", s.id, {"feature": fi}])
 			elif f.kind == "companion":
@@ -378,7 +385,7 @@ func stars(s: Dictionary) -> Array:
 		if st.binary > 0.0 and merged(s):
 			var big := st.duplicate()
 			for k in ["r", "kill", "heat"]:
-				big[k] = float(st[k]) * 1.6   # the merged hole is heavier (less than 2x: mass radiated away)
+				big[k] = float(st[k]) * hole_growth(s)
 			out = [[s.offset + Gen.binary_pos(s, now)[0], big]]
 		elif st.binary > 0.0:
 			var bp: Array = Gen.binary_pos(s, now)
@@ -415,6 +422,8 @@ static func body_k(s: Dictionary) -> float:
 ## is eaten), then keeps growing until its horizon swallows the jump points.
 ## Size factor on the type's base radii.
 func hole_growth(s: Dictionary) -> float:
+	if s.has("merge_at"):
+		return lerpf(1.0, GalaxyGen.MERGED_K, clampf((clock() - float(s.merge_at)) / 3.0, 0.0, 1.0))
 	if not s.has("devour_at"):
 		return 1.0
 	var now := clock()
@@ -747,9 +756,45 @@ static func rogue_next(s: Dictionary, f: Dictionary, t: float) -> Array:
 	return best
 
 
-## On a cosmic string or slung: clouds, belts and dust do not hold the ship.
+## On a cosmic string, slung or on thrown rock: clouds, belts and dust do not
+## hold the ship.
 func carried(ship: Node) -> bool:
-	return float(sling(ship)[1]) > 0.0 or not riding(ship).is_empty()
+	return float(sling(ship)[1]) > 0.0 or not riding(ship).is_empty() or on_rock(ship)
+
+
+func on_rock(ship: Node) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
+	return RockRing.here(s) and RockRing.on(s, ship.global_position - s.offset, clock()) >= 0.0
+
+
+## A white hole's ring of rock has reached this ship (host): it is swept
+## along, and hit once unless it already flies outward.
+func _step_rock(ship: Node, s: Dictionary, local: Vector3, delta: float) -> void:
+	if _anchored(ship):
+		return
+	var t0 := RockRing.on(s, local, clock())
+	if t0 < 0.0:
+		return
+	var out := (local * Vector3(1, 0, 1)).normalized()
+	var v := RockRing.speed(s)
+	var own: float = (ship.velocity as Vector3).dot(out)
+	if float(ship.get_meta("rock_hit", -1.0)) != t0:
+		ship.set_meta("rock_hit", t0)
+		if own < v * RockRing.RIDE:
+			ship.set_meta("last_harm", "was hit by rock from a white hole")
+			_hit_facing(ship, s.offset, RockRing.HIT_PARTS, RockRing.HIT * clampf(1.0 - own / v, 1.0, RockRing.HIT_AGAINST), BLAST_FLOOR)
+			if not ship.alive:
+				return
+	if own < 0.0:   # nothing flies in through it
+		ship.velocity -= out * own * (1.0 - exp(-4.0 * delta))
+	if own < v:
+		ship.global_position += out * (v - maxf(own, 0.0)) * delta
+
+
+@rpc("authority", "call_local", "reliable")
+func _throw(sys: int, at: float) -> void:
+	var s: Dictionary = galaxy.system(sys)
+	s["thrown"] = (s.get("thrown", []) as Array).filter(func(t): return at - float(t) < RockRing.CROSS) + [at]
 
 
 func _set_sling(ship: Node, gain: float, until: float) -> void:
@@ -955,6 +1000,8 @@ func step(delta: float) -> void:
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset
 		_step_forces(ship, s, local, delta)
+		if s.has("thrown") and ship.alive:
+			_step_rock(ship, s, local, delta)
 		_step_sling(ship, s, local)
 		if not ship.alive or ship.has_meta("infall"):
 			continue   # inside a horizon only the fall itself counts
@@ -1081,6 +1128,11 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	# So does soot, or a fast ship is through a bank before it is slow (flown 24 Dec).
 	if s.has("soot_pace") and ship.velocity.length() > SOOT_SPEED * float(s.soot_pace) and not carried(ship) and soot_in(s, local, clock()):
 		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(SOOT_SPEED * float(s.soot_pace)), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
+	# And a shell whose pace is set by the map: a run-up of 27 km/s carried a
+	# ship through both walls of a blue giant in ten seconds (24 Dec).
+	var held: float = CLOUD_SPEED * float(s.lobe_pace) * (WindArm.pace(s) if s.get("turns", false) else 1.0) if s.get("cloud_stop", false) else INF
+	if ship.velocity.length() > held and not carried(ship) and Gen.cloud_at(s, local):
+		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(held), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	# Standing rock stops a run-up too: a fast ship coasted through a thin belt
 	# in 5 s, before the crawl could hold it (24 Dec).
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
@@ -1095,7 +1147,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 				return   # past its horizon: _step_holes runs the fall
 			if d2 < f.radius:
 				ship.velocity += to2 / d2 * minf(PBH_PULL * (float(f.kill) / d2) ** 2, 60.0) * delta
-		if f.has("arm") and ship.velocity.length() > WindArm.SPEED:
+		if f.has("arm") and held == INF and ship.velocity.length() > WindArm.SPEED:   # (held: this map's own pace, above)
 			# A bank stops a run-up: a cruise does not coast through a turn.
 			var into := WindArm.at(f.arm, local, clock())
 			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(WindArm.SPEED), 1.0 - exp(-WindArm.DRAG * into * delta))
@@ -1306,6 +1358,14 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			if CloudShape.inside(f, local - fp):
 				_hold_recharge(ship)
 				_drain_shields(ship, JET_LOBE_SHIELD * dt)
+		"boson_cloud":
+			# A lump of the boson star's field: what fills a ship at its heart
+			# fills it here too, slower, and not while it fights.
+			if CloudShape.inside(f, local - fp) and charge_wait(ship) <= 0.0:
+				Supply.charge(ship, dt / HALO_FILL)
+				for a in ship.shield_arc_hp.size():
+					if ship.shield_arc_hp[a] > 0.0:
+						ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + HALO_POWER * dt)
 		"mag_field":
 			if MagField.inside(f, local):
 				_hold_recharge(ship)
@@ -1802,7 +1862,7 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	# the nose, 35 m/s wrecks the ship.
 	var per := (into - CRASH_SAFE) * CRASH_DAMAGE * (VINE_DAMAGE if b[3] == "vine" else 1.0)
 	var count := clampi(int(ship.types.size() * clampf(into / 60.0, 0.08, 0.65)), 2, 120)
-	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
+	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet", "giant": "giant asteroid", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
 	arena.log_event("world_crash", {"ship": ship.display_name(), "team": ship.team, "speed": snappedf(into, 0.1), "parts": count})
 	_hit_facing(ship, contact, count, per)
 	_fx.rpc(2, contact, n)
@@ -1841,6 +1901,8 @@ func _step_events(s: Dictionary, now: float) -> void:
 		_event(s, "flare", now, FLARE_GAP, FLARE_WARN, "FLARE", "Flare in %d s: get behind a planet or a big rock")
 	if "quakes" in t.effects:
 		_event(s, "quake", now, QUAKE_GAP, QUAKE_WARN, "STARQUAKE", "Starquake in %d s: systems will drop out")
+	if _drops.has(int(s.id)):
+		_step_drops(s, now)
 	if "ejecta" in t.effects:
 		_event(s, "erupt", now, ERUPT_GAP, ERUPT_WARN, "ERUPTION", "The white hole erupts in %d s: rocks incoming, free material after")
 	if "novae" in t.effects:
@@ -2056,11 +2118,33 @@ func _erupt(s: Dictionary) -> void:
 			var a := randf() * TAU
 			var dir := Vector3(cos(a), randf_range(-0.15, 0.15), sin(a)).normalized()
 			arena.fire_hazard("meteor", s.offset + dir * 700.0, dir * Clarity.speed(w) * randf_range(0.8, 1.3), 0, s.id)
+	if RockRing.here(s):
+		_throw.rpc(int(s.id), clock())
+		_drops[int(s.id)] = [clock(), 0]
+		return
+	_drop_free(s, 24, 3000.0, 12000.0)
+
+
+## What a ring of thrown rock leaves behind it, as it goes (host).
+var _drops := {}   # system id -> [when it was thrown, how many heaps lie already]
+const DROPS := 6
+func _step_drops(s: Dictionary, now: float) -> void:
+	var d: Array = _drops.get(int(s.id), [])
+	if d.is_empty() or now - float(d[0]) < RockRing.CROSS * (0.15 + 0.12 * int(d[1])):
+		return
+	var r := (now - float(d[0])) * RockRing.speed(s)
+	_drop_free(s, 5, r - 4000.0, r - RockRing.THICK * 1.5)
+	d[1] += 1
+	if d[1] >= DROPS:
+		_drops.erase(int(s.id))
+
+
+func _drop_free(s: Dictionary, n: int, near: float, far: float) -> void:
 	var econ = arena.get("economy")
 	if econ != null and econ.get("drift") != null:
-		for k in 24:
-			var a := k * 0.7 + randf()
-			var p: Vector3 = s.offset + Vector3(cos(a), randf_range(-0.05, 0.05), sin(a)) * randf_range(3000.0, 12000.0)
+		for k in n:
+			var a := k * TAU / n * 2.67 + randf()
+			var p: Vector3 = s.offset + Vector3(cos(a), randf_range(-0.05, 0.05), sin(a)) * randf_range(near, far)
 			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
 			if Items.KINDS.has(kind):
 				econ.drift.spawn(kind, randf_range(6.0, 20.0), p, (p - s.offset).normalized() * 6.0, int(s.id))
@@ -2099,6 +2183,7 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 ## Bosenova: the boson star collapses and blasts outward; inside = torn apart.
 func _bosenova(s: Dictionary) -> void:
 	_fx.rpc(3, s.offset, Vector3(BOSON_R, 0, 0))
+	_empty_halo.rpc(int(s.id), clock())
 	for ship in _ships_in(s):
 		var to: Vector3 = ship.global_position - s.offset
 		var d := to.length()
@@ -2108,6 +2193,15 @@ func _bosenova(s: Dictionary) -> void:
 			_hit_random(ship, int(4 + 10 * k), 220.0 * k)
 			ship.velocity += to.normalized() * 50.0 * k
 			arena.log_event("bosenova_hit", {"ship": ship.display_name(), "team": ship.team})
+
+
+## The collapse sweeps the halo's lumps away for HALO_GONE s, on every peer.
+@rpc("authority", "call_local", "reliable")
+func _empty_halo(sys: int, at: float) -> void:
+	for f in galaxy.system(sys).features:
+		if str(f.kind) == "boson_cloud":
+			f["gone_from"] = at
+			f["gone_until"] = at + HALO_GONE
 
 
 ## Merging black holes: the gravitational-wave burst stretches and squeezes

@@ -4,7 +4,7 @@ extends Node
 ## Used by the qa playtest: --mix-probe=/path/file.jsonl (with --write-movie, so
 ## that sound and picture keep the same clock).
 ## One line: {"t": seconds, "p": [[id, file, played s, dB at the ear, dB of its
-## buses, low-pass Hz, pitch, distance m, damping dB], ...]}
+## buses, low-pass Hz, pitch, distance m, damping dB, 1 = your ship's hit], ...]}
 
 const STEP := 0.1
 
@@ -12,11 +12,17 @@ var path := ""
 var _f: FileAccess
 var _t := 0.0
 var _next := 0.0
+var _players := []   # every player there is; the gone ones are dropped each step
 
 
 func _ready() -> void:
 	process_priority = 100   # after the ear and every level of this frame
 	_f = FileAccess.open(path, FileAccess.WRITE)
+	for kind in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
+		_players.append_array(get_tree().root.find_children("*", kind, true, false))
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is AudioStreamPlayer or n is AudioStreamPlayer3D:
+			_players.append(n))
 
 
 func _process(delta: float) -> void:
@@ -26,32 +32,32 @@ func _process(delta: float) -> void:
 	_next += STEP
 	var ear = Ear.at(self)
 	var rows := []
-	for kind in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
-		for p in get_tree().root.find_children("*", kind, true, false):
-			if not p.playing or p.stream == null or p.stream_paused:
+	_players = _players.filter(func(q): return is_instance_valid(q))
+	for p in _players:
+		if not p.is_inside_tree() or not p.playing or p.stream == null or p.stream_paused:
+			continue
+		var db: float = p.volume_db
+		var dist := 0.0
+		var damp := 0.0
+		if p is AudioStreamPlayer3D:
+			if ear == null:
 				continue
-			var db: float = p.volume_db
-			var dist := 0.0
-			var damp := 0.0
-			if p is AudioStreamPlayer3D:
-				if ear == null:
-					continue
-				dist = (ear as Vector3).distance_to(p.global_position)
-				if p.max_distance > 0.0 and dist > p.max_distance:
-					continue
-				var fall := 0.0
-				match p.attenuation_model:
-					AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE:
-						fall = linear_to_db(1.0 / (dist / p.unit_size + 0.00001))
-					AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE:
-						fall = linear_to_db(1.0 / (pow(dist / p.unit_size, 2.0) + 0.00001))
-				db = minf(db + fall, p.max_db)
-				damp = clampf(p.attenuation_filter_db * (1.0 - db_to_linear(minf(fall, 0.0))), -80.0, 0.0)
-			var b := _bus(p.bus)
-			if db + b[0] < -70.0:
+			dist = (ear as Vector3).distance_to(p.global_position)
+			if p.max_distance > 0.0 and dist > p.max_distance:
 				continue
-			rows.append([p.get_instance_id() % 1000000007, p.stream.resource_path.get_file() if p.stream.resource_path != "" else _name_of(p.stream),
-				snappedf(p.get_playback_position(), 0.01), snappedf(db, 0.1), snappedf(b[0], 0.1), roundi(b[1]), snappedf(p.pitch_scale, 0.01), roundi(dist), snappedf(damp, 0.1)])
+			var fall := 0.0
+			match p.attenuation_model:
+				AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE:
+					fall = linear_to_db(1.0 / (dist / p.unit_size + 0.00001))
+				AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE:
+					fall = linear_to_db(1.0 / (pow(dist / p.unit_size, 2.0) + 0.00001))
+			db = minf(db + fall, p.max_db)
+			damp = clampf(p.attenuation_filter_db * (1.0 - db_to_linear(minf(fall, 0.0))), -80.0, 0.0)
+		var b := _bus(p.bus)
+		if db + b[0] < -70.0:
+			continue
+		rows.append([p.get_instance_id() % 1000000007, p.stream.resource_path.get_file() if p.stream.resource_path != "" else _name_of(p.stream),
+			snappedf(p.get_playback_position(), 0.01), snappedf(db, 0.1), snappedf(b[0], 0.1), roundi(b[1]), snappedf(p.pitch_scale, 0.01), roundi(dist), snappedf(damp, 0.1), int(p.has_meta("mine"))])
 	_f.store_line(JSON.stringify({"t": snappedf(_t, 0.01), "p": rows}))
 
 
