@@ -367,6 +367,24 @@ func _sites() -> void:
 			k = q
 	_ok("a base can't stand there any more, and a mark says so", k >= 0)
 	await _still("sites_5_mark")
+	# Every world in there: many marks at one spot stand in a row, none on another (vision 24 Dec).
+	var steps := _e._steps
+	for w in _e.pieces_of_worlds():
+		if _e.spot(w).length() > 0.1:
+			_e.held = w
+			_e._put("worlds", str(w[1]), [0.02, 0.01, 1.0])
+			_e._commit("Moved")
+	await _wait()
+	await _mouse(_at(Vector2(0.0, 0.9)), null)
+	await _still("sites_5b_crowd")
+	var touch := 0
+	for a in _e._mark_hits.size():
+		for b in a:
+			touch += int((_e._mark_hits[a][0] as Rect2).grow(-3.0).intersects((_e._mark_hits[b][0] as Rect2).grow(-3.0)))
+	_ok("%d marks at the star, %d touch" % [_e._mark_hits.size(), touch], _e._mark_hits.size() >= 4 and touch == 0)
+	while _e._steps > steps:
+		_e.undo()
+	await _wait()
 	if k >= 0:
 		await _button("fix%d" % k)
 		await _wait()
