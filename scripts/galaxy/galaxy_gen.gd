@@ -406,11 +406,16 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if pins[i].has("places") and not ps.has("tangle"):
 			_place_things(ps, pins[i].places)
 			ps["places"] = pins[i].places
+	var calm: Array = []   # neutral yellow stars laid by the dice, not by hand
 	for i in g.systems.size():
 		if g.systems[i].type == "common" and g.systems[i].homes.is_empty() and not (i < pins.size() and pins[i].has("regions")):
-			_fill_empty_way(g.systems[i], settings)
+			calm.append(int(g.systems[i].id))
+			if _empty_way(g.systems[i]):
+				_make_belt(g.systems[i], settings, TYPES.common.mats, true, true)
 	for s in g.systems:
 		_stand_belts(s)
+		if int(s.id) in calm and _empty_way(s, true):
+			_cloud_the_way(s)
 		if s.features.any(func(f): return f.get("torn", false)):
 			_ore_in_debris(s)
 		s.erase("_hold")
@@ -5329,20 +5334,30 @@ static func _has_region(s: Dictionary) -> bool:
 
 ## A yellow star stays the calm system people learn on, but never an empty one
 ## (vision 24 Dec): when a straight way from gate to gate meets neither a cloud
-## nor a belt that stands, it gets a wide belt, or failing that a cloud.
-static func _fill_empty_way(s: Dictionary, settings: Dictionary) -> void:
-	if not _empty_way(s):
-		return
-	_make_belt(s, settings, TYPES[s.type].mats, true, true)
-	if _empty_way(s):
-		var ways: Array = s.jumps.values()
-		var mid: Vector3 = ((ways[0] as Vector3) + (ways[1] as Vector3)) * 0.5
-		var c := {"kind": "nebula_emission", "radius": radius_of(s) * 0.16, "pos": mid.lerp(ways[0], 0.4)}
-		c.pos.y = 0.0
-		s.features.append(c)
+## nor a belt that stands, it gets a wide belt; where none fits between its
+## worlds, a great cloud on each side of the sun, but not over the exchange (one alone
+## cost 1.6 times the clear way).
+static func _cloud_the_way(s: Dictionary) -> void:
+	var ways: Array = s.jumps.values()
+	var mid: Vector3 = ((ways[0] as Vector3) + (ways[1] as Vector3)) * 0.5
+	var before: Array = s.features
+	for k: float in [0.22, 0.26, 0.19, 0.3]:   # (both at 0.3: straight 3.4 times the clear way)
+		for off: float in [0.0, 0.12, -0.12, 0.2, -0.2]:
+			s.features = before.duplicate()
+			var r: float = radius_of(s) * k
+			for w: Vector3 in ways.slice(0, 2):
+				var side: Vector3 = (w - mid).normalized().cross(Vector3.UP) * radius_of(s) * off
+				var at: Vector3 = (mid.lerp(w, 0.42) + side) * Vector3(1, 0, 1)
+				if not s.has("station") or at.distance_to(s.station) > r + 2500.0:
+					s.features.append({"kind": "nebula_emission", "radius": r, "pos": at, "region": "lane"})   # (a lane: the clear way leads round it)
+			# Never at the price of the clear way: between its other clouds
+			# there must still be one from every gate to every other.
+			if not _empty_way(s, true) and _belt_open(s):
+				return
+	s.features = before
 
 
-static func _empty_way(s: Dictionary) -> bool:
+static func _empty_way(s: Dictionary, stood := false) -> bool:
 	var gates: Array = s.jumps.values()
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
@@ -5352,10 +5367,10 @@ static func _empty_way(s: Dictionary) -> bool:
 				var rho := Vector2(p.x, p.z).length()
 				for f in s.features:
 					if f.kind == "belt":
-						hit += 5 * int(float(f.width) >= BELT_FIELD_W * radius_of(s) and rho > float(f.inner) and rho < float(f.radius))
+						hit += 40 * int((f.get("stand", false) or not stood) and float(f.width) >= BELT_FIELD_W * radius_of(s) and rho > float(f.inner) and rho < float(f.radius))
 					elif CloudShape.is_cloud(f) and f.has("pos") and CloudShape.inside(f, p - (f.pos as Vector3)):
 						hit += 1
-			if hit < 14:   # under 7 % of the way in cloud and no belt
+			if hit < 40:   # under a fifth of the way in cloud and no belt (with 13 % straight cost 1.1 times the clear way)
 				return true
 	return false
 
