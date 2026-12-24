@@ -53,6 +53,7 @@ uniform float echo_w = 0.1;
 uniform vec3 echo_col = vec3(1.0, 0.86, 0.6);
 uniform vec3 shell_teal = vec3(0.5, 0.74, 0.69);
 uniform int steps = 8;
+uniform int lean = 0;                     // Low, soft clouds: two lookups a step instead of four, no lanes
 uniform int max_steps = 10;   // far clouds may take more steps (Quality: Low keeps steps)
 uniform float ns = 3.4;                  // noise scale in cloud radii
 uniform int lobe_n = 1;
@@ -130,11 +131,11 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 	vec3 w = lo.rgb - 0.5;
 	// Wind: no warp along the push, or it would knot the streaks back up.
 	vec3 pw = p + (w - rdw * dot(w, rdw)) * 1.6;
-	float n1 = tn(pw).r;
-	vec4 mid = tn(pw * 2.1 + 5.0);
+	vec4 big = tn(pw);
+	float n1 = big.r;
+	vec4 mid = lean > 0 ? big : tn(pw * 2.1 + 5.0);
 	float n2 = mid.g;
-	vec4 hi = tn(pw * 4.3 + 9.0);
-	float n3 = hi.b;
+	float n3 = lean > 0 ? 0.5 : tn(pw * 4.3 + 9.0).b;
 	// Fine octave (crisp types): breaks the soft blobs into lanes and knots.
 	// Faded out from afar, where it would only alias into a dot print (vision r4).
 	float n4 = crisp * (1.0 - far_k) > 0.0 ? mix(tn(pw * 9.1 + 2.0).r, 0.5, far_k) : 0.5;
@@ -195,9 +196,9 @@ void fragment() {
 	float lo_t = 1e9;
 	float hi_t = -1e9;
 	for (int i = 0; i < MAX_LOBES; i++) {
+		if (i >= lobe_n) break;
 		ta[i] = 1.0;
 		tb[i] = -1.0;
-		if (i >= lobe_n) continue;
 		vec3 v = ro - lc[i];
 		vec3 o = ix[i] * v.x + iy[i] * v.y + iz[i] * v.z;
 		vec3 dd = ix[i] * rd.x + iy[i] * rd.y + iz[i] * rd.z;
@@ -256,6 +257,7 @@ void fragment() {
 	// Low (max_steps == steps): far clouds (gates, arrival) take fewer steps
 	// still; their soft far look hides it, and a fill system shows 20 of them.
 	if (max_steps <= steps && cdist > 1.6) n = max(2, steps / 2);
+	if (lean > 0) n = min(n, 3);
 	float dt = inside / float(n);
 	// Jitter from the ray direction (white, not a screen-space lattice): no
 	// regular dot pattern, and it stays put on the cloud as the view turns.
@@ -368,7 +370,7 @@ void fragment() {
 	// brighter knots. One extra fetch per pixel at the march's mean depth:
 	// thin ridged lines where the noise crosses its middle, two sizes.
 	float lane_w = max(max(lit, dull), wind);
-	if (lane_w > 0.0 && (far_k < 1.0 || wind > 0.0)) {
+	if (lean == 0 && lane_w > 0.0 && (far_k < 1.0 || wind > 0.0)) {
 		vec3 lp = ro + rd * (tacc / max(acc, 1e-3));
 		float lw_k = 1.0;
 		if (wind > 0.0) {

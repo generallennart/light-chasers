@@ -129,7 +129,8 @@ func _ready() -> void:
 			return
 		if "--cool-kind=merge_clip" in args and s.has("merge_at"):
 			# The last turns and the burst, from halfway in: 4 s before it to 8 s after.
-			var mc: Vector3 = (s.jumps.values()[0] as Vector3) * 0.4
+			# From far out, where a Vanguard lives through it: no death, no cut in the film.
+			var mc: Vector3 = (s.jumps.values()[0] as Vector3) * 0.8
 			await _clip(g, s, mc, Vector3.ZERO, float(s.merge_at) - 4.0, 12.0)
 			return
 		if "--cool-kind=gates" in args and s.homes.is_empty():   # any type, as you arrive (with --cool-cost: what a picture of it costs)
@@ -143,9 +144,9 @@ func _ready() -> void:
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
 			await _clip(g, s, one.normalized() * Gen.radius_of(s) * (0.8 if not "--cool-in" in args else 0.4), Vector3.ZERO, 100.0, 24.0)
 			return
-		if "--cool-kind=site" in args and s.homes.is_empty() and not s.get("sites", []).is_empty():   # with --landing-sites
+		if "--cool-kind=site" in args and s.homes.is_empty() and not LandingSites.all(s).is_empty():   # with --landing-sites
 			# From cruise height, on the way down, and an enemy post from a raider's seat.
-			var si: Dictionary = s.sites[0]
+			var si: Dictionary = LandingSites.all(s)[0]
 			var up: Vector3 = si.up
 			var side := up.cross(Vector3(0.3, 0.2, 1.0)).normalized()
 			var post := func():

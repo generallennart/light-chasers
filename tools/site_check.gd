@@ -17,6 +17,7 @@ func _init() -> void:
 	var out := [0, 0, 0]     # systems outside, with a fit world, with a site
 	var best := [0, 0]       # galaxies with a best site, with a rich field near it
 	var dwarfs: Array = []   # m between the nearest and the farthest gate from a dwarf planet
+	var rocks := 0           # sites on a giant asteroid
 	var none := 0            # galaxies without a site outside
 	var ms := 0
 	for seed in range(from, from + n):
@@ -33,9 +34,17 @@ func _init() -> void:
 			if plain.systems[s.id].has("sites"):
 				say.call("seed %d: sites without being asked for" % seed); fails += 1
 			var moons := 0
-			for si in s.sites:
-				var w: Array = s.planets[si.world]
-				if absf((si.pos as Vector3).distance_to(w[0]) - float(w[1])) > 1.0:
+			# Dwarf planets came with the sites, like the home moons, also where the giant asteroid then took the site.
+			moons += s.planets.filter(func(w): return str(w[3]) == "dwarf").size() - plain.systems[s.id].planets.filter(func(w): return str(w[3]) == "dwarf").size()
+			if not s.sites.is_empty() and s.has("rock_site"):
+				say.call("seed %d %s: two sites outside the homes" % [seed, s.name]); fails += 1
+			for si in Sites.all(s):
+				if int(si.world) < 0:
+					rocks += 1
+					if absf(GiantAsteroid.gap(s, si.pos)) > 1.0:
+						say.call("seed %d %s: the asteroid's site is not on its ground" % [seed, s.name]); fails += 1
+				var w: Array = s.planets[si.world] if int(si.world) >= 0 else [GiantAsteroid.of(s).pos, 0.0, 0.0, "giant asteroid"]
+				if int(si.world) >= 0 and absf((si.pos as Vector3).distance_to(w[0]) - float(w[1])) > 1.0:
 					say.call("seed %d %s: not on the ground" % [seed, s.name]); fails += 1
 				if (si.pos as Vector3).length() < Gen.star_reach(s):
 					say.call("seed %d %s: in the star's heat" % [seed, s.name]); fails += 1
@@ -43,7 +52,6 @@ func _init() -> void:
 					if Sites.in_cloud(s, (si.pos as Vector3) + (si.up as Vector3) * h):
 						say.call("seed %d %s (%s): something %d m above it" % [seed, s.name, s.type, h]); fails += 1
 				if str(w[3]) == "dwarf":
-					moons += 1   # it came with the sites, like the home moons
 					var ds2: Array = s.jumps.values().map(func(j): return (w[0] as Vector3).distance_to(j))
 					dwarfs.append(roundi((ds2.max() - ds2.min()) / 1000.0))
 				if si.team >= 0:
@@ -56,10 +64,10 @@ func _init() -> void:
 					best[1] += int(float(Sites._rich_from(s, si.pos)[0]) <= Sites.ORE_NEAR)
 			if s.homes.is_empty():
 				out[0] += 1
-				out[2] += int(not s.sites.is_empty())
+				out[2] += int(not Sites.all(s).is_empty())
 				var fit: bool = not s.has("tangle") and not str(s.type) in Sites.NEVER_TYPE and range(s.planets.size()).any(func(i): return Sites.fits(s, i))
 				out[1] += int(fit)
-				if fit and s.sites.is_empty():
+				if fit and Sites.all(s).is_empty():
 					printerr("SITE note seed %d %s (%s): a solid world, but no clear sky" % [seed, s.name, s.type])
 			if s.planets.size() - moons != plain.systems[s.id].planets.size() or s.pockets.size() != plain.systems[s.id].pockets.size():
 				say.call("seed %d %s: worlds or fields came or went" % [seed, s.name]); fails += 1
@@ -77,5 +85,6 @@ func _init() -> void:
 			say.call("seed %d: %d best sites" % [seed, top]); fails += 1
 	printerr("SITES in %d galaxies: homes at %s m; outside %d systems, %d with a fit world, %d with a site; %d galaxies without one outside; best site in %d, rich field near it in %d; %d ms a galaxy" % [n, homes, out[0], out[1], out[2], none, best[0], best[1], ms / maxi(n, 1)])
 	printerr("SITES on dwarf planets: %d, gates apart by %s km" % [dwarfs.size(), dwarfs])
+	printerr("SITES on giant asteroids: %d" % rocks)
 	printerr("SITE CHECK %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0 if fails == 0 else 1)

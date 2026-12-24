@@ -912,11 +912,11 @@ const STUN_RANGER := {
 		],
 		0: [
 			". . Up^fFp. . ",
-			". Tbh H h Tb. ",
+			". Tbh h h Tb. ",
 			". + h h h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
-			"~ h h h Bt+ # ",
+			"~ h h H Bt+ # ",
 			"# QaQah m i # ",
 			"T QaQah QbQbT ",
 			"+ . J . QbQb+ ",
