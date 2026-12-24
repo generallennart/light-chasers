@@ -252,6 +252,7 @@ func _draw_all() -> void:
 	seed_drawn = seed_words(ship, controller._walk_pos, here_t, not enemy, controller.my(), controller._on_boarding_spot() if not enemy else ShipInterior.fix_job(ship, controller._walk_pos, controller._face_yaw, false).get("part", -1) == ship.seed_part, controller.key_down(Keybinds.key("fix"))) if not Clarity.dialog_open() else []
 	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
+		leaving = false
 		_run_plate(vs, charge_words(ship, enemy), charge_act(ship, controller._walk_pos) if enemy else [])
 	else:
 		# Not while you are at it, the row's progress is the thing to read; but
@@ -821,6 +822,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 			if seed_drawn.is_empty():
 				_nobody_plate(vs)
 		return
+	# A boarder can mend nothing here: {fix} breaks things on an enemy ship.
+	var foe: bool = not seated and arena.ships.has(controller.my().walk) and not Hulk.ours(arena.ships[controller.my().walk], int(controller.my().team))
+	if foe:
+		act = ["", LEAVE]
 	var hp := _health()
 	if hp <= DYING:
 		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["", DYING_OUT]
@@ -829,7 +834,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		if on != null and Hazards.refuge(on, controller._walk_pos) != null:
 			leaving = true
 		elif act[1] == LEAVE:   # no room has air: only the hole is left to mend
-			act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
+			act = ["", "no room has air: get off this ship" if foe else "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
@@ -874,10 +879,7 @@ func _asked_row(vs: Vector2) -> void:
 
 ## A fire anywhere in the room of tile t: it is at you in seconds.
 static func room_burns(s: Node, t: Vector3i) -> bool:
-	if s.fires.has(t):
-		return true
-	var on: Array = ShipInterior.tiles(s).get(t, [])
-	return not on.is_empty() and s.fires.keys().any(func(o): return on[0] in ShipInterior.tiles(s).get(o, []))
+	return Hazards.room_burns(s, t)
 
 
 ## In reach of a broken O2 generator: only there HOLD R mends it.

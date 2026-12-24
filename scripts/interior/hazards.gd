@@ -281,7 +281,15 @@ static func same_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
 const REFUGE_AIR := 60.0
 
 static func good_air(s: Node, t: Vector3i) -> bool:
-	return float(s.air.get(t, 100.0)) >= REFUGE_AIR and not s.fires.has(t)
+	return float(s.air.get(t, 100.0)) >= REFUGE_AIR and not room_burns(s, t)
+
+
+## The tile or another of its room burns: two steps from the flames is no way out.
+static func room_burns(s: Node, t: Vector3i) -> bool:
+	if s.fires.has(t):
+		return true
+	var on: Array = Interior.tiles(s).get(t, [])
+	return not on.is_empty() and s.fires.keys().any(func(o): return on[0] in Interior.tiles(s).get(o, []))
 
 
 ## Can you still walk to tile t from here? Looked up a few times a second.
