@@ -301,6 +301,11 @@ static func part_hp(t: String) -> float:
 	return float(m.hp) * (1.0 if m.get("fragile", false) else HULL_HP_SCALE)
 
 
+## Fire and breach bomb turn this much (radians per second) toward where the
+## part they were thrown at will be, on one pass only. Enough to follow a ship
+## that flies on as it did; one that burns aside with 100 m to go is missed by
+## 8 m or more (vision 24 Dec: a sharp turn shakes it off).
+const BOMB_TURNS := 0.1
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
@@ -398,10 +403,10 @@ const WEAPONS := {
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
 	"firebomb": {"type": Dmg.ROCKET, "damage": 15.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"charge": 13.0, "range": 600.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
 		"hp": 12.0, "effect": "fire", "ammo": "charge", "look": "firebomb", "size": [0.55, 1.1]},
 	"breachbomb": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 12.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"charge": 12.0, "range": 600.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
 		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.

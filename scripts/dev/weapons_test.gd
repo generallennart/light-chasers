@@ -379,6 +379,73 @@ func _run() -> void:
 		mv = arena.missile_step(sb, part, Vector3(0, 400, 200), mv, wr, 1.0 / 60.0, age)
 	_check(absf(mv.length() - Clarity.speed(wr)) < 0.5, "then it accelerates to top speed")
 
+	# --- Bombs steer a little (vision 24 Dec): seen, said, one pass, never a new target.
+	for bn in ["firebomb", "breachbomb"]:
+		var bw: Dictionary = Defs.WEAPONS[bn]
+		_check(bw.has("turns") and not bw.has("homing") and float(bw.get("turns", 9.0)) <= float(wr.homing) * 0.5, "%s turns, at most half as hard as a missile, and warns as itself" % bn)
+		var throw := func(off: Vector3, locked: bool) -> Dictionary:
+			sa.target_id = sb.ship_id if locked else 0
+			sa.target_module = part
+			var bid0: int = arena._next_proj_id
+			arena.fire(sa, bn, part_at + Vector3(0, 0, 200) + off, Vector3(0, 0, -Clarity.speed(bw)))
+			var shot: Dictionary = arena._projectiles[bid0].duplicate()
+			arena._projectiles.erase(bid0)
+			return shot
+		var fly := func(shot: Dictionary, secs: float) -> float:
+			var near := INF
+			for k in int(secs * 60.0):
+				arena._home(shot, bw, 1.0 / 60.0)
+				shot.pos += shot.vel / 60.0
+				near = minf(near, shot.pos.distance_to(part_at))
+			return near
+		var shot1: Dictionary = throw.call(Vector3(20, 0, 0), true)
+		_check(shot1.target == sb.ship_id and shot1.module == part, "%s goes for the locked ship's part" % bn)
+		_check(fly.call(shot1, 5.0) < 2.0, "%s thrown 20 m wide steers onto the part" % bn)
+		var gone: Vector3 = shot1.vel
+		_check(shot1.target == 0, "%s is done with its target once past it" % bn)
+		fly.call(shot1, 6.0)
+		_check(shot1.vel.is_equal_approx(gone) and shot1.target == 0, "%s never comes round for a second pass" % bn)
+		_check(fly.call(throw.call(Vector3(70, 0, 0), true), 6.0) > 20.0, "%s can't make a sharp turn" % bn)
+		# The ship that flies on is hit; the one that burns aside is not.
+		var was_at: Vector3 = sb.global_position
+		for burns in [false, true]:
+			var chase: Dictionary = throw.call(Vector3.ZERO, true)
+			sb.velocity = Vector3.ZERO if burns else Vector3(20, 0, 0)
+			chase.vel = chase.vel + sb.velocity
+			var close := INF
+			for k in 300:
+				var spot: Vector3 = sb.global_transform * sb.cell_pos(part)
+				close = minf(close, chase.pos.distance_to(spot))
+				if burns and chase.pos.distance_to(spot) < 100.0:
+					sb.velocity.x += 12.0 / 60.0
+				arena._home(chase, bw, 1.0 / 60.0)
+				chase.pos += chase.vel / 60.0
+				sb.global_position += sb.velocity / 60.0
+			sb.global_position = was_at
+			sb.velocity = Vector3.ZERO
+			if burns:
+				_check(close > 6.0, "%s: a ship that burns aside with 100 m to go shakes it off (%.1f m)" % [bn, close])
+			else:
+				_check(close < 2.0, "%s: a ship that flies on as it did is hit (%.1f m)" % [bn, close])
+		var loose: Dictionary = throw.call(Vector3(20, 0, 0), false)
+		var held: Vector3 = loose.vel
+		fly.call(loose, 3.0)
+		_check(loose.target == 0 and loose.vel.is_equal_approx(held), "%s thrown with nothing locked flies straight, it picks nobody" % bn)
+		var orphan: Dictionary = throw.call(Vector3(20, 0, 0), true)
+		orphan.target = 999999
+		fly.call(orphan, 3.0)
+		_check(orphan.vel.is_equal_approx(held), "%s whose target is gone takes no other" % bn)
+		_check(load("res://scripts/builder/ship_builder.gd").weapon_effect(bn).contains("teers a little toward the part you aimed at; a sharp turn shakes it off"), "%s says so on its card" % bn)
+		var ball := MeshInstance3D.new()
+		ball.mesh = SphereMesh.new()
+		arena.add_child(ball)
+		ShotLook.side_jet(ball, Vector3(0, 0, -60), Vector3(0, 0, -60), 1.0 / 60.0)
+		_check(ball.get_child_count() == 0, "%s flying straight shows no side jet" % bn)
+		ShotLook.side_jet(ball, Vector3(0, 0, -60), Vector3(0.4, 0, -60), 1.0 / 60.0)
+		var jet: Node3D = ball.get_node_or_null("SideJet")
+		_check(jet != null and jet.visible and jet.global_basis.y.x < -0.9, "%s turning right blows its jet out to the left" % bn)
+		ball.queue_free()
+
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
 	await _clear()
 	var bd := DesignLib.normalize(W_DESIGNS["Wall"])
