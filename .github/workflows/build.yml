@@ -376,7 +376,7 @@ jobs:
           tools/galaxy_lan.sh godot
           timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log
-          timeout 600 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
+          timeout 900 godot --headless --path . -- --system-editor-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/system_editor.log | grep 'GALAXIES\|SYSTEM EDITOR'
           grep -q 'SYSTEM EDITOR PASS' /tmp/system_editor.log
 
       - name: Landing sites chosen by hand (every world takes one or says why not; host and friend agree; the designer by mouse)

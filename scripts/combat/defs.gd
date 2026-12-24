@@ -266,7 +266,7 @@ const MODULES := {
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2)},
 	# Mine rack (Mines): the pilot presses C, a mine stays behind the ship.
 	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
-	"saw":     {"hp": 200.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
+	"saw":     {"hp": 370.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
 	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
@@ -726,7 +726,8 @@ const SHIP_REBUILD_TIME := 20.0
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
 const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
 const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
-const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
+const LOCK_HOLD := 1.8           # hold the door key this long to lock (longer than any pick-up: vision, 24 Dec)
+const UNLOCK_HOLD := 1.0         # ... and to unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0

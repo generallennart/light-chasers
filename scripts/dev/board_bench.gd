@@ -95,7 +95,7 @@ func _land_on(s: Node, title: String) -> void:
 		print("BOARD %-9s %-7s held %2d of %d | ship lost after %5.1f s (first %5.1f, at the helm for %4.1f) | person loses %3.0f, killed %d, away from the station %4.1f s%s" % [title, how[0], held, landings, _mean(lost.map(func(r): return r.secs)),
 			lost.reduce(func(x, r): return minf(x, r.secs), 999.0) if not lost.is_empty() else 0.0, _mean(lost.map(func(r): return r.stood)), _mean(all.map(func(r): return r.lost)), all.reduce(func(x, r): return x + r.dead, 0), _mean(all.map(func(r): return r.gone)), "" if all.all(func(r): return r.over) else " | NOT OVER in %d" % all.filter(func(r): return not r.over).size()])
 		if how[0] == "hired" and mini(paid, CrewDrones.room(s)) >= CrewDrones.HOLD and held < landings * 0.9:
-			bad.append("%s: three crew drones held %d of %d, but the shipyard says that they hold the ship" % [title, held, landings])
+			bad.append("%s: three crew drones held %d of %d, but the shipyard says that they defend it" % [title, held, landings])
 		if HOLDS.has(how[0]) and (float(held) / landings < HOLDS[how[0]][0] or float(held) / landings > HOLDS[how[0]][1]):
 			bad.append("%s, %s: held %d of %d" % [title, how[0], held, landings])
 

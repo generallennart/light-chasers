@@ -215,7 +215,7 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
 	"drones": "Puts out fires, then closes holes, then mends parts, half as fast as a person.",
-	"drones_watch": "Walks to boarders and shoots them. Nobody can take your ship while it stands.",
+	"drones_watch": "Walks to boarders and shoots them. Guards your ship while it stands.",
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",

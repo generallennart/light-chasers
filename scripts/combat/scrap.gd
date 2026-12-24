@@ -242,6 +242,10 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 			tag.position = Vector3.ZERO
 			tag.set_script(preload("res://scripts/combat/scrap_tag.gd"))   # clear of the target's bracket and the panels
 			tag.arena = arena
+			for c in root.get_children():
+				if c is MeshInstance3D and c.mesh:
+					var box: AABB = c.transform * c.mesh.get_aabb()
+					tag.hull = tag.hull.merge(box) if tag.hull.has_volume() else box
 		root.add_child(tag)
 	if p.wid >= 0 and arena.economy and arena.economy.view:
 		arena.economy.view.adopt_wreck(p.wid, root)
