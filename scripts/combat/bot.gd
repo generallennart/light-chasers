@@ -148,6 +148,12 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var off := BotDodge.way_out(ship, arena)
 		if off != Vector3.ZERO:
 			return BotDodge.think(ship, off)
+	if seat == "helm":
+		var free := Saws.bot_tears_free(ship, arena)
+		if not free.is_empty():
+			return free
+		if Saws.bot_wants(ship, target):
+			return Saws.bot_think(ship, target, arena)
 	if seat == "helm" and BotRam.wants(ship, target):
 		return BotRam.think(ship, target, arena)
 	if seat == "helm" and _wants_flee(ship, target, dist, arena):
@@ -203,8 +209,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var dodging: bool = now < float(ship.get_meta("bot_dodge_until", 0.0))
 		move += round_dir * orbit * (ORBIT_DODGE if dodging else (ORBIT_SHIELDED if shielded else ORBIT_STEADY))
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
+		var mines := Mines.bot_sees(arena, ship)
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position, int(ship.system)):
+		for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -229,7 +236,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			if local.z > 0.0:
 				turn.y = 1.0 if local.x <= 0.0 else -1.0
 			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
-			for rk in arena.rocks_near(ship.global_position, int(ship.system)):
+			for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
 				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
@@ -246,7 +253,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR, "mine": _mine_taps(ship, arena)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -694,3 +701,12 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 
 static func _has_boosters(ship: Node) -> bool:
 	return ship.has_family("booster")
+
+
+## How often this bot has tapped K for a mine: once more when one is worth it.
+static func _mine_taps(ship: Node, arena: Node) -> int:
+	var n: int = ship.get_meta("bot_mines", 0)
+	if ship.count_alive("mines") > 0 and n == int(ship.get_meta("mine_seen", 0)) and Mines.bot_lays(arena, ship):
+		n += 1
+		ship.set_meta("bot_mines", n)
+	return n
