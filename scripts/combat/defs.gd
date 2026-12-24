@@ -257,7 +257,11 @@ const MODULES := {
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
-	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "repair_drone": true, "cp": 2, "hidden": true},
+	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
+		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
+	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},
 	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 45, "cp": 0},
@@ -472,8 +476,6 @@ const HACK_BOT_CLEAR := 32.0     # ships without humans clear a hack in this lon
 const HACK_ON_TIME := 6.0        # seconds a pulse keeps the hacked parts off
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
-const DRONE_REPAIR := 8.0        # repair drone: part HP per second
-const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a crew's speed
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
@@ -615,8 +617,9 @@ const DUEL_MIN_GAP := 400.0
 ## shortest gun's reach. Real fights keep the fair start above.
 const TEST_FLIGHT_REACH_FRAC := 0.8
 ## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
-## with its number (vision cold run 3, 2026-12-19). Knob.
-const SLOW_TIP_SPEED := 8.0
+## with its number (vision cold run 3, 2026-12-19). Forward top speed; set so
+## the slowest third of our own ships hears it (vision 24 Dec). Knob.
+const SLOW_TIP_SPEED := 6.75
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
 ## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),

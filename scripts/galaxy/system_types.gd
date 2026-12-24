@@ -367,7 +367,7 @@ const T := {
 		"rocks": {"plain": 2, "iron": 2, "geode": 2},
 		"planets": [0, 1], "pkinds": {"rock": 1, "gas": 1},
 		"features": {}, "effects": ["pull", "dilation", "inspiral"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
-	"colliding_wind": {"name": "Colliding-wind binary", "group": "extreme", "real": "two Wolf-Rayet stars whose winds collide into a spiral of dust (e.g. WR 104, Apep)", "weight": 1, "home": false, "mood": "nebula", "rare": true,
+	"colliding_wind": {"name": "Colliding-wind binary", "group": "extreme", "real": "two Wolf-Rayet stars whose winds collide into a spiral of dust (e.g. WR 104, Apep)", "weight": 1, "home": false, "mood": "wind_pair", "rare": true,
 		"tldr": "Two star winds: lethal everywhere",
 		"desc": "Two of the most violent stars there are orbit each other, and where their winds collide they forge a pinwheel of hot dust. Hard radiation fills the whole system and drains shields everywhere; when they are down it burns the crew. The wind blows every ship outward. Rich in dust-forged ore for whoever can stand it. Real astronomers watch WR 104 because one day it may fire a gamma-ray burst.",
 		"star": Color("cdb8ff"), "light": 1.5,
@@ -375,7 +375,7 @@ const T := {
 		"pockets": [14, 20], "mats": {"lumen": 3, "exotics": 2, "volatiles": 3},
 		"rocks": {"carbon": 3, "crystal": 2, "geode": 2},
 		"planets": [0, 0], "pkinds": {"gas": 1},
-		"features": {"nebula_ion": [1, 2], "dust": [1, 2]}, "effects": ["wind", "hot_radiation"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
+		"features": {}, "effects": ["wind", "hot_radiation"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
 	"lone_bh": {"name": "Lone black hole", "group": "extreme", "real": "an isolated black hole with nothing left around it (e.g. OGLE-2011-BLG-0462)", "weight": 1, "home": false, "mood": "black_hole", "rare": true,
 		"tldr": "Nothing left but the hole",
 		"desc": "A black hole that has eaten everything around it. Its pull reaches across the whole system and there is nothing to shelter behind or hold on to. Ships that come here rarely leave.",
@@ -415,6 +415,12 @@ const META := {
 }
 const RARITY_WEIGHT := {"common": 10.0, "uncommon": 5.0, "rare": 2.0, "very_rare": 0.7, "legendary": 0.25, "never": 0.0}
 const RARITY_WORD := {"common": "Common", "uncommon": "Uncommon", "rare": "Rare", "very_rare": "Very rare", "legendary": "Legendary", "never": "Only made in a match"}
+## The one way to say how bad a system is: "HOSTILITY 1 · VERY SAFE".
+static func level_words(type: String) -> String:
+	var l := clampi(hostility(type), 0, 5)
+	return "HOSTILITY %d · %s" % [l, LEVEL_WORD[l]]
+
+
 const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "RISKY", "VERY DANGEROUS", "LETHAL"]
 
 

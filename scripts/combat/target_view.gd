@@ -103,13 +103,13 @@ func _process(delta: float) -> void:
 	var dist := 0.0
 	if mine:
 		dist = mine.global_position.distance_to(t.global_position)
-	_title.text = "%s  %s   %d m" % [Clarity.target_word(t), t.mark_title(), roundi(dist)]
+	_title.text = "%s  %s   %s" % [Clarity.target_word(t), t.mark_title(), Clarity.metres(dist)]
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
 	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
 	if Clarity.informed and _grow > 0.5:   # the numbers need the full window's width
-		_stats.text = "Hull %d%%   Shield %d / %d   Power %s%s\nWorking: %s" % [
+		_stats.text = "Hull %d %%   Shield %d / %d   Power %s%s\nWorking: %s" % [
 			roundi(t.health_fraction() * 100), roundi(t.shield_hp), roundi(t.shield_max),
 			"OK" if t.has_power() else "DOWN", tile, t.parts_summary()]
 	else:

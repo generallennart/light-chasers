@@ -28,10 +28,10 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
 	"belt": "out of the asteroid belt", "shards": "out of the shattered belt",
-	"disc": "out of the burning disc", "wind": "out of the stellar wind"}
+	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
 const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt",
-	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind"}
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
@@ -100,6 +100,8 @@ static func why(g, ship: Node) -> Array:
 		k = "ring"
 	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
 		k = "shards" if g.belts.stand_at(sid, local).has("shards") else "belt"
+	elif WindArm.arm_at(sy, local, WindArm.clock) > 0.3:
+		k = "arm"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
 	if k == "":
@@ -144,6 +146,8 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
 			return Phenomena.in_shell_wind(sy, local)
+		"arm":
+			return WindArm.arm_at(sy, local, t) > 0.3
 	return false
 
 
@@ -260,6 +264,8 @@ static func kinds_in(sy: Dictionary) -> Array:
 		var k := ""
 		if Phenomena.grit_cloud(sy, f):
 			k = "dust"
+		elif f.has("arm"):
+			k = "arm"
 		elif f.get("burn", false):
 			k = "disc"
 		elif f.get("disc_ring", false):
@@ -444,7 +450,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "ring", "belt", "shards", "disc", "wind"]:
+			for kd in ["dust", "ring", "belt", "shards", "disc", "wind", "arm"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

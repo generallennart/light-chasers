@@ -16,13 +16,13 @@ extends Control
 ## itself: tools/guides/sheet_shots.sh <course id> (the drill's autoplay with
 ## --sheet-shots, so the pictures never show an old screen).
 ## Keys in TEXT are written {W} {RMB} {cruise} ...: bound actions go through
-## Keybinds.fmt, the rest show as written, all as yellow key caps.
+## Keybinds.fmt, the rest show as written, all as key caps.
 
 signal closed
 signal play_drill
 
 const HUE := Color("8ccbff")
-const KEY_HUE := "f0e442"
+const CAP := "[bgcolor=#e8eef8][color=#0b0f17][b]%s[/b][/color][/bgcolor]"   # a key, as on the lesson cards
 
 var course: Dictionary = {}
 var _with_play := true
@@ -106,7 +106,7 @@ static func open_in_match(parent: Node, id: String) -> Node:
 	return g
 
 
-## {cruise} -> SHIFT, {W} -> W, both as yellow caps ("HOLD" stays a word).
+## {cruise} -> SHIFT, {W} -> W, both as caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
 	for a in Keybinds.ACTIONS:
 		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
@@ -116,7 +116,7 @@ static func caps(t: String) -> String:
 	var at := 0
 	for m in re.search_all(t):
 		out += t.substr(at, m.get_start() - at)
-		out += "[b][color=#%s]%s[/color][/b]" % [KEY_HUE, m.get_string(1).to_upper()]
+		out += "\u2009" + CAP % m.get_string(1).to_upper() + "\u2009"
 		at = m.get_end()
 	return out + t.substr(at)
 
@@ -260,6 +260,7 @@ func _card(i: int, c: Array) -> Control:
 	var fs := 16 if text_only or _rows else 13
 	tx.add_theme_font_size_override("normal_font_size", fs)
 	tx.add_theme_font_size_override("bold_font_size", fs)
+	tx.add_theme_constant_override("text_highlight_h_padding", 2)
 	tx.custom_minimum_size = Vector2(200, 0)
 	tx.text = caps(str(c[1]))
 	v.add_child(tx)
@@ -290,7 +291,7 @@ func _close() -> void:
 
 
 ## One card picture: a crop of the still (fractions of the full frame,
-## keeps 16:9 when given so), centred, with yellow callout rings on what the
+## keeps 16:9 when given so), centred, with pale callout rings on what the
 ## card talks about. marks: [[x, y, r], ...] in fractions of the full frame
 ## (r of the frame height).
 class Pic extends Control:
@@ -314,4 +315,4 @@ class Pic extends Control:
 			if not dst.grow(r).has_point(c):
 				continue
 			draw_arc(c, r + 2.0, 0.0, TAU, 40, Color(0, 0, 0, 0.8), 5.0)
-			draw_arc(c, r, 0.0, TAU, 40, Color("f0e442"), 2.5)
+			draw_arc(c, r, 0.0, TAU, 40, Clarity.ACT, 2.5)
