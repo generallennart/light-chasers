@@ -3556,14 +3556,17 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 ## An antimatter warhead on its way to us: one order, by whether a shield still
 ## works. Never "fly away": nobody can (vision, 24 Dec).
 func _warhead_text(ship: Node) -> String:
-	if ship == null or not ship.alive or _fx.warhead.is_empty():
+	WarheadWarn.update(arena, ship)
+	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
 	var out := "shoot it down"
 	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(_fx.warhead[1]) >= 0
+		var on: bool = ship.shield_arc_for(WarheadWarn.point) >= 0
 		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
-	return "ANTIMATTER WARHEAD   %d s\n%s" % [maxi(1, ceili(_fx.warhead[0])), out]
+	if WarheadWarn.doors and out == "shoot it down":
+		out = "shoot it down once it flies"
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

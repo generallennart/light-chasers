@@ -488,6 +488,12 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--war-arrow="):
+			var wa: Node = load("res://scripts/dev/war_arrow.gd").new()
+			wa.arena = self
+			wa.dir = a.trim_prefix("--war-arrow=")
+			add_child(wa)
 	if "--warhead-clip" in OS.get_cmdline_user_args():
 		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
 		wc.arena = self
