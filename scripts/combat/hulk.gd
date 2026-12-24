@@ -98,9 +98,11 @@ static func start(arena: Node, s: Node) -> void:
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
 		arena._warn_team(by, "%s IS A WRECK" % s.mark_title(), blows + "to take it")   # by its name: you may stand aboard another ship
-	# The order only to who can get there in time, news to the rest (vision, 24 Dec).
-	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.mark_title(), blows + "or lose it", func(p): return can_reach(arena, p, s))
-	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.mark_title(), "it is lost unless a friend gets aboard", func(p): return not can_reach(arena, p, s))
+	# Only to who can get there in time. Who died aboard reads DESTROYED, no
+	# second story about the same ship (vision, 24 Dec).
+	for p: int in arena.crew:
+		if arena.crew[p].team == s.team and can_reach(arena, p, s):
+			arena._warn_team(s.team, "%s IS A WRECK" % whose(s, p), blows + OURS, func(q: int) -> bool: return q == p)
 	# One too many: the oldest one nobody is aboard of breaks up.
 	var all: Array = arena.ships.values().filter(func(o): return o != s and is_wreck(o))
 	all.sort_custom(func(a, b): return float(a.get_meta("wreck_born", 0.0)) < float(b.get_meta("wreck_born", 0.0)))
@@ -110,6 +112,20 @@ static func start(arena: Node, s: Node) -> void:
 		if aboard(arena, o).is_empty():
 			scrap(arena, o)
 			break
+
+
+const OURS := "or lose it"   # how the news of your own team's wreck ends (TopPlates)
+
+
+## A lost ship of your team, as `peer` reads it: YOUR ... only for the one who
+## flew it last, else by that person's name, TEAM ... when nobody of flesh flew.
+static func whose(s: Node, peer: int) -> String:
+	var by := int(s.get_meta("flew", 0))
+	if by == peer:
+		return "YOUR " + s.mark_title()
+	if by == 0 or not Net.players.has(by):
+		return "TEAM " + s.mark_title()
+	return "%s's %s" % [Net.players[by], s.mark_title()]
 
 
 static func aboard(arena: Node, s: Node) -> Array:

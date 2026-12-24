@@ -8,6 +8,7 @@ extends RefCounted
 ## --playtest=whole_gun is the same from the first gun, the bot flies.
 ## Drawing is off between stills (--whole-draw leaves it on): twice as fast.
 
+const Interior := preload("res://scripts/interior/interior.gd")
 const ANSWER := 1.0   # s in which a press must show something
 
 var pt: Node          # the playtest node: keys, mouse, stills
@@ -63,7 +64,7 @@ func answers() -> void:
 			await pt.wait(0.1)
 			s.velocity = t.velocity
 			if boost:
-				pt.key(KEY_SHIFT, true)
+				pt.key(Keybinds.key("cruise"), true)
 			pt.key(row[1], true)
 			var t0 := now()
 			var v: Array = []
@@ -78,7 +79,7 @@ func answers() -> void:
 				var f: Basis = s.los_basis(s.global_position, t.global_position, s.global_basis.y)
 				v.append(snappedf((s.velocity - t.velocity).dot(f * row[2]), 0.1))
 			pt.key(row[1], false)
-			pt.key(KEY_SHIFT, false)
+			pt.key(Keybinds.key("cruise"), false)
 			var t1 := now()
 			while (s.velocity - t.velocity).length() > 2.0 and now() - t1 < 8.0:
 				await pt.get_tree().physics_frame
@@ -91,6 +92,14 @@ func run(gun: bool) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--whole-secs="):
 			secs = float(a.trim_prefix("--whole-secs="))
+	if "--alone" in OS.get_cmdline_user_args():
+		pt.ship().set_meta("bots_gone", true)   # nobody else aboard; the enemy keeps its crew
+	if "--lose-bridge" in OS.get_cmdline_user_args():   # as when a hit takes it; needs a second cockpit aboard
+		var me = pt.ship()
+		var best: int = me.types.find("command") if "command" in me.types else me.types.find("bridge")
+		me.damage_module(best, me.hp[best] + 1.0, 0.0, pt.arena)
+		await pt.wait(2.0)
+		await still("bridge")
 	RenderingServer.render_loop_enabled = _drawn()
 	if gun:
 		if not "--warhead-gunner" in OS.get_cmdline_user_args():   # that one seats you at the launcher
@@ -206,14 +215,14 @@ func _pilot() -> void:
 			var top := v0
 			var b0 := at
 			var on := -1.0
-			pt.key(KEY_SHIFT, true)
+			pt.key(Keybinds.key("cruise"), true)
 			while now() - t0 - b0 < 2.0:
 				await pt.get_tree().physics_frame
 				_listen(t0)
 				top = maxf(top, s.velocity.length())
 				if on < 0.0 and s.boosting:
 					on = snappedf(now() - t0 - b0, 0.02)
-			pt.key(KEY_SHIFT, false)
+			pt.key(Keybinds.key("cruise"), false)
 			boosts.append({"on_s": on, "v": roundi(v0), "top": roundi(top), "why": "" if on >= 0.0 else str(ShipSystems.no_boost_why(s))})
 		# The ship's own trick.
 		if at > special_at:
@@ -232,7 +241,7 @@ func _pilot() -> void:
 		if at > 20.0 * (stills + 1) and stills < 3:
 			stills += 1
 			await still("fight%d" % stills)
-	for k in [KEY_W, KEY_A, KEY_D, KEY_SHIFT]:
+	for k in [KEY_W, KEY_A, KEY_D, Keybinds.key("cruise")]:
 		pt.key(k, false)
 	var good := clicks.filter(func(c): return c[1] >= 0.0)
 	out.merge({"secs": snappedf(now() - t0, 0.1), "in_reach_s": snappedf(in_reach, 0.1), "metres": dists,
@@ -283,7 +292,7 @@ func ram() -> void:
 		least = minf(least, gap)
 		if run < 0.0 and gap < 160.0:
 			run = at
-			pt.key(KEY_SHIFT, true)
+			pt.key(Keybinds.key("cruise"), true)
 			await still("run")
 		if k < 0.0 and closing > 3.0 and gap / closing < Defs.DETONATE_HOLD + 6.0 and had > 0:
 			k = at
@@ -312,7 +321,7 @@ func ram() -> void:
 			await still("touch")
 		if touch >= 0.0 and at > touch + 5.0:
 			break
-	for key in [KEY_W, KEY_SHIFT, KEY_K]:
+	for key in [KEY_W, Keybinds.key("cruise"), KEY_K]:
 		pt.key(key, false)
 	pt.report("whole_ram", {"ship": s.display_name(), "vs": t.display_name() if is_instance_valid(t) else "dead", "run_s": snappedf(run, 0.1), "k_s": snappedf(k, 0.1), "touch_s": snappedf(touch, 0.1),
 		"armed_s": snappedf(armed, 0.1), "let_go_s": snappedf(let, 0.1), "charges_s": snappedf(blew, 0.1),
@@ -337,6 +346,8 @@ func _gunner() -> void:
 	var stills := 0
 	var why := {}
 	var sens: float = pt.ctl().AIM_SENS
+	if "--warhead-gunner" in OS.get_cmdline_user_args():   # the launcher starts on its missiles
+		await pt.tap(Keybinds.key("shells"))
 	while now() - t0 < secs:
 		await pt.get_tree().physics_frame
 		var at := now() - t0
@@ -395,3 +406,89 @@ func _gunner() -> void:
 	pt.report("whole_gun", {"ship": s.display_name(), "seat": seat, "vs": t.display_name() if is_instance_valid(t) else "dead", "secs": snappedf(now() - t0, 0.1),
 		"first_shot_s": snappedf(first, 0.1), "on_aim": snappedf(on_aim / maxi(n, 1), 0.01), "volleys": good.size(), "dead_clicks": why,
 		"dealt": roundi(hp0 - (pt.hp_sum(t) if is_instance_valid(t) else 0.0)), "won": t != null and (not is_instance_valid(t) or not t.alive), "died": not s.alive})
+
+
+## Every place where the screen names a key, one still each, and the keys that
+## matter pressed for real. With --moved-keys no old key may stand anywhere and
+## every job must still work. Fly it with --galaxy and without.
+func tour() -> void:
+	var s = pt.ship()
+	var ok := {}
+	var t0 := now()
+	_listen(t0)
+	await pt.wait(1.0)
+	await still("helm")
+	await pt.tap(KEY_F1)
+	await pt.wait(0.4)
+	await still("helm_help")
+	await pt.tap(KEY_F1)
+	pt.key(KEY_TAB, true)
+	await pt.wait(0.6)
+	await still("helm_tab")
+	pt.key(KEY_TAB, false)
+	pt.key(Keybinds.key("cruise"), true)
+	await pt.wait(3.0)
+	ok["shift"] = s.boosting or s.cruise or s.cruise_state > 0
+	await still("shift")
+	pt.key(Keybinds.key("cruise"), false)
+	await pt.wait(1.0)
+	await pt.tap(Keybinds.key("jump"))
+	await pt.wait(0.8)
+	ok["jump"] = s.jump_note if s.jump_note != "" else s.jump_charge
+	await still("jump")
+	await pt.wait(1.0)
+	if s.jump_charge > 0.0:
+		await pt.tap(Keybinds.key("jump"))
+	await pt.wait(0.5)
+	await pt.tap(Keybinds.key("man"))
+	await pt.wait(1.5)
+	ok["stand"] = pt.me().get("walk", 0) == s.ship_id
+	await still("stood")
+	await pt.tap(KEY_F1)
+	await pt.wait(0.4)
+	await still("foot_help")
+	await pt.tap(KEY_F1)
+	var seen := {}
+	for i in s.types.size():
+		var fam: String = Defs.family(s.types[i])
+		if seen.has(fam) or s.ghost[i] or s.hp[i] <= 0.0 or fam in ["hull", "armor", "corridor"]:
+			continue
+		seen[fam] = true
+		_stand(s, i)
+		await pt.wait(0.7)
+		await still("at_" + fam)
+	var r: int = s.types.find("reactor")
+	if r >= 0:
+		_stand(s, r)
+		s.set_module_hp.rpc(r, s.max_hp[r] * 0.4)
+		await pt.wait(0.7)
+		await still("broken")
+		var h: float = s.hp[r]
+		pt.key(Keybinds.key("fix"), true)
+		await pt.wait(2.0)
+		await still("fixing")
+		pt.key(Keybinds.key("fix"), false)
+		ok["fix"] = s.hp[r] > h
+	pt.key(Keybinds.key("peek_deck"), true)
+	await pt.wait(0.5)
+	await still("peek")
+	pt.key(Keybinds.key("peek_deck"), false)
+	_stand(s, _helm(s))
+	await pt.wait(0.7)
+	await pt.tap(Keybinds.key("man"))
+	await pt.wait(1.0)
+	ok["sit"] = pt.me().get("seat", "")
+	await still("sat")
+	pt.report("tour", ok)
+
+
+func _helm(s: Node) -> int:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in ["helm", "bridge"]:
+			return i
+	return 0
+
+
+func _stand(s: Node, i: int) -> void:
+	pt.arena._put_on_foot(pt.multiplayer.get_unique_id(), s.ship_id, Interior.tile_center(Interior.nearest_walkable(s, s.cells[i])))
+	pt.arena._sync_crew.rpc(pt.arena.crew)
