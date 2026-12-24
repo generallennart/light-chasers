@@ -1238,6 +1238,8 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: hole %s, Lanius %s, sealed %s" % [bad_air, lan_air, back_air])
 	# No air made: the true cause, and no repair key where power is the fault.
 	if Walk.air_act("NO AIR IS COMING: O2 generator has no power", false) != ["", "O2 generator has no power: repair the reactor"] \
+			or Walk.air_act("NO AIR IS COMING: O2 generator has no power", false, false, true, "power core")[1] != "O2 generator has no power: repair the power core" \
+			or Interior.source_word("core_s") != "POWER CORE" or Interior.source_word("reactor_l") != "REACTOR" \
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false, true) != [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"] \
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
 			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
