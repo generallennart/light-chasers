@@ -1582,7 +1582,9 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 		var a: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
 		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
 		draw_circle(centre, r, Color(SWEEP_COL, 0.06))
-		draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 3.0)
+		var fan := atan(Phenomena.PULSAR_WIDE)
+		draw_colored_polygon(PackedVector2Array([centre, at.call(a - fan, 1.0), at.call(a + fan, 1.0)]), Color(SWEEP_COL, 0.6))
+		draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 2.0)
 		_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
 		# Where it will be in the next 10 s: the arc ahead of it.
 		var arc := PackedVector2Array()
@@ -1619,7 +1621,7 @@ static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
 
 
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "jet_lobe": Color(0.62, 0.52, 1.0), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
@@ -1848,6 +1850,11 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(Clarity.AMBER, 0.24), maxf(ro - ri, 1.0))
 				draw_arc(c, ro, 0, TAU, 40, Color(Clarity.AMBER, 0.8), 1.0)
 				draw_arc(c, ri, 0, TAU, 40, Color(Clarity.AMBER, 0.5), 1.0)
+			"mag_field":
+				draw_circle(c, rr, Color(MagField.COL, 0.12))
+				draw_arc(c, rr, 0, TAU, 96, Color(MagField.COL, 0.8), 1.5)
+				_ml(c + Vector2(0, rr * 0.55), -_font.get_string_size(MagField.WORD, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5, MagField.WORD, 12, Color(MagField.COL.lerp(Color.WHITE, 0.4), 0.95))
+				continue
 			"charged_belt":
 				var qi := float(f.inner) * scale
 				var qo := float(f.radius) * scale

@@ -19,7 +19,15 @@ const GAP := 6.0
 static func status(ship: Node) -> String:
 	var out := []
 	var sh := ShipSystems.shield_off_secs(ship)
-	if sh > 0:
+	var mag := ShipSystems.shield_mag_dead(ship)
+	if mag:
+		out.append("SHIELD DEAD")
+	var dead := range(ship.types.size()).filter(func(i): return ShipSystems.mag_dead(ship, i) and Defs.MODULES[ship.types[i]].has("weapon"))
+	if not dead.is_empty():
+		out.append("%s DEAD" % (Clarity.part_name(ship.types[dead[0]]).to_upper() if dead.size() == 1 else "%d GUNS" % dead.size()))
+	if mag or not dead.is_empty():
+		out[-1] += " · " + MagField.CAUSE
+	if sh > 0 and not mag:
 		out.append("SHIELD %s %d s" % ["HACKED" if Array(ship.shield_mods).all(func(i): return ship.hp[i] <= 0.0 or ShipSystems.off_cause(ship, i) == "HACK") else "OFF", sh])
 	var rest := list(ship).filter(func(e): return sh == 0 or e[0] != 0)
 	for word in ["HACKED", "OFF"]:

@@ -64,6 +64,27 @@ static func make_ring(s: Dictionary) -> Dictionary:
 	return {"kind": "dust", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": rm + w}
 
 
+## A black widow's tail (vision 24 Dec): the gas the pulsar boils off its small
+## companion, dragged once round the star and out. Glowing gas by its rule
+## (hides, slows, harms nothing), one bank by its shape; it starts at the
+## companion and turns with it. Every straight way through the middle meets it
+## twice; outside its end there is always a way round.
+const TAIL_OUT := 0.6       # its middle ends here, system radii
+const TAIL_THICK := [0.07, 0.2]
+static func make_tail(s: Dictionary) -> Dictionary:
+	var R := GalaxyGen.radius_of(s)
+	var c: Dictionary = s.features.filter(func(f): return str(f.kind) == "companion")[0]
+	var r0 := float(c.orbit)
+	var a := {"r0": r0, "r1": R * TAIL_OUT, "step": R * TAIL_OUT - r0, "w0": R * float(TAIL_THICK[0]), "w1": R * float(TAIL_THICK[1]),
+		"half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25, "id": float(s.get("id", 0)), "holes": [], "phase": float(c.phase), "w": float(c.w), "gas": true}
+	return {"kind": "nebula_emission", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": float(a.r1) + float(a.w1)}
+
+
+## Cruise inside, times plain cruise: glowing gas is crossed like any other.
+static func pace(s: Dictionary) -> float:
+	return 1.0 if of(s).get("arm", {}).has("gas") else CRUISE
+
+
 static func _opening(rm: float, w: float, R: float, ang: float) -> Vector4:
 	return Vector4(cos(ang) * (rm + w), sin(ang) * (rm + w), R * RING_OPEN, w * 2.0)
 
@@ -98,10 +119,13 @@ static func arm_params(s: Dictionary, t: float) -> Dictionary:
 
 ## Its name in the CLEAR WAY lines (clear_way.gd OUT, NAME).
 static func word(s: Dictionary) -> String:
-	return "dust_ring" if of(s).get("arm", {}).has("ring") else "arm"
+	var a: Dictionary = of(s).get("arm", {})
+	return "dust_ring" if a.has("ring") else ("tail" if a.has("gas") else "arm")
 
 
 static func angle(a: Dictionary, t: float) -> float:
+	if a.has("phase"):
+		return fposmod(float(a.phase) + float(a.w) * t, TAU)
 	return fposmod(TAU * t / GalaxyGen.BINARY_PERIOD + float(a.id) + PI, TAU)
 
 

@@ -169,6 +169,7 @@ var door_bytes: PackedByteArray = []:
 			_unpack_doors()
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
+var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
 var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
@@ -1950,6 +1951,8 @@ func is_online(i: int) -> bool:
 		return false
 	if i < ion_t.size() and ion_t[i] > 0.0:
 		return false
+	if mag_dead and MagField.kills(types[i]):
+		return false
 	return hacks.is_empty() or not ShipSystems.hacked(self, i)
 
 
@@ -2089,7 +2092,7 @@ func offline_summary(which := "") -> String:
 	var n := {}
 	for i in types.size():
 		if hp[i] > 0.0 and not is_online(i):
-			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else "control")):
+			if which != "" and which != ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control"))):
 				continue
 			n[types[i]] = n.get(types[i], 0) + 1
 	var out := []

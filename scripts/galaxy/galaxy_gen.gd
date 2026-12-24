@@ -374,6 +374,18 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				s["turns"] = true
 			if not s.homes.is_empty():   # nobody watches a whole system from home (vision)
 				s.features = s.features.filter(func(f): return str(f.kind) != "dark_knot")
+			if s.type == "microquasar":
+				_jet_lobes(s)
+			if s.type == "lbv":
+				_two_lobes(s)
+			if s.type == "black_widow":
+				s.features.append(WindArm.make_tail(s))
+				s["turns"] = true
+			if s.type == "magnetar" and s.homes.is_empty():
+				s.features.append(MagField.make(s))
+				if s.has("station"):   # nobody trades where shields are dead
+					s["station"] = _free_point(s, srng, radius_of(s) * MagField.OUT, radius_of(s) * 0.8, 800.0, 1.0)
+					s.erase("station_planet")
 			if s.type == "brown_dwarf":
 				# Its magnetic field holds a belt of charged gas (vision 24 Dec).
 				s.features.append({"kind": "charged_belt", "pos": Vector3.ZERO, "inner": radius_of(s) * CHARGED_IN, "radius": radius_of(s) * CHARGED_OUT})
@@ -455,7 +467,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
-		if s.type == "carbon_star" or (s.type in SOOT_TYPES and s.homes.is_empty()):
+		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
 			_dust_to_soot(s)
 		s["info"] = _info(g, s)
 	return g
@@ -469,8 +481,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 ## 35 s and 35 s more for each radian it bends, the open rest of the straight
 ## way 55 s, and soot is crossed at SOOT_SPEED times the pace.
 ## A red giant's shed shell is the same outside the homes: it was a wall.
-const SOOT_TYPES := ["carbon_star", "red_giant"]
-const SOOT_COST := 2.45      # straight, in clear ways
+## Straight, in clear ways, by the estimate below (flown: 2 to 3 in both; a red
+## giant's shell bends the way more than it costs).
+const SOOT_COST := {"carbon_star": 2.45, "red_giant": 2.0}
 static func _dust_to_soot(s: Dictionary) -> void:
 	for f in s.features:
 		if f.kind == "dust":
@@ -488,7 +501,7 @@ static func _dust_to_soot(s: Dictionary) -> void:
 			for k in range(1, way.size() - 1):
 				bends += absf((way[k] - way[k - 1] as Vector3).angle_to(way[k + 1] - way[k]))
 			var clear := 35.0 + 35.0 * (bends if way.size() > 1 else 2.0)
-			paces.append(a.distance_to(gates[j]) * n / 300.0 / Phenomena.SOOT_SPEED / (SOOT_COST * clear - 55.0))
+			paces.append(a.distance_to(gates[j]) * n / 300.0 / Phenomena.SOOT_SPEED / (float(SOOT_COST[s.type]) * clear - 55.0))
 	s["soot_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / maxf(paces.size(), 1.0), 0.5, 12.0)
 
 
@@ -4376,6 +4389,11 @@ static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clea
 		for i in (N * N if not a.is_empty() else 0):
 			if free[i] == 1 and WindArm.at(a, Vector3((float(i % N) + 0.5) * cell - o0, 0.0, (float(i / N) + 0.5) * cell - o0), WindArm.clock) > 0.0:
 				free[i] = 0
+	var mag := MagField.of(s) if with_region else {}
+	if not mag.is_empty():
+		for i in N * N:
+			if free[i] == 1 and Vector2((float(i % N) + 0.5) * cell - o0, (float(i / N) + 0.5) * cell - o0).length() < float(mag.radius) + clear:
+				free[i] = 0
 	for f in lane:
 		var fx: float = f.pos.x
 		var fz: float = f.pos.z
@@ -5364,13 +5382,63 @@ static func _cloud_the_way(s: Dictionary) -> void:
 	s.features = before
 
 
+## A microquasar's lobes (vision 24 Dec): SS 433's jets have blown two great
+## ears into the gas round it. The jets turn round the line between two gates,
+## and the lobes they blew fill that line on both sides, wider farther out.
+const JET_LOBES := [[0.34, 0.1], [0.5, 0.14], [0.67, 0.165]]   # [from the hole, radius], system radii
+static func _jet_lobes(s: Dictionary) -> void:
+	var ways: Array = s.jumps.values()
+	if ways.size() < 2:
+		return
+	var R := radius_of(s)
+	var rng := _srng(s, "jet lobes")
+	var out: Vector3 = (((ways[0] as Vector3) - (ways[1] as Vector3)) * Vector3(1, 0, 1)).normalized()
+	s["jet_axis"] = (out + Vector3.UP * 0.2).normalized()
+	for w: Vector3 in ways.slice(0, 2):   # each lobe leans toward its gate
+		for l in JET_LOBES:
+			var f := _shell_cloud("jet_lobe", R * float(l[1]), w.normalized() * R * float(l[0]), rng.randi() % 1000000007)
+			f.erase("shell")
+			f.erase("form")
+			s.features.append(f)
+	s["lane"] = {"kind": "jet_lobe", "shape": "lobes"}
+
+
+## A blue variable's two lobes (vision 24 Dec): Eta Carinae threw off two huge
+## hollow shells with a waist between them. Each is a ring of glowing gas with
+## clear space inside, on the straight way between two gates; the clear way
+## leads round them, or through the waist, which lies in the star's heat and
+## takes an eruption full on.
+const LOBE_AT := 0.5         # of the way from the middle to the gate
+const LOBE_R := 0.19          # system radii, to the middle of its wall
+const LOBE_WALL := 0.155      # one cloud of it
+const LOBE_CLOUDS := 5
+static func _two_lobes(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var ways: Array = s.jumps.values()
+	if ways.size() < 2:
+		return
+	var rng := _srng(s, "lobes")
+	var mid: Vector3 = ((ways[0] as Vector3) + (ways[1] as Vector3)) * 0.5
+	for w: Vector3 in ways.slice(0, 2):
+		var c: Vector3 = mid.lerp(w, LOBE_AT) * Vector3(1, 0, 1)
+		var out := atan2(w.z - mid.z, w.x - mid.x)
+		for k in LOBE_CLOUDS:
+			var a := out + TAU * k / LOBE_CLOUDS
+			var f := _shell_cloud("nebula_emission", R * LOBE_WALL * rng.randf_range(0.94, 1.06), c + Vector3(cos(a), 0.0, sin(a)) * R * LOBE_R, rng.randi() % 1000000007)
+			f["yaw"] = -(a + PI * 0.5)   # bent round its lobe, not round the star
+			f.erase("shell")
+			f["lobe"] = true
+			s.features.append(f)
+	s["lane"] = {"kind": "nebula_emission", "shape": "lobes"}
+
+
 ## Dust stops a cruise, so no dust may lie across a straight way from gate to
 ## gate as a wall (vision 24 Dec): 330 s and still not there. A stray cloud is
 ## glowing gas instead, which only slows; the dust of a disc is a little smaller
 ## there, and its rock is what the straight way costs. A giant's shed shell is
 ## soot (_dust_to_soot), a wind's shell never stops anyone.
 static func _thin_dust(s: Dictionary) -> void:
-	if s.type in SOOT_TYPES:
+	if SOOT_COST.has(s.type):
 		return
 	var gates: Array = s.jumps.values()
 	for f in s.features.duplicate():

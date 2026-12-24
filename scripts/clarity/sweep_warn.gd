@@ -18,12 +18,10 @@ const STEP := 0.5           # s between looks along your course
 const EVERY := 0.1          # s between updates
 const TURN := 2.1           # rad: a nose lying along the path and a bit more
 const AIM := 400.0          # m past the edge where the mark stands
-const PULSAR_HALF := 40.0   # m, as Galaxy's strip
-const PULSAR_H := 200.0     # m above and below the plane, as Galaxy's strip
 const PULSAR_IN := 150.0    # m from the star where the strip begins
 
 const JET_LINE := "JET · destroys any ship it touches"
-const PULSAR_LINE := "PULSAR BEAM · strips all shields"
+const PULSAR_LINE := "PULSAR BEAM · strips shields, stops cruise"
 const SHEATH_LINE := "JET · burns shields off, get away from the beam"
 const NAME := {"jet": "JET", "pulsar": "PULSAR BEAM"}
 
@@ -49,7 +47,7 @@ static func clear() -> void:
 ## comes round, unit vector off the cone outward, half its width in s].
 static func jet_look(s: Dictionary, k: int, local: Vector3, clock: float, half: float) -> Array:
 	var d := maxf(local.length(), 1.0)
-	var f := PhenomenaArt._jet_frame()
+	var f := PhenomenaArt._jet_frame(s)
 	var sg := 1.0 if k == 0 else -1.0
 	var u := local / d * sg
 	var ct := clampf(u.dot(f[0]), -1.0, 1.0)
@@ -68,7 +66,7 @@ static func pulsar_look(local: Vector3, clock: float) -> Array:
 	var r := maxf(Vector2(local.x, local.z).length(), 1.0)
 	var p: float = Phenomena.PULSAR_PERIOD
 	var wait := fposmod(atan2(local.z, local.x) - TAU * fmod(clock / p, 1.0), TAU) / TAU * p
-	return [local.y, wait, Vector3.UP, PULSAR_HALF / r / TAU * p]
+	return [local.y, wait, Vector3.UP, Phenomena.pulsar_half(r).x / r / TAU * p]
 
 
 ## The first beam that will be on a ship holding this course within `ahead` s:
@@ -83,7 +81,7 @@ static func next_hit(s: Dictionary, local: Vector3, vel: Vector3, radius: float,
 		beams = [["pulsar", 0]]
 	var best := {}
 	for b in beams:
-		var edge: float = Phenomena.JET_RADIUS + radius if b[0] == "jet" else PULSAR_H
+		var edge: float = Phenomena.JET_RADIUS + radius if b[0] == "jet" else Phenomena.pulsar_half(Vector2(local.x, local.z).length()).y
 		var period: float = Phenomena.JET_PERIOD if b[0] == "jet" else Phenomena.PULSAR_PERIOD
 		var look := func(t: float) -> Array:   # [off, s to it (signed), out, half width]
 			var p := local + vel * t
@@ -124,6 +122,8 @@ static func next_hit(s: Dictionary, local: Vector3, vel: Vector3, radius: float,
 
 
 static func _reaches(l: Array, k: String, at: Vector3, edge: float, extra: float) -> bool:
+	if k == "pulsar":   # a fan: higher the farther out
+		edge = Phenomena.pulsar_half(Vector2(at.x, at.z).length()).y
 	return absf(float(l[0])) < edge + KEEP + extra and (k == "jet" or Vector2(at.x, at.z).length() > PULSAR_IN)
 
 
@@ -183,14 +183,14 @@ static func update(g, ship: Node, force := false) -> void:
 	sheath = in_sheath(g, s, local)
 	var pw := power(ship)
 	var jet: bool = "jets" in SystemTypes.T.get(str(s.type), {}).get("effects", [])
-	var edge: float = Phenomena.JET_RADIUS + ship.radius if jet else PULSAR_H
+	var edge: float = Phenomena.JET_RADIUS + ship.radius if jet else Phenomena.pulsar_half(Vector2(local.x, local.z).length()).y
 	var ahead := ahead_for(edge, pw[0], pw[1])
 	if not jet:
 		ahead = minf(ahead, PULSAR_MAX)
 	var h := next_hit(s, local, ship.velocity, ship.radius, clock, ahead + (1.0 if active else 0.0), STILL if active else 0.0)
-	# The pulsar takes shields only: nothing to lose, nothing to say; and a
-	# cruise crosses its thin strip whatever you do.
-	if h.is_empty() or (h.kind == "pulsar" and (float(ship.shield_hp) <= 0.0 or int(ship.get("cruise_state")) == 2)):
+	# The pulsar takes shields and cruise: with neither up there is nothing to
+	# lose and nothing to say.
+	if h.is_empty() or (h.kind == "pulsar" and float(ship.shield_hp) <= 0.0 and int(ship.get("cruise_state")) != 2):
 		active = false
 		kind = ""
 		eta = INF
@@ -219,5 +219,5 @@ static func plate() -> String:
 static func line() -> String:
 	if active:
 		var t := "now" if eta < 0.5 else "in %d s" % ceili(eta)
-		return ("PULSAR BEAM · here %s · strips all shields" if kind == "pulsar" else "JET · here %s · destroys any ship it touches") % t
+		return ("PULSAR BEAM · here %s · strips shields, stops cruise" if kind == "pulsar" else "JET · here %s · destroys any ship it touches") % t
 	return SHEATH_LINE if sheath else ""

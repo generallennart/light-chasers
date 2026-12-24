@@ -38,6 +38,30 @@ func _ready() -> void:
 				var so := (sc.cross(Vector3.UP)).normalized()
 				await _views(g, s, func(): return [[sc + so * float(f.radius) * 1.7 + Vector3.UP * 3000.0, sc], [sc + so * float(f.radius) * 0.95, sc], [sc, sc + so * 5000.0]])
 				return
+			if "--cool-kind=mag_field" in args and f.kind == "mag_field":
+				# From the gate, just before its edge, and inside.
+				var mr := float(f.radius)
+				var mg: Vector3 = s.jumps.values()[0]
+				var md := (mg * Vector3(1, 0, 1)).normalized()
+				await _views(g, s, func(): return [[mg - md * 4000.0 + Vector3.UP * 1500.0, Vector3.ZERO], [md * (mr + 3500.0), Vector3.ZERO], [md * mr * 0.7, md.cross(Vector3.UP) * mr]])
+				return
+			if "--cool-kind=tail" in args and f.get("arm", {}).has("gas"):
+				# From the gate, from high above, and inside it.
+				var tg: Vector3 = s.jumps.values()[0]
+				var tr := float(f.radius)
+				var ti := Vector3.ZERO
+				for k in 400:
+					ti = Vector3(cos(k * 0.1), 0, sin(k * 0.1)) * tr * (0.3 + 0.5 * k / 400.0)
+					if WindArm.at(f.arm, ti, WindArm.clock) >= 1.0:
+						break
+				await _views(g, s, func(): return [[tg * 0.97, Vector3.ZERO], [tg * 0.8 + Vector3.UP * tr * 0.17, Vector3.ZERO], [ti, ti.cross(Vector3.UP)]])
+				return
+			if "--cool-kind=lobes" in args and f.get("lobe", false):
+				var lg: Vector3 = s.jumps.values()[0]
+				var lm := (lg + (s.jumps.values()[1] as Vector3)) * 0.5
+				var lc := lm.lerp(lg, 0.5)
+				await _views(g, s, func(): return [[lg * 0.98, Vector3.ZERO], [lm + (lg - lm).cross(Vector3.UP).normalized() * lg.length() * 0.75 + Vector3.UP * lg.length() * 0.12, lm], [lc, lg]])
+				return
 			if "--cool-kind=void" in args and VoidSight.here(s):
 				await _void(g, s)
 				return
@@ -47,6 +71,16 @@ func _ready() -> void:
 			if "--cool-kind=charged_belt" in args and f.kind == "charged_belt":
 				await _charged(g, s, f)
 				return
+	for s in g.data.systems:
+		if "--cool-kind=beam" in args and s.type == "pulsar":
+			# The fan from the gate, ahead of you, behind you, from above.
+			var bg: Vector3 = s.jumps.values()[0]
+			var br: float = Gen.radius_of(s)
+			var away := func(da: float, k: float) -> Vector3:
+				var a := TAU * fmod(g.phenomena.clock() / Phenomena.PULSAR_PERIOD, 1.0) + da
+				return Vector3(cos(a), 0, sin(a)) * br * k
+			await _views(g, s, func(): return [[bg * 0.97, Vector3.ZERO], [away.call(0.5, 0.7), away.call(0.0, 0.7)], [away.call(1.2, 0.8) + Vector3.UP * br * 0.1, away.call(0.0, 0.5)]])
+			return
 	for s in g.data.systems:
 		for f in s.features:
 			if f.kind == "cosmic_string" and f.get("gates", []).size() == 2:

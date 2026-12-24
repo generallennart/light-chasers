@@ -1037,6 +1037,7 @@ func _process(delta: float) -> void:
 	_refresh_gate_labels(delta)
 	if not built:
 		return
+	MagField.update(self, arena)
 	var sys := _local_system()
 	if sys != view_system:
 		_apply_mood(sys)
@@ -1085,11 +1086,12 @@ func _process(delta: float) -> void:
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
-	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
-		var bp: Array = Gen.binary_pos(vs, now)
+	if vs.get("turns", false) and _centre_nodes.has(view_system):
 		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
 		if wp:
 			wp.update(now)
+	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
+		var bp: Array = Gen.binary_pos(vs, now)
 		for k in 2:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
@@ -1414,9 +1416,19 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= float(sd.get("soot_pace", 1.0))
 	if Phenomena.in_shell_wind(sd, local):
 		m *= Phenomena.SHELL_PACE
+	elif Phenomena.in_jet_lobe(sd, local):
+		m *= Phenomena.JET_LOBE_PACE
+	elif MagField.at(sd, local):
+		m *= MagField.PACE
 	if sd.get("turns", false):
-		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
+		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
+
+
+const BEAM_NOTE := "PULSAR BEAM took your cruise: "
+## Host: seconds until the cruise runs again after a pulsar's beam.
+static func beam_left(ship: Node) -> float:
+	return maxf(0.0, float(ship.get_meta("beam_hit_t", -100.0)) + Phenomena.PULSAR_HOLD - Defs.game_time())
 
 
 func cruise_mult(ship: Node) -> float:
@@ -1425,7 +1437,7 @@ func cruise_mult(ship: Node) -> float:
 		ship.set_meta("pulse_t", 0.0)
 		ship.set_meta("floor_t", 0.0)
 		return env
-	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
+	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0 or beam_left(ship) > 0.0:
 		ship.set_meta("pulse_t", 0.0)
 		ship.set_meta("floor_t", 0.0)
 		return env
@@ -1487,6 +1499,10 @@ func cruise_mult(ship: Node) -> float:
 		m *= Phenomena.SHELL_BLOWN
 	elif not free and Phenomena.in_shell_wind(sd, ship.global_position - sd.offset):
 		m *= Phenomena.SHELL_PACE
+	elif Phenomena.in_jet_lobe(sd, ship.global_position - sd.offset):
+		m *= Phenomena.JET_LOBE_PACE
+	elif MagField.at(sd, ship.global_position - sd.offset):
+		m *= MagField.PACE
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
 	if free:
 		pass   # no cloud, belt or disc holds it
@@ -1501,7 +1517,7 @@ func cruise_mult(ship: Node) -> float:
 	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
 	if sd.get("turns", false):
-		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
+		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
 
 
@@ -1844,17 +1860,19 @@ func _step_hazards(delta: float) -> void:
 		if st.has("tangle"):
 			_step_tangle(s, sys, st, local, now)
 		if st.type == "pulsar":
-			var ang := TAU * fmod(now / PULSAR_PERIOD, 1.0)
-			var beam := Vector2(cos(ang), sin(ang))   # (x, z), matches the visual (rotation.y = -ang)
-			var flat := Vector2(local.x, local.z)
-			if flat.length() > 150.0 and absf(local.y) < 200.0:
-				var cross := beam.x * flat.y - beam.y * flat.x
-				if absf(cross) < 40.0 and beam.dot(flat) > 0.0:
-					if s.shield_hp > 0.0:
-						for a in s.shield_arc_hp.size():
-							if s.shield_arc_hp[a] > 0.0:
-								s.damage_shield(9999.0, a)
-					Supply.drain_energy(s, 1.0, "shield")
+			# Shields, power and cruise, never hull (vision 24 Dec).
+			if Phenomena.in_pulsar_beam(local, now):
+				if s.shield_hp > 0.0:
+					for a in s.shield_arc_hp.size():
+						if s.shield_arc_hp[a] > 0.0:
+							s.damage_shield(9999.0, a)
+				Supply.drain_energy(s, 1.0, "shield")
+				s.set_meta("beam_hit_t", Defs.game_time())
+			var wait := beam_left(s)
+			if wait > 0.0 and (s.jump_note == "" or s.jump_note.begins_with(BEAM_NOTE)):
+				s.jump_note = BEAM_NOTE + "back in %d s" % ceili(wait)
+			elif wait <= 0.0 and s.jump_note.begins_with(BEAM_NOTE):
+				s.jump_note = ""
 
 
 ## An open wormhole takes any ship that flies into its mouth to the other

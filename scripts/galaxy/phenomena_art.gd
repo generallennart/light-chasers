@@ -2,11 +2,12 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
-const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "ion_storm": "ION STORM"}
+const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "ion_storm": "ION STORM"}
 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
 const SOOT_LINE := "SOOT · slow, but nobody sees you"
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
@@ -236,6 +237,10 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
+	if s.type == "black_widow" and not WindArm.of(s).is_empty():
+		root.add_child(WindPair.make(s))
+		var ta: Dictionary = WindArm.of(s).arm
+		root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)))
 	if s.type in ["colliding_wind", "binary"]:
 		root.add_child(WindPair.make(s))
 		if s.type == "binary" and not WindArm.of(s).is_empty():
@@ -467,8 +472,9 @@ static func _jet_mesh() -> ArrayMesh:
 
 
 ## The precession frame of a microquasar (same as Phenomena.jet_dirs).
-static func _jet_frame() -> Array:
-	var axis := Vector3(1, 0.2, 0).normalized()
+## The jets turn round the line between two gates (GalaxyGen._jet_lobes sets it).
+static func _jet_frame(s: Dictionary) -> Array:
+	var axis: Vector3 = s.get("jet_axis", Vector3(1, 0.2, 0).normalized())
 	var side := axis.cross(Vector3.UP).normalized()
 	var up := side.cross(axis).normalized()
 	return [axis, side, up]
@@ -477,7 +483,7 @@ static func _jet_frame() -> Array:
 ## Where jet k (0/1) points at distance x from the hole (x/R in 0..1 lags):
 ## the deadly core follows this corkscrew, not a straight line.
 static func jet_dir_at(s: Dictionary, clock: float, frac: float, k := 0) -> Vector3:
-	var f := _jet_frame()
+	var f := _jet_frame(s)
 	var a := TAU * clock / Phenomena.JET_PERIOD + float(s.id) - JET_LAG * frac
 	var d: Vector3 = (f[0] * cos(Phenomena.JET_CONE) + (f[1] * cos(a) + f[2] * sin(a)) * sin(Phenomena.JET_CONE)).normalized()
 	return d if k == 0 else -d
@@ -485,7 +491,7 @@ static func jet_dir_at(s: Dictionary, clock: float, frac: float, k := 0) -> Vect
 
 ## Aim a microquasar's jets and tilt its disc square to them (call each frame).
 static func set_jets(cn: Node3D, s: Dictionary, clock: float, R: float) -> void:
-	var f := _jet_frame()
+	var f := _jet_frame(s)
 	var ph := TAU * clock / Phenomena.JET_PERIOD + float(s.id)
 	for k in 2:
 		for suf in ["", "s"]:
@@ -575,17 +581,17 @@ static func beam(length: float, width: float, col: Color, strength := 1.0, flow 
 
 
 ## The pulsar's sweeping beam along +X (the galaxy spins the node): the
-## deadly strip (80 m wide, 400 m tall, matching Galaxy's hit test) and a
+## fan it strips (Phenomena.pulsar_half, matching the rule) and a
 ## faint leading sheet warn_angle ahead.
 static func pulsar_beams(length: float, warn_angle: float) -> Node3D:
 	var root := Node3D.new()
 	# The deadly strip: bright core = the hit strip, plus a faint halo.
-	for k in [[1.0, 0.0, 0.85], [2.6, 0.8, 0.12]]:
+	for k in [[1.0, 0.0, 0.85], [1.9, 0.0, 0.1]]:
 		root.add_child(_pulsar_tube(length, k[0], k[1], k[2], Color("e8f0ff")))
 	# The faint leading glow that warns before the beam arrives.
 	var warn := Node3D.new()
 	warn.rotation.y = -warn_angle
-	warn.add_child(_pulsar_tube(length, 1.6, 0.5, 0.07, Color("cfe0ff")))
+	warn.add_child(_pulsar_tube(length, 1.0, 0.0, 0.07, Color("cfe0ff")))
 	root.add_child(warn)
 	return root
 
@@ -599,8 +605,9 @@ static func _pulsar_tube(length: float, grow: float, spread: float, strength: fl
 	var m := ShaderMaterial.new()
 	m.shader = PULSAR_BEAM
 	m.set_shader_parameter("len", length)
-	m.set_shader_parameter("w", 40.0)
-	m.set_shader_parameter("h", 200.0)
+	m.set_shader_parameter("w", Phenomena.PULSAR_LEAST.x)
+	m.set_shader_parameter("h", Phenomena.PULSAR_LEAST.y)
+	m.set_shader_parameter("share", Vector2(Phenomena.PULSAR_WIDE, Phenomena.PULSAR_HIGH))
 	m.set_shader_parameter("grow", grow)
 	m.set_shader_parameter("spread", spread)
 	m.set_shader_parameter("strength", strength)
@@ -1312,6 +1319,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			wf.wind = true
 			n.add_child(wf)
 			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
+		"jet_lobe":
+			# What a microquasar's jets have blown up: hot violet gas in torn
+			# streaks, the jets' own colour.
+			var jl := cloud(f, Color(0.52, 0.4, 0.95), 0.3, {"seed": seed, "noise_scale": 3.2, "crisp": 1.0, "lit": 0.4, "flicker": 0.2})
+			n.add_child(jl)
+			_inside_look(jl, 0.28, 0.55)
+			n.add_child(NebulaFog.make_cap(f, Color(0.27, 0.2, 0.52), 0.62))
+			n.add_child(label(JET_LOBE_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.82, 0.78, 1.0)))
 		"soot" when f.get("shed", false):
 			# A red giant's shed shell outside the homes: soot by its rule, rust
 			# red by its look (the giant lights it from inside).
@@ -1534,6 +1549,9 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
+		"mag_field":
+			n.add_child(MagField.node(f))
+			n.add_child(ring_label(MagField.LINE, float(f.radius) * 0.95, float(f.radius) * 0.3, MagField.COL.lerp(Color.WHITE, 0.4)))
 		"charged_belt":
 			n.add_child(aurora_belt(f, seed))
 			n.add_child(ring_label(CHARGED_LINE, (float(f.inner) + float(f.radius)) * 0.5, float(f.radius) - float(f.inner), Color(0.75, 0.93, 1.0)))

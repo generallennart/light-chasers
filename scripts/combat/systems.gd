@@ -140,7 +140,18 @@ static func shield_off_secs(s: Node) -> int:
 static func disabled(s: Node, i: int) -> bool:
 	if i < s.ion_t.size() and s.ion_t[i] > 0.0:
 		return true
-	return hacked(s, i)
+	return mag_dead(s, i) or hacked(s, i)
+
+
+## Dead in a magnetar's field: no hit did it, and it lasts as long as the ship
+## stays in there.
+static func mag_dead(s: Node, i: int) -> bool:
+	return s.mag_dead and s.hp[i] > 0.0 and MagField.kills(s.types[i])
+
+
+## Every shield generator that still stands is dead in a field.
+static func shield_mag_dead(s: Node) -> bool:
+	return s.mag_dead and Array(s.shield_mods).any(func(i): return s.hp[i] > 0.0)
 
 
 static func hacked(s: Node, i: int) -> bool:

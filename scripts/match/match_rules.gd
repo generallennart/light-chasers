@@ -5596,7 +5596,7 @@ func sweep_guard() -> String:
 			for n in 10:
 				var clk := 37.0 * n
 				var d := R * (0.1 + 0.08 * n)
-				var edge: float = Phenomena.JET_RADIUS + rad if t == "microquasar" else SweepWarn.PULSAR_H
+				var edge: float = Phenomena.JET_RADIUS + rad if t == "microquasar" else Phenomena.pulsar_half(d).y
 				var off := edge * lerpf(-0.9, 0.9, n / 9.0)
 				var p: Vector3
 				if t == "microquasar":
@@ -5606,10 +5606,7 @@ func sweep_guard() -> String:
 					p = Vector3(cos(n * 1.7) * d, off, sin(n * 1.7) * d)
 				var on := func(q: Vector3, c: float) -> bool:   # the rule itself
 					if t == "pulsar":
-						var a := TAU * fmod(c / Phenomena.PULSAR_PERIOD, 1.0)
-						var b := Vector2(cos(a), sin(a))
-						var fl := Vector2(q.x, q.z)
-						return absf(q.y) < 200.0 and absf(b.x * fl.y - b.y * fl.x) < 40.0 and b.dot(fl) > 0.0
+						return Phenomena.in_pulsar_beam(q, c)
 					for k in 2:
 						var jd := PhenomenaArt.jet_dir_at(sy, c, q.length() / R, k)
 						if q.dot(jd) > 0.0 and (q - jd * q.dot(jd)).length() < Phenomena.JET_RADIUS + rad:
@@ -5624,6 +5621,8 @@ func sweep_guard() -> String:
 					return "sweep warning: %s at %.0f km comes in %.1f s, warned for %s" % [t, d / 1000.0, real, h.get("eta", "never")]
 				var ahead := SweepWarn.ahead_for(edge, acc)
 				ahead_max = maxf(ahead_max, ahead)
+				if t == "pulsar" and edge > 300.0:
+					continue   # far out only a cruise gets over it in time
 				if real < ahead:
 					continue   # already closer than the warning when the test starts
 				# Reads it, turns, flies out; the beam must miss.

@@ -246,6 +246,7 @@ var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 ## numbers from phenomena.gd: ion 20 shield HP/s, dust thrust 0.6 and grit
 ## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
 const REGION_LINES := {
+	"jet_lobe": PhenomenaArt.JET_LOBE_LINE,
 	"nebula_ion": "ION NEBULA · shields recharge slower",
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",
@@ -302,6 +303,8 @@ func _fog() -> void:
 			_burn_line = rad_belt_line(ms)
 		elif Phenomena.in_charged_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = charged_line(ms)
+		elif not MagField.of(bs).is_empty():
+			_burn_line = MagField.line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), ms.velocity)
 		_string_line = tow_line(g, ms)
 		if _string_line == "":
 			_string_line = string_line(g, ms, bs)
