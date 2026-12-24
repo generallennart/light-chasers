@@ -123,15 +123,15 @@ static func _disc() -> ArrayMesh:
 func _fire(a: Dictionary) -> void:
 	if _streak == null:
 		_streak = BoxMesh.new()
-		(_streak as BoxMesh).size = Vector3(0.13, 1.9, 0.13)
+		(_streak as BoxMesh).size = Vector3(0.12, 1.9, 0.12)
 		_streak_mat = StandardMaterial3D.new()
 		_streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_streak_mat.vertex_color_use_as_albedo = true
 		_streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_streak_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_streak_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA   # none right in front of the lens
-		_streak_mat.distance_fade_min_distance = 3.0
-		_streak_mat.distance_fade_max_distance = 14.0
+		_streak_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA   # softer near the lens: under the 3 % flash limit from 20 m too
+		_streak_mat.distance_fade_min_distance = 4.0
+		_streak_mat.distance_fade_max_distance = 36.0
 	var low := Quality.low()
 	a.tail = _emitter(110 if low else 240, 1.3, 14.0, 42.0, 15.0, 1.15)     # off the rim, one long tail
 	a.spray = _emitter(60 if low else 130, 0.8, 8.0, 30.0, 60.0, 0.9)      # and all round the bite
