@@ -275,6 +275,9 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 	var seen := {}
 	var local_dir: Vector3 = (s.global_basis.inverse() * vel_dir).normalized()
 	var p: Vector3 = s.cell_pos(first) / CELL
+	# A silent post counts the shot as fired, not what its plates let through:
+	# behind armour the same guns took 32 or 138 s (24 Dec).
+	FieldPost.count_shot(s, float(w.damage))
 	while m >= 0:
 		seen[m] = true
 		var soak: float = Defs.MODULES[s.types[m]].get("soak", 0.0)
@@ -326,5 +329,6 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 				var raw: float = w.damage * 0.5 * (1.0 - d / (splash + 0.01))
 				var soak2: float = Defs.MODULES[s.types[j]].get("soak", 0.0)
 				s._hurt(j, maxf(raw - soak2, raw * Defs.MIN_DAMAGE_SHARE), a)
+	FieldPost.count_done()
 	s._check_destroyed(a)
 	return hits

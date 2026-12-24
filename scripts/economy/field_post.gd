@@ -29,7 +29,7 @@ const WALLS := 40.0
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
 const SYSTEMS_HP := 2.3
-const SHOT_APART := 4000.0          # damage a silent post takes before it breaks up: 35 to 45 s of a whole frigate, 95 s of one of its guns
+const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
 ## turns away in time gets away hurt (vision 24 Dec). Ships its slow roof guns
@@ -176,11 +176,28 @@ static func built_to(b: Node) -> String:
 	return "no guns left"
 
 
+static var _shot := false   # a shot is on its way through a silent post: counted already
+
+static func count_shot(s: Node, damage: float) -> void:
+	if s.wreck >= 0.0 and is_post(s):
+		count_hit(s, damage)
+		s.set_meta("apart_hits", int(s.get_meta("apart_hits", 0)) + 1)
+		_shot = true
+
+
+static func count_done() -> void:
+	_shot = false
+
+
 ## With no power it falls apart after SHOT_APART damage: about a minute of a
 ## frigate's fire, then the site is free. Every hit counts, on broken parts too:
 ## counted by the hull that was left, 70 s of a frigate were 200 points and it
 ## went back up when a part broke off (QA round 42).
+## A shot counts with its full force, not with what plates let through: behind
+## armour the same guns took 32 or 138 s.
 static func count_hit(p: Node, amount: float) -> void:
+	if _shot:
+		return
 	p.set_meta("apart_dmg", float(p.get_meta("apart_dmg", 0.0)) + maxf(amount, 0.0))
 
 
