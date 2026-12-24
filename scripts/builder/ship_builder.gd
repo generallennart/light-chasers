@@ -2530,7 +2530,7 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 		if cells.has(p) and cells[p][0] == tool and (cells[p][1] == (seat if DesignLib.is_weapon(tool) else "")) and cells[p][2] == f and cells[p][3] == rot and cells[p][4] == ghost_brush and not _auto.has(p):
 			return
 		_place(p)
-		if _first_steps_left() > 0:
+		if _first_steps_left() > 0 or (_guide != null and _guide.active()):   # placed in Build School counts too
 			_set_fs(true, _placed_by_hand + 1)
 	else:
 		if not _owner.has(p):
@@ -3000,6 +3000,8 @@ var _door_frac := Vector2.ZERO
 ## Door mode, on opening and on each deck: how many walls take a door here
 ## (they are lit), where else they are, or in one line why none fits.
 func _door_summary() -> String:
+	if _guide != null and _guide.one_door() != null:
+		return "DOORS: right-click the outlined door to take it out."
 	var lay := _layout()
 	var here := 0
 	var hatch_here := 0
@@ -5666,7 +5668,9 @@ func _draw_door_spots() -> void:
 		# The rest of the deck steps back a little so the lit walls pop.
 		_ed.draw_rect(Rect2(Vector2.ZERO, _ed.size), Color(0, 0, 0, 0.32))
 		var lit := Color("f0e442")   # yellow, not the parts' orange (colourblind-safe)
-		for k in lay.spots:
+		# A lesson about one door: no other wall calls for a click meanwhile.
+		var one: bool = _guide != null and _guide.one_door() != null
+		for k in ([] if one else lay.spots):
 			if doors.has(k):
 				continue
 			if Doorways.is_deck_hatch(k) and k.y != layer:
@@ -6241,6 +6245,7 @@ func _render_icons() -> void:
 # --- Files, codes, testing ---------------------------------------------------------------
 
 func _apply_design(d: Dictionary) -> void:
+	_shown.clear()
 	cells.clear()
 	for c in d.cells:
 		cells[Vector3i(c[1], c[2], c[3])] = [c[0], c[4], c[5], c[6], c[7]]
@@ -6362,6 +6367,7 @@ func _new() -> void:
 	_parts_mode()
 	_fs_fresh = true
 	_snapshot()
+	_shown.clear()   # another ship: the bars have nothing to compare with
 	_one_told.clear()
 	_set_tool(tool)   # a fresh frame starts with a part in hand
 	_side_open = false
@@ -6512,9 +6518,9 @@ func _test(anyway := false) -> void:
 		return
 	TestFlight.begin(design_name, _enemy_pick.get_item_text(_enemy_pick.selected), [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected],
 		{"ship": design_name, "undo": _undo, "redo": _redo, "layer": layer, "tool": tool, "seat": seat, "facing": facing, "mirror": mirror})
-	if not (_guide and _guide.active()):
-		_cfg_set("flown_once", true)
-		_fs_finish()   # flown once: START HERE has done its work (vision 2026-12-23)
+	_cfg_set("flown_once", true)   # the last step of Build School is a flight too
+	_fs_finish()   # flown once: START HERE has done its work (vision 2026-12-23)
+	if not (_guide and _guide.active()):   # the lesson sets its own target
 		_cfg_set("test_mode", _mode_pick.selected)
 	Net.settings.builder_design = design_name
 	Net.session_started.connect(func(): LoadingScreen.go(get_tree(), ARENA), CONNECT_ONE_SHOT)
@@ -7894,6 +7900,11 @@ func _change_test(fails: Array) -> void:
 		said[t] = " ".join(say)
 	if not "Guns 51 → 65 damage/s, on shields 39 → 46" in said.get("laser_rapid", "") or not "reach 560 → 480" in said.get("laser_rapid", ""):
 		fails.append("Laser S to Rapid laser says '%s'" % said.get("laser_rapid", ""))
+	_new()
+	_refresh_info_now()
+	if not _was.is_empty():
+		fails.append("a new ship's bars mark the numbers of the last one: %s" % _was)
+	_load("Frame M")
 	_set_tool("laser_rapid")
 	for q in DesignLib.covered(_entry(gun, cells[gun])):
 		if _snap_swap(q) != gun:
@@ -9004,6 +9015,10 @@ func _draw_issues() -> void:
 			_draw_room_to_be(it.fix.storage)
 		if on.is_empty():
 			continue
+		# A lesson that points at a place is the only one that does: a second
+		# "put it here" (NO THRUSTERS, NO HATCH) waits in the list.
+		if _guide != null and _guide.active() and _guide.points() and on.all(func(q): return not _owner.has(q) or _auto.has(_owner[q])):
+			continue
 		var set := {}
 		for q in on:
 			set[q] = true
@@ -9342,7 +9357,7 @@ func _place_checks_glow() -> void:
 		_checks_glow.add_theme_stylebox_override("panel", sb)
 		_checks_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_ui.add_child(_checks_glow)
-	var on: bool = _fs_step() == 2 and _checks.is_visible_in_tree()
+	var on: bool = _fs_step() == 2 and _checks.is_visible_in_tree() and not (_guide != null and _guide.active())   # Build School has its own outline
 	_checks_glow.visible = on
 	if on:
 		# Same inner padding as the START HERE card: clear of every word.
