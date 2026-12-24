@@ -1148,6 +1148,11 @@ var _names_placed: Array[Rect2] = []
 var _names_frame := -1
 
 
+## What the name plates said last: ship id -> [words, plate, frame]. A lesson's
+## arrow leaves its own word out where the ship's name already says it.
+var names_said: Dictionary = {}
+
+
 ## An unlocked ship's name: on a near-black plate cut to the text
 ## (vision r11: edge-only names were weak over a star or bright nebula; the
 ## locked TARGET plate stays darker so it still stands out). Free place:
@@ -1188,6 +1193,8 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		if not plate_free(plate) or Clarity.own_ship_rect.intersects(plate):
 			continue
 		_names_placed.append(plate)
+		if ship != null:
+			names_said[ship.ship_id] = [text, plate, Engine.get_process_frames()]
 		Clarity.add_mark(plate)   # a cloud's or a world's name gives way (vision, 24 Dec: DUST CLOUD on LAST SEEN)
 		# Near-black at 0.86: on dark sky it melts into the sky (no clutter),
 		# on a bright star or nebula it is the dark ground the red name needs

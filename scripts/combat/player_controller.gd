@@ -591,7 +591,7 @@ func _place_volley_label() -> void:
 			# Any free height: down from where it stood first, then up.
 			for st in 12:
 				tries.append(plate.position.y + 26.0 * (st + 1))
-			for st in 16:
+			for st in 32:
 				tries.append(plate.position.y - 26.0 * (st + 1))
 			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible and _volley_bar.shows else vs.y
 			for ty in tries:
@@ -2230,6 +2230,7 @@ func _physics_process(delta: float) -> void:
 		dead_watch = null
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
+		_det_hold = 0.0
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -2269,13 +2270,15 @@ func _physics_process(delta: float) -> void:
 		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
 			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
 			_charges_off = ship.charges_off
+			_det_hold = 0.0
+		if ship.stun.get("helm", 0.0) > 0.0:
+			_det_blocked = k_down   # the hand came off: the host sets them off or calls it off
+			_det_hold = 0.0
 		if k_down and not _det_blocked and ship.count_alive("charge") > 0:
-			var before := _det_hold
-			_det_hold += delta
-			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
-				_detonates += 1
-				_show_notice("CHARGES DETONATED")
+			_det_hold = minf(_det_hold + delta, Defs.DETONATE_HOLD)   # full = armed, for as long as K stays down
 		else:
+			if _det_hold >= Defs.DETONATE_HOLD and ship.count_alive("charge") > 0:
+				_detonates += 1   # the host sees the hand come off too; this one a lost packet cannot hide
 			_det_hold = 0.0
 		input["mine"] = _mine_taps
 		input["cloak"] = _cloak_taps
@@ -2787,6 +2790,12 @@ func in_lesson() -> bool:
 	return t != null and is_instance_valid(t) and not bool(t.get("free_play"))
 
 
+## The lesson's step asks for a prompt to stay quiet ("quiet": it would say
+## what the card says, or teach what comes later).
+func lesson_hushes(token: String) -> bool:
+	return in_lesson() and token in arena.tutorial.step().get("quiet", [])
+
+
 ## In a lesson that doesn't teach it, holding SPACE never jumps you out.
 func lesson_blocks_ejump() -> bool:
 	return in_lesson() and not bool(arena.tutorial.get("ejump_ok"))
@@ -3131,7 +3140,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
 	var brief := Clarity.compact()
 	var armed: bool = not friendly and ship.team != Finds.TEAM and ship.count_alive("charge") > 0
-	if armed and _aboard_told != ship.ship_id:
+	if armed and _aboard_told != ship.ship_id and not lesson_hushes("charges_aboard"):
 		_show_notice(Keybinds.fmt(CHARGES_ABOARD))
 	_aboard_told = ship.ship_id if armed else (0 if friendly else _aboard_told)
 	var lines := []
@@ -3262,7 +3271,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
-			elif not friendly or not trifle(ship, target): lines.append("Hold {fix}: %s the %s%s%s" % ["break" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
+			elif (not friendly and not lesson_hushes("sabotage")) or (friendly and not trifle(ship, target)): lines.append("Hold {fix}: %s the %s%s%s" % ["break" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	# A Crystal's closed room, from either side; and the Crystal's own key.
 	var sealed: int = RoomSeal.near(ship, _walk_pos)
@@ -3338,7 +3347,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append(left)
 			# A key only in a cap, and only where it works (vision, 24 Dec).
 			# Never "shoot crew": it would tell that people are aboard (vision, 24 Dec).
-			lines.append("CLICK: shoot" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to break it")
+			lines.append("CLICK: shoot" if lesson_hushes("sabotage") or lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to break it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")
@@ -4519,9 +4528,9 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# The simple view has it as a key row (PilotHud._draw_way_out).
 		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
-		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
+		if ship.count_alive("charge") > 0 and _det_hold <= 0.0 and not lesson_hushes("detonate"):   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
-			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])
+			out.append("HOLD K %d s: arm %d charge%s, opens every inner door" % [int(Defs.DETONATE_HOLD), nc, "" if nc == 1 else "s"])
 		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
 			out.append(Mines.line(arena, ship))
 	var has_array: bool = range(ship.types.size()).any(func(i): return ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "aperture")
@@ -4539,7 +4548,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		for k in ship.hacks:
 			names.append("%s%s" % [Clarity.part_name(ship.types[ship.hacks[k][3]]).to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
 		out.append(Keybinds.fmt("ENEMY PROBE ON: %s (crew: hold {fix} on it)") % ", ".join(names))
-	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" and _det_hold <= 0.0 else {}
+	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" else {}
 	if not ram_now.is_empty():
 		return RamBar.words(ram_now) + ("\n" + "   ".join(out) if not out.is_empty() else "")
 	return "   ".join(out)

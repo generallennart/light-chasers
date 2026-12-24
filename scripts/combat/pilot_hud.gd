@@ -242,7 +242,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
-		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
+		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], _updown(LOCK_ROW, ship, mark), ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
 	else:
 		_hold_said = []   # the next lock says it again
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
@@ -256,7 +256,9 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
 		# A key held since the target died waits to be let go: say it at that key.
 		var row := FLY_ROW.duplicate()
-		var like := LOCK_ROW.duplicate()
+		if drift_words(ship, row[3][1]) != row[3][1]:
+			row[3] = _updown(FLY_ROW, ship, Color.WHITE)
+		var like := _wide(LOCK_ROW, ship)
 		var waits := false
 		for slot in [[2, ["move_left", "move_right"]], [3, ["move_down", "move_up"]], [-1, ["Z", "X"]]]:
 			var w: String = controller.waiting_keys(slot[1])
@@ -341,6 +343,33 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 ## same five places (each slot as wide as the longer of its two wordings).
 const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]]
 const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
+
+
+## Q E where no thruster pushes that way: the ship only drifts there (0.6 m/s
+## each second), so the key is grey and says so (vision, 24 Dec).
+const DRIFTS := "drifts"
+const GREY := Color("8a94a8")
+
+static func drift_words(ship: Node, words: String) -> String:
+	var by: Dictionary = ship.thrust_by_dir()
+	var up: bool = float(by.get(Vector3i(0, 1, 0), 0.0)) > 0.0
+	var down: bool = float(by.get(Vector3i(0, -1, 0), 0.0)) > 0.0
+	var two := words.split(" / ")
+	if up == down:
+		return words if up else DRIFTS
+	return "%s / %s" % [two[0] if up else DRIFTS, two[1] if down else DRIFTS]
+
+
+func _updown(row: Array, ship: Node, col: Color) -> Array:
+	var w := drift_words(ship, row[3][1])
+	return ["Q E", w, Color(GREY, col.a) if w == DRIFTS else col]
+
+
+## The other wording of the row, as wide as Q E can get on this ship.
+func _wide(row: Array, ship: Node) -> Array:
+	var out := row.duplicate()
+	out[3] = _updown(row, ship, Color.WHITE)
+	return out
 
 
 ## A ship with a mining laser has one key more, the last (QA round 19): N says

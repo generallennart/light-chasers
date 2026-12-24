@@ -544,6 +544,8 @@ const DANGER_ICON := 26.0
 
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
+	if ShipSystems.armed(s):
+		return "CHARGES ARMED: off any moment\nevery inner door is open" if enemy else "CHARGE ARMED: off any moment"
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
 	return ("CHARGES GO OFF IN %d s\nevery inner door is open" if enemy else "CHARGE GOING OFF  %d s") % left
 
