@@ -241,5 +241,7 @@ void fragment() {
 	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * max(first, near_from), 1.0);
 	DEPTH = cp.z / cp.w * 0.5 + 0.5;
 	ALBEDO = alb;
-	ALPHA = clamp(acc, 0.0, 0.97) * through * mix(1.0, inside_alpha, inside_k);
+	// (over full: a ray that stopped early ends as solid as its neighbour, or the
+	// early stop draws contour lines all over the bank)
+	ALPHA = min(acc / full, 1.0) * 0.97 * through * mix(1.0, inside_alpha, inside_k);
 }

@@ -67,11 +67,10 @@ func _dust() -> void:
 	var am := ShaderMaterial.new()
 	am.shader = ARM
 	am.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
-	am.set_shader_parameter("steps", 14 if Quality.low() else 44)   # Low: coarser banks (vision, 24 Dec)
-	if Quality.low():
-		am.set_shader_parameter("stride", 2.0)
-		am.set_shader_parameter("full", 0.92)
-	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
+	n._arm.set_meta("own_steps", true)
+	var grade := func(): _grade(am, sys)
+	grade.call()
+	n._arm.set_meta("grade", grade)
 	if sys.has("merge_at"):
 		# Two holes are big: thinned as round a star, the ring had a black hole of
 		# its own. They are what the system is named after, so each shows through
@@ -85,10 +84,6 @@ func _dust() -> void:
 		# A companion's boiled-off gas: glowing nebula, not dust.
 		am.set_shader_parameter("hot", Color(1.0, 0.66, 0.6))
 		am.set_shader_parameter("cold", Color(0.66, 0.34, 0.4))
-		if Quality.low():   # its banks fill the view from the gates on: these systems may cost no more than before
-			am.set_shader_parameter("steps", 12 if sys.has("merge_at") else 8)
-			am.set_shader_parameter("stride", 2.2)
-			am.set_shader_parameter("full", 0.9)
 		PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
 		n.add_child(NebulaFog.make_cap({"kind": "nebula_emission", "arm_of": n}, Color(0.5, 0.28, 0.27), 0.62))
 		n.update(0.0)
@@ -97,6 +92,17 @@ func _dust() -> void:
 	PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
 	n.add_child(NebulaFog.make_cap({"kind": "dust", "arm_of": n}, Color(0.36, 0.28, 0.19), 0.62))
 	n.update(0.0)
+
+
+## How finely the banks are drawn. On Low coarser: they fill the view from the
+## gates on, and that is what Low is for (vision, 24 Dec: under 30 % on top).
+static func _grade(am: ShaderMaterial, sys: Dictionary) -> void:
+	var low := Quality.low()
+	var pair := sys.has("merge_at")   # their ring is thin on the screen
+	am.set_shader_parameter("steps", (12 if pair else 7) if low else 44)
+	am.set_shader_parameter("fine", 0 if low else 1)
+	am.set_shader_parameter("stride", (2.2 if pair else 2.8) if low else 1.0)
+	am.set_shader_parameter("full", (0.9 if pair else 0.86) if low else 0.97)
 
 
 func _gas() -> bool:

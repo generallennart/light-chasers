@@ -1250,6 +1250,9 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 			root.add_child(vi)
 			k += 1
 		return root
+	if opts.get("lean", false):   # the big ones first: Low draws only those (the game still tests every one)
+		lobes = lobes.duplicate()
+		lobes.sort_custom(func(x, y): return absf((x.b as Basis).determinant()) > absf((y.b as Basis).determinant()))
 	# One form per cloud (vision r2: each cloud its own overall form). ONE
 	# march per cloud through its bounding sphere, all lobes tested inside
 	# the shader (vision r3: cost).
@@ -1297,6 +1300,12 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	m.set_shader_parameter("steps", Quality.cloud_steps())
 	m.set_shader_parameter("max_steps", Quality.cloud_max_steps())
 	m.set_shader_parameter("lobe_n", mini(lobes.size(), 12))
+	if opts.get("lean", false):   # its lumps fill the view: on Low they are drawn more simply
+		var lean := func():
+			m.set_shader_parameter("lean", int(Quality.low()))
+			m.set_shader_parameter("lobe_n", mini(lobes.size(), 4 if Quality.low() else 12))
+		lean.call()
+		mi.set_meta("grade", lean)
 	m.set_shader_parameter("lc", lcs)
 	m.set_shader_parameter("ix", ixs)
 	m.set_shader_parameter("iy", iys)
@@ -1369,7 +1378,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"boson_cloud":
 			# A lump of the boson star's field: hardly matter at all, a pale green
 			# shimmer with nothing sharp in it.
-			var bc := cloud(f, Color(0.42, 0.78, 0.66), 0.2, {"seed": seed, "noise_scale": 2.2, "speed": 0.02, "lit": 0.3, "flicker": 0.15})
+			var bc := cloud(f, Color(0.42, 0.78, 0.66), 0.2, {"seed": seed, "noise_scale": 2.2, "speed": 0.02, "lit": 0.3, "flicker": 0.15, "lean": true})
 			n.add_child(bc)
 			_inside_look(bc, 0.25, 0.45)
 			n.add_child(label(BOSON_CLOUD_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.98, 0.88)))

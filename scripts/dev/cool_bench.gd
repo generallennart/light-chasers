@@ -144,9 +144,9 @@ func _ready() -> void:
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
 			await _clip(g, s, one.normalized() * Gen.radius_of(s) * (0.8 if not "--cool-in" in args else 0.4), Vector3.ZERO, 100.0, 24.0)
 			return
-		if "--cool-kind=site" in args and s.homes.is_empty() and not s.get("sites", []).is_empty():   # with --landing-sites
+		if "--cool-kind=site" in args and s.homes.is_empty() and not LandingSites.all(s).is_empty():   # with --landing-sites
 			# From cruise height, on the way down, and an enemy post from a raider's seat.
-			var si: Dictionary = s.sites[0]
+			var si: Dictionary = LandingSites.all(s)[0]
 			var up: Vector3 = si.up
 			var side := up.cross(Vector3(0.3, 0.2, 1.0)).normalized()
 			var post := func():
