@@ -21,6 +21,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
 | GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
 | GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Barrel_Bolt_Lock_Loose_Handling_03.wav |
+| GDC 2016 | Bombay Sonic - Heidelberg Printing Press | Printing Press,Fast,Grinding,Hydraulics,Whirring.wav |
 | GDC 2023 | Rogue Waves - Druid Magic | ELECZap_Bug zapper zapping, electricity, crackle,_RogueWaves_DruidMagic_37.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav |
 | GDC 2020 | 344 Audio - Practical Doors | Exterior Metal Door Gate Bolt Latch 7.wav |
@@ -353,3 +354,8 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [347446](https://freesound.org/s/347446/) | Kinoton | Angle grinder on/off grinding | saw in a hull |
 | [512992](https://freesound.org/s/512992/) | be_a_hero_not_a_patriot | angle grinder, electric, big (230), Flex, grinding metal | saw turning free |
 | [627070](https://freesound.org/s/627070/) | nicoproson | SAND POUR.wav | dust along the hull |
+| [685765](https://freesound.org/s/685765/) | J3TTF | Blocked Vacuum Cleaner + Rundown (Henry Hoover) | ship cloaks |
+| [838726](https://freesound.org/s/838726/) | Sanderboah | CRT TV turn on and off | ship cloaks |
+| [651941](https://freesound.org/s/651941/) | J3TTF | Dyson V7 Cordless Stick Vacuum - No Attachments - On, Run, Off - High Power | ship uncloaks |
+| [616850](https://freesound.org/s/616850/) | TRP | TV, CRT, turning on off, static, click (2012).wav | ship uncloaks |
+| [139663](https://freesound.org/s/139663/) | Mxsmanic | Motor starting up slowly | grinder jam |

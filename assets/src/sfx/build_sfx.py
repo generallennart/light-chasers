@@ -909,7 +909,7 @@ out("sp_dust_loop", [[L(F("dg", 627070), start=1.8, dur=5.6, pitch=0.7, **SAND),
 PRESS = "Printing Press,Fast"
 out("grinder_loop", [[L(S(PRESS), start=8.0, dur=6.4, pitch=0.75, hp=150, lp=6000, notch=(383.0, 2176.0))]], loop=True, tilt=(0.5, 0.4), peak=-4.0)
 # Something went in: the rollers bog down on it and tear through. No voice, no gore.
-out("grinder_jam", [[L(S(PRESS), start=t, dur=1.0, glide=(1.0, 0.45), hp=150, sat=10, fin=0.002, fout=0.3, notch=(511.0, 2902.0)), L(F("dg", 139663), start=4.7, at=0.05, dur=1.1, pitch=0.8, hp=180, sat=8, gain=-2, fout=0.4)] for t in (10.0, 24.0)], tilt=(0.6, 0.6))
+out("grinder_jam", [[L(S(PRESS), start=t, dur=1.0, glide=(1.0, 0.45), hp=150, sat=10, fin=0.25, fout=0.3, notch=(511.0, 2902.0)), L(F("dg", 139663), start=5.0, dur=1.1, pitch=1.3, hp=700, sat=8, gain=-1, fin=0.01, fout=0.4)] for t in (10.0, 24.0)], tilt=(0.6, 0.6))
 # A ship cloaks: everything aboard runs down (a vacuum cleaner switched off) and its hiss goes with it. It comes back: a
 # motor pulls up to speed over the crackle of a tube television coming on.
 out("cloak_go", [[L(F("dg", 685765), start=5.5, dur=3.0, glide=(1.15, 0.6), hp=220, gain=0, env=[(0, 0.5), (0.6, 0.7), (3.0, 1.0)], fin=0.05, fout=0.9), L(F("dg", 838726), start=8.3, dur=1.5, pitch=0.7, hp=900, lp=9000, gain=-6, fin=0.02, fout=1.2)]], tilt=(0.5, 0.6))
