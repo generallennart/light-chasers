@@ -415,7 +415,8 @@ const WEAPONS := {
 	# E pulls, click again lets go.
 	"hook": {"type": Dmg.BALLISTIC, "damage": 20.0, "burst": 1, "burst_gap": 0.0, "speed": 220.0,
 		"charge": 6.0, "range": 260.0, "fuel": 0.5, "dmg_vs_shield": 0.2, "splash": 0.0,
-		"effect": "hook", "arc": 60.0, "look": "shell", "color": Color("ffcc80")},
+		"effect": "hook", "arc": 60.0, "straight": true,   # one aimed shot: it never scatters (vision 24 Dec)
+		"look": "shell", "color": Color("ffcc80")},
 	"tractor": {"type": Dmg.LASER, "kind": "tractor", "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 100000.0,
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
