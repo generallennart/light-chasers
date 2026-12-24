@@ -37,6 +37,7 @@ var _toast: Label
 
 var _progress := -1.0
 var _where: Variant = null
+var _label_now := Callable()
 var _label := ""
 var _ring_marker := true
 var _done_flash := 0.0
@@ -214,7 +215,9 @@ func show_step(i: int, st: Dictionary) -> void:
 	_index = i
 	_progress = -1.0
 	_done_flash = 0.0
-	_label = str(st.get("label", ""))
+	# A label may be a function: the light can lead you by stages.
+	_label_now = st.label if st.get("label") is Callable else Callable()
+	_label = str(_label_now.call()) if _label_now.is_valid() else str(st.get("label", ""))
 	_ring_marker = str(st.get("marker_style", "ring")) == "ring"
 	_hint_text = _plain(str(st.get("hint", "")))
 	_hint.visible = false
@@ -240,6 +243,8 @@ func show_step(i: int, st: Dictionary) -> void:
 func update_step(progress: float, where: Variant, stuck: bool) -> void:
 	_progress = progress
 	_where = where
+	if _label_now.is_valid():
+		_label = str(_label_now.call())
 	if stuck and _hint_text != "" and not _hint.visible:
 		_hint.visible = true
 		Clarity.sound("ui_click")

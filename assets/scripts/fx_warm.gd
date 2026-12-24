@@ -156,6 +156,7 @@ func _build() -> void:
 			rs.code = cfx.get_script_constant_map()["RIPPLE_SHADER"]
 			cfx.set("_ripple_shader", rs)   # the same Shader object the game then uses
 		inline.append(rs)
+	inline.append_array(preload("res://scripts/clarity/wind_line.gd").all_shaders())   # a Halberd's first wind-up
 	for sh in inline:
 		var im := ShaderMaterial.new()
 		im.shader = sh

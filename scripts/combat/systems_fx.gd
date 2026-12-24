@@ -151,8 +151,13 @@ func _process(_delta: float) -> void:
 	_tether.visible = end != null and ship.tractor_mod >= 0
 	if _tether.visible:
 		var from: Vector3 = ship.global_transform * ship.cell_pos(ship.tractor_mod)
+		if str(ship.tractor_on).begins_with("trap:"):   # it holds the outer magnet, not the glare in the middle
+			end = end.move_toward(from, minf(72.0, from.distance_to(end) * 0.8))
 		CutBeams.aim(_tether, from, end)
-		var cam := Clarity.shot_cam if Clarity.shot_cam else get_viewport().get_camera_3d()
+		# The split view's camera makes the picture; the window's own stands
+		# still somewhere, and the arrowheads came out kilometres long.
+		var eye: Camera3D = PhenomenaArt.main_view(self).get("cam")
+		var cam := Clarity.shot_cam if Clarity.shot_cam else (eye if eye else get_viewport().get_camera_3d())
 		_tether.material_override.set_shader_parameter("cell", CutBeams.tether_cell(cam, from, end))
 		_tether.material_override.set_shader_parameter("push", 1.0 if ship.tractor_push else 0.0)
 	# Hook: the cable glows brighter while taut (holding), dim while slack.

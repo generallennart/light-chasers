@@ -1332,6 +1332,8 @@ func _finish(j: Dictionary) -> void:
 	# way was a row in the yard's bottom list). The big centre notice: the
 	# yard's small job lines were missed in the LAN clip.
 	if c != null and not j.free:
+		if arena.has_method("ship_ready"):
+			arena.ship_ready(id, j.peer)
 		if c.get("ship", -1) == id:
 			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:
@@ -1960,6 +1962,6 @@ func _snapshot() -> Dictionary:
 		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
-		"posts": posts.snapshot() if posts else {}, "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
+		"posts": posts.snapshot() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

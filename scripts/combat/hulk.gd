@@ -41,9 +41,11 @@ static func boardable(t: Node, team: int) -> bool:
 
 ## Does this ship, dying now, stay as a wreck?
 static func stays(arena: Node, s: Node) -> bool:
+	if FieldPost.is_post(s):
+		return FieldPost.stands(s) and not s.get_meta("erased", false)
 	if s.design.get("base", false) or s.has_meta("lab_crew") or s.has_meta("tutorial_ship") or s.get_meta("erased", false):
 		return false
-	if arena.tutorial and not arena.tutorial.free_play:
+	if arena.tutorial and not arena.tutorial.free_play and not s.has_meta("drill_wreck"):
 		return false   # Flight School's kills stay as its cards tell them
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < 3.0:
 		return false   # burned up in a star: nothing is left
@@ -51,7 +53,10 @@ static func stays(arena: Node, s: Node) -> bool:
 
 
 static func start(arena: Node, s: Node) -> void:
-	s.wreck = MELT
+	var post := FieldPost.is_post(s)
+	s.wreck = 0.0 if post else MELT   # a post's reactor is what died: nothing left to blow
+	if post:
+		s.set_meta("silent_hp", FieldPost.hull_points(s))
 	s.locked_doors = {}   # nobody's ship keeps nobody out
 	s.set_meta("wreck_born", arena._time)
 	s.velocity = s.velocity.limit_length(DRIFT)
@@ -68,6 +73,12 @@ static func start(arena: Node, s: Node) -> void:
 	for id in arena.ships:   # nobody shoots on by accident; it can be locked again
 		if arena.ships[id].target_id == s.ship_id:
 			arena.ships[id].target_id = 0
+	if post:
+		arena.log_event("post_silent", {"ship": s.display_name(), "team": s.team})
+		var to := "Go aboard and rebuild its reactor to take it, or shoot it apart"
+		arena._warn_team(int(s.get_meta("foe_hit_team", -1)), "FIELD POST SILENT", to)
+		arena._warn_team(s.team, "YOUR %s IS SILENT" % s.display_name().to_upper(), "its reactor is gone. Go aboard and rebuild it, or an enemy will")
+		return
 	arena.log_event("wreck_hot", {"ship": s.display_name(), "secs": MELT})
 	var line := "reactor blows in %d s. Shut it down aboard to take it" % roundi(MELT)
 	var by := int(s.get_meta("foe_hit_team", -1))
@@ -106,6 +117,9 @@ static func mend_rate(s: Node, team: int) -> float:
 static func needs(s: Node, near = null) -> Array:
 	if s.wreck > 0.0:
 		return ["hot", -1]
+	if FieldPost.is_post(s):   # one thing: power
+		var r := brain(s)
+		return ["reactor", r] if r >= 0 and (s.ghost[r] or s.hp[r] < WORKS * s.max_hp[r]) else []
 	for want in [["cockpit", Defs.BRAINS], ["thruster", ["thruster"]]]:
 		var best := -1
 		var best_f := -1.0
@@ -134,8 +148,8 @@ static func take_line(s: Node, team: int, near = null) -> String:
 	if n.is_empty():
 		return "READY TO TAKE: go to the %s, press {man}%s" % [Clarity.brain_word(s), where(s, brain(s), near)]
 	if n[0] == "hull":
-		return "TO TAKE IT: mend any part, hull %d%% of %d%%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
-	var part: String = "the " + Clarity.brain_word(s) if n[0] == "cockpit" else "a THRUSTER"
+		return "TO TAKE IT: mend any part, hull %d %% of %d %%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
+	var part: String = "the " + Clarity.brain_word(s) if n[0] in ["cockpit", "reactor"] else "a THRUSTER"
 	var i: int = n[1]
 	if s.ghost[i] and Economy.current and not Economy.current.can_rebuild(s, i, team):
 		var bill := []
@@ -149,6 +163,8 @@ static func take_line(s: Node, team: int, near = null) -> String:
 
 
 static func brain(s: Node) -> int:
+	if FieldPost.is_post(s):
+		return s.types.find("reactor")   # it has no cockpit: who runs its reactor has it
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Defs.BRAINS:
 			return i
@@ -190,17 +206,15 @@ static func recolour(s: Node) -> void:
 	s.alive = true
 	if s._hulk == null:
 		return
-	var from := Vector3.ZERO
-	for i in s.types.size():
-		if Defs.family(s.types[i]) in Defs.BRAINS:
-			from = s.cell_pos(i)
-	s._hulk.take_off(from)
+	s._hulk.take_off(s.cell_pos(maxi(brain(s), 0)))
 
 
 ## Host, per wreck and tick.
 static func step(arena: Node, s: Node, delta: float) -> void:
 	# One write: each one walks through every part of the ship.
-	s.transform = Transform3D(s.transform.basis * Basis(Vector3(0.3, 1.0, 0.2).normalized(), TURN * delta), s.position + s.velocity * delta).orthonormalized()
+	var post := FieldPost.is_post(s)
+	if not post:   # a post stands where it stood
+		s.transform = Transform3D(s.transform.basis * Basis(Vector3(0.3, 1.0, 0.2).normalized(), TURN * delta), s.position + s.velocity * delta).orthonormalized()
 	# Perf: with nobody aboard its air may take bigger steps (six Vanguard
 	# wrecks cost as much as six living ships before).
 	var empty := aboard(arena, s).is_empty()
@@ -208,7 +222,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	Hazards.step(s, delta, arena, EMPTY_AIR if empty else 0.05)
 	if (Engine.get_physics_frames() + s.ship_id) % (30 if empty else 3) == 0:
 		s.pack_interior()
-	if s.count_alive("reactor") == 0:
+	if FieldPost.shot_apart(s) if post else s.count_alive("reactor") == 0:
 		scrap(arena, s)   # shot, or blown with a neighbour: scrap only
 	elif s.wreck > 0.0:
 		s.wreck = maxf(0.0, s.wreck - delta)

@@ -91,6 +91,9 @@ func _ready() -> void:
 	if _mode() == "parts":
 		await _parts_clip()
 		return
+	if _mode() == "wind":
+		await _wind_clip()
+		return
 	if _mode() == "wave2":
 		await _wave2_clip()
 		return
@@ -103,7 +106,10 @@ func _ready() -> void:
 	if _mode() == "pry":
 		await _pry_clip()
 		return
-	if _mode() == "take":
+	if _mode() == "hands":
+		await _hands_clip()
+		return
+	if _mode() in ["take", "wreck"]:
 		await _take_clip()
 		return
 	if _mode() == "wake":
@@ -156,7 +162,7 @@ func _phase(text: String, helm: Dictionary, secs: float) -> void:
 		await _frames(1)
 
 
-## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | parts | far-hits | take | wake | pry
+## --boost-clip=chase (default) | enemy70 | enemy200 | flee | sound | grab | board | rocks | wave1 | breaks | ram | wave2 | wind | parts | far-hits | take | wreck | hands | wake | pry
 static func _mode() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--boost-clip="):
@@ -706,6 +712,83 @@ func _parts_clip() -> void:
 	get_tree().quit(0)
 
 
+## Sound check: a Halberd winding up and called off, heard by the ship it points at
+## and by the one that fires; charges held to the end and defused at 3 s, heard by a
+## boarder beside one, at the far end, and by the pilot.
+func _wind_clip() -> void:
+	var me := multiplayer.get_unique_id()
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+		_label.text = what
+	for part in ["target", "shooter"]:
+		await _clear()
+		_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		_hooker = _spawn(0, "Halberdier", Vector3(0, 400, 80), 0.0)
+		await _frames(5)
+		_hooker.target_id = _ship.ship_id
+		var own: Node = _ship if part == "target" else _hooker
+		arena.set_meta("snd_mine", own.ship_id)
+		arena.set_meta("snd_ear", Vector3.ZERO)
+		await _frames(60)
+		mark.call(part + ": your own volley (level reference)")
+		for i in own.types.size():
+			if Defs.MODULES[own.types[i]].has("weapon"):
+				Sfx.weapon("laser", own.to_global(own.cell_pos(i)), 2.0)
+		await _frames(60)
+		var y: int = _hooker.types.find("halberd")
+		for take in ["winds up, then the cut", "winds up, called off after 1.8 s"]:
+			for i in _ship.types.size():
+				_ship.hp[i] = maxf(_ship.hp[i], 900.0)
+			mark.call("%s: Halberd %s" % [part, take])
+			_hooker._wind_t = {y: Defs.HALBERD_WIND}
+			for k in (200 if "cut" in take else 108):
+				_hooker.fuel = 100.0
+				for g in ["gun1", "gun2", "gun3", "gun4"]:
+					_hooker.set("aim_" + g, (_ship.global_position - _hooker.to_global(_hooker.cell_pos(y))).normalized())
+				await _frames(1)
+				if "cut" in take and _hooker._wind_t.is_empty() and k > 90:
+					break
+			_hooker._wind_t.clear()
+			await _frames(50)
+	for part in ["boarder beside a charge", "boarder at the far end", "own crew beside a charge", "pilot"]:
+		for take in ["defused after 3 s", "held to the end"]:
+			await _clear()
+			_hooker = _spawn(0, "Bomber", Vector3(0, 400, 60), 0.0)
+			_ship = _hooker
+			await _frames(5)
+			arena.remove_meta("snd_ear")
+			var ch: int = _hooker.types.find("charge")
+			var stand: Vector3 = _hooker.cell_pos(ch)
+			for t in _hooker.cell_owner:
+				var c := Interior.tile_center(t)
+				if "far" in part and Interior.can_stand(_hooker, c) and c.distance_to(_hooker.cell_pos(ch)) > stand.distance_to(_hooker.cell_pos(ch)):
+					stand = c
+			var walk: bool = part != "pilot"
+			var was: Dictionary = arena.crew.get(me, {}).duplicate()
+			arena.crew[me] = {"team": 1 if "boarder" in part else 0, "ship": 0 if walk else _hooker.ship_id, "seat": "" if walk else "helm", "walk": _hooker.ship_id if walk else 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			mark.call("%s: %s (%.0f m)" % [part, take, stand.distance_to(_hooker.cell_pos(ch))])
+			if walk:
+				arena.crew[990] = {"team": 0, "ship": _hooker.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}   # somebody holds K
+			var off: bool = "defused" in take
+			for k in 60 * (4 if off else int(Defs.DETONATE_HOLD)):
+				var t := k / 60.0
+				arena.avatar_pos[me] = [_hooker.ship_id, stand, 0.0]
+				_hooker.inputs["helm"] = {"arming": t, "detonate": _hooker._det_seen}
+				if off and k == 180:
+					ShipSystems.defuse(_hooker, ch, Defs.DEFUSE_TIME, arena)
+				await _frames(1)
+			_hooker.inputs["helm"] = {"arming": 0.0 if off else Defs.DETONATE_HOLD, "detonate": _hooker._det_seen + int(not off)}
+			await _frames(50 if off else 150)   # the ship may blow up with them
+			arena.crew.erase(990)
+			arena.avatar_pos.erase(me)
+			if was.is_empty():
+				arena.crew.erase(me)
+			else:
+				arena.crew[me] = was
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
 ## Sound check: the second wave of hidden weapons through the game's own rules.
 ## Heard at the far end of the Vanguard they are used on, then by whoever uses them.
 func _wave2_clip() -> void:
@@ -807,28 +890,6 @@ func _wave2_clip() -> void:
 		if part == "hit":
 			mark.call("charges go off alongside")
 		var was: Dictionary = arena.crew.get(me, {}).duplicate()
-		if part == "user":
-			# A boarder in the charge's room hears the pilot's ticks, one tile further nobody does.
-			var ch: int = _hooker.types.find("charge")
-			arena.crew[990] = {"team": 0, "ship": _hooker.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-			arena.crew[me] = {"team": 1, "ship": 0, "seat": "", "walk": _hooker.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-			var tiles := {"in the room of a charge": _hooker.cells[ch]}
-			for t in _hooker.cell_owner:
-				if Interior.can_stand(_hooker, Interior.tile_center(t)) and _hooker.types[_hooker.cell_owner[t]] != "charge":
-					tiles["in the room behind it"] = t
-			for where in tiles:
-				mark.call("boarder " + where)
-				for k in 3:   # set again every time: the walking code moves an avatar it does not own
-					arena.avatar_pos[me] = [_hooker.ship_id, Interior.tile_center(tiles[where]), 0.0]
-					arena._charge_tick(990)
-					await _frames(20)
-			arena.crew.erase(990)
-			arena.avatar_pos.erase(me)
-			mark.call("pilot holds K, then the charges go off alongside")
-			arena.crew[me] = {"team": 0, "ship": _hooker.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-			for k in 3:
-				arena._charge_tick(me)
-				await _frames(20)
 		_hooker.inputs["helm"] = {"detonate": 1}
 		await _frames(120)
 		if was.is_empty():
@@ -1139,7 +1200,8 @@ func _take_clip() -> void:
 	var peer := 990
 	var mark := func(what: String) -> void:
 		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
-	for part in ["helm", "far", "owner"]:
+	var hulk := _mode() == "wreck"   # the same with your team's wreck, as its owners hear it
+	for part in ["owner"] if hulk else ["helm", "far", "owner"]:
 		await _clear()
 		_ship = _spawn(1, "Siege Barge", Vector3(0, 400, -60), 0.0)
 		_hooker = _spawn(1, "Lancer", Vector3(30, 400, 40), 0.0)
@@ -1155,6 +1217,9 @@ func _take_clip() -> void:
 		arena.set_meta("snd_mine", _hooker.ship_id if part == "owner" else _ship.ship_id)
 		arena.set_meta("snd_team", 1 if part == "owner" else 0)
 		var words: String = {"helm": "you are taking it, at its helm", "far": "you are with the takers, at the far end", "owner": "it is yours, you fight in another ship"}[part]
+		if hulk:
+			_ship.alive = false
+			_ship.wreck = 0.0
 		for done in [false, true]:
 			for i in _hooker.types.size():
 				if Defs.MODULES[_hooker.types[i]].has("weapon"):
@@ -1174,9 +1239,67 @@ func _take_clip() -> void:
 			mark.call("%s: %s" % [part, "taken" if done else "broken off"])
 			arena.crew[peer].erase("capture")
 			if done:
+				if hulk:
+					_ship.wreck = -1.0
+					_ship.alive = true
 				_ship.team = 0
 			await _phase("%s: %s" % ["TAKEN" if done else "BROKEN OFF", words], {}, 3.0)
 		arena.crew.erase(peer)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
+
+
+## Sound check: hand guns aboard (yours, a drone's, near and at the far end),
+## being hit, a teammate's ping and a printed ship, alone and in a fight.
+func _hands_clip() -> void:
+	var mark := func(what: String) -> void:
+		print("BOARDCLIP frame %d %s" % [Engine.get_frames_drawn(), what])
+	var me := multiplayer.get_unique_id()
+	await _clear()
+	_ship = _spawn(0, "Siege Barge", Vector3(0, 400, -60), 0.0)
+	_hooker = _ship
+	await _frames(5)
+	arena.set_meta("snd_mine", _ship.ship_id)
+	arena.crew[me] = arena.crew.get(me, {"team": 0, "ship": _ship.ship_id, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}})
+	var helm: Vector3 = _ship.cell_pos(maxi(0, _ship.seat_of.find("helm")))
+	var far := helm
+	for i in _ship.types.size():
+		if _ship.cell_pos(i).distance_to(helm) > far.distance_to(helm):
+			far = _ship.cell_pos(i)
+	print("BOARDCLIP far listener %.0f m away" % far.distance_to(helm))
+	var volley := func() -> void:
+		for i in _ship.types.size():
+			if Defs.MODULES[_ship.types[i]].has("weapon"):
+				Sfx.weapon(_ship.types[i], _ship.to_global(_ship.cell_pos(i)), 2.0)
+	mark.call("volley")
+	volley.call()
+	await _phase("volley (level reference)", {}, 2.0)
+	for ear in [helm, far]:
+		arena.set_meta("snd_ear", ear)
+		var at := "next to you" if ear == helm else "at the far end of a big ship"
+		for who in ["hand gun", "drone gun"]:
+			mark.call("%s %s" % [who, at])
+			for k in 5:
+				arena._hand_shot_fx(_ship.ship_id, helm, helm + Vector3(0, 0, 6), 1, 0, 0 if who == "drone gun" else 990)
+				await _phase("%s, %s" % [who, at], {}, 0.4)
+			await _phase("%s, %s" % [who, at], {}, 0.6)
+	arena.set_meta("snd_ear", helm + Vector3(0, 0, 6))
+	mark.call("you are hit")
+	for k in 3:
+		arena._hand_shot_fx(_ship.ship_id, helm, helm + Vector3(0, 0, 6), 1, me, 990)
+		await _phase("YOU ARE HIT", {}, 0.7)
+	for loud in [false, true]:
+		var when := "in a fight" if loud else "in quiet"
+		for what in ["a teammate pings", "your own ping", "your ship is ready"]:
+			mark.call("%s, %s" % [what, when])
+			if loud:
+				volley.call()
+				await _phase("%s, %s" % [what, when], {}, 0.4)
+			if what == "your ship is ready":
+				arena.ship_ready(_ship.ship_id, me)
+			else:
+				Sfx.ping(what == "your own ping")
+			await _phase("%s, %s" % [what, when], {}, 2.0)
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 

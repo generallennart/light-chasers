@@ -25,6 +25,16 @@ func _ready() -> void:
 	await get_tree().create_timer(0.4).timeout
 	me.target_id = foe.ship_id
 	var bad := ""
+	if "--pilot-ring" in OS.get_cmdline_user_args():   # still: the pilot's ring over a ship 150 m off
+		arena.request_seat(me.ship_id, "helm")
+		get_window().size = Vector2i(1920, 1080)
+		for d in [150.0, 75.0]:
+			_far = d
+			await get_tree().create_timer(2.0).timeout
+			_snap("ring_%s_%d" % [me.design.name, d], Vector2i(1920, 1080))
+			print("RING %s %d m: %.1f degrees, %d px" % [me.design.name, d, rad_to_deg(me.pilot_scatter()), ctl._split.pilot_ring])
+		get_tree().quit()
+		return
 	for size: Vector2i in SIZES:
 		get_window().size = size
 		_hold()
@@ -47,6 +57,7 @@ func _ready() -> void:
 	get_tree().quit(0 if bad == "" else 1)
 
 
+var _far := 0.0   # m, 0 = as the weapon needs it
 var _run := {}   # ship -> its speed while flying
 var _arm := 0.0   # someone else holds K this long at the empty helm
 var _aboard := false   # you stand in the other ship, and its pilot holds K
@@ -66,7 +77,7 @@ func _process(_d: float) -> void:
 
 ## Both ships stand still, the foe in front of the gun.
 func _hold() -> void:
-	foe.global_position = me.global_position - me.global_basis.z * (200.0 if "halberd" in foe.types else 90.0)
+	foe.global_position = me.global_position - me.global_basis.z * (_far if _far > 0.0 else 200.0 if "halberd" in foe.types else 90.0)
 	if "halberd" in foe.types:
 		foe.look_at(me.global_position)
 		foe.target_id = me.ship_id
@@ -186,8 +197,8 @@ func _aimed(size: Vector2i) -> String:
 		while float(foe.wind[0] if not foe.wind.is_empty() else 0.0) > at and Defs.game_time() - t0 < 4.0:
 			await get_tree().process_frame
 		await _frames(1)
-		if not ctl._incoming.text.begins_with("INCOMING  Halberd ") or not ctl._incoming.text.ends_with(" s: turn a shield to it"):
-			return "%.1f s before the cut the pilot reads '%s' (wind %s)" % [at, ctl._incoming.text, foe.wind]
+		if not ctl._incoming.text.begins_with("INCOMING  Halberd ") or not ctl._incoming.text.replace("\n", ": ").ends_with(" s: turn a shield to it"):
+			return "%.1f s before the cut the pilot reads '%s' (wind %s, shields %s)" % [at, ctl._incoming.text, foe.wind, me.shield_arc_hp]
 		if line == null or line.drawn != 2:
 			return "no line from the Halberd to the spot it will cut"
 		if line.cut_at.size() < 4:
@@ -366,6 +377,8 @@ func _touch(size: Vector2i) -> String:
 	var foe0 := _sum(foe)
 	for k in 240:
 		await get_tree().physics_frame
+		if _sum(foe) <= foe0 - 20.0:
+			break   # it has hit: a slow machine need not wait out the rest
 	_flying = false
 	if _sum(foe) > foe0 - 20.0:
 		return "HITS, and the hull lost nothing"
@@ -442,8 +455,23 @@ func _boarder(size: Vector2i) -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.6).timeout
 	_snap("boarder_next_room", size)
-	if not ctl._crew_overlay.job_said.begins_with("CHARGE: hold ") or ctl._crew_overlay.arrows_drawn != 1:
+	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
+	# The notice at the top never lies under it, from wherever it points.
+	ctl._show_notice("DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each")
+	for turn in 8:
+		ctl._walk_yaw = turn * PI / 4.0
+		await get_tree().create_timer(0.35).timeout
+		if turn == 0:
+			_snap("boarder_notice", size)
+		var note := Clarity.notice_now()
+		if note.size.x <= 0.0:
+			return "the notice is not there to test the arrow against"
+		for q: Array in Clarity._pointers:
+			if (q[1] as Rect2).intersects(note):
+				_snap("boarder_notice_bad", size)
+				return "the arrow to the charge %s lies on the notice %s" % [q[1], note]
+	ctl._walk_yaw = 0.0
 	arena._put_on_foot(multiplayer.get_unique_id(), foe.ship_id, at)
 	arena._sync_crew.rpc(arena.crew)
 	await get_tree().create_timer(0.4).timeout
@@ -452,7 +480,7 @@ func _boarder(size: Vector2i) -> String:
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nhold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold " % roundi(Defs.DETONATE_HOLD - 1.0))
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 

@@ -116,12 +116,16 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO} if seat == "helm" else {}
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
-	if seat == "helm" and not arena._has_human(ship.ship_id):
+	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
+		if ship.design.get("base", false) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
+			ship.set_meta("staff_look", Engine.get_physics_frames())
+			if not _open_to(ship, target, ship.target_module):
+				ship.target_module = -1
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
 			# on its bridge (vision 23 Dec).
-			ship.target_module = _pick_tile(target, Outpost.STAFF_AIM) if ship.design.get("base", false) else _pick_tile(target)
+			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) else _pick_tile(target)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	# A chaser declares thrusters (or the jump drive) on a fleeing target.
@@ -139,7 +143,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		_aim_part(ship, seat, _weapon_for(ship, seat), target, arena)
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
-		var pw: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+		var bomb := BotAim.loaded_bomb(ship, seat)
+		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
 		# Turn the side with the most firepower to the target (broadside
@@ -226,7 +231,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -0.96 and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target)}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -305,7 +310,7 @@ static func _volley(ship: Node, seat: String, want: bool) -> int:
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
 		return n  # Moving target dummies never shoot.
-	if want and BotAim.seat_ready(ship, seat):
+	if want and BotAim.seat_ready(ship, seat) and (not FieldPost.is_post(ship) or FieldPost.turn_of(ship, seat)):
 		n += 1
 		ship.set_meta(key, n)
 	return n
@@ -394,6 +399,30 @@ static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "
 		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in families:
 			options.append(i)
 	return options.pick_random() if options else -1
+
+
+## A base's staff look again this often whether their part still faces them, s.
+const STAFF_LOOK := 5.0
+
+
+## A part the base can really hit from here: nothing of the raider stands in
+## front of it. Staff who picked any part shot for minutes at a stern engine
+## through the whole hull, and the raider left unhurt (1 raid in 5).
+static func _staff_part(base: Node, target: Node) -> int:
+	var open := []
+	for i in target.types.size():
+		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in Outpost.STAFF_AIM and _open_to(base, target, i):
+			open.append(i)
+	return open.pick_random() if open else _pick_tile(target, Outpost.STAFF_AIM)
+
+
+## Does the line from the base to part i of this ship reach it first?
+static func _open_to(base: Node, target: Node, i: int) -> bool:
+	if i < 0 or i >= target.hp.size() or target.hp[i] <= 0.0:
+		return false
+	var at: Vector3 = target.global_transform * target.cell_pos(i)
+	var way: Vector3 = (base.global_position - at).normalized()
+	return target.raycast_module(at + way * target.shield_radius() * 2.0, at) == i
 
 
 ## What a bot may know about an enemy ship is what a player in its seat

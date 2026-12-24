@@ -2,10 +2,10 @@ extends Node3D
 ## Dev aid (art): wrecks beside living ships. Four across: takeable, no way in,
 ## reactor gone (in pieces), alive. OUT_<design>_t<team>_<dist>m[_case].png
 ## xvfb-run godot --rendering-driver opengl3 --path . res://scripts/dev/hulk_look.tscn -- --out=/tmp/hk
-##   [--designs=Ranger] [--teams=3] [--dists=90,150,400] [--cases=open,shut,scrap,alive] [--row] [--fire] [--cloud] [--view=x,y,z]
+##   [--designs=Ranger] [--teams=3] [--dists=90,150,400] [--cases=open,shut,scrap,alive] [--row] [--fire] [--cloud] [--view=x,y,z] [--shade=0..4]
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 var opt := {"out": "/tmp/hk", "designs": "Ranger", "teams": "3", "dists": "70,150,400",
-	"cases": "open,shut,scrap,alive", "view": "0.75,0.45,0.85"}
+	"cases": "open,shut,scrap,alive", "view": "0.75,0.45,0.85", "shade": "0"}
 var flags := OS.get_cmdline_user_args()
 
 
@@ -68,6 +68,9 @@ func _ready() -> void:
 func _ship(design: String, team: int) -> Node3D:
 	var ship := CombatShip.new()
 	ship.setup({"id": 1, "team": team, "design": design, "pos": Vector3.ZERO})
+	if int(opt.shade) > 0:   # a player's own paint shade (DesignLib.PAINT_SHADES)
+		ship.design = ship.design.duplicate(true)
+		ship.design.paint = {"shade": int(opt.shade), "pattern": 0}
 	add_child(ship)
 	ship.set_view_team(0)
 	ship.set_process(false)
@@ -98,6 +101,25 @@ func _wound(ship: Node) -> void:
 func _case(design: String, team: int, what: String) -> Node3D:
 	var ship := _ship(design, team)
 	if what == "alive":
+		return ship
+	if what in ["quarter", "half", "bare", "new"]:   # being taken (TakeLook)
+		TakeLook.hold(ship, {"quarter": 0.25, "half": 0.5}.get(what, 1.0))
+		ship._take.set_process(false)
+		if what == "new":
+			ship.set_team(0)
+		ship._take.step(TakeLook.RUN * 0.5)
+		return ship
+	if what in ["off", "broken"]:   # the same half of the ship switched off, or broken
+		TakeLook.hold(ship, 0.0)
+		var half: Array = ship._take._order.slice(0, ship.types.size() / 2)
+		ship._take.free()
+		ship._take = null
+		for i: int in half:
+			if what == "off":
+				ship.ion_t[i] = 99.0
+			else:
+				ship.hp[i] = 0.0
+			ship._paint(i)
 		return ship
 	_wound(ship)
 	ship.rotation = Vector3(0.12, 0.3, 0.16)

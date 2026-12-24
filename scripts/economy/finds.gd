@@ -65,12 +65,24 @@ func open(f: Dictionary, s: Dictionary, team: int) -> void:
 	var id := spawn_find(find)
 	if id == 0:
 		return
-	placed.append({"kind": f.kind, "pos": find.pos, "sys": int(s.id), "id": id})
-	econ._tell_team(team, "FOUND in %s: %s. Fly there and have a look" % [s.name, WORDS[f.kind]])
+	var piece := _strange_piece(find, int(s.id)) if int(find.get("strange", 0)) > 0 else 0
+	placed.append({"kind": f.kind, "pos": find.pos, "sys": int(s.id), "id": id, "piece": piece})
+	econ._tell_team(team, "FOUND in %s: %s%s. Fly there and have a look" % [s.name, WORDS[f.kind], ", Strange matter beside it" if piece != 0 else ""])
 	arena.log_event("find_placed", {"kind": f.kind, "system": s.name, "tier": f.tier})
 
 
+## One piece of strange matter (GalaxyGen.STRANGE_MATCH) floats beside the find.
+## Unlike other pickups it stays until somebody takes it.
+func _strange_piece(find: Dictionary, sys: int) -> int:
+	var id: int = econ.drift.spawn("strange_matter", float(find.strange), find.pos + Vector3(0, 60, 0), Vector3.ZERO, sys)
+	if id != 0:
+		econ.drift.items[id].born = INF
+	return id
+
+
 func _still_there(p: Dictionary) -> bool:
+	if econ.drift.items.has(p.get("piece", 0)):
+		return true
 	match p.kind:
 		"derelict":
 			return econ.wrecks.has(p.id)

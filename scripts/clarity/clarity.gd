@@ -49,6 +49,8 @@ static func here(s: Node) -> bool:
 ## a Frigate's header, prompt, supply row and notices all say BRIDGE).
 static func brain_word(ship: Node) -> String:
 	if ship != null:
+		if FieldPost.is_post(ship):
+			return "REACTOR"
 		for b in ["command", "bridge"]:
 			if b in ship.types:
 				return ShipInterior.module_label(b)
@@ -109,6 +111,8 @@ static var sheet_bare := false
 static var sheet_no_aim := false
 ## Dev sheet stills (training): no ship brackets or name plates.
 static var sheet_no_marks := false
+## Dev sheet stills (training): no wreck clock or take plate.
+static var sheet_no_clock := false
 ## The on-foot title plate (INSIDE ..., HEALTH, AIR) this frame, for the big
 ## notice line, which must not slide under it (QA r13).
 static var top_plate := Rect2()
@@ -117,6 +121,9 @@ static var top_plate := Rect2()
 ## the frame it appears (QA r14: compass "S" over SCOUTING).
 static var notice_rect := Rect2()
 static var notice_frame := -10
+## The economy's small notices as drawn last: they queue under the big one,
+## which therefore never steps aside for them.
+static var side_notices: Array = []
 static func notice_now() -> Rect2:
 	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
 ## The Tab info lines under the globe (clock and system, heading, Core
@@ -436,6 +443,7 @@ static func under_hud(r: Rect2) -> bool:
 ## Where the INCOMING line comes and goes in a fight. World labels keep off it
 ## for the whole fight, so a name does not jump each time a volley is on its
 ## way (builder's overlap note, 23 Dec). Empty outside a fight.
+static var incoming_now := Rect2()   # the INCOMING line itself, empty while nothing comes
 static var incoming_keep := Rect2()
 ## The ring of a way mark on the screen (body_warn): world labels keep off it.
 static var way_ring := Rect2()

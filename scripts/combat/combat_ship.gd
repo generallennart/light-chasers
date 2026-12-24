@@ -478,11 +478,13 @@ func respawn_state() -> Dictionary:
 
 
 var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
-var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+var _worn: PackedInt32Array = []   # whose paints each part wears (a taken ship changes them), Art.BARE = none
+var _take: TakeLook = null   # being taken: its colours are running out (TakeLook)
 
 
 func _build_visuals() -> void:
-	_dressed_team = team
+	_worn.resize(types.size())
+	_worn.fill(team)
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -625,50 +627,34 @@ func set_team(t: int) -> void:
 	team = t
 	if old == t:
 		return
-	var swap := {
-		Art.metal_material(old): Art.metal_material(t),
-		Art.glow_material(old): Art.glow_material(t),
-		Art.hull_paint(old): Art.hull_paint(t),
-	}
-	for n in _meshes:
-		_swap_mats(n, swap)
-	var team_color: Color = Clarity.glow(t)
-	for i in mini(_mats.size(), types.size()):
-		_mats[i].albedo_color = DesignLib.paint_tint(Defs.MODULES[types[i]].color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 	if interior and interior.has_method("retint"):
 		interior.retint()
 	_view_team = -999   # next set_view_team repaints friend/foe looks
-
-
-static func _swap_mats(n: Node, swap: Dictionary) -> void:
-	if n is GeometryInstance3D:
-		var g := n as GeometryInstance3D
-		if g.material_override != null and swap.has(g.material_override):
-			g.material_override = swap[g.material_override]
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			for k in mi.get_surface_override_material_count():
-				var m := mi.get_surface_override_material(k)
-				if m != null and swap.has(m):
-					mi.set_surface_override_material(k, swap[m])
-	for c in n.get_children():
-		_swap_mats(c, swap)
 
 
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
-	if _dressed_team != team:
-		for n in _meshes:
-			Art.reteam(n, _dressed_team, team)
-		_dressed_team = team
+	if _take == null:
+		for i in _meshes.size():
+			dress(i, team, false)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
 	_tag.modulate = glow
 	for i in _mats.size():
+		_paint(i)
+
+
+## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
+func dress(i: int, t: int, paint := true) -> void:
+	if i >= _meshes.size() or _worn[i] == t:
+		return
+	Art.reteam(_meshes[i], _worn[i], t)
+	_worn[i] = t
+	if paint:
 		_paint(i)
 
 
@@ -680,7 +666,7 @@ func _paint(i: int) -> void:
 	if _hulk:
 		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
-	var hull := Clarity.hull(team)
+	var hull := Clarity.hull(_worn[i]) if _worn[i] >= 0 else Art.BARE_STEEL
 	var base: Color = Defs.MODULES[types[i]].color
 	var is_system: bool = types[i] in ["hull", "armor"]
 	var m := _mats[i]
@@ -742,6 +728,11 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	Art.set_damage(node, frac, -1.0, self)
+	if _worn[i] == Art.BARE:   # being taken (TakeLook)
+		m.next_pass = _ink
+		m.albedo_color = Art.BARE_STEEL.darkened(0.55 * (1.0 - frac))
+		m.emission_enabled = false
+		return
 	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -1212,7 +1203,7 @@ func simulate(delta: float, arena: Node) -> void:
 			set("aim_" + g, gi.aim)
 	if not has_power():
 		return
-	var spread := Defs.HELM_SPREAD_PER_MODULE * maxf(0.0, mass - Defs.HELM_SPREAD_FREE)
+	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
 	for seat in seats():
@@ -1306,7 +1297,11 @@ func simulate(delta: float, arena: Node) -> void:
 			# standing far off misses more and closing in is rewarded.
 			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
 			if sp > 0.0:
-				qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
+				if seat_of[m] == "helm":   # a disc, no wider than the ring in the pilot's sight
+					var right := qdir.cross(global_basis.y if absf(qdir.dot(global_basis.y)) < 0.9 else global_basis.x).normalized()
+					qdir = (qdir + right.rotated(qdir, randf() * TAU) * sqrt(randf()) * sp).normalized()
+				else:
+					qdir = (qdir + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * sp).normalized()
 			# Shooting slows you slightly (G 21:37: fleeing is favoured, only
 			# very slightly). Defs.FIRE_SLOW per gun fired, provisional knob.
 			if not has_meta("base"):
@@ -1753,6 +1748,22 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	# ang_velocity is (about +X, about +Y, about -Z), see rotate_object_local below.
 	ang_velocity = ang_velocity.move_toward(Vector3(wl.x, wl.y, -wl.z), lim.y * delta)
 	return true
+
+
+## What the ship's size adds to the scatter of its pilot's guns, in radians.
+func helm_scatter() -> float:
+	return Defs.helm_scatter(total_cells)
+
+
+## How far off its line a bolt of the pilot's guns can go, in radians: the
+## widest of them. The ring in the pilot's sight is this wide at the target.
+func pilot_scatter() -> float:
+	var wide := 0.0
+	for i in types.size():
+		var def: Dictionary = Defs.MODULES[types[i]]
+		if seat_of[i] == "helm" and hp[i] > 0.0 and def.has("weapon") and not Defs.WEAPONS[def.weapon].has("kind"):
+			wide = maxf(wide, float(Defs.WEAPONS[def.weapon].get("spread", 0.0)))
+	return wide + Defs.GUN_SPREAD + helm_scatter()
 
 
 ## Aim helper: if the shot points close enough to the declared target tile
@@ -2661,8 +2672,9 @@ func _check_destroyed(arena: Node) -> void:
 	if has_meta("tutorial_safe"):
 		return
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
-	# room shuts things down, only wrecking the whole structure ends it.
-	var heart_gone: bool = not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0)
+	# room shuts things down, only wrecking the whole structure ends it. A field
+	# post without its reactor is a wreck to take (vision 24 Dec).
+	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else health_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false

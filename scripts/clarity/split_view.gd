@@ -28,6 +28,7 @@ const TITLE_H := 64.0       # card title bar (click to lock)
 const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
+var pilot_ring := 0.0   # guard: the pilot's ring in px
 var arena: Node
 var controller: Node
 
@@ -562,6 +563,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		if _rects[i].size.x <= 0.0:
 			continue
 		var line: Vector3 = (Smooth.pos(s) - Smooth.pos(mine)).normalized()
+		if line == Vector3.ZERO:
+			continue   # the frame you take a ship its card still shows it, now yours
 		var b := _side_basis(i, line, delta)
 		if _cship[i] != s.ship_id:
 			_reset_inspect(i)
@@ -849,11 +852,16 @@ func _draw() -> void:
 				continue
 			var np = _project(i, nose)
 			if np != null and _rects[i].has_point(np):
+				# As wide as the bolts scatter there, so what it covers is where they
+				# go (vision 23 Dec); never so small that it is lost.
+				var edge = _project(i, nose + _cams[i].global_basis.x * reach * tan(mine.pilot_scatter()))
+				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
+				pilot_ring = ring if i == 0 else pilot_ring
 				# Dark first: on a white star the pale ring was gone (vision).
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
-					draw_arc(np, 10.0, 0, TAU, 24, w[0], w[1])
+					draw_arc(np, ring, 0, TAU, 48, w[0], w[1])
 					for sx: float in [-1.0, 1.0]:
-						draw_line(np + Vector2((16.0 + w[2]) * sx, 0), np + Vector2((6.0 - w[2]) * sx, 0), w[0], w[1])
+						draw_line(np + Vector2((ring + 6.0 + w[2]) * sx, 0), np + Vector2((ring - 4.0 - w[2]) * sx, 0), w[0], w[1])
 	# Aim point, in the view you point in and in the big view.
 	if aim_point != null and controller.my().get("seat", "") != "helm":
 		for i in [0, _aim_view]:
@@ -1581,7 +1589,13 @@ func _simple_card(font: Font) -> void:
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), roof, Color(1, 1, 1, 0.9), 14)
 	var off := OffMarks.status(s)
 	_off_lines = 1
-	if s.get("loading_in") == true:
+	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
+		TakeWords.figure(self, hr.position + Vector2(20, 41), 16.0)
+		var cw := "YOUR CREW ABOARD: " + TakeWords.WARN
+		if font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > hr.size.x - 44.0:
+			cw = "YOUR CREW ABOARD"   # the small window; the plate at the target has the rest
+		_label(font, hr.position + Vector2(32, 54), cw, TakeWords.INK, 14)
+	elif s.get("loading_in") == true:
 		# Still under its loading cover (clarity's words, plain colour):
 		# said while true, gone the frame it clears. Shields are moot then.
 		var lw := "LOADING IN: takes no damage, can't fire yet"
@@ -1750,6 +1764,11 @@ func _card(c: int, font: Font) -> void:
 		var pulse := 0.5 + 0.5 * sin(Defs.game_time() * FIRE_PULSE)
 		_label(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", Color(1.0, 0.25, 0.15, 0.5 + 0.5 * pulse), 18)
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
+	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
+		var cat := Vector2(hr.position.x + 14, hr.position.y + TITLE_H + 32)
+		draw_rect(Rect2(cat, Vector2(330.0, 24.0)), Color(0.02, 0.03, 0.06, 0.86))
+		TakeWords.figure(self, cat + Vector2(12, 4), 16.0)
+		_label(font, cat + Vector2(24, 17), "YOUR CREW ABOARD: " + TakeWords.WARN, TakeWords.INK, 14)
 	_ship_parts(i, s, font)
 	_facing(i, s)
 	_you_marker(i, s, font)

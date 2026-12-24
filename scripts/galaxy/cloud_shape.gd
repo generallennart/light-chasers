@@ -12,12 +12,27 @@ extends RefCounted
 const KINDS := ["dust", "nebula_emission", "nebula_dark", "nebula_ion", "ion_storm", "radiation", "strangelet"]
 const SOFT := 0.92   # the drawn edge fades out: harm stops a little inside it
 
-static var _cache := {}
+static var _cache := [{}, {}]
+
+## The dictionaries above exist twice, for the main thread and for a worker
+## (the Galaxies screen makes its pictures in one): a cache shared by both
+## crashed when one cleared or grew it while the other read. Workers take
+## turns (GalaxyLib.work).
+static func _own(two: Array) -> Dictionary:
+	if two.is_empty():   # tools run with -s skip the line that fills it
+		two.append_array([{}, {}])
+	return two[0 if OS.get_thread_caller_id() == OS.get_main_thread_id() else 1]
+
+## Host and clients start each galaxy with nothing remembered (GalaxyGen.generate).
+static func forget() -> void:
+	_own(_cache).clear()
+
+
 const REGION_TALL := 5.0   # region clouds stand ~3x taller than a free cloud (vision: no hopping over; half-height ~0.85 of width)
 
 
 static func is_cloud(f: Dictionary) -> bool:
-	return str(f.get("kind", "")) in KINDS
+	return str(f.get("kind", "")) in KINDS and not f.has("arm")   # (a dust arm is one formula, WindArm, not lobes)
 
 
 static func _seed(f: Dictionary) -> int:
@@ -51,8 +66,8 @@ static func lobes(f: Dictionary) -> Array:
 	# every lobe stretched in height by `tall`, then pressed back only in
 	# height until it fits the bounding sphere again (width untouched).
 	var tk := hash([_seed(f), snappedf(tall, 0.01)])
-	if _cache.has(tk):
-		return _cache[tk]
+	if _own(_cache).has(tk):
+		return _own(_cache)[tk]
 	var r: float = float(f.radius)
 	var out: Array = []
 	for l in _lobes0(f):
@@ -73,14 +88,14 @@ static func lobes(f: Dictionary) -> Array:
 			c.y *= 0.88
 			b = Basis(Vector3(b.x.x, b.x.y * 0.88, b.x.z), Vector3(b.y.x, b.y.y * 0.88, b.y.z), Vector3(b.z.x, b.z.y * 0.88, b.z.z))
 		out.append({"c": c, "b": b, "inv": b.inverse(), "wisp": l.wisp})
-	_cache[tk] = out
+	_own(_cache)[tk] = out
 	return out
 
 
 static func _lobes0(f: Dictionary) -> Array:
 	var key := _seed(f)
-	if _cache.has(key):
-		return _cache[key]
+	if _own(_cache).has(key):
+		return _own(_cache)[key]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(f.lobe_seed) if f.has("lobe_seed") else key
 	var r: float = float(f.radius)
@@ -94,7 +109,7 @@ static func _lobes0(f: Dictionary) -> Array:
 	var form: String = str(f.get("form", FORMS.get(str(f.kind), "")))
 	if form != "":
 		out = _yawed(f, _form_lobes(rng, r, form))
-		_cache[key] = out
+		_own(_cache)[key] = out
 		return out
 	var flat: float = 0.8 if str(f.kind) == "radiation" else (0.55 if str(f.kind) == "storm" else 0.85)
 	# Main body: squashed and turned, off centre a little.
@@ -134,7 +149,7 @@ static func _lobes0(f: Dictionary) -> Array:
 		var bb := Basis(t * axes.x, nn * axes.y, dir * axes.z)
 		out.append({"c": c, "b": bb, "inv": bb.inverse(), "wisp": true})
 	out = _yawed(f, out)
-	_cache[key] = out
+	_own(_cache)[key] = out
 	return out
 
 
@@ -268,6 +283,8 @@ static func depth(f: Dictionary, rel: Vector3) -> float:
 
 
 static func inside(f: Dictionary, rel: Vector3) -> bool:
+	if f.has("arm"):
+		return WindArm.at(f.arm, rel, WindArm.clock) > 0.5
 	return depth(f, rel) > 0.0
 
 

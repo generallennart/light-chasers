@@ -7,7 +7,14 @@ Clone bays are gone: Hornet has a Medbay S in its place.	"a Medbay S" or "corrid
 IN YOUR HAND: Nothing. Pick a part above to build. Point at a room to read what it is.	a heading and a card with colour tags between the words
 The gunner's Laser S is buried	the part's name is filled in by the code
 One O2 generator is enough: ...	the part's name is filled in by the code
-PILOT: 4 cheap lasers	plural s is added by the code
 TAKE STOPPED: the enemy left your Frigate Vanguard's COCKPIT. It is still yours	the ship's name with 's is put in by the code
 ALARM: an enemy is in your Frigate Vanguard's COCKPIT. It is theirs in N s unless you get aboard	the ship's name with 's is put in by the code
-DRONES ARE SHOOTING YOU: the marked DRONE at a station. Click it, 2 hits each	the last word stands alone after a number
+14 ore fields	the plural s is put on by the code
+6 rich ore fields	the plural s is put on by the code
+Petal is kept now: ROLL SYSTEMS leaves it alone. Its lock frees it.	the system's name is filled in by the code
+STOP: nobody can leave the home Quul. Pick it, then CHANGE INSIDE.	the system's name is filled in by the code
+KADRA   Protoplanetary disc · HOSTILITY 2 · AVERAGE	the system's name is filled in by the code
+TRYING KADRA  [Esc] back to the editor	the system's name is filled in by the code
+COSMIC STRING · carries you, 1.5x faster	one word after a number
+BLACK HOLE · this close it slings you 2.6x faster	one word after a number
+ROGUE PLANET · carries you, others see you only within 1,500 m · passes the gate to Kadra in 4 min	the system's name is filled in by the code

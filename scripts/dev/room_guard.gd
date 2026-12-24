@@ -16,12 +16,14 @@ var _hurt := 0.4
 var _spot: Vector3
 var _air := 100.0
 var _thin := -1.0   # the air of my own room, held there
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--room-guard="):
 			_dir = a.trim_prefix("--room-guard=")
+	add_child(_view)
 	_run.call_deferred()
 
 
@@ -40,10 +42,7 @@ func _physics_process(_d: float) -> void:
 
 
 func _snap(what: String) -> void:
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	if _dir != "":
-		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_dir, what, _size.x])
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
 
 
 ## A door and the two tiles it joins, [key, tile outside, tile behind]:
@@ -113,6 +112,8 @@ func _run() -> void:
 			bad = await _skills()
 		if bad == "":
 			bad = await _drones()
+		if bad == "":
+			bad = await _seats()
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -192,7 +193,7 @@ func _tab(down: bool) -> void:
 func _skills() -> String:
 	var me: Dictionary = arena.crew[1]
 	me.skill = {"fix": [1, 0.0], "fight": [1, 0.0], "carry": [1, 0.0]}
-	Net.players[DANA] = "Dana the long-named"
+	Net.players[DANA] = "Dana"
 	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {},
 		"skill": {"fix": [1, 50.0], "fight": [3, 0.0], "carry": [2, 0.0], "station": [1, 0.0]}}
 	await _wait(0.4)
@@ -202,6 +203,12 @@ func _skills() -> String:
 	await _wait(0.3)
 	if bar.skills_drawn.get(DANA) != [["fight", 3]]:
 		return "an equal level swapped the sign (%s)" % bar.skills_drawn
+	# A long name keeps twelve letters, its level mark gives way first.
+	Net.players[DANA] = "Dana the long-named"
+	await _wait(0.4)
+	await _snap("long_name")
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the lon") or bar.skills_drawn.has(DANA):
+		return "a long name reads '%s' beside the marks %s" % [bar.names_drawn.get(DANA, ""), bar.skills_drawn.get(DANA)]
 	# I get better on foot, with a fire aboard: said once it is out.
 	var spot := Vector3i((_me.cell_pos(_me.types.find("reactor")) / _me.CELL).round()) if "reactor" in _me.types else ShipInterior.seat_tile(_me, "helm")
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, spot)))
@@ -224,7 +231,7 @@ func _skills() -> String:
 	await _tab(true)
 	await _snap("skill_tab")
 	var all: Array = bar.skills_drawn.get(DANA, [])
-	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the"):
+	if not str(bar.names_drawn.get(DANA, "")).begins_with("Dana the lon"):
 		return "Tab cuts a name to '%s'" % bar.names_drawn.get(DANA, "")
 	await _tab(false)
 	if all != [["fix", 1], ["fight", 3], ["carry", 3], ["station", 1]]:
@@ -264,7 +271,7 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var got: Array = hud.air_drawn
 	await _snap("no_air_seat")
-	if got.size() != 3 or got[0] != "THIS ROOM: NO AIR" or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
+	if got.size() != 4 or got[0] != "THIS ROOM: NO AIR" or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
 		return "a seated pilot without air reads %s" % [got]
 	var r: Rect2 = got[2]
 	if Clarity.card_windows.any(func(c): return c.intersects(r)) or not hud.get_viewport_rect().encloses(r) or absf(r.get_center().x - hud.size.x / 2.0) > hud.size.x * 0.2:
@@ -280,9 +287,17 @@ func _lost_air() -> String:
 	await _wait(0.3)
 	var fire: Array = hud.air_drawn
 	await _snap("fire_seat")
+	arena.crew[1].hp = Defs.CREW_HP * 0.2
+	_me.fires = {t: 0.6}
+	await _wait(0.15)
+	var dying: Array = hud.air_drawn
+	await _snap("dying_seat")
+	arena.crew[1].hp = Defs.CREW_HP
+	if dying.size() != 4 or dying[1][1] != "you are dying: go now" or dying[3] > 0.25 or fire[3] < 0.5:
+		return "nearly dead at a burning seat you read %s, before %s" % [dying, fire]
 	_me.fires = {}
 	await _wait(0.3)
-	if fire.size() != 3 or fire[0] != "THIS ROOM: FIRE" or not str(fire[1][1]).begins_with("stand up"):
+	if fire.size() != 4 or fire[0] != "THIS ROOM: FIRE" or not str(fire[1][1]).begins_with("stand up"):
 		return "a pilot whose seat burns reads %s" % [fire]
 	# On foot at the hole: its words keep clear of the seat's key cap.
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
@@ -302,11 +317,36 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	# R held: healthy the plate waits, nearly dead it stands, alone.
+	var held := []
+	ctl.bot_keys[Keybinds.key("fix")] = true
+	for share: float in [0.9, 0.2]:
+		_me.fires = {t: 0.8}
+		arena.crew[1].hp = Defs.CREW_HP * share
+		await _wait(0.4)
+		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
+		await _snap("fire_held_%d" % roundi(share * 100))
 	_me.fires = {}
 	_thin = 2.0
 	for q in _me.air:
 		_me.air[q] = 3.0
-	if hot.size() != 3 or hot[0] != "THIS ROOM: FIRE" or hot[1][1] != "put out the fire":
+	_me.breaches = {t: 0.1}
+	arena.crew[1].hp = Defs.CREW_HP * 0.2
+	await _wait(0.6)
+	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
+	await _snap("breach_held_20")
+	ctl.bot_keys.erase(Keybinds.key("fix"))
+	_me.breaches = {}
+	arena.crew[1].hp = Defs.CREW_HP
+	if held[0][0] != "fire" or not held[0][1].is_empty():
+		return "putting out a fire in good health: %s" % [held[0]]
+	for k in [1, 2]:
+		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["W", "you are dying: get out"] or held[k][2]:
+			return "R held and nearly dead: %s" % [held[k]]
+	_thin = 2.0
+	for q in _me.air:
+		_me.air[q] = 3.0
+	if hot.size() != 4 or hot[0] != "THIS ROOM: FIRE" or hot[1][1] != "put out the fire":
 		return "on foot in a burning room you read %s" % [hot]
 	for row: Array in hud.rows_drawn:
 		if (row[1] as Rect2).intersects(bar.get_global_rect()):
@@ -326,9 +366,9 @@ func _lost_air() -> String:
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.6)
-	if foot.size() != 3 or foot[1][1] != "seal the hull breach":
+	if foot.size() != 4 or foot[1][1] != "seal the hull breach":
 		return "on foot without air you read %s" % [foot]
-	if gen >= 0 and (cause.size() != 3 or not str(cause[1][1]).begins_with("O2 generator is broken: go there")):
+	if gen >= 0 and (cause.size() != 4 or not str(cause[1][1]).begins_with("O2 generator is broken: go there")):
 		return "the O2 generator is broken and the plate says %s" % [cause]
 	if not hud.air_drawn.is_empty() or said != "AIR RETURNING":
 		return "sealed: the centre says %s, the cockpit's row %s" % [hud.air_drawn, said]
@@ -386,6 +426,56 @@ const RACE_SHOW := ["human", "engi", "mantis", "zoltan", "slug", "lanius", "rock
 
 ## Drone bays and what is out of them, and the eight races beside the names
 ## (specs/hud-drones-races-plan.md). The ship has no bay: two rooms become one.
+## A friend's station: AWAY and DESIGNING on their chip, and the row for the
+## one who is asked: complete, on nothing else, and after what saves you.
+func _seats() -> String:
+	Net.players[DANA] = "Dana the long-named"
+	var had: Dictionary = arena.crew[1].duplicate(true)
+	arena.crew[DANA] = {"team": _me.team, "ship": _me.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.process_mode = Node.PROCESS_MODE_DISABLED   # no host step takes the marks away
+	ctl.process_mode = Node.PROCESS_MODE_ALWAYS
+	var bad := ""
+	var e := {"peer": DANA, "you": false, "bot": false, "foe": false}
+	for t: Array in [["", ""], ["away", "AWAY"], ["designing", "DESIGNING"]]:
+		if t[0] != "":
+			arena.crew[DANA][t[0]] = true
+		await _wait(0.3)
+		if bar.gone_word(e) != t[1] or not str(bar.chip_low.get(DANA, "")).ends_with(t[1]):
+			bad = "a friend who is '%s' reads '%s'" % [t[0], bar.chip_low.get(DANA, "")]
+		if t[0] == "away":
+			await _snap("friend_away")
+	arena.crew[DANA].erase("away")
+	arena.crew[DANA].erase("designing")
+	if bad == "":
+		arena._put_in_seat(1, _me.ship_id, "helm")
+		arena.crew[1]["asked"] = {"by": DANA, "seat": "helm"}
+		_me.fires = {}
+		_me.breaches = {}
+		await _wait(0.5)
+		await _snap("asked")
+		var hud: Node = ctl.walk_hud
+		var got: Array = hud.asked_drawn
+		if got.is_empty() or not got[0].begins_with("Dana the long-n") or not got[0].contains("%s give it" % Keybinds.label("man")):
+			bad = "asked for my seat I read %s" % [got]
+		else:
+			for b: Rect2 in Clarity.all_blocks():
+				if b != got[1] and b.intersects(got[1]):
+					bad = "the asked row %s lies on %s" % [got[1], b]
+			if not get_viewport().get_visible_rect().encloses(got[1]):
+				bad = "the asked row leaves the window (%s)" % got[1]
+		_me.fires = {ShipInterior.seat_tile(_me, "helm"): 0.6}
+		await _wait(0.2)
+		if not hud.asked_drawn.is_empty() or hud.air_drawn.is_empty():
+			bad = "fire at my seat, and still the question"
+		_me.fires = {}
+	arena.crew[1] = had
+	arena.crew.erase(DANA)
+	arena.process_mode = Node.PROCESS_MODE_INHERIT
+	ctl.process_mode = Node.PROCESS_MODE_INHERIT
+	await _wait(0.2)
+	return bad
+
+
 func _drones() -> String:
 	var rooms := range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) in ["cargo", "o2", "scanner", "medbay"] and _me.hp[i] > 0.0)
 	if rooms.size() < 2:
