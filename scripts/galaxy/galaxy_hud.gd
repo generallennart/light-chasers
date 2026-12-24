@@ -439,7 +439,7 @@ func _draw_status(vs: Vector2) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
-		var tn: String = Clarity.TEAM_NAMES[int(t) % 4]
+		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team else "YOUR"
 		var txt := ""
 		match str(c.state):
 			"home":
@@ -450,9 +450,9 @@ func _draw_status(vs: Vector2) -> void:
 			"carried":
 				var cs = arena.ships.get(c.carrier)
 				txt = "YOUR CORE is aboard %s: hidden from enemies, ship flies slower" % ("your ship" if cs == _my_ship() or cs.ship_id == _me().get("own", 0) else cs.display_name()) \
-						if cs and int(t) == team and cs.team == team else "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
+						if cs and int(t) == team and cs.team == team else "%s CORE carried by %s" % [tn, ("your team" if cs.team == team else Clarity.TEAM_NAMES[cs.team % 4]) if cs else "?"]
 			"captured":
-				txt = "%s CORE held by %s" % [tn, Clarity.TEAM_NAMES[int(c.holder) % 4]]
+				txt = "%s CORE held by %s" % [tn, "your team" if int(c.holder) == team else Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
 				txt = _on_foot_line(int(t), team, c)
 			"broken":
@@ -738,7 +738,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		centre = area.get_center() + Vector2(0, 30)
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 0.97))
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 1.0 if area.size.x <= 0.0 else 0.97))   # no words shine through a map
 	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -1493,7 +1493,7 @@ func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Colo
 		heights.append(lh)
 		h += lh + 2.0
 	h = minf(h, vs.y - at.y - 10.0)
-	draw_rect(Rect2(at, Vector2(w, h)), Color(0.02, 0.03, 0.06, 0.92))
+	draw_rect(Rect2(at, Vector2(w, h)), Color(0.02, 0.03, 0.06, 1.0 if map_mode != 0 else 0.92))
 	draw_rect(Rect2(at, Vector2(4, h)), gc)
 	_ml_used.append(Rect2(at, Vector2(w, h)))   # map words keep off the card
 	var y := at.y + 8.0
@@ -1833,7 +1833,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Numbers: your ships in your colour, red: enemies your sensors see. Squares: homes. Diamonds: Cores. Mint star: pirate nest. Disc: merchant."
+const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Star: pirate nest, with a number: pirates seen. Disc: merchant."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -1877,7 +1877,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var centre := vs * 0.5 + Vector2(0, 20)
 	var fit := map_fit(_font, vs)
 	var size := fit.x
-	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06, 0.97))
+	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06))
 	_map_x = Vector2(centre.x - size * 0.5 - 2.0, centre.x + size * 0.5 + 2.0)
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0
@@ -1949,7 +1949,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))
 		# Ships: yours always, enemies your sensors see.
 		var mine := 0
-		var seen := 0
+		var seen := {}   # team -> ships seen, pirates and the like = 4
 		for id in arena.ships:
 			var sh = arena.ships[id]
 			if not sh.alive or sh.design.get("base", false) or galaxy.ship_system(sh) != s.id:
@@ -1957,12 +1957,21 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			if sh.team == team:
 				mine += 1
 			elif id in contacts:
-				seen += 1
+				var st := mini(int(sh.team), 4)
+				seen[st] = int(seen.get(st, 0)) + 1
 		var y := -4.0
 		if mine > 0:
-			draw_string(_font, p + Vector2(-14, y + 4), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
-		if seen > 0:
-			draw_string(_font, p + Vector2(4, y + 4), "%d" % seen, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff4a1c"))
+			draw_string(_font, p + Vector2(-4, y + 9), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
+		# Others by their shape, not in red: with four teams that says nothing.
+		var row := 0
+		for st: int in seen:
+			var at := p + Vector2(-52, 15 + 29 * row)
+			if st < 4:
+				TeamSign.draw(self, at, TeamSign.LEAST, st)
+			else:
+				_icon(at, "star", 8.0, Clarity.NPC_GLOW)
+			draw_string(_font, at + Vector2(16, 5), "%d" % seen[st], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+			row += 1
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:

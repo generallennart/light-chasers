@@ -61,12 +61,19 @@ func _run() -> void:
 	_me = arena.ships.get(arena.crew[1].ship)
 	hud = arena.match_rules._hud
 	var mine := int(_me.team)
+	# Your own team is never told by its colour.
+	var said := ""
+	for w: Array in [["BLUE Core broke. BLUE is out.", "Your Core broke. Your team is out."], ["RED took the BLUE Core. It shows on every map.", "RED took your Core. It shows on every map."],
+			["BLUE Core is in the RED vault: 90 s to retake it", "Your Core is in the RED vault: 90 s to retake it"], ["The BLUE Core left BLUE Outpost aboard RED Dart", "Your Core left Your Outpost aboard RED Dart"],
+			["BLUE IS OUT", "YOUR TEAM IS OUT"], ["A BLUE boarder has the RED Core inside RED Outpost!", "Your boarder has the RED Core inside RED Outpost!"]]:
+		if arena.match_rules.own_words(w[0], 0) != w[1]:
+			said = "a BLUE player reads '%s'" % arena.match_rules.own_words(w[0], 0)
 	_foe = arena.ships[arena.spawn_ship_at(1 - mine, "Ranger", DesignLib.get_design("Ranger"), _me.global_position + Vector3(0, 0, -260), 0.0, int(_me.system))]
 	_foe.set_meta("tutorial_safe", true)
 	_me.set_meta("tutorial_safe", true)
 	Net.players[RAIDER] = "Raider"
 	await _wait(1.0)
-	var bad := "" if _me != null and hud != null else "no ship or no galaxy HUD"
+	var bad := said if _me != null and hud != null else "no ship or no galaxy HUD"
 	for size: Vector2i in SIZES:
 		if bad != "":
 			break
@@ -136,6 +143,8 @@ func _places(mine: int) -> String:
 			await _wait(0.6)
 			await _snap(["", "map_system", "map_galaxy"][m])
 			bad = _seen(["", "system map", "galaxy map"][m], [mine, foe])
+			if bad == "" and (ctl._split._win_a > 0.0 or not ctl._split.cards.is_empty()):
+				bad = "the target window stands under the open map"
 	hud.map_mode = 0
 	arena.match_rules.cores = had
 	arena.match_rules.process_mode = Node.PROCESS_MODE_INHERIT

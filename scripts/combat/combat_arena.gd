@@ -5071,6 +5071,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	var m := ShotLook.make(weapon, col, big, dense)
 	m.position = pos
 	m.set_meta("lp", pos)
+	if m.has_meta("bolt"):
+		m.set_meta("from", pos)
+		m.set_meta("grow", 1.0)
 	m.set_meta("team", team)
 	m.set_meta("vel", vel)
 	m.set_meta("weapon", weapon)
@@ -5111,6 +5114,8 @@ func _end_proj_visual(id: int) -> void:
 	m.queue_free()
 	_proj_nodes.erase(id)
 
+
+const BOLT_GROW := 0.16   # half a new bolt's length per metre flown
 
 ## Shot visuals fly on every peer with the same maths as the host. The
 ## mesh trails BEHIND the shot's true position (its nose is the shot), and
@@ -5165,6 +5170,13 @@ func _step_projectile_visuals(delta: float) -> void:
 				m.set_meta("stopped", true)
 			lp = nxt
 			m.set_meta("lp", lp)
+			if float(m.get_meta("grow", 0.0)) > 0.0:
+				# A bolt grows out of the barrel: never longer than the way it has
+				# flown (four at once popped up full length, hot ends in the ship).
+				var flown: float = lp.distance_to(m.get_meta("from", lp))
+				tip = minf(tip0, maxf(flown * BOLT_GROW, 0.3))
+				if tip >= tip0:
+					m.set_meta("grow", 0.0)
 		m.set_meta("tip", tip)
 		if vel.length() > 0.1:
 			var dir: Vector3 = vel.normalized()
