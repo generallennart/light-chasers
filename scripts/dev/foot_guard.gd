@@ -276,8 +276,24 @@ func _airless_helm() -> String:
 	await hold.call(true, 0.5)
 	await _snap("airless_helm_in")
 	var inside: Array = [hud.air_drawn, over.job_said, hud.leaving]
+	var offers := func() -> bool: return hud.rows_drawn.any(func(r): return str(r[0]).begins_with("fly the ship")) or not hud.air_drawn.is_empty() and hud.air_drawn[1][1] == "fly the ship"
+	var sat := [offers.call()]
+	# The same with a fire there; and well again, the seat is offered.
 	_me.breaches = {}
 	_me.air = air
+	for q: Vector3i in ShipInterior.tiles(_me):
+		_me.air[q] = 100.0
+	for k in 10:
+		_me.fires = {helm: 0.8}
+		arena.crew[1].hp = Defs.CREW_HP
+		await _wait(0.05)
+	sat.append(offers.call())
+	await _snap("burning_helm_in")
+	_me.fires = {}
+	await _wait(0.6)
+	sat.append(offers.call())
+	if sat != [false, false, true]:
+		return "the seat of a cockpit without air, on fire and well again is offered: %s, rows %s, plate %s" % [sat, hud.rows_drawn, hud.air_drawn]
 	if out[0].size() != 4 or out[0][0] != hud.NOBODY or not str(out[0][1][1]).contains("seal the hull breach") or not str(out[1]).begins_with("HULL BREACH"):
 		return "a cockpit without air, seen from outside: %s" % [out]
 	if inside[2] or inside[0].size() != 4 or not str(inside[0][1][1]).contains("hull breach"):

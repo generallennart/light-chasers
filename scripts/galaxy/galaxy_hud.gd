@@ -645,8 +645,8 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 			anchor + Vector2(-w * 0.75, o + size), anchor + Vector2(-w * 0.25, o + size), anchor + Vector2(-w * 0.75, -o - 2.0), anchor + Vector2(-w * 0.25, -o - 2.0)])
 	# Then all the way round, nearest first: between those places there may be
 	# a free one (a rogue planet's name at the rim shaved a belt by 5 px²).
-	for step in (6 if must else 0):
-		for k in 24:
+	for step in (10 if must else 0):
+		for k in 24 if step < 6 else 48:   # the far ones denser: a name shaved a belt by 14 px² (24 Dec)
 			var d := Vector2.from_angle(TAU * k / 24.0)
 			var half := Vector2(w * 0.5 + 2.0, size * 0.5 + 1.5)
 			var out: float = off + step * (size + 4.0) + minf(half.x / maxf(absf(d.x), 0.001), half.y / maxf(absf(d.y), 0.001))

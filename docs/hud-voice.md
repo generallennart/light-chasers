@@ -63,6 +63,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Destroyed parts (vision rebuild ruling, 18 Dec; one word LOST everywhere, DESTROYED only for whole ships): full line `LOST: hold R to rebuild after the fight (costs parts), or dock at your base`; short `LOST: rebuild after the fight` + countdown `(calm in 12 s)`; cannot pay `LOST: not enough parts to rebuild`. On foot: `COCKPIT LOST: rebuild after the fight (calm in 12 s)`, then `COCKPIT LOST: hold R to rebuild (costs parts)`; room mark `LOST: hold R`.
 - Part labels: `BROKEN`, `BREAKING UP`: the bottom row carries the key
 - One order, one key: while the big plate says `[HOLD R] put out the fire` (or `seal the hull breach`) the row at the bottom only counts: `FIRE: 43 % out   an extinguisher is 3x faster`, `HULL BREACH: 43 % sealed` (vision, 24 Dec)
+- The seat beside you is not offered while its room burns or has no air and there is a way out or a cure: `[F] fly the ship` and `[F] MAN the GUN 1 station` wait (vision, 24 Dec)
 - Breach label: `HULL BREACH  43 %`; progress `Hold R: SEAL THE HULL BREACH (43 % done)`
 - A fire or breach in your own room but not yet in reach outranks a part repair in the R row: `SEAL THE HULL BREACH (step to it first)` / `PUT OUT THE FIRE (step to it first)`, without a key cap: a cap means "press this now and it works" (vision, 24 Dec). The big plate then says `step to the fire`, also without one. While R is held the row names what R really does.
 - Carry hint: `CARRYING 2 BATTERIES: the THRUSTER needs one. Step closer and hold E`

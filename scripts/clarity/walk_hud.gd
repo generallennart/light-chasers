@@ -268,6 +268,8 @@ func _draw_all() -> void:
 			_run_plate(vs, seed_drawn[0], seed_drawn[1])
 			var key: String = str(seed_drawn[1][0]).trim_prefix("HOLD ")   # on the plate, no second time below
 			acts = acts.filter(func(a): return key == "" or str(a[0]).to_upper().trim_prefix("HOLD ") != key)
+	if _seat_harms(ship):
+		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship") and not str(a[1]).begins_with("MAN the "))
 	if nobody and air_drawn[1][0] != "":
 		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
 	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
@@ -582,6 +584,22 @@ const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
 static func charge_alarm(s: Node, at: Vector3) -> bool:
 	return s != null and s.charge_hold > 0.0 and ShipSystems.charge_near(s, at - Vector3(0, ShipInterior.BODY_Y - s.CELL / 2.0, 0)) <= CHARGE_NEAR
 const DANGER_PLATE := Color(0.42, 0.23, 0.0, 0.94)
+
+
+## The seat beside you is in a room that hurts whoever sits down: first the way
+## out or the cure (vision, 24 Dec). With no air anywhere and nothing to mend, the
+## seat is all that is left and stays offered.
+func _seat_harms(s: Node) -> bool:
+	if s.fires.is_empty() and s.air_low.is_empty() or s.team != int(controller.my().get("team", -1)):
+		return false
+	var seat: String = arena.nearest_free_seat(s, controller._walk_pos)
+	if seat == "":
+		return false
+	var at := ShipInterior.seat_tile(s, seat)
+	var over: Control = controller._crew_overlay
+	if room_burns(s, at):
+		return not Skill.race(controller.my()).has("fireproof")
+	return over._no_air(s, at) and (not over.cure(s, at).is_empty() or Hazards.refuge(s, controller._walk_pos) != null)
 
 
 ## The big plate has the key and the order: the row under it only counts
