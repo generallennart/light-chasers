@@ -183,6 +183,10 @@ func _ready() -> void:
 			var dl: Node = load("res://scripts/dev/drones_lan_test.gd").new()
 			dl.arena = self
 			add_child(dl)
+		if a.begins_with("--core-shots="):
+			var cs: Node = load("res://scripts/dev/core_shots.gd").new()
+			cs.arena = self
+			add_child(cs)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
@@ -458,6 +462,10 @@ func _ready() -> void:
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
 		add_child(md)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--shape-guard")):
+		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
+		mg.arena = self
+		add_child(mg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
@@ -3587,6 +3595,7 @@ func _place_name_tag(a: Node3D) -> void:
 	tag.offset.x = 0.0 if d == INF else d / per_px
 	tag.modulate.a = 0.0 if d == INF else 1.0
 	tag.outline_modulate.a = tag.modulate.a
+	TeamSign.beside(tag, int(a.get_meta("team", -1)) if d != INF else -1)
 
 
 func _update_avatars() -> void:
@@ -3836,6 +3845,7 @@ func _other_race(a: Node3D, peer: int) -> bool:
 
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
+	a.set_meta("team", team)
 	var body := RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
 	body.name = "Body"
 	a.add_child(body)

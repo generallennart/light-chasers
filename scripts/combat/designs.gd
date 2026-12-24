@@ -411,7 +411,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top, and a bomb ward. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-2,1,3": "left", "-5,1,-1": "front", "2,1,3": "right", "3,1,-1": "front"},
 	"layers": {
 		1: [
@@ -440,7 +440,7 @@ const CITADEL := {
 			"+ + h + + h + + h + + + + ",
 			"+ + h h h h h h h h h + + ",
 			"# h h m h M + h O h i h # ",
-			"# h h h h + + h + h h h # ",
+			"# h h h h + + h + h h k # ",
 			"# h QaQaQaQah h h QbQbh # ",
 			"# h QaQaQaQam h h QbQbh # ",
 			"TrT T h h j + h h h T T Tl",
@@ -1008,7 +1008,7 @@ const BOMBER := {
 
 const FIRESTARTER := {
 	"name": "Firestarter", "category": "Offensive", "size": "M",
-	"note": "Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
+	"note": "Throws from close. Thin skin. Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
 	"layers": {
 		1: [
 			". . . . . ",
