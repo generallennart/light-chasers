@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dsf034iyqqvrc"
-path="res://.godot/imported/ward.png-dafacc81310b5abf2f8b48e7d64a668f.ctex"
+uid="uid://5r67tyhnnb8f"
+path="res://.godot/imported/dodge.png-b9156638e36a0ee546a0856f0ac8a31e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/disrupt/ward.png"
-dest_files=["res://.godot/imported/ward.png-dafacc81310b5abf2f8b48e7d64a668f.ctex"]
+source_file="res://assets/guides/bombs/dodge.png"
+dest_files=["res://.godot/imported/dodge.png-b9156638e36a0ee546a0856f0ac8a31e.ctex"]
 
 [params]
 
