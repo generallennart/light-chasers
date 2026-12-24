@@ -5113,6 +5113,11 @@ func scene_realboard() -> void:
 	var fights := {}
 	var level := -1
 	var told := -99.0
+	var gifts := Array(_qa_opt("give", "").split(",", false))   # --qa-give=Wasp,Ranger,Wasp: what their yard would have built by then; one every 200 s
+	var gift_at := now_s() + 25.0
+	if gifts:
+		BotBoard.FIRST = 0.0   # as if the match were ten minutes old
+		Net.settings["bot_patrol_minute"] = 0.0
 	while now_s() - t0 < qa_secs:
 		if ship() == null or not ship().alive or float(me().get("dead", 0.0)) > 0.0 or ship().system != es:
 			await wait(3.0 if ships_lost == 0 and visits.is_empty() and fights.is_empty() else 30.0)
@@ -5130,6 +5135,14 @@ func scene_realboard() -> void:
 		var ids := []
 		var up := false
 		while is_instance_valid(s) and s.alive and float(me().get("dead", 0.0)) <= 0.0 and now_s() - t0 < qa_secs:
+			if gifts and now_s() > gift_at:
+				gift_at = now_s() + 200.0
+				var g: String = gifts.pop_front()
+				var gid: int = arena.spawn_design(eb.team, g, eb.global_position + side * (eb.radius + 250.0), atan2(side.x, side.z) + PI, 0, DesignLib.get_design(g), es)
+				arena.ships[gid].set_meta("lab_crew", "hostile")
+				arena.economy.parked.erase(gid)
+				stock_ship(arena.ships[gid])
+				qa("their_yard", {"ship": g, "clock": roundi(arena.match_rules.clock)})
 			var foe = null
 			for o in arena.ships.values():
 				if o.alive and o.team != team and o.system == es and not o.design.get("base", false) and o.global_position.distance_to(s.global_position) < 5000.0 \
@@ -5314,3 +5327,123 @@ func scene_roomwalk() -> void:
 			undo.call()
 	qa("roomwalk_end", {})
 	tour.free()
+
+
+## A cruise by hand through the thickest rocks of a system (--galaxy --lab-start=
+## protoplanetary|binary_bh), 8 km in and 8 km out: the nose goes to the far side,
+## and when the row says ROCK AHEAD I steer to the freest side I can see, after
+## 0.7 s. --qa-blind: I never answer. --qa-ship=Ranger, --qa-n=K sides.
+func scene_handcruise() -> void:
+	var blind := "--qa-blind" in OS.get_cmdline_user_args()
+	var s = ship()
+	var sys: int = arena.galaxy.ship_system(s)
+	var kind := _qa_opt("ship", "")
+	if kind != "":
+		var nid: int = arena.spawn_design(s.team, kind, s.global_position + Vector3(0, 300, 0), 0.0, 0, DesignLib.get_design(kind), sys)
+		await wait(1.0)
+		stock_ship(arena.ships[nid])
+		arena._put_in_seat(multiplayer.get_unique_id(), nid, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		await wait(1.0)
+	s = ship()
+	var bf = arena.galaxy.belts
+	var mid: Vector3 = arena.galaxy.system(sys).offset
+	var best := Vector3.ZERO
+	var f := {}
+	for q in arena.galaxy.system(sys).features:
+		if str(q.kind) == "belt" and (f.is_empty() or q.get("disc_ring", false)):
+			f = q
+	qa("ring", {"system": arena.galaxy.system(sys).get("type", ""), "wide_km": snappedf((float(f.get("radius", 0.0)) - float(f.get("inner", 0.0))) / 1000.0, 0.1), "disc_ring": f.get("disc_ring", false)})
+	if f.is_empty():
+		return
+	var turn := 0.7
+	for k in int(_qa_opt("n", "3")):
+		s = ship()
+		if s == null or not alive_on_ship():
+			break
+		var from := Vector3.ZERO
+		while turn < 30.0:   # a place in the middle of the band, away from its openings
+			turn += 0.37
+			from = Vector3.FORWARD.rotated(Vector3.UP, turn)
+			if range(-7, 8).all(func(d): return bf.in_band(sys, from * (float(f.mid) + d * 1000.0))):
+				break
+		best = mid + from * float(f.mid)
+		from = from.rotated(Vector3.UP, 0.5 * k)
+		s.global_position = best + from * 8000.0
+		s.velocity = Vector3.ZERO
+		s.look_at(best)
+		await wait(1.5)
+		var goal: Vector3 = best - from * 9000.0
+		if "--qa-aim" in OS.get_cmdline_user_args():   # carelessly at a boulder, from --qa-gap metres
+			var big: Array = []
+			for b in bf.near(sys, best - mid, 1500.0):
+				if big.is_empty() or float(b[1]) > float(big[1]):
+					big = b
+			var at: Vector3 = mid + big[0]
+			s.global_position = at + from * (float(big[1]) + s.radius + float(_qa_opt("gap", "1500")))
+			s.velocity = Vector3.ZERO
+			s.look_at(at)
+			goal = at - from * 9000.0
+			qa("boulder", {"r": roundi(big[1])})
+			await wait(1.0)
+		var t0 := now_s()
+		var hp0: float = s.health_fraction()
+		var notes := []
+		var on := -1.0
+		var off := 0.0
+		var way := Vector3.ZERO
+		var slip := []
+		var pics := 0
+		var slow := 0.0
+		var last := now_s()
+		while now_s() - t0 < 100.0 and alive_on_ship() and ship() == s and (s.global_position - best).dot(from) > -7500.0:
+			var note: bool = s.jump_note == ShipSystems.ROCK_NOTE and s.cruise
+			var spd: float = s.velocity.length()
+			var nose: Vector3 = -s.global_basis.z
+			if note and on < 0.0:
+				on = now_s()
+				var ahead := INF
+				for q in arena.rocks_near(s.global_position, sys):
+					var rel: Vector3 = q[0] - s.global_position
+					if rel.dot(nose) > 0.0 and (rel - nose * rel.dot(nose)).length() < float(q[1]) + s.radius + 6.0:
+						ahead = minf(ahead, rel.length() - float(q[1]) - s.radius)
+				notes.append({"at": snappedf(on - t0, 0.1), "mps": roundi(spd), "rock_m": roundi(ahead) if ahead < INF else -1, "km_flown": snappedf(s.global_position.distance_to(best + from * 8000.0) / 1000.0, 0.1)})
+				if pics < 3:
+					pics += 1
+					await shot("note_%d_%d" % [k, pics])
+			elif not note and on >= 0.0:
+				notes[-1]["held"] = snappedf(now_s() - on, 0.1)
+				on = -1.0
+				off = now_s()
+			if on >= 0.0 and now_s() - on > 0.7 and way == Vector3.ZERO and not blind:   # the freest side in sight
+				var top := -1.0
+				for a in 8:
+					var u: Vector3 = nose.rotated(s.global_basis.z.cross(Vector3.UP).normalized().rotated(nose, TAU * a / 8.0), 0.6)
+					var free := 600.0
+					for q in arena.rocks_near(s.global_position, sys):
+						var rel: Vector3 = q[0] - s.global_position
+						if rel.dot(u) > 0.0 and (rel - u * rel.dot(u)).length() < float(q[1]) + s.radius + 10.0:
+							free = minf(free, rel.dot(u))
+					if free > top:
+						top = free
+						way = u
+			if on < 0.0 and now_s() - off > 1.0:
+				way = Vector3.ZERO
+			steer_to(goal if way == Vector3.ZERO else s.global_position + way * 2000.0)
+			key(KEY_W, true)
+			key(KEY_SHIFT, true)
+			if spd > 30.0 and way == Vector3.ZERO:
+				slip.append(rad_to_deg(nose.angle_to(s.velocity)))
+			if spd < 40.0 and now_s() - t0 > 6.0:
+				slow += now_s() - last
+			last = now_s()
+			if now_s() - float(s.get_meta("qa_tr", -9.0)) > 1.0:
+				s.set_meta("qa_tr", now_s())
+				print("TR %d %.1f v %d off_nose %d to_goal %d km %.1f note '%s'" % [k, now_s() - t0, spd, rad_to_deg(nose.angle_to(s.velocity)) if spd > 1.0 else 0, rad_to_deg(nose.angle_to(goal - s.global_position)), (s.global_position - best).dot(from) / 1000.0, s.jump_note])
+			await get_tree().physics_frame
+		key(KEY_SHIFT, false)
+		key(KEY_W, false)
+		slip.sort()
+		qa("cruise", {"n": k, "secs": snappedf(now_s() - t0, 0.1), "through": is_instance_valid(s) and s.alive and (s.global_position - best).dot(from) <= -7500.0, "hull_lost": snappedf(hp0 - s.health_fraction(), 0.01) if is_instance_valid(s) else 1.0,
+			"slow_secs": snappedf(slow, 0.1), "slip_median": snappedf(slip[slip.size() / 2], 0.1) if slip else -1, "slip_worst_tenth": snappedf(slip[slip.size() * 9 / 10], 0.1) if slip else -1, "notes": notes})
+		await shot("cruise_%d" % k)
