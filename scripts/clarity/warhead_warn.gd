@@ -174,7 +174,7 @@ static func _order(ship: Node, pilot: bool, mode: String) -> String:
 	if plan.has("key") and pilot:
 		return "[HOLD %s]  turn your %s to it" % [Keybinds.key_name(KEY_A if plan.key == "move_left" else KEY_D), plan.side]
 	if not plan.is_empty():
-		return "turn your nose to the mark" if pilot else "pilot: turn the %s to it" % plan.side
+		return "[MOUSE]  turn your nose to the mark" if pilot else "pilot: turn the %s to it" % plan.side
 	var can := stopper(ship)
 	if can == "gun":
 		return "shoot it down once it flies" if doors else "shoot it down"

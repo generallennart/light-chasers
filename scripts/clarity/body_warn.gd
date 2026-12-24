@@ -572,7 +572,7 @@ func _draw_warhead() -> void:
 	warhead_rect = Rect2()
 	if not WarheadWarn.active or SweepWarn.active or Clarity.map_open or Clarity.walking or controller.my().get("seat", "") == "":
 		return
-	# "turn your nose to the mark": then the one mark is where the nose must point;
+	# "[MOUSE]  turn your nose to the mark": then the one mark is where the nose must point;
 	# the warhead has its own light and line.
 	if WarheadWarn.plan.has("nose") and controller.my().get("seat", "") == "helm" and int(controller.my().get("walk", 0)) == 0:
 		var s = arena.ships.get(controller.my().get("ship", 0))
