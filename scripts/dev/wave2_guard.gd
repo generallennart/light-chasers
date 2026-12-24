@@ -157,6 +157,19 @@ func _drones_left(size: Vector2i) -> String:
 	var row: String = said.call()
 	if not "%d BOTS LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or not over.drone_said.begins_with("BOT") or over.arrows_drawn != 1:
 		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
+	# A watch drone among them is counted before LEFT, so the place is the bot's.
+	var bay: int = range(foe.types.size()).filter(func(i): return Defs.family(foe.types[i]) in ["cargo", "o2", "scanner", "medbay"] and foe.hp[i] > 0.0).front()
+	var was: String = foe.types[bay]
+	foe.types[bay] = "drones_watch"
+	foe.house_drones = {bay: {"kind": "watch", "hp": 90.0, "at": spots[0], "yaw": 0.0, "job": "", "foe": 0, "aim": 0.0}}
+	if BayDrones.running(foe, bay):
+		var both := DronesLeft.row(arena, foe, at)
+		if not both.contains(" BOTS and 1 WATCH DRONE LEFT, nearest bot on ") or not both.contains(": shoot them, then take the "):
+			return "bots and a watch drone: the row says '%s'" % both
+	else:
+		return "the watch bay does not run: %s" % BayDrones._off(foe, bay)
+	foe.house_drones = {}
+	foe.types[bay] = was
 	foe.drones_down = PackedStringArray(seats.slice(1))
 	await get_tree().create_timer(0.3).timeout
 	if not "1 BOT LEFT, on " in said.call():

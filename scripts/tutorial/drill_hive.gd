@@ -217,15 +217,20 @@ func _pose_start() -> void:
 
 func _pose_guard() -> void:
 	var s := my_ship()
-	await until(func(): return _gone.values().any(func(p): return p.distance_to(_out(s, "drones_guard")) < 105.0), 60.0)
+	await until(func(): return _gone.values().any(func(p): return p.distance_to(_out(s, "drones_guard")) < 70.0), 60.0)
 	var hot: Vector3 = _gone.values()[0]
 	var way: Vector3 = (hot - s.global_position).normalized()
 	# The hull's nose, the drone before it and the missile coming in, from the side.
-	await sheet_cam(s.global_position + way * (s.radius + 28.0), s.global_position + way * (s.radius + 28.0) + way.cross(Vector3.UP) * 10.0, 62.0)
+	await sheet_cam(s.global_position + way * (s.radius + 34.0), s.global_position + way * (s.radius + 34.0) + way.cross(Vector3.UP) * 10.0, 72.0)
 
 
+## Your drone at work, with the ship it circles behind it.
 func _pose_send() -> void:
 	await until(func(): return _drone(my_ship(), "drones_fight").get("job", "") == "shoot", 90.0)
+	var at: Vector3 = _out(my_ship(), "drones_fight")
+	var foe: Vector3 = _mark("drone")
+	var out := (at - foe).normalized()
+	await sheet_cam(at.lerp(foe, 0.45), at + out.cross(Vector3.UP) * 60.0 + out * 40.0, at.distance_to(foe) * 0.95)
 
 
 # --- Autoplay -------------------------------------------------------------------
@@ -314,7 +319,7 @@ func _steps_all() -> Array:
 				key(KEY_W, true)
 				await until(func(): return _went, 60.0)
 				key(KEY_W, false), "limit": 120.0},
-			"far", [320, 270, 960, 630], func(): await until(func(): return _waited, 60.0)),
+			"far", [320, 270, 960, 630], func(): await until(func(): return _waited, 60.0), ["volley"]),
 		_still({"id": "beat", "enter": _put_theirs,
 			"text": "Your drones are gone and an enemy Hive sends one at **you**. You sit at the turret: aim at the ring beside it and fire ({LMB}).",
 			"check": func(): return _downed,
