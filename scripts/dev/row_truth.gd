@@ -2,7 +2,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## Does every key row on foot tell the truth? At each kind of part, with empty
 ## hands, a battery, goods, and the part broken: every key a row names is really
 ## pressed and must do something, and a key that does something must be in a row.
-##   --offline --bots=0 --scenario=1 --no-loading --my-ship=X --enemy-ship=Y --row-truth=own|enemy|seats [--row-quick] [--row-part=reactor]
+##   --offline --bots=0 --scenario=1 --no-loading --my-ship=X --enemy-ship=Y --row-truth=own|enemy|seats|panels [--row-quick] [--row-part=reactor]
 
 const KEYS := ["use", "man", "fix", "ladder_up", "ladder_down", "shells"]
 const HELD := {"use": 1.3, "fix": 0.8}
@@ -41,6 +41,11 @@ func _run() -> void:
 		arena.ships[id].set_meta("tutorial_safe", true)
 		if arena.ships[id].team != mine.team:
 			foe = arena.ships[id]
+	if "--row-truth=panels" in OS.get_cmdline_user_args():
+		var pt: Node = load("res://scripts/dev/panel_truth.gd").new()
+		pt.arena = arena
+		add_child(pt)
+		return
 	if "--row-truth=seats" in OS.get_cmdline_user_args():
 		await _seats(mine, foe)
 		return
@@ -125,7 +130,7 @@ func _run() -> void:
 			for k in hp.size():
 				s.set_module_hp(k, hp[k])
 				s.store[k] = store[k]
-	print("ROW TRUTH %s at %d kinds of part" % ["PASS" if bad == 0 else "FAIL: %d rows" % bad, seen.size()])
+	print("ROW TRUTH %s %s at %d kinds of part" % ["own" if own else "enemy", "PASS" if bad == 0 else "FAIL: %d rows" % bad, seen.size()])
 	get_tree().quit(0 if bad == 0 else 1)
 
 
@@ -200,7 +205,7 @@ func _seats(s: Node, foe: Node) -> void:
 	var full: Array = Array(s.max_hp)
 	var words := []
 	ctl.said.connect(func(text): words.append(text))   # an answer in words is an answer
-	for state in ["calm", "near", "hurt"]:
+	for state in ["near", "hurt"] if "--row-quick" in OS.get_cmdline_user_args() else ["calm", "near", "hurt"]:
 		for seat: String in Array(s.seat_of).filter(func(q): return q != "").reduce(func(l, q): return l if q in l else l + [q], ["helm"]):
 			var setup := func() -> void:
 				for k in full.size():
@@ -209,6 +214,8 @@ func _seats(s: Node, foe: Node) -> void:
 				s.ang_velocity = Vector3.ZERO
 				s.target_id = 0
 				ctl._lock_on = false
+				Clarity.gun_pov = true   # Z may have left it at the window
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				var dir: Vector3 = -s.global_basis.z if seat == "helm" else ctl._aim_dir(s)
 				foe.global_position = s.global_position + dir * (400.0 if state == "near" else 9000.0)
 				foe.velocity = Vector3.ZERO

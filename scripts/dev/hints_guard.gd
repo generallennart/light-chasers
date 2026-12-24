@@ -201,6 +201,10 @@ func _seeds() -> String:
 ## (vision, 24 Dec; specs/arrival-plan.md).
 func _arrives() -> String:
 	_hold = Callable()
+	var quiet := 0
+	while quiet < 30:   # the part before this one may still be speaking
+		quiet = quiet + 1 if _ctl._notice.modulate.a <= 0.05 and str(_ctl.plates.now.get("text", "")) == "" else 0
+		await get_tree().process_frame
 	var g = arena.galaxy
 	var team: int = _me.team
 	var home: int = _me.system
