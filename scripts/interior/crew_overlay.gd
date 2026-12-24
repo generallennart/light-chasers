@@ -81,6 +81,7 @@ func _draw() -> void:
 	_q.clear()
 	_placed.clear()
 	_edge_used.clear()   # aboard an enemy it was never emptied: no place was free any more
+	_scene_arrows.clear()
 	job_said = ""
 	drone_said = ""
 	arrows_drawn = 0
@@ -501,6 +502,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 ## the screen alone. Empty-handed and idle: one arrow to the most useful
 ## job on board: a fire, a broken system, a battery run, a free station.
 var _edge_used: Array[Rect2] = []
+var _scene_arrows: Array[Rect2] = []   # arrows over a thing in view, with their words: an edge arrow keeps off them
 
 
 ## Tab: the rooms near you by name and state, flat, one line each, at one
@@ -545,6 +547,7 @@ func _cockpit_empty(s: Node) -> bool:
 
 func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, most := 3) -> int:
 	_edge_used.clear()
+	_scene_arrows.clear()
 	var here: Vector3 = controller._walk_pos
 	var my_deck: int = Interior.tile_of(here).y
 	var fix := Keybinds.label("fix")
@@ -1041,8 +1044,11 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	var inside := p != null and free.has_point(p)
 	# Far beyond you and behind your own figure: an arrow on your head says
 	# "you" (played round, 24 Dec). The one at the edge says "that way".
-	if inside and wpos.distance_to(s.interior.global_transform * controller._walk_pos) > 4.0 and _own_figure(s, cam).intersects(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
+	var you: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 0.9 - Interior.BODY_Y, 0))
+	var ahead := Vector2.ZERO   # then: the way from your feet to it, not from the middle of the screen
+	if inside and wpos.distance_to(you) > 1.5 and _own_figure(s, cam).intersects(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
 		inside = false
+		ahead = (cam.unproject_position(wpos + s.interior.global_basis.y * s.interior.global_basis.y.normalized().dot(you - wpos)) - cam.unproject_position(you)).normalized()
 	# On screen but under a panel is not on screen: it gets an edge arrow.
 	if inside and via_strict and Clarity.under_hud(Rect2(p + Vector2(-16, -56), Vector2(32, 56))):
 		inside = false
@@ -1062,6 +1068,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		_placed.append(Rect2(tip + Vector2(-16, -37), Vector2(32, 40)))   # words keep off arrows too
 		# The arrow is drawn only with its words: a mark whose label was
 		# dropped (no free spot) goes with it (vision, scars rollout).
+		_scene_arrows.append(Rect2(tip + Vector2(-_cap_width(word, 16) / 2.0 - 8.0, -62.0), Vector2(_cap_width(word, 16) + 16.0, 66.0)))
 		_label(tip + Vector2(0, -40.0), word, 16, WANT, 3, false, func():
 			draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(pts, WANT)
@@ -1077,7 +1084,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		if cam.is_position_behind(w):
 			sp = vs - sp
 		var c := vs / 2.0
-		var d := (sp - c).normalized()
+		var d := (sp - c).normalized() if ahead == Vector2.ZERO else ahead
 		var at := c + d * minf(vs.x, vs.y) * 0.42
 		at.x = minf(at.x, free.end.x - 60.0)
 		# An edge arrow whose word lies under a panel or a key row says
@@ -1097,7 +1104,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 				# the tip, and a slanting arrow's word touched the notice).
 				var rr := Rect2(a2 - d * back + Vector2(-lw * 0.5 - 6.0, -12.0), Vector2(lw + 12.0, 24.0)).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
 				var bad: bool = Clarity.under_hud(rr) or Clarity.notice_now().intersects(rr.grow(4.0)) or not Rect2(Vector2.ZERO, vs).encloses(rr)
-				for u: Rect2 in _edge_used:
+				for u: Rect2 in _edge_used + _scene_arrows:
 					bad = bad or u.intersects(rr)
 				if not bad:
 					at = a2

@@ -52,7 +52,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_arrows, _health_line, _hunted]:
+		for part: Callable in [_arrows, _ahead, _health_line, _hunted]:
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -129,6 +129,39 @@ func _arrows() -> String:
 	for k in broken.size():
 		_me.hp[broken[k]] = was[k]
 	return bad
+
+
+## A hole a few steps ahead lies behind your own figure on the screen: its
+## arrow must not stand on your head (played round, 24 Dec).
+func _ahead() -> String:
+	var spots: Array = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t) and ShipInterior.can_stand(_me, ShipInterior.tile_center(t)))
+	var tried := 0
+	var bad := ""
+	for a: Vector3i in spots:
+		for b: Vector3i in spots:
+			var p := ShipInterior.tile_center(a)
+			var way := ShipInterior.tile_center(b) - p
+			if bad != "" or tried >= 6 or a.y != b.y or way.length() < 2.5 or way.length() > 6.5 or not ShipInterior.line_of_sight(_me, p, p + way):
+				continue
+			tried += 1
+			ctl._walk_yaw = atan2(-way.x, -way.z)
+			arena._put_on_foot(1, _me.ship_id, p)
+			_me.breaches = {b: 0.0}
+			await _wait(0.6)
+			_me.breaches = {b: 0.0}
+			await _wait(0.05)
+			await _snap("ahead_%d" % tried)
+			var h: Rect2 = over._own_figure(_me, ctl._range.main_cam())
+			h = Rect2(h.get_center().x - 30.0, h.position.y + 34.0, 60.0, 90.0)
+			for q: Rect2 in over._edge_used:
+				if over._scene_arrows.any(func(o): return o.intersects(q)):
+					bad = "an edge arrow %s lies on another arrow or its words %s" % [q, over._scene_arrows]
+			for q: Array in Clarity._pointers:
+				if (q[1] as Rect2).intersects(h):
+					bad = "the arrow %s to a hole %.1f m ahead lies on your figure %s" % [q[1], way.length(), h]
+	_me.breaches = {}
+	ctl._walk_yaw = 0.0
+	return bad if bad != "" or tried > 0 else "no two spots to test with"
 
 
 func _health_line() -> String:
