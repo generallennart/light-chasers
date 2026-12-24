@@ -869,6 +869,8 @@ func _paint(i: int) -> void:
 
 
 func _flash_module(i: int) -> void:
+	if Time.get_ticks_msec() < int(get_meta("blast_until", 0)):
+		return   # an antimatter blast struck all of it at once: a whole ship in white is a flash
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
@@ -2102,6 +2104,44 @@ static func cp_group(type: String) -> String:
 	return "defence"
 
 
+## What a priority would switch on and off now: [Command Points used, {parts off: true}].
+func control_plan(prio: int) -> Array:
+	var off := {}
+	var groups := {"guns": [], "defence": [], "pod": []}
+	for i in types.size():
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
+			off[i] = true
+			groups[cp_group(types[i])].append(i)
+	# Defence: shields before point defence. Guns keep layout order.
+	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
+	var order := []
+	var mode: Dictionary = Defs.CP_MODES[clampi(prio, 0, Defs.CP_MODES.size() - 1)]
+	if mode.order[0] == "mix":
+		# Round robin: one shield, one gun, one PD, ... then the pod.
+		var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
+		while not lists[0].is_empty() or not lists[1].is_empty():
+			for l in lists:
+				if not l.is_empty():
+					order.append(l.pop_front())
+		order.append_array(groups.pod)
+	else:
+		for g in mode.order:
+			order.append_array(groups[g])
+	if not helm_manned and prio == 0:
+		# Nobody flies: point defence first, so no pod gets in while the player
+		# is away. A mode picked with [P] stands (vision, 24 Dec).
+		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
+		order = pds + order.filter(func(i): return not i in pds)
+	var budget := cp_supply()
+	var used := 0
+	for i in order:
+		var c: int = Defs.MODULES[types[i]].cp
+		if used + c <= budget:
+			used += c
+			off.erase(i)
+	return [used, off]
+
+
 ## Host: switch systems on in the pilot's priority order until the budget
 ## runs out. Broken parts cost nothing (Cosmoteer).
 func assign_control() -> void:
@@ -2118,39 +2158,10 @@ func assign_control() -> void:
 		return
 	_ctl_key = key
 	online.resize(types.size())
-	var groups := {"guns": [], "defence": [], "pod": []}
+	var plan := control_plan(cp_mode)
 	for i in types.size():
-		online[i] = 1
-		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
-			online[i] = 0
-			groups[cp_group(types[i])].append(i)
-	# Defence: shields before point defence. Guns keep layout order.
-	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
-	var order := []
-	var mode: Dictionary = Defs.CP_MODES[clampi(cp_mode, 0, Defs.CP_MODES.size() - 1)]
-	if mode.order[0] == "mix":
-		# Round robin: one shield, one gun, one PD, ... then the pod.
-		var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
-		while not lists[0].is_empty() or not lists[1].is_empty():
-			for l in lists:
-				if not l.is_empty():
-					order.append(l.pop_front())
-		order.append_array(groups.pod)
-	else:
-		for g in mode.order:
-			order.append_array(groups[g])
-	if not helm_manned and cp_mode == 0:
-		# Nobody flies: point defence first, so no pod gets in while the player
-		# is away. A mode picked with [P] stands (vision, 24 Dec).
-		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
-		order = pds + order.filter(func(i): return not i in pds)
-	var budget := cp_supply()
-	var used := 0
-	for i in order:
-		var c: int = Defs.MODULES[types[i]].cp
-		if used + c <= budget:
-			used += c
-			online[i] = 1
+		online[i] = 0 if plan[1].has(i) else 1
+	var used: int = plan[0]
 	if not helm_manned and Defs.SOLO_STATION_STAYS_ON:
 		# The station a player physically mans keeps working (vision knob).
 		for i in types.size():

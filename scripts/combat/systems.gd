@@ -331,7 +331,8 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 	var gen: int = s.shield_mods[arc]
 	match w.get("effect", ""):
 		"antimatter":
-			Warhead.arrive(arena, p, p.pos)
+			# Just outside the bubble it met: this step's end lies inside, where no shield is in the way.
+			Warhead.arrive(arena, p, (p.get("met", p.pos) as Vector3) - (p.vel as Vector3).normalized() * 0.5)
 		"ion":
 			# One layer is already stripped by the hit; the arc stalls.
 			s._arc_delay[arc] = maxf(s._arc_delay[arc], 0.0) + Defs.ION_TIME
@@ -2854,7 +2855,8 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 		Fx.CHARGE:
 			TouchFx.blast(arena, data[0], data[1])
 		Fx.ANTIMATTER:
-			TouchFx.blast(arena, data[0], data[1])
+			WarheadArt.blast(arena, data[0], data[1], data[2], data[3])
+			WarheadSound.blast(arena, data[0], data[1], data[2], data[3], data[4])
 		Fx.RAM:
 			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
 		Fx.DEFUSED:

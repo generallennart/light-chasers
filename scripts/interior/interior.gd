@@ -681,6 +681,8 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		if friendly:
 			if frac < REPAIRED_FRAC:   # (85 / 85 after rounding is not a job)
 				score = frac * 10.0 + d * 0.1 + turn * 20.0
+				if s.part_gone(i) and s.battle_left > 0.0:
+					score += 1000.0   # nothing you can do now: any other job goes first (QA r54)
 		elif s.hp[i] > 0.0:
 			score = -100.0 if s.types[i] == "charge" else d + turn * 4.0 + (20.0 if is_structure(s.types[i]) else 0.0)
 		if score < best_score:
@@ -1860,10 +1862,39 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		rack.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(rack)
 		machine["bay_rack"] = rack
+	if type == "ward":
+		var over := WardRing.make(ship.team)
+		over.position = floor_center
+		for q in [-1.0, 1.0]:
+			_clear_units(machine, node, floor_center + Vector3(WardRing.CORNER, 0, WardRing.CORNER) * q, 0.4)
+		root.add_child(over)
+		machine["ward_ring"] = over
+	if type == "strange_seeder":
+		var seat := SeedStand.make()
+		seat.position = floor_center
+		root.add_child(seat)
+		machine["seed_stand"] = seat
+	if Defs.family(type) == "teleporter":
+		var pad := TelePad.make(type == "teleporter_l")
+		pad.position = floor_center
+		for q in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
+			_clear_units(machine, node, floor_center + q * TelePad.CORNER, 0.4)
+		root.add_child(pad)
+		machine["tele_pad"] = pad
+	if type == "pod" and machine.has("hero_pos"):
+		var stand := PodStand.make(ship.team, PodStand.way_out(ship, i), size.x > size.z)
+		stand.position = floor_center
+		root.add_child(stand)
+		machine["pod_stand"] = stand
 	# Big painted symbol under the machines: the room's name at a glance.
 	var mark := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
 	mark.position += floor_center
 	root.add_child(mark)
+	if type == "pod":
+		mark.position += Vector3(foot.x - 1, 0, foot.y - 1) * TILE * 0.5   # clear of the pod
+	if type == "strange_seeder":
+		mark.pixel_size *= 0.4
+		mark.position += Vector3(foot.x, 0, foot.y) * TILE * 0.34   # off the cracked plate
 	if bay != "":
 		# The rack stands on the middle: the bay's sign lies in two opposite
 		# corners instead, one of them before you from any door.
@@ -2524,13 +2555,25 @@ func _process(delta: float) -> void:
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
 		if (m.machine as Dictionary).has("rounds"):
 			var t0: String = ship.types[i]
-			(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
+			if Warhead.loaded(ship, i) and frac > 0.0:   # inside, the cage is the only sign of it
+				(m.machine.rounds as RoundRack).follow(1, "antimatter_warhead")
+			else:
+				(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
 		if (m.machine as Dictionary).has("works"):
 			(m.machine.works as RoomWorks).follow(online and frac > 0.0, _works_state(i), get_process_delta_time())
 		if (m.machine as Dictionary).has("tube"):
 			(m.machine.tube as ChargeTube).follow(ship.charges[i] if frac > 0.0 and i < ship.charges.size() else 0.0)
+		if (m.machine as Dictionary).has("ward_ring"):
+			(m.machine.ward_ring as WardRing).follow(online and frac > 0.0, 1.0 - ShipSystems.ward_left(ship, i) / Defs.WARD_RECHARGE)
+		if (m.machine as Dictionary).has("seed_stand"):
+			(m.machine.seed_stand as SeedStand).follow(frac > 0.0 and not FabGear.seedless(ship, i))
+		if (m.machine as Dictionary).has("tele_pad"):
+			(m.machine.tele_pad as TelePad).follow(online and frac > 0.0)
+		if (m.machine as Dictionary).has("pod_stand"):
+			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, frac > 0.0 and ship.pod_loaded, PodStand.is_away(ship),
+				ship.cell_sink_wants(i) and _my_battery())
 		if (m.machine as Dictionary).has("bay_rack"):
-			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
+			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0, ship.house_drones.has(i))
 			var mine: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
 			var load: int = mine.get("carry", 0) if mine.get("walk", 0) == ship.ship_id and mine.get("team", -1) == ship.team else 0
 			(m.machine.bay_rack as BayRack).socket(ship.house_drones.has(i), load > 0 and BayDrones.use(ship, i, load).get("do", "") == "drone_start")
@@ -4081,6 +4124,12 @@ func _room_works(i: int, machine: Dictionary, node: Node3D, floor_center: Vector
 			_clear_units(machine, node, works.position - ahead * 0.3 + across * float(q), 0.42)
 	root.add_child(works)
 	return works
+
+
+## Whether I carry a battery aboard this ship of my team.
+func _my_battery() -> bool:
+	var me: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
+	return me.get("carry", 0) == 1 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team
 
 
 ## What a RoomWorks shows: the same numbers as the ship's own bar and tiles.

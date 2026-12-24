@@ -21,6 +21,9 @@ var arena: Node
 ## id -> {kind, n, pos, vel, born, by (ship id pulling it, 0 none)}
 var items: Dictionary = {}
 var _next := 1
+## The crew's armful of rare matter (0.36 m) as it drifts: about 2.5 m.
+const RARE_SCALE := 7.0
+
 var _nodes: Dictionary = {}          # id -> Node3D (clients)
 var _beams: MeshInstance3D
 var _tractors := {}   # pickup id -> ArtFx.tractor_beam
@@ -233,32 +236,19 @@ func _client_step(delta: float) -> void:
 func _make_node(id: int) -> void:
 	var it: Dictionary = items[id]
 	var m := Items.material(it.kind)
-	var mi := MeshInstance3D.new()
 	if Items.is_rare(it.kind):
-		# Rare matter: a sealed containment canister glowing in its own
-		# colour (caches, strange finds), never mistaken for scrap or ore.
-		if not _mats.has("rare_" + it.kind):
-			var rm := StandardMaterial3D.new()
-			var rc: Color = Items.KINDS[it.kind].color
-			rm.albedo_color = Color(0.25, 0.26, 0.3).lerp(rc, 0.35)
-			rm.metallic = 0.7
-			rm.roughness = 0.35
-			rm.emission_enabled = true
-			rm.emission = rc
-			rm.emission_energy_multiplier = 1.4
-			_mats["rare_" + it.kind] = rm
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.45
-		cap.height = 1.6
-		mi.mesh = cap
-		mi.material_override = _mats["rare_" + it.kind]
-		mi.scale = Vector3.ONE * 1.4
-		mi.position = it.pos
-		mi.rotation = Vector3(randf() * TAU, randf() * TAU, 0)
-		mi.set_meta("spin", Vector3(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6), randf_range(-0.6, 0.6)))
-		add_child(mi)
-		_nodes[id] = mi
+		# Rare matter (caches, strange finds): the very thing the crew carry,
+		# big. Told apart by its shape first: a violet cross in a cage, a
+		# white shard, a ring; never mistaken for scrap or ore.
+		var thing: Node3D = GoodsArt.item(it.kind) if it.kind in GoodsArt.ITEMS else FabArt.item(it.kind)
+		thing.scale = Vector3.ONE * RARE_SCALE
+		thing.position = it.pos
+		thing.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, 0)
+		thing.set_meta("spin", Vector3(0, randf_range(0.3, 0.6), 0))
+		add_child(thing)
+		_nodes[id] = thing
 		return
+	var mi := MeshInstance3D.new()
 	var scrap := not Items.is_ore(it.kind)
 	mi.mesh = _scrap_mesh() if scrap else (Asteroids.ore_mesh(m) if m != "" else Asteroids.chunk_mesh())
 	if scrap and not _mats.has("scrap_" + m):

@@ -20,6 +20,7 @@ const DOORS := 5.0          # s the launcher stands open before it flies
 const REACH := 40.0         # m
 const ABOARD_REACH := 25.0  # m, when its launcher, store or fabricator is destroyed
 const DUD := 150.0          # m from the ship that fired it
+const NEAR := 250.0         # m: nearer than this it cannot come round to the target's deck level any more, so it is not launched
 ## Damage to each part by its distance from the blast (m): straight lines between.
 const TABLE := [[0.0, 600.0], [10.0, 600.0], [20.0, 300.0], [30.0, 120.0], [40.0, 30.0]]
 const SHELTER := 2          # each two rooms in between halve it
@@ -133,6 +134,8 @@ static func switch_seat(s: Node, seat: String) -> void:
 	var on := not mine.any(func(i): return armed(s, i))
 	for i in mine:
 		arm(s, i, on)
+		if not on and s.doors_part == i:
+			_shut(s)   # back to the rocket: the doors close, the warhead stays
 
 
 ## A person sits down: the normal rocket, whatever the bot had chosen, and the
@@ -146,10 +149,24 @@ static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
 
 static func tile_word(s: Node, i: int) -> String:
 	if s.doors_part == i:
+		if s.doors_bow == CLOSE:
+			return "TOO CLOSE"
 		if s.doors_t > 0.0:
 			return "DOORS OPEN  %d s" % ceili(s.doors_t)
 		return "NO CLEAR WAY" if s.doors_bow == NO_WAY else "AIM TO LAUNCH"
+	if covered(s, i):
+		return "ROOF COVERED"
 	return "WARHEAD ON" if armed(s, i) else "WARHEAD"
+
+
+## The line over the weapon bar while the doors stand open: what happens by
+## itself, never "click to fire" (QA round 50).
+static func bar_word(s: Node) -> String:
+	if s.doors_bow == CLOSE:
+		return "TOO CLOSE: it needs %d m" % roundi(NEAR)
+	if s.doors_t > 0.0:
+		return "WARHEAD LEAVES IN %d s" % ceili(s.doors_t)
+	return "WARHEAD WAITS FOR A CLEAR WAY" if s.doors_bow == NO_WAY else "POINT AT IT: THE WARHEAD LEAVES BY ITSELF"
 
 
 static func unpack(s: Node, all: Dictionary, on: Dictionary) -> void:
@@ -162,8 +179,8 @@ static func unpack(s: Node, all: Dictionary, on: Dictionary) -> void:
 
 # --- Bots ---------------------------------------------------------------------------
 
-const BOT_NEAR := 200.0
-const BOT_CLEAR := 280.0
+const BOT_NEAR := 290.0
+const BOT_CLEAR := 340.0
 const BOT_FAR := 600.0
 const FRIEND := 60.0   # m a friend must be from the target
 
@@ -208,12 +225,12 @@ static func bot_wants(s: Node, foe: Node, arena: Node, slack := 0.0) -> bool:
 
 ## The gunner clicked: the doors open (one launcher at a time).
 static func open(s: Node, i: int, seat: String, arena: Node) -> void:
-	if s.doors_part >= 0:
+	if s.doors_part >= 0 or covered(s, i):
 		return
 	s.doors_part = i
 	s.doors_t = DOORS
 	s.set_meta("doors_seat", seat)
-	s.doors_bow = Vector3.UP
+	s.doors_bow = up_of(s)
 	s.set_meta("bow_next", 0.0)
 	arena.log_event("warhead_doors", {"ship": s.display_name()})
 
@@ -223,29 +240,32 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	var i: int = s.doors_part
 	if i < 0:
 		return
-	if not s.alive or s.hp[i] <= 0.0 or not loaded(s, i) or not s.is_online(i):
+	if not s.alive or s.hp[i] <= 0.0 or not loaded(s, i) or not s.is_online(i) or covered(s, i):
 		_shut(s)
 		return
-	s.doors_t = maxf(0.0, s.doors_t - delta)
 	var seat: String = s.get_meta("doors_seat", "helm")
 	var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
 	var w: Dictionary = Defs.WEAPONS[WEAPON]
 	var t = arena.ships.get(s.target_id)
 	if t == null:
 		t = arena.ships.get(arena._nearest_enemy(s.team, s.global_position, int(s.system)))
-	if Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
+	if t != null and s.global_position.distance_to(t.global_position) - t.radius < NEAR:
+		s.doors_bow = CLOSE   # a dud, asked every tick: the count stands still and goes on from there (vision)
+		return
+	s.doors_t = maxf(0.0, s.doors_t - delta)
+	if s.doors_bow == CLOSE or Defs.game_time() >= float(s.get_meta("bow_next", 0.0)):
 		s.set_meta("bow_next", Defs.game_time() + LOOK)
-		s.doors_bow = Vector3.UP if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), dir * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, s.doors_bow)
+		s.doors_bow = up_of(s) if t == null else choose_bow(arena, s.global_transform * s.cell_pos(i), up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module if t.ship_id == s.target_id else -1, s, NO_WAY if held(s) else s.doors_bow)
 	if s.doors_t > 0.0:
 		return
-	if s.doors_bow == NO_WAY or Gunnery.can_bear(s, i, dir) != "":
+	if held(s) or Gunnery.can_bear(s, i, dir) != "":
 		return   # it stands open until the way is clear and the launcher points there
 	_shut(s)
 	_mark(s, "warhead_on", i, false)
 	_mark(s, "warhead", i, false)
 	s.cooldown[i] = Defs.WEAPONS[Defs.MODULES[LAUNCHER].weapon].charge
 	s.last_fired = Defs.game_time()
-	arena.fire(s, WEAPON, s.global_transform * s.cell_pos(i), dir * float(w.speed) + s.velocity, seat)
+	arena.fire(s, WEAPON, s.global_transform * s.cell_pos(i), up_of(s) * float(w.speed), seat)   # out of its roof (covered), then it turns
 	var id: int = arena._next_proj_id - 1
 	arena._projectiles[id]["bow"] = s.doors_bow
 	arena._projectiles[id]["bow_id"] = id
@@ -259,8 +279,20 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 const LOOK := 0.5       # s between two looks at the way ahead
 const ROOM := 10.0      # m it keeps from rocks and ships it must not touch
 const NO_WAY := Vector3.ZERO
+const CLOSE := Vector3.ONE * 9.0   # in the place of the bow: the target is under NEAR m away
+const FINE := 0.1       # s, for the moment it strikes
 const STEP := 0.2       # s, for the way worked out ahead
 const FLAT := 0.02      # share of the height that is as good as straight
+
+
+## Does the launcher keep it, whatever the aim?
+static func held(s: Node) -> bool:
+	return s.doors_bow == NO_WAY or s.doors_bow == CLOSE
+
+
+## The way out of the launcher: through its roof, so covered() asks for that way.
+static func up_of(s: Node) -> Vector3:
+	return s.global_basis.y.normalized()
 
 
 ## Where it will fly from here, a point every STEP s until it reaches the target.
@@ -276,6 +308,49 @@ static func way(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, m
 		if pos.distance_to(t.global_position) < t.radius:
 			break
 	return out
+
+
+## How it gets to t, by the real bow and with t flying on as it does now: the one
+## answer for the plate, the ring and the count. {"secs", "at" (world, where it
+## strikes), "from" (unit, from t towards where it comes from at the end), "arc"
+## (the shield that takes it, -1 = none stands there)}, {} = it does not arrive.
+static func arrival(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, module: int, bow: Vector3) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[WEAPON]
+	var near: float = t.radius + 30.0   # nothing of t reaches farther, shields included
+	var pos := from   # seen from t: its own way is taken off each step
+	var secs := 0.0
+	for k in 600:
+		vel = arena.missile_step(t, module, pos, vel, w, FINE, age, bow)
+		age += FINE
+		var next: Vector3 = pos + (vel - t.velocity) * FINE
+		if next.distance_to(t.global_position) > near:
+			secs += FINE
+			pos = next
+			continue
+		var shields: Array = t.shield_blocks(pos, next)
+		if not shields.is_empty():
+			return {"secs": secs, "at": shields[0].point, "from": (pos - next).normalized(), "arc": shields[0].arc}
+		var hull = t.hull_entry(pos, next)
+		if hull != null:
+			return {"secs": secs, "at": hull, "from": (pos - next).normalized(), "arc": -1}
+		secs += FINE
+		pos = next
+	return {}
+
+
+## The raised shield that needs the least turning to stand towards `dir` (world):
+## [arc, degrees the ship must turn, + = to the right], [] = none is up.
+static func shield_near(s: Node, dir: Vector3) -> Array:
+	var on: Vector3 = s.global_basis.inverse() * dir
+	var best := []
+	for a in s.shield_mods.size():
+		if s.shield_arc_hp[a] <= 1.0 or s.hp[s.shield_mods[a]] <= 0.0:
+			continue
+		var faces: Vector3 = s.arc_dir(a)
+		var by := rad_to_deg(angle_difference(atan2(faces.x, -faces.z), atan2(on.x, -on.z)))
+		if best.is_empty() or absf(by) < absf(best[1]):
+			best = [a, by]
+	return best
 
 
 ## What it must not touch on the way to t: [place, radius, velocity].
@@ -315,7 +390,9 @@ static func choose_bow(arena: Node, from: Vector3, vel: Vector3, age: float, t: 
 	if now != NO_WAY and (things.is_empty() or is_clear(way(arena, from, vel, age, t, module, now), things)):
 		return now
 	var line: Vector3 = (t.global_position - from).normalized()
-	var up := Vector3.UP if absf(line.y) < 0.9 else Vector3.RIGHT
+	var up: Vector3 = up_of(by) if by != null else Vector3.UP
+	if absf(line.dot(up)) > 0.9:
+		up = Vector3.UP if absf(line.y) < 0.9 else Vector3.RIGHT
 	up = (up - line * up.dot(line)).normalized()
 	for high in [1.0, 0.5]:
 		for turn in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]:
@@ -344,11 +421,11 @@ static func keep_clear(arena: Node, p: Dictionary, t: Node) -> void:
 ## The way it will take while the doors of s stand open, to draw: [] = none.
 static func doors_way(arena: Node, s: Node) -> PackedVector3Array:
 	var t = arena.ships.get(s.target_id)
-	if s.doors_part < 0 or s.doors_bow == NO_WAY or t == null or not t.alive:
+	if s.doors_part < 0 or held(s) or t == null or not t.alive:
 		return PackedVector3Array()
 	var from: Vector3 = s.global_transform * s.cell_pos(s.doors_part)
 	var w: Dictionary = Defs.WEAPONS[WEAPON]
-	return way(arena, from, (t.global_position - from).normalized() * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module, s.doors_bow)
+	return way(arena, from, up_of(s) * Clarity.speed(w) * float(w.launch), 0.0, t, s.target_module, s.doors_bow)
 
 
 ## The warheads in flight on this screen: [{"at", "vel", "target", "owner", "way"}].
@@ -386,6 +463,7 @@ static func arrive(arena: Node, p: Dictionary, at: Vector3, struck := 0) -> void
 	if by != null and arena._shot_in(p, by) and by.global_position.distance_to(at) < DUD:
 		last_end = "dud"
 		ShipSystems._label(arena, at, "DUD · under %d m" % int(DUD), p)
+		arena._impact.rpc(at, arena.IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, WEAPON)
 		arena.log_event("warhead_dud", {"why": "too close"})
 		return
 	blast(arena, at, int(p.get("sys", -1)), REACH, p)
@@ -480,7 +558,12 @@ static func holds_much(s: Node, i: int) -> bool:
 
 
 static func blast(arena: Node, at: Vector3, sys: int, reach := REACH, p := {}) -> void:
-	arena.sys_fx.rpc(ShipSystems.Fx.ANTIMATTER, [at, reach, sys])
+	var held := []   # whose raised shield takes it: for the sound (WarheadSound)
+	for id in arena.ships:
+		var h = arena.ships[id]
+		if h.alive and int(p.get("struck", 0)) != id and h.global_position.distance_to(at) <= h.radius + reach and h.shield_arc_for(at) >= 0:
+			held.append(id)
+	arena.sys_fx.rpc(ShipSystems.Fx.ANTIMATTER, [at, reach, sys, held, int(p.get("struck", 0)) != 0])
 	arena.log_event("antimatter_blast", {"reach": reach})
 	for id in arena.ships.keys():
 		var s = arena.ships.get(id)

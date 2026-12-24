@@ -856,7 +856,7 @@ const ROOM_KIT := {
 	"strange_launcher": [Color(0.86, 0.90, 0.96), "coolant", "breech", "rocket_rack", ""],   # one warhead, no stacks of rounds on its walls
 	"clone": [Color(1.0, 0.62, 0.86), "medcab", "clone_vat", "clone_vat", ""],
 	"pod": [Color(0.45, 0.95, 0.85), "cabinet", "pod_tube", "pod_tube", ""],
-	"teleporter": [Color(0.78, 0.6, 1.0), "capbank", "telepad", "telepad", ""],
+	"teleporter": [Color(0.56, 0.91, 0.96), "capbank", "", "", ""],   # the light blue of its part; the pad: TelePad
 	"tractor": [Color(1.0, 0.85, 0.32), "cabinet", "winch", "winch", ""],
 	"hook": [Color(1.0, 0.85, 0.32), "cabinet", "winch", "winch", ""],
 	"mining": [Color(1.0, 0.62, 0.28), "cabinet", "refinery", "refinery", ""],
@@ -865,15 +865,15 @@ const ROOM_KIT := {
 	"fabricator": [Color(1.0, 0.86, 0.66), "cabinet", "", "", ""],
 	"drones": [Color(0.45, 0.95, 0.85), "tool_wall", "drone_bay", "drone_bay", ""],
 	"drones_watch": [Color(1.0, 0.5, 0.32), "boot_rack", "drone_bay", "drone_bay", ""],
-	"drones_fight": [Color(1.0, 0.62, 0.42), "gun_barrels", "drone_bay", "drone_bay", ""],
+	"drones_fight": [Color(1.0, 0.62, 0.42), "ammo_drums", "drone_bay", "drone_bay", ""],
 	"drones_guard": [Color(0.5, 0.9, 0.85), "flak_drums", "drone_bay", "drone_bay", ""],
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"jump": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
-	"strange_seeder": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
-	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
+	"strange_seeder": [Color(0.86, 0.90, 0.96), "capbank", "", "", ""],   # strange matter is black with white cracks: SeedStand
+	"ward": [Color(0.42, 0.95, 0.95), "capbank", "capbank", "capbank", ""],   # its ring hangs over the middle: WardRing
 	"grinder": [Color(0.86, 0.90, 0.96), "gear_wall", "gear_wall", "", ""],
 	"saw": [Color(0.86, 0.90, 0.96), "pulley_wall", "pulley_wall", "", ""],
 	"cloak": [CloakWords.INK, "mirror_wall", "veil", "veil", ""],
@@ -1614,6 +1614,13 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			_model(b, b.hero_model, b.acc, b.acc, hp, 0.0).set_meta("solid", true)
 		_key_light(b, f, w, h)
 		return b
+	if f == "pod":   # the pod and its battery post: PodStand, set in by the interior
+		b["models"] = []
+		for c in [Vector2i(0, 0), Vector2i(w - 1, h - 1)]:
+			_wall_unit(b, at.call(c), Vector2i(0, -1 if c.y == 0 else 1) if h > w else Vector2i(-1 if c.x == 0 else 1, 0))
+		b["hero_pos"] = Vector3.ZERO
+		_key_light(b, f, w, h)
+		return b
 	if f == Fabricator.PART:
 		FabArt.build(b, w, h)
 		_key_light(b, f, w, h)
@@ -1738,8 +1745,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			corners.sort()
 			_stock(b, StockShelf.bins(corners.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
 			continue
-		if k == hero and f == "rocket":
-			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5   # its rounds: RoundRack, set in by the interior
+		if k == hero and f in ["rocket", "strange_seeder"]:
+			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5   # its rounds (RoundRack) or its seed (SeedStand), set in by the interior
 			continue
 		if k == hero:
 			var sub := Node3D.new()
@@ -1940,6 +1947,8 @@ static func _hero(b: Dictionary, f: String, type: String, span: Vector2, cl: Arr
 		var yaw := 0.0 if b.kit[3] == "drone_bay" else float(b.get("wall_yaw", 0.0))
 		var hm := _model(b, b.kit[3], b.acc, b.acc, Vector3.ZERO, yaw, k)
 		hm.set_meta("solid", true)
+		if b.kit[3] == "drone_bay":
+			hm.scale.y = 1.0   # the room is squeezed on the floor only
 		if b.kit[3] == "engine_block":
 			# The engine fills its nozzle cluster (stretched, not scaled).
 			var across := span.x if absf(sin(yaw)) < 0.5 else span.y

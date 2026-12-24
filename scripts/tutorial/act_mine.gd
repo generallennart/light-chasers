@@ -172,6 +172,16 @@ func skip_to_here() -> void:
 	_dry = false
 
 
+## The ship ringed with the loose ore on its way, and above it the line that
+## says what is aboard: one box a storage room (vision, 24 Dec).
+func _collect_box() -> Dictionary:
+	var c: Dictionary = screen_box(my_ship().global_position, 420.0, 240.0, 62.0, "mining/collect")
+	c.box[1] -= 60
+	c.box[3] -= 60
+	c["above"] = [12, 25, 362, 47]
+	return c
+
+
 func steps() -> Array:
 	return [
 		{"id": "job", "card": true, "title": "THE JOB",
@@ -193,11 +203,12 @@ func steps() -> Array:
 			"marker": rock_pos, "label": "POINT HERE",
 			"hint": "The laser reaches 150 m. Steer the nose at the rock; N switches the laser on and off.",
 			"solve": _solve_laser},
-		{"id": "collect", "sheet": 2.0, "sheet_focus": func(): return [[my_ship().global_position, 60.0], [rock_pos(), -60.0]], "text": "Loose **ore** floats free and your collector pulls it into the hold. Get %d." % int(ORE_NEEDED),
+		{"id": "collect", "sheet": 6.0, "sheet_pre": func(): ctl()._shot_info = true; await wait(0.5), "sheet_post": func(): ctl()._shot_info = false,
+			"sheet_out": func(): return [_collect_box()], "text": "Loose **ore** floats free and your collector pulls it into the hold. Get %d." % int(ORE_NEEDED),
 			"check": func(): return ore() >= ORE_NEEDED,
 			"progress": func(): return ore() / ORE_NEEDED,
 			"marker": rock_pos, "label": "KEEP THE NOSE ON IT",
-			"hint": "Keep the nose on the rock. The ore count is in the storage bar at the top of the screen.",
+			"hint": "Keep the nose on the rock. Hold {TAB}: SHIP CARGO, top left, shows the ore aboard.",
 			"solve": _solve_collect,
 			"skip": func(): Storage.current.put(my_ship(), ORE, ORE_NEEDED - ore()),
 			"limit": 160.0},

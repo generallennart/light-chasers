@@ -299,7 +299,6 @@ out("alert_fire", [[L(S("Plate_Impact_Hard_02"), dur=0.14, gain=0, hp=900, fout=
 out("alert_breach", [[L(S("Landing Gear Warning"), start=0.22, dur=0.5, pitch=0.7, fin=0.005, fout=0.18, lp=3000), L(S("Steam Blast,Tube or Pipe"), start=1.5, dur=0.55, gain=-2, hp=1500, fin=0.02, fout=0.3)]], tilt=(0.5, 0.6))   # + air rushing out
 out("alert_reactor", [[L(S("heavy_metal_impact_steel_barrel_01"), dur=0.3, lp=2500, fout=0.15, snap=True), L(S("Mechanical Stall Warning Short 01"), start=0.22, at=0.02, dur=0.45, pitch=0.85, gain=-3, fin=0.003, fout=0.2, lp=3500, env=[(0, 1.0), (0.45, 0.35)])]])   # v4.1: hit first, then the clacker
 out("low_energy", [[L(S("Impact 038"), dur=0.45, lp=1400, fout=0.25, snap=True), L(S("Weapon Power Down 04"), start=0.4, dur=0.6, pitch=0.8, gain=-9, hp=250, lp=1600, fin=0.03, fout=0.35)]], tilt=(0.6, 0.6))
-out("incoming_warning", [[L(S("cockpit_alarm_006"), dur=0.9, fout=0.2)]])
 out("ui_click", [[L(OC + "UIClick_ScifiTraditionalConfirm_OS_01.ogg", fout=0.05)]])
 out("ui_lock", [[L(OC + "UIClick_ScifiHightechConfirm_OS_01.ogg", fout=0.08)]])
 out("ui_volley_ready", [[L(OC + "UIClick_ScifiHightechOpen_OS_01.ogg", fout=0.08)]])
@@ -896,6 +895,10 @@ out("spike_snap", [[L(SNAP, start=t, dur=0.3, pitch=0.7, hp=900, sat=10, fout=0.
     for t in (4.38, 4.36)], tilt=(0.4, 0.3))
 # News: far away, somebody shoots at a field post of yours. One dull blow.
 out("post_blow", [[L(S("explosion_far_distant_02"), dur=1.8, pitch=2.2, hp=250, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.95, at=0.1, dur=1.6, pitch=0.9, hp=200, lp=1200, fin=0.05, fout=0.9)]], tilt=(0.5, 0.4))
+# The same news about an Outpost: nearer the heart, heavier, longer.
+out("base_blow", [[L(S("explosion_far_distant_02"), dur=2.0, pitch=1.7, hp=200, sat=8, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.9, at=0.08, dur=2.0, pitch=0.7, hp=180, lp=1500, sat=6, gain=2, fout=1.0)]], tilt=(0.6, 0.5))
+# Rockets are on their way to your ship: a wooden alarm rattle, three dry clacks.
+out("rocket_rattle", [[L(F("b", 870838), start=1.33, dur=1.0, pitch=1.5, hp=250, lp=3000, sat=5, fout=0.12, snap=True)]], tilt=(0.6, 0.5))
 # A hired crew drone comes aboard: set down on the deck, then its motor takes up.
 out("drone_aboard", [[L(S("Metal_Plate_Hit_02_06"), dur=0.3, pitch=0.7, hp=200, lp=2500, gain=-4, fout=0.2, snap=True), L(F("dt", 322021), start=0.5, at=0.22, dur=0.9, pitch=0.9, hp=300, fin=0.05, fout=0.3)]], tilt=(0.6, 0.6))
 # A black hole throws you: the hull is pulled long, and a rush.
@@ -954,6 +957,23 @@ out("cloak_back", [[L(F("dg", 651941), start=0.42, dur=1.0, glide=(0.25, 0.9), h
 # The same strain with you on the hook in a suit: at your own ear, so all rope and spring and no rumble. Three seconds to cut it.
 out("line_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=3.9, pitch=1.3, hp=600, lp=8000, sat=16, gain=-3, **BED),
     L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), dur=3.9, pitch=1.2, hp=900, lp=9000, sat=18, fin=0.02, fout=0.3, notch=(678.0, 1356.0, 2995.0, 3161.0, 6234.0))]], loop=True, tilt=(0.5, 0.6), peak=-1.0)
+# ==== the antimatter warhead (specs/sound-warhead-plan.md, passed by vision 24 Dec) ================
+# Its launcher's doors: the bomb bay doors of a B-17, driven open to a hard stop; the motor then holds them until it flies.
+BAY = "Bomb_Bay_Doors_Close_Interior"
+DOOR_HUM = (161.0, 215.0, 285.0, 151.0, 2390.0, 361.0, 484.0, 1130.0, 1297.0, 2234.0, 318.0, 646.0, 813.0, 969.0, 1453.0, 2083.0, 2595.0)
+out("warhead_doors", [[L(S(BAY), start=0.62, dur=2.0, hp=160, sat=12, gain=-9, fin=0.01, fout=0.2, notch=DOOR_HUM), L(S(BAY), start=19.1, at=1.8, dur=0.7, hp=130, sat=12, fout=0.35, snap=True)]], tilt=(0.6, 0.7))
+out("warhead_doors_loop", [[L(S(BAY), start=6.0, dur=7.0, hp=160, sat=10, notch=DOOR_HUM)]], loop=True, tilt=(0.5, 0.6), peak=-4.0)
+# Away, and what bystanders hear of it in flight: a big weed burner, slowed.
+out("warhead_away", [[L(F("wh", 244230), start=1.0, dur=2.6, glide=(0.95, 0.5), hp=110, sat=10, env=[(0, 1.0), (0.35, 0.7), (2.6, 0.25)], fin=0.004, fout=1.2)]], tilt=(0.6, 0.5))
+out("warhead_burn_loop", [[L(F("wh", 244230), start=3.0, dur=7.0, pitch=0.6, hp=110, lp=3500)]], loop=True, tilt=(0.6, 0.4), peak=-4.0)
+# It flies at YOU: the burner of a hot air balloon over your head. The second file is its top end, faded in as it nears (WarheadSound).
+out("warhead_roar_loop", [[L(F("wh", 778358), start=12.5, dur=6.0, pitch=0.8, hp=180, lp=2500, sat=8, gain=-9), L(F("wh", 778358), start=12.5, dur=6.0, pitch=1.1, hp=4200, sat=14)]], loop=True, tilt=(0.5, 0.8), peak=-2.0)
+out("warhead_roar_near_loop", [[L(F("wh", 778358), start=13.0, dur=5.0, pitch=1.25, hp=3000, sat=14)]], loop=True, tilt=(0.5, 0.7), peak=-2.0)
+# Shot down, or a dud: its casing breaks. Dry steel and nothing after it.
+out("warhead_crack", [[L(S("Metal_Plate_Hit_02_06"), dur=0.22, pitch=0.95, hp=700, sat=14, fout=0.18, snap=True), L(S("MECHClik_Tools Metal Snapping"), start=t, dur=0.35, pitch=0.7, hp=300, sat=12, at=0.05, fout=0.2, snap=True)] for t in (0.1, 2.35)], tilt=(0.6, 0.6))
+# It goes off: dynamite in a mountain valley, with a large open-air blast under it. The second file is what a raised shield lets through.
+for name, top in (("warhead_blast", None), ("warhead_blast_shield", 1100)):
+    out(name, [[L(F("wh", 251401), dur=2.4, pitch=0.85, hp=45, lp=top, sat=9, gain=-2, fout=1.6, snap=True), L(F("wh", 251401), dur=0.5, pitch=1.0, hp=2200, lp=top and 3500, sat=16, gain=-2 if top is None else -10, fout=0.45, snap=True), L(S("explosion_outdoors_large_005"), dur=2.4, pitch=0.8, hp=45, lp=top, gain=-5, fout=1.8, snap=True)]], tilt=(0.6, 0.8), peak=-1.0)
 # ==== work: mining (specs/sound-work-plan.md, passed by vision 24 Dec) =============================
 # A machine doing it, heard where it is done; when it stops, the silence is the news. Quiet, never a warning.
 # Rock: a pick hammer breaking up a street, with real grit running off. Hammering, so it is no saw. A wreck: a torch cutting through steel sheet, all hiss.

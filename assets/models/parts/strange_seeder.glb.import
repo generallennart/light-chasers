@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bgiw7j01wan5i"
-path="res://.godot/imported/gun_barrels.glb-3cdfe39edf064fdc59d604e880a64bd8.scn"
+uid="uid://c83uv8sy47w0o"
+path="res://.godot/imported/strange_seeder.glb-7c432d570bff53c4919b2545431eb97e.scn"
 
 [deps]
 
-source_file="res://assets/models/rooms/gun_barrels.glb"
-dest_files=["res://.godot/imported/gun_barrels.glb-3cdfe39edf064fdc59d604e880a64bd8.scn"]
+source_file="res://assets/models/parts/strange_seeder.glb"
+dest_files=["res://.godot/imported/strange_seeder.glb-7c432d570bff53c4919b2545431eb97e.scn"]
 
 [params]
 

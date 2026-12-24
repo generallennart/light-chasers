@@ -6,8 +6,8 @@ extends RefCounted
 ## lies there is the real item. The press between them works while a job runs.
 ## Positions in floor-plan spots (RoomArt.SPOT); show() drives it every frame.
 
-const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed"]
-const TOP := 0.8           # hand height of both trays
+const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed", "antimatter_warhead"]
+const TOP := 0.95          # both trays: seen over the near wall too
 const STROKE := 0.2         # travel of the press head
 const HEAD_UP := 0.94        # its lower face when open (above the bed)
 const BED := 0.58         # the whole machine stays under the wall tops (1.5 m)
@@ -21,10 +21,10 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 	var steel := RoomArt._mat_flat(Color(0.17, 0.18, 0.21), 0.5)
 	var dark := RoomArt._mat_flat(Color(0.08, 0.085, 0.10), 0.6)
 	var bare := RoomArt._mat_flat(Color(0.40, 0.41, 0.44), 0.4)
-	var p: Vector3 = at.call(2.5, 0.12)
+	var p: Vector3 = at.call(2.5, 2.5)
 	# The room's lamp stands in front of the press: a gap that glows must mean
 	# "working" and nothing else.
-	b["hero_pos"] = p + Vector3(0, 0, 2.0)
+	b["hero_pos"] = p + Vector3(0, 0, 1.6)
 	# Bed, two columns, crosshead; the crew side is +z.
 	RoomArt._box(b, p + Vector3(0, BED * 0.5, 0), Vector3(1.9, BED, 1.16), steel)
 	RoomArt._box(b, p + Vector3(0, 0.07, 0.03), Vector3(2.0, 0.14, 1.26), dark)
@@ -66,16 +66,17 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 		var side := i + Vector3(sin(a) * 0.5, TOP, cos(a) * 0.5)
 		RoomArt._box(b, side, Vector3(0.64, 0.14, 0.1), rim_in, Vector3(0, a, 0))
 	# OUT: a flat tray with a raised edge on a cabinet.
-	var o: Vector3 = at.call(5.0, 0.0) + Vector3(-0.14, 0, 0.14)
+	var o: Vector3 = at.call(5.0, 5.0) + Vector3(-0.14, 0, -0.14)
 	RoomArt._box(b, o + Vector3(0, (TOP - 0.08) * 0.5, 0), Vector3(0.96, TOP - 0.08, 0.9), steel)
 	RoomArt._box(b, o + Vector3(0, TOP - 0.06, 0), Vector3(1.16, 0.05, 1.16), RoomArt._mat_flat(Color(0.06, 0.065, 0.075), 0.9))
 	var rim := _rim()
 	for e in [[Vector3(0, 0, 0.56), Vector3(1.2, 0.14, 0.08)], [Vector3(0, 0, -0.56), Vector3(1.2, 0.14, 0.08)],
 			[Vector3(0.56, 0, 0), Vector3(0.08, 0.14, 1.2)], [Vector3(-0.56, 0, 0), Vector3(0.08, 0.14, 1.2)]]:
 		RoomArt._box(b, o + Vector3(0, TOP, 0) + e[0], e[1], rim)
-	# The bar above the press: empty track, fill, seconds. Only while it works.
+	# The bar on the press: empty track, fill, seconds. Only while it works.
 	var bar := Node3D.new()
-	bar.position = p + Vector3(0, 1.33, 0.43)
+	bar.position = p + Vector3(0, 1.49, 0.27)   # flat on its top: read from every side
+	bar.rotation.x = -PI / 2.0
 	bar.visible = false
 	(b.root as Node3D).add_child(bar)
 	var bb := b.duplicate()
@@ -90,7 +91,7 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 	secs.pixel_size = 0.0055
 	secs.outline_size = 18
 	secs.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	secs.position = p + Vector3(0, 1.8, 0.3)
+	secs.position = p + Vector3(0, 1.8, 0)
 	secs.visible = false
 	(b.root as Node3D).add_child(secs)
 	# Trays: item holders, undoing the floor squeeze of plan art.
@@ -231,9 +232,18 @@ static func item(kind: String) -> Node3D:
 			for a in 2:
 				RoomArt._box(b, Vector3(0, 0, -0.27), Vector3(0.42, 0.02, 0.14), shell, Vector3(0, 0, PI / 4.0 + a * PI / 2.0))
 			root.set_meta("h", 0.32)
+		"antimatter_warhead":
+			# The thing that flies, small: a casing in two halves, violet threads
+			# round a white heart between them (WarheadArt).
+			var small := Node3D.new()
+			small.rotation.x = -PI / 2.0
+			small.scale = Vector3.ONE * 0.21
+			root.add_child(small)
+			WarheadArt.casing(small, 0.68, 4.2, _metal(Color(0.16, 0.17, 0.20), 0.45), Color(0.62, 0.64, 0.68), 0.25)
+			root.set_meta("h", 0.32)
 		"strange_seed":
 			# A dark ball in a cage of three rings.
-			RoomArt._sphere(b, Vector3.ZERO, 0.13, _metal(Color(0.04, 0.04, 0.05), 0.25))
+			RoomArt._sphere(b, Vector3.ZERO, 0.13, SeedStand.stone(9.0))
 			for rot in [Vector3.ZERO, Vector3(PI / 2.0, 0, 0), Vector3(0, 0, PI / 2.0)]:
 				var ring := TorusMesh.new()
 				ring.inner_radius = 0.18
