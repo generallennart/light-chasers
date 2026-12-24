@@ -201,7 +201,7 @@ static func glow_material(team: int) -> StandardMaterial3D:
 const ROUND_ABOARD := {"strange_launcher": "strange_round"}
 const ROUND_SIGN := 4.2     # cells across
 static var _sign_mat: ShaderMaterial
-static func _round_sign() -> ShaderMaterial:
+static func round_sign() -> ShaderMaterial:
 	if _sign_mat == null:
 		_sign_mat = ShaderMaterial.new()
 		_sign_mat.shader = preload("res://assets/shaders/strange_sign.gdshader")
@@ -424,7 +424,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		sign.mesh = card
 		sign.scale = Vector3.ONE * ROUND_SIGN
 		sign.position = Vector3(0, 0.3, 0)
-		sign.material_override = _round_sign()
+		sign.material_override = round_sign()
 		sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sign.extra_cull_margin = 4.0
 		sign.visibility_range_begin = 44.0

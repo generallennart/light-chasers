@@ -3,6 +3,7 @@ extends Node
 ## poses: can you tell what it is? (vision 24 Dec: the shape tells it, no label)
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading --all-parts
 ##      --my-ship=Ranger --enemy-ship=X --foe-look=DIR [--foe-far=250] [--foe-dark: no power] [--foe-empty: no rounds]
+##      [--foe-shots: strange warheads, heavy rockets and antimatter warheads on their way to you, in three rows]
 ##      [--foe-pose=stern: only that one, with the time a frame takes]
 
 const POSES := {"bow": Vector3(0.12, 0.45, 0), "flank": Vector3(0.12, PI * 0.5, 0), "stern": Vector3(0.12, PI + 0.45, 0), "above": Vector3(0.7, 0.8, 0)}
@@ -66,6 +67,8 @@ func _go() -> void:
 		if _only != "" and p != _only:
 			continue
 		_pose = POSES[p]
+		if "--foe-shots" in OS.get_cmdline_user_args():
+			_shots()
 		var f0 := Engine.get_frames_drawn()
 		var t0 := Time.get_ticks_usec()
 		await get_tree().create_timer(1.2).timeout
@@ -85,3 +88,15 @@ func _go() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_dir, p])
 	get_tree().quit()
+
+
+func _shots() -> void:
+	var b := _me.global_basis
+	var row := 0
+	for far: float in [110.0, 200.0, 380.0]:
+		var k := 0
+		for w in ["rocket_l", "strange_warhead", "antimatter_warhead"]:
+			var at: Vector3 = _me.global_position - b.z * far + b.x * (k - 1) * far * 0.16 + b.y * far * (0.30 - 0.11 * row)
+			arena._spawn_proj_visual(900000 + row * 10 + k, w, at, b.z * 45.0 + b.x * 12.0, 0, _foe.ship_id, _foe.team, "")
+			k += 1
+		row += 1
