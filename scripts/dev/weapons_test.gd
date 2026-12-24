@@ -710,7 +710,7 @@ func _run() -> void:
 		# (galaxy 57, QA round 43: a Dart lost at 166 m/s).
 		var clump := RockField.new()
 		var worst := INF
-		for speed in [120.0, 250.0, 360.0]:
+		for speed in [120.0, 250.0, 360.0, 1400.0]:
 			for off in [-12.0, 0.0, 12.0]:
 				var from := Vector3(off, 3000.0, 0.0)
 				clump.rocks = [[from + Vector3(-off - 8.0, 0, -480.0), 19.0], [from + Vector3(-off + 38.0, 6, -500.0), 16.0], [from + Vector3(-off - 50.0, -5, -510.0), 18.0], [from + Vector3(-off + 5.0, 42, -495.0), 17.0]]
@@ -721,8 +721,23 @@ func _run() -> void:
 					cz.global_position += cz.velocity / 60.0
 					for rock in clump.rocks:
 						worst = minf(worst, cz.global_position.distance_to(rock[0]) - rock[1] - cz.radius)
+		# A wall of rock: no way round, so it brakes and only touches it.
+		var hit := 0.0
+		for speed in [300.0, 1400.0, 3000.0]:
+			for keyless in [false, true]:
+				clump.rocks = [[Vector3(0, 3000, -700.0), 200.0]]
+				cz.global_position = Vector3(3, 3000, 0)
+				cz.velocity = Vector3(0, 0, -speed)
+				for step in 600:
+					var ahead: Vector3 = clump.rocks[0][0]
+					ShipSystems._cruise_avoid(cz, clump, keyless)
+					cz.global_position += cz.velocity / 60.0
+					if cz.global_position.distance_to(ahead) < 200.0 + cz.radius:
+						hit = maxf(hit, cz.velocity.dot((ahead - cz.global_position).normalized()))
+						break
+		_check(hit <= Defs.ROCK_DAMAGE_SPEED, "a cruise into a wall of rock ends in a touch (%.1f m/s)" % hit)
 		clump.free()
-		_check(worst > 0.0, "cruising finds a way round a clump of rocks at 120, 250 and 360 m/s (closest %.0f m)" % worst)
+		_check(worst > 0.0, "cruising finds a way round a clump of rocks at 120 to 1400 m/s (closest %.0f m)" % worst)
 
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:

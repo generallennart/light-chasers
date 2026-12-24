@@ -1913,10 +1913,15 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 const CRUISE_LOOKAHEAD := 3.0
 const CRUISE_DODGE_ACCEL := 40.0
 const CRUISE_DODGE_BRAKE := 400.0   # m/s2 at most, when there is no time to swing round
+const CRUISE_ROCK_BRAKE := 2.5      # m/s at most per metre left to the rock in the way
 const CRUISE_DODGE_FAR := 160.0     # m sideways looked at for a free way
 
 
-static func _cruise_avoid(s: Node, arena: Node) -> void:
+## Whoever cruises never dies in a rock (QA round 43): what it cannot swing
+## round, it brakes for, down to a touch. The rock grid is sure to show only
+## the last 400 m. `coasting`: the key is let go and the speed fades; it only
+## brakes then, so a miner can still fly up to its rock.
+static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var spd: float = s.velocity.length()
 	if spd < 5.0 or not arena.has_method("rocks_near"):
 		return
@@ -1937,6 +1942,12 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 		if side.length() < clear:
 			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
 	if first == INF:
+		return
+	var most := maxf(first * CRUISE_ROCK_BRAKE, Defs.ROCK_DAMAGE_SPEED * 0.8)
+	if spd > most:
+		s.velocity = dir * most
+		spd = most
+	if coasting:
 		return
 	# The shortest way out that is free of ALL rocks ahead: away from the
 	# first one alone led into its neighbour (galaxy 57, a Dart at 166 m/s).
@@ -2481,6 +2492,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		_cruise_hazards(s, arena)
 		if arena.get("galaxy") and arena.galaxy.phenomena:
 			arena.galaxy.phenomena.ride_string(s, delta)
+	elif s.cruise_state == 3:
+		_cruise_avoid(s, arena, true)
 	if s.jump_charge <= 0.0:
 		return
 	var size_ok := can_jump_size(s)
