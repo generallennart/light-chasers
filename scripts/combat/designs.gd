@@ -1248,7 +1248,7 @@ const MINELAYER := {
 
 const SHADE := {
 	"name": "Shade", "category": "Scouting", "size": "M",
-	"note": "Scout corvette for two that can hide: a cloak in the middle of the ship, a scanner, a jump drive, the pilot's lasers and a gunner's cannon on top. Job: look at them, and when they come, cloak before the first shot hits and jump away while hidden. Weakness: no shield, and a hit on the hull stops the cloak, so under fire it is too late.",
+	"note": "Scout corvette for two that can hide: a cloak in the middle of the ship, a scanner, a jump drive, the pilot's lasers and a gunner's cannon on top. Job: look at them, and when they come, cloak before the first shot hits and jump away while hidden. Weakness: no shield, and a hit on the hull stops the cloak, so under fire it is too late. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
 		1: [
