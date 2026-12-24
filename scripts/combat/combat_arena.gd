@@ -7231,6 +7231,15 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it takes aim for %.2f s before the first shot" % aimed)
 	if crew[9402].hp > 80.0:
 		fails.append("drones: the watch drone never shot the boarder")
+	# Its turn is heard by the one it means, lower close by, not a deck away.
+	var turn: Dictionary = s.house_drones[watch].duplicate()
+	avatar_pos[9403] = [s.ship_id, turn.at, 0.0]
+	var loud := [BayDrones.turn_db(self, s, turn, 9402), BayDrones.turn_db(self, s, turn, 9403)]
+	avatar_pos[9403] = [s.ship_id, turn.at + Vector3(0, Interior.WALL_H * 1.5, 0), 0.0]
+	loud.append(BayDrones.turn_db(self, s, turn, 9403))
+	avatar_pos.erase(9403)
+	if loud != [0.0, -8.0, -INF]:
+		fails.append("drones: its turn is heard at %s dB" % [loud])
 	if BayDrones.guards(s) != 1:
 		fails.append("drones: a watch drone does not count as crew to be cleared")
 	BayDrones.hurt(self, s, watch, BayDrones.HP.watch - 1.0, 9402)

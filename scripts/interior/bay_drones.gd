@@ -30,6 +30,7 @@ static var WATCH_DAMAGE := 10.0
 static var WATCH_GAP := 0.5
 static var HUNT := 1.3      # of a running person's pace, while somebody is aboard
 const FORGETS := 3.0       # s out of sight until it has to aim again
+const NEAR := 8.0           # m: its turn on somebody else is heard
 const POST := 4.5           # m from the bridge where it waits
 static var STOP_AT := 3.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
@@ -553,6 +554,18 @@ static func step_bots(arena: Node, s: Node) -> void:
 
 # --- What you see (every peer with a screen) -----------------------------------------
 
+## How loud player `me` hears a watch drone turn on somebody: in full if it is
+## you, lower in its room or close by on its deck, else not at all (vision).
+static func turn_db(arena: Node, s: Node, d: Dictionary, me: int) -> float:
+	if int(d.get("foe", 0)) == me:
+		return 0.0
+	var a: Array = arena.avatar_pos.get(me, [])
+	if a.is_empty() or a[0] != s.ship_id or ShipInterior.tile_of(a[1]).y != ShipInterior.tile_of(d.at).y:
+		return -INF
+	var far: float = (a[1] as Vector3).distance_to(d.at)
+	return -8.0 if far <= NEAR or far <= Defs.PISTOL_RANGE and ShipInterior.line_of_sight(s, a[1], d.at) else -INF
+
+
 ## Bodies: WalkerArt. The legs follow the way really made, not a clock.
 static func look(s: Node) -> void:
 	if s.interior == null:
@@ -592,7 +605,10 @@ static func look(s: Node) -> void:
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if d.job == "aim" and f.get_meta("job", "") != "aim":
-			Sfx.play("drone_turn", f.global_position, 0.0, 0.02)   # it has seen somebody: a second to act
+			var arena: Node = s.interior._arena()
+			var db := turn_db(arena, s, d, s.multiplayer.get_unique_id()) if arena != null else -INF
+			if db > -INF:
+				Sfx.play("drone_turn", f.global_position, db, 0.02)   # it has seen somebody: a second to act
 		f.set_meta("job", d.job)
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
