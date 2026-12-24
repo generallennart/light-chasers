@@ -344,3 +344,13 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - At a station a friend holds: `F ask NAME for GUN 1`, then `ASKED NAME for GUN 1`. Away or designing: `F take GUN 1, NAME is away`. F is a key cap.
 - The friend reads, never over the weapon bar or a danger plate: `NAME wants your station: F gives it to them`. Chip: `AWAY` / `DESIGNING`.
 - A stun during a take: `PAUSED: STUNNED. It goes on by itself, nothing is lost`.
+
+## Crew drones you buy (crew, vision 24 Dec): only where the host chose them
+- Menu, `Empty stations:` `Free bots at every empty station` / `Crew drones you buy, one per starting ship` / `One crew drone per ship, more for money`.
+- Shipyard: `CREW DRONES on Vanguard: 1 of 4`, `BUY ONE`. Refused: `Dock at your base to buy a crew drone`, `Board your ship to buy crew drones for it`, `Not enough Ferrite for a crew drone`.
+- Ship bar: `NO ONE` at an empty station; pointed at: `A crew drone can man it: buy one at your base's shipyard`, or `Its crew drone is dead: a working medbay brings it back after the fight`. Under the weapon bar an empty gun has an empty strip and `GUN 2 NO ONE`.
+- One line under the weapon bar, for 6 s also over a lasting OFF line when its target changes: `CREW DRONE: shoots at Ranger`, `CREW DRONES: shoot at Ranger`.
+
+## What R works on (crew, vision 24 Dec)
+- The door, fire, hole or probe gets a white frame before the hold, a machine its white corners; never a team colour. One hold does one job: then `DONE: let go of R`.
+- Walkable hull is `CORRIDOR`, also in `THE DOOR TO THE CORRIDOR`, never `HULL PLATING`.
