@@ -125,8 +125,8 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner",
-	"probe", "probe2", "saw", "grinder"]
+const LATER_PARTS := [
+	"probe2", "saw"]
 
 ## Rooms nobody has to walk into: no corridor is opened to them, no door is
 ## missing. A spike is a block of steel at the bow (first-timer round 3).
@@ -1715,7 +1715,7 @@ static func pilot_volleys(cells: Array) -> int:
 	var bat := 0
 	for c in cells:
 		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0:
-			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)))
+			bat = maxi(bat, int(Supply.capacity(c[0])))
 	return int(floor(bat / Supply.PILOT_VOLLEY_COST))
 
 

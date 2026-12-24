@@ -243,9 +243,9 @@ const MODULES := {
 	"storage_l": {"hp": 200.0, "color": Color("8d6e63"), "family": "cargo", "squares": 16, "size": Vector3i(2, 1, 2)},
 	# --- Workstream D: weapons and ship systems (see scripts/combat/systems.gd).
 	# "size" is the bible footprint in cells (x, y up, z), as for the bridge.
-	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
-	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
-	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
+	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4},
+	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4},
+	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4},
 	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3)},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
@@ -256,7 +256,7 @@ const MODULES := {
 	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
 	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
 	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
-	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
+	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
 	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2)},
@@ -268,7 +268,7 @@ const MODULES := {
 	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
 	"saw":     {"hp": 370.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
-	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
+	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2)},
 	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
 	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2)},
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2)},
@@ -444,7 +444,11 @@ const WEAPONS := {
 
 ## --- Workstream D knobs (scripts/combat/systems.gd) ----------------------------
 const ION_TIME := 5.0            # seconds a part stays off per ion hit
-const ION_MAX := 15.0            # stacking cap
+const ION_MAX := 15.0            # stacking cap (storms, and how long a shield stays without charge)
+## s a part holds out after a pulser or an EMP switched it off: no shot does it
+## again so soon. Without it one Ionizer kept a gunner idle 65 % of a fight, 26 s
+## in one go (duel_sim --duel-off, 24 Dec); vision: being hit is never just waiting.
+const ION_REST := 8.0
 const EMP_TIME := 4.0
 const EMP_RADIUS := 1.5          # CELLS: parts switched off around a hull hit
 const EMP_DRAIN := 25.0          # shield and gun bank drained per hit

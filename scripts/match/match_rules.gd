@@ -1843,6 +1843,10 @@ func _bot_decide(s: Node) -> Dictionary:
 	var mend := _mend_goal(s)
 	if not mend.is_empty():
 		return mend
+	if arena.economy and TeamBot.loads_warhead(arena.economy, s):
+		var load := _to_dock(s, "load")
+		if not load.is_empty():
+			return load
 	var theft := _theft_goal(s)
 	if not theft.is_empty():
 		return theft
@@ -2287,11 +2291,15 @@ func _mend_goal(s: Node) -> Dictionary:
 	var lame: bool = s.has_meta("handed") and engines_left(s) < HANDOVER_ENGINES
 	if not lame and (_armed(s) or not Array(s.types).any(func(ty): return _is_gun(ty))) or arena.economy == null or FarmBot.wants(s, arena.economy):
 		return {}
+	return _to_dock(s, "mend")
+
+
+func _to_dock(s: Node, goal: String) -> Dictionary:
 	var home := home_base(s.team)
 	if home == null:
 		return {}
 	var off: Vector3 = s.global_position - home.global_position if arena.same_system(s, home) else _beside(s)
-	return {"goal": "mend", "dest": home.global_position + off.normalized() * (home.radius + EconDefs.DOCK_RANGE * 0.5), "sys": galaxy.ship_system(home)}
+	return {"goal": goal, "dest": home.global_position + off.normalized() * (home.radius + EconDefs.DOCK_RANGE * 0.5), "sys": galaxy.ship_system(home)}
 
 
 ## Every engine is gone: it only drifts, so no raid counts on it (a Dart hung
