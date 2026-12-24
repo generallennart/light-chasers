@@ -363,6 +363,8 @@ func _draw_lost() -> void:
 			lab.no_depth_test = true
 			lab.top_level = true
 			lab.modulate = CloakWords.INK
+			lab.render_priority = 30
+			lab.outline_render_priority = 29
 			ring.add_child(lab)
 			_lost[id] = ring
 		var n: MeshInstance3D = _lost[id]
@@ -755,16 +757,17 @@ func letter_boxes() -> Array[Rect2]:
 
 
 ## A contact's words stand right of it, k rows down, and step to the first
-## place that is clear of the compass letters (audit 23 Dec, "1 LOCK" over N).
+## place that is on the globe's picture and clear of the compass letters (audit 23 Dec, "1 LOCK" over N).
 func label_offset(at: Vector3, txt: String, fs: int, k: int, dx := 26.0) -> Vector2:
 	var base := Vector2(dx, 10 - 46 * k)
 	if txt == "":
 		return base
 	var left: float = -2.0 * dx - ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var letters := letter_boxes()
+	var picture: Rect2 = _cam.get_viewport().get_visible_rect()
 	for step: Vector2 in [Vector2.ZERO, Vector2(84, 0), Vector2(left, 0), Vector2(0, -46), Vector2(0, 46), Vector2(left, -46), Vector2(left, 46)]:
 		var box := text_box(at, txt, fs, base + step, false).grow(1.0)
-		if not letters.any(func(r: Rect2) -> bool: return r.intersects(box)):
+		if picture.encloses(box) and not letters.any(func(r: Rect2) -> bool: return r.intersects(box)):
 			return base + step
 	return base
 

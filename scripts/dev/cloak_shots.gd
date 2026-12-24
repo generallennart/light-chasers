@@ -3,6 +3,7 @@ extends Node
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading
 ##      "--my-ship=Vanguard" "--enemy-ship=Ranger@control>cloak" --cloak-shots=DIR
 ## With the cloak on our own ship instead: the pilot's seat, with the real key.
+## --cloak-bright puts a pale world behind the hunted ship.
 ## Also the guard that nothing of a cloaked ship shows (--cloak-guard): two
 ## pictures of the same moment, with the cloaked ship and without it, compared
 ## point by point; fails when more than a handful of points differ.
@@ -113,6 +114,18 @@ func _theirs(me: Node, foe: Node) -> void:
 		foe.global_position = at - me.global_basis.z * (gap[0] + foe.radius) + me.global_basis.x * drift[0]
 		foe.global_basis = me.global_basis * Basis(Vector3.UP, turn[0] * PI)
 	arena.controller._call("lock_target", [me.ship_id, foe.ship_id])
+	if "--cloak-bright" in OS.get_cmdline_user_args():   # the worst ground for the shimmer: a bright world behind
+		var ball := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1700.0
+		sm.height = 3400.0
+		var mt := StandardMaterial3D.new()
+		mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mt.albedo_color = Color(0.93, 0.9, 0.8)
+		sm.material = mt
+		ball.mesh = sm
+		arena.add_child(ball)
+		ball.global_position = at - me.global_basis.z * 2600.0
 	await _wait(2.0)
 	if "--cloak-guard" in OS.get_cmdline_user_args():
 		await _guard(me, foe, gap)
@@ -176,6 +189,7 @@ func _guard(me: Node, foe: Node, gap: Array) -> void:
 	foe.velocity = Vector3.ZERO
 	get_tree().paused = true
 	CloakWords.mute = true
+	me.visible = false   # the light of its own engines flickers on
 	for k in 3:
 		await get_tree().process_frame
 	var a: Image = await _picture()

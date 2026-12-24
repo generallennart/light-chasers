@@ -8,6 +8,8 @@ extends "res://scripts/dev/ram_bench.gd"
 ##      [--cloak-n=8] [--cloak-from=0] [--cloak-gap=M] [--cloak-trace]
 ## Raids: --cloak-raid instead: the named ship attacks (Sawfish), from 700 m,
 ## to the end; goal: it wins at most 60 % with its cloak.
+## --cloak-raid --cloak-gap=250 --cloak-arrive: it has got there unseen, guns
+## loaded on both sides (a frigate against its twin: it must still lose more).
 ## Goal of the chases: about half of those that die without it get away with it.
 
 const LIMIT := 100.0      # a hide, and time to be found again
@@ -36,7 +38,7 @@ func _ready() -> void:
 		await get_tree().physics_frame
 	var hunter: String = names[1] if names.size() > 1 else "Vanguard"
 	if "--cloak-raid" in OS.get_cmdline_user_args():
-		for with in [false, true]:
+		for with in ([true] if "--cloak-only" in OS.get_cmdline_user_args() else [false, true]):
 			var won := [0, 0, 0]
 			for k in range(from, from + n):
 				var r: Array = await _raid(names[0], hunter, k, with)
@@ -71,6 +73,12 @@ func _raid(who: String, by: String, k: int, with: bool) -> Array:
 	if not with:
 		a.cloak = Cloak.RESTING
 		a.cloak_t = 1e9
+	if "--cloak-arrive" in OS.get_cmdline_user_args():
+		for s in [a, b]:
+			s.charges.fill(1.0)
+		if with:
+			a.cloak = Cloak.HIDDEN
+			a.cloak_t = 1.0
 	var hides := 0
 	var was: int = a.cloak
 	var t := 0.0

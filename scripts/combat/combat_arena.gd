@@ -444,6 +444,10 @@ func _ready() -> void:
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
 		add_child(gs)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--foe-look=")):
+		var fl: Node = load("res://scripts/dev/foe_look.gd").new()
+		fl.arena = self
+		add_child(fl)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--plate-shots=")):
 		var pls: Node = load("res://scripts/dev/plate_shots.gd").new()
 		pls.arena = self

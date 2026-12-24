@@ -16,8 +16,10 @@ var ship: Node
 var front := -1000.0        # ship z (m): towards the bow of it the hull is glass
 var _shell: MultiMeshInstance3D
 var _rim: MultiMeshInstance3D
+var _under: MultiMeshInstance3D   # a dark line outside the light one: for bright worlds and clouds behind
 var _glass: ShaderMaterial
 var _line: ShaderMaterial
+var _dark: ShaderMaterial
 var _gone := {}             # parts whose hull is not drawn
 var _put_out := {}          # other things on the hull -> what they had before
 var _bow := 0.0
@@ -48,7 +50,13 @@ func _ready() -> void:
 	_glass.render_priority = 3
 	_line = ShaderMaterial.new()
 	_line.shader = load("res://assets/shaders/cloak_rim.gdshader")
-	_line.render_priority = 4
+	_line.render_priority = 5
+	_dark = _line.duplicate()
+	_dark.render_priority = 4
+	_dark.set_shader_parameter("tint", Color(0.02, 0.03, 0.05))
+	_dark.set_shader_parameter("width_px", 3.6)
+	_dark.set_shader_parameter("set_back", 1.0)
+	_under = _boxes("CloakUnder", _dark)
 	_shell = _boxes("CloakGlass", _glass)
 	_rim = _boxes("CloakRim", _line)
 	front = _bow - 5.0
@@ -115,6 +123,8 @@ func step(delta: float) -> void:
 	_glass.set_shader_parameter("band", maxf(1.3, (_stern - _bow) * 0.05))
 	_glass.set_shader_parameter("tint", Clarity.glow(ship.team).lerp(Color(0.7, 0.85, 0.95), 0.6) if own else Color(0.6, 0.78, 0.9))
 	_line.set_shader_parameter("front", front)
+	_dark.set_shader_parameter("front", front)
+	_dark.set_shader_parameter("strength", 0.5 if own else 0.8)
 	_line.set_shader_parameter("shimmer", 0.0 if own else 1.0)
 	_line.set_shader_parameter("tint", Clarity.glow(ship.team).lerp(Color.WHITE, 0.45))
 	_line.set_shader_parameter("strength", 0.5 if own else 0.8)
@@ -122,7 +132,7 @@ func step(delta: float) -> void:
 
 func _place() -> void:
 	var mask: int = Clarity.LAYER_OUTSIDE if ship._cutaway != -999 else 1
-	for mi: MultiMeshInstance3D in [_shell, _rim]:
+	for mi: MultiMeshInstance3D in [_shell, _under, _rim]:
 		mi.layers = mask
 		for i in ship.types.size():
 			var ab := _box(i)
