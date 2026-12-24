@@ -5391,7 +5391,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			var gone: bool = s != null and module >= 0 and s.part_gone(module)   # LOST = blown off, BROKEN = at zero (vision)
 			text = ("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
+			text = Clarity.THROWN_OFF if Clarity.thrown_off(weapon) else "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:

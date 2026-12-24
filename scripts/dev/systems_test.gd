@@ -87,6 +87,21 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+## A probe that lands on armour of any shape goes on to the nearest system.
+func _probe_on_armour() -> void:
+	var pr: Array = await _pair("Hacker", "Lancer", 120.0)
+	var b: Node = pr[1]
+	var seen := {}
+	for i in b.types.size():
+		if Interior.is_structure(b.types[i]) and not seen.has(b.types[i]):
+			seen[b.types[i]] = true
+			b.hacks = {}
+			ShipSystems.hack(arena, b, i, {"weapon": "probe", "owner": 0, "team": 0, "seat": "", "aim_ship": b.ship_id, "module": -1})
+			_check(b.hacks.size() == 1 and not Interior.is_structure(b.types[b.hacks.keys()[0]]), "a probe on %s goes on to a system" % b.types[i])
+	_check(seen.has("nose") or seen.has("wedge"), "tried on shaped armour too (%s)" % [seen.keys()])
+	b.hacks = {}
+
+
 func _ram_rules() -> void:
 	for t in ["Redoubt", "Vanguard", "Wayfarer"]:
 		var pr: Array = await _pair("Bomber", t, 120.0)
@@ -709,6 +724,7 @@ func _run() -> void:
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	await _ram_rules()
+	await _probe_on_armour()
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")
@@ -729,6 +745,7 @@ func _run() -> void:
 	a.target_id = b.ship_id
 	a.target_module = sh
 	ShipSystems.on_hull_hit(arena, _p("probe", a, "helm"), b, _find(b, "hull"))
+	_check(Clarity.thrown_off("probe") and Clarity.thrown_off("probe2") and not Clarity.thrown_off("laser"), "a shield throws probes off, and it says so")
 	_check(b.hacks.has(sh) and not b.is_online(sh), "hacking probe switches the declared part off")
 	var others_on := true
 	for i in b.types.size():

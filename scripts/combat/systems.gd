@@ -473,7 +473,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 		for_us = true
 	if for_us and told >= 0 and told < s.types.size() and s.hp[told] > 0.0:
 		m = told
-	if s.types[m] in Interior.STRUCTURE:
+	if Interior.is_structure(s.types[m]):   # a nose or wedge too: hacking armour does nothing (QA round 37)
 		var near := _nearest_systems(s, m, 1)
 		if near.is_empty():
 			return
@@ -508,7 +508,7 @@ static func _nearest_systems(s: Node, m: int, n: int) -> Array:
 	var c := _c(s, m)
 	var list := []
 	for j in s.types.size():
-		if s.hp[j] > 0.0 and not s.types[j] in Interior.STRUCTURE:
+		if s.hp[j] > 0.0 and not Interior.is_structure(s.types[j]):
 			list.append([_c(s, j).distance_squared_to(c), j])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	var out := []
