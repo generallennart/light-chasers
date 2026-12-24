@@ -2015,6 +2015,34 @@ func dodge_sweep(s: Node) -> void:
 		s.inputs["helm"] = {"pilot": 1, "lock": false, "volley": s.inputs.get("helm", {}).get("volley", 0), "heading": way.dir, "move": Vector3(0, 0, -1)}
 
 
+const BASE_ROOM := 40.0   # metres a bot leaves between its hull and a base it passes
+
+## `dest`, or a point beside the base that stands on the straight way there.
+## A base that IS the goal is left alone: docking and raids fly up to it.
+func round_base(s: Node, dest: Vector3) -> Vector3:
+	var from: Vector3 = s.global_position
+	var to := dest - from
+	var dist := to.length()
+	if dist < 1.0:
+		return dest
+	var dir := to / dist
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if b == s or not b.alive or not is_base(b) or not arena.same_system(b, s):
+			continue
+		var room: float = b.radius + s.radius + BASE_ROOM
+		var rel: Vector3 = b.global_position - from
+		var ahead := rel.dot(dir)
+		if ahead <= 0.0 or ahead > dist or b.global_position.distance_to(dest) < room:
+			continue
+		var off: Vector3 = dir * ahead - rel   # from the base to the line
+		if off.length() >= room:
+			continue
+		var out := off.normalized() if off.length() > 1.0 else dir.cross(Vector3.UP).normalized()
+		return b.global_position + out * (room + 20.0)
+	return dest
+
+
 ## Helm input toward a point, like Bot.think's helm but to a place.
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
@@ -2036,6 +2064,13 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 				stop = 0.0
 		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
+	# ... and round every Outpost on the way: a bot that starts behind its own
+	# went into cruise straight through it and was gone 3 s into the match.
+	var by_base := round_base(s, dest)
+	if by_base != dest:
+		dest = by_base
+		stop = 0.0
+		cruise_min = INF   # by hand until it is past
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
 	var volley = s.inputs.get("helm", {}).get("volley", 0)
@@ -3639,6 +3674,29 @@ func run_bots_way_test() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(1.0).timeout
+	# First: a bot whose way leads straight through its own Outpost goes round.
+	var own := home_base(0)
+	var goal: Vector3 = own.global_position + Vector3(0, 0, -9000.0)
+	var bid: int = arena.spawn_ship_at(0, "Dart", with_jump_drive(DesignLib.get_design("Dart")), own.global_position + Vector3(3.0, 0, own.radius + 60.0), 0.0, galaxy.ship_system(own))
+	_bot_state[bid] = {"goal": "raid", "dest": goal, "sys": galaxy.ship_system(own), "at": 1e9}
+	# The Outpost right between the ship and the first point of its way.
+	var home_sys: int = galaxy.ship_system(own)
+	var first: Vector3 = galaxy.safe_detour(own.global_position, galaxy.way_round(arena.ships[bid], goal), 400.0, home_sys)
+	var on: Vector3 = (first - own.global_position).normalized()
+	arena.ships[bid].global_position = own.global_position - on * (own.radius + 60.0)
+	var tb := clock
+	while true:
+		await get_tree().physics_frame
+		var by = arena.ships.get(bid)
+		if by == null or not by.alive or by.global_position.distance_to(own.global_position) < own.radius:
+			return fail.call("a bot flew into its own Outpost")
+		if (by.global_position - own.global_position).dot(on) > own.radius + 300.0:
+			print("bots way: round the own Outpost in %.0f s" % (clock - tb))
+			break
+		if clock - tb > 60.0:
+			return fail.call("a bot does not get past its own Outpost")
+	arena.ships[bid].queue_free()
+	arena.ships.erase(bid)
 	var sid := -1
 	for sy in galaxy.data.systems:
 		if sy.links.size() >= 2 and not sy.has("tangle") and "dust" in ClearWay.kinds_in(sy):
