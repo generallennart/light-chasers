@@ -426,6 +426,10 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
+		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
+		ms.arena = self
+		add_child(ms)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--ram-bench=")):
 		var rb: Node = load("res://scripts/dev/ram_bench.gd").new()
 		rb.arena = self
