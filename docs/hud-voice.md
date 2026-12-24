@@ -354,3 +354,12 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## What R works on (crew, vision 24 Dec)
 - The door, fire, hole or probe gets a white frame before the hold, a machine its white corners; never a team colour. One hold does one job: then `DONE: let go of R`.
 - Walkable hull is `CORRIDOR`, also in `THE DOOR TO THE CORRIDOR`, never `HULL PLATING`.
+
+## Builder, after the first-timer round (vision 24 Dec)
+- Speed is what pushes forward: `29 m/s, boost 41`, small under it `back 10, side 5 m/s`. SLOW speaks under 6.75 m/s, the slowest third of our own ships, and their text says `slow`.
+- `GUNS STAY OFF` is an orange fault: `This ship needs 24 Command Points, a full crew gives 13. Give one gun to a gunner (+4), or take parts off.` It names only a change that is enough. Before the click: `CLICK: place Halberd beam, GUNS STAY OFF after`. Without any gun aboard: `PARTS STAY OFF`.
+- `NO GUN` is the first tip: `This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.` Not on farming and scouting ships, nor with a ram, charges, pods or a docking spike.
+- NO REVERSE and NO STRAFE have a Fix; their marks show once the tips are open: `Added 2 Thrusters, forward 17 → 11 m/s. Undo removes them.`.
+- Under WHO FIRES IT: `The pilot fires it, straight ahead.` / `Gunner 1 fires it. Fly alone and nobody does.` A thruster's arrows: `WHICH WAY IT PUSHES YOU`; a small one's: `ITS SIDE NOZZLE`.
+- START HERE has a fourth step, `Press TEST FLIGHT (bottom right).`, and stays until that flight. Step 3: `Mend what is orange in CHECKS (right). Yellow is advice.`
+- Help texts open with what a part is for and never carry its size or health: the grey line has them from the game (builder test).
