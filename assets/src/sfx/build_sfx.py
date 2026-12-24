@@ -891,12 +891,12 @@ out("field_on", [[L(BOX, start=b, dur=0.25, pitch=0.95, hp=220, sat=6, fout=0.12
 # The cepheid's light is ten seconds off, then on you: a photo flash charges, and fires. The Polaroid's own rasp (151799),
 # run up; the big flash guns (148267) charge on one pure whistle, which nobody wants for eight seconds.
 out("echo_charge", [[L(F("dg", 151799), start=0.95, dur=2.6, glide=(0.45, 0.95), hp=300, sat=8, env=[(0, 0.7), (2.2, 1.0), (2.6, 0.9)], fin=0.005, fout=0.12)]], tilt=(0.5, 0.6), peak=-3.0)
-out("echo_flash", [[L(F("dg", 148267), start=t, dur=0.7, pitch=0.5, hp=200, sat=22, fout=0.4, snap=True), L(F("dg", 151799), start=0.88, dur=0.4, pitch=0.8, hp=300, gain=-4, sat=8, fout=0.25)] for t in (6.0, 14.4)], tilt=(0.5, 0.6))
+out("echo_flash", [[L(F("dg", 148267), start=t, dur=0.7, pitch=0.8, hp=700, sat=34, fout=0.4, snap=True), L(F("dg", 151799), start=0.88, dur=0.4, pitch=1.1, hp=900, gain=-3, sat=20, fout=0.25)] for t in (6.0, 14.4)], tilt=(0.5, 0.6))
 # Your shield is going, and nobody aboard is hurt: high-voltage sparks, hissing. One voice for every place that does it.
 out("shield_drain_loop", [[L(F("dg", 499690), start=22.0, dur=6.4, pitch=0.8, hp=500, lp=9000)]], loop=True, tilt=(0.6, 0.4), peak=-3.0)
 # ==== mines and the saw =============================================================================
 # A mine ahead: a metronome, quicker the nearer (MineArt times it). Dry wood and spring, nothing like a charge's relay.
-out("mine_tick", [[L(F("dg", 164215), start=t, dur=0.2, pitch=0.9, hp=220, sat=14, fout=0.1, snap=True)] for t in (9.0, 9.7)], tilt=(0.5, 0.6), peak=-2.0)
+out("mine_tick", [[L(F("dg", 164215), start=t, dur=0.2, pitch=1.5, hp=900, sat=26, fout=0.1, snap=True), L(F("dg", 164215), start=t, dur=0.2, pitch=2.2, hp=1500, sat=26, gain=-2, fout=0.1, snap=True)] for t in (9.0, 9.7)], tilt=(0.5, 0.6), peak=-1.0)
 # A saw eats your hull (loop): an angle grinder in steel. Turning free: the same kind of machine, idling into the cut.
 out("saw_cut_loop", [[L(F("dg", 347446), start=34.4, dur=5.6, pitch=0.8, hp=220, sat=6, notch=(275.0, 307.0, 345.0, 554.0, 624.0, 829.0, 1378.0, 1244.0, 1658.0, 415.0, 1518.0, 1933.0, 2213.0, 2277.0, 2557.0, 4829.0))]], loop=True, tilt=(0.5, 0.5))
 out("saw_free_loop", [[L(F("dg", 512992), start=15.0, dur=5.0, pitch=0.9, hp=250, notch=(398.0, 786.0))]], loop=True, tilt=(0.5, 0.4), peak=-6.0)

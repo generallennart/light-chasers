@@ -731,7 +731,7 @@ func _danger(g: Node, sy: Dictionary) -> void:
 	get_viewport().disable_3d = "--blind" in OS.get_cmdline_user_args()   # sound only, many times faster
 	for round in 2:
 		if from >= 0.0:
-			arena._time = from
+			arena._time = from + 760.0 * round   # both periods fit into it: the beam and the light do come again
 		print("DANGER CLIP %s round %d from movie frame %d" % [sy.type, round, Engine.get_frames_drawn()])
 		for i in 960:   # 16 s: there by the middle, back at the end
 			var k := smoothstep(0.2, 0.45, i / 960.0) - smoothstep(0.65, 0.9, i / 960.0)

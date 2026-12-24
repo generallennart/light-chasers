@@ -76,6 +76,7 @@ func _beam(s: Dictionary, ship: Node, local: Vector3, dt: float) -> void:
 	if str(s.type) != "pulsar" or (float(ship.shield_hp) <= 0.0 and int(ship.cruise_state) != 2):
 		return   # nothing it could take
 	var now: float = galaxy.phenomena.clock()
+	beam_on = now >= _swept and now - _swept < 5.0   # it is passing over: one sweep, not two
 	var h := SweepWarn.next_hit(s, local, ship.velocity, ship.radius, now, COUNT)
 	if h.is_empty():
 		return
@@ -84,7 +85,7 @@ func _beam(s: Dictionary, ship: Node, local: Vector3, dt: float) -> void:
 	if eta < SWEEP_LEAD:
 		if now - _swept > 5.0 or now < _swept:
 			_swept = now
-			Sfx.danger("sp_pulsar_sweep", -4.0)
+			Sfx.danger("sp_pulsar_sweep", -1.0)
 		return
 	_tick -= dt
 	if _tick <= 0.0:
