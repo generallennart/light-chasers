@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-10.0, 40.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
+	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "spike_snap": [-4.0, 60.0], "drone_aboard": [-8.0, 20.0], "sling_go": [-10.0, 60.0], "low_air": [-9.0, 0.0], "post_blow": [-8.0, 0.0], "sonar_ping": [-10.0, 0.0], "zoltan_burst": [-5.0, 20.0], "crystal_close": [-3.0, 20.0], "crystal_open": [0.0, 20.0], "airless_loop": [-14.0, 12.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -43,7 +43,12 @@ const MIX := {
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
-	"cloak_go": [-7.0, 150.0], "cloak_back": [-7.0, 150.0],   # tools/cloak_tones.py
+	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
+	"warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
+	"warhead_roar_loop": [-6.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
+	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-11.0, 40.0],
+	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
+	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
 	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
 	"core_grab": [-4.0, 40.0], "core_drop": [-2.0, 60.0], "core_handoff": [-4.0, 60.0], "core_set": [-1.0, 40.0], "core_break": [-3.0, 60.0],
@@ -58,6 +63,10 @@ const MIX := {
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
 	"drone_turn": [2.5, 15.0],
+	# The big dangers of space (DangerSound), flat at your ears: these levels are what you hear.
+	"beam_tick": [0.0, 0.0], "field_off": [0.0, 0.0], "field_on": [0.0, 0.0], "echo_charge": [-1.0, 0.0], "echo_flash": [0.0, 0.0], "blast_rise": [-4.0, 0.0], "shield_drain_loop": [-1.0, 0.0],
+	# Mines and the saw: a mine near you, one laid, a disc in a hull, a disc turning free.
+	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
@@ -72,7 +81,7 @@ static var enabled := true
 ## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
-const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
+const INSIDE := ["airless_loop", "door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
 	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop", "drone_turn"]
 const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
@@ -102,9 +111,13 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
+const ALERTS := ["low_air", "post_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
+	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
+## Work is no fight, and space goes on sounding under it (WorkSound).
+const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
+	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -301,7 +314,7 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 		var ear = Ear.at(p)
 		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
 	_track(name, p)
-	if not name.begins_with("sp_"):
+	if not name.begins_with("sp_") and not name in WORK:
 		combat_ms = Time.get_ticks_msec()
 		if category(name) == "combat":
 			fight_ms = combat_ms
@@ -333,6 +346,20 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	_track("ui:" + name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
+	return p
+
+
+static func level(name: String) -> float:
+	return float(MIX.get(name, [0.0])[0])
+
+
+## A danger to the ship you are aboard, the same at the seat and on foot, whatever
+## outside is muffled; the beds of space step back for it. Loops run until faded out.
+static func danger(name: String, volume_db := 0.0) -> AudioStreamPlayer:
+	var p := ui(name, level(name) + volume_db + 4.0)   # ui() takes 4 off
+	if p:
+		p.bus = cat_bus("alerts", BUS_IN)
+		alert_last_ms = Time.get_ticks_msec()
 	return p
 
 
@@ -445,7 +472,7 @@ static func news(name: String, mood: int) -> void:
 ## One beat of a piece of news that goes on (a ship of yours being taken): on
 ## the news bus like news(), but at once and without a queue, so it can be
 ## timed and stops when the beats stop.
-static func news_beat(name: String) -> void:
+static func news_beat(name: String, db := 0.0) -> void:
 	if not _ok():
 		return
 	var s := stream(name)
@@ -454,7 +481,7 @@ static func news_beat(name: String) -> void:
 		return
 	var p := AudioStreamPlayer.new()
 	p.stream = s
-	p.volume_db = MIX.get(name, [NEWS_DB])[0] - 4.0   # on both ears at once: as loud as the same beat heard aboard
+	p.volume_db = MIX.get(name, [NEWS_DB])[0] - 4.0 + db   # on both ears at once: as loud as the same beat heard aboard
 	p.bus = cat_bus("alerts", BUS_NEWS)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
@@ -508,6 +535,9 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 		return
 	if type in ["firebomb", "breachbomb"]:
 		play("bomb_launch", pos, volume_db, 0.05)
+		return
+	if type == "antimatter_warhead":
+		play("warhead_away", pos, volume_db, 0.0)
 		return
 	if type in ["probe", "probe2"]:
 		play("probe_launch", pos, volume_db, 0.05)
@@ -759,7 +789,7 @@ static func category(name: String) -> String:
 		return "space"
 	if name in ALERTS or name.begins_with("alert_") or name.ends_with("_good") or name.ends_with("_bad"):
 		return "alerts"
-	if name in INSIDE or name in CREW_EXTRA:
+	if name in INSIDE or name in CREW_EXTRA or name in WORK:
 		return "crew"
 	return "combat"
 

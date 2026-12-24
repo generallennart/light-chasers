@@ -25,6 +25,10 @@ static var view_sys := -1
 ## Camera far plane for the system on screen (set with view_sys): its whole
 ## width plus its sun's glow, never past Space.FAR. Space-local: a far plane
 ## sized to the galaxy would reach into nothing (other systems are hidden).
+## Nothing comes nearer to a camera outside a ship. How far off the picture still
+## tells near from far goes by this: at the usual 5 cm a star 100 km away and the
+## light before its face came out in either order (black star, 24 Dec).
+const NEAR_OUTSIDE := 0.5
 static var view_far := 0.0
 
 
@@ -129,6 +133,14 @@ static var notice_frame := -10
 ## The economy's small notices as drawn last: they queue under the big one,
 ## which therefore never steps aside for them.
 static var side_notices: Array = []
+## You sit in a ship that is in a fight: the top middle has its two fixed
+## plates, NOW (INCOMING's place) and STANDS (TopPlates).
+static var fight_now := false
+## What stands at STANDS this frame: the place's name goes to its right end.
+static var stands_rect := Rect2()
+static var stands_frame := -10
+static func stands_now() -> Rect2:
+	return stands_rect if Engine.get_process_frames() - stands_frame <= 1 else Rect2()
 static func notice_now() -> Rect2:
 	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
 ## The Tab info lines under the globe (clock and system, heading, Core
@@ -164,6 +176,8 @@ static func fog_sees(eye: Vector3, s: Node, team := -2) -> bool:
 		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
 		if "design" in s:
 			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
+			if LightEcho.lit(fog_phen.galaxy, s):
+				lim = fog_limit   # the ring of light is on it
 	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of

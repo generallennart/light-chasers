@@ -7,6 +7,7 @@ extends Node3D
 ## see its face; a painted spiral shows that it turns; where it eats it throws
 ## a long tail of sparks off the rim. No camera shake.
 
+const OWN_LOWER := 8.0     # dB: your own saw under one that eats you
 const R := 4.0             # m to the tips of the teeth. Saws.TOUCH follows it
 const SPIN := 14.0         # rad/s, 2.2 turns a second: under 3, so nothing flashes
 const WIND_UP := 0.5       # s to full speed
@@ -16,7 +17,9 @@ const TILT := Vector2(0.62, 0.4)   # rad, towards the pilot behind it and to the
 var ship: Node3D
 var _arms := {}            # part -> {arm, disc, speed, mat, tail, chips, spot, lamp}
 var _loop: AudioStreamPlayer3D
+var _playing := ""   # what _loop plays
 static var _disc_mesh: ArrayMesh
+static var _line_mesh: ArrayMesh
 static var _streak: Mesh
 static var _streak_mat: StandardMaterial3D
 
@@ -60,7 +63,14 @@ func _ready() -> void:
 		disc.material_override = mat
 		disc.scale = Vector3(R, 1.0, R)
 		arm.add_child(disc)
-		_arms[i] = {"arm": arm, "disc": disc, "lie": lie, "turn": 0.0, "speed": 0.0, "heat": 0.0, "mat": mat}
+		# From inside the opened ship: lines instead of the machine.
+		var lines := LineGhost.node(arm, _disc_lines(), LineGhost.STEEL)
+		lines.basis = lie
+		var fork := []
+		for side in [1.0, -1.0]:
+			fork.append([Vector3(0, 0.75 * side, long - ship.CELL * 0.5 - 0.3), n * 0.95 * side])
+		LineGhost.node(arm, LineGhost.mesh(fork, 0.07), LineGhost.STEEL)
+		_arms[i] = {"lines": lines, "arm": arm, "disc": disc, "lie": lie, "turn": 0.0, "speed": 0.0, "heat": 0.0, "mat": mat}
 
 
 func _rod(on: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> void:
@@ -90,14 +100,30 @@ func _box(on: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 	_mesh(on, b, mat).position = at
 
 
-## A plate with hooked teeth, radius 1 in xz, 0.3 m thick (y).
-static func _disc() -> ArrayMesh:
-	if _disc_mesh:
-		return _disc_mesh
+static func _rim() -> PackedVector2Array:
 	var rim := PackedVector2Array()
 	for t in TEETH:   # up steeply, down slowly: a hook that points where it turns
 		for q in [[0.0, 0.8], [0.12, 1.0], [0.3, 0.97], [0.75, 0.8]]:
 			rim.append(Vector2.from_angle(TAU * (t + q[0]) / TEETH) * float(q[1]))
+	return rim
+
+
+## The disc as lines: its toothed rim and three spokes, so you see it turn.
+static func _disc_lines() -> ArrayMesh:
+	if _line_mesh == null:
+		var rim := Array(_rim()).map(func(q): return Vector3(q.x, 0, q.y) * R)
+		var lines := LineGhost.closed(rim)
+		for k in 3:
+			lines.append([Vector3.ZERO, Vector3(R * 0.78, 0, 0).rotated(Vector3.UP, TAU * k / 3.0)])
+		_line_mesh = LineGhost.mesh(lines, 0.05)
+	return _line_mesh
+
+
+## A plate with hooked teeth, radius 1 in xz, 0.3 m thick (y).
+static func _disc() -> ArrayMesh:
+	if _disc_mesh:
+		return _disc_mesh
+	var rim := _rim()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var h := 0.15
@@ -205,6 +231,7 @@ func _process(delta: float) -> void:
 		a.speed = move_toward(a.speed, SPIN if turning.has(i) else 0.0, SPIN * delta / WIND_UP)
 		if a.speed > 0.0:
 			a.turn = fposmod(a.turn - a.speed * delta, TAU)
+			(a.lines as Node3D).basis = (a.lie as Basis) * Basis(Vector3.UP, a.turn)
 			(a.disc as Node3D).basis = (a.lie as Basis) * Basis(Vector3.UP, a.turn) * Basis.from_scale(Vector3(R, 1.0, R))
 		var eats: bool = turning.has(i) and int(turning[i][0]) != 0 and a.arm.visible
 		if eats != (a.heat > 0.0) or eats:
@@ -225,10 +252,40 @@ func _process(delta: float) -> void:
 				a.spray.global_transform = Transform3D(Basis.looking_at((ship.global_basis.z * 0.5 + at[2]).normalized(), at[1]), at[0])
 				a.spot.global_position = at[0]
 				a.lamp.global_position = at[0] + (at[0] - (a.arm as Node3D).global_position) * 0.6 + at[2] * 2.0
-	if cuts and _loop == null:
-		_loop = Sfx.loop("door_pry_loop", self, 6.0)
-		if _loop:
-			_loop.pitch_scale = 1.7
-	elif not cuts and _loop != null:
-		_loop.queue_free()
-		_loop = null
+	_sound(cuts, turning)
+
+
+## A disc in a hull, and a disc turning free. Aboard the ship it eats you hear it
+## through your own hull, everywhere, nearer the room louder; its own crew hears
+## the same cut lower; others hear it from outside.
+func _sound(cuts: bool, turning: Dictionary) -> void:
+	var want := "saw_cut_loop" if cuts else ("saw_free_loop" if _arms.values().any(func(a): return a.speed > SPIN * 0.3) else "")
+	if _loop == null or _playing != want:
+		if _loop != null:
+			Sfx._fade_out(_loop, 0.15)
+			_loop = null
+		_playing = want
+		if want == "":
+			return
+		_loop = Sfx.loop(want, self)
+	if _loop == null:
+		return
+	var arena: Node = ship.arena_node
+	if arena == null:
+		return
+	var mine: int = arena._aboard()
+	var base := Sfx.level(want)
+	var hull := false
+	for i in turning:
+		var o = arena.ships.get(turning[i][0])
+		if cuts and o != null and int(turning[i][0]) == mine and int(turning[i][1]) >= 0:
+			# A danger to you: over the floor at the far end of any ship (0.4, as a bolted door).
+			Sfx.set_hull(_loop, base, arena._ear_in(o).distance_to(o.cell_pos(turning[i][1])) * 0.4)
+			hull = true
+	if not hull and ship.ship_id == mine:
+		Sfx.set_hull(_loop, base - (OWN_LOWER if cuts else 0.0), 0.0)
+		hull = true
+	_loop.bus = Sfx.cat_bus("combat", Sfx.BUS_IN if hull else Sfx.BUS_OUT)
+	if not hull:
+		_loop.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		_loop.volume_db = base

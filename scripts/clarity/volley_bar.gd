@@ -106,8 +106,18 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 			Clarity.key_string(self, _font, Vector2(x, y), r[0], fs, ink)
 		else:
 			draw_string(_font, Vector2(x, y), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+			_signs(r[0], Vector2(x, y), fs)
 		x += tw + (8.0 if r[1] else 0.0)
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
+
+
+## The signs of the materials a line names, in the gaps it leaves for them.
+func _signs(line: String, at: Vector2, fs: int) -> void:
+	for part: String in line.split(Grinder.SIGN_GAP).slice(1):
+		var x := _font.get_string_size(line.left(line.find(Grinder.SIGN_GAP + part) + Grinder.SIGN_GAP.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		for k: String in EconDefs.MATERIALS:
+			if part.contains(EconDefs.MATERIALS[k].name):
+				EconDefs.draw_sign(self, at + Vector2(x - 8.0, -fs * 0.36), k, 10.0)
 
 
 func _draw() -> void:
@@ -167,7 +177,7 @@ func _draw() -> void:
 	# MISSILES). Its tile goes dark and says what is out, in the bar's words.
 	var dry := {}
 	for g in guns:
-		var dw := "" if FabGear.armed(ship, g) else dry_word(ship, g)
+		var dw := "" if FabGear.armed(ship, g) or Warhead.armed(ship, g) else dry_word(ship, g)
 		if dw != "":
 			dry[g] = dw
 	# Switched off by an ion or EMP hit: it says so and for how long, never
@@ -177,7 +187,11 @@ func _draw() -> void:
 		var os := ShipSystems.off_secs(ship, g)
 		if os > 0:
 			offs[g] = os
-	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
+	var dead := {}   # dead in a magnetar's field, as long as the ship is in it
+	for g in guns:
+		if ShipSystems.mag_dead(ship, g):
+			dead[g] = true
+	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not dead.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
 	# The locked target beyond every gun's reach: nothing here is "ready to
 	# fire" (QA r14: "VOLLEY READY - CLICK TO FIRE" at 996 m). Distance from
 	# the one range source, reach = the longest gun that can fire.
@@ -249,7 +263,9 @@ func _draw() -> void:
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
-		if offs.has(g):
+		if dead.has(g):
+			tail = "  OFF" if dead.size() == guns.size() else "  OFF · " + MagField.CAUSE
+		elif offs.has(g):
 			tail = "  %s %d s" % [ShipSystems.off_word(ship, g), offs[g]]
 		elif hot.has(g):
 			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
@@ -288,11 +304,16 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	# Its doors stand open: the click has been made, the launcher says what it waits for.
+	if ship.doors_part in guns:
+		head = Warhead.tile_word(ship, ship.doors_part).replace("  ", " ")
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
+	elif can_fire.is_empty() and not dead.is_empty():
+		head = "%s OFF · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
 	elif can_fire.is_empty() and not dry.is_empty():
 		# Nothing loaded anywhere at this seat: the head says what is out and
 		# where it comes from, in the ship bar's words.
@@ -307,7 +328,7 @@ func _draw() -> void:
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
-		head = "OUT OF RANGE: %s, reach %s" % [Clarity.metres(t_dist), Clarity.metres(reach)]
+		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach)]   # named: it may not be the ship you look at
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
 	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
 		var ah := array_head(ship, guns[0], ready)
@@ -440,8 +461,8 @@ func _draw() -> void:
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # it tells, it does not ask for anything
 	# What the hook or the tractor holds, and how to let go, comes before an
 	# OFF that lasts; how to fire them only when nothing else is told.
-	var tool: String = controller.tool_line(ship, seat)
-	if note == "" or (tool.contains(" HOLD") and (note.begins_with("OFF") or ink != READY)):
+	var tool: String = controller.tool_words(ship, seat)
+	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool
 		if tool_now != "":

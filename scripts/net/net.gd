@@ -9,6 +9,8 @@ signal games_changed(games: Array)
 signal session_started
 signal session_failed(reason: String)
 signal players_changed
+## Host: a friend is in and has said their name (the crew entry follows it).
+signal friend_in(id: int)
 
 const GAME_PORT := 47000
 const DISCOVERY_PORT := 47001
@@ -84,6 +86,10 @@ func _ready() -> void:
 	start_listening()
 	if "--announce-test" in OS.get_cmdline_user_args():
 		run_announce_test.call_deferred()
+	if ErrorStop.wanted(OS.get_cmdline_user_args()):
+		OS.add_logger(ErrorStop.new())
+	if "--load-all-test" in OS.get_cmdline_user_args():
+		load("res://scripts/dev/load_all_test.gd").run.call_deferred(get_tree())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--host-leave-test="):
 			_host_leave_test.call_deferred(a.trim_prefix("--host-leave-test="))
@@ -184,6 +190,8 @@ func host(port: int = GAME_PORT) -> Error:
 	multiplayer.multiplayer_peer = peer
 	players = {1: player_name}
 	races = {1: race}
+	names = {}
+	_silent = {}
 	# Free the discovery port so another copy on this PC can still find us.
 	_listener.close()
 	_announcer = PacketPeerUDP.new()
@@ -274,6 +282,17 @@ func _step_heartbeat(delta: float) -> void:
 		if _beat_left <= 0.0:
 			_beat_left = 0.5
 			_beat.rpc()
+	if is_online() and multiplayer.is_server():
+		# By the frame's own delta, never the clock: a host that hung for
+		# seconds must not call everyone silent.
+		for id in players:
+			if id != 1:
+				_silent[id] = float(_silent.get(id, 0.0)) + delta
+	elif is_online() and _last_beat != 0:
+		_beat_left -= delta
+		if _beat_left <= 0.0:
+			_beat_left = 0.5
+			_alive.rpc_id(1)
 	# Our own frame stalled: no verdict on the host. By the clock, because
 	# Godot cuts `delta` to 8 physics steps (0.13 s) however long a frame took.
 	var now := Time.get_ticks_msec()
@@ -430,11 +449,21 @@ func _on_connected_to_server() -> void:
 	session_started.emit()
 
 
-func _on_peer_connected(_id: int) -> void:
-	pass  # Clients announce their name through _register.
+## How long a friend's PC may stand still before the host lets it go. ENet's
+## own 5 s and more dropped slow PCs in the middle of loading a match, and they
+## did not notice until the host was gone (guard: tools/host_leave_lan.sh).
+const FRIEND_DROP_SECS := 30.0
+
+
+func _on_peer_connected(id: int) -> void:
+	# Clients announce their name through _register.
+	var ep := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if multiplayer.is_server() and ep and ep.get_peer(id):
+		ep.get_peer(id).set_timeout(32, int(FRIEND_DROP_SECS * 1000.0), int(FRIEND_DROP_SECS * 1000.0) + 10000)
 
 
 func _on_peer_disconnected(id: int) -> void:
+	_silent.erase(id)
 	races.erase(id)
 	if players.erase(id) and multiplayer.is_server():
 		_sync_players.rpc(players)
@@ -446,11 +475,42 @@ func _register(name: String, picked := "human") -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
+	_drop_silent(name.strip_edges().left(24), id)
 	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
 	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
 	_sync_settings.rpc_id(id, settings, "Match settings: bots %s" % BOT_MODES[settings.bots])
+	names[id] = players[id]
+	friend_in.emit(id)
 	players_changed.emit()
+
+
+## Host: whoever ever joined, by id; kept after they leave, so a friend who
+## comes back under the same name gets their old place (CombatArena).
+var names: Dictionary = {}
+const SILENT_SECS := 4.0     # no word for so long = that game is gone
+var _silent: Dictionary = {}   # peer -> seconds since its last word
+
+
+## Client -> host, twice a second.
+@rpc("any_peer", "unreliable")
+func _alive() -> void:
+	if multiplayer.is_server():
+		_silent[multiplayer.get_remote_sender_id()] = 0.0
+
+
+## A friend whose game crashed is back before their old connection ran out
+## (QA round 48): the dead one goes now, or they would count twice and could
+## land on the other team. Two friends of one name both speak: both stay.
+func _drop_silent(who: String, but: int) -> void:
+	for old in players.keys():
+		if old == 1 or old == but or players[old] != who or float(_silent.get(old, 0.0)) < SILENT_SECS:
+			continue
+		var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		if mp and mp.get_peer(old):
+			mp.disconnect_peer(old, true)
+		if players.has(old):   # forced: nobody else is told
+			multiplayer.peer_disconnected.emit(old)
 
 
 @rpc("authority", "reliable")

@@ -122,7 +122,8 @@ static func can_bear(s: Node, i: int, dir: Vector3) -> String:
 		return "slow"
 	if not in_arc(s, i, dir):
 		return "arc"
-	if blocker(s, i, dir) >= 0:
+	# A warhead leaves through the launcher's roof, so that is the way that counts.
+	if Warhead.covered(s, i) if Warhead.armed(s, i) else blocker(s, i, dir) >= 0:
 		return "blocked"
 	return ""
 

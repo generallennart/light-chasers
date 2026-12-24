@@ -31,6 +31,7 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = _air
+	_me.fire_clock = 0.0   # a set fire never creeps on: once in 300 it reached your feet as the far one was looked at
 	if _thin >= 0.0:
 		_me.air[ShipInterior.seat_tile(_me, "helm")] = _thin
 	if arena.crew.has(RAIDER):
@@ -139,10 +140,11 @@ func _doors() -> String:
 		if hurt.size() != 1:
 			return "one door is attacked, %d rows say so" % hurt.size()
 		await _snap("door_" + fam)
-		# Nobody has eyes on the raider: aboard, and no more than that. (The
-		# pilot sits two rooms away; then the control room's cameras.)
+		# Nobody has eyes on the raider: the chip says the true room all the same
+		# (vision, 24 Dec), the plan no spot. (The pilot sits two rooms away; then
+		# the control room's cameras.)
 		var chip: Array = bar._crew.filter(func(e): return e.foe)
-		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null:
+		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, chip[0].peer) or chip[0].tile != null:
 			return "an unseen boarder's chip reads %s" % [chip]
 		arena.crew[1].seat = "control"
 		await _wait(0.3)
@@ -302,7 +304,7 @@ func _lost_air() -> String:
 	var dying: Array = hud.air_drawn
 	await _snap("dying_seat")
 	arena.crew[1].hp = Defs.CREW_HP
-	if dying.size() != 4 or dying[1][1] != "you are dying: go now" or dying[3] > 0.25 or fire[3] < 0.5:
+	if dying.size() != 4 or dying[1][1] != "stand up: you are dying here" or dying[3] > 0.25 or fire[3] < 0.5:
 		return "nearly dead at a burning seat you read %s, before %s" % [dying, fire]
 	_me.fires = {}
 	await _wait(0.3)
@@ -386,7 +388,7 @@ func _lost_air() -> String:
 	if held[0][0] != "fire" or not held[0][1].is_empty():
 		return "putting out a fire in good health: %s" % [held[0]]
 	for k in [1, 2]:
-		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["W", "you are dying: get out"] or held[k][2]:
+		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["", hud.DYING_OUT] or held[k][2]:
 			return "R held and nearly dead: %s" % [held[k]]
 	_thin = 2.0
 	for q in _me.air:

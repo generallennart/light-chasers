@@ -122,6 +122,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			return hunt
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	FabGear.bot_choice(ship, seat, target)
+	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
 	if ship.has_meta("dev_hold_lock"):
@@ -133,6 +134,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
 				ship.target_module = -1
+		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
+			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
@@ -147,14 +150,22 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	var war := BotDodge.warhead_in(ship, arena)
+	if not war.is_empty():
+		var answer := BotDodge.answer(ship, seat, war, arena)
+		if not answer.is_empty():
+			return answer
 	if seat == "helm":
 		var off := BotDodge.way_out(ship, arena)
 		if off != Vector3.ZERO:
-			return BotDodge.think(ship, off)
+			var stand := BotDodge.meets(ship, arena)
+			return BotDodge.think(ship, off) if stand.is_empty() else stand
 	if seat == "helm":
 		var free := Saws.bot_tears_free(ship, arena)
 		if not free.is_empty():
 			return free
+		if Saws.spent(ship) and ship.hook_on != "" and not arena._has_human(ship.ship_id):
+			ShipSystems.hook_release(ship, arena, "let go")
 		if Saws.bot_wants(ship, target):
 			return Saws.bot_think(ship, target, arena)
 	if seat == "helm" and BotRam.wants(ship, target):
@@ -184,7 +195,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
 		# Close or open the range smoothly toward the preferred band.
-		var pref := preferred_range(ship, target)
+		var pref := maxf(preferred_range(ship, target), Warhead.keep_off(ship))
 		var band := pref * BAND_SHARE
 		var err := dist - pref
 		if absf(err) > band:
@@ -355,6 +366,21 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 
 
 
+## A gunner shoots at something small on its way, if the gun bears: {} = not this one.
+static func shoot_at(ship: Node, seat: String, at: Vector3, vel: Vector3, _arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+	if float(w.get("damage", 0.0)) <= 0.0 or w.type == Defs.Dmg.ROCKET:
+		return {}
+	var gun: Vector3 = _gun_at(ship, seat)
+	if at.distance_to(gun) > float(w.range):
+		return {}
+	var to: Vector3 = at + (vel - ship.velocity) * (at.distance_to(gun) / Clarity.speed(w)) - gun
+	var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+	if not _clear_shot(ship, seat, aim):
+		return {}
+	return {"aim": aim, "volley": _volley(ship, seat, true)}
+
+
 ## The part this seat aims at for its weapon's purpose (BotAim), told to the
 ## ship's aim assist too; -1 = the ship's TARGET PART. A human's call wins.
 static func _aim_part(ship: Node, seat: String, weapon: String, target: Node, arena: Node) -> int:
@@ -469,6 +495,10 @@ static func preferred_range(ship: Node, target: Node) -> float:
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
 	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
 	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+
+
+static func dist_to(a: Node, b: Node) -> float:
+	return a.global_position.distance_to(b.global_position)
 
 
 static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
@@ -609,7 +639,7 @@ static func firepower(ship: Node) -> float:
 	var v := 0.0
 	for i in ship.types.size():
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
-		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or ShipSystems.mag_dead(ship, i):
 			continue
 		v += gun_worth(md.weapon)
 	return v
@@ -634,6 +664,8 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 		return ship.get_meta("bot_flee", false)
 	var mine := firepower(ship)
 	var theirs := firepower(target)
+	if Saws.spent(ship) and mine < theirs:
+		mine = 0.0
 	var hull: float = ship.rest_fraction()
 	# Every bot pilot has its own nerve (vision: players can't count on the
 	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.

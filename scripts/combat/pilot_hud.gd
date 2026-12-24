@@ -168,6 +168,25 @@ func travel_row_in(locked: bool, delta: float) -> float:
 	return clampf((_free_t - ROW_WAIT) / ROW_FADE, 0.0, 1.0)
 
 
+## A Core aboard holds the cruise back: said for as long as you cruise with it,
+## in the place that says CRUISING (vision, 24 Dec).
+const CORE_SLOW := "CORE ABOARD: "
+const SHARES := {0.5: "half cruise", 0.25: "a quarter of cruise", 0.75: "three quarters of cruise", 0.333: "a third of cruise", 0.667: "two thirds of cruise"}
+
+
+## The knob may change (MatchRules.carrier_cruise): the word follows it.
+static func core_words(share: float) -> String:
+	for s: float in SHARES:
+		if absf(s - share) < 0.004:
+			return CORE_SLOW + SHARES[s]
+	return CORE_SLOW + "slower cruise"
+
+
+func core_slows(ship: Node) -> bool:
+	var r = arena.get("match_rules")
+	return r != null and ship.cruise_state in [1, 2] and r.cruise_share(ship) < 1.0
+
+
 ## Which hold you are in stands for a moment after the lock and after each
 ## change, then only with Tab (clutter plan, 15).
 const HOLD_SAID := 4.0   # s
@@ -459,6 +478,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			n[1] = _wrap2(str(it[1]))
 			wrapped.append(n)
 		var forms := [items, short, wrapped]
+		# Last: only what a key does now, without the words on what does not work yet.
+		var bare := wrapped.filter(func(it): return it[0] != "")
+		if not bare.is_empty() and bare.size() < wrapped.size():
+			forms.append(bare)
 		var left_end := _left_end()
 		var vw := get_viewport_rect().size.x
 		var top_off := 0.0
@@ -973,11 +996,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
 		elif ship.cruise and ship.jump_note == ShipSystems.ROCK_NOTE:
 			cw = ShipSystems.ROCK_NOTE
+		elif core_slows(ship):
+			cw = core_words(arena.match_rules.cruise_share(ship))
 		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE else [shift, cw])
+		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE or cw.begins_with(CORE_SLOW) else [shift, cw])
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()

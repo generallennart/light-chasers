@@ -27,6 +27,7 @@ static func start(s: Node, part: int, team := -1) -> void:
 	s.sealed = on
 	s.seal_left[part] = SECS
 	_picture(s, part, s.team if team < 0 else team)
+	RaceSound.room(s, part, "crystal_close")
 
 
 static func step(s: Node, delta: float) -> void:
@@ -37,6 +38,7 @@ static func step(s: Node, delta: float) -> void:
 		if s.seal_left[part] > 0.0:
 			continue
 		s.seal_left.erase(part)
+		RaceSound.room(s, part, "crystal_open")
 		var on: Dictionary = s.sealed.duplicate()
 		for t in on.keys():
 			if on[t] == part:

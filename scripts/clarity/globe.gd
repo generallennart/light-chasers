@@ -507,7 +507,7 @@ func _update_scene() -> void:
 		if shooters.has(s.ship_id):
 			tag = "! " + tag
 		if s == locked:
-			tag += "  LOCK"
+			tag = (tag + "  LOCK") if big else tag.get_slice(" ", 0) if shooters.has(s.ship_id) else ""   # small: the ring says it
 		lab.text = tag
 		lab.position = Vector3.ZERO
 		lab.modulate = Color(1, 1, 1, 0.75 + 0.25 * sin(t * 10.0)) if shooters.has(s.ship_id) else Color(1, 1, 1, 0.9)

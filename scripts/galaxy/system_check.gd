@@ -17,6 +17,9 @@ static func marks(s: Dictionary) -> Array:
 		return out
 	_ways(s, out)
 	_places(s, out)
+	if s.has("site_lost"):
+		_add(out, "site_lost", false, s.planets[s.site_lost.world][0], "No base can stand on this world any more: %s. %s" % [s.site_lost.why,
+			"The game picked another one." if not s.sites.is_empty() else "This system has no landing site now."])
 	# Homes and the types built round one region: too little or too much of it.
 	if s.has("lane"):
 		var cov := Gen.region_coverage(s, 48, float(s.get("_home_io", -1.0)) if not s.homes.is_empty() else -1.0)
@@ -34,6 +37,8 @@ const HOME_WAY := 0.3     # difference allowed for the ways to the nearest three
 const HOME_COVER := 0.15  # difference in how much regions cover
 static func homes_equal(g: Dictionary) -> Array:
 	var out: Array = []
+	if g.has("no_home_sites"):
+		_add(out, "homes_site", false, Vector3.ZERO, "No home has a landing site: %s, and all homes get one or none does." % ("%s has no room for its moon" % g.no_home_sites if g.no_home_sites != "" else "their moons don't all find room at the same distance"))
 	var seen: Array = []   # [system, ways (nearest gate first), cover]
 	for s in g.systems:
 		if s.homes.is_empty() or s.get("outposts", {}).is_empty() or s.jumps.is_empty():

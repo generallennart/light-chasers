@@ -56,6 +56,8 @@ func _physics_process(_d: float) -> void:
 	_a.fuel = 100.0
 	_b.fuel = 100.0
 	_b.reactor_store = maxf(_b.reactor_store, 3.0)
+	for i in mini(_b.store.size(), _b.store_max.size()):   # nor may the gun run dry: three misses and the test hung
+		_b.store[i] = _b.store_max[i]
 	for i in _b.hp.size():   # the drone must not shoot the gun away meanwhile
 		_b.hp[i] = Defs.MODULES[_b.types[i]].hp
 	var at := {}
