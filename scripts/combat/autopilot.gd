@@ -16,6 +16,7 @@ extends RefCounted
 const LASTS := 300.0        # s a full cockpit battery holds it (knob)
 const STILL := 1.5          # m/s: slower than this there is no movement to hold
 const STATES := ["", "distance", "course", "still", "waits", "drifts"]
+const LOST := ["", "target lost", "target hidden", "no energy"]
 
 
 ## What the ship does by itself: "distance" to its target, "course", "still"
@@ -44,7 +45,15 @@ static func off_next(s: Node) -> Array:
 	return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and s.is_online(i) and then[i] != 1 and CrewDrones.worked(s, i))
 
 
+## Why the pilot does not find the ship as they left it: "" = they do. For the
+## moment somebody sits down again.
+static func why_changed(s: Node) -> String:
+	return LOST[s.auto_lost] if CrewDrones.on(s) else ""
+
+
 static func input(arena: Node, s: Node, delta: float) -> Dictionary:
+	if s.helm_empty_for == 0.0:
+		s.auto_lost = 0   # somebody just got up
 	var brake := {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
 	if arena.crew_outside(s.ship_id):
 		return _say(s, "waits", brake)
@@ -54,6 +63,9 @@ static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 	var hold: Dictionary = s.autopilot
 	if hold.has("lock") and not s.lock_ok(arena) or hold.is_empty():
 		# The target is gone, or nobody flew yet: the movement of this moment.
+		if hold.has("lock"):
+			var t = arena.ships.get(s.target_id)
+			s.auto_lost = 1 if t == null or not t.alive or t.wreck >= 0.0 else 2
 		hold = {"auto": 1, "hold_vel": s.velocity}
 	if hold.has("hold_vel"):
 		# Cruise ends with the pilot: what is above the drive's own speed goes.
@@ -63,6 +75,8 @@ static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 		return _say(s, "still", brake)
 	var i := Supply.cockpit_of(s)
 	if i < 0 or s.store[i] <= 0.0:
+		if not s.autopilot.is_empty() and s.auto_state != STATES.find("drifts"):
+			s.auto_lost = 3
 		s.autopilot = {}
 		return _say(s, "drifts", {"auto": 1, "drift": true, "cruise": false})
 	s.store[i] = maxf(0.0, s.store[i] - s.store_max[i] / LASTS * delta)

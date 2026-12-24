@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -504,6 +504,57 @@ func _nobody_flies() -> String:
 	if near.size() != 4 or near[1] != [Keybinds.fmt("{man}").to_upper(), "fly the ship"]:
 		return "nobody flies, and at the helm you read %s" % [near]
 	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
+
+
+## The pilot gets up and sits down again: lock, distance and the side shown are
+## as they were, with no key pressed; in free flight the nose stays where it is.
+func _sits_again() -> String:
+	var bare: bool = ctl._lock_on
+	var was := [_me.target_id, _foe.global_position, _me.velocity]
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_foe.global_position = _me.global_position + Vector3(0, 0, -260)
+	_me.target_id = _foe.ship_id
+	await _wait(0.3)
+	ctl._lock_on = true
+	ctl.stance_face = 2   # its left side
+	await _wait(6.0)
+	var left := [ctl.pilot_locked(), _me.target_id, _me.helm_face, roundf(_me.hold_range / 5.0)]
+	var spot := ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))
+	arena._put_on_foot(1, _me.ship_id, spot)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(3.0)
+	var flown := Autopilot.state(_me)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	var back := [ctl.pilot_locked(), _me.target_id, _me.helm_face, roundf(_me.hold_range / 5.0)]
+	# Somebody else flew meanwhile: the lock is taken over from the autopilot.
+	ctl._pilot_ship = 0
+	ctl._lock_on = false
+	await _wait(0.5)
+	var taken := [ctl.pilot_locked(), _me.target_id, _me.helm_face]
+	# Free flight, turned while nobody sat there.
+	ctl._lock_on = false
+	_me.target_id = 0
+	arena._put_on_foot(1, _me.ship_id, spot)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.3)
+	_me.global_basis = _me.global_basis.rotated(Vector3.UP, 1.2)
+	_me.net_quat = _me.quaternion
+	var nose: Vector3 = -_me.global_basis.z
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	var turned: float = rad_to_deg(nose.angle_to(-_me.global_basis.z))
+	ctl.stance_face = 1
+	ctl._lock_on = bare
+	_me.target_id = was[0]
+	_foe.global_position = was[1]
+	_me.velocity = was[2]
+	if not left[0] or flown != "distance" or back != left or taken != left.slice(0, 3):
+		return "up and back at the helm: [lock, target, side, distance] %s, flown by %s, then %s, taken over %s" % [left, flown, back, taken]
+	return "" if turned < 5.0 else "back at the helm in free flight the nose swings %.0f degrees" % turned
 
 
 ## A boarder falls: two seconds of small words, on no plate and no key row.
