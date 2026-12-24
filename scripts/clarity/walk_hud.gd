@@ -699,7 +699,7 @@ func _health() -> float:
 
 ## The plate says you are dying: the words of the work at hand wait.
 func dying_now() -> bool:
-	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).contains("you are dying")
+	return visible and not air_drawn.is_empty() and (air_drawn[1][1] == DYING_OUT or str(air_drawn[1][1]).begins_with("stand up"))
 
 
 ## Who shoots at you on your own side's ship, "" = nobody.
@@ -766,6 +766,8 @@ func _nobody_plate(vs: Vector2) -> void:
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	nobody = true
+	if over.way_shut(s, ShipInterior.seat_part(s, "helm")):
+		act = ["", ("no air" if not s.air_low.is_empty() else "fire") + " on the way to the " + place]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
 		act = [Keybinds.fmt("{man}").to_upper(), "fly the ship"]
 	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
@@ -838,7 +840,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		elif _burns and act[1] == DYING_OUT:
 			act = ["", "you are dying: put out the fire"]   # nowhere to go: no arrow is promised
 		else:   # no room has air: only the hole is left to mend
-			act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
+			if hp <= DYING and not on.breaches.is_empty():
+				act = ["", "you are dying: seal the hull breach"]
+			else:
+				act = ["", "no room has air: seal the hull breach" if not on.breaches.is_empty() else "no room has air"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 

@@ -407,6 +407,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Stunned: no key does anything, so nothing offers one (the row says why).
 	var stunned: bool = arena.person_stun(multiplayer.get_unique_id()) > 0.0
 	job_said = ""
+	job_part = -1
 	var carrying: bool = me.get("carry", 0) > 0
 	var holding: String = me.get("item", {}).get("kind", "")
 	var here: Vector3 = controller._walk_pos
@@ -420,6 +421,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	if not Interior.severed_tiles(s).is_empty():
 		reach = Interior.reachable(s, Interior.tile_of(here))
 	_reach = reach
+	_look_ways(s, Interior.tile_of(here), reach)
 	for i in s.types.size():
 		var k := Supply.kind(s.types[i])
 		if k == "" or i >= s.store_max.size() or s.store_max[i] <= 0.0:
@@ -436,7 +438,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		if want:
 			wants[i] = true
 			var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
-			if d < best_d:
+			if d < best_d and not way_shut(s, i):
 				best_d = d
 				best = i
 	# Pod bays take a battery too (launch charge).
@@ -514,7 +516,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		elif best >= 0:
 			_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
 		elif not carrying and holding == "" and action.is_empty() and not stunned and troubles_said.is_empty():
-			_next_job(s, cam, low_any, pulse, reach)
+			_next_job(s, cam, low_any, pulse, _clear if not _clear.is_empty() else reach)
 	if not stunned:
 		_key_brackets(s, cam)
 		_fix_light(s, cam)
@@ -631,6 +633,37 @@ func _kills(s: Node, t: Vector3i) -> bool:
 	return (_burns(s, t) or _no_air(s, t)) and not _fit_for(s, t)
 
 
+var job_part := -1       # guard: the part the arrow is for (a boarder: -peer)
+var _clear := {}         # where I can walk without passing a room that burns or has no air ({} = no such room in the way)
+var _way_cures: Array = []   # [kind, part] that ends the bad air of a room I would have to pass
+
+## The goal has good air, the way there has none: every step into it and the
+## plate sent you back, every step out of it and the arrow sent you on (QA r76).
+func _look_ways(s: Node, from: Vector3i, reach: Dictionary) -> void:
+	_clear = {}
+	_way_cures = []
+	if s.fires.is_empty() and s.air_low.is_empty():
+		return
+	var bad := {}
+	for t: Vector3i in Interior.tiles(s):
+		if _shut(s, t) and not Hazards.same_room(s, from, t):
+			bad[t] = true
+	if bad.is_empty():
+		return
+	# You may look into a bad room, not walk on through it into the next.
+	_clear = Interior.reachable(s, from, func(a: Vector3i, b: Vector3i) -> bool: return not bad.has(a) or Hazards.same_room(s, a, b))
+	for t: Vector3i in bad:
+		if _clear.has(t) and _no_air(s, t) and _fit_for(s, t):
+			var c := cure(s, t)
+			if not c.is_empty() and not c.slice(0, 2) in _way_cures:
+				_way_cures.append(c.slice(0, 2))
+
+
+## No way to part i but through a room that burns or has no air.
+func way_shut(s: Node, i: int) -> bool:
+	return not _clear.is_empty() and not _can_reach(s, i, _clear)
+
+
 ## No place for calm work: it burns or has no air.
 func _shut(s: Node, t: Vector3i) -> bool:
 	return _burns(s, t) or _no_air(s, t)
@@ -695,7 +728,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	var add := func(i: int, t: Vector3i, kind: String) -> void:
 		# Never into a room the plate sends you out of again: only to what ends
 		# the bad air, and only while you are fit for it.
-		if kind != "BOARDER" and _kills(s, t):
+		if kind != "BOARDER" and (_kills(s, t) or not _clear.is_empty() and not _clear.has(t) and way_shut(s, i) and not [kind, i] in _way_cures):
 			return
 		if kind != "BOARDER" and _no_air(s, t):
 			if kind == "COCKPIT" \
@@ -773,6 +806,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	order.push_front(pick)
 	for q in order:
 		troubles_said.append(found[q][1])
+	job_part = pick
 	var kind: String = found[pick][1]
 	var deck: int = found[pick][2]
 	var goal := pick
@@ -965,7 +999,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	if pick < 0 and not "job_seat" in quiet and not _foe_near:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
-			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):
+			if st == "" or s.hp[i] <= 0.0 or i != Interior.seat_part(s, st) or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):
 				continue
 			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
@@ -984,6 +1018,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 		pick = -1
 	if pick >= 0:
 		job_said = word
+		job_part = pick
 		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)
 
 
