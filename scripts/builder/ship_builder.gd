@@ -3217,6 +3217,9 @@ func _build_ui() -> void:
 	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pscroll.custom_minimum_size = Vector2(0, 120)
+	# Room for the bar is kept: coming and going it changed the width, the tabs
+	# wrapped anew, the height changed, the bar went, without end (a crash).
+	pscroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	_recipe = ArrayView.Recipe.new()
 	_recipe.picked.connect(func(t): _set_fs(true, _placed_by_hand); _set_tool(t))
 	_recipe.visible = false
