@@ -422,11 +422,12 @@ func _warhead() -> String:
 	# [picture, how we lie, shields down, the order]
 	var from := Vector3.FORWARD   # the last stretch comes in flat, from ahead
 	var flat := Basis.IDENTITY
-	for e: Array in [["front", flat, [], "keep your shield to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[HOLD D]  turn your front to it"],
+	for e: Array in [["front", flat, [], "keep your front to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[HOLD D]  turn your front to it"],
 			["left", flat, not_left, "[HOLD D]  turn your left side to it"], ["right", flat, not_right, "[HOLD A]  turn your right side to it"],
-			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your shield to it"], ["none", flat, sides.keys(), "shoot it down"]]:
+			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your left side to it"], ["none", flat, sides.keys(), "shoot it down"]]:
 		pose[0] = e[1]
 		pose[1] = e[2]
+		WarheadWarn.clear()   # a new flight: else the order before stands its 3 s
 		_ctl._set_heading_from(_me)
 		await _wait(0.8)
 		var text: String = _ctl._incoming.text
@@ -593,15 +594,17 @@ func _grinds() -> String:
 	var hot: Node = await _foe("Ranger", spot + Vector3(0, 0, -200))
 	var mouth := Grinder.mouth(_me, _me.types.find("grinder"))
 	var near := [true]
+	var hot_id: int = hot.ship_id
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = spot
 		_me.global_basis = Basis.IDENTITY
 		_me.online.fill(1)
-		if near[0] and is_instance_valid(hot):
-			hot.velocity = Vector3.ZERO
-			hot.global_position = spot + mouth + Vector3(0, 0, -hot.radius - 6.0)
-			hot.wreck = 40.0
+		var prey = arena.ships.get(hot_id)   # by id: a lambda that holds a freed ship complains every tick
+		if near[0] and prey != null:
+			prey.velocity = Vector3.ZERO
+			prey.global_position = spot + mouth + Vector3(0, 0, -prey.radius - 6.0)
+			prey.wreck = 40.0
 	_ctl._set_heading_from(_me)
 	await _wait(1.0)
 	var bar: Control = _ctl._volley_bar
@@ -740,6 +743,13 @@ func _dies() -> String:
 		if Defs.family(_me.types[i]) == "reactor":
 			_me.set_module_hp(i, 0.0)
 	var last := _light()
+	# What stood under a panel does not count: the panels go with the ship.
+	var panels: Array = Clarity.hud_blocks + Clarity.card_windows + Clarity.extra_blocks()
+	var cell := get_viewport().get_visible_rect().size / Vector2(64, 36)
+	var open := range(last.size()).filter(func(i): return not panels.any(func(p): return p.grow(4.0).intersects(Rect2(Vector2(i % 64, i / 64) * cell, cell))))
+	var first := -1.0   # how much of the last view the first frame shows
+	var before := get_viewport().get_texture().get_image()
+	Engine.time_scale = 0.25   # a slow machine's few frames would each take a big step of the fade; a cut stays a cut
 	_me._check_destroyed(arena)
 	var worst := 0.0
 	var shown := 0.0
@@ -748,20 +758,33 @@ func _dies() -> String:
 		await RenderingServer.frame_post_draw
 		var now := _light()
 		var jump := 0
-		for i in now.size():
+		for i in open:
 			jump += int(absi(now[i] - last[i]) > 40)
-		worst = maxf(worst, float(jump) / now.size())
+		if _dir != "":
+			var img := get_viewport().get_texture().get_image()
+			if float(jump) / open.size() > maxf(worst, 0.05):   # the two frames of the worst jump
+				before.save_jpg(_dir + "/dies_jump_a.jpg")
+				img.save_jpg(_dir + "/dies_jump_b.jpg")
+				print("  jump of %.3f at %.2f s, the last view at %.2f" % [float(jump) / open.size(), t, _ctl._death_fade.modulate.a if _ctl._death_fade else -1.0])
+			before = img
+		worst = maxf(worst, float(jump) / open.size())
 		last = now
 		if _ctl._death_fade != null and _ctl._death_fade.visible:
 			shown = maxf(shown, _ctl._death_fade.modulate.a)
+			if first < 0.0:
+				first = shown
 			if _dir != "" and t < 0.5:
 				get_viewport().get_texture().get_image().save_jpg("%s/dies_%03d.jpg" % [_dir, int(t * 1000)])
 		await get_tree().process_frame
 		t += get_process_delta_time()
+	Engine.time_scale = 1.0
+	print("  %d %% of the view is free of panels" % (100 * open.size() / last.size()))
 	print("  death: at most %.1f %% of the view jumps in one frame" % (worst * 100.0))
 	var gone: bool = not is_instance_valid(_me) or not _me.alive
 	if not gone or shown <= 0.0 or _ctl._death_fade.visible:
 		return "the ship dies (%s) and the last view stands with %.2f, still there after 1.2 s: %s" % [gone, shown, _ctl._death_fade.visible]
+	if first < 0.9:   # the long frame of the breakup ate half the fade: a cut (24 Dec)
+		return "your last view starts at %.2f as you die, a cut" % first
 	if worst > 0.15:   # one black frame between the two cameras is 28 %
 		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
 	if _ctl._cross.visible:

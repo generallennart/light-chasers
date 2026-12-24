@@ -3361,9 +3361,14 @@ func _fade_from_life() -> void:
 	_death_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_death_fade.modulate.a = 1.0
 	_death_fade.visible = true
-	var tw := create_tween()
-	tw.tween_property(_death_fade, "modulate:a", 0.0, DEATH_FADE).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_callback(_death_fade.hide)
+	# Not a tween: the frame in which a ship breaks up is a long one, and half the
+	# fade was gone in it, which looks like a cut. No frame counts more than 1/30 s.
+	var gone := 0.0
+	while gone < DEATH_FADE:
+		await get_tree().process_frame
+		gone += minf(get_process_delta_time(), 1.0 / 30.0)
+		_death_fade.modulate.a = 0.5 + 0.5 * cos(PI * minf(gone / DEATH_FADE, 1.0))
+	_death_fade.hide()
 var watch_count := 0          # allies Q / E can jump between while dead
 var respawn_picker: Control   # the death view's list of places to wake (R)
 
