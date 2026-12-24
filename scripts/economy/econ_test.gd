@@ -411,6 +411,123 @@ func _fab_gear_checks() -> void:
 	_check(fine and warns.call(alone), "the builder warns of a fabricator with no storage room beside it")
 
 
+## The antimatter warhead: made in the fabricator and carried to a large
+## launcher, or bought at the dock; what it costs to own one.
+func _warhead_checks() -> void:
+	var F := Fabricator
+	var W := WarheadDock
+	var I := preload("res://scripts/interior/interior.gd")
+	var st := Storage.current
+	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", false)]
+	var b: Node = econ.team_bases(0)[0]
+	var bank: Dictionary = st.store(b.ship_id).duplicate()
+	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
+	var i: int = s.types.find(F.PART)
+	Net.settings["warhead"] = false
+	_check(F.room(s, i, W.MATTER) == 0 and F.line(s, i, W.MATTER) == "Antimatter: sell it at an Exchange", "without its switch nobody hears of the warhead (%s)" % F.line(s, i, W.MATTER))
+	Net.settings["fabricator"] = true
+	Net.settings["warhead"] = true
+	# Made: 2 antimatter, 40 Ferrite, 30 s.
+	st.store(s.ship_id).clear()
+	st.put(s, "ferrite", 40)
+	var said := [F.line(s, i, W.MATTER)] + F.strange_lines(s, i, W.MATTER)
+	F.bring(s, i, W.MATTER, 2)
+	for k in 310:
+		F.step(econ, s, 0.1)
+	said.append(F.line(s, i))
+	var spot: Vector3 = I.tile_center(FabShots.ROOM[2])
+	var c := {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.crew[903] = c
+	var took: bool = I.use_action(s, spot, c, arena.crew, 903).get("do", "") == "econ_take" and st.pick_up(903, s, i)
+	_check(took and st.item_of(903) == {"kind": W.ITEM, "n": 1.0} and st.count(s, "ferrite") == 0.0 and said[0] == "Antimatter warhead: 2 Antimatter and 40 Ferrite"
+		and said[3] == W.DANGER and said[4] == "Antimatter warhead ready: take it", "2 antimatter + 40 Ferrite make one antimatter warhead (%s)" % [said])
+	# Carried into a large launcher, and into nothing else.
+	var gun = arena.ships[arena.spawn_design(0, "Watchtower", b.global_position + Vector3(0, 1500, 0), 0.0)]
+	var l: int = gun.types.find(Warhead.LAUNCHER)
+	_check(l >= 0, "a Watchtower has a large launcher")
+	var takers := range(gun.types.size()).filter(func(k): return Defs.family(gun.types[k]) != "cargo" and I._takes(gun, k, Defs.family(gun.types[k]), W.ITEM))
+	var only: bool = takers.all(func(k): return gun.types[k] == Warhead.LAUNCHER)
+	var put: bool = st.put_down(903, gun, l)
+	_check(only and put and st.item_of(903).is_empty() and Warhead.loaded(gun, l) and not I._takes(gun, l, "rocket", W.ITEM) and not Warhead.armed(gun, l), "it goes by hand into a large launcher, one at a time, and nowhere else (%d takers)" % takers.size())
+	# A base makes none by itself and docking leaves the antimatter aboard.
+	var home = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 2100, 0), 0.0, 0, FabShots.design(true))]
+	st.store(home.ship_id).clear()
+	st.put(home, W.MATTER, 2)
+	st.put(home, "ferrite", 80)
+	for k in 320:
+		F.step(econ, home, 0.1)
+	_check(st.count(home, W.MATTER) == 2.0 and st.count(home, W.ITEM) == 0.0, "a base makes none unasked")
+	# A destroyed room with one inside goes off: counted by the log.
+	st.store(home.ship_id).clear()
+	st.put(home, W.ITEM, 1)
+	W.watch(home, arena)
+	var rooms: Array = home.get_meta("war_rooms", []).duplicate()
+	var bangs: int = W.went_off
+	home.hp[rooms[0]] = 0.0
+	W.watch(home, arena)
+	W.watch(home, arena)
+	_check(rooms.size() == 1 and W.went_off == bangs + 1 and st.count(home, W.ITEM) == 0.0, "a storage room destroyed with one inside goes off, once (%d)" % (W.went_off - bangs))
+	F.bring(s, i, W.MATTER, 2)
+	F.bring(s, i, "ferrite", 40)
+	F.step(econ, s, 0.1)
+	s.hp[i] = 0.0
+	F.step(econ, s, 0.1)
+	_check(W.went_off == bangs + 2, "a fabricator destroyed while it makes one goes off")
+	# Bought: 60 s docked, one at a time, money back when he leaves.
+	Warhead._mark(gun, "warhead", l, false)
+	var seat: String = gun.seat_of[l]
+	econ.set_materials(b, {"ferrite": 700, "volatiles": 100})
+	_check(not econ.war.press(gun, seat, 1) and W.lines(gun, "helm", econ.war.snapshot(), econ.team_refined(0)).is_empty(), "away from the dock the key keeps its old meaning")
+	gun.global_position = b.global_position + Vector3(0, b.radius + 40.0, 0)
+	var words := [W.lines(gun, seat, econ.war.snapshot(), econ.team_refined(0))[0][0]]
+	var refused: bool = econ.war.press(gun, seat, 1) and econ.war.orders.is_empty()
+	econ.set_materials(b, {"ferrite": 900, "volatiles": 300})
+	words.append(W.lines(gun, seat, econ.war.snapshot(), econ.team_refined(0))[0][0])
+	econ.war.press(gun, seat, 1)
+	econ.war.step(20.0)
+	words.append(W.lines(gun, seat, econ.war.snapshot(), econ.team_refined(0))[0][0])
+	var paid: bool = st.count(b, "ferrite") == 300.0 and st.count(b, "volatiles") == 100.0
+	gun.global_position += Vector3(0, 3000, 0)
+	econ.war.step(0.1)
+	var back: bool = st.count(b, "ferrite") == 900.0 and st.count(b, "volatiles") == 300.0 and econ.war.orders.is_empty()
+	gun.global_position -= Vector3(0, 3000, 0)
+	econ.war.press(gun, seat, 1)
+	econ.war.press(gun, seat, 1)
+	back = back and st.count(b, "ferrite") == 900.0 and econ.war.orders.is_empty()
+	_check(refused and paid and back, "1,000 value is taken at once and comes back when he leaves or presses again")
+	econ.war.press(gun, seat, 1)
+	econ.war.step(59.0)
+	var early: bool = Warhead.loaded(gun, l)
+	econ.war.step(1.1)
+	var second = arena.ships[arena.spawn_design(0, "Watchtower", b.global_position + Vector3(b.radius + 60.0, 0, 0), 0.0)]
+	econ.set_materials(b, {"ferrite": 900, "volatiles": 300})
+	econ.war.press(second, seat, 1)
+	words.append(W.lines(second, seat, econ.war.snapshot(), econ.team_refined(0))[0][0])
+	var one: bool = econ.war.orders.is_empty() and not early and Warhead.loaded(gun, l)
+	Warhead._mark(gun, "warhead", l, false)   # it has flown
+	econ.war.step(0.1)
+	econ.war.press(second, seat, 1)
+	_check(one and econ.war.orders.has(0), "one bought warhead per team: the next after it has flown")
+	# Under a roof: no sale, no loading by hand, and the reason in words.
+	econ.war.orders.clear()
+	second.set_meta("roofed", {"n": second.types.size(), l: true})
+	var why: Array = W.lines(second, seat, econ.war.snapshot(), econ.team_refined(0))
+	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
+		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
+	print("[econ] warhead lines: ", words)
+	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
+	arena.crew.erase(903)
+	econ.war.orders.clear()
+	st.stores[b.ship_id] = bank
+	for g in [s, gun, home, second]:
+		st.store(g.ship_id).clear()
+		g.alive = false
+		arena.ships.erase(g.ship_id)
+		g.queue_free()
+	Net.settings["fabricator"] = had[0]
+	Net.settings["warhead"] = had[1]
+
+
 ## Strange matter in the fabricator: warned first, one switch, one load at a
 ## time, never used by a base unasked, and dangerous when the room is lost.
 func _strange_checks() -> void:
@@ -1405,6 +1522,7 @@ func _econ_test() -> void:
 			_grinder_checks()
 			_fabricator_checks()
 			_fab_gear_checks()
+			_warhead_checks()
 			_strange_checks()
 			_phase = 1
 		1:

@@ -87,7 +87,9 @@ static func edge(ci: CanvasItem, p: Vector2, dir: Vector2) -> void:
 
 
 ## A pilot who clicks to lock and finds nobody: the ship he had is there, hidden
-## (QA: "No enemy to lock on to" reads as if it had gone).
+## (QA: "No enemy to lock on to" reads as if it had gone). Only his LAST TARGET
+## is named, wherever the nose points: a line that hung on the place he clicks,
+## or on who else is hidden, would find cloaked ships (vision, 24 Dec).
 static func no_lock(ship: Node, arena: Node) -> String:
 	var last = arena.ships.get(ship.cloak_lock)
 	if last != null and Cloak.hides(last, ship.team):

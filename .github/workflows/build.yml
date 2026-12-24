@@ -108,6 +108,8 @@ jobs:
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log
           grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
+          mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
+          grep -q "CLUTTER GUARD OK" /tmp/clutter.log || { echo "MISSING: CLUTTER GUARD OK (/tmp/clutter.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Prism.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
@@ -202,6 +204,10 @@ jobs:
       - name: LAN own ships (a client's saved ship prints in a galaxy, is offered and brought in a Skirmish; host and client both PASS)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 900 tools/carry_lan.sh godot
+
+      - name: LAN warhead sale (a joined gunner buys one at the dock, reads each step, switches to it)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 tools/war_lan.sh godot
 
       - name: LAN late joiner (sees a strange warhead's zone that is already there)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
