@@ -114,6 +114,7 @@ func _keys_page(sp: SettingsPanel) -> void:
 			await get_tree().process_frame
 	_check(page._waiting == "use", "a click on a key reaches the page of keys")
 	page._waiting = ""
+	page._say("")
 	page._refresh()
 	_check(page._fixed.size() == Keybinds.FIXED.filter(Keybinds.fixed_shown).size(), "every fixed key has its row")
 	_check(page._buttons.size() == Keybinds.ACTIONS.filter(func(a): return Keybinds.shown(a[0])).size(), "every key that can be changed has its button")
