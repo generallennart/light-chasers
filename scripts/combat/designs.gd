@@ -1316,7 +1316,7 @@ const THRESHER := {
 
 const SAWFISH := {
 	"name": "Sawfish", "category": "Boarding", "size": "M",
-	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold the saw to it and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.",
+	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold the saw key to reel it in and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.",
 	"layers": {
 		1: [
 			". . . . . . . ",

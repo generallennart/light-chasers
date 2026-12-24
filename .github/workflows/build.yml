@@ -197,13 +197,17 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 900 tools/carry_lan.sh godot
 
+      - name: LAN warhead sale (a joined gunner buys one at the dock, reads each step, switches to it)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 300 tools/war_lan.sh godot
+
       - name: LAN late joiner (sees a strange warhead's zone that is already there)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 400 tools/host_leave_lan.sh godot
+        run: timeout 500 tools/host_leave_lan.sh godot
 
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

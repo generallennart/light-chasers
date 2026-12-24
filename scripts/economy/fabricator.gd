@@ -27,7 +27,10 @@ const RECIPES := {
 	"heavy_metals": {"make": "dense_shell", "n": 6, "rare": 1, "ferrite": 10},
 	"neutronium": {"make": "plate", "n": 1, "rare": 2, "ferrite": 20},
 	STRANGE: {"make": "strange_warhead", "n": 1, "rare": 3, "ferrite": 30},
+	WarheadDock.MATTER: {"make": WarheadDock.ITEM, "n": 1, "rare": 2, "ferrite": 40},
 }
+## A base never works on these by itself: they need a shield, or they go off.
+const ASK_FIRST := [STRANGE, WarheadDock.MATTER]
 ## Strange matter has two uses (specs/fabricator-strange-loads-plan.md): the
 ## switch at the machine (key "shells", the one that also switches a gun).
 const STRANGE := "strange_matter"
@@ -46,7 +49,14 @@ static func on() -> bool:
 	return "--fabricator" in OS.get_cmdline_user_args() or bool(Net.settings.get("fabricator", false))
 
 
+## Can the machine use this matter in this match?
+static func uses(kind: String) -> bool:
+	return RECIPES.has(kind) and (kind != WarheadDock.MATTER or WarheadDock.on())
+
+
 static func recipe(kind: String, seed := false) -> Dictionary:
+	if not uses(kind):
+		return {}
 	return SEED if kind == STRANGE and seed else RECIPES.get(kind, {})
 
 
@@ -86,6 +96,11 @@ static func strange_in(s: Node) -> int:
 
 static func holds_strange(j: Dictionary) -> bool:
 	return j.get("kind", "") == STRANGE and (int(j.rare) > 0 or j.left > 0.0 or int(j.out) > 0)
+
+
+## An antimatter warhead in the press or in the OUT tray.
+static func holds_warhead(j: Dictionary) -> bool:
+	return j.get("kind", "") == WarheadDock.MATTER and (j.left > 0.0 or int(j.out) > 0)
 
 
 static func state(s: Node, i: int) -> Dictionary:
@@ -128,10 +143,10 @@ static func room(s: Node, i: int, kind: String) -> int:
 		# Before the rare matter is there it takes what the dearest job needs.
 		var need := 0
 		for k in RECIPES:
-			if at == "" or k == at:
+			if uses(k) and (at == "" or k == at):
 				need = maxi(need, int(recipe(k, j.get("seed", false)).ferrite))
 		return maxi(0, need * IN_BATCHES - int(j.get("ferrite", 0)))
-	if not RECIPES.has(kind) or (at != "" and at != kind):
+	if not uses(kind) or (at != "" and at != kind):
 		return 0
 	var batches := 1 if kind == STRANGE else IN_BATCHES
 	return maxi(0, int(recipe(kind, j.get("seed", false)).rare) * batches - int(j.get("rare", 0)))
@@ -188,6 +203,8 @@ static func step(econ: Node, s: Node, delta: float) -> void:
 			if s.has_meta("fabs") and s.get_meta("fabs").has(i):
 				if holds_strange(state(s, i)):
 					econ.arena.add_strange_cloud(s.global_transform * s.cell_pos(i), int(s.system))
+				if holds_warhead(state(s, i)):
+					WarheadDock.boom(s, i, econ.arena)
 				s.get_meta("fabs").erase(i)   # the room is lost with all in it
 			continue
 		var j := _state_rw(s, i)
@@ -237,7 +254,7 @@ static func _feed(s: Node, i: int, j: Dictionary, base: bool) -> void:
 	var st := Storage.current
 	if base and int(j.rare) == 0:
 		for kind in RECIPES:
-			if kind != STRANGE and (j.kind == "" or j.kind == kind) and st.count(s, kind) >= RECIPES[kind].rare:
+			if not kind in ASK_FIRST and (j.kind == "" or j.kind == kind) and st.count(s, kind) >= RECIPES[kind].rare:
 				j.kind = kind
 				j.rare += roundi(st.take(s, kind, RECIPES[kind].rare))
 				break
@@ -273,13 +290,13 @@ static func line(s: Node, i: int, holding := "") -> String:
 		return ""   # the BROKEN / hold R line is already there
 	if not has_power(s, i):
 		return "FABRICATOR: no power"
-	if Items.is_rare(holding) and not RECIPES.has(holding):
+	if Items.is_rare(holding) and not uses(holding):
 		return "%s: sell it at an Exchange" % Items.label(holding)
 	var j := state(s, i)
 	if float(j.get("lost_t", 0.0)) > 0.0:
 		return "FABRICATOR HIT: the %s inside is lost" % Items.label(j.lost)
 	var kind: String = j.get("kind", "")
-	if kind == "" and RECIPES.has(holding):
+	if kind == "" and uses(holding):
 		var want := recipe(holding, j.get("seed", false))
 		return "%s: %d %s and %d Ferrite" % [_cap(Items.label(want.make)), int(want.rare), Items.label(holding), int(want.ferrite)]
 	if kind == "" and not next_door(s, i):
@@ -287,7 +304,7 @@ static func line(s: Node, i: int, holding := "") -> String:
 	if kind == "":
 		return "FABRICATOR: bring rare matter"
 	var made := _cap(Items.label(_made(j)))
-	if RECIPES.has(holding) and holding != kind:
+	if uses(holding) and holding != kind:
 		return "%s first: take it out, then bring %s" % [made, Items.label(holding)] if int(j.out) > 0 else "Busy with %s: bring %s after it" % [Items.label(kind), Items.label(holding)]
 	if j.left > 0.0:
 		return "%s: %d s" % [made, ceili(j.left)] + ("   %d ready" % int(j.out) if int(j.out) > 0 else "")
@@ -311,6 +328,8 @@ const NO_SHIELD := "NO SHIELD UP: strange matter eats your ship until one is"
 ## waiting: the other use, and what a hit costs, BEFORE anything is loaded.
 static func strange_lines(s: Node, i: int, holding := "") -> Array:
 	var j := state(s, i)
+	if is_fab(s, i) and has_power(s, i) and WarheadDock.on() and (j.get("kind", "") == WarheadDock.MATTER or j.get("kind", "") == "" and holding == WarheadDock.MATTER):
+		return [WarheadDock.CARD, WarheadDock.CARD2, WarheadDock.DANGER]
 	if not is_fab(s, i) or not has_power(s, i) or not j.get("kind", "") in ["", STRANGE]:
 		return []
 	if holding != STRANGE and int(j.get("rare", 0)) <= 0:

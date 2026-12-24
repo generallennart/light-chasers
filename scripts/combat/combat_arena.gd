@@ -212,6 +212,10 @@ func _ready() -> void:
 			var ht: Node = load("res://scripts/dev/home_test.gd").new()
 			ht.arena = self
 			add_child(ht)
+		if a.begins_with("--war-test="):
+			var wt: Node = load("res://scripts/dev/war_test.gd").new()
+			wt.arena = self
+			add_child(wt)
 		if a.begins_with("--post-test="):
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self
@@ -468,6 +472,10 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
+		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
@@ -1051,7 +1059,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -2096,7 +2104,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].ship = ship_id
 	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
-	if ships.has(ship_id) and ships[ship_id].has_meta("dense"):
+	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
 		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
@@ -2884,6 +2892,8 @@ func switch_shells() -> void:
 					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
 				return
 	if s == null or str(c.get("seat", "")) == "":
+		return
+	if economy and economy.war.press(s, c.seat, _sender()):
 		return
 	FabGear.switch_seat(s, c.seat)
 	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
@@ -4848,9 +4858,13 @@ func _step_projectiles(delta: float) -> void:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
+				if p.weapon == Warhead.WEAPON:
+					Warhead.arrive(self, p, c)
 				break
 		if not hit:
 			hit = OutDrones.shot_meets(self, p, from, to) or Mines.shot_meets(self, p, from, to)
+			if hit and p.weapon == Warhead.WEAPON:
+				Warhead.arrive(self, p, to)
 		for sid in ships:
 			if hit:
 				break
@@ -5050,7 +5064,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
-	p.vel = missile_step(tgt, int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age)
+	if p.weapon == Warhead.WEAPON and tgt != null:
+		Warhead.keep_clear(self, p, tgt)
+	p.vel = missile_step(tgt, int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age, p.get("bow", Vector3.UP))
 
 
 ## System-local coordinates: a shot only meets ships of its own system.
@@ -5095,6 +5111,13 @@ func _missile_cross(id: int, p: Dictionary, w: Dictionary) -> void:
 	_handover_proj_visual.rpc(id, p.pos, p.vel, to)
 
 
+## Every peer: the side a warhead bows to (Warhead.keep_clear).
+@rpc("authority", "call_local", "reliable")
+func warhead_bow(id: int, bow: Vector3) -> void:
+	if _proj_nodes.has(id):
+		_proj_nodes[id].set_meta("bow", bow)
+
+
 ## Every peer: a missile moved to another system (it left through a gate).
 @rpc("authority", "call_local", "reliable")
 func _handover_proj_visual(id: int, pos: Vector3, vel: Vector3, sys: int) -> void:
@@ -5111,12 +5134,12 @@ func _handover_proj_visual(id: int, pos: Vector3, vel: Vector3, sys: int) -> voi
 ## the launcher kicks the missile out slowly ("launch" share of top speed),
 ## it coasts straight for "ignite" seconds, then the motor lights, it
 ## accelerates ("accel" m/s2) to top speed and curves onto the aimed part.
-static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, age: float) -> Vector3:
+static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, age: float, bow := Vector3.UP) -> Vector3:
 	if age < float(w.get("ignite", 0.0)):
 		return vel
 	var v := vel
 	if (w.has("homing") or w.has("turns")) and t != null and is_instance_valid(t) and t.alive:
-		v = steer_missile(t, module, pos, vel, w, delta)
+		v = steer_missile(t, module, pos, vel, w, delta, bow)
 	var top: float = Clarity.speed(w)
 	var spd := minf(top, v.length() + float(w.get("accel", 0.0)) * Net.settings.get("shot_speed", 1.0) * delta)
 	return v.normalized() * spd
@@ -5136,12 +5159,14 @@ static func flown_past(t, module: int, pos: Vector3, vel: Vector3) -> bool:
 ## toward the aimed part at most "homing" radians per second, so a fast,
 ## sharp-turning ship can dodge. Falls back to the ship's centre when the
 ## part is gone. Host and every peer's visual use the same maths.
-static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float) -> Vector3:
+static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, bow := Vector3.UP) -> Vector3:
 	var aim: Vector3 = t.global_position
 	if module >= 0 and module < t.hp.size() and (t.hp[module] > 0.0 or w.has("turns")):
 		aim = t.global_transform * t.cell_pos(module)   # a bomb keeps to its spot, gone or not
 	if w.has("turns"):   # where the spot will be, if the ship flies on as it does now
 		aim += t.velocity * (aim - pos).length() / maxf(1.0, vel.length())
+	if w.has("loft"):
+		aim += loft(aim - pos, float(w.loft), bow)
 	# Keeps the missile's current speed (missile_step accelerates it).
 	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
@@ -5154,6 +5179,17 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	if axis.length_squared() < 0.000001:
 		axis = Vector3.UP
 	return cur.rotated(axis.normalized(), step) * speed
+
+
+## A missile with "loft" (m) flies in a bow over the line to its target, so the
+## fire of the ships duelling along that line does not meet it by chance. `bow`:
+## the side it bows to, its length the share of the height (Warhead.choose_bow).
+static func loft(to: Vector3, high: float, bow := Vector3.UP) -> Vector3:
+	var d := to.length()
+	high *= bow.length()
+	var up := bow if absf(to.dot(bow)) < d * bow.length() * 0.9 else Vector3(bow.y, bow.z, bow.x)
+	var line := to / maxf(d, 0.1)
+	return (up - line * up.dot(line)).normalized() * high * clampf((d - 90.0) / 200.0, 0.0, 1.0)
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.
@@ -5325,7 +5361,7 @@ func _step_projectile_visuals(delta: float) -> void:
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
 					m.set_meta("target", 0)
 					vt = null
-				vel = missile_step(vt, int(m.get_meta("module", -1)), lp, vel, w, delta, age)
+				vel = missile_step(vt, int(m.get_meta("module", -1)), lp, vel, w, delta, age, m.get_meta("bow", Vector3.UP))
 				m.set_meta("vel", vel)
 				if w.has("turns"):
 					ShotLook.side_jet(m, was, vel, delta)
