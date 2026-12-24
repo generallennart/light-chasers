@@ -595,6 +595,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		var node: Node3D = _meshes[i]
 		node.visible = not _hides(i)
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
+	for plan: Node3D in _plans.values():
+		_set_layers(plan, Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
 	if _hulk:
@@ -649,9 +651,9 @@ func set_view_team(my_team: int) -> void:
 
 
 ## This ship is the one you are aboard (or left on a spacewalk): a lost part
-## shows its see-through plan there, since your crew rebuilds it. On any other
-## ship it is a hole and nothing else: against dark space the plan read as a
-## solid box (vision 24 Dec: what looks solid is solid).
+## shows the edges of its box there, since your crew rebuilds it. On any other
+## ship it is a hole and nothing else. Never a filled box: against dark space
+## it read as solid (vision 24 Dec: what looks solid is solid).
 var _view_mine := false
 
 
@@ -664,8 +666,53 @@ func set_view_mine(on: bool) -> void:
 			_paint(i)
 
 
+var _plans := {}   # lost part -> the edges of its box, on your own ship
+
+
+func _show_plan(i: int) -> void:
+	var on := part_gone(i) and _view_mine
+	if _plans.has(i):
+		_plans[i].visible = on
+		return
+	if not on:
+		return
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for c: Vector3i in cells_of(i):
+		lo = lo.min(Vector3(c))
+		hi = hi.max(Vector3(c))
+	var half := (hi - lo + Vector3.ONE) * CELL * 0.5 - Vector3.ONE * 0.1
+	var im := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = PLAN_EDGE
+	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+	for axis in 3:
+		for k in 4:
+			var a := -half
+			a[(axis + 1) % 3] *= 1.0 if k & 1 else -1.0
+			a[(axis + 2) % 3] *= 1.0 if k & 2 else -1.0
+			var b := a
+			b[axis] = half[axis]
+			im.surface_add_vertex(a)
+			im.surface_add_vertex(b)
+	im.surface_end()
+	var box := MeshInstance3D.new()
+	box.name = "Plan%d" % i
+	box.mesh = im
+	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box.layers = Clarity.LAYER_OUTSIDE if _cutaway != -999 else 1
+	add_child(box)
+	box.position = cell_pos(i)
+	_plans[i] = box
+
+
+const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
+
+
 func _hides(i: int) -> bool:
-	return (part_gone(i) and not _view_mine) or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
@@ -693,6 +740,7 @@ func _paint(i: int) -> void:
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
 	node.visible = not _hides(i)
+	_show_plan(i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
