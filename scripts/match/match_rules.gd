@@ -62,6 +62,7 @@ var reveal_pos: Dictionary = {}
 var stats: Dictionary = {}        # team -> {...}
 var _next_reveal: Dictionary = {}
 var _bot_state: Dictionary = {}   # ship_id -> {"goal", "at"}
+var bot_posts: BotPosts = null    # what bot teams do about field posts, with --field-posts
 var _repair_clock := 0.0
 var _grab: Dictionary = {}        # peer -> seconds spent taking a Core
 var _grab_at: Dictionary = {}     # peer -> clock of the last held tick
@@ -702,6 +703,10 @@ func step(delta: float) -> void:
 	_step_cores(delta)
 	_step_reveals()
 	_step_looks()
+	if bot_posts == null and arena.economy and arena.economy.posts and galaxy and not "--no-bot-posts" in OS.get_cmdline_user_args():
+		bot_posts = BotPosts.new(self)
+	if bot_posts:
+		bot_posts.step()
 	if survey and winner == -2:
 		survey.step(delta)
 	_step_repairs(delta)
@@ -1560,7 +1565,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	var stop := 120.0 if st.goal == "guard" else 20.0
 	_steer(s, dest, stop)
 	# Raiders lock the base and declare its vault.
-	if st.goal == "raid" and s.global_position.distance_to(dest) < 900.0:
+	if st.goal in ["raid", "strike"] and s.global_position.distance_to(dest) < 900.0:
 		var b = arena.ships.get(st.get("base", -1))
 		if b and b.alive:
 			s.target_id = b.ship_id
@@ -1619,6 +1624,8 @@ func _bot_decide(s: Node) -> Dictionary:
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
+		if bot_posts and bot_posts.covered(s, e.global_position):
+			continue
 		if shy and shy.team == e.team and e.global_position.distance_to(shy.global_position) < GATHER_SHY:
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
@@ -1664,6 +1671,10 @@ func _bot_decide(s: Node) -> Dictionary:
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
 	if home:
+		if bot_posts:
+			var pg := bot_posts.goal(s)
+			if not pg.is_empty():
+				return pg
 		var trip := _patrol(s, home)
 		if not trip.is_empty():
 			return trip
@@ -1690,13 +1701,16 @@ func _beside(s: Node) -> Vector3:
 
 
 func _gather_place(t: int, b: Node) -> Vector3:
-	var there: int = galaxy.ship_system(b)
+	return gather_at(t, b.global_position, galaxy.ship_system(b))
+
+
+func gather_at(t: int, target: Vector3, there: int) -> Vector3:
 	var home := home_base(t)
 	var path: Array = galaxy.route(there, galaxy.ship_system(home)) if home else []
-	var from: Vector3 = galaxy.jump_point(there, path[0]) if not path.is_empty() else b.global_position + Vector3.FORWARD
-	var dir: Vector3 = from - b.global_position
+	var from: Vector3 = galaxy.jump_point(there, path[0]) if not path.is_empty() else (home.global_position if home and galaxy.ship_system(home) == there else target + Vector3.FORWARD)
+	var dir: Vector3 = from - target
 	dir.y = 0.0
-	return galaxy.inside(there, b.global_position + dir.normalized() * GATHER_OUT)
+	return galaxy.inside(there, target + dir.normalized() * GATHER_OUT)
 
 
 func _raid_together(s: Node, b: Node) -> bool:
@@ -1759,13 +1773,14 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		if e and e.alive and e.team < teams and e.team != s.team and arena.same_system(e, home) \
 				and e.global_position.distance_to(home.global_position) < PATROL_BACK:
 			return {}
-	var fleet: Array = arena.ships.keys().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == s.team \
-			and not is_base(arena.ships[id]) and not spares.has(id) and _armed(arena.ships[id]) and _bot_flies(arena.ships[id]))
-	fleet.sort()
-	if fleet.find(s.ship_id) < maxi(1, ceili(fleet.size() / 3.0)):
+	var fleet := bot_fleet(s.team)
+	if fleet.find(s.ship_id) < home_guard(fleet.size()):
 		return {}
 	var leg := int(clock / PATROL_LEG)
 	var beside := _beside(s)
+	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 4 == 1 else null
+	if own:
+		return {"goal": "patrol", "dest": own.global_position + beside * 2.0, "sys": galaxy.ship_system(own)}
 	if leg % 4 == 0 and arena.economy:
 		for id in arena.ships:
 			var m = arena.ships[id]
@@ -1800,6 +1815,19 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	if places.is_empty():
 		return {}
 	return {"goal": "patrol", "dest": galaxy.inside(mid, places[leg % places.size()] + beside), "sys": mid}
+
+
+## The armed ships of a team that bots fly (ids in order), and how many of
+## them stay at home while the others go out.
+func bot_fleet(t: int) -> Array:
+	var fleet: Array = arena.ships.keys().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == t \
+			and not is_base(arena.ships[id]) and not spares.has(id) and _armed(arena.ships[id]) and _bot_flies(arena.ships[id]))
+	fleet.sort()
+	return fleet
+
+
+static func home_guard(n: int) -> int:
+	return maxi(1, ceili(n / 3.0))
 
 
 const HUNT_RANGE := 3000.0
@@ -1950,6 +1978,10 @@ func _beaten(t: int) -> Array:
 	return mine.keys().filter(func(ot): return mine[ot][0] >= BEATEN_LOOK and clock - mine[ot][1] < BEATEN_OLD and not out.has(ot))
 
 
+func bot_goal_of(s: Node) -> Dictionary:
+	return _bot_state.get(s.ship_id, {})
+
+
 func st_prev(s: Node) -> String:
 	return str(_bot_state.get(s.ship_id, {}).get("goal", ""))
 
@@ -1998,6 +2030,8 @@ func dodge_sweep(s: Node) -> void:
 ## Helm input toward a point, like Bot.think's helm but to a place.
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
+	if bot_posts:
+		dest = bot_posts.way(s, dest)
 	if galaxy:
 		var nav: Vector3 = galaxy.nav_local(s.global_position, dest, s.system)
 		if nav != dest:

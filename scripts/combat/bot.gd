@@ -414,6 +414,7 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 
 
 static func _target(ship: Node, arena: Node):
+	var bot_posts := BotPosts.of(arena)
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
@@ -427,6 +428,8 @@ static func _target(ship: Node, arena: Node):
 				continue   # abandoned ships: nobody is aboard to fight
 			if not sees(ship, s, arena):
 				continue
+			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
+				continue   # a field post is a raid, not a chance meeting
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if d < best_d:
 				best_d = d

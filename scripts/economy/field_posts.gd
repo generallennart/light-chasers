@@ -321,6 +321,7 @@ static func receive(ships: Dictionary, snap: Dictionary) -> void:
 			continue
 		var own: Array = snap.posts[id].own
 		p.set_meta("post_ground", bool(snap.posts[id].get("ground", false)))
+		p.set_meta("post_hit", bool(snap.posts[id].get("hit", false)))
 		if not p.has_meta("post_seen") or p.get_meta("post_seen") != own:
 			p.set_meta("post_seen", own.duplicate())
 			p.set_meta("post_own", own.duplicate())
@@ -368,5 +369,5 @@ func snapshot() -> Dictionary:
 		var p = arena.ships[id]
 		if p.alive and p.has_meta("post"):
 			var j: Dictionary = p.get_meta("post")
-			out[id] = {"kit": j.kit, "stopped": j.stopped, "own": used(p), "parts": j.todo.size(), "done": _done(j) if j.kit else 1.0, "ground": j.get("ground", false)}
+			out[id] = {"hit": BotPosts.of(arena) != null and BotPosts.of(arena).attacked(id), "kit": j.kit, "stopped": j.stopped, "own": used(p), "parts": j.todo.size(), "done": _done(j) if j.kit else 1.0, "ground": j.get("ground", false)}
 	return out

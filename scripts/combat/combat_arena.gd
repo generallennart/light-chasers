@@ -198,6 +198,10 @@ func _ready() -> void:
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self
 			add_child(ft)
+		if a == "--bot-posts-test":
+			var bt: Node = load("res://scripts/dev/bot_posts_test.gd").new()
+			bt.arena = self
+			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
 			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()

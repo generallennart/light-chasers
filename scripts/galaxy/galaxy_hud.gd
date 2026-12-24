@@ -1099,6 +1099,13 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
 			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 			_ml_used.append(Rect2(p.x + 21.0, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+			if mine and s.get_meta("post_hit", false):
+				# A field post that is hit calls (vision 24 Dec): ring and words.
+				draw_arc(p, 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
+				var hw: float = _font.get_string_size("UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				draw_rect(Rect2(p + Vector2(20, 2), Vector2(hw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+				draw_string(_font, p + Vector2(23, 14), "UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.AMBER)
+				_ml_used.append(Rect2(p.x + 21.0, p.y + 2.0, hw + 4.0, 15.0))
 			if not mine and s.count_alive("vault") > 0:
 				# The place, never what is inside it (the Core may be elsewhere).
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
@@ -1912,6 +1919,11 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			draw_string(_font, p + Vector2(-14, y + 4), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
 		if seen > 0:
 			draw_string(_font, p + Vector2(4, y + 4), "%d" % seen, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff4a1c"))
+	for h in arena.ships.values():
+		if h.alive and h.team == team and h.get_meta("post_hit", false):
+			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
+			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
+			_survey_plate(hp + Vector2(0, -50), "%s UNDER ATTACK" % h.mark_name().to_upper(), Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
