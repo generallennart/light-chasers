@@ -93,7 +93,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
-	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
+	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
+	# Drone bays: mending, watch, guard, fighting.
+	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
@@ -107,7 +109,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	# Mining loop: collector (tractor beams for drifting ore).
 	"&": "collector",
 	# Boost (v0.15): small and large booster (builder owns the catalogue).
-	"]": "booster_s", ")": "booster"}
+	"]": "booster_s", ")": "booster",
+	# Parts that had no letter of their own.
+	"8": "laser_rapid", "9": "teleporter", "0": "teleporter_l", "?": "dock_spike"}
 const SEAT_CODES := {"p": "helm", "1": "gun1", "2": "gun2", "3": "gun3", "4": "gun4"}
 const FACING_CODES := {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": "down"}
 
@@ -121,8 +125,8 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "firebomb", "breachbomb", "ward",
-	"probe", "probe2", "charge", "ram", "drones", "drones_watch", "drones_guard", "drones_fight"]
+const LATER_PARTS := ["ion", "emp", "stunner",
+	"probe", "probe2", "charge", "ram", "drones_watch", "drones_guard", "drones_fight"]
 
 
 static func all_parts() -> bool:

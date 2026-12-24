@@ -1771,6 +1771,14 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var base := (closing - Defs.RAM_MIN_SPEED) * Defs.RAM_DAMAGE_PER_SPEED
 	var a_ram: bool = Defs.MODULES[a.types[ia]].get("ram", false)
 	var b_ram: bool = Defs.MODULES[b.types[ib]].get("ram", false)
+	# One run, one blow: the hulls touch again a moment later, and a second
+	# and third blow would reach deeper than RAM_ROOMS.
+	if a_ram or b_ram:
+		var struck: Dictionary = a.get_meta("ram_struck", {})
+		if Defs.game_time() - float(struck.get(b.ship_id, -INF)) < Defs.RAM_AGAIN:
+			return
+		struck[b.ship_id] = Defs.game_time()
+		a.set_meta("ram_struck", struck)
 	# Heavier ship hits harder.
 	var to_b: float = base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if b_ram else 1.0)
 	var to_a: float = base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if a_ram else 1.0)

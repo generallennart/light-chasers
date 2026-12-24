@@ -1,0 +1,177 @@
+extends "res://scripts/dev/lock_shots.gd"
+## Every place that marks a team shows its shape (TeamSign), not its colour
+## alone: Core news, both maps, names on Tab, an enemy's target window, people
+## aboard. Needs a display (xvfb):
+##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard[=DIR]
+
+const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
+const RAIDER := 88
+
+var ctl: Node
+var hud: Control   # the galaxy HUD
+var _me: Node
+var _foe: Node
+var _size: Vector2i
+var _foe_at := Vector3(60, 0, 260)   # right, up, ahead of me
+var _aboard := false
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shape-guard="):
+			_dir = a.trim_prefix("--shape-guard=")
+	add_child(_view)
+	_run.call_deferred()
+
+
+func _physics_process(_d: float) -> void:
+	if not is_instance_valid(_foe) or not is_instance_valid(_me):
+		return
+	_foe.global_position = _me.global_transform * Vector3(_foe_at.x, _foe_at.y, -_foe_at.z)
+	_foe.velocity = _me.velocity
+	if _aboard and arena.crew.has(RAIDER):
+		arena.avatar_pos[RAIDER] = [_me.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm")) + Vector3(1.2, 0, 0.6), 0.0]
+
+
+func _snap(what: String) -> void:
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
+
+
+## The teams whose shapes stand on the screen now, or what is wrong with them.
+func _seen(where: String, want: Array) -> String:
+	var got := {}
+	var vis := get_viewport().get_visible_rect()
+	for d: Array in TeamSign.drawn:
+		got[d[0]] = true
+		if not vis.encloses(d[1]):
+			return "%s: the %s leaves the window (%s)" % [where, TeamSign.NAMES[d[0]], d[1]]
+		for e: Array in TeamSign.drawn:
+			if e != d and (e[1] as Rect2).grow(-1.0).intersects(d[1]):
+				return "%s: the %s lies on the %s (%s)" % [where, TeamSign.NAMES[d[0]], TeamSign.NAMES[e[0]], d[1]]
+	for t: int in want:
+		if not got.has(t):
+			return "%s: team %s has no shape (%s)" % [where, Clarity.TEAM_NAMES[t], TeamSign.drawn]
+	return ""
+
+
+func _run() -> void:
+	await _wait(4.0)
+	ctl = arena.controller
+	_me = arena.ships.get(arena.crew[1].ship)
+	hud = arena.match_rules._hud
+	var mine := int(_me.team)
+	# Your own team is never told by its colour.
+	var said := ""
+	for w: Array in [["BLUE Core broke. BLUE is out.", "Your Core broke. Your team is out."], ["RED took the BLUE Core. It shows on every map.", "RED took your Core. It shows on every map."],
+			["BLUE Core is in the RED vault: 90 s to retake it", "Your Core is in the RED vault: 90 s to retake it"], ["The BLUE Core left BLUE Outpost aboard RED Dart", "Your Core left Your Outpost aboard RED Dart"],
+			["BLUE IS OUT", "YOUR TEAM IS OUT"], ["A BLUE boarder has the RED Core inside RED Outpost!", "Your boarder has the RED Core inside RED Outpost!"]]:
+		if arena.match_rules.own_words(w[0], 0) != w[1]:
+			said = "a BLUE player reads '%s'" % arena.match_rules.own_words(w[0], 0)
+	_foe = arena.ships[arena.spawn_ship_at(1 - mine, "Ranger", DesignLib.get_design("Ranger"), _me.global_position + Vector3(0, 0, -260), 0.0, int(_me.system))]
+	_foe.set_meta("tutorial_safe", true)
+	_me.set_meta("tutorial_safe", true)
+	Net.players[RAIDER] = "Raider"
+	await _wait(1.0)
+	var bad := said if _me != null and hud != null else "no ship or no galaxy HUD"
+	for size: Vector2i in SIZES:
+		if bad != "":
+			break
+		_size = size
+		get_window().size = size
+		await _wait(0.5)
+		bad = await _places(mine)
+	print("SHAPE GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
+	get_tree().quit(0 if bad == "" else 1)
+
+
+func _places(mine: int) -> String:
+	var foe := 1 - mine
+	# Names on Tab; without Tab no name carries a shape.
+	_me.target_id = 0
+	await _wait(0.5)
+	if TeamSign.drawn.any(func(d): return d[2] == ctl._markers) and Engine.get_process_frames() - TeamSign._drawn_frame <= 1:
+		return "names carry shapes without Tab"
+	await _tab(true)
+	await _wait(0.4)
+	await _snap("names_tab")
+	var bad := _seen("names on Tab", [foe])
+	await _tab(false)
+	if bad != "":
+		return bad
+	# The target window of an enemy, Tab or not.
+	_me.target_id = _foe.ship_id
+	await _wait(1.5)
+	await _snap("target_window")
+	bad = _seen("target window", [foe])
+	if bad != "":
+		return bad
+	# INCOMING never lies on a close target's name (QA r32).
+	ctl._shot_incoming = true
+	for at: Vector2 in [Vector2(0, 14), Vector2(-14, 14), Vector2(-25, 20), Vector2(12, 24)]:
+		_foe_at = Vector3(at.x, at.y, 90.0)
+		await _wait(0.6)
+		if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.target_label_rect.intersects(Clarity.incoming_now):
+			await _snap("incoming_target")
+			bad = "INCOMING %s lies on the target's name %s" % [Clarity.incoming_now, Clarity.target_label_rect]
+		if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.card_windows.any(func(c): return c.intersects(Clarity.target_label_rect)):
+			bad = "the target's name %s runs onto its window %s" % [Clarity.target_label_rect, Clarity.card_windows]
+	await _snap("incoming_target")
+	ctl._shot_incoming = false
+	_foe_at = Vector3(60, 0, 260)
+	if bad != "":
+		return bad
+	# Core news: both Cores out.
+	var had: Dictionary = arena.match_rules.cores.duplicate(true)
+	for t: int in had:
+		if t in [mine, foe]:
+			arena.match_rules.cores[t].merge({"state": "dropped", "pos": _me.global_position + Vector3(900.0 - 1800.0 * t, 0, 500), "sys": int(_me.system), "holder": -1}, true)
+	# A pirate nest beside them, to see that its skull is none of the shapes.
+	var here: Dictionary = arena.galaxy.system(int(_me.system))
+	if here.get("nests", []).is_empty():
+		here["nests"] = [Vector3(60000, 0, 60000)]
+	arena.match_rules.process_mode = Node.PROCESS_MODE_DISABLED
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	await _wait(0.4)
+	await _snap("core_news")
+	bad = _seen("Core news", [mine, foe])
+	ctl._show_notice("REVEALED: RED ships are revealed for 10 s")
+	await _wait(0.4)
+	await _snap("core_notice")
+	for b: Rect2 in Clarity.card_windows + [Clarity.core_line_rect]:
+		if b.intersects(Clarity.notice_now()):
+			bad = "a notice %s lies on %s" % [Clarity.notice_now(), b]
+	for m in [1, 2]:
+		if bad == "":
+			hud.map_mode = m
+			await _wait(0.6)
+			await _snap(["", "map_system", "map_galaxy"][m])
+			bad = _seen(["", "system map", "galaxy map"][m], [mine, foe])
+			if bad == "" and (ctl._split._win_a > 0.0 or not ctl._split.cards.is_empty()):
+				bad = "the target window stands under the open map"
+	hud.map_mode = 0
+	arena.match_rules.cores = had
+	arena.match_rules.process_mode = Node.PROCESS_MODE_INHERIT
+	hud.process_mode = Node.PROCESS_MODE_INHERIT
+	if bad != "":
+		return bad
+	# An enemy beside you aboard, on Tab.
+	arena.crew[RAIDER] = {"team": foe, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_aboard = true
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, ShipInterior.seat_tile(_me, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	await _tab(true)
+	await _wait(0.4)
+	await _snap("person_tab")
+	var a: Node3D = arena._avatars.get(RAIDER)
+	var sp: Sprite3D = a.get_node_or_null("NameTag/TeamSign") if is_instance_valid(a) else null
+	if sp == null or not sp.visible or sp.texture != TeamSign.picture(foe):
+		bad = "an enemy aboard has no shape beside the name on Tab (%s)" % a
+	await _tab(false)
+	_aboard = false
+	arena.crew.erase(RAIDER)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	return bad
