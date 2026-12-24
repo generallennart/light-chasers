@@ -51,16 +51,21 @@ func _run() -> void:
 	var bad := ""
 	# --foot-size=1280: one size only, to run the two side by side.
 	var only := 0
+	var part_only := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--foot-size="):
 			only = int(a.trim_prefix("--foot-size="))
+		elif a.begins_with("--foot-part="):   # one case alone: _way_out
+			part_only = a.trim_prefix("--foot-part=")
 	for size: Vector2i in SIZES:
 		if only != 0 and size.x != only:
 			continue
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _way_out, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+			if part_only != "" and part.get_method() != part_only:
+				continue
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -169,18 +174,114 @@ func _way_out() -> String:
 		stand.call()
 		await _wait(0.05)
 	var hud: Control = ctl.walk_hud
+	var fit: Array = [hud.air_drawn, over.job_said]   # sent there while you could breathe: go on and end it
+	for k in 6:
+		stand.call()
+		arena.crew[1].hp = Defs.CREW_HP * 0.35   # no longer fit for it: out
+		await _wait(0.05)
 	var said: Array = [hud.air_drawn, over.job_said, over.arrows_drawn]
 	await _snap("way_out")
+	arena.crew[1].hp = Defs.CREW_HP
 	var to = Hazards.refuge(_me, ShipInterior.tile_center(t))
 	_me.breaches = {}
 	_me.doors = doors
 	_me.air = air
 	if hole == t:
 		return "no neighbour room to test with"
+	if fit[0].size() != 4 or fit[0][1] != ["", hud.MEND_HOLE] or not str(fit[1]).begins_with("HULL BREACH"):
+		return "a hole next door and you are fit: %s %s %s %s %s" % [fit, hud._health(), over.cure(_me, t), over._reach.size(), Hazards.breath(_me, t, arena.crew[1])]
 	if said[0].size() != 4 or not str(said[0][0]).begins_with("THIS ROOM: ") or said[0][1] != ["", hud.LEAVE]:
 		return "a room without air says %s" % [said[0]]
 	if not str(said[1]).begins_with("AIR") or said[2] != 1 or to == null:
 		return "a room without air: arrow '%s', %d of them, to %s" % [said[1], said[2], to]
+	return ""
+
+
+## Which arrow stands does not depend on the last step (QA r54: AIR and AIR ·
+## CORRIDOR in turns, FIRE and EXTINGUISHER in turns).
+func _stays_chosen() -> String:
+	var t := _far_spot()
+	var air: Dictionary = _me.air.duplicate()
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+	arena._sync_crew.rpc(arena.crew)
+	# Good air on every tile but this room: the nearest one changes as you walk.
+	var room: Array = ShipInterior.tiles(_me).keys().filter(func(q): return ShipInterior.walkable(_me, q) and (Hazards.same_room(_me, t, q) or q.distance_to(t) < 2.5) and q.y == t.y)
+	var said := {}
+	for k in 16:
+		_me.breaches = {}
+		for q: Vector3i in room:
+			_me.breaches[q] = 0.0   # every room drains, whatever its doors do
+		for q: Vector3i in ShipInterior.tiles(_me):
+			_me.air[q] = 3.0
+		for q: Vector3i in ShipInterior.tiles(_me):
+			if not q in room:
+				_me.air[q] = 100.0
+		arena.crew[1].hp = Defs.CREW_HP * 0.2   # dying: out
+		ctl._walk_pos = ShipInterior.tile_center(room[k % room.size()])
+		await _wait(0.1)
+		if k > 2 and over.job_said.begins_with("AIR"):
+			said[over.job_said + str(over._out_to[0])] = 1 + int(said.get(over.job_said + str(over._out_to[0]), 0))
+	arena.crew[1].hp = Defs.CREW_HP
+	_me.breaches = {}
+	_me.air = air
+	if said.size() != 1 or said.values()[0] < 8:
+		return "the way out of a room without air was %s" % [said]
+	# A fire about as far as the extinguisher, walked to and fro.
+	var cab: int = _me.types.find("extinguisher")
+	if cab < 0:
+		return ""
+	var c: Vector3i = _me.cells[cab]
+	var floor_: Array = ShipInterior.tiles(_me).keys().filter(func(q): return q.y == c.y and ShipInterior.walkable(_me, q))
+	var fires: Array = floor_.filter(func(q): return q.distance_to(c) > 2.5 and not Hazards.same_room(_me, q, c))
+	if fires.is_empty():
+		return ""
+	var f: Vector3i = fires[0]
+	var spots: Array = floor_.filter(func(q): return not Hazards.same_room(_me, q, f) and not Hazards.same_room(_me, q, c))
+	spots.sort_custom(func(a, b): return absf(a.distance_to(f) - a.distance_to(c)) < absf(b.distance_to(f) - b.distance_to(c)))
+	var words := {}
+	for k in 12:
+		_me.fires = {f: 0.6}
+		ctl._walk_pos = ShipInterior.tile_center(spots[k % mini(3, spots.size())])
+		await _wait(0.1)
+		if k > 1:
+			words[over.job_said.get_slice(":", 0).get_slice(" ", 0)] = true
+	_me.fires = {}
+	return "" if words.size() == 1 else "fire or extinguisher, step by step: %s" % [words.keys()]
+
+
+## A cockpit without air in a fight: the order outside is one the plate inside
+## does not take back (QA r54: in and out nine times until the ship was dead).
+func _airless_helm() -> String:
+	var hud: Control = ctl.walk_hud
+	hud._i_flew = 0
+	var helm: Vector3i = ShipInterior.seat_tile(_me, "helm")
+	var far := _far_spot()
+	var air: Dictionary = _me.air.duplicate()
+	var hole := helm
+	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	var hold := func(holed: bool, secs: float) -> void:
+		for k in ceili(secs / 0.05):
+			_me.breaches = {hole: 0.0} if holed else {}
+			for q: Vector3i in ShipInterior.tiles(_me):
+				_me.air[q] = 3.0 if Hazards.same_room(_me, helm, q) else 100.0
+			arena.crew[1].hp = Defs.CREW_HP
+			await _wait(0.05)
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far))
+	arena._sync_crew.rpc(arena.crew)
+	await hold.call(true, hud.NOBODY_AFTER + 0.6)
+	await _snap("airless_helm_far")
+	var out: Array = [hud.air_drawn, over.job_said]
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(helm))
+	arena._sync_crew.rpc(arena.crew)
+	await hold.call(true, 0.5)
+	await _snap("airless_helm_in")
+	var inside: Array = [hud.air_drawn, over.job_said, hud.leaving]
+	_me.breaches = {}
+	_me.air = air
+	if out[0].size() != 4 or out[0][0] != hud.NOBODY or not str(out[0][1][1]).contains("seal the hull breach") or not str(out[1]).begins_with("HULL BREACH"):
+		return "a cockpit without air, seen from outside: %s" % [out]
+	if inside[2] or inside[0].size() != 4 or not str(inside[0][1][1]).contains("hull breach"):
+		return "sent in to seal the cockpit, the plate says %s" % [inside]
 	return ""
 
 

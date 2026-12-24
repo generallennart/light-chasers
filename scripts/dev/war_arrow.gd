@@ -70,7 +70,7 @@ func _look() -> void:
 		why = "it flies and nothing says so"
 	elif WarheadWarn.plan.has("nose"):
 		_marks[_case + " nose"] = true
-		if not text.contains("turn your nose to the mark") and not text.contains("shield"):
+		if not text.contains("[MOUSE]  turn your nose to the mark") and not text.contains("shield"):
 			why = "a mark for the nose and the plate says '%s'" % text.replace("\n", " / ")
 	elif WarheadWarn.point.distance_to(m.global_position) > 3.0:
 		why = "the mark stands %.0f m from the warhead" % WarheadWarn.point.distance_to(m.global_position)
@@ -121,14 +121,14 @@ func _obey(me: Node) -> void:
 	var on := Defs.game_time() - _since > SLOW_HANDS
 	if _case == "obey_fly" or _case == "obey_lock":
 		Input.action_press("move_forward")   # QA round 50: flew at the enemy all the way
-	if o != "turn your nose to the mark" and not _ctl.pilot_locked():
+	if o != "[MOUSE]  turn your nose to the mark" and not _ctl.pilot_locked():
 		_ctl._stick_px = Vector2.ZERO   # lets the mouse go
 	for k in [["move_left", KEY_A], ["move_right", KEY_D]]:
 		if on and o.begins_with("[HOLD %s]" % Keybinds.key_name(k[1])):
 			Input.action_press(k[0])
 		else:
 			Input.action_release(k[0])
-	if on and o == "turn your nose to the mark" and WarheadWarn.plan.has("nose"):
+	if on and o == "[MOUSE]  turn your nose to the mark" and WarheadWarn.plan.has("nose"):
 		var to: Vector3 = me.global_basis.inverse() * (WarheadWarn.plan.nose as Vector3)
 		var pull := Vector2(atan2(to.x, -to.z), -asin(clampf(to.y, -1.0, 1.0))) * 2.5
 		if _ctl.pilot_locked():

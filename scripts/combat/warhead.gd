@@ -159,6 +159,16 @@ static func tile_word(s: Node, i: int) -> String:
 	return "WARHEAD ON" if armed(s, i) else "WARHEAD"
 
 
+## The line over the weapon bar while the doors stand open: what happens by
+## itself, never "click to fire" (QA round 50).
+static func bar_word(s: Node) -> String:
+	if s.doors_bow == CLOSE:
+		return "TOO CLOSE: it needs %d m" % roundi(NEAR)
+	if s.doors_t > 0.0:
+		return "WARHEAD LEAVES IN %d s" % ceili(s.doors_t)
+	return "WARHEAD WAITS FOR A CLEAR WAY" if s.doors_bow == NO_WAY else "POINT AT IT: THE WARHEAD LEAVES BY ITSELF"
+
+
 static func unpack(s: Node, all: Dictionary, on: Dictionary) -> void:
 	for pair in [["warhead", all], ["warhead_on", on]]:
 		if not pair[1].is_empty():
@@ -306,12 +316,17 @@ static func way(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, m
 ## (the shield that takes it, -1 = none stands there)}, {} = it does not arrive.
 static func arrival(arena: Node, from: Vector3, vel: Vector3, age: float, t: Node, module: int, bow: Vector3) -> Dictionary:
 	var w: Dictionary = Defs.WEAPONS[WEAPON]
+	var near: float = t.radius + 30.0   # nothing of t reaches farther, shields included
 	var pos := from   # seen from t: its own way is taken off each step
 	var secs := 0.0
 	for k in 600:
 		vel = arena.missile_step(t, module, pos, vel, w, FINE, age, bow)
 		age += FINE
 		var next: Vector3 = pos + (vel - t.velocity) * FINE
+		if next.distance_to(t.global_position) > near:
+			secs += FINE
+			pos = next
+			continue
 		var shields: Array = t.shield_blocks(pos, next)
 		if not shields.is_empty():
 			return {"secs": secs, "at": shields[0].point, "from": (pos - next).normalized(), "arc": shields[0].arc}

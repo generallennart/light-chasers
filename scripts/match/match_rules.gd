@@ -217,6 +217,7 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 
 
 func _tell_own(t: int, title: String, text: String) -> void:
+	_told_at[t] = clock
 	for peer in arena.crew:
 		if arena.crew[peer].team == t:
 			arena._tile_notice_to(peer, title, text)
@@ -712,6 +713,36 @@ func carried_core(ship_id: int) -> int:
 	return -1
 
 
+const BASE_CALL_AGAIN := 60.0   # s without a hit before the next one is news, as with a field post
+var _base_hits := {}   # Outpost's ship id -> [hits counted so far, clock of the last]
+var _told_at := {}     # team -> clock of the last match news it read
+var _base_calls_at := 0.0
+
+
+## An Outpost under fire tells the team that owns it, and nobody else: it would
+## give away where a base is (vision, 24 Dec). Never in one breath with other
+## news, such as the Core's when the vault breaks: then it waits.
+func _step_base_calls() -> void:
+	if clock < _base_calls_at or galaxy == null:
+		return
+	_base_calls_at = clock + 0.5
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if not b.alive or not is_base(b) or FieldPost.is_post(b):
+			continue
+		var n := int(b.get_meta("foe_hit_n", 0))
+		var had: Array = _base_hits.get_or_add(id, [0, -INF])
+		if n == had[0]:
+			continue
+		if clock - float(had[1]) >= BASE_CALL_AGAIN:
+			if clock - float(_told_at.get(b.team, -INF)) < 1.5:
+				continue
+			arena.log_event("base_called", {"team": b.team, "by": int(b.get_meta("foe_hit_team", -1))})
+			arena._warn_team(b.team, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
+			arena.news_to(b.team, "base_blow")
+		_base_hits[id] = [n, clock]
+
+
 func step(delta: float) -> void:
 	if not _started:
 		return
@@ -723,6 +754,7 @@ func step(delta: float) -> void:
 		bot_posts = BotPosts.new(self)
 	if bot_posts:
 		bot_posts.step()
+	_step_base_calls()
 	if survey and winner == -2:
 		survey.step(delta)
 	_step_repairs(delta)
@@ -1523,6 +1555,8 @@ func _show_end() -> void:
 
 func _announce_all(title: String, text: String) -> void:
 	told_all += 1
+	for t in teams:
+		_told_at[t] = clock
 	for peer in arena.crew:
 		var t := int(arena.crew[peer].get("team", -1))
 		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
