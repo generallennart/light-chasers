@@ -585,7 +585,7 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 		return ship.get_meta("bot_flee", false)
 	var mine := firepower(ship)
 	var theirs := firepower(target)
-	var hull: float = ship.health_fraction()
+	var hull: float = ship.rest_fraction()
 	# Every bot pilot has its own nerve (vision: players can't count on the
 	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.
 	var nerve: float = FLEE_HEALTH + (float((ship.ship_id * 7919) % 25) / 100.0 - 0.12)
@@ -593,7 +593,7 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 	# friend with real guns, leave without one.
 	if theirs > 0.0 and BotAim.breaks_nothing(ship) and not BotAim.has_friend(ship, arena):
 		mine = 0.0
-	var flee: bool = (mine <= 0.0 and theirs > 0.0) or (hull < nerve and theirs > 0.0 and (mine < theirs * FLEE_GUN_SHARE or hull < target.health_fraction() - FLEE_HULL_GAP))
+	var flee: bool = (mine <= 0.0 and theirs > 0.0) or (hull < nerve and theirs > 0.0 and (mine < theirs * FLEE_GUN_SHARE or hull < target.rest_fraction() - FLEE_HULL_GAP))
 	if flee:
 		ship.set_meta("bot_flee", true)
 		arena.log_event("flee", {"ship": ship.display_name(), "hull": snappedf(hull, 0.01), "guns": snappedf(mine, 0.1), "vs": snappedf(theirs, 0.1)})

@@ -87,6 +87,21 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+## Hull = what is left of the ship as it was built (vision 24 Dec).
+func _hull_number() -> void:
+	var s: Node = (await _pair("Ranger", "Vanguard", 400.0))[0]
+	_check(is_equal_approx(s.health_fraction(), 1.0), "a whole ship reads 100 %")
+	var all := 0.0
+	for v in s.max_hp:
+		all += v
+	var room := _find(s, "laser")
+	s._destroy_part(room)
+	_check(is_equal_approx(s.health_fraction(), 1.0 - s.max_hp[room] / all), "a room shot off takes its share of the hull number (%.3f)" % s.health_fraction())
+	_check(is_equal_approx(s.rest_fraction(), 1.0), "what is left is whole: bots and the 35 % rules read that")
+	s.set_module_hp(room, s.max_hp[room])
+	_check(is_equal_approx(s.health_fraction(), 1.0), "rebuilt, it counts again")
+
+
 ## A probe that lands on armour of any shape goes on to the nearest system.
 func _probe_on_armour() -> void:
 	var pr: Array = await _pair("Hacker", "Lancer", 120.0)
@@ -759,6 +774,7 @@ func _run() -> void:
 
 	await _ram_rules()
 	await _probe_on_armour()
+	await _hull_number()
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")

@@ -6973,7 +6973,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		if i != brain and i != thrusters[0] and Defs.family(w.types[i]) != "reactor":
 			kept.append(i)
 			w.hp[i] = 0.0
-	if w.health_fraction() < Hulk.HULL_LINE:
+	if w.rest_fraction() < Hulk.HULL_LINE:
 		blocked.call("a hull under the line", "mend any part")
 	else:
 		fails.append("wreck take: the guard's hull is not under the line")
