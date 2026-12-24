@@ -1905,6 +1905,9 @@ func _update_volley_label() -> void:
 			_incoming.text = body
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 cheap rocket   1.3 s\n2 lasers S   1 cheap cannon 0.8 s"   # dev still
+	# On foot nobody dodges: one small line, the room stays in view.
+	if Clarity.walking:
+		_incoming.text = _incoming.text.get_slice("\n", 0)
 	_place_incoming()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
 	if ready and not _was_ready:
@@ -3698,6 +3701,7 @@ static func incoming_place(w: float, h: float, view_w: float, base_y: float, blo
 
 
 const INCOMING_Y := 150.0
+const INCOMING_FOOT_H := 28.0   # its one small line on foot
 var _shot_incoming := "--shot-incoming" in OS.get_cmdline_user_args()
 
 var _incoming_rect := Rect2()
@@ -3800,11 +3804,11 @@ func _put_incoming() -> void:
 	# One fixed place: the words shrink to the room beside a window, and only
 	# where something stands across the middle does the plate step below it.
 	var lines := _incoming.text.split("\n")
-	var h := 38.0 if lines.size() < 2 else 62.0
+	var h := INCOMING_FOOT_H if Clarity.walking else 38.0 if lines.size() < 2 else 62.0
 	var room := incoming_room(h, vw, blocks)
 	var w := 0.0
 	for k in lines.size():
-		var fs: int = [26, 18][k]
+		var fs: int = 17 if Clarity.walking else [26, 18][k]
 		while fs > [18, 13][k] and cap_line_w(f, lines[k], fs) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
@@ -3839,7 +3843,7 @@ func _draw_incoming() -> void:
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
-		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, [28.0, 53.0][k])
+		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
 		draw_caps(c, f, at, lines[k], fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
 
 
