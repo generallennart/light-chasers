@@ -148,6 +148,7 @@ func _pilot() -> void:
 	var dists: Array = []
 	var specials: Array = []
 	var stills := 0
+	var held := false      # the still of a volley that a shield took whole
 	# --careful: stays at the edge of the own reach and boosts away for 3 s
 	# when the last shield is down, then comes back once one is up.
 	var careful: bool = "--careful" in OS.get_cmdline_user_args()
@@ -264,6 +265,9 @@ func _pilot() -> void:
 		if at > 20.0 * (stills + 1) and stills < 3:
 			stills += 1
 			await still("fight%d" % stills)
+		if not held and pt.ctl()._fx.volley_text().ends_with("THEIR SHIELD HELD"):
+			held = true
+			await still("held")
 	for k in [KEY_W, KEY_A, KEY_S, KEY_D, Keybinds.key("cruise")]:
 		pt.key(k, false)
 	if careful:
