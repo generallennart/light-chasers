@@ -10,7 +10,7 @@ extends Node
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TURNS := 3
-const SETTLE := 12   # frames after a move: rocks and fog come in
+const SETTLE := 36   # frames after a move (20 a second): rocks come in, and thick fog needs 1.5 s to close and hide the clouds behind it
 
 var rules: Node
 
