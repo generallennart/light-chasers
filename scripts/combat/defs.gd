@@ -270,7 +270,7 @@ const MODULES := {
 	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
 	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
-	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
+	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2)},
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2)},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
