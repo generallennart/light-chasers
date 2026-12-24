@@ -324,7 +324,7 @@ func _lost_air() -> String:
 		_me.fires = {t: 0.8}
 		arena.crew[1].hp = Defs.CREW_HP * share
 		await _wait(0.4)
-		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
 		await _snap("fire_held_%d" % roundi(share * 100))
 	_me.fires = {}
 	_thin = 2.0
@@ -333,7 +333,7 @@ func _lost_air() -> String:
 	_me.breaches = {t: 0.1}
 	arena.crew[1].hp = Defs.CREW_HP * 0.2
 	await _wait(0.6)
-	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(r[0]))])
+	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
 	await _snap("breach_held_20")
 	ctl.bot_keys.erase(Keybinds.key("fix"))
 	_me.breaches = {}
