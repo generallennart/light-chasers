@@ -1098,6 +1098,8 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
+	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
+	Clarity.store_frame = Engine.get_process_frames()
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))

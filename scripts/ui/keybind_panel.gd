@@ -11,10 +11,12 @@ var _said: Label
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_CENTER)
+	top_level = true   # over the Settings page it is opened from
+	z_index = 101
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(620, 0)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.09, 0.97)
+	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = Color("8ccbff")
 	sb.set_border_width_all(2)
 	sb.set_content_margin_all(18)
@@ -60,6 +62,10 @@ func _ready() -> void:
 	bottom.add_child(close)
 	box.add_child(bottom)
 	_refresh()
+	await get_tree().process_frame
+	if is_inside_tree():
+		size = get_combined_minimum_size()
+		position = ((get_viewport_rect().size - size) / 2.0).round()
 
 
 func _wait_for(action: String) -> void:
