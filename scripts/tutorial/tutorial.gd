@@ -256,7 +256,7 @@ const COURSES := [
 			"cards": [
 				["RAM", "At the very front of the ship. Hold {W} and {cruise} straight at them: over %d m/s it hurts them, not you." % int(Defs.RAM_MIN_SPEED), "ram"],
 				["BREAK SIDEWAYS", "INCOMING RAM shows about 5 s ahead. Locked on, hold {A} or {D}: a ship on its run can hardly turn.", "dodge"],
-				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.", "deep"],
+				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]", "deep"],
 				["CHARGES", "Hold {K} for %d s: they tear a hole in the ship you touch and take your own bow. Let go and it stops." % int(Defs.DETONATE_HOLD), "hold"],
 				["STOP IT", "Aboard, hold {fix} at one charge for %d s and the whole blast is off. Their doors stand open while they hold {K}." % int(Defs.DEFUSE_TIME), "stop"],
 				["THE BOMBER", "It carries both: ram them, stay against them, hold {K}. A shot at one of its charges sets it off early.", "blow"],

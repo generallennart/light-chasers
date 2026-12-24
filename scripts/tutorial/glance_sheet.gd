@@ -124,8 +124,17 @@ static func open_in_match(parent: Node, id: String) -> Node:
 	return g
 
 
+## "[?spikes Some words.]" stands only once that part can be built.
+static func when_built(t: String) -> String:
+	var re := RegEx.create_from_string("\\[\\?(\\w+)( [^\\]]*)\\]")
+	for m in re.search_all(t):
+		t = t.replace(m.get_string(), m.get_string(2) if buildable(m.get_string(1)) else "")
+	return t
+
+
 ## {cruise} -> SHIFT, {W} -> W, both as caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
+	t = when_built(t)
 	for a in Keybinds.ACTIONS:
 		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
 	var re := RegEx.new()

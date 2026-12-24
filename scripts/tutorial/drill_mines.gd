@@ -30,6 +30,8 @@ const BEYOND := 160.0        # m behind them: where you are going
 const SAW_AT := 90.0         # m to the hull you saw
 const FREE_AT := 45.0        # m from their saw: you are away
 
+const LOST := 0.5            # s out of its teeth: torn off, it gives up
+
 var _seen_laid := 0          # mines you laid
 var _known := {}
 var _went_off := false       # one of yours blew under the enemy
@@ -229,7 +231,7 @@ func seat_input(s: Node, seat: String) -> bool:
 	if s == my_ship():
 		return false
 	s.inputs[seat] = {}
-	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not _free:
+	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not (_held_by and _free_t > LOST):
 		var t := Saws.bot_think(s, my_ship(), arena)
 		t["boost"] = false   # it holds on, it does not run after you
 		s.inputs[seat] = t
@@ -260,7 +262,7 @@ func before_simulate(s: Node) -> void:
 			s.shield_arc_hp[a] = 99.0 if step == "saw" else 0.0
 
 
-func tick(_delta: float) -> void:
+func tick(delta: float) -> void:
 	if tut.free_play or tut.lesson != self:
 		return
 	var s := my_ship()
@@ -281,7 +283,7 @@ func tick(_delta: float) -> void:
 		"saw":
 			_watch_saw(s)
 		"onyou":
-			_watch_free(s)
+			_watch_free(s, delta)
 
 
 func _watch_chaser() -> void:
@@ -333,7 +335,7 @@ func _watch_saw(s: Node) -> void:
 		print("[mines] your saw cut a room out behind the raised shield")
 
 
-func _watch_free(s: Node) -> void:
+func _watch_free(s: Node, delta: float) -> void:
 	var e := ship_of("foe")
 	if e == null or _free:
 		return
@@ -341,6 +343,7 @@ func _watch_free(s: Node) -> void:
 		_held_by = true
 		_free_t = 0.0
 		return
+	_free_t += delta
 	if _held_by and (e.global_position.distance_to(s.global_position) > FREE_AT or Saws.arms(e).is_empty()):
 		_free = true
 		print("[mines] you are free, %.0f m away, its arm %s" % [e.global_position.distance_to(s.global_position), "stands" if not Saws.arms(e).is_empty() else "is off"])

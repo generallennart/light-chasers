@@ -370,6 +370,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 
 ## RAM AND CHARGES at a glance (Learn sheet and lesson, vision 24 Dec)
 - Six cards: `RAM`, `BREAK SIDEWAYS`, `TWO ROOMS DEEP`, `CHARGES`, `STOP IT`, `THE BOMBER`. A charge tears a hole in the ship you touch and takes your own bow, the Bomber lives: never "your ship blows up".
+- Once spike plates can be built, TWO ROOMS DEEP ends: `Spike plates in front give half of the blow back to the one who rams.`
 
 ## DRONE BAYS (lesson and sheet, vision 24 Dec)
 - Words are the bay's own: `START the MENDING DRONE (1 battery)`, `WATCH DRONE has seen you`, `WATCH DRONE: HUNTS YOU`. The lesson gives its one second as a number, never "it might".

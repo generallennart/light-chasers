@@ -336,7 +336,7 @@ static func cap_text(k: String) -> String:
 
 
 func _plain(t: String) -> String:
-	var out := t.replace("**", "")
+	var out := GlanceSheet.when_built(t).replace("**", "")
 	for k in CAPS:
 		out = out.replace("{%s}" % k, CAPS[k])
 	var re := RegEx.create_from_string("\\{([^}]+)\\}")
@@ -346,6 +346,7 @@ func _plain(t: String) -> String:
 
 
 func _fill_line(t: String) -> void:
+	t = GlanceSheet.when_built(t)
 	for c in _line.get_children():
 		c.queue_free()
 	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^\\s{*]+")
