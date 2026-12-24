@@ -36,7 +36,7 @@ const KINDS := {
 	"strange_seed":     {"name": "Strange seed",     "per_square": 1, "per_hand": 1, "shape": "ring",     "color": Color("b07cff"), "value": 580.0},
 	"plate":            {"name": "Neutronium plate", "per_square": 2, "per_hand": 1, "shape": "hexagon",  "color": Color("5f6b78"), "value": 60.0},
 	# A field post, folded (field_post.gd): fills a whole storage room.
-	"post_kit":         {"name": "Field post kit",   "per_square": 1, "per_hand": 0, "shape": "square",   "color": Color("d8d4c8"), "value": 800.0},
+	"post_kit":         {"name": "Field post kit",   "per_square": 1, "per_hand": 0, "shape": "square",   "color": Color("d8d4c8"), "value": 960.0},
 }
 
 const RARE := ["heavy_metals", "neutronium", "exotics", "axion_condensate", "antimatter", "strange_matter"]

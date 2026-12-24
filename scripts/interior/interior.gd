@@ -810,6 +810,8 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 
 ## The tile where a seat's console stands: the module itself.
 static func seat_tile(s: Node, seat: String) -> Vector3i:
+	if seat == "helm" and FieldPost.is_post(s):
+		return nearest_walkable(s, s.cells[Hulk.brain(s)])   # only to take it (Hulk)
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
 			var t: Vector3i = s.cells[i]
@@ -2496,7 +2498,7 @@ func _process(delta: float) -> void:
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
-			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
+			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
