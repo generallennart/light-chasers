@@ -14,7 +14,7 @@ const SHIELDED := {
 	"layers": {0: [
 		". TbLp^fLpTb. ",
 		". + + H + + . ",
-		"Tr+ Sfh h m Tl",
+		"TrSf+ h h m Tl",
 		"+ + + h QaQa+ ",
 		"~ + + h QaQa# ",
 		"# h R + i h # ",

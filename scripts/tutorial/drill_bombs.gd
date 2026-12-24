@@ -7,9 +7,9 @@ extends "res://scripts/tutorial/drill_beams.gd"
 
 const BODY := [
 	"TrSf+ h h m Tl",
-	"Tr+ + h QaQaTl",
+	"+ + + h QaQa+ ",
 	"~ + + h QaQa# ",
-	"Trh R + i h Tl",
+	"# h R + i h # ",
 	"T T + + J T T ",
 	"+ + . . . + + ",
 ]

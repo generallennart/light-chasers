@@ -11,14 +11,15 @@ const TENDER := {
 	"name": "Training Tender", "category": "Training", "size": "S",
 	"note": "Training: a small corvette with a mending and a watch bay.",
 	"layers": {0: [
-		". Tbh ^f# Tb. ",
-		". + + H + + . ",
-		"TrSf+ d h m Tl",
-		"Tr+ + h QaQaTl",
-		"~ + + 5 QaQa# ",
-		"Trh R + i h Tl",
-		"T T + + J T T ",
-		"+ + . . . + + ",
+		". Tbh h ^fh h Tb. ",
+		". + h h H h h + . ",
+		"TrSf+ h h h m h Tl",
+		"+ + + h h h QaQa+ ",
+		"~ + + d + h QaQa# ",
+		"Trh h + + h 5 + Tl",
+		"+ h R + h h + + + ",
+		"T T + + J h T T . ",
+		"+ + . . . . + + . ",
 	]},
 }
 const SEEN_FOR := 3.5       # s its first shot waits: you see it turn, then it is real
@@ -284,18 +285,14 @@ func _cam_in(s: Node, at: Vector3, from: Vector3, dist: float) -> void:
 
 func _pose_bay() -> void:
 	var s := my_ship()
-	var at: Vector3 = s.cell_pos(_bay(s, "drones"))
-	for k in 6:   #TMP
-		await _look_down(s, at, Vector3(1.6, 3.4, 0).rotated(Vector3.UP, k * PI / 3))
-		await wait(0.1)
-		get_viewport().get_texture().get_image().save_png("/tmp/ang/bay%d.png" % k)
+	await _look_down(s, s.cell_pos(_bay(s, "drones")), Vector3(1.8, 3.6, 1.0))
 
 
 func _pose_start() -> void:
 	var s := my_ship()
 	await until(func(): return ctl()._hold_t > 1.0 and _has_battery(), 60.0)
 	var at: Vector3 = s.cell_pos(_bay(s, "drones"))
-	ctl().teleport(Interior.tile_center(Interior.tile_of(at)) + Vector3(0.7, 0, 0.7))   # beside its rack, not beyond the wall
+	ctl().teleport(at + Vector3(1.5, -0.1, 0.6))   # beside its rack, not beyond the wall
 	await _cam_in(s, at, Vector3(1.0, 0, -0.4), 5.0)
 
 
@@ -384,7 +381,7 @@ func steps() -> Array:
 			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [296, 250, 856, 565]}], "sheet_post": sheet_cam_off,
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [560, 250, 1056, 529]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": _pose_watch,
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
