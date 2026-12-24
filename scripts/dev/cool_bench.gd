@@ -20,6 +20,14 @@ func _ready() -> void:
 	var g: Node = rules.galaxy
 	for s in g.data.systems:
 		for f in s.features:
+			if "--cool-kind=dark_knot" in args and f.kind == "dark_knot":
+				await _lens(g, s, f)
+				return
+			if "--cool-kind=charged_belt" in args and f.kind == "charged_belt":
+				await _charged(g, s, f)
+				return
+	for s in g.data.systems:
+		for f in s.features:
 			if f.kind == "cosmic_string" and f.get("gates", []).size() == 2:
 				await _string(g, s, f, args)
 				return
@@ -112,6 +120,73 @@ func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
 			await get_tree().physics_frame
 	var ok: bool = a.alive and Supply.charged(a) > 0.95
 	print("COOL DONE plate %s" % ("ok" if ok else "FAILED"))
+	get_tree().quit(0 if ok else 1)
+
+
+## The dark matter lens: a scout holds still in its middle, an enemy flies on the
+## far side of the system. Who sees whom before, during and after.
+func _lens(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var at: Vector3 = f.pos
+	var away := (-at).normalized()
+	if await _views(g, sy, func(): return [[at - away * float(f.radius) * 6.0, at], [at - away * float(f.radius) * 2.2, at], [at, at + away * 9000.0]]):
+		return
+	var ids: Array = []
+	for one in [[0, at + Vector3(400, 0, 300)], [1, away * Gen.radius_of(sy) * 0.75]]:
+		var id: int = rules.arena.spawn_ship_at(one[0], "Dart", {}, sy.offset + (one[1] as Vector3), 0.0, int(sy.id))
+		await get_tree().physics_frame
+		g.place(rules.arena.ships[id], sy.id, sy.offset + (one[1] as Vector3))
+		ids.append(id)
+	var a: Node = rules.arena.ships[ids[0]]
+	var b: Node = rules.arena.ships[ids[1]]
+	print("COOL lens in %s (%s), %.0f km from the centre, enemy %.0f km off, gates %s km off" % [sy.name, sy.type, at.length() / 1000.0, a.global_position.distance_to(b.global_position) / 1000.0, sy.jumps.values().map(func(j): return roundi(at.distance_to(j) / 1000.0))])
+	var saw: Array = []
+	for k in 12:
+		for i in 60:
+			await get_tree().physics_frame
+		if k == 8:
+			g.place(a, sy.id, sy.offset + at + away * float(f.radius) * 1.5)
+		saw.append([ids[1] in g.contacts.get(0, []), ids[0] in g.contacts.get(1, [])])
+		print("COOL t %d  I see it %s, it sees me %s, %.0f m from the middle at %.0f m/s  %s" % [k + 1, saw[k][0], saw[k][1], a.global_position.distance_to(sy.offset + at), a.velocity.length(), BodyWarn.plate_line(g, a, sy)])
+	var ok: bool = not saw[1][0] and saw[1][1] and saw[7] == [true, true] and saw[11] == [false, false]
+	print("COOL DONE lens %s" % ("ok" if ok else "FAILED"))
+	get_tree().quit(0 if ok else 1)
+
+
+## Two ships with empty batteries and full shields, one in the charged belt and
+## one outside it: 45 s of quiet, then a shot, which stops the belt's filling
+## for ten seconds. What the belt gives is the difference.
+func _charged(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var mid := (float(f.inner) + float(f.radius)) * 0.5
+	var half := (float(f.radius) - float(f.inner)) * 0.5
+	if await _views(g, sy, func(): return [[Vector3(mid * 1.7, half * 0.25, mid * 0.4), Vector3(mid * 0.2, 0, 0)], [Vector3(mid, 0, 0), Vector3(mid * 0.7, 0, mid * 0.7)], [Vector3(mid + half * 1.3, 0, 0), Vector3(mid, 0, mid * 0.5)]]):
+		return
+	var who := "Bulwark"
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cool-ship="):
+			who = x.trim_prefix("--cool-ship=")
+	var two: Array = []
+	for at in [Vector3(mid, 0, 0), Vector3(mid + half * 1.2, 0, 0)]:
+		var a: Node = rules.arena.ships[rules.arena.spawn_ship_at(0, who, {}, sy.offset + at, 0.0, int(sy.id))]
+		for k in 3:
+			await get_tree().physics_frame
+		g.place(a, sy.id, sy.offset + at)
+		two.append(a)
+	for a in two:
+		for i in a.store.size():
+			a.store[i] = 0.0
+	print("COOL charged belt %.0f to %.0f km of %.0f, %.1f km high at most, star %.1f km" % [float(f.inner) / 1000.0, float(f.radius) / 1000.0, Gen.radius_of(sy) / 1000.0, half * CloudShape.BELT_FLAT / 500.0, float(Gen.star_of(sy).r) / 1000.0])
+	var more: Array = []
+	for k in 13:
+		var c0 := Supply.charged(two[0])
+		more.append(c0 - Supply.charged(two[1]))
+		print("COOL t %d  %s charged %.2f, outside %.2f  shields %.0f of %.0f, outside %.0f  %s" % [k * 5, who, c0, c0 - more[k], two[0].shield_hp, two[0].shield_max, two[1].shield_hp, BodyWarn.charged_line(two[0])])
+		if k == 5:
+			for a in two:
+				a.set_meta("last_fire", Defs.game_time())
+		for i in 300:
+			await get_tree().physics_frame
+	var ok: bool = two[0].alive and more[5] > 0.1 and more[7] - more[5] < 0.03 and two[0].shield_max > 0.0 and two[0].shield_hp < two[1].shield_hp * 0.5
+	print("COOL DONE charged %s" % ("ok" if ok else "FAILED"))
 	get_tree().quit(0 if ok else 1)
 
 

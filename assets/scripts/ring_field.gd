@@ -73,6 +73,10 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 		m.set_shader_parameter("fill", BELT_FILL)
 		m.set_shader_parameter("dust_col", Color(0.44, 0.44, 0.45))
 		m.set_shader_parameter("dust_k", 0.0004)
+		if f.get("torn", false):   # a broken world: warmer and thicker than old rock
+			m.set_shader_parameter("dust_col", Color(0.62, 0.43, 0.29))
+			m.set_shader_parameter("dust_k", 0.0007)
+			m.set_shader_parameter("haze_max", 0.5)
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR

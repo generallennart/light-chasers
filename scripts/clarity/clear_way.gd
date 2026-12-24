@@ -28,10 +28,10 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
 	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt",
-	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm"}
+	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
 const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
-	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm"}
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
@@ -101,7 +101,7 @@ static func why(g, ship: Node) -> Array:
 	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
 		k = _stand_kind(g.belts.stand_at(sid, local))
 	elif WindArm.arm_at(sy, local, WindArm.clock) > 0.3:
-		k = "arm"
+		k = WindArm.word(sy)
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
 	if k == "":
@@ -135,7 +135,7 @@ static func _still_following(ship: Node, now: float) -> bool:
 
 
 static func _stand_kind(f: Dictionary) -> String:
-	return "shards" if f.has("shards") else ("torn" if f.get("torn", false) else "belt")
+	return "torn" if f.get("torn", false) else ("shards" if f.has("shards") else "belt")
 
 
 static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: float) -> bool:
@@ -150,7 +150,7 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
 			return Phenomena.in_shell_wind(sy, local)
-		"arm":
+		"arm", "dust_ring":
 			return WindArm.arm_at(sy, local, t) > 0.3
 	return false
 
@@ -269,7 +269,7 @@ static func kinds_in(sy: Dictionary) -> Array:
 		if Phenomena.grit_cloud(sy, f):
 			k = "dust"
 		elif f.has("arm"):
-			k = "arm"
+			k = WindArm.word(sy)
 		elif f.get("burn", false):
 			k = "disc"
 		elif f.get("disc_ring", false):

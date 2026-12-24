@@ -85,6 +85,7 @@ const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems 
 ## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
 const BELT_CRUISE := 0.18           # in a band BELT_CRUISE_W wide; wider bands crawl less, so every belt costs about the same time
 const BELT_CRUISE_W := 14000.0
+const TORN_CRUISE := 0.6            # a torn planet's debris is 27 km deep at its head: straight through still costs 2-3x (flown 24 Dec)
 
 
 ## Rock that stands past the plane limit and is crossed by its openings: a
@@ -98,6 +99,8 @@ func crawl_at(sys: int, local: Vector3) -> float:
 	if in_disc_ring(sys, local):
 		return RING_CRUISE
 	var f := stand_at(sys, local)
+	if f.get("torn", false):
+		return TORN_CRUISE
 	if not f.is_empty():
 		var k := 0.7 if f.has("shards") else 1.0   # a shattered belt is denser
 		return clampf(BELT_CRUISE * k * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)

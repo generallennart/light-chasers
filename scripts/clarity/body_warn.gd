@@ -233,6 +233,7 @@ var _wind_ship: Node = null
 var wind_rect := Rect2()        # last drawn cue (guard + shots)
 var _region_wind := false   # a Wolf-Rayet's dust shell: its wind pushes you out
 var _region_arm := false
+var _region_dust_ring := false
 var _edge_name := ""
 var _edge_what := "star"   # what stands in the middle (Galaxy.middle_word)
 var _edge_home := Vector3.ZERO
@@ -299,6 +300,8 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
+		elif Phenomena.in_charged_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
+			_burn_line = charged_line(ms)
 		_string_line = tow_line(g, ms)
 		if _string_line == "":
 			_string_line = string_line(g, ms, bs)
@@ -385,6 +388,13 @@ static func plate_line(g, ship: Node, s: Dictionary) -> String:
 			return "DYSON PLATE · come within %s: it fills your batteries" % Clarity.metres(Phenomena.PLATE_REACH)
 		var full: float = Supply.charged(ship)
 		return "DYSON PLATE · batteries full" if full > 0.995 else "DYSON PLATE · fills your batteries, %d %%" % floori(full * 100.0)
+	var held := Phenomena.lens_held(ship, s, local, g.phenomena.clock())
+	if held > Phenomena.LENS_OPEN:
+		return "DARK MATTER · you see every ship here no cloud hides, and every team sees you"
+	if held > 0.0:
+		return "DARK MATTER · hold still: the view opens in %d s" % ceili(Phenomena.LENS_OPEN - held)
+	if held == 0.0:
+		return "DARK MATTER · hold still here (under %d m/s) to see across the system" % int(Phenomena.LENS_STILL)
 	if Phenomena.in_comet_tail(s, local, g.phenomena.clock()):
 		return "COMET TAIL · others see you only within %s" % Clarity.metres(Phenomena.COMET_SIGHT)
 	return ""
@@ -447,6 +457,19 @@ static func rad_belt_line(ship: Node) -> String:
 	return PhenomenaArt.RAD_BELT_LINE.replace("drains shields", "drains shields (%d %% left)" % ceili(100.0 * ship.shield_hp / ship.shield_max))
 
 
+## The charged belt: what it gives first, what it takes after.
+static func charged_line(ship: Node) -> String:
+	var fill := "no batteries to fill"
+	var full := Supply.charged(ship)
+	if Supply.has_batteries(ship):
+		fill = "fills batteries, %d %%" % floori(full * 100.0)
+		if full > 0.995:
+			fill = "batteries full"
+		elif Phenomena.charge_wait(ship) > 0.0:
+			fill = "fills no batteries in a fight (%d s)" % ceili(Phenomena.charge_wait(ship))
+	return "CHARGED BELT · %s, drains shields" % fill
+
+
 ## From this share of the plane's limit the plate shows the height against it.
 const NEAR_SHARE := 0.75
 
@@ -468,6 +491,7 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 	for f in rs.get("features", []):
 		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
 			_region_arm = f.has("arm")
+			_region_dust_ring = _region_arm and f.arm.has("ring")
 			_region_wind = PhenomenaArt.region_name(str(f.kind), str(rs.get("type", "")), f.get("shell", false)) == "STELLAR WIND"
 			return str(f.kind)
 	_region_wind = false
@@ -931,7 +955,7 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
 		elif _region == "dust" and _region_arm:
-			rl = PhenomenaArt.ARM_LINE
+			rl = PhenomenaArt.RING_LINE if _region_dust_ring else PhenomenaArt.ARM_LINE
 		lines.append(rl)
 	if ShadeWay.line() != "":
 		lines.push_front(ShadeWay.line())

@@ -1243,7 +1243,7 @@ func _update_contacts() -> void:
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
-		var r := sensor_range(s)
+		var r := INF if phenomena and phenomena.lens_open(s) else sensor_range(s)
 		for e in list:
 			# Wrecks apart from contacts: nobody is fought, blocked or chased by one.
 			if Hulk.is_wreck(e) and not e.ship_id in hulks[s.team] and ship_system(e) == ship_system(s):
@@ -1256,6 +1256,9 @@ func _update_contacts() -> void:
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
+				continue
+			if phenomena and phenomena.in_lens(e):
+				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):

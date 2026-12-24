@@ -7,6 +7,8 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const RING_LINE := "DUST RING · cruise crawls, grit wears you down, the openings are clear"
+const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
 const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
@@ -47,6 +49,8 @@ static func region_name(kind: String, sys_type: String, shell := false) -> Strin
 		return "SOOT CLOUD"
 	if kind == "dust" and sys_type == "colliding_wind":
 		return "DUST ARM"
+	if kind == "dust" and sys_type == "binary":
+		return "DUST RING"
 	if kind == "dust" and shell and sys_type == "wolf_rayet":
 		return "STELLAR WIND"   # the dust shell's wind pushes you out (Phenomena.SHELL_WIND)
 	return str(REGION_NAME.get(kind, ""))
@@ -231,7 +235,7 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
-	if s.type == "colliding_wind":
+	if s.type in ["colliding_wind", "binary"]:
 		root.add_child(WindPair.make(s))
 	var gz := GalaxyGen.giant_zone(s)
 	if gz > 0.0 and st.kind == "star":
@@ -1366,8 +1370,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				n.add_child(ring)
 			n.add_child(label(Traps.TRAP_LABEL, Vector3(0, f.radius * 1.2, 0), Color(1.0, 0.85, 1.0)))
 		"dark_knot":
-			# Invisible mass: only a faint lensing ring hints at it.
-			n.add_child(volume(f.radius * 0.25, Color(0.0, 0.0, 0.0), 0.35, {"edge": 6.0}))
+			# Nothing to see but what it does to the light behind it: the sky
+			# bent into a ring, and a faint violet halo that finds it from afar.
+			var bend := lens_warp(Phenomena.LENS_SPOT * 0.2, float(f.radius) * 2.2, float(f.radius) * 0.9)
+			bend.visible = true
+			n.add_child(bend)
+			n.add_child(volume(float(f.radius), Color(0.45, 0.42, 0.75), 0.1, {"edge": 1.2, "rings": 3.0, "speed": 0.03}))
+			n.add_child(label("DARK MATTER · see right across the system from here", Vector3(0, float(f.radius) * 1.05, 0), Color(0.85, 0.85, 1.0)))
 		"cosmic_string":
 			var line := MeshInstance3D.new()
 			var im := ImmediateMesh.new()
@@ -1504,6 +1513,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
+		"charged_belt":
+			n.add_child(aurora_belt(f, seed))
+			var cr := (float(f.inner) + float(f.radius)) * 0.5
+			for k in 3:   # (a ring is met from any side)
+				var cl := label(CHARGED_LINE, Vector3(cos(TAU * k / 3.0) * cr, (float(f.radius) - float(f.inner)) * 0.5 * CloudShape.BELT_FLAT, sin(TAU * k / 3.0) * cr), Color(0.75, 0.93, 1.0))
+				n.add_child(cl)
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
 			var tm := TorusMesh.new()
@@ -1525,6 +1540,96 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label(RAD_BELT_LINE, Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
+
+
+const CHARGED_BELT := preload("res://assets/shaders/charged_belt.gdshader")
+## A brown dwarf's charged belt: rings of aurora curtains, as high at each
+## place as the torus the game tests (CloudShape.belt_inside).
+static func aurora_belt(f: Dictionary, seed: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "ChargedBelt"
+	var mid := (float(f.inner) + float(f.radius)) * 0.5
+	var half := (float(f.radius) - float(f.inner)) * 0.5 * CloudShape.SOFT
+	var rows := 5 if Quality.low() else 7
+	for k in rows:
+		var u := lerpf(-0.92, 0.92, k / float(rows - 1))
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = mid + half * u
+		cyl.bottom_radius = cyl.top_radius
+		cyl.height = half * CloudShape.BELT_FLAT * sqrt(1.0 - u * u) * 2.0
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		cyl.radial_segments = 128
+		cyl.rings = 0
+		var m := ShaderMaterial.new()
+		m.shader = CHARGED_BELT
+		m.set_shader_parameter("seed", float((seed + k * 37) % 101))
+		var mi := MeshInstance3D.new()
+		mi.mesh = cyl
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = Clarity.LAYER_FAR
+		root.add_child(mi)
+	return root
+
+
+const TORN_SHADER := preload("res://assets/shaders/torn_core.gdshader")
+## The biggest piece of a torn planet: half a world, broken along flat faces,
+## its inside still glowing. Fits inside a sphere of radius 1.
+static func torn_core(seed: int) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.frequency = 1.3
+	var cuts: Array = []
+	for k in 5:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 0.7), rng.randf_range(-1, 1)).normalized()
+		cuts.append([d, rng.randf_range(0.28, 0.5) if k < 2 else rng.randf_range(0.6, 0.85)])
+	const A := 48
+	const B := 96
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in A + 1:
+		for j in B + 1:
+			var th := PI * i / A
+			var ph := TAU * (j % B) / B
+			var d := Vector3(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+			var r := 0.98 + 0.02 * noise.get_noise_3dv(d * 3.0)
+			for c in cuts:
+				var along: float = d.dot(c[0])
+				if along > 0.05:
+					r = minf(r, (float(c[1]) + 0.09 * noise.get_noise_3dv(d * 2.2)) / along)
+			st.set_uv2(Vector2(1.0 - r, 0.0))
+			st.add_vertex(d * r)
+	for i in A:
+		for j in B:
+			var a := i * (B + 1) + j
+			for q in [a, a + 1, a + B + 1, a + 1, a + B + 2, a + B + 1]:
+				st.add_index(q)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "TornCore"
+	mi.mesh = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = TORN_SHADER
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Hot crumbs along a torn planet's debris, thick at the head.
+static func _torn_embers(f: Dictionary, seed: int) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 5
+	var pts: Array = []
+	var arc: Array = f.arcs[0]
+	for k in 420:
+		var u := pow(rng.randf(), 1.8)
+		var d := Vector3.RIGHT.rotated(Vector3.UP, -(float(arc[0]) + float(arc[1]) * u))
+		var wide := float(f.width) * BeltField.arc_wide(f, d) * 0.5
+		pts.append(d * (float(f.mid) + wide * clampf(rng.randfn(0.0, 0.42), -0.95, 0.95)) + Vector3.UP * rng.randfn(0.0, 0.14) * wide)
+	return _far_points("TornEmbers", pts, Color(1.0, 0.5, 0.2), 3.2)
 
 
 const RING_BAND := preload("res://assets/shaders/planet_ring_band.gdshader")
@@ -2250,7 +2355,9 @@ static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 	# BeltField bodies, exact position + radius) drawn at every range so they
 	# read from the gate; BeltBoulders skips them up close.
 	if not (f.get("shards", []) as Array).is_empty():
-		n.add_child(_belt_shards(f.shards, seed))
+		n.add_child(_belt_shards(f.shards, seed, f.get("torn", false)))
+	if f.get("torn", false):
+		n.add_child(_torn_embers(f, seed))
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.
@@ -2262,7 +2369,7 @@ static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 ## The shattered belt's shards: jagged rock meshes fitted inside their bodies,
 ## lit stone a touch paler than the boulders, plus a small glint so a 300 m
 ## shard still marks from tens of km.
-static func _belt_shards(shards: Array, seed: int) -> Node3D:
+static func _belt_shards(shards: Array, seed: int, torn := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "BeltShards"
 	WorldArt._load_rocks()
@@ -2270,6 +2377,12 @@ static func _belt_shards(shards: Array, seed: int) -> Node3D:
 	var marks: Array = []
 	for k in shards.size():
 		var sh: Array = shards[k]
+		if torn and k < 5:   # the great pieces of a world show its glowing inside
+			var tc := torn_core(seed * 7 + k)
+			tc.scale = Vector3.ONE * float(sh[1])
+			tc.position = sh[0]
+			root.add_child(tc)
+			continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed * 131 + k
 		var v := rng.randi() % WorldArt._rock_meshes.size()

@@ -369,9 +369,14 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
 			if s.type in BELT_TYPES and not s.has("tangle"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
-			if s.type == "colliding_wind":
-				s.features.append(WindArm.make(s))
+			if s.type in ["colliding_wind", "binary"]:
+				s.features.append(WindArm.make(s) if s.type == "colliding_wind" else WindArm.make_ring(s))
 				s["turns"] = true
+			if not s.homes.is_empty():   # nobody watches a whole system from home (vision)
+				s.features = s.features.filter(func(f): return str(f.kind) != "dark_knot")
+			if s.type == "brown_dwarf":
+				# Its magnetic field holds a belt of charged gas (vision 24 Dec).
+				s.features.append({"kind": "charged_belt", "pos": Vector3.ZERO, "inner": radius_of(s) * CHARGED_IN, "radius": radius_of(s) * CHARGED_OUT})
 			if s.type in DOMINANT_TYPES:
 				_dominant_region(s, Basis(), star_reach(s))
 				if DISC_TYPES.has(s.type) or is_giant(s.type):
@@ -1097,6 +1102,9 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		s.keep.append([outpost_spot, 1400.0])
 	# A band the system lives by comes before its worlds, which go round it
 	# (homes keep the region all homes share).
+	if not home and s.type == "binary":
+		var ring := WindArm.make_ring(s)   # laid with the Exchange, in generate()
+		_hold_band(s, {"mid": ring.arm.ring, "width": float(ring.arm.w0) * 2.0})
 	var band_first: bool = not home and s.type in ["rich", "dwarf"]
 	if band_first:
 		if s.type == "dwarf":
@@ -1527,7 +1535,7 @@ static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
 ## each home as the lanes allow, or the same one lies in every home.
 const COOL_EXTRAS := {"dyson_plates": "Dyson swarm remnant", "rogue_planet": "rogue planet", "wandering_bh": "wandering black hole", "cosmic_string": "cosmic string"}
 const COOL_HOME := {"comet": "comet", "antimatter": "antimatter trap"}   # when every system is a home
-const COOL_ALSO := {"antimatter": "antimatter trap", "comet": "comet", "derelict": "old wrecks"}
+const COOL_ALSO := {"antimatter": "antimatter trap", "comet": "comet", "dark_knot": "dark matter lens", "derelict": "old wrecks"}
 const COOL_TYPES := ["tangle", "boson"]   # whole systems a crew uses: shortcuts, shields that fill
 const COOL_PLAIN_PAIRS := ["wide_binary"]   # two stars that leave each other alone
 
@@ -4762,9 +4770,9 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 			f.blast = 450.0
 			f.pos = _free_point(s, rng, reach + 2000.0, 15000.0 * _k(s), 600.0, 0.9)
 		"dark_knot":
-			f.radius = 1400.0
+			f.radius = Phenomena.LENS_R
 			f.pull = rng.randf_range(4.0, 7.0)
-			f.pos = _free_point(s, rng, reach + 2000.0, 15000.0 * _k(s), 900.0, 0.8)
+			f.pos = _free_point(s, rng, reach + Phenomena.LENS_R, 15000.0 * _k(s), Phenomena.LENS_R, 0.8)
 		"cosmic_string":
 			var d := rng.randf_range(maxf(reach + 2500.0, 4000.0), 12000.0 * _k(s))
 			var a := rng.randf_range(0, TAU)
@@ -5220,7 +5228,7 @@ const BELT_FIELD_W := 0.06     # narrower than this (system radii) = a ROCK FIEL
 const BELT_OPENS := [4, 6]     # openings of a standing belt (the rock ring has 2-3)
 const BELT_OPEN_W := 0.08      # half width of one, system radii (the ring's is ~0.05)
 const BELT_OPEN_OFF := 0.3     # openings at least this far (radians) from any gate's bearing
-const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
+const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).
@@ -5368,9 +5376,12 @@ static func _belt_open(s: Dictionary) -> bool:
 ## (WD 1145+017). Its debris goes half round the star: a wide dense head that
 ## thins into a tail, the other half open. Turned so that the straight ways
 ## between the gates run into it, best into the head.
+const CHARGED_IN := 0.35    # a brown dwarf's charged belt, system radii
+const CHARGED_OUT := 0.6
 const TORN_IN := 0.3        # system radii
 const TORN_OUT := 0.7
 const TORN_LONG := deg_to_rad(200.0)
+const TORN_CORE := 4200.0   # m, the biggest piece's radius
 const TORN_TAIL := 0.3      # the tail's end is this share of the head's width
 static func _tear_planet(s: Dictionary) -> void:
 	var R := radius_of(s)
@@ -5397,6 +5408,18 @@ static func _tear_planet(s: Dictionary) -> void:
 			f["best"] = start
 	f.arcs = [[f.best, TORN_LONG, 0.0, TORN_TAIL]]
 	f.erase("best")
+	# What is left of its core leads, pieces of its crust follow, smaller and
+	# smaller: seen from the gates, and solid like every shard.
+	f["shards"] = []
+	for k in 16:
+		for t in 12:
+			var u := 0.12 if k == 0 else rng.randf_range(0.03, 0.2 + 0.05 * k)
+			var r := TORN_CORE if k == 0 else rng.randf_range(0.35, 0.8) * TORN_CORE * (1.0 - 0.85 * u) * 0.3
+			var d := Vector3.RIGHT.rotated(Vector3.UP, -(float(f.arcs[0][0]) + TORN_LONG * u))
+			var c := d * (float(f.mid) + (0.0 if k == 0 else rng.randf_range(-0.38, 0.38)) * float(f.width) * BeltField.arc_wide(f, d)) + Vector3.UP * (0.0 if k == 0 else rng.randfn(0.0, 0.05) * float(f.width))
+			if is_free(s, c, r + 800.0) and f.shards.all(func(o): return c.distance_to(o[0]) > r + float(o[1]) + 1500.0):
+				f.shards.append([c, r])
+				break
 	s.features.append(f)
 
 
@@ -5411,7 +5434,7 @@ static func _ore_in_debris(s: Dictionary) -> void:
 			var a: float = float(f.arcs[0][0]) + float(f.arcs[0][1]) * (0.04 + 0.9 * rng.randf() * rng.randf())
 			var d := Vector3(cos(a), 0.0, sin(a))
 			var to: Vector3 = d * (float(f.mid) + rng.randf_range(-0.4, 0.4) * float(f.width) * BeltField.arc_wide(f, d * float(f.mid)))
-			if range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > 1800.0):
+			if range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > 1800.0) and f.shards.all(func(o): return to.distance_to(o[0]) > float(o[1]) + 900.0):
 				_move_pocket(s, n, to - (s.pockets[n].pos as Vector3))
 				break
 
