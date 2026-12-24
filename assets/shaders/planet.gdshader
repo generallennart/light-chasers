@@ -371,10 +371,18 @@ void fragment() {
 		if (sort == 1) {   // fine dark cracks in the ice (broad brown ones looked like worms)
 			alb = mix(alb, col_c, crack.x * 0.65);
 		} else if (sort == 2) {   // dark vents with a stained apron each
-			vec3 v = pits(q * 1.6 + 40.0);
-			float r = v.x + (n3q(q * 8.0) - 0.5) * 0.14;
-			alb = mix(alb, col_c, smoothstep(0.5, 0.15, r) * step(0.3, v.z) * 0.8);
-			alb *= 1.0 - 0.75 * smoothstep(0.1, 0.05, r) * step(0.3, v.z);
+			vec3 at = q * 1.6 + 40.0;
+			vec3 b = floor(at - 0.5);
+			float v = 9.0;   // the nearest vent (not every cell has one)
+			for (int k = 0; k < 8; k++) {
+				vec3 c = b + vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));
+				vec3 j = h33(c + 60.0);
+				if (fract(dot(j, vec3(17.3, 31.7, 11.9))) > 0.3) v = min(v, length(c + j - at));
+			}
+			// An apron stays under half a cell, or the grid cuts it off straight.
+			float r = v + (n3q(q * 8.0) - 0.5) * 0.12;
+			alb = mix(alb, col_c, smoothstep(0.43, 0.13, r) * 0.8);
+			alb *= 1.0 - 0.75 * smoothstep(0.1, 0.05, r);
 		} else {
 			alb = mix(alb, col_c, smoothstep(0.55, 0.75, n3q(q * 3.0 + 70.0)) * 0.3);
 		}
