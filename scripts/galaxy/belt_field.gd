@@ -85,6 +85,8 @@ const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems 
 ## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
 const BELT_CRUISE := 0.18           # in a band BELT_CRUISE_W wide; wider bands crawl less, so every belt costs about the same time
 const BELT_CRUISE_W := 14000.0
+const ROCK_SPEED := 750.0           # m/s: what a standing belt slows a faster ship down to ...
+const ROCK_DRAG := 2.0              # ... in about 1 / this many s (as the dust arm does)
 const TORN_CRUISE := 0.6            # a torn planet's debris is 27 km deep at its head: straight through still costs 2-3x (flown 24 Dec)
 
 

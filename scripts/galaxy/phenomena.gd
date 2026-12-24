@@ -1038,6 +1038,12 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			var pd: float = local.distance_to(p[0])
 			if pd < float(p[1]) * ATMO and pd > float(p[1]):
 				ship.velocity *= 1.0 - 0.25 * delta
+	# Standing rock stops a run-up too: a fast ship coasted through a thin belt
+	# in 5 s, before the crawl could hold it (24 Dec).
+	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
+		var rock: Dictionary = galaxy.belts.stand_at(int(s.id), local)
+		if not rock.is_empty() and not rock.get("torn", false):
+			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(BeltField.ROCK_SPEED), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
