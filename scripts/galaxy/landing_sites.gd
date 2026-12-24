@@ -7,7 +7,8 @@ class_name LandingSites
 ## s.sites = [{pos: the spot on the ground, up, world: index into s.planets,
 ## team: whose home site it is (-1 outside), best: the one two teams want}].
 ## Every home team has one on a small moon of its own: same size, same distance
-## from its Outpost. Outside, every system with a fit world has one.
+## from its Outpost. Outside, every system with a fit world has one; where no
+## system has, a dwarf planet on its own orbit carries it, evenly between the homes.
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
@@ -21,6 +22,7 @@ const FROM_GATE := 6000.0
 const FROM_WAY := 1500.0         # a home moon never stands in the way to a gate
 const ORE_NEAR := 5000.0         # a rich field this near makes the best site
 const ORE_PUT := 4000.0
+const DWARF_R := 500.0
 const NEVER_KIND := ["lava", "strange_planet"]
 const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh"]   # nobody holds a base where space itself goes
 
@@ -36,6 +38,8 @@ static func add(g: Dictionary) -> void:
 	for s in g.systems:
 		if s.homes.is_empty():
 			_outside(s)
+	if g.systems.all(func(s): return not s.homes.is_empty() or s.sites.is_empty()):
+		_dwarf(g)
 	_best(g)
 
 
@@ -156,6 +160,40 @@ static func _outside(s: Dictionary) -> void:
 		return
 	fit.sort_custom(func(a, b): return _rich_from(s, s.planets[a][0])[0] < _rich_from(s, s.planets[b][0])[0])
 	_site(s, fit[0], -1)
+
+
+## No world outside the homes can carry a base: a dwarf planet (vision: never a
+## moon without its planet) goes round the star of a system evenly between the
+## homes, where the ways in from all homes are most alike.
+static func _dwarf(g: Dictionary) -> void:
+	var hops := Gen._hops(g.systems.size(), g.lanes)
+	var homes: Array = g.systems.filter(func(x): return not x.homes.is_empty())
+	var best := []   # [score, system, spot]
+	for s in Gen._even_systems(g):
+		if s.has("tangle") or str(s.type) in NEVER_TYPE:
+			continue
+		var gates := {}   # the gates people from the homes come in by
+		for h in homes:
+			for to in s.jumps:
+				if int(hops[int(h.id)][int(to)]) < int(hops[int(h.id)][int(s.id)]):
+					gates[to] = s.jumps[to]
+		var ways := _ways(s)
+		for tight in [false, true]:
+			for ring in 12:
+				for k in 48:
+					var at := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 48.0) * Gen.radius_of(s) * (0.3 + 0.05 * ring)
+					var ds: Array = gates.values().map(func(j): return at.distance_to(j))
+					var score: float = 0.0 if ds.is_empty() else (ds.max() - ds.min()) + ds.max() * 0.1
+					if (best.is_empty() or score < best[0]) and _room(s, at, DWARF_R, ways, tight):
+						best = [score, s, at]
+			if not best.is_empty():
+				break
+	if best.is_empty():
+		return
+	var s: Dictionary = best[1]
+	s.planets.append([best[2], DWARF_R, hash([int(s.seed), "dwarf planet"]), "dwarf"])
+	s.keep.append([best[2], DWARF_R * 1.25 + 200.0])
+	_site(s, s.planets.size() - 1, -1)
 
 
 ## Solid, stays where it is, out of the star's heat and away from the gates.
