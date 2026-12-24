@@ -65,7 +65,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _dies]:
 		if bad == "":
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -563,3 +563,53 @@ func _grinds() -> String:
 	if not held.ends_with("[CLICK] let go of the hook"):
 		return "grinding on the hook the row reads '%s'" % held
 	return "" if not Grinder.is_meal(idle) else "with no wreck left the row still reads '%s'" % idle
+
+
+## Your ship dies: what you saw last fades into the view of the breakup, no
+## hard cut (vision, 24 Dec).
+func _dies() -> String:
+	_hold = Callable()
+	_view.on = false   # here the picture itself is measured
+	await _wait(0.5)
+	var eye: Transform3D = (_ctl._split._cams[0] as Camera3D).global_transform if _ctl._split_on() else get_viewport().get_camera_3d().global_transform
+	for i in _me.types.size():
+		if Defs.family(_me.types[i]) == "reactor":
+			_me.set_module_hp(i, 0.0)
+	var last := _light()
+	_me._check_destroyed(arena)
+	var worst := 0.0
+	var shown := 0.0
+	var t := 0.0
+	while t < 1.2:
+		await RenderingServer.frame_post_draw
+		var now := _light()
+		var jump := 0
+		for i in now.size():
+			jump += int(absi(now[i] - last[i]) > 40)
+		worst = maxf(worst, float(jump) / now.size())
+		last = now
+		if _ctl._death_fade != null and _ctl._death_fade.visible:
+			shown = maxf(shown, _ctl._death_fade.modulate.a)
+			if _dir != "" and t < 0.5:
+				get_viewport().get_texture().get_image().save_jpg("%s/dies_%03d.jpg" % [_dir, int(t * 1000)])
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	print("  death: at most %.1f %% of the view jumps in one frame" % (worst * 100.0))
+	var gone: bool = not is_instance_valid(_me) or not _me.alive
+	if not gone or shown <= 0.0 or _ctl._death_fade.visible:
+		return "the ship dies (%s) and the last view stands with %.2f, still there after 1.2 s: %s" % [gone, shown, _ctl._death_fade.visible]
+	if worst > 0.15:   # one black frame between the two cameras is 28 %
+		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
+	if _ctl._cross.visible:
+		return "an aim mark stands before you while you are dead"
+	if _ctl._death_cam.global_position.distance_to(eye.origin) > 5.0:
+		return "the last view stands %.0f m from where you looked" % _ctl._death_cam.global_position.distance_to(eye.origin)
+	return ""
+
+
+## The view in 64 x 36 blocks of brightness, as tools/flash_check.py sees it.
+func _light() -> PackedByteArray:
+	var img := get_viewport().get_texture().get_image()
+	img.resize(64, 36, Image.INTERPOLATE_TRILINEAR)
+	img.convert(Image.FORMAT_L8)
+	return img.get_data()

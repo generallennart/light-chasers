@@ -1648,6 +1648,11 @@ func _process(delta: float) -> void:
 			_last_ship_at = Defs.game_time()
 			_last_ship_pos = arena.ships[_my().ship].global_position
 			_last_ship_r = float(arena.ships[_my().ship].radius)
+	if _dead_since < 0.0:
+		_eye = (_split._cams[0] as Camera3D) if (_split and _split_on() and not _split._cams.is_empty()) else get_viewport().get_camera_3d()
+		if _eye != null:
+			_eye_xf = _eye.global_transform
+			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
 	if seat_snd != _seat_sound and _notice and _notice.text != "":
 		for pre in SEAT_NOTICES:
@@ -1704,7 +1709,7 @@ func _process(delta: float) -> void:
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
-	_cross.visible = not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
+	_cross.visible = _dead_since < 0.0 and not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -3282,6 +3287,57 @@ var _watch_i := 0
 ## waking opens your eyes over this long.
 const WAKE_FADE := 0.8
 var _wake_fade: ColorRect
+## Every death takes your view from you: what you saw last fades into the view
+## of your ship breaking up, never a hard cut (vision, 24 Dec: a hard cut
+## changed the light on 8 % of the screen in one frame).
+const DEATH_FADE := 0.4
+var _eye: Camera3D            # the camera you look through while alive ...
+var _eye_xf := Transform3D()  # ... and where it stood last
+var _eye_fov := 70.0
+var _death_vp: SubViewport    # one picture from there, only the world, no HUD
+var _death_cam: Camera3D
+var _death_fade: TextureRect
+
+
+## The pilot's view closes and the one camera takes over in this very frame,
+## before the next tick sets it: without this one frame is black.
+func view_closed() -> void:
+	_camera.cull_mask = 0xFFFFF & ~Clarity.LAYER_OUTSIDE
+	if float(_my().get("dead", 0.0)) > 0.0:
+		_fade_from_life()
+
+
+func _fade_from_life() -> void:
+	if _headless or _wake_fade == null or not is_instance_valid(_eye):
+		return
+	if _death_vp == null:
+		_death_vp = SubViewport.new()
+		_death_vp.world_3d = get_viewport().world_3d
+		_death_cam = Camera3D.new()
+		_death_vp.add_child(_death_cam)
+		add_child(_death_vp)
+		_death_fade = TextureRect.new()
+		_death_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_death_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_death_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_wake_fade.get_parent().add_child(_death_fade)
+		_wake_fade.get_parent().move_child(_death_fade, 0)   # over the world, under every word
+		_death_fade.texture = _death_vp.get_texture()
+	_death_vp.size = Vector2i(get_viewport().get_visible_rect().size)
+	_death_cam.global_transform = _eye_xf
+	_death_cam.fov = _eye_fov
+	_death_cam.near = _eye.near
+	_death_cam.far = _eye.far
+	_death_cam.cull_mask = _eye.cull_mask
+	_death_cam.environment = _eye.environment
+	_death_cam.attributes = _eye.attributes
+	_death_cam.current = true
+	_death_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_death_fade.modulate.a = 1.0
+	_death_fade.visible = true
+	var tw := create_tween()
+	tw.tween_property(_death_fade, "modulate:a", 0.0, DEATH_FADE).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(_death_fade.hide)
 var watch_count := 0          # allies Q / E can jump between while dead
 var respawn_picker: Control   # the death view's list of places to wake (R)
 
@@ -3318,6 +3374,8 @@ func _update_dead_view(me: Dictionary) -> void:
 		_was_dead = true   # a respawn timer runs: this is a death, not a first join
 	if _dead_since < 0.0:
 		_dead_since = now
+		if _was_dead and not (_death_fade != null and _death_fade.visible):
+			_fade_from_life()
 		_watch_i = 0
 		if str(me.get("cause", "")) == "left" and float(me.get("dead", 0.0)) > 0.0:
 			respawn_picker.open = true   # you left your body to hop ships: straight to the list
