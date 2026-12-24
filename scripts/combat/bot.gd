@@ -163,6 +163,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var free := Saws.bot_tears_free(ship, arena)
 		if not free.is_empty():
 			return free
+		if Saws.spent(ship) and ship.hook_on != "" and not arena._has_human(ship.ship_id):
+			ShipSystems.hook_release(ship, arena, "let go")
 		if Saws.bot_wants(ship, target):
 			return Saws.bot_think(ship, target, arena)
 	if seat == "helm" and BotRam.wants(ship, target):
@@ -661,6 +663,8 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 		return ship.get_meta("bot_flee", false)
 	var mine := firepower(ship)
 	var theirs := firepower(target)
+	if Saws.spent(ship) and mine < theirs:
+		mine = 0.0
 	var hull: float = ship.rest_fraction()
 	# Every bot pilot has its own nerve (vision: players can't count on the
 	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.

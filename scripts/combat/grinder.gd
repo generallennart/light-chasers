@@ -21,7 +21,9 @@ const BESIDE := 5.0        # m from the launcher: here a ship without a grinder 
 const PIECES := 15.0       # m round the mouth: loose pieces go into the hold
 const WRECK_REACH := 4.0   # m from the mouth to a wreck's surface
 const NAMED := 120.0       # m: from here somebody in a suit reads what it is
-const RATE := 3.0          # times a mining laser
+const RATE := 14.0         # times a mining laser: a Ranger's wreck in 75 s (vision 24 Dec: 60 to 90)
+const MEAL_REST := 3.0     # s off the wreck after which a new meal is counted
+const HOT_NEAR := 30.0     # m: a wreck too hot to grind is named from here
 
 
 static func mouths(s: Node) -> Array:
@@ -79,11 +81,57 @@ static func _eat(s: Node, at: Vector3, delta: float, econ: Node) -> void:
 	for id in econ.wrecks.keys():
 		var w: Dictionary = econ.wrecks[id]
 		if Economy.same_sys(sys, int(w.get("sys", -1))) and _off_wreck(econ.arena, int(id), w, at) < WRECK_REACH:
+			var meal: Dictionary = s.get_meta("meal", {})
+			if meal.get("id", -1) != id or econ.time - float(meal.t) > MEAL_REST:
+				meal = {"id": id, "got": 0.0}
+			meal["t"] = econ.time
+			s.set_meta("meal", meal)
 			econ.on_mined(s, "wreck", id, EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * RATE * delta)
 	for id in econ.drift.items.keys():
 		var it: Dictionary = econ.drift.items[id]
 		if Economy.same_sys(sys, int(it.get("sys", -1))) and (it.pos as Vector3).distance_to(at) < PIECES:
 			econ.drift._try_store(s, id)
+
+
+## Host, for the snapshot: what each ship grinds now: [wreck, value left in it,
+## its value when whole, value that reached the hold from this meal].
+static func meals(econ: Node) -> Dictionary:
+	var out := {}
+	for id in econ.arena.ships:
+		var s = econ.arena.ships[id]
+		var m: Dictionary = s.get_meta("meal", {})
+		if not m.is_empty() and econ.time - float(m.t) < 0.5 and econ.wrecks.has(m.id):
+			var w: Dictionary = econ.wrecks[m.id]
+			out[id] = [m.id, EconDefs.value_of(w.pool), float(w.get("value0", 0.0)), float(m.got)]
+	return out
+
+
+## Host: value that came into the hold while it grinds.
+static func stored(s: Node, value: float, now: float) -> void:
+	var m: Dictionary = s.get_meta("meal", {})
+	if not m.is_empty() and now - float(m.t) < MEAL_REST:
+		m.got = float(m.got) + value
+
+
+## Every peer, for the screen of the ship that carries one. {} = nothing to say;
+## {"left": 0..1, "secs": until it is eaten, "hold": value in the hold from it,
+## "full": the hold takes no more}, or {"hot": s until the wreck at its mouth
+## has blown and can be ground}.
+static func meal(s: Node, arena: Node) -> Dictionary:
+	if arena.economy == null or not grinds(s):
+		return {}
+	var econ: Node = arena.economy
+	var all: Dictionary = meals(econ) if arena.multiplayer.is_server() else (econ.view.snap.get("meals", {}) if econ.view else {})
+	if all.has(s.ship_id):
+		var m: Array = all[s.ship_id]
+		return {"left": clampf(m[1] / maxf(m[2], 0.01), 0.0, 1.0), "secs": m[1] / (EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * RATE), "hold": m[3], "full": econ.hold_full(s)}
+	for i in mouths(s):
+		var at: Vector3 = s.global_transform * mouth(s, i)
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if o != s and o.wreck > 0.0 and arena.same_system(o, s) and o.global_position.distance_to(at) < o.radius + HOT_NEAR:
+				return {"hot": o.wreck}
+	return {}
 
 
 ## Metres from a point to a wreck's surface: its bodies when it lies in two pieces.

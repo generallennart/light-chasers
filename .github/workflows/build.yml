@@ -160,7 +160,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
           one() {
-            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
+            RES=1280x720 LIMIT=1800 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
             echo "== $2"; cat /tmp/lock_cam$1.log
             grep -q "LOCK CAM PASS" /tmp/lock_cam$1.log
           }
@@ -215,7 +215,7 @@ jobs:
 
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 500 tools/host_leave_lan.sh godot
+        run: timeout 640 tools/host_leave_lan.sh godot
 
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

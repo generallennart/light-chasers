@@ -345,6 +345,7 @@ func on_collected(s: Node, kind: String, n: float) -> void:
 	var m := Items.material(kind)
 	if m != "" and EconDefs.MATERIALS.has(m):
 		_count(s.team, "collected", n * EconDefs.MATERIALS[m].value)
+		Grinder.stored(s, n * EconDefs.MATERIALS[m].value, time)
 
 
 ## A tool took `value` from a wreck this tick. Returns false when the
@@ -2005,7 +2006,7 @@ func _snapshot() -> Dictionary:
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
 	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "beams": beams.duplicate(), "rocks": rock_amounts(),
-		"wrecks": wl, "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
+		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
 		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
