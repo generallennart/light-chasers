@@ -382,6 +382,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## What beats a special part (builder cards, vision 24 Dec)
 - One yellow line, only on special parts: `BEATS IT: two shield layers. One halves it.` (Halberd), `BEATS IT: shoot any piece while it glows: it all blows up.` (beam array), `BEATS IT: a second bomb within 12 s.` (ward), `BEATS IT: point defence, or a Bomb ward.` (fire and breach bombs). Plain guns carry none.
 - Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
+- Explosive charge (vision, 24 Dec): tile `you lose your bow`, card `Breaks up to 3 rooms of a ship within 4 m. You lose your bow. The pilot holds K.`
 
 ## Crew drones you buy (crew, vision 24 Dec): only where the host chose them
 - Menu, `Empty stations:` `Free bots` / `Crew drones you buy` / `One crew drone, buy more`; which ships start with one stands in its tip, and `Teams of fewer than four: free bots still fly their empty mining ships.`
