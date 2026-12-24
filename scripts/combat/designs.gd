@@ -377,7 +377,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a cockpit deep inside, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -394,13 +394,13 @@ const REDOUBT := {
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
-			"~ # h h h h h # # ",
+			". . + + # + + . . ",
+			"~ # h h # h h # # ",
 			"Sl+ h R + h m Sr+ ",
 			"+ + h + + h i + + ",
-			"+ + h h h h h + + ",
-			"TrB QaQah h QbQbTl",
-			"+ + QaQah h QbQb+ ",
+			"+ + h h h H h + + ",
+			"TrB QaQad + QbQbTl",
+			"+ + QaQa+ + QbQb+ ",
 			". T h j + h h T . ",
 			". + . + + . . + . ",
 		],
@@ -564,9 +564,9 @@ const WASP := {
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
+			". . + + # + + . . ",
 			". O h h h h h O . ",
-			"# + h m h i h + # ",
+			"# + h m H i h + # ",
 			"TrR + h h h B h Tl",
 			"+ + + h QaQa+ h + ",
 			"~ h h h QaQah h # ",

@@ -1308,7 +1308,8 @@ func _guard_hud_audit(fails: Array) -> void:
 
 func _on_ship_destroyed(ship: Node) -> void:
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
-	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1)})
+	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1),
+		"hull": snappedf(ship.health_fraction(), 0.01), "cockpit": range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "helm" and ship.hp[i] > 0.0)})
 	var stays := Hulk.stays(self, ship)
 	if stays:
 		_wreck_fx.rpc(ship.ship_id)
