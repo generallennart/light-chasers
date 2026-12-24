@@ -267,7 +267,7 @@ func _post_shots(prefix: String) -> void:
 	await get_tree().create_timer(1.0).timeout
 	_post.open()
 	await snap.call("8plate")
-	for what in ["guns", "shield", "refinery"]:
+	for what in ["guns", "shield", "storage"]:
 		posts.buy(p, what)
 	posts.finish(p)
 	posts.buy(p, "medbay")
@@ -275,6 +275,17 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	# Its reactor is gone: from outside, then aboard with the reactor mended.
+	var r: int = p.types.find("reactor")
+	p.set_module_hp(r, 0.0)
+	p._check_destroyed(arena)
+	await snap.call("11silent", 3.0)
+	var my_id := multiplayer.get_unique_id()
+	arena._put_on_foot(my_id, p.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm")))
+	arena._sync_crew(arena.crew)
+	await snap.call("12rebuild", 2.0)
+	p.set_module_hp(r, p.max_hp[r])
+	await snap.call("13take", 2.0)
 	get_tree().quit(0)
 
 

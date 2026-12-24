@@ -812,10 +812,10 @@ func _post_checks() -> void:
 	var rules = arena.match_rules
 	var home: Node = econ.team_bases(0)[0]
 	var sys: int = g.ship_system(home)
-	econ.set_materials(home, {"ferrite": 500.0, "volatiles": 250.0})
+	econ.set_materials(home, {"ferrite": 650.0, "volatiles": 400.0})
 	econ.order_kit(0)
 	var had := EconDefs.value_of(econ.team_refined(0))
-	for k in 45:
+	for k in 55:
 		econ._step_prints(1.0)
 	_check(econ.prints.is_empty() and posts.kits.get(home.ship_id, 0) == 1 and absf(had - EconDefs.value_of(econ.team_refined(0)) - FieldPost.KIT_VALUE) < 1.0, "the yard prints a kit for %d" % int(FieldPost.KIT_VALUE))
 	var s = arena.ships[arena.spawn_design(0, "Gleaner", home.global_position + home.global_basis.x * (home.radius + 30.0), 0.0, 0, {}, sys)]
@@ -868,25 +868,25 @@ func _post_checks() -> void:
 	_check(p.ghost[bare] == 1 and FieldPosts.hidden(p, bare) and not econ.can_rebuild(p, bare), "a place nobody bought is not there and nobody can build it by hand")
 	had = EconDefs.value_of(econ.team_refined(0))
 	var ok: bool = posts.buy(p, "guns") and posts.buy(p, "guns") and not posts.buy(p, "guns")
-	for what in ["shield", "shield", "medbay", "refinery"]:
+	for what in ["shield", "shield", "medbay"]:
 		ok = posts.buy(p, what) and ok
 	ok = ok and not posts.buy(p, "storage")
 	var paid := 0.0
-	for k in 750:
+	for k in 900:
 		if k % 100 == 0:
 			paid += had - EconDefs.value_of(econ.team_refined(0))
 			econ.set_materials(home, {"ferrite": 600.0, "volatiles": 200.0})
 			had = EconDefs.value_of(econ.team_refined(0))
 		posts.step(0.1)
 	paid += had - EconDefs.value_of(econ.team_refined(0))
-	var want := 2.0 * FieldPost.price("guns") + 2.0 * FieldPost.price("shield") + FieldPost.price("medbay") + FieldPost.price("refinery")
-	_check(ok and absf(paid - want) < 1.0 and p.count_alive("medbay") == 1 and p.count_alive("laser") == 6, "six places, paid part by part (%d of %d)" % [int(paid), int(want)])
+	var want := 2.0 * FieldPost.price("guns") + 2.0 * FieldPost.price("shield") + FieldPost.price("medbay")
+	_check(ok and absf(paid - want) < 1.0 and p.count_alive("medbay") == 1 and p.count_alive("laser") == 8 and p.count_alive("refinery") == 1, "five places, paid part by part (%d of %d)" % [int(paid), int(want)])
 	p.lost.resize(p.types.size())
 	for i in FieldPost.parts_of(p.design, "medbay"):
 		p.hp[i] = 0.0
 		p.ghost[i] = 1
 		p.lost[i] = 1
-	_check(posts.buy_refusal(p, "medbay") == "" and posts.used(p).size() == 5, "a lost addition can be bought again")
+	_check(posts.buy_refusal(p, "medbay") == "" and posts.used(p).size() == 4, "a lost addition can be bought again")
 	econ.set_materials(home, {"ferrite": 100.0})
 	Storage.current.put(p, "ferrite", 50.0)
 	econ.team_pay(0, {"ferrite": 60.0})
@@ -913,9 +913,49 @@ func _post_checks() -> void:
 	econ.on_ship_destroyed(s)
 	var loose: Array = econ.drift.items.keys().filter(func(k): return not k in before and econ.drift.items[k].kind == FieldPost.KIT)
 	_check(loose.size() == 1, "a carrier's kit floats free when it dies")
+	_post_wreck_checks(p)
 	for x in [s, p]:
 		arena.ships.erase(x.ship_id)
 		x.queue_free()
+
+
+## A post whose reactor died: a wreck to take, by power alone, or to shoot apart.
+func _post_wreck_checks(p: Node) -> void:
+	var r: int = p.types.find("reactor")
+	p.set_module_hp(r, 0.0)
+	p._check_destroyed(arena)
+	_check(not p.alive and p.wreck == 0.0 and p.count_alive("laser") > 0 and not p in econ.team_bases(0), "a post without its reactor is a wreck with no clock, and nobody's base")
+	var at: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm"))
+	arena.crew[901] = {"team": 1, "ship": 0, "seat": "", "walk": p.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[901] = [p.ship_id, at, 0.0, ""]
+	var line := Hulk.take_line(p, 1)
+	arena._start_capture(901, p)
+	var early: bool = arena._captures.has(901)
+	p.ghost[r] = 0
+	p.hp[r] = p.max_hp[r]
+	_check(line.begins_with("TO TAKE IT: ") and line.contains("REACTOR") and not early and arena.nearest_free_seat(p, at) == "helm" and Hulk.take_line(p, 1).begins_with("READY TO TAKE: go to the REACTOR"), "its reactor has to work before anyone can take it (%s)" % line)
+	arena._start_capture(901, p)
+	for k in int(Defs.CAPTURE_HOLD * 10.0) + 5:
+		arena._step_captures(0.1)
+	_check(p.alive and p.wreck < 0.0 and p.team == 1 and arena.crew[901].walk == p.ship_id and p in econ.team_bases(1), "the usual hold at the reactor takes it, and you stay on your feet")
+	p.hp[r] = 0.0
+	p._check_destroyed(arena)
+	var hurt := 0.0
+	for i in p.types.size():
+		if hurt < FieldPost.SHOT_APART - 50.0 and p.hp[i] > 0.0:
+			var n: float = minf(p.hp[i] - 1.0, FieldPost.SHOT_APART - 50.0 - hurt)
+			p.hp[i] -= n
+			hurt += n
+	Hulk.step(arena, p, 0.1)
+	var stood: bool = p.wreck >= 0.0
+	for i in p.types.size():
+		if p.hp[i] > 60.0:
+			p.hp[i] -= 55.0
+			break
+	Hulk.step(arena, p, 0.1)
+	_check(stood and p.wreck < 0.0 and not p.alive, "shot at after that it breaks up at %d damage" % int(FieldPost.SHOT_APART))
+	arena.crew.erase(901)
+	arena.avatar_pos.erase(901)
 
 
 func _trade_test() -> void:
