@@ -597,7 +597,7 @@ func _plates() -> String:
 		foe.velocity = Vector3(0, 0, 16)
 		foe.inputs["helm"] = {}
 	var turns := "[A] or [D]  turn away"
-	for e: Array in [["keep", 40.0, 0.0, true, "keep your plates to it"], ["turn", 55.0, 1.6, true, "turn your plates to it"],
+	for e: Array in [["keep", 40.0, 0.0, true, "keep your plates to it"], ["turn", 55.0, 1.6, true, "[D]  turn your plates to it"], ["left", 55.0, -1.6, true, "[A]  turn your plates to it"],
 			["late", 12.0, 2.6, true, turns], ["none", 40.0, 0.0, false, turns]]:
 		run[0] = 400.0   # that ram is over
 		for i in spikes:

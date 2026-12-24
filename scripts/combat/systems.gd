@@ -1848,7 +1848,8 @@ static func ram_from(s: Node, o: Node, arena: Node) -> float:
 
 ## What spike plates can do against the ram of ship o that strikes in `secs`:
 ## "keep" = its way already ends in a plate, "turn" = a plated side comes round
-## to it at least a second before the blow, "" = neither (vision, 24 Dec).
+## to it at least a second before the blow ("left" or "right" if that is the
+## shorter way round), "" = neither (vision, 24 Dec).
 const PLATES_SPARE := 1.0
 
 static func plates_meet(s: Node, o: Node, secs: float) -> String:
@@ -1874,7 +1875,8 @@ static func plates_meet(s: Node, o: Node, secs: float) -> String:
 		var back := Basis(axis.normalized() if axis.length() > 0.001 else s.global_basis.y.normalized(), -angle)
 		var a: Vector3 = own + back * (from - own)
 		if _on_plate(s, a, a + back * way * s.radius * 2.4):
-			return "turn"
+			var up: float = axis.normalized().dot(s.global_basis.y.normalized())
+			return "turn" if absf(up) < 0.7 else ("left" if up > 0.0 else "right")
 	return ""
 
 
