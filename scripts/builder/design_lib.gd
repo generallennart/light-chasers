@@ -93,7 +93,9 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"@": "control", "$": "control_l",
 	# Workstream D parts.
 	"I": "ion", "E": "emp", "U": "stunner", "|": "halberd", "e": "emitter", "q": "prism", "A": "aperture",
-	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward", "d": "drones",
+	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
+	# Drone bays: mending, watch, guard, fighting.
+	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
 	"f": "refinery", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
@@ -122,7 +124,7 @@ static var _loaded := false
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
 const LATER_PARTS := ["ion", "emp", "stunner",
-	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones", "drones_watch", "drones_guard"]
+	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones", "drones_watch"]
 
 
 static func all_parts() -> bool:
