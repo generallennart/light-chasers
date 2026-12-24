@@ -92,6 +92,8 @@ jobs:
           grep -q "ROOM GUARD PASS" /tmp/room.log || { echo "MISSING: ROOM GUARD PASS (/tmp/room.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log
+          grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Prism.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log

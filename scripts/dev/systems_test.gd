@@ -940,7 +940,7 @@ func _fighting_drone() -> void:
 	_check(OutDrones.line(arena, a).begins_with("FIGHTING DRONE: attacks "), "its crew reads whom it attacks: %s" % OutDrones.line(arena, a))
 	_check(near > 15.0 and hull > 0.0, "it comes no closer than %.0f m, and stays out of its own hull (%.0f m)" % [near, hull])
 	var n: int = arena._projectiles.size()
-	_check(n >= 15 and n <= 24, "a volley of 3 every 9 s: %d bolts in 60 s" % n)
+	_check(n >= 9 and n <= 15, "a volley of 3 every 15 s: %d bolts in 60 s" % n)
 	arena._projectiles.clear()
 	var home: Vector3 = b.global_position
 	b.global_position = a.global_position + Vector3(0, 0, -900.0)

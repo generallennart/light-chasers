@@ -45,6 +45,8 @@ func _ready() -> void:
 			bad = await _aimed(size)
 		elif "aperture" in me.types:
 			bad = await _array(size)
+			if bad == "":
+				bad = await _drones_left(size)
 		elif "charge" in me.types:
 			bad = await _touch(size)
 		elif "probe" in me.types:
@@ -109,6 +111,69 @@ func _head() -> String:
 func _snap(what: String, size: Vector2i) -> void:
 	if dir != "":
 		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [dir, what, size.x])
+
+
+## You aboard the enemy: how many drones are left and where; and never a word
+## or an arrow about a person (vision, firm).
+func _drones_left(size: Vector2i) -> String:
+	var pid := multiplayer.get_unique_id()
+	var over: Control = ctl._crew_overlay
+	var hud: Control = ctl.walk_hud
+	var said := func() -> String:
+		for r in hud.rows_drawn:
+			if "DRONE" in str(r[0]) and "LEFT" in str(r[0]):
+				return str(r[0])
+		return ""
+	foe.drones_down = PackedStringArray()
+	var seats: Array = arena.drone_seats(foe)
+	if seats.size() < 3 or ShipInterior.deck_range(foe).x == ShipInterior.deck_range(foe).y:
+		return "the enemy has no crew of drones on two decks to test with (%s)" % [seats]
+	# Far from all of them on another deck, if there is such a place.
+	var spots: Array = seats.map(func(q): return BotFix.spot(foe, q))
+	var at := Vector3.INF
+	var best := -1.0
+	for t: Vector3i in ShipInterior.tiles(foe):
+		var c := ShipInterior.tile_center(t)
+		if not ShipInterior.walkable(foe, t) or spots.any(func(q): return ShipInterior.line_of_sight(foe, c, q) and c.distance_to(q) < Defs.PISTOL_RANGE * 1.3):
+			continue
+		var d: float = spots.map(func(q): return c.distance_to(q)).min()
+		if d > best:
+			best = d
+			at = c
+	if best < 0.0:
+		return "no place aboard out of every drone's sight"
+	arena._put_on_foot(pid, foe.ship_id, at)
+	arena._sync_crew.rpc(arena.crew)
+	await get_tree().create_timer(0.8).timeout
+	_snap("drones_left", size)
+	var row: String = said.call()
+	if not "%d DRONES LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or over.drone_said == "" or over.arrows_drawn != 1:
+		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
+	foe.drones_down = PackedStringArray(seats.slice(1))
+	await get_tree().create_timer(0.3).timeout
+	if not "1 DRONE LEFT, on " in said.call():
+		return "one drone aboard: the row says '%s'" % said.call()
+	# One person, no drones; then a person and drones.
+	arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[9901] = [foe.ship_id, spots[0], 0.0]
+	var bad := ""
+	for down in [PackedStringArray(foe.seats()), PackedStringArray()]:
+		foe.drones_down = down
+		await get_tree().create_timer(0.3).timeout
+		_snap("person_aboard_%d" % down.size(), size)
+		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and ("CREW" in str(r[0]) or "DRONE" in str(r[0]))) or said.call() != "":
+			bad = "a person aboard, %d drones down, and the screen tells of a place: arrow '%s' (%d), rows %s" % [down.size(), over.drone_said, over.arrows_drawn, hud.rows_drawn.map(func(r): return r[0])]
+	arena.crew.erase(9901)
+	arena.avatar_pos.erase(9901)
+	foe.drones_down = PackedStringArray(foe.seats())
+	await get_tree().create_timer(0.2).timeout
+	if bad == "" and (said.call() != "" or over.drone_said != ""):
+		bad = "no drone left, and still '%s' / '%s'" % [said.call(), over.drone_said]
+	foe.drones_down = PackedStringArray()
+	foe.remove_meta("bots_gone")
+	arena.request_seat(me.ship_id, "gun1")
+	await get_tree().create_timer(0.4).timeout
+	return bad
 
 
 func _array(size: Vector2i) -> String:
