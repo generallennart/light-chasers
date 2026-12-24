@@ -10,7 +10,8 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 """
 import array, cmath, glob, math, os, re, sys, wave
 
-CUES = ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
+CUES = ["dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+        "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
@@ -73,6 +74,10 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
 TOGETHER += [(a, b) for a in ("mine_rock_loop", "mine_metal_loop") for b in ("saw_cut_loop", "saw_free_loop", "door_pry_loop", "hatch_force_loop", "grinder_loop", "shield_drain_loop")]
 TOGETHER += [(a, b) for a in ("bin_stone", "bin_metal", "mine_piece") for b in ("hit_hull", "rock_hit", "hold_full")]
 TOGETHER += [("hold_full", b) for b in ("hit_hull", "door_bolt", "pod_land", "spike_hit", "power_off", "mine_rock_loop", "mine_metal_loop")] + [("bin_stone", "bin_metal"), ("mine_rock_loop", "mine_metal_loop")]
+# The dock's arm is nobody boarding you; the conveyor and the yard's press are no grinder and no door being forced.
+TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]
+TOGETHER += [(a, b) for a in ("dock_work_loop", "yard_loop") for b in ("grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop", "mine_rock_loop", "mine_metal_loop", "fire_loop")]
+TOGETHER += [("dock_work_loop", "yard_loop"), ("yard_done", "hit_heavy"), ("yard_done", "hit_hull"), ("yard_done", "spike_hit"), ("yard_done", "explosion_small")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]

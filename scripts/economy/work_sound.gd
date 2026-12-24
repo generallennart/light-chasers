@@ -24,6 +24,7 @@ static var _run := 0
 static var _full := false
 static var _full_t := -100.0
 static var _duck := 0.0
+static var _clock := 0.0      # s of the match: a slow frame is no pause in the work
 
 
 ## Once per physics tick, not headless.
@@ -33,7 +34,8 @@ static func step(arena: Node, delta: float) -> void:
 		return
 	var fight := Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
 	_duck = move_toward(_duck, OwnShipSound.FIGHT_DUCK if fight else 0.0, delta * (120.0 if fight else 6.0))
-	var now := Time.get_ticks_msec() / 1000.0
+	_clock += delta
+	var now := _clock
 	for b: Array in econ.view.snap.get("beams", []):
 		_laser(arena, b, now)
 	for key: String in _lasers.keys():
@@ -44,6 +46,7 @@ static func step(arena: Node, delta: float) -> void:
 			_lasers.erase(key)
 			Sfx._fade_out(l.p, 0.15)   # it stops, it does not fade
 	_hold_full(arena, econ, now)
+	DockSound.step(arena, econ, now, _duck)
 
 
 static func _laser(arena: Node, b: Array, now: float) -> void:
@@ -86,7 +89,7 @@ static func _near(arena: Node, s: Node, at: Vector3) -> bool:
 
 ## Asteroids: a piece of the rock broke off at `at`.
 static func piece(arena: Node, at: Vector3) -> void:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := _clock
 	if DisplayServer.get_name() == "headless" or now - _piece_t < PIECE_GAP:
 		return
 	var s = _mining_ship(arena)
@@ -114,7 +117,7 @@ static func stored(arena: Node, kind: String, at: Vector3, by: int) -> void:
 	var s = arena.ships.get(arena._aboard())
 	if s == null or not s.alive or by != 0 and by != s.ship_id or s.global_position.distance_to(at) > s.radius + 12.0:
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := _clock
 	if now - _bin_t < BIN_GAP:
 		return
 	_run = mini(_run + 1, 4) if now - _bin_t < BIN_RUN else 0

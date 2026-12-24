@@ -452,6 +452,10 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--dock-clip" in OS.get_cmdline_user_args():
+		var dc: Node = load("res://scripts/dev/dock_clip.gd").new()
+		dc.arena = self
+		add_child(dc)
 	if "--work-clip" in OS.get_cmdline_user_args():
 		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
 		kc.arena = self

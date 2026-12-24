@@ -933,3 +933,14 @@ out("bin_stone", [[L(F("wk", 212039), start=t, dur=0.5, pitch=0.65, hp=150, lp=4
 out("bin_metal", [[L(F("wk", 586544), start=t, dur=0.4, pitch=0.65, hp=150, lp=4500, sat=24, fout=0.28)] for t in (4.05, 9.45, 24.35, 36.85)], tilt=(0.5, 0.4))
 # The hold is full: an old metal hatch falls shut, and its handle.
 out("hold_full", [[L(F("wk", 488221), start=0.95, dur=0.32, pitch=0.8, hp=220, sat=10, gain=-3, fin=0.02, fout=0.05), L(F("wk", 586544), start=51.98, at=0.3, dur=0.6, pitch=0.7, hp=170, sat=26, fout=0.4, snap=True), L(F("wk", 488221), start=9.95, dur=0.5, at=0.32, pitch=0.8, hp=170, sat=16, gain=-2, fout=0.3), L(F("wk", 586544), start=28.4, at=0.72, dur=0.45, pitch=0.85, hp=250, sat=22, gain=-3, fout=0.3, snap=True)]], tilt=(0.6, 0.6))
+# ==== work: dock and yard (step B) ================================================================
+# The dock's arm: a forklift's lifting arm. Out: its latch lets go, the arm runs. In: the arm runs lower and folds with two clacks.
+ARM = F("wk", 221925)
+out("dock_out", [[L(ARM, start=36.36, dur=0.35, hp=180, fout=0.2, snap=True), L(ARM, start=25.6, at=0.1, dur=2.0, pitch=1.15, hp=200, gain=-3, fin=0.15, fout=0.5)]], tilt=(0.5, 0.5))
+out("dock_in", [[L(ARM, start=36.36, dur=0.3, pitch=0.8, hp=180, fout=0.15, snap=True, gain=-3), L(ARM, start=13.4, at=0.1, dur=1.5, pitch=0.85, hp=200, gain=-4, fin=0.15, fout=0.3), L(ARM, start=21.85, at=1.6, dur=0.6, hp=180, fout=0.4)]], tilt=(0.5, 0.5))
+# At the dock: the conveyor of a parcel centre, the arm at work over it.
+out("dock_work_loop", [[L(F("wk", 519027), start=78.0, dur=9.4, pitch=0.75, hp=180, lp=6500), L(ARM, start=5.0, dur=9.4, hp=300, gain=-18)]], loop=True, peak=-4.0)
+# The yard prints: a heavy steam hammer's strokes, one every 2.02 s, over a press running at half speed (its own beat is 1.01 s). Done: one last stroke, slower, its steam let off.
+YARD = F("wk", 609759)
+out("yard_loop", [[L(F("wk", 209219), start=4.0, dur=8.48, pitch=0.5, hp=150, gain=-15)] + [L(YARD, start=t, at=0.15 + 2.02 * k, dur=1.5, hp=130, sat=8, fin=0.03, fout=0.7) for k, t in enumerate((14.32, 17.95, 28.13, 36.72))]], loop=True, tilt=(0.5, 0.5), peak=-3.0)
+out("yard_done", [[L(YARD, start=28.38, dur=2.4, pitch=0.72, hp=110, sat=10, fin=0.01, fout=1.4)]], tilt=(0.5, 0.5))

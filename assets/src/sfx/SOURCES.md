@@ -367,3 +367,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [212039](https://freesound.org/s/212039/) | monotraum | shoveling stones.wav | ore comes aboard |
 | [586544](https://freesound.org/s/586544/) | DanielPickens | Ammo Box, Open-Close, Moving Handle.wav | scrap comes aboard, hold full |
 | [488221](https://freesound.org/s/488221/) | Irolan | Opening and closing a small metal hatch | hold full |
+| [221925](https://freesound.org/s/221925/) | peridactyloptrix | Industrial forklift hydraulics | the dock's arm, and at work |
+| [519027](https://freesound.org/s/519027/) | Kinoton | Industrial Conveyor Belt | unloading, arming and mending at the dock |
+| [609759](https://freesound.org/s/609759/) | Sempoo | Sigmund industrial steam hammer.wav | the yard prints, a ship is done |
+| [209219](https://freesound.org/s/209219/) | mark646 | Schnellläuferpresse 01.WAV | the yard prints |
