@@ -633,7 +633,7 @@ func _arrives() -> String:
 	await watch.call(14.0, "arrives_new")
 	print("  names once settled: ", g.label_texts())
 	print("  a new system: ", said)
-	var lines := said.filter(func(l): return l[0] != "")
+	var lines := said.filter(func(l): return l[0] != "" and not l[0].begins_with("SCOUTING: Survey of "))   # (a survey of the last place may end now)
 	if lines.size() != 2 or not lines[0][0].begins_with(name + " · ") or not " FINDS" in lines[1][0] or not "map" in lines[1][0]:
 		return "a new system says %s (in a fight %s, danger up %s, own last act %.0f s ago)" % [lines, Clarity.fight_now, [_ctl._body_warn.now_words(), _ctl.walk_hud.air_drawn, _ctl.walk_hud.run_drawn, _me.display_name(), _me.breaches], Defs.game_time() - ShipSystems.last_action(_me)]
 	if lines[0][2] - lines[0][1] < 4.0:
