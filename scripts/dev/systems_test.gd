@@ -730,7 +730,26 @@ func _run() -> void:
 	_check(others_on, "a basic probe takes one part, not the whole system")
 	await _frames(int(Defs.HACK_ON_TIME * 60) + 10)
 	_check(b.is_online(sh) and b.hacks.has(sh), "the hack switches off after %d s, probe stays" % Defs.HACK_ON_TIME)
-	_check(ShipSystems.hack_pulse(a, arena) and not b.is_online(sh), "the launcher pulses the probe on again")
+	_check(ShipSystems.hack_pulse(a, arena) == ShipSystems.RESTS and b.is_online(sh), "a second launcher cannot hold the part off: it rests in between")
+	b.set_meta("hack_rest", {})   # HACK_EVERY is over
+	_check(ShipSystems.hack_pulse(a, arena) == ShipSystems.PULSED and not b.is_online(sh), "the launcher pulses the probe on again")
+	var before_second: Array = b.hacks[sh].duplicate()
+	await _frames(30)
+	ShipSystems.hack(arena, b, sh, _p("probe", a, "helm"))
+	_check(b.hacks.size() == 1 and float(b.hacks[sh][6]) < float(before_second[6]), "a second probe on the same part adds nothing")
+	# The part it was thrown at counts, whatever the thrower aims at by now.
+	var gun_far := _find(b, "reactor")
+	var thrown := _p("probe", a, "helm")
+	thrown.merge({"aim_ship": b.ship_id, "module": gun_far})
+	ShipSystems.on_hull_hit(arena, thrown, b, _find(b, "hull"))
+	_check(b.hacks.has(gun_far), "a probe takes the part it was thrown at")
+	b.hacks = {sh: b.hacks[sh]}
+	b.set_meta("hack_rest", {})
+	for pn in ["probe", "probe2"]:
+		var pw: Dictionary = Defs.WEAPONS[pn]
+		_check(float(pw.get("turns", 9.0)) * (float(pw.speed) + 40.0) < 2.7, "%s never out-turns a Ranger" % pn)
+		_check(Defs.HACK_ON_TIME <= float(pw.charge) * 0.5 and Defs.HACK_EVERY >= Defs.HACK_ON_TIME * 2.0, "%s holds a part off half the time at most" % pn)
+	a.target_module = _find(b, "reactor")
 	ShipSystems.on_hull_hit(arena, _p("probe2", a, "helm"), b, _find(b, "reactor"))
 	var cl: Array = []
 	for k in b.hacks:

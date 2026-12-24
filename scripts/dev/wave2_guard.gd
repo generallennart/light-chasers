@@ -252,6 +252,7 @@ func _hack(size: Vector2i) -> String:
 	var g: int = me.types.find("probe")
 	for s in [me, foe]:
 		s.hacks = {}
+		s.set_meta("hack_rest", {})
 	var th: int = foe.types.find("thruster")
 	ShipSystems.hack(arena, foe, th, {"weapon": "probe", "owner": me.ship_id, "team": me.team, "seat": "helm"})
 	th = foe.hacks.keys()[0]
@@ -261,12 +262,13 @@ func _hack(size: Vector2i) -> String:
 	if not OffMarks.status(foe).begins_with(part + " HACKED ") or not str(ctl._volley_bar.tiles_now.get(g, "")).contains("HACK"):
 		return "part off: the window says '%s', the tile '%s'" % [OffMarks.status(foe), ctl._volley_bar.tiles_now.get(g)]
 	foe.hacks[th][6] = 0.0
+	foe.set_meta("hack_rest", {})
 	me.cooldown[g] = 0.0
 	await _frames(20)
 	_snap("hack_ready", size)
 	if OffMarks.status(foe) != "" or not str(ctl._volley_bar.tiles_now.get(g, "")).contains("CLICK: HACK"):
 		return "between pulses: the window says '%s', the tile '%s'" % [OffMarks.status(foe), ctl._volley_bar.tiles_now.get(g)]
-	if not ShipSystems.hack_pulse(me, arena) or foe.is_online(th):
+	if ShipSystems.hack_pulse(me, arena) != ShipSystems.PULSED or foe.is_online(th):
 		return "the promised click does not switch it off"
 	# The same done to you.
 	ShipSystems.hack(arena, me, me.types.find("thruster"), {"weapon": "probe", "owner": foe.ship_id, "team": foe.team, "seat": "helm"})

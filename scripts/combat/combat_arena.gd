@@ -4505,6 +4505,11 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 	elif w.has("turns") and aim_ship == ship.target_id:
 		target = aim_ship   # a bomb turns only to the ship that was locked
 		module = ship.target_module
+		if w.get("effect", "") == "hack" and not _has_human(ship.ship_id) and ships.has(target):
+			# A bot's probe goes for what the probe is good at, not for the
+			# part its guns happen to strip (6 of 8 took a thruster).
+			var best: int = BotAim.part_for(ship, seat, weapon, ships[target], self)
+			module = best if best >= 0 else module
 	var life: float = w.range / Clarity.speed(w)
 	if w.has("launch"):
 		# Missiles leave the launcher slowly and light their motor after a beat.
