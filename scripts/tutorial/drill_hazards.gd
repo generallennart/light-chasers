@@ -28,7 +28,7 @@ const SHIP := {
 }
 const RING := 3             # system ids in the course's galaxy
 const TOUR := 1             # nebula, ion storm, meteor field
-const BELT_IN := 350.0        # m of rock between the belt stop and its opening, at least
+const BELT_IN := 900.0        # m of rock between the belt stop and its opening, at least
 const TOUR_B := 4           # radiation belt, asteroid belt, the star
 const OFF := 250.0          # a stop starts this far outside its hazard
 const STAR_OFF := 900.0     # the star leg starts this far from the surface (CAUTION at once, DANGER in ~20 s)
@@ -471,23 +471,34 @@ func _belt_start() -> void:
 	_inside = _in_belt
 	var f := _feature("belt")
 	var s := my_ship()
+	# Of all such places the one with the most boulders in view ahead.
+	var most := 0
+	var at := Vector3.ZERO
 	for arc in f.get("arcs", []):
 		for end in [[float(arc[0]), -1.0], [float(arc[0]) + float(arc[1]), 1.0]]:
-			for back in range(2, 12):
-				var a: float = end[0] - end[1] * back * BELT_IN / float(f.mid)
+			for back in range(4, 12):
+				var a: float = end[0] - end[1] * back * BELT_IN * 0.25 / float(f.mid)
 				var dir := Vector3(cos(a), 0.0, sin(a))
 				var along: Vector3 = Vector3(-sin(a), 0.0, cos(a)) * float(end[1])
 				var p: Vector3 = tut.world(dir * float(f.mid))
 				if _hazard_at(p) != "belt" or not _roomy(p, s.radius + 60.0):
 					continue
-				var e := _edge(p, along)
-				if e.distance_to(p) < BELT_IN or e.distance_to(p) > BELT_IN * 4.0 or not _open_at(e + along * OFF):
+				var rocks: int = _gal().belts.near(tut.home_sys, _local(p + along * 500.0), 500.0).size()
+				if rocks <= most:
 					continue
+				var e := _edge(p, along)
+				if e.distance_to(p) < BELT_IN * 0.8 or e.distance_to(p) > BELT_IN * 3.0 or not _open_at(e + along * OFF):
+					continue
+				most = rocks
+				at = p
 				_out_dir = along
 				_exit = e
-				_stop_at(p, p + along * 100.0)
-				_was_in = true
-				return
+	if most > 0:
+		_stop_at(at, at + _out_dir * 100.0)
+		_was_in = true
+		if tut.autoplay:
+			print("[tour] %d boulders ahead, the opening is %.0f m off" % [most, _exit.distance_to(at)])
+		return
 	push_error("hazard tour: no way out of the belt")
 	_no_exit.append("asteroid belt")
 
