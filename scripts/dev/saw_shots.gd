@@ -65,7 +65,7 @@ func _go() -> void:
 		saw.velocity = Vector3.ZERO
 		cut.velocity = Vector3.ZERO
 		saw.global_basis = cut.global_basis * Basis(Vector3.UP, PI * 0.5)
-		saw.global_position += cut.global_transform * cut.cell_pos(k) + cut.global_basis.x * cut.CELL * 0.6 - saw.global_transform * Saws.disc(saw, arm)
+		saw.global_position += cut.global_transform * cut.cell_pos(k) + cut.global_basis.x * cut.CELL * (Saws.TOUCH - 0.35) - saw.global_transform * Saws.disc(saw, arm)
 		if saw != me:
 			saw.inputs["helm"] = {"saw": true}
 		if saw != me:
@@ -78,6 +78,29 @@ func _go() -> void:
 		Input.parse_input_event(e)
 	await _wait(0.9)
 	await _still(tag + "_cutting")
-	await _wait(1.2)
+	if "--saw-close" in OS.get_cmdline_user_args():
+		await _close(saw, arm)
+	else:
+		await _wait(1.2)
 	await _still(tag + "_through")
 	get_tree().quit()
+
+
+## The disc itself from a camera beside it, without the display.
+func _close(saw: Node3D, arm: int) -> void:
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		n.visible = false
+	arena.controller._split.set_process(false)
+	arena.controller.set_process(false)
+	get_viewport().disable_3d = false
+	var cam := Camera3D.new()
+	cam.far = 200000.0
+	arena.add_child(cam)
+	cam.make_current()
+	var k := 0
+	for v in [Vector3(14, 9, 10), Vector3(-3, 16, 20), Vector3(55, 25, 40), Vector3(150, 60, 110)]:
+		var at: Vector3 = saw.global_transform * Saws.disc(saw, arm)
+		cam.look_at_from_position(at + saw.global_basis * v, at, saw.global_basis.y)
+		await _wait(0.15)
+		await _still("close_%d" % k)
+		k += 1

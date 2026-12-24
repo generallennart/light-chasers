@@ -3,14 +3,17 @@ extends RefCounted
 ## Saw arm (vision 24 Dec, specs/weapons-wave3-plan.md): a disc on a 6 m arm in
 ## front of the part. While the pilot holds G it turns, and it eats the enemy
 ## part it touches, armour and all, straight through a raised shield: the disc
-## is inside it by then. It bites, so two slow ships stay together; a boost
+## is inside it by then. The disc is 8 m across (SawArt.R): its outer teeth scrape,
+## its middle eats. It bites, so two slow ships stay together; a boost
 ## tears free. No shots, no ammunition, useless beyond its arm.
 ##   - Beaten by: shooting the arm, boosting away, staying off its bow.
 ## Host decides (step); ship.saws is synced: [part, ship id or 0, its part, ...]
 ## for every arm that turns.
 
 const REACH := 3           # cells from the part's front to the disc's middle (6 m)
-const TOUCH := 1.0         # cells round the disc's middle that count as touched
+const TOUCH := 1.9         # cells round the disc's middle that count as touched: just inside the teeth (SawArt.R)
+const BITE := 1.0          # cells: this deep it eats in full and holds the other hull; farther out the teeth only scrape
+const SCRAPE := 0.2        # share of the damage a scrape does
 const EAT := 120.0         # damage per second
 const BEAT := 0.25         # s between two bites
 const GRIP := 4.0          # m/s2 it holds two hulls together with
@@ -26,7 +29,7 @@ static func disc(s: Node, i: int) -> Vector3:
 	return Vector3(s.cells[i]) * s.CELL + Vector3(0, 0, -REACH) * s.CELL
 
 
-## The enemy part the disc of arm i is in: [ship, part] or [].
+## The enemy part the disc of arm i is in: [ship, part, cells from its middle] or [].
 static func touched(s: Node, i: int, arena: Node) -> Array:
 	var at: Vector3 = s.global_transform * disc(s, i)
 	var best := []
@@ -46,7 +49,7 @@ static func touched(s: Node, i: int, arena: Node) -> Array:
 				var d: float = ShipSystems.part_gap(o, k, local + back * step_back)
 				if d < near:
 					near = d
-					best = [o, k]
+					best = [o, k, d + step_back]
 			if not best.is_empty():
 				return best
 	return best
@@ -72,13 +75,14 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			var o: Node = hit[0]
 			var k: int = hit[1]
 			out.append_array([i, o.ship_id, k])
-			_grip(s, o, delta)
+			if hit[2] < BITE:
+				_grip(s, o, delta)
 			var due: float = float(s.get_meta("saw_due_%d" % i, 0.0)) + delta
 			if due >= BEAT:
 				due -= BEAT
 				o.set_meta("last_harm", "sawn open by " + s.display_name())
 				var whole: float = o.hp[k]
-				o._hurt(k, EAT * BEAT, arena)
+				o._hurt(k, EAT * BEAT * (1.0 if hit[2] < BITE else SCRAPE), arena)
 				ShipSystems.mark_foe_hit(o, s.team)
 				if whole > 0.0 and o.hp[k] <= 0.0:
 					arena.log_event("saw_cut", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})
