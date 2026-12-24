@@ -1236,7 +1236,7 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if def.has("weapon"):
 			var w0: Dictionary = Defs.WEAPONS[def.weapon]
-			charges[i] = 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0))
+			charges[i] = maxf(0.0, 1.0 - cooldown[i] / (w0.charge * (Defs.HELM_COOLDOWN_MULT if seat_of[i] == "helm" else 1.0)))   # a share is never below zero
 		var gseat := ControlLinks.gun_seat(self, i, control_guns) if def.has("weapon") else seat_of[i]
 		if array_on and array_mod == i and gseat in volley_seats:
 			array_on = false   # a click on a burning beam array switches it off

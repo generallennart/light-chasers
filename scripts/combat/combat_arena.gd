@@ -1222,7 +1222,8 @@ func _guard_hud_audit(fails: Array) -> void:
 	# No air made: the true cause, and no repair key where power is the fault.
 	if Walk.air_act("NO AIR IS COMING: O2 generator has no power", false) != ["", "O2 generator has no power: repair the reactor"] \
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false, true) != [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"] \
-			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "":
+			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
+			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
 		fails.append("lost air: the plate names the wrong cause")
 	if Clarity.metres(1000.4) != "1,000 m" or Clarity.metres(720.0) != "720 m":
 		fails.append("a distance reads %s" % Clarity.metres(1000.4))
@@ -1539,7 +1540,7 @@ func capture_block(s: Node, team: int) -> String:
 	if _bots_allowed(s.team, s):
 		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
 	if BayDrones.guards(s) > 0:
-		return "ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(s)
+		return "ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(s), Clarity.brain_word(s)]
 	return ""
 
 
@@ -9359,30 +9360,26 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	var ss := Respawn.station_state(self, own)
 	if ss.kind != "medbay" or ss.waiting != 1 or absf(ss.progress - 0.7) > 0.05 or absf(ss.left - 9.0) > 1.2:
 		fails.append("respawn: the station state art and clarity read is wrong: %s" % ss)
-	# Clarity: the far mark and the target window's words follow that state.
-	if StationMark.state(self, own) != "":
-		fails.append("station mark: a medbay ship got the clone-cockpit mark")
+	# Clarity: the target window's words follow that state.
 	if StationMark.line(self, own, false) != "" or StationMark.line(self, own, true) != "MEDBAY · crew respawn here":
 		fails.append("station mark: the medbay line shows too early or not at all")
-	if StationMark.alpha(9.1 / StationMark.TANK_M) > 0.0 or StationMark.alpha(7.4 / StationMark.TANK_M) < 1.0:
-		fails.append("station mark: it does not hand over from the tank between 9 and 7.5 px")
 	var real_types = own.types.duplicate()
 	for i in stations:
 		own.types[i] = "hull"
-	if StationMark.state(self, own) != "forming" or StationMark.line(self, own, false) != "CLONE COCKPIT · someone is respawning":
-		fails.append("station mark: a clone cockpit forming someone reads '%s', '%s'" % [StationMark.state(self, own), StationMark.line(self, own, false)])
+	if StationMark.line(self, own, false) != "CLONE COCKPIT · someone is respawning":
+		fails.append("station mark: a clone cockpit forming someone reads '%s'" % StationMark.line(self, own, false))
 	var hp_now: PackedFloat32Array = own.hp.duplicate()
 	for i in own.types.size():
 		if own.types[i] in Defs.BRAINS:
 			own.hp[i] = 0.0
-	if StationMark.state(self, own) != "broken" or StationMark.line(self, own, false) != "CLONE COCKPIT BROKEN · no respawn":
-		fails.append("station mark: a broken clone cockpit reads '%s', '%s'" % [StationMark.state(self, own), StationMark.line(self, own, false)])
+	if StationMark.line(self, own, false) != "CLONE COCKPIT BROKEN · no respawn":
+		fails.append("station mark: a broken clone cockpit reads '%s'" % StationMark.line(self, own, false))
 	own.hp = hp_now
 	own.types = real_types
 	# A wreck says what it is instead (by the same parts: reactor, way in).
 	own._hulk = HulkLook.new()
 	var ww := StationMark.wreck(own)
-	if ww != ("open" if not HulkLook.ways(own).is_empty() else "shut") or not StationMark.line(self, own, false) in [StationMark.WRECK.open, StationMark.WRECK.shut] or StationMark.state(self, own) != "":
+	if ww != ("open" if not HulkLook.ways(own).is_empty() else "shut") or not StationMark.line(self, own, false) in [StationMark.WRECK.open, StationMark.WRECK.shut]:
 		fails.append("wreck words: a wreck with its reactor alive reads '%s'" % ww)
 	if Clarity.target_word(own) != "WRECK" or preload("res://scripts/combat/pilot_hud.gd").hold_words(own, own, 100.0) != "IT CANNOT MOVE":
 		fails.append("wreck words: the title or the hold line speaks of a wreck as a live ship")
@@ -9627,7 +9624,7 @@ func _crew_test_near_hazard(own: Node, fails: Array) -> void:
 	if t0.x != -999:
 		var here := Interior.tile_center(t0)
 		own.breaches = {t2: 0.3}
-		if not Hazards.near_label(own, here).contains("SEAL THE HULL BREACH"):
+		if not Hazards.near_label(own, here).begins_with("SEAL THE HULL BREACH"):   # no key: here it does not work yet
 			fails.append("R row: a breach two tiles away did not outrank the part repair")
 		own.breaches = {t0: 0.3}
 		if Hazards.near_label(own, here) != "" or not Hazards.work_label(own, here).contains("SEAL"):
@@ -10613,9 +10610,17 @@ func _run_crew_test() -> void:
 	var ip17b: Vector2 = pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, [Rect2(300, 130, 680, 80)])
 	if Rect2(ip17, Vector2(520, 40)).intersects(win17) or ip17b.y < 210.0 \
 			or pcs16.incoming_place(520.0, 40.0, 1280.0, 150.0, []) != Vector2(380, 150) or not pc15.contains("\t_place_incoming()") \
-			or pcs16.incoming_two_lines("INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s") != "INCOMING   0.3 s\n1 Cheap cannon  1 Cheap rockets" \
-			or pcs16.incoming_two_lines("INCOMING  Halberd   0.8 s: turn a shield to it") != "INCOMING  Halberd   0.8 s\nturn a shield to it":
+			or pcs16.incoming_room(62.0, 1280.0, [win17]) > 456.0 or pcs16.incoming_room(62.0, 1280.0, []) < 1200.0:
 		fails.append("INCOMING line: clear of the target window and of HOST NOT RESPONDING")
+	# Guard (vision, 2026-12-24): what you can still dodge first, each kind with its
+	# own time, none under half a second, never more than three and a count.
+	for w24: Array in [
+			[[[0.1, "Laser S", "laser_lite"], [0.2, "Laser S", "laser_lite"], [2.4, "Fire bombs", "firebomb"], [2.6, "Fire bombs", "firebomb"], [3.2, "Breach bombs", "breachbomb"]], "INCOMING  2 Fire bombs   2.4 s\n1 Breach bomb 3.2 s   2 Laser S"],
+			[[[0.1, "Laser S", "laser_lite"]], "INCOMING  1 Laser S   0.1 s"],
+			[[[0.3, "Laser S", "laser_lite"], [0.8, "Halberd", "halberd"]], "INCOMING  Halberd   0.8 s\nturn a shield to it"],
+			[[[0.1, "A", "laser_lite"], [0.6, "B", "cannon"], [0.7, "C", "cannon_m"], [0.8, "D", "cannon_l"], [0.9, "E", "laser_m"], [1.5, "Cheap rockets", "rocket_lite"]], "INCOMING  1 Cheap rocket   1.5 s\n1 A   1 B 0.6 s   1 C 0.7 s   +2 more"]]:
+		if fx19.incoming_words(w24[0], true) != w24[1]:
+			fails.append("INCOMING reads '%s', should be '%s'" % [fx19.incoming_words(w24[0], true), w24[1]])
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
 	var hb := Rect2(600, 300, 80, 80)
