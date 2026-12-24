@@ -3881,7 +3881,7 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 		return
 	var s = ships[ship_id]
 	var t = ships[target_id]
-	if module >= t.types.size():
+	if module >= t.types.size() or (module >= 0 and t.part_gone(module)):
 		return
 	s.target_id = target_id
 	s.target_module = module

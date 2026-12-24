@@ -244,6 +244,25 @@ func _run() -> void:
 	await _frames(int(Defs.ION_TIME * 60) + 10)
 	_check(b.is_online(gun), "ion wears off after %d s" % Defs.ION_TIME)
 
+	# --- A lost part is a hole on a ship you are not aboard (vision 24 Dec:
+	# the see-through plan read as a solid box), and nobody aims at it.
+	var gone: int = _find(b, "hull")
+	a.target_id = b.ship_id
+	a.target_module = gone
+	b.set_view_mine(false)
+	_check(b._meshes[gone].visible, "a part that is there is shown")
+	b._destroy_part(gone)
+	_check(not b._meshes[gone].visible, "a lost part of a foreign ship leaves a hole, not a box")
+	_check(a.target_module == -1, "guns stop aiming at a part once it is lost")
+	b.set_cutaway(true)
+	b.set_cutaway(false)
+	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
+	b.set_view_mine(true)
+	_check(b._meshes[gone].visible, "aboard, the lost part shows where to rebuild")
+	b.set_view_mine(false)
+	b.set_module_hp(gone, b.max_hp[gone])
+	_check(b._meshes[gone].visible, "a rebuilt part is there again")
+
 	# --- Ion on shield: layer stripped (by normal damage) and the arc stalls.
 	pr = await _pair("Ionizer", "Redoubt")
 	a = pr[0]

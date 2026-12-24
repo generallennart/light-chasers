@@ -593,7 +593,7 @@ func set_cutaway(on: bool, deck := 0) -> void:
 	# the real hull taking hits.
 	for i in _meshes.size():
 		var node: Node3D = _meshes[i]
-		node.visible = true
+		node.visible = not _hides(i)
 		_set_layers(node, Clarity.LAYER_OUTSIDE if on else 1)
 	if _far_hull:
 		_set_layers(_far_hull, Clarity.LAYER_OUTSIDE if on else 1)
@@ -648,6 +648,26 @@ func set_view_team(my_team: int) -> void:
 		_paint(i)
 
 
+## This ship is the one you are aboard (or left on a spacewalk): a lost part
+## shows its see-through plan there, since your crew rebuilds it. On any other
+## ship it is a hole and nothing else: against dark space the plan read as a
+## solid box (vision 24 Dec: what looks solid is solid).
+var _view_mine := false
+
+
+func set_view_mine(on: bool) -> void:
+	if on == _view_mine or _mats.is_empty():
+		return
+	_view_mine = on
+	for i in _mats.size():
+		if ghost[i]:
+			_paint(i)
+
+
+func _hides(i: int) -> bool:
+	return (part_gone(i) and not _view_mine) or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+
+
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
 func dress(i: int, t: int, paint := true) -> void:
 	if i >= _meshes.size() or _worn[i] == t:
@@ -672,8 +692,7 @@ func _paint(i: int) -> void:
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
-	if design.has("places"):
-		node.visible = not (ghost[i] and FieldPosts.hidden(self, i))
+	node.visible = not _hides(i)
 	if ghost[i]:
 		# Planned, not built: a faint see-through frame in the team colour.
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -2392,6 +2411,11 @@ func _mark_lost(i: int) -> void:
 	if lost.size() != types.size():
 		lost.resize(types.size())
 	lost[i] = 1
+	# Nobody goes on aiming at a hole.
+	if arena_node and is_inside_tree() and multiplayer.is_server():
+		for o in arena_node.ships.values():
+			if o.target_id == ship_id and o.target_module == i:
+				o.target_module = -1
 var ruin_shown: PackedByteArray = []  # every peer: 0..4 quarters to destruction (art: cracks/smoke)
 
 
