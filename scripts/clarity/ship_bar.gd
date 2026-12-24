@@ -1296,6 +1296,12 @@ func _draw_drone(r: Rect2, d: Dictionary, hot: bool, pulse: float) -> void:
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x * d.hp, hr.size.y)), _ramp(d.hp))
 	var tx := r.position.x + 28.0
 	var w := r.end.x - 4.0 - tx
+	if d.kind == "crew":   # two lines: who, and what it does or where it is (vision, r1)
+		var does: String = DRONE_JOB.get(d.job, str(d.where).replace("COMMAND DECK", "COMMAND"))
+		_txt(Vector2(tx, r.position.y + 10.0), "CREW DRONE", 10, Color.WHITE)
+		_txt(Vector2(tx, r.position.y + 20.0), _fit(does, 10, w), 10, Color(0.75, 0.86, 1.0))
+		drones_drawn.append([does, ThemeDB.fallback_font.get_string_size(_fit(does, 10, w), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, w])
+		return
 	var words := drone_words(d, w)
 	var fs := 11 if ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x <= w else 10
 	_txt(Vector2(tx, r.position.y + 16.0), words, fs, Color.WHITE if d.off or DRONE_JOB.has(d.job) else Color(0.75, 0.86, 1.0))
@@ -2104,6 +2110,7 @@ func _crew_lines(e: Dictionary) -> Array:
 			out.append([e.job, WARN])
 	if e.bot and CrewDrones.on(_ship):
 		out.append([_sentence(CrewDrones.line(arena, _ship)), PALE])
+		out.append([CrewDrones.CARD, Color(1, 1, 1, 0.85)])
 		out.append(["Yours: it keeps this gun until a player takes it, then it carries", Color(1, 1, 1, 0.7)])
 	elif e.has("away"):
 		out.append(["A bot, back at its station when it is done", Color(1, 1, 1, 0.7)])

@@ -1917,7 +1917,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		dtag.pixel_size = 0.006
 		dtag.outline_size = 8
 		dtag.position = Vector3(0, 1.05, 0)
-		dtag.text = "DRONE"
+		dtag.text = CrewDrones.word(ship)
 		dtag.modulate = Color(0.75, 0.78, 0.82)
 		drone.add_child(dtag)
 		drone.visible = false
@@ -2524,9 +2524,9 @@ func _process(delta: float) -> void:
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
 		_update_doom(m, i, doom, now)
-		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d %%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := "BROKEN" if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac <= 0.0 and doom > 0.0:
-			status = Keybinds.fmt("BREAKING UP: hold {fix} before it goes")
+			status = "BREAKING UP"
 		if frac > 0.0 and not online:
 			status = "OFF: needs more crew"
 		_set_status(m.label, status)
@@ -2617,6 +2617,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
+		(dr.get_node("Tag") as Label3D).text = CrewDrones.word(ship)
 		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
 	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
@@ -2974,7 +2975,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d %%") % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = "HULL BREACH  %d%%" % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

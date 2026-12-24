@@ -23,7 +23,8 @@ extends RefCounted
 
 const MODES := ["free", "bought", "one"]
 const MODE_NAMES := ["Free bots", "Crew drones you buy", "One crew drone, buy more"]
-const COST := {"ferrite": 60, "volatiles": 30}   # value 120, a knob economy checks
+const COST := {"ferrite": 90, "volatiles": 45}   # value 180: economy's bench, 24 Dec (specs/hired-crew-plan.md)
+const CARD := "Shoots at the nearest plate, after waiting two reloads. Never flies."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
 static var PATIENCE := 2.0        # it lets a full gun wait this many reloads before it fires
 const CARRY_EVERY := 28.0    # s a load, a free bot 14
@@ -49,6 +50,12 @@ static func rules(arena: Node, s: Node) -> bool:
 
 static func on(s: Node) -> bool:
 	return s.crew_drones >= 0
+
+
+## What everybody calls the crew at its stations (vision 24 Dec): free ones
+## are BOTs, bought ones CREW DRONEs. A machine out of a bay has its own name.
+static func word(s: Node) -> String:
+	return "CREW DRONE" if on(s) else "BOT"
 
 
 static func alive(s: Node) -> int:

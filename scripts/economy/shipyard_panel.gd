@@ -634,16 +634,19 @@ func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
 
 
 func _draw_take(r: Rect2, me: Dictionary) -> void:
-	_t(r.position + Vector2(0, 14), "TAKE A SHIP", DIM, 13)
 	var arena: Node = econ().arena
 	var ids: Array = arena.ships.keys()
 	ids.sort()
 	var y := r.position.y + 24
 	var any := false
+	# Its own block, with the ship it goes to by name (vision, r1).
 	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if here != null and CrewDrones.on(here) and here.team == me.team and CrewDrones.room(here) > 0:
+		_t(r.position + Vector2(0, 14), "CREW DRONES", DIM, 13)
 		_draw_crew_drones(Rect2(r.position.x, y, r.size.x, 26), here)
-		y += 34
+		_t(Vector2(r.position.x + 10, y + 39), CrewDrones.CARD, DIM, 12)
+		y += 66
+	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	for id in ids:
 		var s = arena.ships[id]
 		if not s.alive or s.team != me.team or econ().is_base(s) or me.get("ship", 0) == id:
@@ -676,7 +679,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 func _draw_crew_drones(b: Rect2, s: Node) -> void:
 	draw_rect(b, Color(1, 1, 1, 0.05))
 	draw_rect(b, Color(LINE, 0.6), false, 1.0)
-	_t(b.position + Vector2(10, 18), "CREW DRONES aboard: %d of %d" % [s.crew_drones, CrewDrones.room(s)], TEXT, 13)
+	_t(b.position + Vector2(10, 18), "%s: %d of %d aboard" % [s.design.name, s.crew_drones, CrewDrones.room(s)], TEXT, 13)
 	var why := CrewDrones.refusal(s)
 	var short: bool = not econ().team_can_pay(s.team, CrewDrones.COST) if multiplayer.is_server() else CrewDrones.COST.keys().any(func(m): return float(econ().team_refined(s.team).get(m, 0.0)) < CrewDrones.COST[m])
 	if why == "" and econ().docked_base(s) == null:

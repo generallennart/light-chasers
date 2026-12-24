@@ -189,6 +189,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--watch-bench"):
+			var wb: Node = load("res://scripts/dev/watch_bench.gd").new()
+			wb.arena = self
+			add_child(wb)
 		if a.begins_with("--core-shots="):
 			var cs: Node = load("res://scripts/dev/core_shots.gd").new()
 			cs.arena = self
@@ -1476,7 +1480,7 @@ func capture_block(s: Node, team: int) -> String:
 	if crew_aboard_of(s) > 0:
 		return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
 	if _bots_allowed(s.team, s) and not drone_seats(s).is_empty():
-		return "ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(s)
+		return "ENEMY %sS ABOARD: shoot them, then take the %s" % [CrewDrones.word(s), Clarity.brain_word(s)]
 	if _bots_allowed(s.team, s):
 		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
 	if BayDrones.guards(s) > 0:
@@ -1624,7 +1628,7 @@ func shoot_bay_drone(ship_id: int, bay: int) -> void:
 
 ## Host: a watch drone at `from` hits boarder p.
 func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
-	_drone_hits(s, from + Vector3(0, 0.4, 0), p)
+	_drone_hits(s, from + Vector3(0, 0.4, 0), p, BayDrones.WATCH_DAMAGE, "WATCH DRONE", ceili(BayDrones.HP.watch / Defs.PISTOL_DAMAGE))
 
 
 ## Every peer: a drone out of a bay burst.
@@ -1638,14 +1642,14 @@ func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 
 
 ## Host: one drone shot at crew p. True when it killed them.
-func _drone_hits(s: Node, from: Vector3, p: int) -> bool:
+func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, who := "", shots := ceili(Defs.DRONE_HP / Defs.PISTOL_DAMAGE)) -> bool:
 	var c: Dictionary = crew[p]
 	_hand_shot_fx.rpc(s.ship_id, from, (avatar_pos[p][1] as Vector3) + Vector3(0, 1.0, 0), s.team)
 	if not c.has("drone_told"):
 		# Once per boarding: who is shooting you and what to do.
 		c["drone_told"] = true
-		notify_peer(p, "DRONES ARE SHOOTING YOU: the marked DRONE. Click it, 2 hits or more")
-	c.hp = float(c.hp) - Defs.DRONE_DAMAGE
+		notify_peer(p, "A %s SHOOTS AT YOU: click the marked one, %d hits" % [who if who != "" else CrewDrones.word(s), shots])
+	c.hp = float(c.hp) - damage
 	log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
 	var dead: bool = c.hp <= 0.0
 	if dead:
@@ -7236,12 +7240,22 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: the watch drone never shot the boarder")
 	if BayDrones.guards(s) != 1:
 		fails.append("drones: a watch drone does not count as crew to be cleared")
-	BayDrones.hurt(self, s, watch, 59.0, 9402)
+	BayDrones.hurt(self, s, watch, BayDrones.HP.watch - 1.0, 9402)
 	if not s.house_drones.has(watch):
-		fails.append("drones: a watch drone died before 60")
+		fails.append("drones: a watch drone died before %d" % BayDrones.HP.watch)
 	BayDrones.hurt(self, s, watch, 2.0, 9402)
 	if s.house_drones.has(watch) or BayDrones.guards(s) != 0 or BayDrones.bodies(s, watch) != 2:
 		fails.append("drones: shot down, yet %s, bodies %d" % ["still there" if s.house_drones.has(watch) else "gone", BayDrones.bodies(s, watch)])
+	# It kills, looks no more for the dead (it did, in the same tick), and goes
+	# to wait near the bridge.
+	BayDrones.start(self, s, watch)
+	for k in 1800:
+		BayDrones.step(self, s, dt)
+	if avatar_pos.has(9402):
+		fails.append("drones: a boarder who stands still lives 30 s with a watch drone")
+	var bridge := Interior.tile_center(Interior.seat_tile(s, "helm"))
+	if (s.house_drones[watch].at as Vector3).distance_to(bridge) > BayDrones.POST + 0.1:
+		fails.append("drones: with nobody to hunt it waits %.1f m from the bridge" % (s.house_drones[watch].at as Vector3).distance_to(bridge))
 	crew.erase(9402)
 	avatar_pos.erase(9402)
 	s.types[mend] = old[0]
@@ -7570,6 +7584,51 @@ func _crew_test_hired(fails: Array) -> void:
 		ships.erase(x.ship_id)
 		x.queue_free()
 	crew = keep
+
+
+## The floor under a drone is shot away: it steps back onto what is left and
+## goes on, never through a wall (QA round 31).
+func _crew_test_lost_floor(fails: Array) -> void:
+	var id: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": 0, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, -5000, 500), "yaw": 0.0})
+	var s: Node = ships[id]
+	var tried := 0
+	var stuck := 0
+	for t: Vector3i in Interior.tiles(s).keys():
+		var i: int = Interior.tiles(s)[t][0]
+		if not Interior.is_structure(s.types[i]) or not Interior.walkable(s, t) or s.cells_of(i).size() > 1:
+			continue
+		var beside: Array = Interior.FLAT.filter(func(d): return Interior.connected(s, t, t + d))
+		if beside.size() < 2:
+			continue
+		var g: PackedByteArray = s.ghost
+		var l: PackedByteArray = s.lost
+		var g2 := g.duplicate()
+		var l2 := l.duplicate()
+		l2.resize(s.types.size())
+		g2[i] = 1
+		l2[i] = 1
+		s.ghost = g2
+		s.lost = l2
+		var b := {"at": Interior.tile_center(t), "yaw": 0.0}
+		var goal: Vector3i = t + beside[0]
+		var w = BayDrones.way(s, b.at, func(_p, u): return u == goal) if Interior.walkable(s, goal) else null
+		if w != null and not Interior.walkable(s, t):
+			tried += 1
+			var m := BayDrones.new_mind()
+			m.path = w
+			for k in 4000:
+				m.wait = 0.0
+				if not BayDrones._walk(s, b, m, 0.1):
+					break
+			stuck += int(Interior.tile_of(b.at) != goal)
+		s.ghost = g
+		s.lost = l
+	if tried < 3 or stuck > 0:
+		fails.append("drones: %d of %d never leave the spot whose floor is gone" % [stuck, tried])
+	ships.erase(id)
+	s.queue_free()
 
 
 ## One hold of R, one job (vision 24 Dec, QA round 28): however long it is
@@ -10496,6 +10555,7 @@ func _run_crew_test() -> void:
 	_crew_test_seats(fails)
 	_crew_test_hired(fails)
 	_crew_test_hold(fails)
+	_crew_test_lost_floor(fails)
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
 	_crew_test_station(fails)

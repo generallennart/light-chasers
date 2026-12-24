@@ -671,11 +671,25 @@ signal said(text: String)
 var designing := false
 
 
+## "(4 ready)" never breaks into two lines: a short bracket keeps its words together.
+static func whole_brackets(text: String) -> String:
+	var out := text
+	var at := out.find("(")
+	while at >= 0:
+		var end := out.find(")", at)
+		if end < 0:
+			break
+		if end - at <= 16:
+			out = out.substr(0, at) + out.substr(at, end - at).replace(" ", "\u00a0") + out.substr(end)
+		at = out.find("(", end)
+	return out
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	_notice.text = Keybinds.fmt(text)
+	_notice.text = whole_brackets(Keybinds.fmt(text))
 	_notice.modulate.a = 1.0
 	# A new notice restarts the fade: the last one's tween would otherwise
 	# fade this one out early (a Core notice 4 s after a devourer's vanished).
@@ -2581,6 +2595,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if cap is Dictionary and int(cap.get("ship", 0)) == ship.ship_id:
 				pass   # the big plate (capture_hud) says it
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
+				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [CrewDrones.word(ship), Clarity.brain_word(ship)])
+			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
 				lines.append("ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(ship))
 			elif ship.crew_aboard > 0:
 				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))

@@ -15,7 +15,7 @@ func _ready() -> void:
 
 func _end(why: String) -> void:
 	print("HIRED %s %s" % ["HOST" if host else "CLIENT", "PASS" if why == "" else "FAIL: " + why])
-	await _wait(3.0)
+	await _wait(8.0 if host else 0.5)   # the client leaves first: a host that ends the game takes this script with it
 	get_tree().quit(0 if why == "" else 1)
 
 
