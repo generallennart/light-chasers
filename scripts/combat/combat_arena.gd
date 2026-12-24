@@ -1533,7 +1533,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 		if stays:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
-		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME})
+		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME, "was": ship.ship_id})
 	if stays:
 		Hulk.start(self, ship)
 		return
@@ -1596,6 +1596,7 @@ func team_count() -> int:
 ## Crew experience (Skill): bars to send, and whose they are by name.
 var skills_dirty := false
 var skills_clock := 0.0
+var fight_paid := {}  # peer -> what this fight has taught them (Skill._in_fight)
 var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
@@ -4868,17 +4869,34 @@ func _step_respawns(delta: float) -> void:
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
-			_spawn_ship(r.team, r.design, r.slot)
-			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
-			# A new ship comes with its crew in their seats, like at the start
-			# of the match: only a ship that lived on has a station to wake at.
-			for peer in crew:
-				if crew[peer].dead > 0.0 and crew[peer].team == r.team and crew[peer].get("home", -1) == r.slot \
-						and crew[peer].get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
-					crew[peer].dead = 0.0
+			_rebuilt(r)
 			changed = true
 	if changed:
 		_sync_crew.rpc(crew)
+
+
+## Host: a destroyed ship comes back, a new one with its crew in their seats,
+## like at the start of the match: only a ship that lived on has a station to
+## wake at. Whoever was with the old one is crew of this one, else no place of
+## theirs would open while it fights; whoever drifted outside when it was lost
+## comes back with it, for it stands where no suit reaches (QA r78).
+func _rebuilt(r: Dictionary) -> int:
+	var id: int = _spawn_ship(r.team, r.design, r.slot)
+	log_event("ship_rebuilt", {"team": r.team, "design": r.design})
+	for peer in crew:
+		var c: Dictionary = crew[peer]
+		if c.team != r.team:
+			continue
+		if r.has("was") and int(c.get("last_ship", 0)) == r.was:
+			c["last_ship"] = id
+			if c.get("eva", false) and c.dead <= 0.0:
+				evas.erase(peer)
+				c.erase("eva")
+				if not _seat_anywhere(peer):
+					_put_on_foot(peer, id, Interior.tile_center(Interior.seat_tile(ships[id], "helm")))
+		if c.dead > 0.0 and c.get("home", -1) == r.slot and c.get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
+			c.dead = 0.0
+	return id
 
 
 # --- Projectiles ----------------------------------------------------------------
@@ -8150,10 +8168,23 @@ func _crew_test_station(fails: Array) -> void:
 	# Earned by hits, at most one a second; the pilot only while shots land.
 	c.skill["station"] = [0, 0.0]
 	shot_paid = {}
+	fight_paid = {}
 	for k in 5:
 		Skill.hit(self, s.ship_id, c.seat)
 	if absf(c.skill.station[1] - Skill.PER_SHOT * 1.5) > 0.01:
 		fails.append("station: five hits at once gave %.1f points" % c.skill.station[1])
+	# One fight, however many hits, pays PER_FIGHT; the next pays again.
+	for k in 20:
+		shot_paid = {}
+		Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[1] - Skill.PER_FIGHT * 1.5) > 0.01 or c.skill.station[0] != 0:
+		fails.append("station: twenty hits in one fight gave level %d and %.1f points" % [c.skill.station[0], c.skill.station[1]])
+	fight_paid[1][1] -= Skill.FIGHT_QUIET + 1.0
+	shot_paid = {}
+	Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[0] * Skill.NEED_STATION[0] + c.skill.station[1] - (Skill.PER_FIGHT + Skill.PER_SHOT) * 1.5) > 0.01:
+		fails.append("station: the next fight does not pay")
+	fight_paid = {}
 	var v0: Vector3 = s.velocity
 	var hit0 = s.get_meta("foe_hit_t", -99.0)
 	c.seat = "helm"
@@ -10240,6 +10271,20 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(40.0)
 	if crew[a].dead <= 0.0 and crew[a].walk == own.ship_id:
 		fails.append("respawn: someone who was not aboard joined a ship in a fight")
+	# Its ship is rebuilt: the dead one is crew of the new ship, the one who
+	# drifted outside comes back with it.
+	crew[a]["last_ship"] = 777777
+	crew[778] = {"team": own.team, "ship": 0, "seat": "", "walk": 0, "eva": true, "last_ship": 777777, "hp": 50.0, "dead": 0.0, "carry": 0, "item": {}, "home": -1}
+	evas[778] = {"pos": own.global_position + Vector3(0, 0, 900)}
+	var again: int = _rebuilt({"team": own.team, "design": own.design_name, "slot": 0, "was": 777777})
+	if crew[a].last_ship != again:
+		fails.append("respawn: a rebuilt ship is a stranger's to who died with the old one")
+	if crew[778].has("eva") or evas.has(778) or crew[778].ship == 0 and crew[778].walk == 0:
+		fails.append("respawn: who drifted outside does not come back with the rebuilt ship: %s" % crew[778])
+	crew.erase(778)
+	avatar_pos.erase(778)
+	ships[again].queue_free()
+	ships.erase(again)
 	# Boarders make it a fight too.
 	fight.call(false)
 	dead2.call([a])
