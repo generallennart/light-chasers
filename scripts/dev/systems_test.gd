@@ -257,10 +257,13 @@ func _run() -> void:
 	b.set_cutaway(false)
 	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
 	b.set_view_mine(true)
-	_check(b._meshes[gone].visible, "aboard, the lost part shows where to rebuild")
+	_check(not b._meshes[gone].visible and b._plans[gone].visible, "aboard, only the edges of the lost part show where to rebuild")
 	b.set_view_mine(false)
+	_check(not b._plans[gone].visible, "off that ship again, the edges are gone")
+	b.set_view_mine(true)
 	b.set_module_hp(gone, b.max_hp[gone])
-	_check(b._meshes[gone].visible, "a rebuilt part is there again")
+	_check(b._meshes[gone].visible and not b._plans[gone].visible, "a rebuilt part is there again, without the edges")
+	b.set_view_mine(false)
 
 	# --- Ion on shield: layer stripped (by normal damage) and the arc stalls.
 	pr = await _pair("Ionizer", "Redoubt")
