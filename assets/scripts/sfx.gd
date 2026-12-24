@@ -43,7 +43,7 @@ const MIX := {
 	# Jumps (Space): drive charge (own ship), count-in, go / arrive (near), emergency pulses (near, others too).
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
-	"cloak_go": [-7.0, 150.0], "cloak_back": [-7.0, 150.0],
+	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
 	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
@@ -108,7 +108,7 @@ const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
-	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick"]
+	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.

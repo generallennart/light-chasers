@@ -23,7 +23,7 @@ CUES = ["jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "doo
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
         "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
-        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam"]
+        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
@@ -67,7 +67,7 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("mine_lay", "bomb_launch"), ("mine_lay", "door_bolt"), ("mine_lay", "take_throw"), ("mine_lay", "drone_turn"),
             ("saw_cut_loop", "door_pry_loop"), ("saw_cut_loop", "hatch_force_loop"), ("saw_cut_loop", "array_eat_loop"), ("saw_cut_loop", "saw_free_loop"), ("saw_cut_loop", "shield_drain_loop"),
             ("grinder_jam", "hit_hull"), ("grinder_jam", "break_machine"), ("grinder_jam", "hook_bite"), ("grinder_loop", "hook_strain_loop"), ("grinder_loop", "saw_free_loop"),
-            ("cloak_go", "cloak_back"), ("cloak_go", "field_off"), ("cloak_go", "power_off"), ("cloak_go", "jump_go"), ("cloak_go", "cruise_wind"), ("cloak_back", "field_on"), ("cloak_back", "jump_arrive"), ("cloak_back", "cruise_charge"), ("cloak_back", "echo_charge")]
+            ("line_strain_loop", "grinder_loop"), ("line_strain_loop", "hook_bite"), ("line_strain_loop", "saw_cut_loop"), ("cloak_go", "cloak_back"), ("cloak_go", "field_off"), ("cloak_go", "power_off"), ("cloak_go", "jump_go"), ("cloak_go", "cruise_wind"), ("cloak_back", "field_on"), ("cloak_back", "jump_arrive"), ("cloak_back", "cruise_charge"), ("cloak_back", "echo_charge")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
@@ -77,7 +77,7 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 # Warnings played flat to everybody it threatens (Sfx.danger): never under it either.
-DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop"]
+DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop", "line_strain_loop"]
 # Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
 FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one

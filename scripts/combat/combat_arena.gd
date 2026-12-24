@@ -6392,12 +6392,10 @@ func _hooked_sound() -> void:
 	var me := "man:%d" % multiplayer.get_unique_id()
 	var on := ships.values().any(func(s): return is_instance_valid(s) and s.alive and s.hook_on == me)
 	if on and _line == null:
-		_line = Sfx.danger("hook_strain_loop", HOOKED_UP)
+		_line = Sfx.danger("line_strain_loop")
 	elif not on and _line != null:
 		Sfx._fade_out(_line, 0.2)
 		_line = null
-
-const HOOKED_UP := 8.0   # dB over the groan of a whole ship on a line
 
 
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
