@@ -566,7 +566,7 @@ func _boarder_breaks() -> String:
 	_me.breaches = {}
 	var calm := CrewLine.boarded(arena, _me)
 	_foe.global_position = foe_at
-	if said[1] != [["BOARDER"], "FIGHT", "fight"] or said[0].slice(1) != ["FIGHT", "fight"] or calm:
+	if said[1] != [["BOARDER"], "YOUR SHIP · FIGHT", "fight"] or said[0].slice(1) != ["YOUR SHIP · FIGHT", "fight"] or calm:
 		return "a boarder breaks the cockpit: [arrow, picture, line] = %s, still boarded after = %s" % [said, calm]
 	if hurt != ["LOW HEALTH: get away from the boarders", "LOW HEALTH: stand in the MEDBAY to heal"]:
 		return "low health with a boarder aboard, then without: %s" % [hurt]
