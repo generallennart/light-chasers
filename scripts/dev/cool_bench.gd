@@ -733,8 +733,8 @@ func _danger(g: Node, sy: Dictionary) -> void:
 		if from >= 0.0:
 			arena._time = from + 760.0 * round   # both periods fit into it: the beam and the light do come again
 		if str(sy.type) == "lbv":   # its giant eruption 8 s from now
-			g.phenomena._alerts.erase(int(sy.id))
-			g.phenomena._events["%d:lbv" % int(sy.id)] = {"next": rules.clock + 8.0, "warned": false}
+			g.phenomena._events["%d:lbv" % int(sy.id)] = {"next": rules.clock + 8.0, "warned": true}
+			g.phenomena._alert.rpc(int(sy.id), "lbv", 8.0)
 		print("DANGER CLIP %s round %d from movie frame %d" % [sy.type, round, Engine.get_frames_drawn()])
 		for i in 960:   # 16 s: there by the middle, back at the end
 			var k := smoothstep(0.2, 0.45, i / 960.0) - smoothstep(0.65, 0.9, i / 960.0)
