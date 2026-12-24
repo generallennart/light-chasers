@@ -86,7 +86,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Battery return: `2 batteries back in the core`
 
 ## Space (body_warn, phenomena labels, galaxy)
-- Body line: `ROCKY WORLD · Corlo b · surface 2.1 km`, at danger `... TURN AWAY`
+- Body line: `ROCKY WORLD · Corlo b · surface 2.1 km`, at danger `... TURN AWAY`; on the way down to a landing site no danger, unless the ground is under 10 s away: `... SLOW DOWN`
 - Prominence: `SOLAR PROMINENCE · burns ships inside`, inside it `SOLAR PROMINENCE · YOU ARE IN IT`
 - World labels: `STAR · burns close, kills on touch`, `SECOND SUN · burns close, kills on touch` (the far partner of a wide pair), `BROWN DWARF · crushing deep inside`, `HEAT BAND · burns you, can be harvested`, `METEOR FIELD · light ships die here`, `GLOWING NEBULA · hides ships past 600 m`, `ION STORM · switches parts off`, `ASTEROID BELT · mining fields, crowded flying`, a broken belt (arcs and shards) `SHATTERED BELT · dense ferrite, tight lanes` (hangs over the band where you look, on an arc, with a leader) (full list in phenomena_art.gd and galaxy.gd). At most three hazard lines show at once, the nearest; the rest join as you come closer. The feature a system is named after (the shattered belt) always keeps one of the three. Hazard plates never sit on a star's disc
 - Label rank (vision): hazard labels (`NAME · effect`) outrank plain names and never drop for a smaller window or a crowding mark; they step aside with a leader to their spot. Names yield. Far-system sky names yield to everything in the system. The Core / goal mark wins its spot over all world labels.

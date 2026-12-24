@@ -242,6 +242,10 @@ func _ready() -> void:
 		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
 		cb.rules = match_rules
 		add_child(cb)
+	if "--site-guard" in OS.get_cmdline_user_args() and match_rules:
+		var sg: Node = load("res://scripts/dev/site_guard.gd").new()
+		sg.rules = match_rules
+		add_child(sg)
 	if "--sweep-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_sweep_guard()
 	if "--shade-guard" in OS.get_cmdline_user_args() and match_rules:

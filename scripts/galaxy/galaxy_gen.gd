@@ -428,6 +428,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	else:
 		_saved_cool(g, pins, settings)
 	g.cool.sort()
+	if LandingSites.wanted(settings):
+		LandingSites.add(g)
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:

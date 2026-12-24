@@ -13,6 +13,8 @@ const SHOW_M := 3000.0       # show inside this many metres of the line
 const SHOW_S := 30.0         # ... or this many seconds at the closing speed
 const CAUTION_M := 1200.0
 const CAUTION_S := 15.0
+const LAND_S := 10.0         # over a landing site: less than this to the ground is too fast
+const LAND_SLOW := 6.0       # m/s that is never too fast there
 const DANGER_M := 300.0
 const DANGER_S := 6.0
 const HOLE_CAUTION := 1.0   # x horizon radius above the horizon (inside 2 horizons)
@@ -157,7 +159,12 @@ func _pick() -> Dictionary:
 				level = 2
 			elif d < CAUTION_M or secs < CAUTION_S or d < rs * HOLE_CAUTION:
 				level = 1 if e[6] else 0
-			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6]}
+			# On the way down to a landing site at a fair speed nothing is wrong:
+			# name and height, no warning. Too fast it says so, and what to do.
+			var land: bool = str(e[3]) == "surface" and LandingSites.over(s, pos - s.offset, e[5] - s.offset)
+			if land and d >= 0.0:
+				level = 2 if secs < LAND_S and close > LAND_SLOW else 0
+			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6], "land": land}
 	_prev_d = seen
 	# Art's edge heat shimmer: the nearest prominence's gap right now.
 	var pin := 0.0
@@ -1046,7 +1053,7 @@ func _draw() -> void:
 		if str(_w.kind).begins_with("SOLAR PROMINENCE"):
 			text = "%s · %s" % [_w.kind, "YOU ARE IN IT" if d <= 0.0 else _dist(d)]
 	if lvl == 2 and d >= 0.0:
-		text += "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
+		text += "   SLOW DOWN" if _w.get("land", false) else "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
 	var fs := 16 if lvl > 0 else 14
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := size.y * 0.13
