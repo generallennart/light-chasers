@@ -1019,6 +1019,8 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if head != "" else 0.0
 	var sm := _station_mark(ship)
 	var mw := StationMark.width(size) if not sm.is_empty() else 0.0
+	var tm := TeamSign.ROOM if ship != null and ship.alive and TeamSign.named(ship.team) else 0.0
+	hw += tm   # the team's shape first, then the head and the name
 	var w := hw + mw + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
 		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
@@ -1040,6 +1042,8 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		tries = clear_of_ring_first(tries, w, size, ring, _marks_at)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
+		if tm > 0.0:
+			plate = plate.merge(Rect2(at + Vector2(-4, -size * 0.35 - 14.0), Vector2(8, 28)))
 		if not plate_free(plate) or Clarity.own_ship_rect.intersects(plate):
 			continue
 		_names_placed.append(plate)
@@ -1048,8 +1052,10 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
 		# white, its heavier bracket and the word TARGET, not plate strength.
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+		if tm > 0.0:
+			TeamSign.before(self, at, size, ship.team)
 		if head != "":
-			_label(font, at, head, _fire_white(), size)
+			_label(font, at + Vector2(tm, 0), head, _fire_white(), size)
 		_label(font, at + Vector2(hw + mw, 0), text, col, size)
 		if mw > 0.0:
 			StationMark.draw(self, at + Vector2(hw, 0), size, col, sm[0], sm[1])
@@ -1370,7 +1376,8 @@ func _simple_marks(font: Font) -> void:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
 				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(dist), hot]
 				var sm := _station_mark(s)
-				var mw := StationMark.width(20) if not sm.is_empty() else 0.0
+				var tm := TeamSign.ROOM if s.alive and TeamSign.named(s.team) else 0.0
+				var mw := tm + (StationMark.width(20) if not sm.is_empty() else 0.0)
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
 				var lp := p + Vector2(-r, -r - 10)
 				# The bracket and the place its name wants, for panels that
@@ -1432,8 +1439,10 @@ func _simple_marks(font: Font) -> void:
 				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 				_label(font, lp + Vector2(mw, 0), tt, TARGET_COL, 20)
-				if mw > 0.0:
-					StationMark.draw(self, lp, 20, TARGET_COL, sm[0], sm[1])
+				if tm > 0.0:
+					TeamSign.before(self, lp, 20, s.team)
+				if mw > tm:
+					StationMark.draw(self, lp + Vector2(tm, 0), 20, TARGET_COL, sm[0], sm[1])
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 				Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
 				Clarity.target_at = p
@@ -1470,6 +1479,8 @@ func _simple_marks(font: Font) -> void:
 			if firing and not is_t:
 				fsz = 15
 			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x if head != "" else 0.0
+			var tm := TeamSign.ROOM if named and s.alive and TeamSign.named(s.team) else 0.0
+			hw += tm
 			var sm := _station_mark(s, true)
 			var mw := StationMark.width(fsz) if not sm.is_empty() else 0.0
 			var tw := hw + mw + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
@@ -1477,7 +1488,7 @@ func _simple_marks(font: Font) -> void:
 			# names overprinted each other under the weapon bar): along the
 			# edge first, then a little inward. One plate per ship, never on a
 			# panel, a card, your own ship or another name.
-			var spot := edge_spot(p, dir, tw, fsz, is_t, named)
+			var spot := edge_spot(p, dir, tw, fsz if tm == 0.0 else maxi(fsz, 20), is_t, named)
 			if hid and not spot[2]:
 				continue   # no room beside the window: the side line has it
 			if hid and se[1]:
@@ -1489,11 +1500,16 @@ func _simple_marks(font: Font) -> void:
 				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
 				_names_placed.append(pr)
 				Clarity.add_mark(pr)
+				if tm > 0.0:
+					pr = Rect2(lp + Vector2(-5, -21), Vector2(tw + 10, 28))
+					lp.y -= 2.0
 				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
+				if tm > 0.0:
+					TeamSign.before(self, lp, fsz, s.team)
 				if head != "":
 					fire_marked[id] = true
 					fire_edged[id] = pr
-					_label(font, lp, head, _fire_white(), fsz)
+					_label(font, lp + Vector2(tm, 0), head, _fire_white(), fsz)
 				_label(font, lp + Vector2(hw + mw, 0), txt, col, fsz)
 				if mw > 0.0:
 					StationMark.draw(self, lp + Vector2(hw, 0), fsz, col, sm[0], sm[1])
@@ -1507,6 +1523,11 @@ var _lock_a := 0.0   # 0 = just looked at, 1 = the locked target
 func _card_frame(r: Rect2, lock: float, a: float) -> void:
 	draw_rect(r.grow(2.5), Color(0, 0, 0, 0.8 * a), false, 2.0)
 	draw_rect(r, Color(TARGET_COL, lerpf(0.35, 1.0, lock) * a), false, lerpf(1.5, 3.0, lock))
+
+
+## The room an enemy team's shape takes before a window's title.
+func _title_sign(s: Node) -> float:
+	return TeamSign.ROOM if s.team != mine.team and s.alive and not TeamSign.points(s.team).is_empty() else 0.0
 
 
 ## The target window (SIMPLE): name, distance and hull; the live picture
@@ -1523,12 +1544,16 @@ func _simple_card(font: Font) -> void:
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
 	# the class word goes first, then the type shrinks; the distance stays.
 	var tfs := 18
-	var room := hr.size.x - 22.0
+	# An enemy's team by its shape, always, not only on Tab.
+	var tm := _title_sign(s)
+	var room := hr.size.x - 22.0 - tm
 	if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > room:
 		title = title.replace(s.mark_title(), s.mark_name())
 	while tfs > 12 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > room:
 		tfs -= 1
-	_label(font, hr.position + Vector2(12, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
+	if tm > 0.0 and _win_a >= 1.0:
+		TeamSign.draw(self, hr.position + Vector2(18, 17), TeamSign.LEAST, s.team)
+	_label(font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
 	if _win_a < 1.0:
 		return   # still opening or closing: frame, name and picture only
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
@@ -1697,7 +1722,10 @@ func _card(c: int, font: Font) -> void:
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
 	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
 	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", s.mark_title()]
-	_label(font, hr.position + Vector2(14, 24), title, Clarity.TARGET if locked else Clarity.glow(s.team), 20)
+	var tm := _title_sign(s)
+	if tm > 0.0:
+		TeamSign.draw(self, hr.position + Vector2(20, 17), TeamSign.LEAST, s.team)
+	_label(font, hr.position + Vector2(14 + tm, 24), title, Clarity.TARGET if locked else Clarity.glow(s.team), 20)
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
 	var dist: float = mine.global_position.distance_to(s.global_position)

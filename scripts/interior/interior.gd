@@ -2630,6 +2630,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if fig.visible:
 		tag.visible = _tag_clear(tag, who)
 	tag.modulate = Clarity.glow(ship.team).lightened(0.5)
+	TeamSign.beside(tag, ship.team)
 
 
 func _tag_clear(tag: Label3D, who: String) -> bool:

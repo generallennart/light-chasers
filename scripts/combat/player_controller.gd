@@ -86,6 +86,7 @@ var _tgt_panel: Control
 var _globe: Control
 var _was_ready := false
 var _incoming: Label
+var _incoming_back: Panel   # its dark plate, on foot
 var _notice_plate: StyleBoxFlat
 var _range: Node
 var _notice_none: StyleBoxEmpty
@@ -378,6 +379,11 @@ func _ready() -> void:
 	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_incoming.custom_minimum_size = Vector2(700, 0)
 	_incoming.position = Vector2(-350, 150)
+	_incoming_back = Panel.new()   # red letters over a lit room could not be read (vision, 24 Dec)
+	_incoming_back.show_behind_parent = true
+	_incoming_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_incoming_back.add_theme_stylebox_override("panel", _notice_plate)
+	_incoming.add_child(_incoming_back)
 	layer.add_child(_incoming)
 	# The declared target tile: a pulsing gold box seen through everything,
 	# in the main view and in the target window.
@@ -3230,6 +3236,9 @@ func _put_incoming() -> void:
 			at = at2
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
+	_incoming_back.visible = my().get("walk", 0) != 0
+	_incoming_back.position = _incoming_rect.position - _incoming.position
+	_incoming_back.size = _incoming_rect.size
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).

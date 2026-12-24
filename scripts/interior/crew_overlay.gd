@@ -998,7 +998,11 @@ static func health_col(f: float) -> Color:
 	return Clarity.wear(f)
 
 
+var bar_named := Rect2()   # guard: the bar and its word last frame, while they warn
+
+
 func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
+	bar_named = Rect2()
 	var here: Vector3 = controller._walk_pos
 	var t := Interior.tile_of(here)
 	var fire: bool = s.fires.has(t)
@@ -1024,6 +1028,15 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
 	var bw := 150.0
 	var r := Rect2(p.x - bw / 2.0, p.y - 6.0, bw, 12.0)
+	# The big plate says the word already: only the bar stays, right under it
+	# and named at its side, never cut by it (vision, 24 Dec).
+	var hud: Control = controller.walk_hud
+	var under := false
+	if hud != null and hud.visible and not hud.air_drawn.is_empty():
+		var big: Rect2 = get_global_transform_with_canvas().affine_inverse() * (hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2))
+		under = big.intersects(Rect2(r.position - Vector2(80.0, 32.0), Vector2(bw + 80.0, 52.0)))
+		if under:
+			r.position.y = maxf(r.position.y, big.end.y + 13.0)
 	draw_rect(r.grow(3.0), DIM)
 	draw_rect(Rect2(r.position, Vector2(bw * hp, r.size.y)), health_col(hp))
 	# Quarter ticks: the amount reads without the number.
@@ -1046,18 +1059,14 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# On its own dark plate (vision QA r11: it lay on console screens).
 	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var plate := Rect2(base.x - tw / 2.0 - 6.0, base.y - 17.0, tw + 12.0, 23.0)
-	# The big plate says the word already: under it only the bar stays.
-	var hud: Control = controller.walk_hud
-	if hud != null and hud.visible and not hud.air_drawn.is_empty():
-		var big: Rect2 = hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)
-		if big.intersects(get_global_transform_with_canvas() * plate):
-			# The bar is named beside it, not between it and the plate.
-			var nw := _font.get_string_size("HEALTH", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			var np := Rect2(r.position.x - nw - 22.0, r.position.y - 4.0, nw + 12.0, 20.0)
-			draw_rect(np, Color(0.02, 0.025, 0.035, 0.86))
-			_placed.append(np)
-			_label(np.position + Vector2(np.size.x / 2.0, 15.0), "HEALTH", 14, Color.WHITE, 6, true)
-			return
+	if under:
+		var nw := _font.get_string_size("HEALTH", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var np := Rect2(r.position.x - nw - 22.0, r.position.y - 4.0, nw + 12.0, 20.0)
+		draw_rect(np, Color(0.02, 0.025, 0.035, 0.86))
+		_placed.append(np)
+		_label(np.position + Vector2(np.size.x / 2.0, 15.0), "HEALTH", 14, Color.WHITE, 6, true)
+		bar_named = np.merge(r.grow(3.0))
+		return
 	draw_rect(plate, Color(0.02, 0.025, 0.035, 0.86))
 	if fire or thin:
 		# The room's own flame / crack badge hides while it would sit on
@@ -1066,6 +1075,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		Clarity.head_frame = Engine.get_process_frames()
 	draw_rect(plate, Color(edge, 0.35 + 0.35 * pulse), false, 1.0)
 	_placed.append(plate)
+	bar_named = plate.merge(r.grow(3.0))
 	_label(base, txt, 18, col if (fire or thin) else health_col(hp), 6, true)
 
 

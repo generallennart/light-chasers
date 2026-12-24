@@ -324,6 +324,12 @@ func _lost_air() -> String:
 	await _snap("fire_incoming")
 	if ctl._incoming_rect.size.x <= 0.0 or hud.air_drawn.is_empty() or (hud.air_drawn[2] as Rect2).intersects(ctl._incoming_rect):
 		return "the fire plate %s lies on INCOMING %s" % [hud.air_drawn, ctl._incoming_rect]
+	if not ctl._incoming_back.is_visible_in_tree() or absf(ctl._incoming_back.get_global_rect().position.x - ctl._incoming_rect.position.x) > 1.0:
+		return "on foot INCOMING stands without its dark plate"
+	var over: Node = ctl._crew_overlay
+	var bar_at: Rect2 = over.get_global_transform_with_canvas() * (over.bar_named as Rect2)
+	if over.bar_named.size.x <= 0.0 or bar_at.intersects(hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)):
+		return "the fire plate %s cuts HEALTH over the head %s" % [hud.air_drawn, bar_at]
 	ctl._shot_incoming = false
 	# R held: healthy the plate waits, nearly dead it stands, alone.
 	var held := []

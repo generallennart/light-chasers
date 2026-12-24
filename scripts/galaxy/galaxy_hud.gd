@@ -456,7 +456,7 @@ func _draw_status(vs: Vector2) -> void:
 		if txt != "":
 			# A Core line is match news, not a caption: draw it on a dark plate
 			# with a team-colour stripe so it reads over any planet or star.
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home")
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), txt, Clarity.glow(int(t)), c.state != "home", int(t))
 		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
 				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
@@ -466,7 +466,7 @@ func _draw_status(vs: Vector2) -> void:
 		for l in rules.survey.lines_for(team, map_mode != 0):
 			if l[2] != "" and said.begins_with(l[2]):
 				continue   # the big notice says it now; this line takes over after it (vision)
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), l[0], Clarity.glow(int(l[1])), true)
+			y += _core_chip(Vector2(Clarity.under_globe_x, y), l[0], Clarity.glow(int(l[1])), true, int(l[1]))
 	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
 	var nxt := _next_step(team)
@@ -652,8 +652,10 @@ static func map_left_edge(vs: Vector2) -> float:
 
 
 ## Too long for the room: the line breaks at a word.
-func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
-	var room := _under_globe_room() - 12.0
+## `team`: its shape stands at the left in place of the stripe.
+func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> float:
+	var tm := TeamSign.SIDE if not TeamSign.points(team).is_empty() else 0.0
+	var room := _under_globe_room() - 12.0 - tm
 	var fs := 16 if loud else 14
 	if _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
 		var a := ""
@@ -665,23 +667,26 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool) -> float:
 			else:
 				a = trial
 		if rest != "":
-			var used := _core_chip(p, a, col, loud) - 4.0
+			var used := _core_chip(p, a, col, loud, team) - 4.0
 			return used + _core_chip(p + Vector2(0, used), rest, col, loud)
 	var size := 16 if loud else 14
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var h := float(size) + 10.0
+	var h := maxf(float(size) + 10.0, tm)
 	var top := p.y - float(size) - 2.0
-	draw_rect(Rect2(p.x - 6.0, top, w + 18.0, h), Color(0.02, 0.03, 0.06, 0.78))
-	draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
+	draw_rect(Rect2(p.x - 6.0, top, w + 18.0 + tm, h), Color(0.02, 0.03, 0.06, 0.78))
+	if tm > 0.0:
+		TeamSign.draw(self, Vector2(p.x - 6.0, top) + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
+	else:
+		draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
 	# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
 	# touched "BLUE CORE is loose").
-	var block := Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0, h))
+	var block := Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0 + tm, h))
 	Clarity.add_block(block)
 	var now := Engine.get_process_frames()
 	Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
 	Clarity.core_line_frame = now
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
-	_text_l(Vector2(p.x + 4.0, p.y + 2.0), t, size, txt_col)
+	_text_l(Vector2(p.x + 4.0 + tm, p.y + 2.0), t, size, txt_col)
 	return h + 4.0
 
 
@@ -1094,18 +1099,23 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
 			# Clear of the parked ships and Core drawn around it (audit 2), on a
 			# dark backing.
+			# Its team's shape, for both lines at its side.
+			var tm := TeamSign.ROOM if not TeamSign.points(s.team).is_empty() else 0.0
+			if tm > 0.0:
+				TeamSign.draw(self, p + Vector2(20 + TeamSign.SIDE * 0.5, -1), TeamSign.LEAST, s.team)
+				_ml_used.append(Rect2(p + Vector2(20, -14), Vector2.ONE * TeamSign.SIDE))
 			var bn: String = s.display_name()
 			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			draw_rect(Rect2(p + Vector2(20, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
-			draw_string(_font, p + Vector2(23, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
-			_ml_used.append(Rect2(p.x + 21.0, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+			draw_rect(Rect2(p + Vector2(20 + tm, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
+			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+			_ml_used.append(Rect2(p.x + 21.0 + tm, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
 			if not mine and s.count_alive("vault") > 0:
 				# The place, never what is inside it (the Core may be elsewhere).
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
 				var vw: float = _font.get_string_size(vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-				draw_rect(Rect2(p + Vector2(20, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-				draw_string(_font, p + Vector2(23, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
-				_ml_used.append(Rect2(p.x + 21.0, p.y + 2.0, vw + 4.0, 15.0))
+				draw_rect(Rect2(p + Vector2(20 + tm, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+				_ml_used.append(Rect2(p.x + 21.0 + tm, p.y + 2.0, vw + 4.0, 15.0))
 			continue
 		var f: Vector3 = -s.global_basis.z
 		var dir := Vector2(f.x, f.z).normalized()
@@ -1270,11 +1280,15 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		_icon(p, "diamond", 9.0, Clarity.glow(int(t)))
 		# At home it sits on the Outpost, whose name is drawn just above:
 		# both pushed right of the parked ships, on backings (audit 2).
+		var x := TeamSign.ROOM + (23.0 if c.state == "home" else 14.0)
+		if c.state != "home":   # at home the Outpost's sign stands for both
+			TeamSign.draw(self, p + Vector2(12 + TeamSign.SIDE * 0.5, 9), TeamSign.LEAST, int(t))
+			_ml_used.append(Rect2(p + Vector2(12, -4), Vector2.ONE * TeamSign.SIDE))
 		if c.state == "home":
 			var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			draw_rect(Rect2(p + Vector2(20, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-		draw_string(_font, p + Vector2(23 if c.state == "home" else 11, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
-		_ml_used.append(Rect2(p.x + (21.0 if c.state == "home" else 9.0), p.y + 2.0, _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+			draw_rect(Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		_ml_used.append(Rect2(p.x + x - 2.0, p.y + 2.0, _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
 
 
 func _height_tick(p: Vector2, y: float, col: Color) -> void:
@@ -1890,7 +1904,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
 		if galaxy.visited(team, s.id):   # homes only where you have been (vision 19 Dec)
 			for h in s.homes:
-				draw_rect(Rect2(p + Vector2(-30 + 12 * h, -36), Vector2(10, 10)), Clarity.glow(h))
+				TeamSign.draw(self, p + Vector2(-52, -14 - 29 * s.homes.find(h)), TeamSign.LEAST, h)
 		if known:
 			if not s.get("nests", []).is_empty():
 				_icon(p + Vector2(26, -18), "star", 6.0, Clarity.NPC_GLOW)
@@ -1913,12 +1927,17 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if seen > 0:
 			draw_string(_font, p + Vector2(4, y + 4), "%d" % seen, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ff4a1c"))
 	var known_cores: Dictionary = rules.cores_for(_my_team())
+	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
 		if c.state in ["broken", "hidden", "vault"] or (int(t) != team and c.state == "home"):
 			continue
-		var p: Vector2 = pos.call(galaxy.system(Galaxy.core_system(galaxy, c)))
-		_icon(p + Vector2(-8 + 8 * int(t), 24), "diamond", 6.0, Clarity.glow(int(t)))
+		# Whose Core, by shape too: small diamonds told it by colour alone.
+		var at_sys: int = Galaxy.core_system(galaxy, c)
+		var p: Vector2 = pos.call(galaxy.system(at_sys)) + Vector2(42, 4 + 29 * int(there.get(at_sys, 0)))
+		there[at_sys] = int(there.get(at_sys, 0)) + 1
+		_icon(p, "diamond", 7.0, Clarity.glow(int(t)))
+		TeamSign.draw(self, p + Vector2(24, 0), TeamSign.LEAST, int(t))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
