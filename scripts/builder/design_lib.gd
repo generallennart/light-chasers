@@ -484,7 +484,8 @@ static func weak_drive(cells: Array) -> Vector2i:
 
 
 static func weak_say(weak: Vector2i) -> String:
-	return "A Jump drive S moves %d parts, this ship has %d. Take %d off, or build a Jump drive L." % [weak.x, weak.y, weak.y - weak.x]
+	var over := weak.y - weak.x
+	return "The ship is too big for this drive: fit a Jump drive L or remove %d part%s." % [over, "" if over == 1 else "s"]
 
 
 static func covered(e: Array) -> Array:

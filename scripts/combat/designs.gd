@@ -1022,7 +1022,7 @@ const BOMBER := {
 			"# h H h # ",
 			"# R + h ~ ",
 			"# + + h # ",
-			"# Sf+ h # ",
+			"# Sf+ h J ",
 			"h + + h h ",
 			"h + + h h ",
 			"T T T T T ",
