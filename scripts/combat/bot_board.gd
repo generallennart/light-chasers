@@ -43,6 +43,17 @@ static func away(arena: Node, s: Node, seat: String) -> bool:
 	return false
 
 
+## Are bots of ship s aboard `on`, or in a pod on the way?
+static func aboard_of(arena: Node, s: Node, on: Node) -> bool:
+	if on == null or arena.bot_minds.is_empty():
+		return false
+	for p in arena.bot_minds:
+		var c: Dictionary = arena.crew.get(p, {})
+		if c.has("bot") and c.bot[0] == s.ship_id and (int(c.get("walk", 0)) == on.ship_id or c.has("pod") and int(arena.bot_minds[p].get("on", 0)) == on.ship_id):
+			return true
+	return false
+
+
 ## Host: the bot of `seat` on `home` becomes a boarder (nowhere yet).
 static func make(arena: Node, home: Node, seat: String) -> int:
 	var id := FIRST_ID
@@ -88,6 +99,10 @@ static func _gone(arena: Node, home: Node, seat: String) -> void:
 
 
 static func _forget(arena: Node, peer: int) -> void:
+	var m: Dictionary = arena.bot_minds.get(peer, {})
+	if float(m.get("aboard", 0.0)) > 0.0:
+		var c: Dictionary = arena.crew.get(peer, {})
+		arena.log_event("bot_boarding_over", {"secs": snappedf(m.aboard, 0.1), "why": "dead" if float(c.get("hp", 0.0)) <= 0.0 else m.leave if m.leave != "" else "took it", "broke": m.has("done")})
 	arena.bot_minds.erase(peer)
 	arena._pistol_cd.erase(peer)
 	arena.crew.erase(peer)
@@ -376,6 +391,7 @@ static func _out(arena: Node, id: int, c: Dictionary, s: Node, d: Dictionary, m:
 
 static var FIRST := 900.0       # s of a match without any (vision 24 Dec: the first quarter hour)
 static var FOUGHT := 20.0       # s against this enemy: never the opening
+const PAUSE := 15.0             # s without an enemy after which a fight is over
 const CLEAR := 3.0              # s without a working shield in the pod's way
 const NEAR := 200.0             # m
 const SLOWED := 0.4             # working share of its thrust
@@ -407,10 +423,13 @@ static func plan(arena: Node, s: Node, delta: float) -> void:
 		s.remove_meta("hand_lost")
 	var on = pick(arena, s)
 	var fight: Array = s.get_meta("board_fight", [0, 0.0, 0.0])   # whom, how long, how long without a shield in the way
+	s.set_meta("keeps_pods", _pair(s))
 	if on == null or not _target(arena, s, on):
-		if fight[0] != 0:
+		# One enemy is gone: the fight goes on with the next one.
+		if float(fight[1]) > 0.0 and arena._time - float(s.get_meta("board_foe_at", -INF)) > PAUSE:
 			s.set_meta("board_fight", [0, 0.0, 0.0])
 		return
+	s.set_meta("board_foe_at", arena._time)
 	if fight[0] != on.ship_id:   # the fight goes on, only the way for the pod is looked at anew
 		fight = [on.ship_id, fight[1], 0.0]
 	var bay := _bay(arena, s)
@@ -649,9 +668,10 @@ static func _steer(arena: Node, id: int, m: Dictionary) -> void:
 		p.want = (_lead(p.pos, on, Vector3.ZERO) - (p.pos as Vector3)).normalized()
 
 
-## Bots carry a battery to the pod once a fight lasts (Supply).
+## Bots carry a battery to the pod once a fight lasts; a bot team's boarding
+## ship has its pods ready before (Supply).
 static func wants_load(s: Node) -> bool:
-	return (not s.pod_loaded or not s.pods_out.is_empty()) and float(s.get_meta("board_fight", [0, 0.0, 0.0])[1]) >= LOAD_AFTER and range(s.types.size()).any(func(i): return s.types[i] == "pod" and s.hp[i] > 0.0 and s.is_online(i))
+	return (not s.pod_loaded or not s.pods_out.is_empty()) and (s.get_meta("keeps_pods", false) or float(s.get_meta("board_fight", [0, 0.0, 0.0])[1]) >= LOAD_AFTER) and range(s.types.size()).any(func(i): return s.types[i] == "pod" and s.hp[i] > 0.0 and s.is_online(i))
 
 
 ## Outside in a suit, on its way to its own ship: round every hull, then in by

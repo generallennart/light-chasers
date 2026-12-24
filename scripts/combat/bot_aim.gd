@@ -219,8 +219,11 @@ static func boarding(ship: Node, target: Node, arena: Node) -> bool:
 	return false
 
 
-## Keep the shot for later? Only the stun EMP of a ship that boards.
+## Keep the shot for later? The stun EMP of a ship that boards, and everything
+## while its own bots are aboard that enemy: they would die with it.
 static func holds(ship: Node, weapon: String, target: Node, arena: Node) -> bool:
+	if BotBoard.aboard_of(arena, ship, target):
+		return true
 	return Defs.WEAPONS.get(weapon, {}).get("stun", false) and can_board(ship) and not boarding(ship, target, arena)
 
 
