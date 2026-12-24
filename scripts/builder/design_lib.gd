@@ -468,6 +468,14 @@ static func useless(e: Array, at: Dictionary, cls: String, name_at: Callable) ->
 	if def.get("cloak", false) and cls in ["Juggernaut", "Behemoth", "Base"]:
 		return {"kind": "cloak_big", "sev": STOP, "tag": "TOO BIG TO CLOAK",
 			"text": "A cloak hides ships up to a Frigate. This one is a %s: take the cloak off." % cls}
+	if e[0] == Warhead.LAUNCHER and WarheadDock.on():
+		var over := Warhead.roof_cover(covered(e), func(q): return at.has(q))
+		if not over.is_empty():
+			# The room, not the armour the skin put round it.
+			var names := over.map(name_at)
+			var rooms := names.filter(func(n): return n != _plain("armor"))
+			return {"kind": "roof_covered", "sev": ADVICE, "tag": "ROOF COVERED",
+				"text": "%s stands over this launcher: it can't fire an antimatter warhead. Its normal rocket still works." % (names if rooms.is_empty() else rooms)[0]}
 	if def.get("spiked", false) and DroneGate.of(covered(e), func(q): return at.has(q)).is_empty():
 		return {"kind": "plate_inside", "sev": ADVICE, "tag": "PLATE INSIDE",
 			"text": "Nothing can touch this spike plate here. Put it on the outside."}

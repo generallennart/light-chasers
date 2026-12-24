@@ -2065,7 +2065,7 @@ var _bx_gate = null               # the same for a bay whose drone flies outside
 ## Before the click: would the held part, or a mirror copy of it, never work
 ## there? {} or DesignLib.useless. The skin's own cells give way before it.
 func _useless_after(p: Vector3i, sz: Vector3i, f: String) -> Dictionary:
-	if ghost_brush or not (DesignLib.works_ahead(tool) or Defs.MODULES[tool].get("cloak", false) or Defs.MODULES[tool].has("jump") or Defs.MODULES[tool].get("spiked", false)):
+	if ghost_brush or not (DesignLib.works_ahead(tool) or Defs.MODULES[tool].get("cloak", false) or Defs.MODULES[tool].has("jump") or Defs.MODULES[tool].get("spiked", false) or tool == Warhead.LAUNCHER):
 		return {}
 	var k := "%s|%s|%s|%d|%d" % [p, tool, f, rot, _rev]
 	if k == _ul_key:
@@ -7243,6 +7243,20 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	if not tags.call("armour_loose").is_empty():
 		fails.append("hidden wave: a spike plate leaves loose armour")
 	both.call("spikes", Vector3i(0, 0, 4), "plate_inside", true, "a plate in a corridor")
+	# The large launcher: marked only while the match has warheads, and only
+	# when something stands over it, also a deck higher up.
+	var had := WarheadDock.heard
+	for on in [false, true]:
+		WarheadDock.heard = on
+		for high in [0, 1, 2]:
+			hull.call()
+			if high > 0:
+				_set_layer(high)
+				_do_op({"op": "place", "at": Vector3i(1, high, 4), "e": ["hull", "", "", 0, false]})
+				_set_layer(0)
+				_reskin()
+			both.call(Warhead.LAUNCHER, Vector3i(0, 0, 3), "roof_covered", on and high > 0, "a launcher, warheads %s, a room %d decks up" % ["on" if on else "off", high])
+	WarheadDock.heard = had
 	# The cloak: a small ship may, a Behemoth may not.
 	_apply_design(DesignLib.get_design("Ranger"))
 	if not DesignLib.useless(["cloak", 0, 0, 0, "", "", 0], {}, DesignLib.class_of(_design().cells), func(_q): return "").is_empty():
