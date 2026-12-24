@@ -1619,6 +1619,8 @@ static func defuse(s: Node, i: int, delta: float, arena: Node) -> void:
 		_label_to_crew(arena, s, "BLAST CALLED OFF: a charge was defused")
 
 
+const WORDS_AFTER := 0.4   # s, once the ball has grown (TouchFx.BALL_GROW)
+
 ## Explosion of charge part i: hurts every part of every ship within the radius,
 ## shields or not (the blast is already inside them).
 static func charge_blast(s: Node, i: int, arena: Node) -> void:
@@ -1635,7 +1637,11 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 			if is_instance_valid(s):
 				n = s.get_meta("bangs", 1)
 				s.remove_meta("bangs")
-				_tell_pilot(s, arena, bang_words(s, arena))
+				# The words follow the blast: both in one frame are a flash.
+				var words := bang_words(s, arena)
+				arena.get_tree().create_timer(WORDS_AFTER).timeout.connect(func():
+					if is_instance_valid(s) and is_instance_valid(arena):
+						_tell_pilot(s, arena, words))
 			arena.board_heard.rpc("charge_bang", id, at, 0, 0.0, minf(0.0, 2.5 * log(n / 3.0) / log(3.0)))).call_deferred()
 	arena.log_event("charge_blast", {"ship": s.display_name()})
 	s.set_meta("last_harm", CHARGE_HARM)

@@ -411,13 +411,13 @@ func _touch(size: Vector2i) -> String:
 	_snap("charge_hold", size)
 	var tile := str(ctl._volley_bar.tiles_now.get(-1, ""))
 	var n := ShipSystems.crew_in_blast(me, arena)
-	if not _head().begins_with("HOLD K 7 s more") or not tile.begins_with("%d CHARGES" % me.count_alive("charge")) or tile.contains("IN THE BLAST") != (n > 0):
+	if not _head().begins_with("[K] HOLD 7 s more") or not tile.begins_with("%d CHARGES" % me.count_alive("charge")) or tile.contains("IN THE BLAST") != (n > 0):
 		return "holding K reads '%s' / '%s' with %d in reach" % [_head(), tile, n]
 	if me.charge_hold < 0.5:
 		return "the hold is not synced (%.1f)" % me.charge_hold
 	_key(false)
 	await _frames(6)
-	if me.charge_hold > 0.0 or _head().begins_with("HOLD K") or _sum(me) < hp0 - 5.0:
+	if me.charge_hold > 0.0 or _head().begins_with("[K]") or _sum(me) < hp0 - 5.0:
 		return "let go, and it does not stop"
 	# --- On foot beside the charge (someone else holds K).
 	var pid := multiplayer.get_unique_id()
@@ -483,7 +483,7 @@ func _touch(size: Vector2i) -> String:
 	await get_tree().create_timer(Defs.DETONATE_HOLD + 0.6).timeout
 	_snap("charge_armed", size)
 	var ready := _head()
-	if ctl._detonates != 0 or me.count_alive("charge") == 0 or ready != "ARMED · let go: detonate" or not str(ctl._volley_bar.tiles_now.get(-1, "")).contains("AT THE TOUCH"):
+	if ctl._detonates != 0 or me.count_alive("charge") == 0 or ready != "[K] ARMED · let go: detonate" or not str(ctl._volley_bar.tiles_now.get(-1, "")).contains("AT THE TOUCH"):
 		return "K held to the end reads '%s', %d charges left" % [ready, me.count_alive("charge")]
 	_key(false)
 	await _frames(6)
