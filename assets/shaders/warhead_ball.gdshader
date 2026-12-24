@@ -11,7 +11,7 @@ uniform float body : hint_range(0.0, 1.0) = 1.0;      // the ball
 uniform float threads : hint_range(0.0, 1.0) = 1.0;   // what hangs in it
 uniform vec4 cut_a = vec4(0.0, 1.0, 0.0, 9.0);        // direction towards the shielded ship, distance (9 = none)
 uniform vec4 cut_b = vec4(0.0, 1.0, 0.0, 9.0);
-const int STEPS = 9;
+uniform int steps = 9;   // 5 on Low
 
 varying vec3 obj;
 varying vec3 eye;
@@ -50,9 +50,9 @@ void fragment() {
 	float deep = (t1 - t0) * 0.5;
 	float fill = 0.34 + 0.22 * deep;
 	float line = 0.0;
-	float dt = (t1 - t0) / float(STEPS);
+	float dt = (t1 - t0) / float(steps);
 	if (threads > 0.0) {
-		for (int i = 0; i < STEPS; i++) {
+		for (int i = 0; i < steps; i++) {
 			vec3 p = eye + rd * (t0 + (float(i) + 0.5) * dt);
 			vec3 w = vec3(n3(p * 2.1 + 11.0), n3(p * 2.1 + 37.0), n3(p * 2.1 + 71.0)) - 0.5;
 			float a = 1.0 - abs(2.0 * n3(p * 3.2 + 20.0 + w * 2.6) - 1.0);

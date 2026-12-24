@@ -3,7 +3,8 @@ extends Node3D
 ## What an antimatter warhead looks like, on every screen, from what Warhead
 ## syncs (vision 24 Dec, specs/warhead-look-plan.md):
 ##   - from the open doors on: its way as creeping dashes to the target; for the
-##     crews it concerns also four arcs as wide as the blast where it will go off
+##     crew that fires it and whoever stands too near also four arcs as wide as
+##     the blast where it will go off
 ##   - the launcher's roof opens in two halves, violet light stands out of it
 ##   - in flight: a dark casing in two halves with the light between them
 ##   - shot down or a dud: the halves part, the light goes out. No ball
@@ -126,17 +127,18 @@ func _draw_way(key: String, it: Dictionary, delta: float) -> void:
 	way[way.size() - 1] = at
 	var me: int = arena._aboard()
 	var mine = arena.ships.get(me)
-	# Whose business it is: the crew it flies at, the crew that fires it, and
-	# whoever stands so close that it takes them too.
-	var ours: bool = me == int(it.target) or (by != null and me == by.ship_id) \
-			or (mine != null and mine.alive and arena.same_system(mine, t) and mine.global_position.distance_to(at) < Warhead.REACH + mine.radius)
+	# How far it reaches: for the crew that fires it and whoever stands so close
+	# that it takes them too. From the target's own seat the arcs would be half
+	# off the screen and tell nothing (vision 24 Dec).
+	var marks: bool = me != int(it.target) and ((by != null and me == by.ship_id) \
+			or (mine != null and mine.alive and arena.same_system(mine, t) and mine.global_position.distance_to(at) < Warhead.REACH + mine.radius))
 	var team: int = by.team if by != null else -1
 	var col: Color = arena.shot_color(arena.relation(by.ship_id if by != null else 0, team, ""), team)
 	var lm: ShaderMaterial = g.line.material_override
 	lm.set_shader_parameter("color", col)
-	lm.set_shader_parameter("width_px", PX if ours else PX_BY)
+	lm.set_shader_parameter("width_px", PX if marks or me == int(it.target) else PX_BY)
 	g.marks.material_override.set_shader_parameter("color", col)
-	g.marks.visible = ours
+	g.marks.visible = marks
 	g.marks.position = at
 	_ribbon(g.mesh, way)
 	for n: MeshInstance3D in [g.line, g.marks]:   # who walks inside sees it in the OUTSIDE window only
@@ -390,6 +392,8 @@ static func blast(on: Node, at: Vector3, reach: float, sys: int, held: Array) ->
 static func _mat(kind: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://assets/shaders/warhead_%s.gdshader" % kind)
+	if kind == "ball" and Quality.low():
+		m.set_shader_parameter("steps", 5)
 	return m
 
 
