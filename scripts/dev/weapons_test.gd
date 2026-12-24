@@ -435,7 +435,7 @@ func _run() -> void:
 		orphan.target = 999999
 		fly.call(orphan, 3.0)
 		_check(orphan.vel.is_equal_approx(held), "%s whose target is gone takes no other" % bn)
-		_check(load("res://scripts/builder/ship_builder.gd").weapon_effect(bn).contains("teers a little toward the part you aimed at; a sharp turn shakes it off"), "%s says so on its card" % bn)
+		_check(load("res://scripts/builder/ship_builder.gd").weapon_effect(bn).contains("teers a little: a sharp turn shakes it off"), "%s says so on its card" % bn)
 		var ball := MeshInstance3D.new()
 		ball.mesh = SphereMesh.new()
 		arena.add_child(ball)
@@ -445,6 +445,55 @@ func _run() -> void:
 		var jet: Node3D = ball.get_node_or_null("SideJet")
 		_check(jet != null and jet.visible and jet.global_basis.y.x < -0.9, "%s turning right blows its jet out to the left" % bn)
 		ball.queue_free()
+
+	# A bot pilot leads for the bomb that is loaded, and its guns never wait 13 s for it.
+	await _clear()
+	var fire_id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": fire_id, "team": 0, "design": "Firestarter", "design_data": DesignLib.get_design("Firestarter"), "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	await get_tree().physics_frame
+	var fs = arena.ships[fire_id]
+	var bombs := []
+	for i in fs.types.size():
+		if Defs.MODULES[fs.types[i]].has("weapon"):
+			fs.charges[i] = 1.0
+			if Defs.WEAPONS[Defs.MODULES[fs.types[i]].weapon].has("turns"):
+				bombs.append(i)
+	_check(bombs.size() == 3 and BotAim.loaded_bomb(fs, "helm") in ["firebomb", "breachbomb"], "a bot pilot with a bomb loaded aims the bomb")
+	for i in bombs:
+		fs.charges[i] = 0.2
+	_check(BotAim.loaded_bomb(fs, "helm") == "" and BotAim.seat_ready(fs, "helm"), "no bomb loaded: it aims and fires the laser, which waits for no bomb")
+
+	# The Outpost: wherever a frigate stands, level or above, both roof guns
+	# reach it. With one it sat in front of the base unhurt (1 raid in 5).
+	await _clear()
+	var op_id: int = arena._next_ship_id
+	arena._next_ship_id += 2
+	arena._spawner.spawn({"id": op_id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	arena._spawner.spawn({"id": op_id + 1, "team": 1, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, 400, -300), "yaw": 0.0})
+	await get_tree().physics_frame
+	var op = arena.ships[op_id]
+	op.target_id = op_id + 1
+	var blind := []
+	var roofs := []
+	for i in op.types.size():
+		if op.types[i] != "laser_heavy":
+			continue
+		roofs.append(str(op.cells[i]))
+		for az in range(0, 360, 15):
+			for el in [0, 10, 30, 60]:
+				var stand: Vector3 = Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 110.0
+				if Gunnery.can_bear(op, i, (op.global_basis * (stand - op.cell_pos(i))).normalized()) != "":
+					blind.append(Vector3i(i, az, el))
+	# Exactly beside the base, level, one hides the other: nowhere else.
+	var bad := blind.filter(func(b): return b.z != 0 or absi(b.y % 180 - 90) > 15)
+	var foe = arena.ships[op_id + 1]
+	var picks := {}
+	for k in 60:
+		picks[Bot._staff_part(op, foe)] = true
+	_check(picks.size() >= 4 and picks.keys().all(func(i): return Bot._open_to(op, foe, i) and Defs.family(foe.types[i]) in Outpost.STAFF_AIM),
+			"base staff aim at parts that face them, never through the whole ship (%d different)" % picks.size())
+	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
 	await _clear()

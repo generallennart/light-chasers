@@ -2172,7 +2172,18 @@ func run_vault_bench(spec: String) -> void:
 			for k in b0.types.size():
 				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
 					bg.append("%s %.1f" % [b0.types[k], b0.store[k]])
-			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
+			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base shots %s, landed on hulls %s, on shields %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), str(arena.sim_fired), str(arena.sim_landed), arena.sim_shield_hits])
+			# Where we stand from the base (0 = its front, 90 = its right, up +)
+			# and which of its guns reach us: x yes, . arc, # own part in the way.
+			var rel: Vector3 = b0.global_basis.inverse() * (human.global_position - b0.global_position)
+			var see := ""
+			for k in b0.types.size():
+				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
+					var why: String = Gunnery.can_bear(b0, k, (human.global_position - b0.global_transform * b0.cell_pos(k)).normalized())
+					see += {"": "x", "arc": ".", "blocked": "#"}.get(why, "s")
+			var goes: int = b0.target_module
+			print("VAULT base aims at %s" % ("%s %s" % [human.types[goes], human.cells[goes]] if goes >= 0 and goes < human.types.size() else "nothing"))
+			print("VAULT we stand at %d deg, %d up; its guns: %s" % [roundi(fposmod(rad_to_deg(atan2(rel.x, -rel.z)), 360.0)), roundi(rad_to_deg(asin(clampf(rel.normalized().y, -1.0, 1.0)))), see])
 			var dry := []
 			for k in human.types.size():
 				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
@@ -2928,7 +2939,7 @@ func run_sun_test() -> void:
 				var to_star: Vector3 = (c - ship.global_position).normalized()
 				cam.global_position = ship.global_position - to_star * (ship.radius * 6.0 + 40.0) + Vector3.UP * (ship.radius * 2.0 + 12.0)
 				cam.look_at(ship.global_position + to_star * 400.0, Vector3.UP)
-				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d%%" % [
+				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d %%" % [
 					"HAND FLIGHT (W held, no cruise): nothing steers or brakes" if not cruise else "CRUISE (Shift held): cruise steers round the star",
 					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
 			closest = minf(closest, ship.global_position.distance_to(c))

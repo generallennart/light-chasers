@@ -984,7 +984,7 @@ const TUG := {
 }
 
 const BOMBER := {
-	"name": "Bomber", "category": "Test", "size": "",
+	"name": "Bomber", "category": "Boarding", "size": "",
 	"note": "Suicide ship: ram spikes, three charges and a front shield to get there. Job: ram the target, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		0: [
@@ -1003,7 +1003,7 @@ const BOMBER := {
 }
 
 const FIRESTARTER := {
-	"name": "Firestarter", "category": "Test", "size": "",
+	"name": "Firestarter", "category": "Offensive", "size": "",
 	"note": "Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
 	"layers": {
 		1: [

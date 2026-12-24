@@ -252,8 +252,8 @@ const MODULES := {
 	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
 	# fires a harpoon on a line; it bites the tile it hits and holds.
 	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
-	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
-	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
+	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
+	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
@@ -321,10 +321,12 @@ const WEAPONS := {
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
-	# Roof gun of a base: "tracks" = the only ship classes it can follow.
-	"laser_heavy": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
+	# them together get through a frigate's shield; at 27 a bolt they killed
+	# every lone frigate, at 20 it loses systems and mostly gets home.
+	"laser_heavy": {"type": Dmg.LASER, "damage": 20.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
+		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,

@@ -451,6 +451,10 @@ func _ready() -> void:
 		var wk: Node = load("res://scripts/dev/wreck_shots.gd").new()
 		wk.arena = self
 		add_child(wk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--take-shots=")):
+		var tk: Node = load("res://scripts/dev/take_shots.gd").new()
+		tk.arena = self
+		add_child(tk)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--respawn-film=")):
 		var rf: Node = load("res://scripts/dev/respawn_film.gd").new()
 		rf.arena = self
@@ -1186,9 +1190,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	own.air = keep_air
 	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
-	var full := "Hull 100%   Gun power 80%   Reactor OK"
+	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
-			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100%   Gun power 80%   Reactor DOWN", 100.0) != "Reactor DOWN":
+			or Card.fit_line2(ThemeDB.fallback_font, "Hull 100 %   Gun power 80 %   Reactor DOWN", 100.0) != "Reactor DOWN":
 		fails.append("ship card: line 2 does not give way to the deck words")
 	# The lines at the weapon bar ("OFF: Laser S", "need 3 more crew aboard")
 	# are pale: this yellow belongs to a team (vision 23 Dec).
@@ -1250,7 +1254,7 @@ func _guard_hud_audit(fails: Array) -> void:
 	var fly := ["F", "fly the ship (BRIDGE)"]
 	var door := ["E", "open this door"]
 	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
-	var fix := ["Hold R", "REPAIR the cockpit (40%)"]
+	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]
 	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
 		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
 		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
@@ -1271,8 +1275,19 @@ func _guard_hud_audit(fails: Array) -> void:
 	var Marks := preload("res://scripts/combat/markers.gd")
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
+	# A target close and high: its name steps off the INCOMING line.
+	var keep_in: Rect2 = Clarity.incoming_keep
+	Clarity.incoming_keep = Rect2(430, 148, 420, 40)
+	for at_in: Vector2 in [Vector2(640, 215), Vector2(640, 180), Vector2(560, 240), Vector2(700, 150)]:
+		var spots: Array = Marks.name_spots(at_in, 45.0, Marks.name_reach(at_in, 45.0, Vector2.INF), 120.0, true)
+		var off_in := spots.filter(func(q): return not Marks.on_incoming(Rect2(q + Vector2(0, -13), Vector2(120, 16))))
+		if off_in.is_empty() or Rect2(off_in[0] + Vector2(0, -13), Vector2(120, 16)).intersects(Clarity.incoming_keep):
+			fails.append("INCOMING lies on the name of a target at %s" % at_in)
+	Clarity.incoming_keep = keep_in
+	if not src.call("combat/markers.gd").contains("or on_incoming(lr)"):
+		fails.append("a target's name may stand on the INCOMING line")
 	for f in ["clarity/split_view.gd", "clarity/volley_bar.gd", "clarity/ship_bar.gd", "clarity/body_warn.gd", "clarity/walk_hud.gd", "combat/markers.gd", "combat/target_view.gd", "combat/ship_panel.gd", "combat/player_controller.gd"]:
-		if src.call(f).contains("%d%%"):
+		if src.call(f).contains("%" + "d%%"):   # tools/unit_check.py asks all files
 			fails.append("%s: a percentage is written \"30 %%\", with a space" % f)
 	# 7, 14, 15: number, space, unit, in every string a player can read.
 	var bad := RegEx.create_from_string("\"[^\"]*%(\\d*d|\\.\\df)(s|m|km|ly|min)\\b[^\"]*\"")
@@ -8147,6 +8162,58 @@ func _crew_test_wrecks(fails: Array) -> void:
 	crew[1].hp = Defs.CREW_HP
 
 
+## A take seen from outside: the colours follow the hold, come back when it
+## stops, and none of the old ones is left after it (TakeLook, TakeWords).
+func _crew_test_take_look(s: Node, fails: Array) -> void:
+	var n: int = s._worn.size()
+	var worn := func(t: int) -> int: return Array(s._worn).count(t)
+	var old: int = s.team
+	var new := 1 if old == 0 else 0
+	TakeLook.hold(s, 0.5)
+	s._take.step(0.0)
+	if n < 4 or absi(worn.call(Art.BARE) - n / 2) > 1 or worn.call(old) != n - worn.call(Art.BARE):
+		fails.append("take look: half a take leaves %d of %d parts without colours" % [worn.call(Art.BARE), n])
+	var brain := -1
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			brain = i
+			break
+	if s._worn[brain] != Art.BARE:
+		fails.append("take look: the colours do not go out from the cockpit")
+	s._take._held = -100   # stopped
+	s._take.step(TakeLook.BACK * 0.25)
+	if worn.call(Art.BARE) >= n / 2 or worn.call(Art.BARE) == 0:
+		fails.append("take look: a stopped take does not run back")
+	s._take.step(TakeLook.BACK)
+	if worn.call(old) != n or s._take != null:
+		fails.append("take look: a stopped take left %d parts bare" % worn.call(Art.BARE))
+	TakeLook.hold(s, 1.0)
+	s._take.step(0.0)
+	s.set_team(new)
+	s.set_view_team(old)
+	if worn.call(new) > 0:
+		fails.append("take look: the new colours were there at once")
+	s._take.step(TakeLook.RUN * 0.5)
+	if worn.call(new) == 0 or worn.call(old) > 0:
+		fails.append("take look: the new colours do not run in")
+	s._take.step(TakeLook.RUN)
+	if worn.call(new) != n or s._take != null:
+		fails.append("take look: a finished take left %d parts in old or no colours" % (n - worn.call(new)))
+	s.set_team(old)
+	s.set_view_team(new)
+	if worn.call(old) != n:
+		fails.append("take look: a ship that changes team without a take keeps its old paint")
+	# Who reads what: owner, taker's team, your own people aboard, a third team.
+	for c: Array in [[TakeWords.say(1, 1, 0, 0, 9.0, true), []],
+			[TakeWords.say(1, 0, 1, 0, 9.0, true), ["YOUR CREW IS TAKING IT · 9 s", TakeWords.WARN]],
+			[TakeWords.say(1, 0, 2, -1, -1.0, true), ["YOUR CREW ABOARD", TakeWords.WARN]],
+			[TakeWords.say(1, 0, 2, -1, -1.0, false), ["YOUR CREW ABOARD"]],
+			[TakeWords.say(1, 0, 0, 2, 9.0, true), ["YELLOW IS TAKING IT · 9 s"]],
+			[TakeWords.say(1, 0, 0, -1, -1.0, true), []]]:
+		if c[0].lines != c[1]:
+			fails.append("take words: reads %s, not %s" % [c[0].lines, c[1]])
+
+
 func _crew_test_capture(fails: Array) -> void:
 	var cid: int = _next_ship_id
 	_next_ship_id += 1
@@ -9224,6 +9291,7 @@ func _run_crew_test() -> void:
 		fails.append("name tag: does not step off the OUTSIDE window")
 	_crew_test_window(fails)
 	_crew_test_scars(own, fails)
+	_crew_test_take_look(own, fails)
 	_crew_test_hatch(fails)
 	_crew_test_work_cue(fails)
 	_crew_test_near_hazard(own, fails)

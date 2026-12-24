@@ -2519,7 +2519,7 @@ func _process(delta: float) -> void:
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
 		_update_doom(m, i, doom, now)
-		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d %%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac <= 0.0 and doom > 0.0:
 			status = Keybinds.fmt("BREAKING UP: hold {fix} before it goes")
 		if frac > 0.0 and not online:
@@ -2969,7 +2969,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d%%") % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d %%") % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

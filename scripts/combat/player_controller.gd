@@ -61,6 +61,8 @@ var _split: Control
 var _fx: Node
 var _target_view: Control
 var _help: Label
+var _cap_hud: Control
+var take_words: TakeWords
 var own_panel: Control
 var _help_overlay: Control
 var _volley_bar: Control
@@ -252,6 +254,11 @@ func _ready() -> void:
 	cap_hud.arena = arena
 	cap_hud.controller = self
 	layer.add_child(cap_hud)
+	_cap_hud = cap_hud
+	take_words = TakeWords.new()   # the same take, seen from outside by everyone else
+	take_words.arena = arena
+	take_words.controller = self
+	layer.add_child(take_words)
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self
@@ -3148,6 +3155,7 @@ func _place_incoming() -> void:
 	var s = arena.ships.get(my().get("ship", 0)) if arena else null
 	_incoming_keep = incoming_keep(s != null and s.alive and ShipSystems.in_fight(s, arena), _incoming_keep, _incoming_rect, _incoming.get_viewport_rect().size.x if _incoming else 1280.0)
 	Clarity.incoming_keep = _incoming_keep
+	Clarity.incoming_now = _incoming_rect
 
 
 func _put_incoming() -> void:

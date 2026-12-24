@@ -165,7 +165,7 @@ func _draw() -> void:
 		var tint := Color(1, 1, 1, 0.95) if s.hp[i] > 0.0 else Color(1, 1, 1, 0.45)
 		draw_texture_rect(tex, Rect2(pr.get_center() - Vector2(e, e) / 2.0, Vector2(e, e)), false, tint)
 		if Clarity.informed:   # names + health on Tab (G: numbers on Tab)
-			var nm := "%s %d%%" % [ShipInterior.part_name(s.types[i]), roundi(100.0 * s.hp[i] / maxf(1.0, s.max_hp[i]))]
+			var nm := "%s %d %%" % [ShipInterior.part_name(s.types[i]), roundi(100.0 * s.hp[i] / maxf(1.0, s.max_hp[i]))]
 			var fw := _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_text(Vector2(pr.get_center().x - fw / 2.0, pr.end.y - 4.0), nm, 12, Color(1, 1, 1))
 		if s.hp[i] <= 0.0:

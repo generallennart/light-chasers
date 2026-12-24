@@ -117,11 +117,15 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
 	if seat == "helm" and not arena._has_human(ship.ship_id):
+		if ship.design.get("base", false) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
+			ship.set_meta("staff_look", Engine.get_physics_frames())
+			if not _open_to(ship, target, ship.target_module):
+				ship.target_module = -1
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
 			# on its bridge (vision 23 Dec).
-			ship.target_module = _pick_tile(target, Outpost.STAFF_AIM) if ship.design.get("base", false) else _pick_tile(target)
+			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) else _pick_tile(target)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	# A chaser declares thrusters (or the jump drive) on a fleeing target.
@@ -404,6 +408,30 @@ static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "
 		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in families:
 			options.append(i)
 	return options.pick_random() if options else -1
+
+
+## A base's staff look again this often whether their part still faces them, s.
+const STAFF_LOOK := 5.0
+
+
+## A part the base can really hit from here: nothing of the raider stands in
+## front of it. Staff who picked any part shot for minutes at a stern engine
+## through the whole hull, and the raider left unhurt (1 raid in 5).
+static func _staff_part(base: Node, target: Node) -> int:
+	var open := []
+	for i in target.types.size():
+		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in Outpost.STAFF_AIM and _open_to(base, target, i):
+			open.append(i)
+	return open.pick_random() if open else _pick_tile(target, Outpost.STAFF_AIM)
+
+
+## Does the line from the base to part i of this ship reach it first?
+static func _open_to(base: Node, target: Node, i: int) -> bool:
+	if i < 0 or i >= target.hp.size() or target.hp[i] <= 0.0:
+		return false
+	var at: Vector3 = target.global_transform * target.cell_pos(i)
+	var way: Vector3 = (base.global_position - at).normalized()
+	return target.raycast_module(at + way * target.shield_radius() * 2.0, at) == i
 
 
 ## What a bot may know about an enemy ship is what a player in its seat

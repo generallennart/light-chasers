@@ -494,8 +494,9 @@ static func side_jet(m: MeshInstance3D, was: Vector3, now: Vector3, delta: float
 		jet.top_level = true   # the bomb squashes along its flight; its jet must not
 		var r := m.get_aabb().size.x * 0.5
 		jet.set_meta("reach", r)
-		jet.mesh = _cyl(r * 0.5, r * 0.08, r * 3.0, 10)
-		jet.material_override = _bolt_glow(Color(0.85, 0.93, 1.0), 2.6, 1.6, r * 0.5, 1.5)
+		var ball: float = minf(r, 0.55 * SOLID * 1.2)   # spikes do not count
+		jet.mesh = _spindle(ball * 0.42, ball * 3.0, 10)   # soft at the far end
+		jet.material_override = _bolt_glow(Color(0.8, 0.9, 1.0), 1.5, 1.6, ball * 0.42, 1.2)
 		jet.extra_cull_margin = 20.0
 		m.add_child(jet)
 	if on:
@@ -508,7 +509,7 @@ static func side_jet(m: MeshInstance3D, was: Vector3, now: Vector3, delta: float
 		var way: Vector3 = jet.get_meta("way")
 		var side := way.cross(now.normalized()).normalized()
 		var at: Vector3 = m.get_meta("lp", m.position)
-		jet.global_transform = Transform3D(Basis(side, way, side.cross(way)), at + way * float(jet.get_meta("reach")) * 2.2)
+		jet.global_transform = Transform3D(Basis(side, way, side.cross(way)), at + way * (float(jet.get_meta("reach")) + jet.mesh.get_aabb().size.y * 0.4))
 
 
 ## True when a weapon that fires shots has no look and would pass as a laser.
