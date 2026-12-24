@@ -126,6 +126,9 @@ func _build() -> void:
 			c.material_override = StandardMaterial3D.new()
 			c.material_overlay = hd.material(0.12 + 0.05 * k, 0.0 if k % 2 == 0 else 1.0)
 			add_child(c)
+	var torn := HoleEdge.sample()
+	torn.position = _slot()
+	add_child(torn)
 	# 5. Crew avatar (outline next_pass, visor glass) and a few part models.
 	var av: Dictionary = Art.avatar(0)
 	if av.has("root"):

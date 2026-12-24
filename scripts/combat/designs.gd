@@ -987,14 +987,14 @@ const TUG := {
 }
 
 const BOMBER := {
-	"name": "Bomber", "category": "Boarding", "size": "M",
-	"note": "Suicide ship: ram spikes, three demolition charges amidships behind side armour, and a front shield to get there. Job: ram the target, lay your side against it, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
+	"name": "Bomber", "category": "Boarding", "size": "S",
+	"note": "Bomb ship: ram spikes, an explosive charge at each corner of the bow and two more behind them, and a front shield to get there. Job: ram the target, touch it with your bow or side, hold K to blow all charges up. Weakness: a hit on a charge sets it off, the blast tears off its own bow, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		0: [
-			". V V V . ",
+			"! V V V ! ",
 			"# h h h # ",
+			"! h h h ! ",
 			"# h H h # ",
-			"# ! ! ! # ",
 			"# R + h ~ ",
 			"# + + h # ",
 			"# Sf+ h # ",
@@ -1008,7 +1008,7 @@ const BOMBER := {
 
 const FIRESTARTER := {
 	"name": "Firestarter", "category": "Offensive", "size": "M",
-	"note": "Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
+	"note": "Throws from close. Thin skin. Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.",
 	"layers": {
 		1: [
 			". . . . . ",

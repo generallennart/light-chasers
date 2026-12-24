@@ -604,7 +604,7 @@ func _process(delta: float) -> void:
 		var vb := _pscroll.get_v_scroll_bar()
 		var more: bool = vb.max_value - vb.page > _pscroll.scroll_vertical + 2.0
 		var hidden := 0
-		var kinds := []   # headings whose tiles are out of sight
+		var kinds := []   # headings whose tiles are out of sight, their names in a tab without headings
 		if more:
 			for c in _part_grid.get_children():
 				var cr: Rect2 = c.get_global_rect()
@@ -618,13 +618,20 @@ func _process(delta: float) -> void:
 					var below: bool = c.get_global_rect().end.y > top + 1.0
 					if below:
 						hidden += 1
-						if head and not kinds.has(head.text.to_lower()):
+						if head == null:
+							kinds.append(DesignLib._plain(str(c.get_meta("part", ""))).to_lower())
+						elif not kinds.has(head.text.to_lower()):
 							kinds.append(head.text.to_lower())
 		_parts_more.visible = more and hidden > 0
 		if _parts_more.visible:
 			var say := "MORE BELOW (%d)%s" % [hidden, ": " + ", ".join(kinds) if not kinds.is_empty() else ""]
-			var fits: bool = _parts_more.get_theme_font("font").get_string_size(say + "  scroll", HORIZONTAL_ALIGNMENT_LEFT, -1, _parts_more.get_theme_font_size("font_size")).x < r.size.x - 8.0
-			_parts_more.text = say + ("  scroll" if fits else "")
+			var room := func(txt: String) -> bool:
+				return _parts_more.get_theme_font("font").get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, _parts_more.get_theme_font_size("font_size")).x < r.size.x - 8.0
+			var left := kinds.size()
+			while left > 1 and not room.call(say):
+				left -= 1
+				say = "MORE BELOW (%d): %s ..." % [hidden, ", ".join(kinds.slice(0, left))]
+			_parts_more.text = say + ("  scroll" if room.call(say + "  scroll") else "")
 			_parts_more.global_position = Vector2(r.position.x, top)
 			_parts_more.size = Vector2(r.size.x, r.end.y - top)
 	if _more_below and _rscroll:
@@ -4010,6 +4017,7 @@ func _set_category(i: int) -> void:
 			while fs > 9 and ThemeDB.fallback_font.get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 100.0:
 				fs -= 1
 			lab.add_theme_font_size_override("font_size", fs)
+		b.set_meta("part", t)
 		_part_grid.add_child(b)
 		_part_buttons[t] = b
 
@@ -6676,6 +6684,7 @@ func _selftest() -> void:
 	_selftest_swap(fails)
 	_selftest_drones(fails)
 	_selftest_out_drones(fails)
+	_selftest_ram_reach(fails)
 	await _selftest_doors(fails)
 	print("BUILDER TEST %s %s" % ["PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
 
@@ -7721,6 +7730,23 @@ func _place_test_wall(at: Array) -> void:
 		_place(q)
 
 
+## How deep a ram breaks from the bow: a small ship's cockpit is in reach, one
+## behind three rooms is not, and the check only speaks once a ram can be built.
+func _selftest_ram_reach(fails: Array) -> void:
+	for row in [["Ranger", true], ["Redoubt", false], ["Hive", false]]:
+		var d := DesignLib.get_design(row[0])
+		var occ := {}
+		for i in d.cells.size():
+			for q in DesignLib.covered(d.cells[i]):
+				occ[q] = i
+		var hit: Array = d.cells.filter(func(c): return Defs.family(c[0]) in ["helm", "bridge", "reactor"] and DesignLib.ram_reaches(occ, c))
+		if hit.is_empty() == row[1]:
+			fails.append("ram reach: %s, in reach %s" % [row[0], hit.map(func(c): return c[0])])
+		var said: bool = DesignLib.check(d).issues.any(func(it): return it.kind == "ram_reach")
+		if said != (row[1] and (DesignLib.all_parts() or not DesignLib.is_later("ram"))):
+			fails.append("ram reach: the check on %s says %s" % [row[0], said])
+
+
 ## The bays whose drone flies outside: a way out in the builder is the way out
 ## in play, the skin leaves it open, NO WAY OUT stands exactly without one, and
 ## its Fix opens hand-laid armour.
@@ -8288,9 +8314,10 @@ func _issue_number(i: int) -> int:
 
 
 ## The free spots NO REVERSE and NO STRAFE offer are drawn once the tips are
-## open: a fresh ship starts with a clean grid.
+## open: a fresh ship starts with a clean grid. So is a ram's reach: most small
+## ships have it, and a mark on each would shout.
 func _mark_folded(i: int) -> bool:
-	return _issues[i].fix.has("put") and _tips_open == 0 and i != _focus_issue
+	return (_issues[i].fix.has("put") or _issues[i].kind == "ram_reach") and _tips_open == 0 and i != _focus_issue
 
 
 ## The issue whose marked cells hold this cell, or -1.

@@ -327,7 +327,7 @@ func _client() -> void:
 	# Mend its cockpit (hold R), then F, as a player would.
 	var brain := _brain(w)
 	var here := func() -> Vector3: return arena.avatar_pos.get(me, [0, Vector3.ZERO])[1]
-	if not await _until(func(): return w.hp[brain] <= 0.0 and w.health_fraction() > 0.5 and arena.crew[me].walk == id and Interior.in_reach(w, here.call(), brain), 25.0):
+	if not await _until(func(): return w.hp[brain] <= 0.0 and w.rest_fraction() > 0.5 and arena.crew[me].walk == id and Interior.in_reach(w, here.call(), brain), 25.0):
 		await _end("not at its broken cockpit")
 		return
 	if arena.economy:   # first it says what it costs, the host then fills the hold

@@ -474,7 +474,7 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 		for_us = true
 	if for_us and told >= 0 and told < s.types.size() and s.hp[told] > 0.0:
 		m = told
-	if s.types[m] in Interior.STRUCTURE:
+	if Interior.is_structure(s.types[m]):   # a nose or wedge too: hacking armour does nothing (QA round 37)
 		var near := _nearest_systems(s, m, 1)
 		if near.is_empty():
 			return
@@ -493,7 +493,8 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 		_label(arena, at, "ALREADY HACKED", p)
 		return
 	cluster = cluster.filter(func(j): return not probed(s, j))
-	h[m] = [_room_of(s, m), 0.0, 0.0, m, p.owner, cluster, Defs.HACK_ON_TIME if _hack_bites(s, cluster) else 0.0]
+	var bites := _hack_bites(s, cluster)
+	h[m] = [_room_of(s, m), 0.0, 0.0, m, p.owner, cluster, Defs.HACK_ON_TIME if bites else 0.0, int(bites)]
 	s.hacks = h
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
 	arena.effect_heard.rpc("probe_land", s.ship_id, s.cell_pos(m), p.owner)
@@ -509,7 +510,7 @@ static func _nearest_systems(s: Node, m: int, n: int) -> Array:
 	var c := _c(s, m)
 	var list := []
 	for j in s.types.size():
-		if s.hp[j] > 0.0 and not s.types[j] in Interior.STRUCTURE:
+		if s.hp[j] > 0.0 and not Interior.is_structure(s.types[j]):
 			list.append([_c(s, j).distance_squared_to(c), j])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	var out := []
@@ -547,10 +548,13 @@ static func hack_pulse(owner: Node, arena: Node) -> int:
 		var any := false
 		for k in h:
 			if h[k][4] == owner.ship_id:
+				if probe_spent(h[k]):
+					continue
 				if not _hack_bites(s, h[k][5]):
 					said = RESTS if said == NO_PROBE else said
 					continue
 				h[k][6] = Defs.HACK_ON_TIME
+				h[k][7] += 1
 				any = true
 				said = PULSED
 				arena.sys_fx.rpc(Fx.HACK_ON, [s.global_transform * s.cell_pos(h[k][3])])
@@ -574,7 +578,24 @@ static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
 		var owner = arena.ships.get(h[k][4])
 		if s.hp[m] <= 0.0 or owner == null or not owner.alive or not arena.same_system(s, owner) or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
 			h.erase(k)
+		elif h[k][6] <= 0.0 and probe_spent(h[k]):
+			arena.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(m), 0, 0.0)
+			_label(arena, s.global_transform * s.cell_pos(m), WORN_OUT, {"owner": owner.ship_id, "team": owner.team, "seat": "helm"})
+			arena.log_event("probe_worn_out", {"ship": s.display_name(), "rounds": h[k][7]})
+			h.erase(k)
 	s.hacks = h
+
+
+const WORN_OUT := "PROBE WORE OUT"
+
+## A probe does its rounds and drops off, torn off or not (vision 24 Dec).
+static func probe_spent(h: Array) -> bool:
+	return int(h[7]) >= Defs.HACK_ROUNDS or float(h[2]) >= Defs.HACK_LIFE
+
+
+## How often the probe on part k can still switch it off. Every peer can ask.
+static func probe_rounds_left(s: Node, k: int) -> int:
+	return maxi(0, Defs.HACK_ROUNDS - int(s.hacks[k][7])) if s.hacks.has(k) else 0
 
 
 ## Crew holding R inside their own ship: tear off hack probes, vent the beam
@@ -1523,7 +1544,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		for k in o.cells.size():
 			if (o == s and k == i) or o.hp[k] <= 0.0:
 				continue
-			var d := _c(o, k).distance_to(local)
+			var d := part_gap(o, k, local)
 			if d <= Defs.CHARGE_RADIUS:
 				o._hurt(k, Defs.CHARGE_DAMAGE * charge_share(d), arena)
 		blast_people(o, local, arena)
@@ -1566,6 +1587,15 @@ static func person_tile(s: Node, peer: int, arena: Node) -> Variant:
 	if c.get("ship", 0) == s.ship_id and c.get("walk", 0) == 0 and str(c.get("seat", "")) != "":
 		return ShipInterior.seat_tile(s, c.seat)
 	return null
+
+
+## Cells from a point (in cells) to the nearest cell of part k. By its middle, a
+## long gun or launcher on the bow was out of a blast that touched it.
+static func part_gap(s: Node, k: int, at: Vector3) -> float:
+	var d := INF
+	for q in s.cells_of(k):
+		d = minf(d, Vector3(q).distance_to(at))
+	return d
 
 
 ## Share of its full force a charge has d cells away (rooms and people alike):
@@ -2523,7 +2553,7 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			var target_side: bool = me_team >= 0 and me_team != data[3]
 			if rel in [arena.REL_ME, arena.REL_CREW, arena.REL_ALLY] or target_side or me_team < 0:
 				# A stopped bomb, a torn off probe: good news for one side, no shooter's colour.
-				var col: Color = Color.WHITE if data[1] in ["BOMB STOPPED", "PROBE TORN OFF"] else arena.shot_color(rel, data[3])
+				var col: Color = Color.WHITE if data[1] in ["BOMB STOPPED", "PROBE TORN OFF", WORN_OUT, Clarity.THROWN_OFF] else arena.shot_color(rel, data[3])
 				var hw = arena.controller.hit_words if arena.controller else null
 				if hw and not Clarity.walking:
 					hw.add(data[0], data[1], col)   # beside the ship, never on it
