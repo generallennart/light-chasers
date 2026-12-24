@@ -91,7 +91,7 @@ const COURSES := [
 				["SHIELDS", "A shield bubble catches shots on its side first. It draws on its own battery; once broken it comes back after a few seconds.", "shield"],
 				["RED, SMOKE, FIRE", "Hurt parts glow red, then smoke, then crack and burn. Burning means close to breaking.", "hull"],
 				["THE COCKPIT", "A ship is out of the fight when its cockpit or its power source breaks (reactor; on shuttles the power core). Aim there.", "break"],
-				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base."],
+				["BROKEN OR LOST", "BROKEN: stops working, stays, the crew fixes it with {fix}. LOST: breaks off and leaves a hole; rebuild it after the fight (costs parts) or dock at your base.", "lost"],
 			]}},
 	{"id": "hazards", "title": "HAZARDS", "prefix": 4,
 		# A saved galaxy that holds them all (hazard_map.gd): system 3 has the
