@@ -377,6 +377,8 @@ func _touch(size: Vector2i) -> String:
 	var foe0 := _sum(foe)
 	for k in 240:
 		await get_tree().physics_frame
+		if _sum(foe) <= foe0 - 20.0:
+			break   # it has hit: a slow machine need not wait out the rest
 	_flying = false
 	if _sum(foe) > foe0 - 20.0:
 		return "HITS, and the hull lost nothing"
@@ -478,7 +480,7 @@ func _boarder(size: Vector2i) -> String:
 	await _frames(20)
 	_snap("boarder_charge", size)
 	var want := _charge_words()
-	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nhold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
+	var ok := _danger_said() and want.begins_with("CHARGES GO OFF IN %d s\nevery inner door is open, hold " % roundi(Defs.DETONATE_HOLD - 1.0)) and want.ends_with("to defuse it")
 	_arm = 0.0
 	return "" if ok else "a boarder in a ship about to blow up reads '%s' (plate %s)" % [want, ctl.walk_hud.run_drawn]
 
