@@ -1557,6 +1557,9 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	# A target the team cannot see is no fight (Bot.think drops it): two
 	# Vanguards hung 600 m from a base in a dark cloud, neither flying nor firing.
 	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6 and Bot.sees(s, target, arena)
+	# An escort stays with its carrier: no siege on the way, no chase out of sight.
+	if fighting and st.goal == "escort" and (is_base(target) or s.global_position.distance_to(st.dest) > ESCORT_LOOSE):
+		fighting = false
 	# On the way with a Core or to one a beam or line of its own would only
 	# anchor it: a raider towed the whole Outpost behind it at 2 m/s.
 	if st.goal == "carry" or (st.goal == "fetch" and _fetches(s, st)):
@@ -1589,7 +1592,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal == "carry" else 1500.0)   # a Core crawls by hand
+	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort"] else 1500.0)   # a Core crawls by hand
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -1677,6 +1680,9 @@ func _bot_decide(s: Node) -> Dictionary:
 	for ot in cores:
 		if ot != t and cores[ot].state == "dropped" and not out.has(ot):
 			return {"goal": "fetch", "dest": cores[ot].pos, "sys": int(cores[ot].get("sys", galaxy.ship_system(s)))}
+	var theft := _theft_goal(s)
+	if not theft.is_empty():
+		return theft
 	# Enemy ships our team senses close by in this system: go for them.
 	var here_sys: int = galaxy.ship_system(s)
 	var prey = null
@@ -1768,6 +1774,81 @@ func _bot_decide(s: Node) -> Dictionary:
 	if not last.is_empty():
 		return last
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
+
+
+## A Core on its way (soak 24 Dec: nobody chased a thief and nobody flew with
+## one). Its owners' armed ships hunt the carrier, whom everybody can see, but
+## for those in a raid under way; once it is in the thief's vault all of them
+## go there at once, for the clock runs. The thief's two nearest armed ships
+## fly with it.
+const ESCORTS := 2
+const ESCORT_LOOSE := 1200.0  # m from it at which an escort breaks off a fight
+const ESCORT_FROM := 6000.0   # m from the carrier in which a ship joins it
+
+func _theft_goal(s: Node) -> Dictionary:
+	if not _armed(s) or _adrift(s) or arena.crew.values().any(func(c): return int(c.get("team", -1)) == s.team):
+		return {}   # for bot teams only: people decide for themselves
+	var mine: Dictionary = cores.get(s.team, {})
+	if mine.get("state", "") in ["carried", "captured"] and _keeps_home(s):
+		return {}
+	if mine.get("state", "") == "carried":
+		var thief = arena.ships.get(int(mine.carrier))
+		var raiding: bool = _raids.get(s.team, {}).get("go", false) and st_prev(s) == "raid"
+		if thief and thief.alive and thief.team != s.team and not raiding:
+			return {"goal": "hunt", "dest": thief.global_position, "sys": galaxy.ship_system(thief)}
+	elif mine.get("state", "") == "captured":
+		var b = arena.ships.get(int(mine.base))
+		if b and b.alive and b.team != s.team and _trip_secs(s, b) < float(mine.countdown):
+			return {"goal": "raid", "dest": b.global_position, "base": b.ship_id, "sys": galaxy.ship_system(b)}
+	for ot in cores:
+		if ot == s.team or cores[ot].state != "carried":
+			continue
+		var c = arena.ships.get(int(cores[ot].carrier))
+		if c and c.alive and c.team == s.team and c != s and _escorts(s, c):
+			return {"goal": "escort", "dest": c.global_position + _beside(s) * 0.3, "sys": galaxy.ship_system(c)}
+	return {}
+
+
+## Of more than two armed ships the one nearest to the Outpost stays there.
+func _keeps_home(s: Node) -> bool:
+	var home := home_base(s.team)
+	if home == null or not arena.same_system(s, home):
+		return false
+	var d: float = s.global_position.distance_to(home.global_position)
+	var n := 0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if not o.alive or o.team != s.team or is_base(o) or spares.has(id) or not _armed(o) or _adrift(o):
+			continue
+		n += 1
+		if o != s and arena.same_system(o, home):
+			var od: float = o.global_position.distance_to(home.global_position)
+			if od < d or (od == d and id < s.ship_id):
+				return false
+	return n > 2
+
+
+## About how long a bot needs to a base (24 Dec: a Dart home over three
+## systems: 375 km in 420 s of cruise, a minute at every gate).
+func _trip_secs(s: Node, b: Node) -> float:
+	var here: int = galaxy.ship_system(s)
+	var way: Array = galaxy.route(here, galaxy.ship_system(b))
+	if way.is_empty():
+		return s.global_position.distance_to(b.global_position) / 900.0
+	return s.global_position.distance_to(galaxy.jump_point(here, way[0])) / 900.0 + way.size() * 200.0
+
+
+func _escorts(s: Node, c: Node) -> bool:
+	if st_prev(s) == "escort":
+		return true
+	if not arena.same_system(s, c) or s.global_position.distance_to(c.global_position) > ESCORT_FROM:
+		return false
+	var n := 0
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != s and o != c and o.alive and o.team == s.team and st_prev(o) == "escort":
+			n += 1
+	return n < ESCORTS
 
 
 ## A team without an Outpost (economy's soak 24 Dec: both had lost theirs, each
@@ -3556,6 +3637,69 @@ func _share(s: Node) -> float:
 		have += maxf(s.hp[i], 0.0)
 		full += s.max_hp[i]
 	return have / maxf(full, 1.0)
+
+
+# --- Test: --bots-theft-test: who chases a Core thief, who flies with it ------------
+# Vision 24 Dec: of more than two armed ships one stays home, the others hunt
+# the thief; two fly with the carrier; nobody sets out for a vault too late;
+# a team with a person in it is not flown for them.
+
+func run_bots_theft_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	var b := home_base(0)
+	var sid: int = galaxy.ship_system(b)
+	var at: Vector3 = b.global_position + Vector3(0, 0, 5000.0)
+	var put := func(team: int, design: String, off: Vector3) -> Node:
+		return arena.ships[arena.spawn_ship_at(team, design, with_jump_drive(DesignLib.get_design(design)), at + off, 0.0, sid)]
+	var thief: Node = put.call(1, "Dart", Vector3.ZERO)
+	var pals := [put.call(1, "Ranger", Vector3(400, 0, 0)), put.call(1, "Ranger", Vector3(600, 0, 0)), put.call(1, "Dart", Vector3(800, 0, 0))]
+	var own := [put.call(0, "Dart", Vector3(0, 0, -4400.0)), put.call(0, "Dart", Vector3(0, 0, -3500.0)), put.call(0, "Ranger", Vector3(0, 0, -3000.0))]
+	cores[0].merge({"state": "carried", "carrier": thief.ship_id, "pos": thief.global_position, "sys": sid}, true)
+	await get_tree().physics_frame
+	var bad := []
+	var goals := func(ships: Array) -> Array:
+		for s in ships:
+			_bot_state.erase(s.ship_id)
+		return ships.map(func(s):
+			_bot_state[s.ship_id] = _bot_decide(s)
+			_bot_state[s.ship_id]["at"] = clock
+			return str(_bot_state[s.ship_id].goal))
+	var g: Array = goals.call(own)
+	print("bots theft: owners, nearest to home first: ", g)
+	if g[0] == "hunt" or g[1] != "hunt" or g[2] != "hunt" or _bot_state[own[1].ship_id].dest.distance_to(thief.global_position) > 100.0:
+		bad.append("one stays, two hunt the thief")
+	arena.ships[own[2].ship_id].alive = false
+	g = goals.call(own.slice(0, 2))
+	print("bots theft: with two armed ships: ", g)
+	if g != ["hunt", "hunt"]:
+		bad.append("two ships both hunt")
+	own[2].alive = true
+	g = goals.call(pals)
+	print("bots theft: the thief's friends: ", g)
+	if g.count("escort") != ESCORTS:
+		bad.append("two escorts")
+	arena.crew[901] = {"team": 0, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	if not _theft_goal(own[1]).is_empty():
+		bad.append("a team with a person in it is left to them")
+	arena.crew.erase(901)
+	# In the thief's vault now: with time enough they all go, without it nobody.
+	var far := home_base(1)
+	cores[0].merge({"state": "captured", "base": far.ship_id, "carrier": 0, "countdown": 3000.0}, true)
+	var raid: String = _theft_goal(own[1]).get("goal", "")
+	cores[0].countdown = 60.0
+	var late: Dictionary = _theft_goal(own[1])
+	print("bots theft: trip of about %.0f s; with 3000 s left: %s, with 60 s left: %s" % [_trip_secs(own[1], far), raid, late])
+	if raid != "raid" or not late.is_empty():
+		bad.append("the raid on the thief's vault")
+	print("BOTS THEFT TEST PASSED" if bad.is_empty() else "BOTS THEFT TEST FAILED: %s" % [bad])
+	get_tree().quit(0 if bad.is_empty() else 1)
 
 
 # --- Test: --core-fetch-test: a bot takes the Core out of a broken vault ------------
