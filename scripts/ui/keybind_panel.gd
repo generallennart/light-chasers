@@ -20,7 +20,7 @@ func _ready() -> void:
 	sb.set_content_margin_all(18)
 	add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 4)   # 16 rows must fit 720 px
 	add_child(box)
 	var title := Label.new()
 	title.text = "CONTROLS: crew keys (click a key, then press the new one)"
@@ -33,7 +33,7 @@ func _ready() -> void:
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(120, 34)
+		b.custom_minimum_size = Vector2(120, 29)
 		var act: String = a[0]
 		b.pressed.connect(func(): _wait_for(act))
 		row.add_child(b)
