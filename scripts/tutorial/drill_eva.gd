@@ -124,7 +124,7 @@ func steps() -> Array:
 			"enter": _place_wreck,
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "hatch", "sheet_out": [{"box": [390, 468, 880, 712], "ring": [610, 566, 62]}], "sheet": 0.1, "sheet_keep": ["keys"], "enter": beat_arm,
+		{"id": "hatch", "sheet_out": [{"box": [400, 345, 880, 712], "ring": [657, 466, 108]}], "sheet": 0.1, "sheet_keep": ["keys"], "enter": beat_arm,
 			"sheet_pre": func():
 				await beat_pre()
 				# Close over the hatch, the crewman low in the frame, right
