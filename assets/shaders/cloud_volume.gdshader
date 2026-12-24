@@ -66,6 +66,7 @@ uniform sampler3D noise_tex : repeat_enable, filter_linear;
 // Inside: a clear pocket round the camera.
 uniform float near_from = 1200.0;
 uniform float near_to = 6000.0;
+uniform float gone = 0.0;                // a bosenova has swept it away (HaloFade)
 uniform float fade = 1.0;                // entry ease (NebulaFog / galaxy), 0..1
 
 varying vec3 obj;
@@ -388,5 +389,5 @@ void fragment() {
 		alb *= mix(1.0, mix(mix(mix(0.5, 0.32, dull), 0.38, wind), 1.0, lane), lane_w * lw_k * max(1.0 - far_k, 0.6 * wind) * (1.0 - 0.6 * kacc / max(acc, 1e-3)));
 	}
 	ALBEDO = alb;
-	ALPHA = clamp(acc, 0.0, 0.82) * fade * mix(1.0, inside_alpha, inside_k);
+	ALPHA = clamp(acc, 0.0, 0.82) * fade * (1.0 - gone) * mix(1.0, inside_alpha, inside_k);
 }

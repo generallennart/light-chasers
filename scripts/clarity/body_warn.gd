@@ -247,6 +247,7 @@ var _plane_near := ""   # plate line as the plane's limit nears (vision 19 Dec)
 ## above GRIT_SPEED 40 m/s, radiation 10 shield HP/s then crew).
 const REGION_LINES := {
 	"jet_lobe": PhenomenaArt.JET_LOBE_LINE,
+	"boson_cloud": PhenomenaArt.BOSON_CLOUD_LINE,
 	"nebula_ion": "ION NEBULA · shields recharge slower",
 	"dust": "DUST CLOUD · slows you, grit hurts above %d m/s",
 	"ion_storm": "ION STORM · switches parts off",

@@ -17,6 +17,9 @@ uniform float arm_w1 = 8000.0;
 uniform float arm_half_h = 15000.0;
 uniform float arm_a2 = 0.0;
 uniform float arm_ring = 0.0;     // > 0: a closed ring with its middle here (WindArm.make_ring)
+uniform float arm_n = 1.0;       // arms that wind side by side
+uniform float arm_thin = 1.0;     // their thickness now (WindArm.swell); 0: gone, the band stays
+uniform vec2 arm_band = vec2(0.0);   // a closed ring round the arms: middle, half width
 uniform float turns = 0.0;        // the pair's turns since the match began
 uniform int hole_n = 0;
 uniform vec4 holes[6];           // x, z, half width, length toward the centre
@@ -65,11 +68,18 @@ vec4 tn(vec3 p) {
 // distance from the centre. WindArm.arm_at's formula.
 vec3 arm(vec2 q) {
 	float rho = length(q);
-	float u = (rho - arm_r0) / arm_step - fract((arm_a2 - atan(q.y, q.x)) / TAU_);
+	float st = arm_step / arm_n;
+	float u = (rho - arm_r0) / st - fract((arm_a2 - atan(q.y, q.x)) / TAU_ * arm_n);
 	float n = max(floor(u + 0.5), -1.0);   // -1: the torn beginning, just ahead of the star
-	float d = arm_ring > 0.0 ? rho - arm_ring : (u - n) * arm_step;
+	float d = arm_ring > 0.0 ? rho - arm_ring : (u - n) * st;
 	float rc = rho - d;
-	return vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
+	vec3 s = vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
+	s.y *= arm_thin;
+	if (arm_band.x > 0.0) {
+		vec3 b = vec3(rho - arm_band.x, arm_band.y, arm_r1);
+		if (arm_thin < 0.02 || rc > arm_r1 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
+	}
+	return s;
 }
 
 void fragment() {
@@ -77,7 +87,8 @@ void fragment() {
 	vec3 d = normalize(wpos - CAMERA_POSITION_WORLD);
 	// Slab and outer cylinder.
 	float top = arm_half_h * TOP;
-	float ro = arm_r1 + arm_w1 * FRAY + BULGE;
+	if (arm_thin < 0.02 && arm_band.x <= 0.0) discard;
+	float ro = max(arm_r1 + arm_w1 * max(arm_thin, 1.0) * FRAY, arm_band.x + arm_band.y * FRAY) + BULGE;
 	float a = dot(d.xz, d.xz);
 	float b = dot(o.xz, d.xz);
 	float disc = b * b - a * (dot(o.xz, o.xz) - ro * ro);

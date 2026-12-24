@@ -2,7 +2,7 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
-const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "ion_storm": "ION STORM"}
+const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "boson_cloud": "BOSON CLOUD", "ion_storm": "ION STORM"}
 
 
 ## The region's name in this system ("" if the kind has none here): a
@@ -11,6 +11,7 @@ const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
 const ECHO_LINE := "SOOT · slow, hides you until the star's light comes by"
 const SOOT_LINE := "SOOT · slow, but nobody sees you"
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
+const BOSON_CLOUD_LINE := "BOSON CLOUD · cruise crawls, fills shields and batteries"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
 const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
@@ -240,12 +241,15 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
-	if s.type == "black_widow" and not WindArm.of(s).is_empty():
+	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
 		root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)))
-	if s.type in ["colliding_wind", "binary"]:
+	if s.type in ["colliding_wind", "binary"] or (s.type == "merging_bh" and not WindArm.of(s).is_empty()):
 		root.add_child(WindPair.make(s))
+		if s.type == "merging_bh":
+			var gas := WindArm.rim(WindArm.of(s).arm)
+			root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)))
 		if s.type == "binary" and not WindArm.of(s).is_empty():
 			var ra: Dictionary = WindArm.of(s).arm
 			root.add_child(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)))
@@ -1348,6 +1352,14 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			_inside_look(jl, 0.28, 0.55)
 			n.add_child(NebulaFog.make_cap(f, Color(0.27, 0.2, 0.52), 0.62))
 			n.add_child(label(JET_LOBE_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.82, 0.78, 1.0)))
+		"boson_cloud":
+			# A lump of the boson star's field: hardly matter at all, a pale green
+			# shimmer with nothing sharp in it.
+			var bc := cloud(f, Color(0.42, 0.78, 0.66), 0.2, {"seed": seed, "noise_scale": 2.2, "speed": 0.02, "lit": 0.3, "flicker": 0.15})
+			n.add_child(bc)
+			_inside_look(bc, 0.25, 0.45)
+			n.add_child(label(BOSON_CLOUD_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.75, 0.98, 0.88)))
+			n.add_child(HaloFade.make(f, bc))
 		"soot" when f.get("shed", false):
 			# A red giant's shed shell outside the homes: soot by its rule, rust
 			# red by its look (the giant lights it from inside).

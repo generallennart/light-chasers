@@ -129,6 +129,30 @@ func _keeps_last_cool() -> bool:
 	return true
 
 
+## Was someone of your team near the cool thing of this label's system? Until
+## then its name is one of the three in view, however far off it is (vision 24
+## Dec: on one galaxy in three nobody would have noticed it).
+const COOL_MET := 5000.0     # m
+var _cool_seen := {}         # system id -> true: a picture of every peer's own
+func _cool_met(l: Label3D) -> bool:
+	var sid: int = l.get_meta("cool")[0]
+	if not _cool_seen.has(sid) and arena and arena.crew.has(multiplayer.get_unique_id()):
+		var team: int = arena.crew[multiplayer.get_unique_id()].team
+		var f: Dictionary = l.get_meta("cool")[1]
+		var root := l.get_parent().get_parent() as Node3D
+		for sh in arena.ships.values():
+			if sh.team != team or not sh.alive or sh.stowed or ship_system(sh) != sid:
+				continue
+			var at: Vector3 = sh.global_position
+			var spot := l.global_position
+			if f.has("a") and root:
+				spot = Geometry3D.get_closest_point_to_segment(at, root.to_global(f.a), root.to_global(f.b))
+			if at.distance_to(spot) < COOL_MET + (0.0 if f.has("a") or f.kind == "dyson_plates" else float(f.get("radius", 0.0))):
+				_cool_seen[sid] = true
+				break
+	return _cool_seen.has(sid)
+
+
 func _remember_cool() -> void:
 	var name := ""
 	for sid in data.get("cool", []):
@@ -738,6 +762,11 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			for ch in fnode.get_children():
 				if ch is Label3D:
 					ch.text = PhenomenaArt.WIND_LINE
+		# The cool thing this galaxy promised keeps its name in view.
+		if int(s.id) in data.get("cool", []) and str(f.kind) == Gen.cool_kind(s):
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.set_meta("cool", [int(s.id), f])
 		root.add_child(fnode)
 		if f.has("motion") or f.has("orbit") or str(f.kind) == "antimatter":
 			_moving_nodes.append([fnode, s.id, fi])
@@ -1401,11 +1430,7 @@ func _in_cloud_region(ship: Node) -> bool:
 
 
 static func _cloud_at(sy: Dictionary, local: Vector3) -> bool:
-	for f in sy.features:
-		if (CloudShape.is_cloud(f) or f.has("arm")) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
-			if CloudShape.inside(f, local - (f.pos as Vector3)):
-				return true
-	return false
+	return Gen.cloud_at(sy, local)
 
 
 ## Cruising outward through a Wolf-Rayet shell (vision 19 Dec: hard to push
@@ -2793,7 +2818,7 @@ func _declutter_labels() -> void:
 		if bp != null and rr.grow(4.0).has_point(bp):
 			var lift: float = rr.end.y + 10.0 - (bp as Vector2).y
 			p.y -= lift
-		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (7.0e8 if l.has_meta("label_zone") else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
+		items.append([cam.global_position.distance_to(l.global_position) - (1.0e9 if l.has_meta("label_first") else 0.0) - (1.0e8 if " · " in l.text else 0.0) - (7.0e8 if l.has_meta("label_zone") else 0.0) - (5.0e8 if l.has_meta("namesake") else 0.0) - (6.0e8 if l.has_meta("cool") and not _cool_met(l) else 0.0) + (1.0e12 if l.has_meta("label_last") else 0.0), l, Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), p, int(round(l.font_size * sc)), bp])
 	Clarity.way_home_fx = home_fx
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	var kept: Array[Rect2] = []

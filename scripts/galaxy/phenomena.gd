@@ -69,6 +69,7 @@ const WIND_ACCEL := 3.0
 const SHELL_WIND_SHARE := 0.3     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out; 23 Dec: straight in 2-3.5x the gap, was 0.65 when the gap took 123 s, now about 45 s)
 const SHELL_BLOWN := 2.5           # cruising outward in a WR shell: the wind carries you (times 1 + the share above: 3.3, as with 2.0 and 0.65)
 const SHELL_PACE := 1.45          # cruise against the wind, times plain cruise: straight from gate to gate costs about 3 clear ways (vision 24 Dec; was 4)
+const CLOUD_SPEED := 820.0        # m/s: a Dart's plain cruise in a cloud (GalaxyGen._pace_cloud)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
@@ -144,6 +145,9 @@ const BOSENOVA_GAP := [220.0, 480.0]
 const BOSENOVA_WARN := 20.0
 const SEED_MINUTES := 7.0          # strange seed: minutes to convert a 20 km system (scales with size)
 const BOSON_POWER := 20.0          # shield HP/s per arc refilled inside a boson star
+const HALO_POWER := 10.0           # ... and in a lump of its halo
+const HALO_FILL := 25.0            # s in a lump that fill empty batteries
+const HALO_GONE := 60.0            # s the halo stays empty after a collapse
 const BOSON_R := 3000.0            # boson star: radius of its (invisible) mass
 const BOSON_G := 3.0               # m/s^2 at that radius, linear inside
 
@@ -1081,6 +1085,11 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	# So does soot, or a fast ship is through a bank before it is slow (flown 24 Dec).
 	if s.has("soot_pace") and ship.velocity.length() > SOOT_SPEED * float(s.soot_pace) and not carried(ship) and soot_in(s, local, clock()):
 		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(SOOT_SPEED * float(s.soot_pace)), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
+	# And a shell whose pace is set by the map: a run-up of 27 km/s carried a
+	# ship through both walls of a blue giant in ten seconds (24 Dec).
+	var held: float = CLOUD_SPEED * float(s.lobe_pace) * (WindArm.pace(s) if s.get("turns", false) else 1.0) if s.get("cloud_stop", false) else INF
+	if ship.velocity.length() > held and not carried(ship) and Gen.cloud_at(s, local):
+		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(held), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	# Standing rock stops a run-up too: a fast ship coasted through a thin belt
 	# in 5 s, before the crawl could hold it (24 Dec).
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
@@ -1306,6 +1315,14 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 			if CloudShape.inside(f, local - fp):
 				_hold_recharge(ship)
 				_drain_shields(ship, JET_LOBE_SHIELD * dt)
+		"boson_cloud":
+			# A lump of the boson star's field: what fills a ship at its heart
+			# fills it here too, slower, and not while it fights.
+			if CloudShape.inside(f, local - fp) and charge_wait(ship) <= 0.0:
+				Supply.charge(ship, dt / HALO_FILL)
+				for a in ship.shield_arc_hp.size():
+					if ship.shield_arc_hp[a] > 0.0:
+						ship.shield_arc_hp[a] = minf(ship.arc_max(a), ship.shield_arc_hp[a] + HALO_POWER * dt)
 		"mag_field":
 			if MagField.inside(f, local):
 				_hold_recharge(ship)
@@ -2099,6 +2116,7 @@ func _step_consumption(s: Dictionary, now: float) -> void:
 ## Bosenova: the boson star collapses and blasts outward; inside = torn apart.
 func _bosenova(s: Dictionary) -> void:
 	_fx.rpc(3, s.offset, Vector3(BOSON_R, 0, 0))
+	_empty_halo.rpc(int(s.id), clock())
 	for ship in _ships_in(s):
 		var to: Vector3 = ship.global_position - s.offset
 		var d := to.length()
@@ -2108,6 +2126,15 @@ func _bosenova(s: Dictionary) -> void:
 			_hit_random(ship, int(4 + 10 * k), 220.0 * k)
 			ship.velocity += to.normalized() * 50.0 * k
 			arena.log_event("bosenova_hit", {"ship": ship.display_name(), "team": ship.team})
+
+
+## The collapse sweeps the halo's lumps away for HALO_GONE s, on every peer.
+@rpc("authority", "call_local", "reliable")
+func _empty_halo(sys: int, at: float) -> void:
+	for f in galaxy.system(sys).features:
+		if str(f.kind) == "boson_cloud":
+			f["gone_from"] = at
+			f["gone_until"] = at + HALO_GONE
 
 
 ## Merging black holes: the gravitational-wave burst stretches and squeezes

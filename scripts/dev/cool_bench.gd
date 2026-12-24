@@ -45,6 +45,16 @@ func _ready() -> void:
 				var md := (mg * Vector3(1, 0, 1)).normalized()
 				await _views(g, s, func(): return [[mg - md * 4000.0 + Vector3.UP * 1500.0, Vector3.ZERO], [md * (mr + 3500.0), Vector3.ZERO], [md * mr * 0.7, md.cross(Vector3.UP) * mr]])
 				return
+			if "--cool-kind=merger" in args and f.get("arm", {}).has("band"):
+				# From each gate, in the lane between ring and streams at three
+				# times, and the ring torn open after the burst.
+				var mt := float(f.arm.burst_at)
+				var mb := WindArm.rim(f.arm)
+				var ml := Vector3(cos(2.0), 0, sin(2.0)) * (float(mb[0]) - float(mb[1]) * 1.25)
+				var g0: Vector3 = s.jumps.values()[0]
+				await _views(g, s, func(): return _from_gates(s, Vector3.ZERO) + [[ml, Vector3.ZERO], [g0 * 0.9 + Vector3.UP * Gen.radius_of(s) * 0.14, Vector3.ZERO],
+					[g0 * 0.9 + Vector3.UP * Gen.radius_of(s) * 0.14, Vector3.ZERO, mt - 20.0], [g0 * 0.9 + Vector3.UP * Gen.radius_of(s) * 0.14, Vector3.ZERO, mt + 15.0], [g0 * 0.985, Vector3.ZERO, mt + 15.0]])
+				return
 			if "--cool-kind=tail" in args and f.get("arm", {}).has("gas"):
 				# From the gate, from high above, and inside it.
 				var tg: Vector3 = s.jumps.values()[0]
@@ -167,11 +177,19 @@ func _ready() -> void:
 
 ## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at,
 ## and, if it matters, the clock].
+## What a player sees who has just come through each gate, turned to `at`.
+func _from_gates(sy: Dictionary, at: Vector3) -> Array:
+	return sy.jumps.values().map(func(j): return [(j as Vector3) * 0.985 + Vector3.UP * 200.0, at])
+
+
 func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	var to := ""
+	var settle := 700
 	for x in OS.get_cmdline_user_args():
 		if x.begins_with("--cool-shots="):
 			to = x.trim_prefix("--cool-shots=")
+		if x.begins_with("--cool-settle="):   # a quick look: fewer frames before the first picture
+			settle = int(x.trim_prefix("--cool-settle="))
 	if to == "":
 		return false
 	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
@@ -181,7 +199,7 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 		if one.size() > 3:
 			one[3].call()   # what changes before this picture
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
-		for i in (700 if k == 0 else (400 if one.size() > 3 else 50)):   # the camera settles, the arrival's notices are gone
+		for i in (settle if k == 0 else (400 if one.size() > 3 else 50)):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
 			if one.size() > 2:
 				rules.arena._time = one[2]   # the moment to show, held
@@ -525,10 +543,12 @@ func _tow_views(g: Node, sy: Dictionary, k: String) -> void:
 ## In the tail others lose you, beside it they see you.
 func _comet(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var arena: Node = rules.arena
+	var c0 := Gen.feature_pos(f, g.phenomena.clock())
+	print("COOL comet in %s: at %s km, tail %.0f km along %s, gates %s" % [sy.type, c0 / 1000.0, float(f.tail) / 1000.0, Gen.comet_back(f, c0), sy.jumps.values().map(func(j): return j / 1000.0)])
 	if await _views(g, sy, func():
 		var c := Gen.feature_pos(f, g.phenomena.clock())
 		var b: Vector3 = Gen.comet_back(f, c)
-		return [[c + b * float(f.tail) * 0.3 + b.cross(Vector3.UP) * float(f.tail) * 0.7, c + b * float(f.tail) * 0.3], [c + b * float(f.tail) * 0.35, c]]):
+		return _from_gates(sy, c + b * float(f.tail) * 0.4) + [[c + b * float(f.tail) * 0.3 + b.cross(Vector3.UP) * float(f.tail) * 0.7, c + b * float(f.tail) * 0.3], [c + b * float(f.tail) * 0.35, c]]):
 		return
 	var id: int = arena.spawn_ship_at(0, "Dart", {}, sy.offset, 0.0, int(sy.id))
 	for k in 3:

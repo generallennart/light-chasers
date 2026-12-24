@@ -551,6 +551,7 @@ const FEATURES := {
 	"meteor_field":    {"name": "Meteor field", "line": "Constant bombardment: light ships die here."},
 	"radiation_belt":  {"name": "Radiation belt", "line": "Around a gas giant: crew hurt, shields drain; rich ore inside."},
 	"jet_lobe":        {"name": "Jet lobe", "line": "Hot gas blown up by a microquasar's jets: drains shields, slows cruise."},
+	"boson_cloud":     {"name": "Boson cloud", "line": "A lump of a boson star's field: slows cruise, fills shields and batteries. A bosenova empties them for a minute."},
 	"mag_field":       {"name": "Magnetic field", "line": "Round a magnetar: shields, lasers and beams are off inside, cannons and rockets work, cruise is slow."},
 	"charged_belt":    {"name": "Charged belt", "line": "Aurora round a brown dwarf: fills batteries, drains shields."},
 	"rings":           {"name": "Planet rings", "line": "Icy ring belt: Volatiles, crowded flying."},

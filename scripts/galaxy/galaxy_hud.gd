@@ -1764,7 +1764,7 @@ static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
 
 
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "jet_lobe": Color(0.62, 0.52, 1.0), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "jet_lobe": Color(0.62, 0.52, 1.0), "boson_cloud": Color(0.45, 0.85, 0.7), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 

@@ -9,7 +9,7 @@ extends RefCounted
 ## whole stays inside f.radius, which stays the cheap bounding sphere.
 ## Radiation belts are tori: belt_inside() matches the drawn torus.
 
-const KINDS := ["dust", "soot", "jet_lobe", "nebula_emission", "nebula_dark", "nebula_ion", "ion_storm", "radiation", "strangelet"]
+const KINDS := ["dust", "soot", "jet_lobe", "boson_cloud", "nebula_emission", "nebula_dark", "nebula_ion", "ion_storm", "radiation", "strangelet"]
 const SOFT := 0.92   # the drawn edge fades out: harm stops a little inside it
 
 static var _cache := [{}, {}]
@@ -153,7 +153,7 @@ static func _lobes0(f: Dictionary) -> Array:
 	return out
 
 
-const FORMS := {"dust": "clumped", "soot": "clumped", "jet_lobe": "clumped", "nebula_emission": "torn", "nebula_dark": "sheet", "nebula_ion": "streaked", "ion_storm": "streaked"}
+const FORMS := {"dust": "clumped", "soot": "clumped", "jet_lobe": "clumped", "boson_cloud": "clumped", "nebula_emission": "torn", "nebula_dark": "sheet", "nebula_ion": "streaked", "ion_storm": "streaked"}
 const MAX_LOBES := 12   # the drawn cloud marches at most 12 lobes (cloud_volume.gdshader)
 
 
@@ -285,7 +285,17 @@ static func depth(f: Dictionary, rel: Vector3) -> float:
 static func inside(f: Dictionary, rel: Vector3) -> bool:
 	if f.has("arm"):
 		return WindArm.at(f.arm, rel, WindArm.clock) > 0.5
+	if f.has("gone_until") and halo_k(f, WindArm.clock) < 0.5:
+		return false   # a bosenova has emptied it
 	return depth(f, rel) > 0.0
+
+
+## 0..1: how much of a boson cloud is there. A bosenova empties them all; they
+## gather again at the end (Phenomena._empty_halo sets gone_from, gone_until).
+static func halo_k(f: Dictionary, t: float) -> float:
+	if not f.has("gone_until"):
+		return 1.0
+	return maxf(1.0 - smoothstep(0.0, 4.0, t - float(f.gone_from)), smoothstep(-10.0, 0.0, t - float(f.gone_until)))
 
 
 ## Radiation belt: the drawn torus (inner..radius, tube squashed to 0.35 high).
