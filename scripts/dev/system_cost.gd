@@ -6,6 +6,7 @@ extends Node
 ## xvfb-run godot --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy \
 ##   --quality=low --pirates=0 --no-bot-teams --systems=5 --system-types=common,TYPE,TYPE,TYPE,common \
 ##   --system-cost=TYPE,TYPE,TYPE     (tools/system_cost.sh runs every kind)
+## --system-cost-by names the dearest pieces at each spot.
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TURNS := 3
@@ -23,6 +24,10 @@ func _ready() -> void:
 	for x in OS.get_cmdline_user_args():
 		if x.begins_with("--system-cost="):
 			want = Array(x.trim_prefix("--system-cost=").split(","))
+	var only := ""    # --system-cost-at=centre: this spot alone
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--system-cost-at="):
+			only = x.trim_prefix("--system-cost-at=")
 	var listed := not want.is_empty()
 	for sy in g.data.systems:
 		if (not str(sy.type) in want) if listed else not sy.homes.is_empty():
@@ -30,6 +35,8 @@ func _ready() -> void:
 		want.erase(str(sy.type))
 		var line := ""
 		for spot in _spots(sy):
+			if only != "" and spot[0] != only:
+				continue
 			var at: Vector3 = spot[1]
 			var to: Vector3 = spot[2]
 			g.place(s, int(sy.id), sy.offset + at)
