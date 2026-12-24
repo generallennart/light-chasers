@@ -1566,28 +1566,38 @@ func _raid_base(s: Node, st: Dictionary) -> Node:
 	return b if b and is_instance_valid(b) and b.alive and arena.same_system(s, b) else null
 
 
+## A ship that answers a raid: armed, flown and no miner. A Prospector has a
+## small gun: three Rangers shot at one docked behind the Outpost and left the
+## vault at 99 % (siege bench 24 Dec). Nor a parked spare or a ship dead in space.
+func _fights(e: Node) -> bool:
+	return _armed(e) and not is_base(e) and not spares.has(e.ship_id) and not e.stowed and not _adrift(e) \
+			and not (arena.economy and FarmBot.wants(e, arena.economy))
+
+
 ## What a raider shoots at (vision 24 Dec): an armed ship within its reach
 ## first, then the vault, never a random part of the Outpost. Only ships whose
 ## goal said "raid" used to aim at the vault, and most were "hunting" beside it:
 ## 4,000 worth of ships shot at an Outpost for 13 minutes and left its vault at 70 %.
 func _raid_aim(s: Node, st: Dictionary) -> void:
-	if not st.goal in ["raid", "hunt"] or arena._has_human(s.ship_id):
+	if not st.goal in ["raid", "hunt"]:
 		return
 	var b := _raid_base(s, st)
 	if b == null or not _armed(s):
 		return
+	if arena._has_human(s.ship_id) and s.target_id != b.ship_id:
+		return   # whoever is aboard picked another target
 	var foe = null
 	var near := maxf(Bot.ENGAGE_RANGE, Bot.engage_range(s, "helm"))
 	for id in galaxy.contacts.get(s.team, []):
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or e.team == s.team or e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM \
-				or is_base(e) or not _armed(e) or not arena.same_system(e, s):
+				or not _fights(e) or not arena.same_system(e, s):
 			continue
 		var d: float = e.global_position.distance_to(s.global_position) * (0.7 if id == s.target_id else 1.0)
 		if d < near:
 			near = d
 			foe = e
-	if foe:
+	if foe and not arena._has_human(s.ship_id):
 		if s.target_id != foe.ship_id:
 			s.target_id = foe.ship_id
 			s.target_module = -1
@@ -1652,7 +1662,7 @@ func _bot_decide(s: Node) -> Dictionary:
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.ship_system(e) != here_sys:
 			continue
-		if raided and not _armed(e):
+		if raided and not _fights(e):
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
@@ -3699,7 +3709,11 @@ func run_bots_vault_test() -> void:
 	var put := func(t: int, n: String, at: Vector3) -> Node:
 		return arena.ships[arena.spawn_ship_at(t, n, DesignLib.get_design(n), b.global_position + at, 0.0, sys)]
 	var raider: Node = put.call(0, "Ranger", Vector3(0, 0, 1300))
-	var miner: Node = put.call(1, "Gleaner", Vector3(300, 0, 1500))
+	var miner: Node = put.call(1, "Prospector", Vector3(300, 0, 1500))   # it has a small gun
+	# A parked spare is armed too, but nobody flies it (24 Dec: three Rangers
+	# shot at the Outpost's spare and left its vault at 99 %).
+	var spare: Node = put.call(1, "Ranger", Vector3(-150, 0, 1050))
+	spares[spare.ship_id] = true
 	_raids[0] = {"base": b.ship_id, "since": clock, "go": true, "went": clock}
 	var vi := vault_index(b)
 	var on := {"vault": 0, "miner": 0, "ship": 0, "other": 0}
@@ -3710,6 +3724,7 @@ func run_bots_vault_test() -> void:
 			await get_tree().physics_frame
 			if not raider.alive:
 				break
+			spares[spare.ship_id] = true   # else a team without a ship takes it
 			var what := "other"
 			if raider.target_id == b.ship_id and raider.target_module == vi:
 				what = "vault"
@@ -3717,13 +3732,17 @@ func run_bots_vault_test() -> void:
 				what = "miner"
 			elif foe != null and is_instance_valid(foe) and raider.target_id == foe.ship_id:
 				what = "ship"
+			if what == "other":
+				var tt = arena.ships.get(raider.target_id)
+				on["_"] = "%s of team %s, spare %s, %d m off, part %s, raider %d m from the Outpost" % [tt.design.name, tt.team, spares.has(tt.ship_id), int(tt.global_position.distance_to(raider.global_position)),
+						tt.types[raider.target_module] if raider.target_module >= 0 else "-", int(raider.global_position.distance_to(b.global_position))] if tt else "nothing"
 			got[what] += 1
 		return got
-	await get_tree().create_timer(3.0).timeout
+	await look.call(3.0, null)
 	var a: Dictionary = await look.call(30.0, null)
 	print("bots vault: alone with a miner %s, goal %s" % [a, st_prev(raider)])
 	if a.vault < 0.9 * (a.vault + a.miner + a.other):
-		return fail.call("beside a miner the raider aims at %s" % a)
+		return fail.call("beside a miner the raider aims at %s (%s)" % [a, on.get("_", "")])
 	var foe: Node = put.call(1, "Dart", raider.global_position - b.global_position + Vector3(400, 0, 200))
 	await get_tree().create_timer(3.0).timeout
 	var c: Dictionary = await look.call(4.0, foe)
