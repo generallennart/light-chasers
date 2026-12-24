@@ -1405,7 +1405,7 @@ static func helm_row(ship: Node) -> String:
 	return ("{man}: MAN the %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
 
 
-const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
+const NO_PILOT_GUN_LINE := "NO PILOT GUN: these guns need somebody at them"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
 var _no_gun_said := -100.0

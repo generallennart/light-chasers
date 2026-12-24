@@ -537,7 +537,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
-	_t(r.position + Vector2(112, 62), crew_text(st.seats.size()), DIM, 12)
+	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
 	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
@@ -566,8 +566,9 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var d := DesignLib.get_design(selected)
 	var st: Dictionary = DesignLib.stats(d)
 	var q: Dictionary = econ().quote(team, selected)
+	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
-	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), crew_text(st.seats.size())], ACCENT, 13)
+	_t(r.position + Vector2(12, 46), DesignLib.class_of(d.cells) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
 	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
 	var y := r.position.y + 138
 	var lines := [
@@ -590,6 +591,9 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	# say so before the click, and that it is free (cold run 4).
 	if _galaxy() and jump_fit(d) != "":
 		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % jump_fit(d), r.size.x - 24, ACCENT, 12) + 4
+	if many != "":
+		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
+		y += 18
 	for m in lacks(d, _galaxy()):
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
@@ -803,12 +807,6 @@ func _paid_share(team: int, q: Dictionary) -> float:
 		need += q.cost[m] * v
 		got += minf(have.get(m, 0.0), q.cost[m]) * v
 	return clampf(got / maxf(need, 1.0), 0.0, 1.0)
-
-
-static func crew_text(seats: int) -> String:
-	if seats <= 1:
-		return "1 pilot"
-	return "1 pilot + %d gunner%s" % [seats - 1, "" if seats == 2 else "s"]
 
 
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:

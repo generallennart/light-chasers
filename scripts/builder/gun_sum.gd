@@ -131,6 +131,8 @@ static func change(a: Dictionary, b: Dictionary) -> Array:
 	for o in other:
 		if rest.size() < (2 if guns != "" else 3):   # one line, also in the docked card
 			rest.append(o[1])
+	if a.st.crew.n != b.st.crew.n and a.st.crew.n > 0 and b.st.crew.n > 0:
+		rest.push_front("crew needed %d → %d" % [a.st.crew.n, b.st.crew.n])
 	var line := ", ".join(PackedStringArray(rest))
 	return [guns, line[0].to_upper() + line.substr(1) if line != "" else ""]
 

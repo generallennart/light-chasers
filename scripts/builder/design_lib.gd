@@ -538,7 +538,7 @@ static func owners(cells: Array) -> Dictionary:
 static func solo_note(design_name: String) -> String:
 	var d := get_design(design_name)
 	var cells: Array = d.get("cells", [])
-	var crew_n := seats_of(cells).size()
+	var crew_n: int = CrewNeed.of(cells).n
 	var brain := 0
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for c in cells:
@@ -836,7 +836,7 @@ static func stats(d: Dictionary) -> Dictionary:
 	return {
 		"doors": dh.x, "hatches": dh.y,
 		"tiles": tiles, "rooms": rooms, "parts": cells.size(), "ghosts": d.cells.size() - cells.size(), "planned": planned, "length_m": _extent(cells).z * CELL_M,
-		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
+		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats, "crew": CrewNeed.of(cells),
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": top, "back_speed": by.get(Vector3i(0, 0, 1), 0.0) * scale,
 		"side_speed": minf(by.get(Vector3i(1, 0, 0), 0.0), by.get(Vector3i(-1, 0, 0), 0.0)) * scale, "turn_deg": rad_to_deg(turn),
@@ -1497,7 +1497,12 @@ static func check(d: Dictionary) -> Dictionary:
 	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
-		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "No gun is the pilot's: bots or crewmates fire these. LMB fires only pilot guns.")
+		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# One person can sit at everything and still not feed it (vision 24 Dec). A
+	# ship that simply needs two gets no tip: CREW NEEDED says that.
+	var need := CrewNeed.of(cells)
+	if need.n == 2 and need.carry:
+		add.call("too_much", ADVICE, "TOO MUCH TO CARRY", "Alone, the guns run dry. Fewer guns, or a second person.")
 	# Guns that eat rounds, and no storage room a dock may fill with spares
 	# (economy + vision 2026-12-23: one room always stays free for cargo).
 	if real_guns.any(func(c): return Supply.ammo_kind(c[0]) != "") and class_of(cells) != "Shuttle" and not d.get("base", false):

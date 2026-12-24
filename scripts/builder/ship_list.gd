@@ -159,7 +159,7 @@ func _show(n: String) -> void:
 		var fl := DesignLib.flying(d)
 		var st := DesignLib.stats(fl)
 		var gun := GunSum.of(fl.cells)
-		_said = {"d": d, "head": "%s · %s" % [st["class"], ShipyardPanel.crew_text(st.seats.size())],
+		_said = {"d": d, "head": st["class"] + ("" if st.crew.n == 0 else " · " + CrewNeed.head(st.crew)),
 			"facts": ["Value %s" % Items.num(st.value), "Speed %d m/s, turn %d deg/s" % [roundi(st.top_speed), roundi(st.turn_deg)],
 				"Shields %s HP, hull %s HP" % [Items.num(roundi(st.shield)), Items.num(roundi(st.hp))], "Guns " + GunSum.head(gun) + (", plus " + ", ".join(PackedStringArray(gun.plus)) if not gun.plus.is_empty() else "")]}
 	card.queue_redraw()
