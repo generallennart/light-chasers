@@ -1740,7 +1740,34 @@ func _bot_decide(s: Node) -> Dictionary:
 			return trip
 		var a := float(s.ship_id) * 1.7 + clock * 0.02
 		return {"goal": "guard", "dest": galaxy.inside(galaxy.ship_system(home), home.global_position + Vector3(cos(a), 0.1, sin(a)) * 450.0), "sys": galaxy.ship_system(home)}
+	var last := _last_hunt(s)
+	if not last.is_empty():
+		return last
 	return {"goal": "idle", "dest": s.global_position, "sys": galaxy.ship_system(s)}
+
+
+## A team without an Outpost (economy's soak 24 Dec: both had lost theirs, each
+## carried the other's Core, and nobody moved for the last eight minutes). Its
+## armed ships go for the enemy that carries their Core, whom everybody can
+## see, or, when no enemy has a home either, look for one system by system.
+## Alone without a home against a team that has one, they stay hidden.
+func _last_hunt(s: Node) -> Dictionary:
+	if not _armed(s) or _adrift(s):
+		return {}
+	var mine: Dictionary = cores_for(s.team).get(s.team, {})
+	var thief = arena.ships.get(int(mine.get("carrier", 0))) if mine.get("state", "") == "carried" else null
+	if thief and is_instance_valid(thief) and thief.alive and thief.team != s.team:
+		return {"goal": "hunt", "dest": thief.global_position, "sys": galaxy.ship_system(thief)}
+	for ot in teams:
+		if ot != s.team and not out.has(ot) and home_base(ot):
+			return {}
+	var open: Array = galaxy.data.systems.filter(func(sy): return not galaxy.no_entry(sy.id))
+	if open.is_empty():
+		return {}
+	# All of them to the same place, a new one every leg.
+	var leg := int(clock / PATROL_LEG)
+	var sys: int = open[leg % open.size()].id
+	return {"goal": "hunt", "dest": _place_in(sys, leg) + _beside(s), "sys": sys}
 
 
 ## Raiders go in together (soak 23 Dec: a fleet of 3,000 raided for 16 minutes
@@ -4009,6 +4036,46 @@ func run_bots_way_test() -> void:
 			return fail.call("a bot does not get across %s (%s)" % [galaxy.system(sid).name, galaxy.system(sid).type])
 	print("BOTS WAY TEST PASSED")
 	get_tree().quit(0)
+
+
+# --- Test: --bots-last-test: two teams without an Outpost still end their match ----
+
+func run_bots_last_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(1.0).timeout
+	var at := {}
+	for t in 2:
+		at[t] = [home_base(t).global_position, galaxy.ship_system(home_base(t))]
+	if arena.economy:
+		arena.economy.prints.clear()
+	for id in arena.ships.keys():
+		arena.ships[id].queue_free()
+		arena.ships.erase(id)
+	spares.clear()
+	var gun := {}
+	for t in 2:
+		var there: Vector3 = at[t][0] + Vector3(0, 0, 400)
+		var carrier: int = arena.spawn_ship_at(t, "Wayfarer", with_jump_drive(DesignLib.get_design("Wayfarer")), there, 0.0, at[t][1])
+		gun[t] = arena.spawn_ship_at(t, "Ranger", with_jump_drive(DesignLib.get_design("Ranger")), there + Vector3(200, 0, 0), 0.0, at[t][1])
+		cores[1 - t].merge({"state": "carried", "carrier": carrier, "base": 0, "sys": at[t][1]}, true)
+	_sync_all()
+	var t0 := clock
+	var goals := {}
+	while clock - t0 < 600.0 and [0, 1].all(func(t): return arena.ships.get(gun[t]) != null and arena.ships[gun[t]].alive):
+		await get_tree().physics_frame
+		for t in 2:
+			var g = arena.ships.get(gun[t])
+			if g:
+				goals["%d %s" % [t, st_prev(g)]] = true
+			for id in arena.ships:
+				var e = arena.ships[id]
+				if g and e.alive and e.team == 1 - t and arena.same_system(e, g) and e.global_position.distance_to(g.global_position) < HUNT_RANGE:
+					print("bots last: a Ranger of team %d reaches the enemy %s after %.0f s" % [t, e.display_name(), clock - t0])
+					print("BOTS LAST TEST PASSED")
+					return get_tree().quit(0)
+	print("BOTS LAST TEST FAILED: nobody met in %.0f s, goals %s" % [clock - t0, goals.keys()])
+	get_tree().quit(1)
 
 
 # --- Test: --bots-roof-test: fresh ships do not fly into their own Outpost ---------

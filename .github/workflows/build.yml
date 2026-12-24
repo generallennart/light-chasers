@@ -364,6 +364,9 @@ jobs:
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: Two bot teams without an Outpost still go for each other
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 400 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-last-test --seed=3 | tee /tmp/blt.log; grep -q "BOTS LAST TEST PASSED" /tmp/blt.log
       - name: Bots do not crawl the last stretch to a gate
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-gate-test --seed=4 | tee /tmp/bgt.log; grep -q "BOTS GATE TEST PASSED" /tmp/bgt.log
