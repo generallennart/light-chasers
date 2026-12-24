@@ -55,8 +55,8 @@ static func item(kind: String) -> Node3D:
 			RoomArt._cyl(b, Vector3(0, -0.12, 0), 0.15, 0.07, FabArt._metal(DARK, 0.5), Vector3.ZERO, -1.0, 8)
 			RoomArt._box(b, Vector3(0, -0.02, -0.08), Vector3(0.05, 0.18, 0.05), FabArt._metal(STEEL, 0.5))
 		"antimatter":
-			# A white cross that touches nothing, in a dark open cage.
-			var w := FabArt._shine(col, 1.0)
+			# A violet cross that touches nothing, in a dark open cage.
+			var w := FabArt._shine(col, 0.75)   # any brighter and the glow washes the violet out
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.20, 0.06, 0.06), w)
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.06, 0.20, 0.06), w)
 			RoomArt._box(b, Vector3.ZERO, Vector3(0.06, 0.06, 0.20), w)

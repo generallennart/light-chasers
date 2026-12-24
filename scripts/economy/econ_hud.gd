@@ -48,6 +48,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--trade-panel="):
 			_trade_panel_shot(a.trim_prefix("--trade-panel="))
+		if a.begins_with("--matter-shots="):
+			_matter_shots(a.trim_prefix("--matter-shots="))
 		if a.begins_with("--yard-shots="):
 			_yard_shots(a.trim_prefix("--yard-shots="))
 		if a.begins_with("--rare-shots="):
@@ -103,6 +105,36 @@ func _trade_panel_shot(path: String) -> void:
 	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(path)
 	print("trade panel shot: ", path)
+	get_tree().quit(0)
+
+
+## Dev: the two matters that must never be taken for each other, antimatter and
+## strange matter: in the hold and drifting ahead, at the
+## dock, then at the Exchange: PREFIX_drift.png, PREFIX_market.png.
+func _matter_shots(prefix: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var me: int = multiplayer.get_unique_id()
+	var first = e.arena.ships.get(_me().get("ship", 0))
+	var b: Node = e.team_bases(first.team)[0]
+	var st: Dictionary = e.merchants.stations[0]
+	for shot: Array in [["drift", b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0), e.sys_of(b)], ["market", st.pos + Vector3(120, 0, 0), int(st.get("sys", 0))]]:
+		var id: int = e.arena.spawn_design(first.team, "Vanguard", shot[1] + Vector3(0, 30, 0), 0.0, 0, {}, shot[2])
+		e.arena._put_in_seat(me, id, "helm")
+		e.arena._sync_crew(e.arena.crew)
+		var s = e.arena.ships[id]
+		Storage.current.store(id).clear()
+		for k in ["antimatter", "strange_matter"]:
+			Storage.current.put(s, k, 2)
+		if shot[0] == "drift":
+			for k in 2:
+				e.drift.spawn(["antimatter", "strange_matter"][k], 1, s.global_position + Vector3(-6 + 12 * k, 9, -s.radius - 6.0), Vector3.ZERO, shot[2])
+		await get_tree().create_timer(1.0).timeout
+		if shot[0] == "market":
+			_panel.visible = true
+			_refresh_panel()
+			await get_tree().create_timer(1.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot[0]])
 	get_tree().quit(0)
 
 
