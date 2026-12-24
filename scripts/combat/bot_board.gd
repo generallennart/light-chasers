@@ -275,11 +275,11 @@ static func _break(arena: Node, s: Node, d: Dictionary, i: int, delta: float) ->
 
 ## Why it goes home now, "" = it stays. Without its own ship near there is
 ## nothing to go back to: it fights on.
-static func _enough(arena: Node, _id: int, c: Dictionary, s: Node, m: Dictionary) -> String:
+static func _enough(arena: Node, id: int, c: Dictionary, s: Node, m: Dictionary) -> String:
 	var home = arena.ships.get(c.bot[0])
 	if m.has("shut_in") or home == null or not home.alive or home.team != c.team or not arena.same_system(home, s) or home.global_position.distance_to(s.global_position) > HOME_REACH:
 		return ""
-	if c.hp < WEAK:
+	if c.hp < WEAK and not arena._captures.has(id):
 		return "hurt"
 	if m.aboard > PATIENCE and not m.begun:
 		return "too long"

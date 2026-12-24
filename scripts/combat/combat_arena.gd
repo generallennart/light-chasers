@@ -1873,6 +1873,33 @@ func _step_drones(_delta: float) -> void:
 				break
 
 
+## Every peer: who shoots at YOU, for the HUD's plate at NOW. Empty = nobody in
+## the last UNDER_FIRE seconds. A shot that misses counts, else a seated person
+## learns of it only from their health.
+##   id    crew id of the shooter, 0 = a drone of the ship you boarded
+##   bot   an enemy bot that came aboard
+##   team  its team, -1 = unknown
+##   ago   s since its last shot
+##   seated  you sit: the key to stand up is the way out
+const UNDER_FIRE := 2.5   # s
+var _shot_at := [-99.0, 0]
+
+
+func _time_here() -> float:   # not _time: a client's stands still
+	return Time.get_ticks_msec() / 1000.0
+
+
+func under_fire() -> Dictionary:
+	var ago: float = _time_here() - float(_shot_at[0])
+	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if ago > UNDER_FIRE or me.is_empty() or float(me.get("dead", 0.0)) > 0.0:
+		return {}
+	var id: int = _shot_at[1]
+	if id != 0 and (not crew.has(id) or float(crew[id].get("dead", 0.0)) > 0.0):
+		return {}   # it is dead
+	return {"id": id, "bot": id != 0 and BotBoard.is_bot(self, id), "team": int(crew[id].team) if id != 0 else -1, "ago": ago, "seated": me.get("walk", 0) == 0}
+
+
 ## A shot in the next room is louder than one at the far end, however small the
 ## ship: the whole fall (Sfx.hull_db) lies between you and its farthest part.
 func _hand_reach(s: Node, from_l: Vector3) -> float:
@@ -1895,6 +1922,7 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	RoomAlarm.note_shot(self, ship_id, from_l)
 	if victim != 0 and victim == multiplayer.get_unique_id():
 		_shot_at_me = [by, ship_id, Defs.game_time()]
+		_shot_at = [_time_here(), by]
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
@@ -3791,6 +3819,19 @@ static func tag_slide(r: Rect2, cards: Array) -> float:
 	return 0.0
 
 
+## px a name goes down, under its figure's feet, where it would else stand on
+## your own figure and read as yours (QA round 45, face to face at one step).
+func _tag_below(a: Node3D, cam: Camera3D, r: Rect2) -> float:
+	var me: Node3D = _avatars.get(multiplayer.get_unique_id())
+	if not is_instance_valid(me) or me == a or me.get_parent() != a.get_parent() or cam.is_position_behind(me.global_position):
+		return 0.0
+	var feet := cam.unproject_position(me.global_position)
+	var head := cam.unproject_position(me.global_transform * Vector3(0, 1.3, 0))
+	if not Rect2(feet, Vector2.ZERO).expand(head).grow(absf(feet.y - head.y) * 0.25).intersects(r):
+		return 0.0
+	return maxf(0.0, cam.unproject_position(a.global_position).y + r.size.y - r.get_center().y)
+
+
 func _place_name_tag(a: Node3D) -> void:
 	var tag: Label3D = a.get_node_or_null("NameTag")
 	var cam := get_viewport().get_camera_3d()
@@ -3803,12 +3844,11 @@ func _place_name_tag(a: Node3D) -> void:
 	if per_px <= 0.0:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
-	# Nor on your own figure: at one step an enemy's name stood on your head (QA round 45).
-	var clear: Array = Clarity.card_windows
-	var on = ships.get(int(crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)))
-	if on != null and on.interior and controller and controller.get("_crew_overlay") != null:
-		clear = clear + [controller._crew_overlay._own_figure(on, cam)]
-	var d := tag_slide(Rect2(at - size / 2.0, size), clear)
+	var low := _tag_below(a, cam, Rect2(at - size / 2.0, size))
+	at.y += low
+	tag.offset.y = -low / per_px
+	tag.no_depth_test = low > 0.0
+	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
 	a.set_meta("tag_at", Rect2(at + Vector2(d, 0.0) - size / 2.0, size) if d != INF else Rect2())   # guard
 	tag.offset.x = 0.0 if d == INF else d / per_px
 	tag.modulate.a = 0.0 if d == INF else 1.0
@@ -3893,6 +3933,8 @@ func _update_avatars() -> void:
 		if c.has("bot"):   # a drone's body: nothing in its hands
 			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
 			a.visible = inside.detail >= 2
+			var own: Array = avatar_pos.get(multiplayer.get_unique_id(), [0, Vector3.ZERO])
+			FoeGhost.put(a.get_node("Body"), own[0] == c.walk and c.team != crew[multiplayer.get_unique_id()].team and FoeGhost.shows(own[1], target), Clarity.glow(c.team))
 			_place_name_tag(a)
 			continue
 		# What you carry is in your hands (v1): props rebuilt when the kind
@@ -4081,6 +4123,8 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	tag.position.y = 1.3
 	tag.font_size = 32
 	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
+	if team != int(crew.get(multiplayer.get_unique_id(), {}).get("team", team)):
+		tag.modulate = Clarity.glow(team)   # an enemy's name in its own colour
 	tag.name = "NameTag"
 	a.add_child(tag)
 	return a
