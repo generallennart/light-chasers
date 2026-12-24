@@ -25,7 +25,8 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 20)
 	box.add_child(title)
 	for a in Keybinds.ACTIONS:
-		if a[0] == "mine" and DesignLib.is_later("mines") and not DesignLib.all_parts():
+		var part: String = {"mine": "mines", "saw": "saw"}.get(a[0], "")
+		if part != "" and DesignLib.is_later(part) and not DesignLib.all_parts():
 			continue   # no key for a part nobody can build yet
 		var row := HBoxContainer.new()
 		var l := Label.new()

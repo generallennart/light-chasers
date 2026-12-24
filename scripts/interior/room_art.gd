@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "charge", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "charge", "saw": "ram", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -857,6 +857,7 @@ const ROOM_KIT := {
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"strange_seeder": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"ward": [Color(0.42, 0.95, 0.95), "capbank", "emitter", "emitter", "emitter_ring"],
+	"saw": [Color(1.0, 0.64, 0.24), "capbank", "breech", "capbank", ""],
 	"mines": [Color(1.0, 0.64, 0.24), "breech", "rocket_rack", "rocket_rack", ""],
 	"charge": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],
 	"ram": [Color(1.0, 0.64, 0.24), "capbank", "capbank", "capbank", ""],

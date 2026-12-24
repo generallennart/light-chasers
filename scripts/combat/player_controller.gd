@@ -1574,7 +1574,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [maxi(1, ceili(ram[0])), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else (_fx.incoming_text() if _fx.incoming_text() != "" else _mine_text(ship)))
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [maxi(1, ceili(ram[0])), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else (_fx.incoming_text() if _fx.incoming_text() != "" else (_saw_text(ship) if _saw_text(ship) != "" else _mine_text(ship))))
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap rocket   1.3 s\n2 Laser S   1 Cheap cannon 0.8 s"   # dev still
 	_place_incoming()
@@ -1677,6 +1677,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_det_hold = 0.0
 		input["mine"] = _mine_taps
+		input["saw"] = Input.is_physical_key_pressed(Keybinds.key("saw")) and ship.count_alive("saw") > 0
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
@@ -3197,6 +3198,16 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
 		return block.end.y + 8.0
 	return top
+
+
+## An enemy saw in our hull (Saws.on_us): everybody aboard reads which room.
+func _saw_text(ship: Node) -> String:
+	if ship == null or not ship.alive:
+		return ""
+	var on := Saws.on_us(ship, arena)
+	if on.is_empty() or on[0] < 0 or on[0] >= ship.types.size():
+		return ""
+	return "SAW ON YOU   %s\n%sboost away, or shoot the arm" % [Clarity.part_name(ship.types[on[0]]).to_upper(), "" if _my().get("seat", "") == "helm" else "pilot: "]
 
 
 ## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.

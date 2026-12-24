@@ -925,6 +925,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			whites.append([mine_key, "lay a mine (%s)" % laid])
 		else:
 			greys.append(["", "%s (%s)" % [no_mine.to_lower(), laid]])
+	var saw := Saws.words(ship, arena)
+	if not saw.is_empty():
+		var saw_key := "HOLD " + Keybinds.label("saw").to_upper()
+		if saw[0]:
+			whites.append([saw_key, saw[1]])
+		else:
+			greys.append(["", saw[1]])
 	if arena.get("galaxy") == null:
 		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
 		var size_why: String = ShipSystems.can_jump_size(ship)

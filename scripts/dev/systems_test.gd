@@ -178,6 +178,56 @@ func _mine_rules() -> void:
 		print("[mine] %s: at least %d %% of the hull, at most %d rooms" % [t, roundi(least * 100.0), rooms])
 
 
+## The saw arm: eats what the disc is in, through a raised shield, only while the
+## key is held, never a friend; its bite holds slow ships, a push away frees them.
+func _saw_rules() -> void:
+	var pr: Array = await _pair("Ranger@laser>saw", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var arm: int = _find(a, "saw")
+	a.online.fill(1)
+	b.global_basis = Basis.IDENTITY
+	a.global_basis = Basis.IDENTITY
+	a.velocity = Vector3.ZERO
+	b.velocity = Vector3.ZERO
+	var k: int = _find(b, "jump_l")
+	b.global_position += a.global_transform * Saws.disc(a, arm) - b.global_transform * b.cell_pos(k)
+	var before := _hp_sum(b)
+	var sh: float = b.shield_hp
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check(_hp_sum(b) == before and a.saws.is_empty(), "no key, no saw")
+	a.inputs = {"helm": {"saw": true}}
+	var team: int = b.team
+	b.team = a.team
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check(_hp_sum(b) == before and a.saws.size() == 3 and a.saws[1] == 0, "it turns, and never cuts a friend")
+	b.team = team
+	for f in 121:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check(absf(before - _hp_sum(b) - Saws.EAT * 2.0) < Saws.EAT * 0.3 and is_equal_approx(b.shield_hp, sh), "two seconds eat %.0f off the part, the shield does not matter" % (before - _hp_sum(b)))
+	_check(not Saws.on_us(b, arena).is_empty() and Saws.on_us(a, arena).is_empty(), "the ship it is in reads SAW ON YOU")
+	b.velocity = Vector3(0, 0, -2.0)
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check((b.velocity - a.velocity).length() < 0.2, "it bites: a slow ship does not drift off")
+	b.velocity = Vector3(0, 0, -20.0)
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check((b.velocity - a.velocity).length() > 15.0, "a boost tears free")
+	a._hurt(arm, 9999.0, arena)
+	Saws.step(a, 1.0 / 60.0, arena)
+	_check(a.saws.is_empty(), "shoot the arm and it stops")
+
+
+func _hp_sum(s: Node) -> float:
+	var n := 0.0
+	for v in s.hp:
+		n += v
+	return n
+
+
 ## A Bomber that touches a hull and holds K to the end tears a hole two or three
 ## rooms wide in it (vision 24 Dec: its charges sat behind the side armour and
 ## took nothing), lying alongside or nose on after a ram, into bow or side.
@@ -909,6 +959,7 @@ func _run() -> void:
 
 	await _ram_rules()
 	await _mine_rules()
+	await _saw_rules()
 	await _probe_on_armour()
 	await _hull_number()
 	await _bomber_blast()
