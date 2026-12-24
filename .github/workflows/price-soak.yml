@@ -1,6 +1,6 @@
 name: Price soak
 
-# What a team mines when only its people fly, against bots flying the rest (measuring branch).
+# Whole bot matches with a field post half way to the enemy, with and without the bots' post rules (measuring branch).
 on:
   push:
     branches: [price-soak]
@@ -14,11 +14,11 @@ jobs:
       fail-fast: false
       matrix:
         seed: [4, 7, 11, 15]
-        extra: ["", "--soak-people=2", "--soak-people=4"]
+        extra: ["", "--no-bot-posts"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e9b48bfad5458b1ca1f54c68192b145cfd7d1293
+          ref: a7e3a7ee8a57318678de47c5ac86e6c591ee8909
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
@@ -27,7 +27,7 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 4000 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=25 --soak-debug ${{ matrix.extra }} > soak.log 2>&1 || true
+          timeout 6600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=45 --soak-debug --field-posts --soak-posts=1 --soak-post-front ${{ matrix.extra }} > soak.log 2>&1 || true
           echo "RUN seed ${{ matrix.seed }} ${{ matrix.extra }}"
-          grep -aE "SCRIPT ERROR|\[soak\] min (5|10|15|20|24|25) " soak.log | cut -c1-900
-          tail -n 12 soak.log | cut -c1-600
+          grep -aE "POST in|event\":\"(post_|raid_goes_in|team_out|match_end|core_|win)|SCRIPT ERROR|\[soak\] (min (5|10|15|20|25|30|35|40|45|50|55|60) |END|result|fight|first)" soak.log | cut -c1-420
+          tail -n 30 soak.log | cut -c1-600
