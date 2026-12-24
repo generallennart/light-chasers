@@ -362,7 +362,7 @@ const WATCHTOWER := {
 
 const SHELL := {
 	"name": "Shell", "category": "Defensive", "size": "S",
-	"note": "Armoured shuttle: spike plates across the whole bow, a front shield, armour around the cockpit, one laser on the roof. Job: soak hits and block. Turn the bow to a ram: its spike breaks on the plates. Weakness: slow, little damage, it dies fast once the armour is gone, and it brakes slowly.",
+	"note": "Armoured shuttle: spike plates across the whole bow, a front shield, armour around the cockpit, one laser on the roof. Job: soak hits and block. A ship that rams the plates breaks its spike. Weakness: slow, little damage, it dies fast once the armour is gone, and it brakes slowly.",
 	"layers": {
 		1: [
 			". . . . ",
@@ -491,7 +491,7 @@ const DART := {
 
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
-	"note": "Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield, point defence. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield. Job: hit hard from range. Two boosters (Shift in a fight) to back off or close in. Weakness: rockets run dry, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
 			". . Tblp^flpTb. . ",

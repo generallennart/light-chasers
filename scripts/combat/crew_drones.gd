@@ -290,6 +290,22 @@ static func refusal(s: Node) -> String:
 	return ""
 
 
+## So many keep a boarder off a ship with no player aboard: one holds no
+## landing, two hold a quarter, three hold all, on every size of ship
+## (--board-bench --board-who=hired --board-paid=N).
+const HOLD := 3
+
+
+## What a buyer should know before leaving the ship to its crew drones ([] =
+## they hold it), a line each. Free bots fly the empty miner of a small team and defend it.
+static func alone(arena: Node, s: Node) -> Array:
+	if not on(s) or alive(s) >= HOLD:
+		return []
+	if FarmBot.wants(s, arena.economy) and arena.crew.values().filter(func(c): return c.team == s.team).size() < SMALL_TEAM:
+		return []
+	return ["Boarders can take this ship while no player is aboard."] + (["Three crew drones defend it."] if room(s) >= HOLD else [])
+
+
 # --- Words, for every screen ----------------------------------------------------------
 
 ## Whom they shoot at, in one line for the crew ("" = none at a gun).

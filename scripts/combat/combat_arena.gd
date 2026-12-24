@@ -1180,8 +1180,12 @@ func on_jump(ship: Node, target: int) -> void:
 func cruise_mult(ship: Node) -> float:
 	if galaxy == null:
 		return 1.0
-	var share: float = match_rules.cruise_share(ship) if match_rules and ship.cruise else 1.0
-	return maxf(galaxy.cruise_mult(ship) * share, minf(share, 1.0))
+	var mult: float = galaxy.cruise_mult(ship)
+	# A Core holds back the cruise, not the hand flight left while an enemy
+	# near blocks it (soak 24 Dec: a carrier crawled at 5 m/s for four minutes).
+	if match_rules and ship.cruise and float(ship.get_meta("pulse_t", 0.0)) > 0.0:
+		mult = maxf(mult * match_rules.cruise_share(ship), minf(mult, 1.0))
+	return mult
 
 
 ## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
@@ -8314,6 +8318,15 @@ func _crew_test_hired(fails: Array) -> void:
 		run.call(0.2)
 		if bot_at(s, gun) or s.drones_lost != 1:
 			fails.append("hired: dead at %s, yet it is manned" % gun)
+	# Fewer than three alive: the buyer is told that boarders can take the ship.
+	for n in [1, 2, 3]:
+		s.crew_drones = n
+		s.drones_lost = 0
+		if CrewDrones.alone(self, s).is_empty() != (n >= 3):
+			fails.append("hired: %d aboard, the yard says '%s' of a ship left alone" % [n, CrewDrones.alone(self, s)])
+	s.drones_lost = 1
+	if CrewDrones.alone(self, s).size() != 2:
+		fails.append("hired: one of three is dead, and nothing says that boarders can take the ship")
 	# More than guns: at most one a station, and nobody else's ship keeps them.
 	s.drones_lost = 0
 	s.crew_drones = CrewDrones.room(s)
