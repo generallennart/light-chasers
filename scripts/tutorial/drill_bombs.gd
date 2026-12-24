@@ -25,6 +25,7 @@ var _pinned := false        # your ship holds still (the bomb that is meant to h
 var _hits := 0              # your bombs that lit the hull
 var _misses := 0            # your bombs that flew past a hull that slid away
 var _mine := {}             # your bombs in flight
+var _flown := {}            # and those already past the ship
 var _theirs := {}           # theirs: id -> [your place, your speed, when, its flight]
 var _throws := 0            # bombs the other ship still may throw
 var _throw_t := 0.0
@@ -69,7 +70,8 @@ func _put_target(evades: bool) -> void:
 	_hits = 0
 	_misses = 0
 	var p := _clear_spot(THROWN_FROM if evades else THROW_AT, 0.0)   # far enough to get away
-	var d := _spawn_pirate("drone", HULK, p, _face_me(p), 1.0)
+	# A hull without thrusters is anchored: the one that slides away is a ship.
+	var d := _spawn_pirate("drone", boat("h ", "Practice corvette") if evades else HULK, p, _face_me(p), 1.0)
 	if d:
 		d.set_meta("tutorial_safe", true)
 		d.set_meta("lesson_target", true)
@@ -123,6 +125,9 @@ func seat_input(s: Node, seat: String) -> bool:
 	if s == ship_of("foe") and seat == "helm" and not s.has_meta("lesson_done"):
 		s.inputs[seat] = {"volley": _volleys}
 		return true
+	if s == ship_of("drone") and _evades:
+		s.inputs[seat] = {}   # nobody aboard flies or shoots, before_simulate slides it
+		return true
 	return super.seat_input(s, seat)
 
 
@@ -136,8 +141,12 @@ func before_simulate(s: Node) -> void:
 		var side: Vector3 = s.global_basis.x
 		s.velocity = side * minf(_slid + SLIDE / 60.0, SLIDE_MAX)
 		_slid = s.velocity.length()
+		_moved = s.global_position.distance_to(_stood)   # where it really is, not what it was told
 	elif s == ship_of("drone"):
 		_slid = 0.0
+		_stood = s.global_position
+		if _evades:
+			s.velocity = Vector3.ZERO
 	elif s == ship_of("foe") and me and not s.has_meta("lesson_done"):
 		s.look_at(me.global_position)
 		s.target_id = me.ship_id   # a bomb turns only to a locked ship's part
@@ -151,7 +160,9 @@ func before_simulate(s: Node) -> void:
 			if Defs.family(s.types[i]) == "firebomb":
 				s.cooldown[i] = minf(s.cooldown[i], 4.0)
 
-var _slid := 0.0
+var _slid := 0.0             # m/s it slides at
+var _moved := 0.0            # m it slid since your throw
+var _stood := Vector3.ZERO   # and where it was
 
 
 func tick(delta: float) -> void:
@@ -170,18 +181,28 @@ func tick(delta: float) -> void:
 func _watch_thrown() -> void:
 	var d := ship_of("drone")
 	var now := _bombs_of(my_ship())
-	for id in _mine:
-		if now.has(id) or d == null:
+	for id in now:
+		if not _mine.has(id) and not _flown.has(id):
+			_mine[id] = true
+	for id in _mine.keys():
+		if d == null:
+			_mine.erase(id)
 			continue
+		if now.has(id):
+			var past: float = now[id].vel.normalized().dot(now[id].pos - d.global_position)
+			if past < d.radius:
+				continue
+			_flown[id] = true   # past it: counted now, it only flies on
+		_mine.erase(id)
 		if not d.fires.is_empty():
 			_hits += 1
-			print("[bombs] your bomb hit, evades %s" % _evades)
+			print("[bombs] your bomb hit, evades %s, it slid %.0f m" % [_evades, _moved])
 			if _evades:
 				d.fires = {}   # it was not quick enough: whole again for the next try
 		else:
-			_misses += 1
-			print("[bombs] your bomb missed, evades %s" % _evades)
-	_mine = now
+			if not _evades or _moved > DODGED:
+				_misses += 1
+			print("[bombs] your bomb missed, evades %s, it slid %.0f m" % [_evades, _moved])
 
 
 ## Theirs: thrown one at a time, and what became of each.
@@ -309,9 +330,9 @@ func _steps_all() -> Array:
 			"solve": func(): await _throw_solve(func(): return _hits > 0), "limit": 60.0},
 		{"id": "away", "enter": func(): _put_target(true), "sheet": 0.0, "sheet_out": [{"box": [370, 200, 910, 504]}],
 			"sheet_pre": func(): await until(func(): return not _mine.is_empty() and _slid > 9.0, 40.0),
-			"text": "Lock on and throw again. This one **slides away** as soon as it sees the bomb. Throw when a ship sits still or is busy.",
+			"text": "Lock on and throw again. This ship **slides away** as soon as it sees the bomb. Throw when a ship sits still or is busy.",
 			"check": func(): return _misses > 0,
-			"marker": _drone_at, "label": "HULL",
+			"marker": _drone_at, "label": "CORVETTE",
 			"solve": func(): await _throw_solve(func(): return _misses > 0), "limit": 60.0},
 		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0, "sheet_out": [{"box": [335, 150, 935, 540]}],
 			"text": "Now one is thrown at **you**. Lock on to the bomber ({RMB}). When the warning shows, hold {A} or {D}: you circle out of its way.",
