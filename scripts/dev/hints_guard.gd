@@ -166,12 +166,22 @@ func _by_myself() -> String:
 	await _wait(8.0)
 	var stands: bool = _ctl.alone_said.has(_me.ship_id)
 	await _snap("alone_aboard")
+	# Somebody comes aboard while it stands: it goes.
+	_ctl.alone_said.clear()
+	var t := 0.0
+	while t < 12.0 and not (_ctl.alone_said.has(_me.ship_id) and _ctl._notice.modulate.a > 0.5):
+		await _wait(0.2)
+		t += 0.2
+	arena.crew[950] = {"team": _me.team, "ship": _me.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(0.5)
+	var stale: bool = t >= 12.0 or _ctl._notice.modulate.a > 0.1 and _ctl._notice.text.begins_with("ALONE")
+	arena.crew.erase(950)
 	_me.seat_of = seats
 	_me.drones_down = down
 	_ctl.alone_said[_me.ship_id] = true
 	if own != "" or one != "ALONE ABOARD: you fly, shoot and carry. GUN 1 needs a second person" or two != "ALONE ABOARD: you fly, shoot and carry. 2 guns need more people" or not stands:
 		return "alone aboard I read '%s', '%s', '%s' (said %s)" % [own, one, two, stands]
-	return ""
+	return "" if not stale else "a second person is aboard and ALONE ABOARD still stands (%.1f s)" % t
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
@@ -1550,15 +1560,23 @@ func _helm_left() -> String:
 		await _wait(0.4)
 		_ctl._lock_on = true
 		await _wait(0.6)
+		s.hold_set = false
 		foot.call()
 		await _wait(1.0)
+		# Only a distance the pilot set by hand is held (hold_yields).
+		var let: String = _helm_says()[0]
+		s.hold_set = true
+		await _wait(0.4)
+		if not let.begins_with("AUTOPILOT LOCKED ON DART") or not " m: " in let:
+			return "no distance set, the enemy may come closer: %s" % let
 		await _snap("helm_holds_" + why.get_slice(" ", 0))
 		read.append(_helm_says()[0])
 		if why == "gone":
 			for i in foe.types.size():
 				if Defs.family(foe.types[i]) == "reactor":
 					foe.set_module_hp(i, 0.0)
-			await _wait(1.5)
+			foe._check_destroyed(arena)
+			await _wait(1.0)
 			if is_instance_valid(foe) and foe.alive and foe.wreck < 0.0:
 				return "the test's enemy does not die"
 		_ctl.plates.now = {}
@@ -1568,7 +1586,7 @@ func _helm_left() -> String:
 		await _wait(0.6)
 		await _snap("helm_back_" + why.get_slice(" ", 0))
 		read.append(_ctl.notice_now())
-	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART: " in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
+	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART" in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
 		return "locked on, away and back: %s" % [read]
 	return ""
 

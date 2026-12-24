@@ -515,7 +515,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Heavy missile L: `One huge hit, or an antimatter warhead from a dock.` A second cloak is only a spare: `One cloak is enough: right-click the second to save its cost.`
 
 ## The empty helm (specs/no-automation-screen-plan.md, vision 24 Dec)
-- On foot, small under HEALTH and AIR, states only: `AUTOPILOT KEEPS COURSE: 4:10 of energy`, `AUTOPILOT HOLDS 300 m TO DART: 4:10 of energy`, `THE SHIP WAITS FOR NAME`; a ship that stands still says nothing. Under a minute amber, with the battery sign. Empty: `NO ENERGY: the ship drifts. Bring a battery to the cockpit`, the second sentence only while no other plate has an order.
+- On foot, small under HEALTH and AIR, states only: `AUTOPILOT KEEPS COURSE: 4:10 of energy`, `AUTOPILOT HOLDS 300 m TO DART: 4:10 of energy` (only a distance the pilot set, or an enemy that cannot move), `AUTOPILOT LOCKED ON DART, 300 m: 4:10 of energy` (it lets the enemy come closer), `THE SHIP WAITS FOR NAME`; a ship that stands still says nothing. Under a minute amber, with the battery sign. Empty: `NO ENERGY: the ship drifts. Bring a battery to the cockpit`, the second sentence only while no other plate has an order.
 - Second line, only when something really goes off, with its own seconds: `2 SHIELDS AND 1 POINT DEFENCE OFF IN 9 s: nobody at the helm`, then `SHIELD OFF: nobody at the helm`. Two kinds are named, shields first, the rest is counted: `AND 3 MORE`.
 - The helm's row on the ship bar: `AUTOPILOT 4:10` and no name.
 - A boarding alarm for somebody alone: `[F] stand up and fight: 2 shields stay on for 12 s`, or `the autopilot flies on` when nothing goes off.

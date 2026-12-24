@@ -935,6 +935,8 @@ func alone_words(s: Node) -> String:
 
 func _step_alone() -> void:
 	var s: Node = arena.ships.get(int(_my().get("ship", 0)))
+	if str(plates.now.get("text", "")).begins_with("ALONE ABOARD") and plates.now.text != alone_words(s):
+		_notice.modulate.a = 0.0   # somebody came, or it is another ship: the line goes with its reason
 	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
 		return
 	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
@@ -2032,7 +2034,7 @@ func _process(delta: float) -> void:
 			_eye_xf = _eye.global_transform
 			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
-	if seat_snd != _seat_sound and _notice and _notice.text != "":
+	if seat_snd != _seat_sound and seat_snd != "helm" and _notice and _notice.text != "":   # what was said on sitting down stays
 		for pre in SEAT_NOTICES:
 			if _notice.text.begins_with(pre):
 				_notice.text = ""
