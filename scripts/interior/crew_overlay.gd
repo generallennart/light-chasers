@@ -591,15 +591,15 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	if _drone_seen or s.charge_hold > 0.0 or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or hud != null and not hud.air_drawn.is_empty():
 		return
 	var here: Vector3 = controller._walk_pos
-	var at = DronesLeft.nearest(DronesLeft.places(arena, s), here)
-	if at == null:
+	var one = DronesLeft.nearest(DronesLeft.places(arena, s), here)
+	if one == null:
 		return
-	var t := Interior.tile_of(at)
+	var t := Interior.tile_of(one[0])
 	var on: Array = Interior.tiles(s).get(t, [])
 	if on.is_empty():
 		return
 	var deck: int = Interior.tile_of(here).y
-	drone_said = CrewDrones.word(s) if t.y == deck else CrewDrones.word(s) + ": deck %d, %s" % [t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
+	drone_said = one[1] if t.y == deck else "%s: deck %d, %s" % [one[1], t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 
@@ -953,14 +953,18 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# nothing: it steps inward and sideways until arrow and word stand
 		# free, also of the other edge arrows. It keeps its true direction.
 		var lw: float = _cap_width(word, 14)
+		# The word sits behind the arrow, clear of it (it overlapped the
+		# triangle once the arrow drew after its word).
+		var back: float = 22.0 + absf(d.x) * (lw * 0.5 + 8.0) + absf(d.y) * 10.0
 		var side := d.orthogonal()
 		var done := false
 		for rad: float in [0.42, 0.34, 0.26, 0.18]:
 			for slip: float in [0.0, 70.0, -70.0, 140.0, -140.0]:
 				var a2 := c + d * minf(vs.x, vs.y) * rad + side * slip
 				a2.x = minf(a2.x, free.end.x - 60.0)
-				var lp := a2 - d * 22.0 + Vector2(0, 5)
-				var rr := Rect2(lp.x - lw / 2.0 - 6.0, lp.y - 16.0, lw + 12.0, 22.0).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
+				# Where arrow and word really stand (it was tested 22 px behind
+				# the tip, and a slanting arrow's word touched the notice).
+				var rr := Rect2(a2 - d * back + Vector2(-lw * 0.5 - 6.0, -12.0), Vector2(lw + 12.0, 24.0)).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
 				var bad: bool = Clarity.under_hud(rr) or Clarity.notice_now().intersects(rr.grow(4.0)) or not Rect2(Vector2.ZERO, vs).encloses(rr)
 				for u: Rect2 in _edge_used:
 					bad = bad or u.intersects(rr)
@@ -977,9 +981,6 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		var tri := PackedVector2Array([at + d * 24.0, at - d * 6.0 + o * 9.0, at - d * 6.0 - o * 9.0])
 		var trim := tri.duplicate()
 		trim.append(at + d * 24.0)
-		# The word sits behind the arrow, clear of it (it overlapped the
-		# triangle once the arrow drew after its word).
-		var back: float = 22.0 + absf(d.x) * (lw * 0.5 + 8.0) + absf(d.y) * 10.0
 		# The arrow's own box is taken first: no word (its own included, when
 		# it steps aside) is ever drawn under an arrow (vision, fire-spread r1).
 		_placed.append(Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0))

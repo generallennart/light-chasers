@@ -8,17 +8,27 @@ extends RefCounted
 ## count, no deck and no arrow. Where people are is the Slug's gift.
 
 
-## Places (in the ship) of its living bots or crew drones, [] = none, or a
-## person is there.
+## What the machines on their feet are called, for "ENEMY WATCH DRONES ABOARD".
+static func guard_word(s: Node) -> String:
+	var kinds := {}
+	for i: int in s.house_drones:
+		if s.house_drones[i].kind in GUARDS and BayDrones.running(s, i):
+			kinds[s.house_drones[i].kind] = true
+	return BayDrones.NAMES[kinds.keys()[0]] if kinds.size() == 1 else "DRONE"
+
+
+const GUARDS := ["watch", "crew"]   # as BayDrones.guards counts them
+
+## [place in the ship, its name] of each one alive, [] = none, or a person is there.
 static func places(arena: Node, s: Node) -> Array:
 	var out := []
 	if s == null or not s.alive or s.wreck >= 0.0 or s.design.get("base", false) or arena.crew_aboard_of(s) > 0:
 		return out
 	for seat: String in arena.drone_seats(s):
-		out.append(BotFix.spot(s, seat))
+		out.append([BotFix.spot(s, seat), CrewDrones.word(s)])
 	for i: int in s.house_drones:
 		if s.house_drones[i].kind == "crew" and BayDrones.running(s, i):
-			out.append(s.house_drones[i].at)
+			out.append([s.house_drones[i].at, BayDrones.NAMES[s.house_drones[i].kind]])
 	return out
 
 
@@ -27,24 +37,40 @@ static func nearest(all: Array, here: Vector3) -> Variant:
 	var deck := ShipInterior.tile_of(here).y
 	var out = null
 	var best := INF
-	for at: Vector3 in all:
+	for one: Array in all:
+		var at: Vector3 = one[0]
 		var t := ShipInterior.tile_of(at)
 		var d := absi(t.y - deck) * 1000.0 + at.distance_to(here)
 		if d < best:
 			best = d
-			out = at
+			out = one
 	return out
 
 
 ## The row at the bottom, "" = no drones to tell of.
 static func row(arena: Node, s: Node, here: Vector3) -> String:
 	var all := places(arena, s)
+	var watch := _watching(arena, s)
 	if all.is_empty():
-		var n := BayDrones.guards(s) if s != null and s.alive and s.wreck < 0.0 and not s.design.get("base", false) and arena.crew_aboard_of(s) == 0 else 0
-		return "" if n == 0 else "%s LEFT: shoot %s, then take the %s" % ["1 WATCH DRONE" if n == 1 else "%d WATCH DRONES" % n, "it" if n == 1 else "them", Clarity.brain_word(s)]
-	var deck: int = ShipInterior.tile_of(nearest(all, here)).y
+		return "" if watch == 0 else "%s LEFT: shoot %s, then take the %s" % [_count(watch, "WATCH DRONE"), "it" if watch == 1 else "them", Clarity.brain_word(s)]
+	var deck: int = ShipInterior.tile_of(nearest(all, here)[0]).y
 	var decks := ShipInterior.deck_range(s)
 	var where := ""
 	if decks.x != decks.y:
 		where = ", %son %s" % ["nearest " if all.size() > 1 else "", "this deck" if deck == ShipInterior.tile_of(here).y else "DECK %d" % (deck - decks.x + 1)]
-	return "%s LEFT%s: shoot %s, then take the %s" % ["1 %s" % CrewDrones.word(s) if all.size() == 1 else "%d %sS" % [all.size(), CrewDrones.word(s)], where, "it" if all.size() == 1 else "them", Clarity.brain_word(s)]
+	# "3 BOTS LEFT, nearest on DECK 3", and a watch drone only by its number.
+	var n := {}
+	for one: Array in all:
+		n[one[1]] = int(n.get(one[1], 0)) + 1
+	var who := ", ".join(n.keys().map(func(w): return _count(n[w], w)))
+	return "%s LEFT%s%s: shoot %s, then take the %s" % [who, where, " and " + _count(watch, "WATCH DRONE") if watch > 0 else "", "it" if all.size() + watch == 1 else "them", Clarity.brain_word(s)]
+
+
+static func _count(n: int, word: String) -> String:
+	return "%d %s%s" % [n, word, "" if n == 1 else "S"]
+
+
+static func _watching(arena: Node, s: Node) -> int:
+	if s == null or not s.alive or s.wreck >= 0.0 or s.design.get("base", false) or arena.crew_aboard_of(s) > 0:
+		return 0
+	return s.house_drones.keys().filter(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)).size()
