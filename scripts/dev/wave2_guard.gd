@@ -68,7 +68,10 @@ var _flying := false   # a ram run: nobody holds the ships
 
 func _physics_process(_d: float) -> void:
 	if is_instance_valid(foe):
-		foe.set_meta("bot_arming", 0.0)   # its bot held K through the ram and blew up whoever boarded next
+		foe.set_meta("bot_arming", 0.0)   # its bot must not hold K as we ram and board
+		if ctl != null and int(arena.crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) == foe.ship_id:
+			for i in me.cooldown.size():
+				me.cooldown[i] = 9.0   # a round of our own guns set off the charge beside us
 
 
 func _process(_d: float) -> void:
@@ -520,6 +523,7 @@ func _rammed(size: Vector2i) -> String:
 
 ## You aboard a ship with charges, while its pilot holds K: how long, and what to do.
 func _boarder(size: Vector2i) -> String:
+	arena.projectiles.clear()   # nor one on its way already
 	var c: int = foe.types.find("charge")
 	var near: Vector3i = ShipInterior.nearest_walkable(foe, foe.cells[c])
 	var at: Vector3 = ShipInterior.open_spot(foe, near, ShipInterior.tile_center(foe.cells[c]))
