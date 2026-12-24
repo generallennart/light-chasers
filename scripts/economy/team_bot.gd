@@ -18,10 +18,11 @@ const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L
 const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Allrounder"]
 # Boarding ships are weak in a gunfight (soak 24 Dec: a team printed 8 Needles
 # and lost them all), so a team buys only those its bots board with
-# (BotBoard.SHIPS; at size S none). Off until vision says so; dev:
-# --bots-buy-boarders tries it, --bots-buy-boarders=first buys them before all else.
-static var BOARDING := false
-static var _asked := false
+# (BotBoard.SHIPS; at size S none): one warship in six (vision 24 Dec). Dev:
+# --bots-buy-boarders=first buys them before all else. Whoever changes this or
+# the boarders' aim runs tools/boarding_count.py: under a third of the ships
+# lost may be lost to boarding.
+static var BOARDING := true
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2
@@ -83,10 +84,6 @@ static func cheapest_armed(econ: Node, t: int) -> String:
 
 ## The kind of warship a team buys as its nth, at this size (0 S, 1 M, 2 L).
 static func war_category(n: int, tier: int) -> String:
-	if not _asked:
-		_asked = true
-		for a in OS.get_cmdline_user_args():
-			BOARDING = BOARDING or a.begins_with("--bots-buy-boarders")
 	var boards: Array = Designs.CATEGORIES["Boarding"]
 	if BOARDING and boards[mini(tier, boards.size() - 1)] in BotBoard.SHIPS:
 		if "--bots-buy-boarders=first" in OS.get_cmdline_user_args():

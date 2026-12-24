@@ -8069,10 +8069,9 @@ func _crew_test_boarder(fails: Array) -> void:
 		fails.append("boarder: a ship about to be boarded sends its own gunner away (%s)" % [ids])
 	var bought := []
 	for on in [false, true]:
-		TeamBot.war_category(0, 0)   # reads the flag
 		TeamBot.BOARDING = on
 		bought.append([0, 1, 2].map(func(tier): return range(12).filter(func(n): return TeamBot.war_category(n, tier) == "Boarding").size()))
-	TeamBot.BOARDING = false
+	TeamBot.BOARDING = true
 	if bought != [[0, 0, 0], [0, 2, 2]]:
 		fails.append("boarder: bot teams buy boarding ships wrongly (%s)" % [bought])
 	s.drones_down = PackedStringArray(s.seats())
