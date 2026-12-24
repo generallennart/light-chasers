@@ -17,8 +17,9 @@ var _firing := {}       # ship id -> game time it last fired at you
 
 
 ## `marks` = ship id -> its bracket, for the ships that may stand in a pack,
-## `metres` = ship id -> distance, `shooters` = who fires at you now.
-func find(marks: Dictionary, metres: Dictionary, shooters: Dictionary, now: float) -> void:
+## `metres` = ship id -> distance, `teams` = ship id -> team (only one side's ships
+## make a pack), `shooters` = who fires at you now.
+func find(marks: Dictionary, metres: Dictionary, teams: Dictionary, shooters: Dictionary, now: float) -> void:
 	packs.clear()
 	var ids: Array = marks.keys().filter(func(i: int) -> bool: return metres[i] > FAR)
 	ids.sort_custom(func(a: int, b: int) -> bool: return metres[a] < metres[b])
@@ -32,6 +33,8 @@ func find(marks: Dictionary, metres: Dictionary, shooters: Dictionary, now: floa
 		for y in x:
 			var a: int = ids[y]
 			var b: int = ids[x]
+			if teams[a] != teams[b]:
+				continue
 			var key := "%d:%d" % [mini(a, b), maxi(a, b)]
 			var t: Array = _pairs.get(key, [now, -INF, false])
 			if (marks[a] as Rect2).grow(TOUCH).intersects(marks[b]):
