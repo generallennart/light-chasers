@@ -69,7 +69,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _arrives, _jumped, _seeds, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
