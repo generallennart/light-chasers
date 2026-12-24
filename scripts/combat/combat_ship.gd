@@ -126,7 +126,9 @@ var breaches: Dictionary = {}
 var oxygen := 100.0
 var air: Dictionary = {}
 ## Boarding pod bay loaded with a power cell (needed to launch).
+## One charge readies every pod of the ship; each goes once (vision 24 Dec).
 var pod_loaded := false
+var pods_out: PackedInt32Array = []   # pod bays whose pod left on this charge
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
 ## LOCKED doors {Vector4i: true}: shut and bolted, by hand or by a lockdown.
@@ -379,15 +381,42 @@ func load_ammo(i: int, n: int) -> int:
 	return Supply.load_ammo(self, i, n)
 
 
+## Has bay i a pod with a charge?
+func pod_ready(i: int) -> bool:
+	return types[i] == "pod" and hp[i] > 0.0 and pod_loaded and not i in pods_out
+
+
+## Host: a battery went into a pod bay.
+func load_pods() -> void:
+	pod_loaded = true
+	pods_out = PackedInt32Array()
+
+
+## Host: the pod of bay i is gone. The last one takes the charge with it.
+func pod_left(i: int, now: float) -> void:
+	pods_out = pods_out + PackedInt32Array([i])
+	var back: Dictionary = get_meta("pod_back", {})
+	back[i] = now + Defs.POD_COOLDOWN
+	set_meta("pod_back", back)
+	if not range(types.size()).any(pod_ready):
+		pod_loaded = false
+		pods_out = PackedInt32Array()
+
+
+## Host: a new pod stands in bay i again after its last one left.
+func pod_back(i: int, now: float) -> bool:
+	return now >= float((get_meta("pod_back", {}) as Dictionary).get(i, 0.0))
+
+
 ## Crew thread's carry hooks (hold G): batteries from a reactor or core to
 ## any energy system (lasers, shields, cockpit, thrusters) or a pod bay.
 func cell_sink_wants(i: int) -> bool:
-	return Supply.wants_battery(self, i) or (types[i] == "pod" and hp[i] > 0.0 and not pod_loaded)
+	return Supply.wants_battery(self, i) or (types[i] == "pod" and hp[i] > 0.0 and not pod_ready(i))
 
 
 func cell_sink_add(i: int) -> void:
-	if types[i] == "pod" and not pod_loaded and not Supply.wants_battery(self, i):
-		pod_loaded = true
+	if types[i] == "pod" and not pod_ready(i) and not Supply.wants_battery(self, i):
+		load_pods()
 	else:
 		Supply.load_battery(self, i)
 
@@ -948,7 +977,7 @@ var net_quat: Quaternion:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
 		cfg.add_property(NodePath("." + p))

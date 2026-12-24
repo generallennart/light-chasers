@@ -445,7 +445,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Pod bays take a battery too (launch charge).
 	if carrying:
 		for i in s.types.size():
-			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_loaded:
+			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_ready(i):
 				wants[i] = true
 				var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:

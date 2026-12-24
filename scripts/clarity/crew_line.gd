@@ -174,7 +174,11 @@ static func words(arena: Node, s: Node) -> Array:
 			var room := ""
 			if Storage.current != null:
 				room = HUD.free_rooms_words(HUD.hold_rooms(Storage.current.squares(s, Storage.current.view(s.ship_id))))
-			return ["MINING" + ("" if room == "" else " · " + room), room.begins_with("no room")]
+			# Its own tools broken: the gunner's laser is what cuts (vision: MINING
+			# beside a chip that says BROKEN reads as two opposite words).
+			var tools := range(s.types.size()).filter(func(i): return s.types[i] == "mining")
+			var by := "MINING BY GUN" if not tools.is_empty() and tools.all(func(i): return s.hp[i] <= 0.0) else "MINING"
+			return [by + ("" if room == "" else " · " + room), room.begins_with("no room")]
 		"goal":
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]

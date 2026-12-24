@@ -1347,7 +1347,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_carry_miss("hatch")
 		_call("eva_exit")
 	elif _is_key(event, "use"):
-		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_loaded:
+		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()):
 			# Fire the pod where you look; you then steer it with the mouse.
 			var aim := -_camera.global_basis.z if _camera else Vector3.ZERO
 			_aim_yaw = atan2(-aim.x, -aim.z)
@@ -2753,13 +2753,18 @@ func _on_boarding_spot() -> bool:
 
 
 func _on_pod_bay() -> bool:
+	return _pod_bay() >= 0
+
+
+## The pod bay under your feet aboard your own ship, -1 = none.
+func _pod_bay() -> int:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws == null or ws.team != _my().get("team", -1):
-		return false
+		return -1
 	for i in Interior.tiles(ws).get(Interior.tile_of(_walk_pos), []):
 		if ws.types[i] == "pod" and ws.hp[i] > 0.0:
-			return true
-	return false
+			return i
+	return -1
 
 
 ## How well a hand shot along `fwd` from `eye` is on a body (its middle at
@@ -4150,11 +4155,13 @@ func _hud_text(ship: Node, seat: String) -> String:
 
 
 func _pod_hint(ship: Node) -> String:
-	var bay: int = ship.types.find("pod")
+	var bay := _pod_bay()
 	if bay >= 0 and not ship.is_online(bay):
 		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
 		return "BOARDING POD is empty: bring a battery from the %s ({use}) to load it" % supply_bars.source_name(ship).to_lower()
+	if bay >= 0 and not ship.pod_ready(bay):
+		return "THIS POD HAS LEFT: another pod bay still has one, or bring a battery ({use})"
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
 		return "BOARDING POD loaded: look at an enemy and press {use} to fire it, then steer"

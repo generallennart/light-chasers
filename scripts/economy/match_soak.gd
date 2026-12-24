@@ -330,6 +330,8 @@ func _physics_process(_delta: float) -> void:
 		if "--posts-off-guard" in OS.get_cmdline_user_args():
 			_posts_look(rules)
 			print("POSTS OFF GUARD %s" % ("PASSED" if _posts_seen.is_empty() else "FAILED: " + ", ".join(_posts_seen.keys())))
+		if BotBoard.TALLY:
+			print("[soak] why no bot goes boarding: %s" % [BotBoard.tally])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		for a in OS.get_cmdline_user_args():

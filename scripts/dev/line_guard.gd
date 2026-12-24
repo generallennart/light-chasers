@@ -245,7 +245,7 @@ func _cuts() -> String:
 			ctl.find_child("GunSight", true, false).keys_now.any(func(q): return q[0] == "CLICK")]
 		await _snap("cut_" + who)
 	_hold = Callable()
-	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore" or not str(had.person[3]).begins_with("MINING"):
+	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore" or not str(had.person[3]).begins_with("MINING BY GUN"):
 		return "a person at the gun beside a rock: [cut, counts as a fight, words] %s" % [had.person]
 	if had.person[4]:
 		return "beside a rock CLICK stands on the screen twice, as fire and as cut ore"

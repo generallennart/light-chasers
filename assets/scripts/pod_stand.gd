@@ -50,12 +50,14 @@ static func way_out(ship: Node, i: int) -> Array:
 
 ## Whether this ship's pod is still on its way: the launch is seen on every
 ## machine as the battery going out of the bay.
-static func is_away(ship: Node) -> bool:
+static func is_away(ship: Node, i: int) -> bool:
 	var now: float = ship.arena_node._time if ship.get("arena_node") else 0.0
-	if ship.get_meta("pod_was_loaded", false) and not ship.pod_loaded:
-		ship.set_meta("pod_left_at", now)
-	ship.set_meta("pod_was_loaded", ship.pod_loaded)
-	return now - float(ship.get_meta("pod_left_at", -INF)) < Defs.POD_COOLDOWN
+	var had := "pod_was_%d" % i
+	var left := "pod_left_%d" % i
+	if ship.get_meta(had, false) and not ship.pod_ready(i) and ship.hp[i] > 0.0:
+		ship.set_meta(left, now)
+	ship.set_meta(had, ship.pod_ready(i))
+	return now - float(ship.get_meta(left, -INF)) < Defs.POD_COOLDOWN
 
 
 ## Stands at the middle of the room. along_x = the room's long side runs along x.

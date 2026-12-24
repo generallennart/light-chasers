@@ -200,8 +200,9 @@ func _ready() -> void:
 			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
 			bb.arena = self
 			add_child(bb)
-		if a == "--board-soon":   # dev duels: no five minutes of peace
+		if a == "--board-soon":   # dev duels: no quarter hour of peace, no wait between two tries
 			BotBoard.FIRST = 0.0
+			BotBoard.EVERY = 0.0
 		if a.begins_with("--board-fly"):
 			var bf: Node = load("res://scripts/dev/board_fly.gd").new()
 			bf.arena = self
@@ -1229,6 +1230,7 @@ func _make_ship(data: Dictionary) -> Node:
 		ship.design["class"] = "Base"
 	ship.set_meta("slot", data.get("slot", 0))
 	ships[ship.ship_id] = ship
+	ship.set_meta("seen_first", _time)
 	# The walkable inside of the ship: the same grid, inside the hull.
 	var inside := Interior.new()
 	inside.ship = ship
@@ -2047,6 +2049,8 @@ func _stop_capture(peer: int, why: String, owners := "") -> void:
 
 func _step_captures(delta: float) -> void:
 	for peer in _captures.keys():
+		if not _captures.has(peer):
+			continue   # two held the same ship, the other one just took it
 		var k: Dictionary = _captures[peer]
 		var c = crew.get(peer)
 		var s = ships.get(k.ship)
@@ -2867,7 +2871,7 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 			elif t == "shield":
 				s.shield_power = minf(100.0, s.shield_power + Defs.CELL_POWER)
 			elif t == "pod":
-				s.pod_loaded = true
+				s.load_pods()
 			c.carry = maxi(0, int(c.get("carry", 0)) - 1)
 			log_event("cell_delivered", {"peer": peer, "to": t})
 			Skill.earn(self, peer, "carry", Skill.PER_LOAD)
@@ -3629,7 +3633,7 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if c == null or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer):
 		return
 	var home = ships[c.walk]
-	if home.team != c.team or _time < home.get_meta("pod_ready_at", 0.0):
+	if home.team != c.team:
 		return
 	var bay := -1
 	for i in Interior.tiles(home).get(Interior.tile_of(avatar_pos[peer][1]), []):
@@ -3638,7 +3642,7 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 	if bay >= 0 and not home.is_online(bay):
 		_tile_notice_to(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
 		return
-	if bay < 0 or not home.pod_loaded:
+	if bay < 0 or not home.pod_ready(bay) or not home.pod_back(bay, _time):
 		return
 	# Aimed and fired (G 2026-12-09): the pod leaves along the boarder's aim
 	# (or at the locked target if no aim came with the click).
@@ -3671,8 +3675,7 @@ func _warn_team(team: int, who: String, text: String, whom := Callable()) -> voi
 
 
 func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> void:
-	home.pod_loaded = false
-	home.set_meta("pod_ready_at", _time + Defs.POD_COOLDOWN)
+	home.pod_left(bay, _time)
 	var start: Vector3 = home.global_transform * home.cell_pos(bay) + dir * home.radius
 	_pods[peer] = {"pos": start, "vel": dir * Defs.POD_SPEED + home.velocity, "want": dir, "hp": Defs.POD_HP,
 		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME,
@@ -8516,6 +8519,66 @@ func _crew_test_boarder(fails: Array) -> void:
 		n.queue_free()
 
 
+## Boarding parties (specs/boarding-party-plan.md): one battery readies every pod
+## of a ship; two go together, to the ship with the fewest stations, for one
+## room that is never the reactor; a dead hand takes nobody's station.
+func _crew_test_party(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var at0: Dictionary = avatar_pos.duplicate(true)
+	var made := []
+	for d in ["Siege Barge", "Vanguard", "Ranger"]:
+		var nid: int = _next_ship_id
+		_next_ship_id += 1
+		_spawner.spawn({"id": nid, "team": 1 if made.is_empty() else 0, "design": d, "design_data": DesignLib.get_design(d), "slot": -1, "pos": Vector3(5000 + 90 * made.size(), 0, 5000), "yaw": 0.0})
+		made.append(ships[nid])
+	var home: Node = made[0]
+	var bays: Array = range(home.types.size()).filter(func(i): return home.types[i] == "pod")
+	home.load_pods()
+	var seen := []
+	for b: int in bays:
+		home.pod_left(b, _time)
+		seen.append(bays.filter(func(i): return home.pod_ready(i)).size())
+	if bays.size() != 4 or seen != [3, 2, 1, 0] or home.pod_loaded or home.pod_back(bays[0], _time) or not home.pod_back(bays[0], _time + Defs.POD_COOLDOWN):
+		fails.append("pods: one charge sends %s of %d pods" % [seen, bays.size()])
+	home.load_pods()
+	home.pod_left(bays[0], _time)
+	if not home.cell_sink_wants(bays[0]) or home.cell_sink_wants(bays[1]):
+		fails.append("pods: a bay whose pod has left takes no battery, or one with a pod does")
+	home.cell_sink_add(bays[0])
+	if not bays.all(func(i): return home.pod_ready(i)):
+		fails.append("pods: a battery does not ready every pod")
+	# Two enemies, both open: the one with fewer stations at work.
+	for s: Node in made.slice(1):
+		s.set_meta("lab_crew", "hostile")
+		for i in s.types.size():
+			if Defs.family(s.types[i]) == "thruster":
+				s.damage_module(i, s.hp[i], 0.0, self)
+	home.target_id = made[1].ship_id
+	home.set_meta("board_fight", [made[1].ship_id, BotBoard.FOUGHT, 0.0])
+	if BotBoard.stations(self, made[2]) >= BotBoard.stations(self, made[1]) or BotBoard.pick(self, home) != made[2]:
+		fails.append("boarder: it picks %s with %d stations, not the one with %d" % [BotBoard.pick(self, home).display_name(), BotBoard.stations(self, made[1]), BotBoard.stations(self, made[2])])
+	for s: Node in made.slice(1):
+		var m := BotBoard.mind()
+		var room := BotBoard._prize(s, m)
+		var fam := Defs.family(s.types[room]) if room >= 0 else ""
+		if fam != ("shield" if s == made[1] else fam) or fam == "reactor" or room < 0:
+			fails.append("boarder: aboard a %s it goes for the %s" % [s.design_name, fam])
+		s.hp[room] = 0.0
+		if BotBoard._prize(s, m) >= 0 or not m.has("done"):
+			fails.append("boarder: its room is broken and it does not go home")
+	var id := BotBoard.make(self, home, BotBoard.HAND)
+	var down: int = home.drones_down.size()
+	_kill(id)
+	if not home.has_meta("hand_lost") or home.drones_down.size() != down:
+		fails.append("boarder: the dead hand took somebody's station")
+	bot_minds.clear()
+	crew = keep
+	avatar_pos = at0
+	for n in made:
+		ships.erase(n.ship_id)
+		n.queue_free()
+
+
 ## A friend's station (SeatSwap): asking moves nobody, giving seats exactly the
 ## one who asked, away and designing let go at once, a stun stops all of it.
 ## Crew drones you buy (CrewDrones): an empty gun stays empty unless one sits
@@ -11049,8 +11112,8 @@ func _run_crew_test() -> void:
 	if _pods.has(1):
 		fails.append("pod launched without a power cell")
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
-	own.pod_loaded = true
-	own.set_meta("pod_ready_at", 0.0)
+	own.load_pods()
+	own.remove_meta("pod_back")
 	launch_pod(pod_aim)
 	if not _pods.has(1):
 		fails.append("pod did not launch")
@@ -11061,8 +11124,8 @@ func _run_crew_test() -> void:
 	# A pod fired into empty space runs out of fuel: the boarder dies.
 	crew[1].dead = 0.0
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
-	own.pod_loaded = true
-	own.set_meta("pod_ready_at", 0.0)
+	own.load_pods()
+	own.remove_meta("pod_back")
 	launch_pod(Vector3.UP)
 	for i in 60 * int(Defs.POD_FUEL_TIME + 1.0):
 		_step_pods(1.0 / 60.0)
@@ -11073,8 +11136,8 @@ func _run_crew_test() -> void:
 	for a in enemy.shield_arc_hp.size():
 		enemy.damage_shield(99999.0, a)
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
-	own.pod_loaded = true
-	own.set_meta("pod_ready_at", 0.0)
+	own.load_pods()
+	own.remove_meta("pod_back")
 	launch_pod(pod_aim)
 	for i in 60 * 5:
 		_step_pods(1.0 / 60.0)
@@ -11829,6 +11892,7 @@ func _run_crew_test() -> void:
 	_crew_test_seats(fails)
 	_crew_test_hired(fails)
 	_crew_test_boarder(fails)
+	_crew_test_party(fails)
 	_crew_test_hold(fails)
 	_crew_test_lost_floor(fails)
 	_crew_test_races(fails)

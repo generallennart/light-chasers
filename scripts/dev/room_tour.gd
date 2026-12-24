@@ -196,13 +196,13 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.cooldown[i] = wait + 0.4 * Defs.WARD_RECHARGE
 			return func(): s.cooldown[i] = 0.0
 		"unloaded", "loaded", "flown":   # the pod bay: no battery, one in it, its pod just gone
-			var had: Array = [s.pod_loaded, s.get_meta("pod_left_at", -INF)]
+			var had: Array = [s.pod_loaded, s.get_meta("pod_left_%d" % i, -INF)]
 			s.pod_loaded = state == "loaded"
-			s.set_meta("pod_was_loaded", s.pod_loaded)
-			s.set_meta("pod_left_at", arena._time if state == "flown" else -INF)
+			s.set_meta("pod_was_%d" % i, s.pod_loaded)
+			s.set_meta("pod_left_%d" % i, arena._time if state == "flown" else -INF)
 			return func():
 				s.pod_loaded = had[0]
-				s.set_meta("pod_left_at", had[1])
+				s.set_meta("pod_left_%d" % i, had[1])
 		"spent":      # a seeder whose seed is gone
 			FabGear.set_seedless(s, i, true)
 			return func(): FabGear.set_seedless(s, i, false)

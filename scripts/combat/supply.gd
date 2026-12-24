@@ -472,7 +472,7 @@ static func _bot_haul(s: Node, delta: float) -> void:
 	s.set_meta("bot_haul_t", 0.0)
 	if BotBoard.wants_load(s) and s.reactor_store >= 1.0:
 		s.reactor_store -= 1.0
-		s.pod_loaded = true
+		s.load_pods()
 		return
 	var best := _emptiest(s)
 	if best < 0:
