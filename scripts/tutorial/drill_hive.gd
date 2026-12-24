@@ -70,7 +70,7 @@ func _put_prey(dist: float) -> void:
 	_at_helm()
 	_send_off()
 	var p := _clear_spot(dist, 0.0)
-	var d := _spawn_pirate("drone", boat("h ", "Practice corvette"), p, _face_me(p), 1.0)
+	var d := _spawn_pirate("drone", boat("h ", "Practice ship"), p, _face_me(p), 1.0)
 	if d:
 		d.set_meta("tutorial_safe", true)
 		d.set_meta("lesson_target", true)
@@ -355,9 +355,9 @@ func _steps_all() -> Array:
 			"solve": func(): await until(func(): return _stops >= STOPS, 60.0), "limit": 90.0},
 			"guard", [296, 280, 790, 626], _pose_guard),
 		_still({"id": "send", "enter": func(): _put_prey(NEAR),
-			"text": "Your gunner has started the **fighting drone**. {RMB} locks on to the corvette: that sends it. Without a lock it goes for a ship that fired at you.",
+			"text": "Your gunner has started the **fighting drone**. {RMB} locks on to the practice ship: that sends it. Without a lock it goes for a ship that fired at you.",
 			"check": func(): return _hit_it and not _posing,
-			"marker": func(): return _mark("drone"), "label": "CORVETTE",
+			"marker": func(): return _mark("drone"), "label": "PRACTICE SHIP",
 			"hint": "The line under your weapon bar says what the drone is doing.",
 			"solve": func():
 				await _lock_solve("drone")
@@ -366,7 +366,7 @@ func _steps_all() -> Array:
 		_still({"id": "far", "enter": func(): _put_prey(OutDrones.REACH + FAR),
 			"text": "This one is **over %d m** away. Lock on ({RMB}): the drone waits at your ship. Hold {W} and fly closer until it goes." % int(OutDrones.REACH),
 			"check": func(): return _went,
-			"marker": func(): return _mark("drone"), "label": "CORVETTE",
+			"marker": func(): return _mark("drone"), "label": "PRACTICE SHIP",
 			"hint": "Lock on first, then fly straight at it.",
 			"solve": func():
 				await _lock_solve("drone")

@@ -47,7 +47,7 @@ static func boat(front: String, title: String) -> Dictionary:
 
 func setup_host() -> void:
 	_held = false
-	_take_ship(boat("Fp", "Training Bomber"), "helm")
+	_take_ship(boat("Fp", "Bomb Trainer"), "helm")
 
 
 # --- Stage --------------------------------------------------------------------
@@ -71,7 +71,7 @@ func _put_target(evades: bool) -> void:
 	_misses = 0
 	var p := _clear_spot(THROWN_FROM if evades else THROW_AT, 0.0)   # far enough to get away
 	# A hull without thrusters is anchored: the one that slides away is a ship.
-	var d := _spawn_pirate("drone", boat("h ", "Practice corvette") if evades else HULK, p, _face_me(p), 1.0)
+	var d := _spawn_pirate("drone", boat("h ", "Practice ship") if evades else HULK, p, _face_me(p), 1.0)
 	if d:
 		d.set_meta("tutorial_safe", true)
 		d.set_meta("lesson_target", true)
@@ -343,7 +343,7 @@ func _steps_all() -> Array:
 			"sheet_pre": _pose_miss, "sheet_post": sheet_cam_off,
 			"text": "Lock on and throw again. This ship **slides away** as soon as it sees the bomb. Throw when a ship sits still or is busy.",
 			"check": func(): return _misses > 0,
-			"marker": _drone_at, "label": "CORVETTE",
+			"marker": _drone_at, "label": "PRACTICE SHIP",
 			"solve": func(): await _throw_solve(func(): return _misses > 0), "limit": 60.0},
 		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0, "sheet_out": [{"box": [410, 130, 1030, 505]}],
 			"text": "Now one is thrown at **you**. Lock on to the bomber ({RMB}). When the warning shows, hold {A} or {D}: you circle out of its way.",
@@ -374,7 +374,7 @@ func _steps_all() -> Array:
 				key(Keybinds.key("fix"), false),
 			"limit": 60.0},
 		{"id": "ward", "enter": func():
-				_take_ship(boat("k ", "Training Warder"), "helm")
+				_take_ship(boat("k ", "Ward Trainer"), "helm")
 				await wait(0.5)
 				_put_bomber("Fp", 2),
 			"text": "This ship has a **bomb ward**. Two bombs come: it stops the first, then it needs %d s. The second gets through." % int(Defs.WARD_RECHARGE),

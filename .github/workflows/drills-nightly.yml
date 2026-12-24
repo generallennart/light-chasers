@@ -15,8 +15,16 @@ env:
 
 jobs:
   drills:
+    # Three runners, every third lesson each: one alone needed 3 h 20 min.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      LESSONS: 21
+      PART: ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -32,12 +40,13 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import || true
 
+      # The longest lesson, HAZARDS, takes 25 min here.
       - name: All drills autoplay + sheet stills
         run: |
           fail=0
-          for n in $(seq 1 21); do
+          for n in $(seq $PART 3 $LESSONS); do
             mkdir -p /tmp/sh/$n
-            if timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
+            if timeout 2400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
               echo "drill $n PASS"
             else
               echo "::error::TRAINING drill $n failed"; grep -a "\[tutorial\]" /tmp/sh/$n.log | tail -15; fail=1
@@ -46,6 +55,7 @@ jobs:
           exit $fail
 
       - name: Fix this ship (builder drill)
+        if: ${{ !cancelled() && matrix.part == 1 }}
         run: |
           timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --scene res://scenes/ship_builder.tscn -- --builder-fix-autoplay | tee /tmp/fix.log
           grep -q "FIX LESSON PASS" /tmp/fix.log
@@ -55,10 +65,21 @@ jobs:
         run: |
           # The lessons with a stage, in the order of their numbers.
           ids=($(sed -n '/^const COURSES/,/^\]/p' scripts/tutorial/tutorial.gd | grep -v '"builder":' | grep '"prefix":' | grep -oP '^\t\{"id": "\K\w+'))
-          for n in $(seq 1 21); do
+          for n in $(seq $PART 3 $LESSONS); do
             [ -d /tmp/sh/$n ] || continue
             python3 tools/guides/sheet_crop.py /tmp/sh/$n /tmp/guides ${ids[$((n-1))]} | grep "HUD CHANGED" | sed 's/^ */::warning::/' || true
           done
+
+      # So that an outdated picture can be replaced without flying again.
+      - name: Keep the new sheet pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheet-pictures-${{ matrix.part }}
+          path: |
+            /tmp/guides
+            /tmp/sh
+          retention-days: 5
 
   dust:
     # QA R17 + vision: cruise never carries a ship into grit. A held Shift

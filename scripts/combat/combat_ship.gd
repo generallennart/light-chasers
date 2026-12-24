@@ -411,6 +411,8 @@ func display_name() -> String:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	if FieldPost.is_post(self):
 		return FieldPost.NAME
+	if str(design.name).begins_with("Practice "):
+		return design.name   # a lesson's target: "Pod Practice ship" named two sizes (QA r84)
 	return "%s %s" % [design["class"], design.name]
 
 
