@@ -715,6 +715,13 @@ static func initials(name: String) -> String:
 static var _builder_names = null
 
 
+const THROWN_OFF := "PROBE STOPPED BY SHIELD"
+
+## Things that hold on to a hull do nothing on a raised shield.
+static func thrown_off(weapon: String) -> bool:
+	return Defs.WEAPONS.get(weapon, {}).get("pod_like", false)
+
+
 static func part_name(type: String) -> String:
 	# The builder's catalogue names are the player-facing ones (one name per
 	# part everywhere); qualifiers like "(corridor)" are dropped.

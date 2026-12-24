@@ -646,8 +646,9 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, we
 			var gone: bool = s != null and module >= 0 and s.part_gone(module)
 			_batch.notes.append(("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part]))
 		arena.IMPACT_SHIELD:
-			_batch.hits += 1
-			_batch.notes.append("SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg))
+			# A probe the shield throws off has hit nothing (QA round 37: 7/7 HIT).
+			_batch.hits += int(not Clarity.thrown_off(weapon))
+			_batch.notes.append(Clarity.THROWN_OFF if Clarity.thrown_off(weapon) else ("SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg)))
 		arena.IMPACT_ROCK:
 			_batch.notes.append("ROCK")
 

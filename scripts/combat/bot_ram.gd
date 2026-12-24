@@ -97,7 +97,7 @@ static func in_reach(ship: Node, target: Node) -> bool:
 			continue
 		var at: Vector3 = target.global_transform.affine_inverse() * (ship.global_transform * ship.cell_pos(i))
 		for j in target.types.size():
-			if target.hp[j] > 0.0 and at.distance_to(target.cell_pos(j)) <= Defs.CHARGE_RADIUS:
+			if target.hp[j] > 0.0 and ShipSystems.part_gap(target, j, at / target.CELL) <= Defs.CHARGE_RADIUS:
 				return true
 	return false
 
