@@ -251,6 +251,11 @@ func _warnings(L: Vector3) -> void:
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
 		_warn_done[key] = true
+		if ph.flare_due(sys) >= 0.0 and ShadeWay.active and not ShadeWay.safe:   # it burns your hull: a danger (vision 24 Dec)
+			var b := Sfx.danger("blast_rise")
+			if b:
+				b.pitch_scale = 4.0 / maxf(left, 1.0)
+			return
 		var p := Sfx.play("sp_warn_rise", L + Vector3(0, NEAR, 0), -7.0, 0.02, self)
 		if p:
 			p.unit_size = 30.0

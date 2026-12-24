@@ -58,7 +58,7 @@ const MIX := {
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
 	"drone_turn": [2.5, 15.0],
 	# The big dangers of space (DangerSound), flat at your ears: these levels are what you hear.
-	"beam_tick": [0.0, 0.0], "field_off": [0.0, 0.0], "field_on": [0.0, 0.0], "echo_charge": [-1.0, 0.0], "echo_flash": [0.0, 0.0], "shield_drain_loop": [-1.0, 0.0],
+	"beam_tick": [0.0, 0.0], "field_off": [0.0, 0.0], "field_on": [0.0, 0.0], "echo_charge": [-1.0, 0.0], "echo_flash": [0.0, 0.0], "blast_rise": [-4.0, 0.0], "shield_drain_loop": [-1.0, 0.0],
 	# Mines and the saw: a mine near you, one laid, a disc in a hull, a disc turning free.
 	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0],
 	# Hidden weapons, wave 2.
@@ -106,7 +106,7 @@ const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
-	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "shield_drain_loop", "mine_tick"]
+	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.

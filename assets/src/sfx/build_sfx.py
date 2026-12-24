@@ -892,6 +892,8 @@ out("field_on", [[L(BOX, start=b, dur=0.25, pitch=0.95, hp=220, sat=6, fout=0.12
 # run up; the big flash guns (148267) charge on one pure whistle, which nobody wants for eight seconds.
 out("echo_charge", [[L(F("dg", 151799), start=0.95, dur=2.6, glide=(0.45, 0.95), hp=300, sat=8, env=[(0, 0.7), (2.2, 1.0), (2.6, 0.9)], fin=0.005, fout=0.12)]], tilt=(0.5, 0.6), peak=-3.0)
 out("echo_flash", [[L(F("dg", 148267), start=t, dur=0.7, pitch=0.8, hp=700, sat=34, fout=0.4, snap=True), L(F("dg", 151799), start=0.88, dur=0.4, pitch=1.1, hp=900, gain=-3, sat=20, fout=0.25)] for t in (6.0, 14.4)], tilt=(0.5, 0.6))
+# A flare, nova or eruption is about to burn YOU (no shade): the storm of sp_warn_rise, all wind, heard through a fight.
+out("blast_rise", [[L(S("strong_hurricane blast 3"), start=30.0, dur=4.0, pitch=1.3, rev=True, hp=900, sat=16, env=[(0, 0.0), (0.5, 0.1), (2.0, 0.45), (4.0, 1.0)], fin=0.3, fout=0.03), L(S("Thunder_Rumble_Deep_Fienup_003"), start=2.0, dur=4.0, rev=True, hp=150, gain=-3, fin=0.05, fout=0.03)]], tilt=(0.5, 0.6), peak=-1.0)
 # Your shield is going, and nobody aboard is hurt: high-voltage sparks, hissing. One voice for every place that does it.
 out("shield_drain_loop", [[L(F("dg", 499690), start=22.0, dur=6.4, pitch=0.8, hp=500, lp=9000)]], loop=True, tilt=(0.6, 0.4), peak=-3.0)
 # ==== mines and the saw =============================================================================
