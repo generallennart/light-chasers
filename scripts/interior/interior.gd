@@ -802,7 +802,7 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED]:
+	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED, WarheadDock.ITEM]:
 		return FabGear.takes(s, i, kind)
 	# Rare matter and Ferrite: only the fabricator works with them.
 	return Fabricator.room(s, i, kind) > 0

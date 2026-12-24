@@ -39,6 +39,7 @@ static func register(st: Storage) -> void:
 	st.register_sink(PLATE, func(s, i, n): return fit(s, i) if n >= 1.0 else 0)
 	st.register_sink(WARHEAD, func(s, i, n): return _arm_launcher(s, i) if n >= 1.0 else 0)
 	st.register_sink(SEED, func(s, i, n): return _arm_seeder(s, i) if n >= 1.0 else 0)
+	st.register_sink(WarheadDock.ITEM, func(s, i, n): return int(Warhead.load_one(s, i)) if n >= 1.0 else 0)
 	st.register_sink(DENSE, func(s, i, n): return load_dense(s, i, int(n)))
 
 
@@ -54,6 +55,8 @@ static func takes(s: Node, i: int, kind: String) -> bool:
 		return Supply.is_warhead(s.types[i]) and s.store[i] + 1.0 <= Supply.capacity(s.types[i]) + 0.001
 	if kind == SEED:
 		return seedless(s, i)
+	if kind == WarheadDock.ITEM:
+		return Warhead.fits(s, i)
 	return false
 
 

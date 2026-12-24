@@ -2889,6 +2889,8 @@ func switch_shells() -> void:
 				return
 	if s == null or str(c.get("seat", "")) == "":
 		return
+	if economy and economy.war.press(s, c.seat, _sender()):
+		return
 	FabGear.switch_seat(s, c.seat)
 	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
 

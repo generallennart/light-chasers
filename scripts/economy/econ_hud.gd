@@ -875,6 +875,8 @@ func _draw() -> void:
 		rows = 4
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
+	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
+	rows += war.size()
 	# Calm flight: one compact line (G's "focus on play"). The full block
 	# shows at a yard, with cargo aboard, with the shipyard panel or map
 	# open, or while Alt is held (clarity HUD pass, v1).
@@ -984,6 +986,13 @@ func _draw() -> void:
 				for m in words[1]:
 					_icon(Vector2(xl, y + 33), m, 10.0)
 					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
+				y += 19
+			for l in war:
+				var xw := x + _text(Vector2(x, y + 38), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12
+				for m in l[1]:
+					_icon(Vector2(xw, y + 33), m, 10.0)
+					xw += 9 + _text(Vector2(xw + 9, y + 38), "%d" % roundi(l[1][m]), TEXT, 13) + 12
+				y += 19
 	# G (2026-12-09, Q37): no step line in matches ("this game should play too
 	# dynamically for that"); only the tutorial scenario guides.
 	# While a lesson card is up the card is the guide (and the line would sit
