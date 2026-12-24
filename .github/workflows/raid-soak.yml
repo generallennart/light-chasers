@@ -13,11 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [3, 9, 15]
+        seed: [3, 4, 7, 9, 11, 15]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 50aec8406e925fdc11722fd050f4e3a88291d9f7
+          ref: ca2f7bd2e2027535203a69a9e8a1f04f77259494
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
