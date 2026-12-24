@@ -638,6 +638,9 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 		var pl := WorldArt.planet(p[1], p[2], to_star, SystemTypes.PLANETS[p[3]].art)
 		pl.position = p[0]
 		root.add_child(pl)
+		for si in s.get("sites", []):
+			if si.world == s.planets.find(p):
+				_mark_site(root, pl, si, float(p[1]))
 		if p.size() >= 5:
 			_planet_nodes.append([pl, s.id, s.planets.find(p)])
 		if p[3] == "gas":
@@ -3351,3 +3354,17 @@ func emergency_target(ship: Node) -> int:
 func _exit_tree() -> void:
 	Clarity.view_sys = -1   # back to a test fight / menu: no system filter
 	Clarity.view_far = 0.0
+
+
+## A landing site on its world: levelled ground and lamps. The world stops
+## turning, or its ground would slide away under them.
+func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
+	var mat: ShaderMaterial = world.get_child(0).material_override
+	var d: Vector3 = world.basis.inverse() * (si.up as Vector3)
+	mat.set_shader_parameter("site_dir", Vector4(d.x, d.y, d.z, LandingSites.WIDE / r))
+	mat.set_shader_parameter("spin", 0.0)
+	if DisplayServer.get_name() == "headless":
+		return
+	var marks := PostGround.site_marks(r, LandingSites.WIDE)
+	root.add_child(marks)
+	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)

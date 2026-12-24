@@ -205,6 +205,15 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 					out.rock = true
 					out.point = muzzle + dir * hit2
 			k += Defs.AIM_ROCK_STEP
+		for g in a.ground_works:   # legs and halls under a post: too small to sample
+			if g.sys != int(s.system):
+				continue
+			for so in g.solids:
+				var hit3 := _ray_sphere(muzzle, dir, so[0], so[1])
+				if hit3 >= 0.0 and hit3 < best:
+					best = hit3
+					out.rock = true
+					out.point = muzzle + dir * hit3
 	for sid in a.ships:
 		var t = a.ships[sid]
 		if t == s or not t.alive or not a.same_system(s, t):
