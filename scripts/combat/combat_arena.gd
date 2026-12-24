@@ -244,7 +244,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -11399,6 +11399,7 @@ func _run_crew_test() -> void:
 			or pcs16.death_cause("Laser S from Dart", "pirate Dart") != "killed by pirate Dart" \
 			or pcs16.death_cause("Laser S from Dart") != "killed by Dart" \
 			or pcs16.death_cause("", "enemy Wasp") != "killed by enemy Wasp" \
+			or not FileAccess.get_file_as_string("res://scripts/combat/player_controller.gd").contains("[side, ship.mark_title()]") \
 			or pcs16.death_head(false, "burned up near a star") != "YOUR SHIP WAS DESTROYED: burned up near a star" \
 			or pc15.count("death_head(") < 4:
 		fails.append("death screen: the head line always names the cause on record (hazard or killer)")

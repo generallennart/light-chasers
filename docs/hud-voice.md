@@ -467,3 +467,5 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - A boarder's chip is filled like a row on fire: it carries the alarm once the plate has gone.
 - SHIP CARGO, one box a storage room (a room holds one kind and is taken whole by it): the good's sign, how much, a bar for how full; a free room is a thin empty box. In words beside it: `1 room free`, `3 rooms free`, and in amber `no room free`.
 - The same find told twice: `FOUND in Vasni: a cache of drifting goods. Fly there and have a look  (2 of them)`.
+- A ship's name and its distance (24 Dec): ` · ` between them wherever they stand side by side, `Vanguard 2 · 321 m`, `FIRING AT YOU:  Vanguard 1 · 143 m`: ships of one kind carry a number, and "Vanguard 2 321 m" read as one.
+- Tractors that hold your ship: one chip, `TRACTOR HOLDS US`, `3 TRACTORS HOLD US`. The death line says which ship it was: `killed by RED Frigate Vanguard 2`.

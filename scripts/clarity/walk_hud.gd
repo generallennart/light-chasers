@@ -89,6 +89,11 @@ func _process(delta: float) -> void:
 		sm.set_shader_parameter("breathe", (0.85 + 0.15 * sin(_t * 2.2)) if _room_air < ShipInterior.AIR_PULSE else 1.0)
 
 
+## One chip, however many tractors hold: three in a row lay over the fight.
+static func held_words(n: int) -> String:
+	return "TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n
+
+
 static func plural(n: int, one: String, many: String) -> String:
 	return "%d %s" % [n, one if n == 1 else many]
 
@@ -396,6 +401,7 @@ func _chips(ship: Node) -> Array:
 		chips.append(["air", "SHIP AIR LOW"])
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
+	var tractors := 0
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not Clarity.here(o):
@@ -406,7 +412,9 @@ func _chips(ship: Node) -> Array:
 			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
 				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
-			chips.append(["held", "TRACTOR HOLDS US"])
+			tractors += 1
+	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
+		chips.append(["held", held_words(tractors)])
 	var hk := str(ship.get("hook_on"))
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
@@ -494,7 +502,8 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 func _chip(p: Vector2, kind: String, words: String) -> float:
 	chips_drawn.append(words)
 	var fs := 14
-	var w := 30.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
+	var tx := 30.0 if _tex.has(kind) else 10.0   # no sign: no hole where one would stand
+	var w := tx + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
 	var r := Rect2(p, Vector2(w, 26.0))
 	var col: Color = COL[kind]
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
@@ -502,7 +511,7 @@ func _chip(p: Vector2, kind: String, words: String) -> float:
 	draw_rect(r, Color(col, pulse), false, 1.5)
 	if _tex.has(kind):
 		draw_texture_rect(_tex[kind], Rect2(p + Vector2(5, 3), Vector2(20, 20)), false, col)
-	_text(p + Vector2(30, 18), words, fs, Color(1, 1, 1, 0.95))
+	_text(p + Vector2(tx, 18), words, fs, Color(1, 1, 1, 0.95))
 	return w
 
 

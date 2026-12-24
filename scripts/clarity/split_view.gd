@@ -1552,7 +1552,7 @@ func _simple_marks(font: Font) -> void:
 				# room for all of it, the class word and "reactor" go.
 				var words: Array[String] = [tt]
 				if hot != "":
-					words.append("WRECK  %s  %s%s" % [s.mark_name(), far, hot.replace("reactor ", "")])
+					words.append("WRECK  %s · %s%s" % [s.mark_name(), far, hot.replace("reactor ", "")])
 				var tries: Array = []
 				for wd in words:
 					var ww := font.get_string_size(wd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
@@ -1625,13 +1625,13 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif dead:
-				_mark_label(font, p, r, "WRECK %s %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
-			elif firing and _mark_label(font, p, r, "%s %s" % [s.mark_name(), far], col, 14, true, true, "FIRING AT YOU:  ", s):
+				_mark_label(font, p, r, "WRECK %s · %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
+			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "FIRING AT YOU:  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			else:
-				_mark_label(font, p, r, "%s %s" % [s.mark_name(), far], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
@@ -1646,7 +1646,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s %s" % [s.mark_name(), far])
+			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
 			var named: bool = is_t or dead or s.team != mine.team
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it

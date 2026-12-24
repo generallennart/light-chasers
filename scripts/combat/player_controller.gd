@@ -2493,7 +2493,7 @@ func _side_name(ship: Node, me: Dictionary) -> String:
 	var side := "pirate" if int(ship.team) >= 4 else str(Clarity.TEAM_NAMES[int(ship.team) % 4])
 	if int(ship.team) == int(me.get("team", -1)):
 		side = "ally"
-	return "%s %s" % [side, ship.display_name()]
+	return "%s %s" % [side, ship.mark_title()]   # four Vanguards: say which
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
