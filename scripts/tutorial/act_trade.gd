@@ -217,6 +217,8 @@ func _row_name(b: Button) -> String:
 	if row is GridContainer:
 		var cols: int = (row as GridContainer).columns
 		var first: Node = row.get_child(b.get_index() - b.get_index() % cols)
+		if first is HBoxContainer:   # the good's sign, then its name
+			first = first.get_child(first.get_child_count() - 1)
 		return (first as Label).text.strip_edges() if first is Label else ""
 	if row and row.get_child_count() > 0 and row.get_child(0) is Label:
 		return (row.get_child(0) as Label).text.strip_edges().get_slice("  ", 0)
@@ -253,7 +255,7 @@ func _trade_box() -> Dictionary:
 		return {"to": "mining/trade", "box": [20, 222, 600, 354]}
 	var g: Rect2 = labels.Goods
 	var x0 := int(g.position.x - 12.0)
-	var x1 := int(g.position.x + 568.0)
+	var x1 := int(g.position.x + 590.0)
 	var last: Rect2 = labels.get("Volatiles ice", labels.get("Ferrite ore", labels.get("Volatiles", g)))
 	var out := {"to": "mining/trade", "box": [x0, int(g.position.y - 6.0), x1, int(last.end.y + 10.0)]}
 	if labels.has("closes"):
