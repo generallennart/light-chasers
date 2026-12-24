@@ -397,8 +397,22 @@ func no_entry(sys: int) -> bool:
 
 
 ## Shortest jump path from a to b (systems after a), avoiding no_entry
-## systems; [] when b can't be reached that way.
-func route(a: int, b: int) -> Array:
+## systems; [] when b can't be reached that way. For a ship: round systems that
+## would rot it, where there is a way round.
+func route(a: int, b: int, ship: Node = null) -> Array:
+	if ship:
+		var way := _route(a, b, ship)
+		if not way.is_empty() or a == b:
+			return way
+	return _route(a, b, null)
+
+
+## A bot sends no ship without shields into strange matter (vision, 24 Dec).
+func rots(ship: Node, sys: int) -> bool:
+	return phenomena != null and phenomena.rots(ship, system(sys))
+
+
+func _route(a: int, b: int, ship: Node) -> Array:
 	var prev := {a: -1}
 	var queue := [a]
 	while not queue.is_empty():
@@ -406,7 +420,7 @@ func route(a: int, b: int) -> Array:
 		if c == b:
 			break
 		for n in system(c).links:
-			if not prev.has(n) and not no_entry(n):
+			if not prev.has(n) and not no_entry(n) and not (ship and rots(ship, n)):
 				prev[n] = c
 				queue.append(n)
 	if not prev.has(b):
@@ -668,9 +682,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			root.add_child(gl)
 	# A blue giant's radiation zone names itself on its edge (vision disc
 	# group point 3), placed like a ring label: on the edge where you look.
-	if Gen.GIANT_RAD.has(str(s.type)) and DisplayServer.get_name() != "headless":
-		var rz := Gen.giant_zone(s)
-		var zl := PhenomenaArt.label(PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(0.7, 0.85, 1.0))
+	var strange := Gen.strange_wind(s)
+	if (Gen.GIANT_RAD.has(str(s.type)) or strange > 0.0) and DisplayServer.get_name() != "headless":
+		var rz := maxf(Gen.giant_zone(s), strange)
+		var zl := PhenomenaArt.label(PhenomenaArt.STRANGE_WIND_LINE if strange > 0.0 else PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(1.0, 0.72, 0.86) if strange > 0.0 else Color(0.7, 0.85, 1.0))
+		if strange > 0.0:
+			zl.set_meta("namesake", true)
 		zl.set_meta("ring_f", {"kind": "rad_zone", "mid": rz, "width": rz * 0.06, "inner": rz * 0.97, "radius": rz})
 		root.add_child(zl)
 	# Features: nebulae, storms, comets, strings, plates...

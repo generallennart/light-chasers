@@ -24,6 +24,8 @@ const STRING_LABEL := "COSMIC STRING · cruise along it, never touch it"
 const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
 const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
 const RAD_ZONE_NAME := "RADIATION"
+const STRANGE_WIND_NAME := "STRANGELET WIND"
+const STRANGE_WIND_LINE := "STRANGELET WIND · rots ships without shields"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
@@ -253,6 +255,8 @@ static func centre(s: Dictionary) -> Node3D:
 		# damage (heat: mild at the edge, deadly at the surface).
 		var rad := GalaxyGen.GIANT_RAD.has(str(s.type))
 		root.add_child(ZoneEdge.make(gz, float(st.kill), float(st.r), 1 if rad else 0, disc_seed(s)))
+	if GalaxyGen.strange_wind(s) > 0.0:
+		root.add_child(ZoneEdge.make(GalaxyGen.strange_wind(s), float(st.kill), float(st.r), 2, disc_seed(s)))
 	if st.kind == "star":
 		# Under the star (the heat band's label sits above): what it does.
 		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))

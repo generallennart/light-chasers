@@ -24,7 +24,7 @@ const ORE_NEAR := 5000.0         # a rich field this near makes the best site
 const ORE_PUT := 4000.0
 const DWARF_R := 500.0
 const NEVER_KIND := ["lava", "strange_planet"]
-const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh"]   # nobody holds a base where space itself goes
+const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh", "strange"]   # nobody holds a base where space itself goes, or rots it
 
 
 static func wanted(settings: Dictionary) -> bool:

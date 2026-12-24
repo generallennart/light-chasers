@@ -16,7 +16,7 @@ fly() {
 	timeout 1200 "$1" --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams \
 		--systems=3 --seed="$3" --system-types="common,$4,common" --cross-bench=all > "$2/$4.$3.log" 2>&1
 	local c=$?
-	grep -h "CROSS WAYS\|CROSS FAILED" "$2/$4.$3.log" || echo "CROSS WAYS OVER $4 seed $3: no result (exit $c)"
+	grep -h "CROSS WAYS\|CROSS BOTS\|CROSS FAILED" "$2/$4.$3.log" || echo "CROSS WAYS OVER $4 seed $3: no result (exit $c)"
 }
 export -f fly
 for s in ${SEEDS//,/ }; do for t in ${TYPES//,/ }; do echo "$s $t"; done; done |

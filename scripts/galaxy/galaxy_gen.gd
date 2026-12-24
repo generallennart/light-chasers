@@ -2722,6 +2722,15 @@ const GIANT_BODY := {"red_giant": 0.22, "tzo": 0.18, "blue_giant": 0.15}
 ## Blue giant (option B): its radiation zone (shields drain, then crew) out
 ## to this share of the radius is the dominant region; emission rim outside.
 const GIANT_RAD := {"blue_giant": 0.42}
+## A strange star's wind rots what no shield covers out to this share of the
+## radius. The gates stand at 0.9: who arrives has time to read and turn back
+## (vision, 24 Dec), and the clear way goes round it.
+const STRANGE_WIND_R := 0.55
+
+
+## Radius of the strange wind, 0 if none (or a star turned by a seed: everywhere).
+static func strange_wind(s: Dictionary) -> float:
+	return radius_of(s) * STRANGE_WIND_R if str(s.get("type", "")) == "strange" else 0.0
 
 
 static func is_giant(t: String) -> bool:
@@ -4507,7 +4516,7 @@ static func route_len(s: Dictionary, a: Vector3, b: Vector3, with_region := true
 ## rock leads out by the nearest open cell first. Pass a kept `free`
 ## (clear_way_free) when asking often.
 static func clear_way_free(s: Dictionary) -> PackedByteArray:
-	return route_free(s, true, maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / radius_of(s))
+	return route_free(s, true, maxf(inner_orbit(s) * 0.6, maxf(giant_zone(s), strange_wind(s)) * 1.03) / radius_of(s))
 
 
 const WAY_STEP: Array[int] = [1, -1, ROUTE_N, -ROUTE_N, ROUTE_N + 1, ROUTE_N - 1, -ROUTE_N + 1, -ROUTE_N - 1]
