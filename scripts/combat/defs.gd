@@ -146,7 +146,7 @@ const MODULES := {
 	# "wedge" = right triangle, its facing names the cut-off corner (front =
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
-	# Spike plates: armour that gives half of a ram's blow back (RAM_BACK).
+	# Spike plates: armour that gives half of a touching blow back (RAM_BACK): ram, saw, collision, never a shot.
 	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true, "hidden": true},
 	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
@@ -267,6 +267,10 @@ const MODULES := {
 	# Mine rack (Mines): the pilot presses C, a mine stays behind the ship.
 	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
 	"saw":     {"hp": 200.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
+	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
+	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
+	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
+	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
@@ -461,6 +465,7 @@ const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
 ## It lets go when the bitten tile or the launcher breaks, or on a 2nd shot.
 const HOOK_STIFF := 2.0
 const HOOK_REEL := 8.0
+const HOOK_REEL_SAW := 6.0      # m/s a pilot with a saw pulls in at while the saw key is held
 const HOOK_SNAP := 1.6
 const HOOK_MIN_LEN := 25.0
 ## Boosting against a hold (vision 2026-12-16): strain builds at

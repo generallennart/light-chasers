@@ -6,8 +6,15 @@ extends RefCounted
 ## it with the way a real drone finds (BayDrones.way).
 
 const COL := Color(0.45, 0.95, 0.85)   # one meaning, one colour; never the orange of a fault
-const BEATS := {"mend": "shoot it, or cut the bay's power.", "watch": "one person with a gun.",
-	"guard": "any shot that hits it.", "fight": "point defence, a guard drone, any gun."}
+## The words of the lesson sheets' BEATS IT (tutorial.gd, DRONE BAYS and DRONES
+## OUTSIDE); {hits} = pistol hits, so nobody walks alone into a watch drone.
+const BEATS := {"mend": "shoot it, {hits} hits. Or break its bay, or cut the ship's power.",
+	"watch": "shoot it, {hits} hits, two people do it easily. Or break its bay.",
+	"guard": "any gun, or point defence.", "fight": "any gun, or point defence."}
+
+
+static func beats(bay: String) -> String:
+	return BEATS[bay].format({"hits": ceili(BayDrones.HP[bay] / Defs.PISTOL_DAMAGE)})
 
 
 ## "mend" or "watch"; "" for every other part, also for the drones that fly

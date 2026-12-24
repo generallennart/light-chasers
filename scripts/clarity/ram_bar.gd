@@ -35,7 +35,7 @@ func _draw() -> void:
 	drawn = Rect2()
 	var ram: Dictionary = controller.ram_now
 	var b: Rect2 = Clarity.status_block
-	if ram.is_empty() or b.size.x <= 0.0:
+	if ram.is_empty() or b.size.x <= 0.0 or Clarity.sheet_no_aim:   # without its words it says nothing on a sheet
 		return
 	var r := Rect2(Vector2(b.get_center().x - SIZE.x / 2.0, b.position.y - SIZE.y - 5.0), SIZE)
 	drawn = r.grow(3.0)

@@ -3,6 +3,7 @@
 // keeps LEAST pixels on screen, so a scanner sees where the Core walks.
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, skip_vertex_transform;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec4 lit : source_color = vec4(1.0, 0.95, 0.86, 1.0);
 const float SIZE = 1.5;     // m across
@@ -12,7 +13,7 @@ varying float far;          // 0 = halo, 1 = diamond
 void vertex() {
 	vec4 mid = MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0);
 	bool flat_cam = PROJECTION_MATRIX[3][3] > 0.5;
-	float px = 2.0 * (flat_cam ? 1.0 : max(-mid.z, 0.1)) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);   // m a pixel
+	float px = 2.0 * (flat_cam ? 1.0 : max(-mid.z, 0.1)) / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));   // m a pixel
 	float wide = max(SIZE, LEAST * px);
 	far = smoothstep(0.05, 0.115, px);
 	VERTEX = mid.xyz + vec3(VERTEX.xy * wide, 0.0);

@@ -6,6 +6,7 @@ shader_type spatial;
 // Volatiles skim zone (Gen.comet_tail_r). Fades when the camera is inside it
 // so it never smears over the view. Compatibility-safe.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform float width_m = 400.0;     // half width at the tail end
 uniform float min_px = 3.0;
@@ -31,14 +32,14 @@ void vertex() {
 	vec3 p = mix(a, b, u);
 	vec3 pa = mix(a, b, t0);
 	vec3 pb = mix(a, b, t1);
-	vec2 half_vp = 0.5 * VIEWPORT_SIZE;
+	vec2 half_vp = 0.5 * VIEWPORT_SIZE / lc_px;
 	vec4 ca = PROJECTION_MATRIX * vec4(pa, 1.0);
 	vec4 cb = PROJECTION_MATRIX * vec4(pb, 1.0);
 	vec2 d = (cb.xy / max(cb.w, 1e-3) - ca.xy / max(ca.w, 1e-3)) * half_vp;
 	float dl = length(d);
 	vec2 dir = dl > 1e-3 ? d / dl : vec2(1.0, 0.0);
 	float depth = max(-p.z, 0.1);
-	float mpp = 2.0 * depth / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float mpp = 2.0 * depth / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float wm = width_m * mix(0.3, 1.0, u);
 	float wpx = max(wm / mpp, min_px * mix(1.2, 4.5, u));
 	vec4 c = PROJECTION_MATRIX * vec4(p, 1.0);

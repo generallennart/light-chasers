@@ -1273,6 +1273,8 @@ func _update_contacts() -> void:
 				continue
 			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
+			if Cloak.hides(e, s.team):
+				continue
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)

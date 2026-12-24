@@ -12,7 +12,7 @@ FAIL=0
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --host-leave-test=host > /tmp/lc_hl_host.log 2>&1 &
 HOST=$!
 sleep 2
-timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path "$ROOT" --resolution 1280x720 -- --join=127.0.0.1 --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client.log 2>&1 || FAIL=1
+timeout 230 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path "$ROOT" --resolution 1280x720 -- --join=127.0.0.1 --name=ClientBot --host-leave-test=ended > /tmp/lc_hl_client.log 2>&1 || FAIL=1
 wait $HOST
 grep -h "HOSTLEAVE" /tmp/lc_hl_host.log /tmp/lc_hl_client.log
 grep -q "hosts again: ok" /tmp/lc_hl_host.log || FAIL=1

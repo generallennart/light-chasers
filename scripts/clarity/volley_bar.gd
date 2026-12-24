@@ -304,11 +304,13 @@ func _draw() -> void:
 			head += "    FIRES WHEN CHARGED"
 		elif ready and arrays.is_empty():
 			head += "    FIRING"
+	if ready and Cloak.on(ship):   # the first click only asks (Cloak.hold_fire)
+		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
 	head_now = head
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
 		# Narrow pane: short words, same facts.
-		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace("GUNS READY - CLICK FIRES AHEAD", "READY - FIRES AHEAD").replace(" GUNS CAN HIT IT", " CAN HIT").replace("FIRES WHEN CHARGED", "WILL FIRE").replace("    ", "   ")
+		head = head.replace("VOLLEY READY - CLICK TO FIRE", "READY - CLICK").replace("CLICK TWICE TO END IT AND FIRE", "CLICK TWICE").replace("GUNS READY - CLICK FIRES AHEAD", "READY - FIRES AHEAD").replace(" GUNS CAN HIT IT", " CAN HIT").replace("FIRES WHEN CHARGED", "WILL FIRE").replace("    ", "   ")
 		hw = _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).

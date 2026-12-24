@@ -11,8 +11,9 @@ const LANE := 12               # cells of it the auto skin leaves alone
 const COL := DroneReach.COL
 
 
+## A mine rack too: what is dangerous must be seen (vision 24 Dec).
 static func needs(t: String) -> bool:
-	return OutDrones.is_out(str(Defs.MODULES.get(t, {}).get("bay", "")))
+	return Defs.MODULES.get(t, {}).get("mine_rack", false) or OutDrones.is_out(str(Defs.MODULES.get(t, {}).get("bay", "")))
 
 
 ## own = the bay's cells, taken(cell) = something is built there. {dir, from:
@@ -59,6 +60,16 @@ static func armour_in_way(own: Array, at: Dictionary, entries: Array) -> Array:
 			if not hit.is_empty() and hit.all(func(q): return entries[at[q]][0] == "armor") and (best.is_empty() or hit.size() < best.size()):
 				best = hit
 	return best
+
+
+## What gets out there, for the fault and the line beside the mouse.
+static func what(t: String) -> String:
+	return "mine" if Defs.MODULES.get(t, {}).get("mine_rack", false) else "drone"
+
+
+## Saw arm and grinder: they work straight ahead of the ship, however turned.
+static func ahead(e: Array) -> Dictionary:
+	return {"dir": Vector3i.FORWARD, "from": [Vector3i(e[1], e[2], e[3])]}
 
 
 ## The open flap on the bay's edge and an arrow out of it.

@@ -4,6 +4,7 @@ shader_type spatial;
 // field's ragged lobes read as a PLACE from far away. Steady: no twinkle
 // (G: nothing jittery). MultiMesh of quads; instance scale = world size.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec3 tint = vec3(1.0, 0.86, 0.68);
 uniform float energy = 2.6;
@@ -18,7 +19,7 @@ varying float k;
 void vertex() {
 	float s = length(MODEL_MATRIX[0].xyz);
 	vec4 c = MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0);
-	float px = 2.0 * max(-c.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float px = 2.0 * max(-c.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float far = smoothstep(field_r * 2.5, field_r * 7.0, -c.z);
 	float w = max(s, mix(min_px, 1.4, far) * px);
 	// Spread wider than its true size = dimmer, so far grit stays faint.

@@ -84,10 +84,18 @@ func _process(delta: float) -> void:
 	var t = null
 	if mine and arena.ships.has(mine.target_id) and arena.ships[mine.target_id].alive:
 		t = arena.ships[mine.target_id]
-	_empty.visible = t == null
+	var gone = arena.ships.get(mine.cloak_lock) if mine != null and t == null else null
+	if not Cloak.hides(gone, mine.team if mine else -1):
+		gone = null
+	_empty.visible = t == null and gone == null
 	_sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS if t else SubViewport.UPDATE_DISABLED
 	_shown = t
 	_marks.queue_redraw()
+	_sub.get_parent().modulate = Color(0.42, 0.45, 0.5) if gone != null else Color.WHITE
+	if gone != null:   # its last picture, dimmed and still, under the words
+		_title.text = gone.mark_title()
+		_stats.text = CloakWords.window(gone)
+		return
 	if t == null:
 		_title.text = "TARGET"
 		_stats.text = ""
@@ -127,6 +135,8 @@ func _process(delta: float) -> void:
 	# Your own people are on it: before anything else.
 	if t.team != mine.team and TakeWords.friends(arena, t, mine.team) > 0:
 		_stats.text = "YOUR CREW ABOARD: " + TakeWords.WARN
+	if t.cloak == Cloak.FADING and t.team != mine.team:
+		_stats.text = CloakWords.window(t)
 
 
 ## The same signs and names as in the pilot's target window.
