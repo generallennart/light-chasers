@@ -86,7 +86,7 @@ var _tgt_panel: Control
 var _globe: Control
 var _was_ready := false
 var _incoming: Label
-var _incoming_back: Panel   # its dark plate, on foot
+var _incoming_back: Control   # its dark plate and its two lines
 var _notice_plate: StyleBoxFlat
 var _range: Node
 var _notice_none: StyleBoxEmpty
@@ -379,10 +379,10 @@ func _ready() -> void:
 	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_incoming.custom_minimum_size = Vector2(700, 0)
 	_incoming.position = Vector2(-350, 150)
-	_incoming_back = Panel.new()   # red letters over a lit room could not be read (vision, 24 Dec)
-	_incoming_back.show_behind_parent = true
+	_incoming.self_modulate.a = 0.0   # it holds the words; the plate draws them, in two sizes
+	_incoming_back = Control.new()   # red letters over a lit room could not be read (vision, 24 Dec)
 	_incoming_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_incoming_back.add_theme_stylebox_override("panel", _notice_plate)
+	_incoming_back.draw.connect(_draw_incoming)
 	_incoming.add_child(_incoming_back)
 	layer.add_child(_incoming)
 	# The declared target tile: a pulsing gold box seen through everything,
@@ -1547,9 +1547,9 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING  RAM  %s   %.1f s" % [ram[1].display_name(), ram[0]] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [ceili(ram[0]), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
-		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
+		_incoming.text = "INCOMING  1 Cheap rocket   1.3 s\n2 Laser S   1 Cheap cannon 0.8 s"   # dev still
 	_place_incoming()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
 	if ready and not _was_ready:
@@ -2618,7 +2618,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
-				lines.append("ENEMY DRONES ABOARD: shoot them, then take the %s" % Clarity.brain_word(ship))
+				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.crew_word(ship), Clarity.brain_word(ship)])
 			elif ship.crew_aboard > 0:
 				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))
 			else:
@@ -3176,23 +3176,6 @@ static func incoming_place(w: float, h: float, view_w: float, base_y: float, blo
 const INCOMING_Y := 150.0
 var _shot_incoming := "--shot-incoming" in OS.get_cmdline_user_args()
 
-## "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s" on two lines: the
-## warning and its time first, what is coming under it.
-static func incoming_two_lines(text: String) -> String:
-	var parts := text.split("  ", false)
-	if parts.size() < 3:
-		return text
-	# With an advice at its end ("0.8 s: turn a shield to it") the advice is the
-	# second line: "turn a shield to it / Halberd" said it backwards (QA r24).
-	var cut := text.find(": ")
-	if cut > 0:
-		return text.left(cut) + "\n" + text.substr(cut + 2)
-	var items := []
-	for i in range(1, parts.size() - 1):
-		items.append(parts[i].strip_edges())
-	return "%s   %s\n%s" % [parts[0].strip_edges(), parts[-1].strip_edges(), "  ".join(items)]
-
-
 var _incoming_rect := Rect2()
 var hit_words: Control   # what effect weapons did, beside the ship
 const INCOMING_W := 420.0   # what world labels keep free in a fight, before the first volley
@@ -3204,7 +3187,7 @@ static func incoming_keep(fight: bool, keep: Rect2, line: Rect2, view_w: float) 
 	if not fight and line.size.x <= 0.0:
 		return Rect2()
 	if keep.size.x <= 0.0:
-		keep = Rect2((view_w - INCOMING_W) / 2.0, INCOMING_Y - 2.0, INCOMING_W, 40.0)
+		keep = Rect2((view_w - INCOMING_W) / 2.0, INCOMING_Y - 2.0, INCOMING_W, 62.0)
 	return keep if line.size.x <= 0.0 else keep.merge(line)
 
 
@@ -3238,27 +3221,51 @@ func _put_incoming() -> void:
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		blocks.append(_target_view.get_global_rect())
 	blocks.append(Net.quiet_rect())
-	var w: float = f.get_string_size(_incoming.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-	var h := 40.0
+	# One fixed place: the words shrink to the room beside a window, and only
+	# where something stands across the middle does the plate step below it.
+	var lines := _incoming.text.split("\n")
+	var h := 38.0 if lines.size() < 2 else 62.0
+	var room := incoming_room(h, vw, blocks)
+	var w := 0.0
+	for k in lines.size():
+		var fs: int = [26, 18][k]
+		while fs > [18, 13][k] and f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+			fs -= 1
+		_incoming_fs[k] = fs
+		w = maxf(w, f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
 	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
-	if at != Vector2((vw - w) / 2.0, INCOMING_Y):
-		# No room on one line where it always is: two short lines there
-		# beat one long line somewhere else (it lay on the target mark).
-		var two := incoming_two_lines(_incoming.text)
-		var w2 := 0.0
-		for ln in two.split("\n"):
-			w2 = maxf(w2, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x)
-		var at2 := incoming_place(w2, 76.0, vw, INCOMING_Y, blocks)
-		if at2 == Vector2((vw - w2) / 2.0, INCOMING_Y):
-			_incoming.text = two
-			w = w2
-			h = 76.0
-			at = at2
 	incoming_put(_incoming, at, w)
-	_incoming_rect = Rect2(at.x - 8.0, at.y - 2.0, w + 16.0, h)
-	_incoming_back.visible = my().get("walk", 0) != 0
+	_incoming_rect = Rect2(at.x - 10.0, at.y - 2.0, w + 20.0, h)
+	_incoming_back.visible = true
 	_incoming_back.position = _incoming_rect.position - _incoming.position
 	_incoming_back.size = _incoming_rect.size
+	_incoming_back.queue_redraw()
+
+
+var _incoming_fs := [26, 18]
+
+## How wide INCOMING may be, centred, before it meets a window beside it. All of
+## the screen's middle when a block stands across it (it steps below then).
+static func incoming_room(h: float, view_w: float, blocks: Array) -> float:
+	var half := view_w * 0.5 - 24.0
+	for b: Rect2 in blocks:
+		if b.size.x > 0.0 and b.position.y < INCOMING_Y + h + 8.0 and b.end.y > INCOMING_Y - 8.0:
+			var gap := maxf(b.position.x - view_w * 0.5, view_w * 0.5 - b.end.x) - 12.0
+			if gap > 120.0:
+				half = minf(half, gap)
+	return half * 2.0
+
+
+func _draw_incoming() -> void:
+	var c := _incoming_back
+	var f: Font = _incoming.get_theme_font("font")
+	c.draw_style_box(_notice_plate, Rect2(Vector2.ZERO, c.size))
+	var lines := _incoming.text.split("\n")
+	for k in mini(lines.size(), 2):
+		var fs: int = _incoming_fs[k]
+		var at := Vector2((c.size.x - f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) * 0.5, [28.0, 53.0][k])
+		c.draw_string_outline(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
+		c.draw_string(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
@@ -3565,7 +3572,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
 		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
-			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(Defs.EMERGENCY_CHARGE)])
+			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])

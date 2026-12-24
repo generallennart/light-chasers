@@ -529,7 +529,7 @@ func _run_plate(vs: Vector2, words: String) -> void:
 
 
 func _big_top() -> float:
-	return controller.INCOMING_Y + (60.0 if controller._incoming.text != "" else 0.0)
+	return controller.INCOMING_Y + (0.0 if controller._incoming.text == "" else 68.0 if "\n" in controller._incoming.text else 44.0)
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
@@ -599,6 +599,12 @@ func dying_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
 
 
+## On foot: is a fire or a hole near enough for the repair key?
+func _in_reach(kind: String) -> bool:
+	return Hazards.at_hand(controller.arena.ships.get(controller.my().get("walk", 0)), controller._walk_pos).get("kind", "") == kind \
+		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
+
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
 	if _breath.is_empty() or Clarity.dialog_open():
@@ -607,10 +613,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	var act := []
 	if _burns:
 		words = "THIS ROOM: FIRE"
-		act = air_act("FIRE in this room", seated)
+		act = air_act("FIRE in this room", seated, false, _in_reach("fire"))
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
-		act = air_act(_breath.why, seated, not seated and _at_o2())
+		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"))
 	else:
 		return
 	var hp := _health()
@@ -680,7 +686,7 @@ const NO_AIR_MADE := "NO AIR IS COMING: "
 
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
-static func air_act(why: String, seated: bool, at_o2 := false) -> Array:
+static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true) -> Array:
 	var job := "get out of this room"
 	var cap := "W"
 	if why.contains("this room") and why.begins_with("HULL BREACH"):
@@ -701,6 +707,9 @@ static func air_act(why: String, seated: bool, at_o2 := false) -> Array:
 		return [Keybinds.fmt("{man}").to_upper(), "stand up. " + what] if seated else ["", what]
 	if seated:
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
+	# Out of reach the key does another job (QA r35: it mended the gun).
+	if cap != "W" and not in_reach:
+		return ["", Keybinds.fmt("step to the %s, then hold {fix}" % ("fire" if why.begins_with("FIRE") else "hull breach"))]
 	return [cap if cap == "W" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 

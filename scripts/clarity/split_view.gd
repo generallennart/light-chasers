@@ -1082,11 +1082,9 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		_names_frame = Engine.get_process_frames()
 		_names_placed.clear()
 	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if head != "" else 0.0
-	var sm := _station_mark(ship)
-	var mw := StationMark.width(size) if not sm.is_empty() else 0.0
 	var tm := TeamSign.ROOM if ship != null and ship.alive and TeamSign.named(ship.team) else 0.0
 	hw += tm   # the team's shape first, then the head and the name
-	var w := hw + mw + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var w := hw + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var tries := [p + Vector2(-r, -r - 6), p + Vector2(-r, r + size + 18), p + Vector2(r + 8, size * 0.4), p + Vector2(-r - 8 - w, size * 0.4),
 		p + Vector2(-r, -r - 6 - (size + 8)), p + Vector2(-r, r + size + 18 + (size + 8))]
 	if off_ring:
@@ -1121,9 +1119,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 			TeamSign.before(self, at, size, ship.team)
 		if head != "":
 			_label(font, at + Vector2(tm, 0), head, _fire_white(), size)
-		_label(font, at + Vector2(hw + mw, 0), text, col, size)
-		if mw > 0.0:
-			StationMark.draw(self, at + Vector2(hw, 0), size, col, sm[0], sm[1])
+		_label(font, at + Vector2(hw, 0), text, col, size)
 		return true
 	return false
 
@@ -1171,18 +1167,7 @@ func _knows_medbay(s: Node) -> bool:
 	return false
 
 
-## [state, alpha] of the clone-cockpit mark before a ship's name, or [].
-func _station_mark(s: Node, off_screen := false) -> Array:
-	if s == null:
-		return []
-	# Your target shows it at every range (vision 23 Dec: the lock ring lay
-	# over the tank long before the mark came); others fade in with distance.
-	var a := 1.0 if off_screen or (mine != null and mine.target_id == s.ship_id) else StationMark.alpha(_tile_px(0, s))
-	if a <= 0.0:
-		return []
-	var st := StationMark.state(arena, s)
-	return [st, a] if st != "" else []
-
+var station_said := ""   # guard: the target window's line about where its crew comes back
 
 ## A part label that is skipped when it would overlap one already drawn.
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int) -> void:
@@ -1440,10 +1425,8 @@ func _simple_marks(font: Font) -> void:
 				if me_p != null:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
 				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(dist), hot]
-				var sm := _station_mark(s)
 				var tm := TeamSign.ROOM if s.alive and TeamSign.named(s.team) else 0.0
-				var mw := tm + (StationMark.width(20) if not sm.is_empty() else 0.0)
-				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
+				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
 				var lp := p + Vector2(-r, -r - 10)
 				# The bracket and the place its name wants, for panels that
 				# must keep off the target (the ship bar's pointing plate).
@@ -1468,7 +1451,7 @@ func _simple_marks(font: Font) -> void:
 					words.append("WRECK  %s  %s%s" % [s.mark_name(), Clarity.metres(dist), hot.replace("reactor ", "")])
 				var tries: Array = []
 				for wd in words:
-					var ww := font.get_string_size(wd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + mw
+					var ww := font.get_string_size(wd, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
 					for sp0 in spots:
 						tries.append([sp0, wd, ww])
 					tries.append([p + Vector2(r + 12.0, 7.0), wd, ww])
@@ -1509,11 +1492,9 @@ func _simple_marks(font: Font) -> void:
 				# On a dark plate: an edge alone is weak over a bright sky.
 				draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 				_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
-				_label(font, lp + Vector2(mw, 0), tt, TARGET_COL, 20)
+				_label(font, lp + Vector2(tm, 0), tt, TARGET_COL, 20)
 				if tm > 0.0:
 					TeamSign.before(self, lp, 20, s.team)
-				if mw > tm:
-					StationMark.draw(self, lp + Vector2(tm, 0), 20, TARGET_COL, sm[0], sm[1])
 				Clarity.add_mark(Rect2(lp - Vector2(0, 20), Vector2(tw, 26)))
 				Clarity.target_label_rect = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27))
 				Clarity.target_at = p
@@ -1552,9 +1533,7 @@ func _simple_marks(font: Font) -> void:
 			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x if head != "" else 0.0
 			var tm := TeamSign.ROOM if named and s.alive and TeamSign.named(s.team) else 0.0
 			hw += tm
-			var sm := _station_mark(s, true)
-			var mw := StationMark.width(fsz) if not sm.is_empty() else 0.0
-			var tw := hw + mw + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+			var tw := hw + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 			# Arrow and plate together find a free place (QA r16: two attackers'
 			# names overprinted each other under the weapon bar): along the
 			# edge first, then a little inward. One plate per ship, never on a
@@ -1581,9 +1560,7 @@ func _simple_marks(font: Font) -> void:
 					fire_marked[id] = true
 					fire_edged[id] = pr
 					_label(font, lp + Vector2(tm, 0), head, _fire_white(), fsz)
-				_label(font, lp + Vector2(hw + mw, 0), txt, col, fsz)
-				if mw > 0.0:
-					StationMark.draw(self, lp + Vector2(hw, 0), fsz, col, sm[0], sm[1])
+				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 
@@ -1658,7 +1635,8 @@ func _simple_card(font: Font) -> void:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	# Where its crew comes back (vision 23 Dec): a thing to aim at.
 	var sl := StationMark.line(arena, s, _knows_medbay(s))
-	if sl != "" and s.team != mine.team:
+	station_said = sl if s.team != mine.team else ""
+	if station_said != "":
 		_label(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), sl, Color(1, 1, 1, 0.9), 14)
 	_ship_parts(1, s, font)
 	_you_marker(1, s, font)

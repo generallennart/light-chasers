@@ -194,7 +194,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 					draw_line(q, q - d.rotated(PI / 4.0) * 18.0, w[1], w[0])
 					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
 			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
-			_label(p + Vector2(0, -rr - 8.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else "DRONE", 18, col, 7)
+			_label(p + Vector2(0, -rr - 8.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else DronesLeft.crew_word(s), 18, col, 7)
 			if m.has("bay"):
 				# Its health right under the name.
 				var bar := Rect2(p + Vector2(-34.0, -rr - 2.0), Vector2(68.0, 7.0))
@@ -209,10 +209,10 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tip := e + dir * 20.0
 		draw_colored_polygon(PackedVector2Array([tip, e + dir.rotated(2.5) * 17.0, e + dir.rotated(-2.5) * 17.0]), Color(0, 0, 0, 0.9))
 		draw_colored_polygon(PackedVector2Array([tip - dir * 4.0, e + dir.rotated(2.5) * 12.0, e + dir.rotated(-2.5) * 12.0]), Color.WHITE if fired else col)
-		_label(e - dir * 28.0 + Vector2(0, 6.0), "DRONE", 15, col, 7)
-	# The one-time "DRONES ARE SHOOTING YOU" notice goes as soon as no drone
+		_label(e - dir * 28.0 + Vector2(0, 6.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else DronesLeft.crew_word(s), 15, col, 7)
+	# The one-time "BOTS ARE SHOOTING YOU" notice goes as soon as no drone
 	# can see you (vision r6: it must not claim a shooter that is not there).
-	if not seen and controller._notice and str(controller._notice.text).begins_with("DRONES ARE SHOOTING YOU"):
+	if not seen and controller._notice and DronesLeft.SHOOTING in str(controller._notice.text):
 		controller._notice.modulate.a = 0.0
 
 
@@ -568,15 +568,15 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	if _drone_seen or s.charge_hold > 0.0 or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or hud != null and not hud.air_drawn.is_empty():
 		return
 	var here: Vector3 = controller._walk_pos
-	var at = DronesLeft.nearest(DronesLeft.places(arena, s), here)
-	if at == null:
+	var one = DronesLeft.nearest(DronesLeft.places(arena, s), here)
+	if one == null:
 		return
-	var t := Interior.tile_of(at)
+	var t := Interior.tile_of(one[0])
 	var on: Array = Interior.tiles(s).get(t, [])
 	if on.is_empty():
 		return
 	var deck: int = Interior.tile_of(here).y
-	drone_said = "DRONE" if t.y == deck else "DRONE: deck %d, %s" % [t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
+	drone_said = one[1] if t.y == deck else "%s: deck %d, %s" % [one[1], t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 

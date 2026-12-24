@@ -1914,7 +1914,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		dtag.pixel_size = 0.006
 		dtag.outline_size = 8
 		dtag.position = Vector3(0, 1.05, 0)
-		dtag.text = "DRONE"
+		dtag.text = DronesLeft.crew_word(ship)
 		dtag.modulate = Color(0.75, 0.78, 0.82)
 		drone.add_child(dtag)
 		drone.visible = false
