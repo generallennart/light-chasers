@@ -7435,6 +7435,12 @@ func _crew_test_drones(fails: Array) -> void:
 	avatar_pos.erase(9403)
 	if loud != [0.0, -8.0, -INF]:
 		fails.append("drones: its turn is heard at %s dB" % [loud])
+	# Losing somebody for a blink does not sound it again, another person or a later look does.
+	var due := []
+	for t in [[9402, 50.0], [9402, 50.13], [9403, 50.2], [9403, 50.2 + BayDrones.AIM]]:
+		due.append(BayDrones.turn_due(s, 9999, t[0], t[1]))
+	if due != [true, false, true, true]:
+		fails.append("drones: its turn sounds %s" % [due])
 	# It keeps its distance; somebody who walks into it makes it step back, and
 	# the one it hunts can be told so until it has lost them.
 	var apart := (turn.at as Vector3).distance_to(avatar_pos[9402][1])
