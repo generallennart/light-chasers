@@ -2759,7 +2759,8 @@ func _drones_in_sight(s: Node) -> Array:
 			var at2: Vector3 = Interior.tile_center(Interior.seat_tile(s, str(m.get("seat", ""))))
 			if at2.y == Interior.tile_center(my_tile()).y and at2.distance_to(here) < Defs.PISTOL_RANGE and Interior.line_of_sight(s, here, at2):
 				out.append([-1, m.get("drone").global_position + Vector3(0, 0.8, 0), str(m.get("seat", ""))])
-	out.sort_custom(func(a, b): return a[1].distance_to(s.interior.global_transform * here) < b[1].distance_to(s.interior.global_transform * here))
+	# The marked one first, as the notice says; then whoever is nearest.
+	out.sort_custom(func(a, b): return a[0] >= 0 if (a[0] >= 0) != (b[0] >= 0) else a[1].distance_to(s.interior.global_transform * here) < b[1].distance_to(s.interior.global_transform * here))
 	return out
 
 
