@@ -3171,6 +3171,7 @@ func scene_bombdodge() -> void:
 	var pics := 0
 	var side := 1
 	var hacked_at := 0.0
+	var probe_now := ""
 	var push := {}   # best pull each way while dodging, m/s2 (a bomb turns with 6)
 	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
@@ -3184,6 +3185,18 @@ func scene_bombdodge() -> void:
 					q.hp[i] = 1e5   # my crew's guns would end the count
 		if s.hacks.is_empty():
 			hacked_at = now_s()
+			if probe_now != "":
+				probe_now = ""
+				qa("probe_on_me", {"state": "gone"})
+				await wait(0.3)
+				await shot("on_me_gone")
+		elif "--qa-leave-probe" in OS.get_cmdline_user_args():   # I never tear it off: rounds left, wearing out
+			var st := str(s.hacks.values().map(func(h): return [s.types[h[3]], h[6] > 0.0, h.slice(7)]))
+			if st != probe_now:
+				probe_now = st
+				qa("probe_on_me", {"state": st})
+				await wait(0.5)
+				await shot("on_me")
 		elif now_s() - hacked_at > 3.0:   # the next probe only comes when none sits on me
 			qa("probe_on_me", {"parts": s.hacks.values().map(func(h): return s.types[h[3]]), "off_s": s.hacks.values().map(func(h): return snappedf(h[6], 0.1))})
 			s.hacks = {}
@@ -3287,9 +3300,18 @@ func scene_bomber() -> void:
 	var next := 0.0
 	var parts: PackedStringArray = _qa_opt("parts", "").split(",", false)   # declared one after the other, a probe each
 	var told := -1
+	var sat := ""
 	var hacked_at := 0.0
 	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
 		var s = ship()
+		var sit: String = str(foe.hacks.values().map(func(h): return [foe.types[h[3]], h[6] > 0.0]))
+		if sit != sat:   # a probe lands, goes on and off, falls off
+			qa("probe_state", {"was": sat, "now": sit, "m": roundi(s.global_position.distance_to(foe.global_position))})
+			if sat != "" and sit == "[]" and pics < 14:
+				pics += 1
+				await wait(0.4)
+				await shot("probe_off")
+			sat = sit
 		if not parts.is_empty():
 			if foe.hacks.is_empty():
 				hacked_at = now_s()
