@@ -308,9 +308,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
 		var down := 17.0 if sign_w > 0.0 else 12.0   # box top to the words' baseline
 		var box := Rect2(lp - Vector2(0, down), Vector2(w, TeamSign.SIDE if sign_w > 0.0 else 15.0))
-		var arrow := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(2.0)
 		box.position.x = beside_arrow(arrow, box)
-		_edge_used.append(arrow)
 		var free := false
 		for _i in 8:
 			var hit := Clarity.under_hud(box)
