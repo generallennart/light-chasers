@@ -3268,6 +3268,12 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	return top
 
 
+## Where a boarder of your ship is, seen or not: the one place the alarm and the
+## ship bar's chip ask.
+func boarder_room(s: Node, p: int) -> String:
+	return Interior.alarm_room(s, Interior.tile_of(arena.avatar_pos[p][1])) if arena.avatar_pos.has(p) else ""
+
+
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
 ## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
 ## disc in the way out is away from his nose, steering key and boost together

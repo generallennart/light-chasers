@@ -373,7 +373,8 @@ func _chips(ship: Node) -> Array:
 		if o == ship or not o.alive:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
-			chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
+				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			chips.append(["held", "TRACTOR HOLDS US"])
 	var hk := str(ship.get("hook_on"))

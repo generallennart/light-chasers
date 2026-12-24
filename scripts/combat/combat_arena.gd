@@ -3237,7 +3237,7 @@ func eva_enter_as(peer: int) -> void:
 		# when it STARTS. Finishes in Eva.step, then comes back here.
 		var secs: float = Eva.FORCE_TIME * float(Eva.FORCE_RACE_MULT.get(str(crew[peer].get("race", "")), 1.0)) / Skill.rate(crew[peer], "fight")
 		e["forcing"] = {"ship": w.ship.ship_id, "key": w.key, "t": 0.0, "need": secs}
-		var room := _room_word(w.ship, w.tile)
+		var room := Interior.alarm_room(w.ship, w.tile)
 		_warn_team(w.ship.team, "BOARDER", "Enemy is FORCING A HATCH into the %s (%d s)! Shoot them outside" % [room, ceili(secs)])
 		log_event("hatch_forcing", {"peer": peer, "ship": w.ship.display_name()})
 		return
@@ -3262,7 +3262,7 @@ func eva_enter_as(peer: int) -> void:
 		# until someone shuts it) and the defenders are told where.
 		if w.hatch and w.ship.doors.get(w.key, Interior.DOOR_CLOSED) == Interior.DOOR_CLOSED:
 			_set_door(w.ship, w.key, Interior.DOOR_OPEN)
-		var room := _room_word(w.ship, w.tile)
+		var room := Interior.alarm_room(w.ship, w.tile)
 		_warn_team(w.ship.team, "BOARDER", "Enemy came in through %s into the %s!" % ["a HATCH" if w.hatch else "a HOLE", room])
 		log_event("boarded_by_hand", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	_sync_crew.rpc(crew)
@@ -3665,15 +3665,6 @@ func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
 		_sync_crew.rpc(crew)
 
 
-## A room as an ALARM names it: "LASER ROOM", never just "LASER".
-func _room_word(s: Node, tile: Vector3i) -> String:
-	var type: String = s.types[Interior.tiles(s)[tile][0]]
-	var word: String = Interior.module_label(Defs.family(type)).get_slice("\n", 0)
-	if word == "":
-		return "CORRIDOR"
-	return word + (" ROOM" if Defs.MODULES[type].has("weapon") else "")
-
-
 func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_pods.erase(peer)
 	_pod_visual.rpc(peer, p.pos, p.team, false, int(p.get("sys", -1)))
@@ -3691,7 +3682,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_hit_fx_pod(p.pos)
 	board_heard.rpc("pod_land", t.ship_id, Interior.tile_center(tile), peer, 0.0)
 	log_event("pod_landed", {"peer": peer, "on": t.display_name()})
-	_warn_team(t.team, "ALARM", "BOARDERS in the %s!" % _room_word(t, tile).to_lower())
+	_warn_team(t.team, "ALARM", "BOARDERS in the %s!" % Interior.alarm_room(t, tile))
 	_sync_crew.rpc(crew)
 
 
@@ -3865,6 +3856,7 @@ func _update_avatars() -> void:
 			if a.get_parent():
 				a.get_parent().remove_child(a)
 			inside.add_child(a)
+			(a.get_node("NameTag") as Label3D).text = _tag_word(peer)   # on another ship it is somebody else to you
 		var target: Vector3 = avatar_pos[peer][1]
 		var step: float = Vector2(target.x - a.position.x, target.z - a.position.z).length()
 		a.position = a.position.lerp(target, 0.4) if a.position.distance_to(target) < 4.0 else target
@@ -4082,6 +4074,19 @@ func _other_race(a: Node3D, peer: int) -> bool:
 	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != str(crew[peer].get("race", "human"))
 
 
+## The word over somebody aboard: an enemy is never called crew (vision, 24 Dec);
+## on your own ship it reads as on the ship bar's chip.
+func _tag_word(peer: int) -> String:
+	var c: Dictionary = crew.get(peer, {})
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	if BotBoard.is_bot(self, peer):
+		return "BOT" if int(c.team) == mine else "ENEMY BOT"
+	if int(c.get("team", mine)) == mine:
+		return str(Net.players.get(peer, "Crew"))
+	var s = ships.get(int(c.get("walk", 0)))
+	return "BOARDER" if s != null and Hulk.ours(s, mine) else str(Net.players.get(peer, "ENEMY"))
+
+
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
 	a.set_meta("team", team)
@@ -4092,7 +4097,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 		body.position.y = BotBoard.STANDS
 	a.add_child(body)
 	var tag := Label3D.new()
-	tag.text = str(Net.players.get(peer, "Crew")) if not bot else "BOT" if team == int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1)) else "ENEMY BOT"
+	tag.text = _tag_word(peer)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = 1.3
 	tag.font_size = 32

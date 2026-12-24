@@ -508,10 +508,10 @@ func _collect() -> void:
 		if foe:
 			# An enemy at a glance, never plain BOT: that is your own free crew (vision).
 			e.name = "BOARDER" if not robot else "ENEMY BOT"
-			# That one is aboard you always know; where, only if somebody sees
-			# them (PeopleSeen, vision 23 Dec).
+			# Its true room always, seen or not (vision, 18 and 24 Dec); its spot on
+			# the plan and what it does only if somebody sees it (PeopleSeen, 23 Dec).
+			e.where = controller.boarder_room(s, p)
 			if PeopleSeen.level(arena, s, int(me.get("team", -1)), p) == PeopleSeen.NOT:
-				e.where = ""
 				e.tile = null
 				e.job = ""
 				e.kind = ""

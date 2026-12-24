@@ -862,6 +862,18 @@ static func room_here(s: Node, local: Vector3) -> String:
 	return place_name(ty)
 
 
+## The same for an alarm: a gun's room by its row in the ship bar ("GUN 1 ROOM",
+## not "CANNON M"), so that everybody finds it.
+static func alarm_room(s: Node, tile: Vector3i) -> String:
+	var col: Array = tiles(s).get(tile, [])
+	if col.is_empty():
+		return "CORRIDOR"
+	var seat: String = s.seat_of[col[0]]
+	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
+		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
+	return place_name(s.types[col[0]])
+
+
 ## The room of a part as people say it; walkable hull is a corridor.
 static func place_name(type: String) -> String:
 	return "CORRIDOR" if Defs.family(type) == "hull" else part_name(type).to_upper()

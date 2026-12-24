@@ -286,6 +286,8 @@ func _reeled() -> String:
 	await _snap("reeled_in")
 	if text != "SAW PULLS YOU IN\n[HOLD SHIFT]  boost, it tears the line":
 		return "reeled in to a saw the plate reads '%s'" % text.replace("\n", " / ")
+	if _ctl.walk_hud._chips(_me).any(func(c): return str(c[1]).begins_with("HOOKED")):
+		return "the pull to a saw is told twice"
 	pulls[0] = false
 	await _wait(0.6)
 	var mine := Saws.words(_me, arena)
@@ -344,6 +346,9 @@ func _titles() -> String:
 	var plate: Array = hud.air_drawn.duplicate()
 	arena._shot_at[0] = arena._time_here()   # a busy machine is slow to take the picture
 	await _snap("shot_at_on_foot")
+	var tag: Label3D = arena._avatars[961].get_node("NameTag")
+	if tag.text != "BOARDER":
+		return "an enemy on foot in our ship is called '%s'" % tag.text
 	_me.fires.clear()
 	arena.crew.erase(961)
 	arena.avatar_pos.erase(961)
@@ -413,6 +418,9 @@ func _calm() -> String:
 	arena.avatar_pos[bot] = [id, arena.avatar_pos[960][1], 0.0]
 	await _wait(0.6)
 	await _snap("calm_later")
+	var blind: Array = _ctl.ship_bar._crew.filter(func(e): return e.foe and e.where != _ctl.boarder_room(_me, e.peer) or e.where == "")
+	if not blind.is_empty():
+		return "a boarder's chip does not say its true room: %s" % [blind]
 	var names: Array = _ctl.ship_bar._crew.filter(func(e): return e.foe).map(func(e): return e.name)
 	names.sort()
 	var bar_at: Rect2 = _ctl.ship_bar.get_global_rect()

@@ -1206,7 +1206,8 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	var b: Vector3 = hook_bite_point(o, k, a)
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
-	_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
+	if not Saws.reels(s):   # its pull to a saw has its own plate, with another way out
+		_label_to_crew(arena, o, "HOOKED by %s on your %s: break that part or out-pull the line" % [s.display_name(), Clarity.part_name(o.types[k])])
 	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
 
 
@@ -1221,12 +1222,12 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
 	if Grinder.hooked(s) != 0 and why in ["they cut the line", "the line snapped"]:
-		_label_to_crew(arena, s, "HOOK GONE: " + why)
+		_label_to_crew(arena, s, "YOUR HOOK IS OFF: " + why)
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
 	if o and why != "let go":
-		_label_to_crew(arena, o, "HOOK GONE: " + why)
+		_label_to_crew(arena, o, "THEIR HOOK IS OFF: " + why)
 
 
 ## The ship our hook holds, or null.
