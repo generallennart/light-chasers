@@ -888,6 +888,49 @@ func _step_goal() -> void:
 	if plates.now.get("text", "") == Objectives.WIN:
 		plates.now.until = _plate_t + GOAL_STAY - goal_read
 
+## Alone at the helm of a ship made for more: said once a ship, after the line on
+## how to win (specs/no-automation-screen-plan.md, vision 24 Dec). A state, no step.
+const ALONE_STAY := 6.0
+var alone_said := {}   # ship id -> true
+
+
+## "" = nothing to explain: somebody else is aboard, or one person runs it all.
+func alone_words(s: Node) -> String:
+	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1:
+		return ""
+	var empty := []
+	var guns := 0
+	var own := false
+	for i in s.types.size():
+		if s.ghost[i] or not Defs.MODULES[s.types[i]].has("weapon"):
+			continue
+		var seat: String = s.seat_of[i]
+		own = own or seat == "helm"
+		if seat != "helm" and _volley_bar.seat_out(s, seat) == "NO ONE":
+			guns += 1
+			if not seat in empty:
+				empty.append(seat)
+	if empty.is_empty():
+		return ""
+	var need := "%s needs a second person" % str(_volley_bar.SEAT_NAMES.get(empty[0], empty[0].to_upper())) if empty.size() == 1 else "%d guns need more people" % guns
+	return "ALONE ABOARD: you fly%s. %s" % [", shoot and carry" if own else " and carry", need]
+
+
+func _step_alone() -> void:
+	var s: Node = arena.ships.get(int(_my().get("ship", 0)))
+	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
+		return
+	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
+			or Clarity.fight_now or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+		return
+	var line := alone_words(s)
+	if line == "":
+		return
+	_show_notice(line)
+	if plates.now.get("text", "") == line:
+		plates.now.until = _plate_t + ALONE_STAY
+		alone_said[s.ship_id] = true
+
 var _notice_count := INF   # seconds its text shows, when the plate counts down
 
 
@@ -1977,6 +2020,7 @@ func _process(delta: float) -> void:
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	_step_arrival()
 	_step_goal()
+	_step_alone()
 	_step_notice(delta)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""

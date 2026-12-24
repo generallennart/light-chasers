@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_goal, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -146,6 +146,32 @@ func _goal() -> String:
 	if stolen.any(func(l): return "not found" in l) or not stolen.any(func(l): return l.begins_with("%s CORE aboard your ship" % name)):
 		return "their Core is with us, and Tab says %s" % [stolen]
 	return await _clear_of_marks()
+
+
+## Alone in a ship made for more: told once, with what stays silent; in a ship
+## one person runs, nothing.
+func _by_myself() -> String:
+	_hold = Callable()
+	_ctl.goal_read = _ctl.GOAL_STAY
+	var seats: PackedStringArray = _me.seat_of.duplicate()
+	var down: PackedStringArray = _me.drones_down.duplicate()
+	var guns: Array = range(_me.types.size()).filter(func(i): return Defs.MODULES[_me.types[i]].has("weapon"))
+	var own: String = _ctl.alone_words(_me)
+	_me.drones_down = PackedStringArray(["gun1", "gun2"])
+	_me.seat_of[guns[1]] = "gun1"
+	var one: String = _ctl.alone_words(_me)
+	_me.seat_of[guns[2]] = "gun2"
+	var two: String = _ctl.alone_words(_me)
+	_ctl.alone_said.clear()
+	await _wait(8.0)
+	var stands: bool = _ctl.alone_said.has(_me.ship_id)
+	await _snap("alone_aboard")
+	_me.seat_of = seats
+	_me.drones_down = down
+	_ctl.alone_said[_me.ship_id] = true
+	if own != "" or one != "ALONE ABOARD: you fly, shoot and carry. GUN 1 needs a second person" or two != "ALONE ABOARD: you fly, shoot and carry. 2 guns need more people" or not stands:
+		return "alone aboard I read '%s', '%s', '%s' (said %s)" % [own, one, two, stands]
+	return ""
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
