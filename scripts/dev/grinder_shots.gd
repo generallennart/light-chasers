@@ -102,8 +102,10 @@ func _go() -> void:
 		_key("fix", false)
 		await _still("suit_free")
 		print("[grinder] cut by the real key: %s" % ("PASS" if s.hook_on == "" and arena.evas.has(1) else "FAIL"))
+		arena.evas[1].erase("free_until")   # no rest before the second line
+		arena.evas[1].pos = s.global_transform * Grinder.mouth(s, part) + ahead * 70.0
 		Grinder.latch(s, "", who, arena)
-		await _wait(3.6)
+		await _wait(5.0)
 		await _still("suit_dead")
 	get_tree().quit()
 

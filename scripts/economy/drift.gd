@@ -76,6 +76,9 @@ func remove(id: int) -> void:
 
 
 func _remove_local(id: int) -> void:
+	var it: Dictionary = items.get(id, {})
+	if not it.is_empty() and (it.by != 0 or econ.time - it.born < EconDefs.PICKUP_LIFE - 1.0):
+		WorkSound.stored(arena, it.kind, it.pos, it.by)
 	items.erase(id)
 	if _nodes.has(id):
 		_nodes[id].queue_free()

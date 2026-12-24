@@ -7,10 +7,12 @@ extends Node3D
 const SPIN := 2.2          # rad/s when it idles
 const FAST := 9.0          # with somebody on the hook, or just after a bite
 const R := 0.55            # m, a roller without its teeth
+const HEARD := 120.0       # m: from here in, somebody in a suit hears the rollers
 const RED := Color(1.0, 0.13, 0.08)
 
 var ship: Node3D
 var _all := {}             # part -> {root, rollers, glow, lamp, speed, fast}
+var _loops := {}           # part -> its rollers' sound
 static var _roller: ArrayMesh
 static var _halo: GradientTexture2D
 
@@ -30,7 +32,7 @@ static func bite(on: Node3D, part: int, fx: Node) -> void:
 	a._all[part].fast = 1.6
 	var at: Vector3 = on.global_transform * Grinder.mouth(on, part)
 	ArtFx.sparks(fx, at, 60, 14.0, 0.9, -on.global_basis.z, 55.0)
-	Sfx.play("break_machine", at, 0.0, 0.06, on)
+	Sfx.play("grinder_jam", at, 0.0, 0.06, on)
 
 
 func _ready() -> void:
@@ -108,6 +110,7 @@ func _process(delta: float) -> void:
 	for i in _all:
 		var a: Dictionary = _all[i]
 		a.root.visible = ship.hp[i] > 0.0 and not ship.ghost[i]
+		_sound(i, a)
 		if not a.root.visible:
 			continue
 		var on := Grinder.runs(ship, i)
@@ -125,6 +128,27 @@ func _process(delta: float) -> void:
 		(a.rollers[1] as Node3D).rotation.x = a.turn
 		for k in 2:
 			(a.lines[k] as Node3D).rotation.x = (a.rollers[k] as Node3D).rotation.x
+
+
+## The rollers, for whoever could be drawn into them: only people in a suit hear
+## them, and the faster they turn the higher and the louder.
+func _sound(i: int, a: Dictionary) -> void:
+	var man: Array = ship.arena_node._eva_view.get(multiplayer.get_unique_id(), []) if ship.arena_node else []
+	var near: bool = not man.is_empty() and (man[0] as Vector3).distance_to((a.root as Node3D).global_position) < HEARD
+	var lp = _loops.get(i)
+	if not near or not a.root.visible or a.speed < SPIN * 0.2:
+		if lp != null:
+			Sfx._fade_out(lp, 0.4)
+			_loops.erase(i)
+		return
+	if lp == null:
+		lp = Sfx.loop("grinder_loop", a.root)
+		if lp == null:
+			return
+		_loops[i] = lp
+	var fast := clampf((a.speed - SPIN) / (FAST - SPIN), 0.0, 1.0)
+	lp.pitch_scale = lerpf(0.85, 1.25, fast)
+	lp.volume_db = Sfx.level("grinder_loop") + lerpf(-4.0, 0.0, fast)
 
 
 func _box(on: Node3D, size: Vector3, at: Vector3, mat: Material, turn := Vector3.ZERO) -> void:

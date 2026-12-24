@@ -21,6 +21,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
 | GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
 | GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Barrel_Bolt_Lock_Loose_Handling_03.wav |
+| GDC 2016 | Bombay Sonic - Heidelberg Printing Press | Printing Press,Fast,Grinding,Hydraulics,Whirring.wav |
 | GDC 2023 | Rogue Waves - Druid Magic | ELECZap_Bug zapper zapping, electricity, crackle,_RogueWaves_DruidMagic_37.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav |
 | GDC 2020 | 344 Audio - Practical Doors | Exterior Metal Door Gate Bolt Latch 7.wav |
@@ -173,6 +174,13 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_grit_wet_impact_05.wav |
 | GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_general_body_impact_03.wav |
 | GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07.wav |
+| GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10.wav |
+| GDC 2018 | Gamemaster Audio - Footstep and Foley Sounds | foley_soldier_gear_equipment_metal_cloth_heavy_movement_light_08.wav |
+| GDC 2020 | Blond Panda - Decaying Factory | Throw_Metal_Thing.wav |
+| GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_041.wav |
+| GDC 2023 | Pole Position Production - The Frozen Lake | Ice - HIT - Frozen Lake Surface - Impact - Break Through to Water - Wide AB - MKH8060.wav |
+| GDC 2017 | Mechanical Wave - Rock,Brick and Dirt - Part 02 | Crumbling Rock Slide_RBDII 07.wav |
+| GDC 2020 | Pole Position - Tokarev PPSh-41 submachine gun | PPSh41, Firing, t1, Burst, Long, MKH416.wav |
 | GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
 | GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
 | GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
@@ -192,6 +200,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Coll Anderson - Guns | EFX EXT Mortar Explosion 08.wav |
 | GDC 2024 | Jake Fielding - Drill - Foley & Bursts | TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Scree Rock_RBD 06.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Debris Brick_RBD 02.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Hit Rock Debris_RBD 02.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
@@ -281,7 +292,6 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
-| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
 | [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
 | [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
 | [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
@@ -343,3 +353,31 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |
 | [116608](https://freesound.org/s/116608/) | mrmccormack | MrM_OldAutoFocus_Nikon2020.wav | watch drone sees you |
 | [723999](https://freesound.org/s/723999/) | D31V228 | Servo motor working | watch drone sees you |
+| [352881](https://freesound.org/s/352881/) | PotatokingXII | Fuse Box Switch | into and out of a magnetar's field |
+| [770481](https://freesound.org/s/770481/) | CheatinSloth | Mechanical Switch with Fuse Box Hum | into and out of a magnetar's field |
+| [271658](https://freesound.org/s/271658/) | HonorHunter | Fan slow down.wav | into and out of a magnetar's field |
+| [151799](https://freesound.org/s/151799/) | JamesMontour | shutterWflashCharge-polaroidOneStep.wav | cepheid's light coming, and on you |
+| [148267](https://freesound.org/s/148267/) | satanicupsman | off camera flash charging | cepheid's light on you |
+| [499690](https://freesound.org/s/499690/) | Kinoton | High Voltage Sparks 3x | a place eats your shield |
+| [164215](https://freesound.org/s/164215/) | J.Zazvurek | Metronom.wav | mine near |
+| [475427](https://freesound.org/s/475427/) | o_ciz | Valve_1(air, release).wav | mine laid |
+| [347446](https://freesound.org/s/347446/) | Kinoton | Angle grinder on/off grinding | saw in a hull |
+| [512992](https://freesound.org/s/512992/) | be_a_hero_not_a_patriot | angle grinder, electric, big (230), Flex, grinding metal | saw turning free |
+| [627070](https://freesound.org/s/627070/) | nicoproson | SAND POUR.wav | dust along the hull |
+| [685765](https://freesound.org/s/685765/) | J3TTF | Blocked Vacuum Cleaner + Rundown (Henry Hoover) | ship cloaks |
+| [838726](https://freesound.org/s/838726/) | Sanderboah | CRT TV turn on and off | ship cloaks |
+| [651941](https://freesound.org/s/651941/) | J3TTF | Dyson V7 Cordless Stick Vacuum - No Attachments - On, Run, Off - High Power | ship uncloaks |
+| [616850](https://freesound.org/s/616850/) | TRP | TV, CRT, turning on off, static, click (2012).wav | ship uncloaks |
+| [139663](https://freesound.org/s/139663/) | Mxsmanic | Motor starting up slowly | grinder jam |
+| [337096](https://freesound.org/s/337096/) | ivolipa | Construction_Site_Pickhammer.WAV | mining laser on rock |
+| [386382](https://freesound.org/s/386382/) | ldezem | Torch - Full work cycle of cutting metal | mining laser on a wreck |
+| [212039](https://freesound.org/s/212039/) | monotraum | shoveling stones.wav | ore comes aboard |
+| [586544](https://freesound.org/s/586544/) | DanielPickens | Ammo Box, Open-Close, Moving Handle.wav | scrap comes aboard, hold full |
+| [488221](https://freesound.org/s/488221/) | Irolan | Opening and closing a small metal hatch | hold full |
+| [221925](https://freesound.org/s/221925/) | peridactyloptrix | Industrial forklift hydraulics | the dock's arm, and at work |
+| [519027](https://freesound.org/s/519027/) | Kinoton | Industrial Conveyor Belt | unloading, arming and mending at the dock |
+| [609759](https://freesound.org/s/609759/) | Sempoo | Sigmund industrial steam hammer.wav | the yard prints, a ship is done |
+| [209219](https://freesound.org/s/209219/) | mark646 | Schnellläuferpresse 01.WAV | the yard prints |
+| [549878](https://freesound.org/s/549878/) | therover | etincelle-spark.wav | a Zoltan bursts |
+| [347391](https://freesound.org/s/347391/) | wilhelmsqueek | stone_on_stone_ST.wav | a Crystal closes a room |
+| [69512](https://freesound.org/s/69512/) | audible-edge | Winter wind whistling through window.mp3 | a Lanius draws a room's air out |
