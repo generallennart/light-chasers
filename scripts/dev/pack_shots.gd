@@ -86,6 +86,12 @@ func _run() -> void:
 	_check((await _pack()) == _ids(foes), "four ships on one spot are no pack: %s" % [_split().pack.packs])
 	var said: Dictionary = await _named()
 	_check(str(said.get(foes[0].ship_id, "")).begins_with("4 SHIPS · nearest 6") and said.size() == 1, "the pack is called %s" % [said])
+	# Not all of one class: the largest is named, the word its own window uses.
+	foes[2].design["class"] = "Juggernaut"
+	await wait(0.3)
+	said = await _named()
+	_check(str(said.get(foes[0].ship_id, "")).begins_with("4 SHIPS, 1 juggernaut · nearest"), "a juggernaut in the pack is not named: %s" % [said])
+	_check(foes[2].mark_title().begins_with("Juggernaut "), "its window calls it %s" % foes[2].mark_title())
 	await _still("free")
 	# T takes the nearest one out of it, and that one has its own name again.
 	key(KEY_T, true)
@@ -98,8 +104,7 @@ func _run() -> void:
 	_check(not range(21).any(func(k: int) -> bool: return plate.has_point(_split().lock_line[0].lerp(_split().lock_line[1], k / 20.0))), "the line to your target runs through the pack's words")
 	await _still("locked")
 	me.target_id = 0
-	# Not all of one class: the largest is named. Fire is counted.
-	foes[2].design["class"] = "Juggernaut"
+	# Fire is counted, the ships are called the same.
 	_fire = foes.slice(0, 3)
 	await wait(1.5)
 	said = await _named()
@@ -137,6 +142,13 @@ func _run() -> void:
 	_hold[foes[0]] = b * Vector3(12, 25, -350)
 	await wait(1.0)
 	_check((await _pack()).is_empty() and (await _named()).has(foes[0].ship_id), "a near ship, or two ships, share a name")
+	# One closes in while three hang back: it has its name, they are a pack.
+	_hold[foes[1]] = b * far[1]
+	await wait(1.2)
+	said = await _named()
+	_check((await _pack()) == _ids(foes.slice(1)), "one ship near, three far: no pack of three")
+	_check(str(said.get(foes[0].ship_id, "")).contains(" · 35"), "the near ship beside a pack has no name: %s" % [said])
+	await _still("near")
 	# A teammate's wreck beside you, told by who flew it; three wrecks on the globe.
 	var words := []
 	ctl().said.connect(func(t: String) -> void: words.append(t))
@@ -153,8 +165,8 @@ func _run() -> void:
 		await wait(2.5)
 		var who: String = "Dana's " if k == 0 else "TEAM "
 		_check(words.any(func(t: String) -> bool: return t.begins_with(who + s.mark_title() + " IS A WRECK: ")), "the wreck of %s is told as %s" % [s.mark_title(), words])
-		if k < 2:
-			await _still("dana" if k == 0 else "team")
+		if k == 0:
+			await _still("dana")
 	await RenderingServer.frame_post_draw
 	var taken: Array = ctl()._globe._taken
 	for x in taken.size():
@@ -166,18 +178,22 @@ func _run() -> void:
 		if Hulk.is_wreck(h[2]) and lab.visible:
 			var box: Rect2 = globe.text_box(globe._contacts[h[2].ship_id].node.global_position, lab.text, lab.font_size, lab.offset, false)
 			_check(not globe._hits.any(func(q: Array) -> bool: return q[2] != h[2] and box.has_point(q[0])), "a wreck's words lie on another ship's sign on the globe")
-	await _still("globe")
+	await _still("team")
 	Net.players.erase(9401)
 	# Your own ship is lost with you aboard: DESTROYED, and no wreck line.
 	words.clear()
 	me.set_meta("flew", multiplayer.get_unique_id())
 	_hold.clear()
 	me.remove_meta("lab_crew")
+	me.set_meta("last_harm", "Laser S from " + foes[0].display_name())
+	ctl()._fx.last_shooter = foes[0].ship_id
 	me.hp[NearEnd.last_of(me, "brain")] = 0.0
 	me._check_destroyed(arena)
 	await wait(2.0)
 	_check(not words.any(func(t: String) -> bool: return t.contains("IS A WRECK")), "who died aboard reads of a wreck: %s" % [words])
 	_check(ctl()._notice.modulate.a < 0.05 or not ctl()._notice.text.contains("IS A WRECK"), "the dead read of a teammate's wreck: %s" % ctl()._notice.text)
+	var head: String = ctl()._hud.text
+	_check(head.contains("DESTROYED: killed by") and head.contains(foes[0].mark_title() + ": your COCKPIT was lost"), "the death line has no cause: %s" % head)
 	await _still("lost")
 	_check(Hulk.whose(me, multiplayer.get_unique_id()).begins_with("YOUR "), "your own wreck is not YOURS")
 	print("PACK GUARD OK" if _fails.is_empty() else "PACK GUARD FAILS:\n  " + "\n  ".join(_fails))
