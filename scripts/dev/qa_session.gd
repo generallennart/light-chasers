@@ -3001,6 +3001,7 @@ func _foe_ship() -> Node:
 ## back off, again. --qa-blow: hold K once the hulls are near, as its card says.
 func scene_ram() -> void:
 	var blow := "--qa-blow" in OS.get_cmdline_user_args()
+	var soft := "--qa-touch" in OS.get_cmdline_user_args()   # come alongside slowly, then hold K to the end: what do the charges alone take off?
 	var t0 := now_s()
 	var foe = _foe_ship()
 	var runs := 0
@@ -3026,7 +3027,7 @@ func scene_ram() -> void:
 			if not pics.has(k) and gap < 120.0:
 				pics[k] = true
 				await shot("ram_" + k)
-		if hp0 - foe.health_fraction() > 0.0005 or (gap < 2.0 and closing < 2.0 and back_until < now_s()):
+		if hp0 - foe.health_fraction() > 0.0005 or (not soft and gap < 2.0 and closing < 2.0 and back_until < now_s()):
 			if back_until < now_s():
 				runs += 1
 				hits.append({"secs": snappedf(now_s() - t0, 0.1), "top_speed": roundi(top), "foe_lost_pct": snappedf(100.0 * (hp0 - foe.health_fraction()), 0.1), "mine": snappedf(s.health_fraction(), 0.01), "spikes": range(s.types.size()).filter(func(i): return s.types[i] == "ram" and s.hp[i] > 0.0).size()})
@@ -3035,7 +3036,9 @@ func scene_ram() -> void:
 				back_until = now_s() + 5.0
 				top = 0.0
 			hp0 = foe.health_fraction() if is_instance_valid(foe) else 0.0
-		if blow and gap < 30.0 and not hold:
+		if (blow and gap < 30.0 or soft and gap < 3.0 and absf(closing) < 0.5 and now_s() - t0 > 5.0) and not hold:
+			if soft:
+				qa("touch", {"gap": snappedf(gap, 0.1), "foe_lost": range(foe.types.size()).filter(func(i): return foe.hp[i] <= 0.0).map(func(i): return foe.types[i]), "foe_hull": snappedf(foe.health_fraction(), 0.01)})
 			hold = true
 			blew = now_s() - t0
 			key(KEY_K, true)
@@ -3045,14 +3048,21 @@ func scene_ram() -> void:
 			key(KEY_K, false)
 		var back: bool = now_s() < back_until and not blow
 		key(KEY_S, back)
-		key(KEY_W, not back)
-		key(KEY_SHIFT, not back)
+		if soft:
+			back = closing > clampf(gap / 8.0, 2.0, 25.0) + 1.5
+			key(KEY_S, back)
+		key(KEY_W, not back and (not soft or closing < clampf(gap / 8.0, 2.0, 25.0)))
+		key(KEY_SHIFT, not back and not soft)
 		if not back:
 			steer_to(foe.global_position + (foe.velocity - s.velocity) * clampf(gap / maxf(closing, 5.0), 0.0, 1.5) * 0.7)
 		await get_tree().physics_frame
 		await tick("ram")
 	for k in [KEY_W, KEY_S, KEY_SHIFT, KEY_K]:
 		key(k, false)
+	if soft:
+		await wait(2.0)
+		if is_instance_valid(foe):
+			qa("touch_end", {"foe_up": foe.alive, "foe_lost": range(foe.types.size()).filter(func(i): return foe.hp[i] <= 0.0).map(func(i): return foe.types[i]), "foe_hurt": range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and foe.hp[i] < foe.max_hp[i]).size(), "foe_hull": snappedf(foe.health_fraction(), 0.01)})
 	qa("ram_end", {"secs": roundi(now_s() - t0), "blows": hits, "said_frames": said, "nearest_gap": roundi(nearest), "k_from": snappedf(blew, 0.1), "me_up": ship() != null and alive_on_ship(), "my_hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0, "foe_up": is_instance_valid(foe) and foe.alive, "foe_hull": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) else 0.0})
 	await shot("ram_end")
 
