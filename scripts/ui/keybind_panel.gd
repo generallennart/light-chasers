@@ -2,10 +2,12 @@ class_name KeybindPanel
 extends PanelContainer
 ## Settings: rebind the crew keys (G answer 25). One row per Keybinds action:
 ## press the button, then the new key. Esc cancels. A key already used by
-## another crew action swaps with it. Saved at once (user://keybinds.cfg).
+## another action in the same place (on foot, at the helm) swaps with it; a key the
+## game keeps for itself is refused with the reason. Saved at once (user://keybinds.cfg).
 
 var _buttons := {}
 var _waiting := ""
+var _said: Label
 
 
 func _ready() -> void:
@@ -41,6 +43,9 @@ func _ready() -> void:
 	fixed.text = "Left click: combat (fire, pistol)    W A S D: walk    Mouse: look"
 	fixed.modulate = Color(1, 1, 1, 0.7)
 	box.add_child(fixed)
+	_said = Label.new()   # always there, so the panel keeps its height
+	_said.name = "Said"
+	box.add_child(_said)
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_END
 	var reset := Button.new()
@@ -57,6 +62,7 @@ func _ready() -> void:
 
 func _wait_for(action: String) -> void:
 	_waiting = action
+	_said.text = ""
 	_refresh()
 
 
@@ -71,7 +77,7 @@ func _input(event: InputEvent) -> void:
 	var ek := event as InputEventKey
 	if ek.keycode != KEY_ESCAPE:
 		var k := ek.physical_keycode if ek.physical_keycode != KEY_NONE else ek.keycode
-		Keybinds.rebind(_waiting, k)
+		_said.text = Keybinds.rebind(_waiting, k)
 	_waiting = ""
 	_refresh()
 	get_viewport().set_input_as_handled()

@@ -29,6 +29,31 @@ const ACTIONS := [
 	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
 ]
 
+## Where an action listens. Two actions may share a key when no place has both
+## (SPACE: ladder up on foot, jump at the helm). An action that is not here
+## counts as listening everywhere.
+const PLACES := {
+	"use": ["foot"], "fix": ["foot"], "ladder_up": ["foot"], "ladder_down": ["foot"],
+	"peek_deck": ["foot"], "peek_up": ["foot"], "race": ["foot"],
+	"cruise": ["helm"], "jump": ["helm"], "mine": ["helm"], "saw": ["helm"], "kit": ["helm"],
+	"lockdown": ["seat"],
+}
+const EVERYWHERE := ["foot", "helm", "seat"]
+
+## Keys the game keeps for itself, and what they do there. No action can go on
+## one (K is the charges: a jump on it would arm them).
+const TAKEN := {
+	"foot": {KEY_W: "walk", KEY_A: "walk", KEY_S: "walk", KEY_D: "walk"},
+	"helm": {KEY_W: "steer", KEY_A: "steer", KEY_S: "steer", KEY_D: "steer", KEY_Q: "steer", KEY_E: "steer",
+		KEY_X: "roll", KEY_R: "point the nose at the target", KEY_H: "choose the side that faces the target",
+		KEY_U: "free roll", KEY_K: "set off the charges", KEY_P: "share out Command Points", KEY_N: "mining"},
+	"seat": {KEY_Q: "tractor and hook", KEY_E: "tractor and hook", KEY_Z: "gun view"},
+}
+const TAKEN_EVERYWHERE := {KEY_TAB: "show more", KEY_M: "map", KEY_V: "ping", KEY_Y: "trade", KEY_T: "lock on",
+	KEY_B: "bots", KEY_ALT: "free the mouse", KEY_ENTER: "start", KEY_KP_ENTER: "start", KEY_ESCAPE: "menu"}
+## Where an action goes that is new to a player whose saved keys sit on its own.
+const SPARE := [KEY_I, KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
+
 static var _map: Dictionary = {}
 static var _loaded := false
 
@@ -49,6 +74,13 @@ static func _ensure() -> void:
 	# old saved files still say so, so give the ladder its new default.
 	if _map.get("ladder_up", 0) == _map.get("man", -1):
 		_map["ladder_up"] = KEY_SPACE
+	# An action newer than the saved file: its own key may be in use by now.
+	for a in ACTIONS:
+		if cf.has_section("keys") and not cf.has_section_key("keys", a[0]) and _clashes(a[0], _map[a[0]]):
+			for k in SPARE:
+				if not _clashes(a[0], k):
+					_map[a[0]] = k
+					break
 	# The emergency jump moved from J to holding the jump key (one key for
 	# every jump); an old saved "emergency_jump" entry is simply ignored.
 
@@ -82,16 +114,49 @@ static func action_of(k: int) -> String:
 	return ""
 
 
-## Rebind and save. A key already used by another crew action is swapped
-## onto that action, so two actions never share a key.
-static func rebind(action: String, k: int) -> void:
+static func meet(a: String, b: String) -> bool:
+	return PLACES.get(a, EVERYWHERE).any(func(p): return p in PLACES.get(b, EVERYWHERE))
+
+
+static func _clashes(action: String, k: int) -> bool:
+	return _map.keys().any(func(b): return b != action and int(_map[b]) == k and meet(action, b))
+
+
+## Why this key cannot be used for the action, "" when it can.
+static func why_not(action: String, k: int) -> String:
+	var what: String = TAKEN_EVERYWHERE.get(k, "")
+	var where := ""
+	if what == "":
+		for p in PLACES.get(action, EVERYWHERE):
+			if TAKEN[p].has(k):
+				what = TAKEN[p][k]
+				where = {"foot": " on foot", "helm": " at the helm", "seat": " at a gun"}[p]
+	return "" if what == "" else "%s stays \"%s\"%s. Pick another key." % [key_name(k), what, where]
+
+
+## Rebind and save; returns why not, or "". Actions that would meet on the new
+## key take the old one, and so on until no place has two actions on one key.
+## What only shares the key in another place stays where it is.
+static func rebind(action: String, k: int) -> String:
 	_ensure()
-	var old: int = int(_map.get(action, 0))
-	for a in _map:
-		if a != action and int(_map[a]) == k:
-			_map[a] = old
-	_map[action] = k
+	var why := why_not(action, k)
+	if why != "" or int(_map[action]) == k:
+		return why
+	var old: int = int(_map[action])
+	var moved := {action: k}
+	var todo := [action]
+	while not todo.is_empty():
+		var a: String = todo.pop_back()
+		for b in _map:
+			if not moved.has(b) and int(_map[b]) == moved[a] and meet(a, b):
+				moved[b] = old if moved[a] == k else k
+				why = why_not(b, moved[b])
+				if why != "":
+					return "%s is in use, and %s" % [key_name(k), why]
+				todo.append(b)
+	_map.merge(moved, true)
 	save()
+	return ""
 
 
 static func reset() -> void:
