@@ -74,7 +74,7 @@ func _run() -> void:
 	# Nobody has seen it: nobody goes.
 	_ship(0, "Ranger", home.global_position + Vector3(0, 300, 1200))   # the lowest id stays at home
 	var big := _ship(0, "Vanguard", home.global_position + Vector3(0, 300, 1600))
-	await _wait(8.0)
+	await _wait(20.0)
 	if "strike" in _goals() or "strike_gather" in _goals() or bp.known[0].has(post.ship_id):
 		return _fail("a post nobody saw is known or raided: %s" % str(_goals()))
 
@@ -143,6 +143,9 @@ func _run() -> void:
 	post.queue_free()
 	arena.ships.erase(post.ship_id)
 
+	if not await _round(bp):
+		return
+
 	# A post of ours is hit: it calls, two of three come, one stays.
 	_clear()
 	at = home.global_position + (at - home.global_position).normalized() * 6000.0
@@ -171,3 +174,38 @@ func _run() -> void:
 	print("bot posts: a silent post keeps nobody in the match")
 	print("BOT POSTS TEST PASSED")
 	get_tree().quit(0)
+
+
+## A post stands as near an Exchange as the rules let it: farther than a ship
+## there senses. The patrol flies round the Exchange and finds it.
+func _round(bp: BotPosts) -> bool:
+	_clear()
+	var way: Array = g.route(sys, g.ship_system(rules.home_base(1)))
+	var mid: int = way[(way.size() - 1) / 2] if way.size() > 1 else sys
+	var shop: Vector3 = rules.bot_places(mid)[0]
+	var hid := Vector3.INF
+	for k in 200:
+		hid = shop + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (3520.0 + 10.0 * k)
+		if arena.economy.posts.refusal(1, hid, mid) == "" and arena.rocks_near(hid, mid).is_empty() and (g.phenomena == null or g.phenomena.sight_limit(hid, mid) > 3000.0):
+			break
+	var post: Node = arena.economy.posts.raise(1, hid, 0.0, mid)
+	arena.economy.posts.finish(post)
+	_ship(0, "Ranger", home.global_position + Vector3(0, 300, 1200))
+	var scout := _ship(0, "Ranger", home.global_position + Vector3(0, 300, 1600))
+	g.place(scout, mid, shop - (hid - shop).normalized() * 700.0 + Vector3(0, 300, 0))   # on the far side of it
+	arena._time = rules.PATROL_LEG * (ceilf(arena._time / rules.PATROL_LEG / 8.0) * 8.0 + 5.0) + 1.0
+	await get_tree().create_timer(0.2).timeout   # the match's clock follows
+	var from: float = arena._time
+	var turned := [0.0, scout.global_position - shop]
+	if not await _wait(rules.PATROL_LEG - 5.0, func():
+			var off: Vector3 = scout.global_position - shop
+			turned[0] += Vector2(turned[1].x, turned[1].z).angle_to(Vector2(off.x, off.z))
+			turned[1] = off
+			return bp.known[0].has(post.ship_id)):
+		_fail("a patrol at the Exchange never sees a post %.0f m from it (goal %s, %.0f m from the Exchange, %.0f degrees round)" % [hid.distance_to(shop), rules.st_prev(scout), scout.global_position.distance_to(shop), rad_to_deg(turned[0])])
+		return false
+	print("bot posts: a patrol flying round the Exchange finds a post %.0f m from it after %.0f s, %.0f degrees round, %.0f m out" % [hid.distance_to(shop), arena._time - from, absf(rad_to_deg(turned[0])), turned[1].length()])
+	post.queue_free()
+	arena.ships.erase(post.ship_id)
+	bp.known[0].clear()
+	return true

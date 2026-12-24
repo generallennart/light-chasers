@@ -1592,7 +1592,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal == "carry" else 1500.0)   # a Core crawls by hand
+	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal == "carry" else LOOK_CRUISE if st.get("round", false) else 1500.0)   # a Core crawls by hand
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -1894,6 +1894,11 @@ func _raid_together(s: Node, b: Node) -> bool:
 ## has no armed ship left (_beaten). An enemy near home calls them back.
 const PATROL_MINUTE := 8.0
 const PATROL_LEG := 240.0        # s per place
+# No field post may stand within 3,500 m of an Exchange and a ship senses 3,000:
+# from the stop itself nobody would ever see one. So the patrol flies round it.
+const LOOK_ROUND := 2500.0       # m from the Exchange to the point it steers for ...
+const LOOK_AHEAD := 0.7          # ... rad ahead of it: the ship itself flies about 1,900 m out
+const LOOK_CRUISE := 400.0       # and in cruise all the way: by hand a Ranger does 9 m/s
 const PATROL_BACK := 6000.0      # m from the Outpost
 const PATROL_LOOK := 2400.0      # m from the enemy's Outpost at most (closer where
                                  # weather cuts sensors, never within its guns)
@@ -1954,7 +1959,11 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		stop = leg % places.size()
 	elif leg % 4 != 1 and places.size() > 1:
 		stop = 1 + (leg / 4 * 2 + leg % 4 / 2) % (places.size() - 1)
-	return {"goal": "patrol", "dest": galaxy.inside(mid, places[stop] + beside), "sys": mid}
+	var round := Vector3.ZERO
+	if stop == 0 and leg % 4 == 1 and bot_posts and galaxy.ship_system(s) == mid:
+		round = (s.global_position - places[0]) * Vector3(1, 0, 1)   # always a bit ahead of the ship, so it keeps its speed
+		round = (round if round.length() > 1.0 else Vector3.BACK).normalized().rotated(Vector3.UP, LOOK_AHEAD) * LOOK_ROUND
+	return {"goal": "patrol", "dest": galaxy.inside(mid, places[stop] + beside + round), "sys": mid, "round": round != Vector3.ZERO}
 
 
 ## The armed ships of a team that bots fly (ids in order), and how many of
