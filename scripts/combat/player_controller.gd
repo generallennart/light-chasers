@@ -3726,7 +3726,7 @@ func dodge_words(ship: Node) -> String:
 ## A ram's one instruction, chosen when the warning comes up and then kept: it
 ## changes only when the last spike plate breaks (vision, 24 Dec). To turn away
 ## is wrong for a ship whose plates break the spike.
-var _ram_said := {}   # {"by": ship id, "plates": "keep", "turn" or "", "at": game time last shown}
+var _ram_said := {}   # {"by": ship id, "plates": ShipSystems.plates_meet, "at": game time last shown}
 
 func _ram_words(ship: Node, ram: Array) -> String:
 	if _ram_said.get("by", -1) != ram[1].ship_id or Defs.game_time() - float(_ram_said.at) > 1.0:
@@ -3736,7 +3736,13 @@ func _ram_words(ship: Node, ram: Array) -> String:
 		_ram_said.plates = ""
 		return dodge_words(ship)
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
-	return ("" if pilot else "pilot: ") + _ram_said.plates + " your plates to it"
+	if _ram_said.plates == "keep":
+		return ("" if pilot else "pilot: ") + "keep your plates to it"
+	if not pilot:
+		return "pilot: turn your plates to it"
+	# The one key of the shorter way; locked on, A and D circle instead.
+	var key := "" if ship.helm_mode == "lock" or _ram_said.plates == "turn" else "[%s]  " % Keybinds.key_name(KEY_A if _ram_said.plates == "left" else KEY_D)
+	return key + "turn your plates to it"
 
 
 ## A line in runs: [text, is it a key].
