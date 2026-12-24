@@ -2215,7 +2215,8 @@ func _kill(peer: int, cause := "") -> void:
 		storage.drop_hands(peer)   # what they carried is lost
 	Skill.burst(self, peer)
 	var fell = ships.get(int(crew[peer].get("walk", 0)))
-	if fell != null and fell.alive and avatar_pos.has(peer) and avatar_pos[peer][0] == fell.ship_id and not fell.has_meta("erased"):
+	if fell != null and fell.alive and avatar_pos.has(peer) and avatar_pos[peer][0] == fell.ship_id and not fell.has_meta("erased") \
+			and not Skill.race(crew[peer]).has("blast"):   # a Zoltan leaves only light
 		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
@@ -2559,6 +2560,7 @@ func _seal_room(ship_id: int, part: int, peer: int) -> void:
 func _race_burst(ship_id: int, local: Vector3, team: int) -> void:
 	if ships.has(ship_id):
 		RaceBurst.light(ships[ship_id], local, team)
+		_floor_heard("zoltan_burst", ship_id, local)
 
 
 ## Every peer.
@@ -5841,6 +5843,7 @@ func _boost_sounds() -> void:
 	_jump_sounds(mine)
 	_cloak_sounds()
 	WorkSound.step(self, get_physics_process_delta_time())
+	RaceSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
@@ -5898,7 +5901,7 @@ func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
 	if not Interior.line_of_sight(s, ear, local):
 		d += FLOOR_WALL
 	if d < FLOOR_HEAR:
-		Sfx.through_hull(snd, s.global_transform * local, d, null, 15.0 * log(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0), 0.01, 1.0)) / log(10.0))
+		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))))
 
 
 ## Point defence at `a` fires at `b`: what saves you is heard (vision 24 Dec).

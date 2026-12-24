@@ -882,6 +882,15 @@ out("crew_fall", [[L(BODY, dur=0.8, pitch=p, hp=110, sat=8, fout=0.3), L(S("fole
 SNAP = S("MECHClik_Tools Metal Snapping")
 out("drone_break", [[L(SNAP, start=t, dur=0.25, pitch=0.65, hp=200, sat=8, fout=0.1, snap=True), L(S("Throw_Metal_Thing"), start=1.0, at=0.1, dur=1.0, pitch=p, hp=350, gain=-3, sat=6, fout=0.4)]
     for t, p in ((4.38, 1.4), (4.36, 1.15))], tilt=(0.6, 0.6))
+# A Zoltan dies: one spark of several thousand volts, no fire after it.
+out("zoltan_burst", [[L(F("wk", 549878), start=6.64, dur=0.9, pitch=p, hp=1000, fout=0.3, snap=True)] for p in (1.0, 0.85)], tilt=(0.5, 0.3))
+# A Crystal closes a room: stone dragged over stone, then the slab stands. When the 8 s are over the ice cracks and falls.
+out("crystal_close", [[L(F("wk", 347391), start=t, dur=0.42, pitch=1.5, hp=250, sat=6, fin=0.03, fout=0.08), L(S("BC0297_stone_impact_041"), at=0.38, dur=0.9, pitch=p, hp=170, fout=0.3, snap=True)]
+    for t, p in ((3.8, 0.75), (4.5, 0.7))], tilt=(0.6, 0.6))
+out("crystal_open", [[L(S("Ice - HIT - Frozen Lake Surface - Impact - Break Through"), dur=0.9, pitch=p, hp=250, fout=0.3, snap=True), L(S("Crumbling Rock Slide_RBDII 07"), start=t, at=0.07, dur=1.1, pitch=1.3, gain=-8, hp=500, fout=0.6)]
+    for t, p in ((0.4, 1.2), (1.0, 1.05))], tilt=(0.6, 0.6))
+# A Lanius takes a room's air: winter wind drawn through the gaps of a window. Pitch and level follow the air that is left.
+out("airless_loop", [[L(F("wk", 69512), start=144.7, dur=6.4, pitch=1.0, hp=350, lp=7000)]], loop=True, tilt=(0.5, 0.4))
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
 out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
     for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))

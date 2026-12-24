@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
+	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "zoltan_burst": [-5.0, 20.0], "crystal_close": [-3.0, 20.0], "crystal_open": [0.0, 20.0], "airless_loop": [-14.0, 12.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -79,7 +79,7 @@ static var enabled := true
 ## (0 = not at all, 1 = through a thick hull). Space is film-style audible.
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
-const INSIDE := ["door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
+const INSIDE := ["airless_loop", "door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
 	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop", "drone_turn"]
 const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
@@ -115,7 +115,7 @@ const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach",
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["crew_fall", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB

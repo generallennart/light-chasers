@@ -177,6 +177,9 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10.wav |
 | GDC 2018 | Gamemaster Audio - Footstep and Foley Sounds | foley_soldier_gear_equipment_metal_cloth_heavy_movement_light_08.wav |
 | GDC 2020 | Blond Panda - Decaying Factory | Throw_Metal_Thing.wav |
+| GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_041.wav |
+| GDC 2023 | Pole Position Production - The Frozen Lake | Ice - HIT - Frozen Lake Surface - Impact - Break Through to Water - Wide AB - MKH8060.wav |
+| GDC 2017 | Mechanical Wave - Rock,Brick and Dirt - Part 02 | Crumbling Rock Slide_RBDII 07.wav |
 | GDC 2020 | Pole Position - Tokarev PPSh-41 submachine gun | PPSh41, Firing, t1, Burst, Long, MKH416.wav |
 | GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
 | GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
@@ -375,3 +378,6 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [519027](https://freesound.org/s/519027/) | Kinoton | Industrial Conveyor Belt | unloading, arming and mending at the dock |
 | [609759](https://freesound.org/s/609759/) | Sempoo | Sigmund industrial steam hammer.wav | the yard prints, a ship is done |
 | [209219](https://freesound.org/s/209219/) | mark646 | Schnellläuferpresse 01.WAV | the yard prints |
+| [549878](https://freesound.org/s/549878/) | therover | etincelle-spark.wav | a Zoltan bursts |
+| [347391](https://freesound.org/s/347391/) | wilhelmsqueek | stone_on_stone_ST.wav | a Crystal closes a room |
+| [69512](https://freesound.org/s/69512/) | audible-edge | Winter wind whistling through window.mp3 | a Lanius draws a room's air out |

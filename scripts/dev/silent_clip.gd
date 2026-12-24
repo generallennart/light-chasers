@@ -1,9 +1,11 @@
 extends Node
 ## Dev: point defence, deaths aboard and beaten drones, as heard from the seat and on foot.
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Redoubt --enemy-ship=Redoubt
-##      --silent-clip [--foot | --drone-gun] [--blind]
+##      --silent-clip [--races] [--foot | --drone-gun] [--blind]
 ## Seat: three single missiles, then six at once, at us; then six of ours at them, 200 m off.
 ## --foot: people fall 3 m and up to 9 m away, one behind a wall; a drone is beaten; a missile comes in.
+## --races: a Zoltan bursts, a Crystal closes a room, a Lanius takes a room's air: from the
+## bridge seat, or with --foot from outside the room's door and then in it.
 
 var arena: Node
 var _me: Node
@@ -71,6 +73,8 @@ func _go() -> void:
 				var at: Vector3 = s.global_position + _basis.x * (s.radius + 25.0)
 				arena._tracer_fx.rpc(at, at + _basis.x * 60.0, true, s.ship_id)
 				await _wait(0.6)
+	elif "--races" in OS.get_cmdline_user_args():
+		await _races("--foot" in OS.get_cmdline_user_args())
 	elif "--foot" in OS.get_cmdline_user_args():
 		await _foot()
 	else:
@@ -124,3 +128,73 @@ func _foot() -> void:
 	_say("two missiles at us, heard on foot")
 	await _missiles(_foe, _me, 2)
 	await _wait(4.0)
+
+
+## Somebody of that race stands at `at` in our ship.
+func _guest(kind: String, at: Vector3) -> void:
+	arena.crew[901] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "race": kind}
+	arena.avatar_pos[901] = [_me.ship_id, at, 0.0]
+	arena._sync_crew.rpc(arena.crew)
+
+
+func _airless(part: int, inside: Vector3, words: String) -> void:
+	for t in _me.air:
+		_me.air[t] = 100.0
+	_say("a Lanius takes the room's air, " + words)
+	await _wait(0.5)
+	_guest("lanius", inside)
+	for k in 8:
+		await _wait(1.0)
+		_say("   air %.0f %%, heard at %.1f dB, we are %.1f m from the Lanius" % [float(_me.air.get(ShipInterior.tile_of(inside), 100.0)), RaceSound._air_now if is_instance_valid(RaceSound._air) else -99.0, arena._ear_in(_me).distance_to(inside)])
+	arena.avatar_pos.erase(901)
+	arena.crew.erase(901)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+
+
+func _races(on_foot: bool) -> void:
+	var part := -1
+	var way := []
+	for i in _me.types.size():
+		var fits: bool = _me.types[i].begins_with("cockpit") or Defs.family(_me.types[i]) in ["bridge", "cockpit"]
+		if on_foot:
+			fits = Defs.family(_me.types[i]) in ["reactor", "shield", "storage"]
+		if part < 0 and fits and not RoomSeal.ways(_me, i).is_empty():
+			part = i
+			way = RoomSeal.ways(_me, i)[0]
+	if part < 0:
+		_say("no such room in this ship")
+		return
+	var inside := ShipInterior.tile_center(way[0])
+	var outside := ShipInterior.tile_center(way[1])
+	for t in ShipInterior.tiles(_me):   # away from the door, which opens for whoever stands at it
+		var c := ShipInterior.tile_center(t)
+		if part in ShipInterior.tiles(_me)[t] and c.distance_to(outside) > inside.distance_to(outside):
+			inside = c
+		if on_foot and absf(c.distance_to(ShipInterior.tile_center(way[0])) - 6.0) < absf(outside.distance_to(ShipInterior.tile_center(way[0])) - 6.0) and ShipInterior.line_of_sight(_me, ShipInterior.tile_center(way[1]), c) and not part in ShipInterior.tiles(_me)[t]:
+			outside = c
+	if on_foot:
+		arena._put_on_foot(1, _me.ship_id, outside)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+	var ear: Vector3 = arena._ear_in(_me)
+	var near := inside
+	for t in ShipInterior.tiles(_me):
+		var c := ShipInterior.tile_center(t)
+		if c.distance_to(ear) > 1.0 and ShipInterior.line_of_sight(_me, ear, c) and absf(c.distance_to(ear) - 3.0) < absf(near.distance_to(ear) - 3.0):
+			near = c
+	_guest("zoltan", near)
+	await _wait(1.0)
+	_say("a Zoltan bursts %.0f m away" % near.distance_to(ear))
+	arena._kill(901)
+	await _wait(3.0)
+	_say("a Crystal closes the %s, door %.0f m away" % [_me.types[part], ShipInterior.tile_center(way[1]).distance_to(ear)])
+	arena._seal_room.rpc(_me.ship_id, part, 901)
+	await _wait(RoomSeal.SECS)
+	_say("it opens")
+	await _wait(3.0)
+	await _airless(part, inside, "next door" if on_foot else "the bridge, from the seat")
+	if on_foot:
+		arena._put_on_foot(1, _me.ship_id, inside)
+		arena._sync_crew.rpc(arena.crew)
+		await _airless(part, inside, "heard in it")
