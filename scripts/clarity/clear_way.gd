@@ -46,6 +46,7 @@ static var _next := 0.0
 static var _crawl_t := -1.0
 static var _off_t := -1.0
 static var _seen := -100.0
+static var _seen_in := -100.0      # when a region last held the cruise (_seen goes on while you follow the arrow)
 static var shot := ""              # dev still: this region kind holds the cruise
 
 
@@ -65,8 +66,8 @@ static func plate() -> String:
 
 ## Status line while the cruise crawls (the stop has its own note).
 static func crawl_line() -> String:
-	if not active or not crawl:
-		return ""
+	if not active or not crawl or Defs.game_time() - _seen_in > 1.0:
+		return ""   # out of it: the arrow may still lead round, but nothing slows you
 	return "CRUISE SLOWED: %s. Clear way: follow the arrow" % NAME.get(kind, kind)
 
 
@@ -185,6 +186,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	var now := Defs.game_time()
 	if w[0] != "":
 		_seen = now
+		_seen_in = now
 		_off_t = -1.0
 	elif active and sys_id == sid0 and _still_following(ship, now):
 		w = [kind, crawl]
@@ -211,7 +213,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	kind = w[0]
 	crawl = w[1]
 	sys_id = sid
-	inside = crawl or blocked(g, kind, sy, sid, local, t)
+	inside = (crawl and _seen_in == now) or blocked(g, kind, sy, sid, local, t)
 	# The goal.
 	var gl = _goal_of(g, ship, sid, sy, hud)
 	var gpos: Vector3

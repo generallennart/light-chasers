@@ -124,7 +124,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 10 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "10 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 8 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "8 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -459,6 +459,15 @@ func _run() -> void:
 	sa.target_id = sb.ship_id
 	sa.target_module = part
 	sb.set_meta("bomb_volleys", {})
+	# The same duel in another match answers other volleys (vision 24 Dec).
+	var looked := []
+	for roll in [11, 12, 11]:
+		arena.set_meta("bot_luck", roll)
+		looked.append(range(60).map(func(v): return BotDodge.notices(sb, v * 1000 + sa.ship_id)))
+	arena.remove_meta("bot_luck")
+	_check(looked[0] != looked[1] and looked[0] == looked[2], "what a bot notices differs from match to match, not within one")
+	arena.remove_meta("bot_luck")
+	_check(BotDodge.luck(sb) == BotDodge.luck(sa) and arena.has_meta("bot_luck"), "one roll for the whole match")
 	while not BotDodge.notices(sb, BotDodge.volley_of(sb, -1, sa.ship_id)):   # the next volley is one it sees
 		var vs: Dictionary = sb.get_meta("bomb_volleys")
 		vs[sa.ship_id] = [int(vs[sa.ship_id][0]), -INF, {}]

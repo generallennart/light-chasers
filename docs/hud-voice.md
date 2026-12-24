@@ -277,13 +277,13 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Reading a ship in the builder (builder-run6, vision 23 Dec)
 - Pointing at a room names it first, calmly, white: `Medbay S` / `Crew wake, heals.` / `Right-click removes it.` Orange (`X  Medbay S is in the way (right-click removes it)`) only after a click there was refused.
 - Loading a ship empties the hand: `IN YOUR HAND: Nothing. Pick a part above to build. Point at a room to read what it is.` A click then says `Your hand is empty: pick a part on the left.`
-- Tips order: with a Fix, with a place on the grid, general. Folded, tips with a Fix still show: `7 more tips (click to open)`. First click: three, then `5 more tips`; second click: all. The count is always what is hidden. Must-fix past eight: `... and 3 more to fix`.
+- Tips order: with a Fix, with a place on the grid, general. Folded, tips with a Fix still show: `7 more tips (click to open)`. First click: three, then `5 more tips`; second click: all. The count is always what is hidden. Must-fix past eight: `... and 3 more to fix`. Only while the ram can be built: `A RAM REACHES THIS`, `Cockpit and Reactor: in the first 2 rooms from the front, as deep as a ram breaks. Put one more room or armour in front.`
 - One part, one name: CHECKS, cards and status use the tile's name (`DesignLib.PART_NAMES`): `Cockpit`, `Power core`, `The gunner's Laser S is buried`. A guard runs every preset and every part.
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.
 - Mirror keeps copying medbays and O2 generators; the first time per ship: `One medbay is enough: right-click the second to save its cost.` / `One O2 generator is enough: ...`
 
 ## Weapons by what they do (builder-disrupt, vision 23 Dec)
-- Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, hook, tractor. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`.
+- Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, hook, tractor. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`; a tab without headings names the parts, `MORE BELOW (4): ram spike, explosive charge ...`.
 - A gun's card says what it does to them first, damage after in grey: `Punches through 2 parts, blast 1.5 cells, strong on shields.` / `Strips a shield, or switches a part off for 5 s. Barely scratches the hull.` / `Drops a shield, or switches off all within 1.5 cells for 4 s. No damage.` Numbers come from Defs, never typed.
 - Bombs: `A sure fire in the room it hits, through shields. Steers a little: a sharp turn shakes it off.` Ward tile: `stops bombs`. Firestarter card opens `Throws from close. Thin skin.` (vision, 24 Dec).
 - Power is written one way everywhere: `9 per min` (card `power 9 per min`).
@@ -355,9 +355,9 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Six cards, title = the part's name with its tile. First what it does, then one green line: `STOPS IT: point defence shoots it down.` / `STOPS THEM: point defence, or a Bomb ward.` / `NEEDS: a working reactor.`
 - Seconds are the game's own (systems test checks them). A switched-off part is `dark, with a white edge`.
 
-## BEAM ARRAY at a glance (Learn sheet, listed once all three parts are)
-- Four cards: `THREE KINDS OF PIECES`, `SIDE BY SIDE, OR IT DOES NOTHING`, `MORE PRISMS: STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
-- The Halberd's one line, on its builder card and under the sheet: `One stroke takes at most 40 % of a room.`
+## BEAMS at a glance (Learn sheet and lesson, vision 24 Dec)
+- Six cards: `HALBERD`, `SEE IT COMING`, `BEAM ARRAY`, `TOUCHING, OR NOTHING`, `STRONGER, BUT HOTTER`, `WHAT BLOWS IT UP`. Its numbers are the game's own (systems test).
+- The Halberd's one line on its builder card: `One stroke takes at most 40 % of a room.`
 
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.

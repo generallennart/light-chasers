@@ -270,6 +270,9 @@ func _physics_process(_delta: float) -> void:
 			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--soak-save="):
+				load("res://scripts/dev/end_shot.gd").save(rules, a.trim_prefix("--soak-save="))
 		get_tree().quit(0)
 
 
