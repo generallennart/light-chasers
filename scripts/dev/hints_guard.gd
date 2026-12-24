@@ -69,7 +69,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -203,7 +203,7 @@ func _cloaked() -> String:
 	if not Cloak.hides(foe, _me.team):
 		return "the Ranger did not cloak (%s)" % Cloak.why_not(arena, foe)
 	await _right_click()
-	if _ctl._notice.text != "No enemy to lock on to":
+	if _ctl._notice.text != "No enemy in sight to lock on to":
 		return "a ship never locked is given away: '%s'" % _ctl._notice.text
 	Cloak.end(foe, arena, "still")
 	foe.cloak = Cloak.OFF
@@ -240,6 +240,55 @@ func _cloaked() -> String:
 			warn._scan = 0.0
 			_ctl.plates.aside = {}
 			await _wait(0.5)
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _wait(0.5)
+	return ""
+
+
+## Nobody in sight, then somebody is while the line still stands: it goes, and
+## the next click locks, also on one behind you.
+func _nobody() -> String:
+	var at: Vector3 = _me.global_position
+	var way := [Vector3(0, 0, -Clarity.SIGHT_RADIUS - 300.0)]
+	var foe: Node = await _foe("Ranger", at + way[0])
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = at + way[0]
+	for spot: Vector3 in [Vector3(-135, 0, 0), Vector3(0, 0, 135)]:
+		way[0] = Vector3(0, 0, -Clarity.SIGHT_RADIUS - 300.0)
+		if _ctl.pilot_locked():
+			await _right_click()
+		_me.target_id = 0
+		_ctl._set_heading_from(_me)
+		await _wait(1.0)
+		await _right_click()
+		if _ctl.notice_now() != "No enemy in sight to lock on to" or _ctl.pilot_locked():
+			return "nobody in sight, a right click reads '%s'" % _ctl.notice_now()
+		await _snap("nobody_in_sight")
+		way[0] = spot
+		await _wait(0.8)
+		if not foe.visible:
+			return "a Ranger at 135 m is not in sight"
+		await _snap("somebody_in_sight")
+		if _ctl.notice_now() != "":
+			return "a Ranger at 135 m and the line still reads '%s'" % _ctl.notice_now()
+		await _right_click()
+		if not _ctl.pilot_locked() or _me.target_id != foe.ship_id:
+			return "a Ranger 135 m off at %s is not locked on" % spot
+	var lim := Clarity.fog_limit
+	Clarity.fog_limit = 600.0
+	var words := CloakWords.no_lock(_me, arena)
+	Clarity.fog_limit = lim
+	if words != "No enemy in sight to lock on to · you see only 600 m here":
+		return "in fog it reads '%s'" % words
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
