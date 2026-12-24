@@ -186,7 +186,7 @@ const COURSES := [
 		"sheet": {"sub": "what you play for",
 			"cards": [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
-				["THE CORE", "A loose Core shows on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
+				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
 				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],

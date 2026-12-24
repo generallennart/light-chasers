@@ -361,7 +361,7 @@ func _steps_all() -> Array:
 			"check": func(): return _cuts > 0,
 			"marker": _drone_at, "label": "SHIELD: 2 LAYERS",
 			"solve": _cut_solve, "limit": 60.0},
-		{"id": "aimed", "enter": _put_foe, "sheet": 0.0, "sheet_out": [{"box": [335, 150, 935, 540]}],
+		{"id": "aimed", "enter": _put_foe, "sheet": 0.0, "sheet_out": [{"box": [335, 140, 935, 530]}],
 			"text": "Now one aims at **you**. Its line shows for 3 s before the cut: turn your nose to it, your shield is in front.",
 			"sheet_pre": func(): await until(func(): return _winding_any(ship_of("foe")), 40.0); await wait(0.8),
 			"check": func(): return _saved > 0,

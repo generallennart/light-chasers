@@ -252,11 +252,11 @@ const MODULES := {
 	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
 	# fires a harpoon on a line; it bites the tile it hits and holds.
 	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
-	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
-	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
+	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
+	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
-	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2, "hidden": true},
+	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
 	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2)},
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
@@ -416,11 +416,11 @@ const WEAPONS := {
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
 	"probe":  {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
-		"charge": 20.0, "range": 500.0, "fuel": 1.0, "dmg_vs_shield": 0.0, "splash": 0.0,
+		"charge": 20.0, "range": 500.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"hp": 12.0, "effect": "hack", "hack_parts": 1, "pod_like": true, "ammo": "probe", "look": "probe", "size": [0.22, 0.8]},
 	# Hacking probe II: reaches the 3 parts nearest where it sticks, armoured (harder to shoot down).
 	"probe2": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 70.0,
-		"charge": 24.0, "range": 500.0, "fuel": 1.5, "dmg_vs_shield": 0.0, "splash": 0.0,
+		"charge": 24.0, "range": 500.0, "turns": BOMB_TURNS, "fuel": 1.5, "dmg_vs_shield": 0.0, "splash": 0.0,
 		"hp": 24.0, "effect": "hack", "hack_parts": 3, "pod_like": true, "ammo": "probe", "look": "probe2", "size": [0.3, 1.0]},
 }
 
@@ -482,8 +482,9 @@ const HOOK_TEAR_LAUNCHER_DAMAGE := 40.0
 const TRACTOR_STRAIN := 2.0
 const TRACTOR_ROCK_MAX := 12.0   # largest rock radius (m) a tractor can move
 const HACK_TIME := 3.0           # seconds of R on the probe to tear it off
-const HACK_BOT_CLEAR := 32.0     # ships without humans clear a hack in this long: the launcher (20 s) can switch it on once more
-const HACK_ON_TIME := 6.0        # seconds a pulse keeps the hacked parts off
+const HACK_BOT_CLEAR := 36.0     # ships without humans clear a hack in this long: the launcher (20 to 24 s) can switch it on once more
+const HACK_ON_TIME := 10.0       # seconds a pulse keeps the hacked parts off (vision 24 Dec: 10 of every 20)
+const HACK_EVERY := 20.0         # no part goes dark by a probe more often than this, however many probes and launchers
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
 const CHARGE_RADIUS := 2.0       # CELLS
@@ -496,6 +497,7 @@ const RAM_SPIKE_DEALS := 3.0
 const RAM_SPIKE_TAKES := 0.2
 # Vision 24 Dec: a run-in can be dodged, and a blow wrecks a front, not a ship.
 const RAM_ROOMS := 2             # a spike's blow reaches this many rooms deep, no further (the card says "two")
+const RAM_AGAIN := 2.0           # s before the same two ships can take another blow from a spike
 const RAM_RUN_TURN := 0.14       # share of its turning a ship with a spike keeps while it boosts
 const RAM_RUN_SIDE := 0.1       # and of its sideways push
 const RAM_RUN_AFTER := 1.5       # s this lasts after the boost ends (letting go at the last moment does not help)

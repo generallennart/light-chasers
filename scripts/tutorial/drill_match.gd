@@ -135,7 +135,7 @@ func steps() -> Array:
 			"marker": _outpost_pos, "label": "YOUR OUTPOST",
 			"check": func(): return _nose_to(_outpost_pos()) < 0.25, "min_time": 3.5,
 			"solve": func(): await until(func(): aim_step(_outpost_pos()); return _nose_to(_outpost_pos()) < 0.15 and tut._t_step > 4.0, 25.0)},
-		{"id": "loose", "sheet_out": [{"box": [8, 12, 300, 300], "ring": [147, 194, 24]}, {"to": "finding/core", "box": [330, 300, 575, 420]}], "sheet": 1.5, "enter": _knock_loose,
+		{"id": "loose", "sheet_out": [{"box": [8, 250, 560, 420]}, {"to": "finding/core", "box": [330, 300, 575, 420]}], "sheet": 1.5, "enter": _knock_loose,
 			"text": "Your Core was knocked **loose**, somewhere behind you! Find its marker and fly into it to take it aboard.",
 			"sheet_keep": ["labels"],
 			"sheet_pre": func():
