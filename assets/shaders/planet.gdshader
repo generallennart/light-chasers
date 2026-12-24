@@ -81,14 +81,25 @@ float crust(vec3 p, float fine) {
 
 // Ice moon: long cracks that run round it in great arcs, like on Europa.
 // p: a point of the unit ball. Gives 0..1, 1 = in the crack.
-float arcs(vec3 p, float wide) {
+// px: size of a pixel there; no crack gets thinner than that, or it breaks into dots.
+float arcs(vec3 p, float wide, float px) {
+	// Bent widely, jagged finely, and never the same width for long.
 	vec3 w = p + (vec3(n3(p * 3.0 + seed), n3(p * 3.0 + 9.0 + seed), n3(p * 3.0 + 19.0)) - 0.5) * 0.16;
+	float jag = n3(p * 13.0 + seed);
+	w += (jag - 0.5) * 0.035;
+	float near = smoothstep(wide * 1.2, wide * 0.4, px);
 	float c = 0.0;
-	for (int i = 0; i < 7; i++) {
+	for (int i = 0; i < 11; i++) {
 		vec3 k = vec3(float(i) * 1.7 + seed, float(i) * 3.1, seed * 0.7);
 		vec3 d = normalize(vec3(h(k), h(k + 7.7), h(k + 13.3)) - 0.5);
+		float x = dot(w, d) - 0.5 * h(k + 3.3);
+		float wd = wide * (0.35 + 0.65 * h(k + 5.9)) * (0.5 + jag);
+		float faint = min(1.0, wd / max(px * 0.8, 0.00001));
+		wd = max(wd, px * 0.8);
+		if (abs(x) > wide * 6.0 + px * 2.0) continue;
 		float ends = smoothstep(0.35, 0.5, n3(p * 1.6 + k));   // none runs all the way round
-		c = max(c, smoothstep(wide, wide * 0.25, abs(dot(w, d) - 0.5 * h(k + 3.3))) * ends);
+		float crack = max(smoothstep(wd, wd * 0.3, abs(x)), 0.55 * near * smoothstep(wd * 0.6, 0.0, abs(x - wide * 2.6 * (jag + 0.4))));   // a finer one runs beside it
+		c = max(c, crack * ends * (0.35 + 0.65 * faint));
 	}
 	return c;
 }
@@ -101,7 +112,7 @@ float regolith(vec3 p, float fine) {
 	float many = sort == 0 ? 0.25 + 0.75 * old : (sort == 1 ? 0.35 * old : 0.2 * old);
 	float e = fbm(p * 2.0) * (sort == 1 ? 0.16 : 0.3) + crater(p * 1.3) * 0.2 * (sort == 0 ? 1.0 : 0.45);
 	e += many * (crater(p * 3.4 + 5.0) * 0.1 + crater(p * 9.0 + 9.0) * 0.035);
-	if (sort == 1) e -= arcs((p - seed) / 2.2, 0.014) * 0.03;
+	if (sort == 1 && fine > 0.01) e -= fine * arcs((p - seed) / 2.2, 0.007, 0.0) * 0.006;
 	if (fine > 0.01) e += fine * (many * (crater(p * 23.0 + 3.0) * 0.014 + crater(p * 58.0 + 1.0) * 0.005) + n3(p * 60.0) * 0.006 + n3(p * 150.0) * 0.0025);
 	return e;
 }
@@ -274,8 +285,8 @@ void fragment() {
 		float tone = 0.86 + 0.28 * n3(q * 17.0);
 		float plain = smoothstep(0.47, 0.6, fbm(q * 0.9 + 30.0));
 		alb = mix(col_a, col_b, plain) * tone;
-		if (sort == 1) {   // the cracks are stained
-			alb = mix(alb, col_c, arcs(p, 0.03) * 0.6);
+		if (sort == 1) {   // fine dark cracks in the ice (broad brown ones looked like worms)
+			alb = mix(alb, col_c, arcs(p, 0.007, px / 2.2) * 0.65);
 		} else if (sort == 2) {   // dark vents with a stained apron each
 			vec3 v = pits(q * 1.6 + 40.0);
 			float r = v.x + (n3(q * 8.0) - 0.5) * 0.14;
