@@ -171,8 +171,72 @@ static func ahead(s: Dictionary, local: Vector3, dir: Vector3, reach: float) -> 
 	return INF
 
 
-## Dev, until the generator finds its place: beside the straight way between
-## two gates of every system outside the homes.
+## Its place in a galaxy: one, never in a home system, as many jumps from
+## every home as the lanes allow, just off the rim of a rock belt. It stands
+## clear of every way people fly and of the belt's openings, so it shuts none,
+## but as near to a way as that leaves room, so it is met.
+const OFF_WAY := 5000.0     # m between its middle and a clear or a straight way
+const OFF_GATE := 9000.0
+const OFF_RIM := 500.0      # m its middle keeps from the rocks' rim
+static func place(g: Dictionary) -> void:
+	var hops: Array = GalaxyGen._hops(g.systems.size(), g.lanes)
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+	var put := {}
+	var least := INF
+	for s in g.systems:
+		if not s.homes.is_empty() or s.jumps.size() < 2 or s.has("tangle") or s.type == RockRing.TYPE:
+			continue
+		var far: Array = homes.map(func(h): return int(hops[int(h.id)][int(s.id)]))
+		var apart: int = far.max() - far.min() if not far.is_empty() else 0
+		if apart * 1.0e6 >= least:
+			continue
+		var spot := _spot(s)
+		if not spot.is_empty() and apart * 1.0e6 + float(spot[1]) < least:
+			least = apart * 1.0e6 + float(spot[1])
+			put = {"s": s, "pos": spot[0]}
+	if put.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([int(put.s.seed), "giant asteroid"])
+	put.s.features.append({"kind": KIND, "pos": put.pos, "radius": REACH, "seed": rng.randi_range(1, 9999),
+		"turn": Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(0.0, TAU), rng.randf_range(-0.35, 0.35))})
+	put.s.keep.append([put.pos, REACH])
+
+
+## [the best spot at a rim of this system's belts, m to the nearest way], or [].
+static func _spot(s: Dictionary) -> Array:
+	var belts: Array = s.features.filter(func(f): return BeltField.is_wall(f) or (str(f.kind) == "belt" and (f.get("stand", false) or f.get("field", false))))
+	if belts.is_empty():
+		return []
+	var ways: Array = GalaxyGen.trips(s)
+	var gates: Array = s.jumps.values()
+	for i in gates.size():   # the straight ways too: it must not be what stops them
+		for k in range(i + 1, gates.size()):
+			ways.append([GalaxyGen._flat(gates[i]), GalaxyGen._flat(gates[k])])
+	var best := []
+	for f in belts:
+		for n in 72:
+			var out := Vector3.RIGHT.rotated(Vector3.UP, TAU * n / 72.0)
+			for rim in [float(f.radius) + OFF_RIM, float(f.inner) - OFF_RIM]:
+				var p: Vector3 = out * rim
+				p += out * BeltField.arc_shift(f, p)
+				if BeltField.arc_k(f, p, 2.0 * OFF_RIM) <= 0.0 or p.length() > GalaxyGen.radius_of(s) * 0.93:
+					continue   # beside an opening there is no belt to stand at
+				var near: float = GalaxyGen.off_trip(ways, p)
+				if near < OFF_WAY or (not best.is_empty() and near >= float(best[1])):
+					continue
+				if gates.any(func(j): return GalaxyGen._flat(j).distance_to(p) < OFF_GATE) or not GalaxyGen.is_free(s, p, REACH + 400.0):
+					continue
+				if s.pockets.any(func(o): return p.distance_to(o.pos) < 2500.0) or LandingSites.in_cloud(s, p):
+					continue
+				if s.has("station") and s.station is Vector3 and p.distance_to(s.station) < 6000.0:
+					continue
+				best = [p, near]
+	return best
+
+
+## Dev: beside the straight way between two gates of every system outside
+## the homes.
 static func place_test(g: Dictionary) -> void:
 	for s in g.systems:
 		if not s.homes.is_empty() or s.jumps.size() < 2 or s.has("tangle"):
