@@ -100,6 +100,9 @@ jobs:
       - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
+      - name: The dust arm of colliding-wind stars leaves a clear way at every turn
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 120 godot --headless --path . -s tools/arm_check.gd
 
       - name: Ear guard (you hear from where you look, as pilot, after a jump, at a gun, on foot, on a spacewalk, at death, in the replay, watching an ally) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}

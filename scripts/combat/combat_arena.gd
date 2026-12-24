@@ -210,6 +210,11 @@ func _ready() -> void:
 			sl.arena = self
 			sl.role = a.trim_prefix("--strange-lan=")
 			add_child(sl)
+		if a.begins_with("--wind-look="):
+			var wl: Node = load("res://scripts/dev/wind_look.gd").new()
+			wl.arena = self
+			wl.arg = a.trim_prefix("--wind-look=")
+			add_child(wl)
 		if a.begins_with("--strange-shots="):
 			var ss: Node = load("res://scripts/dev/strange_shots.gd").new()
 			ss.arena = self
@@ -259,6 +264,10 @@ func _ready() -> void:
 		fs.rules = match_rules
 		add_child(fs)
 		fs.run()
+	if "--arm-bench" in OS.get_cmdline_user_args() and match_rules:
+		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
+		ab.rules = match_rules
+		add_child(ab)
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self
