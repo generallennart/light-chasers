@@ -411,6 +411,9 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
 	var low_any := false
+	# The order to fetch a battery, once given, stands until the systems are
+	# well filled (QA round 60: it came and went within a second).
+	var low_line := FETCH_UNTIL if _t - _fetch_at < 1.0 and _fetch_at >= 0.0 else FETCH_FROM
 	var best := -1
 	var best_d := INF
 	var wants := {}
@@ -429,7 +432,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else Supply.wants_battery(s, i)
 		elif k == "ammo" and holding != "" and holding == Supply.ammo_kind(s.types[i]):
 			want = s.ammo_room(i) > 0 if s.has_method("ammo_room") else false
-		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * 0.5:
+		if k == "energy" and s.hp[i] > 0.0 and s.store[i] < s.store_max[i] * low_line:
 			low_any = true
 		if want and not _can_reach(s, i, reach):
 			want = false
@@ -950,6 +953,13 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 
+const FETCH_FROM := 0.5     # share of a system's store under which a battery is fetched
+const FETCH_UNTIL := 0.8    # ... and at which the order ends
+const FETCH_WAITS := 5.0    # s the order stands while the reactor makes the next one
+var _fetch_at := -1.0
+var _ready_at := -1.0
+
+
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
@@ -985,7 +995,11 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
-			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and Supply.battery_ready(s, i) and not _shut(s, s.cells[i]):   # no order to fetch what is not there
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not _shut(s, s.cells[i]) \
+					and (Supply.battery_ready(s, i) or _t - _ready_at < FETCH_WAITS and _ready_at >= 0.0):   # no order to fetch what is not there
+				if Supply.battery_ready(s, i):
+					_ready_at = _t
+				_fetch_at = _t
 				var d := Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:
 					best_d = d
