@@ -219,10 +219,11 @@ func _arrives() -> String:
 	var home: int = _me.system
 	var there := -1
 	for k in g.system_count():
-		if g.known[team][k] == 0 and not g.system(k).get("finds", []).is_empty():
+		if k != home and not g.system(k).get("finds", []).is_empty():
 			there = k
 	if there < 0:
-		return "no unknown system with a find in this galaxy"
+		return "no other system with a find in this galaxy"
+	g.known[team][there] = 0   # a part before this one may have been there
 	var more: Dictionary = g.system(there).finds[0].duplicate()   # always two at least
 	more.pos += Vector3(200, 0, 0)
 	g.system(there).finds.append(more)
