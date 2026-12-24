@@ -22,6 +22,7 @@ func _ready() -> void:
 			_far = float(a.trim_prefix("--foe-far="))
 	DirAccess.make_dir_recursive_absolute(_dir)
 	process_physics_priority = 1000
+	process_priority = -1000
 	_go.call_deferred()
 
 
@@ -30,9 +31,16 @@ func _physics_process(_delta: float) -> void:
 		return
 	_me.velocity = Vector3.ZERO
 	_foe.velocity = Vector3.ZERO
+	for i in _foe.online.size():   # lit as with its crew aboard: an empty ship's lamps are out
+		_foe.online[i] = 1
 	# Bow on: its nose looks back at us.
 	_foe.global_basis = _me.global_basis * Basis(Vector3.RIGHT, _pose.x) * Basis(Vector3.UP, PI + _pose.y)
 	_foe.global_position = _me.global_position - _me.global_basis.z * _far + _me.global_basis.y * _far * 0.06
+
+
+func _process(_delta: float) -> void:
+	if _foe:
+		_foe.online.fill(1)
 
 
 func _go() -> void:

@@ -504,7 +504,7 @@ func _build_visuals() -> void:
 		var part := Art.make_part(types[i], team, mat, Art.part_facing(self, i), sizes[i], true,
 			HullSkin.mask_of(self, i), HullSkin.paint_variant(self, i))
 		part.root.scale = Vector3.ONE * CELL
-		if FarHull.fits(types[i]):
+		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
 		_parts.append(part)
@@ -567,7 +567,7 @@ func _build_visuals() -> void:
 ## looks (target cards zoom in, so they keep them). The body, its ink line
 ## and thruster plumes always draw.
 static func _detail_range(n: Node, body: Node, reach: float) -> void:
-	if reach <= 0.0 or n is ThrusterPlume:
+	if reach <= 0.0 or n is ThrusterPlume or n.is_in_group("part_light"):
 		return
 	if n is GeometryInstance3D and n != body:
 		(n as GeometryInstance3D).visibility_range_end = reach
@@ -579,6 +579,8 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## blocks give way to the interior, which is the same grid. Decks above
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
+## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
+const FAR_LAMPS := ["probe", "probe2", "mines"]
 
 
 func set_cutaway(on: bool, deck := 0) -> void:
