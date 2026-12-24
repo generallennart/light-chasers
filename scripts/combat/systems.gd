@@ -2081,7 +2081,7 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	arena._impact.rpc(at, arena.IMPACT_HULL, a.ship_id, a.team, "helm", b.ship_id, ib, to_b, b.hp[ib] <= 0.0, "ram" if a_ram or b_ram else "crash")
 	arena.ships_crashed.rpc(at, a.ship_id, b.ship_id, closing, b.ship_id if a_ram else (a.ship_id if b_ram else 0))
 	arena.log_event("ram", {"a": a.display_name(), "b": b.display_name(), "speed": snappedf(closing, 0.1),
-		"to_a": roundi(to_a), "to_b": roundi(to_b)})
+		"to_a": roundi(to_a), "to_b": roundi(to_b), "part_a": a.types[ia], "part_b": b.types[ib]})
 
 
 ## A ram that ran onto spike plates has spent its spike (vision 24 Dec, after
