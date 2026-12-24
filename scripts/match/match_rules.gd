@@ -732,6 +732,8 @@ func on_ship_destroyed(s: Node) -> void:
 	var c := carried_core(s.ship_id)
 	if c >= 0:
 		_drop_core(c, s.global_position, "%s's carrier was destroyed" % Clarity.TEAM_NAMES[s.team % 4])
+	if FieldPost.is_post(s):
+		return   # told by Hulk.start, to the two teams it concerns
 	if is_base(s):
 		for t in cores:
 			if cores[t].base == s.ship_id and cores[t].state in ["home", "captured"]:

@@ -155,11 +155,9 @@ func _give_posts(n: int) -> void:
 			n -= 1
 			var p: Node = econ.posts.raise(0, at + Vector3(0, 250, 0), 0.0, sys)
 			econ.posts.finish(p)
-			econ.posts.buy(p, "refinery")
-			econ.posts.finish(p)
 			if _far == 0:
 				_post_field = at
-				econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE + FieldPost.price("refinery")))
+				econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE))
 			print("[soak] POST at a field worth %d, %d m from home" % [int(worth[at]), int(at.distance_to(econ.team_bases(0)[0].global_position))])
 
 

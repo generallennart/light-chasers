@@ -290,6 +290,10 @@ func _ready() -> void:
 		tb.rules = match_rules
 		add_child(tb)
 		tb.run()
+	if match_rules and Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--post-raid=")):
+		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
+		pr.rules = match_rules
+		add_child(pr)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--bots-way-test" in OS.get_cmdline_user_args() and match_rules:
@@ -1841,8 +1845,9 @@ func _capture_ship(s: Node, peer: int) -> void:
 		_warn_team(old, "SHIP LOST", "%s was taken from you by %s" % [name, Clarity.TEAM_NAMES[team % 4]])
 	if was_wreck:
 		_wreck_taken.rpc(s.ship_id)
-	_put_in_seat(peer, s.ship_id, "helm")
-	crew[peer]["home"] = -1
+	if not FieldPost.is_post(s):   # a post has no seat to take: you stay on your feet
+		_put_in_seat(peer, s.ship_id, "helm")
+		crew[peer]["home"] = -1
 	_sync_crew.rpc(crew)
 
 
@@ -2218,7 +2223,7 @@ func nearest_free_seat(s: Node, local: Vector3) -> String:
 	var best := ""
 	var best_d := Interior.REACH
 	var deck := Interior.tile_of(local).y
-	for seat in s.seats():
+	for seat in ["helm"] if s.wreck >= 0.0 and FieldPost.is_post(s) else s.seats():
 		# Only stations on your own deck (QA r4: at a ladder F seated you at
 		# the gun on the deck above).
 		if Interior.seat_tile(s, seat).y != deck:
