@@ -55,7 +55,7 @@ func _init() -> void:
 				var sh := _shape(s, f)
 				for w in ways:
 					for k in w.size() - 1:
-						var q := Geometry3D.get_closest_points_between_segments(sh[0][0], sh[0][1], w[k], w[k + 1])
+						var q := Geometry3D.get_closest_points_between_segments(Gen._flat(sh[0][0]), Gen._flat(sh[0][1]), w[k], w[k + 1])   # (ways climb and sink with their gates: flat, as the generator measures)
 						off = minf(off, q[0].distance_to(q[1]))
 				# A faint glass does not show itself; a long thing by the angle between its ends.
 				# It moves: whenever you come, some gate sees it.

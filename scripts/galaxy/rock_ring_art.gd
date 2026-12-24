@@ -76,6 +76,7 @@ static func make(s: Dictionary, at: float) -> RockRingArt:
 	var dust := MeshInstance3D.new()
 	dust.mesh = tube
 	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dust.sorting_offset = 2.0e7   # over the hole and everything the hole bends, always
 	n._add(dust, DUST, gaps)
 	return n
 

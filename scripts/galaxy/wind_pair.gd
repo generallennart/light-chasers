@@ -10,6 +10,7 @@ extends Node3D
 const SHOCK := preload("res://assets/shaders/wind_shock.gdshader")
 const ARM := preload("res://assets/shaders/wind_arm.gdshader")
 const SMALL := 1            # index of the smaller star in binary_pos / Phenomena.stars
+const HOLE_RIM := 2.7      # a hole's bright rim, in its horizons
 const APEX := 1.5           # the bowl's tip, in radii of the smaller star from its middle
 const OPEN := 2.15          # how far round the bowl reaches (rad from its tip)
 
@@ -68,14 +69,23 @@ func _dust() -> void:
 	am.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
 	am.set_shader_parameter("steps", 26 if Quality.low() else 44)
 	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
-	if sys.has("merge_at"):   # two holes are big: thinned as round a star, the ring had a black hole of its own
-		am.set_shader_parameter("clear_fall", 3.5)
+	if sys.has("merge_at"):
+		# Two holes are big: thinned as round a star, the ring had a black hole of
+		# its own. They are what the system is named after, so each shows through
+		# whole, out to its bright rim, and the gas closes at once behind that.
+		var st := GalaxyGen.star_of(sys)
+		am.set_shader_parameter("clear_fall", 1.1)
+		am.set_shader_parameter("clear_wide", Vector2(0.93, HOLE_RIM * float(st.kill) / float(st.r)))
 	n._arm.material_override = am
 	n.add_child(n._arm)
 	if _gas():
 		# A companion's boiled-off gas: glowing nebula, not dust.
 		am.set_shader_parameter("hot", Color(1.0, 0.66, 0.6))
 		am.set_shader_parameter("cold", Color(0.66, 0.34, 0.4))
+		if Quality.low():   # its banks fill the view from the gates on: these systems may cost no more than before
+			am.set_shader_parameter("steps", 12)
+			am.set_shader_parameter("stride", 2.2)
+			am.set_shader_parameter("full", 0.9)
 		PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
 		n.add_child(NebulaFog.make_cap({"kind": "nebula_emission", "arm_of": n}, Color(0.5, 0.28, 0.27), 0.62))
 		n.update(0.0)

@@ -623,7 +623,7 @@ func _on_belt(r: Rect2) -> float:
 func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false, low := false) -> Vector2:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	# low: a ring's word goes under it first, where it reads as the ring's own
-	# (beside it PLASMA STORM lay on a nebula, under that one's name).
+	# (beside it ION STORM lay on a nebula, under that one's name).
 	var cands: Array = [anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0)] if low else []
 	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
 		var o: float = off + far
@@ -1564,9 +1564,9 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var ph0 = galaxy.get("phenomena")
 	var lvl: int = 5 if galaxy.is_lone_hole(sys_id) or (ph0 and ph0.seed_progress(galaxy.system(sys_id)) >= 1.0) else int(inf.level)
 	var gc := _level_col(lvl)
-	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
-	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], inf.tldr if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
 	var sysd: Dictionary = galaxy.system(sys_id)
+	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
+	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], ("The two holes have merged" if ph0 and ph0.merged(sysd) else inf.tldr) if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
 	# From afar (vision 19 Dec): name, type, size, hostility, the type's
 	# hazards and what it tends to hold. Traders, pirates, homes and finds
 	# read "not scouted", the same on every system, until your team goes

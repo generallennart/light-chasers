@@ -237,6 +237,10 @@ static func centre(s: Dictionary) -> Node3D:
 			var wg := glow(float(st.r) * 0.3, float(st.kill) * 2.6, Color(0.8, 0.88, 1.0), 0.3)
 			(wg.material_override as ShaderMaterial).set_shader_parameter("rays", 0.0)
 			root.add_child(wg)
+			# Drawn before the dust its eruptions throw (RockRingArt): that came and
+			# went from one frame to the next as the order of the two flipped.
+			for hm in root.find_children("*", "MeshInstance3D", true, false):
+				hm.sorting_offset = -3.0e7
 	if s.type == "boson":
 		var bs := MeshInstance3D.new()
 		bs.name = "BosonStar"
@@ -286,6 +290,7 @@ static func centre(s: Dictionary) -> Node3D:
 		var hl := label(words, Vector3(0, float(st.kill) * 1.7, 0), Color(0.88, 0.9, 1.0))
 		hl.set_meta("no_leader", true)
 		hl.set_meta("label_first", true)
+		hl.name = "HoleLabel"
 		root.add_child(hl)
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
 		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * (2.8 if st.kind == "white_hole" else 1.5)), 0), Color(1.0, 0.75, 0.45))
