@@ -1263,9 +1263,11 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if w.get("effect", "") == "hack" and inputs.get(seat, {}).get("hold_probe", false):
 			continue   # a bot keeps the probe while a shield would throw it off
-		if w.get("effect", "") == "hack" and ShipSystems.hack_pulse(self, arena):
+		var probe: int = ShipSystems.hack_pulse(self, arena) if w.get("effect", "") == "hack" else ShipSystems.NO_PROBE
+		if probe != ShipSystems.NO_PROBE:
 			# A probe of ours is already on the enemy: this click switches it on.
-			cooldown[i] = w.charge
+			if probe == ShipSystems.PULSED:
+				cooldown[i] = w.charge
 			continue
 		# A hook already biting: a player's next shot lets go (bots hold on).
 		if w.get("effect", "") == "hook" and hook_on != "":
