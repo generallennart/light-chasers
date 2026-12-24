@@ -2568,6 +2568,17 @@ const SAME_ROW_GAP := 56.0
 const LABEL_HUD_GAP_Y := 18.0
 
 
+## In a fight a star's name waits unless your ship could be in it within 10 s
+## with full boost (vision, 24 Dec).
+const STAR_SOON := 10.0
+func _star_soon(l: Label3D) -> bool:
+	var ship = Clarity.me_ship
+	if ship == null:
+		return true
+	var par: Node3D = l.get_parent()
+	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
+
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
@@ -2734,7 +2745,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX):
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or (Clarity.fight_now and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue

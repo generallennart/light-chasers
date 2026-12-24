@@ -1477,17 +1477,34 @@ func _simple_marks(font: Font) -> void:
 			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * s.radius * 0.8)
 			var kk := r * 0.45
 			var w := 4.0 if is_t else 2.0
+			# It fires at you: your own target says it with its corners, thick and
+			# swelling slowly (vision, 24 Dec), and in words with Tab.
+			if is_t and firing:
+				var thick := clampf(r * 0.2, 5.0, 9.0)
+				w = thick * (1.0 + 0.33 * sin(Defs.game_time() * TAU * 0.9))
+				kk = r * 0.55
+			var shown := 0
 			for cx in [-1, 1]:
 				for cy in [-1, 1]:
 					var corner: Vector2 = p + Vector2(cx * r, cy * r)
 					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
 						continue
+					shown += 1
 					corners_drawn.append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))
 					if is_t:
-						draw_line(corner, corner - Vector2(cx * kk, 0), Color.BLACK, w + 3.0)
-						draw_line(corner, corner - Vector2(0, cy * kk), Color.BLACK, w + 3.0)
+						# One clean corner each, growing outward, on one dark edge.
+						var out := Vector2(cx, cy) * maxf(w - 4.0, 0.0)
+						var a := Rect2(corner + out, Vector2.ZERO).expand(corner - Vector2(cx * kk, 0)).expand(corner + out - Vector2(0, cy * w))
+						var b := Rect2(corner + out, Vector2.ZERO).expand(corner - Vector2(0, cy * kk)).expand(corner + out - Vector2(cx * w, 0))
+						for q: Rect2 in [a, b]:
+							draw_rect(q.grow(1.5), Color.BLACK)
+						for q: Rect2 in [a, b]:
+							draw_rect(q, col)
+						continue
 					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
 					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
+			if is_t and firing and shown >= 2 and not Clarity.informed:
+				fire_marked[id] = true
 			if is_t:
 				_off_target(s, p, r, font)
 				# The line from you to your target: where it is from you.
@@ -1495,6 +1512,9 @@ func _simple_marks(font: Font) -> void:
 					_dash_line(me_p, p - (p - me_p).normalized() * r, Color(TARGET_COL, 0.6), 2.0)
 				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), far, hot]
 				var tm := TeamSign.ROOM if s.alive and TeamSign.named(s.team) else 0.0
+				if s.alive and hot == "" and _holders[1].visible and not Clarity.informed:
+					tt = "%s  %s" % [Clarity.target_word(s), far]   # the window beside it has the name
+					tm = 0.0
 				var tw := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + tm
 				var lp := p + Vector2(-r, -r - 10)
 				# The bracket and the place its name wants, for panels that
@@ -2161,8 +2181,7 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	var tip := edge
 	var back := edge - dir * 18.0
 	draw_colored_polygon(PackedVector2Array([tip, back + dir.orthogonal() * 10.0, back - dir.orthogonal() * 10.0]), col)
-	var dist: float = mine.global_position.distance_to(s.global_position)
-	var label := "YOU  " + Clarity.metres(dist)
+	var label := "YOU"   # how far stands in the title over it
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the arrow, never on it: on the inner side, just above.
 	var lp := tip - dir * 30.0 + Vector2(0.0, -14.0) - Vector2(lw / 2.0, 0.0)
