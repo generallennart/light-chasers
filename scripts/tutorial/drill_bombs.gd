@@ -288,6 +288,16 @@ func end_faults() -> PackedStringArray:
 var _ever := {"hit": 0}
 
 
+## Sheet still: your bomb close to the ship that slides out of its way.
+func _pose_miss() -> void:
+	var near := func() -> bool:
+		var d := ship_of("drone")
+		return d != null and _bombs_of(my_ship()).values().any(func(b): return b.pos.distance_to(d.global_position) < 55.0)
+	await until(near, 40.0)
+	var d := ship_of("drone")
+	await sheet_cam(d.global_position, my_ship().global_position, 48.0)
+
+
 # --- Autoplay -------------------------------------------------------------------
 
 func _throw_solve(done: Callable) -> void:
@@ -308,6 +318,7 @@ func _dodge_solve() -> void:
 	await _lock_solve("foe")
 	for k in 8:
 		await until(func(): return _coming() > 0 or _dodges > 0, 20.0)
+		await wait(0.7)   # a person has to see the warning first
 		key(KEY_D, true)
 		await until(func(): return _coming() == 0 or _dodges > 0, 12.0)
 		key(KEY_D, false)
@@ -328,15 +339,15 @@ func _steps_all() -> Array:
 			"marker": _drone_at, "label": "HULL",
 			"hint": "A bomb turns a little toward the ship you locked. Not locked, it only flies straight.",
 			"solve": func(): await _throw_solve(func(): return _hits > 0), "limit": 60.0},
-		{"id": "away", "enter": func(): _put_target(true), "sheet": 0.0, "sheet_out": [{"box": [370, 200, 910, 504]}],
-			"sheet_pre": func(): await until(func(): return not _mine.is_empty() and _slid > 9.0, 40.0),
+		{"id": "away", "enter": func(): _put_target(true), "sheet": 0.0, "sheet_out": [{"box": [330, 215, 1010, 598]}],
+			"sheet_pre": _pose_miss, "sheet_post": sheet_cam_off,
 			"text": "Lock on and throw again. This ship **slides away** as soon as it sees the bomb. Throw when a ship sits still or is busy.",
 			"check": func(): return _misses > 0,
 			"marker": _drone_at, "label": "CORVETTE",
 			"solve": func(): await _throw_solve(func(): return _misses > 0), "limit": 60.0},
-		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0, "sheet_out": [{"box": [335, 150, 935, 540]}],
+		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0, "sheet_out": [{"box": [410, 130, 1030, 505]}],
 			"text": "Now one is thrown at **you**. Lock on to the bomber ({RMB}). When the warning shows, hold {A} or {D}: you circle out of its way.",
-			"sheet_pre": func(): await until(func(): return _coming() > 0, 30.0); await wait(1.2),
+			"sheet_pre": func(): await until(func(): return _coming() > 0, 30.0); await wait(0.3),
 			"check": func(): return _dodges > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
 			"hint": "Start at once: it needs four seconds, and it turns only a little.",
@@ -366,11 +377,11 @@ func _steps_all() -> Array:
 				_take_ship(boat("k ", "Training Warder"), "helm")
 				await wait(0.5)
 				_put_bomber("Fp", 2),
-			"sheet": 0.0,
 			"text": "This ship has a **bomb ward**. Two bombs come: it stops the first, then it needs %d s. The second gets through." % int(Defs.WARD_RECHARGE),
 			"check": func(): return _stopped > 0 and _struck > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
 			"solve": func(): await until(func(): return _stopped > 0 and _struck > 0, 60.0), "limit": 90.0},
-		{"id": "end", "card": true, "title": "BOMBS",
+		{"id": "end", "enter": func(): my_ship().fires = {},   # putting one out is CREW AND REPAIRS
+			"card": true, "title": "BOMBS",
 			"text": "Throw them when a ship sits still or is busy. See the warning: break sideways at once. Point defence and a bomb ward stop them, and what gets through your crew puts out and seals."},
 	]
