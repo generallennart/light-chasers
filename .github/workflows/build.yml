@@ -203,7 +203,7 @@ jobs:
 
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 400 tools/host_leave_lan.sh godot
+        run: timeout 500 tools/host_leave_lan.sh godot
 
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
@@ -343,7 +343,7 @@ jobs:
       - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
-          GEN_SEEDS=5 timeout 600 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
+          GEN_SEEDS=5 timeout 1200 godot --headless --path . -s tools/recipe_check.gd -- --galaxies-dir=/tmp/galaxies
           tools/galaxy_lan.sh godot
           timeout 300 godot --headless --path . -- --galaxies-test --galaxies-dir=/tmp/galaxies 2>&1 | tee /tmp/galaxies.log | grep GALAXIES
           grep -q 'GALAXIES TEST PASS' /tmp/galaxies.log

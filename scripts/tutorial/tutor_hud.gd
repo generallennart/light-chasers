@@ -519,7 +519,7 @@ func _main_view() -> Array:
 	if ctl and ctl._split_on() and ctl._split.half_rect(0).size.x > 0.0:
 		var r: Rect2 = ctl._split.half_rect(0)
 		var sub: SubViewport = ctl._split._subs[0]
-		return [ctl._split._cams[0], r, r.size / Vector2(sub.size)]
+		return [ctl._split._cams[0], r, r.size / sub.get_visible_rect().size]
 	return [get_viewport().get_camera_3d(), Rect2(Vector2.ZERO, vp), Vector2.ONE]
 
 

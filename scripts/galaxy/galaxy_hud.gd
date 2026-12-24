@@ -1143,6 +1143,12 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
+	for l in CloakWords.lost(arena, team):
+		if galaxy.ship_system(l[0]) == sys_id:
+			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
+			CloakWords.ring(self, q, Vector2(l[2].x, l[2].z), 9.0)
+			_ml_used.append(Rect2(q - Vector2(13, 13), Vector2(26, 26)))
+			_ml_place(q, 16.0, CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
 
 
 ## The starless void's marks (VoidSight): a hollow arrow where a loud ship was
