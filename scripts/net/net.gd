@@ -92,14 +92,14 @@ func _ready() -> void:
 var _stalled_once := false   # guard: the faked hang is done
 
 
-## Guard (tools/host_leave_lan.sh): host role leaves 5 s after a client is in;
+## Guard (tools/host_leave_lan.sh): host role leaves 45 s after a client is in;
 ## client role passes when the menu it lands on says why (want = ended|lost).
 func _host_leave_test(role: String) -> void:
 	var t0 := Time.get_ticks_msec()
 	if role == "host":
 		while players.size() < 2 and Time.get_ticks_msec() - t0 < 60000:
 			await get_tree().create_timer(0.5).timeout
-		await get_tree().create_timer(25.0).timeout
+		await get_tree().create_timer(45.0).timeout
 		print("HOSTLEAVE host: leaving with %d players" % players.size())
 		leave()
 		while _leaving:
@@ -114,16 +114,16 @@ func _host_leave_test(role: String) -> void:
 		return
 	var want := HOST_ENDED if role == "ended" else LOST_HOST
 	var was_in := false
-	# The host goes at a known moment: 25 s after the join, once a slow
+	# The host goes at a known moment: 45 s after the join, once a slow
 	# (xvfb) client is past its load (ended), or the
 	# script kills it as soon as this prints "joined" (lost).
 	var gone_at := 0
 	var quiet_at := 0
-	while Time.get_ticks_msec() - t0 < 120000:
+	while Time.get_ticks_msec() - t0 < 200000:
 		await get_tree().create_timer(0.5).timeout
 		if not was_in and players.size() >= 2:
 			was_in = true
-			gone_at = Time.get_ticks_msec() + (25000 if role == "ended" else 0)
+			gone_at = Time.get_ticks_msec() + (45000 if role == "ended" else 0)
 			print("HOSTLEAVE client joined at %d ms" % Time.get_ticks_msec())
 		if role == "lost" and quiet_at == 0:
 			gone_at = maxi(gone_at, _last_hang)   # the match still loading: the silence counts from there

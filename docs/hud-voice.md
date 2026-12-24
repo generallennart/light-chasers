@@ -421,6 +421,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `NO GUN` is the first tip: `This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.` Not on farming and scouting ships, nor with a ram, charges, pods or a docking spike.
 - NO REVERSE and NO STRAFE have a Fix; their marks show once the tips are open: `Added 2 Thrusters, forward 17 → 11 m/s. Undo removes them.`.
 - Under WHO FIRES IT: `The pilot fires it: turn the ship to aim.` (the numbers line above says `straight ahead` with the pilot, `all round` or the angle with a gunner) / `Gunner 1 fires it. Fly alone and nobody does.` A thruster's arrows: `WHICH WAY IT PUSHES YOU`; a small one's: `ITS SIDE NOZZLE`.
+- `NO STORAGE BESIDE IT`: `No storage room touches the fabricator, so somebody must carry its Ferrite to it by hand.`, then `Fix puts a storage room at the yellow outline.` / `Fix lengthens the storage room at the yellow outline.`, or without a place for it `Storage must touch one of its sides, on the same deck. In the way: Armour.` After the click: `Added a storage room of 4 cells, value +60. Undo removes it.`
 - In the tab Weapons two greyed tiles under the list lead to other tabs: `Bombs` `in Disrupt`, `Ram, charges` `in Boarding & tricks`. Only where such parts can be built.
 - Bomb ward: `Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.`
 - START HERE has a fourth step, `Press TEST FLIGHT (bottom right).`, and stays until that flight. Step 3: `Mend what is orange in CHECKS (right). Yellow is advice.`
