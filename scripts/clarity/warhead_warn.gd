@@ -30,6 +30,8 @@ const STANDS := 3.0
 const FAR_OUT := 8.0                 # s
 const SWAP_S := 6.0                  # s: nearer than this no other shield is worth a turn
 static var _said_at := 0.0
+const LOST := 1.0                    # s: no way to turn is found; for a moment that is only the count jumping
+static var _turned := ""
 static var _turned_at := -INF        # a turn was last ordered
 static var keeps := false            # KEEP is on: deep enough, not only past the edge
 static var face := ""                # the side whose shield takes it
@@ -206,7 +208,18 @@ static func order(ship: Node, pilot: bool, mode := "free") -> String:
 	var kept := _said.contains("keep your")
 	if turns.call(_said):
 		_turned_at = now
-	var wait := STANDS if turns.call(_new) and (kept and left > FAR_OUT or now - _turned_at < STANDS) else HOLD
+		_turned = _said
+	var wait := HOLD
+	if turns.call(_new):
+		if kept and left > FAR_OUT or now - _turned_at < STANDS and _new != _turned:   # the same one again is no change
+			wait = STANDS
+	elif turns.call(_said) and not _new.contains("keep your") and left > 5.0:
+		wait = LOST
+	if wait == LOST:
+		if now - _new_at >= LOST:
+			_said = _new
+			_said_at = now
+		return _said
 	if _said == "" or kept and wait == HOLD or now - _new_at >= HOLD and now - _said_at >= wait:
 		_said = _new
 		_said_at = now
@@ -217,7 +230,7 @@ static func _order(ship: Node, pilot: bool, mode: String) -> String:
 	var who := "" if pilot else "pilot: "
 	if keeps:
 		# The side, or the mark that was followed, stays: something to hold on to.
-		if plan.has("nose") and _covers(ship, _stand(ship, plan.nose, mode), EDGE):
+		if plan.has("nose") and nose_seen and _covers(ship, _stand(ship, plan.nose, mode), EDGE):
 			return "keep your nose on the mark" if pilot else "pilot: keep the %s to it" % face
 		plan = {}
 		return "keep your %s to it" % face if pilot else "pilot: keep the %s to it" % face
@@ -252,6 +265,12 @@ static func _stand(ship: Node, nose: Vector3, mode: String) -> Basis:
 
 ## Would a raised shield take it if the ship stood like that? `spare`: how far inside
 ## the shield's edge.
+## Is the place where the nose must point in the picture? Locked on you look at the
+## enemy, and with your flank to it your nose is not (QA round 59): then KEEP names the
+## side. Said by who draws it (BodyWarn).
+static var nose_seen := true
+
+
 static var _face := ""
 static func _covers(ship: Node, stand: Basis, spare: float) -> bool:
 	var inv := stand.inverse()
