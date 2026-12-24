@@ -585,6 +585,8 @@ func show_hit(kind: int) -> void:
 
 func on_ping(who: String, label: String) -> void:
 	if _notice:
+		if in_lesson() and arena.tutorial.holds_back(who):
+			return
 		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
 		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
 		_show_notice(("%s: %s" if who == who.to_upper() else "%s pinged: %s") % [who, label])

@@ -994,6 +994,8 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		for p in s.planets:
 			if p.size() >= 5 and Gen.planet_consumed(p, clock()):
 				continue
+			if FieldPosts.held(arena, ship):
+				break   # its dock holds a ship that waits there
 			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0) / pk, delta)
 	if "jets" in fx and d > 1.0:
 		var R := Gen.radius_of(s)

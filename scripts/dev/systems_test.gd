@@ -659,6 +659,8 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(hp0 - hp1 > 2.0 * (a0 - a1) and hp0 > hp1, "ram spike deals more than it takes (%.0f vs %.0f)" % [hp0 - hp1, a0 - a1])
+	_check(str(b.get_meta("last_harm", "")).begins_with("rammed by ") and str(a.get_meta("last_harm", "")).begins_with("rammed ") and not str(a.get_meta("last_harm", "")).begins_with("rammed by"),
+			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")

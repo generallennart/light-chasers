@@ -114,6 +114,15 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 120 godot --headless --path . -s tools/arm_check.gd
 
+      - name: Landing sites (equal for every home, clear sky, not in the heat; off without the setting)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: SITE_SEEDS=12 timeout 300 godot --headless --path . -s tools/site_check.gd
+      - name: Way down to a landing site (no TURN AWAY over it, SLOW DOWN when too fast) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
+          grep -q "SITE GUARD PASS" /tmp/site_guard.log
+
       - name: Cool things guard (string, hole, rogue planet, plate, comet and trap do what their labels say; the trap is the same for a late friend)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: |
@@ -333,6 +342,9 @@ jobs:
       - name: A beaten bot team orders a small armed ship first
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-rebuild-test | tee /tmp/b.log; grep -q "BOTS REBUILD TEST PASSED" /tmp/b.log
+      - name: A bot team buys a frigate its store cannot hold at once
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-frigate-test | tee /tmp/b.log; grep -q "BOTS FRIGATE TEST PASSED" /tmp/b.log
       - name: A bot raids an enemy it has seen without armed ships
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log

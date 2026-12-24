@@ -19,6 +19,7 @@ const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 
 var arena: Node
 var tut: Node
+var news: Array = []   # match news this lesson is about (tutorial.gd NEWS)
 ## The player's ship and the scenario's other ships, by role (shared by all acts).
 var ids: Dictionary:
 	get:
