@@ -99,10 +99,10 @@ func _dust() -> void:
 static func _grade(am: ShaderMaterial, sys: Dictionary) -> void:
 	var low := Quality.low()
 	var pair := sys.has("merge_at")   # their ring is thin on the screen
-	am.set_shader_parameter("steps", (12 if pair else 7) if low else 44)
+	am.set_shader_parameter("steps", (12 if pair else 6) if low else 44)
 	am.set_shader_parameter("fine", 0 if low else 1)
-	am.set_shader_parameter("stride", (2.2 if pair else 2.8) if low else 1.0)
-	am.set_shader_parameter("full", (0.9 if pair else 0.86) if low else 0.97)
+	am.set_shader_parameter("stride", (2.2 if pair else 3.4) if low else 1.0)
+	am.set_shader_parameter("full", (0.9 if pair else 0.82) if low else 0.97)
 
 
 func _gas() -> bool:

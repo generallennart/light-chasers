@@ -379,6 +379,14 @@ static func disc_radius_of(s: Dictionary, st: Dictionary, k := 0) -> float:
 	return disc_radius(float(st.heat), disc_seed(s), s.type, orbit)
 
 
+## A small hole in a system with gas or dust: see black_hole.gdshader, tight.
+static func lens_among_gas(n: Node) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m := (mi as MeshInstance3D).material_override as ShaderMaterial
+		if m and m.shader == BLACK_HOLE:
+			m.set_shader_parameter("tight", 1.0)
+
+
 static func black_hole(r: float, kill: float, heat: float, seed := 0, white := false, type := "", max_r := 0.0) -> Node3D:
 	var n := Node3D.new()
 	n.name = "BlackHole"

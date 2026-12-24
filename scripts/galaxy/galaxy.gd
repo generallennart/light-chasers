@@ -762,6 +762,8 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			rl.set_meta("ring_f", f)
 			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
+		if f.kind in ["wandering_bh", "primordial_bh"] and s.features.any(func(q): return q.has("arm") or PhenomenaArt.REGION_NAME.has(str(q.kind))):
+			PhenomenaArt.lens_among_gas(fnode)
 		if str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
 			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
 			# its own name on label, plate and map.
