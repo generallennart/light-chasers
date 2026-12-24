@@ -16,12 +16,14 @@ var _hurt := 0.4
 var _spot: Vector3
 var _air := 100.0
 var _thin := -1.0   # the air of my own room, held there
+var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--room-guard="):
 			_dir = a.trim_prefix("--room-guard=")
+	add_child(_view)
 	_run.call_deferred()
 
 
@@ -40,10 +42,7 @@ func _physics_process(_d: float) -> void:
 
 
 func _snap(what: String) -> void:
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	if _dir != "":
-		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_dir, what, _size.x])
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
 
 
 ## A door and the two tiles it joins, [key, tile outside, tile behind]:
