@@ -27,7 +27,7 @@ const FIELD_AT := 200.0      # m to their mines
 const FIELD_GAP := 40.0      # m between them: no way through without shooting one
 const SHOOT_AT := 75.0       # m from a mine: most shots hit it, and it does not reach you
 const BEYOND := 160.0        # m behind them: where you are going
-const SAW_AT := 90.0         # m to the hull you saw
+const SAW_AT := 45.0         # m to the hull you saw: a Sawfish pilot scatters 2.7 m at 90 m, past so flat a hull
 const FREE_AT := 45.0        # m from their saw: you are away
 
 const LOST := 0.5            # s out of its teeth: torn off, it gives up
@@ -407,7 +407,7 @@ func _pose_hook() -> void:
 	var s := my_ship()
 	var mid: Vector3 = s.global_position.lerp(ship_of("drone").global_position, 0.5)
 	# Above the middle of the frame: clear of the ship panel and the second view.
-	await _freeze_cam(mid + Vector3.DOWN * 15.0, s.global_basis.x * 54.0 + s.global_basis.z * 20.0 + Vector3.UP * 40.0)
+	await _freeze_cam(mid + Vector3.DOWN * 9.0, s.global_basis.x * 36.0 + s.global_basis.z * 12.0 + Vector3.UP * 26.0)
 
 
 ## From their right: the disc leans that way, from the other side only its edge shows.
@@ -519,7 +519,7 @@ func _steps_all() -> Array:
 			"marker": _goal, "label": "GET PAST",
 			"hint": "Brake ({S}) at about %d m and shoot: from far off most shots miss so small a thing." % int(SHOOT_AT),
 			"solve": _field_solve, "limit": 150.0},
-		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "mines/hook", "box": [310, 2, 1000, 349]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
+		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "mines/hook", "box": [386, 14, 984, 349]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
 			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **grapple** bites, but never through a raised shield. Theirs is down now.",
 			"check": func(): return _hooked,
 			"marker": _drone_at, "label": "HULL",
