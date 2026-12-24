@@ -6994,3 +6994,28 @@ func _eva_home(limit: float) -> void:
 	for k in keys:
 		key(k, false)
 	qa("al_eva_home", {"secs": snappedf(now_s() - t0, 0.1), "in": not me().get("eva", false), "alive": me().get("dead", 0.0) <= 0.0, "last_m": snappedf(last, 0.1)})
+
+
+## Docked at the own base with materials in the store: the hands come from
+## OUTSIDE (xdotool). Prints what the crewmates are told and do.
+func scene_crewmate() -> void:
+	var e = arena.economy
+	var mine: int = multiplayer.get_unique_id()
+	var first = ship()
+	var b: Node = e.team_bases(first.team)[0]
+	var at: Vector3 = b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0)
+	first.global_position += Vector3(0, 900, 0)
+	var s: Node = arena.ships[arena.spawn_design(first.team, _qa_opt("ship", "Ranger"), at, 0.0, 0, {}, e.sys_of(b))]
+	arena._put_in_seat(mine, s.ship_id, "helm")
+	arena._sync_crew(arena.crew)
+	e.set_materials(b, {"ferrite": float(_qa_opt("ferrite", "1500")), "volatiles": float(_qa_opt("volatiles", "400"))})
+	var last := ""
+	while now_s() < qa_secs:
+		await get_tree().physics_frame
+		await tick("crewmate")
+		if not is_instance_valid(s):
+			break
+		var st := JSON.stringify({"jobs": s.crew_jobs, "hands": s.hand_seats, "walk": s.house_drones.keys().map(func(k): return [k, s.house_drones[k].get("job", "")]), "seat": me().get("seat", ""), "docked": e.docked_base(s) != null, "why": CrewDrones.refusal(s), "store": e.team_refined(s.team), "cost": CrewDrones.cost()})
+		if st != last:
+			last = st
+			qa("mate", {"now": st})
