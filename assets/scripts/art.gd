@@ -92,7 +92,7 @@ static func reteam(n: Node, from: int, to: int) -> void:
 		(n as ThrusterPlume).set_team(to)
 		return
 	if n.is_in_group("part_light"):
-		(n as Sprite3D).modulate = _part_light_colour(to)
+		(n as MeshInstance3D).material_override = _part_light_paint(to)
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		var under := mi.has_meta("hulk_was")
@@ -247,16 +247,12 @@ static func weather(m: Material) -> void:
 	b.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 
-static func _part_light_colour(team: int) -> Color:
-	return Clarity.glow(team).lerp(Color.WHITE, 0.35) if team >= 0 else Color(0.9, 0.92, 1.0)
+static var _part_lights: Dictionary = {}   # team -> paint
 
 
-## The light round a part that works, which says at 200 to 300 m what the ship is:
-## one on the Hacker's tower, one at the end of each mine rack. The parts
-## themselves are ten pixels wide there. It goes out with the part's lamps (off,
-## hacked, broken). Light, not a thing: nothing to hit. [cells across, where]
-const PART_LIGHT := {"probe": [3.4, Vector3(0, 0.4, 0)], "probe2": [3.4, Vector3(0, 0.4, 0)], "mines": [2.7, Vector3(0, 0, 0.8)]}
-static func _part_light(team: int, across: float, at: Vector3) -> Sprite3D:
+static func _part_light_paint(team: int) -> StandardMaterial3D:
+	if _part_lights.has(team):
+		return _part_lights[team]
 	var soft := Gradient.new()
 	soft.set_color(0, Color(1, 1, 1, 0.95))
 	soft.set_color(1, Color(1, 1, 1, 0))
@@ -266,12 +262,33 @@ static func _part_light(team: int, across: float, at: Vector3) -> Sprite3D:
 	pic.fill = GradientTexture2D.FILL_RADIAL
 	pic.fill_from = Vector2(0.5, 0.5)
 	pic.fill_to = Vector2(0.5, 0.0)
-	var l := Sprite3D.new()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.albedo_texture = pic
+	m.albedo_color = Clarity.glow(team).lerp(Color.WHITE, 0.35) if team >= 0 else Color(0.9, 0.92, 1.0)
+	# Beside the ship you see the part itself: no fog over it.
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 18.0
+	m.distance_fade_max_distance = 75.0
+	_part_lights[team] = m
+	return m
+
+
+## The light round a part that works, which says at 200 to 300 m what the ship is:
+## one on the Hacker's tower, one at the end of each mine rack. The parts
+## themselves are ten pixels wide there. It goes out with the part's lamps (off,
+## hacked, broken). Light, not a thing: nothing to hit. [cells across, where]
+const PART_LIGHT := {"probe": [3.4, Vector3(0, 0.4, 0)], "probe2": [3.4, Vector3(0, 0.4, 0)], "mines": [2.7, Vector3(0, 0, 0.8)]}
+static func _part_light(team: int, across: float, at: Vector3) -> MeshInstance3D:
+	var l := MeshInstance3D.new()
+	var card := QuadMesh.new()
+	card.size = Vector2.ONE * across
+	l.mesh = card
+	l.material_override = _part_light_paint(team)
 	l.add_to_group("part_light")
-	l.texture = pic
-	l.pixel_size = across / 64.0
-	l.modulate = _part_light_colour(team)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.position = at
 	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return l
