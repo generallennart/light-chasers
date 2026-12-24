@@ -435,6 +435,8 @@ func _collect() -> void:
 				g["state"] = maxi(int(g.state), 1 if g.sun == 1 else 2)
 		if g.key == "shield" and g.word == "" and _ship.cloak == Cloak.HIDDEN and not foreign:
 			g["word"] = "DOWN, CLOAKED"   # not a fault: they come back when it ends
+		elif g.key == "shield" and g.word == "" and not foreign and Cloak.shields_due(_ship) > 0.0:
+			g["word"] = "%s IN %d s" % ["BACK" if _ship.shield_arc_hp.size() == 1 else "ALL BACK", ceili(Cloak.shields_due(_ship))]
 		# A Crystal closed the room: a state, white and still, and only while
 		# nothing is wrong in it (vision's words, the same as at its doors).
 		for i in g.parts:

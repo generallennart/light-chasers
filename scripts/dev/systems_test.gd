@@ -329,9 +329,10 @@ func _cloak_rules() -> void:
 	tick.call(70)
 	_check(a.cloak == Cloak.RESTING and Clarity.in_sight(b, a) and b.target_id == a.ship_id, "20 s are the most, and the lock is back")
 	_check(a.shield_arc_hp[0] == 0.0, "its shield is not back in the same moment")
+	_check(Cloak.shields_due(a) > Cloak.SHIELD_BACK * (a.shield_arc_hp.size() - 1) and Cloak.shields_due(a) <= Cloak.SHIELD_BACK * a.shield_arc_hp.size(), "and the SHIELDS row counts until it is")
 	a.set_meta("cloak_over", Defs.game_time() - Cloak.SHIELD_BACK * a.shield_arc_hp.size())
 	tick.call()
-	_check(a.shield_arc_hp[0] == 100.0, "it comes back as strong as it was")
+	_check(a.shield_arc_hp[0] == 100.0 and Cloak.shields_due(a) == 0.0, "it comes back as strong as it was")
 	# What ends it.
 	var ends := {
 		"boosting": func() -> void: a.boosting = true,

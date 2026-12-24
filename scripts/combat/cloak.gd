@@ -297,6 +297,16 @@ static func _shields_down(s: Node) -> void:
 	s.shield_hp = 0.0
 
 
+## Every peer: s until the last shield is back after a cloak, 0 = none is on its way.
+static func shields_due(s: Node) -> float:
+	if s.cloak != RESTING:
+		return 0.0
+	for a in range(s.shield_arc_hp.size() - 1, -1, -1):
+		if s.shield_arc_hp[a] <= 0.0 and s.hp[s.shield_mods[a]] > 0.0:
+			return maxf(0.0, SHIELD_BACK * (a + 1) - (REST - s.cloak_t))
+	return 0.0
+
+
 ## One shield after the other, as strong as it was when the ship went.
 static func _shields_back(s: Node, all := false) -> void:
 	if not s.has_meta("cloak_shields") or not s.has_meta("cloak_over"):
