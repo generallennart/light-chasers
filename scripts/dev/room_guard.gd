@@ -114,6 +114,8 @@ func _run() -> void:
 			bad = await _drones()
 		if bad == "":
 			bad = await _seats()
+		if bad == "":
+			bad = await preload("res://scripts/dev/notice_check.gd").run(self, _me, ["gun1"])
 	print("ROOM GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -317,6 +319,38 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	# In the same room but out of reach the key does another job: no key then
+	# (QA r35, "THIS ROOM: FIRE, HOLD R" while R mended the gun).
+	if hot.size() != 4 or hot[1][0] == "":
+		return "a fire at your feet, and the plate offers no key: %s" % [hot]
+	var far := _fire_out_of_reach()
+	if far.is_empty():
+		return "no room with a fire out of reach to test with"
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far[0]))
+	_me.fires = {far[1]: 0.8}
+	await _wait(0.4)
+	var off: Array = hud.air_drawn
+	await _snap("fire_far")
+	if off.size() != 4 or off[0] != "THIS ROOM: FIRE" or off[1] != ["", "step to the fire"]:
+		return "a fire out of reach (%s from %s), and the plate says %s" % [far[1], far[0], off]
+	var low: Array = ctl.walk_info.get("acts", []).filter(func(a): return "PUT OUT THE FIRE" in str(a[1]))
+	if low.is_empty() or low[0][0] != "":
+		return "a fire out of reach, and the bottom row offers a key: %s" % [ctl.walk_info.get("acts", [])]
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+	_me.fires = {t: 0.8}
+	await _wait(0.4)
+	ctl._shot_incoming = true
+	await _wait(0.2)
+	await _snap("fire_incoming")
+	if ctl._incoming_rect.size.x <= 0.0 or hud.air_drawn.is_empty() or (hud.air_drawn[2] as Rect2).intersects(ctl._incoming_rect):
+		return "the fire plate %s lies on INCOMING %s" % [hud.air_drawn, ctl._incoming_rect]
+	if not ctl._incoming_back.is_visible_in_tree() or absf(ctl._incoming_back.get_global_rect().position.x - ctl._incoming_rect.position.x) > 1.0:
+		return "on foot INCOMING stands without its dark plate"
+	var over: Node = ctl._crew_overlay
+	var bar_at: Rect2 = over.get_global_transform_with_canvas() * (over.bar_named as Rect2)
+	if over.bar_named.size.x <= 0.0 or bar_at.intersects(hud.get_global_transform_with_canvas() * (hud.air_drawn[2] as Rect2)):
+		return "the fire plate %s cuts HEALTH over the head %s" % [hud.air_drawn, bar_at]
+	ctl._shot_incoming = false
 	# R held: healthy the plate waits, nearly dead it stands, alone.
 	var held := []
 	ctl.bot_keys[Keybinds.key("fix")] = true
@@ -330,6 +364,9 @@ func _lost_air() -> String:
 	_thin = 2.0
 	for q in _me.air:
 		_me.air[q] = 3.0
+	ctl.bot_keys.erase(Keybinds.key("fix"))   # one hold does one job (FixHold)
+	await _wait(0.3)
+	ctl.bot_keys[Keybinds.key("fix")] = true
 	_me.breaches = {t: 0.1}
 	arena.crew[1].hp = Defs.CREW_HP * 0.2
 	await _wait(0.6)
@@ -561,3 +598,18 @@ func _drones() -> String:
 	arena.process_mode = Node.PROCESS_MODE_INHERIT
 	set_physics_process(true)
 	return bad
+
+
+## [where you stand, a fire of the same room the repair key can't reach] or [].
+func _fire_out_of_reach() -> Array:
+	var keep: Dictionary = _me.fires
+	for a: Vector3i in ShipInterior.tiles(_me):
+		if not ShipInterior.walkable(_me, a):
+			continue
+		for b: Vector3i in ShipInterior.tiles(_me):
+			_me.fires = {b: 0.8}
+			if b.y == a.y and ctl.walk_hud.room_burns(_me, a) and Hazards.at_hand(_me, ShipInterior.tile_center(a)).is_empty():
+				_me.fires = keep
+				return [a, b]
+	_me.fires = keep
+	return []

@@ -25,7 +25,7 @@ var _warn_mesh: ImmediateMesh
 var _warn_inst: MeshInstance3D
 var _tick := 0.0
 var _batch: Dictionary = {}      # my current volley: {start, last, hits, misses, notes}
-var incoming: Array = []         # [[eta, weapon]]
+var incoming: Array = []         # [[eta, name, weapon id]]
 ## Enemy ships with shots on the way to you right now: ship_id -> true.
 var shooters: Dictionary = {}
 ## The enemy ship that last fired a shot heading for your ship (death view).
@@ -704,14 +704,14 @@ func _update_incoming() -> void:
 		if sp < 1.0:
 			continue
 		var t: float = rel.dot(rv) / (sp * sp)
-		# A bomb is announced from the throw: it is slow, and the time to dodge
-		# it is before the last four seconds (vision 24 Dec).
-		if t < 0.0 or (t > 4.0 and not Defs.WEAPONS.get(str(m.get_meta("weapon")), {}).has("turns")):
+		# A bomb is named from the throw: slow, so its first seconds are the ones
+		# that help (vision, 24 Dec).
+		if t < 0.0 or t > (30.0 if dodge_rank(str(m.get_meta("weapon"))) == 1 else 4.0):
 			continue
 		var miss: float = (m.position + rv * t - mine.global_position).length()
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
 			continue
-		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon")))])
+		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
 		if not started:
@@ -727,7 +727,7 @@ func _update_incoming() -> void:
 	for id in arena.ships:   # a Halberd winding up at us: nothing flies yet
 		var o = arena.ships[id]
 		if o.wind.size() > 4 and int(o.wind[4]) == mine.ship_id and o.team != mine.team and o.alive:
-			incoming.append([float(o.wind[0]), Clarity.part_name("halberd")])
+			incoming.append([float(o.wind[0]), Clarity.part_name("halberd"), "halberd"])
 			_can_shield = Array(mine.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
 			shooters[id] = true
 			last_shooter = id
@@ -736,34 +736,44 @@ func _update_incoming() -> void:
 
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
 
-## "INCOMING  3 laser  1 rocket   0.8 s" or "".
-func incoming_text() -> String:
-	if incoming.is_empty():
+## What you can still do most about comes first: 0 a ram (the controller puts it
+## there), 1 bombs, 2 rockets and other slow things, 3 the Halberd, 4 the rest.
+static func dodge_rank(weapon: String) -> int:
+	if weapon.ends_with("bomb"):
+		return 1
+	if weapon == "halberd":
+		return 3
+	return 2 if int(Defs.WEAPONS.get(weapon, {}).get("type", -1)) == Defs.Dmg.ROCKET or weapon.contains("probe") else 4
+
+
+## "INCOMING  1 Breach bomb   3.2 s" and, on a second line, every other kind with
+## its own time: "3 Laser S   2 Fire bombs 2.4 s" (no time under half a second: a
+## laser's 0.1 s hid the bomb's, QA round 33). "" with nothing on its way.
+## `list`: [[seconds, name, weapon id]], soonest first.
+static func incoming_words(list: Array, can_shield: bool) -> String:
+	if list.is_empty():
 		return ""
-	var counts := {}
-	var bombs := {}   # name -> seconds: a bomb keeps its own time beside faster shots
-	for e in incoming:
-		counts[e[1]] = counts.get(e[1], 0) + 1
-		if str(e[1]).ends_with(" bombs") and not bombs.has(e[1]):
-			bombs[e[1]] = e[0]
-	var others: bool = counts.size() > bombs.size()
-	var first: float = incoming[0][0]
-	if others:
-		for e in incoming:
-			if not bombs.has(e[1]):
-				first = e[0]
-				break
-	var parts := []
-	var late := []
-	for w in counts:
-		if str(w) == Clarity.part_name("halberd") and counts[w] == 1:
-			parts.append("Halberd")
-			continue
-		var nm := str(w)
-		if counts[w] == 1 and (nm.ends_with(" bombs") or nm.ends_with(" probes") or nm.ends_with(" rockets")):
-			nm = nm.trim_suffix("s")
-		if others and bombs.has(w):
-			late.append("%d %s   %.1f s" % [counts[w], nm, bombs[w]])
-		else:
-			parts.append("%d %s" % [counts[w], nm])
-	return "INCOMING  %s   %.1f s%s%s" % ["  ".join(parts), first, "".join(late.map(func(l): return "      " + l)), ": turn a shield to it" if counts.size() == 1 and counts.has(Clarity.part_name("halberd")) and _can_shield else ""]
+	var kinds := {}   # name -> [rank, soonest, count, name]
+	for e in list:
+		if not kinds.has(e[1]):
+			kinds[e[1]] = [dodge_rank(e[2]), e[0], 0, str(e[1])]
+		kinds[e[1]][2] += 1
+	var order: Array = kinds.values()
+	order.sort()   # by rank, then by time
+	var named := func(k: Array) -> String:
+		if k[0] == 3 and k[2] == 1:
+			return k[3]
+		var one: bool = k[2] == 1 and [" bombs", " probes", " rockets"].any(func(w): return k[3].ends_with(w))
+		return "%d %s" % [k[2], k[3].trim_suffix("s") if one else k[3]]
+	var head := "INCOMING  %s   %.1f s" % [named.call(order[0]), order[0][1]]
+	if order[0][0] == 3 and can_shield:
+		return head + "\nturn a shield to it"   # one instruction beats the list
+	var rest: Array = order.slice(1)
+	var low: Array = rest.slice(0, 3).map(func(k): return named.call(k) + ("" if k[1] < 0.5 else " %.1f s" % k[1]))
+	if rest.size() > 3:
+		low.append("+%d more" % (rest.size() - 3))
+	return head if low.is_empty() else head + "\n" + "   ".join(low)
+
+
+func incoming_text() -> String:
+	return incoming_words(incoming, _can_shield)

@@ -10,6 +10,7 @@ const ENGAGE_RANGE := 480.0
 ## outside reach opens in ~10-20 s even for slow frigates.
 ## --bot-engage-480 brings back the old fixed 480 m.
 const FIRE_FLIGHT_MAX := 7.5        # homing shots: seconds of flight at most
+const TOUGH_SHOT := 30.0            # a homing shot with this much health flies its whole range (Heavy missile)
 const FIRE_FLIGHT_UNGUIDED := 4.0   # unguided shots: a target dodges a long lob
 const SLOW_SHOT_SPEED := 100.0      # unguided shots slower than this are lobs...
 const FIRE_FLIGHT_LOB := 1.2        # ...thrown only from this close (s of flight)
@@ -20,6 +21,10 @@ static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_a
 ## A target barely moving can't dodge: against it every gun fires from its
 ## full range (vision 19 Dec, QA r14: a holding player is reached in ~20 s).
 const STILL_SPEED := 3.0
+
+
+static func _homing_flight(w: Dictionary) -> float:
+	return INF if float(w.get("hp", 0.0)) >= TOUGH_SHOT else FIRE_FLIGHT_MAX
 
 
 static func engage_range(ship: Node, seat: String, target: Node = null) -> float:
@@ -38,7 +43,7 @@ static func engage_range(ship: Node, seat: String, target: Node = null) -> float
 				# gets in FIRE_FLIGHT_MAX s, so a volley fired can arrive
 				# (bombs lobbed from 700 m are eaten by point defence).
 				var wd: Dictionary = Defs.WEAPONS[w]
-				var fly: float = FIRE_FLIGHT_MAX if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
+				var fly: float = _homing_flight(wd) if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
 				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
 					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
 				if still and Clarity.speed(wd) >= SLOW_SHOT_SPEED:
@@ -95,6 +100,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# mining lasers farm instead of fighting.
 	if arena.economy and arena.economy.is_parked(ship.ship_id):
 		return {}
+	if CrewDrones.on(ship) and seat in ship.hand_seats:
+		return _crew_drone(ship, seat, arena)
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
 	var target = arena.ships.get(ship.target_id)
@@ -135,6 +142,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	if seat == "helm":
+		var off := BotDodge.way_out(ship, arena)
+		if off != Vector3.ZERO:
+			return BotDodge.think(ship, off)
 	if seat == "helm" and BotRam.wants(ship, target):
 		return BotRam.think(ship, target, arena)
 	if seat == "helm" and _wants_flee(ship, target, dist, arena):
@@ -144,6 +155,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
 		var bomb := BotAim.loaded_bomb(ship, seat) if dist >= Defs.BOMB_NEAR else ""
+		if bomb.begins_with("probe") and BotAim.probe_on(ship, target):
+			bomb = ""   # it sits already: the click only switches it on
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
@@ -254,6 +267,53 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR}
 
 
+## Where the seat's first working gun stands.
+static func _gun_at(ship: Node, seat: String) -> Vector3:
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and Defs.MODULES[ship.types[i]].has("weapon"):
+			return ship.global_transform * ship.cell_pos(i)
+	return ship.global_position
+
+
+## A bought crew drone at a gun (CrewDrones): the pilot's lock, else the nearest
+## ship that fired on us, like the fighting drone. It aims worse than a bot and
+## lets a full gun wait.
+static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
+	var target = arena.ships.get(ship.hand_foe)
+	if target == null or not target.alive or not seat.begins_with("gun"):
+		return {}
+	var weapon := _weapon_for(ship, seat)
+	var w: Dictionary = Defs.WEAPONS[weapon]
+	var dist: float = ship.global_position.distance_to(target.global_position)
+	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
+	# Once a volley: the part nearest to it, whatever that is (no eye for a
+	# reactor, no ear for the pilot's called tile), and one error (a shaking
+	# aim would even out).
+	var key := "crew_err_" + seat
+	var n: int = ship.get_meta("bot_volley_" + seat, 0)
+	var err: Array = ship.get_meta(key, [])
+	if err.is_empty() or err[0] != n:
+		var from: Vector3 = target.to_local(ship.global_position)
+		var part := -1
+		for i in target.cells.size():
+			if target.hp[i] > 0.0 and (part < 0 or target.cell_pos(i).distance_squared_to(from) < target.cell_pos(part).distance_squared_to(from)):
+				part = i
+		err = [n, Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * CrewDrones.AIM_ERROR, part]
+		ship.set_meta(key, err)
+	var point: Vector3 = target.global_transform * target.cell_pos(err[2]) if err[2] >= 0 and err[2] < target.cells.size() else target.global_position
+	var aim: Vector3 = ((point - ship.global_position + lead).normalized() + err[1]).normalized()
+	var ready: bool = BotAim.seat_ready(ship, seat)
+	var since: float = ship.get_meta("crew_ready_" + seat, -1.0)
+	if not ready:
+		since = -1.0
+	elif since < 0.0:
+		since = arena._time
+	ship.set_meta("crew_ready_" + seat, since)
+	var fires: bool = ready and arena._time - since >= float(w.charge) * CrewDrones.PATIENCE and not BotAim.holds(ship, weapon, target, arena) \
+		and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)
+	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": 0.0, "reel": 0.0, "hold_probe": BotAim.probe_waits(ship, target)}
+
+
 ## A gunner with no ship to shoot takes the nearest enemy drone its guns can
 ## bear on, or {}. Rockets are not spent on drones.
 static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
@@ -262,12 +322,13 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {}
 	var best := {}
 	var far := minf(engage_range(ship, seat), DRONE_RANGE)
+	var gun: Vector3 = _gun_at(ship, seat)   # some metres off the ship's middle, and a drone is only hit within 2.5
 	for e in OutDrones.foes(arena, ship):
 		var at: Vector3 = OutDrones.world(e[0], e[0].house_drones[e[1]])
 		var d := at.distance_to(ship.global_position)
 		if d >= far:
 			continue
-		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, ship.global_position, Clarity.speed(w)) - ship.global_position
+		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, gun, Clarity.speed(w)) - gun
 		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d
@@ -368,7 +429,7 @@ static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
 		var f: Vector3 = Gunnery.gun_dir(ship, i)
 		if absf(f.y) > 0.5:
 			continue
-		var fly: float = FIRE_FLIGHT_MAX if w.has("homing") else FIRE_FLIGHT_UNGUIDED
+		var fly: float = _homing_flight(w) if w.has("homing") else FIRE_FLIGHT_UNGUIDED
 		if target != null and "velocity" in target and target.velocity.length() < STILL_SPEED:
 			fly = INF
 		if minf(float(w.get("range", 0.0)), Clarity.speed(w) * fly) < dist:

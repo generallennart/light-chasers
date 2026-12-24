@@ -244,6 +244,35 @@ func _run() -> void:
 	await _frames(int(Defs.ION_TIME * 60) + 10)
 	_check(b.is_online(gun), "ion wears off after %d s" % Defs.ION_TIME)
 
+	# --- A lost part is a hole on a ship you are not aboard (vision 24 Dec:
+	# the see-through plan read as a solid box), and nobody aims at it.
+	var gone: int = _find(b, "hull")
+	a.target_id = b.ship_id
+	a.target_module = gone
+	b.set_view_mine(false)
+	_check(b._meshes[gone].visible, "a part that is there is shown")
+	b._destroy_part(gone)
+	_check(not b._meshes[gone].visible, "a lost part of a foreign ship leaves a hole, not a box")
+	_check(a.target_module == -1, "guns stop aiming at a part once it is lost")
+	b.set_cutaway(true)
+	b.set_cutaway(false)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var torn: HoleEdge = b.get_meta("hole_edge")
+	_check(torn.count > 0 and not HullDamage.of(b)._holes.is_empty(), "the walls round a hole are torn and sooted")
+	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
+	b.set_view_mine(true)
+	_check(not b._meshes[gone].visible and b._plans[gone].visible, "aboard, only the edges of the lost part show where to rebuild")
+	b.set_view_mine(false)
+	_check(not b._plans[gone].visible, "off that ship again, the edges are gone")
+	b.set_view_mine(true)
+	b.set_module_hp(gone, b.max_hp[gone])
+	_check(b._meshes[gone].visible and not b._plans[gone].visible, "a rebuilt part is there again, without the edges")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(torn.count == 0 and HullDamage.of(b)._holes.is_empty(), "its neighbours are whole and clean again")
+	b.set_view_mine(false)
+
 	# --- Ion on shield: layer stripped (by normal damage) and the arc stalls.
 	pr = await _pair("Ionizer", "Redoubt")
 	a = pr[0]
@@ -697,6 +726,13 @@ func _run() -> void:
 	hp1 = 0.0
 	for v in b.hp:
 		hp1 += v
+	for k in 20:   # still pressed against it: one run, one blow
+		a.velocity = (b.global_position - a.global_position).normalized() * 25.0
+		await _frames(1)
+	var hp2 := 0.0
+	for v in b.hp:
+		hp2 += v
+	_check(hp2 >= hp1 - 1.0, "one ram run, one blow (%.0f, then %.0f)" % [hp0 - hp1, hp1 - hp2])
 	_check(hp0 - hp1 > 2.0 * (a0 - a1) and hp0 > hp1, "ram spike deals more than it takes (%.0f vs %.0f)" % [hp0 - hp1, a0 - a1])
 	_check(str(b.get_meta("last_harm", "")).begins_with("rammed by ") and str(a.get_meta("last_harm", "")).begins_with("rammed ") and not str(a.get_meta("last_harm", "")).begins_with("rammed by"),
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
@@ -730,7 +766,26 @@ func _run() -> void:
 	_check(others_on, "a basic probe takes one part, not the whole system")
 	await _frames(int(Defs.HACK_ON_TIME * 60) + 10)
 	_check(b.is_online(sh) and b.hacks.has(sh), "the hack switches off after %d s, probe stays" % Defs.HACK_ON_TIME)
-	_check(ShipSystems.hack_pulse(a, arena) and not b.is_online(sh), "the launcher pulses the probe on again")
+	_check(ShipSystems.hack_pulse(a, arena) == ShipSystems.RESTS and b.is_online(sh), "a second launcher cannot hold the part off: it rests in between")
+	b.set_meta("hack_rest", {})   # HACK_EVERY is over
+	_check(ShipSystems.hack_pulse(a, arena) == ShipSystems.PULSED and not b.is_online(sh), "the launcher pulses the probe on again")
+	var before_second: Array = b.hacks[sh].duplicate()
+	await _frames(30)
+	ShipSystems.hack(arena, b, sh, _p("probe", a, "helm"))
+	_check(b.hacks.size() == 1 and float(b.hacks[sh][6]) < float(before_second[6]), "a second probe on the same part adds nothing")
+	# The part it was thrown at counts, whatever the thrower aims at by now.
+	var gun_far := _find(b, "reactor")
+	var thrown := _p("probe", a, "helm")
+	thrown.merge({"aim_ship": b.ship_id, "module": gun_far})
+	ShipSystems.on_hull_hit(arena, thrown, b, _find(b, "hull"))
+	_check(b.hacks.has(gun_far), "a probe takes the part it was thrown at")
+	b.hacks = {sh: b.hacks[sh]}
+	b.set_meta("hack_rest", {})
+	for pn in ["probe", "probe2"]:
+		var pw: Dictionary = Defs.WEAPONS[pn]
+		_check(float(pw.get("turns", 9.0)) * (float(pw.speed) + 40.0) < 2.7, "%s never out-turns a Ranger" % pn)
+		_check(Defs.HACK_ON_TIME <= float(pw.charge) * 0.5 and Defs.HACK_EVERY >= Defs.HACK_ON_TIME * 2.0, "%s holds a part off half the time at most" % pn)
+	a.target_module = _find(b, "reactor")
 	ShipSystems.on_hull_hit(arena, _p("probe2", a, "helm"), b, _find(b, "reactor"))
 	var cl: Array = []
 	for k in b.hacks:
@@ -918,7 +973,7 @@ func _fighting_drone() -> void:
 	_check(OutDrones.line(arena, a).begins_with("FIGHTING DRONE: attacks "), "its crew reads whom it attacks: %s" % OutDrones.line(arena, a))
 	_check(near > 15.0 and hull > 0.0, "it comes no closer than %.0f m, and stays out of its own hull (%.0f m)" % [near, hull])
 	var n: int = arena._projectiles.size()
-	_check(n >= 15 and n <= 24, "a volley of 3 every 9 s: %d bolts in 60 s" % n)
+	_check(n >= 9 and n <= 15, "a volley of 3 every 15 s: %d bolts in 60 s" % n)
 	arena._projectiles.clear()
 	var home: Vector3 = b.global_position
 	b.global_position = a.global_position + Vector3(0, 0, -900.0)

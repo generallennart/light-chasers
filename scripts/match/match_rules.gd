@@ -667,7 +667,7 @@ func _bot_flies(s: Node) -> bool:
 	# of its crew is outside the arena's spacewalk hold flies it instead.
 	if arena.has_method("crew_outside") and arena.crew_outside(s.ship_id):
 		return false
-	return arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
+	return not CrewDrones.on(s) and arena._bots_allowed(s.team, s) and not arena._has_human(s.ship_id)
 
 
 ## Top speed from thrust and mass (same model as CombatShip.simulate).
@@ -1503,9 +1503,22 @@ func _show_end() -> void:
 func _announce_all(title: String, text: String) -> void:
 	told_all += 1
 	for peer in arena.crew:
-		arena._tile_notice_to(peer, title, text)
+		var t := int(arena.crew[peer].get("team", -1))
+		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
 	if arena.crew.is_empty():
 		print("[match] %s: %s" % [title, text])
+
+
+## Match news as a member of `team` reads it: their own team is never told by
+## its colour ("BLUE Core is loose"), it is YOUR Core (vision, 24 Dec).
+static func own_words(text: String, team: int) -> String:
+	if team < 0:
+		return text
+	var n: String = Clarity.TEAM_NAMES[team % 4]
+	for r: Array in [["A %s boarder", "Your boarder"], ["The %s ", "Your "], ["the %s ", "your "], ["%s's ", "your "], ["aboard %s ", "aboard your "],
+			["%s IS ", "YOUR TEAM IS "], ["%s is out", "Your team is out"], ["%s took", "Your team took"], ["%s has ", "Your team has "]]:
+		text = text.replace(r[0] % n, r[1])
+	return text.replace("%s " % n, "Your ")
 
 
 # --- Bot strategy (ships with no human aboard) --------------------------------------

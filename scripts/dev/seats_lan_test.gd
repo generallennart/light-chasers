@@ -15,7 +15,9 @@ func _ready() -> void:
 
 func _end(why: String) -> void:
 	print("SEATS %s %s" % ["HOST" if host else "CLIENT", "PASS" if why == "" else "FAIL: " + why])
-	await _wait(3.0)
+	# The client goes first: once the host has left, the match and this test go
+	# with it, and nobody would be there to quit.
+	await _wait(6.0 if host else 0.5)
 	get_tree().quit(0 if why == "" else 1)
 
 

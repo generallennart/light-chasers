@@ -179,6 +179,10 @@ func _yard_shots(prefix: String) -> void:
 		push_warning("yard shots: no yard")
 		get_tree().quit(1)
 		return
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--crew-mode=")):   # the crew drone row needs a ship with guns
+		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
+		e.arena._put_in_seat(1, id, "helm")
+		await get_tree().create_timer(1.0).timeout
 	var design := "Wayfarer"
 	_yard.open()
 	_yard.category = "Allrounder"
@@ -996,9 +1000,9 @@ const PRINT_SIZE := 15
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
-## Yellow is for what needs you: good news from home reads in the plain tone.
+## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") else WARN
 
 
 ## Start money the full store could not take yet.
