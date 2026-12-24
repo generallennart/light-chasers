@@ -92,8 +92,12 @@ static func faults() -> Array:
 		var r := read(n)
 		if not r.weakness:
 			out.append("%s: its description names no weakness" % n)
-		if r.weakness and not r.category in ["Test", "Base"] and not "Weakness:" in Yard.brief(r.note, ThemeDB.fallback_font, YARD_TEXT.x, YARD_TEXT.y):
-			out.append("%s: its weakness is too long for the shipyard, which leaves it out" % n)
+		if not r.category in ["Test", "Base"]:
+			var shown: String = Yard.brief(r.note, ThemeDB.fallback_font, YARD_TEXT.x, YARD_TEXT.y)
+			if not "Job:" in r.note:
+				out.append("%s: its description names no job" % n)
+			elif not "Job:" in shown or not "Weakness:" in shown:
+				out.append("%s: job and weakness together are too long for the shipyard (%d lines, room for 4)" % [n, Yard.note_lines(". ".join(Array(r.note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:"))), ThemeDB.fallback_font, YARD_TEXT.x)])
 		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
 			out.append("%s: a shuttle's description says that it dies fast" % n)
 		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):

@@ -215,7 +215,7 @@ const GLEANER := {
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
 	"layers": {
 		1: [
 			". . . . . . . . . ",
@@ -244,7 +244,7 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles, two Big thrusters and drones that mend it far from home. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles, two Big thrusters and drones that mend it far from home. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
@@ -640,7 +640,7 @@ const SIEGE_BARGE := {
 
 const BEACON := {
 	"name": "Beacon", "category": "Behemoth", "size": "L",
-	"note": "Smallest Behemoth: just over the line on size and power. For five: two Deck cannons on the roof, a command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Weakness: slow, and nothing guards the stern. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Smallest Behemoth: just over the line on size and power. For five: two Deck cannons on the roof, a command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Job: a small team's first giant, it holds a front. Weakness: slow, and nothing guards the stern. Runs fully with five aboard: the pilot and four gunners; a 6th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-6,-1,-3": "left", "-6,-1,2": "back", "-6,1,-4": "front", "-8,1,1": "front", "3,1,-4": "front", "5,-1,-3": "right", "5,-1,2": "back", "7,1,1": "front"},
 	"layers": {
 		1: [
@@ -702,7 +702,7 @@ const BEACON := {
 
 const LIGHTHOUSE := {
 	"name": "Lighthouse", "category": "Behemoth", "size": "L",
-	"note": "The biggest ship of all (value about 12,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Weakness: slow, and turns slower than any other ship, so get behind it: the stern has no shield. Runs fully with five aboard: the pilot and three gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "The biggest ship of all (value about 12,000) for five: command deck, backup bridge, big reactors, four small shields plus four big ones on the upper deck, a rocket battery at the bow, a cannon broadside, a big jump drive. Job: end the match. Weakness: slow, turns slower than any other ship, and the stern has no shield, so get behind it. Runs fully with five aboard: the pilot and three gunners, plus one more anywhere aboard (the control room seat is a good spot). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-7,-1,-3": "left", "-7,1,-13": "front", "-7,1,-5": "left", "5,1,-5": "right", "6,1,-13": "front", "7,-1,-3": "right"},
 	"layers": {
 		1: [
@@ -1010,7 +1010,7 @@ const TUG := {
 
 const BOMBER := {
 	"name": "Bomber", "category": "Boarding", "size": "S",
-	"note": "One blow. If it misses, go back to a dock. Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target, touch it with your bow or a flank and set the charges off to tear a hole where you touch it. Weakness: only its nose is shielded, a shot at a charge opens its own bow, and it hardly brakes or sidesteps.",
+	"note": "One blow. If it misses, go back to a dock. Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target and set the charges off. They tear a hole where your bow or flank touches it. Weakness: only its nose is shielded, a shot at a charge opens its own bow, and it hardly brakes or sidesteps.",
 	"layers": {
 		1: [
 			". . . . . ",
@@ -1043,7 +1043,7 @@ const BOMBER := {
 
 const FIRESTARTER := {
 	"name": "Firestarter", "category": "Offensive", "size": "M",
-	"note": "Throws from close. Thin skin. Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: only its nose is shielded, point defence and bomb wards stop its slow bombs, and it brakes slowly.",
+	"note": "Throws from close. Thin skin. Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields. The laser finishes the burning ship. Weakness: only its nose is shielded, point defence and bomb wards stop its slow bombs, and it brakes slowly.",
 	"layers": {
 		1: [
 			". . . . . ",
@@ -1221,7 +1221,7 @@ const HIVE := {
 
 const MINELAYER := {
 	"name": "Minelayer", "category": "Offensive", "size": "M",
-	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass, each one stays behind you; whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, only its nose is shielded, and a pilot who sees the mines flies round them or shoots them.",
+	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass. Each one stays behind you, and whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, only its nose is shielded, and mines that are seen can be shot.",
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -1290,7 +1290,7 @@ const SHADE := {
 
 const THRESHER := {
 	"name": "Thresher", "category": "Farming", "size": "M",
-	"note": "Salvage corvette for two: a grinder at the bow with a grapple hook beside it, two lasers for the pilot, a cannon on top and storage for what it grinds. Job: after a fight, hold the bow against a wreck and it runs into your hold, three times as fast as a Mining laser. Somebody floating outside can be hooked and pulled in: a lucky catch, no plan. Weakness: no shield, and the grinder does nothing to a ship that is whole.",
+	"note": "Salvage corvette for two: a grinder at the bow with a grapple hook beside it, two lasers for the pilot, a cannon on top and storage for what it grinds. Job: grind up wrecks after a fight. Hold the bow against one and it runs into your hold, three times as fast as a Mining laser. Somebody floating outside can be hooked and pulled in: a lucky catch, no plan. Weakness: no shield, and the grinder does nothing to a ship that is whole.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
 		1: [
@@ -1322,7 +1322,7 @@ const THRESHER := {
 
 const SAWFISH := {
 	"name": "Sawfish", "category": "Boarding", "size": "M",
-	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship, hold the saw key to reel it in and eat through it, shield and armour and all. Weakness: the saw reaches 6 m and no farther, so a ship that boosts away or shoots the arm off has won. Only its bow is shielded.",
+	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship and saw through it. Hold the saw key to reel it in, the disc eats shield and armour and all. Weakness: only its bow is shielded, and the saw reaches 6 m, so a ship that boosts away has won.",
 	"layers": {
 		1: [
 			". . . . . . . ",

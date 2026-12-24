@@ -763,13 +763,13 @@ func _silhouette(r: Rect2, d: Dictionary) -> void:
 	if top.is_empty():
 		return
 	var cells := Vector2(mx - mn + Vector2i.ONE)
-	var px := floorf(minf(r.size.x / cells.x, r.size.y / cells.y))
-	px = clampf(px, 3.0, 16.0)
+	var fit := minf(r.size.x / cells.x, r.size.y / cells.y)
+	var px := clampf(floorf(fit), 3.0, 16.0) if fit >= 3.0 else fit   # a giant keeps inside its frame too
 	var origin := r.position + (r.size - cells * px) * 0.5
 	for key in top:
 		var t: String = top[key][0]
 		var at := origin + Vector2(key - mn) * px
-		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1))
+		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1)) if px >= 3.0 else Rect2(at, Vector2(px, px))
 		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
 		if top[key][2]:
 			draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
@@ -815,12 +815,26 @@ static func brief(note: String, font: Font, width: float, room: float) -> String
 		var more := kept + [i]
 		more.sort()
 		var longer := ". ".join(more.map(func(k): return all[k])) + "."
-		if font.get_multiline_string_size(longer, HORIZONTAL_ALIGNMENT_LEFT, width, 12).y <= room:
+		if note_lines(longer, font, width) * 16.0 - 4.0 <= room:   # _wrap's step at size 12
 			kept = more
 			text = longer
 		elif first.call(all[i]) == 2:
 			break   # a later sentence alone would hang in the air
 	return text
+
+
+## Lines _wrap makes of a text at size 12.
+static func note_lines(s: String, font: Font, width: float) -> int:
+	var n := 1
+	var line := ""
+	for w in s.split(" "):
+		var tryl := (line + " " + w).strip_edges()
+		if font.get_string_size(tryl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > width and line != "":
+			n += 1
+			line = w
+		else:
+			line = tryl
+	return n
 
 
 func _wrap(at: Vector2, s: String, width: float, col: Color, sz: int) -> float:
