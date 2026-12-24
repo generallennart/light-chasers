@@ -8,16 +8,36 @@ env:
   GODOT_VERSION: 4.7.1
 jobs:
   soak:
+    name: soak ${{ matrix.row }} ${{ matrix.seed }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        seed: [3, 4, 7, 9, 11, 15]
+        include:
+          - {row: G, seed: 3, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 4, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 7, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 9, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 11, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 15, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: A, seed: 5, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
+          - {row: A, seed: 6, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
+          - {row: A, seed: 8, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
+          - {row: A, seed: 10, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
+          - {row: A, seed: 12, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
+          - {row: A, seed: 13, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
+          - {row: G, seed: 5, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 6, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 8, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 10, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 12, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: G, seed: 13, ref: f0729a365b7542c545773cb464dfbfde7395563e}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b8fff8eacfa4781dbbaa00959cfc3a481bca2efb
+          ref: ${{ matrix.ref }}
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
@@ -30,5 +50,5 @@ jobs:
           grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact)|SCRIPT ERROR|^\[soak\] |^\[match\]' soak.log | cut -c1-600
       - uses: actions/upload-artifact@v4
         with:
-          name: soak-${{ matrix.seed }}
+          name: soak-${{ matrix.row }}-${{ matrix.seed }}
           path: soak.log
