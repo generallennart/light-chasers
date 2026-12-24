@@ -2778,6 +2778,14 @@ func scene_watchdrone() -> void:
 			if s.types[i] == "drones_watch":
 				s.hp[i] = 0.0
 	var goal: Vector3i = Interior.seat_tile(s, "helm")
+	if not Array(s.types).has("drones_watch"):   # as the bench does: one room becomes its bay
+		for i in s.types.size():
+			if Defs.family(s.types[i]) in ["cargo", "o2", "extinguisher", "medbay", "guns"] and Interior.walkable(s, s.cells[i]):
+				s.types[i] = "drones_watch"
+				break
+	if "--qa-out" in OS.get_cmdline_user_args():   # already out and at its post
+		BayDrones.start(arena, s, Array(s.types).find("drones_watch"))
+		await wait(8.0)
 	# In at an edge: the walkable tiles by the length of the way to the cockpit.
 	var ts: Array = Interior.tiles(s).keys().filter(func(q): return Interior.walkable(s, q) and q.y == goal.y and not path_to(s, q, goal).is_empty())
 	ts.sort_custom(func(a, b): return path_to(s, a, goal).size() > path_to(s, b, goal).size())
@@ -2788,6 +2796,20 @@ func scene_watchdrone() -> void:
 	var t0 := now_s()
 	qa("aboard", {"ship": s.display_name(), "at": str(here), "goal": str(goal), "steps": path_to(s, here, goal).size() - 1, "watch_bays": Array(s.types).count("drones_watch"), "bays_run": range(s.types.size()).filter(func(i): return s.types[i] == "drones_watch" and BayDrones.running(s, i)).size()})
 	await shot("aboard")
+	var mate = null   # --qa-mate: a second boarder, a puppet that walks and shoots like the bench's
+	var mp := {}
+	var mt := 0.0
+	if "--qa-mate" in OS.get_cmdline_user_args():
+		mate = load("res://scripts/dev/watch_bench.gd").new()
+		mate.arena = arena
+		mate.hits = 0.7
+		arena.crew[9700] = {"team": me().team, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.avatar_pos[9700] = [id, Interior.tile_center(here), 0.0]
+		mp = {"id": 9700, "see": 0.0, "shot": 0.0, "door": 0.0, "open": [], "lost": 0.0, "wait": 0.8}
+		arena._sync_crew.rpc(arena.crew)
+	var hunts := []       # [secs, job, m from me] each time a drone changes its mind
+	var job_was := {}
+	var before := s.health_fraction() as float
 	var hp := 100.0
 	var hits := []        # [secs, health]
 	var out_was := {}
@@ -2807,6 +2829,18 @@ func scene_watchdrone() -> void:
 		if walk_ship() != s:
 			break
 		var el := now_s() - t0
+		if mate != null and arena.avatar_pos.has(9700):
+			while mt < el:
+				mt += 1.0 / 60.0
+				if mt > 0.8 and arena.avatar_pos.has(9700):
+					mate._pup(s, Array(s.types).find("drones_watch"), goal, mp, mt, true)
+		for i in s.house_drones:
+			var jb := str(s.house_drones[i].get("job", ""))
+			if job_was.get(i, "") != jb:
+				job_was[i] = jb
+				hunts.append([snappedf(el, 0.1), jb, snappedf(s.house_drones[i].at.distance_to(ctl()._walk_pos), 0.1)])
+				if hunts.size() <= 4:
+					await shot("job")
 		for i in s.house_drones:
 			if not out_was.has(i):
 				spawned += 1
@@ -2855,9 +2889,13 @@ func scene_watchdrone() -> void:
 				await shot("cockpit")
 				await tap(Keybinds.key("man"))
 			if el > log_at:
-				log_at = el + 3.0
-				qa("taking", {"secs": snappedf(el, 0.1), "block": str(arena.capture_block(s, int(me().get("team", -1)))), "drones": s.house_drones.size()})
-				await tap(Keybinds.key("man"))
+				log_at = el + 1.0
+				qa("taking", {"secs": snappedf(el, 0.1), "block": str(arena.capture_block(s, int(me().get("team", -1)))), "drones": s.house_drones.size(), "hp": roundi(h), "capture": str(s.get("capture")), "notice": ctl()._notice.text if ctl().get("_notice") != null else ""})
+				if not "--qa-break" in OS.get_cmdline_user_args():
+					await tap(Keybinds.key("man"))
+				var hi: int = Array(s.types).find_custom(func(x): return Defs.family(x) in ["helm", "bridge", "command"])
+				qa("break", {"secs": snappedf(el, 0.1), "part": s.types[hi], "hp": roundi(s.hp[hi]), "of": roundi(s.max_hp[hi])})
+			key(KEY_R, "--qa-break" in OS.get_cmdline_user_args())   # sabotage the bridge or cockpit
 			continue
 		var way := path_to(s, at, goal)
 		if way.size() < 2:
@@ -2876,7 +2914,7 @@ func scene_watchdrone() -> void:
 			key(KEY_W, true)
 	for k in [KEY_W, KEY_R, Keybinds.key("man")]:
 		key(k, false)
-	qa("watch_end", {"do": how, "only": only, "secs": snappedf(now_s() - t0, 0.1), "taken": is_instance_valid(s) and s.team != team, "dead": float(me().get("dead", 0.0)) > 0.0, "cause": me().get("cause", ""), "hp": roundi(float(me().get("hp", -1.0))), "first_seen": snappedf(first_seen, 0.1), "at_cockpit": snappedf(at_goal, 0.1), "drones_out": spawned, "drones_shot": killed, "clicks": clicks, "hits": hits, "seats_down": Array(s.drones_down).size() if is_instance_valid(s) else -1, "bodies_left": range(s.types.size()).filter(func(i): return s.types[i] == "drones_watch").map(func(i): return BayDrones.bodies(s, i)) if is_instance_valid(s) else []})
+	qa("watch_end", {"do": how, "only": only, "secs": snappedf(now_s() - t0, 0.1), "taken": is_instance_valid(s) and s.team != team, "dead": float(me().get("dead", 0.0)) > 0.0, "cause": me().get("cause", ""), "hp": roundi(float(me().get("hp", -1.0))), "first_seen": snappedf(first_seen, 0.1), "at_cockpit": snappedf(at_goal, 0.1), "drones_out": spawned, "drones_shot": killed, "clicks": clicks, "hits": hits, "jobs": hunts, "mate_hp": roundi(float(arena.crew[9700].hp)) if arena.crew.has(9700) else -1, "ship_hull_lost": snappedf(before - s.health_fraction(), 0.001) if is_instance_valid(s) else -1.0, "ship_broken": range(s.types.size()).filter(func(i): return s.hp[i] <= 0.0).map(func(i): return s.types[i]) if is_instance_valid(s) else [], "seats_down": Array(s.drones_down).size() if is_instance_valid(s) else -1, "bodies_left": range(s.types.size()).filter(func(i): return s.types[i] == "drones_watch").map(func(i): return BayDrones.bodies(s, i)) if is_instance_valid(s) else []})
 	await shot("watch_end")
 
 
