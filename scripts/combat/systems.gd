@@ -1979,6 +1979,7 @@ static func _spike_breaks(rammer: Node, spike: int, o: Node, plate: int, arena: 
 			pair[0].damage_module(pair[1], pair[0].hp[pair[1]] + 1.0, 0.0, arena)
 	_label_to_crew(arena, rammer, "YOUR RAM SPIKE BROKE on their spike plates")
 	_label_to_crew(arena, o, "THEIR RAM SPIKE BROKE on your spike plates")
+	arena.spike_snapped.rpc(rammer.to_global(rammer.cell_pos(spike)), rammer.ship_id, o.ship_id)
 	arena.log_event("spike_broke", {"ship": rammer.display_name(), "on": o.display_name()})
 
 

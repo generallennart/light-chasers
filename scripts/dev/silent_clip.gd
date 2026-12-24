@@ -1,9 +1,10 @@
 extends Node
 ## Dev: point defence, deaths aboard and beaten drones, as heard from the seat and on foot.
 ##   -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Redoubt --enemy-ship=Redoubt
-##      --silent-clip [--races] [--foot | --drone-gun] [--blind]
+##      --silent-clip [--races | --rare] [--foot | --drone-gun] [--blind]
 ## Seat: three single missiles, then six at once, at us; then six of ours at them, 200 m off.
 ## --foot: people fall 3 m and up to 9 m away, one behind a wall; a drone is beaten; a missile comes in.
+## --rare: what happens once in a while, called as the game calls it, with its words.
 ## --races: a Zoltan bursts, a Crystal closes a room, a Lanius takes a room's air: from the
 ## bridge seat, or with --foot from outside the room's door and then in it.
 
@@ -73,6 +74,8 @@ func _go() -> void:
 				var at: Vector3 = s.global_position + _basis.x * (s.radius + 25.0)
 				arena._tracer_fx.rpc(at, at + _basis.x * 60.0, true, s.ship_id)
 				await _wait(0.6)
+	elif "--rare" in OS.get_cmdline_user_args():
+		await _rare("--foot" in OS.get_cmdline_user_args())
 	elif "--races" in OS.get_cmdline_user_args():
 		await _races("--foot" in OS.get_cmdline_user_args())
 	elif "--foot" in OS.get_cmdline_user_args():
@@ -198,3 +201,49 @@ func _races(on_foot: bool) -> void:
 		arena._put_on_foot(1, _me.ship_id, inside)
 		arena._sync_crew.rpc(arena.crew)
 		await _airless(part, inside, "heard in it")
+
+
+func _rare(on_foot: bool) -> void:
+	if on_foot:
+		for i in _me.types.size():
+			if Defs.family(_me.types[i]) == "reactor" and not RoomSeal.ways(_me, i).is_empty():
+				arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(RoomSeal.ways(_me, i)[0][1]))
+				break
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+	var at: Vector3 = _me.global_position - _basis.z * _me.radius
+	_say("our ram spike breaks on their spike plates")
+	arena.ships_crashed.rpc(at, _foe.ship_id, _me.ship_id, 25.0, _me.ship_id)
+	arena.spike_snapped.rpc(at, _me.ship_id, _foe.ship_id)
+	await _wait(4.0)
+	_me.set_meta("crew_rule", true)
+	_me.crew_drones = 0
+	await _wait(1.0)
+	_say("a hired crew drone comes aboard")
+	_me.crew_drones = 1
+	arena._warn_team(_me.team, "CREW", "%s has a new crew drone aboard" % _me.display_name())
+	await _wait(3.0)
+	_say("a field post of ours is attacked")
+	arena._warn_team(_me.team, "YOUR FIELD POST UNDER ATTACK", "in Kera, marked on the map")
+	arena.news_to(_me.team, "post_blow")
+	await _wait(4.0)
+	_say("RED searches for us")
+	arena._warn_team(_me.team, "RED IS SEARCHING FOR YOU", "in 20 s they see wide areas you are in")
+	arena.news_to(_me.team, "sonar_ping")
+	await _wait(4.0)
+	_say("RED sees where we are")
+	arena._warn_team(_me.team, "RED SEES WHERE YOU ARE", "for 60 s")
+	arena.news_to(_me.team, "sonar_ping", 2)
+	await _wait(4.5)
+	_say("a black hole slings us")
+	Sfx.through_hull("sling_go", _me.global_position, 0.0, _me)
+	await _wait(4.0)
+	_say("the air runs low where we are")
+	var t: Vector3i = Skill.at(arena, 1)[1]
+	_me.breaches = {t: 0.1}
+	for k in 160:
+		for q in _me.air:
+			_me.air[q] = 10.0
+		await get_tree().process_frame
+	_say("the end of it")
+	_me.breaches = {}
