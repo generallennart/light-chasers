@@ -318,7 +318,8 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
 				var corner := p + Vector2(cx * r, cy * r)
-				var faint: bool = Clarity.under_hud(Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k)))
+				var arm := Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k))
+				var faint: bool = Clarity.under_hud(arm) or Clarity.incoming_now.intersects(arm)
 				var cdark := Color(dark, dark.a * 0.3) if faint else dark
 				var ccol := Color(col, col.a * 0.3) if faint else col
 				draw_line(corner, corner - Vector2(cx * k, 0), cdark, 4.5 if not locked else 6.0)
@@ -337,9 +338,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# (Under the bracket it steps below the Tab health bar, never across it.)
 	# In the gun view it also steps clear of the sight's arms (vision 23 Dec).
 	var reach := name_reach(p, r, Clarity.gun_sight_at if Clarity.gun_pov and Clarity.at_gun else Vector2.INF)
-	for lp: Vector2 in [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if health >= 0.0 else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]:
+	for lp: Vector2 in name_spots(p, r, reach, lw, health >= 0.0):
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
-		if Clarity.under_hud(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		if Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
 		if Engine.get_process_frames() != _names_frame:
@@ -375,6 +376,17 @@ func _on_window(r: Rect2) -> bool:
 	var tv: Control = controller._target_view
 	return Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(r)) \
 		or (is_instance_valid(tv) and tv.is_visible_in_tree() and tv.modulate.a > 0.05 and tv.get_global_rect().intersects(r))
+
+
+## Where a name may stand at its bracket, best place first (its baseline).
+static func name_spots(p: Vector2, r: float, reach: Vector2, lw: float, bar: bool) -> Array:
+	return [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if bar else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]
+
+
+## INCOMING has one place all fight long: a name steps off it before the first
+## volley, so it does not hop with every shot (QA r24, r25).
+static func on_incoming(lr: Rect2) -> bool:
+	return Clarity.incoming_keep.grow(3.0).intersects(lr) or Clarity.incoming_now.grow(3.0).intersects(lr)
 
 
 ## How far over (x) and under (y) p a name must stay for a bracket of half

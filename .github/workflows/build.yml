@@ -169,6 +169,9 @@ jobs:
       - name: Yellow is only ever the yellow team
         run: python3 tools/yellow_check.py
 
+      - name: Number, space, unit in every line a player can read ("43 %", "720 m")
+        run: python3 tools/unit_check.py
+
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
@@ -348,6 +351,14 @@ jobs:
       - name: Capture over LAN (a ship changes hands on host and client)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 200 bash tools/capture_lan.sh godot && timeout 200 bash tools/capture_lan.sh godot --economy
+
+      - name: A friend's station over LAN (asked, given, taken while away)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 180 bash tools/seats_lan.sh godot
+
+      - name: Drones outside over LAN (the second player sees and hits them)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 330 bash tools/drones_lan.sh godot
 
       - name: Economy test (mine, haul, refine, print, ghosts, ammo, wreck, salvage, spare ships)
         if: ${{ !cancelled() && matrix.part == 'econ' }}

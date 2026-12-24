@@ -987,6 +987,14 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 	return ""
 
 
+## Whose Core this person carries on their back (every peer), -1 = none.
+func core_on(peer: int) -> int:
+	for t in cores:
+		if cores[t].state == "on_foot" and int(cores[t].get("peer", 0)) == peer:
+			return int(t)
+	return -1
+
+
 func _step_on_foot(t: int, c: Dictionary) -> void:
 	var b = arena.ships.get(c.base)
 	var peer: int = c.get("peer", 0)
@@ -2929,7 +2937,7 @@ func run_sun_test() -> void:
 				var to_star: Vector3 = (c - ship.global_position).normalized()
 				cam.global_position = ship.global_position - to_star * (ship.radius * 6.0 + 40.0) + Vector3.UP * (ship.radius * 2.0 + 12.0)
 				cam.look_at(ship.global_position + to_star * 400.0, Vector3.UP)
-				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d%%" % [
+				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d %%" % [
 					"HAND FLIGHT (W held, no cruise): nothing steers or brakes" if not cruise else "CRUISE (Shift held): cruise steers round the star",
 					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
 			closest = minf(closest, ship.global_position.distance_to(c))

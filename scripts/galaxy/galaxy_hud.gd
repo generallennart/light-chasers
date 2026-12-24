@@ -1016,7 +1016,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		_height_tick(p, pk.pos.y, col)
 		# How much is left, so a team sees its field running dry (vision).
 		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
-			draw_string(_font, p + Vector2(8, 4), "%d%%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
+			draw_string(_font, p + Vector2(8, 4), "%d %%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
 	# Home running low: point at the richest field this team knows of.
 	if sum_total > 0.0 and sum_left / sum_total < 0.4 and _my_team() in sys.get("homes", []):
 		var best := -1
@@ -1351,7 +1351,7 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var own_home: bool = my_t in sysd.homes
 	var help: Array = []
 	if own_home and float(inf.home_boost) > 0.0:
-		help.append("+%d%% starting money" % int(float(inf.home_boost) * 100.0))
+		help.append("+%d %% starting money" % int(float(inf.home_boost) * 100.0))
 	if own_home and int(sysd.get("home_spares", 0)) > 0:
 		help.append("+%d spare ship" % int(sysd.home_spares))
 	if own_home and sysd.get("home_scout", false):
@@ -1364,12 +1364,12 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 		elif galaxy.is_known(my_t, sys_id):
 			var left: float = ph.meal_left(sysd)
 			var bar := "#".repeat(int(round(left * 20.0))) + "-".repeat(20 - int(round(left * 20.0)))
-			lines.append(["Left to eat: %d%%  [%s]" % [int(left * 100.0), bar], 13, _level_col(4)])
+			lines.append(["Left to eat: %d %%  [%s]" % [int(left * 100.0), bar], 13, _level_col(4)])
 		else:
 			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
 	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [my_t, sys_id]):
 		var sp: float = ph.seed_progress(sysd)
-		lines.append(["Turning to STRANGE MATTER: %d%%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		lines.append(["Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
 	if not seen:
