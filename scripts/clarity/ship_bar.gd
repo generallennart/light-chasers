@@ -46,6 +46,8 @@ const REFRESH := 0.12
 const OK := Color("8ccbff")
 const WARN := Clarity.ACT   # go and do something
 const BAD := Color("d55e00")
+const ALARM_FILL := Color(0.64, 0.25, 0.0, 0.97)   # a row on fire, a boarder
+const ALARM_EDGE := Color("ffb070")
 const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
 const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
@@ -1010,14 +1012,24 @@ func _key_row() -> Array:
 	var out: Array = []
 	var seat: String = me.get("seat", "")
 	if seat != "" and me.get("walk", 0) == 0:
-		out.append([Keybinds.fmt("{man}").to_upper(), "leave seat"])
+		# One F: what is on fire or broken gives it its words (clutter plan, 17, 18).
+		out.append([Keybinds.fmt("{man}").to_upper(), "stand up and fix" if _needs_hands() else "leave seat"])
 		if seat != "helm" and seat != "control":
 			out.append(["Z", "window" if Clarity.gun_pov else "gun view"])
 		if seat == "control" and _ship.has_method("control_manned") and _ship.control_manned("doors"):
 			out.append([Keybinds.fmt("{lockdown}").to_upper(), "doors"])
 	out.append(["HOLD TAB", "point"])
-	out.append(["F1", "help"])
+	if not (out[0][1] == "stand up and fix" and out.size() > 2):   # a gunner's row is full then
+		out.append(["F1", "help"])
 	return out
+
+
+## Seated with a fire, a hole or a broken system aboard: the one thing to do
+## about it. The rows say what and where.
+func _needs_hands() -> bool:
+	var me: Dictionary = controller.my()
+	return me.get("seat", "") != "" and me.get("walk", 0) == 0 and _ship.team == me.get("team", -1) \
+		and controller.walk_hud.air_drawn.is_empty() and _sys.any(func(g): return g.fires > 0 or g.breaches > 0 or g.broken > 0)
 
 
 func _draw_keys() -> void:
@@ -1031,7 +1043,7 @@ func _draw_keys() -> void:
 		draw_rect(cr, Color(1, 1, 1, 0.85), false, 1.0)
 		Clarity.key_string(self, f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], 9, Color.WHITE)
 		x += cw + 4.0
-		_txt(Vector2(x, y + 11.0), kc[1], 10, Color(1, 1, 1, 0.85))
+		_txt(Vector2(x, y + 11.0), kc[1], 10, Clarity.ACT if kc[1] == "stand up and fix" else Color(1, 1, 1, 0.85))
 		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 7.0
 
 
@@ -1039,17 +1051,6 @@ func _foot_line() -> String:
 	if _ship.team != controller.my().get("team", -1):
 		return ""
 	var out := PackedStringArray()
-	# Seated with a fire, breach or broken system aboard: the one thing to
-	# do about it (the rows say what and where; QA r10: the old chip row
-	# said it a second time and lay under the target label).
-	var me: Dictionary = controller.my()
-	if me.get("seat", "") != "" and me.get("walk", 0) == 0:
-		var hands := false
-		for g in _sys:
-			if g.fires > 0 or g.breaches > 0 or g.broken > 0:
-				hands = true
-		if hands and controller.walk_hud.air_drawn.is_empty():   # the plate at the centre says it
-			out.append(Keybinds.fmt("[{man}] stand up and fix"))
 	var low := 0
 	for g in _sys:
 		low = maxi(low, int(g.low))
@@ -1455,12 +1456,12 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if breaking:
 		pulse = 0.0
 	if urg == 3:
-		draw_rect(r, Color(0.64, 0.25, 0.0, 0.97))
+		draw_rect(r, ALARM_FILL)
 	else:
 		draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
 	if loud:
 		if urg == 3:
-			draw_rect(r.grow(1.0), Color(Color("ffb070"), glow), false, 3.5)
+			draw_rect(r.grow(1.0), Color(ALARM_EDGE, glow), false, 3.5)
 		elif urg == 2 and str(g.word) == "LOST":
 			# LOST: louder than BROKEN and a shape of its own (vision r13):
 			# a heavier frame, and the icon cell black with a white X (the
@@ -1680,14 +1681,19 @@ func gone_word(e: Dictionary) -> String:
 	return "AWAY" if c.get("away", false) and not e.you else ""
 
 
+var foe_chip := Rect2()   # guard: where the last boarder's chip was drawn
+
+
 func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
 	var gone: bool = e.get("dead", false)
 	var hurt: bool = e.hp < 0.4 and not gone
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if not e.foe else ALARM_FILL)
 	if e.foe:
-		# Boarder: dashed frame (enemy = dashed everywhere in this HUD).
-		_dashed(r, BAD.lightened(0.2))
+		foe_chip = Rect2(global_position + r.position * _scale, r.size * _scale)
+		# Boarder: filled like a row on fire, for it carries the alarm once the
+		# plate has gone (clutter plan); dashed = enemy everywhere in this HUD.
+		_dashed(r, ALARM_EDGE)
 	elif hurt:
 		draw_rect(r.grow(1.0), Color(BAD.r, BAD.g, BAD.b, 0.55 + 0.45 * pulse), false, 2.5)
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
@@ -1698,7 +1704,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	# Badge: initials on the team colour; YOU pale.
 	var br := Rect2(r.position + Vector2(4, 4), Vector2(26, 20))
-	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot or gone else team_col.darkened(0.35)))
+	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot or gone or e.foe else team_col.darkened(0.35)))
 	draw_rect(br, Color.WHITE if not e.bot else Color(1, 1, 1, 0.5), false, 1.0)
 	var tag: String = "YOU" if e.you else ("BOT" if e.bot else ("!" if e.foe else Clarity.initials(e.name)))
 	var f := ThemeDB.fallback_font
@@ -1742,6 +1748,8 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var where: String = e.where if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
+	if e.foe:
+		lc = Color.WHITE
 	if e.job != "" and e.seat == "":
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
@@ -1815,10 +1823,10 @@ static func job_word(kind: String, label: String, other := "") -> String:
 ## One line: name left, place right, health as a thin bar under both.
 func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var f := ThemeDB.fallback_font
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if not e.foe else ALARM_FILL)
 	var hurt: bool = e.hp < 0.4 and not e.get("dead", false)
 	if e.foe:
-		_dashed(r, BAD.lightened(0.2))
+		_dashed(r, ALARM_EDGE)
 	elif hurt:
 		draw_rect(r, Color(BAD, 0.55 + 0.45 * pulse), false, 2.5)
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
@@ -1841,7 +1849,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		end = _draw_skills(e, end, r.position.y + 8.5, true)
 	else:
 		skills_drawn.erase(e.peer)
-	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, Color.WHITE if off != "" else WARN if word != "" else Color(0.75, 0.86, 1.0))
+	_txt(Vector2(end - ww, r.position.y + 12.5), low, 10, Color.WHITE if off != "" or e.foe else WARN if word != "" else Color(0.75, 0.86, 1.0))
 	names_drawn[e.peer] = _fit(name, 11, end - ww - 6.0 - r.position.x - 5.0)
 	_txt(Vector2(r.position.x + 5.0, r.position.y + 12.5), names_drawn[e.peer], 11, PALE if e.you else Color.WHITE)
 	if not e.get("dead", false):

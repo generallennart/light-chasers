@@ -168,6 +168,14 @@ func travel_row_in(locked: bool, delta: float) -> float:
 	return clampf((_free_t - ROW_WAIT) / ROW_FADE, 0.0, 1.0)
 
 
+## Which hold you are in stands for a moment after the lock and after each
+## change, then only with Tab (clutter plan, 15).
+const HOLD_SAID := 4.0   # s
+var _hold_said := []
+var _hold_at := -100.0
+var hold_shown := false   # guard
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -200,14 +208,24 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
 		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
+		var now := Defs.game_time()
+		# Your keys change it, or the target does; the metres alone run on by
+		# themselves while it lets the target close in.
+		var hold := [ship.target_id, how]
+		if _hold_said != hold or Input.get_axis("move_forward", "move_back") != 0.0:
+			_hold_said = hold
+			_hold_at = now
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
-		_keycaps(cx, y - 34.0, state, act)
+		hold_shown = Clarity.informed or now - _hold_at < HOLD_SAID
+		if hold_shown:
+			_keycaps(cx, y - 34.0, state, act)
 		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
 	else:
+		_hold_said = []   # the next lock says it again
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
 		# line pulling the ring toward it.
@@ -454,6 +472,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if ship != null and "saw" in ship.types and guns != null and guns.visible and guns.shows and not guns.strip:
 			_row_bar = guns.get_global_rect()
 			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
+			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
+				_row_last = []
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
@@ -477,15 +497,22 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 					back = lr
 					placed = true
 					break
+		# There every form is tried before the row goes anywhere else.
+		var tries := []
 		for fi in forms.size():
+			if _row_bar.has_area():
+				tries.insert(fi, [fi, [offs[0]]])
+			tries.append([fi, offs])
+		for tr: Array in tries:
 			if placed:
 				break
+			var fi: int = tr[0]
 			var fp: Array = _row_parts(forms[fi], fs)
 			var ftotal: float = fp[1]
 			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
 			for c: Rect2 in Clarity.card_windows:
 				xs.append(c.position.x - 10.0 - ftotal)
-			for off in offs:
+			for off: float in tr[1]:
 				for sx in xs:
 					if sx < 8.0 or sx + ftotal > vw - 8.0:
 						continue
@@ -738,6 +765,8 @@ func _no_jump_words(why: String) -> String:
 		var me: Node = arena.ships.get(controller.my().get("ship", 0))
 		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
 		return "drive broken" if has else "no drive aboard"
+	if w.begins_with("Jump drive S moves "):
+		return "ship too big for jump drive S"   # the tiles are the builder's business; whole, the row crossed the screen
 	# "...pull: no jump can open here" says "no jump" twice on the row.
 	var c := w.find(": ")
 	if c > 0 and w.substr(c + 2).to_lower().begins_with("no jump"):
@@ -942,11 +971,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		var cw := "cruise (fast travel)"
 		if ship.cruise_state == 3:
 			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
+		elif ship.cruise and ship.jump_note == ShipSystems.ROCK_NOTE:
+			cw = ShipSystems.ROCK_NOTE
 		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		whites.append([shift, cw])
+		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE else [shift, cw])
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()
