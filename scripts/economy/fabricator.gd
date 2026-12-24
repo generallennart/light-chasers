@@ -329,7 +329,9 @@ const NO_SHIELD := "NO SHIELD UP: strange matter eats your ship until one is"
 static func strange_lines(s: Node, i: int, holding := "") -> Array:
 	var j := state(s, i)
 	if is_fab(s, i) and has_power(s, i) and WarheadDock.on() and (j.get("kind", "") == WarheadDock.MATTER or j.get("kind", "") == "" and holding == WarheadDock.MATTER):
-		return [WarheadDock.CARD, WarheadDock.CARD2, WarheadDock.DANGER]
+		var big := range(s.types.size()).filter(func(k): return s.types[k] == Warhead.LAUNCHER and s.hp[k] > 0.0)
+		var no_way: Array = [WarheadDock.ROOF.replace("this launcher", "this ship's launcher")] if not big.is_empty() and big.all(func(k): return Warhead.roofed(s, k)) else []
+		return [WarheadDock.CARD, WarheadDock.CARD2, WarheadDock.DANGER] + no_way
 	if not is_fab(s, i) or not has_power(s, i) or not j.get("kind", "") in ["", STRANGE]:
 		return []
 	if holding != STRANGE and int(j.get("rare", 0)) <= 0:

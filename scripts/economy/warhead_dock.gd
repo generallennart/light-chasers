@@ -27,6 +27,7 @@ const MATTER := "antimatter"
 const COST := {"ferrite": 600.0, "volatiles": 200.0}
 const TIME := 60.0
 const DANGER := "If this room is destroyed, it goes off."
+const ROOF := "Something is built over this launcher: it can't fire an antimatter warhead."
 const CARD := "One shot, all within 40 m, friends too. Point defence always stops it:"
 const CARD2 := "first break their point defence or get their shield down, then fire."
 
@@ -53,9 +54,15 @@ static func launcher(s: Node, seat: String) -> int:
 	if range(s.types.size()).any(func(i): return s.seat_of[i] == seat and FabGear.dense(s, i) > 0):
 		return -1
 	for i in s.types.size():
-		if s.seat_of[i] == seat and s.hp[i] > 0.0 and s.types[i] == Warhead.LAUNCHER:
-			return i if Warhead.fits(s, i) else -1
+		if s.seat_of[i] == seat and Warhead.fits(s, i):
+			return i
 	return -1
+
+
+## This seat has large launchers, and a roof stands over each.
+static func under_roof(s: Node, seat: String) -> bool:
+	var mine := range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and s.types[i] == Warhead.LAUNCHER and s.hp[i] > 0.0)
+	return not mine.is_empty() and mine.all(func(i): return Warhead.roofed(s, i))
 
 
 ## The base that would sell this ship one now, or null.
@@ -177,9 +184,10 @@ static func ship_gone(s: Node, arena: Node) -> void:
 ## show behind them, trouble?], ...], [] when there is nothing to sell him.
 ## snap = the economy snapshot's "war", have = the team's store.
 static func lines(s: Node, seat: String, snap: Dictionary, have: Dictionary) -> Array:
-	var i := launcher(s, seat)
-	if i < 0 or not on():
+	if not on():
 		return []
+	if launcher(s, seat) < 0:
+		return [[ROOF, {}, false]] if under_roof(s, seat) else []
 	var o: Dictionary = snap.get("orders", {}).get(s.team, {})
 	if not o.is_empty() and o.ship == s.ship_id:
 		return [[Keybinds.fmt("ANTIMATTER WARHEAD in %d s: stay docked.  {shells}: stop, money back" % ceili(o.left)), {}, false]]

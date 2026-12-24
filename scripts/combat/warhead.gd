@@ -58,6 +58,21 @@ static func roof_cover(mine: Array, has: Callable) -> Array:
 ## Built over: this launcher takes no warhead. What is shot away still counts,
 ## so the ship keeps to what the builder said.
 static func covered(s: Node, i: int) -> bool:
+	var known: Dictionary = s.get_meta("roofed", {})   # asked every frame at a dock; a ship's cells never move
+	if known.get("n", 0) != s.types.size():
+		known = {"n": s.types.size()}
+		s.set_meta("roofed", known)
+	if not known.has(i):
+		known[i] = _covered(s, i)
+	return known[i]
+
+
+## A large launcher here still works but stands under a roof: say so.
+static func roofed(s: Node, i: int) -> bool:
+	return s.types[i] == LAUNCHER and s.hp[i] > 0.0 and covered(s, i)
+
+
+static func _covered(s: Node, i: int) -> bool:
 	var at := {}
 	var mine := []
 	for j in s.types.size():
