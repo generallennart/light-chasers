@@ -524,6 +524,10 @@ func _ready() -> void:
 		var kc: Node = load("res://scripts/dev/work_clip.gd").new()
 		kc.arena = self
 		add_child(kc)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mix-match=")):
+		var mm: Node = load("res://scripts/dev/mix_match.gd").new()
+		mm.arena = self
+		add_child(mm)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
