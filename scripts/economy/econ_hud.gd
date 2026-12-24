@@ -37,10 +37,12 @@ func _ready() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_yard)
+	_yard.add_to_group("mouse_page")
 	_post = load("res://scripts/economy/post_panel.gd").new()
 	_post.hud = self
 	_post.visible = false
 	layer.add_child(_post)
+	_post.add_to_group("mouse_page")
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
@@ -455,10 +457,15 @@ func notice(text: String) -> void:
 	_notices.append([text, _clock + 4.0, 1])
 
 
+## The shipyard, the Exchange or a post's panel lies over the view.
+func panel_open() -> bool:
+	return _panel.visible or _yard.visible or _post.visible
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible or _post.visible)):
-			var open: bool = not (_panel.visible or _yard.visible or _post.visible) and event.keycode == KEY_Y
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
+			var open: bool = not panel_open() and event.keycode == KEY_Y
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
@@ -811,9 +818,11 @@ func _view_cam() -> Camera3D:
 const ROCK_NAME_RANGE := 600.0
 var _aim_rock := -1          # the ore rock the nose points at
 var _aim_rock_t := 0.0
+var _aim_giant := INF        # m to the giant asteroid's ground under a miner's nose
 
 ## What the rock ahead is made of, beside the aim: "FERRITE ROCK", or
-## "RARE · Neutronium" (the spikes say rare from afar, this says which).
+## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
+## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
 	if s.target_id != 0:
 		return   # a fight: the target's own labels stand there
@@ -839,19 +848,29 @@ func _draw_rock_name(s: Node3D) -> void:
 			if (to - nose * along).length() < float(e.arena.rocks[i][1]) + along * 0.02:
 				best = along
 				_aim_rock = i
-	if _aim_rock < 0 or _aim_rock >= e.rock_info.size():
-		return
-	var m := str(e.rock_info[_aim_rock].material)
-	var rare := Items.is_rare(m)
-	if not rare and not EconDefs.MATERIALS.has(m):
-		return
-	var at: Vector3 = e.arena.rocks[_aim_rock][0]
-	var d := maxf(from.distance_to(at) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+		_aim_giant = INF
+		if g != null and "mining" in s.types:      # a miner's nose on the giant asteroid
+			var sys: Dictionary = g.system(here)
+			_aim_giant = GiantAsteroid.ahead(sys, from - (sys.get("offset", Vector3.ZERO) as Vector3), nose, ROCK_NAME_RANGE)
+	var words := ""
+	var at := from + nose * minf(_aim_giant, ROCK_NAME_RANGE)
+	var d := _aim_giant
+	if _aim_rock >= 0 and _aim_rock < e.rock_info.size():
+		var m := str(e.rock_info[_aim_rock].material)
+		var rare := Items.is_rare(m)
+		var to: Vector3 = e.arena.rocks[_aim_rock][0]
+		var off := maxf(from.distance_to(to) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+		if off < d and (rare or EconDefs.MATERIALS.has(m)):   # a rock before it is what you mine
+			at = to
+			d = off
+			words = ("RARE · %s" if rare else "%s rock") % Items.label(m) + "  " + Clarity.metres(d)
+	if words == "":
+		if _aim_giant == INF:
+			return
+		words = "TOO BIG TO MINE"      # how far it is stands on its own plate
 	var cam := _view_cam()
 	if cam == null or cam.is_position_behind(at):
 		return
-	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
-	words += "  " + Clarity.metres(d)
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the aim, on a side where no star or world lies behind the name
 	# (clarity: a plain name must not lie on another body). It stays there as
@@ -1087,6 +1106,8 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
+	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
+	Clarity.store_frame = Engine.get_process_frames()
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
@@ -1343,6 +1364,7 @@ func _build_panel() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_panel)
+	_panel.add_to_group("mouse_page")
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(PANEL_W - 36.0, PANEL_H - 36.0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

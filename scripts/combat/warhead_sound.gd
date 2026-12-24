@@ -39,6 +39,18 @@ static func step(arena: Node) -> void:
 			near = minf(near, maxf(0.0, m.position.distance_to(ship.global_position) - ship.radius))
 		_burn(m, int(m.get_meta("target", 0)) != mine and int(m.get_meta("owner", 0)) != mine)
 	_at_you(near)
+	_strange_at_you(_nearest(arena, "strange_warhead", mine, ship))
+
+
+## m from our hull to the nearest `weapon` that flies at the ship we are in, INF = none.
+static func _nearest(arena: Node, weapon: String, mine: int, ship) -> float:
+	var near := INF
+	if ship == null or not ship.alive:
+		return near
+	for m: Node3D in arena._proj_nodes.values():
+		if m.get_meta("weapon", "") == weapon and not m.get_meta("ended", false) and int(m.get_meta("target", 0)) == mine:
+			near = minf(near, maxf(0.0, m.position.distance_to(ship.global_position) - ship.radius))
+	return near
 
 
 static func _doors(arena: Node, s: Node) -> void:
@@ -98,6 +110,46 @@ static func _at_you(gap: float) -> void:
 	var k := 1.0 - clampf((gap - NEAR) / (FAR - NEAR), 0.0, 1.0)
 	_roar.volume_db = Sfx.level("warhead_roar_loop") + lerpf(FAR_DB, 0.0, k)
 	_top.volume_db = Sfx.level("warhead_roar_near_loop") + linear_to_db(maxf(k * k, 0.001))
+
+
+## The strange warhead (specs/sound-strange-approach-plan.md): dry ice shrieks once
+## when it turns on us and then grinds, brighter as it nears, and shrieks once more
+## in the last ICE_AGAIN metres: for everybody aboard its target and nobody else. Stopped, it is silent at once.
+## Its end is breaking ice (Sfx.strange_take).
+const ICE_FAR_DB := -1.0
+const ICE_AGAIN := 170.0
+const ICE_IN := 1.4   # s: the grinding comes up under the shriek
+static var _ice: AudioStreamPlayer = null
+static var _ice_top: AudioStreamPlayer = null
+static var _ice_cry: AudioStreamPlayer = null
+static var _ice_t := 0.0
+static var _ice_near := false
+
+static func _strange_at_you(gap: float) -> void:
+	if gap == INF:
+		if _ice != null:
+			for p in [_ice, _ice_top, _ice_cry]:
+				if is_instance_valid(p):
+					Sfx._fade_out(p, 0.05)
+			_ice = null
+			_ice_top = null
+			_ice_cry = null
+		return
+	if not is_instance_valid(_ice) or not is_instance_valid(_ice_top):
+		_ice = Sfx.danger("strange_near_loop", -60.0)
+		_ice_top = Sfx.danger("strange_top_loop", -60.0)
+		if _ice == null or _ice_top == null:
+			return
+		_ice_cry = Sfx.danger("strange_near")
+		_ice_t = Defs.game_time()
+		_ice_near = gap < ICE_AGAIN
+	if gap < ICE_AGAIN and not _ice_near:
+		_ice_near = true
+		_ice_cry = Sfx.danger("strange_near")
+	var k := 1.0 - clampf((gap - NEAR) / (FAR - NEAR), 0.0, 1.0)
+	var up := linear_to_db(clampf((Defs.game_time() - _ice_t) / ICE_IN, 0.001, 1.0))
+	_ice.volume_db = Sfx.level("strange_near_loop") + lerpf(ICE_FAR_DB, 0.0, k) + up
+	_ice_top.volume_db = Sfx.level("strange_top_loop") + linear_to_db(maxf(k * k, 0.001)) + up
 
 
 ## It was shot down, or was a dud (arena._impact).

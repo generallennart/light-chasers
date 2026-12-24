@@ -14,8 +14,9 @@ extends RefCounted
 ## DANGER OF OWNING: a storage room or a fabricator destroyed with one inside
 ## goes off (the launcher does so by itself, Warhead.on_part_destroyed).
 ##
-## OFF unless --warhead comes with the fabricator's switch: it waits for its
-## look, sound, HUD and a played round (vision, 24 Dec).
+## SOLD at the dock from v0.20 on (vision, 24 Dec); --no-warhead or the match
+## setting "warhead" = false takes it away. MADE only with the fabricator's own
+## switch, and no word a player sees names that way while it is off.
 ##
 ## Host state: orders and sold here; meta "war_rooms" on a ship: the storage
 ## parts that hold one. Clients read orders and sold from the economy snapshot.
@@ -36,11 +37,11 @@ var sold := {}     # team -> {"ship", "part"}: the bought one, until it has flow
 
 func _init(the_econ: Node) -> void:
 	econ = the_econ
-	heard = false
+	told = ""
 
 
-## A client learns from the host's snapshot that the match has them.
-static var heard := false
+## A client goes by its host's snapshot: "on", "off", or "" before the first one.
+static var told := ""
 
 ## The price is that of the cheapest corvette among our ships in the shipyard
 ## (G: a nuke costs about a corvette; vision, 24 Dec), in whole hundreds, times
@@ -60,7 +61,9 @@ static func cost() -> Dictionary:
 
 
 static func on() -> bool:
-	return heard or Fabricator.on() and ("--warhead" in OS.get_cmdline_user_args() or bool(Net.settings.get("warhead", false)))
+	if told != "":
+		return told == "on"
+	return bool(Net.settings.get("warhead", true)) and not "--no-warhead" in OS.get_cmdline_user_args()
 
 
 ## The empty large launcher this seat fires, or -1. A gun with other special

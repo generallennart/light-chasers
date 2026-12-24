@@ -87,6 +87,9 @@ static var fog_limit := INF
 ## Names on the where-you-are plate (body_warn), e.g. "ION NEBULA": the
 ## same name's world labels hide while you are in it (vision r13).
 static var plate_names: Array = []
+## The body the distance plate at the top names just now ("" without one): its
+## own label in space stays away meanwhile (vision, 24 Dec: one name at a time).
+static var plate_body := ""
 ## Where a ship lost in the fog is lost ("LOST IN ..."), by fog_kind.
 static func lost_where() -> String:
 	match fog_kind:
@@ -343,6 +346,9 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## The team store's plate at the top left, last frame it was drawn (econ_hud.gd).
+static var store_plate := Rect2()
+static var store_frame := -10
 ## A card that owns part of the top band (the tutorial card). Its owner sets
 ## top_card and top_card_frame every frame; the HUD keeps clear of it.
 static var top_card := Rect2()

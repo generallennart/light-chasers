@@ -125,8 +125,9 @@ func _places(mine: int) -> String:
 	# With Tab the clock, heading and Core lines stand beside the globe: neither
 	# INCOMING nor the target's name lies on them (QA, 24 Dec).
 	await _tab(true)
-	for at: Vector3 in [Vector3(-14, 14, 90), Vector3(-25, 20, 90), Vector3(-12, 9, 45), Vector3(-9, 12, 30)]:
+	for at: Vector3 in [Vector3(-14, 14, 90), Vector3(-25, 20, 90), Vector3(-12, 9, 45), Vector3(-9, 12, 30), Vector3(0, 9, 90), Vector3(8, 4, 120)]:
 		_foe_at = at
+		ctl._split.name_searches = at.x >= 0.0   # as when other words hold every usual place (GitHub, 24 Dec)
 		await _wait(0.6)
 		var on: Array = [Clarity.tab_info_rect, Clarity.core_line_rect if Engine.get_process_frames() - Clarity.core_line_frame <= 2 else Rect2()]
 		if bad == "" and absf(Clarity.incoming_now.position.y - (ctl.INCOMING_Y - 2.0)) > 60.0:
@@ -142,6 +143,7 @@ func _places(mine: int) -> String:
 			bad = "the target's name %s lies on its thick corners %s" % [Clarity.target_label_rect, split.corners_drawn]
 		if bad == "" and split.corners_drawn.any(func(r): return r.intersects(Clarity.incoming_now)):
 			bad = "a corner of the target's bracket sticks out of INCOMING %s: %s" % [Clarity.incoming_now, split.corners_drawn]
+	ctl._split.name_searches = false
 	await _snap("incoming_tab")
 	await _tab(false)
 	ctl._shot_incoming = false

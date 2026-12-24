@@ -130,6 +130,7 @@ func _build_why() -> void:
 	_why.add_theme_stylebox_override("panel", _panel_style(C_LOOK, 5))
 	_why.visible = false
 	add_child(_why)
+	_why.add_to_group("mouse_page")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	_why.add_child(v)
@@ -165,6 +166,7 @@ func _build_menu() -> void:
 	_menu.add_theme_stylebox_override("panel", _panel_style(C_EDGE, 5))
 	_menu.visible = false
 	add_child(_menu)
+	_menu.add_to_group("mouse_page")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_menu.add_child(v)
@@ -183,6 +185,7 @@ func _build_done() -> void:
 	_done_panel.add_theme_stylebox_override("panel", _panel_style(C_DONE, 6))
 	_done_panel.visible = false
 	add_child(_done_panel)
+	_done_panel.add_to_group("mouse_page")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	_done_panel.add_child(v)
