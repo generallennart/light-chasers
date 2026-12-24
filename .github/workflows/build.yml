@@ -155,6 +155,10 @@ jobs:
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
           grep -q "SITE GUARD PASS" /tmp/site_guard.log
+          for seed in 1 8; do   # the giant asteroid's two level places
+            timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=$seed --site-rock --systems=3 --landing-sites --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
+            grep -q "SITE GUARD PASS" /tmp/site_guard.log
+          done
 
       - name: Cool things guard (string, hole, rogue planet, plate, comet and trap do what their labels say; the trap is the same for a late friend)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
@@ -225,6 +229,14 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: The mouse reaches every button (menu, builder, Esc menu) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          for X in "--click-guard=menu" "--builder --click-guard=here" "--offline --galaxy --seed=3 --bots=3 --no-loading --click-guard=match"; do
+            timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- $X > /tmp/click.log 2>&1
+            grep -aE "^\[click\]|CLICK GUARD|TEST STOPPED" /tmp/click.log
+            grep -aq "CLICK GUARD PASS" /tmp/click.log || exit 1
+          done
       - name: Builder test, to its end (mouse, cards, checks, saving; with and without the later parts) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: |
@@ -400,6 +412,7 @@ jobs:
         run: |
           timeout 900 godot --headless --path . -s tools/cool_count.gd -- 1 30
           timeout 900 godot --headless --path . -s tools/giant_count.gd -- 1 30
+          timeout 300 godot --headless --path . -s tools/edge_check.gd
 
       - name: The big systems do what they say (thrown rock, halo, torn gas ring, feeding stream) and ships get past the giant asteroid
         if: ${{ !cancelled() && matrix.part == 'travel' }}

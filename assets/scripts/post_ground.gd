@@ -296,18 +296,24 @@ static func _hall(root: Node3D, steel: Material, dark: Material, lamp: Material,
 ## circle broken in four places. Flat, so there is nothing to run into.
 ## The levelled, paler floor inside is the world's own shader (site_dir).
 static func site_marks(world_r: float, wide: float) -> Node3D:
+	var spots: Array = []
+	for k in 24:
+		if k % 6 != 0:
+			var tilt := Basis(Vector3.UP, TAU * k / 24.0) * Basis(Vector3.RIGHT, wide / world_r)
+			spots.append(Transform3D(tilt, tilt.y * world_r - Vector3(0, world_r, 0)))
+	return marks_at(spots, _pool(world_r, 13.0, 0.6, 3, 12))
+
+
+## The lamps themselves, one on each spot (y = up from the ground there), each
+## with a copy of the patch of light `glow`.
+static func marks_at(spots: Array, glow: MeshInstance3D) -> Node3D:
 	var root := Node3D.new()
 	root.name = "SiteMarks"
 	var lamp := StandardMaterial3D.new()
 	lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lamp.albedo_color = Color(1.0, 0.93, 0.8)
 	var plate := Art.body_material(Color(0.13, 0.14, 0.16))
-	var glow := _pool(world_r, 13.0, 0.6, 3, 12)
-	for k in 24:
-		if k % 6 == 0:
-			continue
-		var tilt := Basis(Vector3.UP, TAU * k / 24.0) * Basis(Vector3.RIGHT, wide / world_r)
-		var at := Transform3D(tilt, tilt.y * world_r - Vector3(0, world_r, 0))
+	for at: Transform3D in spots:
 		var m := MeshInstance3D.new()
 		var c := CylinderMesh.new()
 		c.top_radius = 1.2
