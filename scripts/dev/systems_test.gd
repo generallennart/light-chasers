@@ -227,6 +227,111 @@ func _saw_rules() -> void:
 	_check(a.saws.is_empty(), "shoot the arm and it stops")
 
 
+## The grinder: an enemy in a suit who touches it dies, a friend does not; a real
+## harpoon takes hold of a person instead of killing them, the pull lasts 3 s at
+## least, R for 1 s cuts it, a hull in between holds them, inside a ship nothing.
+func _grinder_rules() -> void:
+	var pr: Array = await _pair("Ranger@laser>grinder@laser>hook", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	a.online.fill(1)
+	a.velocity = Vector3.ZERO
+	a.global_basis = Basis.IDENTITY
+	var part: int = _find(a, "grinder")
+	var gun: int = _find(a, "hook")
+	_check(part >= 0 and gun >= 0 and Grinder.grinds(a), "a ship with a hook and a running grinder")
+	var at: Vector3 = a.global_transform * Grinder.mouth(a, part)
+	var out := func(pos: Vector3, team: int) -> void:
+		arena.crew[77] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "eva": true, "carry": 0, "item": {}}
+		arena.evas[77] = {"pos": pos, "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 90.0, "team": team, "sys": -1, "from": 0}
+	var tick := func() -> void:
+		ShipSystems.step(a, 1.0 / 60.0, arena)
+		Eva.step(arena, 1.0 / 60.0)
+	out.call(at, a.team)
+	tick.call()
+	_check(arena.evas.has(77), "it spares its own side")
+	out.call(at + Vector3(0, 0, -6), 1)
+	tick.call()
+	_check(arena.evas.has(77), "6 m off it touches nobody")
+	a.online[part] = 0
+	out.call(at, 1)
+	tick.call()
+	_check(arena.evas.has(77), "switched off it does nothing")
+	a.online[part] = 1
+	tick.call()
+	_check(not arena.evas.has(77) and arena.crew[77].get("cause", "") == "grinder", "an enemy who touches it is dead (%s)" % arena.crew[77].get("cause", ""))
+	# A real harpoon through the arena's own shot step.
+	var spot: Vector3 = at + Vector3(0, 0, -60)
+	out.call(spot, 1)
+	arena.evas[77].vel = Vector3.ZERO
+	var from: Vector3 = a.global_transform * a.cell_pos(gun) + Vector3(0, 0, -4)
+	arena.fire(a, "hook", from, (spot - from).normalized() * 220.0, a.seat_of[gun])
+	for f in 60:
+		await _frames(1)
+		if a.hook_on != "":
+			break
+	_check(a.hook_on == "man:77" and arena.evas.has(77), "a harpoon close by takes hold of a person, it does not kill (%s)" % a.hook_on)
+	_check(arena._projectiles.values().filter(func(p): return p.weapon == "hook").all(func(p): return p.life <= 0.0) and ShipSystems.hook_ends(a, arena).size() == 2, "the harpoon is spent and the line shows")
+	if not arena.evas.has(77) or a.hook_on == "":
+		return
+	var secs := 0.0
+	while arena.evas.has(77) and secs < 9.0:
+		tick.call()
+		secs += 1.0 / 60.0
+	_check(not arena.evas.has(77) and secs >= Grinder.PULL_LEAST - 0.6 and secs < 5.0, "from 60 m the pull ends in the grinder, after %.1f s and never under 3" % secs)
+	tick.call()
+	_check(a.hook_on == "", "and the hook is free again")
+	# From very near it takes as long: time to cut the line.
+	for near in [3.0, 60.0]:
+		out.call(at + Vector3(0, 0, -near), 1)
+		Grinder.latch(a, "", 77, arena)
+		var n := 0
+		while arena.evas.has(77) and n < 600:
+			tick.call()
+			n += 1
+		_check(n >= int(Grinder.PULL_LEAST * 60.0) and n < 260, "%d m: %.1f s on the line" % [near, n / 60.0])
+		tick.call()
+	# R for a second.
+	out.call(at + Vector3(0, 0, -60), 1)
+	Grinder.latch(a, "", 77, arena)
+	for f in 50:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	arena._broadcast_evas(1.0)
+	var said: Array = Grinder.plate(arena, arena._eva_view.get(77, []))
+	_check(a.hook_on == "man:77" and said.size() == 2 and said[0] == "HOOKED   they pull you into a grinder" and said[1][0] == "Hold " + Keybinds.label("fix") and said[1][1].begins_with("cutting the line 8"), "they read what happens and the key (%s)" % [said])
+	for f in 15:
+		if arena.evas.has(77):
+			arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(a.hook_on == "" and arena.evas.has(77) and not arena.evas[77].has("hook") and (arena.evas[77].vel - a.velocity).length() < 5.5, "one second on R cuts the line, and they do not fly on")
+	arena._broadcast_evas(1.0)
+	_check(Grinder.plate(arena, arena._eva_view.get(77, [])).is_empty(), "then the plate is gone")
+	# A hull in between: they hang there.
+	var b: Node = pr[1]
+	b.velocity = Vector3.ZERO
+	b.global_position = at + Vector3(0, 0, -30.0 - b.radius)
+	out.call(b.global_position + Vector3(0, 0, -b.radius - 8.0), 1)
+	Grinder.latch(a, "", 77, arena)
+	for f in 600:
+		tick.call()
+	var hangs: bool = arena.evas.has(77) and (arena.evas[77].pos as Vector3).z < b.global_position.z
+	_check(hangs and a.hook_on == "man:77", "a hull in between holds them")
+	arena.evas.erase(77)   # as when they climb in
+	tick.call()
+	_check(a.hook_on == "", "whoever gets inside is free")
+	# Without a grinder it only brings them to the ship.
+	a.set_module_hp(part, 0.0)
+	b.global_position += Vector3(0, 5000, 0)
+	out.call(at + Vector3(0, 0, -40), 1)
+	Grinder.latch(a, "", 77, arena)
+	for f in 400:
+		tick.call()
+	_check(arena.evas.has(77) and a.hook_on == "" and (arena.evas[77].pos as Vector3).distance_to(at) < 12.0, "without a grinder they end beside the ship, alive")
+	arena.evas.erase(77)
+	arena.crew.erase(77)
+	arena._eva_view.erase(77)
+
+
 func _hp_sum(s: Node) -> float:
 	var n := 0.0
 	for v in s.hp:
@@ -1027,6 +1132,7 @@ func _run() -> void:
 	await _spike_plates()
 	await _mine_rules()
 	await _saw_rules()
+	await _grinder_rules()
 	await _probe_on_armour()
 	await _hull_number()
 	await _bomber_blast()

@@ -435,6 +435,10 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
+		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
+		gs.arena = self
+		add_child(gs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--plate-shots=")):
 		var pls: Node = load("res://scripts/dev/plate_shots.gd").new()
 		pls.arena = self
@@ -3222,6 +3226,11 @@ func _broadcast_evas(delta: float) -> void:
 		var job: Dictionary = evas[peer].get("mend", {})
 		if not job.is_empty():
 			view[peer].append([job.ship, job.part, job.why == ""])
+		var line: Dictionary = evas[peer].get("hook", {})
+		if not line.is_empty():
+			if view[peer].size() == 5:
+				view[peer].append([])
+			view[peer].append([line.ship, line.cut])
 	_eva_sync.rpc(view)
 
 
@@ -6190,7 +6199,7 @@ func _take_beat(snd: String, s: Node, owner: bool) -> void:
 func _hatch_force_sound() -> void:
 	for peer in _eva_view.keys() + _force_loops.keys():
 		var v: Array = _eva_view.get(peer, [])
-		var mends: bool = v.size() > 5 and bool(v[5][2])
+		var mends: bool = v.size() > 5 and not v[5].is_empty() and bool(v[5][2])
 		var snd := "repair_loop" if mends else "hatch_force_loop"
 		var on: bool = v.size() > 3 and (mends or float(v[3]) >= 0.0) and in_view_system(int(v[4]) if v.size() > 4 else -1)
 		var lp = _force_loops.get(peer)
@@ -6271,6 +6280,9 @@ func _grab_sounds() -> void:
 		# A ship first seen with a line already on (joining a match) makes no sound.
 		if hook != "" and str(s.get_meta("snd_hook", hook)) != hook:
 			var bit := hook.split(":")
+			var man = Grinder.man_at(s, self) if bit[0] == "man" else null
+			if man != null:
+				_play_near("hook_bite", man, 0.05, null)
 			var o = ships.get(int(bit[1])) if bit.size() == 3 else null
 			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
 				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)

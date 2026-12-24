@@ -267,6 +267,8 @@ const MODULES := {
 	# Mine rack (Mines): the pilot presses C, a mine stays behind the ship.
 	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
 	"saw":     {"hp": 200.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
+	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
+	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},

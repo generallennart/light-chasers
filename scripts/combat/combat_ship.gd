@@ -528,6 +528,8 @@ func _build_visuals() -> void:
 	add_child(sfx)
 	if "saw" in types:
 		SawArt.add(self)
+	if "grinder" in types:
+		GrinderArt.add(self)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()

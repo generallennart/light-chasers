@@ -74,6 +74,7 @@ var eva_frame := -10
 var eva_home = null
 var eva_home_word := "YOUR HATCH"
 var eva_mending := false        # R held outside
+var eva_hooked := []            # the plate of somebody on a hook (Grinder.plate)
 var eva_working := false        # ... and the host says you are at a plate
 var eva_job: Dictionary = {}    # EvaMend.find: the part in reach (markers.gd outlines it)
 var _eva_mend_t := 0.0
@@ -2057,6 +2058,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		_eva_steer_t = 0.05
 		_call("eva_steer", [want.limit_length(1.0)])
 	eva_mending = key_down(Keybinds.key("fix"))
+	eva_hooked = Grinder.plate(arena, arena._eva_view.get(multiplayer.get_unique_id(), []))
 	if eva_mending:
 		_eva_mend_t -= delta
 		if _eva_mend_t <= 0.0:
@@ -2113,7 +2115,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	var inside: bool = eva_job.get("why", "") == "inside"
 	if inside and eva_mending:
 		_inside_said = Defs.game_time()
-	if air > Outside.LOW and force < 0.0 and (not inside or Defs.game_time() - _inside_said < 3.0) and (eva_job.get("why", "") != "moving" or eva_mending):
+	if eva_hooked.is_empty() and air > Outside.LOW and force < 0.0 and (not inside or Defs.game_time() - _inside_said < 3.0) and (eva_job.get("why", "") != "moving" or eva_mending):
 		var mend := EvaMend.line(eva_job, eva_working)
 		if mend != "":
 			var go: bool = eva_job.why == ""
@@ -3152,6 +3154,7 @@ const CREW_DEATHS := {
 	"room_hit": "your room was hit",
 	"charge": "a demolition charge went off beside you",
 	"charge_ship": "the ship you boarded blew itself up with its charges",
+	"grinder": "went into a grinder",
 	"radiation": "killed by RADIATION",   # the region's own name (vision 23 Dec)
 	"pod_shot": "your boarding pod was shot down",
 	"pod_rock": "your boarding pod hit a rock",
@@ -3732,7 +3735,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "hook":
 			has_hook = true
 	if has_hook:
-		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits")
+		out.append(("HOOK HOLDS: %d m line  (E reel in, Q pay out, click lets go)" % int(ship.hook_len)) if ship.hook_on.begins_with("ship:") else ("HOOK HOLDS SOMEBODY: %d m line  (click lets go)" % int(ship.hook_len)) if ship.hook_on != "" else "HOOK: click to fire the harpoon (260 m); it bites the tile it hits")
 	if has_tractor:
 		out.append(("TRACTOR HOLDING %s  (Q push, click lets go)" % ship.tractor_on.to_upper()) if ship.tractor_on != "" else "TRACTOR: click to grab (300 m)")
 	if has_array and not (_volley_bar and _volley_bar.is_visible_in_tree()):   # the tile says all of it

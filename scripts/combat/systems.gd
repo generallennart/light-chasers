@@ -24,7 +24,7 @@ class_name ShipSystems
 const Interior := preload("res://scripts/interior/interior.gd")
 const Hazards := preload("res://scripts/interior/hazards.gd")
 
-enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED }
+enum Fx { BEAM, EMP_BURST, ION_HIT, HACK_ON, JUMP_OUT, JUMP_IN, BLAST, ROCK_MOVE, LABEL, NOTICE, HOOK_FREE, WARD_POP, CHARGE, RAM, DEFUSED, GROUND }
 ## Why a hook let go (Fx.HOOK_FREE data[3], arena signal hook_freed).
 enum HookFree { LET_GO, SNAPPED, PART_BROKE, LAUNCHER_BROKE, GONE, TORN }
 
@@ -209,6 +209,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_detonate(s, arena)
 	Mines.step_rack(s, arena)
 	Saws.step(s, delta, arena)
+	Grinder.step(s, delta, arena)
 	_step_tractor(s, delta, arena)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
@@ -1216,6 +1217,8 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 			"the hook launcher broke": HookFree.LAUNCHER_BROKE}.get(why, HookFree.GONE)
 		arena.sys_fx.rpc(Fx.HOOK_FREE, [s.ship_id, ends[0], ends[1], code])
 	var o = hook_target(s, arena)
+	if Grinder.hooked(s) != 0 and why in ["they cut the line", "the line snapped"]:
+		_label_to_crew(arena, s, "HOOK GONE: " + why)
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
@@ -1241,11 +1244,14 @@ static func hook_part(s: Node) -> int:
 static func hook_ends(s: Node, arena: Node) -> Array:
 	if s.hook_on == "" or s.hook_mod < 0 or s.hook_mod >= s.cells.size():
 		return []
+	var a: Vector3 = s.global_transform * s.cell_pos(s.hook_mod)
+	if Grinder.hooked(s) != 0:
+		var man = Grinder.man_at(s, arena)
+		return [] if man == null else [a, man]
 	var o = hook_target(s, arena)
 	var k := hook_part(s)
 	if o == null or k < 0 or k >= o.cells.size():
 		return []
-	var a: Vector3 = s.global_transform * s.cell_pos(s.hook_mod)
 	return [a, hook_bite_point(o, k, a)]
 
 
@@ -1397,6 +1403,9 @@ static func held_by(ship: Node, arena: Node) -> String:
 
 static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 	if s.hook_on == "":
+		return
+	if Grinder.hooked(s) != 0:
+		Grinder.step_line(s, arena)
 		return
 	var o = hook_target(s, arena)
 	var k := hook_part(s)
@@ -2578,6 +2587,10 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	match kind:
+		Fx.GROUND:
+			var grinds = arena.ships.get(data[0])
+			if grinds != null:
+				GrinderArt.bite(grinds, data[1], arena._fx_root)
 		Fx.NOTICE:
 			if arena.controller:
 				arena.controller._show_notice(data[0])

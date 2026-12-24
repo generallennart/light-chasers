@@ -268,6 +268,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Spike plates (24 Dec): the rammer whose spike would strike them reads `RAM  14 m/s   HITS SPIKE PLATES`, so they can break off. The ship that has some reads the same one instruction as every ship: turn away (vision).
 - Mines (vision, 24 Dec), layer: `[C] lay a mine, 2 of 6 out`; without a cap `next mine in 17 s, 2 of 6 mines out`, `no mines at a gate`. In the way of one: `MINE AHEAD   98 m` / `brake, fly round it or shoot it`.
 - Charges gone off, their pilot: `CHARGES WENT OFF: 3 rooms of Corvette Ranger broken`, or `CHARGES WENT OFF: no ship close enough`.
+- Grinder and the hook on a person outside (24 Dec): `HOOKED   they pull you into a grinder` / `[Hold R] cut the line`, then `cutting the line 65 %`; from a ship without one `HOOKED   Ranger pulls you in`. The hook's seat: `HOOK HOLDS SOMEBODY: 61 m line  (click lets go)`, `HOOK GONE: they cut the line`. The dead: `YOU DIED: went into a grinder`.
 - Saw arm (vision, 24 Dec): a key only on a hull, `[HOLD G] saw`, then `[HOLD G] sawing: Reactor`; out of reach, no cap, `saw: touch them with the arm`. The other side: `SAW ON YOU   REACTOR` / `[HOLD SHIFT]  boost away, or shoot the arm`, at any other seat `pilot: boost away, or shoot the arm`.
 
 ## Respawn stations in the builder (respawn-builder, vision 23 Dec)
