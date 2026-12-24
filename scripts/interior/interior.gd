@@ -532,20 +532,63 @@ static func nearest_door(s: Node, local: Vector3, reach := 2.0) -> Array:
 	return [best] if best != null else []
 
 
-## The door R works on: the nearest that is shut or broken. An open one in
-## between (the hatch just forced) has nothing to break or mend.
-static func work_door(s: Node, local: Vector3) -> Array:
+## How far a body at `local` with facing `yaw` is turned away from `at`: 0 to
+## PI. Right under your feet, or with no facing given, it is neither.
+static func turned(local: Vector3, yaw: float, at: Vector3) -> float:
+	var to := Vector2(at.x - local.x, at.z - local.z)
+	if is_nan(yaw) or to.length() < 0.3:
+		return PI / 3.0
+	return absf(Vector2(-sin(yaw), -cos(yaw)).angle_to(to))
+
+
+## The door R works on, among those in reach: the one you face, not the nearest
+## (vision 24 Dec, QA r24). Without a facing the nearest. Boarders break shut
+## ones, the crew (`ours`) mends broken or damaged ones; an open one has
+## nothing to do.
+static func work_door(s: Node, local: Vector3, yaw := NAN, ours := false) -> Array:
 	var best := []
-	var best_d := 1.6
+	var best_d := INF
 	for k in door_edges(s):
-		if k.y != tile_of(local).y or s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
+		if k.y != tile_of(local).y:
+			continue
+		var state: int = s.doors.get(k, DOOR_OPEN)
+		var hurt: Array = s.door_work.get(k, [0, false])
+		if not (state == DOOR_CLOSED if not ours else state == DOOR_BROKEN or state == DOOR_CLOSED and float(hurt[0]) > 0.0 and not hurt[1]):
 			continue
 		var mid := door_mid(k)
 		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
+		if d >= 1.6:
+			continue
+		d += turned(local, yaw, mid) * 4.0
 		if d < best_d:
 			best_d = d
 			best = [k]
 	return best
+
+
+## What R does here besides fire and breach: {door} or {part} or {}. A door in
+## reach goes first, unless you turn your back on it and face the part. Every
+## peer asks this one function, so the prompt and the host agree.
+static func fix_job(s: Node, local: Vector3, yaw: float, ours: bool) -> Dictionary:
+	var door := work_door(s, local, yaw, ours)
+	var part := work_target(s, local, ours, false, yaw)
+	if not ours and part >= 0 and s.types[part] == "charge":
+		return {"part": part}   # defusing goes before a door (QA r21)
+	if not door.is_empty() and (part < 0 or turned(local, yaw, door_mid(door[0])) < PI / 3.0 + 0.01 \
+			or turned(local, yaw, near_cell_point(s, part, local)) > PI / 4.0):
+		return {"door": door[0]}
+	return {"part": part} if part >= 0 else {}
+
+
+## "THE DOOR TO THE MEDBAY", seen from `local` ("THE HATCH" for one).
+static func door_name(s: Node, k: Vector4i, local: Vector3, locked := false) -> String:
+	if is_hatch(k):
+		return "THE HATCH"
+	var ts: Array = door_tiles(k)
+	var t: Vector3i = ts[1] if tile_center(ts[0]).distance_to(local) < tile_center(ts[1]).distance_to(local) else ts[0]
+	var on: Array = tiles(s).get(t, [])
+	var lock := "LOCKED " if locked else ""
+	return "THE %sDOOR TO THE %s" % [lock, part_name(s.types[on[0]]).to_upper()] if not on.is_empty() else "THIS %sDOOR" % lock
 
 
 ## Floor point in the middle of a doorway.
@@ -611,7 +654,9 @@ static func near_cell_point(s: Node, i: int, local: Vector3) -> Vector3:
 ## finished kept its scar between 99.5 and 99.9 %).
 const REPAIRED_FRAC := 0.995
 
-static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := false) -> int:
+## The part R works on: with a facing the one you face, then the worst (your own
+## ship) or the nearest machine (theirs). A live charge goes before all.
+static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := false, yaw := NAN) -> int:
 	if friendly and s.wreck == 0.0:
 		var need := Hulk.needs(s, local)   # aboard a wreck: what stands between you and it first
 		if need.size() == 2 and need[1] >= 0 and in_reach(s, local, need[1]):
@@ -624,11 +669,12 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		var frac: float = s.hp[i] / s.max_hp[i]
 		var d := _reach_dist(s, local, i)
 		var score := INF
+		var turn := 0.0 if is_nan(yaw) else turned(local, yaw, near_cell_point(s, i, local))
 		if friendly:
 			if frac < REPAIRED_FRAC:   # (85 / 85 after rounding is not a job)
-				score = frac * 10.0 + d * 0.1
+				score = frac * 10.0 + d * 0.1 + turn * 20.0
 		elif s.hp[i] > 0.0:
-			score = d + (5.0 if is_structure(s.types[i]) else 0.0)
+			score = -100.0 if s.types[i] == "charge" else d + turn * 4.0 + (20.0 if is_structure(s.types[i]) else 0.0)
 		if score < best_score:
 			best_score = score
 			best = i
@@ -764,6 +810,8 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 
 ## The tile where a seat's console stands: the module itself.
 static func seat_tile(s: Node, seat: String) -> Vector3i:
+	if seat == "helm" and FieldPost.is_post(s):
+		return nearest_walkable(s, s.cells[Hulk.brain(s)])   # only to take it (Hulk)
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
 			var t: Vector3i = s.cells[i]
@@ -2450,7 +2498,7 @@ func _process(delta: float) -> void:
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2:
-			Sfx.play("power_off", (m.machine.root as Node3D).global_position)
+			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
 		var state := "ok" if frac >= 1.0 else ("damaged" if frac > 0.0 else "broken")
@@ -2473,7 +2521,7 @@ func _process(delta: float) -> void:
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
 		_update_doom(m, i, doom, now)
-		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d%%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d %%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac <= 0.0 and doom > 0.0:
 			status = Keybinds.fmt("BREAKING UP: hold {fix} before it goes")
 		if frac > 0.0 and not online:
@@ -2923,7 +2971,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d%%") % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d %%") % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

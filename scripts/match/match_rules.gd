@@ -732,6 +732,8 @@ func on_ship_destroyed(s: Node) -> void:
 	var c := carried_core(s.ship_id)
 	if c >= 0:
 		_drop_core(c, s.global_position, "%s's carrier was destroyed" % Clarity.TEAM_NAMES[s.team % 4])
+	if FieldPost.is_post(s):
+		return   # told by Hulk.start, to the two teams it concerns
 	if is_base(s):
 		for t in cores:
 			if cores[t].base == s.ship_id and cores[t].state in ["home", "captured"]:
@@ -985,6 +987,14 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 		if s.team != team:
 			return "Hold {use}: take the %s Core" % Clarity.TEAM_NAMES[int(t) % 4]
 	return ""
+
+
+## Whose Core this person carries on their back (every peer), -1 = none.
+func core_on(peer: int) -> int:
+	for t in cores:
+		if cores[t].state == "on_foot" and int(cores[t].get("peer", 0)) == peer:
+			return int(t)
+	return -1
 
 
 func _step_on_foot(t: int, c: Dictionary) -> void:
@@ -2220,7 +2230,18 @@ func run_vault_bench(spec: String) -> void:
 			for k in b0.types.size():
 				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
 					bg.append("%s %.1f" % [b0.types[k], b0.store[k]])
-			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base hits on us shield/hull %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), arena.sim_shield_hits])
+			print("VAULT   reactor %d command %d power %s; ship shield %.0f, base shield %.0f, base target %d (we are %d), base guns %s, base shots %s, landed on hulls %s, on shields %d" % [b0.count_alive("reactor"), b0.count_brains(), str(b0.has_power()), sh, bsh, b0.target_id, human.ship_id, ", ".join(bg), str(arena.sim_fired), str(arena.sim_landed), arena.sim_shield_hits])
+			# Where we stand from the base (0 = its front, 90 = its right, up +)
+			# and which of its guns reach us: x yes, . arc, # own part in the way.
+			var rel: Vector3 = b0.global_basis.inverse() * (human.global_position - b0.global_position)
+			var see := ""
+			for k in b0.types.size():
+				if Defs.MODULES[b0.types[k]].has("weapon") and b0.hp[k] > 0.0:
+					var why: String = Gunnery.can_bear(b0, k, (human.global_position - b0.global_transform * b0.cell_pos(k)).normalized())
+					see += {"": "x", "arc": ".", "blocked": "#"}.get(why, "s")
+			var goes: int = b0.target_module
+			print("VAULT base aims at %s" % ("%s %s" % [human.types[goes], human.cells[goes]] if goes >= 0 and goes < human.types.size() else "nothing"))
+			print("VAULT we stand at %d deg, %d up; its guns: %s" % [roundi(fposmod(rad_to_deg(atan2(rel.x, -rel.z)), 360.0)), roundi(rad_to_deg(asin(clampf(rel.normalized().y, -1.0, 1.0)))), see])
 			var dry := []
 			for k in human.types.size():
 				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
@@ -2976,7 +2997,7 @@ func run_sun_test() -> void:
 				var to_star: Vector3 = (c - ship.global_position).normalized()
 				cam.global_position = ship.global_position - to_star * (ship.radius * 6.0 + 40.0) + Vector3.UP * (ship.radius * 2.0 + 12.0)
 				cam.look_at(ship.global_position + to_star * 400.0, Vector3.UP)
-				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d%%" % [
+				lbl.text = "%s  %s\n%d m to the star's surface   speed %d m/s   hull %d %%" % [
 					"HAND FLIGHT (W held, no cruise): nothing steers or brakes" if not cruise else "CRUISE (Shift held): cruise steers round the star",
 					ship.display_name(), roundi(ship.global_position.distance_to(c) - r), roundi(ship.velocity.length()), roundi(ship.health_fraction() * 100)]
 			closest = minf(closest, ship.global_position.distance_to(c))
@@ -5741,6 +5762,9 @@ func run_sweep_guard() -> void:
 				SweepWarn.update(galaxy, s)
 				if SweepWarn.active and warned < 0.0:
 					warned = arrive - clock
+				if warned < 0.0:   # it keeps its place until then: near the hole the pull carried it out of the path, and rightly nobody warned it
+					s.global_position = sy.offset + at
+					s.velocity = Vector3.ZERO
 				var go: bool = c[2] and warned > 0.0 and arrive - clock < warned - 3.0
 				if go and SweepWarn.active:
 					aim = (SweepWarn.point - s.global_position).normalized()
@@ -6703,6 +6727,10 @@ func take_galaxy_shots(prefix: String) -> void:
 			# label's leader or dot touches another label.
 			var bad: Array = galaxy.leader_faults()
 			print("LEADER GUARD %s (%d labels)" % ["PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad), galaxy._flat_labels.size()])
+			var wg: Node = load("res://scripts/dev/label_window_guard.gd").new()
+			wg.arena = arena
+			add_child(wg)
+			await wg.done
 			# A disc's rock ring is named ROCK RING on its world label (one
 			# source, PhenomenaArt.belt_line; it read SHATTERED BELT before).
 			var rings := 0

@@ -137,6 +137,15 @@ func _pilot_scatter() -> void:
 		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
 
 
+## The lead ring's line: from the bracket's edge to the ring, none when near.
+func _lead_tie() -> void:
+	var box := Rect2(100, 100, 80, 60)
+	var far := LeadRing.tie(Vector2(400, 130), box)
+	_check(LeadRing.tie(Vector2(140, 130), box).is_empty() and LeadRing.tie(Vector2(195, 130), box).is_empty() and far.size() == 2
+		and far[0].is_equal_approx(Vector2(180, 130)) and far[1].is_equal_approx(Vector2(390, 130)),
+		"a lead ring far from its target is tied to it: %s" % [far])
+
+
 func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
@@ -331,8 +340,30 @@ func _run() -> void:
 	var hull0 := 0.0
 	for v in a.hp:
 		hull0 += v
+	# K opens every inner door, bolted ones too, and none shuts again by itself
+	# (vision 23 Dec); outer hatches keep the air in.
+	var bolted := {}
+	var all_shut := {}
+	for k in a.doors:
+		all_shut[k] = Interior.DOOR_CLOSED
+		if not Interior.is_hatch(k):
+			bolted[k] = true
+	a.doors = all_shut
+	a.locked_doors = bolted.duplicate()
+	var doors := func(state: int) -> int: return a.doors.keys().filter(func(k): return not Interior.is_hatch(k) and a.doors[k] == state).size()
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	var shut_n: int = doors.call(Interior.DOOR_CLOSED)
+	a.inputs["helm"] = {"arming": 0.1, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen}
+	ShipSystems._step_detonate(a, arena)
+	_check(shut_n == bolted.size() and shut_n > 1 and doors.call(Interior.DOOR_OPEN) == shut_n and a.locked_doors.is_empty()
+		and a.doors.keys().all(func(k): return not Interior.is_hatch(k) or a.doors[k] == Interior.DOOR_CLOSED), "holding K opens all %d doors aboard, letting go leaves them open, hatches stay shut" % shut_n)
 	a.inputs["helm"] = {"arming": 3.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
+	a.doors = all_shut.duplicate()   # the hardest case for the key below: a bolted door beside the charge
+	a.locked_doors = bolted.duplicate()
 	_check(a.charge_hold == 3.0 and ch.size() > 1, "the pilot holds K over %d charges" % ch.size())
 	# By the key's own way (arena.work), from inside the charge's room: its locked
 	# door is within reach too and must not take the job (QA r21).
@@ -475,6 +506,7 @@ func _run() -> void:
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
 	await _pilot_scatter()
+	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
 	pr = await _pair("Prism", "Vanguard", 70.0)
@@ -627,6 +659,8 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(hp0 - hp1 > 2.0 * (a0 - a1) and hp0 > hp1, "ram spike deals more than it takes (%.0f vs %.0f)" % [hp0 - hp1, a0 - a1])
+	_check(str(b.get_meta("last_harm", "")).begins_with("rammed by ") and str(a.get_meta("last_harm", "")).begins_with("rammed ") and not str(a.get_meta("last_harm", "")).begins_with("rammed by"),
+			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")
@@ -828,11 +862,22 @@ func _fighting_drone() -> void:
 		hull = minf(hull, at.distance_to(a.global_position) - a.radius)
 		if first < 0.0 and not arena._projectiles.is_empty():
 			first = k * 0.05
+	# Half a minute later it still circles, and does not stand over or under it.
+	var way := 0.0
+	var steep := 0.0
+	var last := OutDrones.world(a, a.house_drones[bay])
+	for k in 600:
+		BayDrones.step(arena, a, 0.05)
+		var at := OutDrones.world(a, a.house_drones[bay])
+		way += at.distance_to(last)
+		last = at
+		steep = maxf(steep, absf((at - b.global_position).normalized().y))
+	_check(way > 400.0 and steep < 0.7, "it goes on circling: %.0f m in 30 s, never steeper than %.2f" % [way, steep])
 	_check(first > 2.0 and first < 15.0, "it is there and fires after %.0f s" % first)
 	_check(OutDrones.line(arena, a).begins_with("FIGHTING DRONE: attacks "), "its crew reads whom it attacks: %s" % OutDrones.line(arena, a))
 	_check(near > 15.0 and hull > 0.0, "it comes no closer than %.0f m, and stays out of its own hull (%.0f m)" % [near, hull])
 	var n: int = arena._projectiles.size()
-	_check(n >= 6 and n <= 12, "a volley of 3 every 9 s: %d bolts in 30 s" % n)
+	_check(n >= 15 and n <= 24, "a volley of 3 every 9 s: %d bolts in 60 s" % n)
 	arena._projectiles.clear()
 	var home: Vector3 = b.global_position
 	b.global_position = a.global_position + Vector3(0, 0, -900.0)
@@ -872,7 +917,8 @@ func _fighting_drone() -> void:
 		v.force_update_transform()
 		for gun: String in v.seats():
 			var got := BotBrain.think(v, gun, arena) if gun != "helm" else {}
-			if got.has("aim") and (got.aim as Vector3).angle_to(there - v.global_position) < 0.3:
+			# Its ring runs ahead of it, up to 0.4 at full speed.
+			if got.has("aim") and (got.aim as Vector3).angle_to(there - v.global_position) < 0.6:
 				aims += 1
 	a.alive = true
 	_check(aims > 0, "a gunner bot with nothing better to shoot aims at the drone (%d of its views)" % aims)

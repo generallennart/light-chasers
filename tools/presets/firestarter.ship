@@ -1,8 +1,22 @@
 name: Firestarter
 const: FIRESTARTER
-category: Test
-size: 
-note: Bomb corvette: a front shield, two fire bomb launchers and a breach bomb launcher. Job: set rooms on fire straight through shields. Weakness: point defence and bomb wards stop its slow bombs, it has no other gun, and it brakes slowly.
+category: Offensive
+size: M
+note: Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields, then finish the burning ship with the laser. Weakness: point defence and bomb wards stop its slow bombs, one laser does little alone, and it brakes slowly.
+deck 1:
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . Lp. . 
+. . Lp. . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
+. . . . . 
 deck 0:
 . FpbpFp. 
 # h h h # 

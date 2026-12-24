@@ -186,44 +186,54 @@ static func open_hatches(s: Node) -> Dictionary:
 
 ## Crew working in a room (host). Returns true if the R press went to a
 ## hazard (so it should not also repair this tick).
-static func work(s: Node, local: Vector3, delta: float, extinguisher := false) -> bool:
+static func work(s: Node, local: Vector3, delta: float, extinguisher := false, yaw := NAN) -> bool:
+	var j := at_hand(s, local, yaw)
+	if j.is_empty():
+		return false
+	var n: Vector3i = j.tile
+	if j.kind == "fire":
+		_set_fire(s, n, s.fires[n] - delta / (EXTINGUISH_TIME_TOOL if extinguisher else EXTINGUISH_TIME))
+		return true
+	var b: Dictionary = s.breaches.duplicate()
+	b[n] = b[n] + delta / PATCH_TIME
+	if b[n] >= 1.0:
+		b.erase(n)
+	s.breaches = b
+	return true
+
+
+## The fire, else the hole, that R works on from here: {kind, tile} or {}. Among
+## several in reach the one you face; without a facing the one you stand in.
+static func at_hand(s: Node, local: Vector3, yaw := NAN) -> Dictionary:
 	var t := Interior.tile_of(local)
-	var near := [t]
-	for d in Interior.FLAT:
-		var c := Interior.tile_center(t + d)
-		if Vector2(c.x - local.x, c.z - local.z).length() <= Interior.REACH:
-			near.append(t + d)
-	for n in near:
-		if s.fires.has(n):
-			_set_fire(s, n, s.fires[n] - delta / (EXTINGUISH_TIME_TOOL if extinguisher else EXTINGUISH_TIME))
-			return true
-	for n in near:
-		if s.breaches.has(n) and s.breaches[n] < 1.0:
-			var b: Dictionary = s.breaches.duplicate()
-			b[n] = b[n] + delta / PATCH_TIME
-			if b[n] >= 1.0:
-				b.erase(n)
-			s.breaches = b
-			return true
-	return false
+	for kind in ["fire", "breach"]:
+		var all: Dictionary = s.fires if kind == "fire" else s.breaches
+		var best := INF
+		var out := {}
+		for d in [Vector3i.ZERO] + Interior.FLAT:
+			var c := Interior.tile_center(t + d)
+			if not all.has(t + d) or (kind == "breach" and float(all[t + d]) >= 1.0) \
+					or (d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH):
+				continue
+			var turn := Interior.turned(local, yaw, c)
+			if d == Vector3i.ZERO:
+				turn = minf(turn, PI / 4.0)   # you stand in it: only one you clearly face goes before it
+			if turn < best - 0.001:
+				best = turn
+				out = {"kind": kind, "tile": t + d}
+		if not out.is_empty():
+			return out
+	return {}
 
 
 ## What R would do here, for the HUD ("" if no hazard in reach).
-static func work_label(s: Node, local: Vector3, extinguisher := false) -> String:
-	var t := Interior.tile_of(local)
-	for d in [Vector3i.ZERO] + Interior.FLAT:
-		var c := Interior.tile_center(t + d)
-		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
-			continue
-		if s.fires.has(t + d):
-			return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[t + d])) * 100), "" if extinguisher else "   bare hands are slow: an extinguisher is 3x faster"]
-	for d in [Vector3i.ZERO] + Interior.FLAT:
-		var c := Interior.tile_center(t + d)
-		if d != Vector3i.ZERO and Vector2(c.x - local.x, c.z - local.z).length() > Interior.REACH:
-			continue
-		if s.breaches.has(t + d):
-			return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d %% done)") % roundi(s.breaches[t + d] * 100)
-	return ""
+static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NAN) -> String:
+	var j := at_hand(s, local, yaw)
+	if j.is_empty():
+		return ""
+	if j.kind == "fire":
+		return Keybinds.fmt("Hold {fix}: PUT OUT THE FIRE (%d %% done)%s") % [roundi((1.0 - float(s.fires[j.tile])) * 100), "" if extinguisher else "   bare hands are slow: an extinguisher is 3x faster"]
+	return Keybinds.fmt("Hold {fix}: SEAL THE HULL BREACH (%d %% done)") % roundi(s.breaches[j.tile] * 100)
 
 
 ## A fire or breach on your deck but not yet in reach (QA r15/r16; vision:

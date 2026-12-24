@@ -244,7 +244,7 @@ const MODULES := {
 	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
 	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
 	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
-	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3), "hidden": true},
+	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3)},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
 	"aperture":{"hp": 80.0,  "color": Color("ffecb3"), "weapon": "array", "array": true, "cp": 0},
@@ -301,6 +301,11 @@ static func part_hp(t: String) -> float:
 	return float(m.hp) * (1.0 if m.get("fragile", false) else HULL_HP_SCALE)
 
 
+## Fire and breach bomb turn this much (radians per second) toward where the
+## part they were thrown at will be, on one pass only. Enough to follow a ship
+## that flies on as it did; one that burns aside with 100 m to go is missed by
+## 8 m or more (vision 24 Dec: a sharp turn shakes it off).
+const BOMB_TURNS := 0.1
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
@@ -316,10 +321,12 @@ const WEAPONS := {
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
-	# Roof gun of a base: "tracks" = the only ship classes it can follow.
-	"laser_heavy": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
+	# them together get through a frigate's shield; at 27 a bolt they killed
+	# every lone frigate, at 20 it loses systems and mostly gets home.
+	"laser_heavy": {"type": Dmg.LASER, "damage": 20.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
+		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
@@ -398,10 +405,10 @@ const WEAPONS := {
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
 	"firebomb": {"type": Dmg.ROCKET, "damage": 15.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"charge": 13.0, "range": 600.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
 		"hp": 12.0, "effect": "fire", "ammo": "charge", "look": "firebomb", "size": [0.55, 1.1]},
 	"breachbomb": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 12.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"charge": 12.0, "range": 600.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
 		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
@@ -479,7 +486,7 @@ const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many sec
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
-const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate; a boarder in the next room must have a chance (vision 23 Dec)
+const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate. Every door aboard opens with it, so a boarder reaches a charge from anywhere (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
 const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
@@ -558,9 +565,12 @@ const HELM_SPREAD_FREE := 15.0
 ## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
 ## longer wanted gunners.
 const HELM_SPREAD_MAX := 0.03
-## From this many cells on a pilot misses a still ship at 150 m often enough
-## that the builder says why gunner seats pay.
-const HELM_SPREAD_TELL := 40
+## What a ship of this many cells adds to its pilot's scatter, in radians: the
+## one value for the shots, the pilot's ring and the builder's words.
+static func helm_scatter(n_cells: int) -> float:
+	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, float(n_cells) - HELM_SPREAD_FREE), HELM_SPREAD_MAX)
+
+
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):
 ## ~1 m at a 170 m fight, ~2.5 m at 430 m, so close fights hit more
 ## (vision 2026-12-10: fights belong at 150-200 m; closing is rewarded).
@@ -607,15 +617,16 @@ const REBUILD_CALM_SECS := 20.0
 ## the longest weapon/tractor/boarding reach aboard + DUEL_GAP_EXTRA apart,
 ## never under DUEL_MIN_GAP. In matches nothing spawns within an enemy's
 ## reach (or with an enemy in its own) plus SPAWN_CLEAR_MARGIN.
-const DUEL_GAP_EXTRA := 100.0   # vision 12-19 r2: longest reach + this (was 1.5x: a minute of nothing)
+const DUEL_GAP_EXTRA := 60.0    # longest reach + this (vision 19 Dec: 100). At 100 a slow frigate whose first rockets point defence stopped landed its second volley only after 32 s
 const DUEL_MIN_GAP := 400.0
 ## Builder test flight against a target that holds still (vision 2026-12-19,
 ## cold run 1): it starts inside your own guns, at this share of your
 ## shortest gun's reach. Real fights keep the fair start above.
 const TEST_FLIGHT_REACH_FRAC := 0.8
 ## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
-## with its number (vision cold run 3, 2026-12-19). Knob.
-const SLOW_TIP_SPEED := 8.0
+## with its number (vision cold run 3, 2026-12-19). Forward top speed; set so
+## the slowest third of our own ships hears it (vision 24 Dec). Knob.
+const SLOW_TIP_SPEED := 6.75
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
 ## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),

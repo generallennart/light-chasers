@@ -121,8 +121,8 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner", "halberd",
-	"firebomb", "breachbomb", "probe", "probe2", "charge", "ram", "drones", "drones_watch", "drones_guard", "drones_fight"]
+const LATER_PARTS := ["ion", "emp", "stunner", "firebomb", "breachbomb",
+	"probe", "probe2", "charge", "ram", "drones", "drones_watch", "drones_guard", "drones_fight"]
 
 
 static func all_parts() -> bool:
@@ -629,34 +629,32 @@ static func stats(d: Dictionary) -> Dictionary:
 		if Defs.family(c[0]) != "armor" and not is_weapon(c[0]):
 			rooms += covered(c).size()
 	var thrusters := 0.0
-	var thrust := 0.0
 	var shield := 0.0
 	for c in cells:
 		if Defs.family(c[0]) == "thruster":
-			thrust += float(Defs.MODULES[c[0]].thrust)
 			thrusters += Defs.turn_weight(c[0])
 		elif Defs.family(c[0]) == "shield":
 			shield += float(Defs.MODULES[c[0]].shield_hp)
-	var accel := thrust / mass * 6.0
+	# Each thruster pushes one way (CombatShip.thrust_by_dir): the top speed is
+	# what pushes forward, never engines that face back or sideways.
+	var by := push_by_dir(cells)
+	var scale := 6.0 / mass / Defs.DAMPING
+	var top: float = by.get(Vector3i(0, 0, -1), 0.0) * scale
+	if top <= 0.0 and thrusters > 0.0:
+		top = Defs.DRIFT_ACCEL / Defs.DAMPING
 	# Boost (v0.15, Shift in a fight): forward push while boosting.
-	var fwd := 0.0
-	var fwd_boost := 0.0
+	var more := 0.0
 	var burst := 0.0
 	for c in cells:
-		var fam := Defs.family(c[0])
-		if fam != "thruster" and fam != "booster":
-			continue
 		if thruster_push(c) != Vector3i(0, 0, -1):
 			continue
 		var m: Dictionary = Defs.MODULES[c[0]]
-		if fam == "thruster":
-			fwd += float(m.thrust)
-			fwd_boost += float(m.thrust) * maxf(1.0, float(m.get("boost", 0.0)))
-		else:
-			fwd_boost += float(m.boost_thrust)
+		if Defs.family(c[0]) == "thruster":
+			more += float(m.thrust) * (maxf(1.0, float(m.get("boost", 0.0))) - 1.0)
+		elif Defs.family(c[0]) == "booster":
+			more += float(m.boost_thrust)
 			burst = maxf(burst, float(m.burst))
-	# Same scale as top_speed (all thrust), plus what boosting adds forward.
-	var boost_speed := (accel + (fwd_boost - fwd) / mass * 6.0) / Defs.DAMPING if fwd_boost > fwd else 0.0
+	var boost_speed: float = by.get(Vector3i(0, 0, -1), 0.0) * scale + more * scale if more > 0.0 else 0.0
 	var turn := Defs.BASE_TURN * clampf(thrusters / 3.0, 0.2, 1.0) * sqrt(12.0 / maxf(mass, 12.0))
 	var hp := 0.0
 	for c in cells:
@@ -669,7 +667,8 @@ static func stats(d: Dictionary) -> Dictionary:
 		"tiles": tiles, "rooms": rooms, "parts": cells.size(), "ghosts": d.cells.size() - cells.size(), "planned": planned, "length_m": _extent(cells).z * CELL_M,
 		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
-		"top_speed": accel / Defs.DAMPING, "accel": accel, "turn_deg": rad_to_deg(turn),
+		"top_speed": top, "back_speed": by.get(Vector3i(0, 0, 1), 0.0) * scale,
+		"side_speed": minf(by.get(Vector3i(1, 0, 0), 0.0), by.get(Vector3i(-1, 0, 0), 0.0)) * scale, "turn_deg": rad_to_deg(turn),
 		"shield": shield,
 		"boost_speed": boost_speed, "boost_burst": burst,
 		"hp": hp, "guns": guns, "class": class_of(cells), "cp_used": power_command(cells).y,
@@ -822,6 +821,22 @@ static func thruster_push(c: Array) -> Vector3i:
 	if Defs.MODULES.get(c[0], {}).get("side_nozzle", false):
 		return Vector3i(0, 0, -1)
 	return Vector3i(FACING_DIRS.get(c[5], Vector3.FORWARD))
+
+
+## Thrust of the built cells per push direction, as CombatShip.thrust_by_dir:
+## the side nozzle of a small thruster gives half its push away from it.
+static func push_by_dir(cells: Array) -> Dictionary:
+	var out := {}
+	for c in cells:
+		if Defs.family(c[0]) != "thruster" or is_ghost(c):
+			continue
+		var t := float(Defs.MODULES[c[0]].thrust)
+		var push := thruster_push(c)
+		out[push] = out.get(push, 0.0) + t
+		for n in nozzles(c):
+			if n != -push:
+				out[-n] = out.get(-n, 0.0) + t * 0.5
+	return out
 
 
 ## Cells a thruster's exhaust must keep clear: 2 behind a thruster, 1 per
@@ -1052,10 +1067,20 @@ static func check(d: Dictionary) -> Dictionary:
 			dirs[thruster_push(c)] = true
 			for nz in nozzles(c):
 				dirs[-nz] = true
+		var pair := func(ways: Array) -> Array:
+			return push_spots(d.cells, ways) if overlaps.is_empty() and ghosts.is_empty() else []
+		var spots_of := func(put: Array) -> Array:
+			return put.reduce(func(acc, e): return acc + covered(e), [])
 		if not dirs.has(Vector3i(0, 0, 1)):
-			add.call("thrust_back", ADVICE, "NO REVERSE", "Nothing pushes backwards: it brakes and backs off slowly. Add a thruster facing back, nozzle forward.")
+			var put: Array = pair.call(["back"])
+			add.call("thrust_back", ADVICE, "NO REVERSE", "Nothing pushes backwards: it brakes and backs off slowly. %s" % (
+				"Fix adds %s that push back at the marked spots." % ("Thrusters" if put.size() > 1 else "a Thruster") if not put.is_empty() else "Add a Thruster that pushes back, nozzle to the front."),
+				spots_of.call(put), {"put": put} if not put.is_empty() else {})
 		if not (dirs.has(Vector3i(1, 0, 0)) and dirs.has(Vector3i(-1, 0, 0))):
-			add.call("thrust_side", ADVICE, "NO STRAFE", "Nothing pushes %s: it strafes slowly that way. Add a thruster on the other flank." % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")))
+			var ways := ["left", "right"].filter(func(w): return not dirs.has(Vector3i(FACING_DIRS[w])))
+			var put: Array = pair.call(ways)
+			add.call("thrust_side", ADVICE, "NO STRAFE", ("Nothing pushes %s: it strafes slowly that way. " + ("Fix adds Thrusters at the marked spots." if not put.is_empty() else "Add a Thruster on the other flank.")) % ("left or right" if not (dirs.has(Vector3i(1, 0, 0)) or dirs.has(Vector3i(-1, 0, 0))) else ("left" if not dirs.has(Vector3i(-1, 0, 0)) else "right")),
+				spots_of.call(put), {"put": put} if not put.is_empty() else {})
 	for g in storage_zones(cells):
 		if not zone_ok(cells, g):
 			var zc := []
@@ -1153,6 +1178,13 @@ static func check(d: Dictionary) -> Dictionary:
 					free += 1
 			if free == 0:
 				add.call("gun_buried", ADVICE, "GUN BURIED", "The gunner's %s is buried: it needs an open side to shoot." % _plain(c[0]), covered(c))
+	# A drone that flies outside needs one side of its bay on the outer hull
+	# (specs/drones-plan.md, call 7).
+	for c in cells:
+		if DroneGate.needs(c[0]) and DroneGate.of(covered(c), func(q): return at.has(q)).is_empty():
+			var off := DroneGate.armour_in_way(covered(c), at, cells)
+			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its bay needs a clear line out to space.%s" % [_plain(c[0]), " Fix takes away the armour in its way." if not off.is_empty() else ""],
+				covered(c), {"clear": off} if not off.is_empty() else {})
 	# Classes are size names only (G 2026-12-09 Q17): no hints tied to a class.
 	# G 17 Dec: leaving out the medbay is a builder warning, except on shuttles
 	# (their stats line says it instead, respawn_line).
@@ -1256,22 +1288,163 @@ static func check(d: Dictionary) -> Dictionary:
 	# thruster crawled at 5 m/s and nothing said so).
 	var pushers := cells.filter(func(c): return has_nozzle(c[0]) and not (c.size() > 7 and c[7]))
 	if not pushers.is_empty() and float(s.top_speed) < Defs.SLOW_TIP_SPEED:
-		add.call("slow", ADVICE, "SLOW", "%d m/s. %s for a ship this size: add thrusters at the back." % [roundi(s.top_speed), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
+		add.call("slow", ADVICE, "SLOW", "%s m/s forward. %s for a ship this size: add thrusters at the back." % [String.num(s.top_speed, 0), "One thruster" if pushers.size() == 1 else "%d thrusters" % pushers.size()])
+	# Guns that stay off are a fault, not advice (vision 24 Dec).
 	if s.cp_cost > s.cp_supply:
-		add.call("cp", ADVICE, "CP SHORT", "Command Points: needs %d CP, a full crew gives %d: the pilot picks what runs. A bridge (24) or command deck (50) gives more than a cockpit (10)." % [s.cp_cost, s.cp_supply])
+		add.call("cp", STOP, "GUNS STAY OFF" if not real_guns.is_empty() else "PARTS STAY OFF", "This ship needs %d Command Points, a full crew gives %d. %s, or take parts off." % [s.cp_cost, s.cp_supply, _more_cp(cells)])
+	if real_guns.is_empty() and n.get("thruster", 0) > 0 and not d.get("category", "") in ["Farming", "Scouting", "Base"] \
+			and not cells.any(func(c): return c[0] in ["ram", "charge", "pod", "dock_spike", "mining", "drones_fight"]):   # it fights or works another way
+		add.call("no_gun", ADVICE, "NO GUN", "This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.")
 	# Must-fix first; then tips one click solves, tips with a place on the
 	# grid, general ones (cold run 6: the only tip with a Fix was the sixth).
-	var rank := func(it: Dictionary) -> int:
-		return 0 if it.sev == STOP else (1 if not it.fix.is_empty() else (2 if not it.cells.is_empty() else 3))
 	var sorted := []
 	for want in 4:
-		sorted.append_array(issues.filter(func(it): return rank.call(it) == want))
+		sorted.append_array(issues.filter(func(it): return issue_rank(it) == want))
 	issues.assign(sorted)
 	var errors := []
 	var warnings := []
 	for it in issues:
 		(errors if it.sev == STOP else warnings).append(it.text)
 	return {"errors": errors, "warnings": warnings, "issues": issues}
+
+
+## The order of CHECKS. NO GUN stands with the first tips; NO REVERSE and NO
+## STRAFE do not, though they have a Fix: most small ships fly without.
+static func issue_rank(it: Dictionary) -> int:
+	if it.sev == STOP:
+		return 0
+	if tip_first(it):
+		return 1
+	return 2 if not it.cells.is_empty() else 3
+
+
+## A tip that shows, with its mark, before anybody opens the tips.
+static func tip_first(it: Dictionary) -> bool:
+	return it.kind == "no_gun" or (not it.fix.is_empty() and not it.fix.has("put"))
+
+
+## The smallest change that gives this ship enough Command Points; one that
+## would not be enough is never named.
+static func _more_cp(cells: Array) -> String:
+	var cp := cp_of(cells)
+	var gap := cp.x - cp.y
+	var brain := 0
+	for c in cells:
+		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+	var lost := brain - roundi(brain * Defs.CLONE_CP) if _clone(cells) else 0
+	if lost >= gap:
+		return "Build a Medbay S (without one the cockpit gives less)"
+	var idle := cells.filter(func(c): return is_weapon(c[0]) and c[4] == "helm").size()
+	var free := mini(idle, SEAT_ORDER.filter(func(q): return q.begins_with("gun")).size() + 1 - seats_of(cells).size())
+	var want := ceili(float(gap) / Defs.CP_PER_PLAYER)
+	if want <= free:
+		return ("Give one gun to a gunner (+%d)" if want == 1 else "Give %d guns to gunners of their own (+%%d each)" % want) % Defs.CP_PER_PLAYER
+	for t in ["bridge", "command"]:
+		if int(Defs.MODULES[t].cp_supply) - brain + lost >= gap:
+			return "Build a %s (%d)" % [_plain(t), int(Defs.MODULES[t].cp_supply)]
+	return "That is more than a bigger cockpit alone can give"
+
+
+## [Command Points the parts need, what a full crew gives].
+static func cp_of(cells: Array) -> Vector2i:
+	var need := 0
+	var brain := 0
+	for c in cells:
+		if is_ghost(c):
+			continue
+		need += int(Defs.MODULES[c[0]].get("cp", 0))
+		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
+	if _clone(cells):
+		brain = roundi(brain * Defs.CLONE_CP)
+	return Vector2i(need, brain + seats_of(cells).size() * Defs.CP_PER_PLAYER)
+
+
+## Where Thrusters that push these ways fit (the Fix of NO REVERSE and NO
+## STRAFE): on the cockpit's deck, touching the ship, exhaust out to space,
+## in nobody's exhaust and no gun's line. Back pushers come as a pair, one
+## each side; for a side, one on the flank it pushes away from. Entries, or
+## [] when a way finds no spot.
+static func push_spots(cells: Array, ways: Array) -> Array:
+	var at := owners(cells)
+	var keep := {}
+	var brain = null
+	for c in cells:
+		if has_nozzle(c[0]):
+			for q in exhaust_ray(c):
+				keep[q] = true
+		if is_weapon(c[0]):
+			var ahead := Vector3i(0, 0, -1) if str(c[4]) == "helm" else Vector3i(arc_dir_of(c).round())
+			for q in covered(c):
+				for k in range(1, 30):
+					keep[q + ahead * k] = true
+		if DroneGate.needs(c[0]):
+			var g := DroneGate.of(covered(c), func(q): return at.has(q))
+			for q in DroneGate.lane(g):
+				keep[q] = true
+		if c[0] == "hatch":   # crew step out here
+			for dv in Doorways.SIX:
+				keep[Vector3i(c[1], c[2], c[3]) + dv] = true
+		if c[0] in Defs.BRAINS and brain == null:
+			brain = Vector3i(c[1], c[2], c[3])
+	if brain == null:
+		return []
+	var lo := Vector3i(1 << 20, 0, 1 << 20)
+	var hi := Vector3i(-(1 << 20), 0, -(1 << 20))
+	for p: Vector3i in at:
+		if p.y == brain.y:
+			lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
+			hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
+	var mid := (lo.x + hi.x) * 0.5
+	var out := []
+	for way: String in ways:
+		var push := Vector3i(FACING_DIRS[way])
+		var turned := 1 if push.x != 0 else 0
+		var spots := []   # [score, entry]
+		for x in range(lo.x - 2, hi.x + 3):
+			for z in range(lo.z - 2, hi.z + 3):
+				var e := ["thruster", x, brain.y, z, "", way, turned, false]
+				var mine := covered(e)
+				if mine.any(func(q): return at.has(q) or keep.has(q)):
+					continue
+				if out.any(func(o): return covered(o).any(func(q): return q in mine) or exhaust_ray(o).any(func(q): return q in mine)):
+					continue
+				var ray := exhaust_ray(e)
+				if ray.any(func(q): return at.has(q) or out.any(func(o): return q in covered(o))):
+					continue
+				# It must hold on to the ship; armour beside a room is enough.
+				var touch := 0
+				for q in mine:
+					for dv in Doorways.SIX:
+						if at.has(q + dv):
+							touch += 1
+				if touch == 0:
+					continue
+				var middle := Vector2(mine[0].x + mine[-1].x, mine[0].z + mine[-1].z) * 0.5
+				var score := -2.0 * touch
+				if push.z != 0:
+					score += absf(middle.y - lo.z) * 0.5 - absf(middle.x - mid) * 0.4   # near the bow, out to the sides
+				else:
+					score += absf(middle.y - (lo.z + hi.z) * 0.5) * 0.5   # midships: it slides without turning
+				spots.append([score, e, middle])
+		spots.sort_custom(func(a, b): return a[0] < b[0] if not is_equal_approx(a[0], b[0]) else (a[1][3] < b[1][3] if a[1][3] != b[1][3] else a[1][1] < b[1][1]))
+		if spots.is_empty():
+			return []
+		if push.z == 0:
+			out.append(spots[0][1])
+			continue
+		# A pair: the best spot whose mirror image is free too, else one alone.
+		var found := false
+		for s in spots:
+			for o in spots:
+				if is_equal_approx(o[2].x, 2.0 * mid - s[2].x) and o[1][3] == s[1][3] and absf(s[2].x - o[2].x) >= 1.0:
+					out.append_array([s[1], o[1]])
+					found = true
+					break
+			if found:
+				break
+		if not found:
+			out.append(spots[0][1])
+	return out
 
 
 static func _is_pilot_gun(c: Array) -> bool:

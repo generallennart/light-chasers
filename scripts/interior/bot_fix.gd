@@ -103,7 +103,12 @@ static func _to_hole(s: Node, seat: String, from: Vector3, m: Dictionary, minds:
 		return false
 	var end: Vector3 = from if way.is_empty() else BayDrones._pos(way[-1])
 	var on := ShipInterior.tile_of(end)
-	m.hole = holes.filter(func(h): return _at_hole(s, end, on, h))[0]
+	# The path's end can round into the tile next door: then the nearest hole.
+	var near := holes.filter(func(h): return _at_hole(s, end, on, h))
+	if near.is_empty():
+		near = holes.duplicate()
+		near.sort_custom(func(a, b): return Vector3(a - on).length() < Vector3(b - on).length())
+	m.hole = near[0]
 	m.goal = "work"
 	m.path = way
 	return true

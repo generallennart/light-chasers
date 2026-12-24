@@ -38,6 +38,11 @@ const MOODS := {
 		"neb_a": Color(0.45, 0.32, 0.15), "neb_b": Color(0.25, 0.2, 0.13), "neb_k": 1.3,
 		"rock": Color("5e554a"), "light": Color(1.0, 0.8, 0.55), "energy": 0.6, "ambient": Color("3a3024"),
 		"planets": 0, "crystals": 0.1, "fog": Color(0.22, 0.16, 0.09), "fog_density": 0.0003},
+	# Two colliding winds: a dark, cool sky, so the glowing dust is the only warm thing.
+	"wind_pair": {"sun": Color(0.0, 0.0, 0.0), "sun_size": 0.0, "band": Color(0.17, 0.2, 0.28), "band_k": 0.22,
+		"neb_a": Color(0.12, 0.15, 0.24), "neb_b": Color(0.08, 0.09, 0.15), "neb_k": 0.3,
+		"rock": Color("5c5f66"), "light": Color(0.9, 0.94, 1.0), "energy": 0.95, "ambient": Color("1c212c"),
+		"planets": 0, "crystals": 0.1},
 	"white_dwarf": {"sun": Color(0.9, 0.95, 1.0), "sun_size": 0.004, "band": Color(0.2, 0.21, 0.24), "band_k": 0.2,
 		"neb_a": Color(0.16, 0.16, 0.18), "neb_b": Color(0.1, 0.1, 0.12), "neb_k": 0.15,
 		"rock": Color("5c5f66"), "light": Color(0.92, 0.96, 1.0), "energy": 0.9, "ambient": Color("161a22"),
@@ -67,7 +72,7 @@ const TYPE_SKY := {
 	"nebula": [Color(0.55, 0.18, 0.3), Color(0.1, 0.2, 0.3), Color(0.9, 0.6, 0.5), 1.2, 0.0],
 	"planetary_nebula": [Color(0.15, 0.45, 0.45), Color(0.35, 0.12, 0.1), Color(0.95, 0.5, 0.35), 1.0, 2.0],
 	"wolf_rayet": [Color(0.35, 0.2, 0.55), Color(0.1, 0.15, 0.35), Color(0.7, 0.8, 1.0), 1.0, 0.0],
-	"colliding_wind": [Color(0.5, 0.28, 0.1), Color(0.15, 0.08, 0.05), Color(1.0, 0.7, 0.4), 1.0, 1.5],
+	"colliding_wind": [Color(0.1, 0.14, 0.24), Color(0.05, 0.06, 0.13), Color(0.32, 0.42, 0.62), 0.45, 1.5],
 	"tangle": [Color(0.12, 0.17, 0.15), Color(0.09, 0.07, 0.05), Color(0.4, 0.34, 0.22), 0.7, 0.0],
 	"quiet_nebula": [Color(0.2, 0.3, 0.35), Color(0.12, 0.1, 0.18), Color(0.5, 0.6, 0.7), 0.9, 0.0],
 	"pulsar": [Color(0.2, 0.35, 0.6), Color(0.1, 0.1, 0.25), Color(0.6, 0.8, 1.0), 0.7, 3.0],
@@ -422,7 +427,9 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var kind: int = kinds[rng.randi() % kinds.size()]
 	# The galaxy decides what a world is (gas giants are flown into, solid
 	# ones crashed into), so it can force the look: 0 gas, 1 rocky, 2 ice, 3 lava,
-	# 4 strange matter (dark crystal, crawling seams, no air).
+	# 4 strange matter (dark crystal, crawling seams, no air), 5 a rogue planet
+	# (frozen, no sun: starlight, frost and its own last heat), 6 a bare moon
+	# (grey rock, ice or sulphur by its seed, no air).
 	if force_kind >= 0:
 		kind = force_kind
 	var palettes := {
@@ -431,8 +438,11 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 		2: [[Color("d8e2ea"), Color("9fb2c2"), Color("5a7a98")]],
 		3: [[Color("5a4a40"), Color("2a201c"), Color("ff6a20")]],
 		4: [[Color("8f8aa8"), Color("2c2838"), Color("e8d6ff")], [Color("9aa8b0"), Color("283038"), Color("d8f0ff")]],
+		5: [[Color("aebccb"), Color("3a3f49"), Color("ff9a5a")]],
+		6: [[Color("9a9791"), Color("66655f"), Color("c9c6be")], [Color("b9c6cf"), Color("8ea2b0"), Color("7a5a48")], [Color("b3a491"), Color("8c7468"), Color("7a3f2c")]],
 	}
-	var pal: Array = palettes[kind][rng.randi() % palettes[kind].size()]
+	var pick: int = rng.randi() % palettes[kind].size()
+	var pal: Array = palettes[kind][pick]
 	var sm := SphereMesh.new()
 	sm.radius = 1.0
 	sm.height = 2.0
@@ -443,16 +453,18 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	var mat := ShaderMaterial.new()
 	mat.shader = PLANET
 	mat.set_shader_parameter("kind", kind)
+	mat.set_shader_parameter("plain_relief", Quality.low())
+	mat.set_shader_parameter("sort", pick)   # moons: rock, ice, sulphur
 	mat.set_shader_parameter("col_a", pal[0])
 	mat.set_shader_parameter("col_b", pal[1])
 	mat.set_shader_parameter("col_c", pal[2])
 	mat.set_shader_parameter("seed", rng.randf() * 50.0)
-	mat.set_shader_parameter("spin", rng.randf_range(0.002, 0.01))
+	mat.set_shader_parameter("spin", 0.0 if kind == 6 else rng.randf_range(0.002, 0.01))   # moons keep one face to their world
 	mat.set_shader_parameter("light_dir", light_dir.normalized())
 	body.material_override = mat
 	body.scale = Vector3.ONE * radius
 	root.add_child(body)
-	if kind != 4 and (kind != 3 or rng.randf() < 0.5):
+	if kind < 4 and (kind != 3 or rng.randf() < 0.5):
 		var atmo := MeshInstance3D.new()
 		atmo.mesh = sm
 		var am := ShaderMaterial.new()
