@@ -574,15 +574,7 @@ func _later_refresh() -> void:
 # --- Drawing ----------------------------------------------------------------------
 
 func _icon(at: Vector2, m: String, size: float, raw := false) -> void:
-	var col: Color = EconDefs.MATERIALS[m].color.lightened(0.25)
-	match EconDefs.MATERIALS[m].icon:
-		"square":
-			draw_rect(Rect2(at - Vector2(size, size) * 0.5, Vector2(size, size)), col)
-		"droplet":
-			var r := size * 0.42
-			var c := at + Vector2(0, size * 0.15)
-			draw_circle(c, r, col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -size * 0.6)]), col)
+	EconDefs.draw_sign(self, at, m, size)
 	if raw:
 		# Raw crates have a jagged edge: a dark notch marks them.
 		draw_line(at + Vector2(-size * 0.5, size * 0.5), at + Vector2(size * 0.5, -size * 0.5), Color(0, 0, 0, 0.7), 2.0)

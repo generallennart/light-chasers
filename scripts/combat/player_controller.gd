@@ -1888,7 +1888,7 @@ func _update_volley_label() -> void:
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
-%s" % [maxi(1, ceili(ram[0])), dodge_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+%s" % [maxi(1, ceili(ram[0])), _ram_words(ship, ram)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
 	if _dead_since < 0.0 and _warhead_text(ship) != "":
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
 	if _incoming.text == "" and _dead_since < 0.0:
@@ -3634,8 +3634,16 @@ func _saw_text(ship: Node) -> String:
 	var on := Saws.on_us(ship, arena)
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
-	if not on.is_empty() and on[0] >= 0 and on[0] < ship.types.size():
-		return "SAW ON YOU   " + Clarity.part_name(ship.types[on[0]]).to_upper()
+	var lost := Saws.price(ship, arena)
+	if lost >= 0 and lost < ship.types.size():
+		# The key away from the arm: a boost with the bow to it goes into the
+		# disc (QA round 50). Without a boost to give, that key alone, held longer.
+		var way := "pilot: tear free, you lose it"   # one colon a line
+		if pilot:
+			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
+			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
+			way += "tear free: you lose it"
+		return "SAW IN YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"
@@ -3710,6 +3718,28 @@ func dodge_words(ship: Node) -> String:
 		return "pilot: break sideways"
 	var keys := "[%s] or [%s]  " % [Keybinds.key_name(KEY_A), Keybinds.key_name(KEY_D)]
 	return keys + ("break sideways" if ship != null and ship.helm_mode == "lock" else "turn away")
+
+
+## A ram's one instruction, chosen when the warning comes up and then kept: it
+## changes only when the last spike plate breaks (vision, 24 Dec). To turn away
+## is wrong for a ship whose plates break the spike.
+var _ram_said := {}   # {"by": ship id, "plates": ShipSystems.plates_meet, "at": game time last shown}
+
+func _ram_words(ship: Node, ram: Array) -> String:
+	if _ram_said.get("by", -1) != ram[1].ship_id or Defs.game_time() - float(_ram_said.at) > 1.0:
+		_ram_said = {"by": ram[1].ship_id, "plates": ShipSystems.plates_meet(ship, ram[1], ram[0])}
+	_ram_said.at = Defs.game_time()
+	if _ram_said.plates == "" or not range(ship.types.size()).any(func(i): return ship.hp[i] > 0.0 and Defs.MODULES[ship.types[i]].get("spiked", false)):
+		_ram_said.plates = ""
+		return dodge_words(ship)
+	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	if _ram_said.plates == "keep":
+		return ("" if pilot else "pilot: ") + "keep your plates to it"
+	if not pilot:
+		return "pilot: turn your plates to it"
+	# The one key of the shorter way; locked on, A and D circle instead.
+	var key := "" if ship.helm_mode == "lock" or _ram_said.plates == "turn" else "[%s]  " % Keybinds.key_name(KEY_A if _ram_said.plates == "left" else KEY_D)
+	return key + "turn your plates to it"
 
 
 ## A line in runs: [text, is it a key].

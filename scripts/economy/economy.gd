@@ -345,7 +345,7 @@ func on_collected(s: Node, kind: String, n: float) -> void:
 	var m := Items.material(kind)
 	if m != "" and EconDefs.MATERIALS.has(m):
 		_count(s.team, "collected", n * EconDefs.MATERIALS[m].value)
-		Grinder.stored(s, n * EconDefs.MATERIALS[m].value, time)
+		Grinder.stored(s, m, n, time)
 
 
 ## A tool took `value` from a wreck this tick. Returns false when the

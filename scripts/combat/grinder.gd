@@ -83,7 +83,7 @@ static func _eat(s: Node, at: Vector3, delta: float, econ: Node) -> void:
 		if Economy.same_sys(sys, int(w.get("sys", -1))) and _off_wreck(econ.arena, int(id), w, at) < WRECK_REACH:
 			var meal: Dictionary = s.get_meta("meal", {})
 			if meal.get("id", -1) != id or econ.time - float(meal.t) > MEAL_REST:
-				meal = {"id": id, "got": 0.0}
+				meal = {"id": id, "got": {}}
 			meal["t"] = econ.time
 			s.set_meta("meal", meal)
 			econ.on_mined(s, "wreck", id, EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * RATE * delta)
@@ -94,7 +94,7 @@ static func _eat(s: Node, at: Vector3, delta: float, econ: Node) -> void:
 
 
 ## Host, for the snapshot: what each ship grinds now: [wreck, value left in it,
-## its value when whole, value that reached the hold from this meal].
+## its value when whole, what reached the hold from this meal: material -> units].
 static func meals(econ: Node) -> Dictionary:
 	var out := {}
 	for id in econ.arena.ships:
@@ -102,19 +102,19 @@ static func meals(econ: Node) -> Dictionary:
 		var m: Dictionary = s.get_meta("meal", {})
 		if not m.is_empty() and econ.time - float(m.t) < 0.5 and econ.wrecks.has(m.id):
 			var w: Dictionary = econ.wrecks[m.id]
-			out[id] = [m.id, EconDefs.value_of(w.pool), float(w.get("value0", 0.0)), float(m.got)]
+			out[id] = [m.id, EconDefs.value_of(w.pool), float(w.get("value0", 0.0)), m.got.duplicate()]
 	return out
 
 
-## Host: value that came into the hold while it grinds.
-static func stored(s: Node, value: float, now: float) -> void:
+## Host: what came into the hold while it grinds.
+static func stored(s: Node, material: String, units: float, now: float) -> void:
 	var m: Dictionary = s.get_meta("meal", {})
 	if not m.is_empty() and now - float(m.t) < MEAL_REST:
-		m.got = float(m.got) + value
+		m.got[material] = float(m.got.get(material, 0.0)) + units
 
 
 ## Every peer, for the screen of the ship that carries one. {} = nothing to say;
-## {"left": 0..1, "secs": until it is eaten, "hold": value in the hold from it,
+## {"left": 0..1, "secs": until it is eaten, "hold": material -> units in the hold from it,
 ## "full": the hold takes no more}, or {"hot": s until the wreck at its mouth
 ## has blown and can be ground}.
 static func meal(s: Node, arena: Node) -> Dictionary:
@@ -279,7 +279,15 @@ static func meal_words(s: Node, arena: Node) -> String:
 		return ""
 	if m.full:
 		return "GRINDING, BUT THE HOLD IS FULL: nothing more goes in"
-	return "GRINDING A WRECK: %d %% left, %d s, value %s in the hold" % [ceili(m.left * 100.0), ceili(m.secs), Items.num(m.hold)]
+	# As the store plate names them; the bar draws their signs into the gaps.
+	var got := ""
+	for k: String in EconDefs.MATERIALS:
+		if float(m.hold.get(k, 0.0)) >= 1.0:
+			got += SIGN_GAP + Items.num(m.hold[k]) + " " + EconDefs.MATERIALS[k].name
+	return "GRINDING A WRECK: %d %% left, %d s%s" % [ceili(m.left * 100.0), ceili(m.secs), "" if got == "" else ", in the hold" + got]
+
+const SIGN_GAP := "      "   # room for a material's sign before its number
+
 
 ## The big plate of somebody on a hook: [words, [key, what it does]], [] = not hooked.
 static func plate(arena: Node, view: Array) -> Array:
