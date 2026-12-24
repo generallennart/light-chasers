@@ -201,8 +201,16 @@ func _door(s: Node, delta: float) -> void:
 	if g.cone != null:
 		g.cone.material_override.set_shader_parameter("power", g.lit)
 		g.cone.visible = g.lit > 0.01
+	# Doors, light and nose would fill the view of whoever aims it (QA round 50).
+	var lay: int = 0 if at_its_gun(s, i) else (Clarity.LAYER_OUTSIDE if s._cutaway != -999 else 1)
 	for n in g.root.find_children("*", "VisualInstance3D", true, false):
-		n.layers = Clarity.LAYER_OUTSIDE if s._cutaway != -999 else 1
+		n.layers = lay
+
+
+## Does the person at this screen sit at that launcher and look out of it?
+func at_its_gun(s: Node, i: int) -> bool:
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	return int(me.get("ship", 0)) == s.ship_id and me.get("seat", "") == s.seat_of[i] and s.seat_of[i] != "helm" and int(me.get("walk", 0)) == 0
 
 
 func _make_door(s: Node, i: int) -> Dictionary:
