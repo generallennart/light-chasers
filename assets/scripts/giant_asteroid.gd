@@ -15,7 +15,7 @@ const REACH := 800.0       # nothing of it lies farther from its middle
 const LOOSE := 170         # boulders lying about
 ## [middle, radius] in metres: the big lump, the small one, the neck.
 const BALLS := [
-	[Vector3(-290, 0, 0), 325.0],
+	[Vector3(-290, 0, 0), 325.0],   # its bare round carries both FLATS
 	[Vector3(-420, -2, -160), 188.0],
 	[Vector3(-148, -24, 90), 221.0],
 	[Vector3(-482, 30, 164), 157.0],
@@ -49,6 +49,15 @@ const FILL := [
 	[Vector3(-63, -14, -26), 180.0],
 	[Vector3(-348, -155, 90), 167.0],
 ]
+## Two places where the ground happens to lie level, as fine dust settles in real
+## ones: on opposite sides of the big lump, equally open, as far from its ends as
+## each other. [the ground's middle, up]. Level LEVEL metres round, then easing
+## back into the round of the body. A FIELD POST's slab (24 m) fits on each.
+const FLATS := [
+	[Vector3(-306.69, 153.02, 288.85), Vector3(-0.05100, 0.46751, 0.88252)],
+	[Vector3(-273.31, -153.02, -288.85), Vector3(0.05100, -0.46751, -0.88252)],
+]
+const LEVEL := 34.0
 
 
 ## The body, turned as wanted by whoever places it. light = towards the star.
@@ -99,7 +108,7 @@ static func _boulders(ground: Mesh, like: ShaderMaterial, seed: int) -> MultiMes
 	var k := 0
 	while k < LOOSE:
 		var i := rng.randi() % at.size()
-		if lie[i].r > 0.35 or rng.randf() > absf(at[i].x) / 420.0:   # most of them at the ends
+		if FLATS.any(func(f): return at[i].distance_to(f[0]) < LEVEL * 2.0) or lie[i].r > 0.35 or rng.randf() > absf(at[i].x) / 420.0:   # most of them at the ends
 			continue
 		var r := lerpf(2.5, 8.0, pow(rng.randf(), 2.5))
 		var size := Vector3(rng.randf_range(0.8, 1.3), rng.randf_range(0.7, 1.1), rng.randf_range(0.8, 1.3)) * r
@@ -145,6 +154,12 @@ static func of(s: Dictionary) -> Dictionary:
 		if str(f.kind) == KIND:
 			return f
 	return {}
+
+
+## Its level places in the system's space: [{pos, up}, ...].
+static func flats(f: Dictionary) -> Array:
+	var where := at(f)
+	return FLATS.map(func(p): return {"pos": where * (p[0] as Vector3), "up": (where.basis * (p[1] as Vector3)).normalized()})
 
 
 ## Metres from a point in the system's space to its ground, INF without one.
