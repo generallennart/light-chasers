@@ -140,10 +140,10 @@ func _doors() -> String:
 		if hurt.size() != 1:
 			return "one door is attacked, %d rows say so" % hurt.size()
 		await _snap("door_" + fam)
-		# Nobody has eyes on the raider: aboard, and no more than that. (The
-		# pilot sits two rooms away; then the control room's cameras.)
+		# Nobody has eyes on the raider: the true room, but not the spot (vision, 24
+		# Dec). (The pilot sits two rooms away; then the control room's cameras.)
 		var chip: Array = bar._crew.filter(func(e): return e.foe)
-		if chip.size() != 1 or chip[0].where != "" or chip[0].tile != null:
+		if chip.size() != 1 or chip[0].where == "" or chip[0].where != ctl.boarder_room(_me, int(chip[0].peer)) or chip[0].tile != null:
 			return "an unseen boarder's chip reads %s" % [chip]
 		arena.crew[1].seat = "control"
 		await _wait(0.3)
@@ -303,7 +303,7 @@ func _lost_air() -> String:
 	var dying: Array = hud.air_drawn
 	await _snap("dying_seat")
 	arena.crew[1].hp = Defs.CREW_HP
-	if dying.size() != 4 or dying[1][1] != "you are dying: go now" or dying[3] > 0.25 or fire[3] < 0.5:
+	if dying.size() != 4 or dying[1][1] != "stand up: you are dying here" or dying[3] > 0.25 or fire[3] < 0.5:
 		return "nearly dead at a burning seat you read %s, before %s" % [dying, fire]
 	_me.fires = {}
 	await _wait(0.3)

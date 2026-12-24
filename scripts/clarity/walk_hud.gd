@@ -614,7 +614,7 @@ func _health() -> float:
 
 ## The plate says you are dying: the words of the work at hand wait.
 func dying_now() -> bool:
-	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
+	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).contains("you are dying")
 
 
 ## At your seat: no air soon, or dying. INCOMING gives its place to that.
@@ -652,7 +652,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	var hp := _health()
 	if hp <= DYING:
-		act = [Keybinds.fmt("{man}").to_upper(), "you are dying: go now"] if seated else ["W", "you are dying: get out"]
+		act = [Keybinds.fmt("{man}").to_upper(), "stand up: you are dying here"] if seated else ["W", "you are dying: get out"]
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 

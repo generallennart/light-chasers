@@ -884,7 +884,7 @@ func _boarder_watch(delta: float) -> void:
 		else:
 			_board_breaks.erase(p)
 		var known: Array = _board_rooms.get_or_add(p, ["", "", 0.0])
-		if PeopleSeen.level(arena, s, s.team, p) == PeopleSeen.NOT or room == "":
+		if room == "":
 			continue
 		if here == part.call(mine) and here >= 0:
 			plates.hold(_plate_t)
@@ -900,19 +900,11 @@ func _boarder_watch(delta: float) -> void:
 	# The plate names the room where they are, as the ship bar's chip does: one
 	# that ran on takes the plate along, with the seconds it has left.
 	if str(plates.now.get("text", "")).begins_with(TopPlates.ROOMS):
-		var live: Array = _board_rooms.keys().filter(func(p): return _board_seen(s, p)).map(func(p): return _live_room(s, p))
+		var live: Array = _board_rooms.keys().map(func(p): return boarder_room(s, p))
 		live.erase("")
 		if not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
-
-
-func _live_room(s: Node, p: int) -> String:
-	return Interior.alarm_room(s, Interior.tile_of(arena.avatar_pos[p][1])) if arena.avatar_pos.has(p) else ""
-
-
-func _board_seen(s: Node, p: int) -> bool:
-	return PeopleSeen.level(arena, s, int(_my().get("team", -1)), p) != PeopleSeen.NOT
 
 
 func _plate_room() -> String:
@@ -920,12 +912,10 @@ func _plate_room() -> String:
 	return up.trim_prefix(TopPlates.ROOMS).get_slice(":", 0) if up.begins_with(TopPlates.ROOMS) else ""
 
 
-## Where a boarder of your ship is, as far as you may know: the one place the
-## alarm, the take plate and the ship bar's chip ask. "" = aboard, nobody knows.
+## Where a boarder of your ship is: the true room, seen or not (vision, 24 Dec).
+## The one place the alarm, the take plate and the ship bar's chip ask.
 func boarder_room(s: Node, p: int) -> String:
-	if arena.crew.get(p, {}).has("capture") or _board_breaks.has(p):
-		return Interior.place_name(s.types[Hulk.brain(s)]) if Hulk.brain(s) >= 0 else ""
-	return _live_room(s, p) if _board_seen(s, p) else _plate_room()
+	return Interior.alarm_room(s, Interior.tile_of(arena.avatar_pos[p][1])) if arena.avatar_pos.has(p) else ""
 
 
 ## The room where you sit or stand is this part of the ship.
