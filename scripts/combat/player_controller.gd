@@ -1530,7 +1530,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING  RAM  %s   %.1f s" % [ram[1].display_name(), ram[0]] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM  %d s:  break sideways" % maxi(1, ceili(ram[0])) if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
 	_place_incoming()
