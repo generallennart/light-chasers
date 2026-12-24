@@ -243,9 +243,9 @@ const MODULES := {
 	"storage_l": {"hp": 200.0, "color": Color("8d6e63"), "family": "cargo", "squares": 16, "size": Vector3i(2, 1, 2)},
 	# --- Workstream D: weapons and ship systems (see scripts/combat/systems.gd).
 	# "size" is the bible footprint in cells (x, y up, z), as for the bridge.
-	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4, "hidden": true},
-	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4, "hidden": true},
-	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4, "hidden": true},
+	"ion":     {"hp": 50.0,  "color": Color("64b5f6"), "weapon": "ion", "cp": 4},
+	"emp":     {"hp": 50.0,  "color": Color("90caf9"), "weapon": "emp", "cp": 4},
+	"stunner": {"hp": 50.0,  "color": Color("bbdefb"), "weapon": "stunner", "cp": 4},
 	"halberd": {"hp": 200.0, "color": Color("fff176"), "weapon": "halberd", "cp": 10, "size": Vector3i(1, 1, 3)},
 	"emitter": {"hp": 50.0,  "color": Color("ffe082"), "cp": 2, "array": true},
 	"prism":   {"hp": 40.0,  "color": Color("e1f5fe"), "array": true, "cp": 0},
