@@ -2953,6 +2953,225 @@ func scene_menddrone() -> void:
 	await shot("mend_end")
 
 
+## Two or three troubles within reach of one spot on my own ship: what lights
+## up before the hold, what one long hold of R does, what the next one does.
+## (vision 24 Dec: one hold does one job.) Use --bots=0, nobody else mends.
+func scene_onehold() -> void:
+	var s = ship()
+	await tap(Keybinds.key("man"))
+	await wait(0.6)
+	var spots := []   # [tile, neighbour, part in reach of the tile]
+	for tile in Interior.tiles(s).keys():
+		if not Interior.walkable(s, tile):
+			continue
+		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1)]:
+			if Interior.walkable(s, tile + d) and Interior.connected(s, tile, tile + d) and Interior.line_of_sight(s, Interior.tile_center(tile), Interior.tile_center(tile + d)):
+				for i in s.types.size():
+					if not s.ghost[i] and Interior.in_reach(s, Interior.tile_center(tile), i) and not s.types[i] in ["hull", "helm"]:
+						spots.append([tile, tile + d, i])
+						break
+	spots.shuffle()
+	var sets := [["fire", "hole"], ["hole", "part"], ["fire", "part"], ["hole", "hole2"], ["fire", "hole", "part"], ["part"], ["hole"], ["fire"]]
+	var good := 0
+	for n in mini(sets.size(), spots.size()):
+		var sp: Array = spots[n]
+		var want: Array = sets[n]
+		for i in s.types.size():
+			if not s.ghost[i]:
+				s.hp[i] = s.max_hp[i]
+		s.fires = {sp[1]: 1.0} if "fire" in want else {}
+		var holes := {}
+		if "hole" in want:
+			holes[sp[0]] = 0.0
+		if "hole2" in want:
+			holes[sp[1]] = 0.0
+		s.breaches = holes
+		if "part" in want:
+			s.hp[sp[2]] = 0.0
+		me().hp = 100.0
+		arena._put_on_foot(multiplayer.get_unique_id(), s.ship_id, Interior.tile_center(sp[0]))
+		arena._sync_crew.rpc(arena.crew)
+		await wait(1.0)
+		var left := func() -> Array:
+			var out := []
+			if not s.fires.is_empty():
+				out.append("fire")
+			for q in s.breaches:
+				if float(s.breaches[q]) < 1.0:
+					out.append("hole " + str(q))
+			if "part" in want and s.hp[sp[2]] / s.max_hp[sp[2]] < Interior.REPAIRED_FRAC:
+				out.append(s.types[sp[2]])
+			return out
+		var lit: Array = ctl().fix_now.duplicate()
+		var before: Array = left.call()
+		await shot("before_%d" % n)
+		var holds := []
+		for h in 3:
+			var had: Array = left.call()
+			if had.is_empty():
+				break
+			if h > 0 and had[0] is String and (had[0] == "fire" or str(had[0]).begins_with("hole")):   # a step over to what is left
+				var q: Vector3i = s.fires.keys()[0] if had[0] == "fire" else s.breaches.keys().filter(func(b): return float(s.breaches[b]) < 1.0)[0]
+				arena._put_on_foot(multiplayer.get_unique_id(), s.ship_id, Interior.tile_center(q))
+				arena._sync_crew.rpc(arena.crew)
+				await wait(0.6)
+				lit.append(ctl().fix_now.duplicate())
+			var t0 := now_s()
+			var done_t := []
+			key(Keybinds.key("fix"), true)
+			var mid := false
+			var said := ""
+			while now_s() - t0 < 14.0 and alive_on_ship():
+				await get_tree().physics_frame
+				me().hp = 100.0
+				s.oxygen = 100.0
+				var now_l: Array = left.call()
+				for j in had:
+					if not j in now_l:
+						done_t.append([j, snappedf(now_s() - t0, 0.1)])
+				had = now_l
+				if h == 0 and not mid and now_s() - t0 > 1.0:
+					mid = true
+					await shot("hold_%d" % n)
+				if not done_t.is_empty() and said == "" and now_s() - t0 > float(done_t[0][1]) + 0.8:
+					for r in ctl().walk_hud.rows_drawn:
+						said += str(r[0]) + " / "
+					if h == 0:
+						await shot("done_%d" % n)
+				if not done_t.is_empty() and now_s() - t0 > float(done_t[0][1]) + 5.0:
+					break
+			key(Keybinds.key("fix"), false)
+			holds.append({"done": done_t, "row_after": said})
+			await wait(0.5)
+		var ok: bool = holds.all(func(q): return q.done.size() <= 1) and left.call().is_empty()
+		good += int(ok)
+		qa("onehold", {"n": n, "troubles": before, "lit_before": str(lit), "holds": holds, "left": left.call(), "ok": ok})
+	qa("onehold_end", {"ok": good, "of": mini(sets.size(), spots.size())})
+
+
+## My own ship with a watch bay (--my-ship=Citadel), a boarder comes in at the
+## far edge and makes for my cockpit. --qa-do=drone: I get up, fetch a battery
+## and start the watch drone, then sit down again. ready: the same before the
+## boarder comes. hand: I get up and shoot. both: drone, then shoot. none: I sit still.
+## The boarder is a puppet (peer 9700) with a person's pace, aim and pistol.
+func scene_ownwatch() -> void:
+	var how := _qa_opt("do", "drone")
+	var s = ship()
+	var bay: int = Array(s.types).find("drones_watch")
+	if bay < 0:
+		qa("ownwatch", {"note": "no watch bay on " + s.display_name()})
+		return
+	var goal: Vector3i = Interior.seat_tile(s, "helm")
+	var ts: Array = Interior.tiles(s).keys().filter(func(q): return Interior.walkable(s, q) and q.y == goal.y and not path_to(s, q, goal).is_empty())
+	ts.sort_custom(func(a, b): return path_to(s, a, goal).size() > path_to(s, b, goal).size())
+	var at: Vector3i = ts[mini(int(_qa_opt("from", "0")), ts.size() - 1)]
+	if how == "ready":   # the drone is out before anybody comes, and I sit
+		await _start_drone(s, bay)
+		await go_sit("helm")
+		await wait(4.0)
+	arena.crew[9700] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[9700] = "Boarder"
+	arena._put_on_foot(9700, s.ship_id, Interior.tile_center(at))
+	arena._sync_crew.rpc(arena.crew)
+	_pup = {"goal": goal, "door": 0.0, "see": -1.0, "shot": 0.0, "there": -1.0, "hits": 0, "ship": s, "t0": now_s(), "doors": 0}
+	qa("ownwatch", {"ship": s.display_name(), "do": how, "boarder_steps": path_to(s, at, goal).size() - 1, "left": BayDrones.bodies(s, bay), "to_bay": path_to(s, goal, tile_of_module(s, bay)).size() - 1})
+	get_tree().physics_frame.connect(_pup_step)
+	await shot("boarder_in")
+	if how == "hand":
+		await wait(1.0)
+		await tap(Keybinds.key("man"))   # up, and wait for them beside the cockpit seat
+	if how in ["drone", "both"]:
+		await wait(1.0)   # the ship bar says somebody is aboard
+		await _start_drone(s, bay)
+		if how == "drone" and alive_on_ship() and s.house_drones.has(bay):
+			await go_sit("helm")
+	var pics := 0
+	var eyes := -1.0
+	var clicks := 0
+	var next_click := 0.0
+	var said := {}
+	while now_s() - _pup.t0 < qa_secs and is_instance_valid(s) and s.alive and float(arena.crew[9700].dead) <= 0.0 and int(arena.crew[9700].walk) == s.ship_id and float(me().get("dead", 0.0)) <= 0.0 and _pup.there < 0.0:
+		await get_tree().physics_frame
+		await tick("ownwatch")
+		if how in ["hand", "both"] and arena.avatar_pos.has(9700) and int(me().get("walk", 0)) == s.ship_id:
+			var foe_at: Vector3 = arena.avatar_pos[9700][1]
+			var here2: Vector3 = ctl()._walk_pos
+			if Interior.tile_of(foe_at).y == Interior.tile_of(here2).y and here2.distance_to(foe_at) < Defs.PISTOL_RANGE and Interior.line_of_sight(s, here2, foe_at):
+				if eyes < 0.0:
+					eyes = now_s()
+				var cam: Camera3D = ctl()._camera
+				var inv: Basis = s.interior.global_basis.orthonormalized().inverse()
+				var to: Vector3 = inv * (s.interior.global_transform * (foe_at + Vector3(0, 1.0, 0)) - cam.global_position)
+				var now_f: Vector3 = inv * -cam.global_basis.z
+				ctl()._walk_yaw += clampf(angle_difference(atan2(-now_f.x, -now_f.z), atan2(-to.x, -to.z)), -0.5, 0.5)
+				ctl()._look_pitch = clampf(ctl()._look_pitch + clampf(asin(to.normalized().y) - asin(now_f.normalized().y), -0.3, 0.3), -1.2, 1.0)
+				if now_s() - eyes > 0.6 and now_s() >= next_click:
+					next_click = now_s() + 0.36
+					clicks += 1
+					await click_here(MOUSE_BUTTON_LEFT)
+			else:
+				eyes = -1.0
+		if s.house_drones.has(bay) and not said.has(s.house_drones[bay].job):
+			said[s.house_drones[bay].job] = snappedf(now_s() - _pup.t0, 0.1)
+			if pics < 5:
+				pics += 1
+				await shot("drone_" + (str(s.house_drones[bay].job) if s.house_drones[bay].job != "" else "walks"))
+	get_tree().physics_frame.disconnect(_pup_step)
+	qa("ownwatch_end", {"do": how, "secs": snappedf(now_s() - _pup.t0, 0.1), "boarder_dead": float(arena.crew[9700].dead) > 0.0, "boarder_hp": arena.crew[9700].hp, "at_cockpit": snappedf(_pup.there, 0.1), "my_clicks": clicks, "doors": _pup.doors, "shots": _pup.hits, "me_dead": float(me().get("dead", 0.0)) > 0.0, "my_hp": me().get("hp", -1.0), "drone_alive": s.house_drones.has(bay), "drone_jobs_at": str(said), "left": BayDrones.bodies(s, bay)})
+	await shot("ownwatch_end")
+
+
+var _pup := {}
+
+
+func _pup_step() -> void:
+	var s = _pup.ship
+	if not is_instance_valid(s) or not arena.avatar_pos.has(9700) or int(arena.crew[9700].get("walk", 0)) != s.ship_id:
+		return
+	var pos: Vector3 = arena.avatar_pos[9700][1]
+	var aims := []   # [m, bay or -1]
+	for i in s.house_drones:
+		if not OutDrones.is_out(s.house_drones[i].kind):
+			aims.append([s.house_drones[i].at, i])
+	if int(me().get("walk", 0)) == s.ship_id:
+		aims.append([arena.avatar_pos[multiplayer.get_unique_id()][1], -1])
+	aims = aims.filter(func(q): return Interior.tile_of(q[0]).y == Interior.tile_of(pos).y and pos.distance_to(q[0]) <= Defs.PISTOL_RANGE and Interior.line_of_sight(s, pos, q[0]))
+	aims.sort_custom(func(a, b): return pos.distance_to(a[0]) < pos.distance_to(b[0]))
+	if not aims.is_empty():
+		if _pup.see < 0.0:
+			_pup.see = now_s()
+		if now_s() - _pup.see > 0.6 and now_s() >= _pup.shot:
+			_pup.shot = now_s() + 0.36
+			_pup.hits += 1
+			if aims[0][1] >= 0:
+				BayDrones.hurt(arena, s, aims[0][1], Defs.PISTOL_DAMAGE, 9700)
+			else:
+				var c: Dictionary = me()
+				c.hp -= Defs.PISTOL_DAMAGE
+				if c.hp <= 0.0:
+					arena._kill(multiplayer.get_unique_id(), "shot:9700")
+				arena._sync_crew.rpc(arena.crew)
+		return
+	_pup.see = -1.0
+	var here := Interior.tile_of(pos)
+	if here == _pup.goal:
+		if _pup.there < 0.0:
+			_pup.there = now_s() - _pup.t0
+		return
+	var way := path_to(s, here, _pup.goal)
+	if way.size() < 2:
+		return
+	if Interior.door_blocks(s, here, way[1]) and _pup.get("open", []) != [here, way[1]]:
+		if _pup.door == 0.0:
+			_pup.door = now_s()
+			_pup.doors += 1
+		if now_s() - _pup.door < (Defs.LOCK_BREAK if s.door_locked(Interior.door_key(here, way[1])) else 3.0):
+			return
+		_pup["open"] = [here, way[1]]
+	_pup.door = 0.0
+	arena.avatar_pos[9700][1] = pos.move_toward(Interior.tile_center(way[1]), 5.0 * get_physics_process_delta_time())
+
+
 func _start_drone(s: Node, bay: int) -> void:
 	var t0 := now_s()
 	await tap(Keybinds.key("man"))
