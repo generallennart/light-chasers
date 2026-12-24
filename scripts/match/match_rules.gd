@@ -3481,7 +3481,16 @@ func run_bots_frigate_test() -> void:
 	for d in ["Prospector", "Prospector", "Prospector", "Ranger", "Ranger"]:
 		arena.spawn_ship_at(0, d, DesignLib.get_design(d), b.global_position + Vector3(140, 0, randf_range(-80, 80)), 0.0, galaxy.ship_system(b))
 	econ.time = 30.0 * 60.0
-	econ.set_materials(b, {"ferrite": 5000.0})   # a full store of one kind, as it was
+	# A full store: Ferrite in every storage but one, and that one full of
+	# Volatiles (matches of 24 Dec: no printing and no trade for 20 minutes).
+	# Half of that one is shot away.
+	var last: Dictionary = econ.store().zones(b).back()
+	for m in last.modules.slice(0, last.modules.size() / 2):
+		b.set_module_hp(m, 0.0)
+	econ.set_materials(b, {})
+	econ.store().put(b, "ferrite", 5000.0)
+	econ.store().put(b, "volatiles", 5000.0)
+	print("bots frigate: starts with %s, room for %d Volatiles" % [econ.team_refined(0), int(econ.store().room_for(b, "volatiles"))])
 	var t0 := clock
 	var got = null
 	while clock - t0 < 900.0:
