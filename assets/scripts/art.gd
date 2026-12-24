@@ -20,7 +20,7 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "mines": Vector3i(1, 1, 2), "halbe
 	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
 	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "cloak": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
-	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2)}
+	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2), "strange_seeder": Vector3i(2, 1, 2)}
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
@@ -193,6 +193,18 @@ static func glow_material(team: int) -> StandardMaterial3D:
 	m.emission_energy_multiplier = 1.6
 	_glow_mats[team] = m
 	return m
+
+
+## Parts whose light is white whoever owns them: strange matter's cracks.
+const WHITE_GLOW := ["strange_seeder"]
+static var _white_glow: StandardMaterial3D
+static func white_glow() -> StandardMaterial3D:
+	if _white_glow == null:
+		_white_glow = StandardMaterial3D.new()
+		_white_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_white_glow.albedo_color = Color(0.95, 0.96, 1.0)
+		_white_glow.cull_mode = BaseMaterial3D.CULL_DISABLED   # flat strips on the crystal
+	return _white_glow
 
 
 ## A whole part, ready to add under a ship: returns
@@ -370,7 +382,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 	if ms.glow:
 		var g := MeshInstance3D.new()
 		g.mesh = ms.glow
-		g.material_override = glow_material(team)
+		g.material_override = white_glow() if type in WHITE_GLOW else glow_material(team)
 		holder.add_child(g)
 		out.glow = g
 		if PART_LIGHT.has(type):
