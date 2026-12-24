@@ -174,6 +174,7 @@ func _ready() -> void:
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
+	_notice.draw.connect(_draw_notice_caps)
 	_notice_plate = StyleBoxFlat.new()
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
 	_notice_plate.set_content_margin_all(6.0)
@@ -703,11 +704,39 @@ static func whole_brackets(text: String) -> String:
 	return out
 
 
+## A key in a notice stands in square brackets, "[CLICK] the marked one", and
+## is drawn as a cap: here it gets its room, _draw_notice_caps the frame.
+const CAP_L := "\u00a0\u2060"   # no line breaks inside a cap
+const CAP_R := "\u2060\u00a0"
+
+
+static func cap_text(text: String) -> String:
+	return text.replace("[", CAP_L).replace("]", CAP_R)
+
+
+var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last
+
+
+func _draw_notice_caps() -> void:
+	notice_caps.clear()
+	var at := _notice.text.find(CAP_L)
+	while at >= 0:
+		var end := _notice.text.find(CAP_R, at)
+		if end < 0:
+			return
+		var r := _notice.get_character_bounds(at + 2)
+		r = r.merge(_notice.get_character_bounds(end - 1)).grow_individual(6.0, -5.0, 6.0, -4.0)
+		if r.has_area():
+			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
+			notice_caps.append(r)
+		at = _notice.text.find(CAP_L, end)
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	_notice.text = whole_brackets(Keybinds.fmt(text))
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(text)))
 	_notice.modulate.a = 1.0
 	# A new notice restarts the fade: the last one's tween would otherwise
 	# fade this one out early (a Core notice 4 s after a devourer's vanished).
@@ -2667,7 +2696,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var left := DronesLeft.row(arena, ship, _walk_pos)
 			if left != "":
 				lines.append(left)
-			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
+			# A key only in a cap, and only where it works (vision, 24 Dec).
+			lines.append("CLICK: shoot crew" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot crew, or step to a machine to sabotage it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")

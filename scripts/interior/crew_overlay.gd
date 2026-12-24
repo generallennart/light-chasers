@@ -184,6 +184,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		return
 	var here: Vector3 = controller._walk_pos
 	var vs := get_viewport_rect().size
+	var after := BayDrones.hunts(s, multiplayer.get_unique_id())
 	var col: Color = team_mark_col(s.team)
 	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
 	var seen := false
@@ -220,7 +221,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
 				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
-				_name_plate(p, rr, _drone_name(m.bay), clampf(float(m.bay.hp) / BayDrones.HP[m.bay.kind], 0.0, 1.0), col, _own_figure(s, cam))
+				_name_plate(p, rr, _drone_name(m.bay, s.house_drones.find_key(m.bay) in after), clampf(float(m.bay.hp) / BayDrones.HP[m.bay.kind], 0.0, 1.0), col, _own_figure(s, cam))
 			continue
 		var cen := vs / 2.0
 		var dir := (p - cen) * (-1.0 if behind else 1.0)
@@ -230,23 +231,23 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tip := e + dir * 20.0
 		draw_colored_polygon(PackedVector2Array([tip, e + dir.rotated(2.5) * 17.0, e + dir.rotated(-2.5) * 17.0]), Color(0, 0, 0, 0.9))
 		draw_colored_polygon(PackedVector2Array([tip - dir * 4.0, e + dir.rotated(2.5) * 12.0, e + dir.rotated(-2.5) * 12.0]), Color.WHITE if fired else col)
-		_label(e - dir * 28.0 + Vector2(0, 6.0), _drone_name(m.bay) if m.has("bay") else CrewDrones.word(s), 15, col, 7)
+		_label(e - dir * 28.0 + Vector2(0, 6.0), _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else CrewDrones.word(s), 15, col, 7)
 	# The one-time "SHOOTS AT YOU" notice goes as soon as no drone
 	# can see you (vision r6: it must not claim a shooter that is not there).
-	if not seen and controller._notice and str(controller._notice.text).contains(" SHOOTS AT YOU: click"):
+	if not seen and controller._notice and str(controller._notice.text).contains(" SHOOTS AT YOU:"):
 		controller._notice.modulate.a = 0.0
 
 
 ## A watch drone that is after you says so over its body, from its turn until
 ## it loses you or one of you is down (vision, 24 Dec).
-func _drone_name(bay: Dictionary) -> String:
+func _drone_name(bay: Dictionary, after_me: bool) -> String:
 	var n: String = BayDrones.NAMES[bay.kind]
-	return n + ": HUNTS YOU" if int(bay.get("foe", 0)) == multiplayer.get_unique_id() else n
+	return n + ": HUNTS YOU" if after_me else n
 
 
 ## Its turn on you is said once, a second before its first shot, wherever it
 ## stands: also one behind you that no mark shows.
-var _hunted := {}   # bay part -> it is after you
+var _hunted := []   # bays whose watch drone was after you last frame
 var _hunted_on := 0   # the ship those bays are in
 
 
@@ -254,15 +255,10 @@ func _drone_turns(s: Node) -> void:
 	if _hunted_on != s.ship_id:
 		_hunted_on = s.ship_id
 		_hunted.clear()
-	for i: int in s.house_drones:
-		var d: Dictionary = s.house_drones[i]
-		var on_me: bool = d.kind == "watch" and int(d.get("foe", 0)) == multiplayer.get_unique_id()
-		if on_me and not _hunted.get(i, false):
-			controller._show_notice("%s has seen you" % BayDrones.NAMES[d.kind])
-		_hunted[i] = on_me
-	for i in _hunted.keys():
-		if not s.house_drones.has(i):
-			_hunted.erase(i)
+	var now := BayDrones.hunts(s, multiplayer.get_unique_id())
+	if now.any(func(i): return not i in _hunted):
+		controller._show_notice("%s has seen you" % BayDrones.NAMES.watch)
+	_hunted = now
 
 
 ## You on the screen, head to boots, with your health bar over the head.

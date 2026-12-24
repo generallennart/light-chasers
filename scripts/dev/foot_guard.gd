@@ -230,6 +230,15 @@ func _hunted() -> String:
 			break
 	if bad == "" and told < 4:
 		bad = "its name was drawn %d times only" % told
+	# A click is a key: in a cap, in the notice and in the row below.
+	ctl._show_notice("A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits")
+	await _wait(0.3)
+	await _snap("shoots_at_you")
+	var clicks: Array = ctl.walk_info.get("acts", []).filter(func(a): return a[0] == "CLICK")
+	if bad == "" and (ctl.notice_caps.size() != 1 or not Rect2(Vector2.ZERO, ctl._notice.size).encloses(ctl.notice_caps[0]) or ctl.notice_caps[0].size.x > 110.0):
+		bad = "the cap in the notice stands at %s of %s" % [ctl.notice_caps, ctl._notice.size]
+	elif bad == "" and clicks.size() != 1:
+		bad = "aboard an enemy ship the rows read %s" % [ctl.walk_info.get("acts", [])]
 	_foe.house_drones = {}
 	_foe.types[b] = was
 	arena.set_physics_process(true)

@@ -85,6 +85,12 @@ static func figure(team: int, kind: String) -> Node3D:
 		gun.position = Vector3(0, 0.29, 0.02)
 		var barrel: Node3D = put.call("barrel", "Barrel", gun)
 		(put.call("tip", "Tip", barrel) as Node3D).position.z = -0.38
+		var beam := SpotLight3D.new()   # its lamp: goes sharp on whoever it has seen
+		beam.name = "Beam"
+		beam.light_color = Clarity.glow(team).lerp(Color.WHITE, 0.4)
+		beam.spot_range = 9.0
+		beam.visible = false
+		e.add_child(beam)
 		for k in 2:
 			put.call("thigh", "Thigh%d" % k, root)
 			put.call("shin", "Shin%d" % k, root)
@@ -300,6 +306,17 @@ static func _watch(fig: Node3D, now: Dictionary, state: String, t: float, cyc: f
 		var ankle := foot + Vector3(0, 0.03, 0.04)
 		_limb(fig.get_node("Thigh%d" % k), fig.get_node("Shin%d" % k), hip, ankle, Vector3(sx * lerpf(0.12, 1.4, off), lerpf(0.0, 0.3, off), 1.0), LIMBS.watch_leg)
 		(fig.get_node("Foot%d" % k) as Node3D).position = foot
+	# The lamp: wide and calm, then a second long sharper and sharper on you.
+	var eye: Node3D = body.get_node("Eye")
+	var sharp := _to(now, "sharp", 1.0 if state in ["aim", "shoot"] else 0.0, delta * 0.35)
+	eye.scale = Vector3.ONE * lerpf(1.0, 1.45, sharp)
+	var lamp := eye.get_node_or_null("m__g") as MeshInstance3D
+	if lamp != null and state != "off":
+		lamp.material_override = _hot() if sharp > 0.05 else fig.get_meta("glow")
+	var beam: SpotLight3D = eye.get_node("Beam")
+	beam.visible = sharp > 0.05 and state != "off"
+	beam.spot_angle = lerpf(48.0, 9.0, sharp)
+	beam.light_energy = lerpf(1.0, 14.0, sharp)
 	var gun: Node3D = body.get_node("Gun")
 	gun.rotation.x = -0.35 * off
 	var kick := 0.0
@@ -307,6 +324,17 @@ static func _watch(fig: Node3D, now: Dictionary, state: String, t: float, cyc: f
 		kick = maxf(0.0, 1.0 - (t - float(now.fired)) / 0.18)
 	(gun.get_node("Barrel") as Node3D).position.z = lerpf(-0.12, -0.36, aim) + 0.14 * kick
 	(gun.get_node("Barrel/Tip") as Node3D).visible = aim > 0.02 and state != "off"
+
+
+static var _hot_mat: StandardMaterial3D
+
+
+static func _hot() -> StandardMaterial3D:
+	if _hot_mat == null:
+		_hot_mat = StandardMaterial3D.new()
+		_hot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hot_mat.albedo_color = Color(1.0, 0.97, 0.9)
+	return _hot_mat
 
 
 ## Its shot, for the kick of the barrel.
