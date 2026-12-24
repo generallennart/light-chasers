@@ -213,10 +213,10 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"probe2": "Its probe is armoured, harder to shoot down. Once it holds on, click again to switch the parts off.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
-	"drones": "Puts out fires, then closes breaches, then mends parts. Half as fast as you.",
-	"drones_watch": "Goes to boarders and shoots them.",
-	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and drones. Never ships.",
-	"drones_fight": "Goes for the ship the pilot locks, else for one that shot at you, up to 600 m away.",
+	"drones": "Puts out fires, then closes holes, then mends parts, half as fast as a person.",
+	"drones_watch": "Walks to boarders and shoots them. Nobody can take your ship while it stands.",
+	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
+	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
 	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
@@ -4254,7 +4254,7 @@ func _card_say(t: String) -> void:
 	elif get_viewport().get_visible_rect().size.y < 850.0:
 		help = help.get_slice(". ", 0).trim_suffix(".") + "."
 	if Defs.MODULES.get(t, {}).has("bay"):   # what it does, how you start it, what beats it
-		help = Keybinds.fmt(PART_HELP[t] + "\n" + bay_start()) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.BEATS[Defs.MODULES[t].bay]]
+		help = Keybinds.fmt(PART_HELP[t] + "\n" + bay_start()) + "\n[color=#%s]BEATS IT: %s[/color]" % [WARN.to_html(false), DroneReach.beats(Defs.MODULES[t].bay)]
 	elif beats_line(t) != "":
 		help = (help + "\n" if help != "" else "") + "[color=#%s]%s[/color]" % [WARN.to_html(false), beats_line(t)]
 	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t, seat), help]
@@ -7005,6 +7005,8 @@ func _selftest_round3(fails: Array) -> void:
 			_elsewhere.get_child(k).pressed.emit()
 			if cats[_cat][0] != want[k][1] or not want[k][2].any(func(t): return _part_buttons.has(t)):
 				fails.append("round 3: the tile %s leads to %s" % [want[k][0], cats[_cat][0]])
+	if DroneReach.beats("watch") != "shoot it, 6 hits, two people do it easily. Or break its bay.":
+		fails.append("round 3: the watch drone's card no longer says what its lesson says: %s" % DroneReach.beats("watch"))
 	if RangeLine.reach("drones_fight") != 600.0:
 		fails.append("round 3: the fighting drone's card says 600 m, the game %s" % RangeLine.reach("drones_fight"))
 	if not "wherever it hits" in PART_HELP.ward or not "%d s" % int(Defs.WARD_RECHARGE) in PART_HELP.ward:
