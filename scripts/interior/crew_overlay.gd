@@ -84,6 +84,7 @@ func _draw() -> void:
 	job_said = ""
 	drone_said = ""
 	arrows_drawn = 0
+	_door_top = INF
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		if not me.has("capture"):
 			_wreck_arrow(s, cam)
@@ -120,6 +121,22 @@ func _draw() -> void:
 	_stunned(s, cam)
 	_blast_rings(s, cam)
 	_flush()
+
+
+## A watch drone has just turned on you (vision, 24 Dec): a ring closes on it
+## while it takes aim and a line runs from its barrel to you. When the ring
+## is shut it shoots.
+func _turned_on_you(p: Vector2, left: float, cam: Camera3D, col: Color) -> void:
+	for w in [[9.0, Color(0, 0, 0, 0.8)], [5.0, col]]:
+		draw_arc(p, 50.0 + 110.0 * left, 0.0, TAU, 48, w[1], w[0], true)
+	var s = arena.ships.get(controller.my().get("walk", 0))
+	var you: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 0.5, 0))
+	if cam.is_position_behind(you):
+		return
+	var q := cam.unproject_position(you)
+	var dir := (q - p).normalized()
+	for w in [[6.0, Color(0, 0, 0, 0.7)], [3.0, col]]:
+		draw_dashed_line(p + dir * 34.0, q - dir * 26.0, w[1], w[0], 14.0)
 
 
 ## Fire can jump through this open door (crew lift 1; wording clarity's):
@@ -198,6 +215,8 @@ func _drones(s: Node, cam: Camera3D) -> void:
 					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
 			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 			_label(p + Vector2(0, -rr - 8.0), BayDrones.NAMES[m.bay.kind] if m.has("bay") else CrewDrones.word(s), 18, col, 7)
+			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
+				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
 				# Its health right under the name.
 				var bar := Rect2(p + Vector2(-34.0, -rr - 2.0), Vector2(68.0, 7.0))
@@ -670,6 +689,18 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 
 ## The door, fire, hole or probe R would act on lights up like the machines do
 ## (vision 24 Dec: before the hold; two doors in reach can have one name).
+var _door_top := INF       # the upper edge of the frame round a door you stand at, INF = none
+var _door_x := Vector2.ZERO
+
+
+## Where the bar over your head goes: over the frame of the door you stand at,
+## never inside it (vision, 24 Dec).
+func _over_head(p: Vector2) -> Vector2:
+	if _door_top == INF or p.x < _door_x.x - 75.0 or p.x > _door_x.y + 75.0 or p.y < _door_top - 12.0 or p.y - _door_top > 130.0:
+		return p
+	return Vector2(p.x, _door_top - 16.0)
+
+
 func _fix_light(s: Node, cam: Camera3D) -> void:
 	if not keys.has("fix_at"):
 		return
@@ -692,18 +723,28 @@ func _fix_light(s: Node, cam: Camera3D) -> void:
 		if cam.is_position_behind(w):
 			return
 		pts.append(cam.unproject_position(w))
+	if j[0] == "door" and not Interior.is_hatch(j[1]):
+		var box := Rect2(pts[0], Vector2.ZERO)
+		for q in pts:
+			box = box.expand(q)
+		_door_top = box.position.y
+		_door_x = Vector2(box.position.x, box.end.x)
 	# It lies on the door, behind your own figure and the health tag over it:
 	# a frame drawn over both read as framing you (vision, r1).
 	var head: Vector3 = s.interior.global_transform * (controller._walk_pos + Vector3(0, 1.25, 0))
 	var hp := cam.unproject_position(head)
-	var hide := [Rect2(hp.x - 84.0, hp.y - 46.0, 168.0, 46.0), Rect2(hp.x - 54.0, hp.y - 34.0, 108.0, 150.0)]
+	var you := PackedVector2Array()   # the figure, round
+	for k in 24:
+		you.append(hp + Vector2(0, 80.0) + Vector2(52.0, 74.0) * Vector2.from_angle(TAU * k / 24.0))
+	var hide := [you]
+	if _over_head(hp) == hp:
+		hide.append(PackedVector2Array([hp + Vector2(-84, -46), hp + Vector2(84, -46), hp + Vector2(84, 0), hp + Vector2(-84, 0)]))
 	var faces := [pts]
 	pts = pts.duplicate()
 	pts.append(pts[0])
 	var lines := [pts]
 	if not cam.is_position_behind(head):
-		for h: Rect2 in hide:
-			var box := PackedVector2Array([h.position, Vector2(h.end.x, h.position.y), h.end, Vector2(h.position.x, h.end.y)])
+		for box: PackedVector2Array in hide:
 			var next := []
 			for l in lines:
 				next.append_array(Geometry2D.clip_polyline_with_polygon(l, box))
@@ -1031,7 +1072,7 @@ func _action_bar(s: Node, cam: Camera3D) -> void:
 		return
 	if controller.walk_hud != null and controller.walk_hud.dying_now():
 		return   # one bar, your life (QA r29), and one thing to read: get out
-	var p := cam.unproject_position(w)
+	var p := _over_head(cam.unproject_position(w))
 	var f := clampf(float(action.frac), 0.0, 1.0)
 	var col: Color = {"energy": ENERGY, "ammo": AMMO, "fire": Color("ff9a1f"), "breach": Color("7fd0ff")}.get(action.get("kind", ""), Color("fffbe8"))
 	var bw := 150.0
@@ -1083,7 +1124,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
 		return
-	var p := cam.unproject_position(w) + Vector2(0, -46.0 if not action.is_empty() else 0.0)
+	var p := _over_head(cam.unproject_position(w)) + Vector2(0, -46.0 if not action.is_empty() else 0.0)
 	var pulse := 0.55 + 0.45 * sin(_t * (10.0 if low else 8.0))
 	var col: Color = Color("ff9a1f") if fire else (Color("7fd0ff") if thin else Color("fffbe8"))
 	var bw := 150.0

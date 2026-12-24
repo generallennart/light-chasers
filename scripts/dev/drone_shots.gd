@@ -233,7 +233,7 @@ func _boarder(s: Node) -> void:
 		await get_tree().process_frame
 	await _still("boarder_standing")
 	arena.set_physics_process(true)
-	await _wait(0.8)
+	await _wait(0.45)
 	await _still("boarder_aim")
 	await _wait(0.9)
 	await _still("boarder_shot")
