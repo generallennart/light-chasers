@@ -94,9 +94,26 @@ static func in_sight(arena: Node, s: Node, from: Vector3, dir: Vector3, reach: f
 	return out
 
 
-## Where a body leaves the hull: straight out from its bay.
+## The bay's open side (DroneGate, as the builder draws it), {} when every
+## side is walled in. Shot-away parts are open.
+static func way_out(s: Node, i: int) -> Dictionary:
+	var there := {}
+	for j in s.types.size():
+		if s.hp[j] > 0.0:
+			for q in s.cells_of(j):
+				there[q] = true
+	return DroneGate.of(s.cells_of(i), func(q): return there.has(q))
+
+
+## Where a body leaves the hull: out of its bay's open side.
 static func gate(s: Node, i: int) -> Vector3:
 	var c: Vector3 = s.cell_pos(i)
+	var g := way_out(s, i)
+	if not g.is_empty():
+		var at := Vector3.ZERO
+		for q: Vector3i in g.from:
+			at += Vector3(q) * s.CELL / g.from.size()
+		return at + Vector3(g.dir) * s.CELL
 	var out := Vector3(c.x, 0.0, c.z)
 	return c + (out.normalized() if out.length() > 0.5 else Vector3.BACK) * s.CELL
 

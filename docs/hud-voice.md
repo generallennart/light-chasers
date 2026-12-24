@@ -329,6 +329,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `R pick another place` shows only when your team has another place.
 - System map, a wreck your sensors see: `WRECK  58 s` while its reactor is hot, `WRECK` once it is shut down, beside a broken grey hexagon. The sensor globe shows the same sign and words (with its distance when the globe is big).
 - Drone bays in the builder (23 Dec): `Mending drone` `mends, you fight`, `Watch drone` `shoots boarders`. The card: `Puts out fires, then closes breaches, then mends parts, half as fast as a person. Bring it a battery and hold E to start one. Holds 3 drones, a dock fills it up again.` / `Walks to boarders and shoots them.`, then `BEATS IT: shoot it, or cut the bay's power.` / `BEATS IT: one person with a gun.` Beside the mouse: `Its drone walks to every room.` / `Its drone can't get into Medbay, Shield and 2 more.` Rooms in reach are teal with a clear edge, the others dark with a cross.
+- Guard and fighting drone in the builder (24 Dec): the bay's open side is a teal flap with an arrow. Without one: `NO WAY OUT: Guard drone can't leave the ship: one side of its bay needs a clear line out to space.`, with armour in the way also `Fix takes away the armour in its way.`, then `Opened a way out: its drone can leave now.` Beside the mouse, before the click: `CLICK: place Guard drone, NO WAY OUT after` / `Every side is walled in: its drone can't leave.` At the bay in play: `GUARD DRONE: NO WAY OUT, every side of its bay is walled in`. Range line: `Guard drone  110 m round it`, `Fighting drone  600 m, then it turns back`. Zoomed out, the ring it flies on: `IT FLIES HERE`.
 
 ## Beam array, Halberd, charges and ram in the builder (wave2-builder, vision 23 Dec)
 - One name for where the beam leaves, everywhere a player reads: `Beam muzzle`. Never "aperture" (that is the part's key in the code).
@@ -352,3 +353,12 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Fighting drone (weapons, 23 Dec): one line under the weapon bar when nothing more urgent stands there
 - `FIGHTING DRONE: flies to Ranger`, `FIGHTING DRONE: attacks Ranger`, `FIGHTING DRONE: comes home`, `FIGHTING DRONE: waits, Ranger is over 600 m away`, `FIGHTING DRONE: waits: nobody locked, nobody has hit us`, `OFF, its bay has no power`. When the locked ship is too far and it takes another: `attacks Ranger  ·  Lancer is over 600 m away`. The line is pale: it tells, it asks for nothing.
 - An enemy drone near a gunner's sight gets brackets in its team's colour, `FIGHTING DRONE  60 %` or `GUARD DRONE  100 %` with a bar, and a ring where to shoot.
+
+## Builder, after the first-timer round (vision 24 Dec)
+- Speed is what pushes forward: `29 m/s, boost 41`, small under it `back 10, side 5 m/s`. SLOW speaks under 6.75 m/s, the slowest third of our own ships, and their text says `slow`.
+- `GUNS STAY OFF` is an orange fault: `This ship needs 24 Command Points, a full crew gives 13. Give one gun to a gunner (+4), or take parts off.` It names only a change that is enough. Before the click: `CLICK: place Halberd beam, GUNS STAY OFF after`. Without any gun aboard: `PARTS STAY OFF`.
+- `NO GUN` is the first tip: `This ship can't shoot. Add a gun (Weapons), unless it only hauls or scouts.` Not on farming and scouting ships, nor with a ram, charges, pods or a docking spike.
+- NO REVERSE and NO STRAFE have a Fix; their marks show once the tips are open: `Added 2 Thrusters, forward 17 → 11 m/s. Undo removes them.`.
+- Under WHO FIRES IT: `The pilot fires it, straight ahead.` / `Gunner 1 fires it. Fly alone and nobody does.` A thruster's arrows: `WHICH WAY IT PUSHES YOU`; a small one's: `ITS SIDE NOZZLE`.
+- START HERE has a fourth step, `Press TEST FLIGHT (bottom right).`, and stays until that flight. Step 3: `Mend what is orange in CHECKS (right). Yellow is advice.`
+- Help texts open with what a part is for and never carry its size or health: the grey line has them from the game (builder test).
