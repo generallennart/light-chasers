@@ -7565,6 +7565,51 @@ func _crew_test_hired(fails: Array) -> void:
 	crew = keep
 
 
+## The floor under a drone is shot away: it steps back onto what is left and
+## goes on, never through a wall (QA round 31).
+func _crew_test_lost_floor(fails: Array) -> void:
+	var id: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": 0, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, -5000, 500), "yaw": 0.0})
+	var s: Node = ships[id]
+	var tried := 0
+	var stuck := 0
+	for t: Vector3i in Interior.tiles(s).keys():
+		var i: int = Interior.tiles(s)[t][0]
+		if not Interior.is_structure(s.types[i]) or not Interior.walkable(s, t) or s.cells_of(i).size() > 1:
+			continue
+		var beside: Array = Interior.FLAT.filter(func(d): return Interior.connected(s, t, t + d))
+		if beside.size() < 2:
+			continue
+		var g: PackedByteArray = s.ghost
+		var l: PackedByteArray = s.lost
+		var g2 := g.duplicate()
+		var l2 := l.duplicate()
+		l2.resize(s.types.size())
+		g2[i] = 1
+		l2[i] = 1
+		s.ghost = g2
+		s.lost = l2
+		var b := {"at": Interior.tile_center(t), "yaw": 0.0}
+		var goal: Vector3i = t + beside[0]
+		var w = BayDrones.way(s, b.at, func(_p, u): return u == goal) if Interior.walkable(s, goal) else null
+		if w != null and not Interior.walkable(s, t):
+			tried += 1
+			var m := BayDrones.new_mind()
+			m.path = w
+			for k in 4000:
+				m.wait = 0.0
+				if not BayDrones._walk(s, b, m, 0.1):
+					break
+			stuck += int(Interior.tile_of(b.at) != goal)
+		s.ghost = g
+		s.lost = l
+	if tried < 3 or stuck > 0:
+		fails.append("drones: %d of %d never leave the spot whose floor is gone" % [stuck, tried])
+	ships.erase(id)
+	s.queue_free()
+
+
 ## One hold of R, one job (vision 24 Dec, QA round 28): however long it is
 ## held, exactly one thing is done, for each kind of job; the next press goes on.
 func _crew_test_hold(fails: Array) -> void:
@@ -10489,6 +10534,7 @@ func _run_crew_test() -> void:
 	_crew_test_seats(fails)
 	_crew_test_hired(fails)
 	_crew_test_hold(fails)
+	_crew_test_lost_floor(fails)
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
 	_crew_test_station(fails)

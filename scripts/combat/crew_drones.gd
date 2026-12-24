@@ -24,6 +24,7 @@ extends RefCounted
 const MODES := ["free", "bought", "one"]
 const MODE_NAMES := ["Free bots", "Crew drones you buy", "One crew drone, buy more"]
 const COST := {"ferrite": 60, "volatiles": 30}   # value 120, a knob economy checks
+const CARD := "Shoots at the nearest plate, after waiting two reloads. Never flies."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
 static var PATIENCE := 2.0        # it lets a full gun wait this many reloads before it fires
 const CARRY_EVERY := 28.0    # s a load, a free bot 14

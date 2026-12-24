@@ -196,9 +196,14 @@ static func _floor(s: Node) -> Dictionary:
 static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 	var ground := _floor(s)
 	var a := _spot(from)
-	if not ground.has(a):
+	var lost := not ground.has(a)   # the floor under it is shot away: first back onto what is left
+	if lost:
 		var best := INF
+		var on := ShipInterior.tile_of(from)
+		var gone := not ShipInterior.walkable(s, on)
 		for q: Vector3i in ground:
+			if gone and (q.y != on.y or not ShipInterior.links(s).has(Doorways.key(on, ground[q]))):
+				continue   # never through a wall
 			var d := _pos(q).distance_to(from)
 			if d < best:
 				best = d
@@ -216,6 +221,8 @@ static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 			while q != a:
 				out.push_front(q)
 				q = back[q]
+			if lost:
+				out.push_front(a)
 			return out
 		var t: Vector3i = ground[q]
 		for d: Vector3i in ShipInterior.FLAT:
@@ -310,7 +317,7 @@ static func _walk(s: Node, d: Dictionary, m: Dictionary, delta: float) -> bool:
 	var to := _pos(q)
 	var there := ShipInterior.tile_of(to)
 	if here != there:
-		if not ShipInterior.connected(s, here, there) or RoomSeal.stops(s, here, there):
+		if ShipInterior.walkable(s, here) and (not ShipInterior.connected(s, here, there) or RoomSeal.stops(s, here, there)):
 			m.path = []
 			return false
 		if here.y != there.y:
