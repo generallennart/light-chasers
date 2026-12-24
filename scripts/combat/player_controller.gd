@@ -43,12 +43,13 @@ const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
 var walk_hud: Control      # guards read its rows
 var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
-const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and hold {fix} to defuse it"
+const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and defuse it"
 var _charges_off := 0
 var _det_blocked := false
 var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
+var _mine_taps := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
@@ -174,6 +175,7 @@ func _ready() -> void:
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
+	_notice.draw.connect(_draw_notice_caps)
 	_notice_plate = StyleBoxFlat.new()
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
 	_notice_plate.set_content_margin_all(6.0)
@@ -515,11 +517,9 @@ func _place_volley_label() -> void:
 			tw = maxf(tw, fnt.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
-		var sr: Rect2 = Clarity.own_ship_rect
-		# own_ship_rect is written with the travel row: while that row is not
-		# drawn (locked on) it is stale and would push the line off for nothing.
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 and Clarity.travel_row_on() else Rect2()
-		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		var sr: Rect2 = Clarity.own_ship_now()
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() or Engine.get_process_frames() - PilotHud.way_out_frame <= 2 else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
 		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
@@ -705,11 +705,39 @@ static func whole_brackets(text: String) -> String:
 	return out
 
 
+## A key in a notice stands in square brackets, "[CLICK] the marked one", and
+## is drawn as a cap: here it gets its room, _draw_notice_caps the frame.
+const CAP_L := "\u00a0\u2060"   # no line breaks inside a cap
+const CAP_R := "\u2060\u00a0"
+
+
+static func cap_text(text: String) -> String:
+	return text.replace("[", CAP_L).replace("]", CAP_R)
+
+
+var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last
+
+
+func _draw_notice_caps() -> void:
+	notice_caps.clear()
+	var at := _notice.text.find(CAP_L)
+	while at >= 0:
+		var end := _notice.text.find(CAP_R, at)
+		if end < 0:
+			return
+		var r := _notice.get_character_bounds(at + 2)
+		r = r.merge(_notice.get_character_bounds(end - 1)).grow_individual(6.0, -5.0, 6.0, -4.0)
+		if r.has_area():
+			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
+			notice_caps.append(r)
+		at = _notice.text.find(CAP_L, end)
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	_notice.text = whole_brackets(Keybinds.fmt(text))
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(text)))
 	_notice.modulate.a = 1.0
 	# A new notice restarts the fade: the last one's tween would otherwise
 	# fade this one out early (a Core notice 4 s after a devourer's vanished).
@@ -951,6 +979,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not acro:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
+	elif _is_key(event, "mine") and _my().get("seat", "") == "helm":
+		_mine_taps += 1   # on the press; without a rack nobody counts them (Mines.step_rack)
 	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
 		var jsh = arena.ships.get(_my().get("ship", 0))
 		if jsh and jsh.jump_charge > 0.0:
@@ -1571,7 +1601,12 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [maxi(1, ceili(ram[0])), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
+%s" % [maxi(1, ceili(ram[0])), dodge_words(ship) + ram_plates_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+	if _incoming.text == "" and _dead_since < 0.0:
+		_incoming.text = _saw_text(ship)
+	if _incoming.text == "" and _dead_since < 0.0:
+		_incoming.text = _mine_text(ship)
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap rocket   1.3 s\n2 Laser S   1 Cheap cannon 0.8 s"   # dev still
 	_place_incoming()
@@ -1673,6 +1708,8 @@ func _physics_process(delta: float) -> void:
 				_show_notice("CHARGES DETONATED")
 		else:
 			_det_hold = 0.0
+		input["mine"] = _mine_taps
+		input["saw"] = Input.is_physical_key_pressed(Keybinds.key("saw")) and ship.count_alive("saw") > 0
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
@@ -2674,7 +2711,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var left := DronesLeft.row(arena, ship, _walk_pos)
 			if left != "":
 				lines.append(left)
-			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
+			# A key only in a cap, and only where it works (vision, 24 Dec).
+			lines.append("CLICK: shoot crew" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot crew, or step to a machine to sabotage it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")
@@ -2689,7 +2727,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ln.begins_with("ALERT:"):
 				continue
 			var c := ln.find(": ")
-			if c > 0 and c <= 8:
+			if c > 0 and c <= 8 and not ln.begins_with("DONE:"):   # a cap is a key, nothing else (vision, 24 Dec)
 				acts.append([ln.substr(0, c), ln.substr(c + 2)])
 			else:
 				acts.append(["", ln])
@@ -3195,6 +3233,27 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	return top
 
 
+## An enemy saw in our hull (Saws.on_us): everybody aboard reads which room.
+func _saw_text(ship: Node) -> String:
+	if ship == null or not ship.alive:
+		return ""
+	var on := Saws.on_us(ship, arena)
+	if on.is_empty() or on[0] < 0 or on[0] >= ship.types.size():
+		return ""
+	var out := "pilot: boost away, or shoot the arm"
+	if _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0:
+		out = "[HOLD SHIFT]  boost away, or shoot the arm" if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "" else "pull away, or shoot the arm"
+	return "SAW ON YOU   %s\n%s" % [Clarity.part_name(ship.types[on[0]]).to_upper(), out]
+
+
+## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
+func _mine_text(ship: Node) -> String:
+	if ship == null or not ship.alive or _my().get("seat", "") != "helm":
+		return ""
+	var m := Mines.ahead(arena, ship)
+	return "" if m.is_empty() else "MINE AHEAD   %d m\nbrake, fly round it or shoot it" % roundi(m[0])
+
+
 ## Where the INCOMING line goes: centred at its usual height; when a window
 ## or line is there (target window, HOST NOT RESPONDING) it steps left clear
 ## of it if that keeps it on the middle of the screen, else below it.
@@ -3245,6 +3304,41 @@ static func incoming_put(l: Label, at: Vector2, w: float) -> void:
 	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
 
 
+## How to get out of the way of a ram or a bomb, with the keys that do it now
+## (vision, 24 Dec): [A] and [D] circle a locked target, else they turn you. A
+## key stands in square brackets and is drawn as a cap.
+func dodge_words(ship: Node) -> String:
+	if _my().get("seat", "") != "helm" or int(_my().get("walk", 0)) != 0:
+		return "pilot: break sideways"
+	var keys := "[%s] or [%s]  " % [Keybinds.key_name(KEY_A), Keybinds.key_name(KEY_D)]
+	return keys + ("break sideways" if ship != null and ship.helm_mode == "lock" else "turn away")
+
+
+## Spike plates are the other answer to a ram: said only while some stand.
+static func ram_plates_words(ship: Node) -> String:
+	return ", or turn your spike plates to it" if ship != null and ship.count_alive("spikes") > 0 else ""
+
+
+## A line in runs: [text, is it a key].
+static func cap_runs(line: String) -> Array:
+	var out := []
+	for part: String in line.split("["):
+		var end := part.find("]")
+		if end > 0:
+			out.append([part.left(end), true])
+			part = part.substr(end + 1)
+		if part != "":
+			out.append([part, false])
+	return out
+
+
+static func cap_line_w(f: Font, line: String, fs: int) -> float:
+	var w := 0.0
+	for r: Array in cap_runs(line):
+		w += f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (14.0 if r[1] else 0.0)
+	return w
+
+
 func _place_incoming() -> void:
 	_put_incoming()
 	var s = arena.ships.get(my().get("ship", 0)) if arena else null
@@ -3274,10 +3368,10 @@ func _put_incoming() -> void:
 	var w := 0.0
 	for k in lines.size():
 		var fs: int = [26, 18][k]
-		while fs > [18, 13][k] and f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		while fs > [18, 13][k] and cap_line_w(f, lines[k], fs) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
-		w = maxf(w, f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+		w = maxf(w, cap_line_w(f, lines[k], fs))
 	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 10.0, at.y - 2.0, w + 20.0, h)
@@ -3308,9 +3402,17 @@ func _draw_incoming() -> void:
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
-		var at := Vector2((c.size.x - f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) * 0.5, [28.0, 53.0][k])
-		c.draw_string_outline(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
-		c.draw_string(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, [28.0, 53.0][k])
+		for r: Array in cap_runs(lines[k]):
+			var w := f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			if r[1]:
+				var cap := Rect2(at.x + 1.0, at.y - fs + 1.0, w + 12.0, fs + 4.0)
+				c.draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
+				c.draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
+				at.x += 7.0
+			c.draw_string_outline(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
+			c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+			at.x += w + (7.0 if r[1] else 0.0)
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
@@ -3616,11 +3718,14 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
-		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
+		# The simple view has it as a key row (PilotHud._draw_way_out).
+		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])
+		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
+			out.append(Mines.line(arena, ship))
 	var has_tractor := false
 	var has_array := false
 	for i in ship.types.size():
