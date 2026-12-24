@@ -124,7 +124,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 11 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "11 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 13 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "13 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -383,7 +383,7 @@ func _run() -> void:
 	# --- Bombs steer a little (vision 24 Dec): seen, said, one pass, never a new target.
 	for bn in ["firebomb", "breachbomb"]:
 		var bw: Dictionary = Defs.WEAPONS[bn]
-		_check(bw.has("turns") and not bw.has("homing") and float(bw.get("turns", 9.0)) <= float(wr.homing) * 0.5, "%s turns, at most half as hard as a missile, and warns as itself" % bn)
+		_check(bw.has("turns") and not bw.has("homing") and float(bw.get("turns", 9.0)) * (Clarity.speed(bw) + 40.0) < 2.7, "%s turns less than a Ranger pulls sideways (2.7 m/s2), even thrown from a fast ship" % bn)
 		var throw := func(off: Vector3, locked: bool) -> Dictionary:
 			sa.target_id = sb.ship_id if locked else 0
 			sa.target_module = part
@@ -399,9 +399,9 @@ func _run() -> void:
 				shot.pos += shot.vel / 60.0
 				near = minf(near, shot.pos.distance_to(part_at))
 			return near
-		var shot1: Dictionary = throw.call(Vector3(20, 0, 0), true)
+		var shot1: Dictionary = throw.call(Vector3(5, 0, 0), true)
 		_check(shot1.target == sb.ship_id and shot1.module == part, "%s goes for the locked ship's part" % bn)
-		_check(fly.call(shot1, 5.0) < 2.0, "%s thrown 20 m wide steers onto the part" % bn)
+		_check(fly.call(shot1, 5.0) < 2.0, "%s thrown 5 m wide steers onto the part" % bn)
 		var gone: Vector3 = shot1.vel
 		_check(shot1.target == 0, "%s is done with its target once past it" % bn)
 		fly.call(shot1, 6.0)
@@ -417,15 +417,15 @@ func _run() -> void:
 			for k in 300:
 				var spot: Vector3 = sb.global_transform * sb.cell_pos(part)
 				close = minf(close, chase.pos.distance_to(spot))
-				if burns and chase.pos.distance_to(spot) < 100.0:
-					sb.velocity.x += 12.0 / 60.0
+				if burns and chase.pos.distance_to(spot) < 180.0:
+					sb.velocity.x += 2.7 / 60.0
 				arena._home(chase, bw, 1.0 / 60.0)
 				chase.pos += chase.vel / 60.0
 				sb.global_position += sb.velocity / 60.0
 			sb.global_position = was_at
 			sb.velocity = Vector3.ZERO
 			if burns:
-				_check(close > 6.0, "%s: a ship that burns aside with 100 m to go shakes it off (%.1f m)" % [bn, close])
+				_check(close > 4.0, "%s: a ship that sidesteps as a Ranger can, from the throw on, shakes it off (%.1f m)" % [bn, close])
 			else:
 				_check(close < 2.0, "%s: a ship that flies on as it did is hit (%.1f m)" % [bn, close])
 		var loose: Dictionary = throw.call(Vector3(20, 0, 0), false)

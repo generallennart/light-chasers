@@ -1594,18 +1594,67 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 	return best
 
 
-## The ram about to hit s: [seconds, ship], or [] (it hurts, and within 4 s).
-const RAM_WARN := 4.0
+## A ship with a working spike that boosts, or did a moment ago, flies its
+## run-in: it hardly turns, so a target that breaks sideways in time is missed.
+static func ram_committed(s: Node) -> bool:
+	return Defs.game_time() < float(s.get_meta("ram_run_until", 0.0)) and s.count_alive("ram") > 0
+
+
+## The spike's blow goes in along dir through the rooms behind part i, at most
+## RAM_ROOMS of them. What the last one does not take is spent: no splash, and
+## never from the nose to the cockpit at the other end.
+static func ram_blow(s: Node, i: int, amount: float, dir: Vector3, arena: Node) -> void:
+	var rooms := [i]
+	var from: Vector3 = s.cell_pos(i)
+	var way: Vector3 = (s.global_basis.inverse() * dir).normalized()
+	while rooms.size() < Defs.RAM_ROOMS:
+		var best := INF
+		var next := -1
+		for j in s.cells.size():
+			if s.ghost[j] or j in rooms:
+				continue
+			for c in s.cells_of(j):
+				var to: Vector3 = Vector3(c) * s.CELL - from
+				var deep: float = to.dot(way)
+				var off: float = (to - way * deep).length()
+				if deep > 0.1 and off < s.CELL * 0.75 and deep + off < best:
+					best = deep + off
+					next = j
+		if next < 0:
+			break
+		rooms.append(next)
+	for j in rooms:
+		if amount <= 0.0:
+			break
+		var takes: float = s.hp[j] + s.max_hp[j] * Defs.RUIN_SHARE
+		s.damage_module(j, minf(amount, takes), 0.0, arena)
+		amount -= takes
+
+
+## The ram about to hit s: [seconds, ship], or []. It counts from the moment
+## the rammer is committed and its way leads through the ship or close by:
+## asking for a sure hit showed the line 0.3 s before the blow.
+const RAM_WARN := 5.0
+const RAM_NEAR := 1.3     # how far beside the hull its way may still pass, in ship radii
 
 static func ram_coming(s: Node, arena: Node) -> Array:
 	var out := []
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == s.team or not o.alive or not "ram" in o.types:
+		if o.team == s.team or not o.alive or not "ram" in o.types or o.count_alive("ram") == 0 or not arena.same_system(s, o):
 			continue
-		var r := ram_ahead(o, arena)
-		if not r.is_empty() and r.ship == s and r.hits and r.speed >= Defs.RAM_MIN_SPEED and r.secs <= RAM_WARN and (out.is_empty() or r.secs < out[0]):
-			out = [r.secs, o]
+		var to: Vector3 = s.global_position - o.global_position
+		var rv: Vector3 = o.velocity - s.velocity
+		var speed := rv.length()
+		if speed < Defs.RAM_MIN_SPEED or rv.dot(to) <= 0.0 or (-o.global_basis.z).dot(to.normalized()) < 0.7:
+			continue
+		var along: float = to.dot(rv) / speed
+		if (to - rv / speed * along).length() > s.radius * RAM_NEAR + o.radius * 0.5:
+			continue
+		var sure := ram_ahead(o, arena)
+		var secs: float = sure.secs if not sure.is_empty() and sure.ship == s and sure.hits else maxf(0.0, along - (s.radius + o.radius) * 0.7) / speed
+		if secs <= RAM_WARN and (out.is_empty() or secs < out[0]):
+			out = [secs, o]
 	return out
 
 
@@ -1674,8 +1723,14 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var a_did: bool = a_ram if a_ram != b_ram else a_came
 	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + a.display_name())
 	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + b.display_name())
-	b.damage_module(ib, to_b, 1.5, arena)
-	a.damage_module(ia, to_a, 1.5, arena)
+	if a_ram and not b_ram:
+		ram_blow(b, ib, to_b, n, arena)
+	else:
+		b.damage_module(ib, to_b, 1.5, arena)
+	if b_ram and not a_ram:
+		ram_blow(a, ia, to_a, -n, arena)
+	else:
+		a.damage_module(ia, to_a, 1.5, arena)
 	mark_foe_hit(b, a.team)
 	mark_foe_hit(a, b.team)
 	if a_ram:
