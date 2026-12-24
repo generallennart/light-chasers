@@ -147,7 +147,7 @@ const MODULES := {
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
 	# Spike plates: armour that gives half of a touching blow back (RAM_BACK): ram, saw, collision, never a shot.
-	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true, "hidden": true},
+	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true},
 	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
@@ -217,12 +217,12 @@ const MODULES := {
 	# Strange matter (galaxy-variety, G "overload with options"). Seeder: stand
 	# on it in a system and use: after "arm" seconds it converts the whole
 	# system to strange matter (Phenomena.seed_system, ~7 min) and is used up.
-	"strange_seeder": {"hp": 160.0, "color": Color("b388ff"), "cp": 6, "size": Vector3i(2, 1, 2),
+	"strange_seeder": {"hp": 160.0, "color": Color("d8dce4"), "cp": 6, "size": Vector3i(2, 1, 2),
 		"seeder": {"arm": 20.0}},
 	# Strange warhead launcher: one slow, homing missile that ERASES the ship
 	# it reaches (no wreck) and leaves a strangelet cloud. Shields and point
 	# defence stop it; it is very expensive to load.
-	"strange_launcher": {"hp": 260.0, "color": Color("9575cd"), "weapon": "strange_warhead", "family": "rocket",
+	"strange_launcher": {"hp": 260.0, "color": Color("d8dce4"), "weapon": "strange_warhead", "family": "rocket",
 		"cp": 12, "size": Vector3i(2, 1, 3)},
 	# Galaxy matches: holds the team's Core (bases). Tough, deep inside.
 	"vault":   {"hp": 450.0, "color": Color("e8e0ff")},
@@ -266,11 +266,11 @@ const MODULES := {
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2)},
 	# Mine rack (Mines): the pilot presses C, a mine stays behind the ship.
 	# Saw arm (Saws): the pilot holds G, a disc on a 6 m arm eats what it touches.
-	"saw":     {"hp": 200.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
+	"saw":     {"hp": 370.0, "color": Color("cfd8dc"), "saw": true, "cp": 3, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
 	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
-	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
+	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2)},
 	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2)},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
@@ -388,6 +388,11 @@ const WEAPONS := {
 		"charge": 30.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 1.0, "splash": 0.0,
 		"homing": 0.8, "hp": 24.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.2, "ignite": 0.6, "accel": 25.0,
 		"look": "missile", "size": [0.6, 3.0], "color": Color("b388ff"), "effect": "strange"},
+	# Antimatter warhead (warhead.gd): no damage of its own, the blast does it.
+	"antimatter_warhead": {"type": Dmg.ROCKET, "damage": 0.0, "burst": 1, "burst_gap": 0.0, "speed": 45.0,
+		"charge": 11.0, "range": 900.0, "fuel": 6.0, "dmg_vs_shield": 0.0, "splash": 0.0,
+		"homing": 0.8, "loft": 120.0, "hp": 12.0, "mag": 1, "arc": 90.0, "pierce": 0, "launch": 0.4, "ignite": 0.6, "accel": 25.0,
+		"look": "warhead", "size": [0.7, 3.2], "color": Color("f4f7ff"), "effect": "antimatter"},
 	# Ion pulser (FTL ion): each hit on a shield strips a layer and stalls that
 	# arc's regen; a hull hit switches the part off. Stacks. Little damage.
 	"ion":    {"type": Dmg.LASER, "damage": 10.0, "burst": 2, "burst_gap": 0.2, "speed": 220.0,
@@ -721,7 +726,8 @@ const SHIP_REBUILD_TIME := 20.0
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
 const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
 const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
-const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
+const LOCK_HOLD := 1.8           # hold the door key this long to lock (longer than any pick-up: vision, 24 Dec)
+const UNLOCK_HOLD := 1.0         # ... and to unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0

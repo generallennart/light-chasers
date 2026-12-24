@@ -9,6 +9,11 @@ class_name LandingSites
 ## Every home team has one on a small moon of its own: same size, same distance
 ## from its Outpost. Outside, every system with a fit world has one; where no
 ## system has, a dwarf planet on its own orbit carries it, evenly between the homes.
+##
+## Galaxy designer: places.site = the world a player chose, "3" = the rolled one
+## with that id, "+0" = the first one added by hand, "none" = taken away. Missing:
+## the game chooses. A choice that no longer fits leaves s.site_lost = {world, why};
+## homes without room leave g.no_home_sites = the name of the home in the way ("" = several).
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const ST := preload("res://scripts/galaxy/system_types.gd")
@@ -23,8 +28,9 @@ const FROM_WAY := 1500.0         # a home moon never stands in the way to a gate
 const ORE_NEAR := 5000.0         # a rich field this near makes the best site
 const ORE_PUT := 4000.0
 const DWARF_R := 500.0
+const NONE := "none"
 const NEVER_KIND := ["lava", "strange_planet"]
-const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh"]   # nobody holds a base where space itself goes
+const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh", "strange"]   # nobody holds a base where space itself goes, or rots it
 
 
 static func wanted(settings: Dictionary) -> bool:
@@ -34,11 +40,13 @@ static func wanted(settings: Dictionary) -> bool:
 static func add(g: Dictionary) -> void:
 	for s in g.systems:
 		s["sites"] = []
+		if not s.has("world_ids"):
+			s["world_ids"] = range(s.planets.size())   # the designer's hands: our own moons are none of the rolled
 	_homes(g)
 	for s in g.systems:
 		if s.homes.is_empty():
 			_outside(s)
-	if g.systems.all(func(s): return not s.homes.is_empty() or s.sites.is_empty()):
+	if g.systems.all(func(s): return not s.homes.is_empty() or (s.sites.is_empty() and by_hand(s) != NONE)):
 		_dwarf(g)
 	_best(g)
 
@@ -76,18 +84,22 @@ static func _homes(g: Dictionary) -> void:
 	for s in g.systems:
 		if not s.homes.is_empty():
 			ways[s.id] = _ways(s)
+	var full := {}   # homes without room -> at how many distances
 	for tight in [false, true]:
-		if _home_moons(g, ways, tight):
+		full.clear()
+		if _home_moons(g, ways, tight, full):
 			return
+	g["no_home_sites"] = str(full.keys()[0]) if full.size() == 1 else ""
 
 
-static func _home_moons(g: Dictionary, ways: Dictionary, tight: bool) -> bool:
+static func _home_moons(g: Dictionary, ways: Dictionary, tight: bool, full: Dictionary) -> bool:
 	for d: float in HOME_AT:
 		var put: Array = []
 		for s in g.systems:
 			for t in s.get("outposts", {}):
 				var at = _home_spot(s, s.outposts[t], d, ways[s.id], put, tight)
 				if at == null:
+					full[s.name] = int(full.get(s.name, 0)) + 1
 					break
 				put.append([s, t, at])
 		if put.size() < int(g.teams):
@@ -150,8 +162,15 @@ static func _room(s: Dictionary, at: Vector3, r: float, ways: Array, tight: bool
 # --- Outside ---------------------------------------------------------------------
 
 static func _outside(s: Dictionary) -> void:
-	if s.has("tangle") or str(s.type) in NEVER_TYPE:
+	if nobody_holds(s) or by_hand(s) == NONE:
 		return
+	var mine := chosen(s)
+	if mine >= 0:
+		var on := stand_on(s, mine)
+		if on[0] >= 0:
+			_site(s, on[0], -1)
+			return
+		s["site_lost"] = {"world": mine, "why": on[1]}
 	var fit: Array = []
 	for i in s.planets.size():
 		if fits(s, i) and not up_of(s, i).is_zero_approx():
@@ -170,7 +189,7 @@ static func _dwarf(g: Dictionary) -> void:
 	var homes: Array = g.systems.filter(func(x): return not x.homes.is_empty())
 	var best := []   # [score, system, spot]
 	for s in Gen._even_systems(g):
-		if s.has("tangle") or str(s.type) in NEVER_TYPE:
+		if nobody_holds(s):
 			continue
 		var gates := {}   # the gates people from the homes come in by
 		for h in homes:
@@ -196,16 +215,64 @@ static func _dwarf(g: Dictionary) -> void:
 	_site(s, s.planets.size() - 1, -1)
 
 
+static func nobody_holds(s: Dictionary) -> bool:
+	return s.has("tangle") or str(s.type) in NEVER_TYPE
+
+
 ## Solid, stays where it is, out of the star's heat and away from the gates.
 static func fits(s: Dictionary, i: int) -> bool:
+	return why_not(s, i) == ""
+
+
+## Why no base can stand on a world ("" = it can, given a clear sky), for its card.
+static func why_not(s: Dictionary, i: int) -> String:
 	var p: Array = s.planets[i]
-	if p.size() >= 5 or not ST.PLANETS[p[3]].solid or p[3] in NEVER_KIND:
-		return false
+	if not ST.PLANETS[p[3]].solid:
+		return "nothing solid to stand on"
+	if p[3] in NEVER_KIND:
+		return "its ground is molten" if p[3] == "lava" else "its ground eats what stands on it"
+	if p.size() >= 5:
+		return "it does not stay where it is"
 	var at: Vector3 = p[0]
 	var r := float(p[1])
 	if at.length() - r < Gen.star_reach(s) + 500.0:
-		return false
-	return s.jumps.values().all(func(j): return at.distance_to(j) - r > 3500.0)
+		return "too near the star"
+	return "" if s.jumps.values().all(func(j): return at.distance_to(j) - r > 3500.0) else "too near a gate"
+
+
+## Where a base stands if a player points at world i: on it, else on the first
+## of its moons that can carry one. [index into s.planets or -1, why not].
+static func stand_on(s: Dictionary, i: int) -> Array:
+	if nobody_holds(s):
+		return [-1, "nobody can hold one in a system like this"]
+	var why := ""
+	var k := i
+	while k < s.planets.size() and (k == i or str(s.planets[k][3]) == "moon"):
+		var no := why_not(s, k)
+		if no == "" and up_of(s, k).is_zero_approx():
+			no = "clouds or rocks close over it"
+		if no == "":
+			return [k, ""]
+		if k == i:
+			why = no
+		k += 1
+	return [-1, why]
+
+
+## What a player said about this system's site: a world, NONE, or "" = nothing.
+static func by_hand(s: Dictionary) -> String:
+	return str(s.get("places", {}).get("site", ""))
+
+
+## The world a player chose, as an index into s.planets; -1 = none, or it is gone.
+static func chosen(s: Dictionary) -> int:
+	var said := by_hand(s)
+	if said == "" or said == NONE:
+		return -1
+	if not said.begins_with("+"):
+		return s.world_ids.find(int(said))
+	var k := int(said.trim_prefix("+"))
+	return s.world_ids.size() + k if k < s.places.get("more_worlds", []).size() else -1
 
 
 ## [m, pocket index] of the nearest rich ore field, [INF, -1] without one.
@@ -318,3 +385,13 @@ static func _best(g: Dictionary) -> void:
 				and range(s.pockets.size()).all(func(n): return n == field or to.distance_to(s.pockets[n].pos) > 1500.0):
 			Gen._move_pocket(s, field, to - (s.pockets[field].pos as Vector3))
 			return
+
+
+## The sign of a site, on the map and in the world: an arrow down onto level ground.
+const WORD := "LANDING SITE"
+const COL := Color(0.9, 0.93, 0.9)
+static func draw_sign(on: CanvasItem, p: Vector2) -> void:
+	for ink in [[Color(0.02, 0.03, 0.06, 0.9), 5.0], [COL, 2.0]]:
+		on.draw_line(p + Vector2(-8, 1), p + Vector2(8, 1), ink[0], ink[1])
+		on.draw_line(p + Vector2(0, -12), p + Vector2(0, -4), ink[0], ink[1])
+		on.draw_polyline(PackedVector2Array([p + Vector2(-4, -8), p + Vector2(0, -3), p + Vector2(4, -8)]), ink[0], ink[1])

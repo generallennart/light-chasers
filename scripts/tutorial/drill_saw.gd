@@ -18,15 +18,12 @@ const RAFT := {
 	]},
 }
 const SAW_AT := 45.0         # m to the hull you saw: a Sawfish pilot scatters 2.7 m at 90 m, past so flat a hull
-const FREE_AT := 45.0        # m from their saw: you are away
-
-const LOST := 0.5            # s out of its teeth: torn off, it gives up
 
 var _hooked := false
 var _shield_up := false      # while your saw ate, the shield still stood
 var _sawn := false
 var _held_by := false        # their saw was in you
-var _free_t := 0.0
+var _paid := 0              # rooms tearing free cost you
 var _free := false
 
 
@@ -53,7 +50,7 @@ func _put_raft() -> void:
 ## Ahead of you, its disc in your bow, where people meet it (QA round 44): a boost back tears you off it.
 func _put_sawyer() -> void:
 	_send_off()
-	_take_ship(boat("Lp", "Training Corvette"), "helm")
+	_take_ship("Ranger", "helm")
 	await wait(0.5)
 	var s := my_ship()
 	var e := spawn("foe", PIRATE, SAWYER, s.global_position - s.global_basis.z * 60.0, s.rotation.y + PI, true)
@@ -64,7 +61,6 @@ func _put_sawyer() -> void:
 	e.global_position += s.to_global(s.cell_pos(k)) - s.global_basis.z * s.CELL * 0.8 - e.global_transform * Saws.disc(e, Saws.arms(e)[0])
 	e.velocity = s.velocity
 	_held_by = false
-	_free_t = 0.0
 
 
 ## The tip of your left side: between the two arms of the bow the disc would not show.
@@ -80,12 +76,8 @@ func _bow_part(s: Node) -> int:
 
 func seat_input(s: Node, seat: String) -> bool:
 	var ours := super(s, seat)
-	if ours and s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not Saws.arms(s).is_empty() and not (_held_by and _free_t > LOST):
-		var t := Saws.bot_think(s, my_ship(), arena)
-		t["boost"] = false   # it holds on, it does not run after you
-		if my_ship().boosting:
-			t["move"] = Vector3.ZERO
-		s.inputs[seat] = t
+	if ours and s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not Saws.arms(s).is_empty() and not _free:
+		s.inputs[seat] = Saws.bot_think(s, my_ship(), arena)
 	return ours
 
 
@@ -93,9 +85,9 @@ func before_simulate(s: Node) -> void:
 	if tut.free_play or tut.lesson != self:
 		return
 	var step := _step()
-	if s == my_ship() and step == "onyou":   # reading takes longer than the saw does
+	if s == my_ship() and step == "onyou" and not _free:   # reading takes longer than the saw does
 		for i in s.types.size():
-			if not s.ghost[i] and s.hp[i] < s.max_hp[i] * 0.5:
+			if not s.ghost[i] and s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * 0.5:
 				s.set_module_hp.rpc(i, s.max_hp[i] * 0.5)
 	elif s == ship_of("foe") and step == "onyou" and _free and not s.has_meta("lesson_done"):
 		s.velocity = Vector3.ZERO
@@ -104,7 +96,10 @@ func before_simulate(s: Node) -> void:
 			s.shield_arc_hp[a] = 99.0 if step == "saw" else 0.0
 
 
-func tick(delta: float) -> void:
+func tick(_delta: float) -> void:
+	if _free and my_ship() and (tut.free_play or _step() == "end"):
+		my_ship().fires = {}   # the torn parts smoulder on, also under the done panel: not the learner's to fight
+		my_ship().breaches = {}
 	if tut.free_play or tut.lesson != self:
 		return
 	var s := my_ship()
@@ -116,7 +111,7 @@ func tick(delta: float) -> void:
 		"saw":
 			_watch_saw(s)
 		"onyou":
-			_watch_free(s, delta)
+			_watch_free(s)
 
 
 func _watch_saw(s: Node) -> void:
@@ -132,18 +127,16 @@ func _watch_saw(s: Node) -> void:
 		print("[saw] your saw cut a room out behind the raised shield")
 
 
-func _watch_free(s: Node, delta: float) -> void:
+func _watch_free(s: Node) -> void:
 	var e := ship_of("foe")
 	if e == null or _free:
 		return
-	if not Saws.on_us(s, arena).is_empty():
-		_held_by = true
-		_free_t = 0.0
-		return
-	_free_t += delta
-	if _held_by and (e.global_position.distance_to(s.global_position) > FREE_AT or Saws.arms(e).is_empty()):
+	_held_by = _held_by or not Saws.on_us(s, arena).is_empty()
+	if _held_by and (s.get_meta("saw_free", {}).has(e.ship_id) or Saws.arms(e).is_empty()):
 		_free = true
-		print("[saw] you are free, %.0f m away, its arm %s" % [e.global_position.distance_to(s.global_position), "stands" if not Saws.arms(e).is_empty() else "is off"])
+		_look_t = Defs.game_time()
+		_paid = _dead_rooms(s).size()
+		print("[saw] you are free, %d room(s) lost, its arm %s" % [_paid, "stands" if not Saws.arms(e).is_empty() else "is off"])
 
 
 func end_faults() -> PackedStringArray:
@@ -154,6 +147,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/your saw cut no room out behind a raised shield")
 	if not _free:
 		out.append("end/you did not get free of their saw")
+	elif _paid < 2:
+		out.append("end/tearing free cost %d room(s), the lesson says two" % _paid)
 	return out
 
 
@@ -231,8 +226,8 @@ func _steps_all() -> Array:
 			"solve": _saw_solve, "limit": 90.0},
 		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "saw/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
-			"text": "One of theirs saws at your bow; this lesson mends what it eats. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. {W} would drive you deeper into it.",
-			"check": func(): return _free,
+			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. You lose the part it is in and the part behind.",
+			"check": func(): return _free and Defs.game_time() - _look_t > 2.0,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
 		{"id": "end", "card": true, "title": "SAW",

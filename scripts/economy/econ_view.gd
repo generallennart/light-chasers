@@ -114,6 +114,7 @@ func receive(data: Dictionary) -> void:
 	if not multiplayer.is_server():
 		econ.refresh_rock_info()
 		PostGround.take_ruins(arena(), data.get("ruins", []))
+		WarheadDock.heard = data.get("war", {}).get("on", false)
 		var fabs: Dictionary = data.get("fabs", {})
 		for id in arena().ships:
 			var fs: Node = arena().ships[id]

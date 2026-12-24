@@ -417,6 +417,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var reach := {}
 	if not Interior.severed_tiles(s).is_empty():
 		reach = Interior.reachable(s, Interior.tile_of(here))
+	_reach = reach
 	for i in s.types.size():
 		var k := Supply.kind(s.types[i])
 		if k == "" or i >= s.store_max.size() or s.store_max[i] <= 0.0:
@@ -499,18 +500,19 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			y += 18.0
 		if dmg < 1.0:
 			_health(Vector2(p.x, y), dmg)
-	# Every trouble aboard is findable from the world alone (vision batch 3
-	# C: no chip row, no card): up to three arrows, nearest first, with deck
-	# and direction when it is not on your deck.
-	# Three in all, whatever they are for: one is kept for what you carry.
+	# ONE arrow, to the job most worth doing now, by name (vision, 24 Dec:
+	# four equal ones, "BROKEN: go to it" twice, told nobody what to do). The
+	# ship bar still shows all of it. With a load in your arms it leads where
+	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
-	var room := 2 if best >= 0 else 3
-	var troubles := _trouble_arrows(s, cam, pulse, reach, room) if s.team == me.get("team", -1) else 0
-	if best >= 0:
-		_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
-	elif not carrying and holding == "" and action.is_empty():
-		if not stunned and troubles < room:
-			_next_job(s, cam, low_any, pulse, reach, troubles > 0)
+	if not _refuge_arrow(s, cam, pulse):
+		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0) if s.team == me.get("team", -1) else 0
+		if troubles > 0:
+			pass
+		elif best >= 0:
+			_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
+		elif not carrying and holding == "" and action.is_empty() and not stunned and troubles_said.is_empty():
+			_next_job(s, cam, low_any, pulse, reach)
 	if not stunned:
 		_key_brackets(s, cam)
 		_fix_light(s, cam)
@@ -551,20 +553,109 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 		_label(p, txt, 14, Color(0.95, 0.97, 1.0) if e[3] == "room" else Color(0.75, 0.85, 1.0), 0)
 
 
-## What kills soonest comes first, then what is nearest (vision, 24 Dec):
-## fire and a boarder somebody sees, a hole, an empty cockpit in a fight,
-## a broken part.
-const RANK := {"FIRE": 0, "BOARDER": 0, "HULL BREACH": 1, "COCKPIT": 2, "BROKEN": 3}
-var troubles_said: Array = []   # guard: the kinds the arrows stand for, in order
+## What a job is worth, in metres of way it is worth more than the next: a fire
+## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
+const WORTH := {"BOARDER HERE": -100.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
+const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
+const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
+const DECK_WAY := 12.0      # a ladder trip, m
+const JOB_STAYS := 2.0      # s the arrow keeps its job, so it does not jump between two holes
+const STICK := 6.0          # m another job must be worth more: each step made the other one nearer (QA r54)
+const FIT := 0.4            # of your health: below it no arrow leads into a room without air
+var troubles_said: Array = []   # guard: every trouble's kind, the arrow's first
+var _job_at := []           # [part, kind, since]
 
 
-## Nobody and no bot holds the stick while somebody shoots.
+## Nobody and no bot holds the stick while somebody shoots; a bot that has left
+## its seat holds none.
 func _cockpit_empty(s: Node) -> bool:
 	return not s.design.get("base", false) and s.has_family("thruster") and not arena.seat_taken(s.ship_id, "helm") \
-		and not "helm" in arena.drone_seats(s) and ShipSystems.in_fight(s, arena)
+		and (not "helm" in arena.drone_seats(s) or s.bot_out.has("helm")) and ShipSystems.in_fight(s, arena)
 
 
-func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, most := 3) -> int:
+## What ends the bad air at tile t, if a hand can: [kind, part, tile] or [].
+func cure(s: Node, t: Vector3i) -> Array:
+	var leak: Array = Hazards.leak_now(s, t)
+	var why: String = leak[0]
+	var on: Array = Interior.tiles(s).get(leak[1], [])
+	var reach := _reach
+	if not on.is_empty() and (reach.is_empty() or reach.has(leak[1])):
+		if why.begins_with("HULL BREACH"):
+			return ["HULL BREACH", on[0], leak[1]]
+		if why.begins_with("FIRE"):
+			return ["FIRE", on[0], leak[1]]
+	if why.begins_with("NO AIR IS COMING"):
+		for fam in ["reactor", "o2"]:
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == fam and s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i) and _can_reach(s, i, reach):
+					return ["BROKEN", i, s.cells[i]]
+	return []
+
+
+## In bad air, fit, and a hand can end it: plate and arrow both say that, not
+## "leave" (QA r54: nothing named what would end it). [] = get out.
+func mend_here(s: Node) -> Array:
+	var t := Interior.tile_of(controller._walk_pos)
+	if not _no_air(s, t):
+		return []
+	var c := cure(s, t)
+	return c if not c.is_empty() and _fit_for(s, c[2]) else []
+
+
+## Healthy enough for a job in bad air at tile t: in your own room until you
+## are dying, elsewhere with the way back to spare.
+func _fit_for(s: Node, t: Vector3i) -> bool:
+	return controller.walk_hud == null or controller.walk_hud._health() > (controller.walk_hud.DYING if Hazards.same_room(s, Interior.tile_of(controller._walk_pos), t) else FIT)
+
+
+var _reach := {}         # where I can walk, of the last frame ({} = everywhere)
+var _out_to = null      # the way out once chosen: [tile, words]
+var _cab_first := 0     # for this fire: 0 not decided, 1 the extinguisher first, -1 straight to it
+var _cab_deck := 0
+
+
+func _no_air(s: Node, t: Vector3i) -> bool:
+	return float(Hazards.breath(s, t, controller.my()).left) >= 0.0   # as the plate judges it
+
+
+## The plate sends you out of a room without air: the one arrow leads to air.
+func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
+	if controller.walk_hud == null or not controller.walk_hud.leaving:
+		_out_to = null
+		return false
+	_job_at = []
+	if _out_to == null or not Hazards.good_air(s, _out_to[0]) or not Hazards.way_to(s, controller._walk_pos, _out_to[0]):
+		var near = Hazards.refuge(s, controller._walk_pos)
+		if near == null:
+			return false
+		var there: String = Interior.room_here(s, Interior.tile_center(near))
+		_out_to = [near, "AIR" if there == Interior.room_here(s, controller._walk_pos) else "AIR · " + there]   # the next cargo hold is no new name
+	var to: Vector3i = _out_to[0]
+	job_said = _out_to[1]
+	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
+	return true
+
+
+## An extinguisher you could take, nearer than the fire at `at` (any: however
+## far): -1 = none.
+func _cabinet(s: Node, at: Vector3, reach: Dictionary, any := false) -> int:
+	var me: Dictionary = controller.my()
+	if me.get("item", {}).get("kind", "") != "" or int(me.get("carry", 0)) > 0:
+		return -1
+	var here: Vector3 = controller._walk_pos
+	var best := -1
+	var best_d := INF if any else at.distance_to(here)
+	for i in s.types.size():
+		if s.types[i] != "extinguisher" or s.hp[i] <= 0.0 or Interior.cabinet_empty(arena.crew, s, i) or not _can_reach(s, i, reach):
+			continue
+		var c := Interior.tile_center(s.cells[i])
+		if c.distance_to(here) < best_d and Interior.tile_of(c).y == Interior.tile_of(here).y:
+			best_d = c.distance_to(here)
+			best = i
+	return best
+
+
+func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, loaded := false) -> int:
 	_edge_used.clear()
 	_scene_arrows.clear()
 	var here: Vector3 = controller._walk_pos
@@ -573,9 +664,19 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 	var layout: Dictionary = Interior.tiles(s)
 	var quiet: Array = arena.tutorial.step().get("quiet", []) if arena.get("tutorial") != null else []
 	var found := {}   # part index (a boarder: -peer) -> [cost, kind, deck, tile or exact place]
+	var mend := mend_here(s) if controller.walk_hud != null else []
+	var helm_cure: Array = cure(s, Interior.seat_tile(s, "helm")) if _cockpit_empty(s) and _no_air(s, Interior.seat_tile(s, "helm")) else []
 	var add := func(i: int, t: Vector3i, kind: String) -> void:
+		# Never into a room the plate sends you out of again: only to what ends
+		# the bad air, and only while you are fit for it.
+		if kind != "BOARDER" and _no_air(s, t):
+			if not _fit_for(s, t) or kind == "COCKPIT" \
+					or kind == "BROKEN" and cure(s, t).slice(0, 2) != ["BROKEN", i]:
+				return
 		# Another deck costs a ladder trip.
-		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * 12.0 + RANK[kind] * 1000.0
+		var d: float = Interior.tile_center(t).distance_to(here) + absf(t.y - my_deck) * DECK_WAY + WORTH[kind]
+		if kind == "BROKEN":
+			d += WORTH_PART.get(Defs.family(s.types[i]), 0.0 if Defs.MODULES[s.types[i]].has("weapon") or s.types[i] in Defs.BRAINS else WORTH_REST)
 		if not found.has(i) or d < found[i][0]:
 			found[i] = [d, kind, t.y, t]
 	if not "job_fire" in quiet:
@@ -587,6 +688,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 			var col2: Array = layout.get(t, [])
 			if not col2.is_empty() and (reach.is_empty() or reach.has(t)) and not found.has(col2[0]):
 				add.call(col2[0], t, "HULL BREACH")
+	_foe_near = false
 	for p in arena.crew:
 		# A boarder one of yours sees: where to run. One in your own view
 		# needs no arrow, and of one nobody sees the place is not told.
@@ -597,10 +699,13 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 		var at: Vector3 = arena.avatar_pos[p][1]
 		var there := cam.unproject_position(s.interior.global_transform * at)
 		if not cam.is_position_behind(s.interior.global_transform * at) and get_viewport_rect().grow(-40.0).has_point(there) and Interior.line_of_sight(s, here, at):
+			_foe_near = true
 			continue
 		add.call(-int(p), Interior.tile_of(at), "BOARDER")
+		if Hazards.same_room(s, Interior.tile_of(here), Interior.tile_of(at)):
+			found[-int(p)][0] = WORTH["BOARDER HERE"]   # he kills faster than any fire
 		found[-int(p)][3] = at
-	if not "job_seat" in quiet and _cockpit_empty(s):
+	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
 			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and int(keys.get("man", -1)) != i and _can_reach(s, i, reach) and not found.has(i):
 				add.call(i, s.cells[i], "COCKPIT")
@@ -615,29 +720,64 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, mo
 				add.call(i, s.cells[i], "BROKEN")
 	var order: Array = found.keys()
 	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
-	var r := Interior.deck_range(s)
-	var n := 0
-	for i in order:
-		if n >= most:
-			break
-		var kind: String = found[i][1]
-		var deck: int = found[i][2]
-		var word := kind
-		if kind == "COCKPIT":
-			word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
-		elif kind != "BOARDER":
-			word = hazard_word(s, controller._walk_pos, kind, fix, i)
-		if deck != my_deck:
-			word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else kind, deck - r.x + 1, "up" if deck > my_deck else "down"]
-		var via = _ladder_to(s, deck)
-		# Fire and breach: the arrow points at the burning tile or the hole
-		# itself, not the room's machine (vision: it pointed ~200 px off).
-		_arrow_to(s, cam, i, word, pulse, via, true, found[i][3] if not kind in ["BROKEN", "COCKPIT"] else null)
-		troubles_said.append(kind)
-		n += 1
-	return n
+	if loaded:   # only what is in your own room
+		order = order.filter(func(q): return found[q][1] in ["FIRE", "BOARDER"] and Hazards.same_room(s, Interior.tile_of(here), found[q][3] if found[q][3] is Vector3i else Interior.tile_of(found[q][3])))
+	if s.fires.is_empty():
+		_cab_first = 0
+	if order.is_empty():
+		_job_at = []
+		return 0
+	# The plate that nobody flies and the arrow say one thing.
+	var pick: int = order[0]
+	if controller.walk_hud != null and controller.walk_hud.nobody:
+		for q in order:
+			pick = q if (found[q][1] == "COCKPIT" if helm_cure.is_empty() else q == helm_cure[1]) else pick
+	elif not mend.is_empty() and found.has(mend[1]) and mend[1] in order:
+		pick = pick if found[pick][0] < WORTH["FIRE"] else mend[1]   # a boarder in the room first
+	elif not _job_at.is_empty() and _job_at[0] != pick and found.has(_job_at[0]) and found[_job_at[0]][1] == _job_at[1] and _job_at[0] in order \
+			and (_t - float(_job_at[2]) < JOB_STAYS and not found[pick][1] in ["FIRE", "BOARDER"] or found[_job_at[0]][0] - found[pick][0] < STICK):
+		pick = _job_at[0]
+	if _job_at.is_empty() or _job_at[0] != pick or _job_at[1] != found[pick][1]:
+		_job_at = [pick, found[pick][1], _t]
+	order.erase(pick)
+	order.push_front(pick)
+	for q in order:
+		troubles_said.append(found[q][1])
+	var kind: String = found[pick][1]
+	var deck: int = found[pick][2]
+	var goal := pick
+	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT"] else null
+	# Fire and breach: the arrow points at the burning tile or the hole
+	# itself, not the room's machine (vision: it pointed ~200 px off).
+	var room_name: String = Interior.room_here(s, Interior.tile_center(spot if spot is Vector3i else Interior.tile_of(spot))) if spot != null else Interior.place_name(s.types[pick])
+	var word := "%s · %s" % [kind, room_name]
+	if kind == "COCKPIT":
+		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
+	elif kind == "BOARDER":
+		word = word if pick != 0 else kind
+	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
+		word = hazard_word(s, here, kind, fix, pick)
+	if kind == "FIRE" and not (deck == my_deck and spot == Interior.tile_of(here)):
+		# Decided once for a fire, not again at every step.
+		var cab := _cabinet(s, Interior.tile_center(spot), reach, _cab_first == 1 and _cab_deck == my_deck)
+		if _cab_first == 0 or _cab_deck != my_deck:
+			_cab_first = 1 if cab >= 0 and not s.fires.keys().any(func(t): return Hazards.same_room(s, Interior.tile_of(here), t)) else -1
+			_cab_deck = my_deck
+		if cab >= 0 and _cab_first == 1:
+			goal = cab
+			spot = null
+			deck = my_deck
+			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
+	if deck != my_deck:
+		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
+	job_said = word
+	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and deck == my_deck:
+		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
+	_arrow_to(s, cam, goal, word, pulse, _ladder_to(s, deck), true, spot)
+	return 1
 
 
+var _foe_near := false   # an enemy in your view: no word on where to sit (and none over their name)
 var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
 
@@ -748,7 +888,7 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 
-func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary, troubles_shown := false) -> void:
+func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
 	var layout: Dictionary = Interior.tiles(s)
@@ -759,11 +899,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	var pick_spot = null   # a fire's own tile (the arrow points at it)
 	var word := ""
 	var best_d := INF
-	# 1. Fires (2. broken): skipped when the trouble arrows already show them.
-	if troubles_shown:
-		quiet = quiet + ["job_fire", "job_broken"]
-		if "COCKPIT" in troubles_said:
-			quiet = quiet + ["job_seat"]
+	# 1. Fires. 2. Broken: here only what _trouble_arrows leaves out.
 	for t: Vector3i in ({} if "job_fire" in quiet else s.fires):
 		var col: Array = layout.get(t, [])
 		var d := Interior.tile_center(t).distance_to(here)
@@ -787,7 +923,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
-			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach):
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and Supply.battery_ready(s, i):   # no order to fetch what is not there
 				var d := Interior.tile_center(s.cells[i]).distance_to(here)
 				if d < best_d:
 					best_d = d
@@ -796,18 +932,21 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					# cap stood there from two rooms away).
 					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE %s: take a battery" % Interior.source_word(s.types[i])
 	# 4. A free station.
-	if pick < 0 and not "job_seat" in quiet:
+	if pick < 0 and not "job_seat" in quiet and not _foe_near:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
 			if st == "" or s.hp[i] <= 0.0 or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach):
 				continue
-			var d := Interior.tile_center(s.cells[i]).distance_to(here)
+			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
+			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
 			if d < best_d:
 				best_d = d
 				pick = i
 				# It names the place and no key: from here F does something else
 				# (vision 24 Dec: "FLY THE SHIP: F" stood beside a gun).
 				word = "TO THE COMMAND SEAT" if st == "helm" and s.design.get("base", false) else "TO THE %s: fly the ship" % SeatSwap.place(s, st) if st == "helm" else "TO %s: free station" % SeatSwap.place(s, st)
+				if bot:
+					word = "TO %s%s: take over from the %s" % ["THE " if st == "helm" else "", SeatSwap.place(s, st), CrewDrones.word(s)]
 	# Standing at that station already: its bracket carries the key and the
 	# prompt row says the words; an arrow on your own head only stacks on
 	# your health tag (vision, no-air still: three things on one figure).
@@ -1560,6 +1699,9 @@ func _cap_text(at: Vector2, txt: String, sz: int, col: Color) -> void:
 func _flush() -> void:
 	_q.sort_custom(func(a, b): return a[0] > b[0] or (a[0] == b[0] and a[1] < b[1]))
 	for e in _q:
+		if e[3] == "":   # an arrow without words
+			(e[6] as Callable).call()
+			continue
 		var sz: int = e[4]
 		var w := _cap_width(e[3], sz)
 		# Up first, then a little to either side: never on another label

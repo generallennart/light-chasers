@@ -138,6 +138,8 @@ func _places(mine: int) -> String:
 		if bad != "":
 			break
 		var split: Control = ctl._split
+		if bad == "" and Engine.get_process_frames() - Clarity.target_frame <= 2 and split.corners_drawn.any(func(r): return r.grow(split.corner_reach).intersects(Clarity.target_label_rect)):
+			bad = "the target's name %s lies on its thick corners %s" % [Clarity.target_label_rect, split.corners_drawn]
 		if bad == "" and split.corners_drawn.any(func(r): return r.intersects(Clarity.incoming_now)):
 			bad = "a corner of the target's bracket sticks out of INCOMING %s: %s" % [Clarity.incoming_now, split.corners_drawn]
 	await _snap("incoming_tab")

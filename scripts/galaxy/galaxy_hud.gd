@@ -546,6 +546,7 @@ func _cx(vs: Vector2) -> float:
 ## thing (right, left, under, over) so names never lie across each other;
 ## the faint ring distances come last and only where nothing else stands.
 var _ml_used: Array[Rect2] = []
+var _ml_marks: Array[Rect2] = []   # the marks alone, before any name lies on the map
 var _ml_rings: Array = []
 
 
@@ -573,6 +574,7 @@ func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> 
 
 
 func _ml_flush() -> void:
+	_ml_marks = _ml_used.duplicate()
 	for k in _ml_q.size():
 		# A gate's name may cross a belt (it stays by its ring), and a region's
 		# own word lies on it (off < 0); every other name keeps off.
@@ -587,6 +589,16 @@ func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, mu
 	if c != Vector2.INF:
 		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
 		_text_l(c, t, size, col)
+		# A word that found its room only a step away is tied to its mark, or it
+		# names whatever lies beside it (LANDING SITE stood over an ore rock).
+		var box: Rect2 = _ml_used[-1]
+		var near := anchor.clamp(box.position, box.end)
+		var gap := anchor.distance_to(near)
+		if off >= 0.0 and gap > off + 14.0:
+			var from := anchor + (near - anchor) * ((off + 2.0) / gap)
+			draw_line(from, near, Color(col, col.a * 0.7), 1.0)
+			for k in ceili(from.distance_to(near) / 6.0):   # and no later name across the line
+				_ml_used.append(Rect2(from.move_toward(near, k * 6.0) - Vector2(2, 2), Vector2(4, 4)))
 
 
 ## How much of r (px²) lies on a rock belt as the map draws it.
@@ -632,6 +644,8 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 			cands.append(c)
 	var best := Vector2.INF
 	var least := INF
+	var beside := Vector2.INF   # free, but nearer to another mark than to its own: the least so wins
+	var most := INF
 	for c: Vector2 in cands:
 		var r := Rect2(c.x - 2.0, c.y - size, w + 4.0, size + 3.0)
 		var bad := 0.0
@@ -643,15 +657,46 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 		if off_belt:
 			bad += _on_belt(r) * 0.2   # with no free place, rather on a belt than on a name
 		if bad < 0.05:
+			var amiss := _names_other(r, anchor, off) if must and off >= 0.0 else 0.0
+			if amiss > 0.0:
+				if amiss < most:
+					most = amiss
+					beside = c
+				continue
 			_ml_used.append(r)
 			return c
 		if bad < least:
 			least = bad
 			best = c
+	if beside != Vector2.INF:
+		best = beside
 	if must:
 		_ml_used.append(Rect2(best.x - 2.0, best.y - size, w + 4.0, size + 3.0))
 		return best
 	return Vector2.INF
+
+
+## A word a step away from its mark that lies nearer to another one reads as
+## that one's name (LANDING SITE over an ore rock: vision, 24 Dec).
+## 0 = nothing amiss, else by how many px another one is nearer (and 60 for a
+## line through a name or a mark).
+func _names_other(r: Rect2, anchor: Vector2, off: float) -> float:
+	var gap := anchor.distance_to(anchor.clamp(r.position, r.end))
+	if gap <= off + 14.0:
+		return 0.0
+	var other := INF
+	for u in _ml_marks:
+		var c := u.get_center()
+		if not u.grow(4.0).has_point(anchor):
+			other = minf(other, c.distance_to(c.clamp(r.position, r.end)))
+	# Its line would run through another name: as good as nameless.
+	var near := anchor.clamp(r.position, r.end)
+	var hit := 0.0
+	for k in ceili((gap - off) / 5.0):
+		var q := near.move_toward(anchor, k * 5.0 + 2.0)
+		if _ml_used.any(func(u: Rect2) -> bool: return u.has_point(q) and not u.grow(4.0).has_point(anchor)):
+			hit = 60.0
+	return maxf(0.0, gap - other) + hit
 
 
 func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
@@ -840,6 +885,13 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			if k % 2 == 0:
 				draw_arc(centre, rz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(0.6, 0.8, 1.0, 0.9), 1.5, true)
 		_ml(centre + Vector2(0, rz * 0.6), 4.0, PhenomenaArt.RAD_ZONE_NAME, 12, Color(0.7, 0.85, 1.0, 0.9))
+	if Gen.strange_wind(sys) > 0.0:
+		var wz := Gen.strange_wind(sys) * scale
+		draw_circle(centre, wz, Color(1.0, 0.5, 0.75, 0.12))
+		for k in 64:
+			if k % 2 == 0:
+				draw_arc(centre, wz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(1.0, 0.62, 0.8, 0.9), 1.5, true)
+		_ml(centre, wz + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
@@ -892,6 +944,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
 		_draw_finds(sys_id, to_map)
+		_draw_sites(sys, to_map)
 	else:
 		# What a crew knows from afar (vision 19 Dec): the star, its heat, the
 		# worlds, the big regions and the gates. Fields, nests, traders, the
@@ -1014,6 +1067,16 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 		_height_tick(p, local.y, FIND_COL)
 		_ml_used.append(Rect2(p - Vector2(10, 9), Vector2(20, 18)))
 		_ml(p, 11, FIND_WORDS[f[0]], 12, FIND_COL)
+
+
+## Where a base can stand on a world (LandingSites): an arrow down onto level
+## ground, on every map from the start, like the worlds themselves.
+func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
+	for si in sys.get("sites", []):
+		var p: Vector2 = to_map.call(si.pos)
+		LandingSites.draw_sign(self, p)
+		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
+		_ml(p + Vector2(0, -5), 11, LandingSites.WORD, 12, LandingSites.COL)
 
 
 func _find_mark(p: Vector2, kind: String) -> void:
@@ -1418,9 +1481,11 @@ func _height_tick(p: Vector2, y: float, col: Color) -> void:
 	var l := clampf(absf(y) / 1400.0 * 18.0, 3.0, 18.0)
 	if y > 0.0:
 		draw_line(p, p + Vector2(0, -l), col, 1.5)
+		_ml_used.append(Rect2(p + Vector2(-2, -l - 1.0), Vector2(4, l)))   # no name across it (CACHE, 24 Dec)
 	else:
 		draw_line(p, p + Vector2(0, l), Color(col, 0.6), 1.0)
 		draw_arc(p + Vector2(0, l), 2.0, 0, TAU, 8, Color(col, 0.6), 1.0)
+		_ml_used.append(Rect2(p + Vector2(-3, 0), Vector2(6, l + 3.0)))
 
 
 ## Pirates and their nests: a skull, in no frame. It was a star, and team red's
@@ -1656,18 +1721,21 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 			_sweep_head(tip, to_map.call(PhenomenaArt.jet_dir_at(sys, ph.clock() + 6.0, 0.8, k) * R * 0.8))
 			_ml(tip, 8.0, SweepWarn.NAME.jet, 12, Color(SWEEP_COL, 0.95), true)
 	elif sys.type == "pulsar":
-		var a: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
+		var a0: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
 		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
 		draw_circle(centre, r, Color(SWEEP_COL, 0.06))
-		draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 3.0)
-		_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
-		# Where it will be in the next 10 s: the arc ahead of it.
-		var arc := PackedVector2Array()
-		for n in 13:
-			arc.append(at.call(a + TAU * 10.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
-		draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
-		_sweep_head(arc[11], arc[12], 0.0)
-		_ml(at.call(a, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
+		var fan := atan(Phenomena.PULSAR_WIDE)
+		for a: float in [a0, a0 + PI]:   # one beam from each pole
+			draw_colored_polygon(PackedVector2Array([centre, at.call(a - fan, 1.0), at.call(a + fan, 1.0)]), Color(SWEEP_COL, 0.6))
+			draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 2.0)
+			_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
+			# Where it will be in the next 6 s: the arc ahead of it.
+			var arc := PackedVector2Array()
+			for n in 13:
+				arc.append(at.call(a + TAU * 6.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
+			draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
+			_sweep_head(arc[11], arc[12], 0.0)
+		_ml(at.call(a0, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
 
 
 ## No name lies across a beam's line (vision 23 Dec).
@@ -1696,7 +1764,7 @@ static func binary_word(holes: bool) -> String:
 	return "THE HOLES TURN · safe side moves" if holes else "SUNS SWING HERE"
 
 
-const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
+const CLOUD_MAP_COL := {"belt": Color(0.62, 0.64, 0.68), "burn": Color(1.0, 0.55, 0.25), "dust": Color(0.78, 0.66, 0.48), "soot": Color(0.72, 0.36, 0.3), "jet_lobe": Color(0.62, 0.52, 1.0), "nebula_emission": Color(0.95, 0.55, 0.75), "nebula_dark": Color(0.62, 0.55, 0.78), "nebula_ion": Color(0.45, 0.85, 1.0)}
 var _mask_at := {}
 var _cloud_masks := {}   # system id -> [PackedInt32Array cell kinds (-1 none), kinds Array]
 
@@ -1873,6 +1941,10 @@ func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
+	if LightEcho.here(sys):
+		var er := LightEcho.front(sys, now)
+		if er < Gen.radius_of(sys):   # the ring of light, on its way out
+			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
 	if OS.has_environment("MAP_ROUTE"):
 		_draw_route_debug(sys, to_map, scale)
 	for f in sys.features:
@@ -1925,6 +1997,12 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_arc(c, (ri + ro) * 0.5, 0, TAU, 40, Color(Clarity.AMBER, 0.24), maxf(ro - ri, 1.0))
 				draw_arc(c, ro, 0, TAU, 40, Color(Clarity.AMBER, 0.8), 1.0)
 				draw_arc(c, ri, 0, TAU, 40, Color(Clarity.AMBER, 0.5), 1.0)
+			"mag_field":
+				draw_circle(c, rr, Color(MagField.COL, 0.12))
+				draw_arc(c, rr, 0, TAU, 96, Color(MagField.COL, 0.8), 1.5)
+				# Under its own rim: inside, the name stood at whatever small ring lay there.
+				_ml(c, rr + 2.0, MagField.WORD, 12, Color(MagField.COL.lerp(Color.WHITE, 0.4), 0.95), true, true)
+				continue
 			"charged_belt":
 				var qi := float(f.inner) * scale
 				var qo := float(f.radius) * scale
@@ -1962,6 +2040,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
 			_ml(c, 8.0 if str(f.kind) == "cosmic_string" else rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9), true, true)
+		elif rr > 20.0 and str(f.kind) == "ion_storm":   # the second storm says its name too, where there is room
+			_ml(c, rr + 4, name.to_upper(), 12, Color(0.85, 0.87, 0.98, 0.9), false, true)
 	# Wormholes, when open.
 	var ws: Array = galaxy.data.get("wormholes", [])
 	for w in ws:

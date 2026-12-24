@@ -243,18 +243,20 @@ static func work_label(s: Node, local: Vector3, extinguisher := false, yaw := NA
 ## (vision, 24 Dec). It gives way only when you are nearer to the
 ## other job (other_d, metres) than to the hole AND facing it. "" when none
 ## on your deck, or one is in reach (work_label speaks then).
+## Only in the room that burns or leaks (vision, 24 Dec): from farther off the
+## one arrow names it.
 const FACING_DOT := 0.7   # about 45 degrees either side of your nose
 
 static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := false) -> String:
 	if work_label(s, local) != "":
 		return ""
-	var deck := Interior.tile_of(local).y
+	var here := Interior.tile_of(local)
 	var best := ""
 	var best_d := INF
 	for kind in ["fires", "breaches"]:
 		var d: Dictionary = s.fires if kind == "fires" else s.breaches
 		for t in d:
-			if not (t is Vector3i) or t.y != deck:
+			if not (t is Vector3i) or t.y != here.y or not same_room(s, here, t):
 				continue
 			if kind == "breaches" and float(d[t]) >= 1.0:
 				continue
@@ -267,6 +269,42 @@ static func near_label(s: Node, local: Vector3, other_d := INF, facing_other := 
 	if best == "" or (other_d < best_d and facing_other):
 		return ""
 	return best
+
+
+static func same_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	var on: Array = Interior.tiles(s).get(a, [])
+	return a == b or not on.is_empty() and on[0] in Interior.tiles(s).get(b, [])
+
+
+## The nearest tile, on foot, with good air and no fire: where to run from a
+## room without air. null = nowhere. Remembered for a moment (it searches the ship).
+const REFUGE_AIR := 60.0
+
+static func good_air(s: Node, t: Vector3i) -> bool:
+	return float(s.air.get(t, 100.0)) >= REFUGE_AIR and not s.fires.has(t)
+
+
+## Can you still walk to tile t from here? Looked up a few times a second.
+static func way_to(s: Node, local: Vector3, t: Vector3i) -> bool:
+	var now := Defs.game_time()
+	var memo: Array = s.get_meta("way_to", [])
+	if not memo.is_empty() and memo[0] == t and now - float(memo[1]) < 0.4 and now >= float(memo[1]):
+		return memo[2]
+	var yes: bool = BayDrones.way(s, local, func(_p, u): return u == t) != null
+	s.set_meta("way_to", [t, now, yes])
+	return yes
+
+
+static func refuge(s: Node, local: Vector3) -> Variant:
+	var now := Defs.game_time()
+	var memo: Array = s.get_meta("refuge", [])
+	var t := Interior.tile_of(local)
+	if not memo.is_empty() and memo[0] == t and now - float(memo[1]) < 0.4 and now >= float(memo[1]):
+		return memo[2]
+	var way = BayDrones.way(s, local, func(_p, u): return good_air(s, u))
+	var to = null if way == null else t if way.is_empty() else Interior.tile_of(BayDrones._pos(way[-1]))
+	s.set_meta("refuge", [t, now, to])
+	return to
 
 
 ## Damage per second to a crew member standing at local on ship s.
@@ -397,13 +435,18 @@ const AIR_LOW := 50.0      # below it the room is worth a word
 const WHY_EVERY := 0.2     # the search through the rooms, per ship and tile
 
 static func _why_cached(s: Node, t: Vector3i) -> String:
+	return leak_now(s, t)[0]
+
+
+## air_leak, looked up a few times a second.
+static func leak_now(s: Node, t: Vector3i) -> Array:
 	var memo: Dictionary = s.get_meta("air_why", {})
 	s.set_meta("air_why", memo)
 	var now := Defs.game_time()
-	var e: Array = memo.get(t, [-1.0, "", 0])
+	var e: Array = memo.get(t, [-1.0, ["", t], 0])
 	var stamp: int = hash(s.breaches.keys()) ^ hash(s.fires.keys())
 	if now - e[0] >= WHY_EVERY or now < e[0] or e[2] != stamp:
-		e = [now, air_reason(s, t), stamp]
+		e = [now, air_leak(s, t), stamp]
 		memo[t] = e
 	return e[1]
 
@@ -439,6 +482,11 @@ static func bot_crew(s: Node, delta: float) -> void:
 ## screen once). Searches the rooms whose air mixes with tile t, nearest
 ## first. "" when nothing drains it.
 static func air_reason(s: Node, t: Vector3i) -> String:
+	return air_leak(s, t)[0]
+
+
+## [air_reason's words, the tile it happens at (t itself when no air is made)].
+static func air_leak(s: Node, t: Vector3i) -> Array:
 	var vents := open_hatches(s)
 	var holes := {}
 	for h: Vector3i in Interior.severed_tiles(s):
@@ -459,24 +507,24 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 		var where := Interior.room_here(s, Interior.tile_center(c))
 		var here := "this room" if c == t else ("the " + where if where != "" else "a room nearby")
 		if s.breaches.has(c) and s.breaches[c] < 1.0:
-			return "HULL BREACH in %s is draining the air" % here
+			return ["HULL BREACH in %s is draining the air" % here, c]
 		if vents.has(c):
-			return "OPEN HATCH in %s is venting the air" % here
+			return ["OPEN HATCH in %s is venting the air" % here, c]
 		for d: Vector3i in Interior.NEIGHBOURS:
 			if holes.has(c + d) and Interior.links(s).has(Doorways.key(c, c + d)):
-				return "HOLE IN THE HULL by %s is venting the air" % here
+				return ["HOLE IN THE HULL by %s is venting the air" % here, c]
 		if s.fires.has(c):
-			return "FIRE in %s is burning the air" % here
+			return ["FIRE in %s is burning the air" % here, c]
 		if eaters.has(c):
-			return "A LANIUS in %s is breathing the air" % here
+			return ["A LANIUS in %s is breathing the air" % here, c]
 		for d: Vector3i in Interior.NEIGHBOURS:
 			var n := c + d
 			if not seen.has(n) and s.air.has(n) and Interior.edge_open(s, c, n):
 				seen[n] = true
 				todo.append(n)
 	if o2_refill(s) <= 0.0:
-		return "NO AIR IS COMING: " + no_air_made(s)
-	return ""
+		return ["NO AIR IS COMING: " + no_air_made(s), t]
+	return ["", t]
 
 
 ## Nothing drains the room, the ship makes no air: the true cause, because the

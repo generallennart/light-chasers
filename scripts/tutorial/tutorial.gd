@@ -51,7 +51,7 @@ const COURSES := [
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
-				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go.", "lock"],
+				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go. Its corners go thick and swell when it fires at you.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
 				["FIRE", "Click {LMB}: your guns fire where your nose points; hold it to keep firing. The bar at the bottom fills until the next volley is ready.", "fire"],
@@ -279,9 +279,9 @@ const COURSES := [
 		"length": "2 min",
 		"sheet": {"sub": "eating what you touch",
 			"cards": [
-				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far: a raised shield stops it." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
+				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far. A raised shield stops the grapple." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
 				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour.", "saw"],
-				["SAW ON YOU", "Boost away from the arm. When it is ahead of you, that is {S} and {cruise}.", "onyou"],
+				["SAW IN YOUR SHIP", "Boost away from the arm to tear free. When it is ahead of you, that is {S} and {cruise}. You lose the part it is in and the part behind.", "onyou"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
@@ -307,7 +307,7 @@ const COURSES := [
 				["THE BAY", "Holds %d drones on racks, one works at a time. A destroyed one stays gone; a dock fills the racks again." % BayDrones.BODIES, "bay"],
 				["START IT", "Carry a battery to the bay and hold {use} for %d s. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
 				["MENDING DRONE", "Puts out fires, then closes holes, then mends parts, half as fast as a person.", "mend"],
-				["WATCH DRONE", "Walks to boarders and shoots them. Nobody can take your ship while it stands.", "watch"],
+				["WATCH DRONE", "Walks to boarders and shoots them. Guards your ship while it stands.", "watch"],
 				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
 				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
 			]}},
@@ -818,6 +818,9 @@ func _autoplay() -> void:
 			await get_tree().create_timer(DONE_PAUSE + 0.3).timeout
 		else:
 			print("[tutorial] ok %s %s (%.1f s after solve)" % [acts[a].id, st.get("id", "?"), t])
+		# Guard: no cargo ship may cross a lesson (one rammed the SAW learner).
+		if not free_play and arena.ships.values().any(func(x): return x.team == Haulers.TRADER_TEAM and str(x.design.get("name", "")) == Haulers.DESIGN):
+			fails.append("%s/%s a cargo ship flies in the lesson" % [acts[a].id, st.get("id", "?")])
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_free_play")
 	# Vision (QA r15): a drill hands the ship back with every fire out.
