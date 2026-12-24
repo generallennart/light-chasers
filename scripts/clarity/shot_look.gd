@@ -398,6 +398,8 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			for a in 2:
 				var fin := _part(root, _box(Vector3(r * 4.2, h * 0.22, r * 0.25)), _body(col), h * 0.42)
 				fin.rotation.y = a * PI / 2.0
+		"warhead":
+			WarheadArt.shot(root, col)
 		"flak":
 			# Flak: a small bright pellet; the burst is the impact flash.
 			var r: float = (sz[0] if sz else 0.22) * k

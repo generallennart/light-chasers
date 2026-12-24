@@ -479,7 +479,7 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
-	for flag in [["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"]]:
+	for flag in [["--warhead-shots=", "warhead_shots"], ["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"]]:
 		if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with(flag[0])):
 			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
 			cs.arena = self
@@ -564,6 +564,11 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/race_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--room-tour=")):
+		var tour: Node = load("res://scripts/dev/room_tour.gd").new()
+		tour.arena = self
+		tour.name = "RoomTour"
+		add_child(tour)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-shots=")):
 		var dr: Node = load("res://scripts/dev/drone_shots.gd").new()
 		dr.arena = self
@@ -5660,11 +5665,12 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 		IMPACT_SHOT:
-			ArtFx.shot_pop(_fx_root, pos, big)
-			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			if weapon == Warhead.WEAPON:
+			if weapon == Warhead.WEAPON:   # no blast, so nothing that looks like one
+				WarheadArt.crack(self, pos, team)
 				WarheadSound.crack(self, pos, owner)
 			else:
+				ArtFx.shot_pop(_fx_root, pos, big)
+				_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
 				Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
@@ -5915,6 +5921,7 @@ func _boost_sounds() -> void:
 	_jump_sounds(mine)
 	_cloak_sounds()
 	WarheadSound.step(self)
+	WarheadArt.step(self)
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
