@@ -293,6 +293,7 @@ func _physics_process(_delta: float) -> void:
 	if t >= _next:
 		_next += 60.0
 		_report(t)
+		_posts_look(rules)
 	var won: bool = rules != null and int(rules.get("winner")) != -2
 	if won or t >= limit_min * 60.0:
 		_report(t)
@@ -322,12 +323,33 @@ func _physics_process(_delta: float) -> void:
 			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
 		for team in econ.stats.size():
 			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
+		if "--posts-off-guard" in OS.get_cmdline_user_args():
+			_posts_look(rules)
+			print("POSTS OFF GUARD %s" % ("PASSED" if _posts_seen.is_empty() else "FAILED: " + ", ".join(_posts_seen.keys())))
 		print("[soak] END at %.1f min: %s (wall %.0f s)" % [t / 60.0,
 			("team %d won" % rules.winner) if won else "no winner yet", (Time.get_ticks_msec() - _start_ms) / 1000.0])
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--soak-save="):
 				load("res://scripts/dev/end_shot.gd").save(rules, a.trim_prefix("--soak-save="))
 		get_tree().quit(0)
+
+
+## --posts-off-guard: with field posts switched off a match holds nothing of
+## them: no post, no kit in the yard, no key, no rule of the bots.
+var _posts_seen := {}
+
+func _posts_look(rules: Node) -> void:
+	if econ.posts != null:
+		_posts_seen["the economy keeps field posts"] = true
+	if BotPosts.of(arena) != null or rules == null:
+		_posts_seen["bot teams follow the rules for posts"] = true
+	if FieldPost.switched_on() or Keybinds.shown("kit"):
+		_posts_seen["the kit's key or its place in the yard is shown"] = true
+	for s in arena.ships.values():
+		if FieldPost.is_post(s) or s.has_meta("post"):
+			_posts_seen["a field post stands in the match"] = true
+		if s.get("_hulk") != null and s.has_meta("apart_dmg"):
+			_posts_seen["a wreck counts hits like a silent post"] = true
 
 
 ## How far each raid got (vision 24 Dec): the largest value of armed ships at
