@@ -1245,6 +1245,17 @@ func _process(delta: float) -> void:
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
 		nblocks.append(Clarity.top_plate)
+	# A plate in the middle of the top (YOU, SHADE ...): right under it. Taken
+	# for a side panel it sent the notice below the globe, across the view.
+	for again in 3:
+		var under := 0.0
+		for b: Rect2 in nblocks:
+			if b != _notice_block and not b in Clarity.side_notices and b.size.x < nvs.x * 0.6 and b.position.x < nvs.x * 0.45 and b.end.x > nvs.x * 0.55 \
+					and b.end.y < nvs.y * 0.25 and b.intersects(Rect2(0.0, _notice.offset_top, nvs.x, 1.5 * nfs + 12.0)):
+				under = maxf(under, b.end.y + 8.0)
+		if under <= _notice.offset_top:
+			break
+		_notice.offset_top = under
 	for attempt in 2:
 		var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
 		lo = 16.0
