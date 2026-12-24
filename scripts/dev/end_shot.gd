@@ -1,0 +1,40 @@
+extends Node
+## The end screen's picture for THE MATCH AT A GLANCE (card HOW IT ENDS), with
+## the numbers of a match that was really played to its end by bots:
+##   godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate
+##         --bots=1 --seed=4 --match-soak=60 --soak-save=FILE
+##   godot --path . --resolution 1280x720 -- --offline --galaxy --seed=4
+##         --bots=0 --end-from=FILE --end-shot=PNG
+
+const KEEP := ["clock", "out", "out_order", "winner", "stats"]
+
+var arena: Node
+var shot := ""
+var from := ""
+
+
+static func save(rules: Node, path: String) -> void:
+	var d := {"survey": rules.galaxy.survey_data}
+	for k in KEEP:
+		d[k] = rules.get(k)
+	FileAccess.open(path, FileAccess.WRITE).store_string(var_to_str(d))
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--end-shot="):
+			shot = a.trim_prefix("--end-shot=")
+		elif a.begins_with("--end-from="):
+			from = a.trim_prefix("--end-from=")
+	await get_tree().create_timer(4.0).timeout
+	var rules: Node = arena.match_rules
+	var d: Dictionary = str_to_var(FileAccess.get_file_as_string(from))
+	for k in KEEP:
+		rules.set(k, d[k])
+	rules.galaxy.survey_data = d.survey
+	rules._show_end()
+	await get_tree().create_timer(1.0).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(shot)
+	print("[end shot] ", shot)
+	get_tree().quit()
