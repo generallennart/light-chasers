@@ -18,7 +18,7 @@ const DRONE := {
 }
 
 var _y0 := 0.0
-var _calm: Array = []   # the still "locked": its box round the pirate
+var _calm_box: Array = []   # the still "locked": its box round the pirate
 var _turn_to := Vector3.ZERO
 
 
@@ -292,13 +292,13 @@ func _steps_all() -> Array:
 			"solve": func(): await _hold_fire_until(func(): return _dead("drone"), 50.0), "limit": 60.0},
 		{"id": "locked", "sheet_only": true, "text": "", "sheet": 7.0, "sheet_hide": ["aim"], "sheet_keep": ["window"],
 			"enter": _spawn_shooter, "sheet_out": [],
-			"sheet_moment": func(): await _until_fires(false); _calm = _shooter_box(),
+			"sheet_moment": func(): await _until_fires(false); _calm_box = _shooter_box(),
 			"check": func(): return tut._t_step > 14.0,
 			"solve": func(): await until(func(): return ship_of("shooter") != null, 10.0); await _lock_solve("shooter"); await until(func(): return tut._t_step > 14.0, 30.0)},
 		{"id": "fired", "sheet_only": true, "text": "", "sheet": 0.5, "sheet_hide": ["aim"], "sheet_keep": ["window"],
 			"sheet_moment": func(): await _until_fires(true),
 			"sheet_post": func(): Engine.time_scale = 1.0,
-			"sheet_out": func(): return [{"to": "flying/lock", "box": _shooter_box(), "pair": ["locked", _calm], "captions": ["locked on", "it fires at you"], "caption_size": 20}],
+			"sheet_out": func(): return [{"to": "flying/lock", "box": _shooter_box(), "pair": ["locked", _calm_box], "captions": ["locked on", "it fires at you"], "caption_size": 20}],
 			"check": func(): return tut._t_step > 26.0,
 			"solve": func(): await until(func(): return tut._t_step > 26.0, 40.0), "limit": 60.0},
 	]
