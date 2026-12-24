@@ -243,6 +243,7 @@ func _ready() -> void:
 	var gs := preload("res://scripts/clarity/gun_sight.gd").new()
 	gs.arena = arena
 	gs.controller = self
+	gs.name = "GunSight"
 	layer.add_child(gs)
 	var wind_line := preload("res://scripts/clarity/wind_line.gd").new()
 	wind_line.arena = arena
