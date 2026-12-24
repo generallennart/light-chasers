@@ -940,11 +940,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		var cw := "cruise (fast travel)"
 		if ship.cruise_state == 3:
 			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
+		elif ship.cruise and ship.jump_note == ShipSystems.ROCK_NOTE:
+			cw = ShipSystems.ROCK_NOTE
 		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		whites.append([shift, cw])
+		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE else [shift, cw])
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()

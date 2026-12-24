@@ -3713,7 +3713,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if keep:
 				out.append(jn if row_on else "CRUISING   " + jn)
 			elif not row_on:
-				out.append("CRUISING")
+				out.append("CRUISING" if ship.jump_note != ShipSystems.ROCK_NOTE else ShipSystems.ROCK_NOTE)
 			# Held to a crawl (rock ring, burning disc, wind): why, and the way.
 			if ClearWay.crawl_line() != "":
 				out.append(ClearWay.crawl_line())
