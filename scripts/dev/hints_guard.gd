@@ -203,6 +203,23 @@ func _cloaked() -> String:
 			return "turned by %d degrees a right click reads '%s' (cloak %d, %.0f s left, lost lock %d, locked %s)" % [roundi(rad_to_deg(turn)), _ctl._notice.text, foe.cloak, foe.cloak_t, _me.cloak_lock, _ctl.pilot_locked()]
 		if turn == 0.0:
 			await _snap("cloaked_right_click")
+			var over: Array = arena.galaxy.name_faults()
+			if not over.is_empty():
+				return over[0]
+			# The same click while a star is about to kill you: the answer comes at
+			# once, at the key row, never over the danger plate (vision, 24 Dec).
+			var warn: Control = _ctl._body_warn
+			warn._scan = 60.0
+			warn._w = {"kind": "STAR", "name": "Kera", "line": "corona", "d": 212.0, "secs": 5.0, "level": 2, "pos": Vector3.ZERO, "deadly": true, "land": false}
+			_ctl._notice.modulate.a = 0.0
+			await _wait(0.2)
+			await _right_click()
+			await _snap("cloaked_danger")
+			if _ctl.notice_now() != "" or not _ctl.answer_rect.has_area() or not str(_ctl.plates.aside.get("text", "")).contains("CLOAKED"):
+				return "the CLOAKED answer under a danger plate: top '%s', key row %s %s" % [_ctl.notice_now(), _ctl.plates.aside, _ctl.answer_rect]
+			warn._scan = 0.0
+			_ctl.plates.aside = {}
+			await _wait(0.5)
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
