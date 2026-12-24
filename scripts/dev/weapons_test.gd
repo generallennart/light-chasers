@@ -706,6 +706,23 @@ func _run() -> void:
 			cz.global_position += cz.velocity / 60.0
 			min_gap = minf(min_gap, cz.global_position.distance_to(rk[0]) - rk[1])
 		_check(min_gap > 0.0, "cruising steers round an asteroid in its path (closest %.0f m)" % min_gap)
+		# A clump: away from the first rock led straight into its neighbour
+		# (galaxy 57, QA round 43: a Dart lost at 166 m/s).
+		var clump := RockField.new()
+		var worst := INF
+		for speed in [120.0, 250.0, 360.0]:
+			for off in [-12.0, 0.0, 12.0]:
+				var from := Vector3(off, 3000.0, 0.0)
+				clump.rocks = [[from + Vector3(-off - 8.0, 0, -480.0), 19.0], [from + Vector3(-off + 38.0, 6, -500.0), 16.0], [from + Vector3(-off - 50.0, -5, -510.0), 18.0], [from + Vector3(-off + 5.0, 42, -495.0), 17.0]]
+				cz.global_position = from
+				cz.velocity = Vector3(0, 0, -speed)
+				for step in 600:
+					ShipSystems._cruise_avoid(cz, clump)
+					cz.global_position += cz.velocity / 60.0
+					for rock in clump.rocks:
+						worst = minf(worst, cz.global_position.distance_to(rock[0]) - rock[1] - cz.radius)
+		clump.free()
+		_check(worst > 0.0, "cruising finds a way round a clump of rocks at 120, 250 and 360 m/s (closest %.0f m)" % worst)
 
 
 ## --arc-report / --design-audit: every preset must ship sound (G 2026-12-09:
@@ -1275,3 +1292,10 @@ func _sun_sit() -> void:
 		vals += "%s %d; " % [dn, int(DesignLib.stats(dd2).value)]
 	out = "SUN VALUES " + vals
 	print(out)
+
+
+## Stands in for the arena: only rocks where the test puts them.
+class RockField extends Node:
+	var rocks: Array = []
+	func rocks_near(_pos: Vector3, _sys := -1) -> Array:
+		return rocks
