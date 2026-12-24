@@ -170,7 +170,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		return
 	var sid0: int = g.ship_system(ship)
 	var sy0: Dictionary = g.system(sid0)
-	if sy0.is_empty() or not sy0.has("features"):
+	if sy0.is_empty() or not sy0.has("features") or str(sy0.get("type", "")) == "":   # nowhere yet: a friend who has just joined
 		clear()
 		return
 	var w: Array = why(g, ship)
