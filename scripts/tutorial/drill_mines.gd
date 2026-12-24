@@ -288,7 +288,7 @@ func tick(delta: float) -> void:
 
 func _watch_chaser() -> void:
 	var e := ship_of("foe")
-	if e == null or _went_off:
+	if e == null or _went_off or _own_mines().size() >= LAID:   # a room lost to anything else does not count
 		return
 	var n := _dead_rooms(e).size()
 	if n > 0:
@@ -410,7 +410,8 @@ func _pose_hook() -> void:
 	await until(func(): return my_ship().hook_on != "", 60.0)
 	var s := my_ship()
 	var mid: Vector3 = s.global_position.lerp(ship_of("drone").global_position, 0.5)
-	await _freeze_cam(mid, s.global_basis.x * 50.0 + s.global_basis.z * 22.0 + Vector3.UP * 26.0)
+	# Above the middle of the frame: clear of the ship panel and the second view.
+	await _freeze_cam(mid + Vector3.DOWN * 15.0, s.global_basis.x * 54.0 + s.global_basis.z * 20.0 + Vector3.UP * 40.0)
 
 
 # --- Autoplay -------------------------------------------------------------------
@@ -488,12 +489,12 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "MINES AND SAW",
 			"text": "A **mine** holds a place while you are gone. A **saw** eats whatever it touches, and it only reaches %d m. You start in a Minelayer." % roundi(Saws.REACH * my_ship().CELL if my_ship() else 6)},
-		{"id": "lay", "sheet": 0.0, "sheet_out": [{"to": "mines/lay", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_lay, "sheet_post": _thaw_cam,
+		{"id": "lay", "sheet": 0.0, "sheet_out": [{"to": "mines/lay", "box": [350, 235, 900, 544]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_lay, "sheet_post": _thaw_cam,
 			"text": "Fly on ({W}) and press {MINE} **three times**: each leaves a mine behind you. This lesson refills your rack at once, in a match the next one takes %d s." % int(Mines.COOLDOWN),
 			"check": func(): return _seen_laid >= LAID,
 			"hint": "Let a second pass between two, so they do not lie on one spot.",
 			"solve": _lay_solve, "limit": 60.0},
-		{"id": "works", "enter": _put_chaser, "sheet": 0.0, "sheet_out": [{"to": "mines/works", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_works, "sheet_post": _thaw_cam,
+		{"id": "works", "enter": _put_chaser, "sheet": 0.0, "sheet_out": [{"to": "mines/works", "box": [400, 287, 1166, 717]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_works, "sheet_post": _thaw_cam,
 			"text": "You look back: a corvette comes after you, over your line. Do nothing. A mine goes off **%d m** from an enemy hull and breaks one room." % int(Mines.NEAR),
 			"check": func(): return _went_off and Defs.game_time() - _look_t > 4.0,
 			"marker": func(): return _mark("foe"), "label": "CORVETTE",
@@ -505,18 +506,18 @@ func _steps_all() -> Array:
 			"marker": _goal, "label": "GET PAST",
 			"hint": "Brake ({S}) at about %d m and shoot: from far off most shots miss so small a thing." % int(SHOOT_AT),
 			"solve": _field_solve, "limit": 150.0},
-		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "mines/hook", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
+		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "mines/hook", "box": [310, 2, 1000, 349]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
 			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **grapple** bites, but never through a raised shield. Theirs is down now.",
 			"check": func(): return _hooked,
 			"marker": _drone_at, "label": "HULL",
 			"solve": _hook_solve, "limit": 60.0},
-		{"id": "saw", "enter": func(): _lost = _dead_rooms(ship_of("drone")) if ship_of("drone") else [], "sheet": 0.0, "sheet_out": [{"to": "mines/saw", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_saw, "sheet_post": _thaw_cam,
+		{"id": "saw", "enter": func(): _lost = _dead_rooms(ship_of("drone")) if ship_of("drone") else [], "sheet": 0.0, "sheet_out": [{"to": "mines/saw", "box": [380, 200, 882, 482]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_saw, "sheet_post": _thaw_cam,
 			"text": "Now go slowly ({W}) until your arm touches them, and hold {SAW}. Their shield is up again: the saw does not care. Cut **one room** out.",
 			"check": func(): return _sawn and Defs.game_time() - _look_t > 2.0,
 			"marker": _drone_at, "label": "HULL",
 			"hint": "Slower than %d m/s, or you ram them instead." % int(Defs.RAM_MIN_SPEED),
 			"solve": _saw_solve, "limit": 90.0},
-		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 130, 950, 530]}], "sheet_hide": ["marks", "aim"],
+		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 140, 1077, 560]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": func(): await until(func(): return _held_by, 30.0); await wait(0.5),
 			"text": "One of theirs saws at your stern; this lesson mends what it eats. Hold {W} and {CRUISE}: a **boost** tears you free.",
 			"check": func(): return _free,
