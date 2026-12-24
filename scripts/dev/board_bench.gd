@@ -1,6 +1,8 @@
 extends "res://scripts/dev/watch_bench.gd"
 ## Dev: one bot boarder (BotBoard) lands in outer rooms of each ship. Who
-## holds it: nobody, one person, two, a watch drone, the ship's own bots.
+## holds it: nobody, one person, two, a watch drone, the ship's own bots, or
+## crew drones somebody paid for (--board-who=hired; never at the helm; hired+watch: and a
+## watch drone bay; hired+ready+watch: and its drone was started before).
 ## People are scripted: they get up `react` s after the ALARM, go to the room
 ## it names, then to the cockpit; `hits` of their shots land. Steps by hand.
 ##   --headless -- --offline --spectate --board-bench=[hits:0.6,react:1.5,n:20,breaks:0.5,health:60,...] [--board-ships=Wasp,Ranger]
@@ -10,12 +12,15 @@ const LIMIT := 150.0
 const HOLDS := {"nobody": [0, 0.1], "locked": [0, 0.1], "one": [0.55, 1], "gunner": [0.55, 1], "two": [0.7, 1], "watch": [0.9, 1]}   # share held, from..to
 var react := 1.5
 var landings := 20
+var paid := 99   # --board-paid=N: crew drones bought for "hired"
 var only := []   # --board-who=bots,one
 
 
 func _ready() -> void:
 	hits = 0.6
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--board-paid="):
+			paid = int(a.get_slice("=", 1))
 		if a.begins_with("--board-who="):
 			only = Array(a.trim_prefix("--board-who=").split(","))
 		for kv: String in a.trim_prefix("--board-bench=").split(",") if a.begins_with("--board-bench=") else []:
@@ -69,10 +74,10 @@ func _land_on(s: Node, title: String) -> void:
 	for q in s.seats():
 		if q.begins_with("gun"):
 			gun = q
-	for how: Array in [["nobody", []], ["locked", []], ["one", ["helm"]], ["gunner", [gun]], ["two", ["helm", gun]], ["watch", []], ["bots", []]]:
+	for how: Array in [["nobody", []], ["locked", []], ["one", ["helm"]], ["gunner", [gun]], ["two", ["helm", gun]], ["watch", []], ["bots", []], ["hired", []], ["hired+watch", []], ["hired+ready+watch", []]]:
 		if not only.is_empty() and not how[0] in only:
 			continue
-		if how[0] == "watch" and bay < 0:
+		if how[0].ends_with("watch") and bay < 0 or how[0].begins_with("hired") and (only.is_empty() or CrewDrones.room(s) == 0):
 			continue
 		var all := []
 		for k in landings:
@@ -81,10 +86,16 @@ func _land_on(s: Node, title: String) -> void:
 			all.append(_land(s, from[k * from.size() / landings], goal, how[0], how[1], bay))
 		var held := all.filter(func(r): return r.held).size()
 		var lost := all.filter(func(r): return not r.held)
+		if how[0].begins_with("hired"):
+			title = "%s (%d paid)" % [title.get_slice(" (", 0), mini(paid, CrewDrones.room(s))]
+			var pd := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "pd")
+			print("BOARD   point defences on at the end: %d of %d" % [pd.filter(func(i): return s.is_online(i)).size(), pd.size()])
 		if how[0] == "bots":
 			title = "%s (%d bots)" % [title.get_slice(" (", 0), arena.drone_seats(s).size()]
 		print("BOARD %-9s %-7s held %2d of %d | ship lost after %5.1f s (first %5.1f, at the helm for %4.1f) | person loses %3.0f, killed %d, away from the station %4.1f s%s" % [title, how[0], held, landings, _mean(lost.map(func(r): return r.secs)),
 			lost.reduce(func(x, r): return minf(x, r.secs), 999.0) if not lost.is_empty() else 0.0, _mean(lost.map(func(r): return r.stood)), _mean(all.map(func(r): return r.lost)), all.reduce(func(x, r): return x + r.dead, 0), _mean(all.map(func(r): return r.gone)), "" if all.all(func(r): return r.over) else " | NOT OVER in %d" % all.filter(func(r): return not r.over).size()])
+		if how[0] == "hired" and mini(paid, CrewDrones.room(s)) >= CrewDrones.HOLD and held < landings * 0.9:
+			bad.append("%s: three crew drones held %d of %d, but the shipyard says that they hold the ship" % [title, held, landings])
 		if HOLDS.has(how[0]) and (float(held) / landings < HOLDS[how[0]][0] or float(held) / landings > HOLDS[how[0]][1]):
 			bad.append("%s, %s: held %d of %d" % [title, how[0], held, landings])
 
@@ -101,9 +112,26 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 	s.remove_meta("drone_minds")
 	s.remove_meta("bot_fix")
 	s.remove_meta("bots_gone")
-	s.drones_down = PackedStringArray() if how == "bots" else PackedStringArray(s.seats())
+	s.drones_down = PackedStringArray() if how == "bots" or how.begins_with("hired") else PackedStringArray(s.seats())
 	arena._drone_hp.clear()
-	if how != "bots":
+	if how.begins_with("hired") and how.ends_with("watch"):   # nobody starts it: the ship does, as in a match
+		s.types[bay] = "drones_watch"
+		s.remove_meta("bay_want_%d" % bay)
+	if how.begins_with("hired"):   # one at every station but the helm, all paid for
+		s.set_meta("crew_rule", true)
+		s.crew_drones = mini(paid, CrewDrones.room(s))
+		s.drones_lost = 0
+		CrewDrones.step(arena, s, DT)
+		_unmanned(s)
+		if how.contains("ready"):   # a player started it and left
+			s.online[bay] = 1
+			BayDrones.start(arena, s, bay)
+			for k in 1200:
+				_unmanned(s)
+				CrewDrones.step(arena, s, DT)
+				s.set_meta("drone_bots", 9.0)
+				BayDrones.step(arena, s, DT)
+	elif how != "bots":
 		s.set_meta("bots_gone", true)
 	if how == "watch":
 		s.types[bay] = "drones_watch"
@@ -139,7 +167,13 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		if how == "watch":
 			s.set_meta("drone_bots", 9.0)
 			BayDrones.step(arena, s, DT)
-		elif how == "bots":
+		elif how == "bots" or how.begins_with("hired"):
+			if how.begins_with("hired"):
+				CrewDrones.step(arena, s, DT)
+				_unmanned(s)
+				if how != "hired+watch":
+					s.set_meta("drone_bots", 9.0)
+				BayDrones.step(arena, s, DT)
 			BotFix.step(arena, s, DT)
 			arena._step_drones(DT)
 			gone += DT if not s.bot_out.is_empty() else 0.0
@@ -167,6 +201,10 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 			gone += _mean(range(people.size()).map(func(k): return _way_time(s, arena.avatar_pos[people[k].id][1], ShipInterior.seat_tile(s, seats[k])) if arena.avatar_pos.has(people[k].id) else 0.0))
 	for p in people:
 		p.lost = clampf(Defs.CREW_HP - float(arena.crew[p.id].hp), 0.0, Defs.CREW_HP) if arena.avatar_pos.has(p.id) else Defs.CREW_HP
+	if how.begins_with("hired"):
+		CrewDrones.taken(s)
+		s.remove_meta("crew_rule")
+		s.hand_seats = PackedStringArray()
 	var out := {"held": held, "over": over, "gone": gone, "secs": t, "stood": stood, "lost": _mean(people.map(func(p): return p.lost)), "dead": people.filter(func(p): return not arena.avatar_pos.has(p.id)).size()}
 	arena._captures.clear()
 	for id in people.map(func(p): return p.id) + [bot]:
@@ -183,6 +221,15 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		s.hp[i] = hp[i]
 	Net.settings["bots"] = mode
 	return out
+
+
+## Host, as the arena does every tick: what runs with nobody at the helm.
+func _unmanned(s: Node) -> void:
+	s.helm_manned = false
+	s.manned_seats = PackedStringArray()
+	s.crew_aboard = arena._crew_aboard(s)
+	s.helm_empty_for += DT
+	s.assign_control()
 
 
 func _way_time(s: Node, at: Vector3, home: Vector3i) -> float:
