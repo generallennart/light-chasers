@@ -8,6 +8,7 @@ extends Control
 ##    hold R repair, Q door ...). The crew thread writes those action texts
 ##    (player_controller._walk_hud); this only lays them out.
 
+var room_drawn := ""   # guard: the room the header names
 var controller: Node
 var arena: Node
 var _font: Font
@@ -153,6 +154,7 @@ func _draw_all() -> void:
 	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  enemy ")) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
+	room_drawn = room
 	if room != "":
 		title += "  -  " + room
 	# A top-centred card (tutorial, notices) may reach into this corner: keep

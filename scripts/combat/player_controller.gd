@@ -469,7 +469,7 @@ func _build_window(layer: CanvasLayer) -> void:
 
 
 ## On foot in a fight the picture says so: whom we are locked on and how far,
-## or FIGHT, with a red frame (vision, 24 Dec: nothing told it).
+## or that there is a fight, with a red frame (vision, 24 Dec: nothing told it).
 func _name_window(ship: Node) -> void:
 	var t: Array = CrewLine.outside_title(arena, ship) if ship.team == _my().get("team", -1) else ["OUTSIDE", ""]
 	var now := Time.get_ticks_msec() / 1000.0
@@ -477,7 +477,7 @@ func _name_window(ship: Node) -> void:
 		_window_said = [t[0], now]
 	elif t[0] != _window_said[0]:
 		return
-	var hot: bool = t[0] != "OUTSIDE"
+	var hot: bool = " · " in t[0]
 	var f := _window_title.get_theme_font("font")
 	var fs := _window_title.get_theme_font_size("font_size")
 	var words: String = t[0]

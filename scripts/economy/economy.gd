@@ -1833,7 +1833,13 @@ func _on_spill(s: Node, lost: Dictionary) -> void:
 
 ## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
 func has_fuel(s: Node, n: float) -> bool:
-	return jumps_left.get(s.ship_id, 0) > 0 or refined(s.ship_id, "volatiles") + 0.001 >= n
+	return fuel_jumps(jumps_left.get(s.ship_id, 0), refined(s.ship_id, "volatiles"), n) > 0
+
+
+## Jumps a ship has fuel for: the free ones in its tanks, then n Volatiles each.
+## The jump and the store plate both ask here.
+static func fuel_jumps(free: int, volatiles: float, n: float) -> int:
+	return free + floori((volatiles + 0.001) / n)
 
 
 ## Starting fuel goes first, then the cargo's refined Volatiles.

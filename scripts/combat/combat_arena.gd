@@ -10302,7 +10302,7 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	var ww := StationMark.wreck(own)
 	if ww != ("open" if not HulkLook.ways(own).is_empty() else "shut") or not StationMark.line(self, own, false) in [StationMark.WRECK.open, StationMark.WRECK.shut]:
 		fails.append("wreck words: a wreck with its reactor alive reads '%s'" % ww)
-	if Clarity.target_word(own) != "WRECK" or preload("res://scripts/combat/pilot_hud.gd").hold_words(own, own, 100.0) != "IT CANNOT MOVE":
+	if Clarity.target_word(own) != "WRECK" or preload("res://scripts/combat/pilot_hud.gd").hold_words(own, own, 100.0) != "it cannot move":
 		fails.append("wreck words: the title or the hold line speaks of a wreck as a live ship")
 	for i in own.types.size():
 		if Defs.family(own.types[i]) == "reactor":
@@ -11858,7 +11858,7 @@ func _run_crew_test() -> void:
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
-	if eh23.owed_words(662) != "+662 start money: follows as you spend":
+	if eh23.owed_words(662) != "+662 start money comes once there is room":
 		fails.append("store plate: the start money line reads '%s'" % eh23.owed_words(662))
 	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
 		fails.append("store plate: the start money line runs past the plate")

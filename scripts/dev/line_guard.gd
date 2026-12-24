@@ -177,12 +177,12 @@ func _fights() -> String:
 		return bad
 	await _wait(2.5)
 	for i in 50:   # a busy machine is slower to change the title
-		if ctl._window_title.text != "FIGHT":
+		if not ctl._window_title.text.ends_with("FIGHT"):
 			break
 		await _wait(0.1)
 	await _snap("outside_target")
 	var t: String = ctl._window_title.text
-	if not t.begins_with("TARGET Ranger · ") or not t.ends_with(" m") or ctl._window_style.border_color != ctl.FIGHT_RED:
+	if not t.begins_with("YOUR SHIP · target Ranger, ") or not t.ends_with(" m") or ctl._window_style.border_color != ctl.FIGHT_RED:
 		return "locked on, the picture from outside is called '%s' (target %d of %d, %d m away, in sight %s, words %s, said %s, system %d %d)" % [t, _me.target_id, _foe.ship_id, int(_me.global_position.distance_to(_foe.global_position)), _foe.visible, CrewLine.outside_title(arena, _me), ctl._window_said, _me.system, _foe.system]
 	_hold = func():
 		_at(_me, Vector3(0, 6000, 0))
@@ -192,7 +192,7 @@ func _fights() -> String:
 	await _wait(3.0)
 	await _snap("outside_fight")
 	t = ctl._window_title.text
-	if t != "FIGHT" or ctl._window_style.border_color != ctl.FIGHT_RED:
+	if t != "YOUR SHIP · FIGHT" or ctl._window_style.border_color != ctl.FIGHT_RED:
 		return "shot at without a lock, the picture is called '%s'" % t
 	# Aboard their ship you read nothing of what it is about.
 	_stand(_foe)

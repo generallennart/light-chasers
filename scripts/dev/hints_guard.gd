@@ -221,6 +221,9 @@ func _alone() -> String:
 	await _wait(1.5)
 	if not read.nobody.begins_with("BOARDERS IN THE") or not (order + ": the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS)) in read.nobody:
 		return "boarders, the pilot alone aboard, and the plate says '%s'" % read.nobody
+	var gun: String = I.alarm_room(_me, _me.cells_of(_me.types.find("hook"))[0])
+	if not gun.ends_with(" ROOM") or I.alarm_room(_me, I.seat_tile(_me, "helm")) != "COCKPIT":
+		return "the rooms are called %s and %s" % [gun, I.alarm_room(_me, I.seat_tile(_me, "helm"))]
 	if not read.mate.begins_with("BOARDERS IN THE") or order in read.mate:
 		return "boarders, a mate stands beside them, and the pilot reads '%s'" % read.mate
 	if not order in read.gone:
@@ -441,13 +444,19 @@ func _arrives() -> String:
 				shot = ""
 				await _snap("arrives_finds")
 	var spot: Vector3 = g.to_world(there, more.pos) + Vector3(0, 250, 0)   # clear of every gate (one says what SPACE does) and star
+	_me.set_meta("foe_hit_t", -100.0)   # the last part's fight is over: into one it only whispers
+	_me.set_meta("last_fire", -100.0)
+	for i in _me.types.size():   # nor what the last part broke: NO AIR holds the line back
+		_me.set_module_hp(i, _me.max_hp[i])
+	for q in _me.air:
+		_me.air[q] = 100.0
 	g.place(_me, there, spot)
 	await watch.call(14.0, "arrives_new")
 	print("  names once settled: ", g.label_texts())
 	print("  a new system: ", said)
 	var lines := said.filter(func(l): return l[0] != "")
 	if lines.size() != 2 or not lines[0][0].begins_with(name + " · ") or not " FINDS" in lines[1][0] or not "map" in lines[1][0]:
-		return "a new system says %s" % [lines]
+		return "a new system says %s (in a fight %s, danger up %s, own last act %.0f s ago)" % [lines, Clarity.fight_now, [_ctl._body_warn.now_words(), _ctl.walk_hud.air_drawn, _ctl.walk_hud.run_drawn, _me.display_name(), _me.breaches], Defs.game_time() - ShipSystems.last_action(_me)]
 	if lines[0][2] - lines[0][1] < 4.0:
 		return "the line about a new system goes after %.1f s" % (lines[0][2] - lines[0][1])
 	said.clear()
@@ -463,7 +472,7 @@ func _arrives() -> String:
 	g.place(_me, there, spot)
 	await _wait(1.0)
 	await _snap("arrives_fight")
-	if _ctl.plates.aside.get("text", "") != name or _ctl._notice.modulate.a > 0.5:
+	if _ctl.plates.aside.get("text", "") != name or _ctl._notice.modulate.a > 0.5 and _ctl._notice.text.begins_with(name):   # (a survey's reward may stand there)
 		return "arriving into a fight says '%s', small '%s'" % [_ctl._notice.text, _ctl.plates.aside.get("text", "")]
 	_hold = Callable()
 	return ""
@@ -614,6 +623,8 @@ func _store() -> String:
 			for r: Rect2 in [Clarity.store_plate, Clarity.incoming_now, Clarity.tab_info_rect if tab else Rect2(), Clarity.core_line_rect if tab else Rect2()] + Clarity.card_windows:
 				if r.intersects(n):
 					return "%s '%s' %s lies on %s" % [where, text, n, r]
+			if arena.economy.view.hud.brief == tab or not tab and Clarity.store_plate.size.y > 50.0:
+				return "%s: the store plate is %s, cut down: %s" % [where, Clarity.store_plate, arena.economy.view.hud.brief]
 			if Clarity.incoming_now.intersects(Clarity.store_plate):
 				return "%s INCOMING %s lies on the store %s" % [where, Clarity.incoming_now, Clarity.store_plate]
 			_ctl.plates.now = {}

@@ -146,8 +146,8 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 ## (QA r18b, at the Outpost).
 static func hold_words(ship: Node, target: Node, dist: float) -> String:
 	if target != null and target.is_stuck():
-		return "IT CANNOT MOVE"
-	return "LETS IT CLOSE IN" if ship.hold_yields(dist) else "BACKS OFF IF IT CLOSES"
+		return "it cannot move"
+	return "lets it come closer" if ship.hold_yields(dist) else "backs off if it comes closer"
 
 
 ## SHIFT and SPACE after a lock: not in the frame that broke it (a kill already
@@ -226,7 +226,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
-		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
+		var state := [["", "LOCKED ON · keeping %s · %s" % [Clarity.metres(hr), how]]]
 		var now := Defs.game_time()
 		# Your keys change it, or the target does; the metres alone run on by
 		# themselves while it lets the target close in.

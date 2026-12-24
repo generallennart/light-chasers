@@ -63,13 +63,45 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## A room has one name (vision, 24 Dec): the header, your chip and a boarder's in
+## the same room say the same, and no room is called like a machine.
+func _one_name() -> String:
+	var seen := {}
+	arena.crew[RAIDER] = {"team": _foe.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var bad := ""
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var here := ShipInterior.tile_center(t)
+		var room: String = ShipInterior.room_here(_me, here)
+		if bad != "" or seen.has(room) or not ShipInterior.walkable(_me, t):
+			continue
+		seen[room] = true
+		arena._put_on_foot(1, _me.ship_id, here)
+		arena._sync_crew.rpc(arena.crew)
+		_raider = here
+		ctl._walk_pos = here
+		await _wait(0.4)
+		var chips := {}
+		for e: Dictionary in ctl.ship_bar._crew:
+			chips[e.foe] = ctl.ship_bar.short_room(e.where)
+		if ctl.walk_hud.room_drawn != room or chips.get(false) != ctl.ship_bar.short_room(room) or chips.get(true) != chips.get(false):
+			bad = "one room has several names: header %s, chips %s, room %s" % [ctl.walk_hud.room_drawn, chips, room]
+		elif not room.get_slice(" ", room.get_slice_count(" ") - 1) in ShipInterior.PLACES:
+			bad = "the header calls a room %s" % room
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	_raider = null
+	if bad == "" and seen.size() < 4:
+		bad = "only %s were walked for their names" % [seen.keys()]
+	return bad
 
 
 ## A spot far from the cockpit and everything on `off`.

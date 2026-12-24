@@ -1697,10 +1697,14 @@ func is_lone_hole(sys: int) -> bool:
 
 ## Jump fuel (bible): Volatiles = tiles / 10 from cargo. The economy pays it
 ## when it exists; without fuel a jump still works, it just charges for 60 s.
+static func jump_volatiles(ship: Node) -> int:
+	return ceili(ship.types.size() / 10.0)
+
+
 func jump_fuel_ok(ship: Node) -> bool:
 	var eco = arena.get_node_or_null("Economy")
 	if eco and eco.has_method("has_fuel"):
-		return eco.has_fuel(ship, ceili(ship.types.size() / 10.0))
+		return eco.has_fuel(ship, jump_volatiles(ship))
 	return true
 
 
@@ -1790,7 +1794,7 @@ func on_jump(ship: Node, to := -1) -> void:
 	var eco = arena.get_node_or_null("Economy")
 	if eco and eco.has_method("take_fuel"):
 		var mult: int = Defs.EMERGENCY_FUEL_MULT if ship.has_meta("jump_emergency") else 1
-		eco.take_fuel(ship, ceili(ship.types.size() / 10.0) * mult)
+		eco.take_fuel(ship, jump_volatiles(ship) * mult)
 	ship.remove_meta("jump_emergency")
 	var gate := jump_point(to, from)
 	var centre: Vector3 = system(to).offset

@@ -1338,10 +1338,16 @@ static func free_words(ship: Node, guns: Array) -> String:
 	return "FREE SHOTS saved up by the %s's skill: %s" % [who, ", ".join(guns.map(func(g): return "%d %%" % roundi(g[1] * 100.0)))]
 
 
+## A chip has the short name of a room, for a boarder as for your crew.
+static func short_room(room: String) -> String:
+	return room if room.begins_with("GUN ") else room.trim_suffix(" ROOM")
+
+
 ## A bot's chip: its room; away from its station the job stands first.
 static func bot_words(e: Dictionary) -> String:
 	var job: String = {"fire": "FIRE", "seal": "SEALING"}.get(e.kind, "")
-	return "%s · %s" % [job, e.where] if job != "" and e.where != "" else (job if job != "" else str(e.where))
+	var where := short_room(str(e.where))
+	return "%s · %s" % [job, where] if job != "" and where != "" else (job if job != "" else where)
 
 
 static func bots_words(bots: Array) -> String:
@@ -1792,7 +1798,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if all:
 		_draw_skills(e, tx + 4.0, r.position.y + 26.0)
 		return
-	var where: String = e.where if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
+	var where: String = short_room(e.where) if e.where != "" else ("AT BASE" if _ship.design.get("base", false) else "ABOARD")
 	var low: String = where
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.foe:
@@ -1882,7 +1888,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
 	if hot:
 		draw_rect(r.grow(1.0), PALE, false, 2.0)
-	var where: String = (str(e.where) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")
+	var where: String = (short_room(str(e.where)) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")
 	var word: String = job_word(e.kind, e.job) if e.seat == "" else ""
 	var end := r.end.x - 5.0
 	if e.get("stuck", false):
