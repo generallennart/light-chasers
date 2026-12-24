@@ -175,7 +175,7 @@ func _pick_roam_dests() -> void:
 		var here: int = galaxy.ship_system(s)
 		if here != g.sys:
 			# On the way: the jump point toward the next system of the route.
-			var path: Array = galaxy.route(here, g.sys)
+			var path: Array = galaxy.route(here, g.sys, s)
 			i.dest = galaxy.jump_point(here, path[0]) if not path.is_empty() else s.global_position
 			i.dest_sys = here
 			i.hop = path[0] if not path.is_empty() else -1
@@ -196,7 +196,7 @@ func _new_plan(g: Dictionary) -> void:
 	var systems := []
 	var here: int = g.get("sys", -1)
 	for sy in galaxy.data.systems:
-		if galaxy.no_entry(sy.id):
+		if galaxy.no_entry(sy.id) or GalaxyGen.strange_wind(sy) > 0.0:
 			continue
 		if here >= 0 and sy.id != here and galaxy.route(here, sy.id).is_empty():
 			continue

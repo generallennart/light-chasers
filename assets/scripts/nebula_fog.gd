@@ -149,6 +149,15 @@ static func make(f: Dictionary, sight_m: float, col: Color) -> NebulaFog:
 	return n
 
 
+## Light from elsewhere falls into it (LightEcho): `col`, 0..1.
+func shine(col: Color, amount: float) -> void:
+	if not has_meta("own_tint"):
+		set_meta("own_tint", tint)
+	tint = (get_meta("own_tint") as Color).lerp(col, amount)
+	for sh in _shells:
+		sh[1].set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+
+
 ## Region mode, for clouds you can see through (ion, dust regions): no sight
 ## limit. Inside, the cloud itself steps back (inside_k: its cap and cover) and
 ## the region shows by HUE and STRUCTURE instead of light: a cast of its own
@@ -310,7 +319,13 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 		mat.set_shader_parameter("seg_b", b)
 
 
-func _camera() -> Camera3D:
+## Seen through murk the stars keep their light (star_glow.gdshader, face).
+func _star_faces(amount: float) -> void:
+	for n in get_tree().get_nodes_in_group("star_faces"):
+		((n as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("murk", amount)
+
+
+func seen_from() -> Camera3D:
 	var mv: Dictionary = PhenomenaArt.main_view(self)
 	if mv.get("cam") != null:
 		return mv.cam
@@ -328,7 +343,7 @@ static func _env(from: Node) -> Environment:
 
 
 func _process(dt: float) -> void:
-	var cam := _camera()
+	var cam := seen_from()
 	var parent := get_parent() as Node3D
 	if cam == null or parent == null:
 		return
@@ -430,6 +445,7 @@ func _process(dt: float) -> void:
 		env.fog_depth_end = _saved.get("end", 100.0)
 		env.fog_depth_curve = _saved.get("curve", 1.0)
 		_owner = null
+		_star_faces(0.0)
 		return
 	var e := smoothstep(0.0, 1.0, k)
 	if sight <= 0.0:
@@ -445,6 +461,7 @@ func _process(dt: float) -> void:
 		env.fog_depth_end = lerpf(60000.0, 5000.0, e)
 		env.fog_depth_curve = 1.4
 		return
+	_star_faces(e)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = tint * 1.1
@@ -469,3 +486,4 @@ func _exit_tree() -> void:
 			env.fog_light_color = _saved.get("col", Color.BLACK)
 			env.fog_sky_affect = _saved.get("sky", 1.0)
 		_owner = null
+		_star_faces(0.0)

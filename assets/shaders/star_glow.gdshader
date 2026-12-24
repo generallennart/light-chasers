@@ -16,6 +16,9 @@ uniform float near_fade = 0.0;
 // star deep in its dust would else be a dull ball in a bright ring, because the
 // halo is drawn over the dust and the disc under it. Only from afar.
 uniform float face = 0.0;
+// How thick the murk round the camera is (NebulaFog.star_faces), 0..1: from inside
+// it the star's face shows at any distance, else it is a black ball in a bright ring.
+uniform float murk = 0.0;
 // The halo of a solid ball gives no light where the ball hides it anyway. From
 // afar depth is too coarse to tell the two apart, and the halo would show
 // through the disc in hard patches.
@@ -61,7 +64,7 @@ void fragment() {
 	if (solid && face <= 0.0 && r < body * 0.985) discard;
 	if (face > 0.0) {
 		float far = smoothstep(4.0, 14.0, cam_d / max(size, 1.0));
-		ALPHA = face * far * (1.0 - smoothstep(body * 0.92, body * 1.1, r));   // covers instead of adding: a disc nothing hides keeps its brightness
+		ALPHA = max(face * far, 0.85 * murk) * (1.0 - smoothstep(body * 0.92, body * 1.1, r));   // covers instead of adding: a disc nothing hides keeps its brightness
 		float e = min(r / body, 1.0);
 		ALBEDO = tint * ALPHA * (0.92 + 0.3 * (1.0 - e * e) + 0.45 * pow(e, 7.0));   // glaring middle, burning rim: never a matt ball
 	} else {
