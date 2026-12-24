@@ -43,6 +43,11 @@ func _run() -> void:
 			await get_tree().create_timer(0.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--settings-shot="))
+	# A real click, not one pressed in code: the cover behind the page took them all (QA round 61).
+	var shook := cb.button_pressed
+	await _click(cb)
+	_check(cb.button_pressed != shook, "a click on the page reaches its switch")
+	cb.button_pressed = shook
 	await _keys_page(sp)
 	_keys()
 	# Shake switch writes the setting and survives a reload.
@@ -88,6 +93,18 @@ func _run() -> void:
 	get_tree().quit(0 if fails.is_empty() else 1)
 
 
+func _click(on: Control) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = on.get_viewport().get_final_transform() * on.get_global_rect().get_center()
+		e.global_position = e.position
+		Input.parse_input_event(e)
+		for i in 2:
+			await get_tree().process_frame
+
+
 ## The page of keys, opened from its button, lies over Settings: a click on its
 ## first key reaches it. It was behind: its words hidden, its foot off the screen.
 func _keys_page(sp: SettingsPanel) -> void:
@@ -103,15 +120,7 @@ func _keys_page(sp: SettingsPanel) -> void:
 		return
 	_check(page.z_index > sp.z_index and page.top_level, "the page of keys lies over Settings")
 	_check(Rect2(Vector2.ZERO, page.get_viewport_rect().size).encloses(page.get_global_rect()), "the page of keys is on the screen, it is %s" % page.get_global_rect())
-	for down in [true, false]:
-		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_LEFT
-		e.pressed = down
-		e.position = page.get_viewport().get_final_transform() * (page._buttons["use"] as Button).get_global_rect().get_center()
-		e.global_position = e.position
-		Input.parse_input_event(e)
-		for i in 2:
-			await get_tree().process_frame
+	await _click(page._buttons["use"])
 	_check(page._waiting == "use", "a click on a key reaches the page of keys")
 	page._waiting = ""
 	page._refresh()
