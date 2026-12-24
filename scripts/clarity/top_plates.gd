@@ -54,7 +54,10 @@ static func rank_of(text: String) -> int:
 
 
 static func _moved(old: String, new: String) -> bool:
-	return old.begins_with(ROOMS) and new.begins_with(ROOMS) and old != new
+	if not new.begins_with(ROOMS) or old == new:
+		return false
+	# They are in: a pod on its way and a hatch being forced are over too (QA round 47).
+	return old.begins_with(ROOMS) or old.begins_with("BOARDING POD INCOMING") or old.begins_with("BOARDERS AT THE ") and old.contains(" HATCH")
 
 
 static func stay_of(rank: int) -> float:

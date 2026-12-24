@@ -84,7 +84,7 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 ## a little more in a bigger one, whose way round is longer too (vision 24 Dec;
 ## at a fixed 0.18 straight took 7 times the clear way and more).
 const RING_CRUISE_W := 40000.0     # m: a band this wide is crossed at plain cruise
-const HOLES_CRUISE_W := 17000.0    # ... round a pair of holes, whose space is small and its plain cruise slow
+const HOLES_CRUISE_W := 34000.0    # ... round a pair of holes, whose space is small and its plain cruise slow
 const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
 ## Standing asteroid belts (vision 23 Dec: a fence with gates) crawl the same
 ## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
@@ -107,10 +107,10 @@ func crawl_at(sys: int, local: Vector3) -> float:
 	if not ring.is_empty():
 		# (Galaxy.cruise_mult multiplies it by the system's size again.)
 		var big := maxf(1.0, GalaxyGen.radius_of(galaxy.system(sys)) / RING_CRAWL_REF)
-		return clampf((float(ring.radius) - float(ring.inner)) / ((RING_CRUISE_W if str(galaxy.system(sys).type) != "binary_bh" else HOLES_CRUISE_W) * pow(big, 1.0 / 3.0)), 0.15, 3.0) / big
+		return clampf((float(ring.radius) - float(ring.inner)) / ((RING_CRUISE_W if str(galaxy.system(sys).type) != "binary_bh" else HOLES_CRUISE_W) * pow(big, 1.0 / 3.0)), 0.15, 3.0) / big * float(ring.get("pace", 1.0))   # GalaxyGen._pace_debris
 	var f := stand_at(sys, local)
 	if f.get("torn", false):
-		return TORN_CRUISE
+		return TORN_CRUISE * float(f.get("pace", 1.0))
 	if not f.is_empty():
 		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35) * float(f.get("pace", 1.0))   # GalaxyGen._pace_belts
 	return 1.0

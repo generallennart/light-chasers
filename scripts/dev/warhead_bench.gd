@@ -8,7 +8,6 @@ extends "res://scripts/dev/ram_bench.gd"
 ## Prints per target: alive after one and two, rooms and hull left, how wide
 ## the hole is, and who of brain and reactor is left.
 
-const BOT := preload("res://scripts/combat/bot.gd")
 
 
 func _ready() -> void:

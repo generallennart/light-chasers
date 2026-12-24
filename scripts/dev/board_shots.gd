@@ -50,6 +50,23 @@ func _go() -> void:
 	await _still("3_face_to_face")
 	await _wait(0.9)
 	await _still("4_it_shoots")
+	# One step apart, it on the side of the camera: behind the wall, its name off your head.
+	arena.bot_minds[id]["wait"] = 99.0
+	for t in ShipInterior.tiles(s):
+		var up: Vector3i = t + Vector3i(0, 0, -1)
+		if ShipInterior.walkable(s, t) and ShipInterior.walkable(s, up) and not ShipInterior.line_of_sight(s, ShipInterior.tile_center(t), ShipInterior.tile_center(up)):
+			arena.crew[1].hp = 100.0
+			var wall := (ShipInterior.tile_center(up) + ShipInterior.tile_center(t)) / 2.0
+			_look(s, wall + Vector3(0, 0, -0.45), wall + Vector3(0, 0, -3.0))   # back to it
+			arena.avatar_pos[id] = [s.ship_id, wall + Vector3(0, 0, 0.6), 0.0, ""]
+			await _wait(0.25)
+			await _still("6_wall_between")
+			# And right before you, so that you hide it.
+			_look(s, wall + Vector3(0, 0, -0.75), wall + Vector3(0, 0, -3.0))
+			arena.avatar_pos[id] = [s.ship_id, wall + Vector3(0, 0, 0.0), 0.0, ""]
+			await _wait(0.25)
+			await _still("7_you_hide_it")
+			break
 	arena.crew[id].hp = 5.0
 	arena._kill(id, "shot:1")
 	await _wait(0.12)

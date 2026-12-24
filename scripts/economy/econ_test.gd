@@ -639,7 +639,7 @@ func _grinder_checks() -> void:
 	var got := EconDefs.value_of(Storage.current.store(s.ship_id)) - had
 	_check(i >= 0 and idle and absf(took - minf(due, 800.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
 	_check(782.0 / (due / 30.0) > 60.0 and 782.0 / (due / 30.0) < 90.0, "a Ranger's wreck is gone in %d s" % roundi(782.0 / (due / 30.0)))
-	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(float(meal.get("hold", -1.0)) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(float(meal.get("hold", 0.0)))])
+	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(EconDefs.value_of(meal.get("hold", {})) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(EconDefs.value_of(meal.get("hold", {})))])
 	econ.wrecks.erase(w)
 	b.wreck = 40.0
 	var b_at: Vector3 = b.global_position
@@ -869,6 +869,18 @@ func _base_room_checks(b: Node) -> void:
 	econ._pay_bank(b)
 	_check(EconDefs.value_of(econ.team_refined(b.team)) > before + 100.0, "the owed bank follows when storage frees up")
 	econ.bank_owed.erase(b.team)
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
+	# Income that finds no room is lost, and the plate says so while it lasts.
+	var said := []
+	for left in [[0.0, 0.0], [0.0, 99999.0], [500.0, 0.0]]:   # Ferrite full, both full, spent
+		st.take(b, "ferrite", left[0])
+		st.put(b, "volatiles", left[1])
+		if left[0] > 0.0:
+			st.take(b, "volatiles", 250.0)
+		econ._step_income(1.0)
+		said.append(preload("res://scripts/economy/econ_hud.gd").waiting_words({"lost_income": econ.income_lost}, b.team))
+	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
 	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
