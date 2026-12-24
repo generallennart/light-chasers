@@ -54,7 +54,7 @@ jobs:
         if: always()
         run: |
           ids=(flying travel power shields hazards eva take wreck finding mining match vault gunnery crew)
-          for n in $(seq 1 20); do
+          for n in $(seq 1 21); do
             [ -d /tmp/sh/$n ] || continue
             python3 tools/guides/sheet_crop.py /tmp/sh/$n /tmp/guides ${ids[$((n-1))]} | grep "HUD CHANGED" | sed 's/^ */::warning::/' || true
           done
