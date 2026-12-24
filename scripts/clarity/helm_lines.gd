@@ -53,6 +53,20 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	return out
 
 
+## Back at the helm: why the ship is not as you left it; "" = it is (vision).
+static func back(s: Node) -> String:
+	var name := Autopilot.lost_name(s)
+	name = name if name != "" else "your target"
+	match Autopilot.why_changed(s):
+		"target lost":
+			return "LOCK LOST: %s destroyed" % name
+		"target hidden":
+			return "LOCK LOST: %s out of sight" % name
+		"no energy":
+			return "THE SHIP DRIFTED: the %s had no energy" % SeatSwap.place(s, "helm").to_lower()
+	return ""
+
+
 ## What would run with somebody at the helm and does not.
 static func off_now(s: Node) -> Array:
 	var then: PackedByteArray = s.online_plan(true)

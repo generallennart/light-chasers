@@ -97,10 +97,10 @@ func _ready() -> void:
 	var mid: float = ctl._incoming.position.x + ctl._incoming.size.x / 2.0
 	if absf(mid - ctl._incoming_rect.get_center().x) > 2.0:
 		return _end("INCOMING stands %d px beside its place" % (mid - ctl._incoming_rect.get_center().x))
-	# A pilot flies, a gun has a gunner: NO PILOT is only for the pilot's seat.
+	# A pilot flies, a gun has a gunner: NO PILOT is only for the pilot's seat and guns.
 	me.helm_manned = false
 	for i in me.types.size():
-		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS):
+		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS or me.seat_of[i] == "helm" and CrewDrones.on(me)):
 			return _end("%s without a pilot reads %s" % [me.types[i], ctl.ship_bar._why_off(i)])
 	# NO CREW only where nobody is.
 	var down: PackedStringArray = me.drones_down
@@ -110,7 +110,9 @@ func _ready() -> void:
 			var st: String = me.seat_of[i]
 			if me.hp[i] <= 0.0 or ShipSystems.off_secs(me, i) > 0 or st == "" or me.types[i] in Defs.BRAINS:
 				continue
-			var there: bool = arena.seat_taken(me.ship_id, st) or st in arena.drone_seats(me)
+			if st == "helm" and CrewDrones.on(me):
+				continue   # NO PILOT
+			var there: bool = arena.crew_aboard_of(me) > 0 or not arena.drone_seats(me).is_empty()
 			if ctl.ship_bar._why_off(i) != ("TOO FEW CREW" if there else "NO CREW"):
 				return _end("%s at %s, somebody there %s, reads %s" % [me.types[i], st, there, ctl.ship_bar._why_off(i)])
 	me.drones_down = down
