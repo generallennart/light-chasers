@@ -369,6 +369,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
 			if s.type in BELT_TYPES and not s.has("tangle"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
+			if s.type == "colliding_wind":
+				s.features.append(WindArm.make(s))
+				s["turns"] = true
 			if s.type in DOMINANT_TYPES:
 				_dominant_region(s, Basis(), star_reach(s))
 				if DISC_TYPES.has(s.type) or is_giant(s.type):
@@ -1024,6 +1027,18 @@ static func star_of(s: Dictionary) -> Dictionary:
 
 ## Surface gravity of a world (m/s^2) by kind and size.
 const PLANET_G := {"rock": 3.0, "ocean": 3.0, "ice": 2.0, "lava": 3.0, "gas": 5.0, "moon": 0.9, "ice_giant": 4.0, "iron": 4.0, "carbon": 3.0}
+
+
+## Star k of a pair as it is (0 the big one = star_of). The second star of a
+## colliding-wind binary is a quarter smaller, and so is what it burns.
+const SMALL_STAR := {"colliding_wind": 0.75}
+static func pair_star(s: Dictionary, k: int) -> Dictionary:
+	var st := star_of(s)
+	var share := float(SMALL_STAR.get(str(s.get("type", "")), 1.0))
+	if k == 1 and share != 1.0:
+		for key in ["r", "kill", "heat"]:
+			st[key] = float(st[key]) * share
+	return st
 
 
 ## How far out the star (or both stars of a binary) can hurt.
@@ -1791,7 +1806,7 @@ static func region_mask(sys: Dictionary, G := 96) -> Array:
 	var m := PackedInt32Array()
 	m.resize(G * G)
 	m.fill(-1)
-	var fs: Array = sys.features.filter(func(f): return static_cloud(f))
+	var fs: Array = sys.features.filter(func(f): return static_cloud(f) or f.has("arm"))
 	# A disc's rock ring (variety disc pattern) is a region too: filled at
 	# its true band, openings left clear (drawn = measured).
 	var rings: Array = sys.features.filter(func(f): return BeltField.is_wall(f))
@@ -4190,6 +4205,11 @@ static func route_free(s: Dictionary, with_region := true, lo_frac := -1.0, clea
 			_own(_ring_cache).clear()
 		_own(_ring_cache)[rk] = ring
 	var free: PackedByteArray = (_own(_ring_cache)[rk] as PackedByteArray).duplicate()
+	if with_region and s.get("turns", false):
+		var a: Dictionary = WindArm.of(s).get("arm", {})
+		for i in (N * N if not a.is_empty() else 0):
+			if free[i] == 1 and WindArm.at(a, Vector3((float(i % N) + 0.5) * cell - o0, 0.0, (float(i / N) + 0.5) * cell - o0), WindArm.clock) > 0.0:
+				free[i] = 0
 	for f in lane:
 		var fx: float = f.pos.x
 		var fz: float = f.pos.z
@@ -4528,6 +4548,10 @@ static func _cover_cells(s: Dictionary, grid: int, lo: float) -> PackedByteArray
 					var d := Vector2(p.x, p.z).length()
 					if d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
 						m[i] = 2
+		if f.has("arm"):
+			for i in grid * grid:
+				if m[i] == 1 and WindArm.at(f.arm, Vector3((i % grid + 0.5) / float(grid) * 2.0 - 1.0, 0.0, (i / grid + 0.5) / float(grid) * 2.0 - 1.0) * R, WindArm.clock) > 0.5:
+					m[i] = 2
 		if CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
 			# The same test as CloudShape.inside at the cloud's own height,
 			# its lobes fetched once.
@@ -5092,7 +5116,7 @@ const BELT_FIELD_W := 0.06     # narrower than this (system radii) = a ROCK FIEL
 const BELT_OPENS := [4, 6]     # openings of a standing belt (the rock ring has 2-3)
 const BELT_OPEN_W := 0.08      # half width of one, system radii (the ring's is ~0.05)
 const BELT_OPEN_OFF := 0.3     # openings at least this far (radians) from any gate's bearing
-const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "colliding_wind", "wolf_rayet"]
+const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).

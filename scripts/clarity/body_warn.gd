@@ -225,6 +225,7 @@ var _wind_dir := Vector3.ZERO   # world, flat, outward from the star
 var _wind_ship: Node = null
 var wind_rect := Rect2()        # last drawn cue (guard + shots)
 var _region_wind := false   # a Wolf-Rayet's dust shell: its wind pushes you out
+var _region_arm := false
 var _edge_name := ""
 var _edge_what := "star"   # what stands in the middle (Galaxy.middle_word)
 var _edge_home := Vector3.ZERO
@@ -459,6 +460,7 @@ func _region_at(g, pos: Vector3, sys: int) -> String:
 	var local: Vector3 = pos - rs.get("offset", Vector3.ZERO)
 	for f in rs.get("features", []):
 		if REGION_LINES.has(str(f.kind)) and CloudShape.inside(f, local - GalaxyGen.feature_pos(f, g.phenomena.clock())):
+			_region_arm = f.has("arm")
 			_region_wind = PhenomenaArt.region_name(str(f.kind), str(rs.get("type", "")), f.get("shell", false)) == "STELLAR WIND"
 			return str(f.kind)
 	_region_wind = false
@@ -921,6 +923,8 @@ func _draw_fog() -> void:
 				rl = wind_plate_line(Clarity.fog_limit)
 		elif _region == "dust" and _region_soot:
 			rl = rl.replace("DUST CLOUD", "SOOT CLOUD")   # a carbon star's dust is soot (one name)
+		elif _region == "dust" and _region_arm:
+			rl = PhenomenaArt.ARM_LINE
 		lines.append(rl)
 	if ShadeWay.line() != "":
 		lines.push_front(ShadeWay.line())
