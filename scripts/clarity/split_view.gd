@@ -984,6 +984,8 @@ const NEAR_BREAK := 0.3
 
 
 func _ship_parts(i: int, ship: Node, font: Font) -> void:
+	if Clarity.sheet_no_marks:
+		return   # a sheet still of the ship itself
 	if ship.get("_hulk") != null:
 		return   # a wreck has no weak points (art, 23 Dec)
 	var px := _tile_px(i, ship)
