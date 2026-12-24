@@ -3449,6 +3449,10 @@ func scene_land() -> void:
 	var was := Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED   # as a first click does
 	qa("land", {"mouse": was, "ship": s.display_name(), "m_up": roundi((s.global_position - foot).dot(up)), "post_r": roundi(post.radius), "ship_r": roundi(s.radius)})
+	if _qa_opt("legs", "") in ["climb", "off"]:   # start at the dock at once
+		s.global_position = foot + up * (PostGround.HALF * 2.0 + s.radius + 15.0)
+		s.velocity = Vector3.ZERO
+		await wait(3.0)
 	await shot("land_start")
 	# [name, goal, how far from it counts, slowest, fastest]
 	for c in [["dock", foot + up * (PostGround.HALF * 2.0 + s.radius + 15.0), 15.0, 3.0, 40.0], ["off", foot + up * 500.0 + side * 60.0, 60.0, 8.0, 40.0], ["beside", foot + side * 130.0 + up * (s.radius + 10.0), 14.0, 3.0, 40.0], ["climb", foot + up * 500.0 + side * 60.0, 60.0, 8.0, 40.0]]:
@@ -3472,17 +3476,20 @@ func scene_land() -> void:
 			var v: float = s.velocity.length()
 			top = maxf(top, v)
 			var docked: bool = arena.economy.docked_base(s) == post
-			if (d < float(c[2]) and v < 5.0) or (c[0] == "dock" and docked and v < 2.0):
+			if (d < float(c[2]) and v < 5.0) or (c[0] == "climb" and (s.global_position - foot).dot(up) > 500.0) or (c[0] == "dock" and docked and v < 2.0):
 				end = "there"
 				break
 			var nose_first: bool = c[0] == "climb" or (d > 250.0 and c[0] in ["dock", "beside"] and now_s() - t0 < 25.0)   # climb: nose up and W, as a person leaves
-			if nose_first:
+			if c[0] == "climb":   # 70 degrees up over whatever lies ahead: straight up is a pole for the mouse
+				var flat: Vector3 = -s.global_basis.z - up * (-s.global_basis.z).dot(up)
+				steer_to(s.global_position + (flat.normalized() * 0.34 + up * 0.94) * 1000.0)
+			elif nose_first:
 				steer_to(goal)
 			var err: float = (-s.global_basis.z).angle_to(to)
 			var want := clampf(d / 5.0, float(c[3]), float(c[4]))
 			var ahead: float = s.velocity.dot(to.normalized())
 			if nose_first:
-				key(KEY_W, err < 0.5 and ahead < want)
+				key(KEY_W, c[0] == "climb" and (-s.global_basis.z).dot(up) > 0.5 or err < 0.5 and ahead < want)
 				key(KEY_S, ahead > want + 2.0)
 			else:   # near: hold the nose, slide with W S, Q E, Z X like at a dock
 				var off: Vector3 = s.global_basis.inverse() * (to.normalized() * want - s.velocity)
@@ -3497,7 +3504,12 @@ func scene_land() -> void:
 					said["SLOW DOWN" if n._w.get("land", false) else "TURN AWAY"] = true
 			if now_s() - t0 >= next:
 				next += 5.0
-				qa("land_at", {"leg": c[0], "s": roundi(now_s() - t0), "m": roundi(d), "speed": snappedf(v, 0.1), "up": roundi((s.global_position - foot).dot(up)), "docked": docked, "hull": snappedf(_hp_frac(s), 0.01), "err": snappedf(err, 0.01), "stick": str(ctl()._stick_px), "mouse": Input.mouse_mode, "locked": ctl().pilot_locked()})
+				var th: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "thruster" and s.store_max[i] > 0.0)
+				var en := INF
+				for id in arena.ships:
+					if arena.ships[id].alive and arena.ships[id].team != s.team:
+						en = minf(en, arena.ships[id].global_position.distance_to(s.global_position))
+				qa("land_at", {"thruster_battery": th.map(func(i): return snappedf(s.store[i] / s.store_max[i], 0.01)), "enemy_m": roundi(en) if en < INF else -1, "keys": [KEY_W, KEY_S, KEY_Q, KEY_E, KEY_Z, KEY_X].filter(func(k): return Input.is_physical_key_pressed(k)).map(func(k): return OS.get_keycode_string(k)), "acc": str(s._acc_dir), "leg": c[0], "s": roundi(now_s() - t0), "m": roundi(d), "speed": snappedf(v, 0.1), "up": roundi((s.global_position - foot).dot(up)), "docked": docked, "hull": snappedf(_hp_frac(s), 0.01), "err": snappedf(err, 0.01), "stick": str(ctl()._stick_px), "mouse": Input.mouse_mode, "locked": ctl().pilot_locked()})
 			if pics < 3 and d < [250.0, 100.0, 40.0][pics]:
 				pics += 1
 				await shot("land_%s_%d" % [c[0], pics])
