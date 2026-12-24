@@ -1420,6 +1420,8 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= Phenomena.BURN_CRUISE
 	if Phenomena.soot_in(sd, local, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
+	elif sd.has("lobe_pace") and _cloud_at(sd, local):
+		m *= float(sd.lobe_pace)
 	if Phenomena.in_shell_wind(sd, local):
 		m *= Phenomena.SHELL_PACE
 	elif Phenomena.in_jet_lobe(sd, local):
@@ -1524,6 +1526,8 @@ func cruise_mult(ship: Node) -> float:
 		m *= Phenomena.BURN_CRUISE
 	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
+	elif not free and sd.has("lobe_pace") and _cloud_at(sd, ship.global_position - sd.offset):
+		m *= float(sd.lobe_pace)
 	if sd.get("turns", false):
 		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env

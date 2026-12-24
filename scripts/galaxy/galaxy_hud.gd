@@ -567,6 +567,13 @@ func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, mu
 	if c != Vector2.INF:
 		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
 		_text_l(c, t, size, col)
+		# A word that found its room only a step away is tied to its mark, or it
+		# names whatever lies beside it (LANDING SITE stood over an ore rock).
+		var box: Rect2 = _ml_used[-1]
+		var near := anchor.clamp(box.position, box.end)
+		var gap := anchor.distance_to(near)
+		if off >= 0.0 and gap > off + 14.0:
+			draw_line(anchor + (near - anchor) * ((off + 2.0) / gap), near, Color(col, col.a * 0.7), 1.0)
 
 
 ## How much of r (px²) lies on a rock belt as the map draws it.
