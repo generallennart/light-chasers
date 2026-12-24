@@ -13,7 +13,7 @@ const PART_DIR := "res://assets/models/parts/"
 const KEYS := ["body", "metal", "glow", "barrel", "barrel_metal", "barrel_glow", "wreck"]
 ## Footprint (cells x, y, z) each model was built for; others are 1x1x1.
 ## Keep in step with FOOTPRINT in assets/src/blender/make_parts.py.
-const NATIVE := {"mining": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
+const NATIVE := {"mining": Vector3i(1, 1, 2), "mines": Vector3i(1, 1, 2), "halberd": Vector3i(1, 1, 3), "tractor": Vector3i(3, 1, 3),
 	"storage_l": Vector3i(2, 1, 2), "jump_l": Vector3i(2, 2, 2), "bridge": Vector3i(2, 1, 2), "command": Vector3i(3, 1, 3),
 	"laser_m": Vector3i(1, 1, 2), "cannon_m": Vector3i(1, 1, 2), "rocket_m": Vector3i(1, 1, 2), "pd_l": Vector3i(1, 1, 2),
 	"laser_l": Vector3i(2, 1, 2), "cannon_l": Vector3i(2, 1, 2), "rocket_l": Vector3i(2, 1, 2), "control_l": Vector3i(2, 1, 2),
@@ -91,6 +91,8 @@ static func reteam(n: Node, from: int, to: int) -> void:
 	if n is ThrusterPlume:
 		(n as ThrusterPlume).set_team(to)
 		return
+	if n.is_in_group("part_light"):
+		(n as MeshInstance3D).material_override = _part_light_paint(to)
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		var under := mi.has_meta("hulk_was")
@@ -245,9 +247,60 @@ static func weather(m: Material) -> void:
 	b.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 
+static var _part_lights: Dictionary = {}   # team -> paint
+
+
+static func _part_light_paint(team: int) -> StandardMaterial3D:
+	if _part_lights.has(team):
+		return _part_lights[team]
+	var soft := Gradient.new()
+	soft.set_color(0, Color(1, 1, 1, 0.95))
+	soft.set_color(1, Color(1, 1, 1, 0))
+	soft.add_point(0.3, Color(1, 1, 1, 0.42))
+	var pic := GradientTexture2D.new()
+	pic.gradient = soft
+	pic.fill = GradientTexture2D.FILL_RADIAL
+	pic.fill_from = Vector2(0.5, 0.5)
+	pic.fill_to = Vector2(0.5, 0.0)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.albedo_texture = pic
+	m.albedo_color = Clarity.glow(team).lerp(Color.WHITE, 0.35) if team >= 0 else Color(0.9, 0.92, 1.0)
+	# Beside the ship you see the part itself: no fog over it.
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 18.0
+	m.distance_fade_max_distance = 75.0
+	_part_lights[team] = m
+	return m
+
+
+## The light round a part that works, which says at 200 to 300 m what the ship is:
+## one on the Hacker's tower, one at the end of each mine rack. The parts
+## themselves are ten pixels wide there. It goes out with the part's lamps (off,
+## hacked, broken). Light, not a thing: nothing to hit. [cells across, where]
+const PART_LIGHT := {"probe": [3.4, Vector3(0, 0.4, 0)], "probe2": [3.4, Vector3(0, 0.4, 0)], "mines": [2.7, Vector3(0, 0, 0.8)]}
+static func _part_light(team: int, across: float, at: Vector3) -> MeshInstance3D:
+	var l := MeshInstance3D.new()
+	var card := QuadMesh.new()
+	card.size = Vector2.ONE * across
+	l.mesh = card
+	l.material_override = _part_light_paint(team)
+	l.add_to_group("part_light")
+	l.position = at
+	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return l
+
+
 static func make_part(type: String, team: int, body_mat: Material, facing := Vector3.ZERO, footprint := Vector3i.ONE, fx := true, skin_mask := -1, skin_variant := 0) -> Dictionary:
 	# Small two-way thrusters: the side nozzle points to the facing's side
 	# (left model, or its mirror image for the right); the back one stays back.
+	# Spike plates are armour plating with steel points on every outer side.
+	var spiked: bool = Defs.MODULES.get(type, {}).get("spiked", false)
+	if spiked:
+		type = "armor"
 	var side_r := -1
 	var nozzle_roll := 0.0
 	if Defs.MODULES.get(type, {}).get("side_nozzle", false):
@@ -308,12 +361,20 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		mm.material_override = metal_material(team)
 		holder.add_child(mm)
 		out.metal = mm
+	if spiked:
+		var pts := MeshInstance3D.new()
+		pts.mesh = SpikePlates.points(maxi(skin_mask, 0))
+		pts.material_override = SpikePlates.steel()
+		holder.add_child(pts)
+		out["points"] = pts
 	if ms.glow:
 		var g := MeshInstance3D.new()
 		g.mesh = ms.glow
 		g.material_override = glow_material(team)
 		holder.add_child(g)
 		out.glow = g
+		if PART_LIGHT.has(type):
+			g.add_child(_part_light(team, PART_LIGHT[type][0], PART_LIGHT[type][1]))
 	if ms.barrel:
 		var barrel := Node3D.new()
 		var bmi := MeshInstance3D.new()
@@ -389,6 +450,8 @@ static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 	part.body.visible = not wrecked
 	if part.get("metal"):
 		part.metal.visible = not wrecked
+	if part.get("points"):
+		part.points.visible = not wrecked
 	if part.glow:
 		part.glow.visible = not wrecked
 	if part.get("plume"):

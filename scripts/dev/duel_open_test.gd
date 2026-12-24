@@ -396,6 +396,33 @@ func _lock_pick(a: Node, b: Node) -> void:
 	ctl._pilot_next_target()
 	await get_tree().physics_frame
 	_check(a.target_id == cid, "T cycles to the other enemy (got %s)" % _name_of(a.target_id))
+	# Back from the dead (QA 24 Dec): your own wreck lies under the nose, the
+	# enemy is behind you or off to the side. The living enemy takes the lock,
+	# also when the wreck was the ship's last target.
+	var wid: int = arena.spawn_design(a.team, "Ranger", a.global_position + fwd * 300.0, 0.0, 0)
+	for k in 3:
+		await get_tree().physics_frame
+	var w = arena.ships.get(wid)
+	w.alive = false
+	w.wreck = 0.0
+	c.alive = false
+	for deg: float in [70.0, 180.0]:
+		b.global_position = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(deg)) * 600.0
+		for last: int in [0, wid]:
+			ctl.set("_lock_on", false)
+			ctl.set("_forget_target", false)
+			a.target_id = last
+			ctl._pilot_toggle_lock()
+			await get_tree().physics_frame
+			_check(a.target_id == b.ship_id, "own wreck under the nose, living enemy %d deg off, last target %d: RMB locks the enemy (got %s)" % [int(deg), last, _name_of(a.target_id)])
+	# With no enemy about, you can lock your wreck and fly to it.
+	b.global_position = a.global_position - fwd * (Defs.FIGHT_SIGHT + 500.0)
+	ctl.set("_lock_on", false)
+	ctl.set("_forget_target", false)
+	a.target_id = 0
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(a.target_id == wid, "the enemy is far away: RMB locks your own wreck (got %s)" % _name_of(a.target_id))
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
 

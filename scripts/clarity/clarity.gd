@@ -90,12 +90,12 @@ static func lost_where() -> String:
 			return "TANGLED SPACE"
 		"STELLAR WIND":
 			return "THE DUST"
-		"SOOT CLOUD":
+		"SOOT":
 			return "THE SOOT"
 	return "THE NEBULA"
 
 
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT CLOUD" or ""
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null
@@ -159,6 +159,8 @@ static func fog_sees(eye: Vector3, s: Node) -> bool:
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
 		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		if "design" in s:
+			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
 	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
@@ -483,6 +485,12 @@ static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
 static var target_bracket := Rect2()
 static var target_bracket_frame := -10
+## A plate covers what is behind it whole: a bracket's corner that INCOMING
+## lies on is not drawn at all, no ends stick out of it (vision, 24 Dec).
+static func corner_covered(a: Vector2, b: Vector2) -> bool:
+	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(Rect2(a, Vector2.ZERO).expand(b))
+
+
 static func bracket_now() -> Rect2:
 	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
 static var gun_bears_frame := -10

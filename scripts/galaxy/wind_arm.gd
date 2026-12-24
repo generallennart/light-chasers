@@ -40,6 +40,44 @@ static func make(s: Dictionary) -> Dictionary:
 	return {"kind": "dust", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": float(a.r1) + float(a.w1)}
 
 
+## The ring round an ordinary pair (vision 24 Dec; young pairs keep one, GG
+## Tauri): the same dust as a closed band with a calm hollow inside. Every gate
+## has an opening of its own that stays, off to one side of it, so going
+## straight costs; two more openings turn with the pair.
+const RING_IN := 0.6         # system radii
+const RING_OUT := 0.8
+const RING_OPEN := 0.05
+const RING_ASIDE := 0.55     # rad from a gate to its opening
+const RING_TURNING := 2
+static func make_ring(s: Dictionary) -> Dictionary:
+	var R := GalaxyGen.radius_of(s)
+	var rm := R * (RING_IN + RING_OUT) * 0.5
+	var w := R * (RING_OUT - RING_IN) * 0.5
+	var side := 1.0 if hash([int(s.seed), "ring openings"]) % 2 == 0 else -1.0
+	var holes: Array = []
+	for to in s.jumps:
+		if holes.size() < HOLES_MAX - RING_TURNING:
+			holes.append(_opening(rm, w, R, atan2((s.jumps[to] as Vector3).z, (s.jumps[to] as Vector3).x) + side * RING_ASIDE))
+	# (r0 and r1 only bound the drawing: the middle never leaves rm.)
+	var a := {"ring": rm, "r0": rm - 20000.0, "r1": rm + 20000.0, "step": R, "w0": w, "w1": w,
+		"half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25, "id": float(s.get("id", 0)), "holes": holes, "open": R * RING_OPEN}
+	return {"kind": "dust", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": rm + w}
+
+
+static func _opening(rm: float, w: float, R: float, ang: float) -> Vector4:
+	return Vector4(cos(ang) * (rm + w), sin(ang) * (rm + w), R * RING_OPEN, w * 2.0)
+
+
+## The openings at time t: those that stay, then a ring's turning ones.
+static func holes_at(a: Dictionary, t: float) -> Array:
+	if not a.has("ring"):
+		return a.holes
+	var out: Array = a.holes.duplicate()
+	for k in RING_TURNING:
+		out.append(_opening(float(a.ring), float(a.w0), float(a.open) / RING_OPEN, angle(a, t) + TAU * k / RING_TURNING))
+	return out
+
+
 static func of(s: Dictionary) -> Dictionary:
 	for f in s.get("features", []):
 		if f.has("arm"):
@@ -54,7 +92,13 @@ static func arm_params(s: Dictionary, t: float) -> Dictionary:
 		return {}
 	var out: Dictionary = f.arm.duplicate()
 	out["a2"] = angle(f.arm, t)
+	out["holes"] = holes_at(f.arm, t)
 	return out
+
+
+## Its name in the CLEAR WAY lines (clear_way.gd OUT, NAME).
+static func word(s: Dictionary) -> String:
+	return "dust_ring" if of(s).get("arm", {}).has("ring") else "arm"
 
 
 static func angle(a: Dictionary, t: float) -> float:
@@ -77,12 +121,16 @@ static func at(a: Dictionary, local: Vector3, t: float) -> float:
 	var step: float = a.step
 	var u := (rho - r0) / step - fposmod((angle(a, t) - atan2(local.z, local.x)) / TAU, 1.0)
 	var d := (u - maxf(roundf(u), 0.0)) * step
+	if a.has("ring"):
+		d = rho - float(a.ring)
 	var rc := rho - d   # the arm's middle there
 	if rc < r0 or rc > r1:
 		return 0.0
 	var w := lerpf(float(a.w0), float(a.w1), (rc - r0) / (r1 - r0))
 	var k := 1.0 - smoothstep(0.8 * w, w, absf(d))
-	for h in a.holes:   # (x, z, half width, length toward the centre)
+	if k <= 0.0:
+		return 0.0
+	for h in holes_at(a, t):   # (x, z, half width, length toward the centre)
 		var p := Vector2(h.x, h.y)
 		var q := p - p.normalized() * minf(float(h.w), p.length())
 		k *= smoothstep(float(h.z), float(h.z) * 1.3, flat.distance_to(Geometry2D.get_closest_point_to_segment(flat, p, q)))

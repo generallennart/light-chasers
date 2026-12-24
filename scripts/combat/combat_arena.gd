@@ -162,6 +162,7 @@ func _ready() -> void:
 		multiplayer.peer_connected.connect(_add_crew)
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	else:
+		_ask_mines.rpc_id(1)
 		_ask_strange_clouds.rpc_id(1)   # joined late: what already hangs in space
 		ask_scraps.rpc_id(1)
 	# A client's own ship (Skirmish): offered from _sync_crew once the host lists it.
@@ -315,6 +316,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
+		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
+		vg.rules = match_rules
+		add_child(vg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules
@@ -331,6 +336,8 @@ func _ready() -> void:
 		add_child(pr)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
+	if "--bots-last-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_last_test()
 	if "--bots-gate-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_gate_test()
 	if "--bots-roof-test" in OS.get_cmdline_user_args() and match_rules:
@@ -351,6 +358,10 @@ func _ready() -> void:
 		match_rules.run_bots_frigate_test()
 	if "--bots-rebuild-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_rebuild_test()
+	if "--core-carry-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_carry_test()
+	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_chase_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -440,6 +451,38 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-shots=")):
+		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
+		ss.arena = self
+		add_child(ss)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--foe-look=")):
+		var ss: Node = load("res://scripts/dev/foe_look.gd").new()
+		ss.arena = self
+		add_child(ss)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--plate-shots=")):
+		var pls: Node = load("res://scripts/dev/plate_shots.gd").new()
+		pls.arena = self
+		add_child(pls)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--probe-bench=")):
+		var pb: Node = load("res://scripts/dev/probe_bench.gd").new()
+		pb.arena = self
+		add_child(pb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-bench=")):
+		var sb: Node = load("res://scripts/dev/saw_bench.gd").new()
+		sb.arena = self
+		add_child(sb)
+	if "--mine-keys" in OS.get_cmdline_user_args():
+		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
+		mk.arena = self
+		add_child(mk)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
+		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-shots=")):
+		var ms: Node = load("res://scripts/dev/mine_shots.gd").new()
+		ms.arena = self
+		add_child(ms)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--ram-bench=")):
 		var rb: Node = load("res://scripts/dev/ram_bench.gd").new()
 		rb.arena = self
@@ -501,6 +544,10 @@ func _ready() -> void:
 		var fg: Node = load("res://scripts/dev/foot_guard.gd").new()
 		fg.arena = self
 		add_child(fg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--post-guard")):
+		var pg: Node = load("res://scripts/dev/post_guard.gd").new()
+		pg.arena = self
+		add_child(pg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
@@ -1009,13 +1056,13 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--core-fetch-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1065,7 +1112,10 @@ func on_jump(ship: Node, target: int) -> void:
 
 
 func cruise_mult(ship: Node) -> float:
-	return galaxy.cruise_mult(ship) if galaxy else 1.0
+	if galaxy == null:
+		return 1.0
+	var share: float = match_rules.cruise_share(ship) if match_rules and ship.cruise else 1.0
+	return maxf(galaxy.cruise_mult(ship) * share, minf(share, 1.0))
 
 
 ## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
@@ -1244,6 +1294,8 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: hole %s, Lanius %s, sealed %s" % [bad_air, lan_air, back_air])
 	# No air made: the true cause, and no repair key where power is the fault.
 	if Walk.air_act("NO AIR IS COMING: O2 generator has no power", false) != ["", "O2 generator has no power: repair the reactor"] \
+			or Walk.air_act("NO AIR IS COMING: O2 generator has no power", false, false, true, "power core")[1] != "O2 generator has no power: repair the power core" \
+			or Interior.source_word("core_s") != "POWER CORE" or Interior.source_word("reactor_l") != "REACTOR" \
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false, true) != [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"] \
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
 			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
@@ -1550,7 +1602,7 @@ func capture_block(s: Node, team: int) -> String:
 	if Hulk.is_wreck(s):
 		# Route A: anyone may, its old owners too, once it can fly.
 		if s.wreck > 0.0:
-			return "REACTOR RUNNING HOT: shut it down first"
+			return Hulk.source(s) + " RUNNING HOT: shut it down first"
 		if others_aboard(s, team) > 0:
 			return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
 		return Hulk.take_line(s, team) if not Hulk.needs(s).is_empty() else ""
@@ -4629,6 +4681,40 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	return best
 
 
+## Mines that lie in space (Mines), the same on every machine.
+var mines := {}
+var next_mine := 1
+
+
+@rpc("authority", "call_local", "reliable")
+func mine_add(id: int, p0: Vector3, v0: Vector3, sys: int, team: int, owner: int, age: float) -> void:
+	if not mines.has(id):
+		mines[id] = {"p0": p0, "v0": v0, "born": Defs.game_time() - age, "sys": sys, "team": team, "owner": owner}
+		MineArt.add(self, id)
+
+
+@rpc("authority", "call_local", "reliable")
+func mine_gone(id: int, how: int) -> void:
+	if mines.has(id):
+		MineArt.gone(self, id, how)
+		mines.erase(id)
+
+
+@rpc("authority", "call_local", "unreliable")
+func mine_hit(id: int) -> void:
+	if mines.has(id):
+		MineArt.hit(self, id)
+
+
+@rpc("any_peer", "reliable")
+func _ask_mines() -> void:
+	if not multiplayer.is_server():
+		return
+	for id in mines:
+		var m: Dictionary = mines[id]
+		mine_add.rpc_id(multiplayer.get_remote_sender_id(), id, m.p0, m.v0, m.sys, m.team, m.owner, Defs.game_time() - float(m.born))
+
+
 ## Strangelet clouds a strange warhead left (host): any ship inside meets
 ## strangelets like near a strange star (shield facing them holds, else a
 ## part starts converting). Uses the galaxy's rules when there is one.
@@ -4728,6 +4814,7 @@ func _step_drifting_wrecks(delta: float) -> void:
 
 
 func _step_projectiles(delta: float) -> void:
+	Mines.step(self)
 	_step_drifting_wrecks(delta)
 	_step_strange_clouds(delta)
 	for id in _projectiles.keys():
@@ -4767,7 +4854,7 @@ func _step_projectiles(delta: float) -> void:
 				hit = true
 				break
 		if not hit:
-			hit = OutDrones.shot_meets(self, p, from, to)
+			hit = OutDrones.shot_meets(self, p, from, to) or Mines.shot_meets(self, p, from, to)
 		for sid in ships:
 			if hit:
 				break
@@ -5114,6 +5201,11 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 			at = there
 			drone = e
 			suit = -1
+	var mine := Mines.for_pd(self, ship, origin, minf(rng, best))
+	if not mine.is_empty():
+		Mines.wear(self, mine[0], Mines.HP / Mines.PD_SECS * float(d.get("pd_cooldown", Defs.PD_COOLDOWN)) + 0.01, "pd")
+		_tracer_fx.rpc(origin, mine[1], spot != null)
+		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	if best == INF:
 		return 0.0
 	if not drone.is_empty():
@@ -8579,6 +8671,13 @@ func _crew_test_wrecks(fails: Array) -> void:
 	# What outsiders are told: the clock first, what can be done with it after.
 	if StationMark.line(self, a, false) != "WAY IN AT THE LIGHT" or not "60 s" in Hulk.clock_text(a):
 		fails.append("wreck: its reactor's clock is not told (%s)" % StationMark.line(self, a, false))
+	# A shuttle's wreck names its power core, and the plate holds the longer name.
+	var tiny: Node = kill.call("Gleaner", Defs.BRAINS, 1200.0)
+	var hot_sub := Keybinds.fmt("Hold {use} at the power core for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT))
+	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "power core blows in 60 s" in Hulk.clock_text(tiny) \
+			or ThemeDB.fallback_font.get_string_size(hot_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > preload("res://scripts/interior/capture_hud.gd").PLATE_W - 32.0:
+		fails.append("wreck: a shuttle's calls it %s: '%s'" % [Hulk.source(tiny), Hulk.clock_text(tiny)])
+	Hulk.scrap(self, tiny)
 	tick.call(a, Hulk.MELT - 1.0)
 	if a.wreck <= 0.0 or a.count_alive("reactor") == 0:
 		fails.append("wreck: blew before its time")
@@ -10607,7 +10706,7 @@ func _run_crew_test() -> void:
 		fails.append("Core lines: a new goal waits for the notice line, it has no banner place of its own")
 	if not pc15.contains("col_layout = false   # dead") or not pc15.contains("< DEAD_HOLD_FRESH"):
 		fails.append("death line: always top left at full size; the breakup hold only when you were aboard")
-	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN))"):
+	if not gh15.contains("Clarity.under_hud(piece.grow(GOAL_MARGIN if"):
 		fails.append("goal mark: the arrow and its words step off panels together, as one piece")
 	# Guard (HUD thread, vision 19 Dec): a Core goal is written for the person
 	# reading it. CARRY when your own ship has it (mark on your Outpost),

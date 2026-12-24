@@ -310,7 +310,7 @@ func _draw() -> void:
 			# Fresh hit: the tile flashes (white on armour/hull, red on systems).
 			var age: float = now - (_ship.hit_time[i] if i < _ship.hit_time.size() else -10.0)
 			if age < 0.6:
-				var sys: bool = not _ship.types[i] in ["hull", "armor"]
+				var sys: bool = not _ship.types[i] in ["hull", "armor", "spikes"]
 				var fc := Color(1.0, 0.15, 0.1) if sys else Color(1, 1, 1)
 				fc.a = 0.85 * (1.0 - age / 0.6)
 				draw_rect(r.grow(2), fc)
@@ -348,7 +348,9 @@ func _draw() -> void:
 		draw_rect(r, Clarity.TARGET, false, 3.0)
 		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
 	if show_target:
-		var roof := Gunnery.roof_gun_words(_ship, mine)
+		var roof := FieldPost.base_words(_ship) if mine and _ship.team != mine.team else ""
+		if roof == "":
+			roof = Gunnery.roof_gun_words(_ship, mine)
 		if roof != "":
 			draw_string(font, Vector2(10, _base.y - 36), roof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))

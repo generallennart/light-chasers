@@ -81,11 +81,11 @@ static func start(arena: Node, s: Node) -> void:
 		arena._warn_team(s.team, "YOUR %s IS SILENT" % s.display_name().to_upper(), "its reactor is gone. Go aboard and rebuild it, or an enemy will")
 		return
 	arena.log_event("wreck_hot", {"ship": s.display_name(), "secs": MELT})
-	var line := "reactor blows in %d s. Shut it down aboard to take it" % roundi(MELT)
+	var blows := "%s blows in %d s. Shut it down aboard " % [source(s).to_lower(), roundi(MELT)]
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
-		arena._warn_team(by, "WRECK", line)
-	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.display_name(), "reactor blows in %d s. Shut it down aboard or lose it" % roundi(MELT))
+		arena._warn_team(by, "%s IS A WRECK" % s.display_name(), blows + "to take it")   # by its name: you may stand aboard another ship
+	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.display_name(), blows + "or lose it")
 	# One too many: the oldest one nobody is aboard of breaks up.
 	var all: Array = arena.ships.values().filter(func(o): return o != s and is_wreck(o))
 	all.sort_custom(func(a, b): return float(a.get_meta("wreck_born", 0.0)) < float(b.get_meta("wreck_born", 0.0)))
@@ -239,7 +239,7 @@ static func shut_down(arena: Node, s: Node, peer: int) -> void:
 		return
 	arena.log_event("wreck_safe", {"ship": s.display_name(), "peer": peer, "left": snappedf(s.wreck, 0.1)})
 	s.wreck = 0.0
-	arena._warn_team(arena.crew[peer].team, "REACTOR SHUT DOWN", "the %s is safe. Rebuild it to take it" % s.display_name())
+	arena._warn_team(arena.crew[peer].team, source(s) + " SHUT DOWN", "the %s is safe. Rebuild it to take it" % s.display_name())
 
 
 static func _blow(arena: Node, s: Node) -> void:
@@ -274,9 +274,17 @@ const MARK_RANGE := 600.0
 const MARK_COL := Color("a9b4bd")
 
 
+## What runs hot in it: REACTOR, or a shuttle's POWER CORE (vision, 24 Dec).
+static func source(s: Node) -> String:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "reactor" and s.hp[i] > 0.0:
+			return ShipInterior.source_word(s.types[i])
+	return "REACTOR"
+
+
 ## Behind a wreck's name: how long its reactor still holds, or "" once safe.
 static func clock_text(s: Node) -> String:
-	return "  ·  reactor blows in %d s" % ceili(s.wreck) if is_wreck(s) and s.wreck > 0.0 else ""
+	return "  ·  %s blows in %d s" % [source(s).to_lower(), ceili(s.wreck)] if is_wreck(s) and s.wreck > 0.0 else ""
 
 
 ## Hz of the swell with `left` seconds on the clock.

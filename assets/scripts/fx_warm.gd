@@ -169,6 +169,10 @@ func _build() -> void:
 		imi.position = _slot()
 		imi.extra_cull_margin = 16384.0
 		add_child(imi)
+	# The light round a probe launcher or mine rack (paint made in code).
+	var halo := Art._part_light(0, 1.0, Vector3.ZERO)
+	halo.position = _slot()
+	add_child(halo)
 	# One whole ship per team: hull skin, paint, ink outline, plumes, damage.
 	for team in [0, 1]:
 		var sh := CombatShip.new()

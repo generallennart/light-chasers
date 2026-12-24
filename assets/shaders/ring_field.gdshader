@@ -31,7 +31,7 @@ uniform float core_h = 0.2;       // of half_h: where a belt is thick (BeltField
 uniform float edge_k = 0.1;       // what is left of it at the limit (BeltField.EDGE_K)
 uniform int body_n = 0;           // bright bodies seen through a belt
 uniform vec4 body[6];             // centre from ring_origin, radius of the glare
-uniform vec4 arc_data[8];         // start angle, length (rad), radial shift (m)
+uniform vec4 arc_data[8];         // start angle, length (rad), radial shift (m), its end's share of the width (0: no taper)
 uniform float loose = 0.0;        // 0 = rock ring (faces, dust that closes the view); 1 = asteroid belt (thins out to its edges, clumps, seen through)
 uniform vec3 fill : source_color = vec3(0.0);   // starlight on the dark sides of a belt's rocks
 uniform vec3 tint : source_color = vec3(0.5, 0.46, 0.41);
@@ -81,6 +81,7 @@ float in_ring_fast(vec3 q) {
 			float into = mod(a - arc_data[k].x, 6.2831853);
 			if (into <= arc_data[k].y) {
 				rho -= arc_data[k].z;
+				if (arc_data[k].w > 0.0) rho = 0.5 * (inner + outer) + (rho - 0.5 * (inner + outer)) / mix(1.0, arc_data[k].w, into / arc_data[k].y);   // BeltField.arc_wide
 				post = 1.0 - smoothstep(0.03, 0.12, min(into, arc_data[k].y - into));
 				k0 = loose > 0.5 ? smoothstep(0.0, arc_soft, into) * smoothstep(0.0, arc_soft, arc_data[k].y - into) : 1.0;
 				break;

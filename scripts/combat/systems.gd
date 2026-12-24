@@ -207,6 +207,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
 	_step_detonate(s, arena)
+	Mines.step_rack(s, arena)
+	Saws.step(s, delta, arena)
 	_step_tractor(s, delta, arena)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
@@ -1719,7 +1721,7 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 		near = gap
 		var rv: Vector3 = s.velocity - o.velocity
 		var speed := rv.length()
-		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF}
+		best = {"ship": o, "speed": rv.dot(to.normalized()), "hits": false, "secs": INF, "plates": false}
 		if speed < 0.1 or best.speed <= 0.0:
 			continue
 		var dir := rv / speed
@@ -1732,6 +1734,8 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 				var secs: float = maxf(0.0, p.distance_to(at) - s.CELL * 0.5) / speed
 				if secs < best.secs:
 					best.secs = secs
+					var part: int = o.raycast_module(from, at + dir * o.CELL)
+					best.plates = part >= 0 and Defs.MODULES[o.types[part]].get("spiked", false)
 					best.hits = true
 					best.speed = speed
 	return best
@@ -1878,6 +1882,16 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	# Heavier ship hits harder.
 	var to_b: float = base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if b_ram else 1.0)
 	var to_a: float = base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * (Defs.RAM_SPIKE_TAKES if a_ram else 1.0)
+	# Spike plates take half of the blow and deal the other half, as heavy as
+	# their ship is, to the part that hit them. A ram spike has no edge there.
+	var a_plate: bool = Defs.MODULES[a.types[ia]].get("spiked", false)
+	var b_plate: bool = Defs.MODULES[b.types[ib]].get("spiked", false)
+	if b_plate and not a_plate:
+		to_a += base * 2.0 * mb / (ma + mb) * (Defs.RAM_SPIKE_DEALS if a_ram else 1.0) * Defs.RAM_BACK
+		to_b *= 1.0 - Defs.RAM_BACK
+	elif a_plate and not b_plate:
+		to_b += base * 2.0 * ma / (ma + mb) * (Defs.RAM_SPIKE_DEALS if b_ram else 1.0) * Defs.RAM_BACK
+		to_a *= 1.0 - Defs.RAM_BACK
 	var at := (pa + pb2) * 0.5
 	# Who rammed whom does not depend on who comes first in the list.
 	var a_did: bool = a_ram if a_ram != b_ram else a_came
@@ -1912,15 +1926,24 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 ## CRUISE_LOOKAHEAD seconds ahead along the velocity and pushes sideways.
 const CRUISE_LOOKAHEAD := 3.0
 const CRUISE_DODGE_ACCEL := 40.0
+const CRUISE_DODGE_BRAKE := 400.0   # m/s2 at most, when there is no time to swing round
+const CRUISE_ROCK_BRAKE := 2.5      # m/s at most per metre left to the rock in the way
+const CRUISE_DODGE_FAR := 160.0     # m sideways looked at for a free way
 
 
-static func _cruise_avoid(s: Node, arena: Node) -> void:
+## Whoever cruises never dies in a rock (QA round 43): what it cannot swing
+## round, it brakes for, down to a touch. The rock grid is sure to show only
+## the last 400 m. `coasting`: the key is let go and the speed fades; it only
+## brakes then, so a miner can still fly up to its rock.
+static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var spd: float = s.velocity.length()
 	if spd < 5.0 or not arena.has_method("rocks_near"):
 		return
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD
 	var dt: float = s.get_physics_process_delta_time()
+	var near := []          # [sideways offset, room it needs] of every rock ahead
+	var first := INF        # m to the nearest one in the way
 	for rk in arena.rocks_near(s.global_position, int(s.system)):
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(dir)
@@ -1928,15 +1951,37 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 			continue
 		var side: Vector3 = rel - dir * ahead
 		var clear: float = rk[1] + s.radius + 6.0
-		if side.length() >= clear:
-			continue
-		var away: Vector3 = -side.normalized() if side.length() > 0.1 else dir.cross(Vector3.UP).normalized()
-		s.velocity += away * CRUISE_DODGE_ACCEL * dt
-		# Too close to swing round: shed speed too.
-		if ahead < spd * 1.0 + rk[1]:
-			s.velocity -= dir * CRUISE_DODGE_ACCEL * dt
-		s.jump_note = "Steering round an asteroid"
+		if side.length() < clear + CRUISE_DODGE_FAR:
+			near.append([side, clear])
+		if side.length() < clear:
+			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
+	if first == INF:
 		return
+	var most := maxf(first * CRUISE_ROCK_BRAKE, Defs.ROCK_DAMAGE_SPEED * 0.8)
+	if spd > most:
+		s.velocity = dir * most
+		spd = most
+	if coasting:
+		return
+	# The shortest way out that is free of ALL rocks ahead: away from the
+	# first one alone led into its neighbour (galaxy 57, a Dart at 166 m/s).
+	var up: Vector3 = dir.cross(Vector3.RIGHT if absf(dir.x) < 0.9 else Vector3.UP).normalized()
+	var way := up
+	var need := CRUISE_DODGE_FAR
+	for k in 12:
+		var u: Vector3 = up.rotated(dir, TAU * k / 12.0)
+		var d := 0.0
+		while d < need and near.any(func(r): return (r[0] - u * d).length() < r[1]):
+			d += 4.0
+		if d < need:
+			need = d
+			way = u
+	s.velocity += way * CRUISE_DODGE_ACCEL * dt
+	# Too close to swing round: shed speed too, harder the less time is left.
+	var t := first / spd
+	if t < 1.0 or CRUISE_DODGE_ACCEL * t * t * 0.5 < need:
+		s.velocity -= dir * minf(CRUISE_DODGE_BRAKE, spd / maxf(t, 0.5)) * dt
+	s.jump_note = "Steering round an asteroid"
 
 
 ## Cruising also never carries a ship into a star's heat, a gas giant, a
@@ -2311,11 +2356,10 @@ const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
-## A carbon star's dust is soot (one name everywhere: label, plate, note).
-static func dust_note(soot := false) -> String:
-	return DUST_NOTE.replace("dust", "soot") if soot else DUST_NOTE
+static func dust_note() -> String:
+	return DUST_NOTE
 static func is_dust_note(n: String) -> bool:
-	return n == dust_note() or n == dust_note(true)
+	return n == DUST_NOTE
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -2369,7 +2413,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		elif d == 0:
 			s.remove_meta("dust_brake")
 	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note(str(g.system(g.ship_system(s)).get("type", "")) == "carbon_star")
+		s.jump_note = dust_note()
 	return true
 
 
@@ -2461,6 +2505,8 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 		_cruise_hazards(s, arena)
 		if arena.get("galaxy") and arena.galaxy.phenomena:
 			arena.galaxy.phenomena.ride_string(s, delta)
+	elif s.cruise_state == 3:
+		_cruise_avoid(s, arena, true)
 	if s.jump_charge <= 0.0:
 		return
 	var size_ok := can_jump_size(s)

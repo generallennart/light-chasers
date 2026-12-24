@@ -51,7 +51,7 @@ const PLATE := Color(0.02, 0.03, 0.06, 0.84)
 const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
 	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
 ## Parts that are furniture or structure, not a system worth a chip.
-const SKIP := ["hull", "armor", "hatch", "extinguisher", "door", "wedge", "nose"]
+const SKIP := ["hull", "armor", "spikes", "hatch", "extinguisher", "door", "wedge", "nose"]
 
 var arena: Node
 var controller: Node
@@ -1262,6 +1262,18 @@ func _head(x: float, y: float, words: String, col: Color) -> void:
 	head_rects.append(Rect2(x, y - 14.0, ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, 12.0))
 
 
+## What skill at a station has saved up towards a shot that costs nothing: one
+## line for all guns of the row, [[gun, share]] ("" = none). The pilot's guns
+## have no gunner (QA, 24 Dec).
+static func free_words(ship: Node, guns: Array) -> String:
+	if guns.is_empty():
+		return ""
+	var who := "pilot" if ship.seat_of[guns[0][0]] == "helm" else "gunner"
+	if guns.size() == 1:
+		return "FREE SHOT: %d %% saved up by the %s's skill" % [roundi(guns[0][1] * 100.0), who]
+	return "FREE SHOTS saved up by the %s's skill: %s" % [who, ", ".join(guns.map(func(g): return "%d %%" % roundi(g[1] * 100.0)))]
+
+
 ## A bot's chip: its room; away from its station the job stands first.
 static func bot_words(e: Dictionary) -> String:
 	var job: String = {"fire": "FIRE", "seal": "SEALING"}.get(e.kind, "")
@@ -2023,9 +2035,9 @@ func _sys_lines(g: Dictionary) -> Array:
 		if g.key == "ward" and worst >= 0.6:
 			return out   # READY / BACK IN says it
 		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d %%)" % roundi(worst * 100), OK if worst >= 0.6 else WARN])
-	for p in g.supply:
-		if p.size() > 3:
-			out.append(["FREE SHOT: %d %% saved up by the gunner (STATION)" % roundi(p[3] * 100.0), PALE])
+	var free := free_words(_ship, g.supply.filter(func(p): return p.size() > 3 and p[3] >= 0.005).map(func(p): return [p[4], p[3]]))
+	if free != "":
+		out.append([free, PALE])
 	# One line per kind of store, in the row's own words: what the chip says
 	# (NO MISSILES, LOW) is what the plate says.
 	var src := SupplyBars.source_name(_ship)

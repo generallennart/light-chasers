@@ -150,6 +150,16 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 			if way != dest:
 				dest = way
 				stop = 0.0   # round a star or giant (QA r8)
+	# ... and round every Outpost on the way: a fresh miner cruised into its own
+	# at 65 m/s five seconds after it was printed and lost its mining laser (QA r44).
+	var by_base := false
+	var rules = arena.get("match_rules")
+	if rules != null and rules.has_method("round_base"):
+		var beside: Vector3 = rules.round_base(ship, dest)
+		if beside != dest:
+			dest = beside
+			stop = 0.0
+			by_base = true   # by hand until it is past
 	var to: Vector3 = dest - ship.global_position
 	var dist := to.length()
 	var local: Vector3 = (ship.global_basis.inverse() * to).normalized()
@@ -199,5 +209,5 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 	# Long legs: cruise like a player holding the key, and let go early enough
 	# to coast in (a cruise runs out over 1.25 s of its speed). A laden miner
 	# makes 7 m/s without it, so the last kilometre is cruised too.
-	var cruise: bool = dist - stop > maxf(CRUISE_MIN, speed * 1.6) and local.z < -0.9
+	var cruise: bool = not by_base and dist - stop > maxf(CRUISE_MIN, speed * 1.6) and local.z < -0.9
 	return {"move": move, "turn": turn, "cruise": cruise}

@@ -263,7 +263,7 @@ const COURSES := [
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
-		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: BUILDING.",
+		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: DRONE BAYS.",
 		"acts": [{"id": "drill_crew", "title": "CREW AND REPAIRS", "script": "res://scripts/tutorial/drill_crew.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "walking your ship and keeping it running",
@@ -274,6 +274,34 @@ const COURSES := [
 				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down.", "ladder"],
 				["PEEK", "Hold {peek_deck} or {peek_up} to see the deck below or above without climbing.", "peek"],
 				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up.", "man"],
+			]}},
+	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones", "drones_watch"], "whole": true,
+		"blurb": "Carry a battery to a bay, let a mending drone fix your ship and a watch drone meet a boarder, then beat an enemy one.",
+		"done": "You know how to start a drone, what it does for you and how to beat one. Next: DRONES OUTSIDE.",
+		"acts": [{"id": "drill_bays", "title": "DRONE BAYS", "script": "res://scripts/tutorial/drill_bays.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "machines that work while you fight",
+			"cards": [
+				["THE BAY", "Holds %d drones on racks, one works at a time. A destroyed one stays gone; a dock fills the racks again." % BayDrones.BODIES, "bay"],
+				["START IT", "Carry a battery to the bay and hold {use} for %d s. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
+				["MENDING DRONE", "Puts out fires, then closes holes, then mends parts, half as fast as a person.", "mend"],
+				["WATCH DRONE", "Walks to boarders and shoots them. Nobody can take your ship while it stands.", "watch"],
+				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
+				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
+			]}},
+	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
+		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
+		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: BUILDING.",
+		"acts": [{"id": "drill_hive", "title": "DRONES OUTSIDE", "script": "res://scripts/tutorial/drill_hive.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "drones that fly out to protect you, or to attack",
+			"cards": [
+				["THE WAY OUT", "The bay's open side needs a clear line out to space. A wall in front of it keeps the drone inside.", "way"],
+				["START IT", "Carry a battery to the bay and hold {use} for %d s. One drone per bay flies at a time." % int(BayDrones.START), "start"],
+				["GUARD DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
+				["FIGHTING DRONE", "Goes for the ship your pilot locks on to. Without a lock: the nearest enemy that fired at you, never a neutral.", "fight"],
+				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
+				["BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -998,7 +1026,7 @@ func _screen_px(p: Variant) -> Variant:
 		if c and c._split_on() and c._split and not c._split._cams.is_empty():
 			cam = c._split._cams[0]
 			rect = c._split._rects[0]
-			sub = Vector2(c._split._subs[0].size)
+			sub = c._split._subs[0].get_visible_rect().size
 		elif c and c._camera:
 			cam = c._camera
 		if cam == null or cam.is_position_behind(p):
