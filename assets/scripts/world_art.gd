@@ -454,7 +454,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	mat.set_shader_parameter("col_b", pal[1])
 	mat.set_shader_parameter("col_c", pal[2])
 	mat.set_shader_parameter("seed", rng.randf() * 50.0)
-	mat.set_shader_parameter("spin", rng.randf_range(0.002, 0.01))
+	mat.set_shader_parameter("spin", 0.0 if kind == 6 else rng.randf_range(0.002, 0.01))   # moons keep one face to their world
 	mat.set_shader_parameter("light_dir", light_dir.normalized())
 	body.material_override = mat
 	body.scale = Vector3.ONE * radius
