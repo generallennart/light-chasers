@@ -173,6 +173,10 @@ func _ready() -> void:
 			var cl: Node = load("res://scripts/dev/capture_lan_test.gd").new()
 			cl.arena = self
 			add_child(cl)
+		if a.begins_with("--hired-lan="):
+			var hl: Node = load("res://scripts/dev/hired_lan_test.gd").new()
+			hl.arena = self
+			add_child(hl)
 		if a.begins_with("--seats-lan="):
 			var sl: Node = load("res://scripts/dev/seats_lan_test.gd").new()
 			sl.arena = self
@@ -181,6 +185,10 @@ func _ready() -> void:
 			var dl: Node = load("res://scripts/dev/drones_lan_test.gd").new()
 			dl.arena = self
 			add_child(dl)
+		if a.begins_with("--hired-shots="):
+			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
+			hs.arena = self
+			add_child(hs)
 		if a.begins_with("--seat-shots="):
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
@@ -7163,6 +7171,12 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: bots start one with nothing to do")
 	s.fires = {ft: 1.0}
 	BayDrones.step_bots(self, s)
+	var hands := _time   # a person's time: battery, then the bay (QA round 30)
+	while not s.house_drones.has(mend) and _time - hands < 20.0:
+		_time += 1.0
+		BayDrones.step_bots(self, s)
+	if _time - hands < BayDrones.BOT_START:
+		fails.append("drones: bots start one after %d s" % roundi(_time - hands))
 	if not s.house_drones.has(mend) or s.reactor_store > 0.5:
 		fails.append("drones: bots with a fire: started %s, battery left %.1f" % [s.house_drones.has(mend), s.reactor_store])
 	_crew_test_drone_worth(fails, s, mend, ft)

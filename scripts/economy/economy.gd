@@ -1558,6 +1558,7 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 	for i in s.types.size():
 		if s.ghost[i] != 1:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
+	EconDefs.add_to(pool, CrewDrones.COST, float(s.get_meta("crew_bought", 0)))
 	ship_lost(s)
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
 	if Outpost.is_base(s):
@@ -1872,6 +1873,7 @@ func request_crew_drone() -> void:
 	else:
 		team_pay(s.team, CrewDrones.COST)
 		s.crew_drones += 1
+		s.set_meta("crew_bought", int(s.get_meta("crew_bought", 0)) + 1)
 		_count(s.team, "crew_drones", 1)
 		arena.log_event("crew_drone_bought", {"ship": s.display_name(), "team": s.team, "now": s.crew_drones})
 		_tell_team(s.team, "%s has a new crew drone aboard: %d of %d" % [s.display_name(), s.crew_drones, CrewDrones.room(s)])

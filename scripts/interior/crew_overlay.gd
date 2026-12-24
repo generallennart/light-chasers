@@ -89,6 +89,9 @@ func _draw() -> void:
 	elif s.team != me.get("team", -1):
 		if not me.has("capture"):
 			_charge_arrow(s, cam)
+			if arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
+				_key_brackets(s, cam)
+				_fix_light(s, cam)
 	else:
 		_systems(s, cam, me)
 		_fire_spread(s, cam)

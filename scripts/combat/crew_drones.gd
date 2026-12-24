@@ -182,6 +182,7 @@ static func taken(s: Node) -> void:
 	s.crew_drones = -1
 	s.drones_lost = 0
 	s.set_meta("crew_start", 0)
+	s.remove_meta("crew_bought")
 
 
 # --- One on its feet: to a gun, or batteries and rounds to where they are short -------

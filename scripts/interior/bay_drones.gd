@@ -22,6 +22,7 @@ const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
 const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREW DRONE"}
+const BOT_START := 9.0      # s a bot crew needs to start one, the first or the next: a person's time with a battery (vision, QA round 30)
 const AIM := 1.0           # s it takes aim before the first shot: you see it first
 const STOP_AT := 6.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
@@ -136,6 +137,7 @@ static func hurt(arena: Node, s: Node, i: int, damage: float, by: int) -> void:
 	_drop(s, i)
 	if d.kind == "crew":
 		CrewDrones.died(s)
+	s.remove_meta("bay_want_%d" % i)
 	arena.log_event("bay_drone_killed", {"ship": s.display_name(), "kind": d.kind, "by": by})
 	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at)
 
@@ -499,7 +501,13 @@ static func step_bots(arena: Node, s: Node) -> void:
 			continue
 		var need: bool = OutDrones.wanted(arena, s) if OutDrones.is_out(k) else arena.boarders_aboard(s) > 0 if k == "watch" \
 			else (not s.fires.is_empty() or not s.breaches.is_empty() or range(s.types.size()).any(func(j): return _sore(s, j, 2)))
+		var since := "bay_want_%d" % i
 		if not need or OutDrones.is_out(k) and OutDrones.way_out(s, i).is_empty():
+			s.remove_meta(since)
+			continue
+		if not s.has_meta(since):
+			s.set_meta(since, arena._time)
+		if arena._time - float(s.get_meta(since)) < BOT_START:
 			continue
 		for r in s.types.size():
 			if Defs.family(s.types[r]) == "reactor" and Supply.battery_ready(s, r):

@@ -579,7 +579,7 @@ static func drone_words(d: Dictionary, w: float) -> String:
 		return "NO POWER"
 	if d.home and not DRONE_JOB.has(d.job):
 		return "GOING HOME"
-	var first: String = DRONE_JOB.get(d.job, str(d.kind).to_upper())
+	var first: String = DRONE_JOB.get(d.job, "CREW DRONE" if d.kind == "crew" else str(d.kind).to_upper())
 	var where: String = str(d.where).replace("COMMAND DECK", "COMMAND")
 	var both := "%s · %s" % [first, where]
 	return both if where != "" and ThemeDB.fallback_font.get_string_size(both, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= w else first

@@ -334,7 +334,7 @@ func _draw() -> void:
 		var cw := (W - tw - 6.0 * (seats.size() - 1)) / seats.size()
 		for st1: String in seats:
 			var o1 := "" if Clarity.station_broken(ship, st1) else seat_out(ship, st1)
-			if o1 != "" and _font.get_string_size(str(SEAT_NAMES.get(st1, st1.to_upper())) + "  " + o1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > cw:
+			if o1 != "" and o1 != "NO ONE" and _font.get_string_size(str(SEAT_NAMES.get(st1, st1.to_upper())) + "  " + o1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > cw:
 				note_dy = 13.0   # a second caption line: the note below moves down
 		draw_rect(Rect2(-6.0, 43.0, W + 12.0, 33.0 + note_dy), Color(0.02, 0.03, 0.06, 0.82))
 		draw_string_outline(_font, Vector2(0, 56), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 4, Color(0, 0, 0, 0.9))
@@ -355,12 +355,17 @@ func _draw() -> void:
 			# the ship bar): "PILOT", "GUN 1"; a full bar and bright words = ready.
 			var nm: String = str(SEAT_NAMES.get(st, st.to_upper()))
 			var lab: String = nm
+			var ls := 12
 			if broke:
 				# Broken station: black bar with a white X, says so in words.
 				draw_rect(r, Color.BLACK)
 				draw_line(r.position, r.end, Color.WHITE, 1.5)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 1.5)
 				lab = nm + " BROKEN"
+			elif out == "NO ONE":   # always one line: the note below keeps its place
+				lab = nm + " " + out
+				while ls > 9 and _font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x > cw + 2.0:
+					ls -= 1
 			elif out != "":
 				# Empty bar and the reason; under the name when the column is
 				# too narrow for both on one line.
@@ -372,8 +377,8 @@ func _draw() -> void:
 						ofs -= 1
 					draw_string_outline(_font, r.position + Vector2(0, 35), out, HORIZONTAL_ALIGNMENT_LEFT, -1, ofs, 4, Color(0, 0, 0, 0.9))
 					draw_string(_font, r.position + Vector2(0, 35), out, HORIZONTAL_ALIGNMENT_LEFT, -1, ofs, READY)
-			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.9))
-			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
+			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, 4, Color(0, 0, 0, 0.9))
+			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
 	var ink := READY
 	var note: String = controller._fx.volley_text()
@@ -381,6 +386,9 @@ func _draw() -> void:
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
+	elif note == "" and _new_foe(ship):
+		note = CrewDrones.line(arena, ship)   # said when it changes, also over a lasting OFF line
+		ink = Color(0.86, 0.92, 1.0, 0.9)
 	elif note == "" and ship.offline_summary() != "":
 		note = ship.offline_note(seat)
 		if (head.begins_with("OFF BY ") or head.begins_with("HACKED")) and (note.begins_with("OFF ") or note.begins_with("HACKED")) and not note.contains(" need"):
@@ -525,6 +533,8 @@ static func dry_word(ship: Node, g: int) -> String:
 ## broken or empty. Its strip bar is then empty and says this word (QA r18b:
 ## four full white bars on a ship with nothing left to fire).
 static func seat_out(ship: Node, st: String) -> String:
+	if CrewDrones.on(ship) and st != "helm" and Gunnery.arena != null and not Gunnery.arena.seat_taken(ship.ship_id, st) and not Gunnery.arena.bot_at(ship, st):
+		return "NO ONE"   # the rule of bought crew: this gun stays silent
 	var words := {}
 	var back := 0
 	var dead := 0
@@ -576,3 +586,14 @@ static func wrap_items(font: Font, text: String, room: float, size: int) -> Stri
 	if cur != "":
 		lines.append(cur)
 	return "\n".join(lines)
+
+
+## The crew drones shoot at somebody else than a moment ago.
+var _foe := 0
+var _foe_t := -99.0
+
+func _new_foe(ship: Node) -> bool:
+	if ship.hand_foe != _foe:
+		_foe = ship.hand_foe
+		_foe_t = Time.get_ticks_msec() / 1000.0
+	return _foe != 0 and Time.get_ticks_msec() / 1000.0 - _foe_t < 6.0
