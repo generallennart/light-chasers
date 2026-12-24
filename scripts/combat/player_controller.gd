@@ -981,10 +981,16 @@ func in_part(s: Node, part: int) -> bool:
 ## INCOMING, between what stands left and right of it. False = no room there.
 func _lay_stands() -> bool:
 	var vs := get_viewport().get_visible_rect().size
+	var top := TopPlates.STANDS_Y
 	var span := stands_span(vs, _stands_blocks())
 	var words := _notice.text
 	if span.y - span.x < 200.0:
-		return false
+		# With Tab the store, its lines and the grown target window leave no room
+		# there: beside the store at the very top, never on them.
+		top = 8.0
+		span = stands_span(vs, _stands_blocks(), top)
+		if span.y - span.x < 200.0:
+			return false
 	var board := _board_plate()
 	var extra := 48.0 if board else 20.0
 	var font := _notice.get_theme_font("font")
@@ -1008,11 +1014,11 @@ func _lay_stands() -> bool:
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
 	_notice.offset_right = lo + w - vs.x
-	_notice.offset_top = TopPlates.STANDS_Y
-	_notice.offset_bottom = TopPlates.STANDS_Y
+	_notice.offset_top = top
+	_notice.offset_bottom = top
 	if words != "" and _notice.visible and _notice.modulate.a > 0.05:
 		var h: float = font.get_multiline_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, w - extra, fs).y + 12.0
-		Clarity.notice_rect = Rect2(lo, TopPlates.STANDS_Y, w, h)
+		Clarity.notice_rect = Rect2(lo, top, w, h)
 		Clarity.notice_frame = Engine.get_process_frames()
 		Clarity.stands_rect = Clarity.notice_rect
 		Clarity.stands_frame = Clarity.notice_frame
@@ -1040,6 +1046,8 @@ func _stands_blocks() -> Array[Rect2]:
 	out.append_array(Clarity.card_windows)
 	out.append(Clarity.card_rect())
 	out.append(Net.quiet_rect())
+	if Engine.get_process_frames() - Clarity.store_frame <= 2:   # at your base, and with Tab
+		out.append(Clarity.store_plate)
 	if Engine.get_process_frames() - Clarity.tab_info_frame <= 2:
 		out.append(Clarity.tab_info_rect)
 	if Engine.get_process_frames() - Clarity.core_line_frame <= 2:
@@ -1048,9 +1056,9 @@ func _stands_blocks() -> Array[Rect2]:
 
 
 ## [left, right] free around the middle of the screen in the band of STANDS.
-static func stands_span(vs: Vector2, blocks: Array[Rect2]) -> Vector2:
+static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STANDS_Y) -> Vector2:
 	var span := Vector2(16.0, vs.x - 16.0)
-	var band := Rect2(0.0, TopPlates.STANDS_Y, vs.x, TopPlates.STANDS_END - TopPlates.STANDS_Y)
+	var band := Rect2(0.0, top, vs.x, TopPlates.STANDS_END - TopPlates.STANDS_Y)
 	for b in blocks:
 		if b.has_area() and b.intersects(band):
 			if b.get_center().x < vs.x * 0.5:
