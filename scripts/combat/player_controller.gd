@@ -243,6 +243,7 @@ func _ready() -> void:
 	var gs := preload("res://scripts/clarity/gun_sight.gd").new()
 	gs.arena = arena
 	gs.controller = self
+	gs.name = "GunSight"
 	layer.add_child(gs)
 	var wind_line := preload("res://scripts/clarity/wind_line.gd").new()
 	wind_line.arena = arena
@@ -424,6 +425,11 @@ func _ready() -> void:
 ## see the fight (and the boarding line's target).
 var _window: PanelContainer
 var _window_cam: Camera3D
+var _window_title: Label
+var _window_style: StyleBoxFlat
+var _window_said := []      # [title without metres, since]
+const TITLE_STAYS := 2.0    # s, so it does not flicker between two shots
+const FIGHT_RED := Color("ff4a3d")
 
 func _build_window(layer: CanvasLayer) -> void:
 	_window = PanelContainer.new()
@@ -435,10 +441,12 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window.add_theme_stylebox_override("panel", style)
 	var box := VBoxContainer.new()
 	_window.add_child(box)
-	var title := Label.new()
-	title.text = "OUTSIDE"
-	title.add_theme_color_override("font_color", Color("4fc3f7"))
-	box.add_child(title)
+	_window_title = Label.new()
+	_window_title.text = "OUTSIDE"
+	_window_title.add_theme_color_override("font_color", Color("4fc3f7"))
+	_window_title.clip_text = true
+	_window_style = style
+	box.add_child(_window_title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
 	holder.custom_minimum_size = Vector2(320, 180)
@@ -463,6 +471,34 @@ func _build_window(layer: CanvasLayer) -> void:
 		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	place.call()
 	get_viewport().size_changed.connect(place)
+
+
+## On foot in a fight the picture says so: whom we are locked on and how far,
+## or that there is a fight, with a red frame (vision, 24 Dec: nothing told it).
+func _name_window(ship: Node) -> void:
+	var t: Array = CrewLine.outside_title(arena, ship) if ship.team == _my().get("team", -1) else ["OUTSIDE", ""]
+	var now := Time.get_ticks_msec() / 1000.0
+	if _window_said.is_empty() or t[0] != _window_said[0] and now - float(_window_said[1]) >= TITLE_STAYS:
+		_window_said = [t[0], now]
+	elif t[0] != _window_said[0]:
+		return
+	var hot: bool = " · " in t[0]
+	var f := _window_title.get_theme_font("font")
+	var fs := _window_title.get_theme_font_size("font_size")
+	var words: String = t[0]
+	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
+		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
+	_window_title.text = words + t[1]
+	_window_title.add_theme_color_override("font_color", Color.WHITE if hot else Color("4fc3f7"))
+	_window_style.border_color = FIGHT_RED if hot else Color("4fc3f7")
+
+
+## The crew's line for the ship bar (CrewLine), "" for none.
+func crew_line() -> Dictionary:
+	var me := _my()
+	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	var l: Array = CrewLine.words(arena, s) if s != null else ["", false]
+	return {"text": l[0], "warn": l[1]}
 
 
 ## Top right, under the status lines (they can wrap to more lines): the left
@@ -615,6 +651,8 @@ func on_ping(who: String, label: String) -> void:
 			return
 		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
 		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
+		if who == "SCOUTING" and arrival.holds("SCOUTING: " + label, _plate_t, _show_notice):
+			return
 		_show_notice(who if label == "" else ("%s pinged: %s" if is_person(who) else "%s: %s") % [who, label])
 
 
@@ -699,7 +737,28 @@ func _lock_target() -> void:
 			if d > best_dot:
 				best_dot = d
 				best = id
+	if best == 0 and arena.ships[on_ship].target_id == 0:
+		best = nearest_lockable()   # the row says "nearest": it keeps its word
 	_call("lock_target", [on_ship, best])
+
+
+## The nearest enemy T can lock from here, 0 when there is none: then no row
+## names the key (row_truth.gd).
+func nearest_lockable() -> int:
+	var me := _my()
+	var from = arena.ships.get(me.get("ship", 0))
+	if from == null:
+		return 0
+	var best := 0
+	var best_d := INF
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
+			var d: float = s.global_position.distance_squared_to(from.global_position)
+			if d < best_d:
+				best_d = d
+				best = id
+	return best
 
 
 ## Every settings change is announced to every player.
@@ -777,12 +836,52 @@ func _show_notice(text: String) -> void:
 
 var plates := TopPlates.new()
 var _plate_t := 0.0
+var arrival := Arrival.new()   # what a new place says, one line at a time
+
+func _step_arrival() -> void:
+	Clarity.since_arrival = _plate_t - arrival.at
+	if not arrival.say.is_valid():
+		arrival.say = func(text: String, secs: float) -> void:
+			_show_notice(text)
+			if plates.now.get("text", "") == text:
+				plates.now.until = _plate_t + secs
+		arrival.whisper = func(text: String) -> void: plates.aside = {"text": text, "until": _plate_t + TopPlates.ASIDE_STAY}
+	var s = Clarity.me_ship
+	var g = arena.get("galaxy")
+	if g == null or not g.built or s == null or not is_instance_valid(s) or (in_lesson() and arena.tutorial.quiet("SCOUTING")):
+		arrival.step(_plate_t, 0, -1, "", "", false)
+		return
+	var sys: int = g.ship_system(s)
+	arrival.step(_plate_t, s.ship_id, sys, str(g.system(sys).name), g.type_name(sys, s.team), Clarity.fight_now or plates.hush or plates.busy)
+	Clarity.since_arrival = _plate_t - arrival.at   # this frame: else all names flash once
+
+## How a match is won, said once at its start (vision, 24 Dec: nothing on the
+## screen said it). It waits for cover, news, map and danger; cut off early it
+## comes again until it has been read.
+const GOAL_STAY := 7.0
+var goal_read := 0.0
+
+func _step_goal() -> void:
+	if goal_read >= GOAL_STAY - 1.0:
+		return
+	if plates.now.get("text", "") == Objectives.WIN:
+		goal_read += get_process_delta_time()
+		return
+	var rules = arena.match_rules
+	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
+		return
+	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+		return
+	_show_notice(Objectives.WIN)
+	if plates.now.get("text", "") == Objectives.WIN:
+		plates.now.until = _plate_t + GOAL_STAY - goal_read
 
 var _notice_count := INF   # seconds its text shows, when the plate counts down
 
 
 func _stand_notice() -> void:
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.running(plates.now.text, _plate_t))))
+	_fight_said = _fight_tail()
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.running(plates.now.text, _plate_t) + _fight_said)))
 	_notice_count = plates.count_left(plates.now.text, _plate_t)
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
@@ -1028,6 +1127,33 @@ func _boarder_watch(delta: float) -> void:
 		if not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
+
+
+	if not plates.now.is_empty() and _fight_tail() != _fight_said:
+		_stand_notice()
+
+
+## Boarders, and nobody aboard but the pilot can meet them: the plate says so
+## (vision, 24 Dec). It names what the empty seat costs, the rule's own seconds.
+var _fight_said := ""
+
+func _fight_tail() -> String:
+	var up: String = plates.now.get("text", "")
+	if not up.begins_with(TopPlates.ROOMS) and not up.begins_with("BOARDER BREAKING"):
+		return ""
+	var s = arena.ships.get(int(_my().get("ship", 0)))
+	if s == null or str(_my().get("seat", "")) != "helm" or not Defs.CP_HOLD_WHEN_HELM_EMPTY or not alone_aboard(s):
+		return ""
+	return "\n[{man}] stand up and fight: " + ("a bot flies on" if arena.bot_at(s, "helm") else "the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS))
+
+
+## No crew, no gun bot and no watch drone here that could meet a boarder.
+func alone_aboard(s: Node) -> bool:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if p != multiplayer.get_unique_id() and c.team == s.team and s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and float(c.get("dead", 0.0)) <= 0.0:
+			return false
+	return not arena.drone_seats(s).any(func(q): return str(q).begins_with("gun")) and preload("res://scripts/interior/bay_drones.gd").guards(s) == 0
 
 
 func _plate_room() -> String:
@@ -1814,6 +1940,8 @@ func _process(delta: float) -> void:
 		_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
+	_step_arrival()
+	_step_goal()
 	_step_notice(delta)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
@@ -1955,6 +2083,7 @@ func _process(delta: float) -> void:
 	if inside_ship:
 		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	if inside_ship:
+		_name_window(inside_ship)
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
 		_window_cam.global_transform = wx.translated_local(Vector3(0, r * 0.8, r * 3.0))
@@ -4360,7 +4489,11 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if cut >= 0 and jnote.ends_with("s left"):
 				left = "  ·  " + jnote.substr(cut + 2)
 				jnote = jnote.substr(0, cut)
-			out.append("JUMP CHARGING %d %%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
+			if ship_bar != null and ship_bar.line_shown():   # the crew's line has where to and how long
+				if jnote != "":
+					out.append(jnote)
+			else:
+				out.append("JUMP CHARGING %d %%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note
