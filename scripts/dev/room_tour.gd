@@ -1,0 +1,91 @@
+class_name RoomTour
+extends Node
+## Dev: walks through the ship's rooms and takes one still of each from the
+## crew's own view, all in one run (room look rounds):
+##   --offline --bots=0 --scenario=1 --test-mode --no-loading --all-parts --calm --my-ship=X
+##   --room-tour=PREFIX:reactor,medbay,saw@broken
+## A name is a part type; @STATE: off, broken, damaged, fire, breach, air0.
+## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
+
+const PERF_FRAMES := 12   # the frame time is only worth reading with nothing else running
+
+var arena: Node
+var prefix := ""
+var rooms: PackedStringArray = []
+var wait := 1.6
+var shift := Vector3.ZERO
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--room-tour="):
+			prefix = a.trim_prefix("--room-tour=").get_slice(":", 0)
+			rooms = a.trim_prefix("--room-tour=" + prefix + ":").split(",")
+		elif a.begins_with("--tour-secs="):
+			wait = float(a.trim_prefix("--tour-secs="))
+		elif a.begins_with("--tour-shift="):
+			var v := a.trim_prefix("--tour-shift=").split(",")
+			shift = Vector3(float(v[0]), 0, float(v[1]))
+	var tree := get_tree()
+	await tree.create_timer(3.0).timeout
+	var me: int = multiplayer.get_unique_id()
+	var s: Node = arena.ships[arena.crew[me].ship]
+	arena.request_stand()
+	for r in rooms:
+		var type := r.get_slice("@", 0)
+		var state := r.get_slice("@", 1) if "@" in r else ""
+		var i: int = s.types.find(type)
+		if i < 0:
+			print("ROOM TOUR: no ", type)
+			continue
+		var undo := _set_state(s, i, state)
+		arena._put_on_foot(me, s.ship_id, spot(s, i))
+		arena._sync_crew(arena.crew)
+		await tree.create_timer(wait).timeout
+		var t0 := Time.get_ticks_usec()
+		for k in PERF_FRAMES:
+			await tree.process_frame
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0 / PERF_FRAMES
+		get_viewport().get_texture().get_image().save_png("%s%s.png" % [prefix, r.replace("@", "_")])
+		print("ROOM TOUR %s draws %d ms %.1f" % [r, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			ms])
+		if state != "":
+			undo.call()
+	tree.quit(0)
+
+
+## The walkable place nearest the room's middle.
+func spot(s: Node, i: int) -> Vector3:
+	var mid := Vector3.ZERO
+	var cs: Array = s.cells_of(i)
+	for c: Vector3i in cs:
+		mid += Vector3(c)
+	mid /= maxf(1.0, cs.size())
+	var t := ShipInterior.nearest_walkable(s, Vector3i(roundi(mid.x), roundi(mid.y), roundi(mid.z)))
+	return ShipInterior.open_spot(s, t, ShipInterior.tile_center(t)) + shift
+
+
+func _set_state(s: Node, i: int, state: String) -> Callable:
+	var hp: float = s.hp[i]
+	var air: Dictionary = s.air.duplicate()
+	match state:
+		"broken":
+			s.set_module_hp(i, 0.0)
+		"damaged":
+			s.set_module_hp(i, s.max_hp[i] * 0.3)
+		"off":
+			ShipSystems.ion(s, i, 120.0)
+		"fire":
+			s.fires[s.cells[i]] = 1.0
+		"breach":
+			s.breaches[s.cells[i]] = 0.15
+		"air0":
+			for c in s.cells_of(i):
+				s.air[c] = 0.0
+	return func() -> void:
+		s.set_module_hp(i, hp)
+		if i < s.ion_t.size():
+			s.ion_t[i] = 0.0
+		s.fires.erase(s.cells[i])
+		s.breaches.erase(s.cells[i])
+		s.air = air

@@ -512,6 +512,11 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/race_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--room-tour=")):
+		var tour: Node = load("res://scripts/dev/room_tour.gd").new()
+		tour.arena = self
+		tour.name = "RoomTour"
+		add_child(tour)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-shots=")):
 		var dr: Node = load("res://scripts/dev/drone_shots.gd").new()
 		dr.arena = self
