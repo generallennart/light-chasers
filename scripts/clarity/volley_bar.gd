@@ -302,6 +302,11 @@ func _draw() -> void:
 		var short := ""   # a narrow tile: the target window names the part
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
+		if alive and not dry.has(g) and not dead.has(g) and not offs.has(g):
+			room -= _low_sign(r, ship, g, _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0 if why.has(g) and on else 0.0)
+		else:
+			_low_at.erase(g)
+			lows.erase(g)
 		if tail == "" and not why.has(g):
 			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 else Color.WHITE)
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
@@ -668,6 +673,51 @@ static func dry_word(ship: Node, g: int) -> String:
 	if Supply.is_warhead(ship.types[g]):
 		return "NO WARHEAD"
 	return "NO " + Supply.store_word(ship.types[g]).to_upper()
+
+
+const LOW := 2             # shots left at which a gun asks for more (vision, 24 Dec)
+const LOW_PULSE := 0.6     # s: one pulse, then it stands still
+var _low_at := {}          # gun -> when its sign came up
+var lows := {}             # guard: gun -> the words of its sign
+
+
+## Shots gun g still has, when they are nearly gone; 0 = plenty, none, or a gun
+## that never holds more.
+static func low_left(ship: Node, g: int) -> int:
+	if Supply.kind(ship.types[g]) == "" or Supply.is_warhead(ship.types[g]) or FabGear.armed(ship, g):
+		return 0
+	var sl: Vector2i = Supply.shots_left(ship, g)
+	return sl.x if sl.x > 0 and sl.x <= LOW and sl.y > LOW + 1 else 0
+
+
+## Nearly empty, at the right end of its tile: the store's sign and how many
+## shots are left. Returns the width it took.
+func _low_sign(r: Rect2, ship: Node, g: int, right: float) -> float:
+	lows.erase(g)
+	var left := low_left(ship, g)
+	if left == 0 or FabGear.tile_word(ship, g) != "":
+		_low_at.erase(g)
+		return 0.0
+	if not _low_at.has(g):
+		_low_at[g] = Defs.game_time()
+	var words := "%d LEFT" % left if r.size.x > 130.0 else str(left)
+	var tw := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var w := tw + 26.0
+	var t := clampf((Defs.game_time() - float(_low_at[g])) / LOW_PULSE, 0.0, 1.0)
+	var box := Rect2(r.end.x - right - w - 4.0, r.position.y + 5.0, w, r.size.y - 10.0)
+	draw_rect(box.grow(1.5 + 4.0 * sin(t * PI)), Color(0.02, 0.03, 0.06))
+	draw_rect(box, Clarity.AMBER)
+	var ink := Color(0.04, 0.05, 0.08)
+	var c := Vector2(box.position.x + 11.0, box.get_center().y)
+	if Supply.kind(ship.types[g]) == "energy":   # a bolt
+		draw_colored_polygon(PackedVector2Array([c + Vector2(2, -8), c + Vector2(-5, 1.5), c + Vector2(-0.5, 1.5)]), ink)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-2, 8), c + Vector2(5, -1.5), c + Vector2(0.5, -1.5)]), ink)
+	else:   # a shell, point up
+		draw_rect(Rect2(c + Vector2(-3.5, -2.0), Vector2(7.0, 9.0)), ink)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-3.5, -2.0), c + Vector2(0, -8.0), c + Vector2(3.5, -2.0)]), ink)
+	draw_string(_font, Vector2(box.position.x + 20.0, c.y + 4.5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ink)
+	lows[g] = words
+	return w + 8.0
 
 
 ## Why a crew seat cannot volley at all, or "": every gun it has is lost,

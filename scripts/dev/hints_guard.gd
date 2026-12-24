@@ -893,7 +893,26 @@ func _dry() -> String:
 			return "dry %s: the notice reads '%s'" % [c[1], said]
 		if flies != c[2]:
 			return "'%s', and its push forward is %.1f" % [c[1], push]
-	return ""
+	return await _nearly_dry(full, brain[0])
+
+
+## Two shots left: the pilot's guns ask for more; at three and at none they do not.
+func _nearly_dry(full: PackedFloat32Array, cockpit: int) -> String:
+	var bar: Control = _ctl._volley_bar
+	var out := ""
+	for c: Array in [[3.0, ""], [2.0, "2"], [1.0, "1"], [0.0, ""]]:
+		_hold = func() -> void:
+			_me.store = full.duplicate()
+			_me.store[cockpit] = c[0]
+		await _wait(1.0)
+		var said: Array = bar.lows.values()
+		await _snap("shots_left_%d" % int(c[0]))
+		if (c[1] == "") != said.is_empty() or said.any(func(w: String) -> bool: return not w.begins_with(c[1])):
+			out = "with %d shots left the guns say %s" % [int(c[0]), said]
+			break
+	_hold = Callable()
+	_me.store = full.duplicate()
+	return out
 
 
 func _cloaked() -> String:
