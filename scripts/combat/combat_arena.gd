@@ -9032,11 +9032,14 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	s.inputs["helm"] = {"pilot": 1, "move": Vector3(0, 0, -1)}
 	fly.call(0.2)
 	var v: Vector3 = s.velocity
+	var sat: PackedByteArray = s.online.duplicate()
 	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
 	fly.call(DT)
 	var says: Array = Autopilot.off_next(s)
 	var secs: float = Autopilot.off_in(s)
 	var was: PackedByteArray = s.online.duplicate()
+	if was != sat:
+		fails.append("empty helm: standing up alone switches something: %s" % [range(s.types.size()).filter(func(i): return was[i] != sat[i]).map(func(i): return s.types[i])])
 	if says.is_empty() or absf(secs - Defs.CP_HOLD_SECONDS) > 0.2 or Autopilot.state(s) != "course":
 		fails.append("empty helm: %s, %s go off in %.1f s" % [Autopilot.state(s), says, secs])
 	# Its own clock runs with the engine's: count the ticks it needs.
@@ -9072,6 +9075,17 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	fly.call(1.0)
 	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
 		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
+	# It only cloaked: hidden, not destroyed.
+	s.target_id = foe.ship_id
+	s.autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	s.hold_range = 300.0
+	fly.call(DT)
+	s.cloak_lock = foe.ship_id
+	s.target_id = 0
+	fly.call(DT)
+	if Autopilot.why_changed(s) != "target hidden":
+		fails.append("empty helm: the enemy cloaked and the pilot reads '%s'" % Autopilot.why_changed(s))
+	s.cloak_lock = 0
 	# Nobody aboard: it stops.
 	crew[1].walk = 0
 	fly.call(20.0)

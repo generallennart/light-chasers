@@ -6,7 +6,9 @@ extends RefCounted
 ##     --start-gap=350 [--trip-free]" tools/playtest.sh godot trip 1 PREFIX
 ## --trip-free: no lock, the ship flies on straight (the autopilot holds the
 ## movement). --trip-unset: the pilot chose no distance (then the lock lets a
-## closing enemy come). BOTS=4: the enemy never shoots, to time the walk.
+## closing enemy come). --trip-away=S: stays S seconds on foot before sitting
+## down again. --trip-gone=dead|cloak|dry: meanwhile the target dies, cloaks
+## (fly against a Shade), or the cockpit's battery runs out (then none is plugged in). BOTS=4: the enemy never shoots, to time the walk.
 
 const Interior := preload("res://scripts/interior/interior.gd")
 const Walker := preload("res://scripts/dev/crew_playtest.gd")
@@ -22,12 +24,15 @@ var _n := 0
 var _foe: Node
 var _s: Node           # your ship: on foot pt.ship() is none
 var _last_use := ""
+var _said := ""
 
 
 func run() -> void:
 	var s = pt.ship()
 	_s = s
-	s.set_meta("bots_gone", true)
+	s.set_meta("crew_rule", true)   # also against dummies: people only aboard yours
+	await pt.frames(3)
+	s._ctl_key = []   # the rule came after the first plan
 	_walker = Walker.new()
 	var free: bool = "--trip-free" in OS.get_cmdline_user_args()
 	await pt.wait(1.0)
@@ -63,8 +68,10 @@ func run() -> void:
 	var on0 := {}
 	for i in s.types.size():
 		on0[i] = s.hp[i] > 0.0 and s.is_online(i)
+	out["crew_rule"] = CrewDrones.on(s)
 	await wf.still("before")
 	_t0 = wf.now()
+	pt.ctl().said.connect(func(w: String): print("[playtest] %5.1f s notice: %s" % [_at(), w]))
 	var steps := {}
 	await pt.tap(Keybinds.key("man"))
 	await _until(func(): return pt.me().get("walk", 0) == s.ship_id, 4.0, on0)
@@ -87,23 +94,43 @@ func run() -> void:
 	pt.key(Keybinds.key("use"), false)
 	steps["battery"] = _at()
 	await wf.still("battery")
+	var gone := _flag("--trip-gone=")
+	match gone:
+		"dead":
+			for i in _foe.types.size():
+				if _foe.types[i] in Defs.BRAINS:
+					_foe._hurt(i, 99999.0, pt.arena)
+			_foe._check_destroyed(pt.arena)
+		"cloak":
+			_foe.set_meta("bots_gone", true)   # it only drifts, and may cloak
+			await _until(func(): return Cloak.why_not(pt.arena, _foe) == "", 15.0, on0)
+			out["cloaks"] = Cloak.why_not(pt.arena, _foe)
+			Cloak.start(_foe, pt.arena)
+		"dry":
+			s.store[helm] = 0.0
 	if not await _walk(s, _walker._stand_tile(s, helm), func(): return _use(s) == ["plug", helm], on0):
 		return _end(out, steps, "the cockpit takes no battery")
 	steps["back"] = _at()
 	var had: float = s.store[helm]
-	pt.key(Keybinds.key("use"), true)
-	await _until(func(): return int(pt.me().get("carry", 0)) == 0, 6.0, on0)
-	pt.key(Keybinds.key("use"), false)
-	steps["plugged"] = _at()
+	if gone != "dry":
+		pt.key(Keybinds.key("use"), true)
+		await _until(func(): return int(pt.me().get("carry", 0)) == 0, 6.0, on0)
+		pt.key(Keybinds.key("use"), false)
+		steps["plugged"] = _at()
+	await _until(func(): return _at() >= float(_flag("--trip-away=")), 60.0, on0)
+	await wf.still("leaving")
 	out["cockpit"] = [snappedf(had, 0.1), snappedf(s.store[helm], 0.1)]
 	await pt.tap(Keybinds.key("man"))
 	await _until(func(): return pt.me().get("seat", "") == "helm", 4.0, on0)
 	steps["seated"] = _at()
+	out["on_sitting"] = HelmLines.back(s)
 	await pt.frames(3)
 	var after := _state(s)
 	await wf.still("seated")
+	out["off_at_once"] = _off(s, on0)
 	await pt.wait(1.5)
-	out["off_after_sitting"] = range(s.types.size()).filter(func(i): return on0[i] and s.hp[i] > 0.0 and not s.is_online(i)).map(func(i): return s.types[i])
+	out["off_after_sitting"] = _off(s, on0)
+	print("[playtest] plate now: %s, aside %s, waiting %s" % [pt.ctl().plates.now, pt.ctl().plates.aside, pt.ctl().plates.waiting])
 	await wf.still("later")
 	out.merge({"before": before, "after": after, "later": _state(s), "took": roundi(hp0 - pt.hp_sum(s))})
 	_end(out, steps, "")
@@ -151,8 +178,24 @@ func _use(s: Node) -> Array:
 	return [ua.get("do", ""), ua.get("module", -1)]
 
 
+func _flag(name: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(name):
+			return a.trim_prefix(name)
+	return ""
+
+
+## Parts that worked before and are off now, though whole.
+func _off(s: Node, on0: Dictionary) -> Array:
+	return range(s.types.size()).filter(func(i): return on0[i] and s.hp[i] > 0.0 and not s.is_online(i)).map(func(i): return s.types[i])
+
+
 func _look(s: Node, on0: Dictionary) -> void:
 	_n += 1
+	var said := " | ".join(HelmLines.lines(pt.arena, s, false).map(func(l): return str(l[0])))
+	if RegEx.create_from_string("\\d+").sub(said, "#", true) != _said:
+		_said = RegEx.create_from_string("\\d+").sub(said, "#", true)
+		print("[playtest] %5.1f s says: %s" % [_at(), said])
 	if s == null or not s.alive:
 		return
 	if _n % 30 == 0 and is_instance_valid(_foe):

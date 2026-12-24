@@ -2218,7 +2218,9 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
-		var idle := order.filter(func(i): return not CrewDrones.worked(self, i))
+		# `helm`: as if the pilot sat there, so the pilot's own guns count as used
+		# (else standing up for one battery cost them their charge).
+		var idle := order.filter(func(i): return not CrewDrones.worked(self, i) and not (helm and seat_of[i] == "helm"))
 		order = order.filter(func(i): return not i in idle) + idle
 		# Somebody sits in the control room: it runs before the guns it fires.
 		if "control" in manned_seats:
