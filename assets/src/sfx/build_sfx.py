@@ -236,7 +236,11 @@ out("cannon_fire_l", [[CRACK(-2), L(S("Shot,Pound,Thick"), dur=2.0, pitch=0.85, 
         L(S("Tank Battle Cannon Fire"), start=0.03, dur=0.45, gain=-3, fout=0.25, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
     [CRACK(-2), L(F("c", 239135), dur=2.2, pitch=0.85, lp=5000, fout=1.1, snap=True), L(S("105 mm,Distant,Right Side,Shot,Explode"), dur=1.4, gain=-4, fout=0.7, snap=True), SUB(5, dur=1.2, gain=-12, fout=0.6)],
     [CRACK(-2), L(F("c", 239137), start=0.55, dur=1.8, pitch=0.8, lp=5000, fout=0.9, snap=True), L(S("GS broadside 001"), dur=1.8, pitch=0.75, gain=-4, fout=0.9, snap=True), SUB(91, dur=1.2, gain=-12, fout=0.6)]], tilt=(0.55, 0.7))
-out("pd_fire", [[L(S("Gun Sound Pack/gun_submachine_auto"), start=t, dur=0.22, pitch=0.85, hp=300, fout=0.1)] for t in (0.0, 0.12, 0.24)])
+# (specs/sound-silent-plan.md, passed by vision 24 Dec) Point defence: a small, very fast gun, dry, three or four rounds each time it fires
+# (every 0.25 to 0.35 s), so it runs together into one tear. A drone's: two rounds of a smaller one.
+PPSH = S("PPSh41, Firing, t1, Burst, Long")
+out("pd_fire", [[L(PPSH, start=t, dur=0.27, pitch=0.95, hp=300, sat=14, fout=0.09, snap=True)] for t in (0.13, 0.34, 0.62, 0.86)], tilt=(0.6, 0.7))
+out("pd_drone", [[L(PPSH, start=t, dur=0.16, pitch=1.3, hp=500, sat=12, fout=0.07, snap=True)] for t in (0.2, 0.48, 0.75)], tilt=(0.5, 0.7))
 
 # ---- missiles: a pneumatic kick, then the motor (real rockets: hobby F engine, fireworks) -----------
 out("missile_launch_s", [[L(F("r", 840511), start=t, dur=0.8, pitch=1.3, hp=250, fin=0.01, fout=0.4),
@@ -870,6 +874,14 @@ def nail(f, t, p, sat):
 out("hand_shot", [nail(f, t, p, sat) for (f, t, p), sat in zip(NAIL, (13, 3, 4, 11, 12))], tilt=(0.55, 0.6))
 # A drone's is the same tool a quarter lower: a person or a machine, by ear.
 out("hand_shot_drone", [nail(f, t, p * 0.72, sat) for (f, t, p), sat in zip(NAIL, (16, 2, 2))], tilt=(0.55, 0.6))
+# Somebody dies aboard: a body and its gear fall on a steel deck. No voice, and the same for both sides.
+BODY = S("RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10")
+out("crew_fall", [[L(BODY, dur=0.8, pitch=p, hp=110, sat=8, fout=0.3), L(S("foley_soldier_gear_equipment_metal_cloth_heavy"), at=0.02, dur=0.8, pitch=0.95, gain=-6, hp=250, fout=0.3),
+    L(S("Throw_Metal_Thing"), start=1.0, at=0.03, dur=0.6, pitch=0.6, hp=150, lp=1600, gain=-11, fout=0.4)] for p in (0.9, 1.0)], tilt=(0.5, 0.5))
+# A drone is beaten: a small machine snaps and its parts skid over the floor.
+SNAP = S("MECHClik_Tools Metal Snapping")
+out("drone_break", [[L(SNAP, start=t, dur=0.25, pitch=0.65, hp=200, sat=8, fout=0.1, snap=True), L(S("Throw_Metal_Thing"), start=1.0, at=0.1, dur=1.0, pitch=p, hp=350, gain=-3, sat=6, fout=0.4)]
+    for t, p in ((4.38, 1.4), (4.36, 1.15))], tilt=(0.6, 0.6))
 # You are hit: a thump on the body and gear, over everything else in the room, because it means "move".
 out("hand_hit", [[L(S(a), dur=0.35, pitch=p, hp=160, sat=4, fout=0.2, snap=True), L(F("hg", 276600), start=0.18, dur=0.3, pitch=0.9, gain=-3, hp=200, fout=0.2, snap=True)]
     for a, p in (("punch_grit_wet_impact_05", 1.1), ("punch_general_body_impact_03", 1.25), ("RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07", 0.9))], tilt=(0.65, 0.6))

@@ -174,6 +174,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_grit_wet_impact_05.wav |
 | GDC 2017 | Gamemaster Audio -  Punch Sound Pack | punch_general_body_impact_03.wav |
 | GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07.wav |
+| GDC 2019 | Red Libraries - Bodyfall | RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10.wav |
+| GDC 2018 | Gamemaster Audio - Footstep and Foley Sounds | foley_soldier_gear_equipment_metal_cloth_heavy_movement_light_08.wav |
+| GDC 2020 | Blond Panda - Decaying Factory | Throw_Metal_Thing.wav |
+| GDC 2020 | Pole Position - Tokarev PPSh-41 submachine gun | PPSh41, Firing, t1, Burst, Long, MKH416.wav |
 | GDC 2023 | SanojSounds - Essentials Vol.1 | AIRMisc_MetalCanisterPressureQuickAirReleaseSuckIn_SanojSounds_MKH416-2496-012.wav |
 | GDC 2017 | SoundMorph - MECHANISM | Mechanism -  Designed Mega Steam Lever-001.wav |
 | GDC 2020 | Matt Script - Electric Lawn Mower | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |

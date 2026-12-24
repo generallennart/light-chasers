@@ -468,6 +468,10 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--silent-clip" in OS.get_cmdline_user_args():
+		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
+		qc.arena = self
+		add_child(qc)
 	if "--dock-clip" in OS.get_cmdline_user_args():
 		var dc: Node = load("res://scripts/dev/dock_clip.gd").new()
 		dc.arena = self
@@ -1803,6 +1807,10 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 	var s = ships.get(ship_id)
+	if s != null and s.alive and at.length() <= s.radius:
+		_floor_heard("drone_break", ship_id, at)
+	elif s != null and s.alive and DisplayServer.get_name() != "headless" and _seen_by_ear(s):
+		_play_near("drone_break", s.global_transform * at, 0.05, null, DEFENCE_HEAR)
 	if s != null and at.length() > s.radius and DisplayServer.get_name() != "headless":
 		ArtFx.sparks(self, s.global_transform * at, 60, 9.0, 0.8)   # one that flew outside
 	elif s != null and s.interior and s.interior.is_inside_tree() and DisplayServer.get_name() != "headless":
@@ -2206,6 +2214,9 @@ func _kill(peer: int, cause := "") -> void:
 	if storage:
 		storage.drop_hands(peer)   # what they carried is lost
 	Skill.burst(self, peer)
+	var fell = ships.get(int(crew[peer].get("walk", 0)))
+	if fell != null and fell.alive and avatar_pos.has(peer) and avatar_pos[peer][0] == fell.ship_id and not fell.has_meta("erased"):
+		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
@@ -5284,21 +5295,23 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 	var mine := Mines.for_pd(self, ship, origin, minf(rng, best))
 	if not mine.is_empty():
 		Mines.wear(self, mine[0], Mines.HP / Mines.PD_SECS * float(d.get("pd_cooldown", Defs.PD_COOLDOWN)) + 0.01, "pd")
-		_tracer_fx.rpc(origin, mine[1], spot != null)
+		_tracer_fx.rpc(origin, mine[1], spot != null, ship.ship_id)
 		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	if best == INF:
 		return 0.0
 	if not drone.is_empty():
 		BayDrones.hurt(self, drone[0], drone[1], dmg, 0)
-		_tracer_fx.rpc(origin, at, spot != null)
+		_tracer_fx.rpc(origin, at, spot != null, ship.ship_id)
 		return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 	var reach := maxf(burst, 0.5)
+	var down := false
 	for id in _projectiles:
 		var p: Dictionary = _projectiles[id]
 		if p.team != ship.team and Defs.WEAPONS[p.weapon].has("hp") and p.hp > 0.0 and _shot_in(p, ship) and p.pos.distance_to(at) <= reach:
 			p.hp -= dmg
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
+				down = down or spot == null
 				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
 					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 	for peer in _pods:
@@ -5308,7 +5321,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 	if suit >= 0:
 		log_event("crew_killed", {"by": "point_defense_outside", "target": suit})
 		eva_dies(suit, "outside_hit")
-	_tracer_fx.rpc(origin, at, spot != null)
+	_tracer_fx.rpc(origin, at, spot != null, ship.ship_id, down)
 	return d.get("pd_cooldown", Defs.PD_COOLDOWN)
 
 
@@ -5867,6 +5880,51 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 		var p := _play_near(snd, pos, 0.04, s, BOOST_HEAR, db)
 		if p:
 			p.max_db += db   # the close-up cap must not hide the step
+
+
+## Every peer: something fell on the deck of a ship, a person or a drone.
+## Heard aboard, near by: where people are must not reach a boarder by ear
+## (vision 24 Dec), so not past FLOOR_HEAR, and walls take most of it.
+const FLOOR_HEAR := 25.0
+const FLOOR_WALL := 8.0   # m a wall adds
+
+@rpc("authority", "call_local", "reliable")
+func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id:
+		return
+	var ear := _ear_in(s)
+	var d := ear.distance_to(local)
+	if not Interior.line_of_sight(s, ear, local):
+		d += FLOOR_WALL
+	if d < FLOOR_HEAR:
+		Sfx.through_hull(snd, s.global_transform * local, d, null, 15.0 * log(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0), 0.01, 1.0)) / log(10.0))
+
+
+## Point defence at `a` fires at `b`: what saves you is heard (vision 24 Dec).
+## Aboard through the hull, outside only from a ship you can see. down = the
+## ship's own gun stopped a missile: it pops, as when two shots meet.
+const DEFENCE_HEAR := 300.0
+
+func _defence_heard(a: Vector3, b: Vector3, from_drone: bool, ship_id: int, down: bool) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or not is_instance_valid(s):
+		return
+	var snd := "pd_drone" if from_drone else "pd_fire"
+	if _aboard() == ship_id:
+		Sfx.through_hull(snd, a, _ear_in(s).distance_to(s.to_local(a)), null)
+	elif _seen_by_ear(s):
+		_play_near(snd, a, 0.04, null, DEFENCE_HEAR)
+	else:
+		return
+	if down:
+		Sfx.play("shot_intercept", b, 4.0)
+
+
+## Can the player see this ship from where they listen? A sound gives nobody away.
+func _seen_by_ear(s: Node) -> bool:
+	var ear = Ear.at(self)
+	return ear != null and in_view_system(int(s.system)) and Clarity.fog_sees(ear, s)
 
 
 ## Every peer: two ships ran into each other at `closing` m/s. The crews of both
@@ -6647,7 +6705,8 @@ func _rumble_near(pos: Vector3, size: float) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
-func _tracer_fx(a: Vector3, b: Vector3, from_drone := false) -> void:
+func _tracer_fx(a: Vector3, b: Vector3, from_drone := false, ship_id := 0, down := false) -> void:
+	_defence_heard(a, b, from_drone, ship_id, down)
 	_flash(b, Color(0.5, 1.0, 0.9), 0.6 * Clarity.FX, 0.12)
 	if from_drone:   # small and out by itself: without a line nobody sees who shot
 		OutDrones.streak(_fx_root, a, b)
