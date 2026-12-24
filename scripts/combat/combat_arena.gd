@@ -311,6 +311,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
+		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
+		vg.rules = match_rules
+		add_child(vg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules

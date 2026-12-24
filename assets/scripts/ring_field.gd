@@ -44,7 +44,7 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 	var av := PackedVector4Array()
 	var shift := 0.0
 	for a in arcs:
-		av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), 0.0))
+		av.append(Vector4(float(a[0]), float(a[1]), float(a[2]), float(a[3]) if a.size() > 3 else 0.0))
 		shift = maxf(shift, absf(float(a[2])))
 	while av.size() < 8:
 		av.append(Vector4.ZERO)
@@ -73,6 +73,11 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 		m.set_shader_parameter("fill", BELT_FILL)
 		m.set_shader_parameter("dust_col", Color(0.44, 0.44, 0.45))
 		m.set_shader_parameter("dust_k", 0.0004)
+		if f.get("torn", false):   # a broken world: warmer and thicker than old rock
+			m.set_shader_parameter("dust_col", Color(0.62, 0.43, 0.29))
+			m.set_shader_parameter("dust_k", 0.0007)
+			m.set_shader_parameter("haze_max", 0.5)
+			m.set_shader_parameter("arc_soft", BeltField.ARC_SOFT * 4.0)
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR
