@@ -462,6 +462,8 @@ static func _emptiest(s: Node, from_hold := false) -> int:
 
 
 static func _bot_haul(s: Node, delta: float) -> void:
+	if s.has_meta("dev_no_haul"):
+		return   # bench: a crew that never leaves its seats (duel_sim --duel-supply)
 	var t: float = s.get_meta("bot_haul_t", 0.0) + delta * maxf(1.0, float(s.seats().size()))
 	# A ship may set its own crew speed (meta "haul_time"): an Outpost's NPC
 	# staff are slower than a bot standing in for a player (G: NPC crew are

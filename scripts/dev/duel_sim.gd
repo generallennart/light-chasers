@@ -92,6 +92,8 @@ func _matchup(a: Array, b: Array) -> void:
 					await _frames(6)
 					_count_idle(sides[1][0])
 			_load_dense(sides[0] + sides[1])
+			if "--duel-supply" in OS.get_cmdline_user_args():
+				_supply(sides[0][0], sides[1][0], arena._time - t0)
 			var alive := [0, 0]
 			for t in 2:
 				for s in sides[t]:
@@ -113,6 +115,8 @@ func _matchup(a: Array, b: Array) -> void:
 			left = tot / maxf(1.0, mx)
 			times.append(secs)
 			hull.append(left)
+		if "--duel-supply" in OS.get_cmdline_user_args():
+			_supply_line("+".join(a), sides[1][0])
 		wins[winner] += 1
 		var hp_left := []
 		for t in 2:
@@ -160,6 +164,51 @@ func _matchup(a: Array, b: Array) -> void:
 	print("SUMMARY %-22s vs %-22s  A %d  B %d  draw %d  ahead %d:%d  median kill %s s  winner hull %s%%" % ["+".join(a), "+".join(b),
 		wins[0], wins[1], wins[2], ahead[0], ahead[1], str(roundi(times[times.size() / 2])) if times else "-",
 		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
+
+
+## --duel-supply: what carrying a fight asks of the people aboard (G: no
+## automation). Both ships stay whole. Side A's crew never leaves its seats: when
+## does each kind of part run dry. Side B carries as bots do: how many loads a minute.
+var _dry := {}   # kind of part -> s, side A
+var _loads := 0.0
+const LOAD_S := 6.0   # s a person needs for one load, there and back
+
+var _seen: PackedFloat32Array = []
+
+func _supply(a: Node, b: Node, t: float) -> void:
+	for s in [a, b]:
+		if not is_instance_valid(s) or not s.alive:
+			return
+		if not s.has_meta("dev_tough"):   # whole to the end
+			s.set_meta("dev_tough", true)
+			for i in s.hp.size():
+				s.max_hp[i] *= 200.0
+				s.hp[i] = s.max_hp[i]
+	if not a.has_meta("dev_no_haul"):
+		a.set_meta("dev_no_haul", true)
+		_dry = {}
+		_loads = 0.0
+		_seen = b.store.duplicate()
+	for i in a.types.size():
+		if a.store_max[i] <= 0.0 or a.hp[i] <= 0.0:
+			continue
+		var k: String = Defs.family(a.types[i])
+		if a.store[i] < minf(1.0, a.store_max[i] * 0.5) and not _dry.has(k):
+			_dry[k] = roundi(t)
+	# What is spent, in whole batteries and hands full of rounds.
+	for i in b.types.size():
+		if b.store_max[i] > 0.0 and b.store[i] < _seen[i]:
+			_loads += (_seen[i] - b.store[i]) / (b.store_max[i] if Supply.kind(b.types[i]) == "energy" else float(Supply.HAND_ROUNDS.get(Supply.ammo_kind(b.types[i]), 1)))
+	_seen = b.store.duplicate()
+	_secs = t
+
+
+var _secs := 1.0
+
+func _supply_line(what: String, s: Node) -> void:
+	var people: int = s.seats().size() if is_instance_valid(s) else 1
+	var a_minute := _loads / maxf(1.0, _secs) * 60.0
+	print("SUPPLY %-14s crew %d  loads a minute %.1f = %d%% of everybody's time  dry without carrying, s: %s  (%d s)" % [what, people, a_minute, roundi(a_minute * LOAD_S / 60.0 / maxf(1.0, people) * 100.0), _dry, roundi(_secs)])
 
 
 var _idle := {}   # seat -> {off, all, now, most, n} in seconds

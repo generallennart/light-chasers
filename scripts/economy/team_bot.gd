@@ -28,7 +28,7 @@ static var BOARDING := true
 ## Whom it fires at: Warhead.bot_wants. Dev: --bots-warhead-minute=N.
 const WARHEAD_MINUTE := 20.0
 const WARHEAD_STORE := 0.8
-const WARHEAD_TRIP := 240.0   # so long it keeps the money while the ship flies to the dock
+const WARHEAD_TRIP := 360.0   # so long it keeps the money while the ship flies to the dock and it trades
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2
@@ -248,7 +248,8 @@ static func _think_warhead(econ: Node, t: int) -> bool:
 			if s == null or not s.alive or _launcher_seat(s) == "" or econ.time - all[t].since > WARHEAD_TRIP:
 				s = null
 				rest[t] = econ.time + WARHEAD_TRIP   # it did not work out: ships first
-		elif _warheads_now(econ) and econ.time >= float(rest.get(t, 0.0)) and store_share(econ, t) >= WARHEAD_STORE:
+		elif _warheads_now(econ) and econ.time >= float(rest.get(t, 0.0)) and store_share(econ, t) >= WARHEAD_STORE \
+				and not econ.prints.any(func(j): return j.team == t and not j.free):   # a print eats what is traded for (matches of 24 Dec)
 			s = launcher_ship(econ, t)
 	if s == null:
 		all.erase(t)

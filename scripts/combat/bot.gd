@@ -502,7 +502,13 @@ static func preferred_range(ship: Node, target: Node) -> float:
 		return TUTORIAL_RANGE   # Flight School: pirates keep a gentle distance
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
 	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
-	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+	pref = maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+	return minf(pref, STUN_FROM) if BotAim.stun_loaded(ship) else pref
+
+
+## A loaded stun EMP brings its ship this close, m: from 230 m it was never
+## fired (QA round 63).
+const STUN_FROM := 140.0
 
 
 static func dist_to(a: Node, b: Node) -> float:

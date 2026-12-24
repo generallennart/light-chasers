@@ -4309,7 +4309,7 @@ func _probe_step() -> bool:
 	var foe = arena.ships.get(ship.target_id)
 	var m: int = BotAim.hack_next(ship, foe) if foe != null and foe.alive else -1
 	if m >= 0:
-		_call("declare_tile", [ship.ship_id, foe.ship_id, m])
+		_call("declare_tile", [ship.ship_id, foe.ship_id, m, true])
 	return true
 
 
