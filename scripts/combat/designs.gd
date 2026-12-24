@@ -1058,7 +1058,7 @@ const FIRESTARTER := {
 
 const HACKER := {
 	"name": "Hacker", "category": "Test", "size": "",
-	"note": "Hacking corvette: a probe switches off the system you choose until the enemy crew tears it off, three lasers finish the job, a front shield buys the time. Job: make a bigger ship helpless. Weakness: light guns, nothing guards its flanks and stern, and it brakes slowly.",
+	"note": "Hacking corvette: a probe launcher on the roof switches off the system you choose until the enemy crew tears it off, three lasers finish the job, a front shield buys the time. Job: make a bigger ship helpless. Flying alone, get up and fetch batteries while the enemy is hacked: a pilot who stays seated runs dry. Weakness: light guns, nothing guards its flanks and stern, and it brakes slowly.",
 	"layers": {
 		1: [
 			". . . . . ",
@@ -1069,14 +1069,14 @@ const HACKER := {
 			". . . . . ",
 			". . . . . ",
 			". Lp. . . ",
-			". + . . . ",
+			". + Pp. . ",
 			". . . . . ",
 			". . . . . ",
 			". . . . . ",
 			". . . . . ",
 		],
 		0: [
-			". LpPpLp. ",
+			". Lp# Lp. ",
 			"# + # + # ",
 			"# R + h # ",
 			"# + + h ~ ",
