@@ -34,6 +34,7 @@ static var north_up := false
 
 var arena: Node
 var controller: Node
+var _taken: Array[Rect2] = []   # screen boxes of the words already placed in this frame
 var _hits: Array = []         # [screen pos, radius, ship] for clicks
 var _mine: Node
 
@@ -376,7 +377,7 @@ func _draw_lost() -> void:
 		words.font_size = 34 if big else 38
 		words.global_transform = Transform3D(Basis.IDENTITY, n.global_position)
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		words.offset = label_offset(n.global_position, words.text, words.font_size, 0, 58.0)
+		_set_words(words, n.global_position, 58.0, false)
 	for id in _lost:
 		if not there.has(id):
 			_lost[id].visible = false
@@ -546,20 +547,16 @@ func _update_scene() -> void:
 		labw.modulate = Hulk.MARK_COL.lightened(0.35)
 		labw.font_size = 38 if big else 46
 		_hits.append([_cam.unproject_position(cw.node.global_position), 16.0, w])
-	_draw_lost()
-	# Labels of ships that sit close together on screen stack downward.
-	var placed: Array = []
+	# Words never lie on each other: ships first (they stand first in _hits), then wrecks, then places last seen.
+	_taken.clear()
 	for h in _hits:
 		var c2: Dictionary = _contacts[h[2].ship_id]
-		var lab2: Label3D = c2.label
-		var k2 := 0
-		for q in placed:
-			if absf(q.x - h[0].x) < 90.0 and absf(q.y + 16.0 * k2 - h[0].y) < 16.0:
-				k2 += 1
-		# Clear of the N on the rim: a target dead ahead of a ship flying
-		# north sits on the letter (audit 23 Dec, "1 LOCK" over the N).
-		lab2.offset = label_offset(c2.node.global_position, lab2.text, lab2.font_size, k2, 58.0 if Hulk.is_wreck(h[2]) else 26.0)
-		placed.append(h[0])
+		var signs: Array[Rect2] = []   # the others' signs: words lie on them only when a ship has no other place
+		for q in _hits:
+			if q[2] != h[2]:
+				signs.append(Rect2(q[0], Vector2.ZERO).grow(11.0))
+		_set_words(c2.label, c2.node.global_position, 58.0 if Hulk.is_wreck(h[2]) else 26.0, h[2] == locked or not Hulk.is_wreck(h[2]), signs)
+	_draw_lost()
 	for k in range(ng, _ghosts.size()):
 		(_ghosts[k] as Node3D).visible = false
 	# Hide contacts that are gone.
@@ -800,20 +797,50 @@ func letter_boxes() -> Array[Rect2]:
 	return out
 
 
-## A contact's words stand right of it, k rows down, and step to the first
-## place that is on the globe's picture and clear of the compass letters (audit 23 Dec, "1 LOCK" over N).
-func label_offset(at: Vector3, txt: String, fs: int, k: int, dx := 26.0) -> Vector2:
-	var base := Vector2(dx, 10 - 46 * k)
-	if txt == "":
-		return base
+## The places a sign's words may stand in, best first: right of it, further
+## right, left, then up to three rows up or down.
+func _places(txt: String, fs: int, dx: float) -> Array[Vector2]:
 	var left: float = -2.0 * dx - ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var letters := letter_boxes()
+	var out: Array[Vector2] = [Vector2.ZERO, Vector2(84, 0), Vector2(left, 0)]
+	for row in [-1, 1, -2, 2, -3, 3]:
+		out.append(Vector2(0, 46 * row))
+		out.append(Vector2(left, 46 * row))
+	return out
+
+
+## Number of the first place on the globe's picture that is clear of the
+## compass letters (audit 23 Dec, "1 LOCK" over N) and of the words in
+## `taken`; `was` is tried first, so words do not hop about. -1 = no room.
+func label_place(at: Vector3, txt: String, fs: int, dx: float, taken: Array[Rect2], was := 0) -> int:
+	var places := _places(txt, fs, dx)
 	var picture: Rect2 = _cam.get_viewport().get_visible_rect()
-	for step: Vector2 in [Vector2.ZERO, Vector2(84, 0), Vector2(left, 0), Vector2(0, -46), Vector2(0, 46), Vector2(left, -46), Vector2(left, 46)]:
-		var box := text_box(at, txt, fs, base + step, false).grow(1.0)
-		if picture.encloses(box) and not letters.any(func(r: Rect2) -> bool: return r.intersects(box)):
-			return base + step
-	return base
+	var closed := letter_boxes() + taken
+	for n: int in [was] + range(places.size()):
+		var box := text_box(at, txt, fs, Vector2(dx, 10) + places[n], false).grow(1.0)
+		if picture.encloses(box) and not closed.any(func(r: Rect2) -> bool: return r.intersects(box)):
+			return n
+	return -1
+
+
+func label_offset(at: Vector3, txt: String, fs: int, dx := 26.0, taken: Array[Rect2] = []) -> Vector2:
+	return Vector2(dx, 10) + _places(txt, fs, dx)[maxi(label_place(at, txt, fs, dx, taken), 0)]
+
+
+## Puts a sign's words in their place. With no room a wreck or a place last
+## seen keeps only its sign; `must` = a ship's or your target's words stay.
+func _set_words(lab: Label3D, at: Vector3, dx: float, must: bool, signs: Array[Rect2] = []) -> void:
+	lab.visible = lab.text != ""
+	if not lab.visible:
+		return
+	var was := int(lab.get_meta("place", 0))
+	var n := label_place(at, lab.text, lab.font_size, dx, _taken + signs, was)
+	if n < 0 and must:
+		n = label_place(at, lab.text, lab.font_size, dx, _taken, was)
+	lab.visible = n >= 0 or must
+	lab.set_meta("place", maxi(n, 0))
+	if lab.visible:
+		lab.offset = Vector2(dx, 10) + _places(lab.text, lab.font_size, dx)[maxi(n, 0)]
+		_taken.append(text_box(at, lab.text, lab.font_size, lab.offset, false))
 
 
 ## Click a contact: lock it (anyone aboard). Returns true if handled.

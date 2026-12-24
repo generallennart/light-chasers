@@ -1,30 +1,23 @@
 class_name CrewDrones
 extends RefCounted
-## Crew you buy (G, 9 Dec: "npc crew shouldnt be cheap and should be leagues
-## worse than a player"; plan specs/hired-crew-plan.md, passed by vision 24
-## Dec). Where the rule holds, an empty station stays empty unless your team
-## has paid for a CREW DRONE that mans it. A crew drone mans a gun; with no gun
-## free it carries batteries and rounds. It never flies the ship.
-##
-## The host's setting Net.settings.crew_mode, for ships of teams with people in
-## matches with an economy (bot teams, bases and test fights stay as they are):
-##   "free"    a bot at every empty station, for nothing (default until QA has
-##             played both ways)
-##   "bought"  crew drones only; starting ships and spares come with one
-##   "one"     every ship comes with one, more for money
-## In both, bots still fly the empty mining ships of a team of fewer than four.
+## Nobody mans a station for free (G, 24 Dec: "generally there is simply NO
+## AUTOMATION"; specs/no-automation-crew-plan.md, passed by vision 24 Dec). On
+## a ship of a team with people an empty station stays empty: no gun fires,
+## nobody carries, mends or flies. A team may pay for a CREWMATE, dear and
+## "leagues worse than a player": it carries, or sits at the gun you give it.
+## It never flies the ship. Bases, bot teams, pirates and lessons stay as they are.
 ##
 ## On the ship, for every peer:
-##   crew_drones  bodies the team owns on it, the dead ones too; -1 = the rule
-##                does not hold here
+##   crew_drones  crewmates the team owns on it, the dead ones too; -1 = the
+##                rule does not hold here (a ship of NPCs)
 ##   drones_lost  how many of them are dead (a medbay brings them back)
 ##   hand_seats   the guns they sit at. The others are house_drones of kind
 ##                "crew" under keys below 0: they walk and can be shot
 ##   hand_foe     the ship they shoot at (0 = none)
 
-const MODES := ["free", "bought", "one"]
-const MODE_NAMES := ["Free bots", "Crew drones you buy", "One crew drone, buy more"]
-const SMALL_TEAM := 4
+## Dev: figures at every empty station as before, for pictures and old scenes
+## (QA: "placed crew", never a played fight).
+static var PLACED := "--placed-crew" in OS.get_cmdline_user_args()
 const COST := {"ferrite": 90, "volatiles": 45}   # value 180: economy's bench, 24 Dec (specs/hired-crew-plan.md)
 const CARD := "Shoots at the nearest plate, after waiting two reloads. Never flies."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
@@ -32,41 +25,51 @@ static var PATIENCE := 2.0        # it lets a full gun wait this many reloads be
 const CARRY_EVERY := 28.0    # s a load, a free bot 14
 const HANDLE := 1.0          # s to take a load, and to put it in
 const PACE := 3.0            # m/s
+const CP := 2                # Command Points one brings; a person 4 (economy and vision, 24 Dec)
 const ROOM := 6              # spots of 0.67 m: it leaves its gun for a fire or a hole this near only
-
-
-static func mode() -> String:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--crew-mode="):
-			return a.get_slice("=", 1)
-	return str(Net.settings.get("crew_mode", "free"))
 
 
 ## Host: does the rule hold for this ship? Meta "crew_rule" forces it (tests).
 static func rules(arena: Node, s: Node) -> bool:
 	if s.has_meta("crew_rule"):
-		return bool(s.get_meta("crew_rule")) and not lent(arena, s)
-	return arena.match_rules != null and arena.economy != null and mode() != "free" and s.team >= 0 and s.team < 4 \
-		and not s.design.get("base", false) and not s.has_meta("lab_crew") and arena.tutorial == null and arena._team_has_humans(s.team) \
-		and not lent(arena, s)
-
-
-## An empty mining ship of a small team: free bots fly it as ever (vision 24
-## Dec; economy measured that two people would lose half their ore, four next
-## to nothing). Somebody aboard, or a fourth person in the team, and the rule holds.
-static func lent(arena: Node, s: Node) -> bool:
-	return arena.economy != null and FarmBot.wants(s, arena.economy) and not arena._has_human(s.ship_id) and not arena.crew_outside(s.ship_id) \
-		and arena.crew.values().filter(func(c): return c.team == s.team and BotBoard.person(c)).size() < SMALL_TEAM
+		return bool(s.get_meta("crew_rule"))
+	if PLACED or s.team < 0 or s.team >= 4 or arena.tutorial != null or s.design.get("base", false) or s.has_meta("lab_crew") \
+			or int(Net.settings.get("bots", 1)) in [Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES] or not arena._team_has_humans(s.team):
+		return false
+	if arena._has_human(s.ship_id):
+		s.set_meta("peopled", true)
+	# A test fight with a set fleet: the ships beside yours are NPC ships until
+	# somebody of you goes aboard.
+	return arena.match_rules != null or arena.economy != null or s.has_meta("peopled")
 
 
 static func on(s: Node) -> bool:
 	return s.crew_drones >= 0
 
 
-## What everybody calls the crew at its stations (vision 24 Dec): free ones
-## are BOTs, bought ones CREW DRONEs. A machine out of a bay has its own name.
+## What everybody calls the crew at its stations (vision 24 Dec): NPCs are
+## CREW, bought ones CREWMATEs. A machine out of a bay has its own name.
 static func word(s: Node) -> String:
-	return "CREW DRONE" if on(s) else "BOT"
+	return "CREWMATE" if on(s) else "CREW"
+
+
+static func several(one: String) -> String:
+	return one if one == "CREW" else one + "S"
+
+
+## Command Points they bring, whatever their job (a person: Defs.CP_PER_PLAYER).
+static func points(s: Node) -> int:
+	return alive(s) * CP if on(s) else 0
+
+
+## Would anybody fire gun i now? Its own seat, or a large control room linked
+## to it. A ship of NPCs: always.
+static func worked(s: Node, i: int) -> bool:
+	if not on(s):
+		return true
+	var seat: String = s.seat_of[i]
+	return seat in s.manned_seats or seat in s.hand_seats or seat in s.get_meta("dev_people", []) \
+		or seat != "helm" and "control" in s.manned_seats and ControlLinks.in_link(s, i, "guns")
 
 
 static func alive(s: Node) -> int:
@@ -107,7 +110,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		s.crew_drones = s.get_meta("crew_kept")[0]
 		s.remove_meta("crew_kept")
 	if not on(s):
-		s.crew_drones = mini(room(s), int(s.get_meta("crew_start", 0 if s.has_meta("crew_paid") and mode() == "bought" else 1)))
+		s.crew_drones = mini(room(s), int(s.get_meta("crew_start", 0)))
 	if not s.alive or s.wreck >= 0.0:
 		_clear(s)
 		return
@@ -286,7 +289,7 @@ static func refusal(s: Node) -> String:
 	if s == null or not on(s):
 		return "no"
 	if s.crew_drones >= room(s):
-		return "every station has its crew drone" if room(s) > 0 else "no station but the helm"
+		return "every station has its crewmate" if room(s) > 0 else "no station but the helm"
 	return ""
 
 
@@ -298,13 +301,11 @@ const HOLD := 3
 
 ## What a buyer should know before leaving the ship to its crew drones ([] =
 ## they hold it), a line each. A watch drone that stands runs on without
-## crew and keeps boarders off (held 20 of 20, crew's bench). Free bots fly the empty miner of a small team and defend it.
+## crew and keeps boarders off (held 20 of 20, crew's bench).
 static func alone(arena: Node, s: Node) -> Array:
 	if not on(s) or alive(s) >= HOLD or s.house_drones.keys().any(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)):
 		return []
-	if FarmBot.wants(s, arena.economy) and arena.crew.values().filter(func(c): return c.team == s.team).size() < SMALL_TEAM:
-		return []
-	var cure := ["Three crew drones defend it."] if room(s) >= HOLD else ["A watch drone you start before leaving guards it."]
+	var cure := ["Three crewmates defend it."] if room(s) >= HOLD else ["A watch drone you start before leaving guards it."]
 	if room(s) < HOLD and Defs.MODULES.drones_watch.get("hidden", false):
 		cure = []   # no cure is named that nobody can build
 	return ["Boarders can take this ship while no player is aboard."] + cure
@@ -317,7 +318,7 @@ static func line(arena: Node, s: Node) -> String:
 	if not on(s) or s.hand_seats.is_empty():
 		return ""
 	var foe = arena.ships.get(s.hand_foe)
-	var who := "CREW DRONE" if s.hand_seats.size() == 1 else "CREW DRONES"
+	var who := "CREWMATE" if s.hand_seats.size() == 1 else "CREWMATES"
 	if foe == null:
 		return who + ": waits: nobody locked, nobody has hit us" if s.hand_seats.size() == 1 else who + ": wait: nobody locked, nobody has hit us"
 	return "%s: %s %s" % [who, "shoots at" if s.hand_seats.size() == 1 else "shoot at", foe.display_name()]
@@ -328,7 +329,7 @@ static func empty_line(s: Node, seat: String) -> String:
 	if not on(s) or not seat.begins_with("gun"):
 		return ""
 	if s.drones_lost > 0:
-		return "Its crew drone is dead: a working medbay brings it back after the fight"
+		return "Its crewmate is dead: a working medbay brings it back after the fight"
 	if s.crew_drones < room(s):
-		return "A crew drone can man it: buy one at your base's shipyard"
+		return "A crewmate can man it: buy one at your base's shipyard"
 	return ""

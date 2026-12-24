@@ -711,10 +711,10 @@ func _crew_drone_checks() -> void:
 	var aboard: bool = CrewDrones.on(m) and not arena.bot_at(m, "helm")
 	arena.crew[9950].ship = s.ship_id
 	CrewDrones.step(arena, m, 0.05)
-	var left: bool = arena.bot_at(m, "helm")
+	var left: bool = not arena.bot_at(m, "helm")
 	arena.crew[9950].ship = m.ship_id
 	CrewDrones.step(arena, m, 0.05)
-	_check(said == [true, false, true] and aboard and left and m.drones_lost == 1, "an empty miner is flown by a bot for three people, not for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
+	_check(said == [false, false, false] and aboard and left and m.drones_lost == 1, "an empty miner is flown by nobody, for three people as for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
 	m.remove_meta("crew_rule")
 	CrewDrones.taken(m)
 	m.remove_meta("crew_start")
@@ -1088,6 +1088,8 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	var frame := {"name": "Frame", "cells": [["helm", 0, 0, 0], ["core_s", 0, 0, 1]]}
+	_check("NO THRUSTERS: can't move" in Panel.lacks(frame) and not "NO REACTOR: has no power" in Panel.lacks(frame), "the yard says a frame without thrusters can't move")
 	_check(rules.home_base(0) == home, "the base with the Core is home")
 	var sys: int = arena.galaxy.ship_system(home)
 	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]

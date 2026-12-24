@@ -119,8 +119,12 @@ jobs:
           grep -q "POST GUARD PASS" /tmp/post_guard.log || { echo "MISSING: POST GUARD PASS (/tmp/post_guard.log)"; bad=1; }
           timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Sawfish --enemy-ship=Vanguard --saw-shots=/tmp/saw | tee /tmp/saw.log
           grep -q "SAW GUARD PASS" /tmp/saw.log || { echo "MISSING: SAW GUARD PASS (/tmp/saw.log)"; bad=1; }
+          timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Ranger --enemy-ship=Sawfish --saw-air=/tmp/saw_air | tee /tmp/saw_air.log
+          grep -q "SAW AIR PASS" /tmp/saw_air.log || { echo "MISSING: SAW AIR PASS (/tmp/saw_air.log)"; bad=1; }
           timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place | tee /tmp/hints_trade.log
+          grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --line-guard | tee /tmp/line.log
@@ -133,6 +137,8 @@ jobs:
           grep -q "NEAR END GUARD OK" /tmp/near.log || { echo "MISSING: NEAR END GUARD OK (/tmp/near.log)"; bad=1; }
           mkdir -p /tmp/whom && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-my-count=3 --lab-enemy-count=3 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=whom --whom-out=/tmp/whom/s | tee /tmp/whom.log
           grep -q "WHOM GUARD OK" /tmp/whom.log || { echo "MISSING: WHOM GUARD OK (/tmp/whom.log)"; bad=1; }
+          mkdir -p /tmp/pack && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-my-count=4 --lab-enemy-count=4 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=pack --pack-out=/tmp/pack/s | tee /tmp/pack.log
+          grep -q "PACK GUARD OK" /tmp/pack.log || { echo "MISSING: PACK GUARD OK (/tmp/pack.log)"; bad=1; }
           mkdir -p /tmp/war && timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Watchtower --war-arrow=/tmp/war --war-cases=locked,behind,bow,bare,moving,switch,brace | tee /tmp/war.log
           grep -q "WAR ARROW GUARD PASS" /tmp/war.log || { echo "MISSING: WAR ARROW GUARD PASS (/tmp/war.log)"; bad=1; }
           mkdir -p /tmp/war && timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Watchtower --enemy-ship=Watchtower --war-arrow=/tmp/war --war-cases=obey_fly,obey_side,obey_behind,obey_round,obey_key | tee /tmp/warobey.log
