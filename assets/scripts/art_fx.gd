@@ -1186,6 +1186,11 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 ##             a light pulse and lingering smoke.
 ## Bigger for heavier hits; `big` for your own shots. Hull soot/dents are
 ## HullDamage (the arena adds them).
+static func _far_size(at: Node, pos: Vector3) -> float:
+	var cam := at.get_viewport().get_camera_3d() if at.is_inside_tree() else null
+	return clampf(cam.global_position.distance_to(pos) * cam.fov / 4200.0, 1.0, 3.0) if cam else 1.0
+
+
 static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String, dmg: float, col: Color, big := 1.0, broke := false) -> void:
 	if _headless() or parent == null:
 		return
@@ -1203,7 +1208,7 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			impact_flash(parent, pos + n * 0.6, Color(1.0, 0.93, 0.82), 3.2 * k, 0.16, 0.0)
 			if fx:
 				chunks(parent, pos + n * 0.5, 4 + int(k * 3.0), 12.0 * k, 0.8 * k, 2.4, _shards())
-				sparks(parent, pos, 16, 22.0, 0.55, n, 45.0, 1.6)
+				sparks(parent, pos, 16, 22.0, 0.65, n, 60.0, 1.6 * _far_size(parent, pos))
 				fireball(parent, pos + n * 1.5, minf(2.0 * k, 4.0), 1.3, 0.0, 0.05, n * 3.0, 0.45)
 		"missile":
 			# Blast: rendered fireball, sparks all round, light, smoke after.
@@ -1247,7 +1252,8 @@ static func hull_hit(parent: Node, pos: Vector3, normal: Vector3, weapon: String
 			impact_flash(parent, pos + n * 0.5, col, 3.0 * k, 0.24, 1.0)
 			fireball(parent, pos + n * 0.2, 0.55 * k, 1.2, 1.6, 0.05)
 			if fx:
-				sparks(parent, pos, 18, 42.0, 0.32, n, 60.0, 1.0)
+				# (along the plate, and thick enough to see from a fighting distance)
+				sparks(parent, pos, 18, 30.0, 0.6, n, 82.0, _far_size(parent, pos))
 
 
 const RING_WAVE := preload("res://assets/shaders/ring_wave.gdshader")

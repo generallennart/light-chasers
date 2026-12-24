@@ -82,6 +82,7 @@ func set_level(holder: Node3D, amount: float, heat: float) -> void:
 func add_hit(world_pos: Vector3, radius: float) -> void:
 	if ship == null:
 		return
+	_cover_far()
 	var lp: Vector3 = ship.global_transform.affine_inverse() * world_pos
 	# Merge into a nearby old hit instead of using a slot: soot builds up.
 	for k in SLOTS:
@@ -117,8 +118,13 @@ func set_holes(all: Array) -> void:
 		_holes.append(rest.pop_at(best))
 	for h: Vector4 in _holes:
 		_cover_near(Vector3(h.x, h.y, h.z), h.w * 1.5)   # the ring widens far off (shader)
+	_cover_far()
+
+
+## The plain plating at range too: a hit there showed only on the parts it hides.
+func _cover_far() -> void:
 	var far = ship.get("_far_hull")
-	if far != null:   # the plain plating at range too
+	if far != null:
 		far.material_overlay = material(0.0, 0.0)
 
 

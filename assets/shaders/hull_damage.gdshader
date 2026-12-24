@@ -20,6 +20,7 @@ uniform float hit_heat[12];
 uniform vec4 holes[16];      // lost cells: soot on the plates round them, for as long as the hole is there
 uniform int hole_n = 0;
 const float RING = 5.0;
+const float EMBER = 14.0;
 uniform float density = 2.2;     // cells per part unit
 uniform vec3 hot_col = vec3(1.0, 0.42, 0.1);
 
@@ -47,41 +48,47 @@ float vn(vec3 p) {
 }
 
 void fragment() {
-	vec3 s0 = h3(seed);
-	// One or two impact spots per part: soot and cracks gather round them
-	// (a voronoi net all over read as dried mud, not battle damage).
-	vec3 c1 = (h3(seed + 1.7) - 0.5) * 0.8;
-	vec3 c2 = (h3(seed + 5.3) - 0.5) * 0.8;
-	float d = min(length(lp - c1), length(lp - c2) + (1.0 - amount) * 0.6);
-	float reach = 0.22 + 0.45 * amount;
-	float soot = (1.0 - smoothstep(0.05, reach, d + (vn(lp * 9.0 + s0 * 7.0) - 0.5) * 0.18));
-	// Jagged cracks: warped voronoi edges, only near the impact spots.
-	vec3 p = lp * density + s0 * 17.0;
-	p += (vec3(vn(p * 2.3), vn(p * 2.3 + 4.1), vn(p * 2.3 + 8.7)) - 0.5) * 0.7;
-	vec3 c = floor(p);
-	float f1 = 9.0, f2 = 9.0;
-	for (int x = -1; x <= 1; x++)
-	for (int y = -1; y <= 1; y++)
-	for (int z = -1; z <= 1; z++) {
-		vec3 g = c + vec3(float(x), float(y), float(z));
-		vec3 o = g + h3(g);
-		float dd = length(p - o);
-		if (dd < f1) { f2 = f1; f1 = dd; }
-		else if (dd < f2) { f2 = dd; }
+	float soot = 0.0;
+	float line = 0.0;
+	vec3 glow = vec3(0.0);
+	if (amount > 0.0) {   // whole, only sooted: no cracks to look for, half the price
+		vec3 s0 = h3(seed);
+		// One or two impact spots per part: soot and cracks gather round them
+		// (a voronoi net all over read as dried mud, not battle damage).
+		vec3 c1 = (h3(seed + 1.7) - 0.5) * 0.8;
+		vec3 c2 = (h3(seed + 5.3) - 0.5) * 0.8;
+		float d = min(length(lp - c1), length(lp - c2) + (1.0 - amount) * 0.6);
+		float reach = 0.22 + 0.45 * amount;
+		soot = (1.0 - smoothstep(0.05, reach, d + (vn(lp * 9.0 + s0 * 7.0) - 0.5) * 0.18));
+		// Jagged cracks: warped voronoi edges, only near the impact spots.
+		vec3 p = lp * density + s0 * 17.0;
+		p += (vec3(vn(p * 2.3), vn(p * 2.3 + 4.1), vn(p * 2.3 + 8.7)) - 0.5) * 0.7;
+		vec3 c = floor(p);
+		float f1 = 9.0, f2 = 9.0;
+		for (int x = -1; x <= 1; x++)
+		for (int y = -1; y <= 1; y++)
+		for (int z = -1; z <= 1; z++) {
+			vec3 g = c + vec3(float(x), float(y), float(z));
+			vec3 o = g + h3(g);
+			float dd = length(p - o);
+			if (dd < f1) { f2 = f1; f1 = dd; }
+			else if (dd < f2) { f2 = dd; }
+		}
+		float e = f2 - f1;
+		// Fade fine lines out where they would shimmer (far away / grazing).
+		float px = length(fwidth(p));
+		float aa = max(fwidth(e), 0.004) * 1.5;
+		float w = 0.03 + 0.05 * amount;
+		float near_spot = 1.0 - smoothstep(reach * 0.5, reach * 1.25, d);
+		line = (1.0 - smoothstep(w, w + aa, e)) * near_spot * (1.0 - smoothstep(0.25, 0.6, px));
+		float core = (1.0 - smoothstep(w * 0.3, w * 0.6 + aa, e)) * near_spot;
+		float pulse = 0.7 + 0.3 * sin(TIME * 5.0 + dot(seed, vec3(1.3, 2.1, 0.7)));
+		// Heat: glowing crack cores plus an ember blush at the impact spot, so
+		// "about to go" still reads when the lines are too small to see.
+		glow = hot_col * heat * pulse * (core * 1.6 + soot * 0.35);
 	}
-	float e = f2 - f1;
-	// Fade fine lines out where they would shimmer (far away / grazing).
-	float px = length(fwidth(p));
-	float aa = max(fwidth(e), 0.004) * 1.5;
-	float w = 0.03 + 0.05 * amount;
-	float near_spot = 1.0 - smoothstep(reach * 0.5, reach * 1.25, d);
-	float line = (1.0 - smoothstep(w, w + aa, e)) * near_spot * (1.0 - smoothstep(0.25, 0.6, px));
-	float core = (1.0 - smoothstep(w * 0.3, w * 0.6 + aa, e)) * near_spot;
-	float pulse = 0.7 + 0.3 * sin(TIME * 5.0 + dot(seed, vec3(1.3, 2.1, 0.7)));
-	// Heat: glowing crack cores plus an ember blush at the impact spot, so
-	// "about to go" still reads when the lines are too small to see.
-	vec3 glow = hot_col * heat * pulse * (core * 1.6 + soot * 0.35);
 	// Hit soot: ragged dark blotches round every hit, ember-hot while fresh.
+	float m_px = -VERTEX.z / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px) * 0.5);   // metres in one layout pixel here
 	float hs = 0.0;
 	float ember = 0.0;
 	for (int k = 0; k < 12; k++) {
@@ -91,12 +98,16 @@ void fragment() {
 		float rag = (vn(wp * 1.7 + float(k) * 3.1) - 0.5) * 0.55;
 		float f = 1.0 - smoothstep(0.35, 1.0, dd + rag);
 		hs = max(hs, f);
-		ember = max(ember, (1.0 - smoothstep(0.0, 0.4, dd + rag)) * hit_heat[k]);
+		// The struck plate itself glows, and stays big enough to see from a
+		// fighting distance: EMBER pixels across, up to twice its size.
+		if (hit_heat[k] > 0.004) {
+			float de = dd * hk.w / clamp(EMBER * m_px, hk.w, 2.0 * hk.w);
+			ember = max(ember, (1.0 - smoothstep(0.05, 0.55, de + rag * 0.7)) * hit_heat[k]);
+		}
 	}
 	if (hole_n > 0) {
 		// The ring stays RING pixels of the drawn picture wide, up to half as
 		// wide again: Low draws a coarser one (vision 24 Dec).
-		float m_px = -VERTEX.z / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px) * 0.5);
 		float far = smoothstep(0.25, 0.6, m_px);
 		for (int k = 0; k < hole_n; k++) {
 			float w0 = holes[k].w;
@@ -107,7 +118,10 @@ void fragment() {
 		}
 	}
 	float has = step(0.001, amount);
-	glow += hot_col * ember * 0.7;
+	// From white through orange to dull red, as the metal cools.
+	vec3 hot = mix(vec3(0.9, 0.13, 0.02), vec3(1.0, 0.55, 0.12), smoothstep(0.12, 0.45, ember));
+	hot = mix(hot, vec3(1.0, 0.93, 0.78), smoothstep(0.5, 0.95, ember));
+	glow += hot * smoothstep(0.0, 0.35, ember) * (0.5 + 1.3 * ember);
 	ALPHA = clamp(max(max(line * 0.9 * has, soot * has * (0.55 + 0.3 * amount)), hs * 0.85), 0.0, 0.92);
 	ALBEDO = glow;
 }
