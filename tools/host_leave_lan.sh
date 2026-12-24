@@ -10,7 +10,7 @@ GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAIL=0
 # A log of an earlier run says "joined" before this client has: start clean.
-for n in host host2 host3 client client2 client3; do : > "/tmp/lc_hl_$n.log"; done
+for n in host host2 host3 host4 client client2 client3 client4; do : > "/tmp/lc_hl_$n.log"; done
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --host-leave-test=host > /tmp/lc_hl_host.log 2>&1 &
 HOST=$!
 sleep 2
@@ -42,5 +42,18 @@ wait $CLIENT || FAIL=1
 wait $HOST
 grep -h "HOSTLEAVE" /tmp/lc_hl_host3.log /tmp/lc_hl_client3.log
 grep -q "leaving with 2 players" /tmp/lc_hl_host3.log || { echo "FAIL: the host dropped a friend whose PC stood still for 20 s"; FAIL=1; }
+# One that stands still for 45 s is let go, and its menu says so: not "the host
+# ended the game", which plays on (QA, 24 Dec).
+"$GODOT" --headless --path "$ROOT" -- --host --name=HostBot > /tmp/lc_hl_host4.log 2>&1 &
+HOST=$!
+sleep 2
+"$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --host-leave-test=stood > /tmp/lc_hl_client4.log 2>&1 &
+CLIENT=$!
+for i in $(seq 1 300); do grep -q "HOSTLEAVE client joined" /tmp/lc_hl_client4.log 2>/dev/null && break; sleep 0.2; done
+sleep 3
+kill -STOP $CLIENT; sleep 45; kill -CONT $CLIENT
+wait $CLIENT || FAIL=1
+kill -9 $HOST 2>/dev/null
+grep -h "HOSTLEAVE" /tmp/lc_hl_client4.log
 if [[ $FAIL -ne 0 ]]; then echo "HOST LEAVE TEST FAILED"; exit 1; fi
 echo "HOST LEAVE TEST PASSED"

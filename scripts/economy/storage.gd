@@ -377,7 +377,7 @@ func pick_up(peer: int, ship: Node, module: int) -> bool:
 		var got := take(ship, kind, want)
 		if got <= 0.0:
 			return false
-		_set_item(peer, {"kind": kind, "n": have + got})
+		_set_item(peer, {"kind": kind, "n": have + got, "at": true})   # "at": still beside the hold (stepped_away)
 		return true
 	for kind in sources:
 		var want := minf(Items.per_hand(kind), _arm_room(peer, kind))
@@ -390,6 +390,21 @@ func pick_up(peer: int, ship: Node, module: int) -> bool:
 					_set_item(peer, {"kind": kind, "n": have + float(given)})
 					return true
 	return false
+
+
+## Host, every tick: who took a load out of a hold and walked off may put it
+## back into one. Until then the key only takes more (Interior.use_action).
+func stepped_away() -> void:
+	for p in arena.crew:
+		var it: Dictionary = arena.crew[p].get("item", {})
+		if not it.has("at"):
+			continue
+		var s = arena.ships.get(arena.crew[p].walk)
+		var at = arena.avatar_pos.get(p)
+		if s == null or at == null or not range(s.types.size()).any(func(i): return _is_cargo(s, i) and ShipInterior.in_reach(s, at[1], i)):
+			it = it.duplicate()
+			it.erase("at")
+			_set_item(p, it)
 
 
 ## Whether the load in hand has somewhere to go at this part.
@@ -558,6 +573,7 @@ func stock_targets(ship: Node) -> Dictionary:
 # --- Ticking ------------------------------------------------------------------------
 
 func step(delta: float) -> void:
+	stepped_away()
 	for id in stores.keys():
 		if not arena.ships.has(id):
 			stores.erase(id)

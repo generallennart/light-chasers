@@ -173,6 +173,7 @@ func _slider(label: String, id: String) -> void:
 	row.add_child(l)
 	var s := HSlider.new()
 	s.name = "Vol_" + id
+	s.scrollable = false   # the wheel moves the page: a slider under the mouse changed on the way (QA, 24 Dec)
 	s.min_value = -40.0
 	s.max_value = 6.0
 	s.step = 1.0

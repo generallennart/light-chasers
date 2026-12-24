@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _nobody_flies, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -523,6 +523,54 @@ func _boarder_down() -> String:
 	if not at.has_area() or not on.is_empty():
 		return "BOARDER DOWN at %s, on %s" % [at, on]
 	return "BOARDER DOWN does not go" if hud.down_drawn.has_area() else ""
+
+
+## A boarder at your controls: the arrow leads there, not to the hole beside
+## you, and nothing reads calm though nobody shoots at the ship.
+func _boarder_breaks() -> String:
+	var at := _far_spot()
+	var brain := ShipInterior.seat_tile(_me, "helm")
+	var room := func(t: Vector3i) -> int: return ShipInterior.tiles(_me)[t][0]
+	var holes: Array = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t) and room.call(t) != room.call(at) and room.call(t) != room.call(brain))
+	holes.sort_custom(func(a, b): return a.distance_squared_to(at) < b.distance_squared_to(at))
+	var foe_at: Vector3 = _foe.global_position
+	_foe.global_position = _me.global_position + Vector3(0, 0, -9000)
+	_me.target_id = 0
+	_me.battle_left = 0.0
+	_me.last_hit = -100.0
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(at))
+	ctl.walk_hud._i_flew = 0
+	var said := []
+	for breaks: String in ["", "sabotage|COCKPIT|0.3"]:
+		arena.crew[RAIDER] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena._sync_crew.rpc(arena.crew)
+		var till := Time.get_ticks_msec() + 2600
+		while Time.get_ticks_msec() < till:
+			_me.breaches = {holes[0]: 0.0}
+			arena.avatar_pos[RAIDER] = [_me.ship_id, ShipInterior.tile_center(brain), 0.0, breaks]
+			await get_tree().process_frame
+		said.append([over.troubles_said.slice(0, 1), CrewLine.outside_title(arena, _me)[0], CrewLine.state(arena, _me)[0]])
+	await _snap("boarder_breaks")
+	# Hurt: the words name the cure of now, also once the boarder is dead.
+	var hurt := []
+	arena.crew[1].hp = 0.3 * Skill.top_hp(arena.crew[1])
+	await _wait(0.3)
+	hurt.append(ctl.plates.now.get("text", ""))
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	await _wait(0.3)
+	hurt.append(ctl.plates.now.get("text", ""))
+	arena.crew[1].hp = Skill.top_hp(arena.crew[1])
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	_me.breaches = {}
+	var calm := CrewLine.boarded(arena, _me)
+	_foe.global_position = foe_at
+	if said[1] != [["BOARDER"], "YOUR SHIP · FIGHT", "fight"] or said[0].slice(1) != ["YOUR SHIP · FIGHT", "fight"] or calm:
+		return "a boarder breaks the cockpit: [arrow, picture, line] = %s, still boarded after = %s" % [said, calm]
+	if hurt != ["LOW HEALTH: get away from the boarders", "LOW HEALTH: stand in the MEDBAY to heal"]:
+		return "low health with a boarder aboard, then without: %s" % [hurt]
+	return ""
 
 
 ## In a fight no row offers to mend a scratch; where batteries are handed out

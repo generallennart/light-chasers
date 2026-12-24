@@ -692,13 +692,12 @@ func _crew_drone_checks() -> void:
 	_check(absf(more - 2.0 * CrewDrones.COST.ferrite) < 0.1, "two bought crew drones lie in the wreck with the ship (%d Ferrite more)" % roundi(more))
 	econ.wrecks.erase(w0)
 	econ.wrecks.erase(w1)
-	# An empty miner: bots fly it for a team of three, not for one of four; what
-	# was paid for is back when somebody boards.
+	# An empty miner flies for nobody; what was paid for is there when somebody boards.
 	var m = arena.ships[_ids.farmer]
 	m.set_meta("crew_rule", true)
 	arena.crew.clear()
 	var said := []
-	for n in [3, 4, 3]:
+	for n in [1, 3, 4]:
 		for k in 4:
 			arena.crew.erase(9950 + k)
 			if k < n:
@@ -714,7 +713,7 @@ func _crew_drone_checks() -> void:
 	var left: bool = arena.bot_at(m, "helm")
 	arena.crew[9950].ship = m.ship_id
 	CrewDrones.step(arena, m, 0.05)
-	_check(said == [true, false, true] and aboard and left and m.drones_lost == 1, "an empty miner is flown by a bot for three people, not for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
+	_check(said == [false, false, false] and aboard and not left and m.drones_lost == 1, "an empty miner stays where it is %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
 	m.remove_meta("crew_rule")
 	CrewDrones.taken(m)
 	m.remove_meta("crew_start")
@@ -980,6 +979,32 @@ func _storage_checks(f: Node) -> void:
 	var k0: String = arena.crew[peer].item.get("kind", "")
 	_check(is_equal_approx(float(arena.crew[peer].item.get("n", 0.0)), Items.per_hand(k0) * Defs.CARRY_LOADS), "storage: arms take %d hand loads (%s)" % [Defs.CARRY_LOADS, str(arena.crew[peer].item)])
 	_check(not st.pick_up(peer, f, bay), "storage: full arms take no more")
+	# The held key at the hold fills the arms and never puts back; it does after a step away.
+	var Rooms := preload("res://scripts/interior/interior.gd")
+	var beside := Rooms.tile_center(Rooms.nearest_walkable(f, f.cells[bay]))
+	var hands: Dictionary = arena.crew[peer].item.duplicate()
+	st.put_down(peer, f, bay)
+	var foot := [arena.crew[peer].walk, arena.avatar_pos.get(peer)]
+	arena.crew[peer].walk = f.ship_id
+	arena.avatar_pos[peer] = [f.ship_id, beside, 0.0, ""]
+	var did := []
+	for k in Defs.CARRY_LOADS + 1:
+		var what: Dictionary = Rooms.use_action(f, beside, arena.crew[peer], arena.crew, peer)
+		did.append(what.get("do", ""))
+		if what.get("do", "") == "econ_take":
+			st.pick_up(peer, f, what.module)
+		st.stepped_away()
+	arena.avatar_pos[peer] = [f.ship_id, beside + Vector3(0, 900, 0), 0.0, ""]
+	st.stepped_away()
+	did.append(Rooms.use_action(f, beside, arena.crew[peer], arena.crew, peer).get("do", ""))
+	var want := ["econ_take"]
+	want.resize(Defs.CARRY_LOADS)
+	want.fill("econ_take")
+	_check(did == want + ["", "econ_put"] and arena.crew[peer].item == {"kind": hands.kind, "n": hands.n}, "storage: the key held at the hold does %s (%s)" % [did, arena.crew[peer].item])
+	arena.crew[peer].walk = foot[0]
+	arena.avatar_pos[peer] = foot[1]
+	if foot[1] == null:
+		arena.avatar_pos.erase(peer)
 	var kind: String = arena.crew[peer].item.kind
 	_check(st.put_down(peer, f, bay) and arena.crew[peer].item.is_empty() and is_equal_approx(st.count(f, kind) + (0.0 if kind != "ferrite" else 0.0), st.count(f, kind)), "storage: the load goes back into a square of its kind")
 	_check(is_equal_approx(st.count(f, "ferrite"), before), "storage: nothing lost on the round trip")
@@ -1088,6 +1113,8 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	var frame := {"name": "Frame", "cells": [["helm", 0, 0, 0], ["core_s", 0, 0, 1]]}
+	_check("NO THRUSTERS: can't move" in Panel.lacks(frame) and not "NO REACTOR: has no power" in Panel.lacks(frame), "the yard says a frame without thrusters can't move")
 	_check(rules.home_base(0) == home, "the base with the Core is home")
 	var sys: int = arena.galaxy.ship_system(home)
 	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]

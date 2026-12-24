@@ -20,6 +20,8 @@ const RETHINK := 0.5
 static func step(arena: Node, s: Node, delta: float) -> void:
 	if s.has_meta("bots_sit"):
 		return   # a lesson about drones: its bot leaves the fire to them
+	if CrewDrones.on(s) and not s.has_meta("dev_people"):
+		return   # a crewmate never mends (CrewDrones); --duel-sim: bots play the people
 	var seats: Array = []
 	var raid: bool = s.has_meta("boarded_at") and arena.boarders_aboard(s) > 0
 	if not raid and s.has_meta("boarded_at"):
@@ -75,7 +77,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			elif calm and m.think <= 0.0:
 				m.think = RETHINK
 				var d := {"at": ShipInterior.tile_center(home), "yaw": 0.0, "job": ""}
-				if _to_hole(s, seat, d.at, m, minds, CrewDrones.ROOM if CrewDrones.on(s) else CALM_WAY) or arena.drone_health(s, seat) < Defs.DRONE_HP * HURT and _to_bed(s, d.at, m, minds):
+				if _to_hole(s, seat, d.at, m, minds, CALM_WAY) or arena.drone_health(s, seat) < Defs.DRONE_HP * HURT and _to_bed(s, d.at, m, minds):
 					out[seat] = d
 			continue
 		var d: Dictionary = out[seat]
@@ -219,7 +221,7 @@ static func _aim(s: Node, seat: String, home: Vector3i, from: Vector3, m: Dictio
 	var way = null
 	var air: float = s.air.get(home, 100.0)
 	var thin: bool = air < GET_UP and Hazards.breath(s, home).why != ""
-	if thin and _to_hole(s, seat, from, m, minds, CrewDrones.ROOM if CrewDrones.on(s) else 9999):
+	if thin and _to_hole(s, seat, from, m, minds, 9999):
 		return true
 	var up: bool = m.goal != ""
 	if not thin or air >= BACK or not claimed.is_empty() and air >= Hazards.O2_DANGER:

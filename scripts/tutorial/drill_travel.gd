@@ -181,7 +181,7 @@ func steps() -> Array:
 			"sheet_moment": func(): await until(func(): return my_ship() and my_ship().cruise_state == 3, 5.0),
 			# QA r16: the point sat in the key row's small print. Now the
 			# ship cruising beside the same ship let go, captioned big.
-			"sheet_out": func(): return [{"to": "travel/arrive", "box": _ship_box(), "pair": ["cruise", _cruise_ship], "captions": ["holding SHIFT: cruising", "let go: slowing down"]}],
+			"sheet_out": func(): return [{"to": "travel/arrive", "box": _ship_box(), "pair": ["cruise", _cruise_ship], "captions": ["holding SHIFT: cruising", "let go: slowing down"]}],   # keys: fixed (words on a printed sheet)
 			"solve": func():
 				# Cruise while far and on course; let go ~1.6 s of speed out
 				# (cruise bleeds off in ~1.25 v metres; normal speed is slow), fly in, brake at 450 m.
