@@ -15,9 +15,13 @@ const THINK_EVERY := 5.0
 const FARMERS := 3
 const FARMERS_RICH := 3          # with lots of rocks and no threat: more farmers
 const WAR_TIERS := [[0.0, 0], [9.0, 1], [22.0, 2]]   # [minute, size index S/M/L]
-# No Boarding: bots do not board, and those ships are weak in a gunfight (soak
-# 24 Dec: a team printed 8 Needles and lost them all). Until bots can.
 const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "Allrounder"]
+# Boarding ships are weak in a gunfight (soak 24 Dec: a team printed 8 Needles
+# and lost them all), so a team buys only those its bots board with
+# (BotBoard.SHIPS; at size S none). Off until vision says so; dev:
+# --bots-buy-boarders tries it, --bots-buy-boarders=first buys them before all else.
+static var BOARDING := false
+static var _asked := false
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2
@@ -43,7 +47,7 @@ static func _is_bot_team(arena: Node, t: int) -> bool:
 	if rules != null and rules.out.has(t):
 		return false
 	for p in arena.crew:
-		if arena.crew[p].team == t:
+		if arena.crew[p].team == t and BotBoard.person(arena.crew[p]):
 			return false
 	return true
 
@@ -75,6 +79,22 @@ static func cheapest_armed(econ: Node, t: int) -> String:
 				least = v
 				best = n
 	return best
+
+
+## The kind of warship a team buys as its nth, at this size (0 S, 1 M, 2 L).
+static func war_category(n: int, tier: int) -> String:
+	if not _asked:
+		_asked = true
+		for a in OS.get_cmdline_user_args():
+			BOARDING = BOARDING or a.begins_with("--bots-buy-boarders")
+	var boards: Array = Designs.CATEGORIES["Boarding"]
+	if BOARDING and boards[mini(tier, boards.size() - 1)] in BotBoard.SHIPS:
+		if "--bots-buy-boarders=first" in OS.get_cmdline_user_args():
+			return "Boarding" if n % 2 == 0 else WAR_CATEGORIES[(n / 2) % WAR_CATEGORIES.size()]
+		n %= WAR_CATEGORIES.size() + 1
+		if n == WAR_CATEGORIES.size():
+			return "Boarding"
+	return WAR_CATEGORIES[n % WAR_CATEGORIES.size()]
 
 
 static func _think(econ: Node, t: int) -> void:
@@ -139,7 +159,7 @@ static func _think(econ: Node, t: int) -> void:
 			tier = wt[1]
 	# Bank for the tier's ship; only a team with almost no warships settles
 	# for a smaller one. A rich team with a full fleet adds a farmer.
-	var cat: String = WAR_CATEGORIES[(war + t) % WAR_CATEGORIES.size()]
+	var cat := war_category(war + t, tier)
 	var list: Array = Designs.CATEGORIES.get(cat, [])
 	if list.is_empty():
 		return

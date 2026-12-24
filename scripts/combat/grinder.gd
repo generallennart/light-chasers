@@ -266,6 +266,21 @@ static func step_line(s: Node, arena: Node) -> void:
 
 # --- Words ------------------------------------------------------------------------------
 
+static func is_meal(line: String) -> bool:
+	return line.begins_with("GRINDING") or line.begins_with("WRECK TOO HOT")
+
+
+## What the mouth does now, for the ship that carries it; "" = nothing.
+static func meal_words(s: Node, arena: Node) -> String:
+	var m := meal(s, arena)
+	if m.has("hot"):
+		return "WRECK TOO HOT TO GRIND: %d s" % ceili(m.hot)
+	if m.is_empty():
+		return ""
+	if m.full:
+		return "GRINDING, BUT THE HOLD IS FULL: nothing more goes in"
+	return "GRINDING A WRECK: %d %% left, %d s, value %s in the hold" % [ceili(m.left * 100.0), ceili(m.secs), Items.num(m.hold)]
+
 ## The big plate of somebody on a hook: [words, [key, what it does]], [] = not hooked.
 static func plate(arena: Node, view: Array) -> Array:
 	if view.size() < 7:
