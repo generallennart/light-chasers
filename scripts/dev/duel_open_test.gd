@@ -8,6 +8,8 @@ extends Node
 var arena: Node
 var _fails := 0
 
+const TWIN_MOVES := 8.0   # m/s a ram's twin must have flown on average (vision 24 Dec)
+
 
 func _check(ok: bool, what: String) -> void:
 	print("  %s   %s" % ["ok" if ok else "FAIL", what])
@@ -242,6 +244,7 @@ func _matrix(spec: String) -> void:
 				for s in [r.sa, r.sb]:
 					if s != null and "ram" in s.types:
 						s.set_meta("dev_no_look", true)
+						r.way = [0.0, 0.0]   # m each of them flew: the blow must land on a moving one
 			r.hp = [_harm(r.sa), _harm(r.sb)]
 			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
@@ -271,6 +274,9 @@ func _matrix(spec: String) -> void:
 				if not r.has("fire") and is_instance_valid(r.sa) and is_instance_valid(r.sb) and (r.sa.last_fired > t0 or r.sb.last_fired > t0):
 					r.fire = [Defs.game_time() - t0, r.sa.global_position.distance_to(r.sb.global_position)]
 				left += 1
+				if r.has("way") and is_instance_valid(r.sa) and is_instance_valid(r.sb):
+					r.way[0] += r.sa.velocity.length() / Engine.physics_ticks_per_second
+					r.way[1] += r.sb.velocity.length() / Engine.physics_ticks_per_second
 				if not is_instance_valid(r.sa) or not is_instance_valid(r.sb):
 					r.t = Defs.game_time() - t0
 					continue
@@ -279,6 +285,11 @@ func _matrix(spec: String) -> void:
 			if left == 0 and not dist_mode:
 				break
 		for r in run:
+			if r.has("way") and r.t > 0.0:
+				var slow: float = minf(r.way[0], r.way[1]) / r.t
+				print("FSM %s: its twin flew %d m, %d m/s on average, until the blow" % [r.pair[0], int(r.way[1]), int(r.way[1] / r.t)])
+				if slow < TWIN_MOVES and not passive:
+					r.t = -1.0   # a blow on a ship that stands still proves nothing
 			var tt: float = r.t if r.t >= 0.0 else 999.0
 			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), ("  EARLY (<3 s)" if tt < 3.0 else "") + (("  (first shot %.1f s at %d m)" % [r.fire[0], int(r.fire[1])]) if r.has("fire") else "")])
 			# Two equal ships can miss each other for 20 s by chance (1 mirror in
