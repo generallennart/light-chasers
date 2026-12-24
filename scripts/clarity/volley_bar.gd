@@ -450,6 +450,9 @@ func _draw() -> void:
 	# One small line: last volley, or what's wrong.
 	var ink := READY
 	var note: String = controller._fx.volley_text()
+	var ore: bool = controller.nothing_to_shoot(ship) and GunCut.offered(controller.arena, ship, seat)
+	if ore and note.begins_with("LAST VOLLEY"):
+		note = ""   # "0/3 HIT, ROCK x3" is no news to who cuts ore
 	if "--shot-volley-wrap" in OS.get_cmdline_user_args():   # dev still: a line too long for the bar
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
@@ -472,7 +475,7 @@ func _draw() -> void:
 	# What the hook or the tractor holds, and how to let go, comes before an
 	# OFF that lasts; how to fire them only when nothing else is told.
 	var tool: String = controller.tool_words(ship, seat)
-	if tool == "" and controller.nothing_to_shoot(ship) and GunCut.offered(controller.arena, ship, seat):
+	if tool == "" and ore:
 		tool = "[CLICK] cut ore"
 	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""

@@ -1,19 +1,19 @@
 extends Node
-## Dev: what a gunner who cuts ore adds (GunCut). A bot flies a miner out of
-## its home system's own yard, into the rocks it finds there, and home again,
-## with bots alone, and with a person at the gun who aims at the nearest rock and
+## Dev: what a gunner who cuts ore adds (GunCut). A bot flies a miner through the
+## rocks nearest to its home, from 200 m off, with bots alone, and with a person at the gun who aims at the nearest rock and
 ## keeps the button down whenever one is in reach.
-##   --headless --fixed-fps 30 -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --seed=N --cut-bench=MINUTES [--cut-ship=Prospector] [--cut-who=gunner]
+##   --headless --fixed-fps 30 -- --offline --galaxy --spectate --pirates=0 --bots=1 --no-bot-teams --seed=N --cut-bench=MINUTES [--cut-ship=Prospector] [--cut-who=gunner]
 
 const WHO := 900
 
 var arena: Node
 var econ: Node
 var ship: Node
-var minutes := 12.0
+var minutes := 4.0
 var who := "nobody"
 var _t0 := 0.0
 var _shots := 0
+var _told := 0.0
 
 
 func _ready() -> void:
@@ -29,10 +29,21 @@ func _ready() -> void:
 	await get_tree().create_timer(2.0).timeout
 	econ = arena.economy
 	var base: Node = econ.team_bases(0)[0]
-	ship = arena.ships[arena.spawn_ship_at(0, design, DesignLib.get_design(design), base.global_position + Vector3(0, 0, base.radius + 60.0), 0.0, int(base.system))]
+	var near := Vector3.ZERO
+	var least := INF
+	for i in econ.rock_info.size():
+		if econ.asteroids.minable(i) and econ.same_sys(econ.rock_sys(i), int(base.system)):
+			var d: float = arena.rocks[i][0].distance_to(base.global_position)
+			if d < least:
+				least = d
+				near = arena.rocks[i][0]
+	ship = arena.ships[arena.spawn_ship_at(0, design, DesignLib.get_design(design), near + Vector3(0, 0, 200), 0.0, int(base.system))]
+	# Somebody of the team who is not aboard: its free bots fly for them.
+	arena.crew[WHO + 1] = {"team": 0, "ship": 0, "seat": "", "walk": base.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	if who == "gunner":
 		arena.crew[WHO] = {"team": 0, "ship": ship.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	_t0 = econ.time
+	_told = _t0
 	set_physics_process(true)
 
 
@@ -45,7 +56,13 @@ func _physics_process(_dt: float) -> void:
 		var k := GunCut.rock_near(arena, ship)
 		var aim: Vector3 = (arena.rocks[k][0] - ship.global_position).normalized() if k >= 0 else -ship.global_basis.z
 		ship.aim_gun1 = aim
-		ship.inputs["gun1"] = {"aim": aim, "fire": k >= 0, "pilot": WHO}
+		if k >= 0 and ship.seat_full_charge("gun1") >= 1.0:
+			_shots += 1
+		ship.inputs["gun1"] = {"aim": aim, "volley": _shots}
+	if econ.time - _told >= 60.0:
+		_told = econ.time
+		print("CUT min %d: mined %d, aboard %d, state %s, %d m off, %.0f m/s" % [roundi((econ.time - _t0) / 60.0), int(econ.stats[0].get("mined", 0)), int(econ.stats[0].get("collected", 0)), ship.get_meta("farm_state", "-"),
+			(arena.rocks[maxi(ship.get_meta("farm_rock", 0), 0)][0] as Vector3).distance_to(ship.global_position), ship.velocity.length()])
 	if econ.time - _t0 >= minutes * 60.0:
 		var st: Dictionary = econ.stats[0]
 		print("CUT BENCH %s %s: mined %d, taken aboard %d, refined at home %s, in %.0f min; rocks hit %d, fight clock %s" % [ship.design.name, who,
