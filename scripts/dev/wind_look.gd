@@ -42,7 +42,7 @@ func _process(_dt: float) -> void:
 	for cm in cams:
 		if is_instance_valid(cm) and cm:
 			cm.global_transform = _xf
-			cm.far = Clarity.far() * 2.2
+			cm.far = Clarity.far() * (2.2 if _sys.type == "colliding_wind" else 1.0)
 
 
 func _pair() -> Basis:

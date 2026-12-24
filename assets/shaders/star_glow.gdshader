@@ -2,7 +2,7 @@ shader_type spatial;
 // A star's glow (art thread): a camera-facing quad, soft radial light that
 // falls off with distance from the disc, broken into faint streamers. No
 // rim, no ring (G: "just circles"). Additive; the body draws over it.
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform vec3 tint = vec3(1.0, 0.85, 0.6);
 uniform float body = 0.3;       // star radius as a fraction of the quad radius
@@ -61,7 +61,9 @@ void fragment() {
 	if (solid && face <= 0.0 && r < body * 0.985) discard;
 	if (face > 0.0) {
 		float far = smoothstep(4.0, 14.0, cam_d / max(size, 1.0));
-		ALBEDO = tint * face * far * (1.0 - smoothstep(body * 0.9, body * 1.25, r)) * (1.0 - 0.25 * r / body * r / body);
+		ALPHA = face * far * (1.0 - smoothstep(body * 0.92, body * 1.1, r));   // covers instead of adding: a disc nothing hides keeps its brightness
+		float e = min(r / body, 1.0);
+		ALBEDO = tint * ALPHA * (0.92 + 0.3 * (1.0 - e * e) + 0.45 * pow(e, 7.0));   // glaring middle, burning rim: never a matt ball
 	} else {
 		float ang = atan(c.y, c.x);
 		float x = max(r - body, 0.0) / max(1.0 - body, 0.01);   // 0 at the surface, 1 at the edge
@@ -79,5 +81,6 @@ void fragment() {
 		glow *= 1.0 - smoothstep(0.75, 1.0, r);
 		if (near_fade > 0.0) glow *= smoothstep(near_fade * 0.35, near_fade, cam_d);
 		ALBEDO = tint * glow * strength;
+		ALPHA = 0.0;   // light that only adds
 	}
 }

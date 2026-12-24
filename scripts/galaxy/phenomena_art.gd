@@ -700,12 +700,13 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
 	(halo.material_override as ShaderMaterial).set_shader_parameter("solid", true)
 	n.add_child(halo)
-	if ty == "wolf_rayet":   # it stands in the middle of its own dust
-		var shine := glow(r, r * 1.3, Color(0.8, 0.9, 1.0), 1.0)
-		shine.name = "Face"
-		(shine.material_override as ShaderMaterial).set_shader_parameter("face", 0.5)
-		shine.material_override.render_priority = 1   # after the dust, or the dust swallows it
-		n.add_child(shine)
+	# Clouds between you and a far star dim its disc but not its halo, which
+	# left a dull ball in a bright ring: the star shines through them.
+	var shine := glow(r, r * 1.3, Color(0.8, 0.91, 1.0) if wolf else col, 1.0)
+	shine.name = "Face"
+	(shine.material_override as ShaderMaterial).set_shader_parameter("face", 0.6)
+	shine.material_override.render_priority = 1   # after the clouds, or they swallow it
+	n.add_child(shine)
 	# Scale cues (vision rule 1): drifting rubble round the star, from
 	# ship-sized to hill-sized. Seen against the disc they slide past with
 	# parallax as you move, so the star reads as huge and far, not a
