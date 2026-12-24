@@ -647,7 +647,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	# Its own block, with the ship it goes to by name (vision, r1).
 	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if here != null and CrewDrones.on(here) and here.team == me.team and CrewDrones.room(here) > 0:
-		_t(r.position + Vector2(0, 14), "CREWMATES (NPC)", DIM, 13)
+		_t(r.position + Vector2(0, 14), "CREWMATES", DIM, 13)
 		_draw_crewmates(Rect2(r.position.x, y, r.size.x, 26), here)
 		# Three short lines in this column, so that TAKE A SHIP keeps its place.
 		var card := CrewDrones.CARD.rsplit(". ", true, 1)
@@ -702,7 +702,7 @@ func _draw_crewmates(b: Rect2, s: Node) -> void:
 		if gap > 0.0 and missing == "":
 			missing = "%d short" % ceili(gap)
 	if why == "" and econ().docked_base(s) == null:
-		why = "dock at your base to hire one"
+		why = "dock at your base to buy one"
 	if why != "":
 		_t(b.position + Vector2(208, 18), why, DIM, 12)
 		return
@@ -713,7 +713,7 @@ func _draw_crewmates(b: Rect2, s: Node) -> void:
 	if missing != "":
 		_t(Vector2(x, b.position.y + 18), missing, WARN, 12)
 	else:
-		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "HIRE ONE", func(): econ().request_crew_drone.rpc_id(1))
+		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "BUY ONE", func(): econ().request_crew_drone.rpc_id(1))
 
 
 func _draw_queue(r: Rect2, team: int) -> void:

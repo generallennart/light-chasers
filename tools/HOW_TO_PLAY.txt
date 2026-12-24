@@ -42,7 +42,7 @@ NEW IN v0.18 (new weapons, races, taken ships)
 - You come back at a medbay or at a clone tank in the cockpit. Doors can be
   locked, and you can mend a ship from outside.
 - CREW: ask a friend for a seat. Nobody mans an empty station for you; your base
-  hires out NPC crewmates, but they are dear and worse than a friend.
+  sells NPC crewmates, but they are dear and worse than a friend.
 - DRONE BAYS: one mends your ship, one hunts boarders.
 - FIVE NEW DRILLS under Training: TAKE A SHIP, TAKE A WRECK, THE VAULT, BEAMS
   and BOMBS.
