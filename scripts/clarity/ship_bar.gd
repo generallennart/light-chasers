@@ -501,8 +501,13 @@ func _collect() -> void:
 				e.kind = str(job.get("kind", ""))
 			elif e.carry > 0:
 				e.job = "carrying %d" % e.carry
+		var robot: bool = not BotBoard.person(c)
+		if robot:
+			e["robot"] = true
+			e.name = "BOT"   # yours, aboard their ship
 		if foe:
-			e.name = "BOARDER"
+			# An enemy at a glance, never plain BOT: that is your own free crew (vision).
+			e.name = "BOARDER" if not robot else "ENEMY BOT"
 			# That one is aboard you always know; where, only if somebody sees
 			# them (PeopleSeen, vision 23 Dec).
 			if PeopleSeen.level(arena, s, int(me.get("team", -1)), p) == PeopleSeen.NOT:
@@ -1704,12 +1709,16 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	# Badge: initials on the team colour; YOU pale.
 	var br := Rect2(r.position + Vector2(4, 4), Vector2(26, 20))
+	var robot: bool = e.has("robot")
 	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot or gone or e.foe else team_col.darkened(0.35)))
 	draw_rect(br, Color.WHITE if not e.bot else Color(1, 1, 1, 0.5), false, 1.0)
-	var tag: String = "YOU" if e.you else ("BOT" if e.bot else ("!" if e.foe else Clarity.initials(e.name)))
+	var tag: String = "YOU" if e.you else ("BOT" if e.bot or robot and not e.foe else ("!" if e.foe else Clarity.initials(e.name)))
 	var f := ThemeDB.fallback_font
 	var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	draw_string(f, br.position + Vector2((26.0 - tw) * 0.5, 14.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if e.you else Color.WHITE)
+	if robot and e.foe:   # its team's shape
+		TeamSign.draw(self, br.get_center(), TeamSign.LEAST / _scale, int(arena.crew.get(e.peer, {}).get("team", -1)))
+	else:
+		draw_string(f, br.position + Vector2((26.0 - tw) * 0.5, 14.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if e.you else Color.WHITE)
 	# Health under the badge: the clarity ramp with a dark edge.
 	var hr := Rect2(r.position + Vector2(4, 28), Vector2(26, 5))
 	draw_rect(hr.grow(1.0), Color(0, 0, 0, 0.9))
@@ -1729,7 +1738,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var all: bool = Clarity.informed and not e.foe and not e.bot and not gone and not e.has("air") and arena.crew.get(e.peer, {}).has("skill")
 	# The race beside the name; a boarder's only while somebody sees them.
 	var nx := tx
-	if not e.bot and not (e.foe and e.tile == null) and arena.crew.has(e.peer):
+	if not e.bot and not robot and not (e.foe and e.tile == null) and arena.crew.has(e.peer):
 		RaceSigns.draw(self, Rect2(tx - 1.0, r.position.y + 3.0, RaceSigns.SIZE, RaceSigns.SIZE), RaceSigns.of(arena.crew[e.peer]), Color(1, 1, 1, 0.5) if gone else Color.WHITE, _scale)
 		nx += RaceSigns.SIZE + 2.0
 	if not all:
@@ -2212,7 +2221,7 @@ func _draw_tip() -> void:
 		title = "%s (you)" % e.name if e.you else str(e.name)
 		lines = _crew_lines(e)
 	var race := ""
-	if _hover_kind == "crew" and not (_crew[_hover_i].foe and _crew[_hover_i].tile == null) and arena.crew.has(_crew[_hover_i].peer):
+	if _hover_kind == "crew" and not _crew[_hover_i].has("robot") and not (_crew[_hover_i].foe and _crew[_hover_i].tile == null) and arena.crew.has(_crew[_hover_i].peer):
 		race = RaceSigns.of(arena.crew[_crew[_hover_i].peer])
 		title += "  ·  " + race.to_upper()
 		lines.append([RacePanel.LINE[race], Color(1, 1, 1, 0.7)])
