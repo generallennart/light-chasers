@@ -201,6 +201,9 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			return func():
 				s.pod_loaded = had[0]
 				s.set_meta("pod_left_at", had[1])
+		"spent":      # a seeder whose seed is gone
+			FabGear.set_seedless(s, i, true)
+			return func(): FabGear.set_seedless(s, i, false)
 		"empty", "full":   # a gun's own store
 			var was: float = s.store[i]
 			s.store[i] = 0.0 if state == "empty" else s.store_max[i]

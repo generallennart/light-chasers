@@ -124,7 +124,7 @@ func _best_for(t: String) -> String:
 	return " ".join(words.slice(0, 3))
 
 
-const NO_MODEL := ["o2", "hatch", "extinguisher", "fabricator", "booster", "booster_s", "hook", "strange_seeder", "drones", "drones_watch", "drones_guard", "drones_fight"]
+const NO_MODEL := ["o2", "hatch", "extinguisher", "fabricator", "booster", "booster_s", "hook", "drones", "drones_watch", "drones_guard", "drones_fight"]
 
 ## What stops a special part, on its card (vision 24 Dec). Plain guns carry
 ## none: a line on every card is read by nobody. {ward} = Defs.WARD_RECHARGE.
