@@ -45,6 +45,10 @@ func arena() -> Node:
 	return econ.arena
 
 
+var _stud_mats := {}     # material -> its look and shape, one for all rocks
+var _stud_meshes := {}
+
+
 ## Rocks get a material look: Ferrite rocks carry little square studs, ice
 ## rocks small droplets and an amber tint. Shape is the cue, the muted tint
 ## only backs it up. Rock nodes are unit rocks scaled by their radius.
@@ -65,11 +69,6 @@ func _dress_rocks() -> void:
 		rock.set_meta("r0", rock.scale)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77 + i
-		var stud_mat := StandardMaterial3D.new()
-		stud_mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2)
-		stud_mat.emission_enabled = true
-		stud_mat.emission = EconDefs.ore_info(m).color
-		stud_mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.3
 		# Galaxy rocks hold a model with its own size and proportions; elsewhere
 		# the node itself is a unit rock scaled by its radius.
 		var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
@@ -79,32 +78,57 @@ func _dress_rocks() -> void:
 		# A rare rock wears a crown of long bright spikes, standing straight out:
 		# its outline alone tells it from a common one with little studs.
 		var rare: bool = Items.is_rare(m)
+		var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
+		var at: Array[Transform3D] = []
 		for k in (12 if rare else 6):
 			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-			var stud := MeshInstance3D.new()
-			var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
-			if m == "ferrite":
-				var bm := BoxMesh.new()
-				bm.size = Vector3.ONE * size
-				stud.mesh = bm
-			elif rare:
-				var pm := PrismMesh.new()
-				pm.size = Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)
-				stud.mesh = pm
-			else:
-				var sm := SphereMesh.new()
-				sm.radius = size * 0.5
-				sm.height = size * 1.4
-				stud.mesh = sm
-			stud.material_override = stud_mat
-			stud.position = skin * dir * 0.9
+			var spot: Vector3 = skin * dir * 0.9
 			if rare:
-				stud.quaternion = Quaternion(Vector3.UP, stud.position.normalized())
+				var stand := Basis(Quaternion(Vector3.UP, spot.normalized()))
+				at.append(Transform3D(stand * Basis.from_scale(Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)), spot))
 			else:
-				stud.rotation = Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)
-			stud.name = "Stud%d" % k
-			stud.set_meta("stud", true)
-			rock.add_child(stud)
+				var turn := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0))
+				at.append(Transform3D(turn * Basis.from_scale(Vector3.ONE * size), spot))
+		rock.add_child(_studs(m, at, size * unit * (4.0 if rare else 1.4)))
+
+
+## A rock's studs in one piece. One by one they were 800 pieces to draw in an
+## ordinary system. From so far off that the longest is under a pixel they rest.
+func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInstance3D:
+	if not _stud_mats.has(m):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2)
+		mat.emission_enabled = true
+		mat.emission = EconDefs.ore_info(m).color
+		mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.3
+		_stud_mats[m] = mat
+		var mesh: Mesh
+		if m == "ferrite":
+			mesh = BoxMesh.new()
+			mesh.size = Vector3.ONE
+		elif Items.is_rare(m):
+			mesh = PrismMesh.new()
+			mesh.size = Vector3.ONE
+		else:
+			mesh = SphereMesh.new()
+			mesh.radius = 0.5
+			mesh.height = 1.4
+			mesh.radial_segments = 20
+			mesh.rings = 10
+		_stud_meshes[m] = mesh
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _stud_meshes[m]
+	mm.instance_count = at.size()
+	for i in at.size():
+		mm.set_instance_transform(i, at[i])
+	var studs := MultiMeshInstance3D.new()
+	studs.multimesh = mm
+	studs.material_override = _stud_mats[m]
+	studs.visibility_range_end = longest * 2500.0
+	studs.name = "Studs"
+	studs.set_meta("stud", true)
+	return studs
 
 
 ## Snapshot from the host (Economy._snapshot).

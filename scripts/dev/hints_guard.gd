@@ -1556,8 +1556,11 @@ func _helm_left() -> String:
 		read.append(_helm_says()[0])
 		if why == "gone":
 			for i in foe.types.size():
-				foe.set_module_hp(i, 0.0)
-			await _wait(1.0)
+				if Defs.family(foe.types[i]) == "reactor":
+					foe.set_module_hp(i, 0.0)
+			await _wait(1.5)
+			if is_instance_valid(foe) and foe.alive and foe.wreck < 0.0:
+				return "the test's enemy does not die"
 		_ctl.plates.now = {}
 		_ctl._notice.text = ""
 		arena._put_in_seat(1, s.ship_id, "helm")

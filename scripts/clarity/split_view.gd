@@ -1574,9 +1574,13 @@ func _simple_marks(font: Font) -> void:
 	lock_line = []
 	var pack_marks := {}
 	var pack_far := {}
+	var pack_team := {}
+	var sides := []
 	for id in order:
 		var o = arena.ships[id]
 		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
+			if o.team in [0, 1, 2, 3] and not o.team in sides:
+				sides.append(o.team)
 			var oe := _screen_or_edge(o.global_position, 28.0)
 			if oe[1]:
 				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * o.radius * 0.8)
@@ -1584,8 +1588,10 @@ func _simple_marks(font: Font) -> void:
 				_marks_at.append(mark)
 				if ShipPack.may(o, mine, locked) and not (_holders[1].visible and _rects[1].grow(16.0).has_point(oe[0])):
 					pack_marks[id] = mark
+					pack_team[id] = o.team
 					pack_far[id] = o.global_position.distance_to(mine.global_position)
-	pack.find(pack_marks, pack_far, shooters, Defs.game_time())
+	TeamSign.see(sides)
+	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
