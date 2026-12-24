@@ -935,10 +935,8 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				arena.log_event("core_grabbed", {"team": t, "by": team})
 				c.pos = vault_world(s)
 				_core_sound(t, "core_grab")
-				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()])
-			else:
-				arena._tile_notice_to(peer, "CORE", "Taking the Core: %d %%" % int(_grab[peer] / CORE_GRAB_TIME * 100.0))
-			return true
+				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()], [peer])   # the carrier's own line says what to do
+			return true   # how far it is stands over your head, once (vision, 24 Dec)
 	if s.team == team and can_put_back(team, s):
 		_grab[peer] = _grab.get(peer, 0.0) + delta
 		if _grab[peer] >= CORE_GRAB_TIME:
@@ -1356,7 +1354,16 @@ func _try_deliver(t: int, carrier: Node) -> void:
 			stats[carrier.team].cores_delivered += 1
 		arena.log_event("core_delivered", {"team": t, "to": carrier.team})
 		_core_sound(t, "core_set", "core_delivered", carrier.team, t)
-		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)])
+		# Each side in its own words, and what is at stake (vision, 24 Dec).
+		var left := in_minutes(c.countdown)
+		for peer in arena.crew:
+			var of := _peer_team(peer)
+			if of == carrier.team:
+				arena._tile_notice_to(peer, "THE %s CORE IS IN YOUR VAULT" % Clarity.TEAM_NAMES[t % 4], "hold it %s and %s is out" % [left, Clarity.TEAM_NAMES[t % 4]])
+			elif of == t:
+				arena._tile_notice_to(peer, "%s HAS YOUR CORE" % Clarity.TEAM_NAMES[carrier.team % 4], "take it back within %s or your team is out" % left)
+		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)],
+				arena.crew.keys().filter(func(p): return _peer_team(p) in [t, carrier.team]))
 		return
 
 
@@ -1554,11 +1561,20 @@ func _show_end() -> void:
 		_hud.show_end()
 
 
-func _announce_all(title: String, text: String) -> void:
+## "5 min", "4:20 min".
+static func in_minutes(secs: float) -> String:
+	var n := roundi(secs)
+	return "%d min" % (n / 60) if n % 60 == 0 else "%d:%02d min" % [n / 60, n % 60]
+
+
+## `but`: people who are told in other words.
+func _announce_all(title: String, text: String, but := []) -> void:
 	told_all += 1
 	for t in teams:
 		_told_at[t] = clock
 	for peer in arena.crew:
+		if peer in but:
+			continue
 		var t := int(arena.crew[peer].get("team", -1))
 		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
 	if arena.crew.is_empty():

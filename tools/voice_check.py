@@ -139,13 +139,13 @@ def main():
     for key in allow:
         if key not in used:
             print("note: hud-voice-allow.txt: `%s` is found now (or gone from the doc), its row can go" % key)
-    hard = list(hard_keys())
-    for h in hard:
-        print("%s  names a key the player can move: Keybinds.fmt / .label" % h)
     raw = keys_in_bold()
     for f, n, bold in raw:
         print("%s:%d  a key inside bold words shows as raw text: **%s**" % (f, n, bold))
-    off = len(bad) + len(hard) + len(raw)
+    hard = list(hard_keys())
+    for h in hard:
+        print("%s  names a key the player can move: Keybinds.fmt / .label" % h)
+    off = len(bad) + len(raw) + len(hard)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 

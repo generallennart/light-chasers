@@ -2793,9 +2793,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	if s.has_meta("jump_emergency"):
 		why_slow = "EMERGENCY JUMP to %s" % arena.galaxy.system(s.jump_target).name if arena.get("galaxy") else "EMERGENCY JUMP"
 		if need >= Defs.JUMP_CHARGE_NO_FUEL:
-			why_slow += " (NO JUMP FUEL: slow)"
+			why_slow += " (no jump fuel: slow)"
 	elif need > Defs.JUMP_CHARGE:
-		why_slow = "NO JUMP FUEL (refined Volatiles): slow charge"
+		why_slow = "no jump fuel: this jump takes %d s" % roundi(need)   # in the store's words, whose line rests (vision, 24 Dec)
 	if s.last_hit > Defs.game_time() - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
 		need = Defs.JUMP_CHARGE_UNDER_FIRE
 		why_slow = "UNDER FIRE: slow charge"

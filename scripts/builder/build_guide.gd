@@ -393,7 +393,7 @@ func _steps() -> Array:
 			"ui": func(): return _part_button("laser") if b.tool != "laser" else (b._seat_buttons.get("gun1") if b.seat != "gun1" else null),
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
 			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
-		{"text": "A [b]triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at a mark on the ship to read it. Tips never stop you.",
+		{"text": "A [b]triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
 			"ui": func(): return b._checks,
 			"enter": func(): b._set_layer(0),
 			"check": func(): return _hovered_advice()},
@@ -410,6 +410,8 @@ func _hovered_advice() -> bool:
 		i = b._issue_at(b._hover)
 	if b._focus_t > 0.0 and b._focus_issue >= 0:
 		i = b._focus_issue
+	if b._tip_hover >= 0:
+		i = b._tip_hover
 	if i >= 0 and b._issues[i].sev == DesignLib.ADVICE:
 		_hover_held += get_process_delta_time()
 	return _hover_held > 0.6
