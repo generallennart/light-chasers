@@ -1184,7 +1184,7 @@ const HIVE := {
 
 const MINELAYER := {
 	"name": "Minelayer", "category": "Offensive", "size": "M",
-	"note": "Mine corvette for one: two mine racks at the stern, two lasers and a cheap one in front, a shield at the bow. Job: let them chase you and press C, a mine stays behind you and takes a room off whoever flies into it. Six stay out at most. Weakness: nothing shields its stern, and a pilot who sees the mines flies round them or shoots them.",
+	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass, press C and one stays behind you; whoever flies into it loses a room. Six stay out at most. Two racks at the stern, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, nothing shields its stern, and a pilot who sees the mines flies round them or shoots them.",
 	"layers": {
 		1: [
 			". . . . . . . ",
