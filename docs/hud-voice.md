@@ -373,6 +373,11 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Cards: THE BAY, START IT, MENDING DRONE, WATCH DRONE, IT TURNS TO YOU, BEATS IT. BEATS IT always has a card of its own.
 - `Running past does not work, it is faster.` stands on the card and in the last step.
 
+## DRONES OUTSIDE (the Hive's lesson and sheet, vision 24 Dec)
+- Cards: THE WAY OUT, START IT, GUARD DRONE, FIGHTING DRONE, 600 M, BEATS IT. The guard drone's card always says `It never shoots at ships.`
+- Who gets attacked, in this order: the ship the pilot locks on to, else the nearest enemy that fired at you, never a neutral.
+- While it waits the ship says so itself, so nobody thinks the drone is broken.
+
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
 - A bar under the grid, `Laser lance L  760 m`, with the ship's other guns as marks and `most fights` over 150 to 200 m, pale, never yellow.
 - `Pilot guns: 6 volleys per battery` is a line in the ship's numbers, never a tip: it is a rule of the game. A good ship shows no yellow at all.

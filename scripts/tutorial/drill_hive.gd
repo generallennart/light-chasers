@@ -203,9 +203,8 @@ func end_faults() -> PackedStringArray:
 
 ## The guard drone just out of its bay's open side, seen from behind the stern.
 func _pose_way() -> void:
-	_posing = true
+	_posing = true   # you are still on foot: the rooms are open, the bay with its rack shows too
 	var s := my_ship()
-	await until(func(): return seated("helm"), 60.0)
 	var i := _bay(s, "drones_guard")
 	BayDrones._drop(s, i)
 	s.drone_rack = {}
@@ -213,7 +212,7 @@ func _pose_way() -> void:
 	await until(func(): return _out(s, "drones_guard") != null and _out(s, "drones_guard").distance_to(s.global_transform * OutDrones.gate(s, i)) > 3.0, 5.0)
 	_freeze()
 	var gate: Vector3 = s.global_transform * OutDrones.gate(s, i)
-	await sheet_cam(gate, gate + s.global_basis.z * 10.0 + s.global_basis.x * 5.0, 17.0)
+	await sheet_cam(gate, gate + s.global_basis.z * 10.0 + s.global_basis.x * 5.0, 26.0)
 
 
 func _pose_start() -> void:
@@ -226,12 +225,15 @@ func _pose_start() -> void:
 
 func _pose_guard() -> void:
 	var s := my_ship()
-	await until(func(): return _gone.values().any(func(p): return p.distance_to(_out(s, "drones_guard")) < 70.0), 60.0)
+	await until(func(): return _drone(s, "drones_guard").get("job", "") == "shoot" and _gone.values().any(func(p): return p.distance_to(_out(s, "drones_guard")) < 50.0), 60.0)
 	_freeze()
 	var hot: Vector3 = _gone.values()[0]
-	var way: Vector3 = (hot - s.global_position).normalized()
-	# The hull's nose, the drone before it and the missile coming in, from the side.
-	await sheet_cam(s.global_position + way * (s.radius + 14.0) + Vector3.UP * 13.0, s.global_position + way * (s.radius + 14.0) + way.cross(Vector3.UP) * 10.0, 72.0)
+	var at: Vector3 = _out(s, "drones_guard")
+	var way: Vector3 = (hot - at).normalized()
+	# Over its shoulder: the drone, its beam and the missile coming in.
+	await sheet_cam(at, at - way, 10.0)
+	_sheet_pin.xf = Transform3D(Basis.IDENTITY, at - way * 9.0 + Vector3.UP * 5.0 + way.cross(Vector3.UP) * 6.0).looking_at(at.lerp(hot, 0.35), Vector3.UP)
+	await frames(2)
 
 
 ## What flies would be gone when the still is taken: nearly no time passes.
@@ -330,13 +332,13 @@ func _steps_all() -> Array:
 			"solve": func():
 				await walk_to(my_ship(), first_part(my_ship(), "helm"), 30.0)
 				await tap(Keybinds.key("man")), "limit": 60.0},
-			"way", [300, 290, 1040, 706], _pose_way),
+			"way", [360, 170, 1080, 575], _pose_way),
 		_still({"id": "guard", "enter": _put_boat,
 			"text": "A boat fires **missiles** at you. Hands off: the guard drone flies to that side and shoots them down. It never shoots at ships.",
 			"check": func(): return _stops >= STOPS,
 			"marker": func(): return _out(my_ship(), "drones_guard"), "label": "GUARD DRONE",
 			"solve": func(): await until(func(): return _stops >= STOPS, 60.0), "limit": 90.0},
-			"guard", [300, 290, 1030, 700], _pose_guard),
+			"guard", [296, 280, 790, 626], _pose_guard),
 		_still({"id": "send", "enter": func(): _put_prey(NEAR),
 			"text": "Your gunner has started the **fighting drone**. {RMB} locks on to the corvette: that sends it. Without a lock it goes for a ship that fired at you.",
 			"check": func(): return _hit_it and not _posing,
