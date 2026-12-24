@@ -87,6 +87,49 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+## A Bomber that touches a hull and holds K to the end tears a hole two or three
+## rooms wide in it (vision 24 Dec: its charges sat behind the side armour and
+## took nothing), lying alongside or nose on after a ram, into bow or side.
+## (A Wayfarer's bow is one cell wide: there is only one room to touch.)
+func _bomber_blast() -> void:
+	var ends := func(s: Node, dir: Vector3) -> Array:   # the outermost cell that way, nearest the middle
+		var top := -INF
+		var at := Vector3.ZERO
+		for i in s.types.size():
+			for q in s.cells_of(i):
+				var p: Vector3 = Vector3(q) * s.CELL
+				var h: float = p.dot(dir)
+				var off := (p - dir * h).length()
+				if h > top + 0.01 or h > top - 0.01 and off < at.length():
+					top = maxf(top, h)
+					at = p - dir * h
+		return [top, at]
+	for t in ["Ranger", "Vanguard", "Wayfarer", "Lancer"]:
+		for how in [["alongside", Vector3.RIGHT, 0.0], ["nose on, into the bow of", Vector3.FORWARD, PI], ["nose on, into the side of", Vector3.FORWARD, PI * 0.5]]:
+			var pr: Array = await _pair("Bomber", t, 400.0)
+			var a: Node = pr[0]
+			var b: Node = pr[1]
+			a.velocity = Vector3.ZERO
+			b.velocity = Vector3.ZERO
+			a.global_basis = Basis.IDENTITY
+			b.global_basis = Basis(Vector3.UP, how[2])
+			var to: Vector3 = how[1]
+			var mine: Array = ends.call(a, to)
+			var its: Array = ends.call(b, b.global_basis.inverse() * -to)
+			if how[2] == 0.0:   # its charges lie at the other's side, not its cockpit
+				mine[1] = a.cell_pos(a.types.find("charge")) * Vector3(0, 1, 1)
+			b.global_position = a.global_position + mine[1] - b.global_basis * its[1] + to * (mine[0] + its[0] + b.CELL)
+			var was: PackedFloat32Array = b.hp.duplicate()
+			_occupy(a, "helm")
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
+			ShipSystems._step_detonate(a, arena)
+			var lost := 0
+			for i in b.types.size():
+				lost += int(was[i] > 0.0 and b.hp[i] <= 0.0)
+			print("[bomber] %s a %s: %d rooms broken of %d, it %s, the Bomber %s" % [how[0], t, lost, b.types.size(), "lives" if b.alive else "dies", "lives" if a.alive else "dies"])
+			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= 14, "a Bomber %s a %s blows two rooms or more off it (%d)" % [how[0], t, lost])
+
+
 ## Hull = what is left of the ship as it was built (vision 24 Dec).
 func _hull_number() -> void:
 	var s: Node = (await _pair("Ranger", "Vanguard", 400.0))[0]
@@ -774,6 +817,7 @@ func _run() -> void:
 	await _ram_rules()
 	await _probe_on_armour()
 	await _hull_number()
+	await _bomber_blast()
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")

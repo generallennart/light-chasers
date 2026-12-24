@@ -1543,7 +1543,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 		for k in o.cells.size():
 			if (o == s and k == i) or o.hp[k] <= 0.0:
 				continue
-			var d := _c(o, k).distance_to(local)
+			var d := part_gap(o, k, local)
 			if d <= Defs.CHARGE_RADIUS:
 				o._hurt(k, Defs.CHARGE_DAMAGE * charge_share(d), arena)
 		blast_people(o, local, arena)
@@ -1586,6 +1586,15 @@ static func person_tile(s: Node, peer: int, arena: Node) -> Variant:
 	if c.get("ship", 0) == s.ship_id and c.get("walk", 0) == 0 and str(c.get("seat", "")) != "":
 		return ShipInterior.seat_tile(s, c.seat)
 	return null
+
+
+## Cells from a point (in cells) to the nearest cell of part k. By its middle, a
+## long gun or launcher on the bow was out of a blast that touched it.
+static func part_gap(s: Node, k: int, at: Vector3) -> float:
+	var d := INF
+	for q in s.cells_of(k):
+		d = minf(d, Vector3(q).distance_to(at))
+	return d
 
 
 ## Share of its full force a charge has d cells away (rooms and people alike):

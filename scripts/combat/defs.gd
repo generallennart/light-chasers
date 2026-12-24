@@ -262,8 +262,8 @@ const MODULES := {
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
 	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
 	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
-	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
-	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},
+	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
+	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
 	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 45, "cp": 0},
 	"jump_l":  {"hp": 200.0, "color": Color("9575cd"), "jump": 100000, "cp": 0, "size": Vector3i(2, 2, 2)},
 	# Base parts (scripts/economy/). A ship with a dock and no thrusters is a
@@ -491,7 +491,7 @@ const HACK_LIFE := 60.0         # s it holds on at most
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
 const CHARGE_RADIUS := 2.0       # CELLS
-const CHARGE_DAMAGE := 300.0
+const CHARGE_DAMAGE := 450.0     # breaks the rooms it touches and thin ones behind them; it reaches no further
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
 const DETONATE_HOLD := 8.0       # pilot holds K this long to detonate. Every door aboard opens with it, so a boarder reaches a charge from anywhere (vision 23 Dec)
 const RAM_MIN_SPEED := 8.0       # closing speed below this only bumps (docking-speed touches do nothing, QA 2026-12-09)
