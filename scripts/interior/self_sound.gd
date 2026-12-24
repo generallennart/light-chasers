@@ -44,6 +44,7 @@ static func _air(arena: Node) -> void:
 	var s = arena.ships.get(w[0]) if not w.is_empty() else null
 	if s == null or Skill.race(c).has("airless") or (s.wreck >= 0.0 and Hulk.suit(c) > 0.0):
 		_stage = 0
+		_said = -INF
 		return
 	var b := Hazards.breath(s, w[1], c)
 	var told: bool = b.left >= 0.0 or (int(c.get("walk", 0)) == 0 and Hazards.air_ends(s, w[1], c) > 0.0)   # as WalkHud._air_plate
@@ -53,6 +54,8 @@ static func _air(arena: Node) -> void:
 		_bams = Sfx.bams
 		_bang = _clock
 	_good = 0.0 if now > 0 else _good + LOOK
+	if now == 0:
+		_said = -INF   # the air is back: nothing left to say again
 	if _good > AGAIN:
 		_stage = 0
 	if now > _stage:
