@@ -1127,8 +1127,12 @@ func on_jump(ship: Node, target: int) -> void:
 func cruise_mult(ship: Node) -> float:
 	if galaxy == null:
 		return 1.0
-	var share: float = match_rules.cruise_share(ship) if match_rules and ship.cruise else 1.0
-	return maxf(galaxy.cruise_mult(ship) * share, minf(share, 1.0))
+	var mult: float = galaxy.cruise_mult(ship)
+	# A Core holds back the cruise, not the hand flight left while an enemy
+	# near blocks it (soak 24 Dec: a carrier crawled at 5 m/s for four minutes).
+	if match_rules and ship.cruise and float(ship.get_meta("pulse_t", 0.0)) > 0.0:
+		mult = maxf(mult * match_rules.cruise_share(ship), minf(mult, 1.0))
+	return mult
 
 
 ## Cruise keep-out zones (stars, gas giants, ...) round a point; [] outside a galaxy.
