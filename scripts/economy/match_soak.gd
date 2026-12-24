@@ -454,6 +454,7 @@ func _parts_left(b: Node) -> String:
 ## What became of every stolen Core (vision 24 Dec): home in the thief's vault
 ## or won back, after how long, and whether its carrier had company.
 const ESCORT_NEAR := 3000.0   # m from the carrier another armed ship of its team keeps
+const ESCORT_CRUISE := 10000.0   # the same while it cruises: a few seconds away
 var _thefts := {}             # whose Core -> the theft that is on
 
 func _track_thefts(rules: Node, t: float) -> void:
@@ -474,7 +475,7 @@ func _track_thefts(rules: Node, t: float) -> void:
 			for id in arena.ships:
 				var s = arena.ships[id]
 				if s != by and s.alive and s.team == by.team and rules._armed(s) and not rules.is_base(s) and not rules.spares.has(id) \
-						and arena.same_system(s, by) and s.global_position.distance_to(by.global_position) < ESCORT_NEAR:
+						and arena.same_system(s, by) and s.global_position.distance_to(by.global_position) < (ESCORT_CRUISE if int(by.cruise_state) == 2 else ESCORT_NEAR):
 					on.with += dt
 					break
 		if on == null:
@@ -507,10 +508,16 @@ func _carrier_line(rules: Node, team: int, by: Node, t: float) -> void:
 			who = "%s of T%d (%s)" % [e.display_name(), e.team, rules._bot_state.get(id, {}).get("goal", "-")]
 	print("[soak] CARRIER of T%d's Core min %.1f: %s in system %d, %s, %.0f km to %s, %.0f m/s, cruise state %d, jump %.1f, hull %d %%, nearest enemy %s%s" % [team, t / 60.0, by.display_name(), here,
 		rules._bot_state.get(by.ship_id, {}).get("goal", "-"), by.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", by.velocity.length(), by.cruise_state, by.jump_charge, roundi(_hull(by) * 100.0), who, " %.0f m off" % near if near < INF else ""])
+	for id in arena.ships:
+		var o = arena.ships[id]
+		var st: Dictionary = rules._bot_state.get(id, {})
+		if o.alive and o.team == by.team and st.get("goal", "") == "escort":
+			print("[soak]    escort %s in system %d, %.1f km from it, %.0f m/s, cruise state %d, jump %.1f, pace %s" % [o.display_name(), g.ship_system(o),
+				o.global_position.distance_to(by.global_position) / 1000.0 if arena.same_system(o, by) else -1.0, o.velocity.length(), o.cruise_state, o.jump_charge, st.get("pace", false)])
 
 
 ## --soak-theft=MIN:SHIP[,SHIP...]: at that minute team 0 stands before team 1's
-## open vault with these ships. What becomes of the Core, without a raid first.
+## open vault with these ships (":free" behind them: with no enemy ships or guns). What becomes of the Core, without a raid first.
 var _staged := false
 
 func _stage_theft(rules: Node, t: float) -> void:
@@ -529,6 +536,16 @@ func _stage_theft(rules: Node, t: float) -> void:
 			arena.spawn_ship_at(0, design, rules.with_jump_drive(DesignLib.get_design(design)), b.global_position + Vector3(120.0 * n, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
 			n += 1
 		b.hp[rules.vault_index(b)] = 0.0
+		if parts.size() > 2:   # ":free": nobody is there to stop them
+			econ.team_bots_on = false
+			for id in arena.ships.keys():
+				var o = arena.ships[id]
+				if o.team == 1 and not econ.is_base(o):
+					arena.ships.erase(id)
+					o.queue_free()
+			for i in b.types.size():
+				if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"]:
+					b.hp[i] = 0.0
 		print("[soak] a theft is staged with ", parts[1])
 
 

@@ -1810,22 +1810,32 @@ func _theft_goal(s: Node) -> Dictionary:
 	return {}
 
 
-## Beside the carrier an escort flies the carrier's own way at its pace, gates
-## and all (it used to race, stop, and charge its jump once the carrier was
-## gone: near it 37 % of the time). Ahead of it, it waits; elsewhere it goes to it.
-const ESCORT_NEAR := 3000.0
+## An escort flies the carrier's own way, gates and all: beside it at its pace,
+## behind it at full speed. (It used to steer for the carrier itself and brake
+## for it, 5 to 10 km behind the whole way.) Ahead of it, it waits, also when it
+## came through the gate first: it used to jump back to the carrier, which was
+## just coming. In cruise it may be further ahead: stopping there costs 25 km.
+const ESCORT_BEHIND := 1500.0        # m behind it at which it hurries
 const ESCORT_AHEAD := 800.0
+const ESCORT_AHEAD_CRUISE := 6000.0
 
 func _escort_goal(s: Node, c: Node) -> Dictionary:
-	var st := {"goal": "escort", "with": c.ship_id, "dest": c.global_position + _beside(s) * 0.3, "sys": galaxy.ship_system(c)}
+	var there: int = galaxy.ship_system(c)
+	var here: int = galaxy.ship_system(s)
+	var st := {"goal": "escort", "with": c.ship_id, "dest": c.global_position + _beside(s) * 0.3, "sys": there}
 	var way: Dictionary = _bot_state.get(c.ship_id, {})
-	if way.get("goal", "") != "carry" or not arena.same_system(s, c) or s.global_position.distance_to(c.global_position) > ESCORT_NEAR:
+	if way.get("goal", "") != "carry":
 		return st
-	st["pace"] = true
-	var path: Array = galaxy.route(int(st.sys), int(way.sys))
-	var to: Vector3 = way.dest if path.is_empty() else galaxy.jump_point(int(st.sys), path[0])
+	var path: Array = galaxy.route(there, int(way.sys))
+	if here != there:
+		if here in path:
+			st.dest = s.global_position
+			st.sys = here
+		return st
+	var to: Vector3 = way.dest if path.is_empty() else galaxy.jump_point(there, path[0])
 	var ahead: float = c.global_position.distance_to(to) - s.global_position.distance_to(to)
-	if ahead > ESCORT_AHEAD:
+	st["pace"] = ahead > -ESCORT_BEHIND
+	if ahead > (ESCORT_AHEAD_CRUISE if int(c.cruise_state) == 2 else ESCORT_AHEAD):
 		st.dest = s.global_position
 	else:
 		st.dest = way.dest + (_beside(s) if path.is_empty() else Vector3.ZERO)
