@@ -3267,9 +3267,18 @@ func _saw_text(ship: Node) -> String:
 	var on := Saws.on_us(ship, arena)
 	if on.is_empty() or on[0] < 0 or on[0] >= ship.types.size():
 		return ""
-	var out := "pilot: boost away, or shoot the arm"
+	# One instruction, the true one (vision, 24 Dec): forward into the ship that
+	# saws would press the disc in. Shift alone pushes nowhere, so the key that
+	# steers stands with it.
+	var back := Saws.ahead(ship, on[1])
+	var out := "pilot: back off" if back else "pilot: boost away"
 	if _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0:
-		out = "[HOLD SHIFT]  boost away, or shoot the arm" if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "" else "pull away, or shoot the arm"
+		var steer := "[%s]" % Keybinds.key_name(KEY_S if back else KEY_W)
+		if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "":
+			steer += " + [HOLD %s]" % Keybinds.label("cruise").to_upper()
+			out = steer + ("  back off" if back else "  boost away")
+		else:
+			out = steer + ("  back off" if back else "  pull away")
 	return "SAW ON YOU   %s\n%s" % [Clarity.part_name(ship.types[on[0]]).to_upper(), out]
 
 
@@ -3772,6 +3781,12 @@ func _systems_line(ship: Node, seat: String) -> String:
 	return "   ".join(out)
 
 
+## With a grinder aboard the hook is for people too. Nobody outside is marked
+## (vision, 24 Dec).
+static func hook_bites(ship: Node) -> String:
+	return ": bites the tile it hits, or takes hold of a person" if Grinder.grinds(ship) else ""
+
+
 ## Hook and tractor: what a click does with them, under the weapon bar. It lay
 ## across the middle of the fight (vision, 24 Dec). While the saw turns only
 ## what holds is told.
@@ -3785,11 +3800,12 @@ static func tool_line(ship: Node, seat: String) -> String:
 		if not range(ship.types.size()).any(func(i): return ship.types[i] == w and ship.seat_of[i] == seat and ship.hp[i] > 0.0 and not ship.ghost[i]):
 			continue
 		if w == "hook" and ship.hook_on != "":
-			out.append("HOOK HOLDS, %d m line%s   [CLICK] let go" % [int(ship.hook_len), "" if pilot else "   [E] reel in   [Q] pay out"])
+			var man: bool = Grinder.hooked(ship) != 0   # that line pulls by itself
+			out.append("HOOK HOLDS%s, %d m line%s   [CLICK] let go" % [" SOMEBODY" if man else "", int(ship.hook_len), "" if pilot or man else "   [E] reel in   [Q] pay out"])
 		elif w == "tractor" and ship.tractor_on != "":
 			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [ship.tractor_on.to_upper(), "" if pilot else "   [Q] push"])
 		elif idle:
-			out.append("[CLICK] fire the hook, 260 m" if w == "hook" else "[CLICK] grab with the tractor, 300 m")
+			out.append("[CLICK] grab with the tractor, 300 m" if w == "tractor" else "[CLICK] fire the hook, 260 m" + hook_bites(ship))
 	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):
 		# The keys work both at once: one line that still can be read.
 		return "HOOK, %d m line, AND TRACTOR HOLD%s   [CLICK] let go" % [int(ship.hook_len), "" if pilot else "   [E] reel in   [Q] pay out and push"]
@@ -4048,7 +4064,7 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		pick = _pilot_pick(ship)
 	if pick == 0:
-		_show_notice("No enemy to lock on to")
+		_show_notice(no_lock_words(ship))
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
@@ -4057,6 +4073,16 @@ func _pilot_toggle_lock() -> void:
 	_lock_on = true
 	_face_raw = Vector3.ZERO
 	spot = Vector3.ZERO
+
+
+## Why there is nothing to lock on to. It names your LAST TARGET while that is
+## cloaked, wherever the nose points: a line that hung on the place you click
+## would find cloaked ships (vision, 24 Dec).
+func no_lock_words(ship: Node) -> String:
+	var last = arena.ships.get(ship.cloak_lock)
+	if last != null and Cloak.hides(last, ship.team):
+		return "%s is CLOAKED: nothing to lock on to" % last.mark_name()
+	return "No enemy to lock on to"
 
 
 func _pilot_next_target() -> void:

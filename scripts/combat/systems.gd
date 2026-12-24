@@ -1954,15 +1954,30 @@ const ROCK_HOLDS := 40.0            # m/s: a rock that brakes a cruise under thi
 const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 24 Dec: the row said CRUISING at 4 m/s)
 
 
+## Is a rock so close before the nose that a cruise may not go faster than ROCK_HOLDS?
+static func _rock_before(s: Node, arena: Node) -> bool:
+	var nose: Vector3 = -s.global_basis.z
+	return arena.rocks_near(s.global_position, int(s.system)).any(func(rk: Array) -> bool:
+		var rel: Vector3 = rk[0] - s.global_position
+		var ahead: float = rel.dot(nose)
+		return ahead > 0.0 and ahead - rk[1] - s.radius < ROCK_HOLDS / CRUISE_ROCK_BRAKE and (rel - nose * ahead).length() < rk[1] + s.radius + 6.0)
+
+
 ## Whoever cruises never dies in a rock (QA round 43): what it cannot swing
 ## round, it brakes for, down to a touch. The rock grid is sure to show only
 ## the last 400 m. `coasting`: the key is let go and the speed fades; it only
 ## brakes then, so a miner can still fly up to its rock.
 static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var spd: float = s.velocity.length()
-	if not coasting and Defs.game_time() - float(s.get_meta("rock_holds", -10.0)) < 0.6:
-		s.jump_note = ROCK_NOTE   # at a crawl it is braked in some frames only
-	if spd < 5.0 or not arena.has_method("rocks_near"):
+	if not arena.has_method("rocks_near"):
+		return
+	if not coasting and spd < ROCK_HOLDS:
+		# At a crawl the way it drifts says nothing: what lies before the nose holds it.
+		if _rock_before(s, arena):
+			s.set_meta("rock_holds", Defs.game_time())
+		if Defs.game_time() - float(s.get_meta("rock_holds", -10.0)) < 0.6:
+			s.jump_note = ROCK_NOTE
+	if spd < 5.0:
 		return
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD

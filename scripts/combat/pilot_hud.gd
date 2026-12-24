@@ -454,6 +454,8 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if ship != null and "saw" in ship.types and guns != null and guns.visible and guns.shows and not guns.strip:
 			_row_bar = guns.get_global_rect()
 			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
+			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
+				_row_last = []
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
@@ -477,15 +479,22 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 					back = lr
 					placed = true
 					break
+		# There every form is tried before the row goes anywhere else.
+		var tries := []
 		for fi in forms.size():
+			if _row_bar.has_area():
+				tries.insert(fi, [fi, [offs[0]]])
+			tries.append([fi, offs])
+		for tr: Array in tries:
 			if placed:
 				break
+			var fi: int = tr[0]
 			var fp: Array = _row_parts(forms[fi], fs)
 			var ftotal: float = fp[1]
 			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
 			for c: Rect2 in Clarity.card_windows:
 				xs.append(c.position.x - 10.0 - ftotal)
-			for off in offs:
+			for off: float in tr[1]:
 				for sx in xs:
 					if sx < 8.0 or sx + ftotal > vw - 8.0:
 						continue
@@ -738,6 +747,8 @@ func _no_jump_words(why: String) -> String:
 		var me: Node = arena.ships.get(controller.my().get("ship", 0))
 		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
 		return "drive broken" if has else "no drive aboard"
+	if w.begins_with("Jump drive S moves "):
+		return "ship too big for jump drive S"   # the tiles are the builder's business; whole, the row crossed the screen
 	# "...pull: no jump can open here" says "no jump" twice on the row.
 	var c := w.find(": ")
 	if c > 0 and w.substr(c + 2).to_lower().begins_with("no jump"):
