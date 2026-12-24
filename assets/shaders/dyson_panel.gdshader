@@ -6,6 +6,7 @@ render_mode cull_disabled;
 
 uniform float cells = 26.0;     // hex cells across the sheet
 uniform float seed = 0.0;
+uniform float live = 0.0;       // 1 = the one plate that still works: its cells glow in slow waves
 uniform float tear = 0.35;      // how ragged the edges are
 
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed) * 43758.5453); }
@@ -47,5 +48,6 @@ void fragment() {
 	METALLIC = mix(0.85, 0.7, frame);
 	ROUGHNESS = mix(0.12 + 0.4 * scorch, 0.55, frame);
 	// A few cells still trickle a faint warm glow (the swarm isn't quite dead).
-	EMISSION = vec3(1.0, 0.55, 0.2) * step(0.993, id) * (1.0 - frame) * 0.12 * (0.6 + 0.4 * sin(TIME * 1.3 + id * 40.0));
+	float wave = 0.55 + 0.45 * sin(TIME * 1.1 + id * 5.0 - (hx.x + hx.y) * 0.35);
+	EMISSION = vec3(1.0, 0.62, 0.22) * live * (1.0 - frame) * (1.0 - scorch * 0.8) * wave * step(0.25, id) * 0.9 + vec3(1.0, 0.55, 0.2) * step(0.993, id) * (1.0 - frame) * 0.12 * (0.6 + 0.4 * sin(TIME * 1.3 + id * 40.0));
 }

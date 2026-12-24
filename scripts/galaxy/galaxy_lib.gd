@@ -125,7 +125,7 @@ static func clean(data: Variant) -> Array:
 			nm = "System %d" % (i + 1)
 		used[nm] = true
 		var one := {"seed": _int(s.get("seed"), i), "type": str(s.type), "name": nm, "ly": [snappedf(clampf(at[0], -12.0, 12.0), 0.001), snappedf(clampf(at[1], -12.0, 12.0), 0.001)], "trader": s.get("trader") == true}
-		if Gen.COOL_EXTRAS.has(str(s.get("extra", ""))):
+		if Gen.COOL_EXTRAS.has(str(s.get("extra", ""))) or Gen.COOL_ALSO.has(str(s.get("extra", ""))):
 			one["extra"] = str(s.extra)
 		if s.has("regions"):
 			var got := clean_shapes(s.regions)

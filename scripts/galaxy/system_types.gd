@@ -535,7 +535,7 @@ const FEATURES := {
 	"radiation":       {"name": "Radiation", "line": "Drains shields, then hurts crew."},
 	"antimatter":      {"name": "Antimatter trap", "line": "A derelict containment holding antihydrogen: one shot and it annihilates in a huge blast."},
 	"dark_knot":       {"name": "Dark matter clump", "line": "Hypothetical dark matter subhalo: an invisible gravity well, seen only by the lensing of stars behind it."},
-	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe: crossing it cuts through a ship; along it, pulse runs faster."},
+	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe. Cruise along it from gate to gate: 1.5x faster, and no cloud slows you. Touching it cuts through a ship."},
 	"derelict":        {"name": "Derelict wrecks", "line": "Salvage; some hold sleeping drones."},
 	"strangelet":      {"name": "Strangelet cloud", "line": "Thick strangelets: shields facing your flight path drain fast; unshielded parts convert, tile by tile."},
 	"lagrange":        {"name": "Trojan asteroids", "line": "Rich fields gathered in a calm Lagrange point."},
