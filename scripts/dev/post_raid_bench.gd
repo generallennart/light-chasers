@@ -76,7 +76,7 @@ func _ready() -> void:
 		if "--post-site-out" in OS.get_cmdline_user_args():   # the biggest world with a site instead
 			for x in g.data.systems:
 				for q in x.sites:
-					if float(x.planets[q.world][1]) > float(body[1]):
+					if x.planets[q.world][3] == kind or (kind == "" and float(x.planets[q.world][1]) > float(body[1])):   # --post-kind=dwarf: such a world
 						sy = x
 						si = q
 						body = x.planets[q.world]
