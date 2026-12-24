@@ -731,7 +731,28 @@ func _lock_target() -> void:
 			if d > best_dot:
 				best_dot = d
 				best = id
+	if best == 0 and arena.ships[on_ship].target_id == 0:
+		best = nearest_lockable()   # the row says "nearest": it keeps its word
 	_call("lock_target", [on_ship, best])
+
+
+## The nearest enemy T can lock from here, 0 when there is none: then no row
+## names the key (row_truth.gd).
+func nearest_lockable() -> int:
+	var me := _my()
+	var from = arena.ships.get(me.get("ship", 0))
+	if from == null:
+		return 0
+	var best := 0
+	var best_d := INF
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
+			var d: float = s.global_position.distance_squared_to(from.global_position)
+			if d < best_d:
+				best_d = d
+				best = id
+	return best
 
 
 ## Every settings change is announced to every player.

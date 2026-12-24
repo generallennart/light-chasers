@@ -618,6 +618,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--row-truth")):
+		var rt: Node = load("res://scripts/dev/row_truth.gd").new()
+		rt.arena = self
+		add_child(rt)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--foot-guard")):
 		var fg: Node = load("res://scripts/dev/foot_guard.gd").new()
 		fg.arena = self
