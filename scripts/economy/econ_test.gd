@@ -615,18 +615,27 @@ func _grinder_checks() -> void:
 	var i: int = s.types.find("grinder")
 	var had := EconDefs.value_of(Storage.current.store(s.ship_id))
 	var mouth: Vector3 = s.global_transform * Grinder.mouth(s, i)
-	var w: int = econ.add_wreck(mouth - s.global_basis.z * 60.0, 10.0, {"ferrite": 400.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(s))
+	var w: int = econ.add_wreck(mouth - s.global_basis.z * 60.0, 10.0, {"ferrite": 800.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(s))
 	for f in 120:
 		Grinder.step(s, 1.0 / 60.0, arena)
-	var idle: bool = is_equal_approx(econ.wrecks[w].pool.ferrite, 400.0)
+	var idle: bool = is_equal_approx(econ.wrecks[w].pool.ferrite, 800.0)
 	econ.wrecks[w].pos = mouth - s.global_basis.z * 12.0
 	for f in 1800:
 		Grinder.step(s, 1.0 / 60.0, arena)
-	var took: float = (400.0 - econ.wrecks[w].pool.ferrite) * EconDefs.MATERIALS.ferrite.value
+	var meal: Dictionary = Grinder.meal(s, arena)
+	var took: float = (800.0 - econ.wrecks[w].pool.ferrite) * EconDefs.MATERIALS.ferrite.value
 	var due: float = EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * Grinder.RATE * 30.0
 	var got := EconDefs.value_of(Storage.current.store(s.ship_id)) - had
-	_check(i >= 0 and idle and absf(took - minf(due, 400.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
+	_check(i >= 0 and idle and absf(took - minf(due, 800.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
+	_check(782.0 / (due / 30.0) > 60.0 and 782.0 / (due / 30.0) < 90.0, "a Ranger's wreck is gone in %d s" % roundi(782.0 / (due / 30.0)))
+	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(float(meal.get("hold", -1.0)) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(float(meal.get("hold", 0.0)))])
 	econ.wrecks.erase(w)
+	b.wreck = 40.0
+	var b_at: Vector3 = b.global_position
+	b.global_position = s.global_transform * Grinder.mouth(s, i) - s.global_basis.z * (b.radius + 5.0)
+	_check(Grinder.meal(s, arena).get("hot", 0.0) == 40.0, "a wreck still hot says for how long")
+	b.wreck = -1.0
+	b.global_position = b_at
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
 

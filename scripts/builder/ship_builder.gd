@@ -4317,12 +4317,12 @@ const SCATTER := "Pilot guns scatter on a ship this big: add gunner seats."
 
 
 ## Is that true for this gun, fired from this seat, on the ship as it stands?
-## Homing missiles steer themselves.
+## Homing missiles steer themselves, a harpoon flies straight.
 func _scatters(t: String, s: String) -> bool:
 	if s != "helm" or not DesignLib.is_weapon(t):
 		return false
 	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
-	if w.get("kind", "") != "" or w.has("homing"):
+	if w.get("kind", "") != "" or w.has("homing") or w.has("straight"):
 		return false
 	return is_equal_approx(Defs.helm_scatter(_owner.values().filter(func(a): return not cells[a][4]).size()), Defs.HELM_SPREAD_MAX)
 
@@ -7482,7 +7482,7 @@ func _selftest_scatter(fails: Array) -> void:
 		ship.free()
 		if big != (n != "Ranger"):
 			fails.append("scatter: %s counts as big: %s" % [n, big])
-		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big]]:
+		for c in [["laser", "helm", big], ["laser", "gun1", false], ["rocket", "helm", false], ["cannon", "helm", big], ["hook", "helm", false]]:
 			_set_tool(c[0])
 			_set_seat(c[1])
 			if _tool_card.text.contains(SCATTER) != c[2] or _tool_card.text.count(SCATTER) > 1:
