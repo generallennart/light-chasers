@@ -134,7 +134,7 @@ static func take_line(s: Node, team: int, near = null) -> String:
 	if n.is_empty():
 		return "READY TO TAKE: go to the %s, press {man}%s" % [Clarity.brain_word(s), where(s, brain(s), near)]
 	if n[0] == "hull":
-		return "TO TAKE IT: mend any part, hull %d%% of %d%%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
+		return "TO TAKE IT: mend any part, hull %d %% of %d %%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
 	var part: String = "the " + Clarity.brain_word(s) if n[0] == "cockpit" else "a THRUSTER"
 	var i: int = n[1]
 	if s.ghost[i] and Economy.current and not Economy.current.can_rebuild(s, i, team):
@@ -293,6 +293,8 @@ static func suit(c: Dictionary) -> float:
 
 ## Host: breathe for delta aboard wreck s. True while the suit still holds.
 static func breathe(s: Node, c: Dictionary, local: Vector3, delta: float) -> bool:
+	if Skill.race(c).has("airless"):
+		return true
 	if s.air.get(ShipInterior.tile_of(local), 100.0) < Hazards.O2_DANGER:
 		c["suit"] = maxf(0.0, suit(c) - delta)
 	elif c.has("suit"):

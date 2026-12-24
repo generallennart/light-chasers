@@ -3,6 +3,7 @@ class_name BotBrain
 ## Deliberately a bit clumsy: they should lose to an attentive player.
 
 const AIM_ERROR := 0.035
+const DRONE_RANGE := 300.0   # m: farther off, a shot at a drone is a wasted one
 const ENGAGE_RANGE := 480.0
 ## Vision 12-19 r2 (provisional): bots open fire at the seat's own gun range
 ## (capped at sight) instead of ENGAGE_RANGE, so a duel that starts just
@@ -107,7 +108,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
 	if target == null:
-		return {}
+		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	FabGear.bot_choice(ship, seat, target)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
@@ -138,7 +139,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		_aim_part(ship, seat, _weapon_for(ship, seat), target, arena)
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
-		var pw: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+		var bomb := BotAim.loaded_bomb(ship, seat)
+		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
 		# Turn the side with the most firepower to the target (broadside
@@ -225,7 +227,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -0.96 and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target)}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -238,9 +240,38 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+	var fires: bool = not BotAim.holds(ship, weapon, target, arena) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)
+	if not fires:   # nothing better in its arc: an enemy drone is (vision 23 Dec)
+		var other := _at_drone(ship, seat, arena)
+		if not other.is_empty():
+			return other
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, not BotAim.holds(ship, weapon, target, arena) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, aim)), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
+	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
+
+
+## A gunner with no ship to shoot takes the nearest enemy drone its guns can
+## bear on, or {}. Rockets are not spent on drones.
+static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+	if float(w.get("damage", 0.0)) <= 0.0 or w.type == Defs.Dmg.ROCKET:
+		return {}
+	var best := {}
+	var far := minf(engage_range(ship, seat), DRONE_RANGE)
+	for e in OutDrones.foes(arena, ship):
+		var at: Vector3 = OutDrones.world(e[0], e[0].house_drones[e[1]])
+		var d := at.distance_to(ship.global_position)
+		if d >= far:
+			continue
+		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, ship.global_position, Clarity.speed(w)) - ship.global_position
+		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+		if _clear_shot(ship, seat, aim):
+			far = d
+			best = {"aim": aim}
+	if not best.is_empty():
+		best["volley"] = _volley(ship, seat, true)
+	return best
+
 
 
 ## The part this seat aims at for its weapon's purpose (BotAim), told to the

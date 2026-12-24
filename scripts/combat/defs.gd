@@ -252,13 +252,17 @@ const MODULES := {
 	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
 	# fires a harpoon on a line; it bites the tile it hits and holds.
 	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
-	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
-	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
+	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
+	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
-	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "repair_drone": true, "cp": 2, "hidden": true},
-	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0, "hidden": true},
+	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
+		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
+	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones_watch": {"hp": 60.0, "color": Color("90a4ae"), "bay": "watch", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
+	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0, "hidden": true},
 	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 45, "cp": 0},
 	"jump_l":  {"hp": 200.0, "color": Color("9575cd"), "jump": 100000, "cp": 0, "size": Vector3i(2, 2, 2)},
@@ -297,6 +301,11 @@ static func part_hp(t: String) -> float:
 	return float(m.hp) * (1.0 if m.get("fragile", false) else HULL_HP_SCALE)
 
 
+## Fire and breach bomb turn this much (radians per second) toward where the
+## part they were thrown at will be, on one pass only. Enough to follow a ship
+## that flies on as it did; one that burns aside with 100 m to go is missed by
+## 8 m or more (vision 24 Dec: a sharp turn shakes it off).
+const BOMB_TURNS := 0.1
 const WEAPONS := {
 	# LASERS: fast, accurate, wide arcs, no pierce; armour shrugs them off.
 	"laser_lite": {"type": Dmg.LASER, "damage": 45.0, "burst": 2, "burst_gap": 0.14, "speed": 420.0,
@@ -312,10 +321,12 @@ const WEAPONS := {
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
-	# Roof gun of a base: "tracks" = the only ship classes it can follow.
-	"laser_heavy": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
+	# them together get through a frigate's shield; at 27 a bolt they killed
+	# every lone frigate, at 20 it loses systems and mostly gets home.
+	"laser_heavy": {"type": Dmg.LASER, "damage": 20.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
+		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
 	"laser_l": {"type": Dmg.LASER, "damage": 180.0, "burst": 3, "burst_gap": 0.25, "speed": 560.0,
@@ -394,10 +405,10 @@ const WEAPONS := {
 		"charge": 2.0, "range": 300.0, "fuel": 0.5, "dmg_vs_shield": 0.0, "splash": 0.0},
 	# FTL bombs: slow, shootable, low damage, a sure fire / breach in the room.
 	"firebomb": {"type": Dmg.ROCKET, "damage": 15.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 13.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"charge": 13.0, "range": 600.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
 		"hp": 12.0, "effect": "fire", "ammo": "charge", "look": "firebomb", "size": [0.55, 1.1]},
 	"breachbomb": {"type": Dmg.ROCKET, "damage": 60.0, "burst": 1, "burst_gap": 0.0, "speed": 60.0,
-		"charge": 12.0, "range": 600.0, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
+		"charge": 12.0, "range": 600.0, "turns": BOMB_TURNS, "fuel": 1.0, "dmg_vs_shield": 0.3, "splash": 0.0,
 		"hp": 12.0, "effect": "breach", "ammo": "charge", "look": "breachbomb", "size": [0.55, 1.1]},
 	# Hacking probe: bounces off strong shields like a pod; sticks to the
 	# declared tile. Later clicks pulse it: the part goes off for HACK_ON_TIME.
@@ -472,8 +483,6 @@ const HACK_BOT_CLEAR := 32.0     # ships without humans clear a hack in this lon
 const HACK_ON_TIME := 6.0        # seconds a pulse keeps the hacked parts off
 const HACK_MAX_PARTS := 5        # G: never more than 5 parts per probe
 const WARD_RECHARGE := 12.0      # bomb ward: one bomb stopped per this many seconds
-const DRONE_REPAIR := 8.0        # repair drone: part HP per second
-const DRONE_WORK_MULT := 0.5     # repair drone fights fires/breaches at half a crew's speed
 const CHARGE_RADIUS := 2.0       # CELLS
 const CHARGE_DAMAGE := 300.0
 const DEFUSE_TIME := 2.0         # a boarder holds R at a charge this long: it is dead and the blast is off
@@ -615,8 +624,9 @@ const DUEL_MIN_GAP := 400.0
 ## shortest gun's reach. Real fights keep the fair start above.
 const TEST_FLIGHT_REACH_FRAC := 0.8
 ## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
-## with its number (vision cold run 3, 2026-12-19). Knob.
-const SLOW_TIP_SPEED := 8.0
+## with its number (vision cold run 3, 2026-12-19). Forward top speed; set so
+## the slowest third of our own ships hears it (vision 24 Dec). Knob.
+const SLOW_TIP_SPEED := 6.75
 const SPAWN_CLEAR_MARGIN := 60.0
 ## ...but the enemy stays in sight at the start: never past
 ## Clarity.SIGHT_RADIUS minus this (ships beyond it are hidden, G 12-08),

@@ -27,6 +27,10 @@ static func held_count(c: Dictionary) -> int:
 	return maxi(1, ceili(float(it.get("n", 1.0)) / maxf(Items.per_hand(kind), 0.0001) - 0.001))
 
 
+const PILE_H := 0.62   # m, below the head
+const PILE_D := 0.36   # m behind the back
+const PILE_W := 0.6    # m across, three side by side
+
 ## A pile of n props (n > 1), stacked so every load is visible: two side by
 ## side, then the next layer on top.
 static func make_stack(kind: String, n: int) -> Node3D:
@@ -37,13 +41,27 @@ static func make_stack(kind: String, n: int) -> Node3D:
 	var box := _aabb(first, Transform3D.IDENTITY)
 	var w: float = clampf(box.size.x, 0.12, 0.6) + 0.03
 	var h: float = clampf(box.size.y, 0.12, 0.6) + 0.02
+	var d: float = clampf(box.size.z, 0.12, 0.6) + 0.01
+	# More than four stand two deep (a Zoltan's eight): the head above the load
+	# tells the race, so a pile never grows over it.
+	var deep := 2 if n > 4 else 1
+	# More than eight also stand three wide: more has to look like more.
+	var cols := 3 if n > 8 else 2
 	for k in n:
 		var p := first if k == 0 else make(kind)
-		var col := k % 2
-		var row := k / 2
-		var cols := mini(2, n)
-		p.position = Vector3((col - (cols - 1) * 0.5) * w, row * h, 0.0)
+		var col := k % cols
+		var row := k / (cols * deep)
+		p.position = Vector3((col - (cols - 1) * 0.5) * w, row * h, (k / cols % deep) * d)
 		root.add_child(p)
+	# Big loads are packed smaller, so that crew and pile fit one block (each
+	# prop, not the root: a socket resets the root's transform).
+	var rows := ceilf(float(n) / (cols * deep))
+	var k_in := minf(1.0, minf(PILE_H / (rows * h), PILE_D / (deep * d) if deep > 1 else 1.0))
+	if cols == 3:
+		k_in = minf(k_in, PILE_W / (cols * w))
+	for p: Node3D in root.get_children():
+		p.position *= k_in
+		p.scale *= k_in
 	return root
 
 
@@ -60,6 +78,13 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 				out = b if not have else out.merge(b)
 				have = true
 	return out
+
+
+## The match Core as it rides on a carrier's back. Stand-in until art's look.
+static func core_pack(team: int) -> Node3D:
+	var p := Art.prop("core", Clarity.hull(team))
+	p.position.y = 0.3   # between the shoulders
+	return p
 
 
 ## Carried at the chest with both hands (else in the right hand).

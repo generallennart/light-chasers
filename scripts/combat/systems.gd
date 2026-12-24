@@ -203,7 +203,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		if s.stun[seat] <= 0.0:
 			s.stun.erase(seat)
 	_step_hacks(s, delta, arena)
-	_step_repair_drones(s, delta, arena)
+	BayDrones.step(arena, s, delta)
 	_step_jump(s, delta, arena)
 	_step_wind(s, delta, arena)
 	_step_detonate(s, arena)
@@ -295,40 +295,6 @@ static func ward_blocks(arena: Node, p: Dictionary, s: Node, m: int) -> bool:
 			arena.log_event("bomb_warded", {"ship": s.display_name()})
 			return true
 	return false
-
-
-## Repair drone bay (placeholder until real drones): while on, its drone puts
-## out a fire, seals a breach or mends the most damaged part.
-static func _step_repair_drones(s: Node, delta: float, arena: Node) -> void:
-	var n := 0
-	for i in s.types.size():
-		if Defs.MODULES[s.types[i]].get("repair_drone", false) and s.hp[i] > 0.0 and s.is_online(i):
-			n += 1
-	if n == 0:
-		return
-	var rate := delta * n
-	if not s.fires.is_empty():
-		var t = s.fires.keys()[0]
-		Hazards._set_fire(s, t, s.fires[t] - rate / Hazards.EXTINGUISH_TIME_TOOL * Defs.DRONE_WORK_MULT)
-		return
-	if not s.breaches.is_empty():
-		var b: Dictionary = s.breaches.duplicate()
-		var t2 = b.keys()[0]
-		b[t2] += rate / Hazards.PATCH_TIME * Defs.DRONE_WORK_MULT
-		if b[t2] >= 1.0:
-			b.erase(t2)
-		s.breaches = b
-		return
-	var worst := -1
-	var worst_f := 1.0
-	for i in s.types.size():
-		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
-			var f: float = s.hp[i] / s.max_hp[i]
-			if f < worst_f:
-				worst_f = f
-				worst = i
-	if worst >= 0:
-		s.heal_module(worst, Defs.DRONE_REPAIR * rate)
 
 
 ## Should this projectile meet shield arcs at all, and how strong must they be?
@@ -446,10 +412,10 @@ static func _stun_near(s: Node, center: Vector3) -> bool:
 	_stun_people(s, center)
 	var any := false
 	for i in s.cells.size():
-		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS:
+		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS and not Skill.steady(s, s.seat_of[i]):
 			s.stun[s.seat_of[i]] = Defs.STUN_TIME
 			any = true
-		if s.types[i] in Defs.BRAINS and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS + 1.0:
+		if s.types[i] in Defs.BRAINS and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS + 1.0 and not Skill.steady(s, "helm"):
 			s.stun["helm"] = Defs.STUN_TIME
 			any = true
 	return any
@@ -615,11 +581,11 @@ static func _near_tile(local: Vector3, t: Vector3i) -> bool:
 static func work_label(s: Node, local: Vector3) -> String:
 	for k in s.hacks.keys():
 		if _near_tile(local, s.hacks[k][0]):
-			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d%%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
+			return "Hold R: TEAR OFF THE HACKING PROBE on the %s %d %%" % [Clarity.part_name(s.types[s.hacks[k][3]]).to_upper(), roundi(s.hacks[k][1] * 100)]
 	if s.array_heat > 30.0 or s.array_locked:
 		for i in s.types.size():
 			if Defs.MODULES[s.types[i]].has("array") and s.hp[i] > 0.0 and Interior.in_reach(s, local, i):
-				return "Hold R: COOL THE BEAM ARRAY (heat %d%%)" % roundi(s.array_heat)
+				return "Hold R: COOL THE BEAM ARRAY (heat %d %%)" % roundi(s.array_heat)
 	return ""
 
 
@@ -827,6 +793,8 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 				_halberd_burst(arena, t, m, done[m] * Defs.HALBERD_SWEEP_TIME, [s.ship_id, s.team, s.seat_of[i],
 					t.ship_id, m, before - t.hp[m], t.hp[m] <= 0.0])
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
+			if t.alive and t.team != s.team:
+				Skill.hit(arena, s.ship_id, s.seat_of[i])
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
 	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})

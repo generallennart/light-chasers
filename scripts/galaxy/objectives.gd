@@ -9,7 +9,6 @@ class_name Objectives
 ## has the Core (mark = where it must go), ESCORT when a teammate's has it
 ## (mark = the carrier), STOP THE THIEF when an enemy has yours.
 
-const RAID := Color("ffd21f")
 const DEFEND := Color("ff8a4a")
 
 

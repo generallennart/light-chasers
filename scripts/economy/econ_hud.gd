@@ -701,7 +701,7 @@ func _draw_rock_name(s: Node3D) -> void:
 	if cam == null or cam.is_position_behind(at):
 		return
 	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
-	words += "  %d m" % int(d)
+	words += "  " + Clarity.metres(d)
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the aim, on a side where no star or world lies behind the name
 	# (clarity: a plain name must not lie on another body). It stays there as
@@ -1026,7 +1026,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		elif j[6]:
-			label = "Printing %s  %d%%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
+			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
 			label = "Queued %s: waiting for materials" % j[1]
 		# The weight of the other lines about your own side (the Core chip):

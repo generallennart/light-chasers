@@ -127,7 +127,21 @@ var doors: Dictionary = {}
 ## Drawn with a bolt exactly while it holds. Synced inside door_bytes (+3).
 var locked_doors: Dictionary = {}
 ## Damage boarders did to shut doors {Vector4i: [percent, being broken now]}.
-var door_work: Dictionary = {}
+## Host (Skill): parts a Zoltan stands at {part: share of energy they use},
+## tiles a Lanius takes the air of, and health lost to standing hazards.
+var thrift: Dictionary = {}
+var air_eaters: Dictionary = {}
+var air_low: Dictionary = {}    # tile -> since when its air is below the danger line (Hazards.note_air)
+var shots_saved: Dictionary = {}   # synced: gun -> 0..1 of a free shot its gunner has saved up (Supply.use)
+var bot_out: Dictionary = {}    # synced: bots away from their station (BotFix)
+var worn: Dictionary = {}
+var sealed: Dictionary = {}       # RoomSeal: {tile: part}, every peer
+var seal_left: Dictionary = {}    # {part: seconds}
+## {door key: game time} when somebody last walked out through that wall, on
+## every peer, for its picture: the wall itself never opens (RoomSeal.note).
+var seal_out: Dictionary = {}
+var wearing := false   # what hurts right now is the system itself
+var door_work: Dictionary = {}   # the second value is how fast (Skill), or false
 ## BUILT doors and deck hatches {Vector4i: true} (scripts/interior/doorways.gd):
 ## where a wall between two parts has a way through. From the design, or
 ## auto doors when the design lists none.
@@ -464,11 +478,13 @@ func respawn_state() -> Dictionary:
 
 
 var _hulk: HulkLook = null   # the ship is a wreck (HulkLook.wear)
-var _dressed_team := 0   # whose paints the parts wear (a taken ship changes them)
+var _worn: PackedInt32Array = []   # whose paints each part wears (a taken ship changes them), Art.BARE = none
+var _take: TakeLook = null   # being taken: its colours are running out (TakeLook)
 
 
 func _build_visuals() -> void:
-	_dressed_team = team
+	_worn.resize(types.size())
+	_worn.fill(team)
 	var team_color: Color = Clarity.glow(team)
 	for i in types.size():
 		var def: Dictionary = Defs.MODULES[types[i]]
@@ -611,50 +627,34 @@ func set_team(t: int) -> void:
 	team = t
 	if old == t:
 		return
-	var swap := {
-		Art.metal_material(old): Art.metal_material(t),
-		Art.glow_material(old): Art.glow_material(t),
-		Art.hull_paint(old): Art.hull_paint(t),
-	}
-	for n in _meshes:
-		_swap_mats(n, swap)
-	var team_color: Color = Clarity.glow(t)
-	for i in mini(_mats.size(), types.size()):
-		_mats[i].albedo_color = DesignLib.paint_tint(Defs.MODULES[types[i]].color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 	if interior and interior.has_method("retint"):
 		interior.retint()
 	_view_team = -999   # next set_view_team repaints friend/foe looks
-
-
-static func _swap_mats(n: Node, swap: Dictionary) -> void:
-	if n is GeometryInstance3D:
-		var g := n as GeometryInstance3D
-		if g.material_override != null and swap.has(g.material_override):
-			g.material_override = swap[g.material_override]
-		if n is MeshInstance3D:
-			var mi := n as MeshInstance3D
-			for k in mi.get_surface_override_material_count():
-				var m := mi.get_surface_override_material(k)
-				if m != null and swap.has(m):
-					mi.set_surface_override_material(k, swap[m])
-	for c in n.get_children():
-		_swap_mats(c, swap)
 
 
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
 	_view_team = my_team
-	if _dressed_team != team:
-		for n in _meshes:
-			Art.reteam(n, _dressed_team, team)
-		_dressed_team = team
+	if _take == null:
+		for i in _meshes.size():
+			dress(i, team, false)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
 	_tag.modulate = glow
 	for i in _mats.size():
+		_paint(i)
+
+
+## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
+func dress(i: int, t: int, paint := true) -> void:
+	if i >= _meshes.size() or _worn[i] == t:
+		return
+	Art.reteam(_meshes[i], _worn[i], t)
+	_worn[i] = t
+	if paint:
 		_paint(i)
 
 
@@ -666,7 +666,7 @@ func _paint(i: int) -> void:
 	if _hulk:
 		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
-	var hull := Clarity.hull(team)
+	var hull := Clarity.hull(_worn[i]) if _worn[i] >= 0 else Art.BARE_STEEL
 	var base: Color = Defs.MODULES[types[i]].color
 	var is_system: bool = types[i] in ["hull", "armor"]
 	var m := _mats[i]
@@ -728,6 +728,11 @@ func _paint(i: int) -> void:
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
 	Art.set_damage(node, frac, -1.0, self)
+	if _worn[i] == Art.BARE:   # being taken (TakeLook)
+		m.next_pass = _ink
+		m.albedo_color = Art.BARE_STEEL.darkened(0.55 * (1.0 - frac))
+		m.emission_enabled = false
+		return
 	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
 	m.emission_enabled = true
@@ -817,7 +822,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off"]:
+			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1144,7 +1149,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if accel > 0.0 and delta > 0.0:
 		var usage := (velocity - v_before).length() / (accel * delta) + (ang_velocity - w_before).length() / (Defs.BASE_TURN * 4.0 * delta)
 		# Pilot away on autopilot: "demands slightly more energy" (G).
-		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta)
+		Supply.thrust_drain(self, clampf(usage, 0.0, 1.0) * (Defs.AUTOPILOT_ENERGY if helm.has("auto") else 1.0) * (Defs.BOOST_DRAIN_MULT if boosting else 1.0), delta, Skill.lasts(self, "helm") if boosting else 1.0)
 	if not piloted:
 		# Near a black hole nothing slows a falling ship (galaxy sets "free_fall").
 		if not has_meta("free_fall"):
@@ -1403,23 +1408,25 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if not want:
 		set_meta("boost_told", false)
 	boosting = want and why == ""
+	var longer := Skill.lasts(self, "helm")
 	for i in types.size():
 		if Defs.family(types[i]) != "booster":
 			continue
 		var d: Dictionary = Defs.MODULES[types[i]]
+		var burst: float = float(d.burst) * longer
 		if not boost_t.has(i):
-			boost_t[i] = float(d.burst)
+			boost_t[i] = burst
 		if float(boost_cd.get(i, 0.0)) > 0.0:
 			boost_cd[i] = float(boost_cd[i]) - delta
 			if boost_cd[i] <= 0.0:
 				boost_cd[i] = 0.0
-				boost_t[i] = float(d.burst)
+				boost_t[i] = burst
 			continue
 		if boosting and _booster_ready(i):
 			boost_t[i] = float(boost_t[i]) - delta
 			# One battery segment per full burst.
 			if i < store_max.size() and store_max[i] > 0.0:
-				store[i] = maxf(0.0, store[i] - delta / float(d.burst))
+				store[i] = maxf(0.0, store[i] - delta / float(d.burst) * minf(float(thrift.get(i, 1.0)), 1.0 / longer))
 			if boost_t[i] <= 0.0:
 				boost_cd[i] = float(d.recharge)
 	var rest := 0.0
@@ -1597,6 +1604,9 @@ var manned_seats := PackedStringArray()
 ## Seats whose drone (bot crew body) was killed, synced: those seats run no
 ## bot any more (capture route B; arena.shoot_drone).
 var drones_down := PackedStringArray()
+## Drones walking aboard and the bodies left per drone bay, synced: BayDrones.
+var house_drones := {}
+var drone_rack := {}
 
 
 ## After cruise ends, nothing kept a ship at cruise speed except slow damping,
@@ -1946,6 +1956,11 @@ func assign_control() -> void:
 		for i in types.size():
 			if hp[i] > 0.0 and seat_of[i] in manned_seats:
 				online[i] = 1
+	if not helm_manned and crew_aboard > 0:
+		# Everybody up and fighting a fire: the drones inside still help (vision).
+		for i in types.size():
+			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
+				online[i] = 1
 	cp_used = used
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
@@ -2018,6 +2033,7 @@ func _unpack_air() -> void:
 			out[t] = air_bytes[n] / 2.55
 			n += 1
 	air = out
+	Hazards.note_air(self)
 
 
 func _unpack_doors() -> void:
@@ -2300,6 +2316,8 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 		v = 1.0   # Flight School: the brain and heart survive, so the lesson goes on
 	elif v <= 0.0 and has_meta("tutorial_guns") and Defs.family(types[i]) == "laser":
 		v = 1.0   # the lesson's only gun: a lucky hit broke it and its charge started over
+	if wearing:
+		worn[i] = float(worn.get(i, 0.0)) + hp[i] - v
 	set_module_hp.rpc(i, v)
 	if v <= 0.0:
 		arena.log_event("module_destroyed", {"ship": display_name(), "team": team, "module": types[i]})
