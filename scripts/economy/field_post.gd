@@ -176,6 +176,13 @@ static func built_to(b: Node) -> String:
 	return "no guns left"
 
 
+## The same as the target window writes it, under the base's name: "Takes a
+## frigate or three corvettes" (vision 24 Dec), "" for ships and silent posts.
+static func base_words(b: Node) -> String:
+	var what := built_to(b)
+	return what.left(1).to_upper() + what.substr(1)
+
+
 ## With no power it falls apart after SHOT_APART damage: about a minute of a
 ## frigate's fire, then the site is free. Every hit counts, on broken parts too:
 ## counted by the hull that was left, 70 s of a frigate were 200 points and it

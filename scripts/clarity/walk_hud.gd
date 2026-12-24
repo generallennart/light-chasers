@@ -621,9 +621,17 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	var words := ""
 	var act := []
+	var ends := -1.0
+	if seated:
+		var ship: Node = arena.ships[controller.my().ship]
+		ends = Hazards.air_ends(ship, ShipInterior.seat_tile(ship, controller.my().seat), controller.my())
 	if _burns:
 		words = "THIS ROOM: FIRE"
 		act = air_act("FIRE in this room", seated, false, _in_reach("fire"))
+	elif seated and ends > 0.0:
+		# From the first hole on: the clock the pilot is on (vision, 24 Dec).
+		words = "NO AIR HERE IN %d s" % ceili(ends)
+		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, _source())
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
 		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), _source())

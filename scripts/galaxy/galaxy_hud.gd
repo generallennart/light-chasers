@@ -231,7 +231,7 @@ static func _way_steps() -> Array[Vector2]:
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
-func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0) -> void:
+func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false) -> void:
 	# The world is drawn by the split view's own camera when it is on; the
 	# root viewport camera then sits unused at the origin.
 	var split: Control = arena.controller._split if arena.controller and arena.controller._split_on() else null
@@ -304,9 +304,15 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		_way_frame = Engine.get_process_frames()
 		_way_used.clear()
 	var along := Vector2(absf(step.y), absf(step.x))
-	for sp: Vector2 in _way_steps():   # nearest to the edge spot first
+	# With no free spot at the full margin, one that only just fits; and with none
+	# at all the edge itself, not the last place tried (post guard, 24 Dec: words
+	# without an arrow). One that may wait (`quiet`) waits.
+	var found := false
+	var spots := _way_steps()   # nearest to the edge spot first
+	for tries in spots.size() * 2 + (0 if quiet else 1):
+		var sp: Vector2 = spots[tries % spots.size()]
 		e = e0 + step * sp.x + along * sp.y
-		if not area.grow(1.0).has_point(e):
+		if not area.grow(1.0).has_point(e) and tries < 2 * spots.size():
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
@@ -314,11 +320,14 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
 		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
-		if not Clarity.under_hud(piece.grow(GOAL_MARGIN)) and not piece.intersects(Clarity.own_ship_rect) \
+		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \
 				and not (Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(piece)) \
 				and not _way_used.any(func(u: Rect2) -> bool: return u.intersects(piece)):
+			found = true
 			_way_used.append(piece)
 			break
+	if quiet and not found:
+		return
 	# Long and notched: with three equal sides nobody could tell the tip.
 	var tri := PackedVector2Array([e + dir * 17.0, e - dir * 9.0 + side * 9.0, e - dir * 4.0, e - dir * 9.0 - side * 9.0])
 	draw_colored_polygon(tri, col)
@@ -391,9 +400,18 @@ func _draw_compass(vs: Vector2) -> void:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
+	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
+		return
 	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
 	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
+
+
+## In a fight INCOMING has its place, and Tab does not move it: what is only
+## good to know beside the globe gives way (QA, 24 Dec), Core news steps under it.
+func _on_incoming(r: Rect2) -> bool:
+	var at := Rect2(global_position + r.position, r.size).grow(4.0)
+	return at.intersects(Clarity.incoming_keep) or at.intersects(Clarity.incoming_now)
 
 
 ## A Core on foot, in the reader's own words: the carrier, their team, the
@@ -432,11 +450,12 @@ func _draw_status(vs: Vector2) -> void:
 		# The Tab info lines (this one and the heading line under it) as one
 		# rect: the big notice steps below them (QA r14).
 		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0)
-		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, 66.0))
+		var ih := 22.0 if _on_incoming(Rect2(Clarity.under_globe_x - 4.0, y0 + 6.0, iw + 8.0, 44.0)) else 66.0
+		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, ih))
 		Clarity.tab_info_frame = Engine.get_process_frames()
 		# And a HUD block, so world labels step clear of the clock line and
 		# the Core line too (stills: HEAT BAND lay over "Survey Data").
-		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, 66.0)))
+		Clarity.add_block(Rect2(Clarity.tab_info_rect.position, Vector2(Clarity.tab_info_rect.size.x, ih)))
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
@@ -680,6 +699,13 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var h := maxf(float(size) + 10.0, tm)
 	var top := p.y - float(size) - 2.0
+	var under := 0.0
+	if _on_incoming(Rect2(p.x - 6.0, top, w + 18.0 + tm, h)):
+		if not loud:
+			return 0.0
+		under = maxf(Clarity.incoming_keep.end.y, Clarity.incoming_now.end.y) + 8.0 - global_position.y - top
+		p.y += under
+		top += under
 	draw_rect(Rect2(p.x - 6.0, top, w + 18.0 + tm, h), Color(0.02, 0.03, 0.06, 0.78))
 	if tm > 0.0:
 		TeamSign.draw(self, Vector2(p.x - 6.0, top) + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
@@ -694,7 +720,7 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	Clarity.core_line_frame = now
 	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
 	_text_l(Vector2(p.x + 4.0 + tm, p.y + 2.0), t, size, txt_col)
-	return h + 4.0
+	return under + h + 4.0
 
 
 ## The clock of a team with no ship and no power, centre top. The dead crew
@@ -1149,14 +1175,26 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		_height_tick(p, local.y, col)
 
 
+var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
+var posts_shown := 0   # guard: arrows to quiet posts of yours last frame
+
+
 ## In flight: the way to a post of ours that is hit, if it is in this system.
 func _draw_post_calls(vs: Vector2) -> void:
 	var me := _my_ship()
 	if me == null:
 		return
+	posts_said.clear()
 	for h in arena.ships.values():
 		if h != me and h.alive and h.team == me.team and h.get_meta("post_hit", false) and arena.same_system(h, me):
-			_waypoint(vs, h.global_position, "%s UNDER ATTACK" % h.mark_name().to_upper(), Clarity.AMBER)
+			posts_said.append("YOUR %s UNDER ATTACK" % h.mark_name().to_upper())
+			_waypoint(vs, h.global_position, posts_said[-1], Clarity.AMBER)
+	# And to those that stand quietly, like YOUR CORE.
+	posts_shown = 0
+	for p in FieldPosts.own_here(arena, me).slice(0, 2):
+		if p != me and not p.get_meta("post_hit", false) and p.global_position.distance_to(me.global_position) > me.radius + p.radius + 60.0:
+			_waypoint(vs, p.global_position, "YOUR %s" % p.mark_name().to_upper(), Clarity.glow(me.team), 0.0, true)
+			posts_shown += 1
 
 
 ## A field post's name, a line higher while another base's name is in the way
@@ -1164,7 +1202,7 @@ func _draw_post_calls(vs: Vector2) -> void:
 ## 24 Dec): a ring, and UNDER ATTACK behind its name.
 func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
 	var hit: bool = s.team == _my_team() and s.get_meta("post_hit", false)
-	var name := str(s.mark_name())
+	var name := ("YOUR " if s.team == _my_team() else "") + str(s.mark_name())
 	var w: float = _font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	var more: float = _font.get_string_size("UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8.0 if hit else 0.0
 	var box := Rect2(p + Vector2(20, -34), Vector2(w + more + 6.0, 15.0))
@@ -2078,7 +2116,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if h.alive and h.team == team and h.get_meta("post_hit", false):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
 			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
-			var call := "%s UNDER ATTACK" % h.mark_name().to_upper()
+			var call := "YOUR %s UNDER ATTACK" % h.mark_name().to_upper()
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
 			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0), call, Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())

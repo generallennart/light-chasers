@@ -2190,8 +2190,9 @@ func round_base(s: Node, dest: Vector3) -> Vector3:
 	return dest
 
 
-## Helm input toward a point, like Bot.think's helm but to a place.
 const ROCK_LOOK := 2.5   # s of flight a rock ahead is seen
+
+## Helm input toward a point, like Bot.think's helm but to a place.
 ## It cruises until `cruise_min` m from there.
 func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 	if bot_posts:
@@ -2220,6 +2221,7 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 	if by_base != dest:
 		dest = by_base
 		stop = 0.0
+		cruise_min = minf(cruise_min, BASE_NEAR)   # only passing: no crawl from 1.5 km out
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
 	var volley = s.inputs.get("helm", {}).get("volley", 0)

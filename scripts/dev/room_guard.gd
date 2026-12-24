@@ -273,8 +273,11 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var got: Array = hud.air_drawn
 	await _snap("no_air_seat")
-	if got.size() != 4 or got[0] != "THIS ROOM: NO AIR" or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
+	if got.size() != 4 or not str(got[0]).begins_with("NO AIR HERE IN ") or got[1] != [Keybinds.fmt("{man}").to_upper(), "stand up and seal the hull breach"]:
 		return "a seated pilot without air reads %s" % [got]
+	await _wait(Hazards.SUFFOCATE_AFTER)   # the count is over: now it hurts
+	if hud.air_drawn.size() != 4 or hud.air_drawn[0] != "THIS ROOM: NO AIR":
+		return "a pilot out of air reads %s" % [hud.air_drawn]
 	var r: Rect2 = got[2]
 	if Clarity.card_windows.any(func(c): return c.intersects(r)) or not hud.get_viewport_rect().encloses(r) or absf(r.get_center().x - hud.size.x / 2.0) > hud.size.x * 0.2:
 		return "the NO AIR plate at %s lies on a window or off the centre" % r
@@ -327,8 +330,9 @@ func _lost_air() -> String:
 	if far.is_empty():
 		return "no room with a fire out of reach to test with"
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far[0]))
-	_me.fires = {far[1]: 0.8}
-	await _wait(0.4)
+	for k in 8:
+		_me.fires = {far[1]: 0.8}   # it does not creep nearer while we look
+		await _wait(0.05)
 	var off: Array = hud.air_drawn
 	await _snap("fire_far")
 	if off.size() != 4 or off[0] != "THIS ROOM: FIRE" or off[1] != ["", "step to the fire"]:
