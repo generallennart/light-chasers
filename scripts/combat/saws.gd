@@ -151,11 +151,6 @@ static func on_us(s: Node, arena: Node) -> Array:
 	return []
 
 
-## Does the ship that saws on s lie ahead of it? Then only backwards leads away.
-static func ahead(s: Node, by: Node) -> bool:
-	return (by.global_position - s.global_position).normalized().dot(-s.global_basis.z) > 0.35
-
-
 ## The pilot's words for his own saw: [key works now, words].
 static func words(s: Node, arena: Node) -> Array:
 	var all := arms(s)

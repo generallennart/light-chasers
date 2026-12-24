@@ -129,6 +129,14 @@ static var notice_frame := -10
 ## The economy's small notices as drawn last: they queue under the big one,
 ## which therefore never steps aside for them.
 static var side_notices: Array = []
+## You sit in a ship that is in a fight: the top middle has its two fixed
+## plates, NOW (INCOMING's place) and STANDS (TopPlates).
+static var fight_now := false
+## What stands at STANDS this frame: the place's name goes to its right end.
+static var stands_rect := Rect2()
+static var stands_frame := -10
+static func stands_now() -> Rect2:
+	return stands_rect if Engine.get_process_frames() - stands_frame <= 1 else Rect2()
 static func notice_now() -> Rect2:
 	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
 ## The Tab info lines under the globe (clock and system, heading, Core
