@@ -225,6 +225,14 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: The mouse reaches every button (menu, builder, Esc menu) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: |
+          for X in "--click-guard=menu" "--builder --click-guard=here" "--offline --galaxy --seed=3 --bots=3 --no-loading --click-guard=match"; do
+            timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- $X > /tmp/click.log 2>&1
+            grep -aE "^\[click\]|CLICK GUARD|TEST STOPPED" /tmp/click.log
+            grep -aq "CLICK GUARD PASS" /tmp/click.log || exit 1
+          done
       - name: Builder test, to its end (mouse, cards, checks, saving; with and without the later parts) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: |
