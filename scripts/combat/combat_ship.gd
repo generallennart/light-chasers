@@ -987,7 +987,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1849,6 +1849,8 @@ var house_drones := {}
 var crew_drones := -1
 var drones_lost := 0
 var hand_seats := PackedStringArray()
+var crew_jobs := PackedStringArray()
+var crew_sits: Array = []   # host: the gun each of them sits at, "" = on its feet
 var hand_foe := 0
 var drone_rack := {}
 
@@ -2211,6 +2213,10 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	if CrewDrones.on(self):
 		var idle := order.filter(func(i): return not CrewDrones.worked(self, i))
 		order = order.filter(func(i): return not i in idle) + idle
+		# Somebody sits in the control room: it runs before the guns it fires.
+		if "control" in manned_seats:
+			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
+			order = desk + order.filter(func(i): return not i in desk)
 	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:

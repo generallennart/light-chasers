@@ -11,22 +11,26 @@ extends RefCounted
 ##   crew_drones  crewmates the team owns on it, the dead ones too; -1 = the
 ##                rule does not hold here (a ship of NPCs)
 ##   drones_lost  how many of them are dead (a medbay brings them back)
+##   crew_jobs    what each of them was told to do: "carry" or "gun1", "-"
+##                before it while that one is dead
 ##   hand_seats   the guns they sit at. The others are house_drones of kind
-##                "crew" under keys below 0: they walk and can be shot
+##                "crew", number n under key -1 - n: they walk and can be shot
 ##   hand_foe     the ship they shoot at (0 = none)
 
 ## Dev: figures at every empty station as before, for pictures and old scenes
 ## (QA: "placed crew", never a played fight).
 static var PLACED := "--placed-crew" in OS.get_cmdline_user_args()
 const COST := {"ferrite": 90, "volatiles": 45}   # value 180: economy's bench, 24 Dec (specs/hired-crew-plan.md)
-const CARD := "Shoots at the nearest plate, after waiting two reloads. Never flies."
+const CARD := "Carries, or sits at the gun you give it. Slow, a bad shot. Never flies or mends."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
 static var PATIENCE := 2.0        # it lets a full gun wait this many reloads before it fires
 const CARRY_EVERY := 28.0    # s a load, a free bot 14
 const HANDLE := 1.0          # s to take a load, and to put it in
 const PACE := 3.0            # m/s
+const CARRY := "carry"       # the two jobs: this, or a gun's seat ("gun1")
+const GONE := "-"             # before the job of one that is dead
+const HEAL := 1.0             # health/s out of a fight, on a ship with a working medbay
 const CP := 2                # Command Points one brings; a person 4 (economy and vision, 24 Dec)
-const ROOM := 6              # spots of 0.67 m: it leaves its gun for a fire or a hole this near only
 
 
 ## Host: does the rule hold for this ship? Meta "crew_rule" forces it (tests).
@@ -63,9 +67,14 @@ static func points(s: Node) -> int:
 
 
 ## Would anybody fire gun i now? Its own seat, or a large control room linked
-## to it. A ship of NPCs, and what is no gun: always.
+## to it. A control room: does somebody sit in it? A ship of NPCs, and what
+## works alone: always.
 static func worked(s: Node, i: int) -> bool:
-	if not on(s) or not Defs.MODULES[s.types[i]].has("weapon"):
+	if not on(s):
+		return true
+	if Defs.family(s.types[i]) == "control":
+		return "control" in s.manned_seats
+	if not Defs.MODULES[s.types[i]].has("weapon"):
 		return true
 	var seat: String = s.seat_of[i]
 	return seat in s.manned_seats or seat in s.hand_seats or seat in s.get_meta("dev_people", []) \
@@ -114,41 +123,36 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	if not s.alive or s.wreck >= 0.0:
 		_clear(s)
 		return
-	# Guns people took or that broke off; then the free guns, lowest first.
-	var free: Array = guns(s).filter(func(q): return not arena.seat_taken(s.ship_id, q) and not q in s.get_meta("dev_people", []))
-	var seats: Array = Array(s.hand_seats).filter(func(q): return q in free)
-	for q: String in s.hand_seats:
-		if not q in seats and arena.seat_taken(s.ship_id, q) and seats.size() + _walkers(s).size() < alive(s):
-			_stand(s, ShipInterior.tile_center(ShipInterior.seat_tile(s, q)))
-	var walkers := _walkers(s)
-	while seats.size() + walkers.size() > alive(s) and not walkers.is_empty():
-		BayDrones._drop(s, walkers.pop_back())
-	while seats.size() > alive(s):
-		seats.pop_back()
-	free = free.filter(func(q): return not q in seats)
-	# New aboard: straight to a gun, else on its feet.
-	while seats.size() + walkers.size() < alive(s):
-		if free.size() > walkers.size():
-			seats.append(free.pop_front())
-		else:
-			_stand(s, _door(s))
-			walkers = _walkers(s)
-	# One that carried walks to a gun that is free now.
+	_keep_jobs(arena, s)
 	var minds := BayDrones._minds(s)
+	var walkers := _walkers(s)
 	for i: int in walkers:
+		if -1 - i >= s.crew_jobs.size() or s.crew_jobs[-1 - i].begins_with(GONE):
+			BayDrones._drop(s, i)
+	var seats: Array = []
+	for n in s.crew_jobs.size():
+		var job: String = s.crew_jobs[n]
+		if job.begins_with(GONE):
+			continue
+		var i: int = -1 - n
+		var sat: String = s.crew_sits[n]
+		if sat == job and not _hot(s, sat):
+			seats.append(job)   # at its gun
+			continue
+		if not s.house_drones.has(i):   # it gets up, or it is new aboard
+			_stand(s, i, ShipInterior.tile_center(ShipInterior.seat_tile(s, sat)) if sat != "" else _door(s))
+			s.crew_sits[n] = ""
 		var m: Dictionary = minds.get_or_add(i, BayDrones.new_mind())
-		if not str(m.get("gun", "")) in free:
-			if m.get("gun", "") != "":
-				m.path = []
-			m["gun"] = ""
-		if m.gun == "":
-			var open: Array = free.filter(func(q): return not walkers.any(func(j): return minds.get(j, {}).get("gun", "") == q))
-			if not open.is_empty():
-				m.gun = open[0]
-				m["load"] = {}
-				m.think = 0.0
-		if m.gun != "" and ShipInterior.tile_of(s.house_drones[i].at) == ShipInterior.seat_tile(s, m.gun):
-			seats.append(m.gun)
+		var gun := job if job != CARRY else ""
+		if str(m.get("gun", "")) != gun:
+			m["gun"] = gun
+			m["load"] = {}
+			m.path = []
+			m.think = 0.0
+		if gun != "" and ShipInterior.tile_of(s.house_drones[i].at) == ShipInterior.seat_tile(s, gun) and not _hot(s, gun):
+			s.crew_sits[n] = gun
+			arena.seat_health(s, gun, s.house_drones[i].hp)
+			seats.append(gun)
 			BayDrones._drop(s, i)
 	seats.sort()
 	if PackedStringArray(seats) != s.hand_seats:
@@ -156,15 +160,76 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 	# A gun manned again has no husk at it.
 	if Array(s.drones_down).any(func(q): return q in seats):
 		s.drones_down = PackedStringArray(Array(s.drones_down).filter(func(q): return not q in seats))
-	var foe := OutDrones.prey(arena, s) if not seats.is_empty() else null
-	var id: int = foe.ship_id if foe != null else 0
+	# It shoots at what the pilot has locked, at nobody else (vision, 24 Dec).
+	var id: int = s.target_id if not seats.is_empty() and OutDrones.locked(arena, s) else 0
 	if id != s.hand_foe:
 		s.hand_foe = id
+
+
+## One job for each they own; the dead keep theirs behind GONE. A gun a person
+## sits down at, or one that broke off, leaves its crewmate to carry.
+static func _keep_jobs(arena: Node, s: Node) -> void:
+	var jobs := Array(s.crew_jobs).slice(0, s.crew_drones)
+	while jobs.size() < s.crew_drones:
+		jobs.append(CARRY)
+	var there := guns(s)
+	for n in jobs.size():
+		var job: String = jobs[n].trim_prefix(GONE)
+		if job != CARRY and (not job in there or arena.seat_taken(s.ship_id, job)):
+			jobs[n] = (GONE if jobs[n].begins_with(GONE) else "") + CARRY
+	# drones_lost is counted by who kills and who brings back (arena).
+	var gone := jobs.filter(func(j): return j.begins_with(GONE)).size()
+	for n in jobs.size():
+		if gone > s.drones_lost and jobs[n].begins_with(GONE):
+			jobs[n] = jobs[n].trim_prefix(GONE)
+			gone -= 1
+	for n in range(jobs.size() - 1, -1, -1):
+		if gone < s.drones_lost and not jobs[n].begins_with(GONE):
+			jobs[n] = GONE + jobs[n]
+			gone += 1
+	if PackedStringArray(jobs) != s.crew_jobs:
+		s.crew_jobs = PackedStringArray(jobs)
+	while s.crew_sits.size() > jobs.size():
+		s.crew_sits.pop_back()
+	while s.crew_sits.size() < jobs.size():
+		s.crew_sits.append("")
+	for n in jobs.size():
+		if jobs[n].begins_with(GONE):
+			s.crew_sits[n] = ""
+
+
+## What crewmate n may be told to do, CARRY first. Every peer.
+static func choices(arena: Node, s: Node) -> Array:
+	return [CARRY] + guns(s).filter(func(q): return not arena.seat_taken(s.ship_id, q))
+
+
+## Host: a person gives crewmate n its job (arena.crewmate_job). Who had that
+## gun carries. "" = done, else why not.
+static func give(arena: Node, s: Node, n: int, job: String) -> String:
+	if not on(s) or n < 0 or n >= s.crew_jobs.size():
+		return "no such crewmate"
+	if s.crew_jobs[n].begins_with(GONE):
+		return "it is not back yet"
+	if not job in choices(arena, s):
+		return "somebody sits there" if job in guns(s) else "no such station"
+	var jobs := Array(s.crew_jobs)
+	for k in jobs.size():
+		if job != CARRY and jobs[k].trim_prefix(GONE) == job:
+			jobs[k] = (GONE if jobs[k].begins_with(GONE) else "") + CARRY
+	jobs[n] = job
+	s.crew_jobs = PackedStringArray(jobs)
+	return ""
+
+
+## The room of that seat burns or has no air: nobody stays.
+static func _hot(s: Node, seat: String) -> bool:
+	return Hazards.crew_damage(s, ShipInterior.tile_center(ShipInterior.seat_tile(s, seat)), false) > 0.0
 
 
 static func _clear(s: Node) -> void:
 	for i in _walkers(s):
 		BayDrones._drop(s, i)
+	s.crew_sits.fill("")
 	if not s.hand_seats.is_empty():
 		s.hand_seats = PackedStringArray()
 	if s.hand_foe != 0:
@@ -175,11 +240,8 @@ static func _walkers(s: Node) -> Array:
 	return s.house_drones.keys().filter(func(i): return i < 0)
 
 
-static func _stand(s: Node, at: Vector3) -> void:
-	var i := -1
-	while s.house_drones.has(i):
-		i -= 1
-	BayDrones._put(s, i, {"kind": "crew", "hp": BayDrones.HP.crew, "at": ShipInterior.open_spot(s, ShipInterior.tile_of(at), at), "yaw": 0.0, "job": ""})
+static func _stand(s: Node, i: int, at: Vector3) -> void:
+	BayDrones._put(s, i, {"kind": "crew", "hp": s.arena_node.drone_health(s, s.crew_sits[-1 - i]) if s.arena_node != null and s.crew_sits[-1 - i] != "" else BayDrones.HP.crew, "at": ShipInterior.open_spot(s, ShipInterior.tile_of(at), at), "yaw": 0.0, "job": ""})
 
 
 ## Where one that comes aboard with no gun to man stands first.
@@ -192,10 +254,17 @@ static func _door(s: Node) -> Vector3:
 
 
 ## Host: one of them died at its gun (arena.drone_down) or on its feet
-## (BayDrones.hurt).
-static func died(s: Node, seat := "") -> void:
+## (BayDrones.hurt, body i).
+static func died(s: Node, seat := "", i := 0) -> void:
 	if not on(s):
 		return
+	var n: int = s.crew_sits.find(seat) if seat != "" else -1 - i
+	if n < 0 or n >= s.crew_jobs.size() or s.crew_jobs[n].begins_with(GONE):
+		return
+	var jobs: PackedStringArray = s.crew_jobs.duplicate()
+	jobs[n] = GONE + jobs[n]
+	s.crew_jobs = jobs
+	s.crew_sits[n] = ""
 	s.drones_lost = mini(s.crew_drones, s.drones_lost + 1)
 	if seat != "":
 		s.hand_seats = PackedStringArray(Array(s.hand_seats).filter(func(q): return q != seat))
@@ -207,6 +276,7 @@ static func taken(s: Node) -> void:
 		_clear(s)
 	s.crew_drones = -1
 	s.drones_lost = 0
+	s.crew_jobs = PackedStringArray()
 	s.set_meta("crew_start", 0)
 	s.remove_meta("crew_bought")
 	s.remove_meta("crew_kept")
@@ -219,13 +289,22 @@ static func work(arena: Node, s: Node, i: int, d: Dictionary, m: Dictionary, del
 	var burn: float = Hazards.crew_damage(s, d.at, false)
 	if burn > 0.0:
 		d.hp = float(d.hp) - burn * Defs.DRONE_HP / Defs.CREW_HP * delta
+		if m.path.is_empty() or not m.get("out", false):   # no hero: out of there first
+			var safe = BayDrones.way(s, d.at, func(p, _t): return Hazards.crew_damage(s, p, false) <= 0.0)
+			m.path = safe if safe != null else m.path
+			m["out"] = true
+	elif not ShipSystems.in_fight(s, arena) and Respawn.station(s).why == "":
+		d.hp = minf(BayDrones.HP.crew, float(d.hp) + HEAL * delta)
 	var load: Dictionary = m.get("load", {})
 	d.job = "carry" if not load.is_empty() else ""
 	if BayDrones._walk(s, d, m, delta):
 		return
+	m["out"] = false
 	if m.get("gun", "") != "":
 		if m.think <= 0.0:
 			m.think = BayDrones.RETHINK
+			if _hot(s, m.gun):
+				return   # it waits outside until the room is fit again
 			var goal := ShipInterior.seat_tile(s, m.gun)
 			var w = BayDrones.way(s, d.at, func(_p, t): return t == goal)
 			m.path = w if w != null else []
@@ -320,7 +399,7 @@ static func line(arena: Node, s: Node) -> String:
 	var foe = arena.ships.get(s.hand_foe)
 	var who := "CREWMATE" if s.hand_seats.size() == 1 else "CREWMATES"
 	if foe == null:
-		return who + ": waits: nobody locked, nobody has hit us" if s.hand_seats.size() == 1 else who + ": wait: nobody locked, nobody has hit us"
+		return who + (": waits, nobody locked" if s.hand_seats.size() == 1 else ": wait, nobody locked")
 	return "%s: %s %s" % [who, "shoots at" if s.hand_seats.size() == 1 else "shoot at", foe.display_name()]
 
 
@@ -328,8 +407,10 @@ static func line(arena: Node, s: Node) -> String:
 static func empty_line(s: Node, seat: String) -> String:
 	if not on(s) or not seat.begins_with("gun"):
 		return ""
-	if s.drones_lost > 0:
+	if GONE + seat in s.crew_jobs:
 		return "Its crewmate is dead: a working medbay brings it back after the fight"
+	if s.crew_drones > 0:
+		return "One of your crewmates can sit here: click on it and choose"
 	if s.crew_drones < room(s):
 		return "A crewmate can man it: buy one at your base's shipyard"
 	return ""
