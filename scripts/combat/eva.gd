@@ -199,6 +199,8 @@ static func step(arena: Node, delta: float) -> void:
 			continue
 		if Skill.race(c).has("airless"):
 			e.air = AIR_SECS   # needs none
+		Grinder.harpoon(arena, peer, e, delta)
+		var hung: bool = Grinder.pull(arena, peer, e, delta)
 		# Forcing a hatch: stuck to it, helpless, until it gives.
 		if e.has("forcing"):
 			var fsh = arena.ships.get(e.forcing.ship)
@@ -217,7 +219,7 @@ static func step(arena: Node, delta: float) -> void:
 					arena.log_event("crew_killed", {"by": "shot_outside", "target": peer})
 					arena.eva_dies(peer, "outside_hit")
 				continue
-		if EvaMend.step(arena, e, delta, peer):
+		if not hung and EvaMend.step(arena, e, delta, peer):
 			e.air = maxf(0.0, float(e.air) - delta)
 			if e.air > 0.0:   # (choking lets go: the usual end below)
 				if _shot_near(arena, e.pos, delta, int(e.get("sys", -1))):
@@ -227,8 +229,10 @@ static func step(arena: Node, delta: float) -> void:
 		# Near a ship you move in ITS frame (QA r5: a ship turning or under
 		# autopilot left you behind at once): you keep your place beside the
 		# hull as it flies and turns, and the suit moves you relative to it.
-		var fs: Node = frame_ship(arena, e.pos, int(e.get("sys", -1)))
-		if fs != null:
+		var fs: Node = null if hung else frame_ship(arena, e.pos, int(e.get("sys", -1)))
+		if hung:
+			pass   # the line moves them (Grinder.pull)
+		elif fs != null:
 			var xf: Transform3D = fs.global_transform
 			if int(e.get("frame", -1)) != int(fs.ship_id):
 				e["frame"] = fs.ship_id
@@ -271,6 +275,8 @@ static func step(arena: Node, delta: float) -> void:
 static func _shot_near(arena: Node, at: Vector3, delta: float, sys: int = -1) -> bool:
 	for id in arena._projectiles:
 		var p: Dictionary = arena._projectiles[id]
+		if p.weapon == "hook":
+			continue   # a harpoon takes hold of you instead (Grinder.harpoon)
 		if sys >= 0 and int(p.get("sys", -1)) >= 0 and int(p.get("sys", -1)) != sys:
 			continue   # space-local: shots of another system pass through
 		var prev: Vector3 = (p.pos as Vector3) - (p.vel as Vector3) * delta

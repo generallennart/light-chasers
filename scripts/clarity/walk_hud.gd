@@ -275,7 +275,10 @@ func _draw_outside() -> void:
 	_text(at + Vector2(176.0, 40.0), "%d s" % ceili(air), 15, Outside.AMBER if low else Color.WHITE)
 	# What saves your life stands where the eye is, large, at INCOMING's height
 	# (vision, 23 Dec, on RUN), not among the keys.
-	if low:
+	if not controller.eva_hooked.is_empty():
+		var h: Array = controller.eva_hooked
+		rows_drawn.append([h[0], _big_plate(vs, h[0], controller.INCOMING_Y, h[1])])
+	elif low:
 		var r := _big_plate(vs, controller.GET_BACK, controller.INCOMING_Y)
 		rows_drawn.append([controller.GET_BACK, r])
 	var acts: Array = controller.eva_acts
