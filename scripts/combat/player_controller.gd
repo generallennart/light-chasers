@@ -794,12 +794,14 @@ func _danger_now() -> bool:
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	plates.hush = _danger_now()
+	plates.busy = _incoming != null and _incoming.text != ""
+	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands():
+		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
@@ -3622,7 +3624,8 @@ func _warhead_text(ship: Node) -> String:
 	WarheadWarn.update(arena, ship)
 	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
-	var out := "shoot it down"
+	var out: String = {"gun": "shoot it down once it flies" if WarheadWarn.doors else "shoot it down", "pd": "your point defence must stop it",
+		"": "brace: no shield, no gun to stop it"}[WarheadWarn.stopper(ship)]
 	var turn := WarheadWarn.turn_to(ship)
 	if not turn.is_empty():
 		# Which shield, and the one key of the shorter way; locked on, A and D
@@ -3636,8 +3639,6 @@ func _warhead_text(ship: Node) -> String:
 				out = "[%s]  " % Keybinds.key_name(KEY_A if turn[1] == "left" else KEY_D) + out
 		if not helm:
 			out = "pilot: " + out
-	if WarheadWarn.doors and out == "shoot it down":
-		out = "shoot it down once it flies"
 	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
 
 

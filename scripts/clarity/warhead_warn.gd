@@ -17,6 +17,7 @@ static var from := Vector3.ZERO      # unit, world: where it comes from as it st
 static var takes := -1               # the shield that stands there as the ship lies now, -1 = none
 static var arc := -1                 # the shield you are told to turn to it, kept while it works
 static var _next := 0.0
+static var _gun_until := -INF        # s: a gun that waits for its battery is still a gun
 static var _frame := -1
 static var _found: Array = []        # [node, s left when looked, clock then, Warhead.arrival]
 
@@ -115,6 +116,26 @@ static func turn_to(ship: Node) -> Array:
 			side = s[1]
 	var up: float = (b * out).cross(from).normalized().dot(b.y)
 	return [side, "" if absf(up) < 0.7 else ("left" if up > 0.0 else "right")]
+
+
+## What this ship has against one in flight, its shield aside: "gun" = a gun that works
+## and whose shots meet it (bullets and laser bolts do, missiles and beams do not),
+## "pd" = only point defence, which fires by itself, "" = nothing.
+static func stopper(s: Node) -> String:
+	var now := Time.get_ticks_msec() / 1000.0
+	var pd := false
+	for i in s.types.size():
+		if s.hp[i] <= 0.0 or not s.is_online(i) or not Supply.can_fire(s, i):
+			continue
+		if Defs.family(s.types[i]) == "pd":
+			pd = true
+			continue
+		var gun: String = Defs.MODULES[s.types[i]].get("weapon", "")
+		if gun != "" and not Defs.WEAPONS[gun].has("kind") and s.arena_node.shot_class(gun) in ["bullet", "laser"]:
+			_gun_until = now + 2.0
+	if now < _gun_until:
+		return "gun"
+	return "pd" if pd else ""
 
 
 ## "8 s", "doors open": the same words on plate, ring and arrow.

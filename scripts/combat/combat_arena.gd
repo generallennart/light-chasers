@@ -11193,6 +11193,20 @@ func _run_crew_test() -> void:
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")
+	# A hint about the settings waits while any danger plate is up, then comes.
+	tp = TopPlates.new()
+	var slow24 := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
+	tp.say(slow24, TopPlates.rank_of(slow24), 0.0, false)
+	var at_first: bool = not tp.now.is_empty()
+	tp.busy = true
+	tp.step(1.0, false)
+	var in_danger: bool = tp.now.is_empty()
+	tp.step(60.0, false)
+	in_danger = in_danger and tp.now.is_empty()
+	tp.busy = false
+	tp.step(61.0, false)
+	if not (at_first and in_danger and tp.now.get("text", "") == slow24):
+		fails.append("the slow hint stands over a danger plate, or never comes")
 	tp = TopPlates.new()
 	tp.say("BOARDING POD INCOMING", TopPlates.BOARD, 0.0, true)
 	tp.say("BOARDERS IN THE BRIDGE", TopPlates.BOARD, 3.0, true)

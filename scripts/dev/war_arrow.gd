@@ -8,7 +8,8 @@ extends Node
 ## the warhead 600, 200 and 60 m away.
 
 const GAP := 620.0
-const CASES := ["locked", "behind", "bow", "bare"]
+const CASES := ["locked", "behind", "bow", "bare", "brace"]
+const SLOW := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
 
 var arena: Node
 var dir := ""
@@ -74,6 +75,10 @@ func _look() -> void:
 		_marks[_case + (" arrow" if warn.way_dir != Vector2.ZERO else " ring")] = true
 		if Clarity.under_hud_but(warn._way_own, warn._way_own):
 			why = "its words lie on the HUD at %s" % warn._way_own
+		elif Clarity.target_label_on() and Clarity.target_label_rect.grow_individual(40, 0, 40, 0).intersects(warn._way_own):
+			why = "its words read as one line with the target's name"
+		elif _ctl._notice.modulate.a > 0.05 and str(_ctl._notice.text).begins_with("Running slow"):
+			why = "the slow hint stands beside it"
 		elif warn.way_dir != Vector2.ZERO:
 			var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
 			var at: Vector2 = cam.unproject_position(m.global_position) - warn.size * 0.5
@@ -107,7 +112,7 @@ func _go() -> void:
 			s.max_hp[i] *= 50.0
 			s.hp[i] = s.max_hp[i]
 	var home: Vector3 = me.global_position
-	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP)}
+	var from := {"locked": Vector3(60, 0, -GAP), "behind": Vector3(-140, 60, GAP), "bow": Vector3(0, -60, -GAP), "bare": Vector3(60, 0, -GAP), "brace": Vector3(60, 0, -GAP)}
 	await _wait(3.0)
 	var cases: Array = CASES
 	for a in OS.get_cmdline_user_args():
@@ -115,18 +120,22 @@ func _go() -> void:
 			cases = Array(a.trim_prefix("--war-cases=").split(","))
 	for c: String in cases:
 		_said = []
-		var duel := c in ["locked", "bare"]
+		var duel := c in ["locked", "bare", "brace"]
 		_hold = func() -> void:
 			for s in [me, foe]:
 				if not is_instance_valid(s):
 					return
 				s.online.fill(1)
+				if s == me and c == "brace":
+					for i in s.types.size():
+						if Defs.MODULES[s.types[i]].has("weapon") or Defs.family(s.types[i]) == "pd":
+							s.online[i] = 0
 				s.velocity = Vector3.ZERO
 				s.ang_velocity = Vector3.ZERO
 				s.cooldown.fill(9.0)
 				for k in s.shield_arc_hp.size():
-					s.shield_arc_hp[k] = 0.0 if s == me and c == "bare" else s.arc_max(k)
-			arena.crew[1].hp = Defs.CREW_HP
+					s.shield_arc_hp[k] = 0.0 if s == me and c in ["bare", "brace"] else s.arc_max(k)
+			arena.crew[1].hp = 100000.0   # the blast must not end the next flight
 			me.global_position = home
 			me.global_basis = Basis.IDENTITY
 			foe.global_position = home + (from[c] as Vector3)
@@ -144,6 +153,13 @@ func _go() -> void:
 		await _wait(2.5)
 		if not WarheadWarn.doors or not str(_ctl._incoming.text).begins_with("ANTIMATTER WARHEAD   doors open\n"):
 			_fail("the doors stand open and the plate reads '%s'" % _ctl._incoming.text.replace("\n", " / "))
+		var order: String = {"locked": "keep your shield to it", "behind": "turn your shield to it", "bow": "keep your shield to it", "bare": "shoot it down once it flies", "brace": "brace: no shield, no gun to stop it"}[c]
+		# Which shield and which key: the hints guard asks for that.
+		var reads := str(_ctl._incoming.text).get_slice("\n", 1)
+		if reads != order and not (c == "behind" and "turn your " in reads and reads.ends_with(" shield to it")):
+			_fail("the order reads '%s', not '%s'" % [str(_ctl._incoming.text).get_slice("\n", 1), order])
+		if c == "behind":   # a slow machine, exactly now
+			_ctl._show_notice(SLOW)
 		await _snap(c + "_doors")
 		var next := [600.0, 200.0, 60.0]
 		var t := 0.0
@@ -176,6 +192,9 @@ func _go() -> void:
 		_case = ""
 		if _bad != "":
 			break
+		if c == "behind":
+			if not _ctl.plates.waiting.any(func(e): return e.text == SLOW):
+				_fail("the slow hint is lost: it should wait for the fight's end")
 		await _wait(3.0)
 	if _bad == "" and cases == CASES and not (_marks.has("behind arrow") and _marks.has("locked ring")):
 		_bad = "never both a ring and an arrow: %s" % [_marks.keys()]

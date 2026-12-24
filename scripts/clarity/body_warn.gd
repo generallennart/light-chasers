@@ -807,6 +807,8 @@ func _words_clear(tp: Vector2, tw: float, p: Vector2, off_marks := false) -> Vec
 		for d: Vector2 in ([Vector2.ZERO] if step == 0 else [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]):
 			var q := tp + d * Vector2(28.0, 22.0) * step
 			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
+			if off_marks and Clarity.target_label_on() and Clarity.target_label_rect.grow_individual(48.0, 0.0, 48.0, 0.0).intersects(r):
+				continue   # beside the target's name it reads as one line with it (vision, 24 Dec)
 			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect) \
 					and not (ring.has_area() and ring.intersects(r)):
 				return q
