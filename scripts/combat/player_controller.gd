@@ -579,6 +579,8 @@ func show_hit(kind: int) -> void:
 
 func on_ping(who: String, label: String) -> void:
 	if _notice:
+		if in_lesson() and arena.tutorial.holds_back(who):
+			return
 		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
 		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
 		_show_notice(("%s: %s" if who == who.to_upper() else "%s pinged: %s") % [who, label])
@@ -1249,8 +1251,8 @@ func _process(delta: float) -> void:
 		hi = nvs.x - 16.0
 		var low_edge := 0.0
 		for b: Rect2 in nblocks:
-			if b == _notice_block:
-				continue   # its own plate: it pushed itself from side to side
+			if b == _notice_block or b in Clarity.side_notices:
+				continue   # its own plate: it pushed itself from side to side; the small ones queue under it
 			if b.intersects(band) and b.size.x < nvs.x * 0.6:
 				low_edge = maxf(low_edge, b.end.y)
 				if b.get_center().x < nvs.x * 0.5:
@@ -1600,8 +1602,8 @@ func _physics_process(delta: float) -> void:
 		input = _idle_input(ship, seat)
 		_space_down_at = -1.0
 		_det_hold = 0.0
-	elif _headless and not dev_pilot:
-		input = dev_input   # dev tools (perf_probe) fly a headless run
+	elif (_headless and not dev_pilot) or not dev_input.is_empty():
+		input = dev_input   # dev tools fly a headless run, or pictures (cool_bench)
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
 		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
@@ -1889,6 +1891,7 @@ func _man_here() -> bool:
 
 var _eva_steer_t := 0.0
 var _eva_scrap_t := 99.0
+var _trap_t := 0.0          # s held at an antimatter trap
 
 
 ## USE went somewhere other than the plug while a battery is carried: log
@@ -1909,6 +1912,24 @@ func _on_own_hatch() -> bool:
 func _eva_pos() -> Variant:
 	var v = arena._eva_view.get(multiplayer.get_unique_id())
 	return null if v == null else v[0]
+
+
+## Beside an antimatter trap in a suit: what USE does, or "".
+func trap_line(at: Vector3) -> Array:   # [key, words], a row of eva_acts, or []
+	var g = arena.get("galaxy")
+	if g == null or g.phenomena == null or g.phenomena.traps == null:
+		return []
+	var t: Array = g.phenomena.traps.near(at, arena.my_outside_system(), Traps.REACH)
+	if t.is_empty():
+		return []
+	var n: int = g.phenomena.traps.left(t[0])
+	if n <= 0:
+		return ["", "EMPTY TRAP   nothing left, it is harmless"]
+	var held: Dictionary = my().get("item", {})
+	if not held.is_empty() and (held.get("kind", "") != "antimatter" or float(held.get("n", 0.0)) >= Items.per_hand("antimatter") * Defs.CARRY_LOADS):
+		return ["", "ANTIMATTER TRAP   your hands are full"]
+	var wait := ceili(Traps.PIECE_TIME - fmod(_trap_t, Traps.PIECE_TIME))
+	return ["Hold " + Keybinds.label("use"), "take antimatter, %d s   (%d of %d left%s)" % [wait, n, Traps.PIECES, ", carrying %d" % int(held.n) if held.has("n") else ""]]
 
 
 func _eva_entry() -> Dictionary:
@@ -1956,11 +1977,15 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	# Hold E by a wreck: one armful per second.
 	if key_down(Keybinds.key("use")) and _eva_entry().is_empty():
 		_eva_scrap_t += delta
+		_trap_t += delta
 		if _eva_scrap_t >= Eva.SCRAP_TIME:
 			_eva_scrap_t = 0.0
 			_call("eva_take_scrap")
 	else:
 		_eva_scrap_t = Eva.SCRAP_TIME   # first armful comes at once
+		if _trap_t > 0.0 and _trap_t < 90.0:
+			_call("eva_take_scrap", [true])   # let go: an antimatter piece starts over
+		_trap_t = 0.0
 	if _headless or p == null or _camera == null:
 		return
 	var at: Vector3 = p
@@ -1984,6 +2009,8 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
 		var held: Dictionary = me.get("item", {})
 		acts.append(["Hold " + Keybinds.label("use"), "gather scrap" + ("   (carrying %d %s)" % [int(held.get("n", 0)), Items.label(held.kind)] if held.has("kind") else "")])
+	elif not trap_line(at).is_empty():
+		acts.append(trap_line(at))
 	if force < 0.0:
 		acts.append(["WASD", "fly\t%s\tup\t%s\tdown" % [Keybinds.label("ladder_up"), Keybinds.label("ladder_down")]])
 	# A hurt hull in reach (EvaMend): what R does, or why not.

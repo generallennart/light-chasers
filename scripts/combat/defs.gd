@@ -252,8 +252,8 @@ const MODULES := {
 	# Grapple hook (G 2026-12-10: hooks and tractors stop a fleeing ship):
 	# fires a harpoon on a line; it bites the tile it hits and holds.
 	"hook":    {"hp": 90.0, "color": Color("d7a86e"), "weapon": "hook", "cp": 2, "size": Vector3i(1, 1, 2)},
-	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3},
-	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3},
+	"firebomb":{"hp": 50.0,  "color": Color("ffb74d"), "weapon": "firebomb", "cp": 3, "hidden": true},
+	"breachbomb":{"hp": 50.0, "color": Color("a1887f"), "weapon": "breachbomb", "cp": 3, "hidden": true},
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},

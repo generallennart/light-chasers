@@ -379,7 +379,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a bridge deep behind armour, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Shield frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret. Job: take the first volleys on its shields. Weakness: once the front shield is down, one good volley at the nose takes its cockpit; slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -396,13 +396,13 @@ const REDOUBT := {
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
-			". . + + # + + . . ",
-			"~ # h # # # h # # ",
-			"Sl+ R + W + m Sr+ ",
-			"+ + + + + + i + + ",
-			"+ + h h + + h + + ",
-			"TrB QaQad + QbQbTl",
-			"+ + QaQa+ + QbQb+ ",
+			". . + + H + + . . ",
+			"~ # h h h h h # # ",
+			"Sl+ h R + h m Sr+ ",
+			"+ + h + + h i + + ",
+			"+ + h h h h h + + ",
+			"TrB QaQah h QbQbTl",
+			"+ + QaQah h QbQb+ ",
 			". T h j + h h T . ",
 			". + . + + . . + . ",
 		],
@@ -835,7 +835,7 @@ const CATEGORIES := {
 }
 ## Ships that wait for a part kept back (vision 23 Dec): DesignLib.group adds
 ## them once every part of theirs can be built.
-const JOINS_LATER := {"Allrounder": ["Tug"], "Offensive": ["Halberdier", "Prism", "Ionizer", "Firestarter"], "Boarding": ["Hacker", "Bomber"]}
+const JOINS_LATER := {"Allrounder": ["Tug"], "Offensive": ["Halberdier", "Prism", "Ionizer", "Firestarter", "Hive"], "Boarding": ["Hacker", "Bomber"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------

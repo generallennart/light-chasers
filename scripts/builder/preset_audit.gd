@@ -41,6 +41,8 @@ static func faults() -> Array:
 			out.append("%s: its description names no weakness" % n)
 		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
 			out.append("%s: a shuttle's description says that it dies fast" % n)
+		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
+			out.append("%s: in no group of the yard, nobody finds it (Designs.CATEGORIES)" % n)
 		if r.hatches == 0:
 			out.append("%s: no outer hatch" % n)
 		for it in r.issues:

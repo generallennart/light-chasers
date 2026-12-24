@@ -592,6 +592,18 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
 			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far),
 			anchor + Vector2(-w * 0.75, o + size), anchor + Vector2(-w * 0.25, o + size), anchor + Vector2(-w * 0.75, -o - 2.0), anchor + Vector2(-w * 0.25, -o - 2.0)])
+	# Then all the way round, nearest first: between those places there may be
+	# a free one (a rogue planet's name at the rim shaved a belt by 5 px²).
+	for step in (6 if must else 0):
+		for k in 24:
+			var d := Vector2.from_angle(TAU * k / 24.0)
+			var half := Vector2(w * 0.5 + 2.0, size * 0.5 + 1.5)
+			var out: float = off + step * (size + 4.0) + minf(half.x / maxf(absf(d.x), 0.001), half.y / maxf(absf(d.y), 0.001))
+			var c := anchor + d * out + Vector2(-w * 0.5, size * 0.5 - 1.5)
+			if _ml_frame.has_area():   # at the map's rim: slid back inside
+				c.x = clampf(c.x, _ml_frame.position.x + 2.0, maxf(_ml_frame.position.x + 2.0, _ml_frame.end.x - w - 2.0))
+				c.y = clampf(c.y, _ml_frame.position.y + size, _ml_frame.end.y - 3.0)
+			cands.append(c)
 	var best := Vector2.INF
 	var least := INF
 	for c: Vector2 in cands:
@@ -1729,7 +1741,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_line(to_map.call(f.a), to_map.call(f.b), Color(1.0, 0.95, 0.85, 0.9), 1.5)
 			"dyson_plates":
 				for pl in f.plates:
-					draw_rect(Rect2(to_map.call(pl.pos) - Vector2(2, 2), Vector2(4, 4)), Color(0.7, 0.68, 0.62))
+					var pw := 5.0 if pl.get("live", false) else 2.0
+					draw_rect(Rect2(to_map.call(pl.pos) - Vector2(pw, pw), Vector2(pw, pw) * 2.0), Color(1.0, 0.75, 0.35) if pw > 2.0 else Color(0.7, 0.68, 0.62))
 				continue
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))

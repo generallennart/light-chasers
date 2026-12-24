@@ -151,6 +151,8 @@ func _process(_delta: float) -> void:
 	_tether.visible = end != null and ship.tractor_mod >= 0
 	if _tether.visible:
 		var from: Vector3 = ship.global_transform * ship.cell_pos(ship.tractor_mod)
+		if str(ship.tractor_on).begins_with("trap:"):   # it holds the outer magnet, not the glare in the middle
+			end = end.move_toward(from, minf(72.0, from.distance_to(end) * 0.8))
 		CutBeams.aim(_tether, from, end)
 		# The split view's camera makes the picture; the window's own stands
 		# still somewhere, and the arrowheads came out kilometres long.
