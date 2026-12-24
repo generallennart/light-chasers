@@ -104,8 +104,7 @@ func crawl_at(sys: int, local: Vector3) -> float:
 	if f.get("torn", false):
 		return TORN_CRUISE
 	if not f.is_empty():
-		var k := 0.7 if f.has("shards") else 1.0   # a shattered belt is denser
-		return clampf(BELT_CRUISE * k * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)
+		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)
 	return 1.0
 
 

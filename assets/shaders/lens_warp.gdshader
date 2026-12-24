@@ -56,7 +56,7 @@ void fragment() {
 	col += 0.03 * (1.0 - smoothstep(0.0, 0.16, col));
 	if (core > 0.0) {   // the rim of the glass: a thin line of gathered light
 		float r0 = sqrt(max(einstein * einstein - core * core, 0.0));
-		col += vec3(0.55, 0.6, 1.0) * (0.35 * exp(-pow((b - r0) / 0.012, 2.0)) + 0.10 * exp(-pow((b - einstein) / 0.05, 2.0)));
+		col += vec3(0.55, 0.6, 1.0) * (0.75 * exp(-pow((b - r0) / 0.014, 2.0)) + 0.24 * exp(-pow((b - einstein) / 0.05, 2.0)));
 	}
 	ALBEDO = col;
 	ALPHA = (1.0 - smoothstep(0.5, 0.95, b)) * far_k;

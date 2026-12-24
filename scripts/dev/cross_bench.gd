@@ -8,7 +8,7 @@ extends Node
 ##   --pirates=0 --no-bot-teams --systems=3 --system-types=common,TYPE,common \
 ##   --cross-bench=TYPE [--cross-ship=Dart]
 
-const MOST := 600.0   # s a trip may take
+const MOST := 240.0   # s a trip may take (a straight line that meets a world never gets there)
 
 var rules: Node
 
@@ -94,3 +94,5 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 		if w != "":
 			r.zone[w] = float(r.zone.get(w, 0.0)) + 0.5
 	r.done = loc.distance_to(b) < 3000.0
+	if r.done or fmod(t, 30.0) < dt:   # a flight that hangs shows where
+		printerr("CROSS at %.0f s: %s %s, %.0f km to go, %.0f m/s" % [t, "clear way" if r.way else "straight", "there" if r.done else "under way", loc.distance_to(b) / 1000.0, v])
