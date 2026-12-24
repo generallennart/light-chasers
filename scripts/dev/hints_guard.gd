@@ -575,11 +575,12 @@ func _warhead() -> String:
 	# [picture, how we lie, shields down, the order]
 	var from := Vector3.FORWARD   # the last stretch comes in flat, from ahead
 	var flat := Basis.IDENTITY
-	for e: Array in [["front", flat, [], "keep your shield to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[HOLD D]  turn your front to it"],
+	for e: Array in [["front", flat, [], "keep your front to it"], ["away", Basis(Vector3.UP, 2.0), not_front, "[HOLD D]  turn your front to it"],
 			["left", flat, not_left, "[HOLD D]  turn your left side to it"], ["right", flat, not_right, "[HOLD A]  turn your right side to it"],
-			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your shield to it"], ["none", flat, sides.keys(), "shoot it down"]]:
+			["left_near", Basis(Quaternion(Vector3.LEFT, from)), not_left, "keep your left side to it"], ["none", flat, sides.keys(), "shoot it down"]]:
 		pose[0] = e[1]
 		pose[1] = e[2]
+		WarheadWarn.clear()   # a new flight: else the order before stands its 3 s
 		_ctl._set_heading_from(_me)
 		await _wait(0.8)
 		var text: String = _ctl._incoming.text
