@@ -495,7 +495,7 @@ const RAM_DAMAGE_PER_SPEED := 9.0
 const RAM_SPIKE_DEALS := 3.0
 const RAM_SPIKE_TAKES := 0.2
 # Vision 24 Dec: a run-in can be dodged, and a blow wrecks a front, not a ship.
-const RAM_ROOMS := 2             # a spike's blow reaches this many rooms deep, no further
+const RAM_ROOMS := 2             # a spike's blow reaches this many rooms deep, no further (the card says "two")
 const RAM_RUN_TURN := 0.14       # share of its turning a ship with a spike keeps while it boosts
 const RAM_RUN_SIDE := 0.1       # and of its sideways push
 const RAM_RUN_AFTER := 1.5       # s this lasts after the boost ends (letting go at the last moment does not help)

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Guard: an undefended Outpost holds long enough, hurts big raiders and does
 # not swat a lone corvette (vision 23 Dec 2026). Usage: outpost_guard.sh [godot] [seeds]
-#   one Vanguard   vault no sooner than 120 s after its first shot; alone it
-#                  may fail, but takes a third of the vault on at least half
-#                  the seeds, and loses a system on at least half
+#   one Vanguard   vault no sooner than 120 s after its first shot; it opens
+#                  it on at least half the seeds (games must end, vision 24
+#                  Dec), and loses a system on at least half
 #   three Rangers  vault 80 to 330 s after their first shot
 #   one Ranger     alive after 3 min, vault not broken
 #   base crew      never aim at the bridge or reactor
@@ -51,7 +51,7 @@ for f in "$OUT"/*.log; do
 	case $tag in
 	V_*) n=$((n+1))
 		left=$(echo "$res" | sed -nE 's/.*, vault ([0-9]+)%.*/\1/p')
-		[ "${left:-100}" -le 67 ] && bit=$((bit+1))
+		[ "${left:-100}" -le 5 ] && bit=$((bit+1))
 		grep -qE '^VAULT BENCH story:.*(laser|cannon|rocket|thruster|shield)' "$f" && hurt=$((hurt+1))
 		if [ -n "$t" ]; then
 			[ "$t" -ge 120 ] || bad "$tag: vault gone after $t s"
@@ -63,7 +63,7 @@ for f in "$OUT"/*.log; do
 		[ -z "$loss" ] || [ "$loss" -ge 180 ] || bad "$tag: corvette dead after $loss s" ;;
 	esac
 done
-[ $((bit*2)) -ge $n ] || bad "a stocked frigate took a third of the vault on only $bit of $n maps"
+[ $((bit*2)) -ge $n ] || bad "a stocked frigate opened the vault on only $bit of $n maps"
 [ $((short*2)) -le $runs ] || bad "on $short of $runs maps the base died within two minutes of its vault"
 [ $((hurt*2)) -ge $n ] || bad "the frigate lost a system on only $hurt of $n maps"
 [ $fail = 0 ] && echo "OUTPOST GUARD PASS" || { echo "OUTPOST GUARD FAIL (logs in $OUT)"; exit 1; }
