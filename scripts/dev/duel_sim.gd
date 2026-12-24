@@ -199,16 +199,48 @@ func _supply(a: Node, b: Node, t: float) -> void:
 	for i in b.types.size():
 		if b.store_max[i] > 0.0 and b.store[i] < _seen[i]:
 			_loads += (_seen[i] - b.store[i]) / (b.store_max[i] if Supply.kind(b.types[i]) == "energy" else float(Supply.HAND_ROUNDS.get(Supply.ammo_kind(b.types[i]), 1)))
+	# How fast each part uses it up while it has any.
+	if _spent.size() != b.store.size():
+		_spent.resize(b.store.size())
+		_had.resize(b.store.size())
+		_spent.fill(0.0)
+		_had.fill(0.0)
+	for i in b.store.size():
+		_spent[i] += maxf(0.0, _seen[i] - b.store[i])
+		if b.store[i] > 0.0 and b.store_max[i] > 0.0:
+			_had[i] += t - _secs
 	_seen = b.store.duplicate()
 	_secs = t
 
 
-var _secs := 1.0
+var _secs := 0.0
+var _spent: PackedFloat32Array = []
+var _had: PackedFloat32Array = []
 
 func _supply_line(what: String, s: Node) -> void:
-	var people: int = s.seats().size() if is_instance_valid(s) else 1
-	var a_minute := _loads / maxf(1.0, _secs) * 60.0
-	print("SUPPLY %-14s crew %d  loads a minute %.1f = %d%% of everybody's time  dry without carrying, s: %s  (%d s)" % [what, people, a_minute, roundi(a_minute * LOAD_S / 60.0 / maxf(1.0, people) * 100.0), _dry, roundi(_secs)])
+	if not is_instance_valid(s):
+		return
+	var rates := PackedFloat32Array()
+	for i in _spent.size():
+		rates.append(_spent[i] / maxf(1.0, _had[i]))
+	print("SUPPLY %-14s crew %d  dry without carrying, s: %s  loads a minute %.1f" % [what, s.seats().size(), _dry, _loads / maxf(1.0, _secs) * 60.0])
+	# --carry=arms:4,take:1.0;arms:4,take:0.5 : ways to set the knobs, side by side.
+	var sets := [""]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--carry="):
+			sets.append_array(a.trim_prefix("--carry=").split(";"))
+	var was: Dictionary = CarryWalk.knobs.duplicate()
+	for one: String in sets:
+		CarryWalk.knobs = was.duplicate()
+		for kv in one.split(",", false):
+			CarryWalk.knobs[kv.get_slice(":", 0)] = float(kv.get_slice(":", 1))
+		var r := CarryWalk.run(s, rates)
+		if r.has("why"):
+			print("CARRY %-14s [%s] %s" % [what, one, r.why])
+		else:
+			print("CARRY %-14s [%s] each of the crew away %d%%, %.1f trips a minute of %.1f s, something empty %d%% of the time" % [what, one if one else "today", roundi(r.each * 100.0), r.trips, r.trip, roundi(r.empty * 100.0)])
+	CarryWalk.knobs = was
+
 
 
 var _idle := {}   # seat -> {off, all, now, most, n} in seconds
