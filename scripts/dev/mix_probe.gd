@@ -4,7 +4,7 @@ extends Node
 ## Used by the qa playtest: --mix-probe=/path/file.jsonl (with --write-movie, so
 ## that sound and picture keep the same clock).
 ## One line: {"t": seconds, "p": [[id, file, played s, dB at the ear, dB of its
-## buses, low-pass Hz, pitch, distance m, damping dB], ...]}
+## buses, low-pass Hz, pitch, distance m, damping dB, 1 = your ship's hit], ...]}
 
 const STEP := 0.1
 
@@ -51,7 +51,7 @@ func _process(delta: float) -> void:
 			if db + b[0] < -70.0:
 				continue
 			rows.append([p.get_instance_id() % 1000000007, p.stream.resource_path.get_file() if p.stream.resource_path != "" else _name_of(p.stream),
-				snappedf(p.get_playback_position(), 0.01), snappedf(db, 0.1), snappedf(b[0], 0.1), roundi(b[1]), snappedf(p.pitch_scale, 0.01), roundi(dist), snappedf(damp, 0.1)])
+				snappedf(p.get_playback_position(), 0.01), snappedf(db, 0.1), snappedf(b[0], 0.1), roundi(b[1]), snappedf(p.pitch_scale, 0.01), roundi(dist), snappedf(damp, 0.1), int(p.has_meta("mine"))])
 	_f.store_line(JSON.stringify({"t": snappedf(_t, 0.01), "p": rows}))
 
 

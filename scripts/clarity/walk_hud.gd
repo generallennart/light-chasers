@@ -791,6 +791,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	if _breath.is_empty():
 		return
+	# A warhead on its way kills first and has the nearer answer (vision, 24 Dec, QA
+	# round 55): until you are dying, the air keeps its small row in the ship bar.
+	if seated and WarheadWarn.active and _health() > DYING:
+		return
 	var words := ""
 	var act := []
 	var ends := -1.0

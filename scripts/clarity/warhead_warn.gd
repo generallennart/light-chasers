@@ -24,14 +24,29 @@ static var _said := ""               # the order on the plate; a new one must ho
 static var _new := ""
 static var _new_at := 0.0
 const HOLD := 0.3
+## One order until it is done or plainly wrong (vision, 24 Dec; QA round 55 read up to 11
+## in 16 s): a new one of the same weight waits this long.
+const STANDS := 3.0
+const FAR_OUT := 8.0                 # s
+const SWAP_S := 6.0                  # s: nearer than this no other shield is worth a turn
+static var _said_at := 0.0
+const LOST := 1.0                    # s: no way to turn is found; for a moment that is only the count jumping
+static var _turned := ""
+static var _turned_at := -INF        # a turn was last ordered
+static var keeps := false            # KEEP is on: deep enough, not only past the edge
+static var face := ""                # the side whose shield takes it
 ## How to turn: {} = no way in time, {"key": action} = held until the shield stands
 ## there, {"nose": world direction} = where the nose must point.
 static var plan := {}
 static var _plan_at := 0.0
 const PLAN_EVERY := 0.2
-const SAFE := deg_to_rad(12.0)       # a shield is turned this far past its edge ...
+const DEEP := deg_to_rad(24.0)       # a shield is turned this far past its edge ...
+const SAFE := deg_to_rad(12.0)       # ... in a hurry only this far ...
 const EDGE := deg_to_rad(4.0)        # ... and with less than this it is no promise
+const HANDS := 0.7                   # s a pilot takes to let go
+const CLEARLY := deg_to_rad(60.0)    # so much less to turn makes the other way the right one
 const SIDES := {"front": "front", "back": "stern", "left": "left side", "right": "right side", "up": "top", "down": "belly"}
+const LATE := 2.0                    # s: nobody aims and hits any more
 const REACTS := 1.0                  # s a pilot takes to begin
 static var _next := 0.0
 static var _gun_until := -INF        # s: a gun that waits for its battery is still a gun
@@ -46,6 +61,7 @@ static func clear() -> void:
 	_found = []
 	_said = ""
 	plan = {}
+	keeps = false
 
 
 ## Once a frame, for the ship you are on: who asks first (plate or arrow) looks, so
@@ -58,13 +74,15 @@ static func update(arena: Node, ship: Node) -> void:
 		clear()
 		return
 	var now := Time.get_ticks_msec() / 1000.0
-	if now >= _next or not _flies(_found):
+	var look := now >= _next   # or it is gone: else what stands is new enough
+	if look or not _flies(_found):
 		_next = now + EVERY
 		_found = _nearest(arena, ship, now)
 		if not _found.is_empty():
 			comes = _found[4]
 			_module = int(_found[0].get_meta("module", -1))
-			covered = _found[3] and _covers(ship, ship.global_basis, EDGE if covered else SAFE * 0.8)   # who turns goes on until it is safe
+			covered = _found[3] and _covers(ship, ship.global_basis, EDGE)
+			_judge(ship)
 	if not _found.is_empty():
 		active = true
 		doors = false
@@ -72,9 +90,8 @@ static func update(arena: Node, ship: Node) -> void:
 		secs = maxf(0.0, float(_found[1]) - (now - float(_found[2])))
 		left = secs
 		return
-	if now < _next and doors:
+	if not look and doors:
 		return
-	_next = now + EVERY
 	active = false
 	secs = INF
 	left = INF
@@ -95,6 +112,7 @@ static func update(arena: Node, ship: Node) -> void:
 	if not active:
 		_said = ""
 		plan = {}
+		keeps = false
 		return
 	_module = from.target_module
 	var end := {}
@@ -104,6 +122,27 @@ static func update(arena: Node, ship: Node) -> void:
 	comes = end.get("comes", point - ship.global_position)
 	covered = end.get("covered", ship.shield_arc_for(point) >= 0) and _covers(ship, ship.global_basis, EDGE)
 	left = end.get("secs", INF) + from.doors_t
+	_judge(ship)
+
+
+## KEEP comes on once the shield stands deep, or will when the pilot has let go and the
+## ship has turned out; it goes when the strike comes near the shield's edge.
+static func _judge(ship: Node) -> void:
+	if not covered:   # far out a little past the edge is no reason for a new order
+		keeps = keeps and left > FAR_OUT and _covers(ship, ship.global_basis, -SAFE)
+		return
+	face = _face
+	if keeps or _covers(ship, ship.global_basis, DEEP):
+		keeps = true
+		return
+	var spin: Vector3 = ship.ang_velocity
+	var w := spin.length()
+	if w < 0.05:
+		keeps = plan.is_empty() and _covers(ship, ship.global_basis, SAFE)   # nobody is turning it: good enough
+		return
+	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
+	var on := w * HANDS + w * w / (2.0 * maxf(lim.y, 0.1))
+	keeps = _covers(ship, Basis(spin / w, on) * ship.global_basis, DEEP)
 
 
 ## Warhead.arrival as {secs, covered, comes}. It answers {} when nothing arrives (so
@@ -154,22 +193,47 @@ static func stopper(s: Node) -> String:
 ## The one order. `pilot`: the reader flies the ship and can follow it. `mode`: "free"
 ## (keys and mouse turn it), "lock" (only the mouse does) or "acro".
 static func order(ship: Node, pilot: bool, mode := "free") -> String:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Defs.game_time()
 	var o := _order(ship, pilot, mode)
+	if o == _said:
+		_new = o
+		return _said
 	if o != _new:
 		_new = o
 		_new_at = now
-	# KEEP is a promise (vision, 24 Dec): it goes the moment it is not true.
-	if _said == "" or now - _new_at >= HOLD or _said.contains("keep your"):
+	# KEEP is a promise (vision, 24 Dec): it goes the moment it is not true, but far
+	# out it still stands its 3 s: it names the side, and there is time to mend it. A turn
+	# that is done, or cannot be done any more, goes; another way to turn waits.
+	var turns := func(t: String) -> bool: return t.contains("turn your") or t.contains("turn the")
+	var kept := _said.contains("keep your")
+	if turns.call(_said):
+		_turned_at = now
+		_turned = _said
+	var wait := HOLD
+	if turns.call(_new):
+		if kept and left > FAR_OUT or now - _turned_at < STANDS and _new != _turned:   # the same one again is no change
+			wait = STANDS
+	elif turns.call(_said) and not _new.contains("keep your") and left > 5.0:
+		wait = LOST
+	if wait == LOST:
+		if now - _new_at >= LOST:
+			_said = _new
+			_said_at = now
+		return _said
+	if _said == "" or kept and wait == HOLD or now - _new_at >= HOLD and now - _said_at >= wait:
 		_said = _new
+		_said_at = now
 	return _said
 
 
 static func _order(ship: Node, pilot: bool, mode: String) -> String:
 	var who := "" if pilot else "pilot: "
-	if covered:
+	if keeps:
+		# The side, or the mark that was followed, stays: something to hold on to.
+		if plan.has("nose") and nose_seen and _covers(ship, _stand(ship, plan.nose, mode), EDGE):
+			return "keep your nose on the mark" if pilot else "pilot: keep the %s to it" % face
 		plan = {}
-		return who + "keep your shield to it"
+		return "keep your %s to it" % face if pilot else "pilot: keep the %s to it" % face
 	_find_plan(ship, mode)
 	if plan.has("key") and pilot:
 		return "[HOLD %s]  turn your %s to it" % [Keybinds.key_name(KEY_A if plan.key == "move_left" else KEY_D), plan.side]
@@ -177,6 +241,8 @@ static func _order(ship: Node, pilot: bool, mode: String) -> String:
 		return "[MOUSE]  turn your nose to the mark" if pilot else "pilot: turn the %s to it" % plan.side
 	var can := stopper(ship)
 	if can == "gun":
+		if not doors and left < LATE:
+			return "brace: too late to shoot it down"
 		return "shoot it down once it flies" if doors else "shoot it down"
 	if can == "pd":
 		return "your point defence must stop it"
@@ -199,13 +265,20 @@ static func _stand(ship: Node, nose: Vector3, mode: String) -> Basis:
 
 ## Would a raised shield take it if the ship stood like that? `spare`: how far inside
 ## the shield's edge.
+## Is the place where the nose must point in the picture? Locked on you look at the
+## enemy, and with your flank to it your nose is not (QA round 59): then KEEP names the
+## side. Said by who draws it (BodyWarn).
+static var nose_seen := true
+
+
+static var _face := ""
 static func _covers(ship: Node, stand: Basis, spare: float) -> bool:
 	var inv := stand.inverse()
 	var a0 := inv * comes
 	var aim: Vector3 = ship.cell_pos(_module) if _module >= 0 and _module < ship.hp.size() else Vector3.ZERO
 	var dv := (aim - a0).normalized()
 	for a in ship.shield_mods.size():
-		if ship.hp[ship.shield_mods[a]] <= 0.0 or ship.shield_arc_hp[a] <= 1.0:
+		if not _up(ship, a):
 			continue
 		var c: Vector3 = ship.cell_pos(ship.shield_mods[a])
 		var rad: float = ship.shield_reach(a)
@@ -216,6 +289,7 @@ static func _covers(ship: Node, stand: Basis, spare: float) -> bool:
 			continue
 		var pt := a0 + dv * (-bq - sqrt(disc))
 		if ship.arc_dir(a).angle_to(pt - c) <= deg_to_rad(ship.shield_half(a)) - spare:
+			_face = SIDES[_axis(ship.arc_dir(a))]
 			return true
 	return false
 
@@ -241,35 +315,78 @@ static func _find_plan(ship: Node, mode: String) -> void:
 	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
 	var can := (left - (0.0 if was.size() > 0 else REACTS) - lim.x / lim.y) * lim.x   # radians
 	var nose: Vector3 = -ship.global_basis.z
-	if was.has("nose") and nose.angle_to(was.nose) <= can and _covers(ship, _stand(ship, was.nose, mode), EDGE):
+	if was.has("nose") and nose.angle_to(was.nose) <= can * 1.1 and _covers(ship, _stand(ship, was.nose, mode), SAFE * 0.7):
 		plan = was
 		return
 	var yaw := atan2(-nose.x, -nose.z)
 	var pitch := asin(clampf(nose.y, -1.0, 1.0))
 	# It comes in at the deck's own level (weapons), so one key held does it, the
 	# shorter way. Locked on, A and D fly round the target: then the mouse, to a mark.
-	var near := Warhead.shield_near(ship, comes.normalized())
+	var near := _near(ship, comes.normalized())
 	if near.is_empty():
 		return
 	var side: String = SIDES[_axis(ship.arc_dir(near[0]))]
 	if mode != "lock":
-		var by := deg_to_rad(near[1])
+		var a: int = near[0]
+		var by: float = near[1]
+		var go := absf(by)
 		var right := by > 0.0
-		if was.has("key") and absf(by) > 2.6:
-			right = was.key == "move_right"   # nearly behind: the way that was begun
-		var turn := maxf(0.0, absf(by) - deg_to_rad(ship.shield_half(near[0])) + SAFE)
+		if was.has("key") and _up(ship, was.arc):   # the way that was begun, unless another is clearly shorter
+			var old := _yaw_to(ship, was.arc, comes)
+			var old_go := fposmod(old if was.key == "move_right" else -old, TAU)
+			if old_go > TAU - CLEARLY:
+				old_go = 0.0   # just past it
+			if old_go < go + CLEARLY:
+				a = was.arc
+				go = old_go
+				right = was.key == "move_right"
+				by = old
+				side = was.side
+		var turn := maxf(0.0, go - deg_to_rad(ship.shield_half(a)) + SAFE)
 		var there: Basis = ship.global_basis * Basis(Vector3.UP, -by)
-		if turn <= can and _covers(ship, there, EDGE):
-			plan = {"key": "move_right" if right else "move_left", "side": side}
+		if turn <= can * (1.1 if was.has("key") else 1.0) and _covers(ship, there, EDGE):
+			plan = {"key": "move_right" if right else "move_left", "side": side, "arc": a}
 			return
-	var least := can
-	for up in range(-5, 6):
-		for k in range(-12, 13):
-			var to := _nose(yaw + deg_to_rad(15.0 * k), deg_to_rad(15.0 * up))
-			var turn := nose.angle_to(to)
-			if turn < least and _covers(ship, _stand(ship, to, mode), SAFE):
-				least = turn
-				plan = {"nose": to, "side": side}
+	for spare: float in [DEEP, SAFE]:
+		var least := can
+		for up in range(-5, 6):
+			for k in range(-12, 13):
+				var to := _nose(yaw + deg_to_rad(15.0 * k), deg_to_rad(15.0 * up))
+				var turn := nose.angle_to(to)
+				if turn < least and _covers(ship, _stand(ship, to, mode), spare):
+					least = turn
+					plan = {"nose": to, "side": _face}
+		if not plan.is_empty():
+			return
+
+
+## Is shield a one to count on? The side turned to a warhead also takes the guns of the
+## ship that sent it, and fell with 1 s left (QA round 55): while there is time, a nearly
+## empty one gives way to a strong one.
+static func _up(ship: Node, a: int) -> bool:
+	if a >= ship.shield_arc_hp.size() or ship.shield_arc_hp[a] <= 1.0 or ship.hp[ship.shield_mods[a]] <= 0.0:
+		return false
+	if left < SWAP_S or ship.shield_arc_hp[a] >= 0.3 * ship.arc_max(a):
+		return true
+	return not range(ship.shield_arc_hp.size()).any(func(b): return ship.shield_arc_hp[b] >= 0.6 * ship.arc_max(b) and ship.hp[ship.shield_mods[b]] > 0.0)
+
+
+## Warhead.shield_near among those: [shield, radians to turn], [] = none.
+static func _near(ship: Node, dir: Vector3) -> Array:
+	var best := []
+	for a in ship.shield_mods.size():
+		if _up(ship, a):
+			var by := _yaw_to(ship, a, dir)
+			if best.is_empty() or absf(by) < absf(best[1]):
+				best = [a, by]
+	return best
+
+
+## How far the ship must turn (radians, + = right) for shield a to stand towards dir.
+static func _yaw_to(ship: Node, a: int, dir: Vector3) -> float:
+	var on: Vector3 = ship.global_basis.inverse() * dir
+	var faces: Vector3 = ship.arc_dir(a)
+	return angle_difference(atan2(faces.x, -faces.z), atan2(on.x, -on.z))
 
 
 static func _axis(v: Vector3) -> String:

@@ -707,12 +707,17 @@ func _update_incoming() -> void:
 		if m.get_meta("weapon") == Warhead.WEAPON:
 			continue   # it has a line and an arrow of its own (WarheadWarn)
 		var t: float = rel.dot(rv) / (sp * sp)
+		var strange: bool = str(m.get_meta("weapon")) == "strange_warhead"
+		var homes: bool = strange and int(m.get_meta("target", 0)) == mine.ship_id
+		if homes:   # it leaves slowly and still turns: count with the speed it flies at. It is heard all the way, so it is named all the way
+			var closing: float = float(Defs.WEAPONS.strange_warhead.speed) - mine.velocity.dot(rel.normalized())
+			t = minf(30.0, maxf(0.0, rel.length() - mine.radius) / maxf(closing, 1.0))
 		# A bomb is named from the throw: slow, so its first seconds are the ones
-		# that help (vision, 24 Dec).
-		if t < 0.0 or t > (30.0 if dodge_rank(str(m.get_meta("weapon"))) == 1 else 4.0):
+		# that help (vision, 24 Dec). A strange warhead too: it is heard from the start.
+		if t < 0.0 or t > (30.0 if strange or dodge_rank(str(m.get_meta("weapon"))) == 1 else 4.0):
 			continue
 		var miss: float = (m.position + rv * t - mine.global_position).length()
-		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
+		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket" and not homes:
 			continue
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		shooters[m.get_meta("owner", 0)] = true
@@ -771,9 +776,9 @@ func _announce(m: Node, left: float) -> void:
 	Sfx.ui("rocket_rattle", -3.0)
 
 
-## A probe is no rocket, and the antimatter warhead brings its own sounds.
+## A probe is no rocket, and the two warheads that end a ship bring their own sounds.
 static func rattles(weapon: String) -> bool:
-	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and weapon != "antimatter_warhead"
+	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and not weapon.ends_with("_warhead")
 
 
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd

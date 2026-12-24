@@ -175,7 +175,7 @@ const PART_HELP := {
 	"rocket_lite": "Cheap unguided rocket. Point defence can shoot it.",
 	"rocket": "Homing rocket with a big blast. Point defence can shoot it.",
 	"rocket_m": "A salvo of three homing missiles: swamps point defence.",
-	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area.",
+	"rocket_l": "One slow, tough, huge missile. Hard to shoot down, wrecks a whole area. Docked at a shipyard, its gunner can buy an antimatter warhead for it.",
 	"pd_l": "Longer reach, and every burst hurts all missiles, bombs and pods near it.",
 	"pd": "Shoots down rockets, bombs and boarding pods nearby.",
 	"medbay_s": "Dead crew wake here, and it heals crew standing in it, half as fast as a Medbay. Every ship but a shuttle wants one of the two.",
@@ -7245,9 +7245,9 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	both.call("spikes", Vector3i(0, 0, 4), "plate_inside", true, "a plate in a corridor")
 	# The large launcher: marked only while the match has warheads, and only
 	# when something stands over it, also a deck higher up.
-	var had := WarheadDock.heard
+	var had := WarheadDock.told
 	for on in [false, true]:
-		WarheadDock.heard = on
+		WarheadDock.told = "on" if on else "off"
 		for high in [0, 1, 2]:
 			hull.call()
 			if high > 0:
@@ -7256,7 +7256,7 @@ func _selftest_hidden_wave(fails: Array) -> void:
 				_set_layer(0)
 				_reskin()
 			both.call(Warhead.LAUNCHER, Vector3i(0, 0, 3), "roof_covered", on and high > 0, "a launcher, warheads %s, a room %d decks up" % ["on" if on else "off", high])
-	WarheadDock.heard = had
+	WarheadDock.told = had
 	# The cloak: a small ship may, a Behemoth may not.
 	_apply_design(DesignLib.get_design("Ranger"))
 	if not DesignLib.useless(["cloak", 0, 0, 0, "", "", 0], {}, DesignLib.class_of(_design().cells), func(_q): return "").is_empty():
@@ -7328,7 +7328,7 @@ func _selftest_hidden_wave(fails: Array) -> void:
 			continue
 		_card_say(t)
 		var said: String = (_tool_card.get_parsed_text() + " " + BEST_FOR[t]).to_lower()
-		for k in ["saw", "grinder", "probe"]:
+		for k in ["saw", "grinder", "probe", "fabricator"]:
 			if DesignLib.is_later(k) and RegEx.create_from_string("\\b%ss?\\b" % k).search(said) != null:
 				fails.append("hidden wave: the card of %s names the %s, which is kept back" % [_pname(t), k])
 	# No line runs out of its tile at the size it steps down to.
