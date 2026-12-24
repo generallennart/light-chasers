@@ -1309,7 +1309,7 @@ func _draw_void_marks(sys_id: int, team: int, to_map: Callable) -> void:
 ## Third survey: the nearest three found ships here, as marks in space.
 func _draw_survey_marks(vs: Vector2) -> void:
 	var me := _my_ship()
-	if me == null or not rules.get("survey"):
+	if me == null or Clarity.walking or not rules.get("survey"):
 		return
 	var here: int = galaxy.ship_system(me)
 	for r in rules.survey.results:
@@ -2349,7 +2349,7 @@ func _next_step(team: int) -> String:
 ## the shortest way to each linked system, named by where it leads.
 func _draw_tangle_beacons(vs: Vector2) -> void:
 	var s := _my_ship()
-	if s == null:
+	if s == null or Clarity.walking:   # they stood between the rooms as if they named one (QA round 78)
 		return
 	var merged := {}
 	for b in galaxy.tangle_beacons(s.global_position, galaxy.ship_system(s)):
