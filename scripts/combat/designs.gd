@@ -409,7 +409,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top, and a bomb ward. Job: holds a point nobody can take. Weakness: barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-2,1,3": "left", "-5,1,-1": "front", "2,1,3": "right", "3,1,-1": "front"},
 	"layers": {
 		1: [
@@ -438,7 +438,7 @@ const CITADEL := {
 			"+ + h + + h + + h + + + + ",
 			"+ + h h h h h h h h h + + ",
 			"# h h m h M + h O h i h # ",
-			"# h h h h + + h + h h h # ",
+			"# h h h h + + h + h h k # ",
 			"# h QaQaQaQah h h QbQbh # ",
 			"# h QaQaQaQam h h QbQbh # ",
 			"TrT T h h j + h h h T T Tl",
@@ -930,7 +930,7 @@ const WARD_RANGER := {
 }
 
 const HALBERDIER := {
-	"name": "Halberdier", "category": "Test", "size": "M",
+	"name": "Halberdier", "category": "Offensive", "size": "M",
 	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
@@ -948,7 +948,7 @@ const HALBERDIER := {
 }
 
 const PRISM := {
-	"name": "Prism", "category": "Test", "size": "S",
+	"name": "Prism", "category": "Offensive", "size": "S",
 	"note": "Beam array ship: 2 emitters and 2 prisms feed one muzzle, 80 damage a second for 10 s. Job: burn through one spot. Weakness: shoot the muzzle, or any piece while it glows, and the whole array blows up. Runs fully with two aboard: the pilot and a gunner.",
 	"layers": {
 		0: [

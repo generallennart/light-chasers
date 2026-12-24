@@ -49,6 +49,9 @@ static func draw(c: Control, held: String, types: Array) -> void:
 	var box := Rect2(4, c.size.y - H - 4, c.size.x - 8, H)
 	c.draw_rect(box, Color(0.02, 0.03, 0.05, 0.93))
 	c.draw_rect(box, Color(0.45, 0.65, 1.0, 0.35), false, 1.0)
+	if held == "halberd":   # its cut has a size worth seeing: a picture beside the line
+		_draw_cut(c, Rect2(box.end.x - CUT_W, box.position.y, CUT_W, H))
+		box.size.x -= CUT_W
 	var x0 := box.position.x + 12.0
 	var k := (box.size.x - 40.0) / FULL
 	var axis := box.end.y - 17.0
@@ -91,6 +94,45 @@ static func draw(c: Control, held: String, types: Array) -> void:
 ## The words at the bar: what a drone does at its end is part of the number.
 static func _say(held: String) -> String:
 	return "%s  %s m%s" % [DesignLib._plain(held), Items.num(roundf(reach(held))), {"drones_fight": ", then it turns back", "drones_guard": " round it"}.get(held, "")]
+
+
+const CUT_W := 176.0
+const CUT_ON := "Ranger"
+
+
+## How many cells one Halberd stroke crosses.
+static func cut_cells() -> float:
+	return Defs.HALBERD_SWEEP / DesignLib.CELL_M
+
+
+## A ship of ours from the side and the stroke across it, to its scale
+## (vision 24 Dec). Never on the player's own plan: that reads as your ship cut.
+static func _draw_cut(c: Control, r: Rect2) -> void:
+	var font := ThemeDB.fallback_font
+	c.draw_line(r.position + Vector2(0, 6), Vector2(r.position.x, r.end.y - 6), Color(0.45, 0.65, 1.0, 0.35), 1.0)
+	var side := {}
+	var lo := Vector2i(1 << 20, 1 << 20)
+	var hi := -lo
+	for e in DesignLib.get_design(CUT_ON).cells:
+		for q in DesignLib.covered(e):
+			var at := Vector2i(q.z, -q.y)
+			side[at] = true
+			lo = Vector2i(mini(lo.x, at.x), mini(lo.y, at.y))
+			hi = Vector2i(maxi(hi.x, at.x), maxi(hi.y, at.y))
+	var n := hi - lo + Vector2i.ONE
+	var px := minf(floorf((r.size.x - 24.0) / n.x), floorf(28.0 / n.y))
+	var o := Vector2(r.position.x + (r.size.x - n.x * px) * 0.5, r.position.y + 6.0 + (28.0 - n.y * px) * 0.5)
+	for at: Vector2i in side:
+		c.draw_rect(Rect2(o + Vector2(at - lo) * px, Vector2(px - 1.0, px - 1.0)), Color(0.55, 0.6, 0.68, 0.75))
+	var mid := Vector2(o.x + n.x * px * 0.5, o.y + (0.5 - lo.y) * px)   # through the crew deck
+	var half := cut_cells() * px * 0.5
+	for w in [[7.0, 0.35], [2.5, 1.0]]:
+		c.draw_line(mid - Vector2(half, 0), mid + Vector2(half, 0), Color(HELD, w[1]), w[0])
+	for s in [-1.0, 1.0]:
+		c.draw_line(mid + Vector2(half * s, -7), mid + Vector2(half * s, 7), HELD, 1.5)
+	var say := "cuts %d m, %d cells across" % [roundi(Defs.HALBERD_SWEEP), roundi(cut_cells())]
+	var sw := font.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	c.draw_string(font, Vector2(r.get_center().x - sw * 0.5, r.end.y - 7.0), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HELD)
 
 
 static func _label(names: Array) -> String:
