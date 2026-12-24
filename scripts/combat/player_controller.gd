@@ -3287,7 +3287,7 @@ func _mine_text(ship: Node) -> String:
 	if ship == null or not ship.alive or _my().get("seat", "") != "helm":
 		return ""
 	var m := Mines.ahead(arena, ship)
-	return "" if m.is_empty() else "MINE AHEAD   %d m\nbrake, fly round it or shoot it" % roundi(m[0])
+	return "" if m.is_empty() else "MINE AHEAD   %d m\nfly round it" % roundi(m[0])
 
 
 ## Where the INCOMING line goes: centred at its usual height; when a window

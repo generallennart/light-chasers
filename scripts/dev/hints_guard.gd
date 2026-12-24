@@ -4,6 +4,9 @@ extends "res://scripts/dev/lock_shots.gd"
 ##   a right click with your last target cloaked names it, wherever you point;
 ##   whoever is sawn on reads the one way out that leads away from the disc;
 ##   the hook of a ship with a grinder says that it takes people too.
+## And the calm fight (specs/clutter-plan.md, 13-18): what is off and which hold
+## stand whole for a moment only, one F, an empty seat says NO ONE, a boarder's
+## chip is filled.
 ## Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard[=DIR]
 
@@ -62,7 +65,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
-	for part: Callable in [_rock, _hook_words, _cloaked, _sawn]:
+	for part: Callable in [_rock, _hook_words, _cloaked, _sawn, _calm]:
 		if bad == "":
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -238,4 +241,72 @@ func _sawn() -> String:
 		await _snap("sawn_%s" % ("bow" if side else "stern"))
 		if not text.begins_with("SAW ON YOU") or text.get_slice("\n", 1) != keys[side]:
 			return "sawn on at the %s the plate reads '%s'" % ["bow" if side else "stern", text.replace("\n", " / ")]
+	return ""
+
+
+## A locked fight in a Vanguard flown alone, after its free bots have left.
+func _calm() -> String:
+	_hold = Callable()
+	var foe: Node = arena.ships.values().filter(func(s): return s.team != _me.team and "saw" in s.types).back()
+	foe.inputs = {}
+	var spot: Vector3 = _me.global_position + Vector3(0, 900, 0)
+	var id: int = arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), spot, 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	# Somebody at a gun, so that the crew's volleys show.
+	arena.crew[950] = {"team": _me.team, "ship": id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot + Vector3(0, 0, -300)
+		foe.inputs["helm"] = {}
+		_me.set_meta("bots_gone", true)   # a working station would send new ones
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	_ctl._forget_target = true
+	await _right_click()
+	await _wait(0.5)
+	var hud: Control = _ctl._pilot_hud
+	var bar: Control = _ctl._volley_bar
+	if not _ctl.pilot_locked() or not hud.hold_shown:
+		return "after the lock (%s) the hold is not told" % _ctl.pilot_locked()
+	if not _me.bots_left or not str(bar.seats_now.get("gun2", "")).contains("NO ONE") or str(bar.seats_now.get("gun1", "")).contains("NO ONE"):
+		return "with the bots gone (%s) the crew's volleys read %s" % [_me.bots_left, bar.seats_now]
+	if not bar.note_now.begins_with("OFF: ") or not bar.note_now.contains("[P] choose what stays on"):
+		return "at first the line about what is off reads '%s'" % bar.note_now
+	if _ctl.ship_bar._keys[0][1] != "leave seat":
+		return "with nothing broken F reads '%s'" % [_ctl.ship_bar._keys[0]]
+	await _snap("calm_first")
+	await _wait(bar.OFF_WHOLE + 0.5)
+	var off: int = _me.offline_parts("control").size()
+	if hud.hold_shown or bar.note_now != "[P] %d system%s OFF" % [off, "" if off == 1 else "s"]:
+		return "later the hold still stands (%s), the line reads '%s'" % [hud.hold_shown, bar.note_now]
+	# Tab brings both back whole.
+	_ctl._shot_info = true
+	await _wait(0.4)
+	var whole: bool = hud.hold_shown and bar.note_now.begins_with("OFF: ")
+	_ctl._shot_info = false
+	if not whole:
+		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
+	# Something burns and somebody is aboard.
+	for i in _me.types.size():
+		if Defs.family(_me.types[i]) == "medbay":
+			_me.set_module_hp(i, 0.0)
+	arena.crew[960] = {"team": foe.team, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var I := preload("res://scripts/interior/interior.gd")
+	arena.avatar_pos[960] = [id, I.tile_center(I.nearest_walkable(_me, I.seat_tile(_me, "helm") + Vector3i(1, 0, 2))), 0.0]
+	await _wait(0.8)
+	await _snap("calm_later")
+	if _ctl.ship_bar._keys[0][1] != "stand up and fix" or _ctl.ship_bar._foot.contains("stand up"):
+		return "with a broken medbay F reads %s, the foot '%s'" % [_ctl.ship_bar._keys[0], _ctl.ship_bar._foot]
+	var chip: Rect2 = _ctl.ship_bar.foe_chip
+	var ink := get_viewport().get_texture().get_image().get_pixelv(Vector2i(chip.end - Vector2(10, 10)))
+	arena.crew.erase(950)
+	arena.crew.erase(960)
+	if not chip.has_area() or absf(ink.r - 0.64) > 0.12 or absf(ink.g - 0.25) > 0.12:
+		return "the boarder's chip %s is not filled (%s)" % [chip, ink]
 	return ""

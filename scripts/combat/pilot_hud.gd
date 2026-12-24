@@ -168,6 +168,14 @@ func travel_row_in(locked: bool, delta: float) -> float:
 	return clampf((_free_t - ROW_WAIT) / ROW_FADE, 0.0, 1.0)
 
 
+## Which hold you are in stands for a moment after the lock and after each
+## change, then only with Tab (clutter plan, 15).
+const HOLD_SAID := 4.0   # s
+var _hold_said := []
+var _hold_at := -100.0
+var hold_shown := false   # guard
+
+
 ## SIMPLE view (and chase): the camera sits behind your nose, so draw where
 ## you steer (a small cross where the mouse aim points) and where the nose
 ## points now (a ring); one line of keys at the bottom, nothing else. The
@@ -200,14 +208,24 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
 		var state := [["", "LOCKED ON: HOLDING %s, %s" % [Clarity.metres(hr), how]]]
+		var now := Defs.game_time()
+		# Your keys change it, or the target does; the metres alone run on by
+		# themselves while it lets the target close in.
+		var hold := [ship.target_id, how]
+		if _hold_said != hold or Input.get_axis("move_forward", "move_back") != 0.0:
+			_hold_said = hold
+			_hold_at = now
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
-		_keycaps(cx, y - 34.0, state, act)
+		hold_shown = Clarity.informed or now - _hold_at < HOLD_SAID
+		if hold_shown:
+			_keycaps(cx, y - 34.0, state, act)
 		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
 	else:
+		_hold_said = []   # the next lock says it again
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
 		# where the guns fire. Where the mouse steers is only a dot with a thin
 		# line pulling the ring toward it.

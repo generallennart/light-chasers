@@ -4226,6 +4226,8 @@ func _physics_process(delta: float) -> void:
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if bot_at(s, seat) and not s.bot_out.has(seat) else {}
 		_update_bots_gone(s)
+		if s.bots_left != s.has_meta("bots_gone"):
+			s.bots_left = s.has_meta("bots_gone")
 		s.crew_aboard = _crew_aboard(s)
 		var sat := PackedStringArray()
 		for seat in s.seats():
