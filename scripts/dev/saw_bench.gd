@@ -1,6 +1,8 @@
 extends "res://scripts/dev/ram_bench.gd"
 ## Who tears free of a saw: a bot has its disc in a ship's side, stern or bow,
 ## and REACT seconds after SAW ON YOU the pilot boosts away, or does nothing.
+## --saw-hook: a Sawfish has hooked it from 150 m and its pilot holds the saw
+## key; the other pilot answers REACT seconds after the reeling started.
 ## Run: -- --offline --spectate --pirates=0 --saw-bench=Ranger,Vanguard
 
 const SAWYER := "Ranger@laser>saw"
@@ -38,12 +40,20 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 	var b: Node = _spawn(1, design, Vector3(0, 400, 0), 0.0)
 	var yaw := TAU * k / TRIES
 	var out := Vector3(sin(yaw), 0, cos(yaw))
-	var a: Node = _spawn(0, SAWYER, b.global_position + out * (b.radius + 30.0), yaw)
+	var hooks: bool = "--saw-hook" in OS.get_cmdline_user_args()
+	var a: Node = _spawn(0, "Sawfish" if hooks else SAWYER, b.global_position + out * (b.radius + (150.0 if hooks else 30.0)), yaw)
 	_occupy(a)
 	_occupy(b)
 	for i in 3:
 		await get_tree().physics_frame
 	var first := -1.0
+	var torn := -1.0
+	if hooks:
+		var from: Vector3 = a.global_transform * Vector3(0, 0, -a.radius)
+		var m: int = b.raycast_module(from, b.global_position - out * b.radius)
+		ShipSystems.hook_latch(a, "helm", b, m, arena)
+		if a.hook_on == "":
+			print("SAW BENCH: the hook did not bite")
 	var bitten := 0.0
 	var last := 0.0
 	var dt := 1.0 / 60.0
@@ -58,6 +68,14 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 			for arm: int in Saws.arms(a):
 				var hit := Saws.touched(a, arm, arena)
 				on = on or (not hit.is_empty() and hit[2] < Saws.BITE)
+		if hooks and a.reeling and first < 0.0:
+			first = t
+		if hooks and a.hook_on == "" and torn < 0.0:
+			torn = t
+			print("SAW BENCH   side %d: line gone after %.1f s, %.0f m apart, sawn %.1f s" % [k, t, a.global_position.distance_to(b.global_position), bitten])
+		if hooks and k == 0 and f % 90 == 0:
+			var ends := ShipSystems.hook_ends(a, arena)
+			print("SAW BENCH    t %.1f reeling %s len %.0f line %.0f disc to hull %.1f on %s" % [t, a.reeling, a.hook_len, (ends[1] - ends[0]).length() if not ends.is_empty() else -1.0, Mines.gap(b, a.global_transform * Saws.disc(a, Saws.arms(a)[0])) if not Saws.arms(a).is_empty() else -1.0, on])
 		if on:
 			first = t if first < 0.0 else first
 			bitten += dt
@@ -69,6 +87,9 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 			var nose: Vector3 = -b.global_basis.z
 			give.heading = nose if nose.dot(away) > -0.2 else (nose - away * nose.dot(away)).normalized()
 			give.move = Vector3(0, 0, -1)
+			if Saws.back_off(b, a):   # the plate's advice: S and Shift with the saw ahead
+				give.heading = nose
+				give.move = Vector3(0, 0, 1)
 			give.boost = true
 		b.inputs = {"helm": give}
 		await get_tree().physics_frame

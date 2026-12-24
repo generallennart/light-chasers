@@ -243,7 +243,7 @@ func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
 		draw_rect(r, Color(0.05, 0.07, 0.12, 0.85))
 		var on: float = items[k][2]
 		draw_rect(r, Color(c, on), false, 1.5)
-		draw_string(font, Vector2(x + (parts[k][0] - font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, p.y), items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, Color(c, on))
+		Clarity.key_string(self, font, Vector2(x + (parts[k][0] - font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, p.y), items[k][0], fs - 1, Color(c, on))
 		draw_string(font, Vector2(x + parts[k][0] + 6.0, p.y), items[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9 * on))
 		x += parts[k][0] + 6.0 + parts[k][1] + 18.0
 
