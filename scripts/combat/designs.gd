@@ -1099,8 +1099,41 @@ const ANVIL := {
 	},
 }
 
-const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
+const HIVE := {
+	"name": "Hive", "category": "Offensive", "size": "M",
+	"note": "Drone carrier for two: two fighting bays and a guard bay, a laser for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner.",
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . l1. . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . . ^f. . . ",
+			". TblpH lpTb. ",
+			". + h h h + . ",
+			"7 + h h h 7 + ",
+			"+ + R + h + + ",
+			"TrB + + h h Tl",
+			"+ + h h h h + ",
+			"6 + h m h QbQb",
+			"+ + h i h QbQb",
+			"T ~ h J h # T ",
+			"+ . . . . . + ",
+		],
+	},
+}
+
+const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Outpost", "Anvil"]
-const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Outpost": OUTPOST, "Anvil": ANVIL}
