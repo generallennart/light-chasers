@@ -558,21 +558,22 @@ def refinery(b, p, g, s, k):
 
 
 def drone_bay(b, p, g, s, k):
-    """Drone rack: a low drum with three nests, a third of a turn apart, the
-    first at -Z. BayRack sets the folded bodies in and lights the bars on the
-    rim. Low, so that from any side none hides another."""
+    """Drone rack: a stand in the middle for the drone you start, and round its
+    foot two low nests for the spares, seen from every side past it. BayRack sets
+    the bodies in and lights the rings. The third gap is the battery socket's."""
     cyl(b, 0.68, 0.68, 0.06, (0, 0.03, 0), "y", 24, DARK)                               # foot plate
-    cyl(b, 0.60, 0.66, 0.20, (0, 0.16, 0), "y", 24, SEAM)                               # drum
-    cyl(b, 0.66, 0.66, 0.05, (0, 0.285, 0), "y", 24, M)                                 # top
-    cyl(b, 0.09, 0.07, 0.16, (0, 0.39, 0), "y", 12, SEAM)                               # charging post
-    cyl(p, 0.055, 0.055, 0.02, (0, 0.48, 0), "y", 12, 1.0)
-    for i in range(3):
-        t = ry(-i * math.tau / 3)
+    cyl(b, 0.62, 0.66, 0.14, (0, 0.13, 0), "y", 24, SEAM)                               # drum
+    cyl(b, 0.66, 0.66, 0.04, (0, 0.22, 0), "y", 24, M)                                  # its top
+    cyl(b, 0.20, 0.26, 0.36, (0, 0.42, 0), "y", 16, SEAM)                               # stand
+    cyl(b, 0.37, 0.30, 0.06, (0, 0.63, 0), "y", 24, M)                                  # its plate
+    cyl(k, 0.335, 0.335, 0.012, (0, 0.664, 0), "y", 24, 1.0)
+    torus(p, 0.355, 0.016, (0, 0.665, 0), "y", 24, 4, 1.0)
+    for a in (math.radians(180), math.radians(60)):                                    # where BayRack.NESTS are
+        t = ry(a)
         at = lambda x, y, z: tilt((0, 0, 0), t, (x, y, z))
-        box(k, (0.44, 0.012, 0.40), at(0, 0.312, -0.33), 1.0, rot=t)                    # the nest
-        for x in (-0.25, 0.25):
-            box(b, (0.045, 0.09, 0.26), at(x, 0.345, -0.33), M, bevel=0.012, rot=t)     # its cheeks
-        box(b, (0.05, 0.05, 0.12), at(0, 0.36, -0.12), DARK, rot=t)                     # plug
+        box(k, (0.34, 0.012, 0.24), at(0, 0.247, -0.50), 1.0, rot=t)                    # the nest
+        for x in (-0.19, 0.19):
+            box(b, (0.035, 0.10, 0.22), at(x, 0.29, -0.50), M, bevel=0.012, rot=t)      # its cheeks
 
 
 def clamp(b, p, g, s, k):
@@ -879,37 +880,36 @@ def boot_rack(b, p, g, s, k):
             box(k, (0.09, 0.02, 0.09), (xx, 0.38, 0.06), 1.0)
 
 
-def flak_drums(b, p, g, s, k):
-    """Guard bay's wall: two fat flak drums on their backs, rounds seen all
-    round the rim. Back to the wall (-Z), 1.0 wide."""
-    box(b, (0.98, 0.44, 0.44), (0, 0.22, 0), SEAM, bevel=0.015, inset=0.02)
-    t = rx(0.9)
-    for x in (-0.25, 0.25):
-        c = (x, 0.62, 0.0)
-        cyl(b, 0.225, 0.225, 0.20, c, "y", 16, 0.55, rot=t)
-        cyl(k, 0.205, 0.205, 0.02, tilt(c, t, (0, 0.105, 0)), "y", 16, 1.0, rot=t)
-        cyl(p, 0.07, 0.07, 0.05, tilt(c, t, (0, 0.12, 0)), "y", 8, 1.0, rot=t)
-        for a in range(8):
-            an = a * math.tau / 8
-            cyl(b, 0.036, 0.026, 0.06, tilt(c, t, (math.cos(an) * 0.145, 0.125, math.sin(an) * 0.145)), "y", 6, 1.0, rot=t)
-
-
-def gun_barrels(b, p, g, s, k):
-    """Fighting bay's wall: four spare gun barrels standing in a rack, vented
-    sleeves, open muzzles. Back to the wall (-Z), 1.0 wide."""
-    box(b, (0.98, 0.16, 0.42), (0, 0.08, 0), DARK, bevel=0.015)
+def _grille(b, k):
+    """A locker behind bars: what is in it feeds the machine, nobody takes it out."""
+    box(b, (0.98, 1.10, 0.06), (0, 0.55, -0.19), DARK)
+    box(b, (0.98, 0.10, 0.44), (0, 0.05, 0), SEAM, bevel=0.015)
+    box(b, (0.98, 0.08, 0.44), (0, 1.08, 0), M, bevel=0.015)
     for x in (-0.47, 0.47):
-        box(b, (0.05, 0.80, 0.10), (x, 0.44, -0.14), SEAM)
-    box(b, (0.98, 0.08, 0.10), (0, 0.80, -0.14), SEAM)
-    for i in range(4):
-        x = -0.345 + i * 0.23
-        cyl(b, 0.085, 0.085, 0.34, (x, 0.33, 0), "y", 10, M)                             # breech end
-        cyl(p, 0.09, 0.09, 0.06, (x, 0.47, 0), "y", 10, 1.0)
-        cyl(b, 0.05, 0.05, 0.60, (x, 0.78, 0), "y", 10, 0.62)
-        for j in range(3):
-            box(k, (0.104, 0.05, 0.03), (x, 0.62 + j * 0.1, 0), 1.0)
-        cyl(b, 0.075, 0.075, 0.14, (x, 1.12, 0), "y", 10, M)                             # muzzle brake
-        cyl(k, 0.042, 0.042, 0.012, (x, 1.193, 0), "y", 10, 1.0)
+        box(b, (0.05, 1.0, 0.44), (x, 0.56, 0), SEAM)
+    for i in range(6):
+        cyl(b, 0.016, 0.016, 0.96, (-0.35 + i * 0.14, 0.56, 0.20), "y", 6, 0.62)
+    for y in (0.36, 0.76):
+        box(b, (0.94, 0.03, 0.02), (0, y, 0.20), 0.62)
+
+
+def flak_drums(b, p, g, s, k):
+    """Guard bay's wall: two fat flak drums behind bars. Back to the wall (-Z)."""
+    for x in (-0.23, 0.23):
+        cyl(b, 0.21, 0.21, 0.24, (x, 0.56, -0.02), "z", 16, 0.42)
+        cyl(k, 0.17, 0.17, 0.012, (x, 0.56, 0.105), "z", 16, 1.0)
+        cyl(b, 0.07, 0.07, 0.03, (x, 0.56, 0.12), "z", 8, 0.5)
+    _grille(b, k)
+
+
+def ammo_drums(b, p, g, s, k):
+    """Fighting bay's wall: plain ammunition drums, six on two boards, behind bars."""
+    for y in (0.12, 0.60):
+        box(b, (0.90, 0.03, 0.34), (0, y, -0.02), SEAM)
+        for x in (-0.29, 0.0, 0.29):
+            cyl(b, 0.125, 0.125, 0.34, (x, y + 0.19, -0.02), "y", 14, 0.42, cap_shade=0.5)
+            cyl(k, 0.128, 0.128, 0.03, (x, y + 0.27, -0.02), "y", 14, 1.0)
+    _grille(b, k)
 
 
 def _tray(b, k, w, d, x, y, z):
@@ -1077,7 +1077,7 @@ MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
           "ion_coil": ion_coil, "veil": veil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
-          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "tool_wall": tool_wall, "boot_rack": boot_rack, "flak_drums": flak_drums, "gun_barrels": gun_barrels, "gear_wall": gear_wall, "pulley_wall": pulley_wall, "mirror_wall": mirror_wall, "blast_wall": blast_wall, "stock_rack": stock_rack, "stock_bin": stock_bin,
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "tool_wall": tool_wall, "boot_rack": boot_rack, "flak_drums": flak_drums, "ammo_drums": ammo_drums, "gear_wall": gear_wall, "pulley_wall": pulley_wall, "mirror_wall": mirror_wall, "blast_wall": blast_wall, "stock_rack": stock_rack, "stock_bin": stock_bin,
           "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 
 
