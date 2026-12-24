@@ -686,14 +686,22 @@ func _storage_checks(f: Node) -> void:
 	# "Your ship is ready": the one who ordered it, or a whole team with nothing else to fly.
 	arena.crew[9002] = arena.crew[peer].duplicate()
 	var own: int = f.team
+	var home: Array = arena.ships.values().filter(func(o): return o != f and o.alive and o.design.get("base", false)).slice(0, 1)
+	_check(not home.is_empty(), "there is a base to stand in for a second ship")
+	var home_team: int = home[0].team if home else -1
 	for t in [own, 77]:
 		f.team = t
+		if home:   # the first time round the team has something else to fly
+			home[0].team = own
+			home[0].design["base"] = t == 77
 		for p in [peer, 9002]:
 			arena.crew[p].team = t
 		var alone: bool = t == 77
 		var others: bool = arena.ships.values().any(func(o): return o != f and o.team == t and o.alive and not o.design.get("base", false))
 		var ears: Array = arena.ready_ears(f.ship_id, peer)
 		_check(peer in ears and (9002 in ears) == not others and others != alone, "a printed ship is heard by %s" % ("the whole team when it is their only ship" if alone else "whoever ordered it, and nobody else"))
+	if home:
+		home[0].team = home_team
 	f.team = own
 	arena.crew[peer].team = 0
 	arena.crew.erase(9002)
