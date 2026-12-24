@@ -16,10 +16,15 @@ func _ready() -> void:
 	Engine.physics_ticks_per_second = 20   # like the vault bench: run with --fixed-fps 20
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(3.0).timeout
+	print("POST ready at %d s" % (Time.get_ticks_msec() / 1000))
 	var spec := "Lancer:2"
 	var adds := PackedStringArray(["guns", "shield"])
 	var ground := false
 	var side := Vector3(1, 0.1, 0)
+	var kind := ""   # --post-kind=moon
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--post-kind="):
+			kind = a.trim_prefix("--post-kind=")
 	var size := 0.0   # --post-size=M: the world nearest to this radius, else the smallest
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--post-raid="):
@@ -52,9 +57,13 @@ func _ready() -> void:
 		if not x.homes.is_empty() or x.has("tangle"):
 			continue
 		for p in x.planets:
-			if GalaxyGen.ST.PLANETS[p[3]].solid and (body.is_empty() or absf(float(p[1]) - size) < absf(float(body[1]) - size)):
+			if GalaxyGen.ST.PLANETS[p[3]].solid and (kind == "" or p[3] == kind) and (body.is_empty() or absf(float(p[1]) - size) < absf(float(body[1]) - size)):
 				body = p
 				sy = x
+	if "--post-find" in OS.get_cmdline_user_args():   # which world is it, then stop
+		print("POST WORLD %s %s %s" % [sy.get("type", "-"), body[3] if body.size() > 3 else "-", body[1] if body.size() > 1 else 0])
+		get_tree().quit()
+		return
 	if body.is_empty():
 		print("POST RAID FAILED: no solid world outside the homes")
 		get_tree().quit(1)
@@ -64,18 +73,23 @@ func _ready() -> void:
 	for c in d.cells:
 		deep = maxf(deep, float(c[3] if c[3] is int else c[4]) * Unit.CELL)
 	var up := Vector3.UP
-	var at: Vector3 = body[0] + up * (float(body[1]) + deep + 6.0)
+	var at: Vector3 = body[0] + up * (float(body[1]) + deep + (PostGround.PAD_H if "--post-works" in OS.get_cmdline_user_args() else 6.0))
 	if not ground:
 		at = body[0] + up * (float(body[1]) * 2.0 + 6000.0)
 	var posts = arena.economy.posts
-	var p: Node = posts.raise(0 if shot == "" else 1, sy.offset + at, 0.0, int(sy.id))
+	var p: Node = posts.raise(0 if shot == "" or "--post-cam" in OS.get_cmdline_user_args() else 1, sy.offset + at, 0.0, int(sy.id))
 	p.global_basis = Basis(Vector3.RIGHT, PI * 0.5)   # its dock (-Z) to the sky, in both places
 	posts.finish(p)
+	if ground and "--post-works" in OS.get_cmdline_user_args():
+		var w := PostGround.build(p.team, float(body[1]))
+		arena.add_child(w)
+		w.global_position = sy.offset + body[0] + up * float(body[1])
 	for what in adds:
 		if posts.buy(p, what):
 			posts.finish(p)
-	await get_tree().create_timer(5.0).timeout
+	await get_tree().create_timer(5.0 if shot == "" else 0.5).timeout
 	var place: Vector3 = p.global_position
+	print("POST stands at %d s" % (Time.get_ticks_msec() / 1000))
 	if shot != "":
 		await _still(arena.ships[mine], g, sy, place, shot)
 		return
@@ -134,7 +148,10 @@ func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, file: String) -> v
 	sun.y = 0.0
 	sun = sun.normalized().rotated(Vector3.UP, 0.5)
 	var k := 0
-	for d in [[300.0, 0.15], [150.0, 0.2], [100.0, 0.12]]:
+	var ways: Array = [[300.0, 0.15], [150.0, 0.2], [100.0, 0.12]]
+	if "--post-cam" in OS.get_cmdline_user_args():
+		ways = []
+	for d in ways:
 		var from: Vector3 = place + (sun + Vector3.UP * float(d[1])).normalized() * float(d[0])
 		for n in 40:
 			g.place(s, int(sy.id), from)
@@ -144,6 +161,29 @@ func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, file: String) -> v
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [file, k], 0.92)
+		k += 1
+	# The same place from a camera of its own, without the display.
+	var ctl: Node = rules.arena.controller
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		n.visible = false
+	ctl._split.set_process(false)
+	ctl.set_process(false)
+	get_viewport().disable_3d = false
+	var cam := Camera3D.new()
+	cam.far = 200000.0
+	rules.arena.add_child(cam)
+	cam.make_current()
+	g.place(s, int(sy.id), place + sun.rotated(Vector3.UP, 1.6) * 260.0 + Vector3.UP * 120.0)   # near, or the post is not drawn
+	var post: Node3D = rules.arena.ships.values().filter(func(q): return FieldPost.is_post(q))[0]
+	k = 0
+	for d in [[260.0, 0.12, 0.0], [110.0, 0.25, 0.5], [150.0, 0.1, PI]]:   # the last one from the night side
+		var from: Vector3 = place + (sun.rotated(Vector3.UP, d[2]) + Vector3.UP * float(d[1])).normalized() * float(d[0])
+		cam.look_at_from_position(from, place - Vector3.UP * 8.0)
+		for n in 4:
+			await get_tree().process_frame
+			post.visible = true   # whoever sees it or not
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%scam%d.jpg" % [file, k], 0.92)
 		k += 1
 	print("POST SHOT DONE")
 	get_tree().quit()
