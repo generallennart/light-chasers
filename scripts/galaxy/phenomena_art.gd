@@ -1358,7 +1358,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				ring.material_override = rm
 				ring.set_meta("frame", true)
 				n.add_child(ring)
-			n.add_child(label(Traps.TRAP_LABEL, Vector3(0, f.radius + 60.0, 0), Color(1.0, 0.85, 1.0)))
+			n.add_child(label(Traps.TRAP_LABEL, Vector3(0, f.radius * 1.2, 0), Color(1.0, 0.85, 1.0)))
 		"dark_knot":
 			# Invisible mass: only a faint lensing ring hints at it.
 			n.add_child(volume(f.radius * 0.25, Color(0.0, 0.0, 0.0), 0.35, {"edge": 6.0}))

@@ -319,6 +319,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## Cool things a crew can use (variety, 23 Dec)
 - World labels, name · what it does: `COSMIC STRING · ...`, `WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills`, `ROGUE PLANET · hides ships close to it and carries them across`, `DYSON PLATE · still works, fills the batteries of ships close to it`, `COMET · the core kills on touch, the tail hides you`, `ANTIMATTER TRAP · do not shoot, tow it or empty it by hand` (`EMPTY TRAP · harmless`).
 - The YOU plate says when it works, how much, and when it ends: `COSMIC STRING · carries you, 1.5x faster` / `· ends in 12 km`; `BLACK HOLE · this close it slings you 2.6x faster`; `ROGUE PLANET · carries you, others see you only within 1500 m · passes the gate to Kadra in 4 min` / `· lets you go at the rim`; `DYSON PLATE · come within 1500 m: it fills your batteries` / `· fills your batteries, 62 %` / `· batteries full`; `COMET TAIL · others see you only within 400 m`.
+- With a trap on your own tractor beam, on the YOU plate: `ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within 450 m` / `EMPTY TRAP · on your tractor beam, harmless`.
 - In a suit beside a trap: `Hold E  take antimatter, 3 s   (2 of 4 left, carrying 1)` / `ANTIMATTER TRAP   your hands are full` / `EMPTY TRAP   nothing left, it is harmless`.
 - Scouting line: `unusual:` names only a thing a crew can use, never a star's type.
 

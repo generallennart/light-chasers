@@ -107,6 +107,9 @@ func _trap(g: Node, sy: Dictionary, i: int) -> void:
 	var tr: Traps = g.phenomena.traps
 	var k := Traps.key(sy.id, i)
 	var at: Vector3 = tr.feature(k).pos
+	if "--cool-tow" in OS.get_cmdline_user_args():
+		await _tow_views(g, sy, k)
+		return
 	if await _views(g, sy, func(): return [[at + Vector3(500, 120, 500), at], [at + Vector3(130, 20, 130), at]]):
 		return
 	var bad: Array = []
@@ -160,6 +163,39 @@ func _trap(g: Node, sy: Dictionary, i: int) -> void:
 		bad.append("full trap did not blow up")
 	print("COOL DONE trap %s" % ("ok" if bad.is_empty() else "FAILED " + ", ".join(bad)))
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## Pictures of my own ship towing a trap (--cool-tow --cool-shots=PREFIX, needs a ship with a tractor beam).
+func _tow_views(g: Node, sy: Dictionary, k: String) -> void:
+	var arena: Node = rules.arena
+	var tr: Traps = g.phenomena.traps
+	var to := ""
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cool-shots="):
+			to = x.trim_prefix("--cool-shots=")
+	# the starter ship has no tractor beam: over into a bigger one
+	var id: int = arena.spawn_ship_at(0, "Vanguard", {}, tr.world(k) + Vector3(0, 0, 250), 0.0, int(sy.id))
+	for n in 3:
+		await get_tree().physics_frame
+	var s: Node = arena.ships[id]
+	arena.crew[multiplayer.get_unique_id()].ship = id
+	var part: int = s.types.find("tractor")
+	g.place(s, sy.id, tr.world(k) + Vector3(0, 0, 250))
+	s.look_at(tr.world(k), Vector3.UP)
+	for n in 60:
+		arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": Vector3(0, 0, -1), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+		if n == 30:
+			var muzzle: Vector3 = s.global_transform * s.cell_pos(part)
+			ShipSystems._tractor_grab(s, part, (tr.world(k) - muzzle).normalized(), Defs.WEAPONS.tractor, arena)
+		await get_tree().physics_frame
+	for n in 7:
+		for i in 120:
+			arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": Vector3(1, 0, 0), "move": Vector3(0, 0, -1) if n > 0 else Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [to, n], 0.92)
+		print("COOL tow view %d: holding '%s', %.0f m/s, trap %.0f m off" % [n, s.tractor_on, s.velocity.length(), tr.world(k).distance_to(s.global_position)])
+	get_tree().quit(0)
 
 
 ## In the tail others lose you, beside it they see you.

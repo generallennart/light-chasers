@@ -291,7 +291,9 @@ func _fog() -> void:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
-		_string_line = string_line(g, ms, bs)
+		_string_line = tow_line(g, ms)
+		if _string_line == "":
+			_string_line = string_line(g, ms, bs)
 		_region_soot = str(g.system(g.ship_system(ms)).get("type", "")) == "carbon_star"
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
@@ -404,6 +406,18 @@ static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	if not ship.get("cruise"):
 		return "BLACK HOLE · pulls you in, cruise past it to be slung"
 	return "BLACK HOLE · this close it slings you %.1fx faster" % Phenomena.sling_gain(n.k)
+
+
+## An antimatter trap on your own tractor beam: what it is good for.
+static func tow_line(g, ship: Node) -> String:
+	var on := str(ship.get("tractor_on"))
+	if not on.begins_with("trap:"):
+		return ""
+	var k := on.trim_prefix("trap:")
+	var traps: Traps = g.phenomena.traps
+	if traps.left(k) <= 0:
+		return "EMPTY TRAP · on your tractor beam, harmless"
+	return "ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within %d m" % roundi(float(traps.feature(k).blast))
 
 
 ## Beside a cosmic string: does it carry you, and when does it stop.
