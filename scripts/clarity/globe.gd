@@ -502,7 +502,7 @@ func _update_scene() -> void:
 		crack.visible = cracked(_mine, s, echoes)
 		if crack.visible:
 			crack.mesh = _crack_mesh(friend)
-			crack.global_basis = _up_to((_cam.global_position - node.global_position).normalized()).scaled(Vector3.ONE * sz * 1.65)   # inside the lock's ring
+			crack.global_basis = _up_to((_cam.global_position - node.global_position).normalized()).scaled(Vector3.ONE * sz)
 		nb = _stem(c, p, rim, col, nb)
 		# Label: card number, ! for ships shooting at you, details when big.
 		var lab: Label3D = c.label
@@ -696,6 +696,7 @@ static func cracked(mine: Node, s: Node, echoes: Variant) -> bool:
 	return echoes == null and NearEnd.weak(s) and Clarity.in_sight(mine, s)
 
 
+const CRACK_WIDE := 1.4   # times the ship's sign (vision, 24 Dec: rings three times as wide made one white knot)
 var _cracks := {}
 
 ## NearEnd.broken as a flat mesh, facing +Y; your own team's is heavier.
@@ -704,15 +705,16 @@ func _crack_mesh(own: bool) -> ArrayMesh:
 		return _cracks[own]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half_w := 0.26 if own else 0.17
+	var half_w := 0.12 if own else 0.08
+	var mid := CRACK_WIDE - half_w - 0.05   # its outer edge; the lock's ring outside it stays the heaviest
 	for half in 2:
 		var from := NearEnd.CRACK + PI * half + NearEnd.GAP
-		var off := Vector2.from_angle(NearEnd.CRACK + PI / 2.0 + PI * half) * 0.22
+		var off := Vector2.from_angle(NearEnd.CRACK + PI / 2.0 + PI * half) * 0.05
 		for k in 12:
 			var a := from + (PI - 2.0 * NearEnd.GAP) * k / 12.0
 			var b := from + (PI - 2.0 * NearEnd.GAP) * (k + 1) / 12.0
 			var q := []
-			for e: Array in [[a, 1.0 - half_w], [a, 1.0 + half_w], [b, 1.0 + half_w], [b, 1.0 - half_w]]:
+			for e: Array in [[a, mid - half_w], [a, mid + half_w], [b, mid + half_w], [b, mid - half_w]]:
 				var v: Vector2 = off + Vector2.from_angle(e[0]) * e[1]
 				q.append(Vector3(v.x, 0.0, v.y))
 			for i in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]:   # both faces
