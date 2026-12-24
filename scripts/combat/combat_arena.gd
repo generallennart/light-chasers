@@ -159,7 +159,7 @@ func _ready() -> void:
 				var sp: Node = load("res://scripts/builder/lab_spawn_panel.gd").new()
 				sp.arena = self
 				add_child(sp)
-		multiplayer.peer_connected.connect(_add_crew)
+		Net.friend_in.connect(_add_crew)   # once their name is known: whoever comes back gets the old place
 		multiplayer.peer_disconnected.connect(_remove_crew)
 	else:
 		_ask_mines.rpc_id(1)
@@ -382,6 +382,8 @@ func _ready() -> void:
 		match_rules.run_bots_rebuild_test()
 	if "--core-carry-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_carry_test()
+	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_chase_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -1093,7 +1095,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1568,13 +1570,21 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	var old := _old_place(peer)
+	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
+		team = old.team
+	else:
+		old = {}
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	crew[peer]["race"] = str(Net.races.get(peer, "human"))
 	crew[peer].hp = Skill.top_hp(crew[peer])
 	crew[peer]["skill"] = Skill.fresh(crew[peer])
-	if not (economy and economy.on_join(peer)):
+	if not old.is_empty():
+		crew[peer]["own"] = old.own
+		crew[peer]["home"] = old.home
+	if not (not old.is_empty() and _back_aboard(peer, old.seat)) and not (economy and economy.on_join(peer)):
 		_seat_anywhere(peer)
-	log_event("join", {"peer": peer, "team": team})
+	log_event("join", {"peer": peer, "who": str(Net.players.get(peer, "")), "team": team, "ship": crew[peer].ship, "seat": crew[peer].seat, "back": not old.is_empty(), "players": Net.players.size()})
 	_sync_crew.rpc(crew)
 
 
@@ -2075,7 +2085,38 @@ func _ship_team(ship_id: int, team: int) -> void:
 	s.set_team(team)
 
 
+## Where whoever left was: who (their name) -> {team, own, home, seat}. A friend who
+## comes back under the same name gets the old team and ship (QA round 48).
+var places_of: Dictionary = {}
+
+
+func _old_place(peer: int) -> Dictionary:
+	var who := str(Net.players.get(peer, ""))
+	var old: Dictionary = places_of.get(who, {})
+	places_of.erase(who)
+	return old
+
+
+## Back aboard the ship you left, if it still flies: to your seat, or on foot
+## when somebody has taken it. Never to the stick of a mate's ship.
+func _back_aboard(peer: int, seat: String) -> bool:
+	var s = ships.get(crew[peer].get("own", 0))
+	if s == null or not s.alive or s.team != crew[peer].team or s.design.get("base", false) or _boarded_block(s):
+		return false
+	if economy:
+		economy.send_rocks(peer)
+	if seat != "" and seat in s.seats() and not seat_taken(s.ship_id, seat):
+		_put_in_seat(peer, s.ship_id, seat)
+	else:
+		var t := Interior.seat_tile(s, "helm")
+		_put_on_foot(peer, s.ship_id, Interior.open_spot(s, t, Interior.tile_center(t)))
+	return true
+
+
 func _remove_crew(peer: int) -> void:
+	if crew.has(peer) and Net.names.has(peer):
+		places_of[Net.names[peer]] = {"team": crew[peer].team, "own": int(crew[peer].get("own", 0)), "home": int(crew[peer].get("home", -1)),
+			"seat": crew[peer].seat if crew[peer].ship == int(crew[peer].get("own", 0)) else ""}
 	_drop_brought(peer)
 	offers.erase(peer)
 	crew.erase(peer)

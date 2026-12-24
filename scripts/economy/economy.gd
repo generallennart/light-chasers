@@ -1402,6 +1402,7 @@ func home_boost(team: int) -> float:
 	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
 
 
+var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
 ## The starting bank sits in the Outpost's cargo bays.
@@ -1434,10 +1435,15 @@ func _pay_bank(b: Node) -> void:
 
 ## A player joins: their starting ship is ready at once, and the base gets
 ## spare ships up to 51% of the team's players. Returns true when seated.
-func on_join(peer: int) -> bool:
+## A joining client hears which rocks and pieces are left.
+func send_rocks(peer: int) -> void:
 	if peer != 1 and multiplayer.has_multiplayer_peer() and peer in multiplayer.get_peers():
 		asteroids.send_state(peer)
 		drift.send_state(peer)
+
+
+func on_join(peer: int) -> bool:
+	send_rocks(peer)
 	var c = arena.crew.get(peer)
 	if c == null:
 		return false
@@ -1918,10 +1924,14 @@ func _step_income(delta: float) -> void:
 	var f: float = per_s * EconDefs.START_FERRITE_SHARE
 	var v: float = per_s * (1.0 - EconDefs.START_FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value
 	for t in players_seen.size():
+		income_lost.erase(t)
 		for b in team_bases(t):
 			if b.count_alive("dock") > 0:
-				var got := store().put(b, "ferrite", f) + store().put(b, "volatiles", v) * EconDefs.MATERIALS.volatiles.value
-				_count(t, "income", got)
+				var fe := store().put(b, "ferrite", f)
+				var vo := store().put(b, "volatiles", v)
+				_count(t, "income", fe + vo * EconDefs.MATERIALS.volatiles.value)
+				if fe < f * 0.99 or vo < v * 0.99:
+					income_lost[t] = "" if fe < f * 0.99 and vo < v * 0.99 else "ferrite" if fe < f * 0.99 else "volatiles"
 				_pay_bank(b)
 				break
 
@@ -2012,4 +2022,5 @@ func _snapshot() -> Dictionary:
 		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
 		"war": war.snapshot(),
+		"lost_income": income_lost.duplicate(),
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

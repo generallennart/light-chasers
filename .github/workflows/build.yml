@@ -213,6 +213,9 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 300 tools/strange_lan.sh godot
 
+      - name: LAN friend comes back after a crash (old team, ship and seat; nobody counts twice)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 200 tools/back_lan.sh godot
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 640 tools/host_leave_lan.sh godot
@@ -394,6 +397,10 @@ jobs:
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: A Core thief is caught by a pursuer 30 s behind in at least half the chases
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-chase-test --seed=4 | tee /tmp/bct.log; grep -q "CORE CHASE TEST PASSED" /tmp/bct.log
+
       - name: Two bot teams without an Outpost still go for each other
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 400 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-last-test --seed=3 | tee /tmp/blt.log; grep -q "BOTS LAST TEST PASSED" /tmp/blt.log
