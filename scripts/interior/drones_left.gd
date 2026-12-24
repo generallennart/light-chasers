@@ -8,20 +8,16 @@ extends RefCounted
 ## count, no deck and no arrow. Where people are is the Slug's gift.
 
 
-## Free crew is a BOT, bought crew a CREW DRONE, a bay's machine has its own
-## name (vision, 24 Dec). One word for the figure's label, the arrow and the row.
-static func crew_word(s: Node) -> String:
-	var bought = s.get("crew_drones") if s != null else null
-	return "CREW DRONE" if bought != null and int(bought) >= 0 else "BOT"
+## What the machines on their feet are called, for "ENEMY WATCH DRONES ABOARD".
+static func guard_word(s: Node) -> String:
+	var kinds := {}
+	for i: int in s.house_drones:
+		if s.house_drones[i].kind in GUARDS and BayDrones.running(s, i):
+			kinds[s.house_drones[i].kind] = true
+	return BayDrones.NAMES[kinds.keys()[0]] if kinds.size() == 1 else "DRONE"
 
 
-const SHOOTING := "S ARE SHOOTING YOU"
-
-## Told once a boarding.
-static func shooting(s: Node) -> String:
-	var w := crew_word(s)
-	return "%s%s: the marked %s. Click it, 2 hits or more" % [w, SHOOTING, w]
-
+const GUARDS := ["watch", "crew"]   # as BayDrones.guards counts them
 
 ## [place in the ship, its name] of each one alive, [] = none, or a person is there.
 static func places(arena: Node, s: Node) -> Array:
@@ -29,10 +25,10 @@ static func places(arena: Node, s: Node) -> Array:
 	if s == null or not s.alive or s.wreck >= 0.0 or s.design.get("base", false) or arena.crew_aboard_of(s) > 0:
 		return out
 	for seat: String in arena.drone_seats(s):
-		out.append([BotFix.spot(s, seat), crew_word(s)])
+		out.append([BotFix.spot(s, seat), CrewDrones.word(s)])
 	for i: int in s.house_drones:
-		if s.house_drones[i].kind == "watch" and BayDrones.running(s, i):
-			out.append([s.house_drones[i].at, BayDrones.NAMES.watch])
+		if s.house_drones[i].kind in GUARDS and BayDrones.running(s, i):
+			out.append([s.house_drones[i].at, BayDrones.NAMES[s.house_drones[i].kind]])
 	return out
 
 

@@ -88,6 +88,7 @@ var _was_ready := false
 var _incoming: Label
 var _incoming_back: Control   # its dark plate and its two lines
 var _notice_plate: StyleBoxFlat
+var _incoming_plate: StyleBoxFlat   # nearly solid, with an edge: on black space a plain dark one could not be seen (vision, 24 Dec)
 var _range: Node
 var _notice_none: StyleBoxEmpty
 var _hud_plate: StyleBoxFlat
@@ -177,6 +178,10 @@ func _ready() -> void:
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
 	_notice_plate.set_content_margin_all(6.0)
 	_notice_plate.set_corner_radius_all(4)
+	_incoming_plate = _notice_plate.duplicate()
+	_incoming_plate.bg_color.a = 0.95
+	_incoming_plate.set_border_width_all(1)
+	_incoming_plate.border_color = Color(1, 1, 1, 0.3)
 	_notice_none = StyleBoxEmpty.new()
 	_hud_plate = StyleBoxFlat.new()
 	_hud_plate.bg_color = Color(0.0, 0.0, 0.0, 0.5)
@@ -686,11 +691,25 @@ signal said(text: String)
 var designing := false
 
 
+## "(4 ready)" never breaks into two lines: a short bracket keeps its words together.
+static func whole_brackets(text: String) -> String:
+	var out := text
+	var at := out.find("(")
+	while at >= 0:
+		var end := out.find(")", at)
+		if end < 0:
+			break
+		if end - at <= 16:
+			out = out.substr(0, at) + out.substr(at, end - at).replace(" ", "\u00a0") + out.substr(end)
+		at = out.find("(", end)
+	return out
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	_notice.text = Keybinds.fmt(text)
+	_notice.text = whole_brackets(Keybinds.fmt(text))
 	_notice.modulate.a = 1.0
 	# A new notice restarts the fade: the last one's tween would otherwise
 	# fade this one out early (a Core notice 4 s after a devourer's vanished).
@@ -1812,8 +1831,16 @@ func _walk(ship: Node, delta: float) -> void:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw, job)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw, job]
 	var target: int = Interior.work_target(ship, _walk_pos, Hulk.ours(ship, int(_my().get("team", -1))), _my().get("carry", 0) > 0, _face_yaw)
+	var ours: bool = Hulk.ours(ship, int(_my().get("team", -1)))
+	var fixing := key_down(Keybinds.key("fix"))
+	if fixing and not _fix_held:
+		_fix_no += 1
+	_fix_held = fixing
+	# What R works on, or would work on: nothing once this hold's job is done.
+	fix_now = FixHold.step(_fix_mem, _fix_no, ship, _walk_pos, _face_yaw, ours, target) if fixing else FixHold.job(ship, _walk_pos, _face_yaw, ours, target)
+	var fix_over: bool = fixing and _fix_mem.done
 	# Working (R) or using (G) turns you to face the machine.
-	if (not _headless or bot_drive) and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
+	if (not _headless or bot_drive) and not fix_over and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
 		var job_part: int = target if key_down(Keybinds.key("fix")) else (_crew_overlay.keys.get("use", -1) if _crew_overlay else -1)
 		var face_at: Variant = null
 		if a.has("tile") and key_down(Keybinds.key("fix")):
@@ -1828,11 +1855,11 @@ func _walk(ship: Node, delta: float) -> void:
 			var at: Vector3 = face_at - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:
 				_face_yaw = lerp_angle(_face_yaw, atan2(-at.x, -at.z), clampf(delta * 10.0, 0.0, 1.0))
-	if (not _headless or bot_drive) and key_down(Keybinds.key("fix")):
+	if (not _headless or bot_drive) and fixing and not fix_over:
 		if multiplayer.is_server():
-			arena.work(ship.ship_id, target, delta)
+			arena.work(ship.ship_id, target, delta, _fix_no)
 		else:
-			arena.work.rpc_id(1, ship.ship_id, target, delta)
+			arena.work.rpc_id(1, ship.ship_id, target, delta, _fix_no)
 	if (not _headless or bot_drive) and (key_down(Keybinds.key("use")) or _use_first):
 		if multiplayer.is_server():
 			arena.use_item(ship.ship_id, delta, _use_first)
@@ -1869,6 +1896,10 @@ func _walk(ship: Node, delta: float) -> void:
 	_hud.text = _walk_hud(ship, target)
 
 
+var fix_now: Array = []      # FixHold.job: what R acts on, lit in the rooms
+var _fix_no := 0             # presses of R, so that the host tells them apart
+var _fix_held := false
+var _fix_mem := {"done": false}
 var _use_first := false
 ## Scripted play (crew playtest): when bot_drive is on, bot_move replaces WASD
 ## (x right, y back, camera-relative) and bot_keys holds keys down.
@@ -2234,6 +2265,8 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			_hold_t = 0.0
 		_hold_t += delta
 		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
+	if key_down(Keybinds.key("fix")) and _fix_mem.done:
+		return _dev_action
 	if key_down(Keybinds.key("fix")) and not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0:
 		if _hold_key != "defuse:%d" % target:
 			_hold_key = "defuse:%d" % target
@@ -2286,8 +2319,10 @@ func _key_targets(ship: Node, target: int) -> Dictionary:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
 		if use.get("module", -1) >= 0:
 			out["use"] = use.module
-	if target >= 0 and not Interior.fix_job(ship, _walk_pos, _face_yaw, friendly).has("door"):
-		out["fix"] = target
+	if not fix_now.is_empty() and fix_now[0] in ["part", "charge", "array"]:
+		out["fix"] = fix_now[1]
+	elif not fix_now.is_empty():
+		out["fix_at"] = fix_now   # a door, a fire, a hole, a probe
 	return out
 
 
@@ -2618,7 +2653,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
-				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.crew_word(ship), Clarity.brain_word(ship)])
+				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [CrewDrones.word(ship), Clarity.brain_word(ship)])
+			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
+				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(ship), Clarity.brain_word(ship)])
 			elif ship.crew_aboard > 0:
 				lines.append("ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(ship))
 			else:
@@ -2633,6 +2670,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if left != "":
 				lines.append(left)
 			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
+	if key_down(Keybinds.key("fix")) and _fix_mem.done:
+		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
+		lines.append("DONE: let go of {fix}")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
 	if brief:
@@ -3259,7 +3299,7 @@ static func incoming_room(h: float, view_w: float, blocks: Array) -> float:
 func _draw_incoming() -> void:
 	var c := _incoming_back
 	var f: Font = _incoming.get_theme_font("font")
-	c.draw_style_box(_notice_plate, Rect2(Vector2.ZERO, c.size))
+	c.draw_style_box(_incoming_plate, Rect2(Vector2.ZERO, c.size))
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]

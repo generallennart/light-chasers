@@ -341,7 +341,8 @@ func leave() -> void:
 	settings_received = false
 	_last_beat = 0
 	var old := multiplayer.multiplayer_peer
-	if old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
+	var on: bool = old != null and old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED   # one the host closed has no id to ask for
+	if on and old is ENetMultiplayerPeer and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
 		# Host: says goodbye until each client has left, then closes. Clients
 		# read "The host ended the game." (QA r17).
 		multiplayer.multiplayer_peer = null

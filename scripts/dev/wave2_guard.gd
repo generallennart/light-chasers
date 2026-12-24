@@ -525,7 +525,7 @@ func _boarder(size: Vector2i) -> String:
 	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it, hold ") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges, the arrow says '%s' (%d drawn)" % [ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
 	# The notice at the top never lies under it, from wherever it points.
-	ctl._show_notice(DronesLeft.shooting(foe))
+	ctl._show_notice("A %s SHOOTS AT YOU: click the marked one, 2 hits" % CrewDrones.word(foe))
 	for turn in 8:
 		ctl._walk_yaw = turn * PI / 4.0
 		await get_tree().create_timer(0.35).timeout

@@ -331,8 +331,11 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var off: Array = hud.air_drawn
 	await _snap("fire_far")
-	if off.size() != 4 or off[0] != "THIS ROOM: FIRE" or off[1][0] != "" or not str(off[1][1]).begins_with("step to the fire"):
+	if off.size() != 4 or off[0] != "THIS ROOM: FIRE" or off[1] != ["", "step to the fire"]:
 		return "a fire out of reach (%s from %s), and the plate says %s" % [far[1], far[0], off]
+	var low: Array = ctl.walk_info.get("acts", []).filter(func(a): return "PUT OUT THE FIRE" in str(a[1]))
+	if low.is_empty() or low[0][0] != "":
+		return "a fire out of reach, and the bottom row offers a key: %s" % [ctl.walk_info.get("acts", [])]
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
 	_me.fires = {t: 0.8}
 	await _wait(0.4)
@@ -361,6 +364,9 @@ func _lost_air() -> String:
 	_thin = 2.0
 	for q in _me.air:
 		_me.air[q] = 3.0
+	ctl.bot_keys.erase(Keybinds.key("fix"))   # one hold does one job (FixHold)
+	await _wait(0.3)
+	ctl.bot_keys[Keybinds.key("fix")] = true
 	_me.breaches = {t: 0.1}
 	arena.crew[1].hp = Defs.CREW_HP * 0.2
 	await _wait(0.6)

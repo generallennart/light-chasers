@@ -588,7 +588,7 @@ static func door_name(s: Node, k: Vector4i, local: Vector3, locked := false) -> 
 	var t: Vector3i = ts[1] if tile_center(ts[0]).distance_to(local) < tile_center(ts[1]).distance_to(local) else ts[0]
 	var on: Array = tiles(s).get(t, [])
 	var lock := "LOCKED " if locked else ""
-	return "THE %sDOOR TO THE %s" % [lock, part_name(s.types[on[0]]).to_upper()] if not on.is_empty() else "THIS %sDOOR" % lock
+	return "THE %sDOOR TO THE %s" % [lock, place_name(s.types[on[0]])] if not on.is_empty() else "THIS %sDOOR" % lock
 
 
 ## Floor point in the middle of a doorway.
@@ -859,7 +859,12 @@ static func room_here(s: Node, local: Vector3) -> String:
 	if col.is_empty():
 		return ""
 	var ty: String = s.types[col[0]]
-	return "CORRIDOR" if Defs.family(ty) == "hull" else part_name(ty)
+	return place_name(ty)
+
+
+## The room of a part as people say it; walkable hull is a corridor.
+static func place_name(type: String) -> String:
+	return "CORRIDOR" if Defs.family(type) == "hull" else part_name(type).to_upper()
 
 
 static func module_label(type: String) -> String:
@@ -1914,7 +1919,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		dtag.pixel_size = 0.006
 		dtag.outline_size = 8
 		dtag.position = Vector3(0, 1.05, 0)
-		dtag.text = DronesLeft.crew_word(ship)
+		dtag.text = CrewDrones.word(ship)
 		dtag.modulate = Color(0.75, 0.78, 0.82)
 		drone.add_child(dtag)
 		drone.visible = false
@@ -2521,9 +2526,9 @@ func _process(delta: float) -> void:
 		m.label.modulate = Color(1, 1, 1) if frac <= 0.0 else m.col.lightened(0.45)
 		var doom: float = ship.part_doom(i) if ship.has_method("part_doom") else 0.0
 		_update_doom(m, i, doom, now)
-		var status := Keybinds.fmt("BROKEN: hold {fix} to repair") if frac <= 0.0 else ("%d %%" % roundi(frac * 100) if frac < 1.0 else "")
+		var status := "BROKEN" if frac <= 0.0 else ("%d %%" % roundi(frac * 100) if frac < 1.0 else "")
 		if frac <= 0.0 and doom > 0.0:
-			status = Keybinds.fmt("BREAKING UP: hold {fix} before it goes")
+			status = "BREAKING UP"
 		if frac > 0.0 and not online:
 			status = "OFF: needs more crew"
 		_set_status(m.label, status)
@@ -2594,7 +2599,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 			who = str(Net.players.get(p, "Crew"))
 			RoomArt.figure_race(fig, ship.team, str(crew[p].get("race", "human")))
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
-		if arena._bots_allowed(ship.team, ship) and (m.seat != "helm" or ship.has_family("thruster")) and not m.seat in ship.drones_down and ship.wreck < 0.0:
+		if arena.bot_at(ship, m.seat) and (m.seat != "helm" or ship.has_family("thruster")) and ship.wreck < 0.0:
 			who = "DRONE"
 	# A drone just killed: a burst of sparks where it sat.
 	var was_drone: bool = m.get("drone_was", false)
@@ -2614,6 +2619,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
+		(dr.get_node("Tag") as Label3D).text = CrewDrones.word(ship)
 		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
 	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
@@ -2972,7 +2978,7 @@ func _update_hazard_fx(now: float) -> void:
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
 			if c.has_node("Label"):
-				(c.get_node("Label") as Label3D).text = Keybinds.fmt("HULL BREACH: hold {fix}  %d %%") % roundi(ship.breaches[t] * 100)
+				(c.get_node("Label") as Label3D).text = "HULL BREACH  %d %%" % roundi(ship.breaches[t] * 100)
 
 
 ## A breached tile shows the holed floor in place of its plain one.

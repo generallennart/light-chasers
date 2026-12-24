@@ -17,13 +17,21 @@ const START := 3.0          # seconds at the bay
 const BACK := 1.0
 const PACE := 3.35          # m/s; a person walks 5
 const MEND := 0.5           # of a person's work without levels
-const HP := {"mend": 40.0, "watch": 60.0, "guard": 40.0, "fight": 40.0}
+static var HP := {"mend": 40.0, "watch": 120.0, "guard": 40.0, "fight": 40.0, "crew": 40.0}
 const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
-const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE"}
-const AIM := 1.0           # s it takes aim before the first shot: you see it first
-const STOP_AT := 6.0        # m: a watch drone comes no closer
+const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREW DRONE"}
+const BOT_START := 9.0      # s a bot crew needs to start one, the first or the next: a person's time with a battery (vision, QA round 30)
+static var AIM := 1.0       # s it takes aim before the first shot: you see it first
+# The watch drone (vision 24 Dec, after QA round 35): one person who fights it
+# wins and loses a third, one who runs past is caught, two beat it easily.
+static var WATCH_DAMAGE := 10.0
+static var WATCH_GAP := 0.5
+static var HUNT := 1.3      # of a running person's pace, while somebody is aboard
+const FORGETS := 3.0       # s out of sight until it has to aim again
+const POST := 4.5           # m from the bridge where it waits
+static var STOP_AT := 3.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
 
 
@@ -36,6 +44,8 @@ static func bodies(s: Node, i: int) -> int:
 
 
 static func running(s: Node, i: int) -> bool:
+	if i < 0:
+		return s.alive and s.wreck < 0.0   # a crew drone (CrewDrones) has no bay
 	return s.alive and s.wreck < 0.0 and s.hp[i] > 0.0 and s.is_online(i) and s.has_power()
 
 
@@ -53,7 +63,7 @@ static func _off(s: Node, i: int) -> String:
 static func guards(s: Node) -> int:
 	var n := 0
 	for i: int in s.house_drones:
-		n += 1 if s.house_drones[i].kind == "watch" and running(s, i) else 0
+		n += 1 if s.house_drones[i].kind in ["watch", "crew"] and running(s, i) else 0
 	return n
 
 
@@ -132,6 +142,9 @@ static func hurt(arena: Node, s: Node, i: int, damage: float, by: int) -> void:
 		_put(s, i, d)
 		return
 	_drop(s, i)
+	if d.kind == "crew":
+		CrewDrones.died(s)
+	s.remove_meta("bay_want_%d" % i)
 	arena.log_event("bay_drone_killed", {"ship": s.display_name(), "kind": d.kind, "by": by})
 	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at)
 
@@ -190,9 +203,14 @@ static func _floor(s: Node) -> Dictionary:
 static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 	var ground := _floor(s)
 	var a := _spot(from)
-	if not ground.has(a):
+	var lost := not ground.has(a)   # the floor under it is shot away: first back onto what is left
+	if lost:
 		var best := INF
+		var on := ShipInterior.tile_of(from)
+		var gone := not ShipInterior.walkable(s, on)
 		for q: Vector3i in ground:
+			if gone and (q.y != on.y or not ShipInterior.links(s).has(Doorways.key(on, ground[q]))):
+				continue   # never through a wall
 			var d := _pos(q).distance_to(from)
 			if d < best:
 				best = d
@@ -210,6 +228,8 @@ static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 			while q != a:
 				out.push_front(q)
 				q = back[q]
+			if lost:
+				out.push_front(a)
 			return out
 		var t: Vector3i = ground[q]
 		for d: Vector3i in ShipInterior.FLAT:
@@ -257,7 +277,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			step_bots(arena, s)
 	for i: int in s.house_drones.keys():
 		var d: Dictionary = s.house_drones[i].duplicate()
-		if s.ghost[i] or not s.alive:
+		if not s.alive or i >= 0 and s.ghost[i]:
 			_drop(s, i)
 			continue
 		if not running(s, i):
@@ -273,6 +293,8 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		if d.get("home", false):
 			if _home(s, i, d, m, delta):
 				continue
+		elif d.kind == "crew":
+			CrewDrones.work(arena, s, i, d, m, delta)
 		elif d.kind == "mend":
 			_mend(s, d, m, delta)
 		elif OutDrones.is_out(d.kind):
@@ -287,6 +309,8 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			m.path = aside if aside != null else []
 			m.rank = 9
 		_put(s, i, d)
+		if d.hp <= 0.0:
+			hurt(arena, s, i, 0.0, 0)   # burnt or out of air
 
 
 ## One tick along the path; true while under way.
@@ -300,7 +324,7 @@ static func _walk(s: Node, d: Dictionary, m: Dictionary, delta: float) -> bool:
 	var to := _pos(q)
 	var there := ShipInterior.tile_of(to)
 	if here != there:
-		if not ShipInterior.connected(s, here, there) or RoomSeal.stops(s, here, there):
+		if ShipInterior.walkable(s, here) and (not ShipInterior.connected(s, here, there) or RoomSeal.stops(s, here, there)):
 			m.path = []
 			return false
 		if here.y != there.y:
@@ -448,17 +472,25 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		if m.get("hunt", false):
 			m.path = []
 		m["hunt"] = false
+		d["pace"] = PACE
+		if m.think <= 0.0 and m.path.is_empty():
+			m.think = RETHINK
+			_post(s, d, m)
 		_walk(s, d, m, delta)
 		return
 	m["hunt"] = true
+	d["pace"] = HUNT * ShipInterior.walk_speed(s, d.at)
 	var sees := func(p: Vector3, far: float) -> int:
 		for f in foes:
+			if not arena.avatar_pos.has(f):
+				continue   # its last shot killed them
 			var there: Vector3 = arena.avatar_pos[f][1]
 			if ShipInterior.tile_of(there).y == ShipInterior.tile_of(p).y and there.distance_to(p) <= far and ShipInterior.line_of_sight(s, p, there):
 				return f
 		return 0
 	var f: int = sees.call(d.at, Defs.PISTOL_RANGE)
-	if f != int(m.get("foe", 0)):
+	m["unseen"] = 0.0 if f != 0 else float(m.get("unseen", 0.0)) + delta
+	if f != 0 and f != int(m.get("foe", 0)) or m.unseen > FORGETS:   # one it lost for a moment it need not aim at anew
 		m["foe"] = f
 		m.shot = maxf(m.shot, AIM)
 		m["fired"] = false
@@ -469,7 +501,7 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		if m.shot <= 0.0:
 			m["fired"] = true
 			d.job = "shoot"
-			m.shot = Defs.DRONE_SHOT_GAP
+			m.shot = WATCH_GAP
 			arena.bay_drone_shoots(s, d.at, f)
 		if at.distance_to(d.at) <= STOP_AT and not _taken(s, int(m.get("me", -1)), d.at):
 			m.path = []
@@ -483,6 +515,17 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 	_walk(s, d, m, delta)
 
 
+## Nobody to hunt: it waits near the bridge, where everybody who comes wants to go.
+static func _post(s: Node, d: Dictionary, m: Dictionary) -> void:
+	var helm := ShipInterior.seat_tile(s, "helm")
+	var c := ShipInterior.tile_center(helm)
+	var good := func(p: Vector3, t: Vector3i) -> bool:
+		return t != helm and t.y == helm.y and p.distance_to(c) <= POST and not _taken(s, int(m.get("me", -1)), p, true)
+	if not good.call(d.at, ShipInterior.tile_of(d.at)):
+		var w = way(s, d.at, good)
+		m.path = w if w != null else []
+
+
 ## A ship nobody of flesh is aboard starts its own when there is a reason.
 static func step_bots(arena: Node, s: Node) -> void:
 	for i in s.types.size():
@@ -491,7 +534,13 @@ static func step_bots(arena: Node, s: Node) -> void:
 			continue
 		var need: bool = OutDrones.wanted(arena, s) if OutDrones.is_out(k) else arena.boarders_aboard(s) > 0 if k == "watch" \
 			else (not s.fires.is_empty() or not s.breaches.is_empty() or range(s.types.size()).any(func(j): return _sore(s, j, 2)))
+		var since := "bay_want_%d" % i
 		if not need or OutDrones.is_out(k) and OutDrones.way_out(s, i).is_empty():
+			s.remove_meta(since)
+			continue
+		if not s.has_meta(since):
+			s.set_meta(since, arena._time)
+		if arena._time - float(s.get_meta(since)) < BOT_START:
 			continue
 		for r in s.types.size():
 			if Defs.family(s.types[r]) == "reactor" and Supply.battery_ready(s, r):
@@ -523,7 +572,7 @@ static func look(s: Node) -> void:
 			continue
 		var f: Node3D = figs.get(i)
 		if f == null:
-			f = WalkerArt.figure(s.team, d.kind)
+			f = WalkerArt.figure(s.team, "mend" if d.kind == "crew" else d.kind)
 			f.get_meta("now")["off"] = 1.0       # it unfolds
 			f.position = d.at
 			f.rotation.y = d.yaw
@@ -539,7 +588,7 @@ static func look(s: Node) -> void:
 		var made := Vector2(f.position.x - was.x, f.position.z - was.z).length()
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
 		var going: bool = made > 0.25 * delta and delta > 0.0
-		var state: String = d.job if d.job != "" else ("walk" if going else "stand")
+		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
 	s.interior.set_meta("bay_figs", figs)

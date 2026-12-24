@@ -230,10 +230,10 @@ func _draw() -> void:
 			and (_health() <= DYING or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire")
 		_air_plate(vs, false)
 	if dying_now():
-		acts = acts.filter(func(a): return not is_danger_row(str(a[1])) and not is_fix_row(str(a[0])))   # nothing here asks you to stay
+		acts = acts.filter(func(a): return not is_danger_row(str(a[1])) and not is_fix_row(str(a[0])) and not str(a[1]).ends_with("(step to it first)"))   # nothing here asks you to stay
 	var danger := acts.find_custom(func(a): return is_danger_row(str(a[1])))
 	_danger_top = danger_on_top(_danger_top, danger >= 0, _had_fix)
-	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])))
+	_had_fix = acts.any(func(a): return is_fix_row(str(a[0])) or is_danger_row(str(a[1])))   # out of reach the fire row has no key, and stays where it is
 	acts = warnings_first(place_danger(acts, _danger_top))
 	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
@@ -709,7 +709,7 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true)
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
 	# Out of reach the key does another job (QA r35: it mended the gun).
 	if cap != "W" and not in_reach:
-		return ["", Keybinds.fmt("step to the %s, then hold {fix}" % ("fire" if why.begins_with("FIRE") else "hull breach"))]
+		return ["", "step to the " + ("fire" if why.begins_with("FIRE") else "hull breach")]
 	return [cap if cap == "W" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 

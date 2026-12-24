@@ -30,6 +30,9 @@ func _ready() -> void:
 			_limit = float(a.trim_prefix("--duel-time="))
 		elif a.begins_with("--duel-station="):
 			_station = int(a.trim_prefix("--duel-station="))
+		elif a.begins_with("--duel-crew="):   # aim error, patience of crew drones
+			CrewDrones.AIM_ERROR = float(a.trim_prefix("--duel-crew=").split(",")[0])
+			CrewDrones.PATIENCE = float(a.trim_prefix("--duel-crew=").split(",")[1])
 		elif a.begins_with("--duel-gap="):
 			_gap = float(a.trim_prefix("--duel-gap="))
 	await _frames(3)
@@ -145,7 +148,16 @@ func _matchup(a: Array, b: Array) -> void:
 
 func _gear(s: Node, gear: PackedStringArray) -> void:
 	for g in gear.slice(1):
-		if g.begins_with("dense"):
+		if g.begins_with("crew"):
+			# "Ranger*crew1" = a pilot and one crew drone; "*crew0*gunners1" = a
+			# pilot, one more person at the first gun, the other guns empty.
+			s.set_meta("crew_rule", true)
+			s.set_meta("crew_start", int(g.trim_prefix("crew")))
+			if not s.has_meta("dev_people"):
+				s.set_meta("dev_people", ["helm"])
+		elif g.begins_with("gunners"):
+			s.set_meta("dev_people", ["helm"] + CrewDrones.guns(s).slice(0, int(g.trim_prefix("gunners"))))
+		elif g.begins_with("dense"):
 			s.set_meta("bench_dense", int(g.trim_prefix("dense")))
 		elif g.begins_with("plate"):
 			# Front (-z) first: where a ship that faces its enemy is hit.
