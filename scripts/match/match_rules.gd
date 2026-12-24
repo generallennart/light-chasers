@@ -3536,18 +3536,43 @@ func run_bots_rebuild_test() -> void:
 	econ.set_meta("team_bot_had", {0: true})
 	econ.time = 37.0 * 60.0
 	econ.set_materials(b, {"ferrite": 1500.0})   # and not one Volatile, as it was
+	if not await _bots_rebuild_orders("a store of Ferrite"):
+		return
+	# Shot up: the refinery is gone, ore lies in most rooms, and what is left
+	# holds less Ferrite than the cheapest armed ship costs.
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	for i in b.types.size():
+		if b.types[i] == "refinery":
+			b.set_module_hp(i, 0.0)
+	var st = econ.store()
+	econ.set_materials(b, {})
+	var rooms: Array = st.zones(b)
+	for k in range(3, rooms.size()):
+		for i in rooms[k].modules:
+			b.set_module_hp(i, 0.0)
+	st.put(b, Items.ore("ferrite"), 1.0)
+	st.put(b, "ferrite", 240.0)
+	st.put(b, "volatiles", 5000.0)
+	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
+	if not await _bots_rebuild_orders("a shot-up Outpost"):
+		return
+	print("BOTS REBUILD TEST PASSED")
+	get_tree().quit(0)
+
+
+func _bots_rebuild_orders(what: String) -> bool:
+	var econ = arena.economy
 	var t0 := clock
 	while clock - t0 < 120.0:
 		await get_tree().physics_frame
 		for j in econ.prints:
 			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
-				print("bots rebuild: ordered %s after %.0f s" % [j.design, clock - t0])
-				print("BOTS REBUILD TEST PASSED")
-				get_tree().quit(0)
-				return
-	print("bots rebuild: nothing armed ordered in 120 s, it says '%s', store %s" % [econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+				print("bots rebuild: %s, ordered %s after %.0f s" % [what, j.design, clock - t0])
+				return true
+	print("bots rebuild: %s, nothing armed ordered in 120 s, it says '%s', store %s" % [what, econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
+	return false
 
 
 # --- Test: --bots-frigate-test: a bot team can buy a ship its store cannot hold -----
