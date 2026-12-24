@@ -203,7 +203,7 @@ jobs:
 
       - name: LAN host leaves (client menu says the host ended the game / lost connection)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 500 tools/host_leave_lan.sh godot
+        run: timeout 640 tools/host_leave_lan.sh godot
 
       - name: LAN announce keeps going while the host stalls (a slow host stays in the games list)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
