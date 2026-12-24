@@ -1122,14 +1122,28 @@ func heal_module(i: int, amount: float, by_team := -1) -> void:
 		set_module_hp.rpc(i, minf(max_hp[i], hp[i] + rate))
 
 
+## The hull number everybody reads: what is left of the ship as it was built.
+## A lost part counts as nothing (vision 24 Dec: it said 90 % with a third of
+## the ship gone); one that was never built does not count at all.
 func health_fraction() -> float:
+	return _hull(true)
+
+
+## How whole the parts are that are still there. For the rules that were made
+## with it: a ship breaks up below 0.35 of it, a wreck is taken from there on,
+## bots flee by it. Never shown as "hull".
+func rest_fraction() -> float:
+	return _hull(false)
+
+
+func _hull(count_lost: bool) -> float:
 	var total := 0.0
 	var cur := 0.0
 	for i in hp.size():
-		if ghost[i]:
-			continue  # Not built yet: neither health nor damage.
+		if ghost[i] and not (count_lost and part_gone(i)):
+			continue
 		total += max_hp[i]
-		cur += hp[i]
+		cur += 0.0 if ghost[i] else hp[i]
 	return cur / total if total > 0.0 else 0.0
 
 
@@ -2771,7 +2785,7 @@ func _check_destroyed(arena: Node) -> void:
 	# room shuts things down, only wrecking the whole structure ends it. A field
 	# post without its reactor is a wreck to take (vision 24 Dec).
 	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
-	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else health_fraction() < 0.35
+	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else rest_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false
 		arena.log_event("ship_destroyed", {"ship": display_name(), "team": team})
