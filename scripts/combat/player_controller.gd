@@ -1245,6 +1245,17 @@ func _process(delta: float) -> void:
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
 		nblocks.append(Clarity.top_plate)
+	# A plate in the middle of the top (YOU, SHADE ...): right under it. Taken
+	# for a side panel it sent the notice below the globe, across the view.
+	for again in 3:
+		var under := 0.0
+		for b: Rect2 in nblocks:
+			if b != _notice_block and not b in Clarity.side_notices and b.size.x < nvs.x * 0.6 and b.position.x < nvs.x * 0.45 and b.end.x > nvs.x * 0.55 \
+					and b.end.y < nvs.y * 0.25 and b.intersects(Rect2(0.0, _notice.offset_top, nvs.x, 1.5 * nfs + 12.0)):
+				under = maxf(under, b.end.y + 8.0)
+		if under <= _notice.offset_top:
+			break
+		_notice.offset_top = under
 	for attempt in 2:
 		var band := Rect2(0.0, _notice.offset_top, nvs.x, 3.0 * nfs + 12.0)
 		lo = 16.0
@@ -1530,7 +1541,7 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING  RAM  %s   %.1f s" % [ram[1].display_name(), ram[0]] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM  %d s:  break sideways" % maxi(1, ceili(ram[0])) if not ram.is_empty() else _fx.incoming_text())
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap cannon  1 Cheap rockets   0.3 s"   # dev still
 	_place_incoming()

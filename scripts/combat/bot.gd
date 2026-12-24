@@ -148,7 +148,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		_aim_part(ship, seat, _weapon_for(ship, seat), target, arena)
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
-		var bomb := BotAim.loaded_bomb(ship, seat)
+		var bomb := BotAim.loaded_bomb(ship, seat) if dist >= Defs.BOMB_NEAR else ""
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
@@ -236,7 +236,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target)}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -256,7 +256,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			return other
 	# Hook and tractor seats reel a runner in, and close a long gap; else hold.
 	var reel := -1.0 if is_fleeing(target, arena) or dist > preferred_range(ship, target) * 1.3 else 0.0
-	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target)}
+	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR}
 
 
 ## Where the seat's first working gun stands.
@@ -404,7 +404,8 @@ static func preferred_range(ship: Node, target: Node) -> float:
 	if ship.has_meta("tutorial_pirate"):
 		return TUTORIAL_RANGE   # Flight School: pirates keep a gentle distance
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
-	return clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
+	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
+	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
 
 
 static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
