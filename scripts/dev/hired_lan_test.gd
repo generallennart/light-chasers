@@ -29,7 +29,7 @@ func _host() -> void:
 	var pal := _other()
 	var team: int = arena.crew[pal].team
 	var b: Node = arena.economy.team_bases(team)[0]
-	arena.economy.set_materials(b, {"ferrite": 1000, "volatiles": 500})
+	arena.economy.set_materials(b, {"ferrite": 400, "volatiles": 200})   # one crewmate, not two
 	var s = arena.ships[arena.spawn_design(team, "Vanguard", b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, arena.economy.sys_of(b))]
 	arena._put_in_seat(pal, s.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
@@ -38,6 +38,10 @@ func _host() -> void:
 		return
 	if not await _until(func(): return s.crew_drones == 1 and Array(s.crew_jobs) == ["carry"], 40.0):
 		await _end("the client's purchase: %d crewmates, told %s" % [s.crew_drones, s.crew_jobs])
+		return
+	var left := EconDefs.value_of(arena.economy.team_refined(team))
+	if left > 800.0 - 600.0 + 150.0:   # the base earns a little by itself meanwhile
+		await _end("the crewmate cost too little: %d of 800 left" % roundi(left))
 		return
 	print("HIRED the client bought one")
 	if not await _until(func(): return s.hand_seats.size() == 1, 60.0):
@@ -73,6 +77,11 @@ func _client() -> void:
 	arena.economy.request_crew_drone.rpc_id(1)
 	if not await _until(func(): return s.crew_drones == 1 and Array(s.crew_jobs) == ["carry"] and s.house_drones.has(-1) and CrewDrones.health(s, 0) == 1.0, 10.0):
 		await _end("I bought one and see %d, told %s, %s" % [s.crew_drones, s.crew_jobs, s.house_drones])
+		return
+	arena.economy.request_crew_drone.rpc_id(1)   # no money for a second
+	await _wait(1.5)
+	if s.crew_drones != 1:
+		await _end("a second one came without money")
 		return
 	arena.crewmate_job(s, 0, guns[0])
 	if not await _until(func(): return arena.bot_at(s, guns[0]) and CrewDrones.health(s, 0) == 1.0, 40.0):

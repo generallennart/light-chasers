@@ -532,45 +532,60 @@ static func owners(cells: Array) -> Dictionary:
 	return at
 
 
-## One line for a solo pick (vision 2026-12-16): a ship built for more crew,
-## flown by its pilot alone, names what stays off. "" when the pilot alone
-## runs everything. Mirrors CombatShip.assign_control's BALANCED order.
+## One line for a solo pick (vision 2026-12-16): what nobody fires and what
+## stays off when its pilot flies it alone. "" when one person runs it all.
 static func solo_note(design_name: String) -> String:
-	var d := get_design(design_name)
-	var cells: Array = d.get("cells", [])
-	var crew_n := seats_of(cells).size()
+	var cells: Array = get_design(design_name).get("cells", [])
+	var say := alone(cells)
+	return "" if say == "" else "%s: %s. %s" % [design_name, CrewNeed.head(CrewNeed.of(cells)), say]
+
+
+## "Flown alone, nobody fires Laser S, and Fighting drone stays off (Command
+## Points)." The order is CombatShip.control_plan's: balanced, and what nobody
+## can work comes last, so its Command Points go to what the pilot can use.
+static func alone(cells: Array) -> String:
 	var brain := 0
-	var groups := {"guns": [], "defence": [], "pod": []}
+	var guns := []
+	var defence := []
+	var pods := []
+	var idle := {}   # gunners' guns: nobody sits there
 	for c in cells:
-		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
-		if Defs.MODULES[c[0]].has("cp") and not (c.size() > 7 and c[7]):
-			groups["guns" if Defs.MODULES[c[0]].has("weapon") else ("pod" if c[0] == "pod" else "defence")].append(c[0])
-	groups.defence.sort_custom(func(a, b): return Defs.family(a) == "shield" and Defs.family(b) != "shield")
+		if is_ghost(c):
+			continue
+		var def: Dictionary = Defs.MODULES[c[0]]
+		brain = maxi(brain, int(def.get("cp_supply", 0)))
+		if is_weapon(c[0]) and c[4] != "helm":
+			idle[c[0]] = int(idle.get(c[0], 0)) + 1
+		elif def.has("cp") and Defs.family(c[0]) != "control":
+			(guns if def.has("weapon") else (pods if c[0] == "pod" else defence)).append(c[0])
+	defence.sort_custom(func(a, b): return Defs.family(a) == "shield" and Defs.family(b) != "shield")
 	var order := []
-	var lists := [groups.defence.duplicate(), groups.guns.duplicate()]
-	while not lists[0].is_empty() or not lists[1].is_empty():
-		for l in lists:
+	while not defence.is_empty() or not guns.is_empty():
+		for l in [defence, guns]:
 			if not l.is_empty():
 				order.append(l.pop_front())
-	order.append_array(groups.pod)
+	order.append_array(pods)
 	if _clone(cells):
 		brain = roundi(brain * Defs.CLONE_CP)
-	var budget := brain + Defs.CP_PER_PLAYER
-	var used := 0
+	var left := brain + Defs.CP_PER_PLAYER
 	var off := {}
 	for t in order:
 		var cp := int(Defs.MODULES[t].cp)
-		if used + cp <= budget:
-			used += cp
+		if cp <= left:
+			left -= cp
 		else:
 			off[t] = int(off.get(t, 0)) + 1
-	if off.is_empty():
-		return ""
-	var names := []
-	for t in off:
-		names.append(("%dx %s" % [off[t], Clarity.part_name(t)]) if off[t] > 1 else Clarity.part_name(t))
-	return "%s is built for %d crew. Flown alone, %s stay%s off (Command Points)." % [
-		design_name, crew_n, ", ".join(names), "s" if names.size() == 1 and off.values()[0] == 1 else ""]
+	var say := []
+	if not idle.is_empty():
+		say.append("nobody fires " + _several(idle))
+	if not off.is_empty():
+		say.append("%s stay%s off (Command Points)" % [_several(off), "s" if off.size() == 1 and off.values()[0] == 1 else ""])
+	return "" if say.is_empty() else "Flown alone, %s." % ", and ".join(PackedStringArray(say))
+
+
+## {type: how many} as "2x Laser S, Cannon S".
+static func _several(n: Dictionary) -> String:
+	return ", ".join(PackedStringArray(n.keys().map(func(t): return ("%dx %s" % [n[t], Clarity.part_name(t)]) if n[t] > 1 else Clarity.part_name(t))))
 
 
 ## No medbay built: the cockpit doubles as a CLONE COCKPIT and gives fewer
@@ -836,7 +851,7 @@ static func stats(d: Dictionary) -> Dictionary:
 	return {
 		"doors": dh.x, "hatches": dh.y,
 		"tiles": tiles, "rooms": rooms, "parts": cells.size(), "ghosts": d.cells.size() - cells.size(), "planned": planned, "length_m": _extent(cells).z * CELL_M,
-		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats,
+		"width_m": _extent(cells).x * CELL_M, "count": count, "value": value, "seats": seats, "crew": CrewNeed.of(cells),
 		"cp_cost": cp_cost, "cp_supply": brain_cp + seats.size() * Defs.CP_PER_PLAYER,
 		"top_speed": top, "back_speed": by.get(Vector3i(0, 0, 1), 0.0) * scale,
 		"side_speed": minf(by.get(Vector3i(1, 0, 0), 0.0), by.get(Vector3i(-1, 0, 0), 0.0)) * scale, "turn_deg": rad_to_deg(turn),
@@ -1497,7 +1512,12 @@ static func check(d: Dictionary) -> Dictionary:
 	# Every gun a gunner's: LMB at the helm fires nothing (cold run 3).
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
-		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "No gun is the pilot's: bots or crewmates fire these. LMB fires only pilot guns.")
+		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# One person can sit at everything and still not feed it (vision 24 Dec). A
+	# ship that simply needs two gets no tip: CREW NEEDED says that.
+	var need := CrewNeed.of(cells)
+	if need.n == 2 and need.carry:
+		add.call("too_much", ADVICE, "TOO MUCH TO CARRY", "Alone, the guns run dry. Fewer guns, or a second person.")
 	# Guns that eat rounds, and no storage room a dock may fill with spares
 	# (economy + vision 2026-12-23: one room always stays free for cargo).
 	if real_guns.any(func(c): return Supply.ammo_kind(c[0]) != "") and class_of(cells) != "Shuttle" and not d.get("base", false):
@@ -1715,7 +1735,7 @@ static func pilot_volleys(cells: Array) -> int:
 	var bat := 0
 	for c in cells:
 		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp_supply", 0)) > 0:
-			bat = maxi(bat, int(Defs.MODULES[c[0]].get("battery", 0)))
+			bat = maxi(bat, roundi(Supply.capacity(c[0])))
 	return int(floor(bat / Supply.PILOT_VOLLEY_COST))
 
 
