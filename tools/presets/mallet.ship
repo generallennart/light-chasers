@@ -3,12 +3,21 @@ const: MALLET
 category: Offensive
 size: M
 note: Gun corvette: two pilot cannons and a rocket. Job: hit hard in the first pass. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.
+deck 1:
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+. . . . . . . . 
+. . . # # . . . 
+. . . # # . . . 
+. . . # # . . . 
+. . . . . . . . 
 deck 0:
 TbCpCpKpKpCpCpTb
 TbCpCpKpKpCpCpTb
-# h h H h h ~ # 
+# h h m h h ~ # 
 TrR R h h QaQaTl
-TrR R m i QaQaTl
-# QbQbh h QcQc# 
+TrR R # i QaQaTl
+# QbQbH h QcQc# 
 T QbQbh h QcQcT 
 T . . J . . . T 
