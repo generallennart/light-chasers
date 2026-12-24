@@ -50,6 +50,12 @@ func _spawn(team: int, design: String, pos: Vector3, yaw: float) -> Node:
 	return arena.ships[id]
 
 
+const HOLD_AFTER := 25.0
+var _bolts_for := ""   # the kind of drone whose turn it is
+var _since := 0.0
+var _held := {}        # bay -> where it stands still
+
+
 func _physics_process(_d: float) -> void:
 	if not host or _a == null or _b == null or not is_instance_valid(_a) or not is_instance_valid(_b):
 		return
@@ -60,6 +66,17 @@ func _physics_process(_d: float) -> void:
 		_b.store[i] = _b.store_max[i]
 	for i in _b.hp.size():   # the drone must not shoot the gun away meanwhile
 		_b.hp[i] = Defs.MODULES[_b.types[i]].hp
+	# Nor may luck decide: it dodges, and one run in three the few shots of that
+	# time all missed (24 Dec). So after HOLD_AFTER s of flight it stands still, at
+	# the next place the gun can turn to:
+	# what counts is that a shot aimed at where the other player sees it does harm.
+	for i in _a.house_drones:
+		var d: Dictionary = _a.house_drones[i]
+		if _bolts_for == d.kind and Defs.game_time() - _since > HOLD_AFTER:
+			var to: Vector3 = OutDrones.world(_a, d) - _b.global_transform * _b.cell_pos(_gun(_b))
+			if not _held.has(i) and to.length() > 20.0 and Gunnery.can_bear(_b, _gun(_b), to.normalized()) == "":
+				_held[i] = d.at
+			d.at = _held.get(i, d.at)
 	var at := {}
 	for i in _a.house_drones:
 		at[i] = OutDrones.world(_a, _a.house_drones[i])
@@ -69,6 +86,13 @@ func _physics_process(_d: float) -> void:
 			for i in at:
 				_bolts[id] = minf(_bolts.get(id, INF), Geometry3D.get_closest_point_to_segment(at[i], p.pos, p.pos + p.vel / 60.0).distance_to(at[i]))
 	here_now.rpc(_a.ship_id, at)
+
+
+func _gun(s: Node) -> int:
+	var gun: int = Array(s.seat_of).find("gun1")
+	while not Defs.MODULES[s.types[gun]].has("weapon"):
+		gun = Array(s.seat_of).find("gun1", gun + 1)
+	return gun
 
 
 func _host() -> void:
@@ -97,6 +121,8 @@ func _host() -> void:
 			return
 	for kind in ["fight", "guard"]:
 		_bolts.clear()
+		_bolts_for = kind
+		_since = Defs.game_time()
 		var out: bool = await _until(func(): return not _a.house_drones.values().any(func(d): return d.kind == kind), 75.0)
 		var near := _bolts.values()
 		near.sort()
@@ -126,9 +152,7 @@ func _client() -> void:
 		return
 	await _wait(1.0)
 	var w: Dictionary = Defs.WEAPONS[load("res://scripts/combat/bot.gd")._weapon_for(_b, "gun1")]
-	var gun: int = Array(_b.seat_of).find("gun1")
-	while not Defs.MODULES[_b.types[gun]].has("weapon"):
-		gun = Array(_b.seat_of).find("gun1", gun + 1)
+	var gun := _gun(_b)
 	var volley := 0
 	for kind in ["fight", "guard"]:
 		var bay := -1

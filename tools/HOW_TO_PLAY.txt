@@ -76,7 +76,7 @@ FLYING (cockpit)
                  jump out of the system. Tap again to cancel.
   N              mining laser on / off
   P              choose what stays on when Command Points run short
-  C lay a mine, K set off your charges, I cloak (if the ship has them)
+  C lay a mine, hold K to set off your charges, I cloak (if the ship has them)
 
 GUNS (gunner's seat)
   Mouse aims, left click fires, hold right click to zoom.

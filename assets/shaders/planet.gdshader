@@ -9,7 +9,7 @@ shader_type spatial;
 // day/night terminator that makes it read as a world.
 render_mode cull_back, unshaded, fog_disabled;
 
-uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter, 5 rogue (no sun), 6 moon (bare rock)
+uniform int kind = 0;               // 0 gas, 1 rocky, 2 ice, 3 lava, 4 strange matter, 5 rogue (no sun), 6 moon (bare rock), 7 the giant asteroid: no ball, its mesh is its shape (COLOR.r fine dust, COLOR.g open to the sky)
 uniform vec4 crack_at[11];           // ice moons: the circles their cracks follow (direction, distance from the middle)
 uniform int sort = 0;               // moons: 0 grey rock, 1 ice, 2 sulphur
 uniform bool plain_relief = false;   // Graphics Low and Medium: rocky worlds take one chain of mountains with slopes from the neighbour pixels, moons leave out the finest pits and dust
@@ -21,7 +21,12 @@ uniform float seed = 0.0;
 uniform float spin = 0.01;
 uniform vec3 light_dir = vec3(0.0, 0.0, 1.0);
 
+uniform vec4 lumps[2];     // kind 7: middle and radius of its two lumps, in radii: one takes the light from the other
+uniform float unit = 1.0;   // kind 7: metres of its mesh that count as one radius
+
 varying vec3 on;
+varying vec3 up;   // kind 7: the ground's own up
+varying vec2 lie;
 varying vec3 wn;
 varying float away;   // camera to surface, in radii
 
@@ -222,7 +227,7 @@ float hills(vec3 q, float fine) {
 	return e;
 }
 
-void vertex() { on = normalize(VERTEX); wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); away = length((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD) / max(length(MODEL_MATRIX[0].xyz), 0.001); }
+void vertex() { on = kind == 7 ? VERTEX / unit : normalize(VERTEX); up = NORMAL; lie = COLOR.rg; wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); away = length((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD) / max(length(MODEL_MATRIX[0].xyz) * unit, 0.001); }
 
 void fragment() {
 	float t = TIME * spin;
@@ -345,7 +350,7 @@ void fragment() {
 		float where = smoothstep(0.62, 0.72, n3(q * 1.3 + 90.0)) * smoothstep(0.5, 0.36, e);
 		emit = col_c * where * (smoothstep(0.012, 0.0, vein) * 0.9 + smoothstep(0.06, 0.0, vein) * 0.12);
 		rough = 0.8;
-	} else if (kind == 6) {
+	} else if (kind >= 6) {
 		// A bare moon: grey dust, pits of every size, dark old plains. No sea,
 		// no cloud, no air: it reads as the small body it is.
 		float fine = 1.0 - smoothstep(0.7, 2.5, away);
@@ -362,8 +367,10 @@ void fragment() {
 		float flat_ground = site_dir.w > 0.0 ? smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)) : 0.0;
 		grad *= 1.0 - 0.9 * flat_ground;
 		grad *= 1.0 - 0.85 * smoothstep(0.03, 0.1, px);
-		grad -= p * dot(grad, p);
-		bump = normalize(p - grad * 0.6);
+		vec3 out_ = kind == 7 ? normalize(up) : p;
+		if (kind == 7) grad *= 1.35 - 1.2 * smoothstep(0.35, 0.75, lie.x);   // dust lies smooth, rubble does not
+		grad -= out_ * dot(grad, out_);
+		bump = normalize(out_ - grad * 0.6);
 		bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
 		float tone = 0.86 + 0.28 * n3q(q * 17.0);
 		float plain = smoothstep(0.47, 0.6, n3q(q * 0.9 + 30.0) * 0.5 + n3q(q * 1.8 + 67.0) * 0.27 + n3q(q * 3.7 + 11.0) * 0.23);
@@ -385,6 +392,7 @@ void fragment() {
 			alb *= 1.0 - 0.75 * smoothstep(0.1, 0.05, r);
 		} else {
 			alb = mix(alb, col_c, smoothstep(0.55, 0.75, n3q(q * 3.0 + 70.0)) * 0.3);
+			if (kind == 7) alb = mix(alb, col_c, smoothstep(0.35, 0.8, lie.x) * 0.4);
 		}
 		rough = 1.0;
 	} else {
@@ -425,11 +433,24 @@ void fragment() {
 		float other = max(dot(b, normalize(vec3(-L.x, 0.35, -L.z) + cross(L, vec3(0.0, 1.0, 0.0)) * 0.8)), 0.0);
 		ALBEDO = alb * (vec3(0.17, 0.18, 0.2) + 0.7 * key + 0.5 * other * vec3(0.72, 0.84, 1.0)) * mix(0.7, 1.0, limb) + back * 0.8 + emit;
 	}
-	if (kind == 6) {
+	if (kind >= 6) {
 		// Star on one side, a faint sky on the other: a hard edge of day.
 		vec3 b = normalize((MODEL_MATRIX * vec4(bump, 0.0)).xyz);
 		float sun = max(dot(b, L), 0.0) * smoothstep(-0.08, 0.1, ndl);
 		float fill = 0.5 + 0.5 * dot(b, normalize(vec3(-L.x, 0.5, -L.z)));
-		ALBEDO = alb * (1.15 * sun + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb);
+		if (kind == 7) {
+			vec3 ol = normalize(L * mat3(MODEL_MATRIX));
+			for (int k = 0; k < 2; k++) {
+				vec3 c = lumps[k].xyz - on;
+				float ahead = dot(c, ol);
+				if (ahead > 0.0) sun *= smoothstep(lumps[k].w * 0.93, lumps[k].w * 0.99, length(c - ol * ahead));
+			}
+			fill *= 0.35 + 0.65 * lie.y;
+			// Dark rock on a dark sky: its night side shows by the sky's own light, most at the edge.
+			float dim = 1.0 - clamp(sun * 3.0, 0.0, 1.0);
+			fill *= 1.0 + 1.5 * dim;
+			back = vec3(0.30, 0.31, 0.34) * pow(1.0 - mu, 2.5) * 0.30 * dim;
+		}
+		ALBEDO = alb * (1.15 * sun + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb) + (kind == 7 ? back : vec3(0.0));
 	}
 }

@@ -418,7 +418,7 @@ func _warhead_checks() -> void:
 	var W := WarheadDock
 	var I := preload("res://scripts/interior/interior.gd")
 	var st := Storage.current
-	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", false)]
+	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", true)]
 	var b: Node = econ.team_bases(0)[0]
 	var bank: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
@@ -473,6 +473,8 @@ func _warhead_checks() -> void:
 	s.hp[i] = 0.0
 	F.step(econ, s, 0.1)
 	_check(W.went_off == bangs + 2, "a fabricator destroyed while it makes one goes off")
+	# Sold with the fabricator off, and no word leads there.
+	Net.settings["fabricator"] = had[0]
 	# Bought: 60 s docked, one at a time, money back when he leaves.
 	Warhead._mark(gun, "warhead", l, false)
 	var seat: String = gun.seat_of[l]
@@ -515,6 +517,8 @@ func _warhead_checks() -> void:
 	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
 		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
 	print("[econ] warhead lines: ", words)
+	var all: String = " ".join(words + why[0].slice(0, 1) + [W.CARD, W.CARD2, W.DANGER, Keybinds.title("shells")]).to_lower()
+	_check(F.on() or not (all.contains("fabricat") or all.contains("craft") or all.contains("make")), "with the fabricator off no word at the dock names it")
 	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
 	var price := EconDefs.value_of(W.cost())
 	Net.settings["warhead_price"] = 1.5
@@ -592,6 +596,7 @@ func _strange_checks() -> void:
 	var late: bool = FabGear.seedless(l, se)
 	FabGear.unpack(l, [])
 	_check(in1 and no and in2 and late and not FabGear.seedless(l, se), "a warhead goes into an empty launcher, a seed only into a used seeder, late joiners see it")
+	_seed_test(l, se)
 	arena.crew.erase(901)
 	# Lost with the room: a strangelet cloud at that place.
 	F.bring(s, i, S, 1)
@@ -964,6 +969,57 @@ func _storage_checks(f: Node) -> void:
 	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
 	arena.crew.erase(peer)
 	st.stores.erase(f.ship_id)
+
+
+## Guard (vision 24 Dec): every peer can ask how long an armed strange seed has
+## left. -1 again at once when it is called off, broken or spent.
+func _seed_test(s: Node, i: int) -> void:
+	var was: Node = arena.galaxy
+	var there := SeedPlace.new()
+	there.phenomena = there
+	arena.galaxy = there
+	arena.crew[901] = {"team": s.team, "ship": s.ship_id, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var use := func(): Boarding.use(arena, 901, s, s.cells[i])
+	var hp: float = s.hp[i]
+	var full: float = Defs.MODULES.strange_seeder.seeder.arm
+	var none: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	var armed: bool = Boarding.seed_left(s, i) == full and Boarding.seed_left(s, i + 1) == -1.0
+	Boarding.step(arena, 5.0)
+	var runs: bool = is_equal_approx(Boarding.seed_left(s, i), full - 5.0)
+	use.call()
+	var off: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	s.hp[i] = 0.0
+	var broken: bool = Boarding.seed_left(s, i) == -1.0
+	Boarding.step(arena, 0.1)
+	s.hp[i] = hp
+	broken = broken and Boarding.seed_left(s, i) == -1.0
+	use.call()
+	Boarding.step(arena, full - 0.1)
+	var early: bool = there.seeded == -1
+	Boarding.step(arena, 0.2)
+	var spent: bool = there.seeded == 3 and Boarding.seed_left(s, i) == -1.0
+	arena.galaxy = was
+	there.free()
+	var told := false
+	for sync: MultiplayerSynchronizer in s.find_children("*", "MultiplayerSynchronizer", true, false):
+		var cfg := sync.replication_config
+		told = told or (cfg.has_property(NodePath(".:seed_part")) and cfg.has_property(NodePath(".:seed_t")))
+	_check(none and armed and runs and off and broken and early and spent and told,
+		"everybody knows how long an armed strange seed has left (%s)" % [[none, armed, runs, off, broken, early, spent, told]])
+
+
+## A system to seed, for _seed_test.
+class SeedPlace extends Node:
+	var phenomena: Node
+	var seeded := -1
+
+	func ship_system(_s: Node) -> int:
+		return 3
+
+	func seed_system(sys: int, _team := -1) -> void:
+		seeded = sys
 
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------

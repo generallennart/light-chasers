@@ -112,7 +112,8 @@ vec3 outflow(vec3 p, float r, float dt) {
 	// Ragged outer reach: the plumes run out at different radii (no ball edge).
 	float reach_here = disc_out * (0.35 + 0.65 * lob);
 	dens *= 1.0 - smoothstep(reach_here * 0.5, reach_here, r);
-	// Bursts: a ragged shell every few seconds, in a random direction.
+	// Bursts: a ragged shell every few seconds, in a random direction. It swells
+	// up in half a second: at full light from one frame to the next it flashed.
 	float burst = 0.0;
 	for (int k = 0; k < 2; k++) {
 		float per = 7.0 + 4.0 * float(k);
@@ -122,7 +123,7 @@ vec3 outflow(vec3 p, float r, float dt) {
 		float sr = horizon + te * (disc_out - horizon);
 		float rag = vn3s(p * 0.7 + vec3(n0 * 3.1, 0.0, 0.0));
 		float side = smoothstep(-0.3, 0.8, dot(dir, aim));
-		burst += exp(-pow((r - sr) / (0.5 + te * 2.5), 2.0)) * (1.0 - te) * smoothstep(0.45, 0.75, rag) * side * (1.0 - smoothstep(0.6, 1.0, r / disc_out));
+		burst += exp(-pow((r - sr) / (0.5 + te * 2.5), 2.0)) * (1.0 - te) * smoothstep(0.0, 0.06, te) * smoothstep(0.45, 0.75, rag) * side * (1.0 - smoothstep(0.6, 1.0, r / disc_out));
 	}
 	float t = clamp(horizon * 1.6 / r, 0.0, 1.0);
 	vec3 col = mix(vec3(0.75, 0.16, 0.06), mix(vec3(1.0, 0.55, 0.25), mix(warm, hot, t), smoothstep(0.35, 0.8, t)), smoothstep(0.1, 0.45, t));

@@ -282,6 +282,10 @@ var wind: Array = []
 var doors_part := -1
 var doors_t := 0.0
 var doors_bow := Vector3.UP   # synced: the side it will bow to; ZERO = no clear way yet
+## Synced: the part whose strange seed is armed (-1 = none) and the s until it
+## goes off. Ask Boarding.seed_left.
+var seed_part := -1
+var seed_t := 0.0
 var _wind_t := {}                       # host: gun part -> seconds left
 var charges_off := 0                    # synced: counts blasts called off by a boarder at a charge
 var charge_hold := 0.0                  # synced: seconds the pilot has held K over live charges
@@ -594,7 +598,7 @@ func _build_visuals() -> void:
 ## looks (target cards zoom in, so they keep them). The body, its ink line
 ## and thruster plumes always draw.
 static func _detail_range(n: Node, body: Node, reach: float) -> void:
-	if reach <= 0.0 or n is ThrusterPlume or n.is_in_group("part_light"):
+	if reach <= 0.0 or n is ThrusterPlume or n.is_in_group("part_light") or n.is_in_group("round_aboard"):
 		return
 	if n is GeometryInstance3D and n != body:
 		(n as GeometryInstance3D).visibility_range_end = reach
@@ -950,7 +954,7 @@ func _build_sync() -> void:
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -964,6 +968,14 @@ var _prev_pos := Vector3.ZERO
 ## added to the next step (GDScript floats are 64-bit), so a ship's average
 ## speed is exact at any distance on the stock signed runtime.
 var _carry := Vector3.ZERO
+
+## A strange warhead lies in its cradle only while one is loaded, on every screen
+## and with the power off too: it is a thing, not a lamp.
+func _show_rounds() -> void:
+	for i in _parts.size():
+		if _parts[i].get("round"):
+			_parts[i].round.visible = hp[i] > 0.0 and not ghost[i] and Supply.shots_left(self, i).x > 0
+
 
 func _move_carry(step: Vector3) -> void:
 	var wx: float = position.x + step.x + _carry.x
@@ -982,6 +994,8 @@ var _bearing_t := 0.0
 
 func _process(delta: float) -> void:
 	_bearing_t -= delta
+	if _bearing_t <= 0.0:
+		_show_rounds()
 	if _bearing_t <= 0.0 and alive:
 		_bearing_t = 0.25
 		for seat in seats():
@@ -1703,7 +1717,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return Hulk.boardable(t, team) and arena.same_system(self, t)
+	return Hulk.boardable(t, team) and arena.same_space(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the
@@ -1964,7 +1978,7 @@ func pilot_scatter() -> float:
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
 	var t = arena.ships.get(target_id)
-	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_system(self, t):
+	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
@@ -2906,7 +2920,7 @@ func _blast_outward(i: int, arena: Node) -> void:
 	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == self or not o.alive or not arena.same_system(self, o) or o.global_position.distance_to(center) > o.radius + reach:
+		if o == self or not o.alive or not arena.same_space(self, o) or o.global_position.distance_to(center) > o.radius + reach:
 			continue
 		var hit := false
 		for k in o.cells.size():
