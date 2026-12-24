@@ -35,7 +35,7 @@ jobs:
       - name: All drills autoplay + sheet stills
         run: |
           fail=0
-          for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+          for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do
             mkdir -p /tmp/sh/$n
             if timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
               echo "drill $n PASS"
@@ -54,7 +54,7 @@ jobs:
         if: always()
         run: |
           ids=(flying travel power shields hazards eva take wreck finding mining match vault gunnery crew)
-          for n in $(seq 1 14); do
+          for n in $(seq 1 17); do
             [ -d /tmp/sh/$n ] || continue
             python3 tools/guides/sheet_crop.py /tmp/sh/$n /tmp/guides ${ids[$((n-1))]} | grep "HUD CHANGED" | sed 's/^ */::warning::/' || true
           done

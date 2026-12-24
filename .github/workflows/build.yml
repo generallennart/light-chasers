@@ -231,6 +231,12 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Watch drone guard (a lone boarder cannot break the helm in front of it, but can win the fight)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: |
+          timeout 170 godot --headless --path . -- --offline --spectate --watch-bench=hits:1 | tee /tmp/watch.txt
+          grep -q "WATCH GUARD PASS" /tmp/watch.txt
+
       - name: Far hits guard (a hit 900 m away is seen, its light covers at most a third of the ship) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 60 -- --offline --spectate --quality=0 --boost-clip=far-hits
@@ -387,6 +393,7 @@ jobs:
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --core-test --seed=3 --systems=5 --system-pick=binary,cepheid --core-need=binary,cepheid,edge
 
       - name: Deep survey guard (opens only on a beaten or hidden team, warned, staged, priced; two galaxies)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: |
           timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=3 --systems=5 | tee /tmp/sv3.log; grep -q "SURVEY TEST PASSED" /tmp/sv3.log
           timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --survey-test --seed=8 --systems=4 | tee /tmp/sv8.log; grep -q "SURVEY TEST PASSED" /tmp/sv8.log

@@ -530,6 +530,32 @@ func _crew_drone_checks() -> void:
 	_check(absf(more - 2.0 * CrewDrones.COST.ferrite) < 0.1, "two bought crew drones lie in the wreck with the ship (%d Ferrite more)" % roundi(more))
 	econ.wrecks.erase(w0)
 	econ.wrecks.erase(w1)
+	# An empty miner: bots fly it for a team of three, not for one of four; what
+	# was paid for is back when somebody boards.
+	var m = arena.ships[_ids.farmer]
+	m.set_meta("crew_rule", true)
+	arena.crew.clear()
+	var said := []
+	for n in [3, 4, 3]:
+		for k in 4:
+			arena.crew.erase(9950 + k)
+			if k < n:
+				arena.crew[9950 + k] = {"team": 0, "ship": s.ship_id, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		CrewDrones.step(arena, m, 0.05)
+		said.append(arena.bot_at(m, "helm"))
+	arena.crew[9950].ship = m.ship_id
+	CrewDrones.step(arena, m, 0.05)
+	m.drones_lost = 1
+	var aboard: bool = CrewDrones.on(m) and not arena.bot_at(m, "helm")
+	arena.crew[9950].ship = s.ship_id
+	CrewDrones.step(arena, m, 0.05)
+	var left: bool = arena.bot_at(m, "helm")
+	arena.crew[9950].ship = m.ship_id
+	CrewDrones.step(arena, m, 0.05)
+	_check(said == [true, false, true] and aboard and left and m.drones_lost == 1, "an empty miner is flown by a bot for three people, not for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
+	m.remove_meta("crew_rule")
+	CrewDrones.taken(m)
+	m.remove_meta("crew_start")
 	arena.crew = keep_crew
 	arena.ships.erase(s.ship_id)
 	s.queue_free()

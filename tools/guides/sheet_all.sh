@@ -22,7 +22,7 @@ N=0
 FAIL=0
 for ID in $IDS; do
 	N=$((N + 1))
-	if [ "$N" -gt 14 ]; then break; fi   # builder rows: the builder shoots its own
+	if [ "$N" -gt 17 ]; then break; fi   # builder rows: the builder shoots its own
 	TMP=$(mktemp -d)
 	echo "== $N $ID"
 	if ! timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --rendering-driver opengl3 --path . --resolution 1280x720 -- \

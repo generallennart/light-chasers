@@ -29,7 +29,11 @@ static var AIM := 1.0       # s it takes aim before the first shot: you see it f
 static var WATCH_DAMAGE := 10.0
 static var WATCH_GAP := 0.5
 static var HUNT := 1.3      # of a running person's pace, while somebody is aboard
+const KEEP := 2.6          # m it backs off to when somebody walks into it (vision, QA round 38: it stood inside them) ...
+const TOO_NEAR := 2.2      # ... from nearer than this
+const ELBOW := 1.0         # m: in a room too small for KEEP it still stays this far
 const FORGETS := 3.0       # s out of sight until it has to aim again
+const NEAR := 8.0           # m: its turn on somebody else is heard
 const POST := 4.5           # m from the bridge where it waits
 static var STOP_AT := 3.0        # m: a watch drone comes no closer
 const GAP := 0.9            # m between two that stand: in one spot they read as one
@@ -200,7 +204,7 @@ static func _floor(s: Node) -> Dictionary:
 ## The shortest way from `from` to the first spot `good` says yes to: a list
 ## of spots, [] = already there, null = no way. Locked doors are passed (they
 ## cost a wait), closed rooms are not entered.
-static func way(s: Node, from: Vector3, good: Callable) -> Variant:
+static func way(s: Node, from: Vector3, good: Callable, avoid := Vector3.INF) -> Variant:
 	var ground := _floor(s)
 	var a := _spot(from)
 	var lost := not ground.has(a)   # the floor under it is shot away: first back onto what is left
@@ -236,6 +240,8 @@ static func way(s: Node, from: Vector3, good: Callable) -> Variant:
 			var n := q + d
 			if back.has(n) or not ground.has(n):
 				continue
+			if avoid != Vector3.INF and _pos(n).distance_to(avoid) < minf(1.2, _pos(q).distance_to(avoid)):
+				continue   # not through them
 			var u: Vector3i = ground[n]
 			if u != t and (not ShipInterior.connected(s, t, u) or RoomSeal.stops(s, t, u)):
 				continue
@@ -472,6 +478,8 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		if m.get("hunt", false):
 			m.path = []
 		m["hunt"] = false
+		m["foe"] = 0
+		d["foe"] = 0
 		d["pace"] = PACE
 		if m.think <= 0.0 and m.path.is_empty():
 			m.think = RETHINK
@@ -494,25 +502,70 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		m["foe"] = f
 		m.shot = maxf(m.shot, AIM)
 		m["fired"] = false
+		d["foe"] = f
 	if f != 0:
 		var at: Vector3 = arena.avatar_pos[f][1]
 		d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)
 		d.job = "shoot" if m.get("fired", false) else "aim"
+		d["aim"] = clampf(m.shot / AIM, 0.0, 1.0)   # of its aiming time left: the ring that closes on it
 		if m.shot <= 0.0:
 			m["fired"] = true
 			d.job = "shoot"
 			m.shot = WATCH_GAP
 			arena.bay_drone_shoots(s, d.at, f)
-		if at.distance_to(d.at) <= STOP_AT and not _taken(s, int(m.get("me", -1)), d.at):
+		var far := at.distance_to(d.at)
+		m["back"] = far < TOO_NEAR or m.get("back", false) and far < KEEP
+		if m.back:
+			# Never in their place: it backs off, round them only when cornered.
+			if m.path.is_empty() or m.think <= 0.0 or not m.get("backs", false):
+				m.think = 0.15
+				# In plain sight as long as there is room: it does not dodge.
+				var off := func(p: Vector3, _t: Vector3i) -> bool: return p.distance_to(at) >= KEEP + 0.2 and p.distance_to(at) < 7.0 and ShipInterior.line_of_sight(s, p, at)
+				var w = way(s, d.at, off, at)
+				if w != null and w.size() > 14:
+					w = null
+				if w == null and far < ELBOW:
+					w = way(s, d.at, func(p, _t): return p.distance_to(at) >= ELBOW and p.distance_to(at) < 5.0 and ShipInterior.line_of_sight(s, p, at))
+					if w == null:
+						w = way(s, d.at, func(p, _t): return p.distance_to(at) >= ELBOW)
+				m.path = w if w != null else []
+				m["backs"] = true
+			_walk(s, d, m, delta)
+			d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)
+			return
+		m["backs"] = false
+		if far <= STOP_AT + 0.4 and not _taken(s, int(m.get("me", -1)), d.at):
 			m.path = []
 			return
 	if m.think <= 0.0:
 		m.think = THINK
-		var w = way(s, d.at, func(p, _t): return sees.call(p, STOP_AT) != 0 and not _taken(s, int(m.get("me", -1)), p))
-		if w == null:
-			m.think = RETHINK
+		var spot := func(p: Vector3, from: float, to: float) -> bool:
+			return sees.call(p, to) != 0 and not _taken(s, int(m.get("me", -1)), p) \
+				and foes.all(func(q): return not arena.avatar_pos.has(q) or (arena.avatar_pos[q][1] as Vector3).distance_to(p) >= from)
+		var them := Vector3.INF   # the nearest: its way never leads through them
+		for q in foes:
+			if arena.avatar_pos.has(q) and (them == Vector3.INF or (arena.avatar_pos[q][1] as Vector3).distance_to(d.at) < them.distance_to(d.at)):
+				them = arena.avatar_pos[q][1]
+		var w = way(s, d.at, func(p, _t): return spot.call(p, KEEP, STOP_AT + 0.4), them)
+		if w == null and s.door_work.values().any(func(q): return q[1]):
+			# They break a door: it waits for them on its own side of it.
+			w = way(s, d.at, func(p, t): return p.distance_to(them) >= KEEP and p.distance_to(them) <= 5.0 and t.y == ShipInterior.tile_of(them).y, them)
+		elif w == null:   # in a small room: from its doorway
+			w = way(s, d.at, func(p, _t): return spot.call(p, ELBOW, STOP_AT + 0.4), them)
+			if w == null:
+				w = way(s, d.at, func(p, _t): return spot.call(p, ELBOW, STOP_AT + 0.4))
 		m.path = w if w != null else []
 	_walk(s, d, m, delta)
+	if f != 0 and arena.avatar_pos.has(f):   # its body stays turned to them while it walks
+		var at2: Vector3 = arena.avatar_pos[f][1]
+		d.yaw = atan2(d.at.x - at2.x, d.at.z - at2.z)
+
+
+## The watch drones that hunt player `me` now, for every peer: from the moment
+## one has seen you until it loses you (FORGETS s out of its sight) or one of
+## you is down. [] = none.
+static func hunts(s: Node, me: int) -> Array:
+	return s.house_drones.keys().filter(func(i): return s.house_drones[i].kind == "watch" and int(s.house_drones[i].get("foe", 0)) == me and running(s, i))
 
 
 ## Nobody to hunt: it waits near the bridge, where everybody who comes wants to go.
@@ -550,6 +603,30 @@ static func step_bots(arena: Node, s: Node) -> void:
 
 
 # --- What you see (every peer with a screen) -----------------------------------------
+
+## How loud player `me` hears a watch drone turn on somebody: in full if it is
+## you, lower in its room or close by on its deck, else not at all (vision).
+static func turn_db(arena: Node, s: Node, d: Dictionary, me: int) -> float:
+	if int(d.get("foe", 0)) == me:
+		return 0.0
+	var a: Array = arena.avatar_pos.get(me, [])
+	if a.is_empty() or a[0] != s.ship_id or ShipInterior.tile_of(a[1]).y != ShipInterior.tile_of(d.at).y:
+		return -INF
+	var far: float = (a[1] as Vector3).distance_to(d.at)
+	return -8.0 if far <= NEAR or far <= Defs.PISTOL_RANGE and ShipInterior.line_of_sight(s, a[1], d.at) else -INF
+
+
+## False while the turn of drone `i` on the same person is still sounding: at a door
+## frame it loses them for a blink and aims on. Kept on the ship, a body may be made anew.
+static func turn_due(s: Node, i: int, foe: int, now: float) -> bool:
+	var told: Dictionary = s.get_meta("drone_turns", {})
+	var last: Array = told.get(i, [0, -INF])
+	if last[0] == foe and now - float(last[1]) < AIM and now >= float(last[1]):
+		return false
+	told[i] = [foe, now]
+	s.set_meta("drone_turns", told)
+	return true
+
 
 ## Bodies: WalkerArt. The legs follow the way really made, not a clock.
 static func look(s: Node) -> void:
@@ -589,6 +666,12 @@ static func look(s: Node) -> void:
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
+		if d.job == "aim" and f.get_meta("job", "") != "aim":
+			var arena: Node = s.interior._arena()
+			var db := turn_db(arena, s, d, s.multiplayer.get_unique_id()) if arena != null else -INF
+			if db > -INF and turn_due(s, i, int(d.get("foe", 0)), now):
+				Sfx.drone_turn(f.global_position, db)   # it has seen somebody: a second to act
+		f.set_meta("job", d.job)
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
 	s.interior.set_meta("bay_figs", figs)

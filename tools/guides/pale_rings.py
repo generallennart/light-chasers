@@ -18,7 +18,12 @@ PALE = (255, 251, 232)     # Clarity.ACT
 FEW = 200                  # px: fewer is a word or a part's paint, not a ring
 # Mixed with the game's own old yellow: repainting would leave half words.
 # They are shot again on a build with the new HUD.
-RESHOOT = {"gunnery/aim.png", "power/load.png"}
+RESHOOT = set()
+# Shot from the builder, which marks its advice in this very yellow
+# (Marks.ADVICE_COLOR): nothing here was drawn in. Vision, 24 Dec 2026: NOT
+# JOINED may keep the builder's advice yellow. Repainting would show a mark the
+# builder does not have. Goes when the builder's advice changes colour.
+BUILDER = {"beams/joined.png"}
 
 
 def ring_pixels(im):
@@ -41,6 +46,8 @@ def main():
     left = 0
     for f in sorted(GUIDES.rglob("*.png")):
         name = f.relative_to(GUIDES).as_posix()
+        if name in BUILDER:
+            continue
         im = Image.open(f).convert("RGB")
         ring = ring_pixels(im)
         if len(ring) < FEW:
