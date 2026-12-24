@@ -78,6 +78,20 @@ static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 	Skill.earn(arena, who, "station", Skill.PER_CUT * secs)
 
 
+## How far over (+) or under (-) the nose a bot pilot at a rock keeps it, so
+## that the hull is not between a person's laser and the ore (QA 24 Dec: the
+## gun reached it 60 of 95 s). 0 = nobody cuts by hand.
+const RISE := 0.35   # sine of the angle
+static func rise(arena: Node, s: Node) -> float:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.ship == s.ship_id and not c.seat in ["", "helm"] and BotBoard.person(c):
+			var g := guns(s, c.seat)
+			if not g.is_empty():
+				return RISE if s.cell_pos(g[0]).y >= -0.1 else -RISE
+	return 0.0
+
+
 ## The person at that seat, 0 = nobody or a bot.
 static func _person(arena: Node, ship_id: int, seat: String) -> int:
 	for p in arena.crew:

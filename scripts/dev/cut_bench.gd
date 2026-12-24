@@ -14,6 +14,8 @@ var who := "nobody"
 var _t0 := 0.0
 var _shots := 0
 var _told := 0.0
+var _near := 0
+var _bears := 0
 
 
 func _ready() -> void:
@@ -66,12 +68,17 @@ func _physics_process(_dt: float) -> void:
 				if m.alive[j] == 1 and m.ore[j] == 1 and from.distance_to(at) < far and econ.asteroids.struck(k, from, (at - from).normalized()) == j:
 					far = from.distance_to(at)
 					aim = (at - from).normalized()
+		if k >= 0 and arena.rocks[k][0].distance_to(ship.global_position) < arena.rocks[k][1] + FarmBot.HOVER + 15.0:
+			_near += 1
+			var to: Vector3 = arena.rocks[k][0] - ship.global_transform * ship.cell_pos(GunCut.guns(ship, "gun1")[0])
+			_bears += 1 if Gunnery.can_bear(ship, GunCut.guns(ship, "gun1")[0], to.normalized()) == "" else 0
 		ship.aim_gun1 = aim
 		if k >= 0 and ship.seat_full_charge("gun1") >= 1.0:
 			_shots += 1
 		ship.inputs["gun1"] = {"aim": aim, "volley": _shots}
 	if econ.time - _told >= 60.0:
 		_told = econ.time
+		print("CUT gun reaches the middle of the rock %d of %d looks" % [_bears, _near])
 		print("CUT min %d: mined %d, aboard %d, state %s, %d m off, %.0f m/s" % [roundi((econ.time - _t0) / 60.0), int(econ.stats[0].get("mined", 0)), int(econ.stats[0].get("collected", 0)), ship.get_meta("farm_state", "-"),
 			(arena.rocks[maxi(ship.get_meta("farm_rock", 0), 0)][0] as Vector3).distance_to(ship.global_position), ship.velocity.length()])
 	if econ.time - _t0 >= minutes * 60.0:

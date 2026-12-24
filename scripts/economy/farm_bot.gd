@@ -53,7 +53,13 @@ static func think(ship: Node, seat: String, arena: Node, econ: Node) -> Dictiona
 		dest = t[0]
 		stop = t[1] + HOVER
 	ship.set_meta("farm_state", state)
-	return steer(ship, arena, dest, stop)
+	var way := steer(ship, arena, dest, stop)
+	var rise := GunCut.rise(arena, ship) if state == "mine" and ship.global_position.distance_to(dest) < stop + 15.0 else 0.0
+	if rise != 0.0:
+		var local: Vector3 = (ship.global_basis.inverse() * (dest - ship.global_position)).normalized()
+		if local.z < -0.5:
+			way.turn.x = clampf((local.y - rise) * 3.0, -1.0, 1.0)
+	return way
 
 
 ## Nearest rock or wreck with material, sticky so the bot does not dither.
