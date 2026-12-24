@@ -3113,6 +3113,107 @@ func scene_rammed() -> void:
 	await shot("rammed_end")
 
 
+## The target's seat against a bomb ship (--enemy-ship=Firestarter). --qa-do=
+## still (locked, no keys) | cruise (locked, D held all the time) | dodge
+## (locked; --qa-react s after INCOMING names a bomb: E or Q, A or D, boost) |
+## away (the same, and S kept down before to stay far). Both ships are mended
+## after every bomb so that the fight goes on. --qa-n bombs, then the end.
+func scene_bombdodge() -> void:
+	var how := _qa_opt("do", "still")
+	var react := float(_qa_opt("react", "0.8"))
+	var want := int(_qa_opt("n", "10"))
+	var t0 := now_s()
+	var foe = _foe_ship()
+	var seen := {}       # pid: {born, m0, warn, warn_m, near, last}
+	var done := []
+	var warn_at := -1.0
+	var pics := 0
+	var side := 1
+	var push := {}   # best pull each way while dodging, m/s2 (a bomb turns with 6)
+	while now_s() - t0 < qa_secs and done.size() < want and alive_on_ship() and ship() != null and is_instance_valid(foe) and foe.alive:
+		var s = ship()
+		for q in [s, foe]:   # keep the fight going
+			for i in q.types.size():
+				if q.hp[i] < q.max_hp[i] and not q.ghost[i]:
+					q.hp[i] = q.max_hp[i]
+		s.fires = {}
+		s.breaches = {}
+		var text: String = arena.fx.incoming_text() if "fx" in arena and arena.fx != null else ctl()._fx.incoming_text()
+		var named: bool = "bomb" in text.to_lower()
+		for pid in arena._projectiles:
+			var p: Dictionary = arena._projectiles[pid]
+			if not p.weapon in ["firebomb", "breachbomb"] or p.team == s.team:
+				continue
+			if not seen.has(pid):
+				seen[pid] = {"kind": p.weapon, "born": now_s(), "m0": s.global_position.distance_to(p.pos), "warn": -1.0, "warn_m": -1.0, "near": INF, "aim": int(p.get("target", 0)), "late": INF, "v0": s.velocity, "at0": s.global_position}
+			var e: Dictionary = seen[pid]
+			var near := INF
+			for i in s.types.size():
+				near = minf(near, (s.global_transform * s.cell_pos(i)).distance_to(p.pos))
+			e.near = minf(e.near, near)
+			e.late = near
+			if named and e.warn < 0.0:
+				e.warn = now_s() - e.born
+				e.warn_m = near
+				e["text"] = text
+				if warn_at < 0.0:
+					warn_at = now_s()
+				e.v0 = s.velocity
+				e.at0 = s.global_position
+				if pics < 3:
+					pics += 1
+					await shot("bomb_named")
+		for pid in seen.keys():
+			if not arena._projectiles.has(pid):
+				var e: Dictionary = seen[pid]
+				seen.erase(pid)
+				var off: Vector3 = s.global_position - e.at0 - e.v0 * (now_s() - e.born - maxf(e.warn, 0.0))   # how far my keys moved me off the old course
+				done.append([e.kind, "HIT" if e.late < 7.0 else ("shot down" if e.near > 30.0 else "miss"), roundi(e.m0), snappedf(e.warn, 0.1), roundi(e.warn_m), snappedf(e.near, 0.1), snappedf(off.length(), 0.1), snappedf((s.velocity - e.v0).length(), 0.1), snappedf(e.late, 0.1)])
+				if seen.is_empty():
+					warn_at = -1.0
+					side = -side
+				qa("bomb", {"n": done.size(), "is": done[-1], "text": e.get("text", "")})
+		if how == "burn":   # free flight, side on to it: the main engines do the dodge
+			var line: Vector3 = (foe.global_position - s.global_position).normalized()
+			steer_to(s.global_position + line.cross(Vector3.UP).normalized() * 1000.0)
+		elif not ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+		var go: bool = how in ["dodge", "away", "swerve", "burn"] and warn_at >= 0.0 and now_s() - warn_at >= react
+		if how == "early":   # as soon as the bombs leave the launcher
+			var first := INF
+			for pid in seen:
+				first = minf(first, seen[pid].born)
+			go = now_s() - first >= react
+		if how == "swerve":   # always on the move round it, the other way at the warning
+			key(KEY_D, not go)
+			key(KEY_A, go)
+			key(KEY_E, go)
+			key(KEY_SHIFT, go)
+		elif how == "cruise":
+			key(KEY_D, true)
+		elif how == "burn":
+			key(KEY_W, go)
+			key(KEY_SHIFT, go)
+		else:
+			key(KEY_D, go and side > 0)
+			key(KEY_A, go and side < 0)
+			key(KEY_E, go)
+			key(KEY_SHIFT, go)
+		if go:
+			for d in s._acc_dir:
+				push[d] = maxf(push.get(d, 0.0), snappedf(s._acc_dir[d], 0.1))
+		if go and "--qa-jets" in OS.get_cmdline_user_args() and pics < 9 and Engine.get_process_frames() % 4 == 0:
+			pics += 1
+			await shot("jet")
+		key(KEY_S, how == "away" and not go)
+		await get_tree().physics_frame
+		await tick("bombdodge")
+	for k in [KEY_A, KEY_D, KEY_E, KEY_S, KEY_W, KEY_SHIFT]:
+		key(k, false)
+	qa("dodge_end", {"push": str(push), "do": how, "react": react, "ship": ship().display_name() if ship() != null else "", "secs": roundi(now_s() - t0), "bombs": done.size(), "hit": done.filter(func(d): return d[1] == "HIT").size(), "kind_result_from_m_warned_after_s_warned_at_m_nearest_m_moved_aside_m_by_mps_last_seen_m": done})
+	await shot("dodge_end")
+
+
 ## Mines one ore rock on a galaxy map from the first cut to empty (vision,
 ## R19): do the drawn rock, its marks and what the ship bumps into agree?
 func scene_mine() -> void:
