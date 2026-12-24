@@ -44,7 +44,9 @@ func _ready() -> void:
 					return _end("%s: says OFF with everything running" % seat)
 				_hit("emp" if seat != "control" else "stunner", me, _part_of(me, seat))
 				_hit("emp", foe, _part_of(foe, "gun1"))
-				await _frames(4)
+				await _frames(3)
+				ctl.ship_bar._clock = 0.0   # it looks every so many seconds, a fast machine draws 4 frames before that
+				await _frames(2)
 				var bad := _check(ctl, me, foe, seat, pid)
 				if dir != "":
 					get_viewport().get_texture().get_image().save_png("%s/%s_%d_%d.png" % [dir, seat, size.x, gap])

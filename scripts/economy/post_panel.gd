@@ -55,7 +55,7 @@ func _draw() -> void:
 	_draw_plan(p, own)
 	var x := PLAN.end.x + 20.0
 	var y := 92.0
-	_t(Vector2(x, y + 6), "Add to it:  %d places, %d used" % [FieldPost.MAX_PLACES, own.size()], TEXT, 15)
+	_t(Vector2(x, y + 6), "Add to it:  %d places, %d used" % [FieldPost.max_places(p), own.size()], TEXT, 15)
 	y += 20.0
 	_over = ""
 	for what in FieldPost.ADDITIONS:
@@ -69,14 +69,15 @@ func _draw() -> void:
 
 func _draw_row(r: Rect2, p: Node, what: String, own: Array, kit: bool) -> void:
 	var a: Dictionary = FieldPost.ADDITIONS[what]
-	var mine: Array = a.at.filter(func(pl): return pl in own)
+	var at := FieldPost.places(p, what)
+	var mine: Array = at.filter(func(pl): return pl in own)
 	var busy: bool = mine.any(func(pl): return _missing(p, pl) > 0)
 	draw_rect(r, Color(1, 1, 1, 0.09 if _over == what else 0.04))
 	if not mine.is_empty():
 		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
 	var title: String = a.name
-	if a.at.size() > 1 and not mine.is_empty():
-		title += "  %d of %d" % [mine.size(), a.at.size()]
+	if at.size() > 1 and not mine.is_empty():
+		title += "  %d of %d" % [mine.size(), at.size()]
 	_t(r.position + Vector2(14, 22), title, TEXT, 16)
 	_t(r.position + Vector2(14, 42), a.line, DIM, 13)
 	var cost := FieldPost.cost_of(FieldPost.price(what))
@@ -88,11 +89,11 @@ func _draw_row(r: Rect2, p: Node, what: String, own: Array, kit: bool) -> void:
 	var word := ""
 	if busy:
 		word = "Building"
-	elif mine.size() == a.at.size():
+	elif mine.size() == at.size():
 		word = "Built"
 	elif kit:
 		word = "Unfolding"
-	elif own.size() >= FieldPost.MAX_PLACES:
+	elif own.size() >= FieldPost.max_places(p):
 		word = "No place left"
 	if word == "":
 		_button(b, "ADD", func(): econ().post_action.rpc_id(1, "buy", p.ship_id, what))

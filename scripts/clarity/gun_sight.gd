@@ -168,10 +168,8 @@ func _drone(cam: Camera3D, font: Font, ship: Node, from: Vector3, dir: Vector3, 
 			var k: Vector2 = p + q * h
 			draw_line(k, k - Vector2(q.x * h * 0.5, 0), w[0], w[1])
 			draw_line(k, k - Vector2(0, q.y * h * 0.5), w[0], w[1])
-		var l := cam.unproject_position(e[2])
-		if l.distance_to(p) > 7.0:
-			draw_line(p, l + (p - l).normalized() * 6.0, w[0], w[1] - 1.0)
-			draw_arc(l, 6.0, 0.0, TAU, 20, w[0], w[1])
+	# Where to shoot: the ring that leads a ship, tied to the drone's brackets.
+	LeadRing.draw(self, cam.unproject_position(e[2]), Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0), Clarity.TARGET)
 	var full: float = BayDrones.HP[d.kind]
 	drone_said = "%s  %d %%" % ["GUARD DRONE" if d.kind == "guard" else "FIGHTING DRONE", ceili(100.0 * d.hp / full)]
 	var wide := font.get_string_size(drone_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x

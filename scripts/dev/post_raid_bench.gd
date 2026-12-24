@@ -3,6 +3,9 @@ extends Node
 ## Runs differ a lot from one to the next (rockets, scatter): judge over several.
 ## One field post, raided by bots, on top of a world or in open space.
 ##   --offline --galaxy --spectate --economy --field-posts --pirates=0 --seed=S \
+## A person instead of bots (no --spectate): --post-person seats you in the
+## raider at its helm, 600 m out, and leaves the rest to you. --post-apart: once the post
+## is silent the raiders shoot on, counted until it breaks up.
 ##   --post-raid=Lancer:2 [--post-ground] [--post-adds=guns,shield] [--post-from=side|above|below]
 ## Raiders start 600 m out. Counted is the time until the post is silent (its
 ## reactor dead): a base does not die of that, and bots leave the shell alone.
@@ -13,8 +16,10 @@ var rules: Node
 
 
 func _ready() -> void:
-	Engine.physics_ticks_per_second = 20   # like the vault bench: run with --fixed-fps 20
-	Engine.max_physics_steps_per_frame = 1
+	var person := "--post-person" in OS.get_cmdline_user_args()
+	if not person:
+		Engine.physics_ticks_per_second = 20   # like the vault bench: run with --fixed-fps 20
+		Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(3.0).timeout
 	print("POST ready at %d s" % (Time.get_ticks_msec() / 1000))
 	var spec := "Lancer:2"
@@ -47,7 +52,7 @@ func _ready() -> void:
 			shot = a.trim_prefix("--post-shot=")
 	for id in arena.ships.keys():   # nobody else in this fight
 		var s = arena.ships[id]
-		if s.alive and not rules.is_base(s) and not (shot != "" and id == mine):
+		if s.alive and not rules.is_base(s) and not ((shot != "" or person) and id == mine):
 			s.alive = false
 			s.destroyed.emit(s)
 	# A solid world of a system without a home.
@@ -85,7 +90,8 @@ func _ready() -> void:
 	if not ground:
 		at = body[0] + up * (float(body[1]) * 2.0 + 6000.0)
 	var posts = arena.economy.posts
-	var p: Node = posts.raise(0 if shot == "" or "--post-cam" in OS.get_cmdline_user_args() else 1, sy.offset + at, 0.0, int(sy.id))
+	var site := {"pos": sy.offset + body[0] + up * float(body[1]), "up": up} if ground else {}
+	var p: Node = posts.raise(0 if (shot == "" and not person) or "--post-cam" in OS.get_cmdline_user_args() else 1, sy.offset + at, 0.0, int(sy.id), site)
 	p.global_basis = PostGround.stand(Vector3.ZERO, up).basis   # its dock (-Z) to the sky, in both places
 	posts.finish(p)
 	for what in adds:
@@ -104,6 +110,17 @@ func _ready() -> void:
 		return
 	if shot != "":
 		await _still(arena.ships[mine], g, sy, place, up, shot)
+		return
+	if person:
+		var ship: String = spec.get_slice(":", 0)
+		var me := multiplayer.get_unique_id()
+		var s = arena.ships[arena.spawn_ship_at(arena.crew[me].team, ship, rules.with_jump_drive(DesignLib.get_design(ship)), place + side.normalized() * 600.0, 0.0, int(sy.id))]
+		await get_tree().physics_frame
+		Storage.current.stock_default(s)
+		s.look_at(place, Vector3.UP if absf(side.y) < 0.9 else Vector3.RIGHT)
+		arena._put_in_seat(me, s.ship_id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		print("POST PERSON: %s, %d m from a post with %s" % [s.display_name(), roundi(s.global_position.distance_to(place)), ",".join(adds)])
 		return
 	var ids := []
 	for part in spec.split(","):
@@ -132,25 +149,50 @@ func _ready() -> void:
 		if first < 0.0 and not gone and p.health_fraction() < 0.999:
 			first = t
 		if t >= log_at and not gone:
-			log_at += 30.0
+			log_at += 15.0
 			var dead := {}
 			for i in p.types.size():
 				if not p.ghost[i] and p.hp[i] <= 0.0:
 					dead[p.types[i]] = int(dead.get(p.types[i], 0)) + 1
 			var aim: Array = alive.map(func(i): var r = arena.ships[i]; return "%s %s" % [r.target_id == p.ship_id, p.types[r.target_module] if r.target_id == p.ship_id and r.target_module >= 0 and r.target_module < p.types.size() else "-"])
 			print("POST     broken %s   reactor %d%%   aim %s   ammo %s" % [str(dead), roundi(100.0 * p.hp[p.types.find("reactor")] / p.max_hp[p.types.find("reactor")]), str(aim), str(alive.map(func(i): return str(Storage.current.store(i))))])
+			print("POST     guns %s   raider shields %s" % [str(range(p.types.size()).filter(func(i): return Defs.MODULES[p.types[i]].has("weapon") and not p.ghost[i]).map(func(i): return "%s %s %.0f cd%.1f n%d %s" % [p.types[i], p.seat_of[i], p.store[i], p.cooldown[i], p.get_meta("bot_volley_" + p.seat_of[i], 0), "-" if alive.is_empty() else Gunnery.can_bear(p, i, Gunnery.fire_dir(p, i, (arena.ships[alive[0]].global_position - p.global_position).normalized()))] if p.hp[i] > 0.0 else "LOST")), str(alive.map(func(i): return Array(arena.ships[i].shield_arc_hp).map(func(x): return roundi(x))))])
 			print("POST t %3.0f  post %3.0f%% shield %s hit by %s   raiders %s" % [t, 100.0 * p.health_fraction(), str(Array(p.shield_arc_hp).map(func(x): return roundi(x))), str(p.get_meta("last_harm", "-")), ", ".join(alive.map(func(i): return "%.0f%% at %.0f m" % [100.0 * arena.ships[i].health_fraction(), arena.ships[i].global_position.distance_to(place)]))])
-		var silent: bool = not gone and p.count_alive("reactor") == 0
-		if gone or silent or alive.is_empty():
+		var silent: bool = is_instance_valid(p) and Hulk.is_wreck(p)
+		var away: bool = not alive.is_empty() and alive.all(func(i): return arena.ships[i].global_position.distance_to(place) > 3000.0)
+		if gone or silent or away or alive.is_empty():
 			var why := []
 			for i in ids:
 				if not i in alive and arena.ships.has(i):
 					why.append(str(arena.ships[i].get_meta("last_harm", "shot")))
-			print("POST RAID DONE %s: %s after %.0f s (first hull hit %.0f s), raiders left %d of %d %s, lowest over ground %.0f m, lost to: %s" % ["GROUND" if ground else "SPACE", "post fell" if gone else ("post silent" if silent else "post held"), t, first, alive.size(), ids.size(), alive.map(func(i): return "%.0f%%" % (100.0 * arena.ships[i].health_fraction())), low, ", ".join(why)])
+			print("POST RAID DONE %s: %s after %.0f s (first hull hit %.0f s), raiders left %d of %d %s, lowest over ground %.0f m, lost to: %s" % ["GROUND" if ground else "SPACE", "post silent" if silent else ("post fell" if gone else ("raiders gave up" if away else "post held")), t, first, alive.size(), ids.size(), alive.map(func(i): return "%.0f%%" % (100.0 * arena.ships[i].health_fraction())), low, ", ".join(why)])
+			if silent and "--post-apart" in OS.get_cmdline_user_args():
+				await _apart(p, ids)
 			get_tree().quit()
 			return
 	print("POST RAID DONE %s: undecided after %.0f s, post %.0f%%" % ["GROUND" if ground else "SPACE", SECS, 100.0 * p.health_fraction()])
 	get_tree().quit()
+
+
+## Bots leave wrecks alone: the silent post plays a living one until it has
+## taken what breaks it up.
+func _apart(p: Node, ids: Array) -> void:
+	var arena: Node = rules.arena
+	p.set_meta("tutorial_safe", true)
+	p.wreck = -1.0
+	p.alive = true
+	var t0: float = rules.clock
+	var tell := 0.0
+	while rules.clock - t0 < 180.0 and not FieldPost.shot_apart(p):
+		await get_tree().physics_frame
+		if rules.clock - t0 >= tell:
+			print("POST APART %3.0f s  %.0f damage" % [tell, float(p.get_meta("silent_hp")) - FieldPost.hull_points(p)])
+			tell += 15.0
+		for id in ids:
+			var s = arena.ships.get(id)
+			if s != null and s.alive:
+				s.target_id = p.ship_id
+	print("POST APART after %.0f s, %.0f damage" % [rules.clock - t0, float(p.get_meta("silent_hp")) - FieldPost.hull_points(p)])
 
 
 ## From the raider's seat: my ship on the sunny side of the post, a little

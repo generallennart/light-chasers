@@ -490,7 +490,7 @@ func _step_seeds() -> void:
 			if seed_seen.has(key):
 				continue
 			_sync_seed_seen.rpc(key)
-			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d%%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d%%)") % [s.name, int(p * 100.0)]
+			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d %%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d %%)") % [s.name, int(p * 100.0)]
 			for peer in arena.crew:
 				if arena.crew[peer].team == t:
 					arena._tile_notice_to(peer, "STRANGE MATTER", text)
@@ -994,6 +994,8 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		for p in s.planets:
 			if p.size() >= 5 and Gen.planet_consumed(p, clock()):
 				continue
+			if FieldPosts.held(arena, ship):
+				break   # its dock holds a ship that waits there
 			_pull(ship, s.offset + p[0], p[1], Gen.PLANET_G.get(p[3], 2.0) / pk, delta)
 	if "jets" in fx and d > 1.0:
 		var R := Gen.radius_of(s)
