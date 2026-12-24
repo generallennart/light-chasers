@@ -28,7 +28,7 @@ static var BOARDING := true
 ## Whom it fires at: Warhead.bot_wants. Dev: --bots-warhead-minute=N.
 const WARHEAD_MINUTE := 20.0
 const WARHEAD_STORE := 0.8
-const WARHEAD_TRIP := 240.0   # so long it keeps the money while the ship flies to the dock
+const WARHEAD_TRIP := 360.0   # so long it keeps the money while the ship flies to the dock and it trades
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const MIN_WARSHIPS := 2
@@ -104,6 +104,16 @@ static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
 		return
+	if "--soak-warhead" in OS.get_cmdline_user_args() and econ.time > 60.0 and not econ.has_meta("given%d" % t):
+		econ.set_meta("given%d" % t, true)
+		var home: Node = econ.arena.match_rules.home_base(t)
+		econ.arena.spawn_ship_at(t, "Watchtower", DesignLib.get_design("Watchtower"), home.global_position + Vector3(0, 0, home.radius + 900.0), 0.0, econ.arena.galaxy.ship_system(home))
+	if "--soak-warhead" in OS.get_cmdline_user_args() and econ.time > 120.0 and not econ.has_meta("filled%d" % t) and not econ.prints.any(func(j): return j.team == t and not j.free):
+		econ.set_meta("filled%d" % t, true)
+		var h2: Node = econ.arena.match_rules.home_base(t)
+		var room: int = econ.store().squares_total(h2)
+		econ.store().store(h2.ship_id).clear()
+		econ.set_materials(h2, {"ferrite": room * 0.95 * Items.per_square("ferrite"), "volatiles": 0.0})
 	var kept := _think_warhead(econ, t)
 	var share := store_share(econ, t)
 	var tops: Dictionary = econ.get_meta("tops", {})
@@ -255,7 +265,8 @@ static func _think_warhead(econ: Node, t: int) -> bool:
 			if s == null or not s.alive or _launcher_seat(s) == "" or econ.time - all[t].since > WARHEAD_TRIP:
 				s = null
 				rest[t] = econ.time + WARHEAD_TRIP   # it did not work out: ships first
-		elif _warheads_now(econ) and econ.time >= float(rest.get(t, 0.0)) and store_share(econ, t) >= WARHEAD_STORE:
+		elif _warheads_now(econ) and econ.time >= float(rest.get(t, 0.0)) and store_share(econ, t) >= WARHEAD_STORE \
+				and not econ.prints.any(func(j): return j.team == t and not j.free):   # a print eats what is traded for (matches of 24 Dec)
 			s = launcher_ship(econ, t)
 	if s == null:
 		all.erase(t)
@@ -264,6 +275,7 @@ static func _think_warhead(econ: Node, t: int) -> bool:
 		all[t] = {"ship": s.ship_id, "since": econ.time}
 	# A store full of Ferrite alone pays for none (whole matches of 24 Dec: 100 %
 	# full with a launcher at hand for 20 min, and not one was bought).
+	print("[wh] m%.1f T%d %s %s d %s docked %s goal %s store %d%% have %s cost %s" % [econ.time / 60.0, t, s.display_name(), "same" if econ.arena.same_system(s, econ.arena.match_rules.home_base(t)) else "AWAY", int(s.global_position.distance_to(econ.arena.match_rules.home_base(t).global_position)), econ.docked_base(s) != null, econ.arena.match_rules._bot_state.get(s.ship_id, {}).get("goal", "?"), roundi(store_share(econ, t) * 100.0), econ.team_refined(t), WarheadDock.cost()])
 	if not econ.team_can_pay(t, WarheadDock.cost()):
 		_balance_stock(econ, t, WarheadDock.cost())
 		return true
