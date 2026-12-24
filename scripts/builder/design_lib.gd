@@ -169,6 +169,8 @@ static func is_preset(design_name: String) -> bool:
 
 static func has(design_name: String) -> bool:
 	_load_saved()
+	if "@" in design_name and OS.is_debug_build():   # a preset with a part swapped (_swapped)
+		return has(design_name.get_slice("@", 0))
 	return _saved.has(design_name) or Designs.ALL.has(design_name) or _remote.has(design_name)
 
 

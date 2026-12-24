@@ -3210,7 +3210,7 @@ func _mine_text(ship: Node) -> String:
 	if ship == null or not ship.alive or _my().get("seat", "") != "helm":
 		return ""
 	var m := Mines.ahead(arena, ship)
-	return "" if m.is_empty() else "MINE AHEAD   %d m\nfly round it or shoot it" % roundi(m[0])
+	return "" if m.is_empty() else "MINE AHEAD   %d m\nbrake, fly round it or shoot it" % roundi(m[0])
 
 
 ## Where the INCOMING line goes: centred at its usual height; when a window
@@ -3639,6 +3639,8 @@ func _systems_line(ship: Node, seat: String) -> String:
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])
+		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
+			out.append(Mines.line(arena, ship))
 	var has_tractor := false
 	var has_array := false
 	for i in ship.types.size():
