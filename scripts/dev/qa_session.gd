@@ -2880,6 +2880,155 @@ func scene_watchdrone() -> void:
 	await shot("watch_end")
 
 
+## An enemy bot boards my ship (--my-ship=Ranger --enemy-ship=Wasp --bots=1
+## --scenario=1 --board-soon), I sit at the helm, locked on. --qa-do=fight (react
+## --qa-react=S after the ALARM: get up, shoot it, sit down again) | ignore.
+## --qa-alone: nobody at my other seats. The enemy ship is mended, so it comes again.
+func scene_boarded() -> void:
+	var how := _qa_opt("do", "fight")
+	var react := float(_qa_opt("react", "1.0"))
+	var alone := "--qa-alone" in OS.get_cmdline_user_args()
+	var t0 := now_s()
+	var foe = _foe_ship()
+	var home = ship()
+	var team: int = home.team
+	var visit := {}
+	var visits := []
+	var up := false
+	var seen_at := -1.0
+	var next_click := 0.0
+	var clicks := 0
+	var pics := {}
+	var door_since := -1.0
+	var pod := false
+	while now_s() - t0 < qa_secs and is_instance_valid(home) and home.alive and home.team == team and float(me().get("dead", 0.0)) <= 0.0:
+		var s = home
+		if alone:
+			var none: PackedStringArray = []
+			for q in s.seats():
+				if q != "helm":
+					none.append(q)
+			s.drones_down = none
+		if is_instance_valid(foe) and foe.alive:
+			for i in foe.types.size():
+				if foe.hp[i] < foe.max_hp[i]:
+					foe.set_module_hp(i, foe.max_hp[i])
+		if "--qa-whole" in OS.get_cmdline_user_args():   # the duel must not be over before anybody boards: whole until it lands, then the cockpit only
+			for i in s.types.size():
+				if (visit.is_empty() or s.types[i] in ["helm", "cockpit", "bridge"]) and s.hp[i] < s.max_hp[i]:
+					s.set_module_hp(i, s.max_hp[i])
+			if visit.is_empty():
+				s.fires = {}
+				s.breaches = {}
+		var ids: Array = arena.crew.keys().filter(func(p): return arena.crew[p].has("bot") and arena.crew[p].team != team and int(arena.crew[p].get("walk", 0)) == s.ship_id and float(arena.crew[p].get("dead", 0.0)) <= 0.0)
+		var coming: bool = arena._pods.keys().any(func(p): return arena.crew.get(p, {}).has("bot"))
+		if coming != pod:
+			pod = coming
+			qa("pod", {"flies": pod})
+			if pod:
+				await shot("pod")
+		if visit.is_empty() and not ids.is_empty():
+			visit = {"at": snappedf(now_s() - t0, 0.1), "from": now_s(), "hull": s.health_fraction(), "hp": float(me().get("hp", 100.0)), "tile": str(Interior.tile_of(arena.avatar_pos[ids[0]][1])) if arena.avatar_pos.has(ids[0]) else "?", "steps": path_to(s, Interior.seat_tile(s, "helm"), Interior.tile_of(arena.avatar_pos[ids[0]][1])).size() - 1 if arena.avatar_pos.has(ids[0]) else -1}
+			clicks = 0
+			pics = {}
+			qa("landed", {"at": visit.at, "tile": visit.tile, "steps_from_helm": visit.steps, "big": str(ctl()._incoming.text), "bots": arena.drone_seats(s), "down": Array(s.drones_down)})
+		if not visit.is_empty():
+			for m in [0.4, 2.0, 8.0, 20.0]:
+				if now_s() - visit.from > m and not pics.has(m):
+					pics[m] = true
+					await shot("aboard_%s" % str(m).replace(".", "p"))
+			if ids.is_empty():
+				visit.long = snappedf(now_s() - visit.from, 0.1)
+				visit.hull_lost = snappedf(visit.hull - s.health_fraction(), 0.01)
+				visit.my_hp = [roundi(visit.hp), roundi(float(me().get("hp", 0.0)))]
+				visit.clicks = clicks
+				await shot("over")
+				key(KEY_W, false)
+				key(KEY_R, false)
+				if me().get("seat", "") != "helm" and me().get("walk", 0) != 0:
+					var tb := now_s()
+					await go_sit("helm")
+					visit.back_s = snappedf(now_s() - tb, 0.1)
+				visit.away_s = snappedf(now_s() - visit.from, 0.1)
+				visit.erase("from")
+				visits.append(visit)
+				qa("visit", visit)
+				visit = {}
+				up = false
+				seen_at = -1.0
+				if visits.size() >= int(_qa_opt("n", "99")):
+					break
+				continue
+		if visit.is_empty() or how == "ignore" or now_s() - visit.from < react:   # my own work: locked on, shooting
+			if me().get("seat", "") == "helm":
+				if not ctl().pilot_locked():
+					await click(MOUSE_BUTTON_RIGHT)
+				elif s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0 and not "--qa-hold-fire" in OS.get_cmdline_user_args():
+					await click(MOUSE_BUTTON_LEFT)
+			await get_tree().physics_frame
+			await tick("boarded")
+			continue
+		if not up:
+			up = true
+			await tap(Keybinds.key("man"))
+			await wait(0.5)
+			continue
+		if walk_ship() != s:
+			await get_tree().physics_frame
+			continue
+		var it: Vector3 = arena.avatar_pos[ids[0]][1] if arena.avatar_pos.has(ids[0]) else ctl()._walk_pos
+		var here: Vector3 = ctl()._walk_pos
+		if it.distance_to(here) < Defs.PISTOL_RANGE and Interior.line_of_sight(s, here, it):
+			key(KEY_W, false)
+			key(KEY_R, false)
+			door_since = -1.0
+			if seen_at < 0.0:
+				seen_at = now_s()
+				qa("face_to_face", {"after": snappedf(now_s() - visit.from, 0.1), "m": snappedf(it.distance_to(here), 0.1), "its_hp": roundi(float(arena.crew[ids[0]].hp))})
+				await shot("seen")
+			var cam: Camera3D = ctl()._camera
+			var to: Vector3 = s.interior.global_basis.orthonormalized().inverse() * (s.interior.global_transform * (it + Vector3(0, 0.9, 0)) - cam.global_position)
+			var now_f: Vector3 = s.interior.global_basis.orthonormalized().inverse() * -cam.global_basis.z
+			ctl()._walk_yaw += clampf(angle_difference(atan2(-now_f.x, -now_f.z), atan2(-to.x, -to.z)), -0.5, 0.5)
+			ctl()._look_pitch = clampf(ctl()._look_pitch + clampf(asin(to.normalized().y) - asin(now_f.normalized().y), -0.3, 0.3), -1.2, 1.0)
+			if now_s() - seen_at > 0.6 and now_s() >= next_click:
+				next_click = now_s() + 0.36
+				clicks += 1
+				await click_here(MOUSE_BUTTON_LEFT)
+			await get_tree().physics_frame
+			continue
+		seen_at = -1.0
+		var way := path_to(s, my_tile(), Interior.tile_of(it))
+		if way.size() < 2:
+			await wait(0.2)
+			continue
+		var nx: Vector3 = Interior.tile_center(way[1]) - ctl()._walk_pos
+		if way[1].y != my_tile().y:   # a ladder on the way: the helper climbs it
+			key(KEY_W, false)
+			await walk_to(way[1], 6.0, "to_boarder")
+			continue
+		ctl()._walk_yaw = atan2(-nx.x, -nx.z)
+		if Interior.door_blocks(s, my_tile(), way[1]):
+			if door_since < 0.0:
+				door_since = now_s()
+			key(KEY_W, now_s() - door_since < 0.4)
+			key(KEY_R, now_s() - door_since > 0.5)
+		else:
+			door_since = -1.0
+			key(KEY_R, false)
+			key(KEY_W, true)
+		await get_tree().physics_frame
+		await tick("boarded")
+	for k in [KEY_W, KEY_R]:
+		key(k, false)
+	if not visit.is_empty():
+		visit.long = snappedf(now_s() - visit.from, 0.1)
+		visit.erase("from")
+		visits.append(visit)
+	qa("boarded_end", {"do": how, "alone": alone, "react": react, "secs": roundi(now_s() - t0), "visits": visits, "lost_ship": not is_instance_valid(home) or not home.alive, "taken": is_instance_valid(home) and home.team != team, "dead": float(me().get("dead", 0.0)) > 0.0, "cause": str(me().get("cause", "")), "hull": snappedf(home.health_fraction(), 0.01) if is_instance_valid(home) else 0.0})
+	await shot("boarded_end")
+
+
 ## Your own Redoubt under fire (--my-ship=Redoubt --enemy-ship=Firestarter):
 ## --qa-do=drone (you fetch a battery, start the mending drone at the first
 ## trouble, sit down again) | none (nobody mends) | hand (you mend).
