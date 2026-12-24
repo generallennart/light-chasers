@@ -583,6 +583,25 @@ var _cutaway := -999
 const FAR_LAMPS := ["probe", "probe2", "mines"]
 
 
+## Those lamps follow the part and the ship's power, never who is aboard or sits
+## at it: nobody outside learns that from a lamp (vision 24 Dec). A part an
+## enemy or a storm switched off is dark before it gets here.
+func _far_lamp_lit(i: int) -> bool:
+	return types[i] in FAR_LAMPS and wreck < 0.0 and hp[i] > 0.0 and has_power()
+
+
+var _lamp_power := true
+
+
+func _far_lamps_follow_power() -> void:
+	if has_power() == _lamp_power:
+		return
+	_lamp_power = has_power()
+	for i in mini(_mats.size(), types.size()):
+		if types[i] in FAR_LAMPS:
+			_paint(i)
+
+
 func set_cutaway(on: bool, deck := 0) -> void:
 	# (deck: interior shows decks up to it; the hull is outside-only either way)
 	var key := deck if on else -999
@@ -795,13 +814,15 @@ func _paint(i: int) -> void:
 		node.scale = Vector3.ONE * 0.86
 		Art.set_wrecked(_parts[i], false)
 		if _parts[i].glow:
-			_parts[i].glow.visible = false   # lights out
+			_parts[i].glow.visible = _far_lamp_lit(i)   # lights out
 		m.next_pass = _ink
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
 	node.scale = Vector3.ONE
 	Art.set_wrecked(_parts[i], false)
+	if types[i] in FAR_LAMPS and _parts[i].glow:
+		_parts[i].glow.visible = _far_lamp_lit(i)
 	Art.set_damage(node, frac, -1.0, self)
 	if _worn[i] == Art.BARE:   # being taken (TakeLook)
 		m.next_pass = _ink
@@ -1172,6 +1193,7 @@ func set_module_hp(i: int, value: float) -> void:
 		_paint(i)
 		if hurt:
 			_flash_module(i)
+		_far_lamps_follow_power()
 
 
 # --- Host simulation ------------------------------------------------------------
@@ -2703,6 +2725,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		_mark_lost(j)
 		if j < _mats.size():
 			_paint(j)
+	_far_lamps_follow_power()
 
 
 ## Every peer, when part i is destroyed: its model flies off the hull as a
