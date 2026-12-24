@@ -1511,6 +1511,7 @@ func _run() -> void:
 	await _cloak_rules()
 	await _grinder_rules()
 	await _warhead_rules()
+	await _warhead_way()
 	await _probe_on_armour()
 	await _hull_number()
 	await _tank_hits()
@@ -1875,6 +1876,66 @@ func _guard_drone() -> void:
 		if a.house_drones.has(bay):
 			BayDrones.step(arena, a, 0.05)
 	_check(not a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "called back, it lands on its rack")
+
+
+## Its bow never leads through a rock, a third ship or its own team.
+func _warhead_way() -> void:
+	var pr: Array = await _pair("Watchtower", "Vanguard", 450.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	a.target_id = b.ship_id
+	a.target_module = -1
+	var from: Vector3 = a.global_position
+	var vel: Vector3 = (b.global_position - from).normalized() * 18.0
+	var free: Vector3 = Warhead.choose_bow(arena, from, vel, 0.0, b, -1, a)
+	var plain: PackedVector3Array = Warhead.way(arena, from, vel, 0.0, b, -1, free)
+	_check(free == Vector3.UP and plain[-1].distance_to(b.global_position) < b.radius, "a free way: it bows upwards and arrives")
+	var was_rocks: Array = arena.rocks.duplicate()
+	var top: Vector3 = plain[plain.size() / 2]
+	arena.rocks.append([top, 25.0])
+	arena.rock_gone(-1)
+	var round: Vector3 = Warhead.choose_bow(arena, from, vel, 0.0, b, -1, a)
+	var bent: PackedVector3Array = Warhead.way(arena, from, vel, 0.0, b, -1, round)
+	var near := INF
+	for q in bent:
+		near = minf(near, q.distance_to(top))
+	_check(round != free and round != Warhead.NO_WAY and near > 25.0 and bent[-1].distance_to(b.global_position) < b.radius, "a rock in its bow: it takes another side (%d m clear) and arrives" % roundi(near - 25.0))
+	# In flight the same, on the host.
+	var p := {"weapon": Warhead.WEAPON, "owner": a.ship_id, "team": a.team, "target": b.ship_id, "module": -1, "pos": from, "vel": vel, "sys": -1, "bow": free, "age": 0.0}
+	near = INF
+	for f in 60 * 14:
+		arena._home(p, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0)
+		p.pos += p.vel / 60.0
+		near = minf(near, (p.pos as Vector3).distance_to(top))
+		if (p.pos as Vector3).distance_to(b.global_position) < b.radius:
+			break
+	_check(near > 25.0 and (p.pos as Vector3).distance_to(b.global_position) < b.radius, "in flight it turns away from what stands in its bow")
+	# Shut in: the doors stay open, nothing flies.
+	arena.rocks.append([from.lerp(b.global_position, 0.5), 200.0])
+	arena.rock_gone(-1)
+	_check(Warhead.choose_bow(arena, from, vel, 0.0, b, -1, a) == Warhead.NO_WAY, "no clear way at all is said")
+	var i: int = _find(a, "rocket_l")
+	a.online.fill(1)
+	Warhead.load_one(a, i)
+	Warhead.arm(a, i, true)
+	a.look_at(b.global_position)
+	a.inputs = {a.seat_of[i]: {"aim": Gunnery.fire_dir(a, i, (b.global_position - from).normalized())}}
+	arena._projectiles.clear()
+	Warhead.open(a, i, a.seat_of[i], arena)
+	for f in int(Warhead.DOORS * 60) + 60:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "NO CLEAR WAY", "then it stays in the launcher and the tile says why")
+	arena.rocks.clear()
+	arena.rocks.append_array(was_rocks)
+	arena.rock_gone(-1)
+	Warhead.arm(a, i, false)
+	# A third ship in the bow: the way keeps clear of it too.
+	_check(not Warhead.is_clear(plain, [[top, 20.0, Vector3.ZERO]]) and Warhead.is_clear(plain, [[top, 20.0, Vector3.RIGHT * 60.0]]), "a ship that will have left the bow is no hindrance")
+	# The one order.
+	b.shield_arc_hp.fill(100.0)
+	var one: String = Warhead.order(b)
+	b.shield_arc_hp.fill(0.0)
+	_check(one == "TURN YOUR SHIELD TO IT" and Warhead.order(b) == "SHOOT IT DOWN", "the target is told one thing: its shield, or its guns")
 
 
 ## The antimatter warhead (Warhead, specs/antimatter-warhead-page.md).

@@ -200,6 +200,14 @@ func _duel(target: String) -> void:
 				opened = f / 60.0
 			if not Warhead.loaded(a, i) and away < 0.0:
 				away = f / 60.0
+			if "--warhead-verbose" in OS.get_cmdline_user_args() and f % 60 == 0:   # drawn and real place agree (needs a window)
+				var line: PackedVector3Array = Warhead.doors_way(arena, a)
+				if not line.is_empty():
+					print("WARHEAD doors: way of %d points, ends %.0f m from the target" % [line.size(), line[-1].distance_to(b.global_position)])
+				for w in Warhead.flying(arena):
+					for p in arena._projectiles.values():
+						if p.weapon == Warhead.WEAPON:
+							print("WARHEAD drawn %.1f m from its real place, way ahead of %d points, %s" % [(w.at as Vector3).distance_to(p.pos), w.way.size(), Warhead.order(b)])
 			await get_tree().physics_frame
 			if not a.alive or not b.alive:
 				break

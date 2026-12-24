@@ -5144,7 +5144,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
-	p.vel = missile_step(tgt, int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age)
+	if p.weapon == Warhead.WEAPON and tgt != null:
+		Warhead.keep_clear(self, p, tgt)
+	p.vel = missile_step(tgt, int(p.get("module", -1)), p.pos, p.vel, w, delta, p.age, p.get("bow", Vector3.UP))
 
 
 ## System-local coordinates: a shot only meets ships of its own system.
@@ -5189,6 +5191,13 @@ func _missile_cross(id: int, p: Dictionary, w: Dictionary) -> void:
 	_handover_proj_visual.rpc(id, p.pos, p.vel, to)
 
 
+## Every peer: the side a warhead bows to (Warhead.keep_clear).
+@rpc("authority", "call_local", "reliable")
+func warhead_bow(id: int, bow: Vector3) -> void:
+	if _proj_nodes.has(id):
+		_proj_nodes[id].set_meta("bow", bow)
+
+
 ## Every peer: a missile moved to another system (it left through a gate).
 @rpc("authority", "call_local", "reliable")
 func _handover_proj_visual(id: int, pos: Vector3, vel: Vector3, sys: int) -> void:
@@ -5205,12 +5214,12 @@ func _handover_proj_visual(id: int, pos: Vector3, vel: Vector3, sys: int) -> voi
 ## the launcher kicks the missile out slowly ("launch" share of top speed),
 ## it coasts straight for "ignite" seconds, then the motor lights, it
 ## accelerates ("accel" m/s2) to top speed and curves onto the aimed part.
-static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, age: float) -> Vector3:
+static func missile_step(t, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, age: float, bow := Vector3.UP) -> Vector3:
 	if age < float(w.get("ignite", 0.0)):
 		return vel
 	var v := vel
 	if (w.has("homing") or w.has("turns")) and t != null and is_instance_valid(t) and t.alive:
-		v = steer_missile(t, module, pos, vel, w, delta)
+		v = steer_missile(t, module, pos, vel, w, delta, bow)
 	var top: float = Clarity.speed(w)
 	var spd := minf(top, v.length() + float(w.get("accel", 0.0)) * Net.settings.get("shot_speed", 1.0) * delta)
 	return v.normalized() * spd
@@ -5230,14 +5239,14 @@ static func flown_past(t, module: int, pos: Vector3, vel: Vector3) -> bool:
 ## toward the aimed part at most "homing" radians per second, so a fast,
 ## sharp-turning ship can dodge. Falls back to the ship's centre when the
 ## part is gone. Host and every peer's visual use the same maths.
-static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float) -> Vector3:
+static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: Dictionary, delta: float, bow := Vector3.UP) -> Vector3:
 	var aim: Vector3 = t.global_position
 	if module >= 0 and module < t.hp.size() and (t.hp[module] > 0.0 or w.has("turns")):
 		aim = t.global_transform * t.cell_pos(module)   # a bomb keeps to its spot, gone or not
 	if w.has("turns"):   # where the spot will be, if the ship flies on as it does now
 		aim += t.velocity * (aim - pos).length() / maxf(1.0, vel.length())
 	if w.has("loft"):
-		aim += loft(aim - pos, float(w.loft))
+		aim += loft(aim - pos, float(w.loft), bow)
 	# Keeps the missile's current speed (missile_step accelerates it).
 	var speed: float = vel.length() if vel.length() > 0.1 else Clarity.speed(w)
 	var cur: Vector3 = vel.normalized() if vel.length_squared() > 0.0001 else (aim - pos).normalized()
@@ -5253,10 +5262,12 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 
 
 ## A missile with "loft" (m) flies in a bow over the line to its target, so the
-## fire of the ships duelling along that line does not meet it by chance.
-static func loft(to: Vector3, high: float) -> Vector3:
+## fire of the ships duelling along that line does not meet it by chance. `bow`:
+## the side it bows to, its length the share of the height (Warhead.choose_bow).
+static func loft(to: Vector3, high: float, bow := Vector3.UP) -> Vector3:
 	var d := to.length()
-	var up := Vector3.UP if absf(to.y) < d * 0.9 else Vector3.RIGHT
+	high *= bow.length()
+	var up := bow if absf(to.dot(bow)) < d * bow.length() * 0.9 else Vector3(bow.y, bow.z, bow.x)
 	var line := to / maxf(d, 0.1)
 	return (up - line * up.dot(line)).normalized() * high * clampf((d - 90.0) / 200.0, 0.0, 1.0)
 
@@ -5430,7 +5441,7 @@ func _step_projectile_visuals(delta: float) -> void:
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
 					m.set_meta("target", 0)
 					vt = null
-				vel = missile_step(vt, int(m.get_meta("module", -1)), lp, vel, w, delta, age)
+				vel = missile_step(vt, int(m.get_meta("module", -1)), lp, vel, w, delta, age, m.get_meta("bow", Vector3.UP))
 				m.set_meta("vel", vel)
 				if w.has("turns"):
 					ShotLook.side_jet(m, was, vel, delta)
