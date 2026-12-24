@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djgo5oye6x6ra"
-path="res://.godot/imported/tile_firebomb.png-db20736d2707c724e9e56de5c9c49443.ctex"
+uid="uid://de5g1jxq2qg80"
+path="res://.godot/imported/ward.png-b1087a8344f0ea0a345d00ed58849d5a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/disrupt/tile_firebomb.png"
-dest_files=["res://.godot/imported/tile_firebomb.png-db20736d2707c724e9e56de5c9c49443.ctex"]
+source_file="res://assets/guides/bombs/ward.png"
+dest_files=["res://.godot/imported/ward.png-b1087a8344f0ea0a345d00ed58849d5a.ctex"]
 
 [params]
 
