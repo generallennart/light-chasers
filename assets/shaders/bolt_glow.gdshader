@@ -3,6 +3,7 @@ shader_type spatial;
 // nothing at the silhouette) and soft ends (vertex colour alpha), so a bolt
 // reads as a streak of light, not a solid tube. Compatibility-safe.
 render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec4 color : source_color = vec4(1.0, 0.3, 0.2, 1.0);
 uniform float energy = 1.5;
@@ -20,7 +21,7 @@ void vertex() {
 	float k = clamp(-vv.z / 40.0, 0.22, 1.0);
 	thin = 1.0;
 	if (radius > 0.0 && min_px > 0.0) {
-		float px = 2.0 * max(-vv.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+		float px = 2.0 * max(-vv.z, 0.1) / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 		float w = max(1.0, min_px * 0.5 * px / radius);
 		k *= w;
 		thin = 1.0 / w;   // the widened bolt is dimmer, the same light spread wider

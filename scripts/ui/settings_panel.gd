@@ -110,6 +110,15 @@ func _graphics() -> void:
 		Quality.save_settings())
 	row.add_child(fps)
 	_box.add_child(row)
+	var sharp := CheckBox.new()
+	sharp.name = "SharpSpace"
+	sharp.text = "Sharper space view"
+	sharp.button_pressed = Quality.sharp_space
+	sharp.toggled.connect(func(on):
+		Quality.sharp_space = on
+		Quality.save_settings())
+	_box.add_child(sharp)
+	_note("Draws space at your window's full size, so ships and stars are as sharp as the text. It needs a stronger graphics card. Turn it off if the game stutters.")
 	_note("High is the full look. Medium drops edge smoothing. Low also draws the 3D world at 75 % resolution and simplifies the heaviest space effects. Use it if the game stutters.")
 
 
