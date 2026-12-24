@@ -108,7 +108,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var target = arena.ships.get(ship.target_id)
 	if target != null and not arena.same_system(ship, target):
 		target = null
-	var apart := seat != "helm" and target != null and _shoots_apart(ship, target, arena)
+	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
 	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
 		target = null
 	if not apart and (target == null or not target.alive or target.team == ship.team):
@@ -257,6 +257,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	elif ship.target_module >= 0 and ship.target_module < target.cells.size():
 		point = target.global_transform * target.cell_pos(ship.target_module)
 	if apart:
+		if float(w.get("damage", 0.0)) <= 0.0:
+			return {}   # a tractor or a hook would only pull us into it
 		point = target.global_transform * target.cell_pos(FieldPost.thickest(target))
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()

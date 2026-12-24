@@ -198,17 +198,35 @@ const SELL_LEAST := 100.0   # value of the smallest sale for a survey
 ## frigate needs 1,600 to 2,100 Ferrite and an Outpost holds about 1,000: bot
 ## teams saved for one till the end of the match, soak 23 Dec).
 static func _target(econ: Node, t: int, need: Dictionary) -> Dictionary:
+	# All storages these materials could share, not the room left right now: with
+	# Ferrite in every one of them no Volatiles fitted, the target shrank to what
+	# was there, and nothing was traded or printed again (matches of 24 Dec).
+	var zones := []
+	for b in econ.team_bases(t):
+		zones.append_array(econ.store().zones_for(b, need.keys()))
+	zones.sort()
+	zones.reverse()
 	var share := 1.0
-	for k in need:
-		var fits := 0.0
-		for b in econ.team_bases(t):
-			fits += econ.store().count(b, k) + econ.store().room_for(b, k)
-		if float(need[k]) > fits:
-			share = minf(share, STORE_FULL * fits / float(need[k]))
+	while share > 0.05 and not _fits(zones, need, share):
+		share -= 0.05
+	if share < 1.0:
+		share *= STORE_FULL
 	var out := {}
 	for k in need:
 		out[k] = float(need[k]) * share
 	return out
+
+
+static func _fits(zones: Array, need: Dictionary, share: float) -> bool:
+	var k := 0
+	for kind in need:
+		var left: int = Items.squares_for(kind, float(need[kind]) * share)
+		while left > 0:
+			if k >= zones.size():
+				return false
+			left -= int(zones[k])
+			k += 1
+	return true
 
 
 ## The price does not fit the store, and the store holds its share of it: time

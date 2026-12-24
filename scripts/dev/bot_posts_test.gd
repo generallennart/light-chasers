@@ -127,16 +127,13 @@ func _run() -> void:
 	post.hp[post.types.find("reactor")] = post.max_hp[post.types.find("reactor")]
 	if bp._best(0, big) != post.ship_id:
 		return _fail("a post that lives again is forgotten")
-	# On its way to an Outpost raid the frigate takes a post it passes, then goes on.
+	# An Outpost raid comes first: no stop at the post on the way (24 Dec: the one
+	# stop in 12 matches held that raid up for ten minutes).
 	Net.settings["bot_raid_minute"] = 0.0
-	if not await _wait(20.0, func(): return rules.st_prev(big) == "strike" and bp.raids.get(0, {}).get("way", false)):
-		return _fail("a frigate on its way to raid passes a post it knows (%s, %s)" % [rules.st_prev(big), bp.raids])
-	post.set_module_hp(post.types.find("reactor"), 0.0)
-	post._check_destroyed(arena)
-	if not await _wait(10.0, func(): return rules.st_prev(big) == "gather"):
-		return _fail("the post is silent and the frigate does not fly on to the raid (%s)" % rules.st_prev(big))
+	if not await _wait(20.0, func(): return rules.st_prev(big) == "gather"):
+		return _fail("a frigate that could raid an Outpost does not (%s, %s)" % [rules.st_prev(big), bp.raids])
 	Net.settings["bot_raid_minute"] = 999.0
-	print("bot posts: taken on the way to a raid, then on")
+	print("bot posts: an Outpost raid comes first")
 	post.queue_free()
 	arena.ships.erase(post.ship_id)
 
@@ -157,5 +154,14 @@ func _run() -> void:
 	if not arena.economy.posts.snapshot()[post.ship_id].hit:
 		return _fail("the map does not hear of the attack")
 	print("bot posts: a call brings two of three")
+	# All a team has left is a silent post: it is out (vision 24 Dec).
+	for o in arena.ships.values():
+		if o.team == 0 and o != post:
+			o.alive = false
+	post.set_module_hp(post.types.find("reactor"), 0.0)
+	post._check_destroyed(arena)
+	if not Hulk.is_wreck(post) or not await _wait(5.0, func(): return rules.out.has(0)):
+		return _fail("a silent post keeps its team in the match")
+	print("bot posts: a silent post keeps nobody in the match")
 	print("BOT POSTS TEST PASSED")
 	get_tree().quit(0)

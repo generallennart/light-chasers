@@ -209,25 +209,26 @@ func _leave(ids: Array, hurt: Dictionary, secs: float, t: float, p: Node) -> boo
 	return not open
 
 
-## Bots leave wrecks alone: the silent post plays a living one until it has
-## taken what breaks it up.
+## Bots leave a silent post alone: here they go on, pilot and gunners, as they
+## do with a person who shoots at it.
 func _apart(p: Node, ids: Array) -> void:
 	var arena: Node = rules.arena
-	p.set_meta("tutorial_safe", true)
-	p.wreck = -1.0
-	p.alive = true
 	var t0: float = rules.clock
 	var tell := 0.0
 	while rules.clock - t0 < 180.0 and not FieldPost.shot_apart(p):
 		await get_tree().physics_frame
 		if rules.clock - t0 >= tell:
-			print("POST APART %3.0f s  %.0f damage" % [tell, float(p.get_meta("silent_hp")) - FieldPost.hull_points(p)])
+			print("POST APART %3.0f s  %.0f damage  %s" % [tell, float(p.get_meta("apart_dmg", 0.0)), str(ids.map(func(i): var s = arena.ships.get(i); return "-" if s == null or not s.alive else "%.0f m, ammo %s, aim %s, guns %s" % [s.global_position.distance_to(p.global_position), Storage.current.store(i), p.types[FieldPost.thickest(p)], range(s.types.size()).filter(func(g): return Defs.MODULES[s.types[g]].has("weapon")).map(func(g): return "%s %s %s" % [s.types[g], s.seat_of[g], "LOST" if s.hp[g] <= 0.0 else "%s cd%.1f mag%.0f %s" % [s.inputs.get(s.seat_of[g], {}).get("volley", "-"), s.cooldown[g], s.store[g], Gunnery.can_bear(s, g, Gunnery.fire_dir(s, g, (p.global_transform * p.cell_pos(FieldPost.thickest(p)) - s.global_position).normalized()))]])]))])
 			tell += 15.0
 		for id in ids:
 			var s = arena.ships.get(id)
 			if s != null and s.alive:
 				s.target_id = p.ship_id
-	print("POST APART after %.0f s, %.0f damage" % [rules.clock - t0, float(p.get_meta("silent_hp")) - FieldPost.hull_points(p)])
+				s.set_meta("apart_t", Defs.game_time())
+				s.set_meta("bench_apart", true)
+				# A raid flies on to the post's middle: hold off like a person does.
+				rules._bot_state[id].dest = p.global_position + (s.global_position - p.global_position).normalized() * 180.0
+	print("POST APART after %.0f s, %.0f damage" % [rules.clock - t0, float(p.get_meta("apart_dmg", 0.0))])
 
 
 ## From the raider's seat: my ship on the sunny side of the post, a little

@@ -4397,6 +4397,19 @@ static func clear_way_free(s: Dictionary) -> PackedByteArray:
 	return route_free(s, true, maxf(inner_orbit(s) * 0.6, giant_zone(s) * 1.03) / radius_of(s))
 
 
+## The same grid for a ship that flies by itself: also round a dust cloud
+## standing alone (no lane region). The generator's own checks leave it out,
+## so no map changes.
+static func fly_free(s: Dictionary) -> PackedByteArray:
+	var free := clear_way_free(s)
+	var cell := radius_of(s) * 2.2 / float(ROUTE_N)
+	var o0 := radius_of(s) * 1.1 + cell * 0.37
+	for f in s.features:
+		if f.has("radius") and str(f.get("region", "")) == "" and not f.get("shell", false) and Phenomena.grit_cloud(s, f):
+			_stamp_lobes(f, free, ROUTE_N, cell, o0, 1500.0)
+	return free
+
+
 const WAY_STEP: Array[int] = [1, -1, ROUTE_N, -ROUTE_N, ROUTE_N + 1, ROUTE_N - 1, -ROUTE_N + 1, -ROUTE_N - 1]
 static func clear_way(s: Dictionary, a: Vector3, b: Vector3, free := PackedByteArray()) -> Array:
 	if free.is_empty():

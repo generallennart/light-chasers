@@ -1080,20 +1080,18 @@ func _post_wreck_checks(p: Node) -> void:
 	_check(p.alive and p.wreck < 0.0 and p.team == 1 and arena.crew[901].walk == p.ship_id and p in econ.team_bases(1), "the usual hold at the reactor takes it, and you stay on your feet")
 	p.hp[r] = 0.0
 	p._check_destroyed(arena)
-	var hurt := 0.0
-	for i in p.types.size():
-		if hurt < FieldPost.SHOT_APART - 50.0 and p.hp[i] > 0.0:
-			var n: float = minf(p.hp[i] - 1.0, FieldPost.SHOT_APART - 50.0 - hurt)
-			p.hp[i] -= n
-			hurt += n
+	# Every hit counts, on what is broken already too, and the number never falls.
+	p.ghost[r] = 0
+	FieldPost.count_hit(p, FieldPost.SHOT_APART - 150.0)
+	p._hurt(r, 50.0, arena)
+	var told: float = FieldPost.apart(p)
+	p.ghost[r] = 1   # the dead reactor breaks off
+	_check(is_equal_approx(told, 1.0 - 100.0 / FieldPost.SHOT_APART) and FieldPost.apart(p) >= told, "a hit on its broken reactor counts, and a part that breaks off takes nothing back (%.3f)" % told)
 	_post_gunners(p)
 	Hulk.step(arena, p, 0.1)
-	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.98 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  %d %% shot apart" % roundi(100.0 * p.get_meta("apart")), "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
+	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.96 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  %d %% shot apart" % roundi(100.0 * p.get_meta("apart")), "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
 	var stood: bool = p.wreck >= 0.0
-	for i in p.types.size():
-		if p.hp[i] > 60.0:
-			p.hp[i] -= 55.0
-			break
+	FieldPost.count_hit(p, 101.0)
 	Hulk.step(arena, p, 0.1)
 	_check(stood and p.wreck < 0.0 and not p.alive, "shot at after that it breaks up at %d damage" % int(FieldPost.SHOT_APART))
 	arena.crew.erase(901)

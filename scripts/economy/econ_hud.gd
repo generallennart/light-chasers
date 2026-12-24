@@ -307,7 +307,7 @@ func _post_shots(prefix: String) -> void:
 	arena.controller._lock_on = true
 	s.target_id = p.ship_id
 	await snap.call("11window", 2.0)
-	p.set_meta("silent_hp", FieldPost.hull_points(p) + 0.38 * FieldPost.SHOT_APART)
+	p.set_meta("apart_dmg", 0.38 * FieldPost.SHOT_APART)
 	await snap.call("11window_shot", 2.0)
 	var my_id := multiplayer.get_unique_id()
 	arena._put_on_foot(my_id, p.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm")))
