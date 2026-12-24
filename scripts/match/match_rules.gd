@@ -1934,7 +1934,8 @@ func _step_looks() -> void:
 			if e == null or not e.alive or e.team == t or e.team >= teams:
 				continue
 			if is_base(e):
-				base_seen[e.team] = true
+				if not FieldPost.is_post(e):   # nobody at a field post says nothing about their home
+					base_seen[e.team] = true
 			elif _armed(e) and not spares.has(id):
 				armed_seen[e.team] = true
 		for ot in base_seen:
@@ -3390,6 +3391,28 @@ func run_bots_finish_test() -> void:
 	if not _beaten(0).is_empty():
 		fail.call("an armed enemy in sight and it still counts as beaten")
 		return
+	if arena.economy and arena.economy.posts:   # with --field-posts: a post with nobody near it is not their home
+		var home := home_base(0)
+		for id in arena.ships.keys():
+			var o = arena.ships[id]
+			if not is_base(o) and (o.team == 1 or o == n):
+				o.queue_free()
+				arena.ships.erase(id)
+		_looks.clear()
+		var p: Node = arena.economy.posts.raise(1, home.global_position + Vector3(2000, 600, 0), 0.0, galaxy.ship_system(home))
+		var held := 0.0
+		t0 = clock
+		while clock - t0 < 60.0 and held < BEATEN_LOOK + 5.0:
+			await get_tree().physics_frame
+			if p.ship_id in galaxy.contacts.get(0, []):
+				held += get_physics_process_delta_time()
+		if held < BEATEN_LOOK + 5.0:
+			fail.call("the field post was in contact for %.0f s only: the test proves nothing" % held)
+			return
+		if not _beaten(0).is_empty():
+			fail.call("%.0f s of looking at a field post and its team counts as beaten" % held)
+			return
+		print("bots finish: %.0f s of looking at a field post, not beaten" % held)
 	print("BOTS FINISH TEST PASSED")
 	get_tree().quit(0)
 
