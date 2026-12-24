@@ -124,12 +124,14 @@ func _flights(target: String) -> void:
 		var ends := {}
 		var dead := 0
 		var secs := []
+		var hull := []
 		for k in RUNS:
 			var r: Dictionary = await fly(target, k, bare)
 			ends[r.end] = ends.get(r.end, 0) + 1
 			dead += int(r.dead)
 			secs.append(roundi(r.secs))
-		print("WARHEAD FLIGHT at %s, shields %s: %s, dead %d of %d, flown s %s" % [target, "down" if bare else "up", ends, dead, RUNS, secs])
+			hull.append(roundi(r.hull * 100.0))
+		print("WARHEAD FLIGHT at %s, shields %s: %s, dead %d of %d, flown s %s, hull left %% %s" % [target, "down" if bare else "up", ends, dead, RUNS, secs, hull])
 
 
 func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
@@ -139,7 +141,8 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 	var b: Node = _place(target, Vector3(0, 400, 0))
 	var a: Node = _spawn(0, "Vanguard", b.global_position + dir * (from + b.radius), side)
 	_occupy(a)
-	_occupy(b)
+	# Nobody aboard it: with a person there the bots leave the helm alone and no
+	# shield was ever turned.
 	for i in 3:
 		await get_tree().physics_frame
 	a.target_id = b.ship_id
@@ -170,7 +173,7 @@ func fly(target: String, k: int, bare: bool, from := 450.0) -> Dictionary:
 		await get_tree().physics_frame
 		if not arena._projectiles.has(id) and Warhead.last_end == "":
 			Warhead.last_end = "shot down" if p.hp <= 0.0 else "never arrived"
-	return {"end": Warhead.last_end, "dead": not b.alive, "secs": f / 60.0}
+	return {"end": Warhead.last_end, "dead": not b.alive, "secs": f / 60.0, "hull": b.health_fraction() if b.alive else 0.0}
 
 
 func _duel(target: String) -> void:

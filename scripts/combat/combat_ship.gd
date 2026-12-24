@@ -176,8 +176,9 @@ var door_bytes: PackedByteArray = []:
 			_unpack_doors()
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
+var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
-var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
+var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -657,6 +658,9 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
 	if _tank:
 		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
+	for big in ["SawArt", "GrinderArt"]:
+		if has_node(big):
+			LineGhost.swap(get_node(big), on)
 
 
 static func _set_layers(n: Node, mask: int) -> void:
@@ -865,6 +869,8 @@ func _paint(i: int) -> void:
 
 
 func _flash_module(i: int) -> void:
+	if Time.get_ticks_msec() < int(get_meta("blast_until", 0)):
+		return   # an antimatter blast struck all of it at once: a whole ship in white is a flash
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
@@ -2033,6 +2039,8 @@ func is_online(i: int) -> bool:
 		return false
 	if i < ion_t.size() and ion_t[i] > 0.0:
 		return false
+	if mag_dead and MagField.kills(types[i]):
+		return false
 	return hacks.is_empty() or not ShipSystems.hacked(self, i)
 
 
@@ -2055,7 +2063,7 @@ func _unpack_ion() -> void:
 	ion_emp.resize(n)
 	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
-		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
+		ion_emp[i] = ion_bytes[n + i / 4] >> (i % 4 * 2) & 3 if n + i / 4 < ion_bytes.size() else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 
@@ -2181,7 +2189,7 @@ func offline_summary(which := "") -> String:
 ## The parts that are off now; `which`: only those off by "ion", "hacked" or "control".
 func offline_parts(which := "") -> Array:
 	return range(types.size()).filter(func(i): return hp[i] > 0.0 and not is_online(i) \
-		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else "control"))))
+		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control")))))
 
 
 ## Player line for parts switched off by Command Points: names the parts and

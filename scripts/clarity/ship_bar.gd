@@ -311,7 +311,7 @@ func _collect() -> void:
 			g["probes"] = int(g.get("probes", 0)) + 1
 		if not gone and frac > 0.0 and not s.is_online(i):
 			g.off += 1
-			var why := _why_off(i)
+			var why := _why_off(i) if not ShipSystems.mag_dead(s, i) else "OFF · " + MagField.CAUSE
 			if why in ["OFF", "HACKED"]:
 				g.zap += 1
 				if ShipSystems.off_secs(s, i) >= g.off_s:
@@ -708,6 +708,8 @@ static func off_plate(k: int, n: int, secs: int, by: String) -> String:
 
 ## Why a working part is switched off, in a word or two.
 func _why_off(i: int) -> String:
+	if ShipSystems.mag_dead(_ship, i):
+		return "OFF · " + MagField.CAUSE
 	if ShipSystems.disabled(_ship, i):
 		return ShipSystems.off_word(_ship, i)
 	# A pilot flies; a gun has a gunner and a shield nobody (vision, 23 Dec):

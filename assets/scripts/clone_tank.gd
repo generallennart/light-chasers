@@ -28,12 +28,21 @@ var _mat: ShaderMaterial
 var _up := 1.0
 var _bracket := false
 var _p := -1.0
+var _hollow := false
 var manual := false                  # dev stills set the state themselves
 static var DEV_ALWAYS := false       # dev stills: a tank on any design
 
 static var _shader: Shader
 static var _frame_mat: StandardMaterial3D
 static var _cache := {}
+
+
+## The cockpit that has the tank, -1 = none.
+static func brain(s: Node) -> int:
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			return i
+	return -1
 
 
 ## Where the tank stands: {"part": cockpit index, "pos": foot in ship space (m),
@@ -48,11 +57,7 @@ static func spot(s: Node) -> Dictionary:
 			guns.append([s.cell_pos(i) / cell, Art.part_facing(s, i).normalized()])
 	var best := {}
 	var best_cost := INF
-	var pit := -1
-	for i in s.types.size():
-		if Defs.family(s.types[i]) in Defs.BRAINS:
-			pit = i
-			break
+	var pit := brain(s)
 	if pit < 0:
 		return {}
 	var pit_at: Vector3 = s.cell_pos(pit) / cell
@@ -138,6 +143,7 @@ func _ready() -> void:
 	_mat.shader = _shader
 	_mat.set_shader_parameter("height", GLASS)
 	_mat.set_shader_parameter("up", _up)
+	_mat.set_shader_parameter("hollow", _hollow)
 	_frame = MeshInstance3D.new()
 	_frame.material_override = _frame_mat
 	add_child(_frame)
@@ -161,6 +167,12 @@ func _process(dt: float) -> void:
 	else:
 		_p = move_toward(_p, want, maxf(absf(want - _p) * 3.0, 0.01) * dt)
 	set_state(st.why != "broken", _p, st.why != "unpowered")
+
+
+## Seen from inside, the empty tank shows where a person will stand. Call it
+## before the tank enters the tree.
+func hollow() -> void:
+	_hollow = true
 
 
 ## progress: 0..1 = someone is forming, -1 = nobody.

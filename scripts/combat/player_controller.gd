@@ -2783,6 +2783,23 @@ static func sabotage_why(s: Node, i: int) -> String:
 	return ""
 
 
+## The room you stand in is switched off: its one cause, in the ship bar's own
+## words ("MEDBAY: OFF 14 s · ION", "HALBERD BEAM: TOO FEW CREW").
+func _off_line(ship: Node) -> String:
+	var col: Array = Interior.tiles(ship).get(Interior.tile_of(_walk_pos), [])
+	if ship_bar == null or ship_bar._ship != ship or ship.wreck >= 0.0 or col.is_empty():
+		return ""
+	var i: int = col[0]
+	if ship.hp[i] <= 0.0 or ship.is_online(i) or Interior.is_structure(ship.types[i]):
+		return ""
+	var why: String = ship_bar._why_off(i)
+	if why == "NO PILOT":
+		return ""   # the seat's own line offers it
+	if why in ["OFF", "HACKED"]:
+		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
+	return "%s: %s" % [Interior.place_name(ship.types[i]), why]
+
+
 ## The fabricator says what it makes, needs and holds while you stand at it.
 func _fab_line(ship: Node, me: Dictionary) -> String:
 	if ship.count_alive(Fabricator.PART) == 0:
@@ -2900,9 +2917,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var on_hatch: bool = friendly and use.is_empty() and _on_own_hatch()
 	if vault != "":
 		lines.append(vault)
-	if not use.is_empty():
+	var off_line := _off_line(ship) if friendly else ""
+	if not use.is_empty() and not (off_line != "" and use.has("bay")):   # the room's cause is said once
 		lines.append(use.text)
-	var fab_line := _fab_line(ship, me) if friendly else ""
+	if off_line != "":
+		lines.append(off_line)
+	var fab_line := _fab_line(ship, me) if friendly and off_line == "" else ""
 	if fab_line.contains("ready: take") and use.get("do", "") == "econ_take":
 		fab_line = ""   # the E line above says it
 	var fab_more := _fab_more(ship, me) if friendly else []
@@ -3029,7 +3049,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ln.begins_with("ALERT:"):
 				continue
 			var c := ln.find(": ")
-			if c > 0 and c <= 8 and not ln.begins_with("DONE:"):   # a cap is a key, nothing else (vision, 24 Dec)
+			if c > 0 and c <= 8 and not ln.begins_with("DONE:") and ln != off_line:   # a cap is a key, nothing else (vision, 24 Dec)
 				acts.append([ln.substr(0, c), ln.substr(c + 2)])
 			else:
 				acts.append(["", ln])
@@ -3594,14 +3614,17 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 ## An antimatter warhead on its way to us: one order, by whether a shield still
 ## works. Never "fly away": nobody can (vision, 24 Dec).
 func _warhead_text(ship: Node) -> String:
-	if ship == null or not ship.alive or _fx.warhead.is_empty():
+	WarheadWarn.update(arena, ship)
+	if ship == null or not ship.alive or not WarheadWarn.active:
 		return ""
 	var out := "shoot it down"
 	if Array(ship.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER):
-		var on: bool = ship.shield_arc_for(_fx.warhead[1]) >= 0
+		var on: bool = ship.shield_arc_for(WarheadWarn.point) >= 0
 		var helm: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
 		out = ("" if helm else "pilot: ") + ("keep your shield to it" if on else "turn your shield to it")
-	return "ANTIMATTER WARHEAD   %d s\n%s" % [maxi(1, ceili(_fx.warhead[0])), out]
+	if WarheadWarn.doors and out == "shoot it down":
+		out = "shoot it down once it flies"
+	return "ANTIMATTER WARHEAD   %s\n%s" % [WarheadWarn.clock(), out]
 
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in

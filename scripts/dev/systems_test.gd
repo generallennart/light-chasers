@@ -2056,6 +2056,47 @@ func _warhead_way() -> void:
 	arena.rocks.clear()
 	arena.rocks.append_array(was_rocks)
 	arena.rock_gone(-1)
+	var stood: Vector3 = a.global_position
+	a.global_position = b.global_position + (stood - b.global_position).normalized() * (b.radius + 65.0)
+	a.force_update_transform()
+	Warhead._shut(a)
+	Warhead.open(a, i, a.seat_of[i], arena)
+	for f in int(Warhead.DOORS * 60) + 60:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "TOO CLOSE", "under %d m it stays in the launcher and the tile says TOO CLOSE" % int(Warhead.DUD))
+	# The target comes that near while the doors stand open: the count stands
+	# still, a minute long if need be, its plate goes on saying that they are
+	# open; out of it again the rest of the count runs, then the warhead flies.
+	var told := []
+	var close: Vector3 = a.global_position
+	Warhead._shut(a)
+	for at: Vector3 in [stood, close, stood]:
+		a.global_position = at
+		a.force_update_transform()
+		if told.is_empty():
+			Warhead.open(a, i, a.seat_of[i], arena)
+		for f in 3600 if at == close else 110:
+			Warhead.step(a, 1.0 / 60.0, arena)
+		told.append([Warhead.tile_word(a, i), Warhead.loaded(a, i)])
+		if at == close:
+			WarheadWarn._frame = -1
+			WarheadWarn.update(arena, b)
+			told[-1].append(WarheadWarn.plate() if WarheadWarn.active else "")
+			WarheadWarn.clear()
+	for f in 90:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(told == [["DOORS OPEN  4 s", true], ["TOO CLOSE", true, "WARHEAD · doors open"], ["DOORS OPEN  2 s", true]] and not Warhead.loaded(a, i) and arena._projectiles.size() == 1,
+		"too close while the doors stand open: the count waits, goes on from there and it flies (%s)" % [told])
+	arena._projectiles.clear()
+	Warhead.load_one(a, i)
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, a.seat_of[i], arena)
+	Warhead.switch_seat(a, a.seat_of[i])
+	_check(a.doors_part < 0 and Warhead.loaded(a, i), "the gunner closes the doors with the key and keeps the warhead")
+	arena._projectiles.clear()
+	Warhead._shut(a)
+	a.global_position = stood
+	a.force_update_transform()
 	Warhead.arm(a, i, false)
 	# A third ship in the bow: the way keeps clear of it too.
 	_check(not Warhead.is_clear(plain, [[top, 20.0, Vector3.ZERO]]) and Warhead.is_clear(plain, [[top, 20.0, Vector3.RIGHT * 60.0]]), "a ship that will have left the bow is no hindrance")
@@ -2105,6 +2146,22 @@ func _warhead_rules() -> void:
 	for f in 40:
 		Warhead.step(a, 1.0 / 60.0, arena)
 	_check(arena._projectiles.size() == 1 and not Warhead.loaded(a, i) and a.doors_part == -1, "then it does, once")
+	var rising: Vector3 = arena._projectiles.values()[0].vel.normalized() if arena._projectiles.size() == 1 else Vector3.ZERO
+	_check(rising.dot(a.global_basis.y) > 0.99 and not Warhead.covered(a, i), "it rises out of the launcher's roof, which is free")
+	# Something built over that roof: the same check for loading, doors and shot.
+	var roof: int = _find(a, "hull")
+	var was_at: Vector3i = a.cells[roof]
+	a.cells[roof] = a.cells[i] + Vector3i(0, 3, 0)
+	a.remove_meta("roofed")   # looked up once a ship: its cells never move in a match
+	_check(Warhead.covered(a, i) and not Warhead.load_one(a, i), "built over: it takes none")
+	Warhead._mark(a, "warhead", i, true)
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, seat, arena)
+	_check(a.doors_part == -1 and Gunnery.can_bear(a, i, aim.aim) == "blocked" and Warhead.tile_word(a, i) == "ROOF COVERED", "one that is in there all the same stays there, and the tile says why")
+	Warhead._mark(a, "warhead", i, false)
+	Warhead._mark(a, "warhead_on", i, false)
+	a.cells[roof] = was_at
+	a.remove_meta("roofed")
 	# Its bow over the line of fire.
 	var p: Dictionary = arena._projectiles.values()[0] if arena._projectiles.size() == 1 else {}
 	if not p.is_empty():
@@ -2155,6 +2212,13 @@ func _warhead_rules() -> void:
 	var arc: int = b.shield_arc_for(out)
 	Warhead.blast(arena, out, -1, Warhead.REACH, {"team": 5, "owner": 0, "seat": "", "struck": 0})
 	_check(arc >= 0 and _hp_sum(b) == was and b.shield_arc_hp[arc] == 0.0, "a raised shield takes all of it and goes down")
+	# The same in flight: the step that meets the bubble ends inside it.
+	b.shield_arc_hp.fill(100.0)
+	var met: Array = b.shield_blocks(out, b.global_position)
+	var inward: Vector3 = (b.global_position - out).normalized()
+	ShipSystems.on_shield_hit(arena, {"weapon": Warhead.WEAPON, "owner": 0, "team": 5, "seat": "", "sys": -1, "vel": inward * 45.0,
+		"met": met[0].point, "pos": (met[0].point as Vector3) + inward * 0.7}, b, met[0].arc)
+	_check(_hp_sum(b) == was and b.shield_arc_hp[met[0].arc] == 0.0, "also when it flew into it")
 	# Whoever carries one lives beside it.
 	pr = await _pair("Watchtower", "Vanguard", 400.0)
 	a = pr[0]

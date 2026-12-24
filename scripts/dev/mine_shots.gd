@@ -57,6 +57,11 @@ func _go() -> void:
 		_fly = ahead * 3.0
 		await _wait(0.15)
 		await _still("ahead_%d" % int(far))
+	arena.mine_add(530, _me.global_position + ahead * (Mines.TICK - 4.0 + _me.radius), Vector3.ZERO, int(_me.system), 1 - _me.team, -1, 10.0)
+	_me.velocity = ahead * 6.0   # its tick, quicker and quicker (sound)
+	_fly = ahead * 6.0
+	await _wait(3.0)
+	await _still("ticking")
 	arena.mine_gone(545, Mines.BLAST)
 	await _wait(0.12)
 	await _still("blast_45")

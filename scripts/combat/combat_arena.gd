@@ -342,6 +342,14 @@ func _ready() -> void:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
 		add_child(vg)
+	if "--mag-guard" in OS.get_cmdline_user_args() and match_rules:
+		var mg: Node = load("res://scripts/dev/mag_guard.gd").new()
+		mg.rules = match_rules
+		add_child(mg)
+	if "--echo-guard" in OS.get_cmdline_user_args() and match_rules:
+		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
+		eg.rules = match_rules
+		add_child(eg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules
@@ -473,7 +481,7 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
-	for flag in [["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"], ["--hide-bench=", "hide_bench"]]:
+	for flag in [["--warhead-shots=", "warhead_shots"], ["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"], ["--hide-bench=", "hide_bench"]]:
 		if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with(flag[0])):
 			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
 			cs.arena = self
@@ -482,6 +490,20 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--warhead-play" in OS.get_cmdline_user_args():
+		var wp: Node = load("res://scripts/dev/warhead_play.gd").new()
+		wp.arena = self
+		add_child(wp)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--war-arrow="):
+			var wa: Node = load("res://scripts/dev/war_arrow.gd").new()
+			wa.arena = self
+			wa.dir = a.trim_prefix("--war-arrow=")
+			add_child(wa)
+	if "--warhead-clip" in OS.get_cmdline_user_args():
+		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
+		wc.arena = self
+		add_child(wc)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
@@ -554,6 +576,11 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/race_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--room-tour=")):
+		var tour: Node = load("res://scripts/dev/room_tour.gd").new()
+		tour.arena = self
+		tour.name = "RoomTour"
+		add_child(tour)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-shots=")):
 		var dr: Node = load("res://scripts/dev/drone_shots.gd").new()
 		dr.arena = self
@@ -5065,6 +5092,7 @@ func _step_projectiles(delta: float) -> void:
 				var sd: float = minf(s.shield_arc_hp[arc], w.damage * w.dmg_vs_shield)
 				s.damage_shield(w.damage * w.dmg_vs_shield, arc)
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, sd, s.shield_arc_hp[arc] <= 0.0, p.weapon)
+				p["met"] = closest
 				ShipSystems.on_shield_hit(self, p, s, arc)
 				sim_shield_hits += 1
 				_tell_shooters(p.owner, sid, 1)
@@ -5106,7 +5134,7 @@ func _step_projectiles(delta: float) -> void:
 				break
 		if not hit and p.life <= 0.0 and w.has("homing"):
 			# Missiles that found nothing in time pop where they are (G Q20).
-			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, _casing(p))
 		elif not hit and p.life <= 0.0 and p.near < 40.0:
 			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false, p.weapon)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
@@ -5216,7 +5244,7 @@ func _shot_interactions(delta: float) -> void:
 				kill_b = (m_dies if is_same(m, pb) else stop)
 			if kill_a or kill_b:
 				sim_shots_met += 1
-				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false)
+				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false, _casing(pa))
 				log_event("shots_met", {"a": pa.weapon, "b": pb.weapon})
 			if kill_a:
 				dead[ia] = true
@@ -5431,7 +5459,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
-					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, _casing(p))
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
@@ -5609,6 +5637,12 @@ const IMPACT_SHIELD := 1
 const IMPACT_ROCK := 2
 const IMPACT_MISS := 3
 const IMPACT_SHOT := 4   # two shots met in flight (G Q19)
+
+
+## What broke in flight, where that has a sound of its own.
+func _casing(p: Dictionary) -> String:
+	return p.weapon if p.weapon == Warhead.WEAPON else ""
+
 const REL_ME := 0
 const REL_CREW := 1
 const REL_ALLY := 2
@@ -5707,9 +5741,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_MISS:
 			_flash(pos, Color(col, 0.5), (0.7 * big) * Clarity.FX, 0.3)
 		IMPACT_SHOT:
-			ArtFx.shot_pop(_fx_root, pos, big)
-			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			Sfx.play("shot_intercept", pos)
+			if weapon == Warhead.WEAPON:   # no blast, so nothing that looks like one
+				WarheadArt.crack(self, pos, team)
+				WarheadSound.crack(self, pos, owner)
+			else:
+				ArtFx.shot_pop(_fx_root, pos, big)
+				_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
+				Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -5949,6 +5987,7 @@ func _boost_sounds() -> void:
 					Sfx.play("boost_ready", s.global_position, 0.0, 0.04, s)
 			s.remove_meta("snd_rest")
 	_hook_strain_sound(mine)
+	_hooked_sound()
 	_array_sounds()
 	_wind_sounds()
 	_charge_sounds()
@@ -5957,6 +5996,8 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	WarheadSound.step(self)
+	WarheadArt.step(self)
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()
@@ -6585,6 +6626,20 @@ func _hook_strain_sound(mine: int) -> void:
 		if is_instance_valid(lp):
 			lp.queue_free()
 		remove_meta("snd_strain")
+
+
+## You hang on a ship's line in your suit: the same strain, right at your ear, as
+## long as it pulls. You have three seconds to cut it, so it is a danger (vision 24 Dec).
+var _line: AudioStreamPlayer = null
+
+func _hooked_sound() -> void:
+	var me := "man:%d" % multiplayer.get_unique_id()
+	var on := ships.values().any(func(s): return is_instance_valid(s) and s.alive and s.hook_on == me)
+	if on and _line == null:
+		_line = Sfx.danger("line_strain_loop")
+	elif not on and _line != null:
+		Sfx._fade_out(_line, 0.2)
+		_line = null
 
 
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
