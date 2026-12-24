@@ -15,8 +15,8 @@ const WARN := 6.0             # s before you fly in, the plate says so
 const WARN_LEAST := 1500.0    # m
 const DRAIN := 400.0          # shield HP/s an arc loses inside: gone at once, not a fight
 const WORD := "MAGNETIC FIELD"
-const LINE := "MAGNETIC FIELD · shields, lasers and beams dead"
-const CAUSE := "magnetar field"
+const LINE := "MAGNETIC FIELD · shields, lasers and beams off"
+const CAUSE := "magnetic field"
 const COL := Color(0.86, 0.62, 1.0)
 const LOOK := preload("res://assets/shaders/mag_field.gdshader")
 
@@ -81,13 +81,14 @@ static func line(s: Dictionary, local: Vector3, vel: Vector3) -> String:
 	var t := eta(s, local, vel)
 	if t == INF:
 		return ""
-	return LINE if t == 0.0 else "MAGNETIC FIELD ahead · shields, lasers and beams go dead"
+	return LINE if t == 0.0 else "MAGNETIC FIELD ahead · shields, lasers and beams go off"
 
 
 ## Nested sheets of field lines, the outer one the edge the rule tests.
 static func node(f: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "MagField"
+	root.add_to_group("mag_fields")
 	for k in [1.0, 0.66, 0.4]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = _sheet(float(f.radius) * k)
@@ -102,6 +103,19 @@ static func node(f: Dictionary) -> Node3D:
 		mi.layers = Clarity.LAYER_FAR
 		root.add_child(mi)
 	return root
+
+
+## A starquake (every peer): the star's crust cracks and its whole field rings,
+## a soft front of light runs along every line from the poles to the plane.
+const RING_SECS := 5.0
+static func ring(from: Node, star: Vector3) -> void:
+	for n: Node3D in from.get_tree().get_nodes_in_group("mag_fields"):
+		if not n.is_visible_in_tree() or n.global_position.distance_to(star) > 1000.0:
+			continue
+		var tw := n.create_tween()
+		tw.tween_method(func(k: float):
+			for mi in n.get_children():
+				(mi.material_override as ShaderMaterial).set_shader_parameter("quake", k if k < 1.0 else -1.0), 0.0, 1.0, RING_SECS)
 
 
 ## A field line turned round the axis. UV.x = round, UV.y = pole to pole.

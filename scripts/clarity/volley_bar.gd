@@ -220,7 +220,7 @@ func _draw() -> void:
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
 		if dead.has(g):
-			tail = "  DEAD" if dead.size() == guns.size() else "  DEAD · " + MagField.CAUSE
+			tail = "  OFF" if dead.size() == guns.size() else "  OFF · " + MagField.CAUSE
 		elif offs.has(g):
 			tail = "  %s %d s" % [ShipSystems.off_word(ship, g), offs[g]]
 		elif hot.has(g):
@@ -266,7 +266,7 @@ func _draw() -> void:
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
 	elif can_fire.is_empty() and not dead.is_empty():
-		head = "%s DEAD · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
+		head = "%s OFF · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
 	elif can_fire.is_empty() and not dry.is_empty():
 		# Nothing loaded anywhere at this seat: the head says what is out and
 		# where it comes from, in the ship bar's words.

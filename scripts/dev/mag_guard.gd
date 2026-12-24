@@ -49,7 +49,7 @@ func _ready() -> void:
 		_check(MagField.kills(t), "the field kills %s" % t)
 	for t in ["cannon_l", "rocket_m", "hook", "firebomb", "pd"]:
 		_check(not MagField.kills(t), "and leaves %s" % t)
-	_check(OffMarks.status(ship).begins_with("SHIELD DEAD") and OffMarks.status(ship).ends_with("DEAD · " + MagField.CAUSE), "the target window: '%s'" % OffMarks.status(ship))
+	_check(OffMarks.status(ship).begins_with("SHIELD OFF") and OffMarks.status(ship).ends_with("OFF · " + MagField.CAUSE), "the target window: '%s'" % OffMarks.status(ship))
 	_check(MagField.line(s, dir * R * 0.8, Vector3.ZERO) == MagField.LINE, "the plate: '%s'" % MagField.line(s, dir * R * 0.8, Vector3.ZERO))
 	_check(ship.offline_note() == "", "no line about missing crew ('%s')" % ship.offline_note())
 	g.place(ship, s.id, s.offset + dir * R * 1.15)

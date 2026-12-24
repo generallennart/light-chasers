@@ -1858,7 +1858,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			"mag_field":
 				draw_circle(c, rr, Color(MagField.COL, 0.12))
 				draw_arc(c, rr, 0, TAU, 96, Color(MagField.COL, 0.8), 1.5)
-				_ml(c + Vector2(0, rr * 0.55), -_font.get_string_size(MagField.WORD, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5, MagField.WORD, 12, Color(MagField.COL.lerp(Color.WHITE, 0.4), 0.95))
+				# Under its own rim: inside, the name stood at whatever small ring lay there.
+				_ml(c, rr + 2.0, MagField.WORD, 12, Color(MagField.COL.lerp(Color.WHITE, 0.4), 0.95), true, true)
 				continue
 			"charged_belt":
 				var qi := float(f.inner) * scale

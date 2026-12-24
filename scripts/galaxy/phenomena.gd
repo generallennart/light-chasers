@@ -1997,7 +1997,7 @@ func _flare(s: Dictionary, power := 1.0) -> void:
 				alive.append(i)
 		alive.shuffle()
 		for k in mini(ceili(3 * power * through), alive.size()):
-			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power)
+			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power, 3)
 		var hit := _hit_facing(ship, s.offset, ceili(5 * power * through), 45.0 * power, FLARE_FLOOR if power <= 1.0 else BLAST_FLOOR)
 		for i in hit.slice(0, mini(roundi(2 * power * through), 2 + ship.types.size() / 15)):
 			if not Interior.is_structure(ship.types[i]):
@@ -2023,7 +2023,7 @@ func _quake(s: Dictionary) -> void:
 				break
 			if not done.has(i):
 				done[i] = true
-				ShipSystems.ion(ship, i, randf_range(4.0, 8.0))
+				ShipSystems.ion(ship, i, randf_range(4.0, 8.0), 2)
 		arena.log_event("quake_hit", {"ship": ship.display_name(), "parts": done.size()})
 
 

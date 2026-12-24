@@ -171,7 +171,7 @@ var door_bytes: PackedByteArray = []:
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
-var ion_emp: PackedByteArray = []       # 1 = an EMP did it, 0 = an ion hit
+var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
 		ion_bytes = v
@@ -1975,7 +1975,7 @@ func _unpack_ion() -> void:
 	ion_emp.resize(n)
 	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
-		ion_emp[i] = 1 if n + i / 8 < ion_bytes.size() and ion_bytes[n + i / 8] & (1 << (i % 8)) else 0
+		ion_emp[i] = ion_bytes[n + i / 4] >> (i % 4 * 2) & 3 if n + i / 4 < ion_bytes.size() else 0
 	for i in mini(_mats.size(), types.size()):
 		_paint(i)
 

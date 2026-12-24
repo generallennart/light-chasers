@@ -435,6 +435,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			_ease_way(s)
 			if _empty_way(s, true):
 				_cloud_the_way(s)
+		_pace_belts(s)
 		if s.features.any(func(f): return f.get("torn", false)):
 			_ore_in_debris(s)
 		s.erase("_hold")
@@ -5492,11 +5493,12 @@ static func _thin_dust(s: Dictionary) -> void:
 	if SOOT_COST.has(s.type):
 		return
 	var gates: Array = s.jumps.values()
+	var round := star_reach(s) * STAR_ROUND
 	for f in s.features.duplicate():
 		if not Phenomena.grit_cloud(s, f) or f.has("orbit") or f.has("motion"):
 			continue
 		var tries := 0
-		while _across(f, gates):
+		while _across(f, gates, round):
 			if f.get("region", "") != "lane":
 				f.kind = "nebula_emission"
 				break
@@ -5513,6 +5515,7 @@ static func _thin_dust(s: Dictionary) -> void:
 ## is, if there is room: not into an opening, a gate or the Exchange.
 static func _dust_aside(s: Dictionary, f: Dictionary, gates: Array) -> bool:
 	var was: Vector3 = f.pos
+	var round := star_reach(s) * STAR_ROUND
 	var ab: Vector3 = ((gates[1] as Vector3) - (gates[0] as Vector3)) * Vector3(1, 0, 1) if gates.size() > 1 else Vector3.RIGHT
 	var side := ab.cross(Vector3.UP).normalized()
 	if side.dot(was - (gates[0] as Vector3)) < 0.0:
@@ -5523,7 +5526,7 @@ static func _dust_aside(s: Dictionary, f: Dictionary, gates: Array) -> bool:
 	for km in range(2, 32, 2):
 		for way in [1.0, -1.0]:
 			f.pos = was + side * way * km * 1000.0
-			if (f.pos as Vector3).length() + float(f.radius) * 0.5 > radius_of(s) * 0.62 or _across(f, gates):
+			if (f.pos as Vector3).length() + float(f.radius) * 0.5 > radius_of(s) * 0.62 or _across(f, gates, round):
 				continue
 			if keep.any(func(h): return (h as Vector3).distance_to(f.pos) < float(f.radius) + 2500.0) \
 					or not _fill_clear_of(f, s.get("fill_tunnels", []), radius_of(s) * 0.03):
@@ -5536,13 +5539,23 @@ static func _dust_aside(s: Dictionary, f: Dictionary, gates: Array) -> bool:
 ## Does this cloud lie across a straight way from gate to gate, or within
 ## ACROSS m beside it? (A rock or a turn carries a ship off the line, and cruise
 ## stops before dust: a Dart stood 3 km before a bank for 5 minutes, 24 Dec.)
+## round: a ship that heads straight goes round the star this far out, on either
+## side, and on to the gate from there.
 const ACROSS := 6000.0
-static func _across(f: Dictionary, gates: Array) -> bool:
+const STAR_ROUND := 1.65      # star_reach()es from the star's middle: where a Dart passed (24 Dec)
+static func _across(f: Dictionary, gates: Array, round := 0.0) -> bool:
 	var c: Vector3 = f.pos
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
 			var a: Vector3 = gates[i]
 			var ab: Vector3 = (gates[j] as Vector3) - a
+			if round > 0.0:
+				var by := ab.cross(Vector3.UP).normalized() * round
+				for at: Vector3 in [by, -by]:
+					for gate: Vector3 in [a, gates[j]]:
+						for n in 201:
+							if CloudShape.inside(f, at.lerp(gate, n / 200.0) - c):
+								return true
 			if a.lerp(gates[j], clampf((c - a).dot(ab) / maxf(ab.length_squared(), 1.0), 0.0, 1.0)).distance_to(c) > float(f.radius) * 1.3:
 				continue
 			var side := ab.cross(Vector3.UP).normalized() * ACROSS
@@ -5606,6 +5619,36 @@ static func way_cost(s: Dictionary) -> float:
 				far += (way[k - 1] as Vector3).distance_to(way[k])
 			most = maxf(most, t / maxf(45.0, far / 6000.0))
 	return most
+
+
+## A standing belt costs a Dart 45 s each time through. Where the clear way is
+## short that came to 3.8 clear ways (a flare star, flown 24 Dec); vision's
+## limit is 3.3 on any map. There its rock lets ships through a little quicker.
+static func _pace_belts(s: Dictionary) -> void:
+	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false))
+	if belts.is_empty() or not s.homes.is_empty():
+		return
+	var gates: Array = s.jumps.values()
+	var free := clear_way_free(s)
+	var pace := 1.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var n := 0
+			var was := false
+			for k in 401:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
+				var rho := Vector2(p.x, p.z).length()
+				var rock := belts.any(func(f): return rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0)
+				n += int(rock and not was)
+				was = rock
+			var way := clear_way(s, gates[i], gates[j], free)
+			var far := 0.0
+			for k in range(1, way.size()):
+				far += (way[k - 1] as Vector3).distance_to(way[k])
+			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
+			pace = maxf(pace, 45.0 * n / (2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0))
+	for f in belts:
+		f["pace"] = minf(pace, 2.0)
 
 
 static func _empty_way(s: Dictionary, stood := false) -> bool:

@@ -86,6 +86,11 @@ func _ready() -> void:
 			var at := one.normalized() * Gen.radius_of(s) * 0.5
 			await _clip(g, s, at, Vector3.ZERO, Phenomena.PULSAR_PERIOD * (10.0 + atan2(at.z, at.x) / TAU) - 8.0, 30.0)
 			return
+		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
+			for a in [16.0, 26.0]:   # seen from outside, twice
+				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
+			await _clip(g, s, one.normalized() * Gen.radius_of(s) * (0.8 if not "--cool-in" in args else 0.4), Vector3.ZERO, 100.0, 24.0)
+			return
 		if "--cool-kind=echo_clip" in args and LightEcho.here(s):
 			var hid := one.normalized() * Gen.radius_of(s) * 0.62
 			await _clip(g, s, hid, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + hid.length() / Gen.radius_of(s) * LightEcho.CROSS - 10.0, 24.0)

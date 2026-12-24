@@ -112,7 +112,7 @@ func crawl_at(sys: int, local: Vector3) -> float:
 	if f.get("torn", false):
 		return TORN_CRUISE
 	if not f.is_empty():
-		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)
+		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35) * float(f.get("pace", 1.0))   # GalaxyGen._pace_belts
 	return 1.0
 
 

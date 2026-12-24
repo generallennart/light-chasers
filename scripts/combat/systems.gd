@@ -61,11 +61,12 @@ static func _c(s: Node, i: int) -> Vector3:
 
 
 ## Host: switch part i off for secs (stacks up to Defs.ION_MAX).
-static func ion(s: Node, i: int, secs: float, emp := false) -> void:
+const OFF_BY := ["ION", "EMP", "QUAKE", "FLARE"]   # what switched a part off (a star's own doing by name: nobody is shooting)
+static func ion(s: Node, i: int, secs: float, by := 0) -> void:
 	if i < 0 or i >= s.ion_t.size() or s.hp[i] <= 0.0:
 		return
 	s.ion_t[i] = minf(Defs.ION_MAX, s.ion_t[i] + secs)
-	s.ion_emp[i] = 1 if emp else 0
+	s.ion_emp[i] = by
 
 
 ## Whole seconds until part i comes back by itself; 0 = not switched off by a
@@ -111,11 +112,11 @@ static func off_word(s: Node, i: int) -> String:
 	return "HACKED" if off_cause(s, i) == "HACK" else "OFF"
 
 
-## What switched it off, for its own crew: "ION", "EMP" or "HACK", whichever lasts longer.
+## What switched it off, for its own crew: OFF_BY or "HACK", whichever lasts longer.
 static func off_cause(s: Node, i: int) -> String:
 	if _hack_secs(s, i) > _ion_secs(s, i):
 		return "HACK"
-	return "EMP" if i < s.ion_emp.size() and s.ion_emp[i] == 1 else "ION"
+	return OFF_BY[s.ion_emp[i]] if i < s.ion_emp.size() else OFF_BY[0]
 
 
 ## A part a hit can switch off (plating has nothing to switch off).
@@ -277,12 +278,12 @@ static func pack_ion(s: Node) -> void:
 	if not any:
 		b = PackedByteArray()
 	else:
-		# Behind the seconds: one bit a part, set = it was an EMP.
+		# Behind the seconds: two bits a part, its cause (OFF_BY).
 		var n: int = b.size()
-		b.resize(n + (n + 7) / 8)
+		b.resize(n + (n + 3) / 4)
 		for i in n:
-			if s.ion_emp[i] == 1 and b[i] > 0:
-				b[n + i / 8] |= 1 << (i % 8)
+			if b[i] > 0:
+				b[n + i / 4] |= s.ion_emp[i] << (i % 4 * 2)
 	if b != s.ion_bytes:
 		s.ion_bytes = b
 
@@ -333,7 +334,7 @@ static func on_shield_hit(arena: Node, p: Dictionary, s: Node, arc: int) -> void
 		"emp":
 			# Reaches the generator behind the arc (G): it goes dark.
 			s.shield_arc_hp[arc] = 0.0
-			ion(s, gen, Defs.EMP_TIME, true)
+			ion(s, gen, Defs.EMP_TIME, 1)
 			_emp_drain(s)
 			if w.get("stun", false):
 				_stun_near(s, _c(s, gen))
@@ -374,7 +375,7 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 			var hit := []
 			for j in s.cells.size():
 				if s.cell_gap(m, j) <= Defs.EMP_RADIUS:
-					ion(s, j, Defs.EMP_TIME, true)
+					ion(s, j, Defs.EMP_TIME, 1)
 					hit.append(j)
 			_emp_drain(s)
 			var dazed: bool = w.get("stun", false) and _stun_near(s, c)

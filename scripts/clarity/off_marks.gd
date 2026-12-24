@@ -21,10 +21,10 @@ static func status(ship: Node) -> String:
 	var sh := ShipSystems.shield_off_secs(ship)
 	var mag := ShipSystems.shield_mag_dead(ship)
 	if mag:
-		out.append("SHIELD DEAD")
+		out.append("SHIELD OFF")
 	var dead := range(ship.types.size()).filter(func(i): return ShipSystems.mag_dead(ship, i) and Defs.MODULES[ship.types[i]].has("weapon"))
 	if not dead.is_empty():
-		out.append("%s DEAD" % (Clarity.part_name(ship.types[dead[0]]).to_upper() if dead.size() == 1 else "%d GUNS" % dead.size()))
+		out.append("%s OFF" % (Clarity.part_name(ship.types[dead[0]]).to_upper() if dead.size() == 1 else "%d GUNS" % dead.size()))
 	if mag or not dead.is_empty():
 		out[-1] += " · " + MagField.CAUSE
 	if sh > 0 and not mag:
