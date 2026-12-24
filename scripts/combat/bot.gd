@@ -10,6 +10,7 @@ const ENGAGE_RANGE := 480.0
 ## outside reach opens in ~10-20 s even for slow frigates.
 ## --bot-engage-480 brings back the old fixed 480 m.
 const FIRE_FLIGHT_MAX := 7.5        # homing shots: seconds of flight at most
+const TOUGH_SHOT := 30.0            # a homing shot with this much health flies its whole range (Heavy missile)
 const FIRE_FLIGHT_UNGUIDED := 4.0   # unguided shots: a target dodges a long lob
 const SLOW_SHOT_SPEED := 100.0      # unguided shots slower than this are lobs...
 const FIRE_FLIGHT_LOB := 1.2        # ...thrown only from this close (s of flight)
@@ -20,6 +21,10 @@ static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_a
 ## A target barely moving can't dodge: against it every gun fires from its
 ## full range (vision 19 Dec, QA r14: a holding player is reached in ~20 s).
 const STILL_SPEED := 3.0
+
+
+static func _homing_flight(w: Dictionary) -> float:
+	return INF if float(w.get("hp", 0.0)) >= TOUGH_SHOT else FIRE_FLIGHT_MAX
 
 
 static func engage_range(ship: Node, seat: String, target: Node = null) -> float:
@@ -38,7 +43,7 @@ static func engage_range(ship: Node, seat: String, target: Node = null) -> float
 				# gets in FIRE_FLIGHT_MAX s, so a volley fired can arrive
 				# (bombs lobbed from 700 m are eaten by point defence).
 				var wd: Dictionary = Defs.WEAPONS[w]
-				var fly: float = FIRE_FLIGHT_MAX if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
+				var fly: float = _homing_flight(wd) if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
 				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
 					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
 				if still and Clarity.speed(wd) >= SLOW_SHOT_SPEED:
@@ -260,6 +265,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	return {"aim": aim, "volley": _volley(ship, seat, fires), "tractor": reel, "reel": reel, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR}
 
 
+## Where the seat's first working gun stands.
+static func _gun_at(ship: Node, seat: String) -> Vector3:
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and ship.hp[i] > 0.0 and Defs.MODULES[ship.types[i]].has("weapon"):
+			return ship.global_transform * ship.cell_pos(i)
+	return ship.global_position
+
+
 ## A gunner with no ship to shoot takes the nearest enemy drone its guns can
 ## bear on, or {}. Rockets are not spent on drones.
 static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
@@ -268,12 +281,13 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {}
 	var best := {}
 	var far := minf(engage_range(ship, seat), DRONE_RANGE)
+	var gun: Vector3 = _gun_at(ship, seat)   # some metres off the ship's middle, and a drone is only hit within 2.5
 	for e in OutDrones.foes(arena, ship):
 		var at: Vector3 = OutDrones.world(e[0], e[0].house_drones[e[1]])
 		var d := at.distance_to(ship.global_position)
 		if d >= far:
 			continue
-		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, ship.global_position, Clarity.speed(w)) - ship.global_position
+		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, gun, Clarity.speed(w)) - gun
 		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d
@@ -374,7 +388,7 @@ static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
 		var f: Vector3 = Gunnery.gun_dir(ship, i)
 		if absf(f.y) > 0.5:
 			continue
-		var fly: float = FIRE_FLIGHT_MAX if w.has("homing") else FIRE_FLIGHT_UNGUIDED
+		var fly: float = _homing_flight(w) if w.has("homing") else FIRE_FLIGHT_UNGUIDED
 		if target != null and "velocity" in target and target.velocity.length() < STILL_SPEED:
 			fly = INF
 		if minf(float(w.get("range", 0.0)), Clarity.speed(w) * fly) < dist:

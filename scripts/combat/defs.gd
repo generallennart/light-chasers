@@ -127,7 +127,7 @@ const MODULES := {
 	# cell and per value, G's rule). Every check of a family goes through
 	# Defs.family(type), so new variants need no code changes.
 	"reactor_l":  {"hp": 1200.0, "color": Color("ffd54f"), "family": "reactor", "power_out": 0.5, "power_store": 8, "size": Vector3i(3, 1, 3)},
-	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 44.0, "boost": 0.0, "battery": 10, "size": Vector3i(2, 1, 3)},
+	"thruster_l": {"hp": 170.0, "color": Color("ff8a65"), "family": "thruster", "thrust": 60.0, "boost": 0.0, "battery": 10, "size": Vector3i(2, 1, 3)},
 	# Shuttle parts (G's 2026-12-09 sketch). Small energy core: half a reactor,
 	# a small battery. Small 2-direction thruster: nozzles back and outward
 	# (strafe), counts 1.5 for turning so shuttles are the most agile ships.
@@ -257,7 +257,7 @@ const MODULES := {
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3, "hidden": true},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2, "hidden": true},
-	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
+	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2)},
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true,
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
 	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},

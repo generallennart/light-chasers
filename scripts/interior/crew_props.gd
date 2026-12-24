@@ -80,10 +80,48 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 	return out
 
 
-## The match Core as it rides on a carrier's back. Stand-in until art's look.
+## The match Core as it rides on a carrier's back: a tall crystal
+## in an open cage. Whose it is stands on the sign below, as the team's
+## shape (TeamSign) with a rim in its colour; the light is nobody's.
+const CORE_LIGHT := Color(1.0, 0.95, 0.86)
+
 static func core_pack(team: int) -> Node3D:
-	var p := Art.prop("core", Clarity.hull(team))
-	p.position.y = 0.3   # between the shoulders
+	var p := Art.prop("core_pack", Clarity.hull(team))
+	var tilt := Basis(Vector3.RIGHT, -PI / 4.0)
+	var ground := QuadMesh.new()   # black under the sign in any light
+	ground.size = Vector2(0.35, 0.31)
+	for k in 2:
+		var part := MeshInstance3D.new()
+		part.mesh = ground if k == 0 else TeamSign.mesh(team % 4, 0.125)
+		var pm := StandardMaterial3D.new()
+		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		pm.albedo_color = TeamSign.DARK if k == 0 else TeamSign.PALE
+		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		part.material_override = pm
+		part.transform = Transform3D(tilt, Vector3(0, 0.0905 + 0.004 * k, 0.3625 + 0.004 * k))
+		p.add_child(part)
+	var stone := ShaderMaterial.new()
+	stone.shader = preload("res://assets/shaders/core_crystal.gdshader")
+	(p.get_node("core_pack__g") as MeshInstance3D).material_override = stone
+	# A soft halo, so that it reads as the lit thing in the room from any side.
+	var halo := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE   # the shader sizes it
+	halo.mesh = q
+	halo.position = Vector3(0, 0.45, 0.06)
+	var hm := ShaderMaterial.new()
+	hm.shader = preload("res://assets/shaders/core_halo.gdshader")
+	halo.material_override = hm
+	halo.custom_aabb = AABB(Vector3(-2, -2, -2), Vector3(4, 4, 4))
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.add_child(halo)
+	var l := OmniLight3D.new()
+	l.light_color = CORE_LIGHT
+	l.light_energy = 0.7
+	l.omni_range = 3.2
+	l.shadow_enabled = false
+	l.position = Vector3(0, 0.75, 0.45)
+	p.add_child(l)
 	return p
 
 
