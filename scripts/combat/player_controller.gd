@@ -4051,6 +4051,11 @@ var _look_at = null   # where the locked target (or its fresh wreck) is, or null
 ## Knobs; tools/flash_check.py on --playtest=kill_cam decides.
 const BACK_TURN := 40.0         # deg/s, also when you lock on
 const BACK_TURN_STEER := 60.0   # ... when you steer: you need to see ahead
+# Vision 23 Dec: 30, so the close view of a target ahead (~70 deg round) fades too.
+# Turning farther than that swept close rocks over 5.6 % of the screen in a frame
+# (limit 3): tools/lock_flash.sh measures it, look at its number before raising this.
+const FADE_ANGLE := 30.0       # deg: a lock that would turn the view farther than this fades over instead ...
+const FADE_TIME := 0.4         # ... in this many seconds (turning that far takes 2 to 4 s)
 const BACK_EASE := 80.0         # deg/s2 it picks up speed with
 const BACK_MIN := 1.0           # s at least, for the change of place and lens
 var _back := false
@@ -4059,6 +4064,10 @@ var _back_k := 0.0       # 0 = the view as it was, 1 = there
 var _back_all := 0.0     # deg to turn in all
 var _back_speed := 0.0
 var _back_fov := 70.0    # the old view's lens ...
+var fade_angle := FADE_ANGLE   # (scripted clips compare others)
+var _cut := false        # the old view is being copied: the next frame shows the new one
+var cut_frame := -10     # when that was (guards)
+var _bar_lift := 0.0     # half screen heights your ship is raised by to clear the gun bar on the way
 var _back_tele := 0.0
 var _back_want := Quaternion.IDENTITY   # last frame's goal
 var _back_at := Vector3.ZERO   # ... and where it had your ship on screen
@@ -4077,10 +4086,21 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 	var want := _cam_want(ship, delta)
 	if fresh:
 		_back = false       # just back at the helm: nothing to come from
+		_cut = false
+	if _cut:
+		_cut = false
+		_back = false
+		cut_frame = Engine.get_process_frames()
+		_split.fade_view(FADE_TIME)
 	var own := Smooth.pos(ship)
 	var rot := want.basis.get_rotation_quaternion()
 	var at := _on_screen(want, _view_fov(f0), own)
-	if _back:
+	if _back and _back_all <= 0.0 and pilot_locked() and _split_on() and rad_to_deg(_out_rot.angle_to(rot)) > fade_angle:
+		_cut = true
+		_split.hold_view()
+		rot = _out_rot
+		at = _back_at
+	elif _back:
 		var left := rad_to_deg(_out_rot.angle_to(rot))
 		# The goal turns too (you steer, or circle the target): keep up with it.
 		var turning := rad_to_deg(_back_want.angle_to(rot)) / maxf(delta, 0.001) if _back_all > 0.0 else 0.0
@@ -4097,6 +4117,10 @@ func pilot_cam(ship: Node, delta: float) -> Transform3D:
 		at = _back_at.lerp(at, smoothstep(0.0, 1.0, _back_k))
 		if left < 0.3 and _back_k > 0.995:
 			_back = false
+	# On the way your ship crosses the gun bar: it goes over it, never behind it.
+	var over_bar := _bar_need(ship, _place_cam(Basis(rot), at, pilot_fov(f0), own), pilot_fov(f0)) if _back and pilot_locked() else 0.0
+	_bar_lift = lerpf(_bar_lift, over_bar, clampf(delta * (10.0 if over_bar > _bar_lift else 2.5), 0.0, 1.0))   # up at once, down gently
+	at.y += _bar_lift
 	_out_rot = rot
 	_out_at = at
 	_out_fov = pilot_fov(f0)
@@ -4113,6 +4137,7 @@ func _glide() -> void:
 		_back_speed = 0.0
 	_back = true
 	_back_steer = false
+	_bar_lift = 0.0   # (_out_at has it)
 	_back_k = 0.0
 	_back_all = 0.0
 	_chase_snap = true
@@ -4212,6 +4237,32 @@ func _bar_overlap(ship: Node, cam: Transform3D) -> float:
 		var c: Vector3 = inv * box.get_endpoint(k)
 		need = maxf(need, floor_y * maxf(-c.z, 1.0) * tn - c.y)
 	return need
+
+
+## The same on the way between two views, with any lens and only while your ship
+## is near the bar sideways: how far it must go up, in half screen heights.
+func _bar_need(ship: Node, cam: Transform3D, fov: float) -> float:
+	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
+		return 0.0
+	var vs := get_viewport().get_visible_rect().size
+	var tn := tan(deg_to_rad(fov) * 0.5)
+	var bar := _volley_bar.get_global_rect()
+	var floor_y := 1.0 - (bar.position.y - BAR_TITLE) / vs.y * 2.0
+	var inv := cam.affine_inverse() * Smooth.xf(ship)
+	var box := PilotHud.ship_box(ship)
+	var low := INF
+	var lo := INF
+	var hi := -INF
+	for k in 8:
+		var c: Vector3 = inv * box.get_endpoint(k)
+		var z := maxf(-c.z, 1.0) * tn
+		low = minf(low, c.y / z)
+		lo = minf(lo, c.x / z)
+		hi = maxf(hi, c.x / z)
+	var px := vs.y * 0.5   # half screen heights -> px from the middle
+	# All of it while the ship touches the bar's width, none from 8 px clear of it.
+	var over := minf(vs.x * 0.5 + hi * px - bar.position.x, bar.end.x - vs.x * 0.5 - lo * px) + 8.0
+	return maxf(0.0, floor_y - low) * clampf(over / 8.0, 0.0, 1.0)
 
 
 ## A point as a camera with this lens sees it: x, y in half screen heights

@@ -136,10 +136,23 @@ jobs:
       - name: Lock camera guard (your ship keeps its free-flight size, target and name on screen, no flicker) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
-          for a in "--my-ship=Vanguard" "--my-ship=Mosquito" "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover" "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near"; do
-            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $a" tools/playtest.sh godot lock_cam 3 | tee /tmp/lock_cam.log
-            grep -q "LOCK CAM PASS" /tmp/lock_cam.log
-          done
+          one() {
+            RES=1280x720 LIMIT=1200 EXTRA="--test-mode --lab-enemy-count=1 $2" tools/playtest.sh godot lock_cam 3 > /tmp/lock_cam$1.log
+            echo "== $2"; cat /tmp/lock_cam$1.log
+            grep -q "LOCK CAM PASS" /tmp/lock_cam$1.log
+          }
+          # Two at a time (about 10 min each with the largest ship on GitHub).
+          (one 1 "--my-ship=Vanguard" && one 2 "--my-ship=Mosquito" && one 3 "--my-ship=Mosquito --enemy-ship=Vanguard --lock-hover") & A=$!
+          (one 4 "--my-ship=Lighthouse --enemy-ship=Mosquito --lock-near" && one 5 "--my-ship=Mosquito --enemy-ship=Lighthouse --lock-near") & B=$!
+          OK=0; wait $A || OK=1; wait $B || OK=1; exit $OK
+
+      - name: Lock camera among close rocks, and a volley from the side (at most 3 % of the screen jumps in a frame) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          which ffmpeg > /dev/null || sudo apt-get install -y -qq ffmpeg > /dev/null
+          tools/lock_flash.sh godot lock & LOCK=$!
+          tools/lock_flash.sh godot side & SIDE=$!
+          OK=0; wait $LOCK || OK=1; wait $SIDE || OK=1; exit $OK
 
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}
