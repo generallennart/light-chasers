@@ -21,7 +21,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - Hold line on the locked row (CombatShip.hold_yields): `HOLDING 640 m, LETS IT CLOSE IN` (no distance set, or beyond your reach: a closing enemy may come nearer) / `HOLDING 640 m, BACKS OFF IF IT CLOSES` (you set it with W/S inside your reach: the ship keeps it) / `HOLDING 640 m, IT CANNOT MOVE` (a station, a wreck, or a ship with no working thruster: PilotHud.hold_words)
 - A key still held from circling when the target dies or the lock breaks does nothing until you let go; its place in the row says `[A D] let go of D to steer` in the pale colour with a heavy frame round the key, gone the moment you release.
 - Travel row (one line, just under your ship):
-  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`; with a Core aboard that holds it back, amber: `CORE ABOARD: half cruise`; while a rock holds the cruise, amber: `ROCK AHEAD: steer round it` (vision, 24 Dec: CRUISING at 4 m/s was a lie)
+  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`; with a Core aboard that holds it back, amber: `CORE ABOARD: half cruise` (the word follows the speed knob; no plain fraction = `slower cruise`); while a rock holds the cruise, amber: `ROCK AHEAD: steer round it` (vision, 24 Dec: CRUISING at 4 m/s was a lie)
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)` / `BOOSTING` / grey `no boost: reason`
   - At a gate: `[SPACE] jump to X`
   - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
@@ -433,5 +433,5 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - That people live aboard a ship is told only to whoever tries to take its cockpit (`ENEMY CREW ABOARD: kill them, then take the COCKPIT`), never how many or where. Before that the row reads `[F] take this ship (COCKPIT)` as on any other.
 - Too few crew, under the weapon bar, one line: `OFF: Laser S needs 1 more crew aboard   [P] choose what stays on`, whole for 6 s when it changes and with Tab; after that `[P] 2 systems OFF` (clutter plan, 24 Dec).
 - `LOCKED ON: HOLDING 243 m, LETS IT CLOSE IN` stands for 4 s after the lock, after your keys changed it or when the way it holds changes, then only with Tab.
-- A bot of theirs aboard: chip `ENEMY BOT` with their team's shape in place of the `!`, never plain `BOT`, the word for your own free crew (vision, 24 Dec).
+- A bot of theirs aboard: chip `ENEMY BOT`, never plain `BOT`, the word for your own free crew. Every boarder's chip, person or bot, shows its team's shape (vision, 24 Dec).
 - A boarder's chip is filled like a row on fire: it carries the alarm once the plate has gone.

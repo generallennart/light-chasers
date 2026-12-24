@@ -120,11 +120,14 @@ func _rock() -> String:
 	await _wait(0.4)
 	var slow: String = _ctl._pilot_hud.shift_words
 	await _snap("core_aboard")
+	Net.settings.carrier_cruise = 0.42
+	await _wait(0.3)
+	var odd: String = _ctl._pilot_hud.shift_words
 	mr.cores[int(_me.team)] = mine
 	Net.settings.carrier_cruise = 0.0
-	if slow != "CORE ABOARD: half cruise":
+	if slow != "CORE ABOARD: half cruise" or odd != "CORE ABOARD: slower cruise":
 		_shift(false)
-		return "a cruise with a Core aboard reads '%s'" % slow
+		return "a cruise with a Core aboard reads '%s', at 42 %% '%s'" % [slow, odd]
 	_shift(false)
 	_hold = Callable()
 	await _wait(3.0)
@@ -320,13 +323,14 @@ func _calm() -> String:
 	await _snap("calm_later")
 	var names: Array = _ctl.ship_bar._crew.filter(func(e): return e.foe).map(func(e): return e.name)
 	names.sort()
-	var shape: bool = TeamSign.drawn.any(func(n): return n[0] == foe.team and _ctl.ship_bar.foe_chip.intersects(n[1]))
+	var bar_at: Rect2 = _ctl.ship_bar.get_global_rect()
+	var shape: bool = TeamSign.drawn.filter(func(n): return n[0] == foe.team and bar_at.intersects(n[1])).size() == 2
 	arena.crew.erase(bot)
 	arena.avatar_pos.erase(bot)
 	if names != ["BOARDER", "ENEMY BOT"]:
 		return "a person and a bot aboard read %s" % [names]
 	if not shape:
-		return "the bot's chip %s has not its team's shape (%s)" % [_ctl.ship_bar.foe_chip, TeamSign.drawn]
+		return "the two boarders' chips do not both show their team's shape (%s)" % [TeamSign.drawn]
 	if _ctl.ship_bar._keys[0][1] != "stand up and fix" or _ctl.ship_bar._foot.contains("stand up"):
 		return "with a broken medbay F reads %s, the foot '%s'" % [_ctl.ship_bar._keys[0], _ctl.ship_bar._foot]
 	var chip: Rect2 = _ctl.ship_bar.foe_chip

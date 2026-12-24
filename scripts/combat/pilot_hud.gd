@@ -170,7 +170,17 @@ func travel_row_in(locked: bool, delta: float) -> float:
 
 ## A Core aboard holds the cruise back: said for as long as you cruise with it,
 ## in the place that says CRUISING (vision, 24 Dec).
-const CORE_SLOW := "CORE ABOARD: half cruise"
+const CORE_SLOW := "CORE ABOARD: "
+const SHARES := {0.5: "half cruise", 0.25: "a quarter of cruise", 0.75: "three quarters of cruise", 0.333: "a third of cruise", 0.667: "two thirds of cruise"}
+
+
+## The knob may change (MatchRules.carrier_cruise): the word follows it.
+static func core_words(share: float) -> String:
+	for s: float in SHARES:
+		if absf(s - share) < 0.004:
+			return CORE_SLOW + SHARES[s]
+	return CORE_SLOW + "slower cruise"
+
 
 func core_slows(ship: Node) -> bool:
 	var r = arena.get("match_rules")
@@ -983,12 +993,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif ship.cruise and ship.jump_note == ShipSystems.ROCK_NOTE:
 			cw = ShipSystems.ROCK_NOTE
 		elif core_slows(ship):
-			cw = CORE_SLOW
+			cw = core_words(arena.match_rules.cruise_share(ship))
 		elif ship.cruise:
 			cw = "CRUISING"
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
-		whites.append([shift, cw, Clarity.AMBER] if cw in [ShipSystems.ROCK_NOTE, CORE_SLOW] else [shift, cw])
+		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE or cw.begins_with(CORE_SLOW) else [shift, cw])
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()

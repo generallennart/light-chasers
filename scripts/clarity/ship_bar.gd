@@ -1712,10 +1712,10 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var robot: bool = e.has("robot")
 	draw_rect(br, PALE if e.you else (Color(0.1, 0.1, 0.12) if e.bot or gone or e.foe else team_col.darkened(0.35)))
 	draw_rect(br, Color.WHITE if not e.bot else Color(1, 1, 1, 0.5), false, 1.0)
-	var tag: String = "YOU" if e.you else ("BOT" if e.bot or robot and not e.foe else ("!" if e.foe else Clarity.initials(e.name)))
+	var tag: String = "YOU" if e.you else ("BOT" if e.bot or robot and not e.foe else Clarity.initials(e.name))
 	var f := ThemeDB.fallback_font
 	var tw := f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	if robot and e.foe:   # its team's shape
+	if e.foe:   # whose it is, a person or a bot: the word tells them apart (vision)
 		TeamSign.draw(self, br.get_center(), TeamSign.LEAST / _scale, int(arena.crew.get(e.peer, {}).get("team", -1)))
 	else:
 		draw_string(f, br.position + Vector2((26.0 - tw) * 0.5, 14.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if e.you else Color.WHITE)
