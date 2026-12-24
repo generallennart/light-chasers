@@ -120,7 +120,7 @@ const COURSES := [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by it: its materials go into your hands. Carry them home.", "scrap"],
-				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
+				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to break things.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
 	{"id": "take", "title": "TAKE A SHIP", "prefix": 4,

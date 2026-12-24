@@ -110,6 +110,8 @@ func _seeds() -> String:
 			arena._sync_crew.rpc(arena.crew)
 			s.seed_part = i
 			s.seed_t = 1000.0
+			if step[0] == "door" or step[0] == "fire":   # called off, armed again: the old news goes
+				_ctl._show_notice("STRANGE SEED: called off")
 			await _wait(0.6)
 			if step[0] == "far" and own:
 				arena._warn_team(team, "STRANGE SEED ARMED", Boarding.SEED_LINE % 20)
@@ -137,6 +139,8 @@ func _seeds() -> String:
 			pass
 		elif not own and told.door[1] != ["", "turn to it to break it"]:
 			out = "a boarder at the seed who faces a door is told %s" % [told.door[1]]
+		elif told.values().any(func(q): return "called off" in q[5]):
+			out = "'called off' stands beside an armed seed: %s" % [told]
 		elif told.at[1] != want or not told.at[0][0].begins_with("STRANGE SEED ARMED   1") or not told.at[2] or told.at[3]:
 			out = "an armed seed's room tells %s %s" % [side, told.at]
 		elif told.at[4].any(func(l): return "strange seed" in l or "the SEEDER" in l):

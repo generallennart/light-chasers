@@ -793,11 +793,22 @@ func _danger_now() -> bool:
 
 ## "STRANGE SEED ARMED: in 16 s ...": the same seconds as the plate in its room.
 ## It goes when the seed is off, and where that plate stands.
+const SEED_OFF := "STRANGE SEED: called off"
+
 func _run_seed_line() -> void:
+	var secs := Boarding.team_seed(arena, int(_my().get("team", -1)))
+	var in_room: bool = walk_hud != null and walk_hud.visible and Clarity.walking and not walk_hud.seed_drawn.is_empty()
+	# Never "called off" beside an armed one (vision, 24 Dec).
+	if secs >= 0.0 or in_room:
+		plates.waiting = plates.waiting.filter(func(w): return w.text != SEED_OFF)
+		if plates.aside.get("text", "") == SEED_OFF:
+			plates.aside = {}
+		if plates.now.get("text", "") == SEED_OFF:
+			plates.now.until = _plate_t
+			_notice.modulate.a = 0.0
 	if not str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED: "):
 		return
-	var secs := Boarding.team_seed(arena, int(_my().get("team", -1)))
-	if secs < 0.0 or walk_hud != null and walk_hud.visible and Clarity.walking and not walk_hud.seed_drawn.is_empty():
+	if secs < 0.0 or in_room:
 		plates.now.until = _plate_t
 		return
 	var line := "STRANGE SEED ARMED: " + Boarding.SEED_LINE % maxi(1, ceili(secs))
@@ -2675,7 +2686,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	if target >= 0 and not (friendly and ship.part_gone(target) and ship.battle_left > 0.0):   # the row says when
 		var name: String = Interior.part_name(ship.types[target])
 		var f: float = ship.hp[target] / maxf(ship.max_hp[target], 1.0)
-		return {"frac": f if friendly else 1.0 - f, "label": (("BUILDING THE " if ship.ghost[target] else "REPAIRING THE ") if friendly else "SABOTAGING THE ") + name, "kind": "repair"}
+		return {"frac": f if friendly else 1.0 - f, "label": (("BUILDING THE " if ship.ghost[target] else "REPAIRING THE ") if friendly else "BREAKING THE ") + name, "kind": "repair"}
 	return {}
 
 
@@ -3007,10 +3018,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# One value, said once (QA r11: 2% over the head, 1% here): while
 			# the key is held the bar over your head carries the number.
 			var pct := "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))
+			if not friendly:
+				pct = pct.replace(" %)", " % left)")
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
-			elif not friendly or not trifle(ship, target): lines.append("Hold {fix}: %s the %s%s%s" % ["sabotage" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
+			elif not friendly or not trifle(ship, target): lines.append("Hold {fix}: %s the %s%s%s" % ["break" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	# A Crystal's closed room, from either side; and the Crystal's own key.
 	var sealed: int = RoomSeal.near(ship, _walk_pos)
@@ -3044,7 +3057,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
-		var fix_line := func(l): return str(l).begins_with("Hold {fix}: sabotage") or str(l).begins_with("Hold {fix}: break the")
+		var fix_line := func(l): return str(l).begins_with("Hold {fix}: break the")
 		var hauling: bool = arena.match_rules != null and arena.match_rules.carries_core(multiplayer.get_unique_id())
 		if taking or hauling:
 			# One thing to do while you take the ship: stay (capture_hud says it).
@@ -3086,7 +3099,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append(left)
 			# A key only in a cap, and only where it works (vision, 24 Dec).
 			# Never "shoot crew": it would tell that people are aboard (vision, 24 Dec).
-			lines.append("CLICK: shoot" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to sabotage it")
+			lines.append("CLICK: shoot" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to break it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")
