@@ -431,6 +431,11 @@ func _ready() -> void:
 		var sht: Node = load("res://scripts/dev/shake_test.gd").new()
 		sht.arena = self
 		add_child(sht)
+	for flag in [["--cloak-shots=", "cloak_shots"], ["--cloak-bench=", "cloak_bench"]]:
+		if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with(flag[0])):
+			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
+			cs.arena = self
+			add_child(cs)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-shots=")):
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
@@ -1038,7 +1043,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 

@@ -340,6 +340,46 @@ func _hex_mesh() -> ArrayMesh:
 	return _hex
 
 
+## Where your team saw a cloaked ship last (CloakWords): a pale ring, no ship.
+var _lost := {}   # ship id -> ring with its words
+
+func _draw_lost() -> void:
+	var there := {}
+	for l in CloakWords.lost(arena, _mine.team):
+		var id: int = l[0].ship_id
+		there[id] = true
+		if not _lost.has(id):
+			var ring := MeshInstance3D.new()
+			var tor := TorusMesh.new()
+			tor.inner_radius = 0.8
+			tor.outer_radius = 1.0
+			ring.mesh = tor
+			ring.material_override = _mat(CloakWords.INK, 0.9)
+			_root.add_child(ring)
+			var lab := Label3D.new()
+			lab.pixel_size = 0.0022
+			lab.outline_size = 12
+			lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lab.no_depth_test = true
+			lab.top_level = true
+			lab.modulate = CloakWords.INK
+			ring.add_child(lab)
+			_lost[id] = ring
+		var n: MeshInstance3D = _lost[id]
+		n.visible = true
+		n.position = _place((l[1] as Vector3) - _mine.global_position)
+		n.global_basis = _up_to((_cam.global_position - n.global_position).normalized()).scaled(Vector3.ONE * 0.1)
+		var words: Label3D = n.get_child(0)
+		words.text = CloakWords.last(l[0], l[3]) if big else "LAST SEEN"
+		words.font_size = 34 if big else 38
+		words.global_transform = Transform3D(Basis.IDENTITY, n.global_position)
+		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		words.offset = label_offset(n.global_position, words.text, words.font_size, 0, 58.0)
+	for id in _lost:
+		if not there.has(id):
+			_lost[id].visible = false
+
+
 ## Tangled space: sensors pick up every ship in the same tangle (G: easy
 ## to spot, but shown 0-8 times).
 func _tangle_seen(s: Node) -> bool:
@@ -497,6 +537,7 @@ func _update_scene() -> void:
 		labw.modulate = Hulk.MARK_COL.lightened(0.35)
 		labw.font_size = 38 if big else 46
 		_hits.append([_cam.unproject_position(cw.node.global_position), 16.0, w])
+	_draw_lost()
 	# Labels of ships that sit close together on screen stack downward.
 	var placed: Array = []
 	for h in _hits:

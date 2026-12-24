@@ -106,17 +106,32 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
-		var label := "%s %s" % [s.mark_name(), Clarity.metres(shown)]
+		var label := "%s %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
 				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "%s  %s  %s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(shown)]
+			label = "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(shown), CloakWords.plate(s)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
 			continue   # you touch it: nothing to fly to
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team)
+
+	# Where your team saw a cloaked ship last (the split view draws its own).
+	if my_team >= 0:
+		for l in CloakWords.lost(arena, my_team):
+			var out_there := _off_screen(cam, l[1])
+			var at: Vector3 = l[1]
+			if not out_there:
+				var tip := cam.unproject_position(at + (l[2] as Vector3).normalized() * 40.0) - cam.unproject_position(at)
+				CloakWords.ring(self, cam.unproject_position(at), tip)
+				var words := CloakWords.last(l[0], l[3])
+				var lp := cam.unproject_position(at) + Vector2(-CloakWords.RING_PX, -CloakWords.RING_PX - 8.0)
+				draw_string_outline(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+				draw_string(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CloakWords.INK)
+			else:
+				_mark(cam, at, CloakWords.INK, CloakWords.last(l[0], l[3]), 14.0, false, font, false, true)
 
 	# Crew of yours on this hull: seen through it, so the pilot knows where.
 	if my_ship and me.get("seat", "") != "":

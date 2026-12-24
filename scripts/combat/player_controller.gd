@@ -1742,8 +1742,9 @@ func _physics_process(delta: float) -> void:
 	if seat == "helm" and ((holding and not _fire_was and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
 		_no_gun_said = Defs.game_time()
 		_show_notice(NO_PILOT_GUN_LINE)
+	var pressed_now := holding and not _fire_was
 	_fire_was = holding
-	if (holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():

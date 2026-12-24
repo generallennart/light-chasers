@@ -947,6 +947,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			whites.append([mine_key, "lay a mine, " + laid.replace(" mines", "")])
 		else:
 			greys.append(["", "%s, %s" % [no_mine.to_lower(), laid]])
+	var cloak := CloakWords.pilot(ship, arena)
+	if not cloak.is_empty():
+		if cloak[0]:
+			whites.append([Keybinds.label("cloak").to_upper(), cloak[1]] + ([Color("ff8a3d")] if cloak[2] else []))
+			for w in whites:
+				if w[0] == shift and Cloak.on(ship):
+					w[1] = str(w[1]).get_slice(" (", 0) + ", ends the cloak"
+		else:
+			greys.append(["", cloak[1]])
 	var saw := Saws.words(ship, arena)
 	if not saw.is_empty():
 		var saw_key := "HOLD " + Keybinds.label("saw").to_upper()

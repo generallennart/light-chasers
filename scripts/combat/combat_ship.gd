@@ -236,6 +236,7 @@ var cloak_t := 0.0
 var cloak_seen := 0
 var cloak_by := 0
 var cloak_lock := 0
+var _cloak_look: CloakArt = null
 var cloak_last := {}                    # every peer: team -> [place, velocity, game time] it was seen last
 var saws := PackedInt32Array()          # synced (Saws): arm, ship id or 0, its part; for every arm that turns
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
@@ -538,6 +539,8 @@ func _build_visuals() -> void:
 		SawArt.add(self)
 	if "grinder" in types:
 		GrinderArt.add(self)
+	if "cloak" in types:
+		CloakArt.add(self)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -727,7 +730,7 @@ const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
 
 
 func _hides(i: int) -> bool:
-	return part_gone(i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or CloakArt.hides(self, i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
