@@ -491,8 +491,8 @@ func _draw() -> void:
 		note = ship.offline_note(seat)
 		if (head.begins_with("OFF BY ") or head.begins_with("HACKED")) and (note.begins_with("OFF ") or note.begins_with("HACKED")) and not note.contains(" need"):
 			note = ""   # the head has said it
-	elif note == "" and seat != "helm" and not ship.helm_manned:
-		note = "NO PILOT in the %s: systems switch off soon" % Clarity.brain_word(ship)
+	elif note == "" and seat != "helm" and not ship.helm_manned and HelmLines.count(ship) != "":
+		note = HelmLines.count(ship)   # only what really goes off, and only while it counts
 	elif note == "":
 		note = OutDrones.line(arena, ship)
 		if note == "" and ship.hand_foe != 0:

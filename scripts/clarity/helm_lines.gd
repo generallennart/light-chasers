@@ -42,14 +42,19 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 			out.append(["NO ENERGY: the ship drifts" + ("" if quiet else ". Bring a battery to the " + place), true])
 		"":
 			return out
-	var next: Array = Autopilot.off_next(s)
-	if not next.is_empty():
-		out.append(["%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))], false])
+	if count(s) != "":
+		out.append([count(s), false])
 	elif Autopilot.off_in(s) <= 0.0:
 		var off := off_now(s)
 		if not off.is_empty():
 			out.append([parts(s, off) + " OFF: nobody at the helm", false])
 	return out
+
+
+## "SHIELD OFF IN 9 s: nobody at the helm", "" = nothing goes off.
+static func count(s: Node) -> String:
+	var next: Array = Autopilot.off_next(s)
+	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
 
 
 ## What would run with somebody at the helm and does not.
