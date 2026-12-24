@@ -1564,10 +1564,13 @@ static func wake_spot(ship: Node, part: int) -> Vector3:
 	var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
 	var plan := FloorPlan.of_part(type, size, rot, ship.facing_of[part] if part < ship.facing_of.size() else "")
 	for cl: Array in _clusters(plan):
-		if cl.size() != 2:
+		if cl.size() != (4 if mini(size.x, size.z) == 2 else 2):
 			continue
-		var wall := _bank_wall(plan, cl)
-		var at := (Vector2(cl[0]) + Vector2(cl[1])) * 0.5 - Vector2(wall) * 1.0
+		var at := Vector2.ZERO
+		if cl.size() == 4:   # the big medbay's stands free in the middle, its front to the stern
+			at = Vector2(size.x * FloorPlan.SPOTS - 1, size.z * FloorPlan.SPOTS - 1) * 0.5 + Vector2(0, RespawnBed.WAKE.z / FloorPlan.SPOT)
+		else:
+			at = (Vector2(cl[0]) + Vector2(cl[1])) * 0.5 - Vector2(_bank_wall(plan, cl)) * 1.0
 		at -= Vector2(size.x * FloorPlan.SPOTS - 1, size.z * FloorPlan.SPOTS - 1) * 0.5
 		var mid := Vector3.ZERO
 		var tiles: Array = ship.cells_of(part)
@@ -1687,6 +1690,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			k0 = mini(k0, c.y)
 			i1 = maxi(i1, c.x)
 			k1 = maxi(k1, c.y)
+		if f == "medbay" and cl3.size() == 4:
+			var rb := RespawnBed.make(b.team)
+			rb.position = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
+			rb.set_meta("solid", true)
+			b.root.add_child(rb)
+			b["respawn_bed"] = rb
+			b["hero_pos"] = rb.position
+			continue
 		if f == "medbay" and cl3.size() == 2 and RoomModels.has("medbed"):
 			# Medbay hero (rooms-allin): a bed with a scanner arch on each
 			# two-spot bank, along the wall, crew side to the room.
@@ -1700,7 +1711,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				out = Vector3(along.z, 0, -along.x)
 			# Model: length on x, crew side +z -> +z points away from the wall.
 			var yaw := atan2(-out.x, -out.z)
-			if not b.has("respawn_bed") and RoomModels.has("respawn_bed"):
+			if mini(w, h) == 3 and not b.has("respawn_bed"):
 				# The first bed is the respawn bed (respawn stations).
 				var rb := RespawnBed.make(b.team)
 				rb.position = mid + out * 0.08
@@ -1708,11 +1719,10 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				rb.set_meta("solid", true)
 				b.root.add_child(rb)
 				b["respawn_bed"] = rb
-				if mini(w, h) == 3:
-					# 1x2 room: the symbol fills the middle, the line lies in
-					# the clear floor past it, on the side away from the station.
-					var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
-					rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
+				# 1x2 room: the symbol fills the middle, the line lies in
+				# the clear floor past it, on the side away from the station.
+				var free := Vector3(0, 0, 1.55) if w == 3 else Vector3(1.75, 0, 0)
+				rb.line.transform = rb.transform.affine_inverse() * Transform3D(Basis.IDENTITY, free)
 				continue
 			_model(b, "medbed", MEDBED_SHEET, b.acc, mid + out * 0.08, yaw).set_meta("solid", true)
 			continue
@@ -1721,12 +1731,12 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5
 			_stock(b, StockShelf.rack(b.hero_pos, b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
 			continue
-		if type == "cargo" and k0 == 0:
+		if type == "cargo":
 			if b.has("stock"):
-				continue   # both far corners are on it already
-			var far: Array = plan.keys().filter(func(c): return c.y == 0 and plan[c] == "x")
-			far.sort()
-			_stock(b, StockShelf.bins(far.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
+				continue   # all its corners are on it already
+			var corners: Array = plan.keys().filter(is_x)
+			corners.sort()
+			_stock(b, StockShelf.bins(corners.map(func(c): return at.call(c)), b.acc, b.get("glow", b.acc), SPOT / FloorPlan.SPOT))
 			continue
 		if k == hero and f == "rocket":
 			b["hero_pos"] = (at.call(Vector2i(i0, k0)) + at.call(Vector2i(i1, k1))) * 0.5   # its rounds: RoundRack, set in by the interior

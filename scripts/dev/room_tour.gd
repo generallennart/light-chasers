@@ -7,7 +7,9 @@ extends Node
 ## A name is a part type; @STATE: off, broken, damaged, fire, breach, air0.
 ## @shell:23 (any storable kind): that is all the ship has in its hold.
 ## @out: the bay's drone is started. @battery, @hold-ferrite: in my hands.
-## @run: a saw turns. --tour-film=N: N pictures in a row instead of one.
+## @run: a saw turns. @forming-20: somebody is coming back since 20 s. --tour-film=N: N pictures in a row instead of one.
+## --tour-round: as QA stands (vision's rule, 24 Dec): from the first step inside
+## and from the middle, looking four ways: eight stills, _d0.._d3 and _m0.._m3.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
 
 const PERF_FRAMES := 12   # the frame time is only worth reading with nothing else running
@@ -17,6 +19,7 @@ var prefix := ""
 var rooms: PackedStringArray = []
 var wait := 1.6
 var film := 0
+var round := false
 var shift := Vector3.ZERO
 
 
@@ -27,6 +30,8 @@ func _ready() -> void:
 			rooms = a.trim_prefix("--room-tour=" + prefix + ":").split(",")
 		elif a.begins_with("--tour-secs="):
 			wait = float(a.trim_prefix("--tour-secs="))
+		elif a == "--tour-round":
+			round = true
 		elif a.begins_with("--tour-film="):
 			film = int(a.trim_prefix("--tour-film="))
 		elif a.begins_with("--tour-shift="):
@@ -55,6 +60,11 @@ func _ready() -> void:
 			print("ROOM TOUR: no ", type)
 			continue
 		var undo := _set_state(s, i, state)
+		if round:
+			await _look_round(s, i, me, "%s%s" % [prefix, r.replace("@", "_").replace(":", "_")])
+			if state != "":
+				undo.call()
+			continue
 		arena._put_on_foot(me, s.ship_id, spot(s, i))
 		arena._sync_crew(arena.crew)
 		await tree.create_timer(wait).timeout
@@ -75,6 +85,32 @@ func _ready() -> void:
 		if state != "":
 			undo.call()
 	tree.quit(0)
+
+
+func _look_round(s: Node, i: int, me: int, name: String) -> void:
+	var tree := get_tree()
+	var places := [["d", door_step(s, i)], ["m", spot(s, i)]]
+	if s.cells_of(i).size() == 1:
+		places.remove_at(0)   # one tile: the same place
+	for place in places:
+		arena._put_on_foot(me, s.ship_id, place[1])
+		arena._sync_crew(arena.crew)
+		for k in 4:
+			arena.controller._walk_yaw = k * PI / 2.0
+			await tree.create_timer(wait if k == 0 else 0.9).timeout
+			get_viewport().get_texture().get_image().save_png("%s_%s%d.png" % [name, place[0], k])
+	arena.controller._walk_yaw = 0.0
+	print("ROOM TOUR round ", name)
+
+
+## The first step inside: the room's tile beside a door, or its middle.
+func door_step(s: Node, i: int) -> Vector3:
+	var own: Array = s.cells_of(i)
+	for c: Vector3i in own:
+		for d in [Vector3i(0, 0, 1), Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, -1)]:
+			if not c + d in own and ShipInterior.connected(s, c, c + d):
+				return ShipInterior.tile_center(c)
+	return spot(s, i)
 
 
 ## The walkable place nearest the room's middle.
@@ -102,6 +138,18 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 	if state.begins_with("hold-"):
 		_hands(state.trim_prefix("hold-"))
 		return func(): arena.crew[multiplayer.get_unique_id()].item = {}
+	if state.begins_with("forming-"):   # a crewmate died and comes back here: so many seconds of it have passed in the picture
+		var c: Dictionary = arena.crew[multiplayer.get_unique_id()].duplicate(true)
+		c.merge({"name": "Tom", "ship": 0, "seat": "", "walk": 0, "dead": 60.0, "cool": 1.0, "pick": s.ship_id, "last_ship": s.ship_id, "carry": 0, "item": {}}, true)
+		arena.crew[99] = c
+		var fight := func(): s.set_meta("foe_hit_t", Defs.game_time())   # in a fight: the line's own clock runs
+		get_tree().physics_frame.connect(fight)
+		var was := wait
+		wait = float(state.trim_prefix("forming-"))
+		return func():
+			get_tree().physics_frame.disconnect(fight)
+			arena.crew.erase(99)
+			wait = was
 	if ":" in state:
 		var hold: Dictionary = Storage.current.store(s.ship_id)
 		var was := hold.duplicate()

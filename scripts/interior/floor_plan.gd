@@ -51,7 +51,7 @@ const PLANS := {
 	"cannon_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"rocket_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
 	"mining": ["xxx", "xxx", "xxx", "x.x", ".s.", "..."],
-	"medbay": ["x.xx.x", ".s....", ".....x", ".....x", "......", "x....x"],   # far wall the respawn bed, side wall the healing bed: nothing hides behind the near wall
+	"medbay": ["x.xx.x", ".s....", "..xx..", "..xx..", "......", "x....x"],   # the respawn bed in the middle: in sight whichever way you look (QA round 51); the healing bed on a wall
 	"medbay_s": ["x.x", "s..", "x..", "x..", "...", "x.x"],   # 1x2: the one bed is the respawn bed
 	"pod": ["x.x", ".s.", "...", "x.x", "...", "x.x"],
 	"deep_scanner": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
