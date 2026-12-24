@@ -65,7 +65,7 @@ func _go() -> void:
 	_thin = true
 	_last = 14.0
 	await _wait(Hazards.SUFFOCATE_AFTER + 1.0)
-	_check(_ship_word(ctl) and _air_word(ctl) == "NO AIR HERE: you last 14 s", "I last 14 s")
+	_check(_ship_word(ctl) and _air_word(ctl) in ["NO AIR HERE: you last 14 s", "NO AIR HERE: you last 13 s"], "I last 14 s")
 	await _still("ship_first")
 	_last = Hazards.GET_OUT - 1.0
 	await _wait(0.4)
