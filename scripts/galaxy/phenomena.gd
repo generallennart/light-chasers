@@ -62,6 +62,7 @@ const ANTIMATTER_RESPAWN := 180.0
 const DARK_SIGHT := 300.0          # dark nebula: unseen beyond this
 const EMISSION_SIGHT := 600.0
 const WIND_SIGHT := 600.0            # Wolf-Rayet shell gas (vision 19 Dec): unseen beyond this; art draws the fog wall here too
+const SOOT_SPEED := 490.0         # m/s: a Dart's plain cruise in soot; times the system's soot_pace (GalaxyGen._dust_to_soot)
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
@@ -73,6 +74,12 @@ const DILATION := 0.7
 const DILATION_RANGE := 2800.0   # metres beyond the kill radius (space scale keeps the depth)
 const RADIATION_RANGE := 10000.0
 const RADIATION_SHIELD := 8.0      # shield HP/s drained near a blue giant
+const CHARGE_FILL := 20.0          # s in a charged belt that fill empty batteries (a crew at rest does it in 45)
+const LENS_R := 6000.0             # m, the dark matter that bends the light
+const LENS_SPOT := 1500.0          # its middle, where a ship can look through it
+const LENS_STILL := 30.0           # m/s, "holds still"
+const LENS_OPEN := 4.0             # s of that before the view opens
+const CHARGE_HOLD := 10.0          # s without a shot fired or taken before it fills
 const BELT_SHIELD := 10.0          # shield HP/s per arc in a radiation cloud or belt
 const COLD_THRUST := 0.8
 const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
@@ -558,7 +565,7 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 		if local.distance_to(pk.pos) < 260.0 + int(pk.count) * 12.0:
 			return "asteroid pocket"
 	for f in s.features:
-		if f.kind in ["dust", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
+		if f.kind in ["dust", "soot", "dyson_plates", "antimatter", "derelict", "strangelet", "ion_storm"]:
 			var fp := Gen.feature_pos(f, clock())
 			var rr: float = f.radius
 			if f.kind == "dyson_plates":
@@ -659,7 +666,7 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 ## edge, "f": its feature}, or {}. Within PLATE_REACH m it fills batteries, an
 ## empty ship in PLATE_FILL s.
 const PLATE_REACH := 1500.0
-const PLATE_FILL := 25.0
+const PLATE_FILL := 15.0   # quicker than a charged belt: it has to be found (economy 24 Dec)
 static func plate_near(s: Dictionary, local: Vector3) -> Dictionary:
 	for f in s.get("features", []):
 		if f.kind != "dyson_plates":
@@ -825,7 +832,7 @@ func thrust_mult(ship: Node) -> float:
 	if "dilation" in t.effects and local.length() < dilation_reach(s):
 		m *= DILATION
 	for f in s.features:
-		if f.kind == "dust" and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
+		if f.kind in ["dust", "soot"] and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
 			m *= DUST_THRUST
 			break
 	return m
@@ -882,14 +889,17 @@ func wind_at(pos: Vector3, in_sys := -1) -> bool:
 	return in_shell_wind(s, pos - s.offset)
 
 
-## Inside a carbon star's soot (its dust clouds)?
+## Inside a carbon star's soot? Soot is as fine as smoke (vision 24 Dec): it
+## grinds nothing and stops no cruise, it slows and hides: the slow way across
+## is the unseen one.
 func soot_at(pos: Vector3, in_sys := -1) -> bool:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
-	if str(s.get("type", "")) != "carbon_star":
-		return false
-	var local: Vector3 = pos - s.offset
-	for f in s.features:
-		if f.kind == "dust" and CloudShape.is_cloud(f) and CloudShape.inside(f, local - Gen.feature_pos(f, clock())):
+	return soot_in(s, pos - s.offset, clock())
+
+
+static func soot_in(s: Dictionary, local: Vector3, t: float) -> bool:
+	for f in s.get("features", []):
+		if f.kind == "soot" and CloudShape.inside(f, local - Gen.feature_pos(f, t)):
 			return true
 	return false
 
@@ -1032,6 +1042,15 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			var pd: float = local.distance_to(p[0])
 			if pd < float(p[1]) * ATMO and pd > float(p[1]):
 				ship.velocity *= 1.0 - 0.25 * delta
+	# So does soot, or a fast ship is through a bank before it is slow (flown 24 Dec).
+	if s.has("soot_pace") and ship.velocity.length() > SOOT_SPEED * float(s.soot_pace) and not carried(ship) and soot_in(s, local, clock()):
+		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(SOOT_SPEED * float(s.soot_pace)), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
+	# Standing rock stops a run-up too: a fast ship coasted through a thin belt
+	# in 5 s, before the crawl could hold it (24 Dec).
+	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
+		var rock: Dictionary = galaxy.belts.stand_at(int(s.id), local)
+		if not rock.is_empty() and not rock.get("torn", false):
+			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(BeltField.ROCK_SPEED), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
@@ -1053,8 +1072,10 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		if f.kind == "dark_knot":
 			var to: Vector3 = f.pos - local
 			var dk := to.length()
-			if dk < f.radius and dk > 1.0:
-				ship.velocity += to / dk * float(f.pull) * (1.0 - dk / f.radius) * delta
+			if dk < f.radius and dk > 1.0:   # strongest half way in, nothing in the middle: there you rest
+				var x := dk / float(f.radius)
+				ship.velocity += to / dk * float(f.pull) * 4.0 * x * (1.0 - x) * delta
+			lens_held(ship, s, local, clock())
 
 
 func _anchored(ship: Node) -> bool:
@@ -1245,6 +1266,12 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 				_drain_shields(ship, BELT_SHIELD * dt)
 				if ship.shield_hp <= 0.0:
 					_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
+		"charged_belt":
+			if CloudShape.belt_inside(f, local):
+				_hold_recharge(ship)
+				_drain_shields(ship, BELT_SHIELD * dt)
+				if charge_wait(ship) <= 0.0:
+					Supply.charge(ship, dt / CHARGE_FILL)
 		"ion_storm":
 			if CloudShape.inside(f, local - fp):
 				var gap: float = ION_STORM_GAP / clampf(ship.radius / 12.0, 1.0, 3.0)
@@ -1405,6 +1432,46 @@ func in_radiation_belt(s: Dictionary, local: Vector3) -> bool:
 		if str(f.kind) == "radiation_belt" and CloudShape.belt_inside(f, local - Gen.feature_pos(f, clock())):
 			return true
 	return false
+
+
+## The dark matter lens (vision 24 Dec): a ship that holds still in its middle
+## sees every ship of the system no cloud hides; whoever sits there is seen by
+## every team in the system. {} away from one.
+static func lens_at(s: Dictionary, local: Vector3) -> Dictionary:
+	for f in s.get("features", []):
+		if str(f.kind) == "dark_knot" and local.distance_to(f.pos) < LENS_SPOT:
+			return f
+	return {}
+
+
+## How long this ship has held still in the middle, s (-1: not there).
+static func lens_held(ship: Node, s: Dictionary, local: Vector3, now: float) -> float:
+	if lens_at(s, local).is_empty():
+		ship.remove_meta("lens_from")
+		return -1.0
+	if not ship.has_meta("lens_from") or ship.velocity.length() > LENS_STILL:
+		ship.set_meta("lens_from", now)
+	return maxf(0.0, now - float(ship.get_meta("lens_from")))
+
+
+## Is a ship in the lens, and does it look through it already?
+func in_lens(ship: Node) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
+	return not lens_at(s, ship.global_position - s.offset).is_empty()
+
+
+func lens_open(ship: Node) -> bool:
+	return in_lens(ship) and ship.has_meta("lens_from") and clock() - float(ship.get_meta("lens_from")) > LENS_OPEN
+
+
+## Inside a brown dwarf's charged belt.
+static func in_charged_belt(s: Dictionary, local: Vector3) -> bool:
+	return s.get("features", []).any(func(f): return str(f.kind) == "charged_belt" and CloudShape.belt_inside(f, local))
+
+
+## Seconds until the charged belt fills this ship again after a fight.
+static func charge_wait(ship: Node) -> float:
+	return maxf(0.0, CHARGE_HOLD - (Defs.game_time() - ShipSystems.last_action(ship)))
 
 
 ## The generators can't recharge while you are in it, as after a hit (vision

@@ -13,16 +13,5 @@ const DUMMY := {
 	]},
 }
 
-const SHIELD_DUMMY := {
-	"name": "Shield dummy", "category": "Training", "size": "S",
-	"note": "Flight School target with one shield guarding its nose.",
-	"layers": {0: [
-		". Sf. ",
-		"* H h ",
-		"= h = ",
-	]},
-}
-
-
 static func design(d: Dictionary) -> Dictionary:
 	return DesignLib.normalize(d)

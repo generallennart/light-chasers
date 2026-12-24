@@ -369,9 +369,14 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
 			if s.type in BELT_TYPES and not s.has("tangle"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
-			if s.type == "colliding_wind":
-				s.features.append(WindArm.make(s))
+			if s.type in ["colliding_wind", "binary"]:
+				s.features.append(WindArm.make(s) if s.type == "colliding_wind" else WindArm.make_ring(s))
 				s["turns"] = true
+			if not s.homes.is_empty():   # nobody watches a whole system from home (vision)
+				s.features = s.features.filter(func(f): return str(f.kind) != "dark_knot")
+			if s.type == "brown_dwarf":
+				# Its magnetic field holds a belt of charged gas (vision 24 Dec).
+				s.features.append({"kind": "charged_belt", "pos": Vector3.ZERO, "inner": radius_of(s) * CHARGED_IN, "radius": radius_of(s) * CHARGED_OUT})
 			if s.type in DOMINANT_TYPES:
 				_dominant_region(s, Basis(), star_reach(s))
 				if DISC_TYPES.has(s.type) or is_giant(s.type):
@@ -401,8 +406,21 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if pins[i].has("places") and not ps.has("tangle"):
 			_place_things(ps, pins[i].places)
 			ps["places"] = pins[i].places
+	var calm: Array = []   # neutral yellow stars laid by the dice, not by hand
+	for i in g.systems.size():
+		if g.systems[i].type == "common" and g.systems[i].homes.is_empty() and not (i < pins.size() and pins[i].has("regions")):
+			calm.append(int(g.systems[i].id))
+			if _empty_way(g.systems[i]):
+				_make_belt(g.systems[i], settings, TYPES.common.mats, true, true)
 	for s in g.systems:
 		_stand_belts(s)
+		if int(s.id) in calm:
+			_ease_way(s)
+			if _empty_way(s, true):
+				_cloud_the_way(s)
+		if s.features.any(func(f): return f.get("torn", false)):
+			_ore_in_debris(s)
+		s.erase("_hold")
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
 	# from single asteroids). Own rng per system, so the rest stays the same.
 	for s in g.systems:
@@ -422,6 +440,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_lay_holes(s)
 		_lay_rogues(s)
 		_lay_plates(s)
+		_lay_lens(s)
 	# After the wanderers are laid: only one that found its place is of use.
 	if pins.is_empty():
 		_ensure_cool(g, settings)
@@ -433,8 +452,39 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	_usable_ore(g)
 	_place_finds(g)
 	for s in g.systems:
+		if s.type == "carbon_star":
+			_dust_to_soot(s)
 		s["info"] = _info(g, s)
 	return g
+
+
+## A carbon star's clouds are laid by the rules of dust and are soot: slow and
+## hiding, harmless (vision 24 Dec). How fast it is crossed (soot_pace, times
+## plain cruise) follows from how much of it lies between the gates and how long
+## the clear way takes, so straight costs 2 to 3 times the clear way on every
+## map. The numbers are a Dart's, flown on three maps: the clear way takes about
+## 35 s and 35 s more for each radian it bends, the open rest of the straight
+## way 55 s, and soot is crossed at SOOT_SPEED times the pace.
+const SOOT_COST := 2.45      # straight, in clear ways
+static func _dust_to_soot(s: Dictionary) -> void:
+	for f in s.features:
+		if f.kind == "dust":
+			f.kind = "soot"
+	var gates: Array = s.jumps.values()
+	var paces: Array = []
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var n := 0
+			for k in 300:
+				n += int(Phenomena.soot_in(s, a.lerp(gates[j], (k + 0.5) / 300.0), 0.0))
+			var way := clear_way(s, a, gates[j])
+			var bends := 0.0
+			for k in range(1, way.size() - 1):
+				bends += absf((way[k] - way[k - 1] as Vector3).angle_to(way[k + 1] - way[k]))
+			var clear := 35.0 + 35.0 * (bends if way.size() > 1 else 2.0)
+			paces.append(a.distance_to(gates[j]) * n / 300.0 / Phenomena.SOOT_SPEED / (SOOT_COST * clear - 55.0))
+	s["soot_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / maxf(paces.size(), 1.0), 0.5, 12.0)
 
 
 ## A system's own dice for one purpose.
@@ -729,6 +779,12 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			if p.distance_to(st.pos) < st.radius + r + 600.0:
 				ok = false
 		for f in s.features:
+			# A gate's own opening through a dust ring is the safe way in (vision).
+			if f.has("arm") and f.arm.has("ring"):
+				for h in f.arm.holes:
+					var out := Vector3(h.x, 0, h.y)
+					var q := Geometry3D.get_closest_point_to_segment(Vector3(p.x, 0, p.z), out * 1.25, out - out.normalized() * h.w * 1.4)
+					ok = ok and q.distance_to(Vector3(p.x, 0, p.z)) > float(h.z) + r + 1500.0
 			# Standing rock (disc ring, belt) is the region: no meteor field sits in it.
 			if BeltField.is_wall(f):
 				var pr := Vector2(p.x, p.z).length()
@@ -964,10 +1020,20 @@ static func radius_of(s: Dictionary) -> float:
 
 
 static func is_free(s: Dictionary, p: Vector3, clear: float) -> bool:
-	for k in s.get("keep", []):
+	for k in s.get("keep", []) + s.get("_hold", []):
 		if p.distance_to(k[0]) < k[1] + clear:
 			return false
 	return true
+
+
+## While a system is filled its big band of rock holds its ground as well
+## (s._hold: spheres along it, for is_free): worlds and stations stay out.
+static func _hold_band(s: Dictionary, f: Dictionary) -> void:
+	s["_hold"] = []
+	for k in 96:
+		var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0) * float(f.mid)
+		if BeltField.arc_k(f, d) > 0.0:
+			s._hold.append([d, float(f.width) * 0.5 * BeltField.arc_wide(f, d) + 600.0])
 
 
 ## The star (or whatever sits in the middle): radii in metres.
@@ -1082,6 +1148,19 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	var outpost_spot := Vector3(outpost_r(s), 0, 0)
 	if home:
 		s.keep.append([outpost_spot, 1400.0])
+	# A band the system lives by comes before its worlds, which go round it
+	# (homes keep the region all homes share).
+	if not home and s.type == "binary":
+		var ring := WindArm.make_ring(s)   # laid with the Exchange, in generate()
+		_hold_band(s, {"mid": ring.arm.ring, "width": float(ring.arm.w0) * 2.0})
+	var band_first: bool = not home and s.type in ["rich", "dwarf"]
+	if band_first:
+		if s.type == "dwarf":
+			_tear_planet(s)
+		else:
+			_make_belt(s, settings, mats)
+		for f in s.features:
+			_hold_band(s, f)
 	# Planets first: big worlds, clear of the star, the gates and each other.
 	var np := rng.randi_range(t.planets[0], t.planets[1])
 	for k in np:
@@ -1113,7 +1192,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	# Asteroid belt (vision space-big 1c, G "larger asteroid fields"): a
 	# wide band round an ordinary star, clear of the worlds' orbits, with
 	# mining pockets strung along it. Own rng, so the rest stays as rolled.
-	_make_belt(s, settings, mats)
+	if not band_first:
+		_make_belt(s, settings, mats)
+	elif s.type == "rich":
+		s.erase("_hold")   # its ore and Exchange may lie in the belt
 	# Pockets.
 	for k in n_pockets:
 		var mat := _pick_mat(rng, mats, settings)
@@ -1501,7 +1583,7 @@ static func _on_arrival(p: Vector3, r: float, spots: Array) -> bool:
 ## each home as the lanes allow, or the same one lies in every home.
 const COOL_EXTRAS := {"dyson_plates": "Dyson swarm remnant", "rogue_planet": "rogue planet", "wandering_bh": "wandering black hole", "cosmic_string": "cosmic string"}
 const COOL_HOME := {"comet": "comet", "antimatter": "antimatter trap"}   # when every system is a home
-const COOL_ALSO := {"antimatter": "antimatter trap", "comet": "comet", "derelict": "old wrecks"}
+const COOL_ALSO := {"antimatter": "antimatter trap", "comet": "comet", "dark_knot": "dark matter lens", "derelict": "old wrecks"}
 const COOL_TYPES := ["tangle", "boson"]   # whole systems a crew uses: shortcuts, shields that fill
 const COOL_PLAIN_PAIRS := ["wide_binary"]   # two stars that leave each other alone
 
@@ -1612,6 +1694,7 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		"wandering_bh": _lay_holes(s)
 		"rogue_planet": _lay_rogues(s)
 		"dyson_plates": _lay_plates(s)
+		"dark_knot": _lay_lens(s)
 	if s.features.size() == had or not _cool_usable(s.features[-1]):
 		s.features.resize(had)
 		if s.has("keep"):
@@ -4736,9 +4819,9 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 			f.blast = 450.0
 			f.pos = _free_point(s, rng, reach + 2000.0, 15000.0 * _k(s), 600.0, 0.9)
 		"dark_knot":
-			f.radius = 1400.0
+			f.radius = Phenomena.LENS_R
 			f.pull = rng.randf_range(4.0, 7.0)
-			f.pos = _free_point(s, rng, reach + 2000.0, 15000.0 * _k(s), 900.0, 0.8)
+			f.pos = _free_point(s, rng, reach + Phenomena.LENS_R, 15000.0 * _k(s), Phenomena.LENS_R, 0.8)
 		"cosmic_string":
 			var d := rng.randf_range(maxf(reach + 2500.0, 4000.0), 12000.0 * _k(s))
 			var a := rng.randf_range(0, TAU)
@@ -5053,6 +5136,52 @@ static func _flat(p: Vector3) -> Vector3:
 	return Vector3(p.x, 0.0, p.z)
 
 
+## The dark matter lens lies in clear space, the sky behind it is what one sees
+## of it: out of every cloud, belt and world, and as evenly between the gates
+## as the system allows. No such place: no lens.
+static func _lay_lens(s: Dictionary) -> void:
+	var drop: Array = []
+	var laid := false
+	for f in s.features:
+		if str(f.kind) != "dark_knot":
+			continue
+		if laid:
+			drop.append(f)   # one is enough
+			continue
+		var clouds: Array = s.features.filter(func(o): return CloudShape.is_cloud(o) or o.has("arm"))
+		var storms: Array = s.get("storms", [])
+		var best := INF
+		for ring in [0.35, 0.45, 0.55, 0.65, 0.75, 0.85]:
+			for k in 72:
+				var p: Vector3 = Vector3(cos(TAU * k / 72.0), 0, sin(TAU * k / 72.0)) * radius_of(s) * ring
+				var far: Array = s.jumps.values().map(func(j): return _flat(j).distance_to(p))
+				if far.is_empty() or far.min() < 20000.0:
+					continue
+				var apart: float = far.max() - far.min()
+				if apart >= best or not _string_free(s, p, p, Phenomena.LENS_R * 1.5) or not is_free(s, p, Phenomena.LENS_R):
+					continue
+				if storms.any(func(st): return p.distance_to(st.pos) < float(st.radius) + Phenomena.LENS_R):
+					continue
+				if clouds.any(func(o): return _cloud_near(o, p, Phenomena.LENS_R)):
+					continue
+				best = apart
+				f.pos = p
+		laid = best < INF
+		if not laid:
+			drop.append(f)
+	for f in drop:
+		s.features.erase(f)
+
+
+## Does a cloud reach within r of a point? (asked at the point and round it)
+static func _cloud_near(f: Dictionary, p: Vector3, r: float) -> bool:
+	for k in 9:
+		var q := p if k == 8 else p + Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0)) * r
+		if WindArm.at(f.arm, q, 0.0) > 0.0 if f.has("arm") else CloudShape.inside(f, q - feature_pos(f, 0.0)):
+			return true
+	return false
+
+
 static func _string_free(s: Dictionary, a: Vector3, b: Vector3, room := 2000.0) -> bool:
 	var solid: Array = [[Vector3.ZERO, star_reach(s) * 1.1 + room]]
 	for p in s.planets:
@@ -5194,7 +5323,7 @@ const BELT_FIELD_W := 0.06     # narrower than this (system radii) = a ROCK FIEL
 const BELT_OPENS := [4, 6]     # openings of a standing belt (the rock ring has 2-3)
 const BELT_OPEN_W := 0.08      # half width of one, system radii (the ring's is ~0.05)
 const BELT_OPEN_OFF := 0.3     # openings at least this far (radians) from any gate's bearing
-const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "binary", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
+const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "wide_binary", "flare", "protoplanetary", "nebula", "wolf_rayet"]
 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).
@@ -5205,20 +5334,124 @@ static func _has_region(s: Dictionary) -> bool:
 	return false
 
 
-static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false) -> void:
+## A yellow star stays the calm system people learn on, but never an empty one
+## (vision 24 Dec): when a straight way from gate to gate meets neither a cloud
+## nor a belt that stands, it gets a wide belt; where none fits between its
+## worlds, a great cloud on each side of the sun, but not over the exchange (one alone
+## cost 1.6 times the clear way).
+static func _cloud_the_way(s: Dictionary) -> void:
+	var ways: Array = s.jumps.values()
+	var mid: Vector3 = ((ways[0] as Vector3) + (ways[1] as Vector3)) * 0.5
+	var before: Array = s.features
+	for k: float in [0.22, 0.26, 0.19, 0.3]:   # (both at 0.3: straight 3.4 times the clear way)
+		for off: float in [0.0, 0.12, -0.12, 0.2, -0.2]:
+			s.features = before.duplicate()
+			var r: float = radius_of(s) * k
+			for w: Vector3 in ways.slice(0, 2):
+				var side: Vector3 = (w - mid).normalized().cross(Vector3.UP) * radius_of(s) * off
+				var at: Vector3 = (mid.lerp(w, 0.42) + side) * Vector3(1, 0, 1)
+				if not s.has("station") or at.distance_to(s.station) > r + 2500.0:
+					s.features.append({"kind": "nebula_emission", "radius": r, "pos": at, "region": "lane"})   # (a lane: the clear way leads round it)
+			# Never at the price of the clear way: between its other clouds
+			# there must still be one from every gate to every other.
+			if not _empty_way(s, true) and _belt_open(s):
+				return
+	s.features = before
+
+
+## In the system people learn on, going straight costs at most about three times
+## the clear way (vision 24 Dec). Dust stops a cruise, so dust that lies across a
+## straight way is thinned to glowing gas, and its whole lane with it; clouds
+## and a standing belt together were too much: then the belt is only a field.
+const WAY_COST_MAX := 3.0
+static func _ease_way(s: Dictionary) -> void:
+	if way_cost(s) == INF:
+		for f in s.features:
+			if Phenomena.grit_cloud(s, f):
+				f.kind = "nebula_emission"
+		if s.has("lane") and str(s.lane.get("kind", "")) == "dust":
+			s.lane.kind = "nebula_emission"
+	if way_cost(s) > WAY_COST_MAX:
+		for f in s.features:
+			if f.get("stand", false):
+				f.erase("arcs")
+				_unstand(f)
+
+
+## What the dearest straight way from gate to gate costs, in clear ways, for a
+## Dart: INF where dust stops it. Reckoned from flights in yellow stars (24 Dec):
+## 40 s of open space, 0.78 s for a km of cloud, 45 s each time through a belt;
+## the clear way flies 6 km a second and takes 45 s at least.
+static func way_cost(s: Dictionary) -> float:
+	var gates: Array = s.jumps.values()
+	var free := clear_way_free(s)
+	var most := 0.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var step: float = a.distance_to(gates[j]) / 400.0
+			var t := 40.0
+			var in_rock := false
+			for k in 401:
+				var p: Vector3 = a.lerp(gates[j], k / 400.0)
+				if Phenomena.grit_at(s, p, 0.0):
+					return INF
+				var rho := Vector2(p.x, p.z).length()
+				var cloud := false
+				var rock := false
+				for f in s.features:
+					if f.get("stand", false):
+						rock = rock or (rho > float(f.inner) and rho < float(f.radius) and BeltField.arc_k(f, p) > 0.0)
+					elif not cloud and CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion"):
+						cloud = CloudShape.inside(f, p - (f.pos as Vector3))
+				t += 45.0 * int(rock and not in_rock) + 0.78 * step / 1000.0 * int(cloud)
+				in_rock = rock
+			var way := clear_way(s, a, gates[j], free)
+			var far := 0.0
+			for k in range(1, way.size()):
+				far += (way[k - 1] as Vector3).distance_to(way[k])
+			most = maxf(most, t / maxf(45.0, far / 6000.0))
+	return most
+
+
+static func _empty_way(s: Dictionary, stood := false) -> bool:
+	var gates: Array = s.jumps.values()
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var hit := 0
+			for k in 200:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], (k + 0.5) / 200.0)
+				var rho := Vector2(p.x, p.z).length()
+				for f in s.features:
+					if f.kind == "belt":
+						hit += 40 * int((f.get("stand", false) or not stood) and float(f.width) >= BELT_FIELD_W * radius_of(s) and rho > float(f.inner) and rho < float(f.radius))
+					elif CloudShape.is_cloud(f) and f.has("pos") and CloudShape.inside(f, p - (f.pos as Vector3)):
+						hit += 1
+			if hit < 40:   # under a fifth of the way in cloud and no belt (with 13 % straight cost 1.1 times the clear way)
+				return true
+	return false
+
+
+static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
 	if not s.type in BELT_TYPES or s.has("tangle"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
-	if s.type != "shattered" and not force and rng.randf() > BELT_ODDS:
+	# An orange dwarf's name promises crowded fields: outside the homes it
+	# always has its belt, wide enough to stand (vision 24 Dec), and its worlds
+	# make room for it.
+	var must: bool = wide or (s.type == "rich" and s.homes.is_empty())
+	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
 	# A belt stands to the plane limit (vision 23 Dec), so it ends short of the
 	# gates' arrival ground like the rock ring does.
 	var lo := inner_orbit(s) * 1.05
 	var hi := R * BELT_OUT
-	for attempt in 30:
-		var w := rng.randf_range(0.04, 0.08) * R * (1.0 - attempt / 45.0)
+	for attempt in (90 if must else 30):
+		var w := rng.randf_range(0.04, 0.08) * R * (1.0 - minf(attempt, 29.0) / 45.0)
+		if must:
+			w = maxf(w, BELT_FIELD_W * R * 0.52)
 		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
 		var ok := true
 		for pl in s.planets:
@@ -5257,7 +5490,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 static func _stand_belts(s: Dictionary) -> void:
 	var R := radius_of(s)
 	for f in s.features.duplicate():
-		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false):
+		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false) or f.get("torn", false):
 			continue
 		# Inside a star's shell a tall belt would stand in the wall and across
 		# its gaps: rock crawl and wind together held a Dart at 32 m/s for ten
@@ -5276,7 +5509,8 @@ static func _stand_belts(s: Dictionary) -> void:
 		rng.seed = hash([int(s.seed), "belt openings"])
 		var half: float = BELT_OPEN_W * R / float(f.mid)
 		var ok := false
-		for t in 16:
+		var straight := _band_crossings(s, f)
+		for t in 24:
 			var opens: Array = []
 			var st: Vector3 = s.get("station", Vector3.ZERO)
 			var rs := Vector2(st.x, st.z).length()
@@ -5291,6 +5525,8 @@ static func _stand_belts(s: Dictionary) -> void:
 				for to in s.jumps:
 					var j: Vector3 = s.jumps[to]
 					good = good and absf(angle_difference(a, atan2(j.z, j.x))) > BELT_OPEN_OFF
+				if t < 16:   # never where the straight way crosses: going straight costs (vision 24 Dec)
+					good = good and straight.all(func(c): return absf(angle_difference(a, c)) > half * 1.15)
 				if good:
 					opens.append(a)
 			opens.sort()
@@ -5305,6 +5541,20 @@ static func _stand_belts(s: Dictionary) -> void:
 		if not ok:
 			f.erase("arcs")
 			_unstand(f)
+
+
+## The bearings at which the straight ways from gate to gate lie in this band.
+static func _band_crossings(s: Dictionary, f: Dictionary) -> Array:
+	var out: Array = []
+	var gates: Array = s.jumps.values()
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			for k in 61:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 60.0)
+				var rho := Vector2(p.x, p.z).length()
+				if rho > float(f.inner) and rho < float(f.radius):
+					out.append(atan2(p.z, p.x))
+	return out
 
 
 static func _unstand(f: Dictionary) -> void:
@@ -5332,6 +5582,73 @@ static func _belt_open(s: Dictionary) -> bool:
 ## pushed a little in or out (the planet's pieces never settled into one
 ## ring), and big shards (120-450 m bodies) sit near the broken ends.
 ## bf.arcs = [[start angle, length, radial shift m]], bf.shards = [[local pos, r]].
+## White dwarf (vision 24 Dec): a planet came too near and was torn apart
+## (WD 1145+017). Its debris goes half round the star: a wide dense head that
+## thins into a tail, the other half open. Turned so that the straight ways
+## between the gates run into it, best into the head.
+const CHARGED_IN := 0.35    # a brown dwarf's charged belt, system radii
+const CHARGED_OUT := 0.6
+const TORN_IN := 0.3        # system radii
+const TORN_OUT := 0.7
+const TORN_LONG := deg_to_rad(200.0)
+const TORN_CORE := 4200.0   # m, the biggest piece's radius
+const TORN_TAIL := 0.3      # the tail's end is this share of the head's width
+static func _tear_planet(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var rng := _srng(s, "torn planet")
+	var f := {"kind": "belt", "torn": true, "stand": true, "pos": Vector3.ZERO, "radius": R * TORN_OUT, "inner": R * TORN_IN, "mid": R * (TORN_IN + TORN_OUT) * 0.5,
+		"width": R * (TORN_OUT - TORN_IN), "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25}
+	var gates: Array = s.jumps.values()
+	var from := rng.randf_range(0.0, TAU)
+	var best := -1.0
+	for k in 48:
+		var start := fposmod(from + TAU * k / 48.0, TAU)
+		f["arcs"] = [[start, TORN_LONG, 0.0, TORN_TAIL]]
+		var score := 0.0
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var most := 0.0
+				for q in range(1, 40):
+					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 40.0)
+					if BeltField.at(f, p):
+						most = maxf(most, BeltField.arc_wide(f, p))
+				score += most
+		if score > best + 0.01:
+			best = score
+			f["best"] = start
+	f.arcs = [[f.best, TORN_LONG, 0.0, TORN_TAIL]]
+	f.erase("best")
+	# What is left of its core leads, pieces of its crust follow, smaller and
+	# smaller: seen from the gates, and solid like every shard.
+	f["shards"] = []
+	for k in 16:
+		for t in 12:
+			var u := 0.12 if k == 0 else rng.randf_range(0.03, 0.2 + 0.05 * k)
+			var r := TORN_CORE if k == 0 else rng.randf_range(0.35, 0.8) * TORN_CORE * (1.0 - 0.85 * u) * 0.3
+			var d := Vector3.RIGHT.rotated(Vector3.UP, -(float(f.arcs[0][0]) + TORN_LONG * u))
+			var c := d * (float(f.mid) + (0.0 if k == 0 else rng.randf_range(-0.38, 0.38)) * float(f.width) * BeltField.arc_wide(f, d)) + Vector3.UP * (0.0 if k == 0 else rng.randfn(0.0, 0.05) * float(f.width))
+			if is_free(s, c, r + 800.0) and f.shards.all(func(o): return c.distance_to(o[0]) > r + float(o[1]) + 1500.0):
+				f.shards.append([c, r])
+				break
+	s.features.append(f)
+
+
+## The metal of the torn planet lies in its debris, most of it in the head.
+static func _ore_in_debris(s: Dictionary) -> void:
+	var rng := _srng(s, "ore in debris")
+	var f: Dictionary = s.features.filter(func(x): return x.get("torn", false))[0]
+	for n in s.pockets.size():
+		if str(s.pockets[n].material) != "ferrite":
+			continue
+		for t in 40:
+			var a: float = float(f.arcs[0][0]) + float(f.arcs[0][1]) * (0.04 + 0.9 * rng.randf() * rng.randf())
+			var d := Vector3(cos(a), 0.0, sin(a))
+			var to: Vector3 = d * (float(f.mid) + rng.randf_range(-0.4, 0.4) * float(f.width) * BeltField.arc_wide(f, d * float(f.mid)))
+			if range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > 1800.0) and f.shards.all(func(o): return to.distance_to(o[0]) > float(o[1]) + 900.0):
+				_move_pocket(s, n, to - (s.pockets[n].pos as Vector3))
+				break
+
+
 static func _shatter(s: Dictionary, bf: Dictionary, rng: RandomNumberGenerator) -> void:
 	# Vision 23 Dec: crossing it must matter, so three quarters of the ring
 	# are rock and every gate faces rock, with a broken end in view beside it.

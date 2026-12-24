@@ -7,11 +7,11 @@ extends "res://scripts/tutorial/drill_beams.gd"
 
 const BODY := [
 	"TrSf+ h h m Tl",
-	"Tr+ + h QaQaTl",
+	"+ + + h QaQa+ ",
 	"~ + + h QaQa# ",
 	"Trh R + i h Tl",
-	"T T + + J T T ",
-	"+ + . . . + + ",
+	"+ T + + J T + ",
+	". + . . . + . ",
 ]
 const THROW_AT := 200.0     # m to the hull you throw at
 const THROWN_FROM := 260.0  # m the other bomber stands off: over four seconds of flight

@@ -123,7 +123,7 @@ static func part_word(s: Node, i: int) -> String:
 	match Defs.family(s.types[i]):
 		"hull":
 			return "plate"
-		"armor":
+		"armor", "spikes":
 			return "armor"
 	return ShipInterior.part_name(s.types[i]).to_lower()
 

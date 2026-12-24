@@ -26,7 +26,7 @@ signal op_applied(op: Dictionary)
 ## Catalogue: category -> parts. Parts in Defs that are in no list land in
 ## "Other", so new parts from other workstreams show up on their own.
 const CATEGORIES := [
-	["Structure", ["hull", "armor", "wedge", "nose"]],
+	["Structure", ["hull", "armor", "wedge", "nose", "spikes"]],
 	["Command", ["helm", "bridge", "command", "control", "control_l"]],
 	["Power & drive", ["core_s", "reactor", "reactor_l", "thruster_s", "thruster", "thruster_l", "booster_s", "booster", "jump", "jump_l"]],
 	# Here because it fits here: eleven tabs in three rows at 1280 x 720.
@@ -36,7 +36,7 @@ const CATEGORIES := [
 		"rocket_lite", "rocket", "rocket_m", "rocket_l", "halberd"]],
 	["Disrupt", ["ion", "emp", "stunner", "firebomb", "breachbomb", "hook", "tractor", "probe", "probe2"]],
 	["Beam array", ["emitter", "prism", "aperture"]],
-	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "strange_seeder", "strange_launcher"]],
+	["Boarding & tricks", ["pod", "teleporter", "teleporter_l", "dock_spike", "ram", "charge", "mines", "saw", "strange_seeder", "strange_launcher"]],
 	["Crew & sensors", ["medbay_s", "medbay", "o2", "extinguisher", "hatch", "scanner", "deep_scanner"]],
 	["Industry", ["mining", "collector", "cargo", "refinery", "fabricator", "dock", "yard"]],
 ]
@@ -53,7 +53,7 @@ const PART_NAMES := DesignLib.PART_NAMES
 ## that tell parts apart at a glance). Missing ones show the first words
 ## of PART_HELP.
 const BEST_FOR := {
-	"hull": "crew corridor", "armor": "cheap protection", "wedge": "angled corners", "nose": "pointed ends",
+	"hull": "crew corridor", "armor": "cheap protection", "spikes": "hurts who rams you", "wedge": "angled corners", "nose": "pointed ends",
 	"helm": "small ships, 10 CP", "bridge": "corvettes, 24 CP", "command": "big ships, 50 CP",
 	"control": "doors from a seat", "control_l": "links nearby guns",
 	"core_s": "cheap power", "reactor": "steady power", "reactor_l": "big ships' power",
@@ -68,7 +68,7 @@ const BEST_FOR := {
 	"emitter": "source, 20 damage/s", "prism": "+50 %, but hotter", "aperture": "where the beam leaves", "array_kit": "5 cells in one click",
 	"pod": "boarding by pod", "teleporter": "boarding beam", "teleporter_l": "past one shield", "dock_spike": "boarding up close",
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
-	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "you lose your bow", "ram": "crash into them",
+	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "you lose your bow", "mines": "leaves mines behind", "saw": "eats what it touches", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
 	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
@@ -132,6 +132,8 @@ const BEATS := {
 	"emitter": "shoot any piece while it glows: it all blows up.",
 	"prism": "shoot any piece while it glows: it all blows up.",
 	"aperture": "shoot any piece while it glows: it all blows up.",
+	"mines": "any shot, point defence, or flying round them.",
+	"saw": "boosting away, or shooting the arm off.",
 	"ward": "a second bomb within {ward} s.",
 	"firebomb": "point defence, or a Bomb ward.",
 	"breachbomb": "point defence, or a Bomb ward.",
@@ -144,11 +146,12 @@ const PART_HELP := {
 	"helm": "A brain: the pilot sits here, 10 Command Points. Lose every cockpit/bridge/command deck and the ship is out.",
 	"bridge": "Bigger brain: 24 Command Points. A bigger target too. Extra cockpits are backups that work once someone sits there.",
 	"command": "Behemoth brain: 50 Command Points. The biggest target on the ship: protect it.",
-	"reactor": "The heart: makes power cells for guns and shields. Lose every reactor and the ship is out; it explodes.",
+	"reactor": "The heart: makes batteries for guns and shields. Lose every reactor and the ship is out; it explodes.",
 	"reactor_l": "Big reactor, cheaper than four small ones. A bigger blast when it dies.",
 	"thruster": "Pushes the ship one way, the way you face it (F). More of them for the same ship: faster, and turns better. Needs 2 clear cells behind its nozzle.",
 	"core_s": "Makes power, half as much as a Reactor, and cheap. Wants to explode when hit. Crew carry its batteries to the cockpit and thrusters.",
 	"thruster_s": "Small 2-way thruster: nozzles back and outward (F: left/right/up/down), counts 1.5 for turning. Needs 1 clear cell per nozzle. Pops when it dies.",
+	"spikes": "Armour with steel points. Whoever flies into it takes half of the blow back, a ram spike too. Put it where you expect the ram.",
 	"wedge": "A triangular half-cell for corners (F turns it). Soaks a hit like armour.",
 	"nose": "A pointed half-cell for the bow or stern (F turns it). Soaks a hit like armour.",
 	"storage_l": "Holds 16 squares of cargo, each one kind of thing. Line several up for a hold.",
@@ -202,6 +205,8 @@ const PART_HELP := {
 	"firebomb": "Slow bomb, point defence can stop it. Starts a fire in the room it hits.",
 	"breachbomb": "Slow bomb, point defence can stop it. Tears a hull breach in the room it hits.",
 	"probe": "The probe flies slowly: point defence stops it. Once it holds on, click again to switch the part off.",
+	"saw": "The pilot holds {saw}. It points forward: put it at the front with nothing before it.",
+	"mines": "The pilot presses {mine}. Mines wake after 3 s. None at gates or docks. Six lie out at most.",
 	"charge": "Holding K opens every inner door, so boarders can still reach it and defuse it. It also goes off when it is shot.",
 	"ram": "Put it at the very front: only what touches first counts.",
 	"jump": "Jump drive for ships up to 45 cells. Pilot presses Space at a jump point.",
@@ -730,7 +735,7 @@ func _mat(type: String, state: int, is_ghost: bool, p: Vector3i) -> Material:
 
 ## The colour the part has in the fight (CombatShip._paint), with paint.
 func _part_color(type: String, p: Vector3i) -> Color:
-	var base: Color = Clarity.hull(TEAM).lerp(Defs.MODULES[type].color, 0.08 if type in ["hull", "armor"] else 0.35)
+	var base: Color = Clarity.hull(TEAM).lerp(Defs.MODULES[type].color, 0.08 if type in ["hull", "armor", "spikes"] else 0.35)
 	return DesignLib.paint_tint(base, paint, p, type)
 
 
@@ -1203,7 +1208,7 @@ func _blockers(p: Vector3i, sz: Vector3i):
 
 ## Swap groups: the held part may replace a part of its own family. Corridor
 ## and armour are one group (both plain structure).
-const SWAP_GROUP := {"hull": "structure", "armor": "structure"}
+const SWAP_GROUP := {"hull": "structure", "armor": "structure", "spikes": "structure"}
 
 
 func _swap_group(t: String) -> String:
@@ -3057,6 +3062,10 @@ static func weapon_effect(t: String) -> String:
 			return "Cuts %s m across, %d a room, after a %s s wind-up they see." % [_num(Defs.HALBERD_SWEEP), int(Defs.WEAPONS.halberd.damage), _num(Defs.HALBERD_WIND)]
 		"probe", "probe2":
 			return "Switches %s off for %s s, again and again, until the crew tears it off." % ["a part" if t == "probe" else "%d parts" % int(Defs.WEAPONS.probe2.hack_parts), _num(Defs.HACK_ON_TIME)]
+		"saw":
+			return "Eats %s a second off the part it touches, %s m in front of it, armour and shields or not." % [_num(Saws.EAT), _num(Saws.REACH * DesignLib.CELL_M)]
+		"mines":
+			return "Lays a mine behind you every %s s. An enemy who comes within %s m loses the shield on that side, or a room if there is none." % [_num(Mines.COOLDOWN), _num(Mines.NEAR)]
 		"charge":
 			return "Breaks up to %d rooms of a ship within %s m. You lose your bow. The pilot holds K." % [Defs.CHARGE_ROOMS, _num(Defs.CHARGE_RADIUS * DesignLib.CELL_M)]
 		"ram":
@@ -5462,7 +5471,7 @@ static func job_of(t: String) -> String:
 	if f in ["reactor", "core_s", "battery"] or t in ["core_s", "vault"]: return "power"
 	if f in ["thruster", "booster", "jump"] or t in ["jump", "jump_l"]: return "drive"
 	if f in ["shield", "pd", "ward"]: return "defence"
-	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
+	if DesignLib.is_weapon(t) or t in BeamArray.PIECES or t in ["charge", "mines", "saw", "ram"] or f in ["pod", "teleporter", "dock_spike"] or t in ["pod", "dock_spike"]: return "weapon"
 	if f in ["medbay", "o2", "extinguisher"]: return "crew"
 	if f in ["scanner", "deep_scanner"] or t in ["scanner", "deep_scanner"]: return "sensor"
 	if f in ["cargo", "storage_l", "mining", "collector", "refinery", "fabricator", "factory", "yard", "dock"] or t == "cargo": return "cargo"
@@ -5628,7 +5637,7 @@ func _draw_find() -> void:
 ## system on this deck gets its colour wash, an outline and a flat FTL icon
 ## on a dark badge, plus its name when the room is wide enough. Drawn over
 ## the floor plan so the walk view never hides what a room is.
-const TAG_SKIP := ["hull", "armor", "wedge", "nose"]
+const TAG_SKIP := ["hull", "armor", "spikes", "wedge", "nose"]
 
 func _draw_room_tags() -> void:
 	var ed := _ed
@@ -5731,6 +5740,16 @@ func _icon_rect(r: Rect2) -> Rect2:
 ## Armour on the grid. Auto skin = grey hatched tile, thin edge. Armour the
 ## player placed = brighter plate, thick edge and a bolt in each corner, so
 ## the two read apart by shape, not only shade (vision 2026-12-19).
+## Four points out of the plate: spike plates in the grid.
+func _draw_spikes(r: Rect2, alpha: float) -> void:
+	var ed := _ed
+	var c := r.get_center()
+	for d in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
+		var out: Vector2 = d * r.size.x * 0.42
+		var side: Vector2 = d.orthogonal() * r.size.x * 0.16
+		ed.draw_colored_polygon(PackedVector2Array([c + out, c + out * 0.35 + side, c + out * 0.35 - side]), Color(0.86, 0.89, 0.93, alpha))
+
+
 func _draw_plate(r: Rect2, alpha: float, hand: bool) -> void:
 	var ed := _ed
 	if not hand:
@@ -5780,6 +5799,9 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 			ed.draw_polyline(pts, Color(0.62, 0.68, 0.76, 0.8 * alpha), 1.5)
 		"armor":
 			_draw_plate(r, alpha, not is_auto)
+		"spikes":
+			_draw_plate(r, alpha, true)
+			_draw_spikes(r, alpha)
 		_:
 			ed.draw_rect(r, Color(col.darkened(0.62), alpha))
 			ed.draw_rect(r, Color(col.lightened(0.1), 0.85 * alpha), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.0)
@@ -5903,7 +5925,7 @@ func _render_icons() -> void:
 		for c in holder.get_children():
 			c.free()
 		var sz := DesignLib.footprint(t)
-		var col := Clarity.hull(TEAM).lerp(Defs.MODULES[t].color, 0.08 if t in ["hull", "armor"] else 0.35)
+		var col := Clarity.hull(TEAM).lerp(Defs.MODULES[t].color, 0.08 if t in ["hull", "armor", "spikes"] else 0.35)
 		var part := Art.make_part(t, TEAM, Art.body_material(col), Vector3.ZERO, Vector3i.ONE, false)
 		part.root.scale = Vector3(sz)
 		holder.add_child(part.root)

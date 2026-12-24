@@ -408,7 +408,7 @@ func _steps_all() -> Array:
 			"marker": _third, "label": "STANDS",
 			"solve": func(): await until(func(): return Defs.game_time() - _look_t > 7.0, 12.0), "limit": 20.0},
 		{"id": "dodge", "enter": func(): sheet_cam_off(); _put_rammer(), "sheet": 0.0, "sheet_out": [{"box": [330, 130, 950, 530]}], "sheet_hide": ["marks", "aim"],
-			"sheet_pre": func(): await until(func(): return _warned(), 40.0); await wait(0.3),
+			"sheet_pre": func(): await until(func(): return _warned(), 40.0); await until(func(): return not ctl()._split._fade.visible, 1.0),   # the lock swings the view: not both views in one picture
 			"text": "Now one runs at **you**. Lock on to it ({RMB}). When INCOMING RAM shows, hold {A} or {D}: break sideways.",
 			"check": func(): return _runs_missed > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",

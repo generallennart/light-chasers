@@ -1642,6 +1642,13 @@ func _bot_decide(s: Node) -> Dictionary:
 		if d < prey_d:
 			prey_d = d
 			prey = e
+	if prey == null and _armed(s) and not raid_mode:
+		# The starless void: a streak is seen from anywhere. Go and look.
+		for id in galaxy.void_marks:
+			var m: Array = galaxy.void_marks[id]
+			var e = arena.ships.get(id)
+			if e and e.alive and int(m[4]) == here_sys and int(m[3]) != t and int(m[3]) < 4 and s.global_position.distance_to(m[0]) < VOID_HUNT and not _outmatched(s, e):
+				return {"goal": "hunt", "dest": m[0], "sys": here_sys}
 	if prey and _armed(s) and not _outmatched(s, prey):
 		return {"goal": "hunt", "dest": prey.global_position, "sys": galaxy.ship_system(prey)}
 	# A deep survey: hunters go to the areas it showed, found stragglers move on.
@@ -2015,7 +2022,36 @@ func dodge_sweep(s: Node) -> void:
 		s.inputs["helm"] = {"pilot": 1, "lock": false, "volley": s.inputs.get("helm", {}).get("volley", 0), "heading": way.dir, "move": Vector3(0, 0, -1)}
 
 
+const BASE_ROOM := 40.0   # metres a bot leaves between its hull and a base it passes
+
+## `dest`, or a point beside the base that stands on the straight way there.
+## A base that IS the goal is left alone: docking and raids fly up to it.
+func round_base(s: Node, dest: Vector3) -> Vector3:
+	var from: Vector3 = s.global_position
+	var to := dest - from
+	var dist := to.length()
+	if dist < 1.0:
+		return dest
+	var dir := to / dist
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if b == s or not b.alive or not is_base(b) or not arena.same_system(b, s):
+			continue
+		var room: float = b.radius + s.radius + BASE_ROOM
+		var rel: Vector3 = b.global_position - from
+		var ahead := rel.dot(dir)
+		if ahead <= 0.0 or ahead > dist or b.global_position.distance_to(dest) < room:
+			continue
+		var off: Vector3 = dir * ahead - rel   # from the base to the line
+		if off.length() >= room:
+			continue
+		var out := off.normalized() if off.length() > 1.0 else dir.cross(Vector3.UP).normalized()
+		return b.global_position + out * (room + 20.0)
+	return dest
+
+
 ## Helm input toward a point, like Bot.think's helm but to a place.
+const ROCK_LOOK := 2.5   # s of flight a rock ahead is seen
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
 	if galaxy:
@@ -2036,6 +2072,13 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 				stop = 0.0
 		if galaxy.system(galaxy.ship_system(s)).has("tangle"):
 			cruise_min = 300.0   # hollows are small: cruise between throats
+	# ... and round every Outpost on the way: a bot that starts behind its own
+	# went into cruise straight through it and was gone 3 s into the match.
+	var by_base := round_base(s, dest)
+	if by_base != dest:
+		dest = by_base
+		stop = 0.0
+		cruise_min = INF   # by hand until it is past
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
 	var volley = s.inputs.get("helm", {}).get("volley", 0)
@@ -2054,16 +2097,46 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	elif s.has_meta("swing"):
 		s.remove_meta("swing")
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
+	# The first rock on the way ahead, seen as early as the speed asks for (a
+	# Dart from the start line did 166 m/s and saw it half a second before).
+	var spd: float = s.velocity.length()
+	var first := INF
 	for rk in arena.rocks_near(s.global_position, s.system):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
-		if rel.z < 0.0 and rel.z > -(rk[1] + 80.0) and Vector2(rel.x, rel.y).length() < rk[1] + s.radius + 6.0:
-			turn.y = -1.0 if rel.x < 0.0 else 1.0
-			turn.x = -0.5 if rel.y > 0.0 else 0.5
-			move.z = -0.3
-			break
+		var gap: float = -rel.z - float(rk[1])
+		if rel.z >= 0.0 or gap > maxf(80.0, spd * ROCK_LOOK) or gap >= first or Vector2(rel.x, rel.y).length() >= rk[1] + s.radius + 6.0:
+			continue
+		first = gap
+		turn.y = -1.0 if rel.x < 0.0 else 1.0
+		turn.x = -0.5 if rel.y > 0.0 else 0.5
+		move.z = -0.3 if gap > spd else 0.5   # under a second away: brake
 	# Long legs: cruise like a player holding Space (it drops near enemies),
 	# letting go early enough to coast in rather than skid past (G: no scuffs).
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9}
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9 and not _goes_dark(s)}
+
+
+## Bots hide in the starless void as a player would: with an enemy near that
+## they would not take on, they stop cruising and are unseen. Not for ever.
+const VOID_HUNT := 40000.0    # m a streak lures a hunter
+const VOID_HIDE := 25000.0    # m to an enemy's streak that makes a weak ship go dark
+const VOID_DARK := 40.0       # s it stays dark at a time ...
+const VOID_GO := 60.0         # ... and then flies on at least this long
+func _goes_dark(s: Node) -> bool:
+	if not VoidSight.here(galaxy.system(galaxy.ship_system(s))) or carried_core(s.ship_id) >= 0:
+		return false
+	var since: float = clock - float(s.get_meta("dark_at", -1000.0))
+	if since < VOID_DARK:
+		return true
+	if since < VOID_DARK + VOID_GO:
+		return false
+	for id in galaxy.void_marks:
+		var m: Array = galaxy.void_marks[id]
+		var e = arena.ships.get(id)
+		if e and e.alive and int(m[4]) == galaxy.ship_system(s) and int(m[3]) != s.team and _armed(e) and s.global_position.distance_to(m[0]) < VOID_HIDE \
+				and (not _armed(s) or _outmatched(s, e)):
+			s.set_meta("dark_at", clock)
+			return true
+	return false
 
 
 # --- Benchmark: --vault-bench=DESIGN:N[,DESIGN:N] -------------------------------
@@ -3639,6 +3712,29 @@ func run_bots_way_test() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	await get_tree().create_timer(1.0).timeout
+	# First: a bot whose way leads straight through its own Outpost goes round.
+	var own := home_base(0)
+	var goal: Vector3 = own.global_position + Vector3(0, 0, -9000.0)
+	var bid: int = arena.spawn_ship_at(0, "Dart", with_jump_drive(DesignLib.get_design("Dart")), own.global_position + Vector3(3.0, 0, own.radius + 60.0), 0.0, galaxy.ship_system(own))
+	_bot_state[bid] = {"goal": "raid", "dest": goal, "sys": galaxy.ship_system(own), "at": 1e9}
+	# The Outpost right between the ship and the first point of its way.
+	var home_sys: int = galaxy.ship_system(own)
+	var first: Vector3 = galaxy.safe_detour(own.global_position, galaxy.way_round(arena.ships[bid], goal), 400.0, home_sys)
+	var on: Vector3 = (first - own.global_position).normalized()
+	arena.ships[bid].global_position = own.global_position - on * (own.radius + 60.0)
+	var tb := clock
+	while true:
+		await get_tree().physics_frame
+		var by = arena.ships.get(bid)
+		if by == null or not by.alive or by.global_position.distance_to(own.global_position) < own.radius:
+			return fail.call("a bot flew into its own Outpost")
+		if (by.global_position - own.global_position).dot(on) > own.radius + 300.0:
+			print("bots way: round the own Outpost in %.0f s" % (clock - tb))
+			break
+		if clock - tb > 60.0:
+			return fail.call("a bot does not get past its own Outpost")
+	arena.ships[bid].queue_free()
+	arena.ships.erase(bid)
 	var sid := -1
 	for sy in galaxy.data.systems:
 		if sy.links.size() >= 2 and not sy.has("tangle") and "dust" in ClearWay.kinds_in(sy):
@@ -4638,7 +4734,7 @@ func run_galaxy_test() -> void:
 		gh.free()
 		return fail.call("map names were not measured (%d)" % map_names)
 	print("map names ok (%d)" % map_names)
-	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("dust", "carbon_star") != "SOOT CLOUD" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
+	if PhenomenaArt.region_name("nebula_emission", "") != "GLOWING NEBULA" or PhenomenaArt.region_name("soot", "carbon_star") != "SOOT" or PhenomenaArt.region_name("dust", "wolf_rayet", true) != "STELLAR WIND" or not PhenomenaArt.WIND_LINE.begins_with("STELLAR WIND · "):
 		gh.free()
 		return fail.call("region names differ between map and world")
 	gh.free()
@@ -6047,7 +6143,7 @@ func _shot_clear_way(what: String) -> void:
 			for i in 48:
 				var p: Vector3 = Vector3(cos(TAU * i / 48.0), 0, sin(TAU * i / 48.0)) * R * float(ring)
 				var inside: bool = ClearWay.blocked(galaxy, k, sy, sid, p, clock)
-				if inside == (k in ["dust", "soot"]):
+				if inside == (k == "dust"):
 					continue   # stopped in front of dust; crawling inside the others
 				var aims: Array = []
 				if out:
@@ -6062,7 +6158,7 @@ func _shot_clear_way(what: String) -> void:
 					if d.length() < R * 0.25:
 						continue
 					d = d.normalized()
-					if k in ["dust", "soot"] and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
+					if k == "dust" and (not ClearWay.blocked(galaxy, k, sy, sid, p + d * 1800.0, clock) or not ClearWay.blocked(galaxy, k, sy, sid, p + d * 4000.0, clock)):
 						continue
 					if out:
 						var gate := false
@@ -6087,7 +6183,7 @@ func _shot_clear_way(what: String) -> void:
 		s.velocity = Vector3.ZERO
 		s.set_meta("shot_hold", s.global_position)
 		ClearWay.shot = k
-		if k in ["dust", "soot"]:
+		if k == "dust":
 			preload("res://scripts/combat/pilot_hud.gd").shot_dust_stop = true
 		if _hud:
 			_hud.shot_sys = sid

@@ -90,12 +90,12 @@ static func lost_where() -> String:
 			return "TANGLED SPACE"
 		"STELLAR WIND":
 			return "THE DUST"
-		"SOOT CLOUD":
+		"SOOT":
 			return "THE SOOT"
 	return "THE NEBULA"
 
 
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT CLOUD" or ""
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null
@@ -105,6 +105,11 @@ static var lost_fade := 1.6
 static var travel_row_at := -10.0
 ## Your own ship's box on screen while piloting (world labels keep off it).
 static var own_ship_rect := Rect2()
+static var own_ship_frame := -10
+## Your own ship on the screen now, locked on or not; nothing once another
+## seat has the view.
+static func own_ship_now() -> Rect2:
+	return own_ship_rect if Engine.get_process_frames() - own_ship_frame <= 2 else Rect2()
 ## Training sheet stills (tutorial.gd _sheet_shot): no target window while set.
 static var sheet_bare := false
 ## A sheet still without the pilot's nose ring and stick dot (tutorial "sheet_hide": ["aim"]).
@@ -154,6 +159,8 @@ static func fog_sees(eye: Vector3, s: Node) -> bool:
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
 		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		if "design" in s:
+			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
 	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
