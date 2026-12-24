@@ -21,6 +21,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2016 | Alexander Kopeikin - Black Metal | heavy sheet metal low groan 13.wav |
 | GDC 2018 | RZ Post - The Creepy Door | Creepy Door, Metal,Door,Medium,Impact_01.wav |
 | GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Barrel_Bolt_Lock_Loose_Handling_03.wav |
+| GDC 2016 | Bombay Sonic - Heidelberg Printing Press | Printing Press,Fast,Grinding,Hydraulics,Whirring.wav |
 | GDC 2023 | Rogue Waves - Druid Magic | ELECZap_Bug zapper zapping, electricity, crackle,_RogueWaves_DruidMagic_37.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav |
 | GDC 2020 | 344 Audio - Practical Doors | Exterior Metal Door Gate Bolt Latch 7.wav |
@@ -192,6 +193,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Coll Anderson - Guns | EFX EXT Mortar Explosion 08.wav |
 | GDC 2024 | Jake Fielding - Drill - Foley & Bursts | TOOLPowr_Drill Burst, Rev, Mechanical Tool, Electric,_Jake Fielding_Drill_22.wav |
 | GDC 2023 | Justsoundeffects - Industrial Robot | MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav |
+| GDC 2019 | Pole Position - Boeing B-17G 1945 | Boeing_B17_t25_Var_SFX_Bomb_Bay_Doors_Close_Interior_Nose_Left_DPA4061.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
@@ -281,7 +283,6 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
-| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
 | [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
 | [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
 | [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
@@ -343,3 +344,22 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |
 | [116608](https://freesound.org/s/116608/) | mrmccormack | MrM_OldAutoFocus_Nikon2020.wav | watch drone sees you |
 | [723999](https://freesound.org/s/723999/) | D31V228 | Servo motor working | watch drone sees you |
+| [352881](https://freesound.org/s/352881/) | PotatokingXII | Fuse Box Switch | into and out of a magnetar's field |
+| [770481](https://freesound.org/s/770481/) | CheatinSloth | Mechanical Switch with Fuse Box Hum | into and out of a magnetar's field |
+| [271658](https://freesound.org/s/271658/) | HonorHunter | Fan slow down.wav | into and out of a magnetar's field |
+| [151799](https://freesound.org/s/151799/) | JamesMontour | shutterWflashCharge-polaroidOneStep.wav | cepheid's light coming, and on you |
+| [148267](https://freesound.org/s/148267/) | satanicupsman | off camera flash charging | cepheid's light on you |
+| [499690](https://freesound.org/s/499690/) | Kinoton | High Voltage Sparks 3x | a place eats your shield |
+| [164215](https://freesound.org/s/164215/) | J.Zazvurek | Metronom.wav | mine near |
+| [475427](https://freesound.org/s/475427/) | o_ciz | Valve_1(air, release).wav | mine laid |
+| [347446](https://freesound.org/s/347446/) | Kinoton | Angle grinder on/off grinding | saw in a hull |
+| [512992](https://freesound.org/s/512992/) | be_a_hero_not_a_patriot | angle grinder, electric, big (230), Flex, grinding metal | saw turning free |
+| [627070](https://freesound.org/s/627070/) | nicoproson | SAND POUR.wav | dust along the hull |
+| [685765](https://freesound.org/s/685765/) | J3TTF | Blocked Vacuum Cleaner + Rundown (Henry Hoover) | ship cloaks |
+| [838726](https://freesound.org/s/838726/) | Sanderboah | CRT TV turn on and off | ship cloaks |
+| [651941](https://freesound.org/s/651941/) | J3TTF | Dyson V7 Cordless Stick Vacuum - No Attachments - On, Run, Off - High Power | ship uncloaks |
+| [616850](https://freesound.org/s/616850/) | TRP | TV, CRT, turning on off, static, click (2012).wav | ship uncloaks |
+| [139663](https://freesound.org/s/139663/) | Mxsmanic | Motor starting up slowly | grinder jam |
+| [244230](https://freesound.org/s/244230/) | SyntaxSeed | Gas Torch Burn | antimatter warhead: away, and flying past |
+| [778358](https://freesound.org/s/778358/) | YannSauvin | Hot air balloon burner | antimatter warhead flying at you |
+| [251401](https://freesound.org/s/251401/) | felix.blume | Dynamite explosion in the mountain | antimatter warhead: the blast |

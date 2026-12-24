@@ -38,6 +38,37 @@ func _ready() -> void:
 				var so := (sc.cross(Vector3.UP)).normalized()
 				await _views(g, s, func(): return [[sc + so * float(f.radius) * 1.7 + Vector3.UP * 3000.0, sc], [sc + so * float(f.radius) * 0.95, sc], [sc, sc + so * 5000.0]])
 				return
+			if "--cool-kind=mag_field" in args and f.kind == "mag_field":
+				# From the gate, just before its edge, and inside.
+				var mr := float(f.radius)
+				var mg: Vector3 = s.jumps.values()[0]
+				var md := (mg * Vector3(1, 0, 1)).normalized()
+				await _views(g, s, func(): return [[mg - md * 4000.0 + Vector3.UP * 1500.0, Vector3.ZERO], [md * (mr + 3500.0), Vector3.ZERO], [md * mr * 0.7, md.cross(Vector3.UP) * mr]])
+				return
+			if "--cool-kind=tail" in args and f.get("arm", {}).has("gas"):
+				# From the gate, from high above, and inside it.
+				var tg: Vector3 = s.jumps.values()[0]
+				var tr := float(f.radius)
+				var ti := Vector3.ZERO
+				for k in 400:
+					ti = Vector3(cos(k * 0.1), 0, sin(k * 0.1)) * tr * (0.3 + 0.5 * k / 400.0)
+					if WindArm.at(f.arm, ti, WindArm.clock) >= 1.0:
+						break
+				await _views(g, s, func(): return [[tg * 0.97, Vector3.ZERO], [tg * 0.8 + Vector3.UP * tr * 0.17, Vector3.ZERO], [ti, ti.cross(Vector3.UP)]])
+				return
+			if "--cool-kind=echo" in args and f.get("echo", false):
+				await _echo(g, s)
+				return
+			if "--cool-kind=jet_lobes" in args and f.kind == "jet_lobe":
+				var jg: Vector3 = s.jumps.values()[0]
+				await _views(g, s, func(): return [[jg * 0.98, Vector3.ZERO], [jg * 0.5 + jg.cross(Vector3.UP).normalized() * jg.length() * 0.6 + Vector3.UP * jg.length() * 0.12, Vector3.ZERO], [jg * 0.5, Vector3.ZERO]])
+				return
+			if "--cool-kind=lobes" in args and f.get("lobe", false):
+				var lg: Vector3 = s.jumps.values()[0]
+				var lm := (lg + (s.jumps.values()[1] as Vector3)) * 0.5
+				var lc := lm.lerp(lg, 0.5)
+				await _views(g, s, func(): return [[lg * 0.98, Vector3.ZERO], [lm + (lg - lm).cross(Vector3.UP).normalized() * lg.length() * 0.75 + Vector3.UP * lg.length() * 0.12, lm], [lc, lg]])
+				return
 			if "--cool-kind=void" in args and VoidSight.here(s):
 				await _void(g, s)
 				return
@@ -47,6 +78,61 @@ func _ready() -> void:
 			if "--cool-kind=charged_belt" in args and f.kind == "charged_belt":
 				await _charged(g, s, f)
 				return
+	for s in g.data.systems:
+		# Uncut clips for the flash check, with --write-movie X.avi --fixed-fps 30:
+		# the pulsar's beam over you, the ring of light over you, and from the gate.
+		var one: Vector3 = s.jumps.values()[0]
+		if "--cool-kind=beam_clip" in args and s.type == "pulsar":
+			var at := one.normalized() * Gen.radius_of(s) * 0.5
+			await _clip(g, s, at, Vector3.ZERO, Phenomena.PULSAR_PERIOD * (10.0 + atan2(at.z, at.x) / TAU) - 8.0, 30.0)
+			return
+		if "--cool-kind=danger_clip" in args and s.homes.is_empty() and s.type in ["pulsar", "magnetar", "cepheid", "microquasar", "lbv"]:
+			await _danger(g, s)
+			return
+		if "--cool-kind=dust_clip" in args and s.homes.is_empty():
+			for f in s.features:
+				if Phenomena.grit_cloud(s, f) and f.has("radius") and not f.has("orbit"):
+					await _dust(g, s, f)
+					return
+		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
+			for a in [16.0, 26.0]:   # seen from outside, twice
+				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
+			await _clip(g, s, one.normalized() * Gen.radius_of(s) * (0.8 if not "--cool-in" in args else 0.4), Vector3.ZERO, 100.0, 24.0)
+			return
+		if "--cool-kind=site" in args and s.homes.is_empty() and not s.get("sites", []).is_empty():   # with --landing-sites
+			# From cruise height, on the way down, and an enemy post from a raider's seat.
+			var si: Dictionary = s.sites[0]
+			var up: Vector3 = si.up
+			var side := up.cross(Vector3(0.3, 0.2, 1.0)).normalized()
+			var post := func():
+				var p: Node = rules.arena.economy.posts.raise(1, s.offset + si.pos + up * (PostGround.HALF + PostGround.PAD_H), 0.0, int(s.id), {"pos": s.offset + si.pos, "up": up})
+				p.global_basis = PostGround.stand(Vector3.ZERO, up).basis
+				rules.arena.economy.posts.finish(p)
+			var t0: float = rules.arena._time
+			await _views(g, s, func(): return [[si.pos + up * 9000.0 + side * 3000.0, si.pos], [si.pos + up * 1500.0 + side * 900.0, si.pos], [si.pos + up * 500.0 + side * 900.0, si.pos + up * 40.0, t0, post],
+				[(s.jumps.values()[0] as Vector3) * 0.9, si.pos]])   # and the map from far off
+			return
+		if "--cool-kind=strange_wind" in args and Gen.strange_wind(s) > 0.0:
+			g.phenomena.bench_no_wind = true   # my ship has no shields
+			await _views(g, s, func(): return [[one * 0.98, Vector3.ZERO], [one.normalized() * Gen.strange_wind(s) * 1.08, Vector3.ZERO], [one.normalized() * Gen.strange_wind(s) * 0.7, Vector3.ZERO]])
+			return
+		if "--cool-kind=echo_clip" in args and LightEcho.here(s):
+			var hid := one.normalized() * Gen.radius_of(s) * 0.62
+			await _clip(g, s, hid, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + hid.length() / Gen.radius_of(s) * LightEcho.CROSS - 10.0, 24.0)
+			return
+		if "--cool-kind=echo_far_clip" in args and LightEcho.here(s):
+			await _clip(g, s, one * 0.98, Vector3.ZERO, Phenomena.PULSE_PERIOD * 2.25 + 12.0, 60.0)
+			return
+	for s in g.data.systems:
+		if "--cool-kind=beam" in args and s.type == "pulsar":
+			# The fan from the gate, ahead of you, behind you, from above.
+			var bg: Vector3 = s.jumps.values()[0]
+			var br: float = Gen.radius_of(s)
+			var away := func(da: float, k: float) -> Vector3:
+				var a := TAU * fmod(g.phenomena.clock() / Phenomena.PULSAR_PERIOD, 1.0) + da
+				return Vector3(cos(a), 0, sin(a)) * br * k
+			await _views(g, s, func(): return [[bg * 0.97, Vector3.ZERO], [away.call(0.5, 0.7), away.call(0.0, 0.7)], [away.call(1.2, 0.8) + Vector3.UP * br * 0.1, away.call(0.0, 0.5)]])
+			return
 	for s in g.data.systems:
 		for f in s.features:
 			if f.kind == "cosmic_string" and f.get("gates", []).size() == 2:
@@ -79,7 +165,8 @@ func _ready() -> void:
 	get_tree().quit(1)
 
 
-## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at].
+## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at,
+## and, if it matters, the clock].
 func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	var to := ""
 	for x in OS.get_cmdline_user_args():
@@ -91,9 +178,13 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	var hidden: Array = []
 	for k in (spots.call() as Array).size():
 		var one: Array = spots.call()[k]
+		if one.size() > 3:
+			one[3].call()   # what changes before this picture
 		g.place(s, sy.id, sy.offset + (one[0] as Vector3))
-		for i in (50 if k > 0 else 700):   # the camera settles, the arrival's notices are gone
+		for i in (700 if k == 0 else (400 if one.size() > 3 else 50)):   # the camera settles, the arrival's notices are gone
 			one = spots.call()[k]
+			if one.size() > 2:
+				rules.arena._time = one[2]   # the moment to show, held
 			s.look_at(sy.offset + (one[1] as Vector3), Vector3.UP)
 			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": ((one[1] as Vector3) - (one[0] as Vector3)).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
 			await get_tree().physics_frame
@@ -149,6 +240,40 @@ func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var ok: bool = a.alive and Supply.charged(a) > 0.95
 	print("COOL DONE plate %s" % ("ok" if ok else "FAILED"))
 	get_tree().quit(0 if ok else 1)
+
+
+## The cepheid's ring of light: from the gate as it passes the inner shell, from
+## above as it passes the outer one, and inside the soot before and during it.
+func _echo(g: Node, sy: Dictionary) -> void:
+	var R := Gen.radius_of(sy)
+	var gate: Vector3 = sy.jumps.values()[0]
+	var hid: Vector3 = gate.normalized() * R * 0.62
+	for k in 400:   # a place in the soot near the outer shell's middle
+		var q := gate.normalized().rotated(Vector3.UP, 0.02 * (k % 20 - 10)) * R * (0.56 + 0.006 * (k / 20))
+		if Phenomena.soot_in(sy, q, 0.0):
+			hid = q
+			break
+	var due := hid.length() / R * LightEcho.CROSS
+	var spots := [[gate * 0.98, Vector3.ZERO, 0.34 * LightEcho.CROSS], [gate * 0.7 + Vector3.UP * R * 0.35, Vector3.ZERO, 0.64 * LightEcho.CROSS], [hid, hid * 2.0, due - 14.0], [hid, hid * 2.0, due + 1.5]]
+	for one in spots:
+		one[2] += Phenomena.PULSE_PERIOD * 0.25   # the star is brightest a quarter into its beat
+	await _views(g, sy, func(): return spots)
+
+
+## My own ship stands at `at` and looks at `to` for `secs`, from this clock on.
+func _clip(g: Node, sy: Dictionary, at: Vector3, to: Vector3, from: float, secs: float) -> void:
+	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	g.place(s, sy.id, sy.offset + at)
+	for i in int((8.0 + secs) * 60.0):
+		if i == 480:   # the arrival's notices are gone
+			rules.arena._time = from
+			print("COOL CLIP from movie frame %d" % Engine.get_frames_drawn())
+		s.global_position = sy.offset + at
+		s.velocity = Vector3.ZERO
+		s.look_at(sy.offset + to, Vector3.UP)
+		rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": (to - at).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+		await get_tree().physics_frame
+	get_tree().quit(0)
 
 
 ## The starless void in pictures: two enemies cruise far off (24 and 60 km), one
@@ -566,3 +691,102 @@ func _string(g: Node, sy: Dictionary, f: Dictionary, args: PackedStringArray) ->
 			return
 	print("COOL FAILED after %.0f s, %s" % [t, str(s.get_meta("last_harm", "still flying")) if is_instance_valid(s) else "ship gone"])
 	get_tree().quit(1)
+
+
+## Sound check: what DangerSound says before and as a danger takes you, twice: in
+## quiet, then while cannon shells land on your ship. With --system-types=,TYPE.
+## Into a dust cloud and out again at 60 to 400 m/s: the grit along the pilot's own hull.
+func _dust(g: Node, sy: Dictionary, f: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var me := multiplayer.get_unique_id()
+	while arena.ships.get(arena.crew.get(me, {}).get("ship", 0)) == null:
+		await get_tree().physics_frame
+	var team: int = arena.ships[arena.crew[me].ship].team
+	var s: Node = arena.ships[arena.spawn_ship_at(team, "Vanguard", {}, sy.offset + (f.pos as Vector3), 0.0, int(sy.id))]
+	arena.crew[me].ship = s.ship_id
+	for m in s.types.size():
+		s.max_hp[m] *= 50.0
+		s.hp[m] = s.max_hp[m]
+	var way := Vector3(1, 0, 0)
+	var at: Vector3 = f.pos - way * 4000.0
+	g.place(s, sy.id, sy.offset + at)
+	s.look_at(s.global_position + way, Vector3.UP)
+	get_viewport().disable_3d = "--blind" in OS.get_cmdline_user_args()
+	print("DUST CLIP %s from movie frame %d, cloud %.0f m" % [sy.type, Engine.get_frames_drawn(), f.radius])
+	for i in 1200:   # 20 s: rest, slow, fast, rest
+		var v := 60.0 * smoothstep(3.0, 4.0, i / 60.0) + 340.0 * smoothstep(8.0, 11.0, i / 60.0) - 400.0 * smoothstep(16.0, 18.0, i / 60.0)
+		at = f.pos if i == 0 else at + way * v / 60.0
+		s.global_position = sy.offset + at
+		s.velocity = way * v
+		if i % 60 == 0:
+			print("DUST %.0f s  %.0f m/s  in dust %s" % [i / 60.0, v, Phenomena.grit_at(sy, at, g.phenomena.clock())])
+		arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": way, "move": Vector3.ZERO, "volley": 0, "cruise": false}
+		await get_tree().physics_frame
+	get_tree().quit(0)
+
+
+func _danger(g: Node, sy: Dictionary) -> void:
+	var arena: Node = rules.arena
+	var me := multiplayer.get_unique_id()
+	while arena.ships.get(arena.crew.get(me, {}).get("ship", 0)) == null:
+		await get_tree().physics_frame
+	var s: Node = arena.ships[arena.crew[me].ship]
+	var R := Gen.radius_of(sy)
+	var gate: Vector3 = sy.jumps.values()[0]
+	var out := (gate * Vector3(1, 0, 1)).normalized()
+	var a := out * R * 0.5   # from here to b in each round
+	var b := a
+	var from := -1.0         # the match clock at the start of a round, -1 = let it run
+	match str(sy.type):
+		"pulsar":
+			from = Phenomena.PULSAR_PERIOD * (10.0 + atan2(a.z, a.x) / TAU) - 8.0
+		"cepheid":
+			for f in sy.features:
+				if f.kind == "soot":
+					a = f.pos
+					b = a
+			from = Phenomena.PULSE_PERIOD * 2.25 + a.length() / R * LightEcho.CROSS - 12.0
+		"magnetar":
+			a = out * R * (MagField.REACH + 0.03)
+			b = out * R * (MagField.REACH - 0.03)
+		"microquasar":
+			for f in sy.features:
+				if f.kind == "jet_lobe":
+					b = f.pos
+					a = b + Vector3.UP * float(f.radius) * 1.3
+	# A ship with a shield to lose, and parts that outlast the shelling of round two.
+	s = arena.ships[arena.spawn_ship_at(s.team, "Vanguard", {}, sy.offset + a, 0.0, int(sy.id))]
+	arena.crew[me].ship = s.ship_id
+	for m in s.types.size():
+		s.max_hp[m] *= 50.0
+		s.hp[m] = s.max_hp[m]
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - s.team, "Dart", {}, sy.offset + a + Vector3(0, 30000, 0), 0.0, int(sy.id))]
+	g.place(s, sy.id, sy.offset + a)
+	get_viewport().disable_3d = true   # nobody looks at the wait
+	for i in 480:   # the arrival's notices are gone
+		s.global_position = sy.offset + a
+		s.velocity = Vector3.ZERO
+		await get_tree().physics_frame
+	get_viewport().disable_3d = "--blind" in OS.get_cmdline_user_args()   # sound only, many times faster
+	for round in 2:
+		if from >= 0.0:
+			arena._time = from + 760.0 * round   # both periods fit into it: the beam and the light do come again
+		if str(sy.type) == "lbv":   # its giant eruption 8 s from now
+			g.phenomena._events["%d:lbv" % int(sy.id)] = {"next": rules.clock + 8.0, "warned": true}
+			g.phenomena._alert.rpc(int(sy.id), "lbv", 8.0)
+		print("DANGER CLIP %s round %d from movie frame %d" % [sy.type, round, Engine.get_frames_drawn()])
+		for i in 960:   # 16 s: there by the middle, back at the end
+			var k := smoothstep(0.2, 0.45, i / 960.0) - smoothstep(0.65, 0.9, i / 960.0)
+			s.global_position = sy.offset + a.lerp(b, k)
+			s.velocity = Vector3.ZERO
+			if i % 6 == 0 and not s.mag_dead:
+				for q in s.shield_arc_hp.size():
+					s.shield_arc_hp[q] = maxf(s.shield_arc_hp[q], s.arc_max(q) * 0.8)
+			if round == 1 and i % 8 == 0:
+				var at: Vector3 = s.to_global(s.cell_pos((i / 8 * 7) % s.cells.size()))
+				arena.fire(foe, "cannon", at + s.global_basis.y * 60.0, -s.global_basis.y * float(Defs.WEAPONS.cannon.speed), "")
+				for m in s.types.size():
+					s.hp[m] = s.max_hp[m]
+			arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": -out, "move": Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+	get_tree().quit(0)

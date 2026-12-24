@@ -10,7 +10,8 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 """
 import array, cmath, glob, math, os, re, sys, wave
 
-CUES = ["jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
+CUES = ["warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
+        "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
@@ -21,7 +22,9 @@ CUES = ["jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "doo
         "drone_turn", "charge_bang", "charge_tick", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
         "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
-        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop"]
+        "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
+        "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
+        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
@@ -55,7 +58,23 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("halberd_wind", "alert_breach"), ("halberd_wind", "alert_reactor"), ("halberd_wind", "halberd_fire"), ("halberd_wind", "boost_burst"), ("halberd_wind", "cruise_charge"), ("halberd_wind", "array_catch"),
             ("halberd_wind", "probe_pulse"), ("charge_defused", "charge_tick"), ("charge_defused", "hit_hull"), ("charge_defused", "door_broken"), ("charge_defused", "probe_off"), ("charge_defused", "charge_bang"),
             ("wake_medbay", "wake_clone"), ("door_pry_loop", "hatch_force_loop"),
-            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt")]
+            ("take_throw", "take_drop"), ("take_throw", "ui_volley_ready"), ("take_throw", "wake_tick"), ("take_throw", "door_bolt"), ("take_throw", "cannon_fire_s"), ("take_drop", "ship_taken_bad"), ("door_bolt", "door_unbolt"),
+            ("beam_tick", "mine_tick"), ("beam_tick", "charge_tick"), ("beam_tick", "jump_tick"), ("beam_tick", "ui_lock"), ("beam_tick", "ui_volley_ready"), ("beam_tick", "field_off"),
+            ("field_off", "field_on"), ("field_off", "power_off"), ("field_off", "shield_down"), ("field_off", "take_throw"), ("field_off", "emp_hit"), ("field_off", "ion_hit"), ("field_on", "door_unbolt"), ("field_on", "take_throw"), ("field_on", "ship_ready"),
+            ("echo_charge", "halberd_wind"), ("echo_charge", "cruise_charge"), ("echo_charge", "sp_warn_rise"), ("echo_charge", "incoming_warning"), ("echo_charge", "echo_flash"), ("blast_rise", "echo_charge"), ("blast_rise", "halberd_wind"), ("blast_rise", "cruise_charge"), ("blast_rise", "shield_drain_loop"),
+            ("echo_flash", "shield_down"), ("echo_flash", "hit_shield"), ("echo_flash", "emp_hit"),
+            ("shield_drain_loop", "hit_shield"), ("shield_drain_loop", "halberd_sizzle"), ("shield_drain_loop", "array_eat_loop"),
+            ("mine_tick", "charge_tick"), ("mine_tick", "jump_tick"), ("mine_tick", "ui_lock"), ("mine_tick", "ui_volley_ready"), ("mine_tick", "footstep_metal"),
+            ("mine_lay", "bomb_launch"), ("mine_lay", "door_bolt"), ("mine_lay", "take_throw"), ("mine_lay", "drone_turn"),
+            ("saw_cut_loop", "door_pry_loop"), ("saw_cut_loop", "hatch_force_loop"), ("saw_cut_loop", "array_eat_loop"), ("saw_cut_loop", "saw_free_loop"), ("saw_cut_loop", "shield_drain_loop"),
+            ("grinder_jam", "hit_hull"), ("grinder_jam", "break_machine"), ("grinder_jam", "hook_bite"), ("grinder_loop", "hook_strain_loop"), ("grinder_loop", "saw_free_loop"),
+            ("line_strain_loop", "grinder_loop"), ("line_strain_loop", "hook_bite"), ("line_strain_loop", "saw_cut_loop"), ("cloak_go", "cloak_back"), ("cloak_go", "field_off"), ("cloak_go", "power_off"), ("cloak_go", "jump_go"), ("cloak_go", "cruise_wind"), ("cloak_back", "field_on"), ("cloak_back", "jump_arrive"), ("cloak_back", "cruise_charge"), ("cloak_back", "echo_charge")]
+# The antimatter warhead: its doors, its way to you, its end in flight, its blast.
+TOGETHER += [("warhead_doors", "hatch_force_loop"), ("warhead_doors", "door_bolt"), ("warhead_doors_loop", "grinder_loop"), ("warhead_doors", "warhead_away"),
+             ("warhead_away", "missile_launch_l"), ("warhead_away", "missile_ignite"),
+             ("warhead_roar_loop", "sp_jet_loop"), ("warhead_roar_loop", "missile_launch_l"), ("warhead_roar_loop", "blast_rise"), ("warhead_roar_loop", "shield_drain_loop"),
+             ("warhead_crack", "hand_hit"), ("warhead_crack", "shot_intercept"), ("warhead_crack", "hit_hull"), ("warhead_crack", "warhead_blast"),
+             ("warhead_blast", "charge_bang"), ("warhead_blast", "reactor_blast"), ("warhead_blast", "strange_take"), ("warhead_blast", "hit_heavy")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
@@ -64,6 +83,8 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 # a light volley (loudest tenth of a second with the game's level, dB).
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
+# Warnings played flat to everybody it threatens (Sfx.danger): never under it either.
+DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop", "line_strain_loop", "warhead_roar_loop", "warhead_crack"]
 # Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
 FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
@@ -187,6 +208,10 @@ def main():
         oa, ob = (opening(os.path.join(root, n + ".wav"), 0.15, 0.5) for n in (a, b))
         d = math.sqrt(sum((u - v) ** 2 for u, v in zip(oa, ob)) / len(oa))
         check(d >= MIN_OPEN, "%s and %s go on %.1f dB apart (150 to 500 ms)" % (a, b, d))
+    for name in DANGERS:
+        for path in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
+            v = loudest(*load(path)) + level(name)
+            check(v >= MIN_ABOARD, "%s is %.1f dB aboard" % (os.path.basename(path), v))
     for name in ARRIVE:
         for near in sorted(glob.glob(os.path.join(root, name + ".wav")) + glob.glob(os.path.join(root, name + "~*.wav"))):
             suf = os.path.basename(near)[len(name):]
