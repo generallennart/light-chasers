@@ -26,6 +26,9 @@ static func add(on: Node, mine: int) -> void:
 	a.id = mine
 	a.name = "Mine%d" % mine
 	on._fx_root.add_child(a)
+	var m: Dictionary = on.mines[mine]
+	if int(m.owner) == on._aboard() and Defs.game_time() - float(m.born) < 1.0:
+		Sfx.ui("mine_lay", Sfx.level("mine_lay") + 4.0)   # ui() takes 4 off
 
 
 static func gone(on: Node, mine: int, how: int) -> void:
@@ -147,4 +150,4 @@ func _sound(m: Dictionary, delta: float) -> void:
 	_tick -= delta
 	if _tick <= 0.0:
 		_tick = lerpf(0.15, 0.8, clampf((far - Mines.NEAR) / (Mines.TICK - Mines.NEAR), 0.0, 1.0))
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)
+		Sfx.danger("mine_tick")   # its own: a charge's tick means a bomb on your hull

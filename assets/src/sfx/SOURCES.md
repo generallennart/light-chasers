@@ -281,7 +281,6 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [443243](https://freesound.org/s/443243/) | damsur | Crowbar | hatch forcing |
 | [179365](https://freesound.org/s/179365/) | lolamadeus | Small Rock and Stone Hits.wav | shots on asteroids |
 | [422655](https://freesound.org/s/422655/) | JavierZumer | Hydrophone drain sink metal kitchen suck.wav | tangled space, throat |
-| [131599](https://freesound.org/s/131599/) | EchoCinematics | Kill Switch (Large Breaker Switch) .WAV | taking a ship |
 | [130152](https://freesound.org/s/130152/) | sribubba | Circuit Breaker 1 SP.wav | taking a ship |
 | [130153](https://freesound.org/s/130153/) | sribubba | Circuit Breaker 2 DP.wav | taking a ship |
 | [130154](https://freesound.org/s/130154/) | sribubba | Circuit Breaker 3 DP.wav | taking a ship |
@@ -343,3 +342,14 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [516591](https://freesound.org/s/516591/) | jameswrowles | Large Bolt Cutter | demolition charge defused |
 | [116608](https://freesound.org/s/116608/) | mrmccormack | MrM_OldAutoFocus_Nikon2020.wav | watch drone sees you |
 | [723999](https://freesound.org/s/723999/) | D31V228 | Servo motor working | watch drone sees you |
+| [352881](https://freesound.org/s/352881/) | PotatokingXII | Fuse Box Switch | into and out of a magnetar's field |
+| [770481](https://freesound.org/s/770481/) | CheatinSloth | Mechanical Switch with Fuse Box Hum | into and out of a magnetar's field |
+| [271658](https://freesound.org/s/271658/) | HonorHunter | Fan slow down.wav | into and out of a magnetar's field |
+| [151799](https://freesound.org/s/151799/) | JamesMontour | shutterWflashCharge-polaroidOneStep.wav | cepheid's light coming, and on you |
+| [148267](https://freesound.org/s/148267/) | satanicupsman | off camera flash charging | cepheid's light on you |
+| [499690](https://freesound.org/s/499690/) | Kinoton | High Voltage Sparks 3x | a place eats your shield |
+| [164215](https://freesound.org/s/164215/) | J.Zazvurek | Metronom.wav | mine near |
+| [475427](https://freesound.org/s/475427/) | o_ciz | Valve_1(air, release).wav | mine laid |
+| [347446](https://freesound.org/s/347446/) | Kinoton | Angle grinder on/off grinding | saw in a hull |
+| [512992](https://freesound.org/s/512992/) | be_a_hero_not_a_patriot | angle grinder, electric, big (230), Flex, grinding metal | saw turning free |
+| [627070](https://freesound.org/s/627070/) | nicoproson | SAND POUR.wav | dust along the hull |

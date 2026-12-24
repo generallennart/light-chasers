@@ -316,6 +316,14 @@ func _ready() -> void:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
 		add_child(vg)
+	if "--mag-guard" in OS.get_cmdline_user_args() and match_rules:
+		var mg: Node = load("res://scripts/dev/mag_guard.gd").new()
+		mg.rules = match_rules
+		add_child(mg)
+	if "--echo-guard" in OS.get_cmdline_user_args() and match_rules:
+		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
+		eg.rules = match_rules
+		add_child(eg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules

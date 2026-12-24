@@ -501,6 +501,7 @@ func _build() -> void:
 		add_child(streaks)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
+		add_child(DangerSound.new(self))   # ... and of what they are about to do to you
 	for s in data.systems:
 		var root := Node3D.new()
 		root.name = "System%d" % s.id
@@ -1037,6 +1038,7 @@ func _process(delta: float) -> void:
 	_refresh_gate_labels(delta)
 	if not built:
 		return
+	MagField.update(self, arena)
 	var sys := _local_system()
 	if sys != view_system:
 		_apply_mood(sys)
@@ -1085,11 +1087,14 @@ func _process(delta: float) -> void:
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
-	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
-		var bp: Array = Gen.binary_pos(vs, now)
+	if LightEcho.here(vs) and phenomena:
+		LightEcho.shade(_roots[view_system], vs, phenomena.clock())
+	if vs.get("turns", false) and _centre_nodes.has(view_system):
 		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
 		if wp:
 			wp.update(now)
+	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
+		var bp: Array = Gen.binary_pos(vs, now)
 		for k in 2:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
@@ -1238,6 +1243,7 @@ func _update_contacts() -> void:
 		out[t] = []
 		hulks[t] = []
 	var list: Array = arena.ships.values()
+	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
@@ -1259,6 +1265,9 @@ func _update_contacts() -> void:
 				continue
 			if phenomena and phenomena.in_lens(e):
 				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in echo_lit:
+				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
 			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))) and de <= VoidSight.limit(self, e):
@@ -1400,7 +1409,7 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		return [1.0, 0.0]   # dust stops it
 	var crawl: float = belts.crawl_at(sys, local) if belts else 1.0
 	var burn: bool = not Phenomena.burn_ring_at(sd, local).is_empty()
-	if shadow != "" or crawl < 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
+	if shadow != "" or crawl != 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
 		pulse = minf(pulse, PULSE_SPOOL)
 	var k := clampf((pulse - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k) * Space.of(str(sd.type))
@@ -1408,15 +1417,31 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
-	if crawl < 1.0:
+	if crawl != 1.0:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
 		m *= Phenomena.BURN_CRUISE
 	if Phenomena.soot_in(sd, local, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
+	elif sd.has("lobe_pace") and _cloud_at(sd, local):
+		m *= float(sd.lobe_pace)
+	if Phenomena.in_shell_wind(sd, local):
+		m *= Phenomena.SHELL_PACE
+	elif Phenomena.in_jet_lobe(sd, local):
+		m *= Phenomena.JET_LOBE_PACE
+	elif MagField.at(sd, local):
+		m *= MagField.PACE
 	if sd.get("turns", false):
-		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
+		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
+
+
+const BEAM_COAST := 300.0    # m/s: a ship the beam has caught slows down to this ...
+const BEAM_BRAKE := 1.6      # ... in about 1 / this many s
+const BEAM_NOTE := "PULSAR BEAM took your cruise: "
+## Host: seconds until the cruise runs again after a pulsar's beam.
+static func beam_left(ship: Node) -> float:
+	return maxf(0.0, float(ship.get_meta("beam_hit_t", -100.0)) + Phenomena.PULSAR_HOLD - Defs.game_time())
 
 
 func cruise_mult(ship: Node) -> float:
@@ -1425,7 +1450,7 @@ func cruise_mult(ship: Node) -> float:
 		ship.set_meta("pulse_t", 0.0)
 		ship.set_meta("floor_t", 0.0)
 		return env
-	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
+	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0 or beam_left(ship) > 0.0:
 		ship.set_meta("pulse_t", 0.0)
 		ship.set_meta("floor_t", 0.0)
 		return env
@@ -1485,10 +1510,16 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
+	elif not free and Phenomena.in_shell_wind(sd, ship.global_position - sd.offset):
+		m *= Phenomena.SHELL_PACE
+	elif Phenomena.in_jet_lobe(sd, ship.global_position - sd.offset):
+		m *= Phenomena.JET_LOBE_PACE
+	elif MagField.at(sd, ship.global_position - sd.offset):
+		m *= MagField.PACE
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
 	if free:
 		pass   # no cloud, belt or disc holds it
-	elif crawl < 1.0:
+	elif crawl != 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
@@ -1498,8 +1529,10 @@ func cruise_mult(ship: Node) -> float:
 		m *= Phenomena.BURN_CRUISE
 	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
+	elif not free and sd.has("lobe_pace") and _cloud_at(sd, ship.global_position - sd.offset):
+		m *= float(sd.lobe_pace)
 	if sd.get("turns", false):
-		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
+		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
 
 
@@ -1842,17 +1875,22 @@ func _step_hazards(delta: float) -> void:
 		if st.has("tangle"):
 			_step_tangle(s, sys, st, local, now)
 		if st.type == "pulsar":
-			var ang := TAU * fmod(now / PULSAR_PERIOD, 1.0)
-			var beam := Vector2(cos(ang), sin(ang))   # (x, z), matches the visual (rotation.y = -ang)
-			var flat := Vector2(local.x, local.z)
-			if flat.length() > 150.0 and absf(local.y) < 200.0:
-				var cross := beam.x * flat.y - beam.y * flat.x
-				if absf(cross) < 40.0 and beam.dot(flat) > 0.0:
-					if s.shield_hp > 0.0:
-						for a in s.shield_arc_hp.size():
-							if s.shield_arc_hp[a] > 0.0:
-								s.damage_shield(9999.0, a)
-					Supply.drain_energy(s, 1.0, "shield")
+			# Shields, power and cruise, never hull (vision 24 Dec).
+			if Phenomena.in_pulsar_beam(local, now):
+				if s.shield_hp > 0.0:
+					for a in s.shield_arc_hp.size():
+						if s.shield_arc_hp[a] > 0.0:
+							s.damage_shield(9999.0, a)
+				Supply.drain_energy(s, 1.0, "shield")
+				s.set_meta("beam_hit_t", Defs.game_time())
+			var wait := beam_left(s)
+			if wait > 0.0 and s.velocity.length() > BEAM_COAST:
+				# It stops, it does not coast on at 2 km/s into the next rocks (24 Dec: a Dart died so).
+				s.velocity = s.velocity.lerp(s.velocity.limit_length(BEAM_COAST), 1.0 - exp(-BEAM_BRAKE * delta))
+			if wait > 0.0 and (s.jump_note == "" or s.jump_note.begins_with(BEAM_NOTE)):
+				s.jump_note = BEAM_NOTE + "back in %d s" % ceili(wait)
+			elif wait <= 0.0 and s.jump_note.begins_with(BEAM_NOTE):
+				s.jump_note = ""
 
 
 ## An open wormhole takes any ship that flies into its mouth to the other
@@ -2368,7 +2406,7 @@ func _place_sweep_label(l: Label3D, cam: Camera3D) -> void:
 	var fwd: Vector3 = -cam.global_basis.z
 	var best := INF
 	var on := Vector3.INF
-	for i in range(1, 46):
+	for i: int in (range(1, 46) if s.type != "pulsar" else range(-45, 46)):   # its two beams: one line through the star
 		var fr := i / 50.0
 		var p: Vector3
 		if s.type == "pulsar":

@@ -68,6 +68,7 @@ const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this
 const WIND_ACCEL := 3.0
 const SHELL_WIND_SHARE := 0.3     # Wolf-Rayet shell: outward push = this share of the ship's own thrust (vision 19 Dec: hard to push in, easy to be blown out; 23 Dec: straight in 2-3.5x the gap, was 0.65 when the gap took 123 s, now about 45 s)
 const SHELL_BLOWN := 2.5           # cruising outward in a WR shell: the wind carries you (times 1 + the share above: 3.3, as with 2.0 and 0.65)
+const SHELL_PACE := 1.75          # cruise against the wind, times plain cruise: straight from gate to gate costs about 3 clear ways (vision 24 Dec; was 4)
 const SHELL_WIND_DRIFT := 1.5      # m/s^2 floor: wrecks and dead hulls drift out to the shell's outer edge
 const PUSH_ACCEL := 4.0
 const DILATION := 0.7
@@ -83,8 +84,32 @@ const CHARGE_HOLD := 10.0          # s without a shot fired or taken before it f
 const BELT_SHIELD := 10.0          # shield HP/s per arc in a radiation cloud or belt
 const COLD_THRUST := 0.8
 const BLACKHOLE_PULL := 6.0        # m/s^2 at 1 km, falls off with distance
-const PULSAR_PERIOD := 40.0
+const PULSAR_PERIOD := 40.0   # one turn; it has two beams, one from each magnetic pole ...
+const PULSAR_BEAT := 20.0     # ... so one comes by every 20 s
 const PULSAR_WARN := 5.0
+## Each beam is a fan (vision 24 Dec, the lighthouse): half its width and
+## height as shares of the way from the star, 3 km wide at a pulsar system's rim,
+## never less than the old strip. Out there it goes round about as fast as a
+## Dart cruises. It is as high as the straight way between two gates needs
+## (that rises to 9 % of the way out), but never so high that a gate stands in it.
+const PULSAR_WIDE := 0.0205
+const PULSAR_HIGH := 0.1
+const PULSAR_TOP := 3500.0    # m: half its height at most (gates stand 3.8 km and more off the plane)
+const PULSAR_LEAST := Vector2(40.0, 200.0)
+const PULSAR_HOLD := 8.0      # s without cruise after it has passed over you
+static func pulsar_half(from_star: float) -> Vector2:
+	return Vector2(maxf(PULSAR_LEAST.x, from_star * PULSAR_WIDE), clampf(from_star * PULSAR_HIGH, PULSAR_LEAST.y, PULSAR_TOP))
+
+
+## Is a system-local point in the beam at time t?
+static func in_pulsar_beam(local: Vector3, t: float) -> bool:
+	var ang := TAU * fmod(t / PULSAR_PERIOD, 1.0)
+	var beam := Vector2(cos(ang), sin(ang))   # (x, z), as it is drawn (rotation.y = -ang)
+	var flat := Vector2(local.x, local.z)
+	var half := pulsar_half(flat.length())
+	return flat.length() > 150.0 and absf(local.y) < half.y and absf(beam.cross(flat)) < half.x   # both ways: two beams
+
+
 const FLARE_GAP := [240.0, 420.0]
 const FLARE_WARN := 60.0       # vision 23 Dec: time to reach shade (--flare-shelter), rare enough to be read
 const FLARE_FLOOR := 0.25      # a star's flare never takes a part below this share: no full-hull ship dies of one
@@ -160,6 +185,7 @@ const JET_SHEATH_SHIELD := 80.0    # shield HP/s drained in the sheath
 const JET_PUSH := 25.0             # m/s^2 along the jet inside the sheath (ram pressure)
 const JET_LOBE_R := 1400.0         # radio lobe at each jet's end (the terminal shock)
 const JET_LOBE_SHIELD := 12.0
+const JET_LOBE_PACE := 1.8         # cruise in the great lobes, times plain cruise: straight costs about 3 clear ways
 const JET_LOBE_DRAG := 0.4
 
 var galaxy: Node
@@ -546,6 +572,8 @@ func shadow_why(pos: Vector3, in_sys := -1) -> String:
 	if s.has("tangle"):
 		return "folded space"   # no pulse cruise (hollows are a few km)
 	var local: Vector3 = pos - s.offset
+	if MagField.at(s, local):
+		return "magnetic field"
 	# Space scale: the shadow reaches as far past the (bigger) body as it
 	# did before, so open space between bodies still pulses.
 	# Space-big: per star (a binary's pair no longer shadows the whole gap
@@ -775,6 +803,11 @@ static func giant_rad_at(s: Dictionary, local: Vector3) -> float:
 	return clampf(1.0 - (dd0 - kz) / maxf(rz - kz, 1.0), 0.0, 1.0)
 
 
+## Inside one of the great lobes a microquasar's jets have blown?
+static func in_jet_lobe(s: Dictionary, local: Vector3) -> bool:
+	return s.get("features", []).any(func(f): return str(f.kind) == "jet_lobe" and CloudShape.inside(f, local - (f.pos as Vector3)))
+
+
 static func in_shell_wind(s: Dictionary, local: Vector3) -> bool:
 	if s.get("lane", {}).get("shape", "") != "shell" or not ("wind" in ST.T.get(str(s.type), {}).get("effects", [])):
 		return false
@@ -818,7 +851,7 @@ static func burn_ring_at(s: Dictionary, local: Vector3) -> Dictionary:
 ## first and hold while recharge beats it): crossing off the streams costs,
 ## lingering kills (hostile type stays hostile).
 const BURN_RING_DPS := 1.5
-const BURN_CRUISE := 0.35   # cruise share inside the burning disc (crossing ~2x the stream route)
+const BURN_CRUISE := 1.25   # times plain cruise inside the burning disc: straight costs about 3 clear ways (at 0.35 it took 7, flown 24 Dec)
 
 
 ## Thrust multiplier from the environment (cold, dust, slow time).
@@ -1170,7 +1203,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 		var inward := clampf(1.0 - (rho - float(br.inner)) / maxf(float(br.radius) - float(br.inner), 1.0), 0.0, 1.0)
 		_tell_ship_once(ship, "burn_ring", "BURNING DISC", "Hot gas burns you while you stay in it. Fly out through an infall stream, where the disc is clear.")
 		_burn_even(ship, s.offset, BURN_RING_DPS * (0.6 + 0.8 * inward) * dt, "burned up in a black hole's disc")
-	if s.get("turns", false) and WindArm.arm_at(s, local, clock()) > 0.5 and ship.velocity.length() > GRIT_SPEED:
+	if s.get("turns", false) and not WindArm.of(s).arm.has("gas") and WindArm.arm_at(s, local, clock()) > 0.5 and ship.velocity.length() > GRIT_SPEED:
 		# Its grit wears every part alike; cruise crawls (galaxy.gd).
 		_burn_even(ship, ship.global_position + ship.velocity, WindArm.GRIT * _hull_max(ship) * dt, "was worn away by a dust arm")
 	_touch_prominences(ship, s, dt)
@@ -1266,6 +1299,14 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 				_drain_shields(ship, BELT_SHIELD * dt)
 				if ship.shield_hp <= 0.0:
 					_hurt_crew(ship, RADIATION_CREW * dt, "radiation")
+		"jet_lobe":
+			if CloudShape.inside(f, local - fp):
+				_hold_recharge(ship)
+				_drain_shields(ship, JET_LOBE_SHIELD * dt)
+		"mag_field":
+			if MagField.inside(f, local):
+				_hold_recharge(ship)
+				_drain_shields(ship, MagField.DRAIN * dt)
 		"charged_belt":
 			if CloudShape.belt_inside(f, local):
 				_hold_recharge(ship)
@@ -1956,7 +1997,7 @@ func _flare(s: Dictionary, power := 1.0) -> void:
 				alive.append(i)
 		alive.shuffle()
 		for k in mini(ceili(3 * power * through), alive.size()):
-			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power)
+			ShipSystems.ion(ship, alive[k], randf_range(4.0, 8.0) * power, 3)
 		var hit := _hit_facing(ship, s.offset, ceili(5 * power * through), 45.0 * power, FLARE_FLOOR if power <= 1.0 else BLAST_FLOOR)
 		for i in hit.slice(0, mini(roundi(2 * power * through), 2 + ship.types.size() / 15)):
 			if not Interior.is_structure(ship.types[i]):
@@ -1982,7 +2023,7 @@ func _quake(s: Dictionary) -> void:
 				break
 			if not done.has(i):
 				done[i] = true
-				ShipSystems.ion(ship, i, randf_range(4.0, 8.0))
+				ShipSystems.ion(ship, i, randf_range(4.0, 8.0), 2)
 		arena.log_event("quake_hit", {"ship": ship.display_name(), "parts": done.size()})
 
 

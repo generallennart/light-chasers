@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [screen, signs, camera, school, wind, lan, fight, travel, core, econ]
+        part: [screen, signs, camera, school, wind, lan, fight, travel, ways, core, econ]
     steps:
       - uses: actions/checkout@v4
 
@@ -116,7 +116,7 @@ jobs:
           grep -q "WAVE2 GUARD PASS" /tmp/w2Aimed.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Aimed.log)"; bad=1; }
           exit $bad
 
-      - name: Wolf-Rayet shell crossing (Dart straight in 2-3.5x the gap route, out never slower)
+      - name: Wolf-Rayet shell crossing (Dart straight in 1.7-3.5x the gap route, straight out under half of that)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 1600 tools/wind_guard.sh godot
       - name: The dust arm of colliding-wind stars leaves a clear way at every turn
@@ -126,6 +126,14 @@ jobs:
       - name: The starless void (cruise is seen by all, slow ships by nobody past 300 m, a shot shows you for 5 s)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rogue,common --void-guard
+
+      - name: Magnetar guard (its field kills guns and shield inside, every place says why, outside all comes back)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,magnetar,common --mag-guard
+
+      - name: Echo guard (the cepheid's ring of light shows who hides in the soot, for 6 s, and the plate counts down to it)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,cepheid,common --echo-guard
 
       - name: Landing sites (equal for every home, clear sky, not in the heat; off without the setting)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
@@ -359,6 +367,13 @@ jobs:
       - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --path . -s tools/calm_check.gd
+
+      - name: The blue variable's clear way goes round its lobes, never through the waist (40 maps)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 300 godot --headless --path . -s tools/waist_check.gd
+      - name: Going straight costs at most 3.3 clear ways, in every system type (a Dart flies both)
+        if: ${{ !cancelled() && matrix.part == 'ways' }}
+        run: timeout 5400 tools/cross_guard.sh godot
 
       - name: Travel guard, quick (every offered preset reaches the home gate within 1.5x the Dart's time)
         if: ${{ !cancelled() && matrix.part == 'travel' }}

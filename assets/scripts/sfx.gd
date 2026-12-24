@@ -58,6 +58,10 @@ const MIX := {
 	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
 	"drone_turn": [2.5, 15.0],
+	# The big dangers of space (DangerSound), flat at your ears: these levels are what you hear.
+	"beam_tick": [0.0, 0.0], "field_off": [0.0, 0.0], "field_on": [0.0, 0.0], "echo_charge": [-1.0, 0.0], "echo_flash": [0.0, 0.0], "shield_drain_loop": [-1.0, 0.0],
+	# Mines and the saw: a mine near you, one laid, a disc in a hull, a disc turning free.
+	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
@@ -102,7 +106,8 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock"]
+const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
+	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "shield_drain_loop", "mine_tick"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
@@ -333,6 +338,20 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	_track("ui:" + name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
+	return p
+
+
+static func level(name: String) -> float:
+	return float(MIX.get(name, [0.0])[0])
+
+
+## A danger to the ship you are aboard, the same at the seat and on foot, whatever
+## outside is muffled; the beds of space step back for it. Loops run until faded out.
+static func danger(name: String, volume_db := 0.0) -> AudioStreamPlayer:
+	var p := ui(name, level(name) + volume_db + 4.0)   # ui() takes 4 off
+	if p:
+		p.bus = cat_bus("alerts", BUS_IN)
+		alert_last_ms = Time.get_ticks_msec()
 	return p
 
 
