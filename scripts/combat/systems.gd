@@ -464,10 +464,15 @@ static func off_words(s: Node, parts: Array) -> String:
 ## Probe landed on part m. It takes the firing ship's declared tile if that is
 ## on this ship, else the part it struck. Bare hull points it at the nearest system.
 static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
+	# The part it was thrown at counts, whatever the thrower aims at by now.
 	var owner = arena.ships.get(p.owner)
-	if owner and owner.target_id == s.ship_id and owner.target_module >= 0 and owner.target_module < s.types.size() \
-			and s.hp[owner.target_module] > 0.0:
-		m = owner.target_module
+	var told: int = int(p.get("module", -1)) if p.has("aim_ship") else -1
+	var for_us: bool = int(p.get("aim_ship", 0)) == s.ship_id
+	if told < 0 and owner and owner.target_id == s.ship_id:
+		told = owner.target_module
+		for_us = true
+	if for_us and told >= 0 and told < s.types.size() and s.hp[told] > 0.0:
+		m = told
 	if s.types[m] in Interior.STRUCTURE:
 		var near := _nearest_systems(s, m, 1)
 		if near.is_empty():
@@ -480,9 +485,15 @@ static func hack(arena: Node, s: Node, m: int, p: Dictionary) -> void:
 			if j != m and cluster.size() < level:
 				cluster.append(j)
 	var h: Dictionary = s.hacks.duplicate()
-	h[m] = [_room_of(s, m), 0.0, 0.0, m, p.owner, cluster, Defs.HACK_ON_TIME]
-	s.hacks = h
 	var at: Vector3 = s.global_transform * s.cell_pos(m)
+	# A second probe on the same part adds nothing (vision 24 Dec): two would
+	# hold a cockpit or reactor off for good.
+	if probed(s, m):
+		_label(arena, at, "ALREADY HACKED", p)
+		return
+	cluster = cluster.filter(func(j): return not probed(s, j))
+	h[m] = [_room_of(s, m), 0.0, 0.0, m, p.owner, cluster, Defs.HACK_ON_TIME if _hack_bites(s, cluster) else 0.0]
+	s.hacks = h
 	arena.sys_fx.rpc(Fx.HACK_ON, [at])
 	arena.effect_heard.rpc("probe_land", s.ship_id, s.cell_pos(m), p.owner)
 	arena.get_tree().create_timer(1.1).timeout.connect(func():   # it bites as soon as it is through
@@ -506,24 +517,46 @@ static func _nearest_systems(s: Node, m: int, n: int) -> Array:
 	return out
 
 
+## May these parts go dark now? Notes the time if so: HACK_EVERY from one start
+## to the next, also after a probe was torn off and another one landed.
+static func _hack_bites(s: Node, parts: Array) -> bool:
+	var now := Defs.game_time()
+	var rest: Dictionary = s.get_meta("hack_rest", {})
+	for i in parts:
+		if now < float(rest.get(i, 0.0)):
+			return false
+	for i in parts:
+		rest[i] = now + Defs.HACK_EVERY - 0.1
+	s.set_meta("hack_rest", rest)
+	return true
+
+
+enum {NO_PROBE, PULSED, RESTS}
+
 ## Launcher click while one of our probes sits on an enemy: switch it on.
-## Returns true if a probe was pulsed (the launcher recharges).
-static func hack_pulse(owner: Node, arena: Node) -> bool:
-	var any := false
+## PULSED = the launcher recharges, RESTS = its parts were dark a moment ago:
+## the launcher stays loaded.
+static func hack_pulse(owner: Node, arena: Node) -> int:
+	var said := NO_PROBE
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if s.team == owner.team or not s.alive or s.hacks.is_empty() or not arena.same_system(s, owner):
 			continue
 		var h: Dictionary = s.hacks.duplicate()
+		var any := false
 		for k in h:
 			if h[k][4] == owner.ship_id:
+				if not _hack_bites(s, h[k][5]):
+					said = RESTS if said == NO_PROBE else said
+					continue
 				h[k][6] = Defs.HACK_ON_TIME
 				any = true
+				said = PULSED
 				arena.sys_fx.rpc(Fx.HACK_ON, [s.global_transform * s.cell_pos(h[k][3])])
 				arena.effect_heard.rpc("probe_pulse", s.ship_id, s.cell_pos(h[k][3]), owner.ship_id)
 		if any:
 			s.hacks = h
-	return any
+	return said
 
 
 static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
@@ -1808,6 +1841,7 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 ## velocity; when the line is blocked it bends toward the nearest clear
 ## heading, brakes if none is close, and pushes out if already inside.
 const CRUISE_DANGER_LOOK := 4.0     # seconds ahead
+const LAND_SPEED := 15.0            # m/s, cruise never comes down to a landing site slower than this
 const CRUISE_DANGER_MIN := 600.0    # metres ahead at least
 const BELT_LOOK_MAX := 6000.0       # metres of belt looked at ahead (perf)
 const BELT_LOOK_STEP := 500.0       # spacing of the spheres strung along the path
@@ -1817,6 +1851,8 @@ const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 static func _cruise_hazards(s: Node, arena: Node) -> void:
 	var ph = arena.get("galaxy")
 	if ph == null:
+		return
+	if _cruise_lands(s, ph):
 		return
 	# The ship's own system (space-local: positions alone no longer say which).
 	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
@@ -1861,7 +1897,9 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		if inward < 0.0:
 			s.velocity -= out_dir * inward
 		s.velocity += out_dir * maxf(60.0, spd) * dt
-		s.jump_note = "DANGER: %s. Pulling out" % here[0]
+		var sy: Dictionary = ph.system(ph.ship_system(s))
+		var site: bool = sy.get("sites", []).any(func(si): return LandingSites.over(sy, s.global_position - sy.offset, sy.planets[si.world][0]))
+		s.jump_note = "Climbing from the landing site" if site else "DANGER: %s. Pulling out" % here[0]
 		return
 	if spd < 5.0:
 		return
@@ -1911,6 +1949,26 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
+
+
+## On the way down to a landing site the ground is where the pilot wants to go:
+## cruise does not steer round it, it slows down with the height left (art 24
+## Dec: on a big world it threw a Vanguard 9 km away from the site).
+static func _cruise_lands(s: Node, ph) -> bool:
+	var sy: Dictionary = ph.system(ph.ship_system(s))
+	var spd: float = s.velocity.length()
+	for si in sy.get("sites", []):
+		var local: Vector3 = s.global_position - sy.offset
+		var down: float = s.velocity.dot(-(si.up as Vector3))
+		if down < spd * 0.5 or not LandingSites.over(sy, local, sy.planets[si.world][0]):
+			continue
+		var height: float = (local - (si.pos as Vector3)).dot(si.up) - s.radius
+		var most: float = maxf(LAND_SPEED, height * 0.2)
+		if spd > most:
+			s.velocity = s.velocity * (maxf(most, spd * (1.0 - 3.0 * s.get_physics_process_delta_time())) / spd)
+		s.jump_note = "Slowing down for the landing site"
+		return true
+	return false
 
 
 ## Cruise also keeps out of where a jet WILL be (vision 23 Dec): the check

@@ -135,6 +135,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	if seat == "helm":
+		var off := BotDodge.way_out(ship, arena)
+		if off != Vector3.ZERO:
+			return BotDodge.think(ship, off)
 	if seat == "helm" and BotRam.wants(ship, target):
 		return BotRam.think(ship, target, arena)
 	if seat == "helm" and _wants_flee(ship, target, dist, arena):
@@ -144,6 +148,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Point the nose where the target will be, so forward pilot guns lead
 		# their shot like a decent human pilot would.
 		var bomb := BotAim.loaded_bomb(ship, seat) if dist >= Defs.BOMB_NEAR else ""
+		if bomb.begins_with("probe") and BotAim.probe_on(ship, target):
+			bomb = ""   # it sits already: the click only switches it on
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()

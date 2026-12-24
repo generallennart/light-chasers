@@ -251,7 +251,7 @@ void fragment() {
 		fis = smoothstep(0.05, 0.0, abs(fbm(sp * 3.5 + vec3(TIME * 0.01)) - 0.5));
 		emit = vec3(1.0, 0.35, 0.08) * fis * 1.4 * pulse;
 	}
-	if (site_dir.w > 0.0) alb = mix(alb, vec3(dot(alb, vec3(0.33))) * 1.15 + 0.05, 0.45 * smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)));   // levelled ground
+	if (site_dir.w > 0.0) alb = mix(alb, vec3(0.36, 0.37, 0.39), 0.55 * smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz)));   // levelled ground: grey, paler than a dark world and darker than ice
 	vec3 L = normalize(light_dir);
 	float ndl = dot(normalize(wn), L);
 	float day = smoothstep(-0.12, 0.35, ndl);
