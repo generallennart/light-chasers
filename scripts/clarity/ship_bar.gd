@@ -2102,7 +2102,7 @@ func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	if e.foe and e.tile == null:
-		return [["Somewhere aboard, nobody sees them now", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)]]
+		return [["Somewhere aboard, nobody sees them now", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot them or lock the doors", BAD.lightened(0.3)]]
 	var dk := _deck_word(e.tile)
 	if e.get("dead", false):
 		out.append(["Dead, in line: this ship's station takes nobody now" if e.get("stuck", false) else "Dead, respawns here: %s" % where.to_lower(), Color(1, 1, 1, 0.85)])
@@ -2124,7 +2124,7 @@ func _crew_lines(e: Dictionary) -> Array:
 	elif e.bot:
 		out.append(["A bot: it keeps this seat until a player takes it", Color(1, 1, 1, 0.7)])
 	elif e.foe:
-		out.append(["ENEMY aboard: shoot (click) or lock the doors", BAD.lightened(0.3)])
+		out.append(["ENEMY aboard: shoot them or lock the doors", BAD.lightened(0.3)])
 	else:
 		var hc := OK if e.hp >= 0.6 else (Clarity.WORN if e.hp >= 0.3 else BAD.lightened(0.3))
 		out.append(["Health %d %%%s" % [roundi(e.hp * 100), "" if e.hp >= 0.6 else ": the MEDBAY heals"], hc])

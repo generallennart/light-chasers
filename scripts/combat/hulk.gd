@@ -134,7 +134,7 @@ static func needs(s: Node, near = null) -> Array:
 					best_d = d
 		if best >= 0 and best_f < WORKS:
 			return [want[0], best]
-	if s.health_fraction() < HULL_LINE:
+	if s.rest_fraction() < HULL_LINE:
 		return ["hull", -1]
 	return []
 
@@ -148,7 +148,7 @@ static func take_line(s: Node, team: int, near = null) -> String:
 	if n.is_empty():
 		return "READY TO TAKE: go to the %s, press {man}%s" % [Clarity.brain_word(s), where(s, brain(s), near)]
 	if n[0] == "hull":
-		return "TO TAKE IT: mend any part, hull %d %% of %d %%" % [floori(100.0 * s.health_fraction()), roundi(100.0 * HULL_LINE)]
+		return "TO TAKE IT: mend any part, what is left stands at %d %%, needs %d %%" % [floori(100.0 * s.rest_fraction()), roundi(100.0 * HULL_LINE)]
 	var part: String = "the " + Clarity.brain_word(s) if n[0] in ["cockpit", "reactor"] else "a THRUSTER"
 	var i: int = n[1]
 	if s.ghost[i] and Economy.current and not Economy.current.can_rebuild(s, i, team):

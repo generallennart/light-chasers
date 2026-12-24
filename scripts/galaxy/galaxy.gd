@@ -2681,6 +2681,7 @@ func _declutter_labels() -> void:
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	var discs := _star_discs(cam, split)
 	var huds: Array[Rect2] = Clarity.all_blocks()
+	var own_now := Clarity.own_ship_now()
 	_flat_layer()
 	for it in items:
 		var r0: Rect2 = it[2]
@@ -2733,6 +2734,8 @@ func _declutter_labels() -> void:
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
+		var over_ship = null  # first spot whose only fault is your own ship under it
+		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text)
 		for dv in steps:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
@@ -2751,8 +2754,12 @@ func _declutter_labels() -> void:
 			if Engine.get_process_frames() - Clarity.way_ring_frame <= 2 and Clarity.way_ring.intersects(r):
 				clash = true
 			# Never on your own ship (vision r5).
-			if Clarity.travel_row_on() and Clarity.own_ship_rect.size.x > 0.0 and Clarity.own_ship_rect.intersects(r):
+			# ... locked on too (QA r34: ASTEROID BELT lay across a burning ship).
+			# What can kill you keeps this spot in hand, should no other be free.
+			if not clash and own_now.size.x > 0.0 and own_now.intersects(r):
 				clash = true
+				if kills and over_ship == null and Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):
+					over_ship = dv
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.
 			if not Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):   # whole, with a margin
@@ -2812,6 +2819,11 @@ func _declutter_labels() -> void:
 						it[5] = q
 						break
 			it[3] = it[3] + plain_dv
+			clash = false
+		if clash and over_ship != null:   # a thing that can kill you never loses its name (vision, 24 Dec)
+			r = Rect2(r0.position + over_ship, r0.size)
+			it[5] = null
+			it[3] = it[3] + over_ship
 			clash = false
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false

@@ -481,6 +481,10 @@ func _ready() -> void:
 		var lk: Node = load("res://scripts/dev/lock_shots.gd").new()
 		lk.arena = self
 		add_child(lk)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--end-from=")):
+		var es: Node = load("res://scripts/dev/end_shot.gd").new()
+		es.arena = self
+		add_child(es)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--mend-shots=")):
 		var md: Node = load("res://scripts/dev/mend_shots.gd").new()
 		md.arena = self
@@ -489,6 +493,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--foot-guard")):
+		var fg: Node = load("res://scripts/dev/foot_guard.gd").new()
+		fg.arena = self
+		add_child(fg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--miner-guard")):
 		var mg: Node = load("res://scripts/dev/miner_guard.gd").new()
 		mg.arena = self
@@ -1715,7 +1723,7 @@ func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, wh
 	if not c.has("drone_told"):
 		# Once per boarding: who is shooting you and what to do.
 		c["drone_told"] = true
-		notify_peer(p, "A %s SHOOTS AT YOU: click the marked one, %d hits" % [who if who != "" else CrewDrones.word(s), shots])
+		notify_peer(p, "A %s SHOOTS AT YOU: [CLICK] the marked one, %d hits" % [who if who != "" else CrewDrones.word(s), shots])
 	c.hp = float(c.hp) - damage
 	log_event("crew_shot", {"by": "drone", "target": p, "hp": c.hp})
 	var dead: bool = c.hp <= 0.0
@@ -4773,6 +4781,7 @@ func _step_projectiles(delta: float) -> void:
 			if arc >= 0 and w.get("pod_like", false):
 				# Probes bounce off strong arcs like pods.
 				_impact.rpc(closest, IMPACT_SHIELD, p.owner, p.team, p.seat, sid, -1, 0.0, false, p.weapon)
+				ShipSystems._label(self, closest, Clarity.THROWN_OFF, p)   # both sides read it
 				hit = true
 			elif arc >= 0:
 				_first_hit[sid] = _first_hit.get(sid, _time)
@@ -5402,7 +5411,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			var gone: bool = s != null and module >= 0 and s.part_gone(module)   # LOST = blown off, BROKEN = at zero (vision)
 			text = ("%s %s" % [part, "LOST" if gone else "BROKEN"]) if broke else ("-%d %s" % [roundi(dmg), part] if dmg >= 0.5 else "")
 		IMPACT_SHIELD:
-			text = "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
+			text = Clarity.THROWN_OFF if Clarity.thrown_off(weapon) else "SHIELD DOWN" if broke else ("-%d SHIELD" % roundi(dmg) if dmg >= 0.5 else "")
 		IMPACT_MISS:
 			text = "MISS"
 		IMPACT_ROCK:
@@ -6978,7 +6987,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		if i != brain and i != thrusters[0] and Defs.family(w.types[i]) != "reactor":
 			kept.append(i)
 			w.hp[i] = 0.0
-	if w.health_fraction() < Hulk.HULL_LINE:
+	if w.rest_fraction() < Hulk.HULL_LINE:
 		blocked.call("a hull under the line", "mend any part")
 	else:
 		fails.append("wreck take: the guard's hull is not under the line")
@@ -7442,6 +7451,42 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it takes aim for %.2f s before the first shot" % aimed)
 	if crew[9402].hp > 80.0:
 		fails.append("drones: the watch drone never shot the boarder")
+	# Its turn is heard by the one it means, lower close by, not a deck away.
+	var turn: Dictionary = s.house_drones[watch].duplicate()
+	avatar_pos[9403] = [s.ship_id, turn.at, 0.0]
+	var loud := [BayDrones.turn_db(self, s, turn, 9402), BayDrones.turn_db(self, s, turn, 9403)]
+	avatar_pos[9403] = [s.ship_id, turn.at + Vector3(0, Interior.WALL_H * 1.5, 0), 0.0]
+	loud.append(BayDrones.turn_db(self, s, turn, 9403))
+	avatar_pos.erase(9403)
+	if loud != [0.0, -8.0, -INF]:
+		fails.append("drones: its turn is heard at %s dB" % [loud])
+	# Losing somebody for a blink does not sound it again, another person or a later look does.
+	var due := []
+	for t in [[9402, 50.0], [9402, 50.13], [9403, 50.2], [9403, 50.2 + BayDrones.AIM]]:
+		due.append(BayDrones.turn_due(s, 9999, t[0], t[1]))
+	if due != [true, false, true, true]:
+		fails.append("drones: its turn sounds %s" % [due])
+	# It keeps its distance; somebody who walks into it makes it step back, and
+	# the one it hunts can be told so until it has lost them.
+	var apart := (turn.at as Vector3).distance_to(avatar_pos[9402][1])
+	if apart < BayDrones.TOO_NEAR:
+		fails.append("drones: it shoots from %.1f m" % apart)
+	if BayDrones.hunts(s, 9402) != [watch] or not BayDrones.hunts(s, 1).is_empty():
+		fails.append("drones: it hunts 9402, it says %s, and me: %s" % [BayDrones.hunts(s, 9402), BayDrones.hunts(s, 1)])
+	avatar_pos[9402][1] = Interior.open_spot(s, Interior.tile_of(turn.at), turn.at)
+	for k in 60:
+		BayDrones.step(self, s, dt)
+		crew[9402].hp = 100.0
+	apart = (s.house_drones[watch].at as Vector3).distance_to(avatar_pos[9402][1])
+	if apart < BayDrones.TOO_NEAR:
+		fails.append("drones: walked into, it stands %.1f m away after %.1f s" % [apart, 60 * dt])
+	var gone: Array = avatar_pos[9402]
+	avatar_pos.erase(9402)
+	for k in ceili(BayDrones.FORGETS / dt) + 2:
+		BayDrones.step(self, s, dt)
+	if not BayDrones.hunts(s, 9402).is_empty():
+		fails.append("drones: it still hunts somebody who left the ship")
+	avatar_pos[9402] = gone
 	if BayDrones.guards(s) != 1:
 		fails.append("drones: a watch drone does not count as crew to be cleared")
 	BayDrones.hurt(self, s, watch, BayDrones.HP.watch - 1.0, 9402)
@@ -7870,7 +7915,7 @@ func _crew_test_hold(fails: Array) -> void:
 			_set_door(s, door, Interior.DOOR_BROKEN)
 			s.fires = {tile: 1.0, tile + Vector3i(1, 0, 0): 1.0, tile + Vector3i(0, 0, 1): 1.0}
 			s.breaches = {tile: 0.0}
-			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0]}
+			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0, 0]}
 			for i in near:
 				s.hp[i] = s.max_hp[i] * 0.5
 		else:

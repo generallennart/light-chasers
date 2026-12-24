@@ -87,6 +87,84 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+## A Bomber that touches a hull and holds K to the end tears a hole two or three
+## rooms wide in it (vision 24 Dec: its charges sat behind the side armour and
+## took nothing), lying alongside or nose on after a ram, into bow or side.
+## (A Wayfarer's bow is one cell wide: there is only one room to touch.)
+func _bomber_blast() -> void:
+	var ends := func(s: Node, dir: Vector3) -> Array:   # the outermost cell that way, nearest the middle
+		var top := -INF
+		var at := Vector3.ZERO
+		for i in s.types.size():
+			for q in s.cells_of(i):
+				var p: Vector3 = Vector3(q) * s.CELL
+				var h: float = p.dot(dir)
+				var off := (p - dir * h).length()
+				if h > top + 0.01 or h > top - 0.01 and off < at.length():
+					top = maxf(top, h)
+					at = p - dir * h
+		return [top, at]
+	for t in ["Ranger", "Vanguard", "Wayfarer", "Lancer"]:
+		for how in [["alongside", Vector3.RIGHT, 0.0], ["nose on, into the bow of", Vector3.FORWARD, PI], ["nose on, into the side of", Vector3.FORWARD, PI * 0.5]]:
+			var pr: Array = await _pair("Bomber", t, 400.0)
+			var a: Node = pr[0]
+			var b: Node = pr[1]
+			a.velocity = Vector3.ZERO
+			b.velocity = Vector3.ZERO
+			a.global_basis = Basis.IDENTITY
+			b.global_basis = Basis(Vector3.UP, how[2])
+			var to: Vector3 = how[1]
+			var mine: Array = ends.call(a, to)
+			var its: Array = ends.call(b, b.global_basis.inverse() * -to)
+			if how[2] == 0.0:   # its charges lie at the other's side, not its cockpit
+				mine[1] = a.cell_pos(a.types.find("charge")) * Vector3(0, 1, 1)
+			b.global_position = a.global_position + mine[1] - b.global_basis * its[1] + to * (mine[0] + its[0] + b.CELL)
+			var was: PackedFloat32Array = b.hp.duplicate()
+			_occupy(a, "helm")
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD - 0.1, "detonate": a._det_seen}
+			ShipSystems._step_detonate(a, arena)   # the pilot is there and holds K
+			a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
+			ShipSystems._step_detonate(a, arena)
+			var lost := 0
+			for i in b.types.size():
+				lost += int(was[i] > 0.0 and b.hp[i] <= 0.0)
+			print("[bomber] %s a %s: %d rooms broken of %d, it %s, the Bomber %s" % [how[0], t, lost, b.types.size(), "lives" if b.alive else "dies", "lives" if a.alive else "dies"])
+			if how[2] == 0.0:
+				_check(("%d room" % lost) in ShipSystems.bang_words(a, arena), "its pilot reads what it took: " + ShipSystems.bang_words(a, arena))
+				_check(range(a.types.size()).filter(func(i): return a.types[i] == "charge" and not a.part_gone(i) and a.hp[i] <= 0.0).is_empty(), "a charge that went off is gone, not broken")
+			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
+
+
+## Hull = what is left of the ship as it was built (vision 24 Dec).
+func _hull_number() -> void:
+	var s: Node = (await _pair("Ranger", "Vanguard", 400.0))[0]
+	_check(is_equal_approx(s.health_fraction(), 1.0), "a whole ship reads 100 %")
+	var all := 0.0
+	for v in s.max_hp:
+		all += v
+	var room := _find(s, "laser")
+	s._destroy_part(room)
+	_check(is_equal_approx(s.health_fraction(), 1.0 - s.max_hp[room] / all), "a room shot off takes its share of the hull number (%.3f)" % s.health_fraction())
+	_check(is_equal_approx(s.rest_fraction(), 1.0), "what is left is whole: bots and the 35 % rules read that")
+	s.set_module_hp(room, s.max_hp[room])
+	_check(is_equal_approx(s.health_fraction(), 1.0), "rebuilt, it counts again")
+
+
+## A probe that lands on armour of any shape goes on to the nearest system.
+func _probe_on_armour() -> void:
+	var pr: Array = await _pair("Hacker", "Lancer", 120.0)
+	var b: Node = pr[1]
+	var seen := {}
+	for i in b.types.size():
+		if Interior.is_structure(b.types[i]) and not seen.has(b.types[i]):
+			seen[b.types[i]] = true
+			b.hacks = {}
+			ShipSystems.hack(arena, b, i, {"weapon": "probe", "owner": 0, "team": 0, "seat": "", "aim_ship": b.ship_id, "module": -1})
+			_check(b.hacks.size() == 1 and not Interior.is_structure(b.types[b.hacks.keys()[0]]), "a probe on %s goes on to a system" % b.types[i])
+	_check(seen.has("nose") or seen.has("wedge"), "tried on shaped armour too (%s)" % [seen.keys()])
+	b.hacks = {}
+
+
 func _ram_rules() -> void:
 	for t in ["Redoubt", "Vanguard", "Wayfarer"]:
 		var pr: Array = await _pair("Bomber", t, 120.0)
@@ -210,20 +288,21 @@ func _looks_guard() -> void:
 	# The DISRUPT sheet says the game's own seconds, and hides with its parts.
 	var c := GlanceSheet.course_by_id("disrupt")
 	var says: Array = c.sheet.cards.map(func(k): return str(k[1]))
-	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME], [5, Defs.WARD_RECHARGE]]:
+	for k in [[0, Defs.ION_TIME], [1, Defs.EMP_TIME], [2, Defs.STUN_TIME]]:
 		_check(says[k[0]].contains(" %d s" % int(k[1])), "DISRUPT sheet, card %d: %d s" % [k[0] + 1, int(k[1])])
 	_check(str(c.sheet.cards[0][3]).contains(" %d layers" % int(Defs.MODULES.shield_l.shield_hp / Defs.SHIELD_LAYER)) and says[0].contains(" %d shots" % int(Defs.WEAPONS.ion.burst)), "DISRUPT sheet, card 1: layers and shots")
 	_check(c.needs.size() == c.sheet.cards.size() and GlanceSheet.listed(c) == c.needs.any(GlanceSheet.buildable), "DISRUPT sheet is listed only with its parts")
 	_check(GlanceSheet.shown_parts(c, func(t): return t in ["emp", "ion"]) == ["ion", "emp"], "DISRUPT sheet shows only the cards of parts you can build")
+	var bc := GlanceSheet.course_by_id("bombs")
+	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
-	# The BEAM ARRAY sheet and the Halberd's card say what the guns do.
-	c = GlanceSheet.course_by_id("beamarray")
-	var hot := str(c.sheet.cards[2][1])
+	# The BEAMS sheet and the Halberd's card say what the guns do.
+	c = GlanceSheet.course_by_id("beams")
+	var hot := str(c.sheet.cards[4][1])
 	for p in [1, 2]:
-		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAM ARRAY sheet: 2 emitters, prisms: %d" % p)
-	_check(GlanceSheet.listed(c) == c.needs.all(GlanceSheet.buildable), "BEAM ARRAY sheet is listed only with all three parts")
+		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAMS sheet: 2 emitters, prisms: %d" % p)
 	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
-	_check(str(c.sheet.foot).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
+	_check(str(c.sheet.cards[0][1]).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
@@ -361,19 +440,24 @@ func _run() -> void:
 		b._arc_delay[k] = 99.0
 	await _frames(2)
 	_check(not BotAim.probe_waits(a, b), "bots: probe thrown once the shield is down")
-	var gen: int = BotAim._choose(a, "probe", "hack", b, arena)
-	_check(Defs.family(b.types[gen]) == "shield", "bots: probe goes for the shield generator")
+	var kinds := {}
+	for k in 200:
+		var at_part: int = BotAim._choose(a, "probe", "hack", b, arena)
+		var kind := "gun" if Defs.family(b.types[at_part]) in BotAim.GUNS else Defs.family(b.types[at_part])
+		kinds[kind] = kinds.get(kind, 0) + 1
+	_check(kinds.size() >= 5 and int(kinds.get("gun", 0)) > 50 and int(kinds.get("gun", 0)) < 110, "bots: probes go for many things, guns most (%s)" % [kinds])
 	var probes := {}
 	for i in b.types.size():
 		if Defs.family(b.types[i]) == "shield":
-			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0]
+			probes[i] = [Vector3i.ZERO, 0.0, 0.0, i, a.ship_id, [i], 0.0, 1]
 	b.hacks = probes
-	var best_gun: int = BotAim._choose(a, "probe", "hack", b, arena)
+	var best_gun: int = BotAim._best_gun(b)
+	_check(BotAim._good(b, best_gun, "hack") and range(100).all(func(_i): return not BotAim._choose(a, "probe", "hack", b, arena) in probes), "bots: never at a part with a probe on it")
 	var top := 0.0
 	for i in b.types.size():
 		if Defs.MODULES[b.types[i]].has("weapon") and b.hp[i] > 0.0:
 			top = maxf(top, BotBrain.gun_worth(Defs.MODULES[b.types[i]].weapon))
-	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: next probe at the gun that hurts most (%s)" % b.types[best_gun])
+	_check(best_gun >= 0 and is_equal_approx(BotBrain.gun_worth(Defs.MODULES[b.types[best_gun]].weapon), top), "bots: of the guns the one that hurts most (%s)" % b.types[best_gun])
 	var ps := ""
 	for i in a.types.size():
 		if a.types[i].begins_with("probe"):
@@ -452,6 +536,23 @@ func _run() -> void:
 	a.inputs["helm"] = {"arming": 1.0, "detonate": a._det_seen}
 	ShipSystems._step_detonate(a, arena)
 	_check(a.charge_hold == 1.0 and a.hp[ch[1]] > 0.0, "let go and held again: the other charges are still armed")
+	# Another pilot sits down, who has set charges off before (QA, 24 Dec: the
+	# ship blew up under them): their old count is no press, nor is an empty seat.
+	a.inputs.clear()
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0, "an empty helm sets nothing off")
+	for p in arena.crew.keys():
+		if arena.crew[p].ship == a.ship_id and arena.crew[p].seat == "helm":
+			arena.crew.erase(p)
+	arena.crew[8800] = {"team": a.team, "ship": a.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	a.inputs["helm"] = {"arming": 0.0, "detonate": a._det_seen + 3}
+	ShipSystems._step_detonate(a, arena)
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] > 0.0, "a new pilot's old presses set nothing off")
+	a.inputs["helm"] = {"arming": Defs.DETONATE_HOLD, "detonate": a._det_seen + 1}
+	ShipSystems._step_detonate(a, arena)
+	_check(a.hp[ch[1]] <= 0.0, "their own press does")
+	arena.crew.erase(8800)
 	a.inputs.clear()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
@@ -692,7 +793,15 @@ func _run() -> void:
 	for v in b.hp:
 		hp0 += v
 	_occupy(a, "helm")
-	a.inputs["helm"] = {"detonate": 1}
+	# A pilot who has blown three ships before takes the helm, then leaves it:
+	# no press, no blast.
+	a.inputs["helm"] = {"detonate": 3}
+	await _frames(3)
+	a.inputs["helm"] = {}
+	await _frames(3)
+	_check(a.count_alive("charge") > 0 and a._det_seen == 3, "charges: taking the helm of a ship is no press of K")
+	b.global_position = a.global_position + Vector3(0, 0, -(a.radius * 0.5 + b.radius * 0.5))
+	a.inputs["helm"] = {"detonate": 4}
 	await _frames(3)
 	hp1 = 0.0
 	for v in b.hp:
@@ -738,6 +847,9 @@ func _run() -> void:
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	await _ram_rules()
+	await _probe_on_armour()
+	await _hull_number()
+	await _bomber_blast()
 
 	# --- Fire and breach bombs.
 	pr = await _pair("Firestarter", "Vanguard")
@@ -758,6 +870,7 @@ func _run() -> void:
 	a.target_id = b.ship_id
 	a.target_module = sh
 	ShipSystems.on_hull_hit(arena, _p("probe", a, "helm"), b, _find(b, "hull"))
+	_check(Clarity.thrown_off("probe") and Clarity.thrown_off("probe2") and not Clarity.thrown_off("laser"), "a shield throws probes off, and it says so")
 	_check(b.hacks.has(sh) and not b.is_online(sh), "hacking probe switches the declared part off")
 	var others_on := true
 	for i in b.types.size():
@@ -779,7 +892,27 @@ func _run() -> void:
 	thrown.merge({"aim_ship": b.ship_id, "module": gun_far})
 	ShipSystems.on_hull_hit(arena, thrown, b, _find(b, "hull"))
 	_check(b.hacks.has(gun_far), "a probe takes the part it was thrown at")
+	# Three rounds, then it drops off by itself (vision 24 Dec).
 	b.hacks = {sh: b.hacks[sh]}
+	_check(ShipSystems.probe_rounds_left(b, sh) == Defs.HACK_ROUNDS - 2, "the rounds left are counted (%d)" % ShipSystems.probe_rounds_left(b, sh))
+	var tired: Dictionary = {sh: b.hacks[sh].duplicate()}
+	tired[sh][7] = Defs.HACK_ROUNDS
+	tired[sh][6] = 0.05
+	b.hacks = tired
+	await _frames(1)
+	_check(b.hacks.has(sh), "its last round runs to the end")
+	await _frames(8)
+	_check(not b.hacks.has(sh) and b.is_online(sh), "after its last round a probe falls off")
+	b.set_meta("hack_rest", {})
+	ShipSystems.hack(arena, b, sh, _p("probe", a, "helm"))
+	var old: Dictionary = {sh: b.hacks[sh].duplicate()}
+	old[sh][6] = 0.0
+	old[sh][2] = Defs.HACK_LIFE
+	b.hacks = old
+	await _frames(3)
+	_check(not b.hacks.has(sh), "nor does one hold on for more than a minute")
+	b.set_meta("hack_rest", {})
+	ShipSystems.hack(arena, b, sh, _p("probe", a, "helm"))
 	b.set_meta("hack_rest", {})
 	for pn in ["probe", "probe2"]:
 		var pw: Dictionary = Defs.WEAPONS[pn]

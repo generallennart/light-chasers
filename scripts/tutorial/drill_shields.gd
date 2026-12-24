@@ -18,6 +18,7 @@ const TARGET := {
 
 var _shield0 := 0.0
 var _tgt_keep := 0   # sheet still: the target, put back after the damage picture
+var _lost_at := Vector3.ZERO
 var _posing := false   # sheet still: parts posed at every damage stage
 var _shield_store := {}
 
@@ -251,6 +252,10 @@ func _fire_at_target(cond: Callable, limit: float) -> void:
 
 
 func steps() -> Array:
+	return _steps_all().filter(func(st): return not st.get("sheet_only", false) or tut.sheet_shots != "")
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SHIELDS AND DAMAGE",
 			"text": "How ships take hits: shields first, then the parts behind them, which glow, smoke and crack before they break. A practice target waits ahead; nothing here can hurt you."},
@@ -321,9 +326,45 @@ func steps() -> Array:
 			"progress": func(): return 1.0 - _health("target"),
 			"marker": func(): return _part_mark("target"), "label": "COCKPIT",
 			"solve": func(): await _fire_at_target(func(): return _dead("target"), 80.0), "limit": 100.0},
+		# Card 4's two pictures (G: images and text): a fresh target, the same
+		# part broken, then gone, from the same place.
+		{"id": "broken", "sheet_only": true, "text": "", "sheet_out": [], "sheet": 1.0, "sheet_hide": ["aim", "marks"],
+			"enter": _spawn_target,
+			"sheet_pre": func(): await _pose_part(false),
+			"check": func(): return tut._t_step > 12.0,
+			"solve": func(): await until(func(): return tut._t_step > 12.0, 30.0)},
+		{"id": "lost", "sheet_only": true, "text": "", "sheet": 1.0, "sheet_hide": ["aim", "marks"],
+			"sheet_out": func(): return [_part_box().merged({"to": "shields/lost", "pair": ["broken", _part_box().box], "captions": ["BROKEN", "LOST"]})],
+			"sheet_pre": func(): await _pose_part(true),
+			"sheet_post": sheet_cam_off,
+			"check": func(): return tut._t_step > 12.0,
+			"solve": func(): await until(func(): return tut._t_step > 12.0, 30.0)},
 		{"id": "stages", "card": true, "title": "BROKEN OR LOST",
 			"text": "A part at zero is BROKEN: it stops working but stays, and the crew can fix it by hand. Hit it more and it is LOST: it breaks off and leaves a hole. Rebuild it after the fight (costs parts) or dock at your base."},
 	]
+
+
+## BROKEN OR LOST: the target whole but for one part, at zero or gone.
+func _pose_part(gone: bool) -> void:
+	_pose_clean()
+	my_ship().target_id = 0
+	var d := ship_of("target")
+	var i: int = Array(d.types).rfind("hull") if d else -1
+	if i < 0:
+		return
+	_lost_at = part_world(d, i)
+	d.set_module_hp.rpc(i, 0.0)
+	if gone:
+		d.remove_meta("tutorial_safe")
+		d._destroy_part.rpc(i)
+	# From the side: what breaks off flies away past the camera, not at it.
+	var off: Vector3 = (_lost_at - d.global_position).normalized().rotated(Vector3.UP, 1.1)
+	await sheet_cam(d.global_position.lerp(_lost_at, 0.5), _lost_at + off * 12.0, 13.0)
+	await wait(8.0 if gone else 2.0)
+
+
+func _part_box() -> Dictionary:
+	return screen_box(_lost_at, 360.0, 300.0)
 
 
 ## The target's part farthest from its cockpit (the damage picture's subject).

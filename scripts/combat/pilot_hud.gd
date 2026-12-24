@@ -64,6 +64,7 @@ func _draw() -> void:
 	# on too, when the travel row that also writes it is not drawn).
 	var own = _ship_rect(ship, v)
 	Clarity.own_ship_rect = own if own != null else Rect2()
+	Clarity.own_ship_frame = Engine.get_process_frames()
 	var rect: Rect2 = v[1]
 	var mid := rect.position + rect.size / 2.0
 	# Text column clear of the sensor globe (top left) and the pose picture.
@@ -199,6 +200,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
 		_keycaps(cx, y - 34.0, state, act)
+		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
@@ -828,6 +830,26 @@ var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
 var _force_space := "--shot-space" in OS.get_cmdline_user_args()   # dev still: SPACE just pressed
 var _row_back := Rect2()   # the travel row's own block last frame
 var _ejump_why := ""
+
+
+static var way_out_frame := -10   # guard, and the text line waits while it stands
+
+## Locked on in a fight the travel row is away: hit lately, its SPACE entry
+## alone comes back in the row's own place and form (vision, 24 Dec: every key
+## stands in a cap; it was a sentence, "HOLD SPACE: emergency jump").
+func _draw_way_out(ship: Node, cx: float, y: float) -> void:
+	if ship.jump_charge > 0.0 or arena.get("galaxy") == null or Defs.game_time() - float(ship.last_hit) >= 10.0 \
+			or controller.lesson_blocks_ejump() or arena.galaxy.emergency_allowed(ship) != "" or ShipSystems.can_jump_size(ship) != "":
+		return
+	way_out_frame = Engine.get_process_frames()
+	for i in 6:
+		if not Clarity.under_hud_row(Rect2(cx - 220.0, y - 30.0, 440.0, 46.0), _row_back):
+			break
+		y -= 30.0
+	var sr := Clarity.own_ship_rect
+	if sr.size.x > 0.0:
+		y = minf(y, maxf(sr.end.y + 33.0, sr.get_center().y))
+	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
 
 
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:

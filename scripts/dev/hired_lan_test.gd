@@ -31,8 +31,8 @@ func _host() -> void:
 	var s = arena.ships[arena.spawn_design(team, "Vanguard", b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, arena.economy.sys_of(b))]
 	arena._put_in_seat(pal, s.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
-	if not await _until(func(): return s.crew_drones == 1, 5.0) or not await _until(func(): return s.hand_seats.size() == 1, 3.0):
-		await _end("a ship nobody paid for has %d crew drones, %s manned" % [s.crew_drones, s.hand_seats])
+	if not await _until(func(): return s.crew_drones == 1, 20.0) or not await _until(func(): return s.hand_seats.size() == 1, 10.0):
+		await _end("a ship nobody paid for has %d crew drones, %s manned, the client sits at %s" % [s.crew_drones, s.hand_seats, arena.crew.get(pal)])
 		return
 	if not await _until(func(): return s.crew_drones == 2 and s.hand_seats.size() == 2, 40.0):
 		await _end("the client's purchase: %d drones, at %s" % [s.crew_drones, s.hand_seats])

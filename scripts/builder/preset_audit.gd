@@ -25,6 +25,7 @@ static func read(n: String) -> Dictionary:
 ## ship; a tip only if the text says so).
 const OWES := {"thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay": ["CLONE COCKPIT"], "exposed": ["bare"],
 	"no_pilot_gun": ["gunner"], "blast_beside": ["its own cockpit"], "base": ["base"], "slow": ["slow"]}
+## "ram_reach" and "open_line" owe nothing: a small ship has no room to hide behind.
 
 
 ## The class goes by power and Command Points: Prism and Bomber count as
@@ -43,13 +44,32 @@ static func faults() -> Array:
 			out.append("%s: a shuttle's description says that it dies fast" % n)
 		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
 			out.append("%s: in no group of the yard, nobody finds it (Designs.CATEGORIES)" % n)
+		if r.category == "Defensive" and r.stats.get("class", "") != "Shuttle":
+			for side in _open_sides(n):
+				if not side.trim_prefix("the ") in r.note.get_slice("Weakness:", 1):
+					out.append("%s: a Defensive ship, but from %s no armour or shield covers its cockpit or bridge, and its weakness does not say so" % [n, side])
 		if r.hatches == 0:
 			out.append("%s: no outer hatch" % n)
 		for it in r.issues:
 			if it.sev == DesignLib.STOP:
 				out.append("%s: red fault %s: %s" % [n, it.tag, it.text])
-			elif not OWES.get(it.kind, []).any(func(w): return str(w) in r.note):
+			elif not it.kind in ["ram_reach", "open_line"] and not OWES.get(it.kind, []).any(func(w): return str(w) in r.note):
 				out.append("%s: tip %s that its description does not explain" % [n, it.tag])
+	return out
+
+
+static func _open_sides(n: String) -> Array:
+	var cells: Array = DesignLib.get_design(n).cells
+	var occ := {}
+	for i in cells.size():
+		for q in DesignLib.covered(cells[i]):
+			occ[q] = i
+	var out := []
+	for c in cells:
+		if c[0] in Defs.BRAINS:
+			for side in DesignLib.open_lines(cells, occ, c):
+				if not side in out:
+					out.append(side)
 	return out
 
 

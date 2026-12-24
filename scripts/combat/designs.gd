@@ -411,8 +411,8 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top, and a bomb ward. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-2,1,3": "left", "-5,1,-1": "front", "2,1,3": "right", "3,1,-1": "front"},
+	"note": "Fortress for three: two reactors, three shields, heavy armour, cannons on top, a bridge deep inside, a bomb ward, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield: armour alone holds shots off the bridge there. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-2,1,4": "left", "-5,1,-1": "front", "2,1,4": "right", "3,1,-1": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
@@ -423,28 +423,28 @@ const CITADEL := {
 			". g1+ + . . . . . g1+ + . ",
 			". + + + . . . . . + + + . ",
 			". + + + . . . . . + + + . ",
-			". . . . . . . . . . . . . ",
+			". . . . # # # . . . . . . ",
+			". . . . # # # . . . . . . ",
 			". . . . c2. . . c2. . . . ",
 			". . . . + . . . + . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . + + . . . . . . ",
-			". . . . . + + . . . . . . ",
+			". . . . . . . + + . . . . ",
+			". . . . . . . + + . . . . ",
 		],
 		0: [
 			". . . # /f^f^f^f/r# . . . ",
 			". . Tb# # # # # # # Tb. . ",
-			". ~ + h h Wt+ + h h + # . ",
-			"D h h @ + + + + h h h h D ",
-			"# h h + + h Sf+ h i h h # ",
-			"Sl+ h R + h + + h R + Sr+ ",
-			"+ + h + + h + + h + + + + ",
+			". ~ + h h M + h h h + # . ",
+			"D h h @ + + + h h h h h D ",
+			"# h h + + # Sf+ h i h h # ",
+			"Sl+ h R + # + + h R + Sr+ ",
+			"+ + h + + # + + h + + + + ",
 			"+ + h h h h h h h h h + + ",
-			"# h h m h M + h O h i h # ",
-			"# h h h h + + h + h h k # ",
+			"# 5 + m Wt+ + h O h i h # ",
+			"# + + h + + + h + h h k # ",
 			"# h QaQaQaQah h h QbQbh # ",
 			"# h QaQaQaQam h h QbQbh # ",
-			"TrT T h h j + h h h T T Tl",
-			"+ + + . . + + . . . + + + ",
+			"TrT T h # # # j + h T T Tl",
+			"+ + + . . . . + + . + + + ",
 		],
 		-1: [
 			". . . . . . . . . . . . . ",
@@ -987,14 +987,14 @@ const TUG := {
 }
 
 const BOMBER := {
-	"name": "Bomber", "category": "Boarding", "size": "M",
-	"note": "Suicide ship: ram spikes, three demolition charges amidships behind side armour, and a front shield to get there. Job: ram the target, lay your side against it, hold K to blow it all up. Weakness: the blast takes its own cockpit, and it only flies forward: it hardly brakes or sidesteps.",
+	"name": "Bomber", "category": "Boarding", "size": "S",
+	"note": "Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, and a front shield to get there. Job: ram the target, touch it with your bow or a flank, hold K to tear a hole where you touch it. Weakness: a shot at a charge sets it off and opens its own bow, and it only flies forward: it hardly brakes or sidesteps.",
 	"layers": {
 		0: [
-			". V V V . ",
+			"! V V V ! ",
 			"# h h h # ",
+			"! h h h ! ",
 			"# h H h # ",
-			"# ! ! ! # ",
 			"# R + h ~ ",
 			"# + + h # ",
 			"# Sf+ h # ",
