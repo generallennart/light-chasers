@@ -574,6 +574,10 @@ func _draw_warhead() -> void:
 		return
 	# "[MOUSE]  turn your nose to the mark": then the one mark is where the nose must point;
 	# the warhead has its own light and line.
+	if WarheadWarn.plan.has("nose") and not WarheadWarn.keeps:   # judged until KEEP comes, then it stays
+		var cam: Camera3D = controller._split._cams[0] if controller._split_on() else get_viewport().get_camera_3d()
+		var to: Vector3 = cam.global_position + (WarheadWarn.plan.nose as Vector3) * 2000.0
+		WarheadWarn.nose_seen = not cam.is_position_behind(to) and Rect2(Vector2.ZERO, size).grow(-40.0).has_point(cam.unproject_position(to))
 	if WarheadWarn.plan.has("nose") and controller.my().get("seat", "") == "helm" and int(controller.my().get("walk", 0)) == 0:
 		var s = arena.ships.get(controller.my().get("ship", 0))
 		if s != null:
