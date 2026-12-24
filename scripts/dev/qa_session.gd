@@ -2593,6 +2593,106 @@ func _bearing(s: Node, o: Node) -> float:
 	return rad_to_deg((-s.global_basis.z).angle_to(o.global_position - s.global_position))
 
 
+## I raid an enemy field post by hand (start with --post-raid=X:1 --post-person).
+## --qa-do=stay (to the end) | leave (turn away once the hull is under --qa-leave)
+## | jump (hold Space instead) | near (close to 150 m) ; --qa-when=guns: also once my guns are broken; --qa-apart=S shoots on that long after it is silent.
+func scene_post() -> void:
+	var how := _qa_opt("do", "stay")
+	var leave_at := float(_qa_opt("leave", "0.6"))
+	var apart := float(_qa_opt("apart", "90"))
+	var post = null
+	var w0 := now_s()
+	while now_s() - w0 < 60.0 and (post == null or ship() == null or me().get("seat", "") != "helm" or ship().global_position.distance_to(post.global_position) > 900.0):
+		for id in arena.ships:
+			if FieldPost.is_post(arena.ships[id]) and arena.ships[id].team != me().get("team", 0):
+				post = arena.ships[id]
+		await get_tree().physics_frame
+	if post == null or ship() == null:
+		qa("post", {"note": "no post"})
+		return
+	await wait(1.0)
+	var s = ship()
+	var t0 := now_s()
+	qa("post_start", {"ship": s.display_name(), "m": roundi(s.global_position.distance_to(post.global_position)), "bearing": roundi(_bearing(s, post)), "crew": arena.crew.size()})
+	await shot("post_start")
+	var volleys := 0
+	var silent_t := -1.0
+	var leaving := -1.0
+	var next := 0.0
+	var low := {}
+	var end := ""
+	while now_s() - t0 < qa_secs and end == "":
+		s = ship()
+		if s == null or not alive_on_ship():
+			end = "I died"
+			break
+		if not is_instance_valid(post) or not post.alive or not arena.ships.has(post.ship_id):
+			if silent_t < 0.0:
+				silent_t = now_s()
+				qa("post_silent", {"after_s": roundi(now_s() - t0), "my_hull": snappedf(s.health_fraction(), 0.01), "wreck": is_instance_valid(post) and Hulk.is_wreck(post)})
+				await shot("post_silent")
+			if not is_instance_valid(post) or not arena.ships.has(post.ship_id):
+				end = "post broke up"
+				break
+		if silent_t >= 0.0 and now_s() - silent_t > apart:
+			end = "post silent, still there after %d s more" % roundi(apart)
+			break
+		await _obey_air(s)
+		if not alive_on_ship():
+			continue
+		var d: float = s.global_position.distance_to(post.global_position)
+		var hull: float = s.health_fraction()
+		var my_guns := range(s.types.size()).filter(func(i): return s.seat_of[i] == "helm" and Defs.MODULES[s.types[i]].has("weapon"))
+		var no_guns: bool = my_guns.all(func(i): return s.hp[i] <= 0.0)
+		if leaving < 0.0 and how in ["leave", "jump"] and (hull < leave_at or (no_guns and _qa_opt("when", "") == "guns") or (_qa_opt("when", "") == "lost" and Array(s.ghost).count(1) >= int(_qa_opt("lost", "1")))):
+			leaving = now_s()
+			key(KEY_D, false)
+			key(KEY_W, false)
+			if ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			qa("post_leave", {"after_s": roundi(now_s() - t0), "hull": snappedf(hull, 0.01), "m": roundi(d)})
+			await shot("post_leave")
+		if leaving >= 0.0 and how == "jump":   # what the HUD offers: hold Space
+			key(KEY_SPACE, s.jump_charge <= 0.0 and now_s() - leaving < 20.0)
+			if d > 1500.0:
+				end = "I jumped away"
+		elif leaving >= 0.0:   # turn the back to it and boost away
+			steer_to(s.global_position + (s.global_position - post.global_position).normalized() * 3000.0)
+			key(KEY_W, _bearing(s, post) > 100.0)
+			key(KEY_SHIFT, _bearing(s, post) > 140.0)
+			if d > 1500.0:
+				end = "I got away"
+		else:
+			if not ctl().pilot_locked():
+				await click(MOUSE_BUTTON_RIGHT)
+			key(KEY_D, true)
+			key(KEY_W, d > (170.0 if how == "near" else 330.0))
+			if s.seat_full_charge("helm") >= 1.0 and nose_error() < 15.0:
+				await click(MOUSE_BUTTON_LEFT)
+				volleys += 1
+		for f in [0.8, 0.6, 0.4, 0.2]:   # the hull says I am losing
+			if hull < f and not low.has(f):
+				low[f] = roundi(now_s() - t0)
+				qa("post_hull", {"under": f, "after_s": low[f]})
+				await shot("post_hull_%d" % roundi(f * 100))
+		if now_s() - t0 >= next:
+			next += 5.0
+			var rx: int = post.types.find("reactor") if is_instance_valid(post) else -1
+			var tg: int = s.target_module
+			qa("post_at", {"s": roundi(now_s() - t0), "m": roundi(d), "hull": snappedf(hull, 0.01), "hull_left": snappedf(_hp_frac(s), 0.01), "shield": str(Array(s.shield_arc_hp).map(func(x): return roundi(x))),
+				"dead": Array(range(s.types.size())).filter(func(i): return s.hp[i] <= 0.0 and not s.ghost[i]).map(func(i): return s.types[i]),
+				"post_hull": snappedf(post.health_fraction(), 0.01) if is_instance_valid(post) else 0.0, "post_reactor": snappedf(post.hp[rx] / post.max_hp[rx], 0.01) if rx >= 0 else 0.0, "post_shield": str(Array(post.shield_arc_hp).map(func(x): return roundi(x))) if is_instance_valid(post) else "",
+				"aim": post.types[tg] if is_instance_valid(post) and tg >= 0 and tg < post.types.size() and s.target_id == post.ship_id else "-", "volleys": volleys})
+		await get_tree().physics_frame
+		await tick("post")
+	for k in [KEY_A, KEY_D, KEY_W, KEY_SHIFT]:
+		key(k, false)
+	qa("post_end", {"end": end if end != "" else "time over", "after_s": roundi(now_s() - t0), "ship": s.display_name() if is_instance_valid(s) else "", "how": how, "hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else 0.0, "hull_under": str(low), "silent_at": roundi(silent_t - t0) if silent_t >= 0.0 else -1, "volleys": volleys})
+	await shot("post_end")
+	await wait(2.0)
+	await shot("post_after")
+
+
 func scene_hazard() -> void:
 	var kind := "air"
 	var at := "helm"
@@ -3286,3 +3386,42 @@ func _run() -> void:
 	stats["rounds"] = round_n
 	print("QA DONE ", JSON.stringify(stats))
 	get_tree().quit(0)
+
+
+## No air at my seat: up, seal the hole here if there is one, and back, as the plate says.
+func _obey_air(s: Node) -> void:
+	var t: Vector3i = Interior.seat_tile(s, "helm")
+	var hp0 := float(me().get("hp", 100.0))
+	if me().get("seat", "") != "helm" or float(s.air.get(t, 100.0)) > 20.0:
+		return
+	for k in [KEY_A, KEY_D, KEY_W, KEY_S, KEY_SHIFT]:
+		key(k, false)
+	var t0 := now_s()
+	await wait(0.8)   # reads the plate
+	await tap(Keybinds.key("man"))
+	await wait(0.3)
+	var hole = null   # the nearest one I can walk to
+	for q in s.breaches:
+		if float(s.breaches[q]) < 1.0 and q.y == t.y and not path_to(s, my_tile(), q).is_empty() and (hole == null or path_to(s, my_tile(), q).size() < path_to(s, my_tile(), hole).size()):
+			hole = q
+	if hole != null and path_to(s, my_tile(), hole).size() <= 5:
+		await walk_to(hole, 5.0, "to_hole")
+		key(Keybinds.key("fix"), true)
+		var w := now_s()
+		while now_s() - w < 6.0 and alive_on_ship() and float(s.breaches.get(hole, 1.0)) < 1.0:
+			await get_tree().physics_frame
+		key(Keybinds.key("fix"), false)
+	var low := float(me().get("hp", -1.0))
+	if alive_on_ship() and float(s.air.get(t, 100.0)) < 25.0:   # out of the room until it has air again
+		var to = null
+		for q in Interior.tiles(s):
+			if Interior.walkable(s, q) and float(s.air.get(q, 100.0)) > 40.0 and not path_to(s, my_tile(), q).is_empty() and (to == null or path_to(s, my_tile(), q).size() < path_to(s, my_tile(), to).size()):
+				to = q
+		if to != null:
+			await walk_to(to, 10.0, "to_air")
+		var w := now_s()
+		while now_s() - w < 25.0 and alive_on_ship() and float(s.air.get(t, 100.0)) < 25.0:
+			await get_tree().physics_frame
+	if alive_on_ship():
+		await go_sit("helm")
+	qa("obey_air", {"secs": snappedf(now_s() - t0, 0.1), "hole": str(hole), "sealed": hole != null and float(s.breaches.get(hole, 1.0)) >= 1.0, "air": roundi(float(s.air.get(t, 100.0))), "hp": [roundi(hp0), roundi(low), roundi(float(me().get("hp", -1.0)))], "alive": alive_on_ship()})
