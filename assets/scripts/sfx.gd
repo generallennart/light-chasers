@@ -44,6 +44,8 @@ const MIX := {
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
 	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
+	"warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
+	"warhead_roar_loop": [-1.0, 0.0], "warhead_roar_near_loop": [-5.0, 0.0], "warhead_crack": [-3.0, 80.0], "warhead_blast": [0.0, 250.0], "warhead_blast_shield": [-6.0, 250.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
 	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
@@ -108,7 +110,7 @@ const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "incoming_warning", "ui_volley_ready", "ui_lock",
-	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "line_strain_loop", "shield_drain_loop", "mine_tick"]
+	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
@@ -528,6 +530,9 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 		return
 	if type in ["firebomb", "breachbomb"]:
 		play("bomb_launch", pos, volume_db, 0.05)
+		return
+	if type == "antimatter_warhead":
+		play("warhead_away", pos, volume_db, 0.0)
 		return
 	if type in ["probe", "probe2"]:
 		play("probe_launch", pos, volume_db, 0.05)

@@ -452,6 +452,10 @@ func _ready() -> void:
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
 		add_child(ss)
+	if "--warhead-clip" in OS.get_cmdline_user_args():
+		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
+		wc.arena = self
+		add_child(wc)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--grinder-shots=")):
 		var gs: Node = load("res://scripts/dev/grinder_shots.gd").new()
 		gs.arena = self
@@ -4932,7 +4936,7 @@ func _step_projectiles(delta: float) -> void:
 				break
 		if not hit and p.life <= 0.0 and w.has("homing"):
 			# Missiles that found nothing in time pop where they are (G Q20).
-			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+			_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, _casing(p))
 		elif not hit and p.life <= 0.0 and p.near < 40.0:
 			_impact.rpc(p.near_pos, IMPACT_MISS, p.owner, p.team, p.seat, p.aim_ship, -1, 0.0, false, p.weapon)
 		if hit or p.life <= 0.0 or (w.has("hp") and p.hp <= 0.0):
@@ -5042,7 +5046,7 @@ func _shot_interactions(delta: float) -> void:
 				kill_b = (m_dies if is_same(m, pb) else stop)
 			if kill_a or kill_b:
 				sim_shots_met += 1
-				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false)
+				_impact.rpc(at, IMPACT_SHOT, pa.owner, pa.team, pa.seat, 0, -1, 0.0, false, _casing(pa))
 				log_event("shots_met", {"a": pa.weapon, "b": pb.weapon})
 			if kill_a:
 				dead[ia] = true
@@ -5257,7 +5261,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 			if p.hp <= 0.0:
 				log_event("shot_down", {"weapon": p.weapon, "by": ship.display_name()})
 				if spot != null:   # a drone's kill: the missile pops where it is, as when two shots meet
-					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false)
+					_impact.rpc(p.pos, IMPACT_SHOT, p.owner, p.team, p.seat, 0, -1, 0.0, false, _casing(p))
 	for peer in _pods:
 		var pod: Dictionary = _pods[peer]
 		if pod.team != ship.team and _shot_in(pod, ship) and pod.pos.distance_to(at) <= reach:
@@ -5435,6 +5439,12 @@ const IMPACT_SHIELD := 1
 const IMPACT_ROCK := 2
 const IMPACT_MISS := 3
 const IMPACT_SHOT := 4   # two shots met in flight (G Q19)
+
+
+## What broke in flight, where that has a sound of its own.
+func _casing(p: Dictionary) -> String:
+	return p.weapon if p.weapon == Warhead.WEAPON else ""
+
 const REL_ME := 0
 const REL_CREW := 1
 const REL_ALLY := 2
@@ -5535,7 +5545,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		IMPACT_SHOT:
 			ArtFx.shot_pop(_fx_root, pos, big)
 			_flash(pos, col, (0.6 * big) * Clarity.FX, 0.25)
-			Sfx.play("shot_intercept", pos)
+			if weapon == Warhead.WEAPON:
+				WarheadSound.crack(self, pos, owner)
+			else:
+				Sfx.play("shot_intercept", pos)
 	var s = ships.get(target_ship)
 	var text := ""
 	match kind:
@@ -5784,6 +5797,7 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	WarheadSound.step(self)
 	_grab_sounds()
 	_hatch_force_sound()
 	_door_pry_sound()

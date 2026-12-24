@@ -133,7 +133,7 @@ func _process(_delta: float) -> void:
 	_halo.pixel_size = maxf(R * 1.5, far * HALO_PX) / 64.0
 	_sign.visible = _sign.texture != null and far < Mines.LAMP and Mines.awake(m, now)   # pirates have no sign
 	if not _sign.visible:
-		_sound(m, delta)
+		_sound(m)
 		return
 	_sign.pixel_size = maxf(1.2, far * SIGN_PX) / maxf(1.0, _sign.texture.get_height())
 	_sign.position.y = R * 2.0 + maxf(1.2, far * SIGN_PX) * 0.7

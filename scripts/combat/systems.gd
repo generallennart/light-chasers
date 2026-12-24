@@ -2706,6 +2706,7 @@ static func client_fx(arena: Node, kind: int, data: Array) -> void:
 			TouchFx.blast(arena, data[0], data[1])
 		Fx.ANTIMATTER:
 			TouchFx.blast(arena, data[0], data[1])
+			WarheadSound.blast(arena, data[0], data[1], data[2], data[3], data[4])
 		Fx.RAM:
 			TouchFx.gouge(arena, data[0], data[1], arena.ships.get(int(data[2])), int(data[3]), data[4])
 		Fx.DEFUSED:

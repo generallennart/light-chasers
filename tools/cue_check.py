@@ -10,7 +10,8 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 """
 import array, cmath, glob, math, os, re, sys, wave
 
-CUES = ["jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
+CUES = ["warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
+        "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
@@ -68,6 +69,12 @@ TOGETHER = [("tele_out", "tele_in"), ("pod_land", "spike_hit"), ("tele_in", "spi
             ("saw_cut_loop", "door_pry_loop"), ("saw_cut_loop", "hatch_force_loop"), ("saw_cut_loop", "array_eat_loop"), ("saw_cut_loop", "saw_free_loop"), ("saw_cut_loop", "shield_drain_loop"),
             ("grinder_jam", "hit_hull"), ("grinder_jam", "break_machine"), ("grinder_jam", "hook_bite"), ("grinder_loop", "hook_strain_loop"), ("grinder_loop", "saw_free_loop"),
             ("line_strain_loop", "grinder_loop"), ("line_strain_loop", "hook_bite"), ("line_strain_loop", "saw_cut_loop"), ("cloak_go", "cloak_back"), ("cloak_go", "field_off"), ("cloak_go", "power_off"), ("cloak_go", "jump_go"), ("cloak_go", "cruise_wind"), ("cloak_back", "field_on"), ("cloak_back", "jump_arrive"), ("cloak_back", "cruise_charge"), ("cloak_back", "echo_charge")]
+# The antimatter warhead: its doors, its way to you, its end in flight, its blast.
+TOGETHER += [("warhead_doors", "hatch_force_loop"), ("warhead_doors", "door_bolt"), ("warhead_doors_loop", "grinder_loop"), ("warhead_doors", "warhead_away"),
+             ("warhead_away", "missile_launch_l"), ("warhead_away", "missile_ignite"),
+             ("warhead_roar_loop", "sp_jet_loop"), ("warhead_roar_loop", "missile_launch_l"), ("warhead_roar_loop", "blast_rise"), ("warhead_roar_loop", "shield_drain_loop"),
+             ("warhead_crack", "hand_hit"), ("warhead_crack", "shot_intercept"), ("warhead_crack", "hit_hull"), ("warhead_crack", "warhead_blast"),
+             ("warhead_blast", "charge_bang"), ("warhead_blast", "reactor_blast"), ("warhead_blast", "strange_take"), ("warhead_blast", "hit_heavy")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]
@@ -77,7 +84,7 @@ MIN_OPEN = 8.0    # two takes of one sound sit at 2 to 6
 ARRIVE = ["tele_in", "pod_land", "spike_hit", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap", "ship_ram", "ram_punch", "halberd_cut", "probe_land", "probe_pulse", "take_throw", "take_drop"]
 MIN_ABOARD = -19.0
 # Warnings played flat to everybody it threatens (Sfx.danger): never under it either.
-DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop", "line_strain_loop"]
+DANGERS = ["beam_tick", "field_off", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop", "mine_tick", "saw_cut_loop", "line_strain_loop", "warhead_roar_loop", "warhead_crack"]
 # Aboard, on foot, a sound straight ahead of you comes out 3 dB under its file and level.
 FOOT = -3.0
 MAX_FAR_BRIGHT = 0.6   # far spectral centre, share of the near one
