@@ -256,6 +256,10 @@ func _run() -> void:
 	_check(a.target_module == -1, "guns stop aiming at a part once it is lost")
 	b.set_cutaway(true)
 	b.set_cutaway(false)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var torn: HoleEdge = b.get_meta("hole_edge")
+	_check(torn.count > 0 and not HullDamage.of(b)._holes.is_empty(), "the walls round a hole are torn and sooted")
 	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
 	b.set_view_mine(true)
 	_check(not b._meshes[gone].visible and b._plans[gone].visible, "aboard, only the edges of the lost part show where to rebuild")
@@ -264,6 +268,9 @@ func _run() -> void:
 	b.set_view_mine(true)
 	b.set_module_hp(gone, b.max_hp[gone])
 	_check(b._meshes[gone].visible and not b._plans[gone].visible, "a rebuilt part is there again, without the edges")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(torn.count == 0 and HullDamage.of(b)._holes.is_empty() and torn.sooted.is_empty(), "its neighbours are whole and clean again")
 	b.set_view_mine(false)
 
 	# --- Ion on shield: layer stripped (by normal damage) and the arc stalls.

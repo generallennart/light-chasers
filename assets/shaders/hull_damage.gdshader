@@ -16,6 +16,8 @@ uniform float heat = 0.0;     // 0..1 glow in the cracks
 // G is colourblind, so darkness carries it, the ember red is extra).
 uniform vec4 hits[12];
 uniform float hit_heat[12];
+uniform vec4 holes[16];      // lost cells: soot on the plates round them, for as long as the hole is there
+uniform int hole_n = 0;
 uniform float density = 2.2;     // cells per part unit
 uniform vec3 hot_col = vec3(1.0, 0.42, 0.1);
 
@@ -88,6 +90,11 @@ void fragment() {
 		float f = 1.0 - smoothstep(0.35, 1.0, dd + rag);
 		hs = max(hs, f);
 		ember = max(ember, (1.0 - smoothstep(0.0, 0.4, dd + rag)) * hit_heat[k]);
+	}
+	for (int k = 0; k < hole_n; k++) {
+		float dd = length(wp - holes[k].xyz) / holes[k].w;
+		if (dd > 1.3) continue;
+		hs = max(hs, 1.0 - smoothstep(0.55, 1.0, dd + (vn(wp * 1.9 + float(k) * 2.7) - 0.5) * 0.5));
 	}
 	float has = step(0.001, amount);
 	glow += hot_col * ember * 0.7;
