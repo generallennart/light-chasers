@@ -376,7 +376,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Halberd card: `Cuts 12 m across, 120 a room, after a 3 s wind-up they see.`, `Every 10 s` (charge and wind-up together). Beside its range line, on a grey ship from the side: `cuts 12 m, 6 cells across`.
 
 ## Crew drones you buy (crew, vision 24 Dec): only where the host chose them
-- Menu, `Empty stations:` `Free bots` / `Crew drones you buy` / `One crew drone, buy more`; which ships start with one stands in its tip.
+- Menu, `Empty stations:` `Free bots` / `Crew drones you buy` / `One crew drone, buy more`; which ships start with one stands in its tip, and `Teams of fewer than four: free bots still fly their empty mining ships.`
 - Shipyard, its own heading `CREW DRONES`: `Vanguard: 1 of 4 aboard`, `BUY ONE`, below `Shoots at the nearest plate, after waiting two reloads. Never flies.` (also on its bar card). Refused: `Dock at your base to buy a crew drone`, `Board your ship to buy crew drones for it`, `Not enough Ferrite for a crew drone`.
 - Ship bar: `NO ONE` at an empty station; pointed at: `A crew drone can man it: buy one at your base's shipyard`, or `Its crew drone is dead: a working medbay brings it back after the fight`. On foot its chip has two lines, `CREW DRONE` and `CARRYING` or its room. Under the weapon bar an empty gun has an empty strip and `GUN 2 NO ONE`.
 - One line under the weapon bar, for 6 s also over a lasting OFF line when its target changes: `CREW DRONE: shoots at Ranger`, `CREW DRONES: shoot at Ranger`.
