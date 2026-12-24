@@ -825,6 +825,7 @@ func _step_notice(delta: float) -> void:
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
+	_step_no_lock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
@@ -834,6 +835,22 @@ func _step_notice(delta: float) -> void:
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
 	_boarder_watch(delta)
 	_lay_answer()
+
+
+## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
+## upon you while the line still stands (QA round 58: Dart 135 m under it).
+var _no_lock := ""
+
+func _step_no_lock() -> void:
+	if _no_lock == "":
+		return
+	var ship = arena.ships.get(_my().get("ship", 0))
+	if not plates.holds(_no_lock):
+		_no_lock = ""
+	elif ship != null and _pilot_pick(ship) != 0:
+		if plates.drop(_no_lock):
+			_notice.modulate.a = 0.0
+		_no_lock = ""
 
 
 ## An answer to a key while something worse has the top: at the bottom, right
@@ -4543,7 +4560,8 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		pick = _pilot_pick(ship)
 	if pick == 0:
-		_show_notice(CloakWords.no_lock(ship, arena))
+		_no_lock = CloakWords.no_lock(ship, arena)
+		_show_notice(_no_lock)
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
