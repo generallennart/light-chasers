@@ -721,6 +721,8 @@ func _outpost() -> String:
 	var words: String = _ctl._notice.text
 	if words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
 		return "our Outpost is hit, and the plate reads '%s'" % words
+	if Sfx.news_last != "base_blow":
+		return "our Outpost is hit, and the last news sound is '%s'" % Sfx.news_last
 	await _wait(0.1)
 	if _ctl._notice.get_theme_color("font_color") != Clarity.AMBER:
 		return "our Outpost is hit, and the plate is not amber"

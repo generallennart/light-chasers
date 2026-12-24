@@ -1604,6 +1604,7 @@ func team_count() -> int:
 ## Crew experience (Skill): bars to send, and whose they are by name.
 var skills_dirty := false
 var skills_clock := 0.0
+var fight_paid := {}  # peer -> what this fight has taught them (Skill._in_fight)
 var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
@@ -3987,9 +3988,13 @@ func _update_avatars() -> void:
 			# the R job the HUD names is the one the body shows.)
 			var ov_kind: String = str(controller._crew_overlay.action.get("kind", "")) if controller._crew_overlay else ""
 			fixing = fixing_here(s, tl, Interior.work_target(s, target, s.team == c.team, false, avatar_pos[peer][2]), ov_kind)
-		# Footsteps: one take per ~0.75 m walked; the repair tool loops while R works.
-		var walked: float = a.get_meta("walked", 0.0) + step
-		if walked > 0.75:
+		# Footsteps: one take per stride really walked (step is how far the body
+		# still has to go, it moves 0.4 of that a frame), about as often as the
+		# legs swing; the repair tool loops while R works.
+		var walked: float = a.get_meta("walked", 0.0) + step * 0.4
+		if spd < 0.3:
+			walked = maxf(walked, STRIDE * 0.7)   # the first step comes soon
+		if walked > STRIDE:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
@@ -4114,6 +4119,8 @@ func _update_avatars() -> void:
 		if peer != multiplayer.get_unique_id():
 			_place_name_tag(a)
 
+
+const STRIDE := 1.7   # metres between two footfalls
 
 ## Lift 2: does the job in `act` really move forward? True while its
 ## progress (act.frac: part HP share, or sabotage share) rose within the last
@@ -4879,20 +4886,34 @@ func _step_respawns(delta: float) -> void:
 	for r in _rebuild_queue.duplicate():
 		if _time >= r.at:
 			_rebuild_queue.erase(r)
-			var new_id: int = _spawn_ship(r.team, r.design, r.slot)
-			for peer in crew:   # whoever was with the old one is crew of this one: they may wake there in a fight (QA r78)
-				if crew[peer].team == r.team and r.has("was") and int(crew[peer].get("last_ship", 0)) == r.was:
-					crew[peer]["last_ship"] = new_id
-			log_event("ship_rebuilt", {"team": r.team, "design": r.design})
-			# A new ship comes with its crew in their seats, like at the start
-			# of the match: only a ship that lived on has a station to wake at.
-			for peer in crew:
-				if crew[peer].dead > 0.0 and crew[peer].team == r.team and crew[peer].get("home", -1) == r.slot \
-						and crew[peer].get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
-					crew[peer].dead = 0.0
+			_rebuilt(r)
 			changed = true
 	if changed:
 		_sync_crew.rpc(crew)
+
+
+## Host: a destroyed ship comes back, a new one with its crew in their seats,
+## like at the start of the match: only a ship that lived on has a station to
+## wake at. Whoever was with the old one is crew of this one, else no place of
+## theirs would open while it fights; whoever drifted outside when it was lost
+## comes back with it, for it stands where no suit reaches (QA r78).
+func _rebuilt(r: Dictionary) -> int:
+	var id: int = _spawn_ship(r.team, r.design, r.slot)
+	log_event("ship_rebuilt", {"team": r.team, "design": r.design})
+	for peer in crew:
+		var c: Dictionary = crew[peer]
+		if c.team != r.team:
+			continue
+		if r.has("was") and int(c.get("last_ship", 0)) == r.was:
+			c["last_ship"] = id
+			if c.get("eva", false) and c.dead <= 0.0:
+				evas.erase(peer)
+				c.erase("eva")
+				if not _seat_anywhere(peer):
+					_put_on_foot(peer, id, Interior.tile_center(Interior.seat_tile(ships[id], "helm")))
+		if c.dead > 0.0 and c.get("home", -1) == r.slot and c.get("rs", {}).get("to", 0) == Respawn.REBUILD and _seat_anywhere(peer):
+			c.dead = 0.0
+	return id
 
 
 # --- Projectiles ----------------------------------------------------------------
@@ -5781,6 +5802,7 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
+	var ours: bool = rel in [REL_ME, REL_CREW] and owner != target_ship
 	match kind:
 		IMPACT_HULL:
 			# Volley weight: hits on the ship you are on are felt (view shake by
@@ -5814,10 +5836,10 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 					Sfx.part_break(hs.types[module] if ok_part else "hull", pos, 0.0, inside >= 0.0)
 			elif weapon not in ["ram", "crash", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
-				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside)
+				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside, ours)
 		IMPACT_SHIELD:
 			if broke or weapon != "halberd":
-				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0)
+				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0, ours)
 			if Sfx.hit_sound(weapon) == "hit_heavy":
 				Sfx.blast_under(weapon, pos, _inside_dist(target_ship, pos))
 	match kind:
@@ -6158,6 +6180,7 @@ func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
 ## Aboard through the hull, outside only from a ship you can see. down = the
 ## ship's own gun stopped a missile: it pops, as when two shots meet.
 const DEFENCE_HEAR := 300.0
+const OWN_DEFENCE := -4.0   # it covered your own volley landing; the pop carries the news (vision)
 
 func _defence_heard(a: Vector3, b: Vector3, from_drone: bool, ship_id: int, down: bool) -> void:
 	var s = ships.get(ship_id)
@@ -6165,7 +6188,7 @@ func _defence_heard(a: Vector3, b: Vector3, from_drone: bool, ship_id: int, down
 		return
 	var snd := "pd_drone" if from_drone else "pd_fire"
 	if _aboard() == ship_id:
-		Sfx.through_hull(snd, a, _ear_in(s).distance_to(s.to_local(a)), null)
+		Sfx.through_hull(snd, a, _ear_in(s).distance_to(s.to_local(a)), null, OWN_DEFENCE)
 	elif _seen_by_ear(s):
 		_play_near(snd, a, 0.04, null, DEFENCE_HEAR)
 	else:
@@ -6820,8 +6843,13 @@ func _hooked_sound() -> void:
 
 ## A wreck's reactor running hot hums in step with its light (Hulk.look) and climbs
 ## until it blows. Aboard it is heard through the hull wherever you stand,
-## outside within HULK_HEAR. Shut down, it runs down in HULK_DOWN seconds.
+## outside within HULK_HEAR: low, so the fight stays audible beside it, and
+## climbing in the last HULK_CLIMB seconds: that climb is the news.
+## Shut down, it runs down in HULK_DOWN seconds.
 const HULK_HEAR := 200.0
+const HULK_OUTSIDE := -14.0
+const HULK_TOP := -5.0   # and no further: the blast itself stays the loudest
+const HULK_CLIMB := 8.0
 const HULK_DOWN := 1.5
 var _hums: Dictionary = {}   # ship id -> its loop
 
@@ -6859,6 +6887,7 @@ func _hulk_hums() -> void:
 		lp.pitch_scale = lerpf(0.75, 1.4, hot)
 		if _aboard() == sid:
 			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_IN)
+			lp.max_db = 3.0
 			Sfx.set_hull(lp, db, _ear_in(s).distance_to(lp.position) * 0.4)   # a danger cue: it must reach the far end too
 		else:
 			var ear = Ear.at(self)
@@ -6866,7 +6895,10 @@ func _hulk_hums() -> void:
 			lp.bus = Sfx.cat_bus("combat", Sfx.BUS_OUT)
 			lp.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 			lp.attenuation_filter_db = 0.0
-			lp.volume_db = db + linear_to_db(maxf(1.0 - smoothstep(HULK_HEAR * 0.7, HULK_HEAR, d), 0.001))
+			# Beside the reactor Godot's distance curve ends at max_db, so that has to come down too.
+			var low := lerpf(HULK_TOP, HULK_OUTSIDE, clampf(s.wreck / HULK_CLIMB, 0.0, 1.0))
+			lp.volume_db = db + low + linear_to_db(maxf(1.0 - smoothstep(HULK_HEAR * 0.7, HULK_HEAR, d), 0.001))
+			lp.max_db = 3.0 + low
 	for sid in _hums.keys():
 		if ships.get(sid) == null or not is_instance_valid(_hums[sid]):
 			_hums.erase(sid)   # blown up: its loop went with it
@@ -8154,10 +8186,23 @@ func _crew_test_station(fails: Array) -> void:
 	# Earned by hits, at most one a second; the pilot only while shots land.
 	c.skill["station"] = [0, 0.0]
 	shot_paid = {}
+	fight_paid = {}
 	for k in 5:
 		Skill.hit(self, s.ship_id, c.seat)
 	if absf(c.skill.station[1] - Skill.PER_SHOT * 1.5) > 0.01:
 		fails.append("station: five hits at once gave %.1f points" % c.skill.station[1])
+	# One fight, however many hits, pays PER_FIGHT; the next pays again.
+	for k in 20:
+		shot_paid = {}
+		Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[1] - Skill.PER_FIGHT * 1.5) > 0.01 or c.skill.station[0] != 0:
+		fails.append("station: twenty hits in one fight gave level %d and %.1f points" % [c.skill.station[0], c.skill.station[1]])
+	fight_paid[1][1] -= Skill.FIGHT_QUIET + 1.0
+	shot_paid = {}
+	Skill.hit(self, s.ship_id, c.seat)
+	if absf(c.skill.station[0] * Skill.NEED_STATION[0] + c.skill.station[1] - (Skill.PER_FIGHT + Skill.PER_SHOT) * 1.5) > 0.01:
+		fails.append("station: the next fight does not pay")
+	fight_paid = {}
 	var v0: Vector3 = s.velocity
 	var hit0 = s.get_meta("foe_hit_t", -99.0)
 	c.seat = "helm"
@@ -10244,6 +10289,20 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	run.call(40.0)
 	if crew[a].dead <= 0.0 and crew[a].walk == own.ship_id:
 		fails.append("respawn: someone who was not aboard joined a ship in a fight")
+	# Its ship is rebuilt: the dead one is crew of the new ship, the one who
+	# drifted outside comes back with it.
+	crew[a]["last_ship"] = 777777
+	crew[778] = {"team": own.team, "ship": 0, "seat": "", "walk": 0, "eva": true, "last_ship": 777777, "hp": 50.0, "dead": 0.0, "carry": 0, "item": {}, "home": -1}
+	evas[778] = {"pos": own.global_position + Vector3(0, 0, 900)}
+	var again: int = _rebuilt({"team": own.team, "design": own.design_name, "slot": 0, "was": 777777})
+	if crew[a].last_ship != again:
+		fails.append("respawn: a rebuilt ship is a stranger's to who died with the old one")
+	if crew[778].has("eva") or evas.has(778) or crew[778].ship == 0 and crew[778].walk == 0:
+		fails.append("respawn: who drifted outside does not come back with the rebuilt ship: %s" % crew[778])
+	crew.erase(778)
+	avatar_pos.erase(778)
+	ships[again].queue_free()
+	ships.erase(again)
 	# Boarders make it a fight too.
 	fight.call(false)
 	dead2.call([a])

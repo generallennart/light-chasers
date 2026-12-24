@@ -1869,6 +1869,18 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 			_clear_units(machine, node, floor_center + Vector3(WardRing.CORNER, 0, WardRing.CORNER) * q, 0.4)
 		root.add_child(over)
 		machine["ward_ring"] = over
+	if type == "strange_seeder":
+		var seat := SeedStand.make()
+		seat.position = floor_center
+		root.add_child(seat)
+		machine["seed_stand"] = seat
+	if Defs.family(type) == "teleporter":
+		var pad := TelePad.make(type == "teleporter_l")
+		pad.position = floor_center
+		for q in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
+			_clear_units(machine, node, floor_center + q * TelePad.CORNER, 0.4)
+		root.add_child(pad)
+		machine["tele_pad"] = pad
 	if type == "pod" and machine.has("hero_pos"):
 		var stand := PodStand.make(ship.team, PodStand.way_out(ship, i), size.x > size.z)
 		stand.position = floor_center
@@ -1880,6 +1892,9 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	root.add_child(mark)
 	if type == "pod":
 		mark.position += Vector3(foot.x - 1, 0, foot.y - 1) * TILE * 0.5   # clear of the pod
+	if type == "strange_seeder":
+		mark.pixel_size *= 0.4
+		mark.position += Vector3(foot.x, 0, foot.y) * TILE * 0.34   # off the cracked plate
 	if bay != "":
 		# The rack stands on the middle: the bay's sign lies in two opposite
 		# corners instead, one of them before you from any door.
@@ -2550,6 +2565,10 @@ func _process(delta: float) -> void:
 			(m.machine.tube as ChargeTube).follow(ship.charges[i] if frac > 0.0 and i < ship.charges.size() else 0.0)
 		if (m.machine as Dictionary).has("ward_ring"):
 			(m.machine.ward_ring as WardRing).follow(online and frac > 0.0, 1.0 - ShipSystems.ward_left(ship, i) / Defs.WARD_RECHARGE)
+		if (m.machine as Dictionary).has("seed_stand"):
+			(m.machine.seed_stand as SeedStand).follow(frac > 0.0 and not FabGear.seedless(ship, i))
+		if (m.machine as Dictionary).has("tele_pad"):
+			(m.machine.tele_pad as TelePad).follow(online and frac > 0.0)
 		if (m.machine as Dictionary).has("pod_stand"):
 			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, frac > 0.0 and ship.pod_loaded, PodStand.is_away(ship),
 				ship.cell_sink_wants(i) and _my_battery())

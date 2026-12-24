@@ -233,6 +233,8 @@ func _cuts() -> String:
 		await _wait(1.0)
 		var before := _sum(m)
 		await _wait(8.0)
+		if who == "person" and not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
+			return "a bot flies, a person is at the gun, and the mining lasers rest"
 		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now]
 		await _snap("cut_" + who)
 	_hold = Callable()

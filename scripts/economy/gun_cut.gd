@@ -41,7 +41,7 @@ static func _ore(econ: Node, s: Node, i: int) -> bool:
 ## Host: whether a shot of this seat along dir goes to cut ore. Such work is no
 ## fight: it must not put off repairs, the jump or the yard.
 static func works(arena: Node, s: Node, i: int, dir: Vector3) -> bool:
-	if arena.economy == null or not cuts(s, i) or arena.economy.mining_off.has(s.ship_id) or not _person(arena, s.ship_id, s.seat_of[i]):
+	if arena.economy == null or not cuts(s, i) or arena.economy.mining_off.has(s.ship_id) or _person(arena, s.ship_id, s.seat_of[i]) == 0:
 		return false
 	var from: Vector3 = s.global_transform * s.cell_pos(i)
 	for k in mini(arena.economy.rock_info.size(), arena.rocks.size()):
@@ -56,7 +56,10 @@ static func works(arena: Node, s: Node, i: int, dir: Vector3) -> bool:
 static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 	var econ = arena.economy
 	var s = arena.ships.get(p.owner)
-	if econ == null or s == null or not s.alive or p.seat == "helm" or econ.mining_off.has(s.ship_id) or not _person(arena, s.ship_id, p.seat):
+	if econ == null or s == null or not s.alive or p.seat == "helm" or econ.mining_off.has(s.ship_id):
+		return
+	var who := _person(arena, s.ship_id, p.seat)
+	if who == 0:
 		return
 	var same: Array = guns(s, p.seat)
 	if not same.any(func(i): return Defs.MODULES[s.types[i]].weapon == p.weapon):
@@ -66,15 +69,18 @@ static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 		return
 	var w: Dictionary = Defs.WEAPONS[p.weapon]
 	# One seat's lasers together do SHARE, however many or big they are.
-	econ.asteroids.chip(s, k, at, SHARE * EconDefs.CUT_RATE * econ.gather_mult() * w.charge / float(w.burst * w.get("barrels", 1)) / same.size())
+	var secs: float = w.charge / float(w.burst * w.get("barrels", 1)) / same.size()   # of the seat's work in this bolt
+	econ.asteroids.chip(s, k, at, SHARE * EconDefs.CUT_RATE * econ.gather_mult() * secs)
+	Skill.earn(arena, who, "station", Skill.PER_CUT * secs)
 
 
-static func _person(arena: Node, ship_id: int, seat: String) -> bool:
+## The person at that seat, 0 = nobody or a bot.
+static func _person(arena: Node, ship_id: int, seat: String) -> int:
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if c.ship == ship_id and c.seat == seat and BotBoard.person(c):
-			return true
-	return false
+			return p
+	return 0
 
 
 ## For the bar of guns: whether a click cuts ore now. My own screen; looked up
