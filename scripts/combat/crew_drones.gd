@@ -304,7 +304,7 @@ static func alone(arena: Node, s: Node) -> Array:
 		return []
 	if FarmBot.wants(s, arena.economy) and arena.crew.values().filter(func(c): return c.team == s.team).size() < SMALL_TEAM:
 		return []
-	var cure := ["Three crew drones hold it."] if room(s) >= HOLD else ["A watch drone you start before leaving stops them."]
+	var cure := ["Three crew drones defend it."] if room(s) >= HOLD else ["A watch drone you start before leaving guards it."]
 	if room(s) < HOLD and Defs.MODULES.drones_watch.get("hidden", false):
 		cure = []   # no cure is named that nobody can build
 	return ["Boarders can take this ship while no player is aboard."] + cure
