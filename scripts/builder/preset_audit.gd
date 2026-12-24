@@ -27,6 +27,11 @@ const OWES := {"thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay
 	"no_pilot_gun": ["gunner"], "blast_beside": ["its own cockpit"], "base": ["base"], "slow": ["slow"]}
 
 
+## The class goes by power and Command Points: Prism and Bomber count as
+## shuttles, but carry a corvette's hull. Under this much hull it dies fast.
+const SHUTTLE_HULL := 7000.0
+
+
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
 static func faults() -> Array:
 	var out := []
@@ -34,6 +39,10 @@ static func faults() -> Array:
 		var r := read(n)
 		if not r.weakness:
 			out.append("%s: its description names no weakness" % n)
+		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
+			out.append("%s: a shuttle's description says that it dies fast" % n)
+		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
+			out.append("%s: in no group of the yard, nobody finds it (Designs.CATEGORIES)" % n)
 		if r.hatches == 0:
 			out.append("%s: no outer hatch" % n)
 		for it in r.issues:
@@ -48,8 +57,7 @@ static func faults() -> Array:
 ## part nobody meets on a ship of ours is a part nobody meets (vision 24 Dec).
 ## In the list for a long time and still on none of our ships. This list only
 ## gets shorter: a new part never joins it.
-const OWED := ["thruster_l", "booster_s", "laser_rapid", "laser_l", "cannon_l", "rocket_l", "pd_l", "teleporter", "teleporter_l", "dock_spike",
-	"strange_seeder", "strange_launcher", "vault", "storage_l"]
+const OWED := ["strange_seeder", "strange_launcher"]
 
 
 static func unmet(tabs: Array) -> Array:
@@ -80,7 +88,7 @@ static func report() -> void:
 			r.stats.top_speed, r.stats.turn_deg, r.stats.hp, r.stats.value, r.stats.shield, r.stats.guns, r.stats.cp_cost, r.stats.cp_supply])
 		for it in r.issues:
 			print("   ", "RED " if it.sev == DesignLib.STOP else "tip ", it.tag, ": ", it.text, "  ", it.cells.slice(0, 3))
-	print("PRESET UNMET: ", unmet([["", Defs.MODULES.keys()]]))
+	print("PRESET UNMET: ", unmet([["", Defs.MODULES.keys().filter(func(t): return not t in ["vault", "storage_l"])]]))   # not in the part list
 	for f in faults():
 		print("PRESET FAULT: ", f)
 	print("PRESET AUDIT ", "PASS" if faults().is_empty() else "FAIL")

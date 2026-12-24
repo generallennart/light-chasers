@@ -12,7 +12,7 @@ Run: bvenv/bin/python assets/src/blender/make_props.py
 import math, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import bpy  # noqa: F401
-from lc_mesh import new_bm, box, cyl, sphere, torus, tube, to_object, reset_scene, export_glb
+from lc_mesh import new_bm, paint, box, cyl, sphere, torus, tube, to_object, reset_scene, export_glb
 
 M = 0.8
 SEAM = 0.55
@@ -84,6 +84,36 @@ def core(b, p, g, f):
     torus(p, 0.15, 0.02, (0, 0, 0), "y", 16, 4, 1.0)
 
 
+def core_pack(b, p, g, f):
+    # The match Core on a carrier's back: a tall crystal in an open cage over a
+    # sloping sign (Clarity's team letter, crew_props.gd core_pack). Nothing
+    # lies over the crystal: the deck camera looks down on it. Origin = the
+    # carry frame's shelf (Art socket "pile"), +z = away from the back.
+    Rx = lambda a: __import__("mathutils").Matrix.Rotation(math.radians(a), 3, "X")
+    z = 0.06
+    cyl(b, 0.24, 0.2, 0.1, (0, 0.03, z), "y", 6, DARK, cap_shade=SEAM)         # foot
+    # The crystal, facet by facet: shades differ, so its edges stay visible
+    # however bright it glows (room lights blow one flat white out to a blob).
+    rows = [(0.08, 0.05), (0.3, 0.2), (0.44, 0.2), (0.86, 0.0)]
+    shade = [1.0, 0.62, 0.85, 0.5, 0.95, 0.7]
+    pts = [[g.verts.new((math.cos(math.radians(60 * k + 30)) * r, y, z + math.sin(math.radians(60 * k + 30)) * r)) for k in range(6)]
+           for y, r in rows[:3]]
+    tip = g.verts.new((0, rows[3][0], z))
+    for k in range(6):
+        n = (k + 1) % 6
+        for i in range(2):
+            paint(g, [g.faces.new((pts[i][k], pts[i + 1][k], pts[i + 1][n], pts[i][n]))], shade[(k + 2 * i) % 6])
+        paint(g, [g.faces.new((pts[2][k], tip, pts[2][n]))], shade[(k + 4) % 6])
+    for a in range(4):                                                         # four claws, open at the top
+        r = math.radians(45 + 90 * a)
+        x, zz = math.cos(r), math.sin(r)
+        cyl(b, 0.024, 0.024, 0.3, (x * 0.25, 0.2, z + zz * 0.25), "y", 6, DARK)
+        box(p, (0.07, 0.12, 0.07), (x * 0.245, 0.38, z + zz * 0.245), 1.0, bevel=0.012)
+    box(p, (0.44, 0.4, 0.04), (0, 0.06, z + 0.27), 1.0, bevel=0.02, rot=Rx(-45))      # the sign's rim, team colour
+    box(b, (0.36, 0.32, 0.05), (0, 0.068, z + 0.278), BLACK, bevel=0.02, rot=Rx(-45))
+    box(b, (0.1, 0.2, 0.06), (0, 0.3, z - 0.22), DARK, bevel=0.015)            # clamp to the back
+
+
 def crate(b, p, g, f):
     box(p, (0.4, 0.32, 0.4), (0, 0, 0), 1.0, bevel=0.02, inset=0.03, inset_depth=0.015)
     for x in (-0.19, 0.19):
@@ -118,7 +148,7 @@ def cell_socket(b, p, g, f):
 
 
 PROPS = {"cell": cell, "extinguisher": extinguisher, "repair_tool": repair_tool,
-         "ammo_shell": ammo_shell, "ammo_rocket": ammo_rocket, "core": core, "crate": crate,
+         "ammo_shell": ammo_shell, "ammo_rocket": ammo_rocket, "core": core, "core_pack": core_pack, "crate": crate,
          "cell_rack": cell_rack, "cell_socket": cell_socket}
 
 
