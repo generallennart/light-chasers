@@ -194,4 +194,4 @@ func _friend_leaves() -> void:
 
 func _bar_box() -> Array:
 	var r: Rect2 = hud_rect("ship_bar")
-	return [r.position.x, r.position.y, r.end.x, r.end.y]
+	return [r.position.x, r.position.y + 24.0, r.end.x, r.position.y + 210.0]   # who is aboard and the stations, no keys

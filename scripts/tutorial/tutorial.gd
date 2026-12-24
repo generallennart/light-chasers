@@ -295,7 +295,7 @@ const COURSES := [
 				["HULL BREACH", "A breach lets the air out. Hold {fix} at the hole to seal it.", "breach"],
 				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down.", "ladder"],
 				["PEEK", "Hold {peek_deck} or {peek_up} to see the deck below or above without climbing.", "peek"],
-				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up. An empty gun does not fire.", "man"],
+				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up. An empty gun does not fire. Ask a friend for a seat; your base also hires out crewmates, dear and worse than a friend.", "man"],
 			]}},
 	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones", "drones_watch"], "whole": true,
 		"blurb": "Carry a battery to a bay, let a mending drone fix your ship and a watch drone meet a boarder, then beat an enemy one.",
