@@ -244,7 +244,7 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields, turrets, two Flak guns against missiles, two Big thrusters and drones that mend it far from home. Weakness: it turns slowly and never sprints with its Big thrusters, and it has only two guns, both on gunners. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room.",
+	"note": "Salvage barge for three: mining lasers, two collectors, lots of cargo, shields, turrets, two Flak guns against missiles, two Big thrusters and drones that mend it far from home. Weakness: it turns slowly and never sprints with its Big thrusters, and it has only two guns, both on gunners. Runs fully with three aboard: the pilot and two gunners; a 4th can run the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
@@ -379,7 +379,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Shield frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret. Job: take the first volleys on its shields. Weakness: once the front shield is down, one good volley at the nose takes its cockpit; slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a bridge deep behind armour, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -396,13 +396,13 @@ const REDOUBT := {
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
-			"~ # h h h h h # # ",
-			"Sl+ h R + h m Sr+ ",
-			"+ + h + + h i + + ",
-			"+ + h h h h h + + ",
-			"TrB QaQah h QbQbTl",
-			"+ + QaQah h QbQb+ ",
+			". . + + # + + . . ",
+			"~ # h # # # h # # ",
+			"Sl+ R + W + m Sr+ ",
+			"+ + + + + + i + + ",
+			"+ + h h + + h + + ",
+			"TrB QaQad + QbQbTl",
+			"+ + QaQa+ + QbQb+ ",
 			". T h j + h h T . ",
 			". + . + + . . + . ",
 		],
