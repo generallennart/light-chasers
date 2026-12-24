@@ -2032,6 +2032,7 @@ func _warhead_rules() -> void:
 	var roof: int = _find(a, "hull")
 	var was_at: Vector3i = a.cells[roof]
 	a.cells[roof] = a.cells[i] + Vector3i(0, 3, 0)
+	a.remove_meta("roofed")   # looked up once a ship: its cells never move in a match
 	_check(Warhead.covered(a, i) and not Warhead.load_one(a, i), "built over: it takes none")
 	Warhead._mark(a, "warhead", i, true)
 	Warhead.arm(a, i, true)
@@ -2040,6 +2041,7 @@ func _warhead_rules() -> void:
 	Warhead._mark(a, "warhead", i, false)
 	Warhead._mark(a, "warhead_on", i, false)
 	a.cells[roof] = was_at
+	a.remove_meta("roofed")
 	# Its bow over the line of fire.
 	var p: Dictionary = arena._projectiles.values()[0] if arena._projectiles.size() == 1 else {}
 	if not p.is_empty():
