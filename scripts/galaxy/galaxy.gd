@@ -2660,6 +2660,10 @@ func _declutter_labels() -> void:
 			continue
 		# The region you are in: the where-you-are plate says it, so its
 		# world labels hide (vision r13; other regions keep theirs).
+		if l.text == Clarity.plate_body or l.text in Clarity.plate_names:
+			l.visible = false   # its distance plate has the name
+			l.set_meta("declutter_hidden", true)
+			continue
 		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)

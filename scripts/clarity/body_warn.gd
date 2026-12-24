@@ -1141,6 +1141,7 @@ static func _now_line(line: String) -> String:
 
 
 func _draw() -> void:
+	Clarity.plate_body = ""
 	_draw_fog()
 	_draw_sweep()
 	_draw_shade()
@@ -1161,6 +1162,7 @@ func _draw() -> void:
 		return
 	if Clarity.fight_now and float(_w.d) >= 0.0:
 		return   # NOW has it, or the YOU plate
+	Clarity.plate_body = _w.kind
 	var col: Color = [Color(1, 1, 1, 0.85), Clarity.ACT, Color("ff9a1f")][lvl]
 	var d: float = _w.d
 	var text: String

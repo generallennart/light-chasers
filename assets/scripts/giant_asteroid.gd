@@ -189,3 +189,23 @@ static func height(p: Vector3) -> float:
 	for b in FILL:
 		h = minf(h, p.distance_to(b[0]) - float(b[1]))
 	return h
+
+
+const STAND := 1.0   # m the drawn ground and the solid may differ where something stands
+static var _ground: PackedVector3Array
+
+## Whether something r metres round may stand at p (in the asteroid's own space):
+## only where the drawn ground and the solid agree, or it would hang over the
+## ground or sink into it. Every site or landing place offered here must pass.
+static func stands(p: Vector3, r: float) -> bool:
+	if _ground.is_empty():
+		var scene := (load(MODEL) as PackedScene).instantiate()
+		_ground = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		scene.free()
+	var seen := 0
+	for q in _ground:
+		if q.distance_squared_to(p) < r * r:
+			seen += 1
+			if absf(height(q)) > STAND:
+				return false
+	return seen > 0
