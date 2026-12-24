@@ -3208,8 +3208,7 @@ func eva_enter_as(peer: int) -> void:
 		# when it STARTS. Finishes in Eva.step, then comes back here.
 		var secs: float = Eva.FORCE_TIME * float(Eva.FORCE_RACE_MULT.get(str(crew[peer].get("race", "")), 1.0)) / Skill.rate(crew[peer], "fight")
 		e["forcing"] = {"ship": w.ship.ship_id, "key": w.key, "t": 0.0, "need": secs}
-		var room := _room_word(w.ship, w.tile)
-		_warn_team(w.ship.team, "BOARDER", "Enemy is FORCING A HATCH into the %s (%d s)! Shoot them outside" % [room, ceili(secs)])
+		_warn_team(w.ship.team, "BOARDERS AT THE %s HATCH" % Interior.alarm_room(w.ship, w.tile), "in within %d s, shoot them outside" % ceili(secs))
 		log_event("hatch_forcing", {"peer": peer, "ship": w.ship.display_name()})
 		return
 	if e.has("forcing") and float(e.forcing.t) < float(e.forcing.need):
@@ -3233,8 +3232,7 @@ func eva_enter_as(peer: int) -> void:
 		# until someone shuts it) and the defenders are told where.
 		if w.hatch and w.ship.doors.get(w.key, Interior.DOOR_CLOSED) == Interior.DOOR_CLOSED:
 			_set_door(w.ship, w.key, Interior.DOOR_OPEN)
-		var room := _room_word(w.ship, w.tile)
-		_warn_team(w.ship.team, "BOARDER", "Enemy came in through %s into the %s!" % ["a HATCH" if w.hatch else "a HOLE", room])
+		_warn_team(w.ship.team, "BOARDERS IN THE %s" % Interior.alarm_room(w.ship, w.tile), "in through a %s" % ("hatch" if w.hatch else "hole"))
 		log_event("boarded_by_hand", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	_sync_crew.rpc(crew)
 
@@ -3546,7 +3544,7 @@ func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> vo
 	for id in ships:
 		var s = ships[id]
 		if Hulk.boardable(s, c.team) and s != home and same_system(s, home) and s.global_position.distance_to(start) < Defs.POD_RANGE * 1.5:
-			_warn_team(s.team, "ALARM", "BOARDING POD incoming!")
+			_warn_team(s.team, "BOARDING POD INCOMING", "")
 			break
 	_sync_crew.rpc(crew)
 	_pod_visual.rpc(peer, start, c.team, true, int(_pods[peer].sys))
@@ -3662,7 +3660,7 @@ func _land_pod(peer: int, p: Dictionary, t: Node) -> void:
 	_hit_fx_pod(p.pos)
 	board_heard.rpc("pod_land", t.ship_id, Interior.tile_center(tile), peer, 0.0)
 	log_event("pod_landed", {"peer": peer, "on": t.display_name()})
-	_warn_team(t.team, "ALARM", "BOARDERS in the %s!" % _room_word(t, tile).to_lower())
+	_warn_team(t.team, "BOARDERS IN THE %s" % Interior.alarm_room(t, tile), "")
 	_sync_crew.rpc(crew)
 
 
@@ -10942,12 +10940,47 @@ func _run_crew_test() -> void:
 	# Guard (vision, 2026-12-24): what you can still dodge first, each kind with its
 	# own time, none under half a second, never more than three and a count.
 	for w24: Array in [
-			[[[0.1, "Laser S", "laser_lite"], [0.2, "Laser S", "laser_lite"], [2.4, "Fire bombs", "firebomb"], [2.6, "Fire bombs", "firebomb"], [3.2, "Breach bombs", "breachbomb"]], "INCOMING  2 Fire bombs   2.4 s\n1 Breach bomb 3.2 s   2 Laser S"],
-			[[[0.1, "Laser S", "laser_lite"]], "INCOMING  1 Laser S   0.1 s"],
-			[[[0.3, "Laser S", "laser_lite"], [0.8, "Halberd", "halberd"]], "INCOMING  Halberd   0.8 s\nturn a shield to it"],
-			[[[0.1, "A", "laser_lite"], [0.6, "B", "cannon"], [0.7, "C", "cannon_m"], [0.8, "D", "cannon_l"], [0.9, "E", "laser_m"], [1.5, "Cheap rockets", "rocket_lite"]], "INCOMING  1 Cheap rocket   1.5 s\n1 A   1 B 0.6 s   1 C 0.7 s   +2 more"]]:
+			[[[0.1, "Laser S", "laser_lite"], [0.2, "Laser S", "laser_lite"], [2.4, "Fire bombs", "firebomb"], [2.6, "Fire bombs", "firebomb"], [3.2, "Breach bombs", "breachbomb"]], "INCOMING  2 fire bombs   2.4 s\n1 breach bomb 3.2 s   2 lasers S"],
+			[[[0.1, "Laser S", "laser_lite"]], ""],
+			[[[0.7, "Rockets S", "rocket"]], "INCOMING  1 rocket S   0.7 s"],
+			[[[0.9, "Cheap laser", "laser_lite"], [0.9, "Cheap laser", "laser_lite"]], "INCOMING  2 cheap lasers   0.9 s"],
+			[[[0.3, "Laser S", "laser_lite"], [0.8, "Halberd", "halberd"]], "INCOMING  1 halberd   0.8 s\nturn a shield to it"],
+			[[[0.1, "A", "laser_lite"], [0.6, "B", "cannon"], [0.7, "C", "cannon_m"], [0.8, "D", "cannon_l"], [0.9, "E", "laser_m"], [1.5, "Cheap rockets", "rocket_lite"]], "INCOMING  1 cheap rocket   1.5 s\n1 B 0.6 s   1 C 0.7 s   1 D 0.8 s   +2 more"]]:
 		if fx19.incoming_words(w24[0], true) != w24[1]:
 			fails.append("INCOMING reads '%s', should be '%s'" % [fx19.incoming_words(w24[0], true), w24[1]])
+	# Guard (vision, 2026-12-24): one order at the top of a fight. Boarders cut
+	# news of your own, that comes back; an answer to a key is dropped, not late;
+	# a survey waits for the fight's end; your Core never waits over 2 s.
+	var tp := TopPlates.new()
+	tp.say("CORE: Blue carries your Core", TopPlates.rank_of("CORE: Blue carries your Core"), 0.0, true)
+	tp.say("BOARDERS IN THE BRIDGE", TopPlates.rank_of("BOARDERS IN THE BRIDGE"), 1.0, true)
+	tp.say("TARGET DESTROYED", TopPlates.rank_of("TARGET DESTROYED"), 1.0, true)
+	tp.say("SCOUTING: Survey of Kera complete", TopPlates.rank_of("SCOUTING: Survey of Kera complete"), 1.0, true)
+	var told: Array = [tp.now.text.left(4)]
+	for ti in 200:
+		if tp.step(1.0 + ti * 0.1, ti < 150) and not tp.now.is_empty():
+			told.append("%s %d" % [tp.now.text.left(4), roundi(ti * 0.1)])
+	if told != ["BOAR", "CORE 2", "BOAR 4", "SCOU 15"]:
+		fails.append("notices in a fight come as %s" % [told])
+	tp = TopPlates.new()
+	tp.hush = true
+	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
+	tp.step(0.5, false)
+	if not tp.now.is_empty():
+		fails.append("the CLOAKED line does not wait below a danger plate")
+	tp.hush = false
+	tp.step(1.0, false)
+	if tp.now.is_empty():
+		fails.append("the CLOAKED line is lost once the danger is over")
+	tp = TopPlates.new()
+	tp.say("BOARDERS IN THE BRIDGE", TopPlates.BOARD, 0.0, true)
+	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 0.6, true)
+	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():
+		fails.append("boarders: the plate names a room they have left")
+	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
+			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY]]:
+		if TopPlates.rank_of(rk[0]) != rk[1]:
+			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
 	# Guard (clarity, 2026-12-23): what an effect weapon did stands beside the
 	# ship, never on it, one row each, the same words once.
 	var hb := Rect2(600, 300, 80, 80)

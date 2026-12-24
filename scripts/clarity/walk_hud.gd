@@ -617,6 +617,11 @@ func dying_now() -> bool:
 	return visible and not air_drawn.is_empty() and str(air_drawn[1][1]).begins_with("you are dying")
 
 
+## At your seat: no air soon, or dying. INCOMING gives its place to that.
+func get_out_now() -> bool:
+	return visible and not air_drawn.is_empty() and (str(air_drawn[0]).begins_with("NO AIR") or dying_now())
+
+
 ## On foot: is a fire or a hole near enough for the repair key?
 func _in_reach(kind: String) -> bool:
 	return Hazards.at_hand(controller.arena.ships.get(controller.my().get("walk", 0)), controller._walk_pos).get("kind", "") == kind \
