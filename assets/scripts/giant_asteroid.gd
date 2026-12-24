@@ -64,12 +64,9 @@ const LEVEL := 34.0
 static func make(light: Vector3, seed := 1) -> GiantAsteroid:
 	var a := GiantAsteroid.new()
 	a.name = "GiantAsteroid"
-	var scene := (load(MODEL) as PackedScene).instantiate()
-	var from: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
 	var body := MeshInstance3D.new()
 	body.name = "Body"
-	body.mesh = from.mesh
-	scene.free()
+	body.mesh = _body_mesh()
 	var mat := ShaderMaterial.new()
 	mat.shader = PLANET
 	mat.set_shader_parameter("kind", 7)
@@ -206,6 +203,47 @@ static func height(p: Vector3) -> float:
 	return h
 
 
+## The lamps round level place k, as a moon's landing site has them (PostGround.
+## site_marks), in the asteroid's own space: put them under a node that stands at
+## at(f). They ring the level ground itself and lie on the drawn ground, which
+## is no ball here. Fewer and closer in than on a moon: only this much is level.
+const MARKS := 50.0   # m from its middle
+static func site_marks(k: int) -> Node3D:
+	var mid: Vector3 = FLATS[k][0]
+	var up: Vector3 = (FLATS[k][1] as Vector3).normalized()
+	var turn := PostGround._turn(up)
+	var body := _body_mesh()
+	var arr := body.surface_get_arrays(0)
+	var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var near: Array = []
+	for i in range(0, idx.size(), 3):
+		if at[idx[i]].distance_squared_to(mid) < 90.0 * 90.0:
+			near.append([at[idx[i]], at[idx[i + 1]], at[idx[i + 2]]])
+	var spots: Array = []
+	for n in 16:
+		if n % 4 == 0:
+			continue
+		var from := mid + turn * Vector3(sin(TAU * n / 16.0), 0.0, cos(TAU * n / 16.0)) * MARKS + up * 40.0
+		for t in near:
+			var hit: Variant = Geometry3D.ray_intersects_triangle(from, -up, t[0], t[1], t[2])
+			if hit == null:
+				continue
+			var y: Vector3 = (t[1] - t[0]).cross(t[2] - t[0]).normalized()
+			y *= signf(y.dot(up))
+			var x: Vector3 = y.cross(turn.z).normalized()
+			spots.append(Transform3D(Basis(x, y, x.cross(y)), hit))
+			break
+	return PostGround.marks_at(spots, PostGround._pool(PostGround.FLAT_R, 9.0, 0.6, 3, 12))
+
+
+static func _body_mesh() -> Mesh:
+	var scene := (load(MODEL) as PackedScene).instantiate()
+	var mesh: Mesh = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+	scene.free()
+	return mesh
+
+
 const STAND := 1.0   # m the drawn ground and the solid may differ where something stands
 static var _ground: PackedVector3Array
 
@@ -214,9 +252,7 @@ static var _ground: PackedVector3Array
 ## ground or sink into it. Every site or landing place offered here must pass.
 static func stands(p: Vector3, r: float) -> bool:
 	if _ground.is_empty():
-		var scene := (load(MODEL) as PackedScene).instantiate()
-		_ground = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		scene.free()
+		_ground = _body_mesh().surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var seen := 0
 	for q in _ground:
 		if q.distance_squared_to(p) < r * r:

@@ -254,13 +254,19 @@ func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, up: Vector3, file:
 	if "--post-cam" in OS.get_cmdline_user_args():
 		ways = []
 	if "--post-bare" in OS.get_cmdline_user_args():   # the ground alone: does a pilot find the level place by eye?
-		ways = [[170.0, 0.3], [170.0, 1.2], [350.0, 1.2]]   # beside it, then looking down on it
+		ways = [[170.0, 0.3], [170.0, 1.2], [350.0, 1.2], [900.0, 0.6]]   # beside it, then looking down on it
 		post.alive = false
 		PostGround.step(rules.arena)
 		for w in rules.arena.ground_works.duplicate():
 			PostGround._drop(rules.arena, w)
 		rules.arena.ships.erase(post.ship_id)
 		post.queue_free()
+	if rock and "--post-marks" in OS.get_cmdline_user_args():
+		for n in 2:
+			var marks := GiantAsteroid.site_marks(n)
+			var f := GiantAsteroid.of(sy)
+			rules.arena.add_child(marks)
+			marks.global_transform = Transform3D(Basis.IDENTITY, sy.offset) * GiantAsteroid.at(f)
 	for d in ways:
 		var way: Vector3 = sun + up * float(d[1])
 		if rock and d[1] < 1.0:
