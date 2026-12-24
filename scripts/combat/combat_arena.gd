@@ -5385,29 +5385,30 @@ static func steer_missile(t: Node, module: int, pos: Vector3, vel: Vector3, w: D
 	return cur.rotated(axis.normalized(), step) * speed
 
 
-## A missile with "loft" (m) flies in a bow over the line to its target, so the
-## fire of the ships duelling along that line does not meet it by chance. `bow`:
-## the side it bows to, its length the share of the height (Warhead.choose_bow).
-static var deck_from := 0.0   # m from the target at which it goes down to its deck level (0 = never)
-static var deck_lead := 0.6   # how far out on that level it aims, as a share of what is left
+## The last stretch of a missile with "loft": it sinks to the target's own deck
+## level and comes in flat, so that a shield turned to it is in its way (vision
+## 24 Dec; in a bow to the end it fell in at 31 to 89 degrees, shields cover 45).
+const DECK_FROM := 300.0   # m from the target at which it goes down to its deck level
+const DECK_LEAD := 0.6   # how far out on that level it aims, as a share of what is left
 static func deck_way(t: Node, to: Vector3) -> Vector3:
-	if deck_from <= 0.0:
-		return Vector3.ZERO
 	var d := to.length()
 	var up: Vector3 = t.global_basis.y.normalized()
 	var out := -(to - up * to.dot(up))
 	if out.length() < 1.0:   # right over it: over the bow, as good as any side
 		out = -t.global_basis.z
-	return out.normalized() * d * deck_lead * clampf((deck_from - d) / 80.0, 0.0, 1.0)
+	return out.normalized() * d * DECK_LEAD * clampf((DECK_FROM - d) / 80.0, 0.0, 1.0)
 
 
-static var loft_from := 90.0   # m from the target at which the bow has come down to the line
+## A missile with "loft" (m) flies in a bow over the line to its target, so the
+## fire of the ships duelling along that line does not meet it by chance. `bow`:
+## the side it bows to, its length the share of the height (Warhead.choose_bow).
+const LOFT_FROM := 150.0   # m from the target at which the bow has come down to the line
 static func loft(to: Vector3, high: float, bow := Vector3.UP) -> Vector3:
 	var d := to.length()
 	high *= bow.length()
 	var up := bow if absf(to.dot(bow)) < d * bow.length() * 0.9 else Vector3(bow.y, bow.z, bow.x)
 	var line := to / maxf(d, 0.1)
-	return (up - line * up.dot(line)).normalized() * high * clampf((d - loft_from) / 200.0, 0.0, 1.0)
+	return (up - line * up.dot(line)).normalized() * high * clampf((d - LOFT_FROM) / 200.0, 0.0, 1.0)
 
 
 ## Point defence: shoots the nearest enemy missile, pod or probe in range.

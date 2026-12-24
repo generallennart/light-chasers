@@ -183,14 +183,9 @@ static func answer(ship: Node, seat: String, p: Dictionary, arena: Node) -> Dict
 	if arena._has_human(ship.ship_id):
 		return {}
 	var to: Vector3 = (p.pos - ship.global_position).normalized()
-	for a in ship.shield_arc_hp.size():
-		if ship.shield_arc_hp[a] > 1.0:
-			var side := BOT._strongest_arc(ship)
-			var face: Vector3 = Basis(Vector3.UP, atan2(-side.x, -side.z)).inverse() * (ship.global_basis.inverse() * to)
-			var turn := Vector3(clampf(face.y * 2.5, -1, 1), clampf(-face.x * 2.5, -1, 1), 0.0)
-			if face.z > 0.0:
-				turn.y = 1.0 if face.x <= 0.0 else -1.0
-			return {"move": Vector3.ZERO, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0)}
+	var near := Warhead.shield_near(ship, to)
+	if not near.is_empty():   # in the plane only: it comes in at deck level
+		return {"move": Vector3.ZERO, "turn": Vector3(0.0, clampf(-near[1] / 25.0, -1, 1), 0.0), "volley": ship.get_meta("bot_volley_helm", 0)}
 	# Nobody outruns it from less than 600 m (counted: 13 m/s against 45), so a
 	# pilot with guns turns them on it.
 	if ship.seat_of.has("helm") and range(ship.types.size()).any(func(i): return ship.seat_of[i] == "helm" and ship.hp[i] > 0.0 and Defs.MODULES[ship.types[i]].has("weapon")):

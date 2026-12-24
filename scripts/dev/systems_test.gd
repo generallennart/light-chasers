@@ -818,6 +818,7 @@ func _reel_rules() -> void:
 	_check(not Saws.bot_think(a, b, arena).boost, "a ship that boosts off a bot's saw gets away: no leap for %d s" % Saws.TORN)
 	b.velocity = Vector3.ZERO
 	await _tear_rules()
+	await _shield_near_rules()
 	# On its way in a bot throws its harpoon, and not again right after one came off.
 	pr = await _pair("Sawfish", "Ranger", 120.0)
 	a = pr[0]
@@ -847,6 +848,22 @@ func _reel_rules() -> void:
 
 ## The blade is in: a boost away from the arm always tears free, whatever the
 ## grip, and costs the part the disc is in (vision 24 Dec, QA round 46).
+## Side shields only: it turns the nearer one to a warhead, not always the left.
+func _shield_near_rules() -> void:
+	var pr: Array = await _pair("Watchtower", "Ranger", 300.0)
+	var a: Node = pr[0]
+	a.online.fill(1)
+	for q in a.shield_arc_hp.size():
+		a.shield_arc_hp[q] = 200.0
+	var said := []
+	for deg in [90.0, 146.0, -146.0, 30.0]:
+		var dir: Vector3 = a.global_basis * Vector3(sin(deg_to_rad(deg)), 0.0, -cos(deg_to_rad(deg)))
+		var near: Array = Warhead.shield_near(a, dir)
+		var turn: Vector3 = BotDodge.answer(a, "helm", {"pos": a.global_position + dir * 200.0, "vel": -dir * 45.0}, arena).get("turn", Vector3.ONE * 9.0)
+		said.append([a.arc_dir(near[0]).x > 0.0, roundi(near[1]), signf(snappedf(turn.y, 0.01))])
+	_check(said == [[true, 0, 0.0], [true, 56, -1.0], [false, -56, 1.0], [true, -60, 1.0]], "a ship with side shields turns the nearer one to a warhead (%s)" % [said])
+
+
 func _tear_rules() -> void:
 	for ahead in [true, false]:
 		var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
@@ -2080,7 +2097,7 @@ func _warhead_way() -> void:
 	Warhead.open(a, i, a.seat_of[i], arena)
 	for f in int(Warhead.DOORS * 60) + 60:
 		Warhead.step(a, 1.0 / 60.0, arena)
-	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "TOO CLOSE", "under %d m it stays in the launcher and the tile says TOO CLOSE" % int(Warhead.DUD))
+	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "TOO CLOSE", "under %d m it stays in the launcher and the tile says TOO CLOSE" % int(Warhead.NEAR))
 	# The target comes that near while the doors stand open: the count stands
 	# still, a minute long if need be, its plate goes on saying that they are
 	# open; out of it again the rest of the count runs, then the warhead flies.

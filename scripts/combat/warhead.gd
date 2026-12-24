@@ -20,6 +20,7 @@ const DOORS := 5.0          # s the launcher stands open before it flies
 const REACH := 40.0         # m
 const ABOARD_REACH := 25.0  # m, when its launcher, store or fabricator is destroyed
 const DUD := 150.0          # m from the ship that fired it
+const NEAR := 250.0         # m: nearer than this it cannot come round to the target's deck level any more, so it is not launched
 ## Damage to each part by its distance from the blast (m): straight lines between.
 const TABLE := [[0.0, 600.0], [10.0, 600.0], [20.0, 300.0], [30.0, 120.0], [40.0, 30.0]]
 const SHELTER := 2          # each two rooms in between halve it
@@ -178,8 +179,8 @@ static func unpack(s: Node, all: Dictionary, on: Dictionary) -> void:
 
 # --- Bots ---------------------------------------------------------------------------
 
-const BOT_NEAR := 200.0
-const BOT_CLEAR := 280.0
+const BOT_NEAR := 290.0
+const BOT_CLEAR := 340.0
 const BOT_FAR := 600.0
 const FRIEND := 60.0   # m a friend must be from the target
 
@@ -248,7 +249,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	var t = arena.ships.get(s.target_id)
 	if t == null:
 		t = arena.ships.get(arena._nearest_enemy(s.team, s.global_position, int(s.system)))
-	if t != null and s.global_position.distance_to(t.global_position) - t.radius < DUD:
+	if t != null and s.global_position.distance_to(t.global_position) - t.radius < NEAR:
 		s.doors_bow = CLOSE   # a dud, asked every tick: the count stands still and goes on from there (vision)
 		return
 	s.doors_t = maxf(0.0, s.doors_t - delta)
@@ -278,7 +279,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 const LOOK := 0.5       # s between two looks at the way ahead
 const ROOM := 10.0      # m it keeps from rocks and ships it must not touch
 const NO_WAY := Vector3.ZERO
-const CLOSE := Vector3.ONE * 9.0   # in the place of the bow: the target is under DUD m away
+const CLOSE := Vector3.ONE * 9.0   # in the place of the bow: the target is under NEAR m away
 const FINE := 0.1       # s, for the moment it strikes
 const STEP := 0.2       # s, for the way worked out ahead
 const FLAT := 0.02      # share of the height that is as good as straight
@@ -335,6 +336,21 @@ static func arrival(arena: Node, from: Vector3, vel: Vector3, age: float, t: Nod
 		secs += FINE
 		pos = next
 	return {}
+
+
+## The raised shield that needs the least turning to stand towards `dir` (world):
+## [arc, degrees the ship must turn, + = to the right], [] = none is up.
+static func shield_near(s: Node, dir: Vector3) -> Array:
+	var on: Vector3 = s.global_basis.inverse() * dir
+	var best := []
+	for a in s.shield_mods.size():
+		if s.shield_arc_hp[a] <= 1.0 or s.hp[s.shield_mods[a]] <= 0.0:
+			continue
+		var faces: Vector3 = s.arc_dir(a)
+		var by := rad_to_deg(angle_difference(atan2(faces.x, -faces.z), atan2(on.x, -on.z)))
+		if best.is_empty() or absf(by) < absf(best[1]):
+			best = [a, by]
+	return best
 
 
 ## What it must not touch on the way to t: [place, radius, velocity].
