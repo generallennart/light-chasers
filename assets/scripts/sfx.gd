@@ -17,7 +17,7 @@ const MIX := {
 	"laser_fire_s": [-10.0, 45.0], "laser_fire_m": [-8.0, 60.0], "laser_fire_l": [-5.0, 110.0],
 	"cannon_fire_s": [-7.0, 60.0], "cannon_fire_m": [-4.0, 90.0], "cannon_fire_l": [-1.0, 160.0],
 	"missile_launch_s": [-7.0, 55.0], "missile_launch_m": [-4.0, 80.0], "missile_launch_l": [-1.0, 130.0],
-	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "spike_snap": [-4.0, 60.0], "drone_aboard": [-8.0, 20.0], "sling_go": [-10.0, 60.0], "low_air": [-9.0, 0.0], "post_blow": [-8.0, 0.0], "base_blow": [-6.5, 0.0], "sonar_ping": [-10.0, 0.0], "zoltan_burst": [-5.0, 20.0], "crystal_close": [-3.0, 20.0], "crystal_open": [0.0, 20.0], "airless_loop": [-14.0, 12.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
+	"pd_fire": [-2.0, 30.0], "pd_drone": [-1.0, 30.0], "crew_fall": [-3.0, 20.0], "spike_snap": [-4.0, 60.0], "drone_aboard": [-8.0, 20.0], "sling_go": [-10.0, 60.0], "low_air": [-6.0, 0.0], "post_blow": [-8.0, 0.0], "base_blow": [-6.5, 0.0], "sonar_ping": [-10.0, 0.0], "zoltan_burst": [-5.0, 20.0], "crystal_close": [-3.0, 20.0], "crystal_open": [0.0, 20.0], "airless_loop": [-14.0, 12.0], "drone_break": [-3.0, 30.0], "hit_hull": [-7.0, 70.0], "strange_take": [-1.0, 300.0], "hit_laser": [-11.0, 60.0], "hit_missile": [-4.0, 80.0], "hit_heavy": [-8.9, 120.0],
 	"hit_shield": [-6.0, 70.0], "shield_down": [-2.0, 120.0], "part_destroyed": [-2.0, 100.0],
 	"explosion_small": [-3.0, 90.0], "explosion_large": [0.0, 200.0], "explosion_huge": [3.0, 600.0],
 	"reactor_blast": [1.0, 300.0], "door": [-8.0, 12.0], "thruster_loop": [-16.0, 25.0],
@@ -100,6 +100,9 @@ static var combat_ms := -100000
 static var fight_ms := -100000
 static var alert_last_ms := -100000
 static var _streams: Dictionary = {}
+const BAM_NEAR := 600.0     # m: a ship's death this near covers any alarm (SelfSound says its own again)
+static var bams := 0        # how many there were
+static var _late: Dictionary = {}   # name -> its last takes, not to be played again at once
 ## Volume categories for the Settings page: [id, label]. Each has a child bus
 ## under every main bus it can play on (CAT_BUSES), so its slider sits BEFORE
 ## the inside muffle and the ducks: those keep working whatever the sliders say.
@@ -221,7 +224,7 @@ static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_
 
 
 ## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
-## ...); each play picks one at random so repeats don't sound copied.
+## ...); each play picks one at random, not one of the last few, so repeats don't sound copied.
 static func stream(name: String) -> AudioStream:
 	if not _streams.has(name):
 		var takes: Array = []
@@ -238,7 +241,16 @@ static func stream(name: String) -> AudioStream:
 			takes.append(s)
 		_streams[name] = takes
 	var list: Array = _streams[name]
-	return null if list.is_empty() else list[randi() % list.size()]
+	if list.size() < 3:
+		return null if list.is_empty() else list[randi() % list.size()]
+	# Many takes: none of the last few again, or eight sound like three.
+	var late: Array = _late.get_or_add(name, [])
+	var fresh := list.filter(func(t): return not t in late)
+	var take: AudioStream = fresh[randi() % fresh.size()]
+	late.append(take)
+	if late.size() > list.size() / 2:
+		late.pop_front()
+	return take
 
 
 static func _root() -> Node:
@@ -747,7 +759,10 @@ static func ship_death(pops: Array, heart: Vector3, chain_time: float, stakes: f
 			tw.tween_callback(c.queue_free)
 	var size := "s" if stakes < 0.5 else ("m" if stakes < 1.6 else "l")
 	var bam := func():
-		play("death_bam_" + size, heart, 0.0, 0.03)
+		var p := play("death_bam_" + size, heart, 0.0, 0.03)
+		var ear := tree.root.get_viewport().get_audio_listener_3d()
+		if p != null and size != "s" and ear != null and ear.global_position.distance_to(heart) < BAM_NEAR:
+			bams += 1
 		if size != "s":
 			duck(-5.0 if size == "m" else -9.0, 0.5 + 0.3 * stakes, 1.2 + 0.4 * stakes)
 		play("death_wave", heart, clampf(-7.0 + stakes * 3.0, -7.0, 3.0), 0.05)

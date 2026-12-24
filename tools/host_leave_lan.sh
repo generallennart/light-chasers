@@ -9,6 +9,8 @@ set -uo pipefail
 GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAIL=0
+# A log of an earlier run says "joined" before this client has: start clean.
+for n in host host2 host3 client client2 client3; do : > "/tmp/lc_hl_$n.log"; done
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --host-leave-test=host > /tmp/lc_hl_host.log 2>&1 &
 HOST=$!
 sleep 2

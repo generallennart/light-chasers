@@ -555,7 +555,7 @@ func _place_volley_label() -> void:
 			# Any free height: down from where it stood first, then up.
 			for st in 12:
 				tries.append(plate.position.y + 26.0 * (st + 1))
-			for st in 16:
+			for st in 32:
 				tries.append(plate.position.y - 26.0 * (st + 1))
 			var vb_top: float = _volley_bar.global_position.y - 24.0 if _volley_bar and _volley_bar.visible and _volley_bar.shows else vs.y
 			for ty in tries:
@@ -1054,10 +1054,16 @@ func in_part(s: Node, part: int) -> bool:
 ## INCOMING, between what stands left and right of it. False = no room there.
 func _lay_stands() -> bool:
 	var vs := get_viewport().get_visible_rect().size
+	var top := TopPlates.STANDS_Y
 	var span := stands_span(vs, _stands_blocks())
 	var words := _notice.text
 	if span.y - span.x < 200.0:
-		return false
+		# With Tab the store, its lines and the grown target window leave no room
+		# there: beside the store at the very top, never on them.
+		top = 8.0
+		span = stands_span(vs, _stands_blocks(), top)
+		if span.y - span.x < 200.0:
+			return false
 	var board := _board_plate()
 	var extra := 48.0 if board else 20.0
 	var font := _notice.get_theme_font("font")
@@ -1083,11 +1089,11 @@ func _lay_stands() -> bool:
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
 	_notice.offset_right = lo + w - vs.x
-	_notice.offset_top = TopPlates.STANDS_Y
-	_notice.offset_bottom = TopPlates.STANDS_Y
+	_notice.offset_top = top
+	_notice.offset_bottom = top
 	if words != "" and _notice.visible and _notice.modulate.a > 0.05:
 		var h: float = font.get_multiline_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, w - extra, fs).y + 12.0
-		Clarity.notice_rect = Rect2(lo, TopPlates.STANDS_Y, w, h)
+		Clarity.notice_rect = Rect2(lo, top, w, h)
 		Clarity.notice_frame = Engine.get_process_frames()
 		Clarity.stands_rect = Clarity.notice_rect
 		Clarity.stands_frame = Clarity.notice_frame
@@ -1115,6 +1121,8 @@ func _stands_blocks() -> Array[Rect2]:
 	out.append_array(Clarity.card_windows)
 	out.append(Clarity.card_rect())
 	out.append(Net.quiet_rect())
+	if Engine.get_process_frames() - Clarity.store_frame <= 2:   # at your base, and with Tab
+		out.append(Clarity.store_plate)
 	if Engine.get_process_frames() - Clarity.tab_info_frame <= 2:
 		out.append(Clarity.tab_info_rect)
 	if Engine.get_process_frames() - Clarity.core_line_frame <= 2:
@@ -1123,9 +1131,9 @@ func _stands_blocks() -> Array[Rect2]:
 
 
 ## [left, right] free around the middle of the screen in the band of STANDS.
-static func stands_span(vs: Vector2, blocks: Array[Rect2]) -> Vector2:
+static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STANDS_Y) -> Vector2:
 	var span := Vector2(16.0, vs.x - 16.0)
-	var band := Rect2(0.0, TopPlates.STANDS_Y, vs.x, TopPlates.STANDS_END - TopPlates.STANDS_Y)
+	var band := Rect2(0.0, top, vs.x, TopPlates.STANDS_END - TopPlates.STANDS_Y)
 	for b in blocks:
 		if b.has_area() and b.intersects(band):
 			if b.get_center().x < vs.x * 0.5:
@@ -1327,11 +1335,26 @@ func _i_am_here() -> void:
 		_call("still_here")
 
 
+## A page you work with the pointer is on the screen: the Esc menu, or anything
+## in the group "mouse_page" (shipyard, trade, field post, end of match,
+## Flight School's cards). Then a click no button used is not "back to the game".
+func _page_up() -> bool:
+	var gm := arena.get_node_or_null("GameMenu") as GameMenu
+	if gm != null and gm.is_open():
+		return true
+	for p in get_tree().get_nodes_in_group("mouse_page"):
+		if (p as CanvasItem).is_visible_in_tree():
+			return true
+	return false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _headless or designing:
 		return
 	if GlanceSheet.any_open(get_tree()):
 		return   # an AT A GLANCE sheet is up: it takes its own keys
+	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and _page_up():
+		return   # a wheel turned past the end of Settings, or a click beside the shipyard, took the pointer away
 	if _show_help and event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		# F1 help -> the AT A GLANCE sheet for what you are doing.
@@ -2084,6 +2107,7 @@ func _physics_process(delta: float) -> void:
 		dead_watch = null
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
+		_det_hold = 0.0
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
 		return
@@ -2123,13 +2147,15 @@ func _physics_process(delta: float) -> void:
 		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
 			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
 			_charges_off = ship.charges_off
+			_det_hold = 0.0
+		if ship.stun.get("helm", 0.0) > 0.0:
+			_det_blocked = k_down   # the hand came off: the host sets them off or calls it off
+			_det_hold = 0.0
 		if k_down and not _det_blocked and ship.count_alive("charge") > 0:
-			var before := _det_hold
-			_det_hold += delta
-			if before < Defs.DETONATE_HOLD and _det_hold >= Defs.DETONATE_HOLD:
-				_detonates += 1
-				_show_notice("CHARGES DETONATED")
+			_det_hold = minf(_det_hold + delta, Defs.DETONATE_HOLD)   # full = armed, for as long as K stays down
 		else:
+			if _det_hold >= Defs.DETONATE_HOLD and ship.count_alive("charge") > 0:
+				_detonates += 1   # the host sees the hand come off too; this one a lost packet cannot hide
 			_det_hold = 0.0
 		input["mine"] = _mine_taps
 		input["cloak"] = _cloak_taps
@@ -2641,6 +2667,12 @@ func in_lesson() -> bool:
 	return t != null and is_instance_valid(t) and not bool(t.get("free_play"))
 
 
+## The lesson's step asks for a prompt to stay quiet ("quiet": it would say
+## what the card says, or teach what comes later).
+func lesson_hushes(token: String) -> bool:
+	return in_lesson() and token in arena.tutorial.step().get("quiet", [])
+
+
 ## In a lesson that doesn't teach it, holding SPACE never jumps you out.
 func lesson_blocks_ejump() -> bool:
 	return in_lesson() and not bool(arena.tutorial.get("ejump_ok"))
@@ -2985,7 +3017,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	# SIMPLE: only what you can act on right here; the rest is in F1 help.
 	var brief := Clarity.compact()
 	var armed: bool = not friendly and ship.team != Finds.TEAM and ship.count_alive("charge") > 0
-	if armed and _aboard_told != ship.ship_id:
+	if armed and _aboard_told != ship.ship_id and not lesson_hushes("charges_aboard"):
 		_show_notice(Keybinds.fmt(CHARGES_ABOARD))
 	_aboard_told = ship.ship_id if armed else (0 if friendly else _aboard_told)
 	var lines := []
@@ -3116,7 +3148,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var why := sabotage_why(ship, target) if not friendly else ""
 			if why != "":
 				lines.append("Hold {fix}: break the %s%s: %s" % [Interior.part_name(ship.types[target]), pct, why])
-			elif not friendly or not trifle(ship, target): lines.append("Hold {fix}: %s the %s%s%s" % ["break" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
+			elif (not friendly and not lesson_hushes("sabotage")) or (friendly and not trifle(ship, target)): lines.append("Hold {fix}: %s the %s%s%s" % ["break" if not friendly else ("BUILD" if ship.ghost[target] else "REPAIR"), Interior.part_name(ship.types[target]), pct,
 			("   BREAKING UP: more hits and it is gone" if doom > 0.0 and friendly else "")])
 	# A Crystal's closed room, from either side; and the Crystal's own key.
 	var sealed: int = RoomSeal.near(ship, _walk_pos)
@@ -3192,7 +3224,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 				lines.append(left)
 			# A key only in a cap, and only where it works (vision, 24 Dec).
 			# Never "shoot crew": it would tell that people are aboard (vision, 24 Dec).
-			lines.append("CLICK: shoot" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to break it")
+			lines.append("CLICK: shoot" if lesson_hushes("sabotage") or lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot, or step to a machine to break it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")
@@ -4369,9 +4401,9 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# The simple view has it as a key row (PilotHud._draw_way_out).
 		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
-		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
+		if ship.count_alive("charge") > 0 and _det_hold <= 0.0 and not lesson_hushes("detonate"):   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
-			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])
+			out.append("HOLD K %d s: arm %d charge%s, opens every inner door" % [int(Defs.DETONATE_HOLD), nc, "" if nc == 1 else "s"])
 		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
 			out.append(Mines.line(arena, ship))
 	var has_array: bool = range(ship.types.size()).any(func(i): return ship.seat_of[i] == seat and ship.hp[i] > 0.0 and ship.types[i] == "aperture")
@@ -4389,7 +4421,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		for k in ship.hacks:
 			names.append("%s%s" % [Clarity.part_name(ship.types[ship.hacks[k][3]]).to_upper(), " (ON)" if ship.hacks[k][6] > 0.0 else ""])
 		out.append(Keybinds.fmt("ENEMY PROBE ON: %s (crew: hold {fix} on it)") % ", ".join(names))
-	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" and _det_hold <= 0.0 else {}
+	ram_now = ShipSystems.ram_ahead(ship, arena) if seat == "helm" else {}
 	if not ram_now.is_empty():
 		return RamBar.words(ram_now) + ("\n" + "   ".join(out) if not out.is_empty() else "")
 	return "   ".join(out)

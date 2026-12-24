@@ -13,14 +13,30 @@ extends RefCounted
 const HEAR := 100.0        # m, from outside
 const HOLD := 0.6          # s a laser may change its aim without going silent (news comes 4 times a second)
 const PIECE_GAP := 2.0
+const PIECE_ROW := 10.0    # s: pieces closer than this come in a row, and from the third on
+const PIECE_SOFT := -6.0   # dB they are softer
+## In a long match somebody mines most of the time, minutes on end (mix check, 24
+## Dec): a laser is news for FRESH s, then it sinks and stays there. Its stop is
+## heard all the same. A new aim within REST s is the same work going on.
+const FRESH := 5.0
+const SINK := -10.0        # dB
+const SINK_SECS := 4.0
+const REST := 6.0
+static var OLD := "--mine-old" in OS.get_cmdline_user_args()   # dev, for QA's ear: as it was
 const BIN_GAP := 0.14      # s: closer than this is one thud
 const BIN_RUN := 0.6       # s: closer than this is a rattle, each a little softer
+const BIN_ROW := 15.0      # s: drops of the same kind closer than this come in a row,
+const BIN_SOFT := -6.0     # dB: and from the third on they are softer (QA, 24 Dec)
 const FULL_AGAIN := 30.0   # s, as the words on screen (PilotHud.FULL_AGAIN)
 
 static var _lasers := {}      # "ship/module" -> {"p": player, "name", "seen": s}
+static var _worked := {}      # the same key and name -> [s it has been at work, when last]
 static var _piece_t := -100.0
+static var _pieces := 0       # in this row
 static var _bin_t := -100.0
 static var _run := 0
+static var _drops := 0        # in this row; a rattle is one
+static var _drop_ore := false
 static var _full := false
 static var _full_t := -100.0
 static var _duck := 0.0
@@ -73,8 +89,13 @@ static func _laser(arena: Node, b: Array, now: float) -> void:
 		l = {"p": p, "name": name, "aboard": aboard}
 		_lasers[key] = l
 	l.seen = now
+	var w: Array = _worked.get(key + name, [0.0, -INF])
+	if now - float(w[1]) > REST:
+		w = [0.0, now]
+	_worked[key + name] = [float(w[0]) + minf(now - float(w[1]), HOLD), now]
+	var sunk := 0.0 if OLD else SINK * smoothstep(0.0, 1.0, (float(w[0]) - FRESH) / SINK_SECS)
 	# Two lasers side by side are not twice the noise.
-	var level: float = Sfx.level(name) + _duck - 4.5 * log(maxf(_lasers.size(), 1.0)) / log(2.0)
+	var level: float = Sfx.level(name) + sunk + _duck - 4.5 * log(maxf(_lasers.size(), 1.0)) / log(2.0)
 	if aboard:
 		Sfx.set_hull(l.p, level, arena._ear_in(s).distance_to(at))
 	else:
@@ -94,13 +115,17 @@ static func piece(arena: Node, at: Vector3) -> void:
 		return
 	var s = _mining_ship(arena)
 	if s != null:
-		_piece_t = now
-		Sfx.through_hull("mine_piece", at, 0.0, null, _duck)
+		Sfx.through_hull("mine_piece", at, 0.0, null, _duck + _piece_soft(now))
 		return
 	var ear = Ear.at(arena)
 	if ear != null and (ear as Vector3).distance_to(at) < HEAR and not _lasers.is_empty():
-		_piece_t = now
-		Sfx.play("mine_piece", at, _duck)
+		Sfx.play("mine_piece", at, _duck + _piece_soft(now))
+
+
+static func _piece_soft(now: float) -> float:
+	_pieces = _pieces + 1 if now - _piece_t < PIECE_ROW else 1
+	_piece_t = now
+	return PIECE_SOFT if _pieces > 2 and not OLD else 0.0
 
 
 ## The ship we are aboard, if one of its lasers is at work.
@@ -120,10 +145,17 @@ static func stored(arena: Node, kind: String, at: Vector3, by: int) -> void:
 	var now := _clock
 	if now - _bin_t < BIN_GAP:
 		return
+	var ore := Items.is_ore(kind)
+	if ore != _drop_ore or now - _bin_t > BIN_ROW:   # another kind of thing is news again
+		_drops = 0
+	_drop_ore = ore
 	_run = mini(_run + 1, 4) if now - _bin_t < BIN_RUN else 0
+	if _run == 0:
+		_drops += 1
 	_bin_t = now
+	var soft := BIN_SOFT if _drops > 2 and not OLD else 0.0
 	var bin := _bin(s)
-	Sfx.through_hull("bin_stone" if Items.is_ore(kind) else "bin_metal", s.to_global(bin), arena._ear_in(s).distance_to(bin), s, _duck - 1.5 * _run)
+	Sfx.through_hull("bin_stone" if ore else "bin_metal", s.to_global(bin), arena._ear_in(s).distance_to(bin), s, _duck + soft - 1.5 * _run)
 
 
 ## Where it lands: the storage room, else the middle of the ship.

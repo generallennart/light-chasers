@@ -637,8 +637,74 @@ func _bomber_blast() -> void:
 			print("[bomber] %s a %s: %d rooms broken of %d, it %s, the Bomber %s" % [how[0], t, lost, b.types.size(), "lives" if b.alive else "dies", "lives" if a.alive else "dies"])
 			if how[2] == 0.0:
 				_check(("%d room" % lost) in ShipSystems.bang_words(a, arena), "its pilot reads what it took: " + ShipSystems.bang_words(a, arena))
+				a.set_meta("det_by_hand", -5)
+				_check(ShipSystems.bang_words(a, arena).begins_with("YOUR CHARGE WAS HIT"), "a charge a hit set off is not told as fired by hand")
 				_check(range(a.types.size()).filter(func(i): return a.types[i] == "charge" and not a.part_gone(i) and a.hp[i] <= 0.0).is_empty(), "a charge that went off is gone, not broken")
 			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
+
+
+## K held to the end arms the charges; they wait for the touch or the hand
+## (vision 24 Dec). Whatever takes the hand off K counts as letting go.
+func _armed_charges() -> void:
+	for how in ["waits", "let go", "early", "touch", "stern", "own team", "left", "left early", "stunned", "page", "defused"]:
+		var pr: Array = await _pair("Bomber", "Ranger", 400.0)
+		var a: Node = pr[0]
+		var b: Node = pr[1]
+		for p in arena.crew.keys():
+			if arena.crew[p].ship == a.ship_id and arena.crew[p].seat == "helm":
+				arena.crew.erase(p)
+		arena.crew[8800] = {"team": a.team, "ship": a.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		var ch: Array = range(a.types.size()).filter(func(q): return a.types[q] == "charge")
+		var live := func() -> int: return ch.filter(func(q): return a.hp[q] > 0.0).size()
+		var n: int = live.call()
+		var hold := func(secs: float) -> void:
+			a.inputs["helm"] = {"arming": secs, "detonate": a._det_seen}
+			ShipSystems._step_detonate(a, arena)
+		hold.call(3.0)
+		var early: bool = how in ["early", "left early"]
+		hold.call(Defs.DETONATE_HOLD - 0.1 if early else Defs.DETONATE_HOLD)
+		hold.call(Defs.DETONATE_HOLD - 0.1 if early else Defs.DETONATE_HOLD)
+		var ready: bool = live.call() == n and ShipSystems.armed(a) != early
+		var blows: bool = how in ["let go", "touch", "left", "stunned", "page"]
+		match how:
+			"let go", "early":
+				hold.call(0.0)
+			"touch", "stern", "own team":
+				var way := -1.0 if how != "stern" else 1.0
+				if how == "own team":
+					b.team = a.team
+				b.global_basis = a.global_basis
+				b.velocity = a.velocity   # no blow: the touch alone
+				for k in 400:   # nearer until the hulls meet
+					b.global_position = a.global_position + a.global_basis.z * way * (a.radius + b.radius - 0.1 * k)
+					var at0: Vector3 = b.global_position
+					ShipSystems._collide_pair(a, b, arena)
+					if b.global_position != at0:
+						break
+				hold.call(Defs.DETONATE_HOLD)
+			"left", "left early":
+				arena.crew[8800].seat = ""
+				a.inputs["helm"] = {}
+				ShipSystems._step_detonate(a, arena)
+			"stunned":
+				a.stun["helm"] = 2.0
+				hold.call(Defs.DETONATE_HOLD)
+				a.stun.erase("helm")
+			"page":
+				a.inputs["helm"] = {"auto": 1, "detonate": a._det_seen}
+				ShipSystems._step_detonate(a, arena)
+			"defused":
+				a.set_meta("det_off", true)   # as ShipSystems.defuse leaves it
+				a.charge_hold = 0.0
+				hold.call(Defs.DETONATE_HOLD)
+				hold.call(0.0)
+		var now: int = live.call()
+		_check(ready and now == (0 if blows else n), "charges armed, %s: %s (%d of %d left)" % [how, "they go off" if blows else "nothing blows", now, n])
+		if how in ["left", "stunned", "page"]:
+			_check(str(a.get_meta("det_why", "")) != "", "and the pilot is told why: " + str(a.get_meta("det_why", "")))
+		_check(not blows or a.charge_hold == 0.0, "no charge is armed any more")
+		arena.crew.erase(8800)
+		a.inputs.clear()
 
 
 ## The clone tank on a hull is solid: a shot through its glass hits the cockpit,
@@ -1358,6 +1424,7 @@ func _run() -> void:
 	_check(a.hp[ch[1]] <= 0.0, "their own press does")
 	arena.crew.erase(8800)
 	a.inputs.clear()
+	await _armed_charges()
 	# The Halberd: never charged at the start; the trigger winds up for 3 s and
 	# the ship it points at can read that; the cut goes where it points then.
 	pr = await _pair("Halberdier", "Ranger", 200.0)
