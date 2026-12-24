@@ -468,6 +468,14 @@ jobs:
       - name: Fresh bot ships do not fly into their own Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-roof-test --seed=3 | tee /tmp/brf.log; grep -q "BOTS ROOF TEST PASSED" /tmp/brf.log
+      - name: Bot teams chase the thief of their Core, and a thief's friends fly with it
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-theft-test --seed=3 | tee /tmp/btt.log; grep -q "BOTS THEFT TEST PASSED" /tmp/btt.log && ! grep -q "SCRIPT ERROR" /tmp/btt.log
+
+      - name: A bot team's shot-up Outpost gets its parts back, and is raided with less until then
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-ruin-test --seed=3 | tee /tmp/brt.log; grep -q "BOTS RUIN TEST PASSED" /tmp/brt.log && ! grep -q "SCRIPT ERROR" /tmp/brt.log
+
       - name: A Core thief is caught by a pursuer 30 s behind in at least half the chases
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-chase-test --seed=4 | tee /tmp/bct.log; grep -q "CORE CHASE TEST PASSED" /tmp/bct.log
