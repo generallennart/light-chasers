@@ -1753,6 +1753,7 @@ static func _cruise_avoid(s: Node, arena: Node) -> void:
 ## velocity; when the line is blocked it bends toward the nearest clear
 ## heading, brakes if none is close, and pushes out if already inside.
 const CRUISE_DANGER_LOOK := 4.0     # seconds ahead
+const LAND_SPEED := 15.0            # m/s, cruise never comes down to a landing site slower than this
 const CRUISE_DANGER_MIN := 600.0    # metres ahead at least
 const BELT_LOOK_MAX := 6000.0       # metres of belt looked at ahead (perf)
 const BELT_LOOK_STEP := 500.0       # spacing of the spheres strung along the path
@@ -1762,6 +1763,8 @@ const CRUISE_TURN := 1.6            # rad/s the velocity bends round a hazard
 static func _cruise_hazards(s: Node, arena: Node) -> void:
 	var ph = arena.get("galaxy")
 	if ph == null:
+		return
+	if _cruise_lands(s, ph):
 		return
 	# The ship's own system (space-local: positions alone no longer say which).
 	var zones: Array = ph.hazard_volumes(ph.ship_system(s))
@@ -1806,7 +1809,9 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		if inward < 0.0:
 			s.velocity -= out_dir * inward
 		s.velocity += out_dir * maxf(60.0, spd) * dt
-		s.jump_note = "DANGER: %s. Pulling out" % here[0]
+		var sy: Dictionary = ph.system(ph.ship_system(s))
+		var site: bool = sy.get("sites", []).any(func(si): return LandingSites.over(sy, s.global_position - sy.offset, sy.planets[si.world][0]))
+		s.jump_note = "Climbing from the landing site" if site else "DANGER: %s. Pulling out" % here[0]
 		return
 	if spd < 5.0:
 		return
@@ -1856,6 +1861,26 @@ static func _cruise_hazards(s: Node, arena: Node) -> void:
 		# Boxed in: brake.
 		s.velocity *= maxf(0.0, 1.0 - 1.5 * dt)
 	s.jump_note = "Steering round %s" % label
+
+
+## On the way down to a landing site the ground is where the pilot wants to go:
+## cruise does not steer round it, it slows down with the height left (art 24
+## Dec: on a big world it threw a Vanguard 9 km away from the site).
+static func _cruise_lands(s: Node, ph) -> bool:
+	var sy: Dictionary = ph.system(ph.ship_system(s))
+	var spd: float = s.velocity.length()
+	for si in sy.get("sites", []):
+		var local: Vector3 = s.global_position - sy.offset
+		var down: float = s.velocity.dot(-(si.up as Vector3))
+		if down < spd * 0.5 or not LandingSites.over(sy, local, sy.planets[si.world][0]):
+			continue
+		var height: float = (local - (si.pos as Vector3)).dot(si.up) - s.radius
+		var most: float = maxf(LAND_SPEED, height * 0.2)
+		if spd > most:
+			s.velocity = s.velocity * (maxf(most, spd * (1.0 - 3.0 * s.get_physics_process_delta_time())) / spd)
+		s.jump_note = "Slowing down for the landing site"
+		return true
+	return false
 
 
 ## Cruise also keeps out of where a jet WILL be (vision 23 Dec): the check

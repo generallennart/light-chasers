@@ -69,8 +69,9 @@ jobs:
           grep -q "NOTICE GUARD PASS" /tmp/lg2.log || { echo "MISSING: NOTICE GUARD PASS (/tmp/lg2.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --outside-guard | tee /tmp/outside.log
           grep -q "OUTSIDE GUARD PASS" /tmp/outside.log || { echo "MISSING: OUTSIDE GUARD PASS (/tmp/outside.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --quality=0 --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log || { echo "MISSING: LEADER GUARD PASS (/tmp/lg3.log)"; bad=1; }
+          grep -q "WINDOW LABEL GUARD PASS" /tmp/lg3.log || { echo "MISSING: WINDOW LABEL GUARD PASS (/tmp/lg3.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
           grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log || { echo "MISSING: FIRE LINE GUARD PASS (/tmp/lg4.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard | tee /tmp/lg5.log
