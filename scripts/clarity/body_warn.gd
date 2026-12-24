@@ -390,11 +390,11 @@ static func plate_line(g, ship: Node, s: Dictionary) -> String:
 		return "DYSON PLATE · batteries full" if full > 0.995 else "DYSON PLATE · fills your batteries, %d %%" % floori(full * 100.0)
 	var held := Phenomena.lens_held(ship, s, local, g.phenomena.clock())
 	if held > Phenomena.LENS_OPEN:
-		return "DARK MATTER · you see every ship here no cloud hides, and every team sees you"
+		return "DARK MATTER LENS · you see every ship here no cloud hides, and every team sees you"
 	if held > 0.0:
-		return "DARK MATTER · hold still: the view opens in %d s" % ceili(Phenomena.LENS_OPEN - held)
+		return "DARK MATTER LENS · hold still: the view opens in %d s" % ceili(Phenomena.LENS_OPEN - held)
 	if held == 0.0:
-		return "DARK MATTER · hold still here (under %d m/s) to see across the system" % int(Phenomena.LENS_STILL)
+		return "DARK MATTER LENS · hold still here (under %d m/s) to see across the system" % int(Phenomena.LENS_STILL)
 	if Phenomena.in_comet_tail(s, local, g.phenomena.clock()):
 		return "COMET TAIL · others see you only within %s" % Clarity.metres(Phenomena.COMET_SIGHT)
 	return ""

@@ -738,6 +738,12 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			if p.distance_to(st.pos) < st.radius + r + 600.0:
 				ok = false
 		for f in s.features:
+			# A gate's own opening through a dust ring is the safe way in (vision).
+			if f.has("arm") and f.arm.has("ring"):
+				for h in f.arm.holes:
+					var out := Vector3(h.x, 0, h.y)
+					var q := Geometry3D.get_closest_point_to_segment(Vector3(p.x, 0, p.z), out * 1.25, out - out.normalized() * h.w * 1.4)
+					ok = ok and q.distance_to(Vector3(p.x, 0, p.z)) > float(h.z) + r + 1500.0
 			# Standing rock (disc ring, belt) is the region: no meteor field sits in it.
 			if BeltField.is_wall(f):
 				var pr := Vector2(p.x, p.z).length()
@@ -5364,7 +5370,8 @@ static func _stand_belts(s: Dictionary) -> void:
 		rng.seed = hash([int(s.seed), "belt openings"])
 		var half: float = BELT_OPEN_W * R / float(f.mid)
 		var ok := false
-		for t in 16:
+		var straight := _band_crossings(s, f)
+		for t in 24:
 			var opens: Array = []
 			var st: Vector3 = s.get("station", Vector3.ZERO)
 			var rs := Vector2(st.x, st.z).length()
@@ -5379,6 +5386,8 @@ static func _stand_belts(s: Dictionary) -> void:
 				for to in s.jumps:
 					var j: Vector3 = s.jumps[to]
 					good = good and absf(angle_difference(a, atan2(j.z, j.x))) > BELT_OPEN_OFF
+				if t < 16:   # never where the straight way crosses: going straight costs (vision 24 Dec)
+					good = good and straight.all(func(c): return absf(angle_difference(a, c)) > half * 1.15)
 				if good:
 					opens.append(a)
 			opens.sort()
@@ -5393,6 +5402,20 @@ static func _stand_belts(s: Dictionary) -> void:
 		if not ok:
 			f.erase("arcs")
 			_unstand(f)
+
+
+## The bearings at which the straight ways from gate to gate lie in this band.
+static func _band_crossings(s: Dictionary, f: Dictionary) -> Array:
+	var out: Array = []
+	var gates: Array = s.jumps.values()
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			for k in 61:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 60.0)
+				var rho := Vector2(p.x, p.z).length()
+				if rho > float(f.inner) and rho < float(f.radius):
+					out.append(atan2(p.z, p.x))
+	return out
 
 
 static func _unstand(f: Dictionary) -> void:

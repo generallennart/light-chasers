@@ -147,7 +147,7 @@ func _plate(g: Node, sy: Dictionary, f: Dictionary) -> void:
 func _lens(g: Node, sy: Dictionary, f: Dictionary) -> void:
 	var at: Vector3 = f.pos
 	var away := (-at).normalized()
-	if await _views(g, sy, func(): return [[at - away * float(f.radius) * 6.0, at], [at - away * float(f.radius) * 2.2, at], [at, at + away * 9000.0]]):
+	if await _views(g, sy, func(): return [[at + away.cross(Vector3.UP) * float(f.radius) * 3.5, at], [at - away * float(f.radius) * 2.2, at], [at, at + away * 9000.0]]):
 		return
 	var ids: Array = []
 	for one in [[0, at + Vector3(400, 0, 300)], [1, away * Gen.radius_of(sy) * 0.75]]:

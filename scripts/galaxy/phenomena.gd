@@ -665,7 +665,7 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 ## edge, "f": its feature}, or {}. Within PLATE_REACH m it fills batteries, an
 ## empty ship in PLATE_FILL s.
 const PLATE_REACH := 1500.0
-const PLATE_FILL := 25.0
+const PLATE_FILL := 15.0   # quicker than a charged belt: it has to be found (economy 24 Dec)
 static func plate_near(s: Dictionary, local: Vector3) -> Dictionary:
 	for f in s.get("features", []):
 		if f.kind != "dyson_plates":

@@ -30,7 +30,7 @@ static func belt_line(f: Dictionary) -> String:
 	if f.get("disc_ring", false):
 		return "ROCK RING · boulders, cruise crawls, openings are faster"
 	if f.get("torn", false):
-		return "TORN PLANET · ferrite, cruise crawls, the open side is faster"
+		return "TORN PLANET · Ferrite, cruise crawls, the open side is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
 	if f.get("stand", false) and not f.has("shards"):
@@ -38,7 +38,7 @@ static func belt_line(f: Dictionary) -> String:
 	if f.has("arcs") or f.has("shards"):
 		# "dense ferrite": the most pockets of any type (30-40) and ferrite
 		# 8 of its 9 material shares (system_types "shattered").
-		return "SHATTERED BELT · dense ferrite, tight lanes"
+		return "SHATTERED BELT · dense Ferrite, tight lanes"
 	return "ASTEROID BELT · mining fields, crowded flying"
 
 
@@ -1375,11 +1375,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"dark_knot":
 			# Nothing to see but what it does to the light behind it: the sky
 			# bent into a ring, and a faint violet halo that finds it from afar.
-			var bend := lens_warp(Phenomena.LENS_SPOT * 0.2, float(f.radius) * 2.2, float(f.radius) * 0.9)
+			# A glass, never a black hole: its middle magnifies what lies behind.
+			var bend := lens_warp(Phenomena.LENS_SPOT * 0.2, float(f.radius) * 2.2, float(f.radius) * 0.95)
+			(bend.material_override as ShaderMaterial).set_shader_parameter("core", 0.95 * 0.8 / 2.2)
 			bend.visible = true
 			n.add_child(bend)
 			n.add_child(volume(float(f.radius), Color(0.45, 0.42, 0.75), 0.1, {"edge": 1.2, "rings": 3.0, "speed": 0.03}))
-			var dl := label("DARK MATTER · see right across the system from here", Vector3(0, float(f.radius) * 0.5, 0), Color(0.85, 0.85, 1.0))
+			var dl := label("DARK MATTER LENS · see right across the system from here", Vector3(0, float(f.radius) * 0.5, 0), Color(0.85, 0.85, 1.0))
 			dl.set_meta("namesake", true)
 			n.add_child(dl)
 		"cosmic_string":
