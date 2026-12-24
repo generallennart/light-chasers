@@ -217,6 +217,9 @@ func _row_name(b: Button) -> String:
 	if row is GridContainer:
 		var cols: int = (row as GridContainer).columns
 		var first: Node = row.get_child(b.get_index() - b.get_index() % cols)
+		if not first is Label:   # the good's sign stands before its name
+			var names := first.find_children("*", "Label", true, false)
+			first = names[0] if not names.is_empty() else null
 		return (first as Label).text.strip_edges() if first is Label else ""
 	if row and row.get_child_count() > 0 and row.get_child(0) is Label:
 		return (row.get_child(0) as Label).text.strip_edges().get_slice("  ", 0)
