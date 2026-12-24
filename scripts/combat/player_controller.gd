@@ -655,7 +655,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]):
+			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -672,7 +672,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s):
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -3973,7 +3973,7 @@ func _pilot_toggle_lock() -> void:
 	# (one the crew chose) counts only when no enemy is in front, and never
 	# one a bot chose at the helm or one you let go of (_forget_target).
 	var pick := _pilot_pick(ship, true)
-	if pick == 0 and ship.lock_ok(arena) and not _forget_target:
+	if pick == 0 and ship.lock_ok(arena) and not _forget_target and not _own_wreck_waits(ship, arena.ships.get(ship.target_id)):
 		pick = ship.target_id
 	if pick == 0:
 		pick = _pilot_pick(ship)
@@ -4014,6 +4014,16 @@ func _pilot_next_target() -> void:
 const WRECK_PICK := 40.0
 
 
+## Your team's own wreck is no target while a living foe is in sight of a fight
+## (QA 24 Dec: back from the dead, the wreck lay under the nose and took the lock
+## from the enemy who was shooting).
+func _own_wreck_waits(ship: Node, t: Node) -> bool:
+	if t == null or t.alive or t.team != ship.team:
+		return false
+	return arena.ships.values().any(func(o): return o.alive and o.visible and ShipSystems.fight_foe(ship, o) and arena.same_system(o, ship) \
+		and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_SIGHT)
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -4021,7 +4031,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship):
+		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship) or _own_wreck_waits(ship, s):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:
