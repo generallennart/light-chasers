@@ -1329,7 +1329,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"soot":
 			# A carbon star's soot (vision 24 Dec: never drawn as dust): big soft
 			# rolls of near-black smoke, lit a deep ember red on the star side.
-			n.add_child(cloud(f, Color(0.42, 0.13, 0.08), 0.55, {"seed": seed, "noise_scale": 2.6, "speed": 0.004, "lit": 0.5}))
+			n.add_child(cloud(f, Color(0.13, 0.05, 0.04), 0.7, {"seed": seed, "noise_scale": 2.6, "speed": 0.004, "lit": 0.25}))
 			var sf := NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.1, 0.04, 0.035))
 			n.add_child(sf)
 			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.7, 0.62)))

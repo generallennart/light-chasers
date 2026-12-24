@@ -62,6 +62,7 @@ const ANTIMATTER_RESPAWN := 180.0
 const DARK_SIGHT := 300.0          # dark nebula: unseen beyond this
 const EMISSION_SIGHT := 600.0
 const WIND_SIGHT := 600.0            # Wolf-Rayet shell gas (vision 19 Dec): unseen beyond this; art draws the fog wall here too
+const SOOT_SPEED := 490.0         # m/s: a Dart's plain cruise in soot; times the system's soot_pace (GalaxyGen._dust_to_soot)
 const SOOT_SIGHT := 450.0          # carbon star soot clouds: unseen beyond this (its own felt difference from plain dust)
 # System effects
 const WIND_ACCEL := 3.0
@@ -1041,6 +1042,9 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 			var pd: float = local.distance_to(p[0])
 			if pd < float(p[1]) * ATMO and pd > float(p[1]):
 				ship.velocity *= 1.0 - 0.25 * delta
+	# So does soot, or a fast ship is through a bank before it is slow (flown 24 Dec).
+	if s.has("soot_pace") and ship.velocity.length() > SOOT_SPEED * float(s.soot_pace) and not carried(ship) and soot_in(s, local, clock()):
+		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(SOOT_SPEED * float(s.soot_pace)), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	# Standing rock stops a run-up too: a fast ship coasted through a thin belt
 	# in 5 s, before the crawl could hold it (24 Dec).
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):

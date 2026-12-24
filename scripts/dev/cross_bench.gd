@@ -8,7 +8,7 @@ extends Node
 ##   --pirates=0 --no-bot-teams --systems=3 --system-types=common,TYPE,common \
 ##   --cross-bench=TYPE [--cross-ship=Dart]
 
-const MOST := 240.0   # s a trip may take (a straight line that meets a world never gets there)
+const MOST := 330.0   # s a trip may take (a straight line that meets a world never gets there)
 
 var rules: Node
 

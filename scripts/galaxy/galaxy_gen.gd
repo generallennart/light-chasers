@@ -452,25 +452,32 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 
 
 ## A carbon star's clouds are laid by the rules of dust and are soot: slow and
-## hiding, harmless (vision 24 Dec). How much they slow follows from how much of
-## them lies between the gates, so the straight way costs about the same in
-## every carbon star system.
-const SOOT_REF := 115000.0   # m of soot on the straight way that is crossed at plain cruise; more of it is crossed faster (flown: straight 2 to 3 times the clear way)
+## hiding, harmless (vision 24 Dec). How fast it is crossed (soot_pace, times
+## plain cruise) follows from how much of it lies between the gates and how long
+## the clear way takes, so straight costs 2 to 3 times the clear way on every
+## map. The numbers are a Dart's, flown on three maps: the clear way takes about
+## 35 s and 35 s more for each radian it bends, the open rest of the straight
+## way 55 s, and soot is crossed at SOOT_SPEED times the pace.
+const SOOT_COST := 2.45      # straight, in clear ways
 static func _dust_to_soot(s: Dictionary) -> void:
 	for f in s.features:
 		if f.kind == "dust":
 			f.kind = "soot"
 	var gates: Array = s.jumps.values()
-	var most := 0.0
+	var paces: Array = []
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
 			var a: Vector3 = gates[i]
-			var way := a.distance_to(gates[j])
 			var n := 0
 			for k in 300:
 				n += int(Phenomena.soot_in(s, a.lerp(gates[j], (k + 0.5) / 300.0), 0.0))
-			most = maxf(most, way * n / 300.0)
-	s["soot_pace"] = maxf(0.7, most / SOOT_REF)
+			var way := clear_way(s, a, gates[j])
+			var bends := 0.0
+			for k in range(1, way.size() - 1):
+				bends += absf((way[k] - way[k - 1] as Vector3).angle_to(way[k + 1] - way[k]))
+			var clear := 35.0 + 35.0 * (bends if way.size() > 1 else 2.0)
+			paces.append(a.distance_to(gates[j]) * n / 300.0 / Phenomena.SOOT_SPEED / (SOOT_COST * clear - 55.0))
+	s["soot_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / maxf(paces.size(), 1.0), 0.5, 12.0)
 
 
 ## A system's own dice for one purpose.

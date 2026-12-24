@@ -66,6 +66,11 @@ func _ready() -> void:
 	await _hold([a], 0.2)
 	var goal: Dictionary = rules._bot_decide(a)
 	_check(rules._outmatched(a, b) or goal.goal == "hunt", "an armed ship 9 km off hunts the streak (%s)" % goal.goal)
+	# The plate with the pilot's line keeps clear of INCOMING at 1280 (HUD).
+	var inc: Rect2 = load("res://scripts/combat/player_controller.gd").incoming_keep(true, Rect2(), Rect2(), 1280.0)
+	for n in [1, 2, 3, 4]:
+		var box: Rect2 = load("res://scripts/clarity/body_warn.gd").fog_spot(Vector2(420, 23.0 * n + 6.0), Vector2(1280, 720), [], Rect2(), func(r): return inc.intersects(r))
+		_check(not box.intersects(inc), "the plate with %d lines (%d to %d px) is clear of INCOMING (%d to %d px)" % [n, box.position.y, box.end.y, inc.position.y, inc.end.y])
 	print("VOID GUARD %s" % ("PASS" if _bad == 0 else "FAIL (%d)" % _bad))
 	get_tree().quit(int(_bad > 0))
 
