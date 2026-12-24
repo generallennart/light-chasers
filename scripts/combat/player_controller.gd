@@ -847,6 +847,12 @@ func _near_end() -> void:
 		if NearEnd.is_line(str(plates.now.get("text", ""))):
 			plates.now = {}
 		_notice.modulate.a = 0.0
+	elif NearEnd.is_line(str(plates.now.get("text", ""))):
+		# The share runs along, the same as in the ship bar's row.
+		var live: String = "%s %s" % [NearEnd.of(s).word, NearEnd.share(NearEnd.of(s))] + plates.now.text.substr(plates.now.text.find(":"))
+		if live != plates.now.text:
+			plates.now.text = live
+			_stand_notice()
 	if _window_ring != null:
 		_window_ring.queue_redraw()
 	if gone:

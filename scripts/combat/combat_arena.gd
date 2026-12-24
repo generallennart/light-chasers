@@ -11471,6 +11471,14 @@ func _run_crew_test() -> void:
 	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 3.6, true)
 	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():
 		fails.append("boarders: the plate names a room they have left")
+	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).
+	var te := TopPlates.new()
+	te.say("GUN 1 BROKEN", TopPlates.LOSS, 0.0, true)
+	te.say("COCKPIT 53 %: lose it and the ship is lost", TopPlates.rank_of("COCKPIT 53 %: lose it and the ship is lost"), 0.1, true)
+	te.say("GUN 2 BROKEN", TopPlates.LOSS, 2.5, true)
+	te.step(3.0, true)
+	if not NearEnd.is_line(te.now.get("text", "")):
+		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:

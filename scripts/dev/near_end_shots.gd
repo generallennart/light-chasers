@@ -50,11 +50,17 @@ func _run() -> void:
 	c._fx.last_shooter = foes[0].ship_id
 	await click(MOUSE_BUTTON_RIGHT)
 	await wait(1.0)
-	_hurt(s, brain, 0.53)
+	c._show_notice("GUN 1 BROKEN")
+	c._show_notice("YOUR Corvette Ranger IS A WRECK: reactor blows in 60 s")
+	await wait(0.3)
+	_hurt(s, brain, 0.53)   # over whatever stands there
 	await wait(0.6)
 	_check(str(c.plates.now.get("text", "")).begins_with("%s 53 %%: lose it" % Clarity.brain_word(s)), "at 53 %% the plate reads '%s'" % c.plates.now.get("text", ""))
 	_check(c._split.rings_drawn.any(func(r): return r[1] == s.ship_id and r[2] == brain), "no ring on your cockpit at 53 %")
 	await _still("own53")
+	_hurt(s, brain, 0.47)
+	await wait(0.3)
+	_check(str(c.plates.now.get("text", "")).contains(" 47 %: lose it"), "the share does not run along: '%s'" % c.plates.now.get("text", ""))
 	await wait(5.0)
 	_check(not str(c.plates.now.get("text", "")).contains("lose it"), "the plate still stands after 5 s")
 	await _still("own53_later")
