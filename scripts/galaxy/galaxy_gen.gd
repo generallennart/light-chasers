@@ -506,7 +506,7 @@ static func cloud_at(s: Dictionary, local: Vector3) -> bool:
 ## A shell that is thin for its system holds ships longer, by the map, so that
 ## straight through costs 2 to 3 times the clear way: [times the clear way, km/s
 ## of a Dart in the open, s for each km of cloud at plain pace] (flown 24 Dec).
-const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [2.4, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22]}
+const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [1.6, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22]}
 static func _pace_cloud(s: Dictionary) -> void:
 	var cost: Array = CLOUD_COST[s.type]
 	var gates: Array = s.jumps.values()
@@ -5911,7 +5911,8 @@ static func _pace_belts(s: Dictionary) -> void:
 			for k in range(1, way.size()):
 				far += (way[k - 1] as Vector3).distance_to(way[k])
 			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
-			pace = maxf(pace, 45.0 * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
+			# Cruise is half as fast round a white hole: a band took 65 s there, and 4.8 clear ways both.
+			pace = maxf(pace, (100.0 if s.type == RockRing.TYPE else 45.0) * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
 	for f in belts:
 		f["pace"] = minf(pace, 3.0)
 

@@ -121,6 +121,23 @@ func _ready() -> void:
 				if Phenomena.grit_cloud(s, f) and f.has("radius") and not f.has("orbit"):
 					await _dust(g, s, f)
 					return
+		if "--cool-kind=throw_clip" in args and RockRing.here(s):
+			# A ring is thrown 3 s in and passes me about 15 s later.
+			var tc: Vector3 = (s.jumps.values()[0] as Vector3).rotated(Vector3.UP, 0.5) * 0.4
+			s["thrown"] = [_clear_throw(s, 503.0, tc)]
+			await _clip(g, s, tc, Vector3.ZERO, 500.0, 24.0)
+			return
+		if "--cool-kind=merge_clip" in args and s.has("merge_at"):
+			# The last turns and the burst, from halfway in: 4 s before it to 8 s after.
+			var mc: Vector3 = (s.jumps.values()[0] as Vector3) * 0.4
+			await _clip(g, s, mc, Vector3.ZERO, float(s.merge_at) - 4.0, 12.0)
+			return
+		if "--cool-kind=gates" in args and s.homes.is_empty():   # any type, as you arrive (with --cool-cost: what a picture of it costs)
+			await _views(g, s, func(): return _from_gates(s, Vector3.ZERO))
+			return
+		if "--cool-kind=kept" in args and int(s.id) in g.data.get("cool", []) and s.homes.is_empty():
+			await _kept(g, s)
+			return
 		if "--cool-kind=quake_clip" in args and s.type == "magnetar":
 			for a in [16.0, 26.0]:   # seen from outside, twice
 				get_tree().create_timer(a).timeout.connect(func(): g.phenomena._quake(s))
@@ -243,6 +260,8 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 			await RenderingServer.frame_post_draw
 		print("COOL view %d: %.0f ms a frame on %s" % [k, (Time.get_ticks_usec() - t0) / 8000.0, RenderingServer.get_video_adapter_name()])
 		get_viewport().get_texture().get_image().save_jpg("%s%d_bare.jpg" % [to, k], 0.92)
+		if "--cool-cost" in OS.get_cmdline_user_args():
+			await _cost(k)
 		for c in hidden:
 			c.visible = true
 		hidden.clear()
@@ -255,6 +274,71 @@ func _views(g: Node, sy: Dictionary, spots: Callable) -> bool:
 	get_viewport().get_texture().get_image().save_jpg("%s_map.jpg" % to, 0.92)
 	get_tree().quit(0)
 	return true
+
+
+## Does the promised thing keep its name in the view, from every gate it may be
+## seen from, until one of the team has been there? And never a fourth name.
+func _kept(g: Node, sy: Dictionary) -> void:
+	var s: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	g.place(s, sy.id, sy.offset + (sy.jumps.values()[0] as Vector3) * 0.985)
+	for i in 60:
+		await get_tree().physics_frame
+	var names: Array = get_tree().root.find_children("*", "Label3D", true, false).filter(func(l): return l.has_meta("cool") and int(l.get_meta("cool")[0]) == int(sy.id))
+	if names.is_empty():
+		print("COOL KEPT FAILED %s: the promised thing (%s) has no name" % [sy.type, sy.get("cool", "")])
+		get_tree().quit(1)
+		return
+	var l: Label3D = names[0]
+	var look := func(from: Vector3) -> bool:
+		g.place(s, sy.id, from)
+		for i in 90:
+			var to: Vector3 = l.global_position
+			s.velocity = Vector3.ZERO
+			s.global_position = from
+			s.look_at(to, Vector3.UP)
+			rules.arena.get_node("Controller").dev_input = {"pilot": 1, "lock": false, "heading": (to - from).normalized(), "move": Vector3.ZERO, "volley": 0, "cruise": false}
+			await get_tree().physics_frame
+		await RenderingServer.frame_post_draw
+		return g._flat_labels.any(func(q): return str(q[0]) == l.text)   # (what stands in the view is drawn flat)
+	var seen: Array = []
+	for j in sy.jumps.values():
+		seen.append(await look.call(sy.offset + (j as Vector3) * 0.985 + Vector3.UP * 200.0))
+	var most := 0
+	for q in g._flat_labels:
+		most += int(" · " in str(q[0]) and not str(q[0]).begins_with("JUMP"))
+	var before: bool = g._cool_met(l)
+	var mate: Node = rules.arena.ships[rules.arena.spawn_ship_at(s.team, "Dart", {}, l.global_position, 0.0, int(sy.id))]
+	g.place(mate, sy.id, l.global_position + Vector3(0, 0, 3000))
+	for i in 10:
+		await get_tree().physics_frame
+	var after: bool = g._cool_met(l)
+	var ok: bool = seen.any(func(x): return x) and not before and after
+	print("COOL KEPT %s %s seed %d: '%s' named from the gates %s; met before a visit %s, after a teammate came %s; %d names with a line in view" % ["PASS" if ok else "FAILED", sy.type, int(g.data.seed), l.text.get_slice(" · ", 0), seen, before, after, most])
+	get_tree().quit(0 if ok else 1)
+
+
+## What the gas, the halo and the thrown rock cost: turn by turn with and
+## without them, so other work on the machine weighs on both alike.
+func _cost(k: int) -> void:
+	var art: Array = get_tree().root.find_children("*", "GeometryInstance3D", true, false).filter(func(m):
+		var mat = m.material_override
+		return m.visible and mat is ShaderMaterial and mat.shader and mat.shader.resource_path.get_file().get_basename() in ["wind_arm", "rock_ring_rock", "rock_ring_dust"] + (["cloud_volume"] if "--cool-kind=boson" in OS.get_cmdline_user_args() or "--cool-kind=gates" in OS.get_cmdline_user_args() else []))
+	var lay: Array = art.map(func(m): return m.layers)
+	var took := {true: [], false: []}
+	for turn in 9:
+		for on: bool in took:
+			for i in art.size():   # (their own code sets visible anew every frame)
+				art[i].layers = lay[i] if on else 0
+			await RenderingServer.frame_post_draw
+			var t := Time.get_ticks_usec()
+			for i in 2:
+				await RenderingServer.frame_post_draw
+			took[on].append((Time.get_ticks_usec() - t) / 2000.0)
+	for i in art.size():
+		art[i].layers = lay[i]
+	for on: bool in took:
+		took[on].sort()
+	print("COOL cost view %d: %d pieces, %.0f ms with, %.0f ms without" % [k, art.size(), took[true][4], took[false][4]])
 
 
 ## A ship with empty batteries 800 m off the plate: how fast does it fill?

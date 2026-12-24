@@ -44,5 +44,5 @@ void fragment() {
 	float m = fbm(vec2(a * 90.0, y * 9.0 - t * 0.09));
 	float edge = 1.0 - smoothstep(0.35 + 0.5 * n, 0.55 + 0.5 * n, abs(y));
 	float k = edge * open * (0.12 + 0.75 * smoothstep(0.3, 0.8, n * 0.6 + m * 0.4));
-	ALBEDO = tint * k * life * smoothstep(deep * 0.4, deep * 3.0, dist) * 0.8;
+	ALBEDO = tint * k * life * smoothstep(deep * 0.4, deep * 3.0, dist) * 0.45;
 }

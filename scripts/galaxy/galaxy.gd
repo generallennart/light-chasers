@@ -763,7 +763,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				if ch is Label3D:
 					ch.text = PhenomenaArt.WIND_LINE
 		# The cool thing this galaxy promised keeps its name in view.
-		if int(s.id) in data.get("cool", []) and str(f.kind) == Gen.cool_kind(s):
+		if int(s.id) in data.get("cool", []) and (str(f.kind) == Gen.cool_kind(s) or (Gen.cool_kind(s) == "" and str(f.kind) == "companion")):
 			for ch in fnode.get_children():
 				if ch is Label3D:
 					ch.set_meta("cool", [int(s.id), f])
@@ -1150,6 +1150,10 @@ func _process(delta: float) -> void:
 				var hole := star.get_child(0) as MeshInstance3D if star.get_node_or_null("HoleWatch") else null
 				if hole:
 					(hole.material_override as ShaderMaterial).set_shader_parameter("partner", bp[1 - k] - bp[k])
+		var hl := _centre_nodes[view_system].get_node_or_null("HoleLabel") as Label3D
+		if hl and phenomena and phenomena.merged(vs):   # one hole from now on, and it wanders
+			hl.text = "MERGED BLACK HOLE · pulls you in, no way back"
+			hl.position = Vector3(bp[0].x, hl.position.y, bp[0].z)
 	var ws: Array = data.get("wormholes", [])
 	for i in mini(ws.size(), _worm_nodes.size()):
 		var w: Dictionary = ws[i]
@@ -2426,7 +2430,7 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 
 
 ## What a dot on a star's or hole's disc may name: the disc itself.
-const DISC_NAMES := ["STAR", "SECOND SUN", "COMPANION STAR", "HEAT BAND", "RADIATION BELT", "RADIATION", "BURNING DISC", "BLACK HOLE", "TWO BLACK HOLES", "WHITE HOLE"]
+const DISC_NAMES := ["STAR", "SECOND SUN", "COMPANION STAR", "HEAT BAND", "RADIATION BELT", "RADIATION", "BURNING DISC", "BLACK HOLE", "TWO BLACK HOLES", "MERGED BLACK HOLE", "WHITE HOLE"]
 ## Hazard world labels ("NAME · effect") shown at once, nearest first.
 const HAZARD_LINES_MAX := 3
 ## The feature a system type is named after keeps one of those slots
