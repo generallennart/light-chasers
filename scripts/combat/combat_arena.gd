@@ -2386,10 +2386,13 @@ func _place_avatar(peer: int, ship_id: int, local: Vector3) -> void:
 		controller.teleport(local)
 
 
+var _fix_hold := {}   # host: peer -> what their hold of R began (FixHold.step)
+
+
 ## R (fix): repair, fight fire, seal a breach, mend a door; on an enemy
 ## ship sabotage. One physics tick of holding R. Hauling is USE (use_item).
 @rpc("any_peer", "unreliable")
-func work(ship_id: int, module: int, delta: float) -> void:
+func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _actor()
@@ -2403,6 +2406,11 @@ func work(ship_id: int, module: int, delta: float) -> void:
 	# Fire, then breach, then a broken door, then the part (G's FIX order).
 	# Hazards first: a breach in a room with no machine in reach still seals.
 	var ours := Hulk.ours(s, c.team)
+	if hold > 0:   # one hold, one job (vision, 24 Dec)
+		if not _fix_hold.has(peer):
+			_fix_hold[peer] = {}
+		if FixHold.step(_fix_hold[peer], hold, s, local, yaw, ours, module).is_empty():
+			return
 	var fix := Skill.rate(c, "fix")
 	if ours and Hazards.work(s, local, delta * fix, c.get("item", {}).get("kind", "") == "extinguisher", yaw):
 		Skill.earn(self, peer, "fix", delta * Skill.PER_SEC)
@@ -2610,7 +2618,7 @@ func _behind_door(s: Node, k: Vector4i, local: Vector3) -> String:
 	var ts: Array = Interior.door_tiles(k)
 	var t: Vector3i = ts[1] if Interior.tile_center(ts[0]).distance_to(local) < Interior.tile_center(ts[1]).distance_to(local) else ts[0]
 	var on: Array = Interior.tiles(s).get(t, [])
-	return Interior.part_name(s.types[on[0]]).to_upper() if not on.is_empty() else "NEXT"
+	return Interior.place_name(s.types[on[0]]) if not on.is_empty() else "NEXT"
 
 
 ## What everyone sees of door k's damage; sent in steps of 2 %.
@@ -7539,6 +7547,99 @@ func _crew_test_hired(fails: Array) -> void:
 	crew = keep
 
 
+## One hold of R, one job (vision 24 Dec, QA round 28): however long it is
+## held, exactly one thing is done, for each kind of job; the next press goes on.
+func _crew_test_hold(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var was = avatar_pos.get(1)
+	var no := 100000
+	var seen := {}
+	for mine in [true, false]:
+		var id: int = _next_ship_id
+		_next_ship_id += 1
+		_spawner.spawn({"id": id, "team": 0 if mine else 1, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, -4000, 500), "yaw": 0.0})
+		var s: Node = ships[id]
+		crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		# Where the most can be done: a door and two machines in reach.
+		var at := Vector3.ZERO
+		var near := []
+		var door := Vector4i.ZERO
+		for k: Vector4i in Interior.door_edges(s):
+			for t: Vector3i in Interior.door_tiles(k):
+				var p := Interior.tile_center(t)
+				var can: Array = range(s.types.size()).filter(func(i): return Interior.in_reach(s, p, i))
+				if not Interior.is_hatch(k) and can.size() > near.size():
+					near = can
+					at = p
+					door = k
+		if near.size() < 2:
+			fails.append("one hold: no spot with a door and two parts")
+			continue
+		for k in Interior.door_edges(s):
+			_set_door(s, k, Interior.DOOR_OPEN)
+		var tile := Interior.tile_of(at)
+		if mine:
+			_set_door(s, door, Interior.DOOR_BROKEN)
+			s.fires = {tile: 1.0, tile + Vector3i(1, 0, 0): 1.0, tile + Vector3i(0, 0, 1): 1.0}
+			s.breaches = {tile: 0.0}
+			s.hacks = {7: [tile, 0.0, 0.0, near[0], 0, [], 0.0]}
+			for i in near:
+				s.hp[i] = s.max_hp[i] * 0.5
+		else:
+			_set_door(s, door, Interior.DOOR_CLOSED)
+			s.types[near[0]] = "charge"
+		avatar_pos[1] = [id, at, 0.0, ""]
+		var left := func() -> Dictionary:
+			var out := {}
+			if mine:
+				if s.fires.keys().any(func(q): return Vector2(Interior.tile_center(q).x - at.x, Interior.tile_center(q).z - at.z).length() <= Interior.REACH):
+					out["fire"] = 1
+				if not s.breaches.is_empty():
+					out["breach"] = 1
+				if not s.hacks.is_empty():
+					out["probe"] = 1
+				if s.doors[door] == Interior.DOOR_BROKEN:
+					out["door"] = 1
+			elif s.doors[door] == Interior.DOOR_CLOSED:
+				out["door"] = 1
+			for i in near:
+				if s.hp[i] < s.max_hp[i] * Interior.REPAIRED_FRAC if mine else s.hp[i] > 0.0:
+					out["charge" if s.types[i] == "charge" else "part %d" % i] = 1
+			return out
+		for press in 5:
+			var before: Dictionary = left.call()
+			if before.is_empty():
+				break
+			no += 1
+			for k in 3000:   # 5 minutes
+				_time += 0.1
+				work(id, Interior.work_target(s, at, mine, false, 0.0), 0.1, no)
+			var after: Dictionary = left.call()
+			var gone: Array = before.keys().filter(func(q): return not after.has(q))
+			if gone.size() != 1:
+				fails.append("one hold on %s ship did %s of %s" % ["your" if mine else "an enemy", gone, before.keys()])
+				break
+			seen[str(gone[0]).get_slice(" ", 0)] = true
+		s.array_locked = false
+		s.array_heat = 50.0
+		if FixHold.over(s, ["array", 0], true):
+			fails.append("one hold: a hot array counts as cooled")
+		s.array_heat = 20.0
+		if not FixHold.over(s, ["array", 0], true):
+			fails.append("one hold: a cooled array goes on")
+		ships.erase(id)
+		s.queue_free()
+	for kind in ["fire", "breach", "probe", "door", "part", "charge"]:
+		if not seen.has(kind):
+			fails.append("one hold: %s not tried" % kind)
+	crew = keep
+	_fix_hold.clear()
+	if was == null:
+		avatar_pos.erase(1)
+	else:
+		avatar_pos[1] = was
+
+
 func _crew_test_seats(fails: Array) -> void:
 	var keep: Dictionary = crew.duplicate(true)
 	var sid: int = _next_ship_id
@@ -10369,6 +10470,7 @@ func _run_crew_test() -> void:
 	_crew_test_skill(fails)
 	_crew_test_seats(fails)
 	_crew_test_hired(fails)
+	_crew_test_hold(fails)
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
 	_crew_test_station(fails)

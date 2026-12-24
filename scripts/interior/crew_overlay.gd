@@ -380,6 +380,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			_next_job(s, cam, low_any, pulse, reach, troubles > 0)
 	if not stunned:
 		_key_brackets(s, cam)
+		_fix_light(s, cam)
 	_room_names(s, cam)
 
 
@@ -626,6 +627,35 @@ func _can_reach(s: Node, i: int, reach: Dictionary) -> bool:
 			if reach.has(c + d) and d.y == 0 and Interior.in_reach(s, Interior.tile_center(c + d), i):
 				return true
 	return false
+
+
+## The door, fire, hole or probe R would act on lights up like the machines do
+## (vision 24 Dec: before the hold; two doors in reach can have one name).
+func _fix_light(s: Node, cam: Camera3D) -> void:
+	if not keys.has("fix_at"):
+		return
+	var j: Array = keys.fix_at
+	var ring := []
+	if j[0] == "door" and not Interior.is_hatch(j[1]):
+		var mid := Interior.door_mid(j[1])
+		var ts: Array = Interior.door_tiles(j[1])
+		var side: Vector3 = Vector3(ts[1] - ts[0]).cross(Vector3.UP) * (Interior.TILE * 0.42)
+		var up := Vector3(0, Interior.WALL_H, 0)
+		ring = [mid - side, mid - side + up, mid + side + up, mid + side]
+	else:
+		var t: Vector3i = Vector3i(j[1].x, j[1].y, j[1].z) if j[0] == "door" else s.hacks[j[1]][0] if j[0] == "probe" else j[1]
+		var c := Vector3(t.x * Interior.TILE, Interior.floor_y(t.y) + 0.04, t.z * Interior.TILE)
+		var r := Interior.TILE * 0.42
+		ring = [c + Vector3(-r, 0, -r), c + Vector3(r, 0, -r), c + Vector3(r, 0, r), c + Vector3(-r, 0, r)]
+	var pts := PackedVector2Array()
+	for q: Vector3 in ring:
+		var w: Vector3 = s.interior.global_transform * q
+		if cam.is_position_behind(w):
+			return
+		pts.append(cam.unproject_position(w))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(0, 0, 0, 0.85), 6.0, true)
+	draw_polyline(pts, Color(1, 1, 1, 0.9), 3.0, true)
 
 
 ## Brackets on the machine a key would act on (FTL's "what happens if I press

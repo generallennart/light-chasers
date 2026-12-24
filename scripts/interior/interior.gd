@@ -588,7 +588,7 @@ static func door_name(s: Node, k: Vector4i, local: Vector3, locked := false) -> 
 	var t: Vector3i = ts[1] if tile_center(ts[0]).distance_to(local) < tile_center(ts[1]).distance_to(local) else ts[0]
 	var on: Array = tiles(s).get(t, [])
 	var lock := "LOCKED " if locked else ""
-	return "THE %sDOOR TO THE %s" % [lock, part_name(s.types[on[0]]).to_upper()] if not on.is_empty() else "THIS %sDOOR" % lock
+	return "THE %sDOOR TO THE %s" % [lock, place_name(s.types[on[0]])] if not on.is_empty() else "THIS %sDOOR" % lock
 
 
 ## Floor point in the middle of a doorway.
@@ -857,7 +857,12 @@ static func room_here(s: Node, local: Vector3) -> String:
 	if col.is_empty():
 		return ""
 	var ty: String = s.types[col[0]]
-	return "CORRIDOR" if Defs.family(ty) == "hull" else part_name(ty)
+	return place_name(ty)
+
+
+## The room of a part as people say it; walkable hull is a corridor.
+static func place_name(type: String) -> String:
+	return "CORRIDOR" if Defs.family(type) == "hull" else part_name(type).to_upper()
 
 
 static func module_label(type: String) -> String:

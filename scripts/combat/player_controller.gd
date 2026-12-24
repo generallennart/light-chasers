@@ -1786,8 +1786,16 @@ func _walk(ship: Node, delta: float) -> void:
 		arena.avatar_state.rpc_id(1, ship.ship_id, _walk_pos, _face_yaw, job)
 		arena.avatar_pos[multiplayer.get_unique_id()] = [ship.ship_id, _walk_pos, _face_yaw, job]
 	var target: int = Interior.work_target(ship, _walk_pos, Hulk.ours(ship, int(_my().get("team", -1))), _my().get("carry", 0) > 0, _face_yaw)
+	var ours: bool = Hulk.ours(ship, int(_my().get("team", -1)))
+	var fixing := key_down(Keybinds.key("fix"))
+	if fixing and not _fix_held:
+		_fix_no += 1
+	_fix_held = fixing
+	# What R works on, or would work on: nothing once this hold's job is done.
+	fix_now = FixHold.step(_fix_mem, _fix_no, ship, _walk_pos, _face_yaw, ours, target) if fixing else FixHold.job(ship, _walk_pos, _face_yaw, ours, target)
+	var fix_over: bool = fixing and _fix_mem.done
 	# Working (R) or using (G) turns you to face the machine.
-	if (not _headless or bot_drive) and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
+	if (not _headless or bot_drive) and not fix_over and (key_down(Keybinds.key("fix")) or key_down(Keybinds.key("use"))):
 		var job_part: int = target if key_down(Keybinds.key("fix")) else (_crew_overlay.keys.get("use", -1) if _crew_overlay else -1)
 		var face_at: Variant = null
 		if a.has("tile") and key_down(Keybinds.key("fix")):
@@ -1802,11 +1810,11 @@ func _walk(ship: Node, delta: float) -> void:
 			var at: Vector3 = face_at - _walk_pos
 			if Vector2(at.x, at.z).length() > 0.3:
 				_face_yaw = lerp_angle(_face_yaw, atan2(-at.x, -at.z), clampf(delta * 10.0, 0.0, 1.0))
-	if (not _headless or bot_drive) and key_down(Keybinds.key("fix")):
+	if (not _headless or bot_drive) and fixing and not fix_over:
 		if multiplayer.is_server():
-			arena.work(ship.ship_id, target, delta)
+			arena.work(ship.ship_id, target, delta, _fix_no)
 		else:
-			arena.work.rpc_id(1, ship.ship_id, target, delta)
+			arena.work.rpc_id(1, ship.ship_id, target, delta, _fix_no)
 	if (not _headless or bot_drive) and (key_down(Keybinds.key("use")) or _use_first):
 		if multiplayer.is_server():
 			arena.use_item(ship.ship_id, delta, _use_first)
@@ -1843,6 +1851,10 @@ func _walk(ship: Node, delta: float) -> void:
 	_hud.text = _walk_hud(ship, target)
 
 
+var fix_now: Array = []      # FixHold.job: what R acts on, lit in the rooms
+var _fix_no := 0             # presses of R, so that the host tells them apart
+var _fix_held := false
+var _fix_mem := {"done": false}
 var _use_first := false
 ## Scripted play (crew playtest): when bot_drive is on, bot_move replaces WASD
 ## (x right, y back, camera-relative) and bot_keys holds keys down.
@@ -2183,6 +2195,8 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 			_hold_t = 0.0
 		_hold_t += delta
 		return {"frac": minf(_hold_t / MatchRules.CORE_GRAB_TIME, 1.0), "label": "TAKING THE CORE", "kind": "energy"}
+	if key_down(Keybinds.key("fix")) and _fix_mem.done:
+		return _dev_action
 	if key_down(Keybinds.key("fix")) and not friendly and target >= 0 and ship.types[target] == "charge" and ship.hp[target] > 0.0:
 		if _hold_key != "defuse:%d" % target:
 			_hold_key = "defuse:%d" % target
@@ -2235,8 +2249,10 @@ func _key_targets(ship: Node, target: int) -> Dictionary:
 		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
 		if use.get("module", -1) >= 0:
 			out["use"] = use.module
-	if target >= 0 and not Interior.fix_job(ship, _walk_pos, _face_yaw, friendly).has("door"):
-		out["fix"] = target
+	if not fix_now.is_empty() and fix_now[0] in ["part", "charge", "array"]:
+		out["fix"] = fix_now[1]
+	elif not fix_now.is_empty():
+		out["fix_at"] = fix_now   # a door, a fire, a hole, a probe
 	return out
 
 
@@ -2575,6 +2591,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("Then fly it home and finish the see-through (unbuilt) parts at your Outpost's dock")
 		elif not taking:
 			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
+	if key_down(Keybinds.key("fix")) and _fix_mem.done:
+		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
+		lines.append("DONE: let go of {fix}")
 	for k in lines.size():
 		lines[k] = Keybinds.fmt(str(lines[k]))
 	if brief:

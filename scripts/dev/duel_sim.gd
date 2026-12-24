@@ -30,6 +30,9 @@ func _ready() -> void:
 			_limit = float(a.trim_prefix("--duel-time="))
 		elif a.begins_with("--duel-station="):
 			_station = int(a.trim_prefix("--duel-station="))
+		elif a.begins_with("--duel-crew="):   # aim error, patience of crew drones
+			CrewDrones.AIM_ERROR = float(a.trim_prefix("--duel-crew=").split(",")[0])
+			CrewDrones.PATIENCE = float(a.trim_prefix("--duel-crew=").split(",")[1])
 		elif a.begins_with("--duel-gap="):
 			_gap = float(a.trim_prefix("--duel-gap="))
 	await _frames(3)

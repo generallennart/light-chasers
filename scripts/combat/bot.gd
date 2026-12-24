@@ -261,16 +261,22 @@ static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var weapon := _weapon_for(ship, seat)
 	var w: Dictionary = Defs.WEAPONS[weapon]
 	var dist: float = ship.global_position.distance_to(target.global_position)
-	var part := _aim_part(ship, seat, weapon, target, arena)
-	var point: Vector3 = target.global_transform * target.cell_pos(part) if part >= 0 else target.global_position
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
-	# One error a volley, not one a tick: a shaking aim would even out.
+	# Once a volley: the part nearest to it, whatever that is (no eye for a
+	# reactor, no ear for the pilot's called tile), and one error (a shaking
+	# aim would even out).
 	var key := "crew_err_" + seat
 	var n: int = ship.get_meta("bot_volley_" + seat, 0)
 	var err: Array = ship.get_meta(key, [])
 	if err.is_empty() or err[0] != n:
-		err = [n, Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * CrewDrones.AIM_ERROR]
+		var from: Vector3 = target.to_local(ship.global_position)
+		var part := -1
+		for i in target.cells.size():
+			if target.hp[i] > 0.0 and (part < 0 or target.cell_pos(i).distance_squared_to(from) < target.cell_pos(part).distance_squared_to(from)):
+				part = i
+		err = [n, Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * CrewDrones.AIM_ERROR, part]
 		ship.set_meta(key, err)
+	var point: Vector3 = target.global_transform * target.cell_pos(err[2]) if err[2] >= 0 and err[2] < target.cells.size() else target.global_position
 	var aim: Vector3 = ((point - ship.global_position + lead).normalized() + err[1]).normalized()
 	var ready: bool = BotAim.seat_ready(ship, seat)
 	var since: float = ship.get_meta("crew_ready_" + seat, -1.0)
