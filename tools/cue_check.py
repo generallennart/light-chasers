@@ -11,6 +11,8 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 import array, cmath, glob, math, os, re, sys, wave
 
 CUES = ["warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
+        "sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+        "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
@@ -75,6 +77,30 @@ TOGETHER += [("warhead_doors", "hatch_force_loop"), ("warhead_doors", "door_bolt
              ("warhead_roar_loop", "sp_jet_loop"), ("warhead_roar_loop", "missile_launch_l"), ("warhead_roar_loop", "blast_rise"), ("warhead_roar_loop", "shield_drain_loop"),
              ("warhead_crack", "hand_hit"), ("warhead_crack", "shot_intercept"), ("warhead_crack", "hit_hull"), ("warhead_crack", "warhead_blast"),
              ("warhead_blast", "charge_bang"), ("warhead_blast", "reactor_blast"), ("warhead_blast", "strange_take"), ("warhead_blast", "hit_heavy")]
+# Work: a mining laser is no saw in your hull and no door being forced; what comes aboard is no hit.
+TOGETHER += [(a, b) for a in ("mine_rock_loop", "mine_metal_loop") for b in ("saw_cut_loop", "saw_free_loop", "door_pry_loop", "hatch_force_loop", "grinder_loop", "shield_drain_loop")]
+TOGETHER += [(a, b) for a in ("bin_stone", "bin_metal", "mine_piece") for b in ("hit_hull", "rock_hit", "hold_full")]
+TOGETHER += [("hold_full", b) for b in ("hit_hull", "door_bolt", "pod_land", "spike_hit", "power_off", "mine_rock_loop", "mine_metal_loop")] + [("bin_stone", "bin_metal"), ("mine_rock_loop", "mine_metal_loop")]
+# Point defence is no gun in the corridor and no cannon; a fall is no bolt, no hit on you and no broken machine.
+TOGETHER += [(a, b) for a in ("pd_fire", "pd_drone") for b in ("hand_shot", "hand_shot_drone", "cannon_fire_s", "laser_fire_s", "shot_intercept", "hit_hull")] + [("pd_fire", "pd_drone")]
+TOGETHER += [(a, b) for a in ("crew_fall", "drone_break") for b in ("hand_shot", "hand_shot_drone", "hand_hit", "door_bolt", "door_broken", "put_down", "break_machine", "pod_land", "spike_hit", "bin_metal")] + [("crew_fall", "drone_break")]
+# The races: the burst is no charge and no EMP, the closing room no bolt and no boarder, the thinning air no breach and no shield running down.
+TOGETHER += [("zoltan_burst", b) for b in ("charge_bang", "emp_hit", "ion_hit", "stun_hit", "alert_reactor", "alert_fire", "alert_breach", "shield_down", "hand_shot", "hand_hit", "break_machine", "crew_fall", "hit_hull", "explosion_small", "part_destroyed")]
+TOGETHER += [(a, b) for a in ("crystal_close", "crystal_open") for b in ("door_bolt", "door_unbolt", "door_broken", "door_close", "pod_land", "spike_hit", "hand_shot", "hand_hit", "crew_fall", "drone_break", "hit_hull", "dock_out", "dock_in", "bin_stone", "break_machine", "zoltan_burst")] + [("crystal_close", "crystal_open")]
+TOGETHER += [("crystal_close", b) for b in ("hatch_force_loop", "door_pry_loop", "mine_rock_loop", "grinder_loop")]
+TOGETHER += [("airless_loop", b) for b in ("breach_loop", "shield_drain_loop", "extinguish_loop", "fire_loop", "line_strain_loop", "interior_hum_loop", "charge_loop", "door_pry_loop", "hatch_force_loop", "repair_loop")]
+# Once in a while: the snapping spike is no broken part, a far blow no hit on you, a drone set down no boarder, the sling no jump.
+TOGETHER += [("spike_snap", b) for b in ("ram_punch", "ship_ram", "part_destroyed", "break_armor", "break_hull", "hit_hull", "spike_hit", "hook_tear", "break_machine", "crystal_open")]
+TOGETHER += [("post_blow", b) for b in ("hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad")]
+TOGETHER += [("drone_aboard", b) for b in ("pod_land", "spike_hit", "tele_in", "crew_fall", "drone_break", "put_down", "man_station", "drone_turn", "door_bolt", "dock_in", "dock_out", "probe_land")]
+TOGETHER += [("sling_go", b) for b in ("jump_go", "cruise_engage", "boost_burst", "sp_throat", "sp_horizon", "ship_ram", "rock_crash", "hit_heavy", "tractor_grab")]
+# LOW AIR is the suit speaking, no alarm of the ship.
+TOGETHER += [("low_air", b) for b in ("alert_reactor", "alert_fire", "alert_breach", "shield_drain_loop", "incoming_warning", "alarm_hit_on_you", "low_energy", "beam_tick", "mine_tick", "charge_tick", "jump_tick", "cell_ready", "ping", "ui_lock", "ui_volley_ready", "wake_tick", "hold_full", "team_out_bad", "ship_taken_bad", "ship_ready", "probe_pulse", "airless_loop")]
+TOGETHER += [("sonar_ping", b) for b in ("low_air", "post_blow", "ping", "probe_pulse", "alert_reactor", "incoming_warning", "ship_ready", "team_out_bad", "ship_taken_bad", "core_taken_bad", "core_delivered_bad", "sp_pulsar_tick", "cell_ready")]
+# The dock's arm is nobody boarding you; the conveyor and the yard's press are no grinder and no door being forced.
+TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]
+TOGETHER += [(a, b) for a in ("dock_work_loop", "yard_loop") for b in ("grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop", "mine_rock_loop", "mine_metal_loop", "fire_loop")]
+TOGETHER += [("dock_work_loop", "yard_loop"), ("yard_done", "hit_heavy"), ("yard_done", "hit_hull"), ("yard_done", "spike_hit"), ("yard_done", "explosion_small")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.
 AFTER = [("emp_hit", "stun_hit")]

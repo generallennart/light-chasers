@@ -162,4 +162,5 @@ static func beside(tag: Label3D, team: int) -> void:
 	s.pixel_size = tag.pixel_size * tag.font_size * 1.5 / 48.0
 	var f: Font = tag.font if tag.font != null else ThemeDB.fallback_font
 	var w := f.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x * tag.pixel_size / s.pixel_size
-	s.offset = Vector2((tag.offset.x * tag.pixel_size) / s.pixel_size - w * 0.5 - 34.0, 0.0)
+	s.offset = Vector2((tag.offset.x * tag.pixel_size) / s.pixel_size - w * 0.5 - 34.0, tag.offset.y * tag.pixel_size / s.pixel_size)
+	s.no_depth_test = tag.no_depth_test

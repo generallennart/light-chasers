@@ -277,7 +277,10 @@ func _process(delta: float) -> void:
 	_auto_state(me0.get("seat", ""))
 	_watch_target_leave()
 	# Only while seated: walking inside, the main camera is in the interior.
+	var was := visible
 	visible = Clarity.split() and controller.my().get("seat", "") != ""
+	if was and not visible:
+		controller.view_closed()
 	if not visible:
 		for s in _subs:
 			s.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -582,6 +585,7 @@ func _fit_dist(i: int, r: float) -> float:
 func _place_cameras(delta: float, seat: String) -> void:
 	if not _cams.is_empty() and _cams[0]:
 		_cams[0].far = Clarity.far()   # space-local: sized to the viewed system (perf, stage B)
+		_cams[0].near = Clarity.NEAR_OUTSIDE
 	if mine == null:
 		# Dead: every view watches the middle of the arena.
 		var t := Time.get_ticks_msec() / 6000.0

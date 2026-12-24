@@ -147,7 +147,7 @@ const MODULES := {
 	# front-left, right = front-right, back = back-right, left = back-left);
 	# "nose" = a point toward its facing.
 	# Spike plates: armour that gives half of a touching blow back (RAM_BACK): ram, saw, collision, never a shot.
-	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true, "hidden": true},
+	"spikes":  {"hp": 120.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "spiked": true},
 	"wedge":   {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "wedge"},
 	"nose":    {"hp": 60.0, "color": Color("3b4250"), "family": "armor", "soak": 12.0, "shape": "nose"},
 	# Big shields must sit on the outer hull (DesignLib.check): small ones
@@ -270,8 +270,8 @@ const MODULES := {
 	# Grinder (Grinder): an open mouth at the front; who touches it in a suit is dead.
 	"grinder": {"hp": 200.0, "color": Color("d84a3c"), "grinder": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
 	# Cloak generator (Cloak): the pilot taps I, the ship is gone for 20 s.
-	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2), "hidden": true},
-	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2), "hidden": true},
+	"cloak":   {"hp": 80.0,  "color": Color("7e8aa2"), "cloak": true, "cp": 4, "size": Vector3i(2, 1, 2)},
+	"mines":   {"hp": 60.0,  "color": Color("ffa000"), "mine_rack": true, "cp": 2, "size": Vector3i(1, 1, 2)},
 	"charge":  {"hp": 30.0,  "color": Color("ff7043"), "explosive": true, "cp": 0},
 	"ram":     {"hp": 300.0, "color": Color("78909c"), "ram": true, "cp": 0},
 	"jump":    {"hp": 80.0,  "color": Color("b39ddb"), "jump": 64, "cp": 0},   # parts it moves: every corvette of ours (the biggest has 61), no frigate but the Redoubt
@@ -726,7 +726,8 @@ const SHIP_REBUILD_TIME := 20.0
 const DOOR_HP := 60.0            # boarders break a closed door in about 3 s
 const LOCK_BREAK := 10.0         # seconds a boarder needs for a LOCKED door (as for an outer hatch)
 const LOCK_PASS := 1.0           # seconds its own crew wait while a LOCKED door lets them through
-const LOCK_HOLD := 1.0           # hold the door key this long to lock or unlock
+const LOCK_HOLD := 1.8           # hold the door key this long to lock (longer than any pick-up: vision, 24 Dec)
+const UNLOCK_HOLD := 1.0         # ... and to unlock
 const DOOR_FIX_TIME := 2.0       # crew mend a broken door
 ## Boarding pods: the only way aboard an enemy ship.
 const POD_RANGE := 260.0

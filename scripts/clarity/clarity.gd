@@ -25,6 +25,10 @@ static var view_sys := -1
 ## Camera far plane for the system on screen (set with view_sys): its whole
 ## width plus its sun's glow, never past Space.FAR. Space-local: a far plane
 ## sized to the galaxy would reach into nothing (other systems are hidden).
+## Nothing comes nearer to a camera outside a ship. How far off the picture still
+## tells near from far goes by this: at the usual 5 cm a star 100 km away and the
+## light before its face came out in either order (black star, 24 Dec).
+const NEAR_OUTSIDE := 0.5
 static var view_far := 0.0
 
 

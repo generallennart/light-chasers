@@ -24,6 +24,10 @@ DARK = 0.34
 BLACK = 0.12
 
 
+def rz(a):
+    return Matrix.Rotation(a, 3, "Z")
+
+
 def rx(a):
     return Matrix.Rotation(a, 3, "X")
 
@@ -918,28 +922,87 @@ def _tray(b, k, w, d, x, y, z):
 
 
 def stock_rack(b, p, g, s, k):
-    """Big storage's hero, true metres (1.33 x 1.33): a stepped rack of 2 x 4
-    trays, the near step low, the far one behind it higher, so the crew's camera
-    sees into all eight. StockShelf puts in what the ship really has."""
-    for z, y in ((0.32, 0.40), (-0.32, 0.86)):
-        box(b, (1.34, y - 0.10, 0.58), (0, (y - 0.10) / 2 + 0.02, z), 0.62, bevel=0.015)
-        box(p, (1.36, 0.06, 0.62), (0, y - 0.05, z), 1.0)
+    """Big storage's hero, true metres (1.33 x 1.33): a table of 2 x 4 trays, all
+    at one height, so you see into every one from all four sides. StockShelf puts
+    in what the ship really has."""
+    box(b, (1.30, 0.70, 1.22), (0, 0.41, 0), 0.62, bevel=0.015)
+    box(k, (1.20, 0.06, 1.12), (0, 0.03, 0), 1.0)
+    box(p, (1.36, 0.06, 1.28), (0, 0.81, 0), 1.0)
+    for z in (0.32, -0.32):
         for i in range(4):
-            _tray(b, k, 0.325, 0.60, (i - 1.5) * 0.325, y, z)
+            _tray(b, k, 0.325, 0.60, (i - 1.5) * 0.325, 0.86, z)
         for i in range(1, 4):
-            box(k, (0.02, y - 0.16, 0.012), ((i - 2) * 0.325, (y - 0.10) / 2, z + 0.292), 1.0)
-    for x in (-0.66, 0.66):                                                             # posts
-        for z in (-0.60, 0.60):
-            box(b, (0.05, 0.98 if z < 0 else 0.52, 0.05), (x, 0.49 if z < 0 else 0.26, z), SEAM)
+            box(k, (0.02, 0.56, 0.012), ((i - 2) * 0.325, 0.42, math.copysign(0.612, z)), 1.0)
 
 
 def stock_bin(b, p, g, s, k):
-    """One tray on a locker for a corner of the one-cell storage, true metres."""
-    box(b, (0.50, 0.40, 0.50), (0, 0.22, 0), 0.62, bevel=0.015)
-    box(k, (0.44, 0.04, 0.44), (0, 0.02, 0), 1.0)
-    box(p, (0.54, 0.06, 0.54), (0, 0.45, 0), 1.0)
-    _tray(b, k, 0.54, 0.54, 0, 0.50, 0)
-    box(k, (0.34, 0.18, 0.012), (0, 0.24, 0.252), 1.0)
+    """One tray on a stand for a corner of the one-cell storage, true metres.
+    High: from every side you see into it, over the near wall too."""
+    box(b, (0.56, 0.08, 0.56), (0, 0.04, 0), SEAM, bevel=0.015)
+    box(b, (0.36, 0.84, 0.36), (0, 0.48, 0), 0.62, bevel=0.02)
+    box(p, (0.62, 0.06, 0.62), (0, 0.93, 0), 1.0)
+    _tray(b, k, 0.62, 0.62, 0, 0.98, 0)
+    for sx, sz in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        box(k, (0.22 if sx == 0 else 0.012, 0.50, 0.22 if sz == 0 else 0.012), (sx * 0.182, 0.52, sz * 0.182), 1.0)
+
+
+def gear_wall(b, p, g, s, k):
+    """Grinder room's wall: the drive train behind an open cover, three meshing
+    wheels on fixed axles. Back to the wall (-Z), 1.0 wide. Nothing is lit."""
+    box(b, (0.98, 1.02, 0.10), (0, 0.55, -0.16), DARK, bevel=0.015)
+    box(b, (0.98, 0.10, 0.34), (0, 0.05, -0.04), SEAM, bevel=0.015)
+    for x, y, r, n in ((-0.20, 0.62, 0.25, 12), (0.21, 0.80, 0.16, 8), (0.21, 0.40, 0.18, 9)):
+        cyl(b, r, r, 0.10, (x, y, -0.04), "z", 24, 0.55)
+        cyl(k, r * 0.62, r * 0.62, 0.012, (x, y, 0.016), "z", 20, 1.0)
+        cyl(b, r * 0.30, r * 0.30, 0.10, (x, y, 0.0), "z", 10, M)
+        for a in range(n):
+            t = a * math.tau / n
+            box(b, (0.055, 0.075, 0.09), (x + math.cos(t) * (r + 0.02), y + math.sin(t) * (r + 0.02), -0.04), 0.62, rot=rz(t - math.pi / 2))
+    box(p, (0.98, 0.05, 0.06), (0, 1.06, -0.13), 1.0)
+
+
+def pulley_wall(b, p, g, s, k):
+    """Saw room's wall: a guard frame with two belt wheels and the belt round
+    them, bolted down. Back to the wall (-Z), 1.0 wide. Nothing is lit."""
+    box(b, (0.98, 0.94, 0.08), (0, 0.51, -0.17), SEAM, bevel=0.015)
+    box(b, (0.98, 0.10, 0.34), (0, 0.05, -0.04), DARK, bevel=0.015)
+    for x, r in ((-0.27, 0.19), (0.27, 0.13)):
+        cyl(b, r, r, 0.10, (x, 0.56, -0.07), "z", 20, 0.62)
+        cyl(p, r * 0.45, r * 0.45, 0.03, (x, 0.56, -0.01), "z", 10, 1.0)
+    for sy in (-1, 1):
+        t = -sy * 0.111
+        box(k, (0.56, 0.035, 0.09), (0, 0.56 + sy * 0.165, -0.07), 1.0, rot=rz(t))
+    for x in (-0.44, 0.44):
+        for y in (0.16, 0.90):
+            cyl(b, 0.035, 0.035, 0.03, (x, y, -0.12), "z", 6, M)
+
+
+def mirror_wall(b, p, g, s, k):
+    """Cloak generator's wall: dark mirror tiles, each turned a little, in a
+    pale frame: what goes over the hull. Back to the wall (-Z), 1.0 wide.
+    Nothing is lit; the blades in the middle carry the lamps."""
+    box(b, (0.98, 0.12, 0.34), (0, 0.06, -0.04), DARK, bevel=0.015)
+    box(b, (0.98, 1.04, 0.05), (0, 0.60, -0.19), SEAM)
+    t0 = rx(-0.30)
+    for i in range(3):
+        for j in range(3):
+            turn = t0 @ ry(((i + j) % 2 - 0.5) * 0.36)
+            box(k, (0.27, 0.30, 0.02), (-0.31 + i * 0.31, 0.27 + j * 0.33, -0.09), 0.9, rot=turn)
+    for x in (-0.475, 0.475):
+        box(b, (0.04, 1.08, 0.10), (x, 0.62, -0.13), M)
+    box(b, (0.98, 0.05, 0.10), (0, 1.14, -0.13), M)
+
+
+def blast_wall(b, p, g, s, k):
+    """Mine rack's wall: thick bolted blast plates with a painted edge. Back to
+    the wall (-Z), 1.0 wide. Nothing on it can be mistaken for a mine."""
+    box(b, (0.98, 0.10, 0.34), (0, 0.05, -0.04), DARK, bevel=0.015)
+    for x in (-0.245, 0.245):
+        box(b, (0.47, 0.84, 0.14), (x, 0.53, -0.12), 0.66, bevel=0.035, inset=0.03)
+        for sx in (-1, 1):
+            for y in (0.20, 0.86):
+                cyl(k, 0.032, 0.032, 0.03, (x + sx * 0.17, y, -0.045), "z", 6, 1.0)
+    box(p, (0.98, 0.05, 0.16), (0, 0.975, -0.12), 1.0)
 
 
 def respawn_bed(b, p, g, s, k):
@@ -1014,7 +1077,7 @@ MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,
           "crates": crates, "rocket_rack": rocket_rack, "holo_table": holo_table, "engine_block": engine_block,
           "ion_coil": ion_coil, "veil": veil, "emp_fork": emp_fork, "bomb_cradle": bomb_cradle, "probe_tube": probe_tube,
-          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "tool_wall": tool_wall, "boot_rack": boot_rack, "flak_drums": flak_drums, "gun_barrels": gun_barrels, "stock_rack": stock_rack, "stock_bin": stock_bin,
+          "prism_stand": prism_stand, "lens_wall": lens_wall, "stun_coil": stun_coil, "rack_shelves": rack_shelves, "tool_wall": tool_wall, "boot_rack": boot_rack, "flak_drums": flak_drums, "gun_barrels": gun_barrels, "gear_wall": gear_wall, "pulley_wall": pulley_wall, "mirror_wall": mirror_wall, "blast_wall": blast_wall, "stock_rack": stock_rack, "stock_bin": stock_bin,
           "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 
 

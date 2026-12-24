@@ -973,6 +973,16 @@ func _ram_rules() -> void:
 	var broke: Dictionary = await bench.run("Ranger", 1.0, 1, true)
 	_check(flew_on.hit and flew_on.warned > 2.5, "a ship that flies on is rammed, and was warned %.1f s before" % flew_on.warned)
 	_check(not broke.hit and broke.warned > 0.0, "a ship that breaks sideways a second after the warning is missed")
+	# Spike plates across a bow: a bot that looks turns them to the ram, the
+	# spike breaks on them and nobody aboard is hurt (vision 24 Dec).
+	var looked: float = BotDodge.share()
+	BotDodge.looks = 1.0
+	var met := {"hit": false}
+	for k in [3, 7, 1, 9]:   # its spike may still pass beside the bow
+		if not met.hit:
+			met = await bench.run("Shell", 1.0, k, false, "bot", 1.0)
+	BotDodge.looks = looked
+	_check(met.hit and not met.dead and met.off < 45.0 and met.spikes > 0.99 and met.touched == "spikes", "a bot Shell turns its plates to a ram and breaks the spike (%s)" % met)
 	bench.queue_free()
 
 
@@ -1003,7 +1013,7 @@ func _pilot_scatter() -> void:
 						continue
 					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
 					lines.append(line)
-					for k in 40:
+					for k in 160:
 						a._queued.append([0.0, i, line, a.helm_scatter(), false])
 				await _frames(1)
 				for id in arena._projectiles:
@@ -1021,7 +1031,7 @@ func _pilot_scatter() -> void:
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
 	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
-	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	# 1280 bolts each leave about 1.4 % of chance; big and small are pooled too.
 	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,

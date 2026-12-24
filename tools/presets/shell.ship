@@ -2,11 +2,20 @@ name: Shell
 const: SHELL
 category: Defensive
 size: S
-note: Armoured shuttle: a front shield and armour around the cockpit, one laser. Job: soak hits and block. Weakness: slow, little damage, it dies fast once the armour is gone, and it brakes slowly.
+note: Armoured shuttle: spike plates across the whole bow, a front shield, armour around the cockpit, one laser on the roof. Job: soak hits and block. A ship that rams the plates breaks its spike. Weakness: only its nose is shielded, slow, little damage, it dies fast once the armour is gone, and it brakes slowly.
+deck 1:
+. . . . 
+. . . . 
+. . . . 
+. Lp. . 
+. Lp. . 
+. . . . 
+. . . . 
+. . . . 
 deck 0:
-/fLp# /r
-# LpH # 
-~ * h J 
+{ { { { 
+# h h # 
+~ * H J 
 = SfSf= 
 . SfSf. 
 . SfSf. 

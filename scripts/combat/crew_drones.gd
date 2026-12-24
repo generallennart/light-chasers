@@ -290,6 +290,26 @@ static func refusal(s: Node) -> String:
 	return ""
 
 
+## So many keep a boarder off a ship with no player aboard: one holds no
+## landing, two hold a quarter, three hold all, on every size of ship
+## (--board-bench --board-who=hired --board-paid=N).
+const HOLD := 3
+
+
+## What a buyer should know before leaving the ship to its crew drones ([] =
+## they hold it), a line each. A watch drone that stands runs on without
+## crew and keeps boarders off (held 20 of 20, crew's bench). Free bots fly the empty miner of a small team and defend it.
+static func alone(arena: Node, s: Node) -> Array:
+	if not on(s) or alive(s) >= HOLD or s.house_drones.keys().any(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)):
+		return []
+	if FarmBot.wants(s, arena.economy) and arena.crew.values().filter(func(c): return c.team == s.team).size() < SMALL_TEAM:
+		return []
+	var cure := ["Three crew drones defend it."] if room(s) >= HOLD else ["A watch drone you start before leaving guards it."]
+	if room(s) < HOLD and Defs.MODULES.drones_watch.get("hidden", false):
+		cure = []   # no cure is named that nobody can build
+	return ["Boarders can take this ship while no player is aboard."] + cure
+
+
 # --- Words, for every screen ----------------------------------------------------------
 
 ## Whom they shoot at, in one line for the crew ("" = none at a gun).

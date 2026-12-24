@@ -49,6 +49,7 @@ func _host() -> void:
 	arena._put_in_seat(pal, b.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)   # the client looks at the gunner still at its gun
+	BotBoard.HITS = 1.0   # no dice: a boarder who missed twice failed the guard now and then
 	var bay: int = a.types.find("pod")
 	var id := BotBoard.make(arena, a, "gun1")
 	arena.bot_minds[id]["on"] = b.ship_id
@@ -88,6 +89,9 @@ func _client() -> void:
 		await _end("I am not on my feet")
 		return
 	await _wait(1.6)
+	if arena.boarder_on_you() != "ENEMY BOT":
+		await _end("it shoots at me and nobody tells: %s" % [arena._shot_at_me])
+		return
 	var went: bool = not arena.avatar_pos.has(id) or (arena.avatar_pos[id][1] as Vector3).distance_to(from) > 0.0 or float(arena.crew[me].hp) < Defs.CREW_HP
 	for k in 20:
 		if not arena.crew.has(id) or float(arena.crew[id].dead) > 0.0:

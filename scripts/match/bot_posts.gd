@@ -250,6 +250,7 @@ func _step_call(p: Node) -> void:
 		return
 	arena.log_event("post_called", {"team": p.team, "by": int(p.get_meta("foe_hit_team", -1))})
 	arena._warn_team(p.team, "YOUR %s UNDER ATTACK" % p.mark_name().to_upper(), "in %s, marked on the map" % rules.galaxy.system(rules.galaxy.ship_system(p)).name)
+	arena.news_to(p.team, "post_blow")
 
 
 func attacked(id: int) -> bool:
