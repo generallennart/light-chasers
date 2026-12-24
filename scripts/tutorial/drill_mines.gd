@@ -27,7 +27,7 @@ const FIELD_AT := 200.0      # m to their mines
 const FIELD_GAP := 40.0      # m between them: no way through without shooting one
 const SHOOT_AT := 75.0       # m from a mine: most shots hit it, and it does not reach you
 const BEYOND := 160.0        # m behind them: where you are going
-const SAW_AT := 90.0         # m to the hull you saw
+const SAW_AT := 45.0         # m to the hull you saw: a Sawfish pilot scatters 2.7 m at 90 m, past so flat a hull
 const FREE_AT := 45.0        # m from their saw: you are away
 
 const LOST := 0.5            # s out of its teeth: torn off, it gives up
@@ -193,34 +193,30 @@ func _put_raft() -> void:
 		_rooms = range(d.types.size()).filter(func(i): return not d.ghost[i] and d.hp[i] > 0.0)
 
 
-## Behind you, its disc in your stern: a boost ahead tears you off it.
+## Ahead of you, its disc in your bow, where people meet it (QA round 44): a boost back tears you off it.
 func _put_sawyer() -> void:
 	_send_off()
 	_take_ship(boat("Lp", "Training Corvette"), "helm")
 	await wait(0.5)
 	var s := my_ship()
-	var e := spawn("foe", PIRATE, SAWYER, s.global_position + s.global_basis.z * 60.0, s.rotation.y, true)
+	var e := spawn("foe", PIRATE, SAWYER, s.global_position - s.global_basis.z * 60.0, s.rotation.y + PI, true)
 	if e == null:
 		return
 	e.set_meta("lesson_target", true)
-	var k := _stern(s)
-	e.global_position += s.to_global(s.cell_pos(k)) + s.global_basis.z * s.CELL * 0.4 - e.global_transform * Saws.disc(e, Saws.arms(e)[0])
+	var k := _bow_part(s)
+	e.global_position += s.to_global(s.cell_pos(k)) - s.global_basis.z * s.CELL * 0.8 - e.global_transform * Saws.disc(e, Saws.arms(e)[0])
 	e.velocity = s.velocity
 	_held_by = false
 	_free_t = 0.0
 
 
-## The part at your stern nearest to the middle line.
-func _stern(s: Node) -> int:
-	var best := 0
-	for i in s.types.size():
-		if s.ghost[i] or s.hp[i] <= 0.0:
-			continue
-		var a: Vector3 = s.cell_pos(i)
-		var b: Vector3 = s.cell_pos(best)
-		if a.z - absf(a.x) * 0.5 > b.z - absf(b.x) * 0.5:
-			best = i
-	return best
+## The tip of your left side: between the two arms of the bow the disc would not show.
+func _bow_part(s: Node) -> int:
+	var live := range(s.types.size()).filter(func(i): return not s.ghost[i] and s.hp[i] > 0.0)
+	var left: float = live.map(func(i): return s.cell_pos(i).x).min()
+	var tip := live.filter(func(i): return s.cell_pos(i).x < left + s.CELL * 1.6)
+	tip.sort_custom(func(a, b): return s.cell_pos(a).z < s.cell_pos(b).z)
+	return tip[0]
 
 
 # --- Rules of the stage ---------------------------------------------------------
@@ -231,9 +227,11 @@ func seat_input(s: Node, seat: String) -> bool:
 	if s == my_ship():
 		return false
 	s.inputs[seat] = {}
-	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not (_held_by and _free_t > LOST):
+	if s == ship_of("foe") and seat == "helm" and _step() == "onyou" and my_ship() and not Saws.arms(s).is_empty() and not (_held_by and _free_t > LOST):
 		var t := Saws.bot_think(s, my_ship(), arena)
 		t["boost"] = false   # it holds on, it does not run after you
+		if my_ship().boosting:
+			t["move"] = Vector3.ZERO
 		s.inputs[seat] = t
 	return true
 
@@ -288,7 +286,7 @@ func tick(delta: float) -> void:
 
 func _watch_chaser() -> void:
 	var e := ship_of("foe")
-	if e == null or _went_off:
+	if e == null or _went_off or _own_mines().size() >= LAID:   # a room lost to anything else does not count
 		return
 	var n := _dead_rooms(e).size()
 	if n > 0:
@@ -410,7 +408,18 @@ func _pose_hook() -> void:
 	await until(func(): return my_ship().hook_on != "", 60.0)
 	var s := my_ship()
 	var mid: Vector3 = s.global_position.lerp(ship_of("drone").global_position, 0.5)
-	await _freeze_cam(mid, s.global_basis.x * 50.0 + s.global_basis.z * 22.0 + Vector3.UP * 26.0)
+	# Above the middle of the frame: clear of the ship panel and the second view.
+	await _freeze_cam(mid + Vector3.DOWN * 9.0, s.global_basis.x * 36.0 + s.global_basis.z * 12.0 + Vector3.UP * 26.0)
+
+
+## From their right: the disc leans that way, from the other side only its edge shows.
+func _pose_onyou() -> void:
+	await until(func(): return _held_by, 30.0)
+	await wait(0.5)
+	var e := ship_of("foe")
+	var at: Vector3 = e.global_transform * Saws.disc(e, Saws.arms(e)[0])
+	var b: Basis = my_ship().global_basis
+	await _freeze_cam(at + Vector3.UP * 3.0, b.x * -15.0 - b.z * 6.0 + Vector3.UP * 11.0)
 
 
 # --- Autoplay -------------------------------------------------------------------
@@ -428,22 +437,29 @@ func _lay_solve() -> void:
 func _field_solve() -> void:
 	await until(func(): return not _line.is_empty() and _their_mine() != null, 10.0)
 	await until(func(): aim_step(_line[0]); return nose_off(_line[0]) < 0.01, 14.0)
-	key(KEY_W, true)   # near enough for most shots to hit so small a thing
-	await until(func(): aim_step(_line[0]); return _to_line() < SHOOT_AT + my_ship().velocity.length() * 1.5, 60.0)
-	key(KEY_W, false)
-	key(KEY_S, true)
-	await until(func(): aim_step(_line[0]); return my_ship().velocity.length() < 1.0, 8.0)
-	key(KEY_S, false)
+	for _go in 3:   # near enough for most shots to hit so small a thing
+		key(KEY_W, true)
+		await until(func(): aim_step(_line[0]); return _to_line() < SHOOT_AT + my_ship().velocity.length() * 1.5, 60.0)
+		key(KEY_W, false)
+		key(KEY_S, true)
+		await until(func(): aim_step(_line[0]); return my_ship().velocity.dot(_line[1]) < 1.0, 8.0)
+		key(KEY_S, false)
+		if _to_line() < SHOOT_AT + 15.0:
+			break
 	print("[mines] shooting from %.0f m" % _to_line())
-	var n := _count_theirs()
 	var t0 := Defs.game_time()
 	button(MOUSE_BUTTON_LEFT, true)
-	await until(func(): aim_step(_line[0]); return _count_theirs() < n or _through, 60.0)
+	await until(func(): aim_step(_line[0]); return not _middle_stands() or _through, 60.0)
 	button(MOUSE_BUTTON_LEFT, false)
 	print("[mines] a gap after %.0f s" % (Defs.game_time() - t0))
 	key(KEY_W, true)
 	await until(func(): aim_step(_goal()); return _through, 60.0)
 	key(KEY_W, false)
+
+
+## The one straight ahead: a stray shot may take one beside it, that is no gap.
+func _middle_stands() -> bool:
+	return arena.mines.keys().any(func(id): return int(arena.mines[id].team) == PIRATE and _mine_at(id).distance_to(_line[0]) < FIELD_GAP * 0.5)
 
 
 func _to_line() -> float:
@@ -467,33 +483,30 @@ func _saw_solve() -> void:
 	key(Keybinds.key("saw"), true)
 	await until(func():
 		aim_step(_drone_at())
-		var s := my_ship()
-		key(KEY_W, s.velocity.length() < 5.0 and (s.saws.is_empty() or s.saws[1] == 0))
 		return _sawn, 60.0)
-	key(KEY_W, false)
 	key(Keybinds.key("saw"), false)
 
 
 func _free_solve() -> void:
 	await until(func(): return _held_by, 20.0)
 	await wait(1.5)   # a person has to read it first
-	key(KEY_W, true)
+	key(KEY_S, true)
 	key(Keybinds.key("cruise"), true)
 	await until(func(): return _free, 15.0)
 	key(Keybinds.key("cruise"), false)
-	key(KEY_W, false)
+	key(KEY_S, false)
 
 
 func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "MINES AND SAW",
 			"text": "A **mine** holds a place while you are gone. A **saw** eats whatever it touches, and it only reaches %d m. You start in a Minelayer." % roundi(Saws.REACH * my_ship().CELL if my_ship() else 6)},
-		{"id": "lay", "sheet": 0.0, "sheet_out": [{"to": "mines/lay", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_lay, "sheet_post": _thaw_cam,
+		{"id": "lay", "sheet": 0.0, "sheet_out": [{"to": "mines/lay", "box": [350, 235, 900, 544]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_lay, "sheet_post": _thaw_cam,
 			"text": "Fly on ({W}) and press {MINE} **three times**: each leaves a mine behind you. This lesson refills your rack at once, in a match the next one takes %d s." % int(Mines.COOLDOWN),
 			"check": func(): return _seen_laid >= LAID,
 			"hint": "Let a second pass between two, so they do not lie on one spot.",
 			"solve": _lay_solve, "limit": 60.0},
-		{"id": "works", "enter": _put_chaser, "sheet": 0.0, "sheet_out": [{"to": "mines/works", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_works, "sheet_post": _thaw_cam,
+		{"id": "works", "enter": _put_chaser, "sheet": 0.0, "sheet_out": [{"to": "mines/works", "box": [400, 287, 1166, 717]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_works, "sheet_post": _thaw_cam,
 			"text": "You look back: a corvette comes after you, over your line. Do nothing. A mine goes off **%d m** from an enemy hull and breaks one room." % int(Mines.NEAR),
 			"check": func(): return _went_off and Defs.game_time() - _look_t > 4.0,
 			"marker": func(): return _mark("foe"), "label": "CORVETTE",
@@ -505,20 +518,20 @@ func _steps_all() -> Array:
 			"marker": _goal, "label": "GET PAST",
 			"hint": "Brake ({S}) at about %d m and shoot: from far off most shots miss so small a thing." % int(SHOOT_AT),
 			"solve": _field_solve, "limit": 150.0},
-		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "mines/hook", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
+		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "mines/hook", "box": [386, 14, 984, 349]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
 			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **grapple** bites, but never through a raised shield. Theirs is down now.",
 			"check": func(): return _hooked,
 			"marker": _drone_at, "label": "HULL",
 			"solve": _hook_solve, "limit": 60.0},
-		{"id": "saw", "enter": func(): _lost = _dead_rooms(ship_of("drone")) if ship_of("drone") else [], "sheet": 0.0, "sheet_out": [{"to": "mines/saw", "box": [300, 150, 1060, 577]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_saw, "sheet_post": _thaw_cam,
-			"text": "Now go slowly ({W}) until your arm touches them, and hold {SAW}. Their shield is up again: the saw does not care. Cut **one room** out.",
+		{"id": "saw", "enter": func(): _lost = _dead_rooms(ship_of("drone")) if ship_of("drone") else [], "sheet": 0.0, "sheet_out": [{"to": "mines/saw", "box": [380, 200, 882, 482]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_saw, "sheet_post": _thaw_cam,
+			"text": "Hold {SAW}: the line reels them in, and at your arm the saw starts. Their shield is up again: the saw does not care. Cut **one room** out.",
 			"check": func(): return _sawn and Defs.game_time() - _look_t > 2.0,
 			"marker": _drone_at, "label": "HULL",
-			"hint": "Slower than %d m/s, or you ram them instead." % int(Defs.RAM_MIN_SPEED),
+			"hint": "Keep it held. Is the line gone, go slowly ({W}) until your arm touches them, under %d m/s." % int(Defs.RAM_MIN_SPEED),
 			"solve": _saw_solve, "limit": 90.0},
-		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 130, 950, 530]}], "sheet_hide": ["marks", "aim"],
-			"sheet_pre": func(): await until(func(): return _held_by, 30.0); await wait(0.5),
-			"text": "One of theirs saws at your stern; this lesson mends what it eats. Hold {W} and {CRUISE}: a **boost** tears you free.",
+		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "mines/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
+			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
+			"text": "One of theirs saws at your bow; this lesson mends what it eats. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. {W} would drive you deeper into it.",
 			"check": func(): return _free,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
