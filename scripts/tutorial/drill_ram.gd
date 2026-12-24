@@ -1,0 +1,417 @@
+extends "res://scripts/tutorial/drill_bombs.gd"
+## TRAINING: RAM AND CHARGES (vision 24 Dec 2026, specs/training-ram-plan.md).
+## You fly a Bomber into a hull; a Bomber runs at you and you break sideways;
+## you see what a ram breaks: two rooms deep, no further. Then you lie against
+## the hull and blow yourself up (a hole two or three rooms wide, vision 24
+## Dec), and last you are the boarder who stops a
+## blast. A charge costs you your ship here as it does in a match, but the
+## lesson gives you the next one. About four minutes.
+
+const SPIKED := "Bomber"
+## Four rows of rooms behind each other: what a blow leaves standing shows.
+## No thrusters, so it is anchored.
+const WALL := {
+	"name": "Practice hull", "category": "Pirates", "size": "S",
+	"note": "Training: a hull to ram, four rooms deep.",
+	"layers": {0: [
+		"h h h h h ",
+		"h h h h h ",
+		"h h h h h ",
+		"h h * h h ",
+		"h h H h h ",
+		"# h h h # ",
+	]},
+}
+const RUN_UP := 190.0        # m to the hull, and the start of a run at you
+const STEPPED := 6.0         # m beside where you would have been: that was you
+const LET_GO := 0.3          # share of the hold after which letting go counts
+
+var _rooms := []             # the hull's rooms while it was whole
+var _lost := []              # those your blow broke
+var _blow_t := -1.0          # when it came
+var _blow_speed := 0.0
+var _deepest := 0
+var _look_t := 0.0
+var _run := []               # a run at you: [your place, your speed, when, its flight, your lost parts]
+var _runs_missed := 0
+var _runs_hit := 0
+var _best_hold := 0.0
+var _let_go := false
+var _blew := false
+var _torn := 0               # rooms of the hull your charges took with them
+var _off0 := 0
+var _stopped_one := false
+var _their_hold := 0.0
+var _last_at := Vector3.ZERO
+var _last_yaw := 0.0
+
+
+func setup_host() -> void:
+	_held = false
+	_take_ship(SPIKED, "helm")
+
+
+# --- Stage --------------------------------------------------------------------
+
+func _put_wall(dist: float) -> void:
+	_send_off()
+	_lost = []
+	_blow_t = -1.0
+	var p := _clear_spot(dist, 0.0)
+	var d := _spawn_pirate("drone", WALL, p, _face_me(p), 1.0)
+	if d:
+		d.set_meta("lesson_target", true)   # not tutorial_safe: what breaks leaves a hole
+		_rooms = range(d.types.size()).filter(func(i): return not d.ghost[i] and d.hp[i] > 0.0)
+
+
+## You in your small corvette, a Bomber across from you that means it.
+func _put_rammer() -> void:
+	_take_ship(boat("h ", "Training Corvette"), "helm")
+	await wait(0.5)
+	var p := _clear_spot(RUN_UP, 0.0)
+	var e := spawn("foe", PIRATE, SPIKED, p, _face_me(p), true)
+	if e:
+		e.set_meta("tutorial_safe", true)
+		e.set_meta("lesson_target", true)
+	_run = []
+
+
+## Beside the hull, close enough for the charges to reach it.
+func _put_alongside() -> void:
+	_send_off()
+	_take_ship(SPIKED, "helm")
+	await wait(0.5)
+	var s := my_ship()
+	var p: Vector3 = s.global_position + s.global_basis.x * 60.0
+	var d := _spawn_pirate("drone", WALL, p, s.rotation.y, 1.0)
+	if d == null:
+		return
+	d.set_meta("lesson_target", true)
+	_rooms = range(d.types.size()).filter(func(i): return not d.ghost[i] and d.hp[i] > 0.0)
+	var gap := 1.5
+	place(d, s.global_position + s.global_basis.x * (_half_width(s) + _half_width(d) + gap))
+	d.look_at(d.global_position - s.global_basis.z * 10.0)
+
+
+func _half_width(s: Node) -> float:
+	var lo := INF
+	var hi := -INF
+	for i in s.cells.size():
+		var x: float = s.cell_pos(i).x
+		lo = minf(lo, x)
+		hi = maxf(hi, x)
+	return (hi - lo) * 0.5 + s.CELL * 0.5
+
+
+## A new ship under you after the blast took the last one.
+func _back_in_a_ship() -> void:
+	sheet_cam_off()
+	var c: Dictionary = me()
+	c["dead"] = 0.0
+	c["hp"] = Defs.CREW_HP
+	var s := spawn("me", int(c.team), boat("h ", "Training Corvette"), tut.world(Vector3.ZERO), _last_yaw, true)
+	if s == null:
+		return
+	place(s, _last_at + Vector3(0, 0, 400.0).rotated(Vector3.UP, _last_yaw))
+	s.velocity = Vector3.ZERO
+	arena.request_seat(s.ship_id, "helm")
+
+
+## Aboard a Bomber whose pilot holds K. How you get aboard is another lesson.
+func _put_boarder() -> void:
+	if not seated():
+		_back_in_a_ship()
+		await wait(0.5)
+	var s := my_ship()
+	var p := _clear_spot(120.0, 0.0)
+	var e := spawn("foe", PIRATE, SPIKED, p, s.rotation.y, true)
+	if e == null:
+		return
+	e.set_meta("tutorial_safe", true)
+	e.set_meta("lesson_target", true)
+	e.drones_down = e.seats()   # nobody shoots at you: TAKE A SHIP has that
+	_their_hold = 0.0
+	_off0 = e.charges_off
+	var start: Vector3i = Interior.seat_tile(e, "helm")
+	# As far from the charges as the ship is long: a walk of a few seconds.
+	var far := -1.0
+	for t in Interior.tiles(e):
+		if not Interior.walkable(e, t) or Interior.is_room(e, t):
+			continue   # a corridor, not somebody's thruster
+		var d: float = Interior.tile_center(t).distance_to(e.cell_pos(_charge(e)))
+		if d > far and not tile_path(e, t, Interior.nearest_walkable(e, Vector3i(e.cells[_charge(e)]))).is_empty():
+			far = d
+			start = t
+	arena._put_on_foot(multiplayer.get_unique_id(), e.ship_id, Interior.tile_center(start))
+	ctl().teleport(Interior.tile_center(start))
+	arena._sync_crew.rpc(arena.crew)
+
+
+func _charge(s: Node) -> int:
+	return first_part(s, "charge") if s else -1
+
+
+func seat_input(s: Node, seat: String) -> bool:
+	if tut.free_play or tut.lesson != self:
+		return false
+	if s == my_ship():
+		return false
+	if s == ship_of("foe") and seat == "helm" and not s.has_meta("lesson_done"):
+		var step: String = tut.step().get("id", "")
+		var out := {}
+		if step == "dodge" and my_ship():
+			out = BotRam.think(s, my_ship(), arena)
+			out["detonate"] = 0   # this one only rams
+			out["arming"] = 0.0
+		elif step == "stop":
+			out = {"arming": _their_hold, "detonate": 0}
+		s.inputs[seat] = out
+		return true
+	s.inputs[seat] = {}
+	return true
+
+
+func before_simulate(s: Node) -> void:
+	if tut.free_play or tut.lesson != self:
+		return
+	if s == ship_of("foe") and tut.step().get("id", "") != "dodge":
+		s.velocity = Vector3.ZERO
+
+
+func tick(delta: float) -> void:
+	if tut.free_play or tut.lesson != self:
+		return
+	var s := my_ship()
+	if s and s.alive:
+		_last_at = s.global_position
+		_last_yaw = s.rotation.y
+	match tut.step().get("id", ""):
+		"ram":
+			_watch_blow()
+		"dodge":
+			_watch_run()
+		"hold", "blow":
+			_watch_hold()
+		"stop":
+			_watch_stop(delta)
+
+
+func _dead_rooms(s: Node) -> Array:
+	var out := []
+	for i in s.types.size():
+		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] <= 0.0:
+			out.append(i)
+	return out
+
+
+func _watch_blow() -> void:
+	var d := ship_of("drone")
+	var s := my_ship()
+	if d == null or s == null:
+		return
+	if _blow_t < 0.0:
+		var now := _rooms.filter(func(i): return d.hp[i] <= 0.0)   # one torn off is no part of it any more
+		if now.is_empty():
+			_blow_speed = maxf(_blow_speed * 0.98, s.velocity.length())
+			return
+		_blow_t = Defs.game_time()
+		_lost = now
+		_deepest = _rows(now)
+		print("[ram] your blow at %.0f m/s broke %d rooms, %d deep" % [_blow_speed, now.size(), _deepest])
+
+
+## How many rows of the hull are gone, front to back.
+func _rows(rooms: Array) -> int:
+	var rows := {}
+	for i in rooms:
+		rows[int(ship_of("drone").cells[i].z)] = true
+	return rows.size()
+
+
+func _watch_run() -> void:
+	var e := ship_of("foe")
+	var s := my_ship()
+	if e == null or s == null or e.has_meta("lesson_done"):
+		return
+	var to: Vector3 = s.global_position - e.global_position
+	if _run.is_empty():
+		if ShipSystems.ram_committed(e) and to.dot(-e.global_basis.z) > 0.0 and e.velocity.length() > Defs.RAM_MIN_SPEED:
+			_run = [s.global_position, s.velocity, Defs.game_time(), e.velocity.normalized(), _dead_rooms(s).size()]
+		return
+	var hit: bool = _dead_rooms(s).size() > _run[4]
+	if not hit and to.dot(e.velocity) > 0.0 and ShipSystems.ram_committed(e):
+		return
+	var flown: Vector3 = s.global_position - (_run[0] + _run[1] * (Defs.game_time() - _run[2]))
+	var aside: float = (flown - _run[3] * flown.dot(_run[3])).length()
+	_run = []
+	if hit:
+		_runs_hit += 1
+		print("[ram] a run at you hit, %.0f m aside" % aside)
+		for i in s.types.size():   # whole again, it turns for another run
+			if s.max_hp[i] > 0.0:
+				s.set_module_hp.rpc(i, s.max_hp[i])
+	elif aside > STEPPED:
+		_runs_missed += 1
+		print("[ram] a run at you missed, %.0f m aside" % aside)
+	else:
+		print("[ram] a run at you missed by itself, %.0f m aside" % aside)
+
+
+func _watch_hold() -> void:
+	var s := my_ship()
+	if s == null or not s.alive:
+		if not _blew:
+			var d := ship_of("drone")
+			_torn = _rooms.filter(func(i): return d == null or d.hp[i] <= 0.0).size()
+			print("[ram] your charges blew: %d rooms of the hull are gone" % _torn)
+		_blew = true
+		return
+	if s.arming >= LET_GO:
+		_best_hold = maxf(_best_hold, s.arming)
+	elif s.arming <= 0.0 and _best_hold > 0.0 and not _let_go:
+		_let_go = true
+		print("[ram] let go at %.0f %%, nothing blew" % (_best_hold * 100.0))
+
+
+func _watch_stop(delta: float) -> void:
+	var e := ship_of("foe")
+	if e == null:
+		return
+	if e.charges_off > _off0:
+		if not _stopped_one:
+			print("[ram] you stopped the blast at %.1f s" % _their_hold)
+		_stopped_one = true
+		_their_hold = 0.0
+		return
+	# Too slow costs nothing here: its pilot lets go and starts again.
+	_their_hold += delta
+	if _their_hold > Defs.DETONATE_HOLD - 0.2:
+		_their_hold = -3.0
+		print("[ram] too slow, they start again")
+
+
+## The room behind the last one your blow broke: it stands.
+func _third() -> Variant:
+	var d := ship_of("drone")
+	if d == null or _lost.is_empty():
+		return null
+	var deep := 0
+	for i in _lost:
+		if d.cells[i].z > d.cells[deep].z or not deep in _lost:
+			deep = i
+	for i in d.cells.size():
+		if not d.ghost[i] and d.cells[i].x == d.cells[deep].x and d.cells[i].y == d.cells[deep].y and d.cells[i].z == d.cells[deep].z + 1:
+			return d.to_global(d.cell_pos(i))
+	return null
+
+
+## The camera stands beside the hole, looking along the rooms.
+func _look_at_hole() -> void:
+	_look_t = Defs.game_time()
+	var d := ship_of("drone")
+	if d == null or _lost.is_empty():
+		return
+	var mid := Vector3.ZERO
+	for i in _lost:
+		mid += d.to_global(d.cell_pos(i))
+	mid /= _lost.size()
+	# Your own ship out of the picture.
+	place(my_ship(), my_ship().global_position - d.global_basis.z * 90.0)
+	my_ship().velocity = Vector3.ZERO
+	await sheet_cam(mid + d.global_basis.z * d.CELL, mid - d.global_basis.z * 8.0 + d.global_basis.x * 4.0, 24.0)
+
+
+func end_faults() -> PackedStringArray:
+	var out := PackedStringArray()
+	if _lost.is_empty():
+		out.append("end/your ram broke nothing")
+	elif _deepest > Defs.RAM_ROOMS:
+		out.append("end/your ram went %d rooms deep, the card says %d" % [_deepest, Defs.RAM_ROOMS])
+	if _runs_missed < 1:
+		out.append("end/no ram missed you because you moved")
+	if not _let_go:
+		out.append("end/no hold was let go of")
+	if not _blew or _torn < 2:
+		out.append("end/your charges tore %d rooms out of the hull" % _torn)
+	if not _stopped_one:
+		out.append("end/no charge was defused by hand")
+	return out
+
+
+# --- Autoplay -------------------------------------------------------------------
+
+func _ram_solve() -> void:
+	await until(func(): aim_step(_drone_at()); return nose_off(_drone_at()) < 0.02, 14.0)
+	key(KEY_W, true)
+	key(Keybinds.key("cruise"), true)
+	await until(func(): aim_step(_drone_at()); return _blow_t > 0.0, 30.0)
+	key(Keybinds.key("cruise"), false)
+	key(KEY_W, false)
+
+
+func _step_aside() -> void:
+	await _lock_solve("foe")
+	for k in 6:
+		await until(func(): return not _run.is_empty() or _runs_missed > 0, 30.0)
+		key(KEY_D, true)
+		await until(func(): return _run.is_empty() or _runs_missed > 0, 10.0)
+		key(KEY_D, false)
+		if _runs_missed > 0:
+			return
+
+
+func _steps_all() -> Array:
+	return [
+		{"id": "intro", "card": true, "title": "RAM AND CHARGES",
+			"text": "The **ram** is a spike on the nose: fly it into them. **Charges** blow up your own ship and tear a hole in the one it touches. You start in a Bomber, it has both."},
+		{"id": "ram", "enter": func(): _put_wall(RUN_UP), "sheet": 0.0,
+			"text": "Point your nose at the hull and hold {W} and {CRUISE}. Under **%d m/s** you only bump it." % int(Defs.RAM_MIN_SPEED),
+			"check": func(): return _blow_t > 0.0 and Defs.game_time() - _blow_t > 1.0,
+			"marker": _drone_at, "label": "HULL",
+			"hint": "Aim before you boost: while you boost in, the ship hardly turns.",
+			"solve": _ram_solve, "limit": 60.0},
+		{"id": "deep", "enter": _look_at_hole, "sheet": 0.5,
+			"text": "**Two rooms deep**, no further: the third still stands. Whatever sits in the first two is gone. Keep your cockpit and reactor out of there.",
+			"check": func(): return Defs.game_time() - _look_t > 7.0,
+			"marker": _third, "label": "STANDS",
+			"solve": func(): await until(func(): return Defs.game_time() - _look_t > 7.0, 12.0), "limit": 20.0},
+		{"id": "dodge", "enter": func(): sheet_cam_off(); _put_rammer(), "sheet": 0.0,
+			"sheet_pre": func(): await until(func(): return not _run.is_empty(), 40.0); await wait(0.8),
+			"text": "Now one runs at **you**. Lock on to it ({RMB}). When INCOMING RAM shows, hold {A} or {D}: break sideways.",
+			"check": func(): return _runs_missed > 0,
+			"marker": func(): return _mark("foe"), "label": "BOMBER",
+			"hint": "Once it boosts it can hardly turn. Early is better than fast.",
+			"solve": _step_aside, "limit": 120.0},
+		{"id": "hold", "enter": _put_alongside, "sheet": 0.0,
+			"text": "You lie beside the hull. Hold {K}: every inner door opens and the charges count %d s. **Let go once** before it is full: it stops." % int(Defs.DETONATE_HOLD),
+			"check": func(): return _let_go,
+			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
+			"solve": func():
+				key(KEY_K, true)
+				await until(func(): return my_ship().arming > 0.5, 8.0)
+				key(KEY_K, false),
+			"limit": 40.0},
+		{"id": "blow", "enter": func(): my_ship().remove_meta("tutorial_safe"),   # from here on it can be lost
+			"text": "Now hold {K} to the end. **Your ship blows up** and tears a hole two or three rooms wide in theirs. You get another one here.",
+			"check": func(): return _blew,
+			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
+			"solve": func():
+				key(KEY_K, true)
+				await until(func(): return _blew, 12.0)
+				key(KEY_K, false),
+			"limit": 40.0},
+		{"id": "stop", "enter": _put_boarder, "sheet": 0.0,
+			"text": "You are aboard an enemy Bomber and its pilot holds K. Run to a **charge** and hold {FIX}: defused, the whole blast is off.",
+			"check": func(): return _stopped_one,
+			"marker": func(): return part_world(ship_of("foe"), _charge(ship_of("foe"))), "label": "CHARGE",
+			"hint": "Its doors stand open while it holds K. Shooting a charge sets it off.",
+			"solve": func():
+				var e := ship_of("foe")
+				await walk_to(e, _charge(e), 20.0)
+				key(Keybinds.key("fix"), true)
+				await until(func(): return _stopped_one, 20.0)
+				key(Keybinds.key("fix"), false),
+			"limit": 60.0},
+		{"id": "end", "card": true, "title": "RAM AND CHARGES",
+			"text": "A ram breaks two rooms and needs a straight run: break sideways when you see it. Charges cost you your ship and tear a hole in theirs, and one boarder can stop them."},
+	]
