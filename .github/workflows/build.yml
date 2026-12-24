@@ -326,6 +326,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 2400 tools/dust_guard.sh godot 8 0
 
+      - name: No bot flies into a rock at the start (galaxy 57 had one at 166 m/s)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 900 tools/start_rocks.sh
+
       - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: |
