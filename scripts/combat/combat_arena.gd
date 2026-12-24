@@ -290,6 +290,10 @@ func _ready() -> void:
 		var ab: Node = load("res://scripts/dev/arm_bench.gd").new()
 		ab.rules = match_rules
 		add_child(ab)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
+		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
+		cb.rules = match_rules
+		add_child(cb)
 	if "--travel-bench" in OS.get_cmdline_user_args() and match_rules:
 		var tb: Node = load("res://scripts/dev/travel_bench.gd").new()
 		tb.arena = self

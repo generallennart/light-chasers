@@ -16,6 +16,7 @@ func _init() -> void:
 	var homes := {}          # distance -> galaxies
 	var out := [0, 0, 0]     # systems outside, with a fit world, with a site
 	var best := [0, 0]       # galaxies with a best site, with a rich field near it
+	var dwarfs: Array = []   # m between the nearest and the farthest gate from a dwarf planet
 	var none := 0            # galaxies without a site outside
 	var ms := 0
 	for seed in range(from, from + n):
@@ -41,6 +42,10 @@ func _init() -> void:
 				for h in [300.0, Sites.SKY_LEAST]:
 					if Sites.in_cloud(s, (si.pos as Vector3) + (si.up as Vector3) * h):
 						say.call("seed %d %s (%s): something %d m above it" % [seed, s.name, s.type, h]); fails += 1
+				if str(w[3]) == "dwarf":
+					moons += 1   # it came with the sites, like the home moons
+					var ds2: Array = s.jumps.values().map(func(j): return (w[0] as Vector3).distance_to(j))
+					dwarfs.append(roundi((ds2.max() - ds2.min()) / 1000.0))
 				if si.team >= 0:
 					moons += 1
 					ds.append(roundi((w[0] as Vector3).distance_to(s.outposts[si.team])))
@@ -58,16 +63,19 @@ func _init() -> void:
 					printerr("SITE note seed %d %s (%s): a solid world, but no clear sky" % [seed, s.name, s.type])
 			if s.planets.size() - moons != plain.systems[s.id].planets.size() or s.pockets.size() != plain.systems[s.id].pockets.size():
 				say.call("seed %d %s: worlds or fields came or went" % [seed, s.name]); fails += 1
-			if moons != s.homes.size():
+			if not s.homes.is_empty() and moons != s.homes.size():
 				say.call("seed %d %s: %d home sites for %d teams" % [seed, s.name, moons, s.homes.size()]); fails += 1
 		if not ds.is_empty() and ds.max() - ds.min() > 2:
 			say.call("seed %d: home sites at %s m" % [seed, ds]); fails += 1
 		if not ds.is_empty():
 			homes[ds[0]] = int(homes.get(ds[0], 0)) + 1
-		none += int(outside == 0)
+		if outside == 0:
+			none += 1
+			printerr("SITE note seed %d: no site outside (%s)" % [seed, g.systems.filter(func(s): return s.homes.is_empty()).map(func(s): return s.type)])
 		best[0] += top
 		if top > 1:
 			say.call("seed %d: %d best sites" % [seed, top]); fails += 1
 	printerr("SITES in %d galaxies: homes at %s m; outside %d systems, %d with a fit world, %d with a site; %d galaxies without one outside; best site in %d, rich field near it in %d; %d ms a galaxy" % [n, homes, out[0], out[1], out[2], none, best[0], best[1], ms / maxi(n, 1)])
+	printerr("SITES on dwarf planets: %d, gates apart by %s km" % [dwarfs.size(), dwarfs])
 	printerr("SITE CHECK %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	quit(0 if fails == 0 else 1)
