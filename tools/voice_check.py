@@ -80,6 +80,19 @@ def covered(words, strings, blob):
     return left
 
 
+def keys_in_bold():
+    """A lesson card draws a key cap only outside **bold**: inside, the learner
+    reads the raw {K}."""
+    out = []
+    for p in sorted((ROOT / "scripts" / "tutorial").glob("*.gd")):
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            for lit in LITERAL.findall(line):
+                for bold in re.findall(r"\*\*(.*?)\*\*", lit):
+                    if re.search(r"\{\w+\}", bold):
+                        out.append((p.name, n, bold))
+    return out
+
+
 def main():
     strings = code_strings()
     blob = " " + " | ".join(sorted(strings)) + " "
@@ -108,8 +121,12 @@ def main():
     for key in allow:
         if key not in used:
             print("note: hud-voice-allow.txt: `%s` is found now (or gone from the doc), its row can go" % key)
-    print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if bad else "PASS", seen, len(bad)))
-    return 1 if bad else 0
+    raw = keys_in_bold()
+    for f, n, bold in raw:
+        print("%s:%d  a key inside bold words shows as raw text: **%s**" % (f, n, bold))
+    off = len(bad) + len(raw)
+    print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
+    return 1 if off else 0
 
 
 if __name__ == "__main__":
