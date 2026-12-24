@@ -65,6 +65,13 @@ func _ready() -> void:
 		sy = g.system(g.home_system(0))
 		var si: Dictionary = sy.sites.filter(func(q): return q.team == 0)[0]
 		body = sy.planets[si.world]
+		if "--post-site-out" in OS.get_cmdline_user_args():   # the biggest world with a site instead
+			for x in g.data.systems:
+				for q in x.sites:
+					if float(x.planets[q.world][1]) > float(body[1]):
+						sy = x
+						si = q
+						body = x.planets[q.world]
 		up = si.up
 	if "--post-find" in OS.get_cmdline_user_args():   # which world is it, then stop
 		print("POST WORLD %s %s %s" % [sy.get("type", "-"), body[3] if body.size() > 3 else "-", body[1] if body.size() > 1 else 0])
@@ -86,8 +93,12 @@ func _ready() -> void:
 			posts.finish(p)
 	await get_tree().create_timer(5.0 if shot == "" else 0.5).timeout
 	var place: Vector3 = p.global_position
+	print("POST on %s %.0f m" % [body[3], float(body[1])])
 	print("POST stands at %d s" % (Time.get_ticks_msec() / 1000))
 	PostGround.step(arena)
+	if "--post-land" in OS.get_cmdline_user_args():
+		await _land(p, sy, place, up)
+		return
 	if "--post-works-test" in OS.get_cmdline_user_args():
 		await _works(p, posts, place, up)
 		return
@@ -258,4 +269,46 @@ func _works(p: Node, posts, place: Vector3, up: Vector3) -> void:
 	PostGround.step(arena)
 	check.call(arena.ground_works.size() == 1 and arena.ground_works[0].post == again.ship_id, "a new post takes the ruin's place")
 	print("WORKS GUARD %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
+	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## The way down with the pilot's own controls (--post-raid=x --post-ground
+## --post-land): from 1500 m to the dock on top, off again, then down beside
+## the slab. Counts what the ship loses and what it bumps into.
+func _land(p: Node, sy: Dictionary, place: Vector3, up: Vector3) -> void:
+	var arena: Node = rules.arena
+	var g: Node = rules.galaxy
+	var id: int = arena.spawn_ship_at(p.team, "Vanguard", {}, place + up * 1500.0, 0.0, int(sy.id))
+	for k in 3:
+		await get_tree().physics_frame
+	var s: Node = arena.ships[id]
+	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+	g.place(s, int(sy.id), place + up * 1500.0 + side * 300.0)
+	print("POST LAND %s, half length %.0f m, post top %.0f m over the ground" % [s.design.name, s.radius, PostGround.HALF * 2.0 + PostGround.PAD_H])
+	var bad := []
+	for leg in [["to the dock", up * (PostGround.HALF + s.radius + 12.0), 150.0], ["off again", up * 300.0 + side * 200.0, 90.0], ["beside the slab", side * (PostGround.PAD + s.radius + 25.0) - up * (PostGround.HALF - s.radius * 0.7 - 12.0), 120.0]]:
+		var goal: Vector3 = place + leg[1]
+		var hull: float = s.health_fraction()
+		var held := 0.0
+		var t := 0.0
+		s.set_meta("last_harm", "-")
+		while t < float(leg[2]) and held < 6.0:
+			var gap: Vector3 = goal - s.global_position
+			var fast: bool = gap.length() > maxf(150.0, s.velocity.length() * 6.0) and (-s.global_basis.z).dot(gap.normalized()) > 0.9   # SHIFT held, let go in time
+			# Far off the nose points where it goes, near the spot it is level.
+			var nose: Vector3 = gap.normalized() if gap.length() > 150.0 else side.cross(up)
+			var push: Vector3 = s.global_basis.inverse() * gap.normalized() * clampf(gap.length() / 120.0, 0.0, 1.0)
+			s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": nose, "move": push if not fast else Vector3(0, 0, -1), "volley": 0, "cruise": fast})
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+			if fmod(t, 10.0) < 0.017:
+				print("POST LAND   %3.0f s  %5.0f m off  %4.1f m/s  accel %.1f  charge %.2f" % [t, gap.length(), s.velocity.length(), s.fwd_accel, Supply.charged(s)])
+			held = held + get_physics_process_delta_time() if gap.length() < 12.0 and s.velocity.length() < 4.0 else 0.0
+		var docked: bool = arena.economy.docked_base(s) == p
+		print("POST LAND %s: %.0f s, ends %.0f m from the spot at %.1f m/s, docked %s, hull %.0f%% -> %.0f%%, hit by %s, %s" % [leg[0], t, goal.distance_to(s.global_position), s.velocity.length(), docked, hull * 100.0, s.health_fraction() * 100.0, s.get_meta("last_harm", "-"), "held" if held >= 6.0 else "NOT HELD"])
+		if held < 6.0 or s.health_fraction() < hull - 0.001:
+			bad.append(leg[0])
+		if leg[0] == "to the dock" and not docked:
+			bad.append("docking")
+	print("POST LAND %s" % ("PASS" if bad.is_empty() else "FAIL: " + ", ".join(bad)))
 	get_tree().quit(0 if bad.is_empty() else 1)

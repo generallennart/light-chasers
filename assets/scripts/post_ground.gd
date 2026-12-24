@@ -12,6 +12,7 @@ class_name PostGround
 ## (arena.ground_works), found from where the posts stand; the ruins also
 ## travel in the economy's snapshot, for whoever joins later.
 
+const RUIN := preload("res://assets/shaders/ruin.gdshader")
 const PAD := 24.0         # radius of the slab
 const PAD_H := 3.0        # its top over the ground: the post stands on it
 const COLLAR := 14.0      # where the legs hold the truss, over the slab: under its side guns (22 m), so they see out
@@ -166,9 +167,9 @@ static func _hall_at(a: float) -> Vector3:
 static func build(team: int, world_r: float, lit := true) -> Node3D:
 	var root := Node3D.new()
 	root.name = "PostGround"
-	var steel := Art.body_material(Color(0.42, 0.45, 0.5) if lit else Color(0.17, 0.165, 0.16))
-	var dark := Art.body_material(Color(0.2, 0.22, 0.26) if lit else Color(0.1, 0.1, 0.1))
-	var paint := Art.body_material(Clarity.hull(team)) if lit else dark
+	var steel: Material = Art.body_material(Color(0.42, 0.45, 0.5)) if lit else _ruin(0.26)
+	var dark: Material = Art.body_material(Color(0.2, 0.22, 0.26)) if lit else _ruin(0.17)
+	var paint: Material = Art.body_material(Clarity.hull(team)) if lit else dark
 	var lamp: Material = dark
 	if lit:
 		var l := StandardMaterial3D.new()
@@ -223,6 +224,13 @@ static func build(team: int, world_r: float, lit := true) -> Node3D:
 	if lit:
 		root.add_child(_pool(world_r, 70.0))   # a warm pool that follows the ball
 	return root
+
+
+static func _ruin(grey: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = RUIN
+	m.set_shader_parameter("grey", grey)
+	return m
 
 
 ## One mesh with a surface per material, instead of sixty.
@@ -281,6 +289,7 @@ static func site_marks(world_r: float, wide: float) -> Node3D:
 	var lamp := StandardMaterial3D.new()
 	lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lamp.albedo_color = Color(1.0, 0.93, 0.8)
+	var plate := Art.body_material(Color(0.13, 0.14, 0.16))
 	var glow := _pool(world_r, 13.0, 0.6, 3, 12)
 	for k in 24:
 		if k % 6 == 0:
@@ -298,6 +307,8 @@ static func site_marks(world_r: float, wide: float) -> Node3D:
 		m.material_override = lamp
 		m.transform = at
 		root.add_child(m)
+		_box(root, plate, Vector3(6.0, 1.0, 6.0), at.origin, 0.0)   # a dark plate: on ice the light alone is lost
+		root.get_child(-1).transform = at
 		var g := MeshInstance3D.new()
 		g.mesh = glow.mesh
 		g.material_override = glow.material_override
