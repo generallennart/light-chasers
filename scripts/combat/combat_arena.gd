@@ -362,6 +362,8 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_theft_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:

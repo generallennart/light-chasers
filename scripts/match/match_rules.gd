@@ -1745,10 +1745,9 @@ func _bot_decide(s: Node) -> Dictionary:
 		var best = null
 		var best_hops := 99
 		var here: int = galaxy.ship_system(s)
-		var ready := _raid_ready(t, st_prev(s))
 		var beaten := _beaten(t)
 		for ot in teams:
-			if ot == t or out.has(ot) or not (ready or ot in beaten):
+			if ot == t or out.has(ot) or not (ot in beaten or _raid_ready(t, st_prev(s), ot)):
 				continue
 			var b := home_base(ot)
 			if b == null:
@@ -1976,7 +1975,8 @@ func _raid_together(s: Node, b: Node) -> bool:
 	# Worth the whole raid, not just most of who set out: a 500 ship went in
 	# alone while the rest of its fleet was hunting (soak 24 Dec).
 	var waited: bool = r.since >= 0.0 and clock - float(r.since) > GATHER_WAIT
-	r.go = there >= maxf(all * GATHER_SHARE, _raid_need()) or waited and there >= _raid_need() * 0.5
+	var need := _raid_need(s.team, b.team)
+	r.go = there >= maxf(all * GATHER_SHARE, need) or waited and there >= need * 0.5
 	if r.go:
 		r["went"] = clock
 		arena.log_event("raid_goes_in", {"team": s.team, "worth": int(there), "of": int(all), "waited": int(clock - float(r.since))})
@@ -2203,6 +2203,8 @@ func _step_looks() -> void:
 			if is_base(e):
 				if not FieldPost.is_post(e):   # nobody at a field post says nothing about their home
 					base_seen[e.team] = true
+					if e == home_base(e.team):
+						_stands.get_or_add(t, {})[e.team] = [_stands_now(e), clock]
 			elif _armed(e) and not spares.has(id):
 				armed_seen[e.team] = true
 		for ot in base_seen:
@@ -2228,14 +2230,48 @@ func st_prev(s: Node) -> String:
 ## A team raids with a fleet, not one ship at a time: it sets out once its
 ## armed ships are worth RAID_VALUE (a knob, "bot_raid_value") and keeps
 ## going until the fleet has lost about half of that.
-func _raid_need() -> float:
-	return float(Net.settings.get("bot_raid_value", RAID_VALUE))
+## `ot`: whose Outpost. The price is for a whole one (specs/outpost-siege-table.md,
+## its guns shooting); of one shot up it is as much as was still standing when
+## this team last saw it (vision 24 Dec).
+func _raid_need(t := -1, ot := -1) -> float:
+	return float(Net.settings.get("bot_raid_value", RAID_VALUE)) * base_stands(t, ot)
 
 
-func _raid_ready(t: int, prev: String) -> bool:
-	var need := _raid_need()
+## Is the team strong enough to raid `ot` (-1: any enemy)?
+func _raid_ready(t: int, prev: String, ot := -1) -> bool:
+	if ot < 0:
+		for o in teams:
+			if o != t and not out.has(o) and _raid_ready(t, prev, o):
+				return true
+		return false
+	var need := _raid_need(t, ot)
 	var have := _armed_value(t)
 	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
+
+
+## Share of an enemy's Outpost that stands as far as team `t` knows: half for
+## its working guns, half for its hull. It counts as mended again, bit by bit,
+## while nobody looks. A vault still shut needs half a raid whatever else is
+## broken: one corvette never opens it.
+const STANDS_MENDED := 600.0    # s after which a ruin counts as whole again
+const STANDS_LEAST := 0.2       # one corvette's worth
+const STANDS_VAULT := 0.5
+var _stands: Dictionary = {}    # team -> {enemy team: [share, clock]}
+
+func base_stands(t: int, ot: int) -> float:
+	var seen: Array = _stands.get(t, {}).get(ot, [])
+	return minf(1.0, seen[0] + (clock - seen[1]) / STANDS_MENDED) if not seen.is_empty() else 1.0
+
+
+func _stands_now(b: Node) -> float:
+	var guns := 0
+	var work := 0
+	for i in b.types.size():
+		if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"]:
+			guns += 1
+			work += int(b.hp[i] > 0.0)
+	var share: float = 0.5 * Outpost.hull_left(b) + (0.5 * work / guns if guns > 0 and b.has_power() else 0.0)
+	return clampf(share, STANDS_VAULT if has_vault(b) else STANDS_LEAST, 1.0)
 
 
 ## A ship no human flies gets out of a jet's swept path before the beam comes
@@ -3667,6 +3703,92 @@ func _share(s: Node) -> float:
 		have += maxf(s.hp[i], 0.0)
 		full += s.max_hp[i]
 	return have / maxf(full, 1.0)
+
+
+# --- Test: --bots-ruin-test: a shot-up Outpost of a bot team -------------------------
+# Vision 24 Dec: its staff rebuild it (dock, storage, refinery, yard, vault, guns),
+# paid, out of a fight; a miner with a full hold waits there and its load pays for
+# the dock; an enemy who saw the ruin raids it with less than a whole one takes.
+# --no-staff shows that the test catches a base nobody mends.
+
+func run_bots_ruin_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var econ = arena.economy
+	econ.team_bots_on = false   # no orders and no trades: only the staff spend
+	econ.prints.clear()
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	var b := home_base(1)
+	var sid: int = galaxy.ship_system(b)
+	var bad := []
+	var whole := _stands_now(b)
+	# What it takes to raid: whole, without its guns, and with vault and hull gone too.
+	_stands[0] = {1: [whole, clock]}
+	var full := _raid_need(0, 1)
+	var broke := []
+	for i in b.types.size():
+		if Defs.family(b.types[i]) in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
+			b.hp[i] = 0.0
+			broke.append(i)
+	_stands[0] = {1: [_stands_now(b), clock]}
+	var ruin := _raid_need(0, 1)
+	_stands[0] = {1: [_stands_now(b), clock - STANDS_MENDED]}
+	var later := _raid_need(0, 1)
+	if absf(full - RAID_VALUE) > 1.0 or ruin > RAID_VALUE * 0.6 or absf(later - RAID_VALUE) > 1.0:
+		bad.append("a raid takes %d on a whole Outpost, %d on the ruin, %d ten minutes later" % [int(full), int(ruin), int(later)])
+	print("bots ruin: a raid takes %d on a whole Outpost, %d on this ruin" % [int(full), int(ruin)])
+	# Nothing in the store, a miner with ore and refined goods waits at its rock.
+	var st: Dictionary = econ.store().store(b.ship_id)
+	st.clear()
+	if "--no-staff" in OS.get_cmdline_user_args():
+		Net.settings["bot_base_rebuild"] = 0.0
+	Net.settings["bot_base_rebuild"] = float(Net.settings.get("bot_base_rebuild", BaseStaff.RATE)) * 10.0
+	var m: Node = arena.ships[arena.spawn_ship_at(1, "Gleaner", DesignLib.get_design("Gleaner"), b.global_position + Vector3(0, 0, b.radius + 900.0), 0.0, sid)]
+	econ.store().put(m, Items.ore("ferrite"), 400.0)
+	m.set_meta("hold_full", true)
+	var foe: Node = arena.ships[arena.spawn_ship_at(0, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(b.radius + 200.0, 0, 0), 0.0, sid)]
+	var alive := func(fam: String) -> int:
+		return b.count_alive(fam)
+	await get_tree().create_timer(4.0).timeout
+	if alive.call("dock") > 0:
+		bad.append("the staff worked in the middle of a fight")
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	var t0 := clock
+	var order := []
+	var stocked := false
+	while clock - t0 < 120.0 and broke.any(func(i): return b.hp[i] <= 0.0):
+		for fam in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
+			if not fam in order and alive.call(fam) > 0:
+				order.append(fam)
+				print("bots ruin: %s works again after %.0f s" % [fam, clock - t0])
+		if not stocked and alive.call("dock") > 0 and alive.call("cargo") > 0:
+			stocked = true
+			if order[0] != "dock":
+				bad.append("the first part back was " + str(order[0]))
+		if stocked:   # income: the rest is paid from the store
+			st = econ.store().store(b.ship_id)
+			econ.store().take(b, Items.ore("ferrite"), 999.0)   # one storage holds one kind
+			for k in ["ferrite", "volatiles"]:
+				if econ.store().count(b, k) < 300.0:
+					econ.store().put(b, k, 100.0)
+		await get_tree().physics_frame
+	for fam in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
+		if not fam in order and alive.call(fam) > 0:
+			order.append(fam)
+	if order != ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
+		bad.append("back in this order: %s; the miner %d m from the base with %d in its hold" % [", ".join(order), int(m.global_position.distance_to(b.global_position) - b.radius), int(econ.used(m.ship_id))])
+	if broke.any(func(i): return b.hp[i] <= 0.0):
+		bad.append("%d parts still broken, in a fight: %s, in the store: %s" % [broke.filter(func(i): return b.hp[i] <= 0.0).size(), ShipSystems.in_fight(b, arena), econ.store().store(b.ship_id)])
+	if float(econ.stats[1].get("spent", 0.0)) < 1000.0:
+		bad.append("only %d paid" % int(econ.stats[1].get("spent", 0.0)))
+	print("BOTS RUIN TEST PASSED" if bad.is_empty() else "BOTS RUIN TEST FAILED: " + "; ".join(bad))
+	get_tree().quit(0 if bad.is_empty() else 1)
 
 
 # --- Test: --bots-theft-test: who chases a Core thief, who flies with it ------------

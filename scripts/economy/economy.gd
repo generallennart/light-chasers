@@ -485,6 +485,7 @@ func _step_bases(delta: float) -> void:
 		if is_base(s):
 			_refine(s, delta)
 			_mend_medbay(s, delta)
+			BaseStaff.step(self, s, delta)
 			continue
 		var b := docked_base(s)
 		if b == null:

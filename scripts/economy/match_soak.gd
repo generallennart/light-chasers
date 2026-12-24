@@ -237,6 +237,33 @@ func _track_still(rules: Node, t: float) -> void:
 			print("[soak] HOMELESS T%d has no Outpost from min %.1f" % [team, t / 60.0])
 
 
+## Longest time in which neither bot team attacked, built or moved a Core
+## (vision 24 Dec: never more than ten minutes).
+const QUIET_LIMIT := 600.0
+var _quiet_from := 0.0
+var _quiet_max := 0.0
+var _quiet_was := []
+
+func _track_quiet(rules: Node, t: float) -> void:
+	var now := [_fights.size()]
+	for team in int(rules.teams):
+		now.append(econ.stats[team].get("spent", 0.0))
+		var c: Dictionary = rules.cores.get(team, {})
+		var by = arena.ships.get(int(c.get("carrier", 0))) if c.get("state", "") == "carried" else null
+		now.append([c.get("state", ""), by.system if by else -1, (by.global_position / 2000.0).round() if by else Vector3.ZERO])
+	var raid: bool = _raids.values().any(func(r): return float(r.worth) > 0.0 and t - float(r.seen) < 2.0)
+	if raid or now != _quiet_was:
+		_quiet_over(t)
+	_quiet_was = now
+
+
+func _quiet_over(t: float) -> void:
+	if t - _quiet_from >= QUIET_LIMIT * 0.5:
+		print("[soak] QUIET min %.1f to %.1f: no attack, no build, no Core on the move" % [_quiet_from / 60.0, t / 60.0])
+	_quiet_max = maxf(_quiet_max, t - _quiet_from)
+	_quiet_from = t
+
+
 func _still_over(who: String, t: float) -> void:
 	var secs: float = t - _still_from[who]
 	if secs >= 120.0:
@@ -257,6 +284,7 @@ func _physics_process(_delta: float) -> void:
 		_track_thefts(rules, t)
 		_stage_theft(rules, t)
 		_track_still(rules, t)
+		_track_quiet(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -305,6 +333,8 @@ func _physics_process(_delta: float) -> void:
 			_theft_over(team, t, "STILL OUT at the end")
 		_still_over("all", t)
 		_still_over("armed", t)
+		_quiet_over(t)
+		print("[soak] QUIET longest time without an attack, a build or a moving Core: %.1f min%s" % [_quiet_max / 60.0, "  TOO LONG" if _quiet_max > QUIET_LIMIT else ""])
 		print("[soak] STILL longest time without a ship moving: %.1f min, without an armed ship moving: %.1f min%s" % [_still_max.all / 60.0, _still_max.armed / 60.0, "  STALL" if _still_max.all >= STILL_LIMIT else ""])
 		for c in _comebacks:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
@@ -404,6 +434,21 @@ func _raid_over(team: int) -> void:
 	print("[soak] RAID T%d on T%d min %.1f to %.1f: at most %d worth there (%s), Outpost hull %d -> %d %%, vault %d %%%s" % [team, on.ot,
 		on.from / 60.0, on.seen / 60.0, int(on.worth), ", ".join(on.ships), roundi(on.hull0 * 100.0), roundi(on.hull * 100.0), roundi(on.vault * 100.0),
 		", Outpost gone at min %.1f" % (on.gone / 60.0) if on.gone >= 0.0 else ""])
+	var b: Node = arena.match_rules.home_base(on.ot)
+	if b != null and on.gone < 0.0:
+		print("[soak] RUIN T%d's Outpost still works with (of): %s" % [on.ot, _parts_left(b)])
+
+
+## Living parts of each kind, of those it was built with: what a raid took.
+func _parts_left(b: Node) -> String:
+	var have := {}
+	for i in b.types.size():
+		var kind := Defs.family(b.types[i])
+		if not have.has(kind):
+			have[kind] = [0, 0]
+		have[kind][1] += 1
+		have[kind][0] += int(b.hp[i] > 0.0)
+	return ", ".join(have.keys().map(func(k): return "%s %d (%d)" % [k, have[k][0], have[k][1]]))
 
 
 ## What became of every stolen Core (vision 24 Dec): home in the thief's vault
