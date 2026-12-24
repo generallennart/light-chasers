@@ -12,6 +12,7 @@ extends Node3D
 ## Violet round a white heart is the sign of antimatter and of nothing else.
 ## Nothing outside tells of a warhead whose launcher is shut.
 
+const CLEAR_VIEW := 120.0   # m of its way the gunner at the open launcher does not see drawn
 const VIOLET := Color(0.62, 0.30, 1.0)
 const OPEN := 1.8          # s the halves take; they stop hard (the sound's moment)
 const SHUT := 0.8
@@ -140,6 +141,12 @@ func _draw_way(key: String, it: Dictionary, delta: float) -> void:
 	g.marks.material_override.set_shader_parameter("color", col)
 	g.marks.visible = marks
 	g.marks.position = at
+	# It leaves right past the eye of the gunner who sends it: his line begins
+	# farther out, or it is a bar across what he aims at.
+	if by != null and by.doors_part >= 0 and at_its_gun(by, by.doors_part):
+		var eye: Vector3 = way[0]
+		while way.size() > 2 and way[0].distance_to(eye) < CLEAR_VIEW:
+			way.remove_at(0)
 	_ribbon(g.mesh, way)
 	for n: MeshInstance3D in [g.line, g.marks]:   # who walks inside sees it in the OUTSIDE window only
 		n.layers = Clarity.LAYER_OUTSIDE if Clarity.walking else 1
