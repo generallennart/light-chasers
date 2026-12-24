@@ -593,15 +593,17 @@ func _grinds() -> String:
 	var hot: Node = await _foe("Ranger", spot + Vector3(0, 0, -200))
 	var mouth := Grinder.mouth(_me, _me.types.find("grinder"))
 	var near := [true]
+	var hot_id: int = hot.ship_id
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = spot
 		_me.global_basis = Basis.IDENTITY
 		_me.online.fill(1)
-		if near[0] and is_instance_valid(hot):
-			hot.velocity = Vector3.ZERO
-			hot.global_position = spot + mouth + Vector3(0, 0, -hot.radius - 6.0)
-			hot.wreck = 40.0
+		var prey = arena.ships.get(hot_id)   # by id: a lambda that holds a freed ship complains every tick
+		if near[0] and prey != null:
+			prey.velocity = Vector3.ZERO
+			prey.global_position = spot + mouth + Vector3(0, 0, -prey.radius - 6.0)
+			prey.wreck = 40.0
 	_ctl._set_heading_from(_me)
 	await _wait(1.0)
 	var bar: Control = _ctl._volley_bar

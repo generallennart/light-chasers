@@ -135,6 +135,16 @@ func _matter_shots(prefix: String) -> void:
 			_refresh_panel()
 			await get_tree().create_timer(1.0).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot[0]])
+		if shot[0] == "market":   # the bars: a room full, one half full, one with two of a rare thing
+			_panel.visible = false
+			e.arena.controller._shot_info = true
+			var zs: Array = Storage.current.zones(s)
+			Storage.current.store(id).clear()
+			Storage.current.put(s, "ferrite_ore", zs[0].squares * Items.per_square("ferrite_ore"))
+			Storage.current.put(s, "volatiles_ore", zs[1].squares * Items.per_square("volatiles_ore") * 0.5)
+			Storage.current.put(s, "strange_matter", 2)
+			await get_tree().create_timer(1.5).timeout
+			get_viewport().get_texture().get_image().save_png(prefix + "_bars.png")
 	get_tree().quit(0)
 
 
@@ -707,13 +717,14 @@ const ROOM_BOX := Vector2(42, 15)
 ## One box a storage room: the sign of what lies in it, how much, and a bar for
 ## how full it is. A free room is a thin empty box (vision, 24 Dec: number and
 ## boxes must be one thing).
-func _hold(at: Vector2, rooms: Array) -> void:
-	for k in mini(rooms.size(), 6):
-		var r: Dictionary = rooms[k]
-		var box := Rect2(at + Vector2((k % 3) * (ROOM_BOX.x + 2.0), (k / 3) * (ROOM_BOX.y + 3.0)), ROOM_BOX)
+func _hold(at: Vector2, rooms: Array) -> float:
+	var x := at.x
+	for k in rooms.size():
 		if k == 5 and rooms.size() > 6:
-			_text(box.position + Vector2(2, 12), "+%d" % (rooms.size() - 5), DIM, 11)
-			break
+			return x + _text(Vector2(x + 2, at.y + 12), "+%d" % (rooms.size() - 5), DIM, 13)
+		var r: Dictionary = rooms[k]
+		var box := Rect2(Vector2(x, at.y), ROOM_BOX)
+		x += ROOM_BOX.x + 2.0
 		if r.kind == "":
 			draw_rect(box, Color(1, 1, 1, 0.25), false, 1.0)
 			continue
@@ -721,6 +732,7 @@ func _hold(at: Vector2, rooms: Array) -> void:
 		_kind_icon(box.position + Vector2(8, 6.5), r.kind, 9.0)
 		_text(box.position + Vector2(15, 11), Items.num(r.n), TEXT, 10)
 		draw_rect(Rect2(box.position + Vector2(1, 12), Vector2(maxf(1.0, (ROOM_BOX.x - 2.0) * r.full), 2)), TEXT)
+	return x
 
 
 # --- Where to go and what to do next ------------------------------------------------
@@ -1076,8 +1088,10 @@ func _draw() -> void:
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.top_reserved = 12.0 + rows * 19.0
-	_row(x, y, "TEAM STORE", ref, raw)
-	_text(Vector2(x + 250, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13)
+	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
+	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
+	xe += _text(Vector2(xe, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
+	xe = maxf(xe, x + 336.0)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if not income.is_empty():
 		y += 19
@@ -1087,10 +1101,10 @@ func _draw() -> void:
 		var iw := income_words(float(income[0]), names, HomeMarket.HOME_PER_MIN, x - 12 + STORE_W - 10.0 - xm, _font)
 		_text(Vector2(xm, y), iw[0], WARN if iw[1] else DIM, 13)
 	elif econ().arena.get("galaxy") != null:
-		_scrip_icon(Vector2(x + 342, y - 5), 12)
-		_text(Vector2(x + 352, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
+		_scrip_icon(Vector2(xe + 6, y - 5), 12)
+		_text(Vector2(xe + 16, y), scrip_text(scrip, Clarity.informed), TEXT, 14)
 	else:
-		_text(Vector2(x + 335, y), "Y shipyard", DIM, 13)
+		_text(Vector2(xe, y), "Y shipyard", DIM, 13)
 	if waits != "":
 		y += 19
 		_text(Vector2(x, y), waits, WARN, 13)
@@ -1098,14 +1112,15 @@ func _draw() -> void:
 	if not mine_e.is_empty():
 		var e: Array = mine_e
 		y += 19
-		_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
-		if e[4] > 0:
-			var ship = econ().arena.ships.get(sid)
-			if ship != null and Storage.current != null:
-				var rooms := hold_rooms(Storage.current.squares(ship, Storage.current.view(sid)))
-				var none := rooms.all(func(r): return r.kind != "")
-				_text(Vector2(x + 240, y), free_rooms_words(rooms), WARN if none else DIM, 13)
-				_hold(Vector2(x + 335, y - 12), rooms)
+		var ship = econ().arena.ships.get(sid)
+		if e[4] > 0 and ship != null and Storage.current != null:
+			# The boxes say what is aboard and how much: no second row of numbers.
+			var rooms := hold_rooms(Storage.current.squares(ship, Storage.current.view(sid)))
+			_text(Vector2(x, y), "SHIP CARGO", DIM, 14)
+			var xw := _hold(Vector2(x + 96, y - 12), rooms)
+			_text(Vector2(xw + 8.0, y), free_rooms_words(rooms), WARN if rooms.all(func(r): return r.kind != "") else DIM, 13)
+		else:
+			_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
 		y += 19
 		var xs := x
 		if e[6] > 0:
@@ -1227,10 +1242,12 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		# a dark plate with your team's stripe, light text (QA r16: small grey
 		# text was weak for the ship you are waiting for).
 		var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, PRINT_SIZE).x
-		var plate := Rect2(Clarity.under_globe_x - 6.0, py - PRINT_SIZE - 2.0, lw + 18.0, PRINT_SIZE + 10.0)
+		# Whole on the screen: on foot it stands at the right and ran off the edge at 1280.
+		var px := minf(Clarity.under_globe_x, get_viewport_rect().size.x - lw - 22.0)
+		var plate := Rect2(px - 6.0, py - PRINT_SIZE - 2.0, lw + 18.0, PRINT_SIZE + 10.0)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.78))
 		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), Clarity.glow(team))
-		_text(Vector2(Clarity.under_globe_x + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
+		_text(Vector2(px + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
 		Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 		py += plate.size.y + 4.0
 	_draw_notices()

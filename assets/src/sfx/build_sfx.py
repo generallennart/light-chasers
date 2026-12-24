@@ -954,7 +954,8 @@ out("cloak_back", [[L(F("dg", 651941), start=0.42, dur=1.0, glide=(0.25, 0.9), h
 # The same strain with you on the hook in a suit: at your own ear, so all rope and spring and no rumble. Three seconds to cut it.
 out("line_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=3.9, pitch=1.3, hp=600, lp=8000, sat=16, gain=-3, **BED),
     L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), dur=3.9, pitch=1.2, hp=900, lp=9000, sat=18, fin=0.02, fout=0.3, notch=(678.0, 1356.0, 2995.0, 3161.0, 6234.0))]], loop=True, tilt=(0.5, 0.6), peak=-1.0)
-# ==== the antimatter warhead (specs/sound-warhead-plan.md, passed by vision 24 Dec) =========# Its launcher's doors: the bomb bay doors of a B-17, driven open to a hard stop; the motor then holds them until it flies.
+# ==== the antimatter warhead (specs/sound-warhead-plan.md, passed by vision 24 Dec) ================
+# Its launcher's doors: the bomb bay doors of a B-17, driven open to a hard stop; the motor then holds them until it flies.
 BAY = "Bomb_Bay_Doors_Close_Interior"
 DOOR_HUM = (161.0, 215.0, 285.0, 151.0, 2390.0, 361.0, 484.0, 1130.0, 1297.0, 2234.0, 318.0, 646.0, 813.0, 969.0, 1453.0, 2083.0, 2595.0)
 out("warhead_doors", [[L(S(BAY), start=0.62, dur=2.0, hp=160, sat=12, gain=-9, fin=0.01, fout=0.2, notch=DOOR_HUM), L(S(BAY), start=19.1, at=1.8, dur=0.7, hp=130, sat=12, fout=0.35, snap=True)]], tilt=(0.6, 0.7))
