@@ -382,7 +382,18 @@ func _with_still(step: Dictionary, to: String, box: Array, pose: Callable, keep:
 	return step
 
 
+## No "TO THE COCKPIT: take over from the BOT" while the lesson sends you
+## elsewhere: one instruction at a time.
 func steps() -> Array:
+	var all := _steps_all()
+	for st: Dictionary in all:
+		var quiet: Array = st.get("quiet", [])
+		if not "job_seat" in quiet:
+			st["quiet"] = quiet + ["job_seat"]
+	return all
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "DRONE BAYS",
 			"text": "A drone bay holds %d drones on racks and does nothing by itself. Somebody carries it a **battery** and starts one. One drone at a time." % BayDrones.BODIES},
@@ -391,7 +402,7 @@ func steps() -> Array:
 		_with_still(_start_step("start", "drones", "MENDING DRONE BAY", "Carry it to the **mending bay** and hold {USE} for %d s." % int(BayDrones.START)),
 			"bays/start", [296, 200, 1106, 656], _pose_start, ["keys"]),
 		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_out": [{"to": "bays/mend", "box": [296, 100, 1106, 556]}], "sheet_post": sheet_cam_off,
-			"sheet_pre": _pose_mend, "quiet": ["job_fire", "job_seat"],
+			"sheet_pre": _pose_mend, "quiet": ["job_fire"],
 			"text": "A room now burns and another has a hole. **Hands off**: the drone puts out the fire, then closes the hole. Half as fast as you, but you are free to fight.",
 			"check": func():
 				if _all_well():
