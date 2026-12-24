@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bgiw7j01wan5i"
-path="res://.godot/imported/gun_barrels.glb-3cdfe39edf064fdc59d604e880a64bd8.scn"
+uid="uid://dkr7m0ddvgerr"
+path="res://.godot/imported/ammo_drums.glb-cdf6b552a8f429627714aa68a65cd345.scn"
 
 [deps]
 
-source_file="res://assets/models/rooms/gun_barrels.glb"
-dest_files=["res://.godot/imported/gun_barrels.glb-3cdfe39edf064fdc59d604e880a64bd8.scn"]
+source_file="res://assets/models/rooms/ammo_drums.glb"
+dest_files=["res://.godot/imported/ammo_drums.glb-cdf6b552a8f429627714aa68a65cd345.scn"]
 
 [params]
 

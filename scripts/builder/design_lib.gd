@@ -1148,6 +1148,23 @@ const STOP := 2
 const ADVICE := 1
 
 
+## Where a boarding pod gets out (PodStand draws it): [up, down, side or none,
+## whether it stands at the other long wall]. cells = the part's own, taken(cell).
+static func pod_way(cells: Array, taken: Callable) -> Array:
+	var open := func(d: Vector3i) -> bool:
+		return cells.all(func(c: Vector3i) -> bool: return not taken.call(c + d))
+	if open.call(Vector3i.UP):
+		return ["up", false]
+	if open.call(Vector3i.DOWN):
+		return ["down", false]
+	var wall := Vector3i.LEFT if (cells[0] as Vector3i).x == (cells[-1] as Vector3i).x else Vector3i.FORWARD
+	if open.call(wall):
+		return ["side", false]
+	if open.call(-wall):
+		return ["side", true]
+	return ["none", false]
+
+
 ## The design's rule checks. errors (STOP texts) and warnings (ADVICE texts)
 ## as before, plus issues: one per problem with WHERE it is, for the
 ## builder's marks: {kind, sev, tag (two words on the grid), text (what is
@@ -1354,6 +1371,10 @@ static func check(d: Dictionary) -> Dictionary:
 			var off := DroneGate.armour_in_way(covered(c), at, cells)
 			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its %s needs a clear line out to space.%s" % ["Its mine" if DroneGate.what(c[0]) == "mine" else _plain(c[0]), "rack" if DroneGate.what(c[0]) == "mine" else "bay", " Fix takes away the armour in its way." if not off.is_empty() else ""],
 				covered(c), {"clear": off} if not off.is_empty() else {})
+	# The pod leaves through the roof, the floor or an outer long wall (PodStand).
+	for c in cells:
+		if c[0] == "pod" and pod_way(covered(c), func(q): return at.has(q))[0] == "none":
+			add.call("pod_shut", ADVICE, "POD BOXED IN", "%s has no hatch to space. It still launches: this is advice. Keep the cells above it free, or those below it." % _plain(c[0]), covered(c))
 	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
 	var cls := class_of(cells)
 	for c in cells:
