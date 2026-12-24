@@ -212,6 +212,9 @@ func _rare(on_foot: bool) -> void:
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(1.5)
 	var at: Vector3 = _me.global_position - _basis.z * _me.radius
+	if "--air-only" in OS.get_cmdline_user_args():
+		await _low_air()
+		return
 	_say("our ram spike breaks on their spike plates")
 	arena.ships_crashed.rpc(at, _foe.ship_id, _me.ship_id, 25.0, _me.ship_id)
 	arena.spike_snapped.rpc(at, _me.ship_id, _foe.ship_id)
@@ -238,10 +241,17 @@ func _rare(on_foot: bool) -> void:
 	_say("a black hole slings us")
 	Sfx.through_hull("sling_go", _me.global_position, 0.0, _me)
 	await _wait(4.0)
+	await _low_air()
+
+
+func _low_air() -> void:
 	_say("the air runs low where we are")
 	var t: Vector3i = Skill.at(arena, 1)[1]
-	_me.breaches = {t: 0.1}
 	for k in 160:
+		_me.breaches = {t: 0.1}   # held open: the crew would patch it at once
+		if k % 20 == 0:
+			var b := Hazards.breath(_me, t, arena.crew[1])
+			_say("   air %.0f %%, hurts in %.1f s, %s" % [b.air, b.left, b.why])
 		for q in _me.air:
 			_me.air[q] = 10.0
 		await get_tree().process_frame
