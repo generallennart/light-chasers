@@ -45,7 +45,11 @@ static func tether_cell(cam: Camera3D, from: Vector3, to: Vector3) -> float:
 	return 2.5 * pow(2.0, roundf(log(maxf(wide / side, 0.1)) / log(2.0)))
 
 
+## The shaders place their corners in the world by themselves. The node goes along
+## all the same: its box (FAR) decides whether it is drawn at all, and with the
+## node left at the galaxy's middle no beam was seen in any other system.
 static func aim(mi: MeshInstance3D, from: Vector3, to: Vector3) -> void:
+	mi.global_position = from
 	mi.material_override.set_shader_parameter("from", from)
 	mi.material_override.set_shader_parameter("to", to)
 
@@ -94,6 +98,7 @@ static func halberd(arena: Node, s: Node, i: int, a: Vector3, b: Vector3, time: 
 		if on_skin.is_finite() and on_hull.is_finite():
 			split = clampf(from.distance_to(on_skin) / maxf(from.distance_to(to), 0.1), 0.0, 1.0)
 		edge.material_override.set_shader_parameter("split", split)
+		flat.global_position = from
 		flat.material_override.set_shader_parameter("from", from)
 		flat.material_override.set_shader_parameter("edge", to)
 		flat.material_override.set_shader_parameter("behind", past)
