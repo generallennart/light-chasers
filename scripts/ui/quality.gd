@@ -60,7 +60,9 @@ static func set_level(l: int) -> void:
 	if tree:
 		for c in tree.get_nodes_in_group("cloud_volumes"):
 			var mi := c as MeshInstance3D
-			if mi and mi.material_override is ShaderMaterial:
+			if mi and mi.has_meta("grade"):   # what this piece alone does at each level
+				(mi.get_meta("grade") as Callable).call()
+			if mi and mi.material_override is ShaderMaterial and not mi.has_meta("own_steps"):
 				(mi.material_override as ShaderMaterial).set_shader_parameter("steps", cloud_steps())
 				(mi.material_override as ShaderMaterial).set_shader_parameter("max_steps", cloud_max_steps())
 

@@ -253,9 +253,23 @@ func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, up: Vector3, file:
 		ways = [[450.0, 0.45], [170.0, 0.3]]
 	if "--post-cam" in OS.get_cmdline_user_args():
 		ways = []
+	if "--post-bare" in OS.get_cmdline_user_args():   # the ground alone: does a pilot find the level place by eye?
+		ways = [[170.0, 0.3], [170.0, 1.2], [350.0, 1.2], [900.0, 0.6]]   # beside it, then looking down on it
+		post.alive = false
+		PostGround.step(rules.arena)
+		for w in rules.arena.ground_works.duplicate():
+			PostGround._drop(rules.arena, w)
+		rules.arena.ships.erase(post.ship_id)
+		post.queue_free()
+	if rock and "--post-marks" in OS.get_cmdline_user_args():
+		for n in 2:
+			var marks := GiantAsteroid.site_marks(n)
+			var f := GiantAsteroid.of(sy)
+			rules.arena.add_child(marks)
+			marks.global_transform = Transform3D(Basis.IDENTITY, sy.offset) * GiantAsteroid.at(f)
 	for d in ways:
 		var way: Vector3 = sun + up * float(d[1])
-		if rock:
+		if rock and d[1] < 1.0:
 			way = way.slide(Vector3.UP)   # from its own height, as a pilot comes in
 		var from: Vector3 = place + way.normalized() * float(d[0])
 		for n in 40:
@@ -267,7 +281,7 @@ func _still(s: Node, g: Node, sy: Dictionary, place: Vector3, up: Vector3, file:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s%d.jpg" % [file, k], 0.92)
 		k += 1
-	if rock and ways.size() > 0:   # out of the seat, the ship standing beside the slab
+	if rock and ways.size() > 0 and not "--post-bare" in OS.get_cmdline_user_args():   # out of the seat, the ship standing beside the slab
 		var side := sun.slide(up).normalized()
 		var beside: Vector3 = side * (PostGround.PAD + s.radius + 18.0) - up * (PostGround.HALF - s.radius * 0.7 - 12.0)
 		s.look_at(s.global_position - side, up)   # its nose to the post

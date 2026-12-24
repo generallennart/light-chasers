@@ -82,7 +82,7 @@ func refusal(team: int, pos: Vector3, sys: int) -> String:
 func site_near(pos: Vector3, sys: int) -> Dictionary:
 	var s: Dictionary = arena.galaxy.system(sys)
 	var si := LandingSites.nearest(s, pos - s.offset, SITE_REACH)
-	return {} if si.is_empty() else {"pos": s.offset + si.pos, "up": si.up, "centre": s.offset + s.planets[si.world][0]}
+	return {} if si.is_empty() else {"pos": s.offset + si.pos, "up": si.up, "centre": s.offset + LandingSites.centre(s, si)}
 
 
 ## A post stands there, or its wreck.

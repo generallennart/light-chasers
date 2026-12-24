@@ -30,6 +30,7 @@ uniform float kill_line = 0.0;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform float lens = 1.0;
+uniform float tight = 0.0;         // 1 = among gas and dust: only the sky close round the shadow is bent (the screen copy holds no gas, so a wide lens cuts a dark disc into the bank behind)
 uniform float lens_reach = 14.0;   // Phenomena.LENS_REACH, in M          // 1 = bend the background (real lensing)
 global uniform float lc_step_scale;   // Graphics quality: 1 High, larger = fewer ray steps (Quality.gd)
 uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
@@ -315,6 +316,7 @@ void fragment() {
 	// Shots only bend within lens_reach (Phenomena.LENS_REACH), so the sky
 	// is only seen bent there too: what you see is where shots go.
 	float fade = (1.0 - smoothstep(0.55, 0.98, length(UV * 2.0 - 1.0))) * (1.0 - smoothstep(lens_reach * 0.7, lens_reach, sqrt(h2)));
+	fade *= mix(1.0, 1.0 - smoothstep(5.4, 7.0, sqrt(h2)), tight);
 	if (dot(partner, partner) > 1.0) {
 		// Two holes: the screen copy holds no transparent things, so each
 		// hole's lensed sky would wipe out the other hole. Each one bends
