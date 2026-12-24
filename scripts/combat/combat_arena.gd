@@ -196,6 +196,8 @@ func _ready() -> void:
 			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
 			bb.arena = self
 			add_child(bb)
+		if a == "--board-soon":   # dev duels: no five minutes of peace
+			BotBoard.FIRST = 0.0
 		if a.begins_with("--board-fly"):
 			var bf: Node = load("res://scripts/dev/board_fly.gd").new()
 			bf.arena = self

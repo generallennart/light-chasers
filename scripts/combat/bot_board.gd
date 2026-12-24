@@ -277,7 +277,7 @@ static func _break(arena: Node, s: Node, d: Dictionary, i: int, delta: float) ->
 ## nothing to go back to: it fights on.
 static func _enough(arena: Node, _id: int, c: Dictionary, s: Node, m: Dictionary) -> String:
 	var home = arena.ships.get(c.bot[0])
-	if home == null or not home.alive or home.team != c.team or not arena.same_system(home, s) or home.global_position.distance_to(s.global_position) > HOME_REACH:
+	if m.has("shut_in") or home == null or not home.alive or home.team != c.team or not arena.same_system(home, s) or home.global_position.distance_to(s.global_position) > HOME_REACH:
 		return ""
 	if c.hp < WEAK:
 		return "hurt"
@@ -300,7 +300,7 @@ static func _out(arena: Node, id: int, c: Dictionary, s: Node, d: Dictionary, m:
 		m.think = RETHINK
 		if not _way(s, d, m, func(p, _t): return Eva.hatch_here(s, p) != null):
 			m.leave = ""
-			m.begun = true   # shut in: it goes on with what it came for
+			m["shut_in"] = true   # it goes on with what it came for
 			return false
 	_walk(arena, c, s, d, m, delta)
 	return true
@@ -316,7 +316,7 @@ const SLOWED := 0.4             # working share of its thrust
 const HULL := 0.5               # of its own ship, or everybody is needed
 const LOOK := 0.5               # s between two looks
 const LOAD_AFTER := 8.0         # s of a fight before they carry a battery to the pod
-const NOT_YET := ["Vanguard"]   # joins once QA is content (vision 24 Dec)
+const SHIPS := ["Wasp", "Siege Barge"]   # Vanguard and Citadel once QA is content (vision 24 Dec)
 static var ANY := false         # tests: no wait, and a whole target will do
 
 
@@ -395,11 +395,13 @@ static func open_to(arena: Node, on: Node) -> String:
 
 static func ready(arena: Node, s: Node, on: Node, fight: Array) -> bool:
 	var clock: float = arena.match_rules.clock if arena.match_rules else arena._time
-	if not ANY and (clock < FIRST or fight[1] < FOUGHT or s.design_name in NOT_YET):
+	if not ANY and (clock < FIRST or fight[1] < FOUGHT or not s.design_name in SHIPS):
 		return false
 	if fight[2] < CLEAR or not s.pod_loaded or arena._time < float(s.get_meta("pod_ready_at", 0.0)):
 		return false
 	if s.rest_fraction() < HULL or s.get_meta("bot_flee", false) or s.jump_charge > 0.0 or open_to(arena, on) == "":
+		return false
+	if _shot_down(on):
 		return false
 	if s.global_position.distance_to(on.global_position) > NEAR or not _way_free(arena, s, on):
 		return false
@@ -414,6 +416,14 @@ static func ready(arena: Node, s: Node, on: Node, fight: Array) -> bool:
 		if int(c.get("walk", 0)) == on.ship_id:
 			there += 1
 	return there < (2 if Array(s.types).count("pod") > 2 else 1)
+
+
+## Its point defence still works: a pod never gets through that.
+static func _shot_down(on: Node) -> bool:
+	for i in on.types.size():
+		if Defs.family(on.types[i]) == "pd" and on.hp[i] > 0.0 and on.is_online(i):
+			return true
+	return false
 
 
 ## No rock and no other ship between them.
