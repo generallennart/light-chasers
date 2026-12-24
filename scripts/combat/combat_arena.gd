@@ -192,6 +192,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--cut-bench="):
+			var cb: Node = load("res://scripts/dev/cut_bench.gd").new()
+			cb.arena = self
+			add_child(cb)
 		if a.begins_with("--board-bench"):
 			var bb: Node = load("res://scripts/dev/board_bench.gd").new()
 			bb.arena = self
@@ -3652,9 +3656,9 @@ func steer_pod(dir: Vector3) -> void:
 
 
 
-func _warn_team(team: int, who: String, text: String) -> void:
+func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	for q in crew:
-		if crew[q].team == team:
+		if crew[q].team == team and (not whom.is_valid() or whom.call(q)):
 			if q == multiplayer.get_unique_id():
 				_tile_notice(who, text)
 			elif multiplayer.get_peers().has(q):   # not dev/test stand-ins
@@ -4266,6 +4270,14 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 				_tile_notice.rpc_id(p, who, label)
 
 
+var crew_line := []   # what the ship I am aboard is doing: [ship id, CrewLine state]
+
+
+@rpc("authority", "reliable")
+func _crew_line_news(news: Array) -> void:
+	crew_line = news
+
+
 @rpc("authority", "reliable")
 func _tile_notice(who: String, label: String) -> void:
 	if controller:
@@ -4496,6 +4508,7 @@ func _physics_process(delta: float) -> void:
 	Eva.step(self, delta)
 	Skill.step(self, delta)
 	BotBoard.step(self, delta)
+	CrewLine.step(self, delta)
 	_step_captures(delta)
 	_step_door_work()
 	_step_lock_waits()
@@ -5116,6 +5129,7 @@ func _step_projectiles(delta: float) -> void:
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
+				GunCut.hit(self, p, rk, c)
 				if p.weapon == Warhead.WEAPON:
 					Warhead.arrive(self, p, c)
 				break

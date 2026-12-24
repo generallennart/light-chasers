@@ -424,6 +424,11 @@ func _ready() -> void:
 ## see the fight (and the boarding line's target).
 var _window: PanelContainer
 var _window_cam: Camera3D
+var _window_title: Label
+var _window_style: StyleBoxFlat
+var _window_said := []      # [title without metres, since]
+const TITLE_STAYS := 2.0    # s, so it does not flicker between two shots
+const FIGHT_RED := Color("ff4a3d")
 
 func _build_window(layer: CanvasLayer) -> void:
 	_window = PanelContainer.new()
@@ -435,10 +440,12 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window.add_theme_stylebox_override("panel", style)
 	var box := VBoxContainer.new()
 	_window.add_child(box)
-	var title := Label.new()
-	title.text = "OUTSIDE"
-	title.add_theme_color_override("font_color", Color("4fc3f7"))
-	box.add_child(title)
+	_window_title = Label.new()
+	_window_title.text = "OUTSIDE"
+	_window_title.add_theme_color_override("font_color", Color("4fc3f7"))
+	_window_title.clip_text = true
+	_window_style = style
+	box.add_child(_window_title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
 	holder.custom_minimum_size = Vector2(320, 180)
@@ -458,6 +465,34 @@ func _build_window(layer: CanvasLayer) -> void:
 		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	place.call()
 	get_viewport().size_changed.connect(place)
+
+
+## On foot in a fight the picture says so: whom we are locked on and how far,
+## or FIGHT, with a red frame (vision, 24 Dec: nothing told it).
+func _name_window(ship: Node) -> void:
+	var t: Array = CrewLine.outside_title(arena, ship) if ship.team == _my().get("team", -1) else ["OUTSIDE", ""]
+	var now := Time.get_ticks_msec() / 1000.0
+	if _window_said.is_empty() or t[0] != _window_said[0] and now - float(_window_said[1]) >= TITLE_STAYS:
+		_window_said = [t[0], now]
+	elif t[0] != _window_said[0]:
+		return
+	var hot: bool = t[0] != "OUTSIDE"
+	var f := _window_title.get_theme_font("font")
+	var fs := _window_title.get_theme_font_size("font_size")
+	var words: String = t[0]
+	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
+		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
+	_window_title.text = words + t[1]
+	_window_title.add_theme_color_override("font_color", Color.WHITE if hot else Color("4fc3f7"))
+	_window_style.border_color = FIGHT_RED if hot else Color("4fc3f7")
+
+
+## The crew's line for the ship bar (CrewLine), "" for none.
+func crew_line() -> Dictionary:
+	var me := _my()
+	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	var l: Array = CrewLine.words(arena, s) if s != null else ["", false]
+	return {"text": l[0], "warn": l[1]}
 
 
 ## Top right, under the status lines (they can wrap to more lines): the left
@@ -1813,6 +1848,7 @@ func _process(delta: float) -> void:
 	if inside_ship:
 		_window.position = outside_at(get_viewport().get_visible_rect().size)
 	if inside_ship:
+		_name_window(inside_ship)
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
 		_window_cam.global_transform = wx.translated_local(Vector3(0, r * 0.8, r * 3.0))
@@ -4145,7 +4181,11 @@ func _systems_line(ship: Node, seat: String) -> String:
 			if cut >= 0 and jnote.ends_with("s left"):
 				left = "  ·  " + jnote.substr(cut + 2)
 				jnote = jnote.substr(0, cut)
-			out.append("JUMP CHARGING %d %%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
+			if ship_bar != null and ship_bar.line_shown():   # the crew's line has where to and how long
+				if jnote != "":
+					out.append(jnote)
+			else:
+				out.append("JUMP CHARGING %d %%%s%s" % [roundi(ship.jump_charge * 100), left, ("\n" + jnote) if jnote != "" else ""])
 		elif ship.cruise:
 			# Notes about where SPACE works are on the travel row; dangers stay.
 			var jn: String = ship.jump_note

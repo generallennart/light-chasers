@@ -1,0 +1,93 @@
+class_name GunCut
+extends RefCounted
+## A person at a gunner's laser cuts ore (vision, 24 Dec, specs/crew-line-plan.md):
+## something to do for a crew on a mining trip. The bolts take pieces off the
+## rock they hit; the ship's own collector brings the ore in, as with a mining
+## laser. Never the pilot's own laser, never a bot, never another kind of gun,
+## and not while the pilot has mining switched off (N).
+
+const SHARE := 0.8   # of one mining laser, for a whole seat that keeps firing
+
+
+## Whether gun i is one that cuts.
+static func cuts(s: Node, i: int) -> bool:
+	return s.seat_of[i] != "helm" and Defs.family(s.types[i]) == "laser" and s.hp[i] > 0.0 and not s.ghost[i]
+
+
+static func guns(s: Node, seat: String) -> Array:
+	return range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and cuts(s, i))
+
+
+## The rock with ore that lies nearest to ship s within a mining laser's reach,
+## -1 = none. Every peer.
+static func rock_near(arena: Node, s: Node) -> int:
+	var econ = arena.economy
+	if econ == null:
+		return -1
+	var best := -1
+	var least := EconDefs.MINING_RANGE
+	for i in mini(econ.rock_info.size(), arena.rocks.size()):
+		var d: float = s.global_position.distance_to(arena.rocks[i][0]) - arena.rocks[i][1]
+		if d < least and _ore(econ, s, i):
+			least = d
+			best = i
+	return best
+
+
+static func _ore(econ: Node, s: Node, i: int) -> bool:
+	return econ.rock_info[i].amount > 0.01 and econ.asteroids.minable(i) and econ.same_sys(econ.sys_of(s), econ.rock_sys(i))
+
+
+## Host: whether a shot of this seat along dir goes to cut ore. Such work is no
+## fight: it must not put off repairs, the jump or the yard.
+static func works(arena: Node, s: Node, i: int, dir: Vector3) -> bool:
+	if arena.economy == null or not cuts(s, i) or arena.economy.mining_off.has(s.ship_id) or not _person(arena, s.ship_id, s.seat_of[i]):
+		return false
+	var from: Vector3 = s.global_transform * s.cell_pos(i)
+	for k in mini(arena.economy.rock_info.size(), arena.rocks.size()):
+		var r: Array = arena.rocks[k]
+		if from.distance_to(r[0]) - r[1] < EconDefs.MINING_RANGE and _ore(arena.economy, s, k) \
+				and Geometry3D.segment_intersects_sphere(from, from + dir * (EconDefs.MINING_RANGE + 2.0 * float(r[1])), r[0], r[1]).size() > 0:
+			return true
+	return false
+
+
+## Host: shot p met rock rk (a row of arena.rocks) at this point.
+static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
+	var econ = arena.economy
+	var s = arena.ships.get(p.owner)
+	if econ == null or s == null or not s.alive or p.seat == "helm" or econ.mining_off.has(s.ship_id) or not _person(arena, s.ship_id, p.seat):
+		return
+	var same: Array = guns(s, p.seat)
+	if not same.any(func(i): return Defs.MODULES[s.types[i]].weapon == p.weapon):
+		return
+	var k: int = arena.rocks.find_custom(func(r): return is_same(r, rk))
+	if k < 0 or k >= econ.rock_info.size() or not _ore(econ, s, k) or s.global_position.distance_to(rk[0]) - rk[1] > EconDefs.MINING_RANGE:
+		return
+	var w: Dictionary = Defs.WEAPONS[p.weapon]
+	# One seat's lasers together do SHARE, however many or big they are.
+	econ.asteroids.chip(s, k, at, SHARE * EconDefs.CUT_RATE * econ.gather_mult() * w.charge / float(w.burst * w.get("barrels", 1)) / same.size())
+
+
+static func _person(arena: Node, ship_id: int, seat: String) -> bool:
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.ship == ship_id and c.seat == seat and BotBoard.person(c):
+			return true
+	return false
+
+
+## For the bar of guns: whether a click cuts ore now. My own screen; looked up
+## four times a second.
+static var _said := false
+static var _said_at := -1.0
+
+static func offered(arena: Node, s: Node, seat: String) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _said_at > 0.25 or now < _said_at:
+		_said_at = now
+		_said = false
+		if arena.economy != null and seat != "helm" and not guns(s, seat).is_empty():
+			var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, []) if arena.economy.view != null else []
+			_said = (e.size() < 8 or not e[7]) and rock_near(arena, s) >= 0
+	return _said
