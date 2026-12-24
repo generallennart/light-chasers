@@ -68,6 +68,8 @@ func _dust() -> void:
 	am.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
 	am.set_shader_parameter("steps", 26 if Quality.low() else 44)
 	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
+	if sys.has("merge_at"):   # two holes are big: thinned as round a star, the ring had a black hole of its own
+		am.set_shader_parameter("clear_fall", 3.5)
 	n._arm.material_override = am
 	n.add_child(n._arm)
 	if _gas():

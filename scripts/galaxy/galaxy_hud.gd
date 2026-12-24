@@ -1945,6 +1945,11 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		var er := LightEcho.front(sys, now)
 		if er < Gen.radius_of(sys):   # the ring of light, on its way out
 			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
+	for fr in RockRing.fronts(sys, now) if known else []:   # thrown rock on its way out, its gaps open
+		var gs: Array = RockRing.gaps(sys, fr[0])
+		for k in gs.size():
+			var a0: float = float(gs[k]) + RockRing.GAP
+			draw_arc(to_map.call(Vector3.ZERO), float(fr[1]) * scale, a0, a0 + fposmod(float(gs[(k + 1) % gs.size()]) - RockRing.GAP - a0, TAU), 48, Color(RockRing.COL, 0.9), 2.5, true)
 	if OS.has_environment("MAP_ROUTE"):
 		_draw_route_debug(sys, to_map, scale)
 	for f in sys.features:

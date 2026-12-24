@@ -506,7 +506,7 @@ static func cloud_at(s: Dictionary, local: Vector3) -> bool:
 ## A shell that is thin for its system holds ships longer, by the map, so that
 ## straight through costs 2 to 3 times the clear way: [times the clear way, km/s
 ## of a Dart in the open, s for each km of cloud at plain pace] (flown 24 Dec).
-const CLOUD_COST := {"cataclysmic": [2.4, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [2.4, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22]}
+const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [2.4, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22]}
 static func _pace_cloud(s: Dictionary) -> void:
 	var cost: Array = CLOUD_COST[s.type]
 	var gates: Array = s.jumps.values()
@@ -1227,10 +1227,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if not home and s.type == "binary":
 		var ring := WindArm.make_ring(s)   # laid with the Exchange, in generate()
 		_hold_band(s, {"mid": ring.arm.ring, "width": float(ring.arm.w0) * 2.0})
-	if s.has("merge_at"):
-		var gas := WindArm.rim(WindArm.make_merger(s).arm)
-		_hold_band(s, {"mid": gas[0], "width": gas[1] * 2.0})
-	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare"]
+	if s.type == "merging_bh":
+		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
+		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
+	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", RockRing.TYPE]
 	if band_first:
 		if s.type == "dwarf":
 			_tear_planet(s)
@@ -1345,6 +1345,8 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			var rr := RandomNumberGenerator.new()
 			rr.seed = hash([int(s.seed), "region"])
 			_add_feature(s, rr, "dust" if rr.randf() < 0.5 else "nebula_emission", settings, reach)
+	if s.type == RockRing.TYPE and not _has_region(s):
+		_make_belt(s, settings, mats, true, true)
 	# Vision (step 1d): the big clouds read from the gates (a quarter of the
 	# screen or more): biggest beside the first gate, next beside the second.
 	# (Neutral systems: after their exchange is placed, in generate().)
@@ -5961,7 +5963,7 @@ static func _empty_way(s: Dictionary, stood := false) -> bool:
 
 
 static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
-	if not s.type in BELT_TYPES or s.has("tangle"):
+	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
@@ -5970,7 +5972,8 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	# make room for it.
 	# A flare star's rock is the shade its flares ask for: always there too. Two
 	# stars far apart had nothing between them on two maps in seven.
-	var must: bool = wide or (s.type in ["rich", "flare", "wide_binary"] and s.homes.is_empty())
+	# What a white hole has thrown hangs round it as a shell: always.
+	var must: bool = wide or s.type == RockRing.TYPE or (s.type in ["rich", "flare", "wide_binary"] and s.homes.is_empty())
 	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
@@ -5983,6 +5986,9 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 		if must:
 			w = maxf(w, BELT_FIELD_W * R * 0.52)
 		var mid := rng.randf_range(lo + w, maxf(hi - w, lo + w + 1.0))
+		if s.type == RockRing.TYPE:   # what its eruptions have thrown so far, hanging as a broken shell
+			w = R * RockRing.SHELL_W * (1.0 - minf(attempt, 80.0) / 160.0)
+			mid = R * RockRing.SHELL_AT + rng.randf_range(-0.04, 0.04) * R
 		var ok := true
 		for pl in s.planets:
 			var d := Vector2((pl[0] as Vector3).x, (pl[0] as Vector3).z).length()
@@ -5998,6 +6004,8 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 		var bf := {"kind": "belt", "pos": Vector3.ZERO, "radius": mid + w, "inner": mid - w, "mid": mid, "width": w * 2.0}
 		if s.type == "shattered":
 			_shatter(s, bf, rng)
+		if s.type == RockRing.TYPE:
+			bf["thrown"] = true
 		s.features.append(bf)
 		# Mining pockets strung along the band.
 		for k in rng.randi_range(5, 9):

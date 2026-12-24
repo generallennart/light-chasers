@@ -20,6 +20,7 @@ uniform float arm_ring = 0.0;     // > 0: a closed ring with its middle here (Wi
 uniform float arm_n = 1.0;       // arms that wind side by side
 uniform float arm_thin = 1.0;     // their thickness now (WindArm.swell); 0: gone, the band stays
 uniform vec2 arm_band = vec2(0.0);   // a closed ring round the arms: middle, half width
+uniform float clear_fall = 2.2;   // how close round a star the bank thins
 uniform float turns = 0.0;        // the pair's turns since the match began
 uniform int hole_n = 0;
 uniform vec4 holes[6];           // x, z, half width, length toward the centre
@@ -111,7 +112,7 @@ void fragment() {
 		if (tc0 > 0.0) {
 			if (miss < stars[k].w) t1 = min(t1, tc0 - sqrt(stars[k].w * stars[k].w - miss * miss));
 			at[k] = tc0;
-			glare[k] = 0.92 * smoothstep(0.0, stars[k].w * 3.0, tc0) * exp(-max(miss / stars[k].w - 1.0, 0.0) * 2.6);
+			glare[k] = 0.92 * smoothstep(0.0, stars[k].w * 3.0, tc0) * exp(-max(miss / stars[k].w - 1.0, 0.0) * (clear_fall + 0.4));
 		}
 	}
 	if (t1 <= t) discard;
@@ -120,7 +121,7 @@ void fragment() {
 	float through = 1.0;
 	for (int k = 0; k < 2; k++) {
 		vec3 c = stars[k].xyz - o;
-		if (at[k] < 1e8) through = min(through, 1.0 - 0.62 * smoothstep(0.0, stars[k].w * 3.0, at[k]) * exp(-max(length(c - d * at[k]) / stars[k].w - 1.0, 0.0) * 2.2));
+		if (at[k] < 1e8) through = min(through, 1.0 - 0.62 * smoothstep(0.0, stars[k].w * 3.0, at[k]) * exp(-max(length(c - d * at[k]) / stars[k].w - 1.0, 0.0) * clear_fall));
 	}
 	float first = -1.0;
 	float hz = sqrt(a);

@@ -45,6 +45,23 @@ func _ready() -> void:
 				var md := (mg * Vector3(1, 0, 1)).normalized()
 				await _views(g, s, func(): return [[mg - md * 4000.0 + Vector3.UP * 1500.0, Vector3.ZERO], [md * (mr + 3500.0), Vector3.ZERO], [md * mr * 0.7, md.cross(Vector3.UP) * mr]])
 				return
+			if "--cool-kind=boson" in args and f.kind == "boson_cloud":
+				# From each gate, beside a lump, in it, and after a collapse.
+				var bo := (f.pos as Vector3).cross(Vector3.UP).normalized()
+				await _views(g, s, func(): return _from_gates(s, Vector3.ZERO) + [[(f.pos as Vector3) + bo * float(f.radius) * 1.8, f.pos], [f.pos, Vector3.ZERO],
+					[(s.jumps.values()[0] as Vector3) * 0.985, Vector3.ZERO, 0.0, func(): g.phenomena._empty_halo(int(s.id), g.phenomena.clock() - 10.0)]])
+				return
+			if "--cool-kind=thrown" in args and f.get("thrown", false):
+				# From each gate, then a ring on its way: far off, close, in its way
+				# with the line, and from high above.
+				var tg0: Vector3 = s.jumps.values()[0]
+				var tR := Gen.radius_of(s)
+				var throw := func(share: float, spot: Vector3):
+					return func(): s["thrown"] = [_clear_throw(s, g.phenomena.clock() - RockRing.CROSS * share, spot)]
+				var side := tg0.rotated(Vector3.UP, 0.5) * 0.45
+				await _views(g, s, func(): return _from_gates(s, Vector3.ZERO) + [[tg0 * 0.985, Vector3.ZERO, 500.0, throw.call(0.3, tg0)], [side, Vector3.ZERO, 500.0, throw.call(0.33, side)],
+					[tg0 * 0.8 + Vector3.UP * tR * 0.17, Vector3.ZERO, 500.0, throw.call(0.55, tg0)]])
+				return
 			if "--cool-kind=merger" in args and f.get("arm", {}).has("band"):
 				# From each gate, in the lane between ring and streams at three
 				# times, and the ring torn open after the burst.
@@ -177,6 +194,13 @@ func _ready() -> void:
 
 ## Pictures (--cool-shots=PREFIX): my own ship at each [place, what it looks at,
 ## and, if it matters, the clock].
+## When a ring was thrown so that `spot` lies in no gap of it.
+func _clear_throw(s: Dictionary, t0: float, spot: Vector3) -> float:
+	while RockRing.misses(s, t0, spot * Vector3(1, 0, 1), t0):
+		t0 -= 0.1
+	return t0
+
+
 ## What a player sees who has just come through each gate, turned to `at`.
 func _from_gates(sy: Dictionary, at: Vector3) -> Array:
 	return sy.jumps.values().map(func(j): return [(j as Vector3) * 0.985 + Vector3.UP * 200.0, at])

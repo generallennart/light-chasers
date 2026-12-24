@@ -1135,6 +1135,8 @@ func _process(delta: float) -> void:
 	var vs := system(view_system)
 	if LightEcho.here(vs) and phenomena:
 		LightEcho.shade(_roots[view_system], vs, phenomena.clock())
+	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
+		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
 		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
 		if wp:

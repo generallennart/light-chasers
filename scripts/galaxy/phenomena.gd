@@ -751,9 +751,45 @@ static func rogue_next(s: Dictionary, f: Dictionary, t: float) -> Array:
 	return best
 
 
-## On a cosmic string or slung: clouds, belts and dust do not hold the ship.
+## On a cosmic string, slung or on thrown rock: clouds, belts and dust do not
+## hold the ship.
 func carried(ship: Node) -> bool:
-	return float(sling(ship)[1]) > 0.0 or not riding(ship).is_empty()
+	return float(sling(ship)[1]) > 0.0 or not riding(ship).is_empty() or on_rock(ship)
+
+
+func on_rock(ship: Node) -> bool:
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
+	return RockRing.here(s) and RockRing.on(s, ship.global_position - s.offset, clock()) >= 0.0
+
+
+## A white hole's ring of rock has reached this ship (host): it is swept
+## along, and hit once unless it already flies outward.
+func _step_rock(ship: Node, s: Dictionary, local: Vector3, delta: float) -> void:
+	if _anchored(ship):
+		return
+	var t0 := RockRing.on(s, local, clock())
+	if t0 < 0.0:
+		return
+	var out := (local * Vector3(1, 0, 1)).normalized()
+	var v := RockRing.speed(s)
+	var own: float = (ship.velocity as Vector3).dot(out)
+	if float(ship.get_meta("rock_hit", -1.0)) != t0:
+		ship.set_meta("rock_hit", t0)
+		if own < v * RockRing.RIDE:
+			ship.set_meta("last_harm", "was hit by rock from a white hole")
+			_hit_facing(ship, s.offset, RockRing.HIT_PARTS, RockRing.HIT * clampf(1.0 - own / v, 1.0, RockRing.HIT_AGAINST), BLAST_FLOOR)
+			if not ship.alive:
+				return
+	if own < 0.0:   # nothing flies in through it
+		ship.velocity -= out * own * (1.0 - exp(-4.0 * delta))
+	if own < v:
+		ship.global_position += out * (v - maxf(own, 0.0)) * delta
+
+
+@rpc("authority", "call_local", "reliable")
+func _throw(sys: int, at: float) -> void:
+	var s: Dictionary = galaxy.system(sys)
+	s["thrown"] = (s.get("thrown", []) as Array).filter(func(t): return at - float(t) < RockRing.CROSS) + [at]
 
 
 func _set_sling(ship: Node, gain: float, until: float) -> void:
@@ -959,6 +995,8 @@ func step(delta: float) -> void:
 		var s: Dictionary = galaxy.system(sys)
 		var local: Vector3 = ship.global_position - s.offset
 		_step_forces(ship, s, local, delta)
+		if s.has("thrown") and ship.alive:
+			_step_rock(ship, s, local, delta)
 		_step_sling(ship, s, local)
 		if not ship.alive or ship.has_meta("infall"):
 			continue   # inside a horizon only the fall itself counts
@@ -1858,6 +1896,8 @@ func _step_events(s: Dictionary, now: float) -> void:
 		_event(s, "flare", now, FLARE_GAP, FLARE_WARN, "FLARE", "Flare in %d s: get behind a planet or a big rock")
 	if "quakes" in t.effects:
 		_event(s, "quake", now, QUAKE_GAP, QUAKE_WARN, "STARQUAKE", "Starquake in %d s: systems will drop out")
+	if _drops.has(int(s.id)):
+		_step_drops(s, now)
 	if "ejecta" in t.effects:
 		_event(s, "erupt", now, ERUPT_GAP, ERUPT_WARN, "ERUPTION", "The white hole erupts in %d s: rocks incoming, free material after")
 	if "novae" in t.effects:
@@ -2073,11 +2113,33 @@ func _erupt(s: Dictionary) -> void:
 			var a := randf() * TAU
 			var dir := Vector3(cos(a), randf_range(-0.15, 0.15), sin(a)).normalized()
 			arena.fire_hazard("meteor", s.offset + dir * 700.0, dir * Clarity.speed(w) * randf_range(0.8, 1.3), 0, s.id)
+	if RockRing.here(s):
+		_throw.rpc(int(s.id), clock())
+		_drops[int(s.id)] = [clock(), 0]
+		return
+	_drop_free(s, 24, 3000.0, 12000.0)
+
+
+## What a ring of thrown rock leaves behind it, as it goes (host).
+var _drops := {}   # system id -> [when it was thrown, how many heaps lie already]
+const DROPS := 6
+func _step_drops(s: Dictionary, now: float) -> void:
+	var d: Array = _drops.get(int(s.id), [])
+	if d.is_empty() or now - float(d[0]) < RockRing.CROSS * (0.15 + 0.12 * int(d[1])):
+		return
+	var r := (now - float(d[0])) * RockRing.speed(s)
+	_drop_free(s, 5, r - 4000.0, r - RockRing.THICK * 1.5)
+	d[1] += 1
+	if d[1] >= DROPS:
+		_drops.erase(int(s.id))
+
+
+func _drop_free(s: Dictionary, n: int, near: float, far: float) -> void:
 	var econ = arena.get("economy")
 	if econ != null and econ.get("drift") != null:
-		for k in 24:
-			var a := k * 0.7 + randf()
-			var p: Vector3 = s.offset + Vector3(cos(a), randf_range(-0.05, 0.05), sin(a)) * randf_range(3000.0, 12000.0)
+		for k in n:
+			var a := k * TAU / n * 2.67 + randf()
+			var p: Vector3 = s.offset + Vector3(cos(a), randf_range(-0.05, 0.05), sin(a)) * randf_range(near, far)
 			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
 			if Items.KINDS.has(kind):
 				econ.drift.spawn(kind, randf_range(6.0, 20.0), p, (p - s.offset).normalized() * 6.0, int(s.id))

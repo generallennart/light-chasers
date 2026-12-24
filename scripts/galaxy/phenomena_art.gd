@@ -39,6 +39,8 @@ static func belt_line(f: Dictionary) -> String:
 		return "TORN PLANET · Ferrite, cruise crawls, the open side is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
+	if f.get("thrown", false):
+		return "THROWN ROCK · a broken shell, cruise crawls, openings are faster"
 	if f.get("stand", false) and not f.has("shards"):
 		return "ASTEROID BELT · cruise crawls, openings are faster"
 	if f.has("arcs") or f.has("shards"):
@@ -163,6 +165,11 @@ static func centre(s: Dictionary) -> Node3D:
 				var bh := black_hole(float(st.r), float(st.kill), float(st.heat), disc_seed(s), false, s.type, orbit)
 				(bh.get_node("HoleWatch") as HoleWatch).sys = s   # devourers grow (HoleWatch.growth_fn)
 				root.add_child(bh)
+			if WindArm.of(s).get("arm", {}).has("gas"):
+				# It bends the sky without the gas, so it is drawn before the gas
+				# (WindPair): after it, it cut a dark hole into the bank behind it.
+				for hm in root.find_children("*", "MeshInstance3D", true, false):
+					hm.sorting_offset = -3.0e7
 			# Sits on the rim of the point of no return and only shows when
 			# you are near enough for it to matter (galaxy QA: it floated
 			# over the hole from everywhere).
