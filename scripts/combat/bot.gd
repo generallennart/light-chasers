@@ -156,7 +156,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if seat == "helm":
 		var off := BotDodge.way_out(ship, arena)
 		if off != Vector3.ZERO:
-			return BotDodge.think(ship, off)
+			var stand := BotDodge.meets(ship, arena)
+			return BotDodge.think(ship, off) if stand.is_empty() else stand
 	if seat == "helm":
 		var free := Saws.bot_tears_free(ship, arena)
 		if not free.is_empty():

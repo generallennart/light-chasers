@@ -362,12 +362,22 @@ const WATCHTOWER := {
 
 const SHELL := {
 	"name": "Shell", "category": "Defensive", "size": "S",
-	"note": "Armoured shuttle: a front shield and armour around the cockpit, one laser. Job: soak hits and block. Weakness: slow, little damage, it dies fast once the armour is gone, and it brakes slowly.",
+	"note": "Armoured shuttle: spike plates across the whole bow, a front shield, armour around the cockpit, one laser on the roof. Job: soak hits and block. Turn the bow to a ram: its spike breaks on the plates. Weakness: slow, little damage, it dies fast once the armour is gone, and it brakes slowly.",
 	"layers": {
+		1: [
+			". . . . ",
+			". . . . ",
+			". . . . ",
+			". Lp. . ",
+			". + . . ",
+			". . . . ",
+			". . . . ",
+			". . . . ",
+		],
 		0: [
-			"/fLp# /r",
-			"# + H # ",
-			"~ * h J ",
+			"{ { { { ",
+			"# h h # ",
+			"~ * H J ",
 			"= Sf+ = ",
 			". + + . ",
 			". + + . ",

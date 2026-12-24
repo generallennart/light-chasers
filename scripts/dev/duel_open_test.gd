@@ -236,6 +236,12 @@ func _matrix(spec: String) -> void:
 			r.sb = arena.ships.get(r.b)
 			if passive and r.sb != null:
 				r.sb.set_meta("dev_hold_lock", true)   # B: a player who locks on and holds
+			# A ram has one blow, and a twin that looks breaks away from half of
+			# them: whether it can land one is asked of a twin that does not look.
+			if mirrors:
+				for s in [r.sa, r.sb]:
+					if s != null and "ram" in s.types:
+						s.set_meta("dev_no_look", true)
 			r.hp = [_harm(r.sa), _harm(r.sb)]
 			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
