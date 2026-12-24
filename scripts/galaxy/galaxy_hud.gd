@@ -2252,6 +2252,7 @@ func show_end() -> void:
 	add_child(over)
 	over.add_child(shade)
 	_end = PanelContainer.new()
+	_end.add_to_group("mouse_page")
 	_end.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Solid: the flight HUD goes on behind it and showed through the numbers.
 	var sb := StyleBoxFlat.new()

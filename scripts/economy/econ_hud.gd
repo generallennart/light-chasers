@@ -37,10 +37,12 @@ func _ready() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_yard)
+	_yard.add_to_group("mouse_page")
 	_post = load("res://scripts/economy/post_panel.gd").new()
 	_post.hud = self
 	_post.visible = false
 	layer.add_child(_post)
+	_post.add_to_group("mouse_page")
 	if "--econ-panel" in OS.get_cmdline_user_args():
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_yard.open())
@@ -455,10 +457,15 @@ func notice(text: String) -> void:
 	_notices.append([text, _clock + 4.0, 1])
 
 
+## The shipyard, the Exchange or a post's panel lies over the view.
+func panel_open() -> bool:
+	return _panel.visible or _yard.visible or _post.visible
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and (_panel.visible or _yard.visible or _post.visible)):
-			var open: bool = not (_panel.visible or _yard.visible or _post.visible) and event.keycode == KEY_Y
+		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
+			var open: bool = not panel_open() and event.keycode == KEY_Y
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
@@ -1099,6 +1106,8 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
+	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
+	Clarity.store_frame = Engine.get_process_frames()
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
@@ -1355,6 +1364,7 @@ func _build_panel() -> void:
 	layer.layer = 60
 	add_child(layer)
 	layer.add_child(_panel)
+	_panel.add_to_group("mouse_page")
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(PANEL_W - 36.0, PANEL_H - 36.0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

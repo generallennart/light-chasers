@@ -88,6 +88,8 @@ func _ready() -> void:
 		run_announce_test.call_deferred()
 	if ErrorStop.wanted(OS.get_cmdline_user_args()):
 		OS.add_logger(ErrorStop.new())
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--click-guard=")):
+		add_child(load("res://scripts/dev/click_guard.gd").new())
 	if "--load-all-test" in OS.get_cmdline_user_args():
 		load("res://scripts/dev/load_all_test.gd").run.call_deferred(get_tree())
 	for a in OS.get_cmdline_user_args():

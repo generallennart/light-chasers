@@ -1221,6 +1221,7 @@ func _knows_medbay(s: Node) -> bool:
 var station_said := ""   # guard: the target window's line about where its crew comes back
 
 var corners_drawn: Array[Rect2] = []   # guard: bracket corners drawn this frame
+var name_searches := false   # guard: every usual place of the target's name is taken
 var corner_reach := 0.0   # px the target\'s thick corners stand out past them, edge included
 var own_labels := {}   # guard: words beside your own ship this frame -> rect
 
@@ -1580,17 +1581,21 @@ func _simple_marks(font: Font) -> void:
 					lp = sp
 					placed = true
 					break
+				if name_searches:
+					placed = false
 				if not placed:
 					# A target that fills the view has no free side: the nearest
 					# free place on the screen (QA, 24 Dec: the name lay under
 					# the Core line while Tab was held).
 					var near := 170.0
 					var want := lp + Vector2(tw * 0.5, 0)
+					var own_corners := corners_drawn.slice(-shown) if shown > 0 else []
 					for y in range(30, int(size.y) - 30, 14):
 						for x: float in [p.x - r, p.x + r - tw, p.x - tw * 0.5, size.x * 0.5 - tw * 0.5]:
 							var gap := Vector2(x + tw * 0.5, y).distance_to(want)
 							var fr := Rect2(x - 6.0, y - 20.0, tw + 12.0, 27.0)
-							if gap < near and plate_free(fr) and not (own.size.x > 0.0 and own.intersects(fr)) and not (_rects.size() > 1 and _holders[1].visible and fr.intersects(_rects[1])):
+							if gap < near and plate_free(fr) and not own_corners.any(func(q): return q.grow(reach).intersects(fr)) \
+									and not (own.size.x > 0.0 and own.intersects(fr)) and not (_rects.size() > 1 and _holders[1].visible and fr.intersects(_rects[1])):
 								near = gap
 								lp = Vector2(x, y)
 					placed = near < 170.0
