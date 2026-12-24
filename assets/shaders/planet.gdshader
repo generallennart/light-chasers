@@ -173,7 +173,9 @@ void fragment() {
 			vec3 wx = dFdx(sp), wy = dFdy(sp);
 			float px = max(length(wx), length(wy));   // what is smaller than a pixel only shimmers
 			float fine = (1.0 - smoothstep(0.7, 2.5, away)) * (1.0 - smoothstep(0.006, 0.02, px));
-			float e = hills(sp, fine);
+			// Low: one chain of mountains over ground that is known already, so
+			// this land costs no more than the old one without relief.
+			float e = plain_relief ? ridge(n3(TURN * sp * 5.6)) * 0.065 * smoothstep(0.5, 0.6, land) + (detail - 0.3) * 0.05 : hills(sp, fine);
 			vec3 grad;
 			if (plain_relief) {
 				vec3 r1 = cross(wy, p), r2 = cross(p, wx);
@@ -186,7 +188,7 @@ void fragment() {
 			}
 			grad -= p * dot(grad, p);
 			if (site_dir.w > 0.0) grad *= 1.0 - smoothstep(site_dir.w * 1.12, site_dir.w * 0.94, length(p - site_dir.xyz));   // levelled for a base
-			bump = normalize(p - grad * 0.6 * sea);
+			bump = normalize(p - grad * mix(0.6, 0.38, smoothstep(2.0, 9.0, away)) * sea);   // calmer from afar, or a dry world looks like crumpled paper
 			bump = vec3(bump.x * cs + bump.z * sn, bump.y, -bump.x * sn + bump.z * cs);
 			alb = mix(alb, mix(vec3(0.62, 0.59, 0.55), alb, 0.35), smoothstep(0.13, 0.22, e) * 0.8 * sea);   // bare rock on the heights
 			alb *= mix(1.0, 0.88 + 1.1 * e, sea);
@@ -204,7 +206,7 @@ void fragment() {
 		rough = mix(rough, 0.95, cloud);
 		if (dot(bump, bump) > 0.5) bump = normalize(mix(bump, on, max(cloud * 0.95, 0.75 * smoothstep(0.78, 0.86, abs(p.y)))));   // cloud hides the slopes, snow fills them
 		// Open water shimmers.
-		alb *= 1.0 + (1.0 - sea) * (n3(sp * 40.0 + TIME * 0.4) - 0.5) * 0.12;
+		if (sea < 1.0) alb *= 1.0 + (1.0 - sea) * (n3(sp * 40.0 + TIME * 0.4) - 0.5) * 0.12;
 	} else if (kind == 2) {
 		float f = fbm(sp * 2.5);
 		float cracks = smoothstep(0.03, 0.0, abs(n3(sp * 6.0) - 0.5)) * 0.6;
