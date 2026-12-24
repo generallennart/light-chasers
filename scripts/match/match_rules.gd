@@ -1539,7 +1539,9 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 		_bot_state[s.ship_id] = st
 	_raid_aim(s, st)
 	var target = arena.ships.get(s.target_id)
-	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6
+	# A target the team cannot see is no fight (Bot.think drops it): two
+	# Vanguards hung 600 m from a base in a dark cloud, neither flying nor firing.
+	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6 and Bot.sees(s, target, arena)
 	# On the way with a Core or to one a beam or line of its own would only
 	# anchor it: a raider towed the whole Outpost behind it at 2 m/s.
 	if st.goal == "carry" or (st.goal == "fetch" and _fetches(s, st)):
