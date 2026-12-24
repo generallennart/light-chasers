@@ -115,7 +115,7 @@ func navigate(s: Node) -> void:
 	if there < 0:
 		there = g.system_of(dest)   # stage-A fallback for trips without sys
 	if here != there:
-		var path: Array = g.route(here, there)
+		var path: Array = g.route(here, there, s)
 		if path.is_empty():
 			return
 		var jp: Vector3 = g.jump_point(here, path[0])

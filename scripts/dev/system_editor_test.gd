@@ -221,9 +221,10 @@ func _hands() -> void:
 		await _hold(_at(_e.spot(nests[0])), MOUSE_BUTTON_RIGHT)
 		await _wait()
 		_ok("right-click removes a nest", _e.s.nests.size() == nests.size() - 1)
+	var regions: int = _e.shapes.size()
 	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)
 	await _wait()
-	_ok("right-click removes a region", _e.shapes.size() == 1)
+	_ok("right-click removes a region", _e.shapes.size() == regions - 1)
 	var after := var_to_str(_p.recipe)
 	var n := _e._steps
 	while _e._steps > 0:
@@ -251,10 +252,9 @@ func _hands() -> void:
 ## New pieces from the tray, and rolled ones taken away.
 func _tray() -> void:
 	var before := var_to_str(_p.recipe)
-	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)
-	await _wait()
-	await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)   # the mouse rests where the last region was
-	await _wait()
+	for k in _e.shapes.size():   # the mouse rests where the last region was
+		await _hold(_at(_body(0)), MOUSE_BUTTON_RIGHT)
+		await _wait()
 	_ok("all regions gone, nothing left under the mouse", _e.shapes.is_empty() and (_e._over.is_empty() or _e._over[0] != "region"))
 	await _key(KEY_Z, true)
 	await _wait()

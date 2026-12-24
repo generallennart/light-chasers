@@ -194,7 +194,7 @@ func _measure(L: Vector3) -> Dictionary:
 	if s.type == "pulsar":
 		# ...and it swells as the beam comes round to you (vision r3: count the sweep coming)
 		var bu := _beam_until(L, s)
-		var swell := 1.0 - minf(bu, Phenomena.PULSAR_PERIOD - bu) / (Phenomena.PULSAR_PERIOD * 0.5)
+		var swell := 1.0 - minf(bu, Phenomena.PULSAR_BEAT - bu) / (Phenomena.PULSAR_BEAT * 0.5)
 		take.call("sp_pulsar_loop", near(local.length(), 300.0, R * 0.3) * (0.45 + 0.55 * swell * swell), s.offset, 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
@@ -258,9 +258,10 @@ func _pulsar(L: Vector3) -> void:
 		return
 	var local: Vector3 = L - s.offset
 	var flat := Vector2(local.x, local.z)
-	if flat.length() < 150.0 or absf(local.y) > 900.0:
+	var high: float = maxf(900.0, Phenomena.pulsar_half(flat.length()).y + 300.0)
+	if flat.length() < 150.0 or absf(local.y) > high:
 		return
-	var period: float = Phenomena.PULSAR_PERIOD
+	var period: float = Phenomena.PULSAR_BEAT
 	var now: float = _ph().clock()
 	var until := _beam_until(L, s)
 	var turn := int(floor((now + until) / period))
@@ -270,16 +271,16 @@ func _pulsar(L: Vector3) -> void:
 		_at("sp_pulsar_tick", L, s.offset, lerpf(-8.0, 0.0, 1.0 - until / 10.0))
 	if until < 0.55 and turn != _sweep_done:
 		_sweep_done = turn
-		var vol := linear_to_db(clampf(1.2 - absf(local.y) / 900.0, 0.15, 1.0))
+		var vol := linear_to_db(clampf(1.2 - absf(local.y) / high, 0.15, 1.0))
 		_at("sp_pulsar_sweep", L, s.offset, vol)
 
 
-## Seconds until the pulsar beam next crosses the listener (0..PULSAR_PERIOD).
+## Seconds until the pulsar beam next crosses the listener (0..PULSAR_BEAT).
 func _beam_until(L: Vector3, s: Dictionary) -> float:
 	var local: Vector3 = L - s.offset
 	var period: float = Phenomena.PULSAR_PERIOD
 	var ang := TAU * fmod(_ph().clock() / period, 1.0)
-	return fposmod(atan2(local.z, local.x) - ang, TAU) / TAU * period
+	return fposmod(atan2(local.z, local.x) - ang, PI) / TAU * period
 
 
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
