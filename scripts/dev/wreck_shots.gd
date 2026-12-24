@@ -138,6 +138,18 @@ func _go() -> void:
 		await _wait(4.0)
 		get_tree().quit(0)
 		return
+	if part == "hum-beside":   # outside, a few metres over the hot reactor, until it blows
+		_kill_cockpit()
+		await _wait(4.0)
+		var core: Vector3 = _foe.global_transform * (_foe.cell_pos(_foe.types.find("reactor")) + Vector3(0, 9.0, 0))
+		arena.eva_start(1, core, _foe.velocity, _foe)
+		arena._sync_crew.rpc(arena.crew)
+		_foe.wreck = 30.0
+		await _wait(8.0)
+		_foe.wreck = 12.0
+		await _wait(21.0)
+		get_tree().quit(0)
+		return
 	if part == "clip":
 		_kill_cockpit()
 		await _wait(1.0)

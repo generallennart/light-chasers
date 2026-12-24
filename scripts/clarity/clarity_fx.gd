@@ -717,6 +717,9 @@ func _update_incoming() -> void:
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
+		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))) and not m.has_meta("rattled"):
+			m.set_meta("rattled", true)
+			_rattle()
 		if not started:
 			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 			started = true
@@ -735,6 +738,26 @@ func _update_incoming() -> void:
 			shooters[id] = true
 			last_shooter = id
 	incoming.sort()
+
+
+## Rockets on their way to your ship: one dry rattle with the words, at a seat
+## (on foot you can do nothing about them), not again for RATTLE_EVERY seconds.
+## A trial (vision, 24 Dec): if it nags in QA's ten minutes it goes.
+const RATTLE_EVERY := 10.0
+var _rattle_t := -99.0
+
+## A probe is no rocket, and the antimatter warhead brings its own sounds.
+static func rattles(weapon: String) -> bool:
+	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and weapon != "antimatter_warhead"
+
+
+func _rattle() -> void:
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	var now := Defs.game_time()
+	if str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0 or now - _rattle_t < RATTLE_EVERY:
+		return
+	_rattle_t = now
+	Sfx.ui("rocket_rattle", -3.0)
 
 
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
