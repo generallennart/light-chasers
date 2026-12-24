@@ -4,7 +4,8 @@ class_name BaseStaff
 ## raid that broke dock, storage and vault froze a team for the rest of the
 ## match: miners at home with full holds, nothing printed, the Core in a parked
 ## frigate's hold (soak 24 Dec, seed 3, 42 minutes).
-## One part at a time, first what lets the team act, then what defends it, paid
+## One part at a time, first what lets the team act, then what defends it. As for
+## people, a broken part costs work only and one shot off costs its recipe, paid
 ## when it is done. Stops while the base is in a fight or has an enemy aboard,
 ## and the part in progress starts anew after that.
 
@@ -12,7 +13,9 @@ const ORDER := ["dock", "cargo", "refinery", "yard", "vault"]
 const GUNS := ["laser", "cannon", "rocket", "pd"]
 const RATE := 0.33   # of the yard's print rate; knob "bot_base_rebuild", 0 = off
 
-## On the base: meta "staff_work" = [part, value worked].
+const LOOK := 2.0    # s between looks while nothing can be paid
+
+## On the base: meta "staff_work" = [part, value worked], or [-1, s waited].
 
 
 static func step(econ: Node, b: Node, delta: float) -> void:
@@ -22,16 +25,20 @@ static func step(econ: Node, b: Node, delta: float) -> void:
 		if b.has_meta("staff_work"):
 			b.remove_meta("staff_work")
 		return
-	var on: Array = b.get_meta("staff_work", [-1, 0.0])
-	if on[0] < 0 or b.hp[on[0]] > 0.0 or not _can_pay(econ, b, EconDefs.part_cost(b.types[on[0]])):
+	var on: Array = b.get_meta("staff_work", [-1, LOOK])
+	if on[0] < 0 and on[1] < LOOK:   # nothing can be paid: look again in a while
+		on[1] += delta
+		b.set_meta("staff_work", on)
+		return
+	if on[0] < 0 or b.hp[on[0]] > 0.0 or not _can_pay(econ, b, _cost(b, on[0])):
 		on = [_next(econ, b), 0.0]
 		b.set_meta("staff_work", on)
 		if on[0] < 0:
 			return
 	on[1] += rate * delta
-	var cost := EconDefs.part_cost(b.types[on[0]])
-	if on[1] < EconDefs.value_of(cost):
+	if on[1] < EconDefs.value_of(EconDefs.part_cost(b.types[on[0]])):
 		return
+	var cost := _cost(b, on[0])
 	b.remove_meta("staff_work")
 	_pay(econ, b, cost)
 	b.set_module_hp.rpc(on[0], b.max_hp[on[0]])
@@ -45,7 +52,44 @@ static func _dark(econ: Node, b: Node) -> bool:
 
 
 static func _is_broken(b: Node, i: int) -> bool:
-	return b.hp[i] <= 0.0 and not b.ghost[i] and not FieldPosts.planned(b, i)
+	return b.hp[i] <= 0.0 and not FieldPosts.planned(b, i)
+
+
+static func _cost(b: Node, i: int) -> Dictionary:
+	return EconDefs.part_cost(b.types[i]) if b.ghost[i] else {}
+
+
+## The main body: the biggest group of standing parts with a command room, as in
+## CombatShip.break_off_loose.
+static func _body(b: Node) -> Dictionary:
+	var body := {}
+	for g in b.part_groups():
+		if g.size() > body.size() and g.any(func(j): return Defs.family(b.types[j]) in Defs.BRAINS):
+			body.clear()
+			for j in g:
+				body[j] = true
+	return body
+
+
+## The lost part to build next so that part i is joined to the main body: i
+## itself, or the one on the way that touches the body (hanging free, i would
+## drift off at the next hit). -1: nothing is missing between.
+static func _link(b: Node, i: int, body: Dictionary) -> int:
+	var queue := [i]
+	var from := {i: i}
+	while not queue.is_empty():
+		var at: int = queue.pop_front()
+		if body.is_empty() or b.touching(at).any(func(j): return body.has(j)):
+			while not b.ghost[at] and at != i:   # an island that still stands: on from there
+				at = from[at]
+			return at if b.ghost[at] else -1
+		for p in b.cells_of(at):
+			for dv in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+				var j: int = b.cell_owner.get(p + dv, -1)
+				if j >= 0 and not from.has(j):
+					from[j] = at
+					queue.append(j)
+	return -1
 
 
 static func broken(b: Node) -> bool:
@@ -55,26 +99,35 @@ static func broken(b: Node) -> bool:
 	return false
 
 
-## The first part in ORDER that can be paid. While one of those is broken and
-## too dear, nothing is spent on guns or hull; nor on hull while a gun waits.
+## The first part in ORDER that can be paid, then what joins sections that hang
+## free, then guns, then the rest. While a step has broken parts and none can be
+## paid, nothing goes into guns or hull.
 static func _next(econ: Node, b: Node) -> int:
-	var steps := {}   # step -> [parts]
+	var body := _body(b)
+	var free := ORDER.size()   # the step for loose sections; guns and the rest follow
+	var steps := {}   # step -> [parts to build]
 	for i in b.types.size():
+		var at := free
+		var build := -1
 		if _is_broken(b, i):
 			var kind := Defs.family(b.types[i])
-			var at := ORDER.find(kind)
+			at = ORDER.find(kind)
 			if kind in ["reactor", "reactor_l"] and not b.has_power():
 				at = -1   # without power neither dock nor yard is worth anything
 			elif at < 0:
-				at = ORDER.size() + (0 if kind in GUNS else 1)
-			steps.get_or_add(at, []).append(i)
+				at = free + (1 if kind in GUNS else 2)
+			build = i if not b.ghost[i] else _link(b, i, body)
+		elif not b.ghost[i] and not body.has(i):
+			build = _link(b, i, body)
+		if build >= 0:
+			steps.get_or_add(at, []).append(build)
 	var keys := steps.keys()
 	keys.sort()
 	for k in keys:
-		if k >= ORDER.size() and k != keys[0]:
+		if k >= free and k != keys[0]:
 			return -1
 		for i in steps[k]:
-			if _can_pay(econ, b, EconDefs.part_cost(b.types[i])):
+			if _can_pay(econ, b, _cost(b, i)):
 				return i
 	return -1
 

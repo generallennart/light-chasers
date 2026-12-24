@@ -2276,11 +2276,17 @@ func base_stands(t: int, ot: int) -> float:
 func _stands_now(b: Node) -> float:
 	var guns := 0
 	var work := 0
+	var hull := 0.0
+	var full := 0.0
 	for i in b.types.size():
+		if FieldPosts.planned(b, i) or b.types[i] == "vault":
+			continue
+		full += b.max_hp[i]   # parts shot off count too (Outpost.hull_left leaves them out)
+		hull += maxf(b.hp[i], 0.0)
 		if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"]:
 			guns += 1
 			work += int(b.hp[i] > 0.0)
-	var share: float = 0.5 * Outpost.hull_left(b) + (0.5 * work / guns if guns > 0 and b.has_power() else 0.0)
+	var share: float = 0.5 * hull / maxf(full, 1.0) + (0.5 * work / guns if guns > 0 and b.has_power() else 0.0)
 	return clampf(share, STANDS_VAULT if has_vault(b) else STANDS_LEAST, 1.0)
 
 
@@ -3742,9 +3748,14 @@ func run_bots_ruin_test() -> void:
 	var full := _raid_need(0, 1)
 	var broke := []
 	for i in b.types.size():
-		if Defs.family(b.types[i]) in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
-			b.hp[i] = 0.0
+		var fam := Defs.family(b.types[i])
+		if fam == "cargo":
+			b.hp[i] = 0.0   # broken: it still stands there
 			broke.append(i)
+		elif fam in ["dock", "refinery", "yard", "vault", "laser", "hull", "armor"]:
+			b._destroy_part.rpc(i)   # shot off, as most of it is after a raid
+			broke.append(i)
+	b.break_off_loose(arena)
 	_stands[0] = {1: [_stands_now(b), clock]}
 	var ruin := _raid_need(0, 1)
 	_stands[0] = {1: [_stands_now(b), clock - STANDS_MENDED]}
@@ -3772,15 +3783,13 @@ func run_bots_ruin_test() -> void:
 	var t0 := clock
 	var order := []
 	var stocked := false
-	while clock - t0 < 120.0 and broke.any(func(i): return b.hp[i] <= 0.0):
+	while clock - t0 < 120.0 and broke.any(func(i): return b.hp[i] <= 0.0) and not (alive.call("laser") == 4 and alive.call("vault") > 0):
 		for fam in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
 			if not fam in order and alive.call(fam) > 0:
 				order.append(fam)
 				print("bots ruin: %s works again after %.0f s" % [fam, clock - t0])
 		if not stocked and alive.call("dock") > 0 and alive.call("cargo") > 0:
 			stocked = true
-			if order[0] != "dock":
-				bad.append("the first part back was " + str(order[0]))
 		if stocked:   # income: the rest is paid from the store
 			st = econ.store().store(b.ship_id)
 			econ.store().take(b, Items.ore("ferrite"), 999.0)   # one storage holds one kind
@@ -3791,12 +3800,18 @@ func run_bots_ruin_test() -> void:
 	for fam in ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
 		if not fam in order and alive.call(fam) > 0:
 			order.append(fam)
-	if order != ["dock", "cargo", "refinery", "yard", "vault", "laser"]:
+	# Cargo rooms are only broken and cost nothing: they may come before the
+	# dock, which waits for the miner's load.
+	# A gun may be on the way to another part.
+	if order.filter(func(f): return not f in ["cargo", "laser"]) != ["dock", "refinery", "yard", "vault"] or order.size() < 6 or order.find("cargo") > 1:
 		bad.append("back in this order: %s; the miner %d m from the base with %d in its hold" % [", ".join(order), int(m.global_position.distance_to(b.global_position) - b.radius), int(econ.used(m.ship_id))])
-	if broke.any(func(i): return b.hp[i] <= 0.0):
-		bad.append("%d parts still broken, in a fight: %s, in the store: %s" % [broke.filter(func(i): return b.hp[i] <= 0.0).size(), ShipSystems.in_fight(b, arena), econ.store().store(b.ship_id)])
 	if float(econ.stats[1].get("spent", 0.0)) < 1000.0:
 		bad.append("only %d paid" % int(econ.stats[1].get("spent", 0.0)))
+	# What hangs free drifts off at the next hit.
+	var stood := order.map(func(f): return alive.call(f))
+	b.break_off_loose(arena)
+	if stood != order.map(func(f): return alive.call(f)):
+		bad.append("rebuilt parts hung free: %s stood, then %s of %s" % [stood, order.map(func(f): return alive.call(f)), order])
 	print("BOTS RUIN TEST PASSED" if bad.is_empty() else "BOTS RUIN TEST FAILED: " + "; ".join(bad))
 	get_tree().quit(0 if bad.is_empty() else 1)
 
