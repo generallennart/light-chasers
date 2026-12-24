@@ -533,7 +533,7 @@ static func trip(arena: Node, s: Node, rules: Node) -> Dictionary:
 	var prey: Node = null
 	for id in gal.contacts.get(s.team, []):
 		var e = arena.ships.get(id)
-		if e == null or not e.alive or e.team >= 4 or not big(e.design) or rules.is_base(e) or gal.ship_system(e) != here or _spared(arena, e) or _shot_down(e):
+		if e == null or not e.alive or e.team >= 4 or not big(e.design) or rules.is_base(e) or gal.ship_system(e) != here or _spared(arena, e) or _shot_down(e) or _nobody(arena, e):
 			continue
 		if _at_home(arena, e) or rules._outmatched(s, e):
 			continue
@@ -580,8 +580,12 @@ static func trip_fights(arena: Node, s: Node, foe: Node) -> bool:
 
 
 ## Its stations with somebody at work: what fires and steers is seen from
-## outside. Never how many people are aboard, or where.
+## outside. Never how many people are aboard, or where: a ship of people counts
+## with every station it has, or a lone player would always be the one they
+## pick (vision, 24 Dec).
 static func stations(arena: Node, o: Node) -> int:
+	if CrewDrones.on(o):
+		return o.seats().size()
 	return Array(o.seats()).filter(func(q): return arena.seat_taken(o.ship_id, q) or arena.bot_at(o, q)).size()
 
 
@@ -603,7 +607,12 @@ static func _full(arena: Node, s: Node) -> Array:
 
 static func _target(arena: Node, s: Node, on: Node) -> bool:
 	return on.alive and on.team != s.team and (ANY or big(on.design)) and not on.design.get("base", false) and not FieldPost.is_post(on) and arena.same_space(s, on) \
-		and not Cloak.hides(on, s.team) and on.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE and not on.cruise
+		and not Cloak.hides(on, s.team) and on.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE and not on.cruise and not _nobody(arena, on)
+
+
+## A ship of people with none of them aboard, standing somewhere: no prey.
+static func _nobody(arena: Node, o: Node) -> bool:
+	return CrewDrones.on(o) and arena.crew_aboard_of(o) == 0 and CrewDrones.alive(o) == 0
 
 
 ## The pod bay its gunner goes to: one with a pod, else any that works and has

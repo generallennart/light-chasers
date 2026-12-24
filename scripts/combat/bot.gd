@@ -302,8 +302,7 @@ static func _gun_at(ship: Node, seat: String) -> Vector3:
 	return ship.global_position
 
 
-## A bought crew drone at a gun (CrewDrones): the pilot's lock, else the nearest
-## ship that fired on us, like the fighting drone. It aims worse than a bot and
+## A bought crewmate at a gun (CrewDrones): the pilot's lock, nobody else. It aims worse than a bot and
 ## lets a full gun wait.
 static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var target = arena.ships.get(ship.hand_foe)
