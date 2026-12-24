@@ -915,7 +915,7 @@ out("grinder_jam", [[L(S(PRESS), start=t, dur=1.0, glide=(1.0, 0.45), hp=150, sa
 # A ship cloaks: everything aboard runs down (a vacuum cleaner switched off) and its hiss goes with it. It comes back: a
 # motor pulls up to speed over the crackle of a tube television coming on.
 out("cloak_go", [[L(F("dg", 685765), start=5.5, dur=3.0, glide=(1.9, 0.7), hp=300, sat=12, gain=0, env=[(0, 0.5), (0.6, 0.7), (3.0, 1.0)], fin=0.05, fout=0.9), L(F("dg", 838726), start=8.3, dur=1.5, pitch=0.7, hp=900, lp=9000, gain=-6, fin=0.02, fout=1.2)]], tilt=(0.5, 0.6))
-out("cloak_back", [[L(F("dg", 651941), start=0.25, dur=1.0, glide=(0.25, 0.9), hp=220, lp=7000, sat=10, gain=-2, env=[(0, 0.3), (0.7, 1.0), (1.0, 0.9)], notch=(6223.0,), fin=0.02, fout=0.3), L(F("dg", 616850), start=1.65, at=0.5, dur=0.5, hp=300, fin=0.002, fout=0.3)]], tilt=(0.5, 0.6))
+out("cloak_back", [[L(F("dg", 651941), start=0.42, dur=1.0, glide=(0.25, 0.9), hp=220, lp=7000, sat=10, gain=-2, env=[(0, 0.3), (0.7, 1.0), (1.0, 0.9)], notch=(6223.0,), fin=0.02, fout=0.3), L(F("dg", 616850), start=1.65, at=0.5, dur=0.5, hp=300, fin=0.002, fout=0.3)]], tilt=(0.5, 0.6))
 # The same strain with you on the hook in a suit: at your own ear, so all rope and spring and no rumble. Three seconds to cut it.
 out("line_strain_loop", [[L(S("heavy sheet metal low groan 13"), start=0.4, dur=3.9, pitch=1.3, hp=600, lp=8000, sat=16, gain=-3, **BED),
     L(S("Grinding_old_spring_breaking_alien_break_door_hinge"), dur=3.9, pitch=1.2, hp=900, lp=9000, sat=18, fin=0.02, fout=0.3, notch=(678.0, 1356.0, 2995.0, 3161.0, 6234.0))]], loop=True, tilt=(0.5, 0.6), peak=-1.0)
