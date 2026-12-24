@@ -2023,6 +2023,7 @@ func dodge_sweep(s: Node) -> void:
 
 
 ## Helm input toward a point, like Bot.think's helm but to a place.
+const ROCK_LOOK := 2.5   # s of flight a rock ahead is seen
 func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	var cruise_min := 1500.0
 	if galaxy:
@@ -2061,13 +2062,19 @@ func _steer(s: Node, dest: Vector3, stop: float) -> void:
 	elif s.has_meta("swing"):
 		s.remove_meta("swing")
 	var move := Vector3(0, 0, -1.0 if local.z < -0.7 else -0.2)
+	# The first rock on the way ahead, seen as early as the speed asks for (a
+	# Dart from the start line did 166 m/s and saw it half a second before).
+	var spd: float = s.velocity.length()
+	var first := INF
 	for rk in arena.rocks_near(s.global_position, s.system):
 		var rel: Vector3 = s.global_basis.inverse() * (rk[0] - s.global_position)
-		if rel.z < 0.0 and rel.z > -(rk[1] + 80.0) and Vector2(rel.x, rel.y).length() < rk[1] + s.radius + 6.0:
-			turn.y = -1.0 if rel.x < 0.0 else 1.0
-			turn.x = -0.5 if rel.y > 0.0 else 0.5
-			move.z = -0.3
-			break
+		var gap: float = -rel.z - float(rk[1])
+		if rel.z >= 0.0 or gap > maxf(80.0, spd * ROCK_LOOK) or gap >= first or Vector2(rel.x, rel.y).length() >= rk[1] + s.radius + 6.0:
+			continue
+		first = gap
+		turn.y = -1.0 if rel.x < 0.0 else 1.0
+		turn.x = -0.5 if rel.y > 0.0 else 0.5
+		move.z = -0.3 if gap > spd else 0.5   # under a second away: brake
 	# Long legs: cruise like a player holding Space (it drops near enemies),
 	# letting go early enough to coast in rather than skid past (G: no scuffs).
 	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, s.velocity.length() * 3.0) and local.z < -0.9 and not _goes_dark(s)}

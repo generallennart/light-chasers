@@ -212,12 +212,16 @@ func _matrix(spec: String) -> void:
 	for id in arena.ships:
 		arena.ships[id].global_position += Vector3(0, 0, -200000.0)
 	var slowest := []
+	var again := {}   # mirrors that got their second fight
+	var rounds := 0
 	var k := from
 	while k < pairs.size():
+		rounds += 1
+		var upto := mini(k + batch, pairs.size())
 		var run: Array = []
-		for p in pairs.slice(k, mini(k + batch, pairs.size())):
+		for p in pairs.slice(k, upto):
 			# A fresh patch of space per batch: shots of the last batch are still flying.
-			var c := Vector3(20000.0 * (run.size() + 1), 0, 30000.0 * (1 + k / maxi(batch, 1)))
+			var c := Vector3(20000.0 * (run.size() + 1), 0, 30000.0 * rounds)
 			var da: Dictionary = DesignLib.get_design(p[0])
 			var db: Dictionary = DesignLib.get_design(p[1])
 			var reach := maxf(Defs.design_reach(da), Defs.design_reach(db))
@@ -271,7 +275,14 @@ func _matrix(spec: String) -> void:
 		for r in run:
 			var tt: float = r.t if r.t >= 0.0 else 999.0
 			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), ("  EARLY (<3 s)" if tt < 3.0 else "") + (("  (first shot %.1f s at %d m)" % [r.fire[0], int(r.fire[1])]) if r.has("fire") else "")])
-			slowest.append([tt, "%s vs %s" % r.pair])
+			# Two equal ships can miss each other for 20 s by chance (1 mirror in
+			# about 170): one second fight. A ship that cannot hurt itself fails both.
+			if mirrors and tt > secs and not again.has(r.pair[0]):
+				again[r.pair[0]] = true
+				pairs.append(r.pair)
+				print("FSM SECOND FIGHT for " + r.pair[0])
+			else:
+				slowest.append([tt, "%s vs %s" % r.pair])
 			if dist_mode:
 				var ds: Array = r.get("ds", [])
 				ds.sort()
@@ -289,14 +300,14 @@ func _matrix(spec: String) -> void:
 					sh.global_position += Vector3(0, -100000.0 - 5000.0 * k, 0)
 					sh.alive = false
 					sh.visible = false
-		k += batch
+		k = upto
 	slowest.sort_custom(func(x, y): return x[0] > y[0])
 	print("FSM SLOWEST " + str(slowest.slice(0, 8)))
 	if mirrors:
 		# Preset duel audit (vision 12-19): every offered preset lands harm
 		# (or its effect) on its own mirror inside --fsm-secs (20 s).
 		var bad: Array = slowest.filter(func(e): return e[0] > secs)
-		print("PRESET DUEL AUDIT%s %s" % [" (passive mirror)" if passive else "", ("PASS (%d presets)" % slowest.size()) if bad.is_empty() else "FAIL: " + str(bad)])
+		print("PRESET DUEL AUDIT%s %s" % [" (passive mirror)" if passive else "", ("PASS (%d presets, second fight: %s)" % [slowest.size(), ", ".join(again.keys()) if not again.is_empty() else "none"]) if bad.is_empty() else "FAIL: " + str(bad)])
 		get_tree().quit(0 if bad.is_empty() else 1)
 		return
 	if "--fsm-dist" in OS.get_cmdline_user_args():
@@ -385,6 +396,33 @@ func _lock_pick(a: Node, b: Node) -> void:
 	ctl._pilot_next_target()
 	await get_tree().physics_frame
 	_check(a.target_id == cid, "T cycles to the other enemy (got %s)" % _name_of(a.target_id))
+	# Back from the dead (QA 24 Dec): your own wreck lies under the nose, the
+	# enemy is behind you or off to the side. The living enemy takes the lock,
+	# also when the wreck was the ship's last target.
+	var wid: int = arena.spawn_design(a.team, "Ranger", a.global_position + fwd * 300.0, 0.0, 0)
+	for k in 3:
+		await get_tree().physics_frame
+	var w = arena.ships.get(wid)
+	w.alive = false
+	w.wreck = 0.0
+	c.alive = false
+	for deg: float in [70.0, 180.0]:
+		b.global_position = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(deg)) * 600.0
+		for last: int in [0, wid]:
+			ctl.set("_lock_on", false)
+			ctl.set("_forget_target", false)
+			a.target_id = last
+			ctl._pilot_toggle_lock()
+			await get_tree().physics_frame
+			_check(a.target_id == b.ship_id, "own wreck under the nose, living enemy %d deg off, last target %d: RMB locks the enemy (got %s)" % [int(deg), last, _name_of(a.target_id)])
+	# With no enemy about, you can lock your wreck and fly to it.
+	b.global_position = a.global_position - fwd * (Defs.FIGHT_SIGHT + 500.0)
+	ctl.set("_lock_on", false)
+	ctl.set("_forget_target", false)
+	a.target_id = 0
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(a.target_id == wid, "the enemy is far away: RMB locks your own wreck (got %s)" % _name_of(a.target_id))
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
 

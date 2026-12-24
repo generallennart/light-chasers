@@ -57,13 +57,16 @@ static func row(arena: Node, s: Node, here: Vector3) -> String:
 	var decks := ShipInterior.deck_range(s)
 	var where := ""
 	if decks.x != decks.y:
-		where = ", %son %s" % ["nearest " if all.size() > 1 else "", "this deck" if deck == ShipInterior.tile_of(here).y else "DECK %d" % (deck - decks.x + 1)]
-	# "3 BOTS LEFT, nearest on DECK 3", and a watch drone only by its number.
+		# Beside a watch drone the place says whose it is: never the drone's.
+		var whose: String = str(nearest(all, here)[1]).to_lower() + " " if watch > 0 else ""
+		where = ", %son %s" % [("nearest " if all.size() > 1 else ("the " if watch > 0 else "")) + whose, "this deck" if deck == ShipInterior.tile_of(here).y else "DECK %d" % (deck - decks.x + 1)]
+	# "3 BOTS LEFT, nearest on DECK 3"; a watch drone only by its number:
+	# "3 BOTS and 1 WATCH DRONE LEFT, nearest bot on DECK 3".
 	var n := {}
 	for one: Array in all:
 		n[one[1]] = int(n.get(one[1], 0)) + 1
 	var who := ", ".join(n.keys().map(func(w): return _count(n[w], w)))
-	return "%s LEFT%s%s: shoot %s, then take the %s" % [who, where, " and " + _count(watch, "WATCH DRONE") if watch > 0 else "", "it" if all.size() + watch == 1 else "them", Clarity.brain_word(s)]
+	return "%s%s LEFT%s: shoot %s, then take the %s" % [who, " and " + _count(watch, "WATCH DRONE") if watch > 0 else "", where, "it" if all.size() + watch == 1 else "them", Clarity.brain_word(s)]
 
 
 static func _count(n: int, word: String) -> String:

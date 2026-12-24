@@ -10,9 +10,11 @@ const TARGET := {
 	"name": "Practice target", "category": "Pirates", "size": "S",
 	"note": "Training: a shield on its front, no guns, no engines.",
 	"layers": {0: [
-		". Sf. ",
-		"# H # ",
-		"h * h ",
+		"# Sf+ # ",
+		"h + + h ",
+		"h + + h ",
+		"# H h # ",
+		"h * h h ",
 	]},
 }
 

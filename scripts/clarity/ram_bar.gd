@@ -26,6 +26,8 @@ static func words(ram: Dictionary) -> String:
 	var v := "RAM  %d m/s   " % floori(maxf(ram.speed, 0.0))
 	if ram.speed < Defs.RAM_MIN_SPEED:
 		return v + "TOO SLOW, %d m/s hurts" % int(Defs.RAM_MIN_SPEED)
+	if ram.hits and ram.get("plates", false):
+		return v + "HITS SPIKE PLATES"
 	return v + ("HITS" if ram.hits else "MISSES")
 
 

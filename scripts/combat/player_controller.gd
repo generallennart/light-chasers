@@ -43,12 +43,13 @@ const RamBar := preload("res://scripts/clarity/ram_bar.gd")
 var _ram_bar: Control
 var walk_hud: Control      # guards read its rows
 var ram_now := {}         # what your ram spike is flying at (ShipSystems.ram_ahead)
-const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and hold {fix} to defuse it"
+const CHARGES_ABOARD := "EXPLOSIVE CHARGES ABOARD: go to one and defuse it"
 var _charges_off := 0
 var _det_blocked := false
 var _aboard_told := 0   # the ship whose charges this boarder was told of
 var _cut_line: Control   # where a Halberd will cut (cut_line.gd)
 var _detonates := 0
+var _mine_taps := 0
 var _autofire: Dictionary = {}     # seat -> bool (C toggles), FTL-style autofire
 var _auto_wait := 0.0
 var _volley_label: Label
@@ -174,6 +175,7 @@ func _ready() -> void:
 	layer.add_child(_cross)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
+	_notice.draw.connect(_draw_notice_caps)
 	_notice_plate = StyleBoxFlat.new()
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
 	_notice_plate.set_content_margin_all(6.0)
@@ -515,11 +517,9 @@ func _place_volley_label() -> void:
 			tw = maxf(tw, fnt.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
-		var sr: Rect2 = Clarity.own_ship_rect
-		# own_ship_rect is written with the travel row: while that row is not
-		# drawn (locked on) it is stale and would push the line off for nothing.
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 and Clarity.travel_row_on() else Rect2()
-		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2()
+		var sr: Rect2 = Clarity.own_ship_now()
+		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() or Engine.get_process_frames() - PilotHud.way_out_frame <= 2 else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
 		var tl: Rect2 = Clarity.target_label_rect.grow(3.0) if Engine.get_process_frames() - Clarity.target_frame <= 2 else Rect2()
@@ -656,7 +656,7 @@ func _lock_target() -> void:
 		var list := []
 		for id in arena.ships:
 			var s = arena.ships[id]
-			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]):
+			if Hulk.boardable(s, me.team) and s.visible and arena.same_system(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
 		list.sort()
 		if list.is_empty():
@@ -673,7 +673,7 @@ func _lock_target() -> void:
 	var best_dot := 0.94
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s):
+		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
 			if d > best_dot:
 				best_dot = d
@@ -705,12 +705,42 @@ static func whole_brackets(text: String) -> String:
 	return out
 
 
+## A key in a notice stands in square brackets, "[CLICK] the marked one", and
+## is drawn as a cap: here it gets its room, _draw_notice_caps the frame.
+const CAP_L := "\u00a0\u2060"   # no line breaks inside a cap
+const CAP_R := "\u2060\u00a0"
+
+
+static func cap_text(text: String) -> String:
+	return text.replace("[", CAP_L).replace("]", CAP_R)
+
+
+var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last
+
+
+func _draw_notice_caps() -> void:
+	notice_caps.clear()
+	var at := _notice.text.find(CAP_L)
+	while at >= 0:
+		var end := _notice.text.find(CAP_R, at)
+		if end < 0:
+			return
+		var r := _notice.get_character_bounds(at + 2)
+		r = r.merge(_notice.get_character_bounds(end - 1)).grow_individual(6.0, -5.0, 6.0, -4.0)
+		if r.has_area():
+			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
+			notice_caps.append(r)
+		at = _notice.text.find(CAP_L, end)
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	_notice.text = whole_brackets(Keybinds.fmt(text))
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(text)))
 	_notice.modulate.a = 1.0
+	if _notice.is_inside_tree():
+		_lay_notice()
 	# A new notice restarts the fade: the last one's tween would otherwise
 	# fade this one out early (a Core notice 4 s after a devourer's vanished).
 	if _notice_tw and _notice_tw.is_valid():
@@ -718,6 +748,126 @@ func _show_notice(text: String) -> void:
 	_notice_tw = create_tween()
 	_notice_tw.tween_interval(4.0)
 	_notice_tw.tween_property(_notice, "modulate:a", 0.0, 1.0)
+
+
+## Where the big notice stands, and its dark plate: every frame, and as soon as
+## one is said (its first frame had no plate, vision 24 Dec).
+func _lay_notice() -> void:
+	# Clear of the store bar, and of a card in the top band. A card that was
+	# dropped lower (tutorial) does not pull notices down onto the
+	# crosshair (QA r6).
+	var nc := Clarity.card_rect()
+	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
+	if nc.size.x > 0.0 and nc.position.y < 150.0:
+		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
+	var nvs := get_viewport().get_visible_rect().size
+	var nfs := 26 if nvs.y >= 800.0 else 20
+	# Kept in the free span between the panels in its band (supply strip,
+	# globe, target cards); long notices wrap there. A span too narrow to read
+	# (960 px wide, split view: it was one word wide, art r10) gets a
+	# readable width and a dark plate, smaller type, over the panels' edges.
+	# add_block marks count too (walk HUD header top left: the notice printed
+	# over "BOARDING ..." there, vision r4). A band too narrow between them
+	# drops below the blocks in it once before it squeezes.
+	var nblocks: Array[Rect2] = []
+	nblocks.append_array(Clarity.hud_blocks)
+	nblocks.append_array(Clarity.card_windows)
+	nblocks.append_array(Clarity.extra_blocks())
+	var lo := 16.0
+	var hi := nvs.x - 16.0
+	# The gun seat's target window too (QA r11: a long notice ran out over
+	# it and covered "YOU 141 m").
+	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
+		nblocks.append(_target_view.get_global_rect())
+	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
+	# INSIDE title and the AIR bar).
+	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
+		nblocks.append(Clarity.top_plate)
+	# As high as its words need in the width that is free, not three lines
+	# always: the gun's T row right below one line pushed the notice down onto
+	# the crosshair (guard, 24 Dec).
+	var nfont := _notice.get_theme_font("font")
+	var line_h := nfont.get_height(nfs)
+	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
+	# Never wider than its words: a short one lay on the target window.
+	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
+	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
+	# First where it always is, then right under what stands there, never as low
+	# as the middle of the view.
+	var tops: Array[float] = [_notice.offset_top]
+	for b: Rect2 in nblocks:
+		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
+			tops.append(b.end.y + 10.0)
+	tops.sort()
+	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
+	var best := -1
+	for k in tops.size():
+		if best < 0 and spans[k].y - spans[k].x >= need:
+			best = k
+	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
+		for k in tops.size():
+			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
+				best = k
+	var plate := false
+	if best >= 0:
+		_notice.offset_top = tops[best]
+		lo = spans[best].x
+		hi = spans[best].y
+	else:
+		var mid := clampf((spans[0].x + spans[0].y) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
+		lo = mid - need * 0.5
+		hi = mid + need * 0.5
+		nfs = 17
+		plate = true
+	# Every notice sits on a dark plate cut to its text (a white line over a
+	# white-hot star or a lit hull could not be read; first-timer audit).
+	if _notice.text != "":
+		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
+		if tw < hi - lo:
+			var c := (lo + hi) * 0.5
+			lo = c - tw * 0.5
+			hi = c + tw * 0.5
+		plate = true
+	# The top-left status lines (death banner, seat line) on a light plate:
+	# over a star the outline alone was thin (first-timer audit 2).
+	if _hud:
+		_hud.add_theme_stylebox_override("normal", _hud_plate if _hud.text.strip_edges() != "" else _notice_none)
+	# Never across the top-left status lines (seat line, death banner): the
+	# notice steps below them instead (QA r10: "...bac GUN 1 BROKEN").
+	if _hud and _hud.visible and _hud.modulate.a > 0.05 and _hud.text.strip_edges() != "" and _notice.text != "":
+		var hr := _hud.get_global_rect().grow(6.0)
+		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
+			_notice.offset_top = hr.end.y + 4.0
+	# Nor across the Tab info lines (clock and system, heading, Core): the
+	# notice steps below them, as world labels do (QA r14: TARGET DESTROYED
+	# and THRUSTERS EMPTY were printed over them).
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.tab_info_frame <= 2 and Clarity.tab_info_rect.size.x > 0.0:
+		var ti: Rect2 = Clarity.tab_info_rect.grow(4.0)
+		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
+		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
+			_notice.offset_top = ti.end.y + 6.0
+	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
+		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
+		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
+			_notice.offset_top = cl.end.y + 6.0
+	# Under an open map a notice shows through as ghost words: it waits.
+	_notice.visible = not Clarity.map_open
+	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
+	if _notice.text != "":
+		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
+	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
+		# As tall as its lines really are: the YOU plate stood on the second
+		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
+		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
+		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
+		Clarity.notice_frame = Engine.get_process_frames()
+	_notice.add_theme_font_size_override("font_size", nfs)
+	# No words, no plate (a squeezed span on Tab left an empty dark band).
+	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.offset_left = lo
+	_notice.offset_right = hi - nvs.x
 
 
 ## The big notice as the player reads it now ("" = none, or fading out).
@@ -951,6 +1101,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not acro:
 				_set_heading_from(sh)
 		_show_notice("FREE ROLL on: loops and rolls" if acro else "Level flight")
+	elif _is_key(event, "mine") and _my().get("seat", "") == "helm":
+		_mine_taps += 1   # on the press; without a rack nobody counts them (Mines.step_rack)
 	elif _is_key(event, "jump") and _my().get("seat", "") == "helm":
 		var jsh = arena.ships.get(_my().get("ship", 0))
 		if jsh and jsh.jump_charge > 0.0:
@@ -1239,121 +1391,7 @@ func _process(delta: float) -> void:
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
 		_seat_sound = seat_snd
-	# Clear of the store bar, and of a card in the top band. A card that was
-	# dropped lower (tutorial) does not pull notices down onto the
-	# crosshair (QA r6).
-	var nc := Clarity.card_rect()
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
-	if nc.size.x > 0.0 and nc.position.y < 150.0:
-		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
-	var nvs := get_viewport().get_visible_rect().size
-	var nfs := 26 if nvs.y >= 800.0 else 20
-	# Kept in the free span between the panels in its band (supply strip,
-	# globe, target cards); long notices wrap there. A span too narrow to read
-	# (960 px wide, split view: it was one word wide, art r10) gets a
-	# readable width and a dark plate, smaller type, over the panels' edges.
-	# add_block marks count too (walk HUD header top left: the notice printed
-	# over "BOARDING ..." there, vision r4). A band too narrow between them
-	# drops below the blocks in it once before it squeezes.
-	var nblocks: Array[Rect2] = []
-	nblocks.append_array(Clarity.hud_blocks)
-	nblocks.append_array(Clarity.card_windows)
-	nblocks.append_array(Clarity.extra_blocks())
-	var lo := 16.0
-	var hi := nvs.x - 16.0
-	# The gun seat's target window too (QA r11: a long notice ran out over
-	# it and covered "YOU 141 m").
-	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
-		nblocks.append(_target_view.get_global_rect())
-	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
-	# INSIDE title and the AIR bar).
-	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
-		nblocks.append(Clarity.top_plate)
-	# As high as its words need in the width that is free, not three lines
-	# always: the gun's T row right below one line pushed the notice down onto
-	# the crosshair (guard, 24 Dec).
-	var nfont := _notice.get_theme_font("font")
-	var line_h := nfont.get_height(nfs)
-	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
-	# Never wider than its words: a short one lay on the target window.
-	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
-	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
-	# First where it always is, then right under what stands there, never as low
-	# as the middle of the view.
-	var tops: Array[float] = [_notice.offset_top]
-	for b: Rect2 in nblocks:
-		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
-			tops.append(b.end.y + 10.0)
-	tops.sort()
-	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks))
-	var best := -1
-	for k in tops.size():
-		if best < 0 and spans[k].y - spans[k].x >= need:
-			best = k
-	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
-		for k in tops.size():
-			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
-				best = k
-	var plate := false
-	if best >= 0:
-		_notice.offset_top = tops[best]
-		lo = spans[best].x
-		hi = spans[best].y
-	else:
-		var mid := clampf((spans[0].x + spans[0].y) * 0.5, 20.0 + need * 0.5, nvs.x - 20.0 - need * 0.5)
-		lo = mid - need * 0.5
-		hi = mid + need * 0.5
-		nfs = 17
-		plate = true
-	# Every notice sits on a dark plate cut to its text (a white line over a
-	# white-hot star or a lit hull could not be read; first-timer audit).
-	if _notice.text != "":
-		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + 20.0
-		if tw < hi - lo:
-			var c := (lo + hi) * 0.5
-			lo = c - tw * 0.5
-			hi = c + tw * 0.5
-		plate = true
-	# The top-left status lines (death banner, seat line) on a light plate:
-	# over a star the outline alone was thin (first-timer audit 2).
-	if _hud:
-		_hud.add_theme_stylebox_override("normal", _hud_plate if _hud.text.strip_edges() != "" else _notice_none)
-	# Never across the top-left status lines (seat line, death banner): the
-	# notice steps below them instead (QA r10: "...bac GUN 1 BROKEN").
-	if _hud and _hud.visible and _hud.modulate.a > 0.05 and _hud.text.strip_edges() != "" and _notice.text != "":
-		var hr := _hud.get_global_rect().grow(6.0)
-		var nr := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
-		if hr.intersects(nr) and hr.end.y < nvs.y * 0.4:
-			_notice.offset_top = hr.end.y + 4.0
-	# Nor across the Tab info lines (clock and system, heading, Core): the
-	# notice steps below them, as world labels do (QA r14: TARGET DESTROYED
-	# and THRUSTERS EMPTY were printed over them).
-	if _notice.text != "" and Engine.get_process_frames() - Clarity.tab_info_frame <= 2 and Clarity.tab_info_rect.size.x > 0.0:
-		var ti: Rect2 = Clarity.tab_info_rect.grow(4.0)
-		var nr2 := Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)
-		if ti.intersects(nr2) and ti.end.y < nvs.y * 0.5:
-			_notice.offset_top = ti.end.y + 6.0
-	if _notice.text != "" and Engine.get_process_frames() - Clarity.core_line_frame <= 2:
-		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
-		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
-			_notice.offset_top = cl.end.y + 6.0
-	# Under an open map a notice shows through as ghost words: it waits.
-	_notice.visible = not Clarity.map_open
-	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
-	if _notice.text != "":
-		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
-	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
-		# As tall as its lines really are: the YOU plate stood on the second
-		# line of FOLDED SPACE and BURNING DISC (label sweep, 23 Dec).
-		var nh: float = _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - 20.0), nfs).y + 22.0
-		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
-		Clarity.notice_frame = Engine.get_process_frames()
-	_notice.add_theme_font_size_override("font_size", nfs)
-	# No words, no plate (a squeezed span on Tab left an empty dark band).
-	_notice.add_theme_stylebox_override("normal", _notice_plate if plate and _notice.text != "" else _notice_none)
-	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_notice.offset_left = lo
-	_notice.offset_right = hi - nvs.x
+	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
 	Clarity.me_ship = arena.ships.get(me_id) if me_id != 0 and float(_my().get("dead", 0.0)) <= 0.0 else null
@@ -1571,7 +1609,12 @@ func _update_volley_label() -> void:
 	# view cleared the line and put it back (QA r17, stale "0.0 s").
 	# A ram is the bigger blow: it takes the line from the shots.
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
-	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s\n%sbreak sideways" % [maxi(1, ceili(ram[0])), "" if _my().get("seat", "") == "helm" else "pilot: "] if not ram.is_empty() else _fx.incoming_text())
+	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
+%s" % [maxi(1, ceili(ram[0])), dodge_words(ship) + ram_plates_words(ship)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+	if _incoming.text == "" and _dead_since < 0.0:
+		_incoming.text = _saw_text(ship)
+	if _incoming.text == "" and _dead_since < 0.0:
+		_incoming.text = _mine_text(ship)
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 Cheap rocket   1.3 s\n2 Laser S   1 Cheap cannon 0.8 s"   # dev still
 	_place_incoming()
@@ -1673,6 +1716,8 @@ func _physics_process(delta: float) -> void:
 				_show_notice("CHARGES DETONATED")
 		else:
 			_det_hold = 0.0
+		input["mine"] = _mine_taps
+		input["saw"] = Input.is_physical_key_pressed(Keybinds.key("saw")) and ship.count_alive("saw") > 0
 		input["detonate"] = _detonates
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
@@ -2260,7 +2305,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE REACTOR", "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE " + Hulk.source(ship), "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
@@ -2620,7 +2665,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if on_pod:
 			lines.append(_pod_hint(ship))
 		elif not brief:
-			lines.append("To board an enemy: carry a power cell ({use}) to the BOARDING POD room, {use} there launches")
+			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
 		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
@@ -2674,7 +2719,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var left := DronesLeft.row(arena, ship, _walk_pos)
 			if left != "":
 				lines.append(left)
-			lines.append("You are boarding: sabotage (hold {fix}), shoot crew (click)")
+			# A key only in a cap, and only where it works (vision, 24 Dec).
+			lines.append("CLICK: shoot crew" if lines.any(func(l): return str(l).begins_with("Hold {fix}")) else "CLICK: shoot crew, or step to a machine to sabotage it")
 	if key_down(Keybinds.key("fix")) and _fix_mem.done:
 		lines = lines.filter(func(l): return not (str(l).begins_with("Hold {fix}") or str(l).contains("hold {fix} to") or str(l).begins_with(Keybinds.fmt("Hold {fix}: "))))
 		lines.append("DONE: let go of {fix}")
@@ -2689,7 +2735,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ln.begins_with("ALERT:"):
 				continue
 			var c := ln.find(": ")
-			if c > 0 and c <= 8:
+			if c > 0 and c <= 8 and not ln.begins_with("DONE:"):   # a cap is a key, nothing else (vision, 24 Dec)
 				acts.append([ln.substr(0, c), ln.substr(c + 2)])
 			else:
 				acts.append(["", ln])
@@ -3195,6 +3241,27 @@ static func notice_below(top: float, x: float, w: float, h: float, block: Rect2)
 	return top
 
 
+## An enemy saw in our hull (Saws.on_us): everybody aboard reads which room.
+func _saw_text(ship: Node) -> String:
+	if ship == null or not ship.alive:
+		return ""
+	var on := Saws.on_us(ship, arena)
+	if on.is_empty() or on[0] < 0 or on[0] >= ship.types.size():
+		return ""
+	var out := "pilot: boost away, or shoot the arm"
+	if _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0:
+		out = "[HOLD SHIFT]  boost away, or shoot the arm" if ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == "" else "pull away, or shoot the arm"
+	return "SAW ON YOU   %s\n%s" % [Clarity.part_name(ship.types[on[0]]).to_upper(), out]
+
+
+## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
+func _mine_text(ship: Node) -> String:
+	if ship == null or not ship.alive or _my().get("seat", "") != "helm":
+		return ""
+	var m := Mines.ahead(arena, ship)
+	return "" if m.is_empty() else "MINE AHEAD   %d m\nbrake, fly round it or shoot it" % roundi(m[0])
+
+
 ## Where the INCOMING line goes: centred at its usual height; when a window
 ## or line is there (target window, HOST NOT RESPONDING) it steps left clear
 ## of it if that keeps it on the middle of the screen, else below it.
@@ -3245,6 +3312,41 @@ static func incoming_put(l: Label, at: Vector2, w: float) -> void:
 	l.position = Vector2(at.x + w / 2.0 - l.size.x / 2.0, at.y)
 
 
+## How to get out of the way of a ram or a bomb, with the keys that do it now
+## (vision, 24 Dec): [A] and [D] circle a locked target, else they turn you. A
+## key stands in square brackets and is drawn as a cap.
+func dodge_words(ship: Node) -> String:
+	if _my().get("seat", "") != "helm" or int(_my().get("walk", 0)) != 0:
+		return "pilot: break sideways"
+	var keys := "[%s] or [%s]  " % [Keybinds.key_name(KEY_A), Keybinds.key_name(KEY_D)]
+	return keys + ("break sideways" if ship != null and ship.helm_mode == "lock" else "turn away")
+
+
+## Spike plates are the other answer to a ram: said only while some stand.
+static func ram_plates_words(ship: Node) -> String:
+	return ", or turn your spike plates to it" if ship != null and ship.count_alive("spikes") > 0 else ""
+
+
+## A line in runs: [text, is it a key].
+static func cap_runs(line: String) -> Array:
+	var out := []
+	for part: String in line.split("["):
+		var end := part.find("]")
+		if end > 0:
+			out.append([part.left(end), true])
+			part = part.substr(end + 1)
+		if part != "":
+			out.append([part, false])
+	return out
+
+
+static func cap_line_w(f: Font, line: String, fs: int) -> float:
+	var w := 0.0
+	for r: Array in cap_runs(line):
+		w += f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (14.0 if r[1] else 0.0)
+	return w
+
+
 func _place_incoming() -> void:
 	_put_incoming()
 	var s = arena.ships.get(my().get("ship", 0)) if arena else null
@@ -3274,10 +3376,10 @@ func _put_incoming() -> void:
 	var w := 0.0
 	for k in lines.size():
 		var fs: int = [26, 18][k]
-		while fs > [18, 13][k] and f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		while fs > [18, 13][k] and cap_line_w(f, lines[k], fs) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
-		w = maxf(w, f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+		w = maxf(w, cap_line_w(f, lines[k], fs))
 	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 10.0, at.y - 2.0, w + 20.0, h)
@@ -3308,9 +3410,17 @@ func _draw_incoming() -> void:
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
-		var at := Vector2((c.size.x - f.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) * 0.5, [28.0, 53.0][k])
-		c.draw_string_outline(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
-		c.draw_string(f, at, lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, [28.0, 53.0][k])
+		for r: Array in cap_runs(lines[k]):
+			var w := f.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			if r[1]:
+				var cap := Rect2(at.x + 1.0, at.y - fs + 1.0, w + 12.0, fs + 4.0)
+				c.draw_rect(cap, Color(0.06, 0.08, 0.13, 0.95))
+				c.draw_rect(cap, Color(1, 1, 1, 0.9), false, 1.5)
+				at.x += 7.0
+			c.draw_string_outline(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color.BLACK)
+			c.draw_string(f, at, r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+			at.x += w + (7.0 if r[1] else 0.0)
 
 
 ## Dev: the seat input a headless run sends (perf_probe's headless cruise).
@@ -3495,7 +3605,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), roundi(ship.shield_max),
 		roundi(ship.fuel), roundi(ship.shield_power), "OK" if ship.has_power() else "DOWN"])
 	if ship.fuel < 25.0 or (ship.shield_max > 0.0 and ship.shield_power < 25.0):
-		lines.append("LOW POWER: someone must carry power cells from the reactor ({man} to stand up, then hold {use} at the reactor)")
+		lines.append("LOW POWER: someone must carry batteries from the %s ({man} to stand up, then hold {use} there)" % supply_bars.source_name(ship).to_lower())
 	lines.append("Working: " + ship.parts_summary())
 	if _split_on():
 		# The split view shows hull and parts in its headers: keep this short.
@@ -3549,7 +3659,7 @@ func _pod_hint(ship: Node) -> String:
 	if bay >= 0 and not ship.is_online(bay):
 		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
-		return "BOARDING POD is empty: bring a power cell from the reactor ({use}) to load it"
+		return "BOARDING POD is empty: bring a battery from the %s ({use}) to load it" % supply_bars.source_name(ship).to_lower()
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
 		return "BOARDING POD loaded: look at an enemy and press {use} to fire it, then steer"
@@ -3616,11 +3726,14 @@ func _systems_line(ship: Node, seat: String) -> String:
 				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
-		if not Clarity.travel_row_on() and ship.jump_charge <= 0.0 and arena.get("galaxy") != null and Defs.game_time() - float(ship.last_hit) < 10.0:
+		# The simple view has it as a key row (PilotHud._draw_way_out).
+		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
 			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0:   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K: detonate %d charge%s, opens every inner door" % [nc, "" if nc == 1 else "s"])
+		if not Clarity.travel_row_on() and Mines.line(arena, ship) != "":   # else a key in that row
+			out.append(Mines.line(arena, ship))
 	var has_tractor := false
 	var has_array := false
 	for i in ship.types.size():
@@ -3898,7 +4011,7 @@ func _pilot_toggle_lock() -> void:
 	# (one the crew chose) counts only when no enemy is in front, and never
 	# one a bot chose at the helm or one you let go of (_forget_target).
 	var pick := _pilot_pick(ship, true)
-	if pick == 0 and ship.lock_ok(arena) and not _forget_target:
+	if pick == 0 and ship.lock_ok(arena) and not _forget_target and not _own_wreck_waits(ship, arena.ships.get(ship.target_id)):
 		pick = ship.target_id
 	if pick == 0:
 		pick = _pilot_pick(ship)
@@ -3939,6 +4052,16 @@ func _pilot_next_target() -> void:
 const WRECK_PICK := 40.0
 
 
+## Your team's own wreck is no target while a living foe is in sight of a fight
+## (QA 24 Dec: back from the dead, the wreck lay under the nose and took the lock
+## from the enemy who was shooting).
+func _own_wreck_waits(ship: Node, t: Node) -> bool:
+	if t == null or t.alive or t.team != ship.team:
+		return false
+	return arena.ships.values().any(func(o): return o.alive and o.visible and ShipSystems.fight_foe(ship, o) and arena.same_system(o, ship) \
+		and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_SIGHT)
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -3946,7 +4069,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship):
+		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_system(s, ship) or _own_wreck_waits(ship, s):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:

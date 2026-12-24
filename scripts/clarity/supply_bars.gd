@@ -170,7 +170,7 @@ func _critical_alert(ship: Node, delta: float) -> void:
 static func source_name(ship: Node) -> String:
 	for t in ship.types:
 		if Defs.family(t) == "reactor" and t.begins_with("core"):
-			return "POWER CORE"   # vision 18 Dec: CORE alone is always the team's Core
+			return ShipInterior.source_word(t)
 	return "REACTOR"
 
 

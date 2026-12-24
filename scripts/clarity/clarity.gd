@@ -105,6 +105,11 @@ static var lost_fade := 1.6
 static var travel_row_at := -10.0
 ## Your own ship's box on screen while piloting (world labels keep off it).
 static var own_ship_rect := Rect2()
+static var own_ship_frame := -10
+## Your own ship on the screen now, locked on or not; nothing once another
+## seat has the view.
+static func own_ship_now() -> Rect2:
+	return own_ship_rect if Engine.get_process_frames() - own_ship_frame <= 2 else Rect2()
 ## Training sheet stills (tutorial.gd _sheet_shot): no target window while set.
 static var sheet_bare := false
 ## A sheet still without the pilot's nose ring and stick dot (tutorial "sheet_hide": ["aim"]).

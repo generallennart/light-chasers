@@ -222,7 +222,7 @@ func _draw() -> void:
 	var enemy: bool = ship.team != controller.my().get("team", ship.team)
 	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
-		_run_plate(vs, charge_words(ship, enemy))
+		_run_plate(vs, charge_words(ship, enemy), charge_act(ship, controller._walk_pos) if enemy else [])
 	else:
 		# Not while you are at it, the row's progress is the thing to read; but
 		# nearly dead it comes back, whatever you hold (QA r27: burned with R held).
@@ -476,9 +476,18 @@ const DANGER_ICON := 26.0
 ## What the plate says: a boarder can stop it, the ship's own crew cannot.
 static func charge_words(s: Node, enemy: bool) -> String:
 	var left := maxi(1, ceili(Defs.DETONATE_HOLD - s.charge_hold - 0.05))
-	return Keybinds.fmt("CHARGES GO OFF IN %d s\nevery inner door is open: go to a CHARGE, hold {fix}" % left) if enemy else "CHARGE GOING OFF  %d s" % left
+	return ("CHARGES GO OFF IN %d s\nevery inner door is open" if enemy else "CHARGE GOING OFF  %d s") % left
+
+
+## [KEY, what it does] for a boarder: the key only at a charge (vision, 24 Dec).
+static func charge_act(s: Node, at: Vector3) -> Array:
+	var i: int = ShipInterior.work_target(s, at, false)
+	if i >= 0 and s.types[i] == "charge" and s.hp[i] > 0.0:
+		return [("HOLD " + Keybinds.label("fix")), "defuse it: calls the blast off"]
+	return ["", "go to a CHARGE"]
 
 var run_drawn := Rect2()   # guard: the plate
+var run_said := []   # guard: its key line
 const CHARGE_NEAR := 8.0   # m: twice the reach of the blast
 
 
@@ -524,8 +533,9 @@ static func place_danger(acts: Array, top: bool) -> Array:
 
 ## The one line here that saves a life in two seconds: large and where the eye
 ## is, at INCOMING's height (vision, 23 Dec), never among the key rows.
-func _run_plate(vs: Vector2, words: String) -> void:
-	run_drawn = _big_plate(vs, words, _big_top())
+func _run_plate(vs: Vector2, words: String, act := []) -> void:
+	run_said = act
+	run_drawn = _big_plate(vs, words, _big_top(), act)
 
 
 func _big_top() -> float:
@@ -616,7 +626,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		act = air_act("FIRE in this room", seated, false, _in_reach("fire"))
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
-		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"))
+		act = air_act(_breath.why, seated, not seated and _at_o2(), _in_reach("breach"), _source())
 	else:
 		return
 	var hp := _health()
@@ -684,9 +694,16 @@ static func air_words(a: float) -> String:
 
 const NO_AIR_MADE := "NO AIR IS COMING: "
 
+## What feeds the ship I am aboard: its reactor, or a shuttle's power core.
+func _source() -> String:
+	var me: Dictionary = controller.my()
+	var s = arena.ships.get(int(me.get("walk", 0)), arena.ships.get(int(me.get("ship", 0))))
+	return "reactor" if s == null else preload("res://scripts/clarity/supply_bars.gd").source_name(s).to_lower()
+
+
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
-static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true) -> Array:
+static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, source := "reactor") -> Array:
 	var job := "get out of this room"
 	var cap := "W"
 	if why.contains("this room") and why.begins_with("HULL BREACH"):
@@ -699,7 +716,7 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true)
 		var what := why.trim_prefix(NO_AIR_MADE)
 		what = what[0].to_upper() + what.substr(1)
 		if why.ends_with("has no power"):
-			what += ": repair the reactor"
+			what += ": repair the " + source
 		elif why.ends_with("is broken"):
 			if at_o2:
 				return [Keybinds.fmt("HOLD {fix}").to_upper(), "repair the O2 generator"]

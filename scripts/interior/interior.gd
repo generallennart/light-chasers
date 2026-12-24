@@ -706,7 +706,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	if s.wreck >= 0.0:
 		# A wreck gives and takes nothing; its reactor can be shut down.
 		var r := Hulk.reactor_here(s, local) if s.wreck > 0.0 else -1
-		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE REACTOR"}
+		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE " + source_word(s.types[r])}
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1
@@ -747,7 +747,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
-				if holding == FabGear.PLATE and t == "armor":
+				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
 					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
 				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
@@ -758,7 +758,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % source_word(s.types[i])}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
@@ -867,6 +867,12 @@ static func place_name(type: String) -> String:
 	return "CORRIDOR" if Defs.family(type) == "hull" else part_name(type).to_upper()
 
 
+## What gives a ship its batteries, by its one name everywhere: a shuttle's is
+## the POWER CORE (vision, 18 Dec; "CORE" alone is always the team's).
+static func source_word(type: String) -> String:
+	return "POWER CORE" if type.begins_with("core") else "REACTOR"
+
+
 static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
 		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
@@ -874,11 +880,11 @@ static func module_label(type: String) -> String:
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
 		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
-		"hull": "", "armor": "ARMOUR",
+		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
+		"charge": "CHARGE\npilot holds K", "saw": Keybinds.fmt("SAW ARM\npilot holds {saw}"), "mines": Keybinds.fmt("MINE RACK\npilot: {mine}"), "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
 		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
 
 

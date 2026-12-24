@@ -230,6 +230,7 @@ var shield_heat_arc := -1
 var _heat_acc := 0.0
 var _heat_rate := 0.0
 var stowed := false                     # synced: a spare inside its Outpost's hangar (hidden, out of play)
+var saws := PackedInt32Array()          # synced (Saws): arm, ship id or 0, its part; for every arm that turns
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
 ## Grapple hook (ShipSystems hook_*): synced "ship:ID:PART" (what our
@@ -287,7 +288,7 @@ var _shield_mesh: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 
 
-const STRUCTURE_PARTS := ["hull", "armor", "cargo", "refinery", "dock", "yard", "medbay", "medbay_s"]
+const STRUCTURE_PARTS := ["hull", "armor", "spikes", "cargo", "refinery", "dock", "yard", "medbay", "medbay_s"]
 
 
 func setup(data: Dictionary) -> void:
@@ -526,6 +527,8 @@ func _build_visuals() -> void:
 	var sfx: Node3D = load("res://scripts/combat/systems_fx.gd").new()
 	sfx.ship = self
 	add_child(sfx)
+	if "saw" in types:
+		SawArt.add(self)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -738,7 +741,7 @@ func _paint(i: int) -> void:
 	var friend := team == _view_team or _view_team < 0
 	var hull := Clarity.hull(_worn[i]) if _worn[i] >= 0 else Art.BARE_STEEL
 	var base: Color = Defs.MODULES[types[i]].color
-	var is_system: bool = types[i] in ["hull", "armor"]
+	var is_system: bool = types[i] in ["hull", "armor", "spikes"]
 	var m := _mats[i]
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
@@ -892,7 +895,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1328,6 +1331,8 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		if def.has("ward"):
 			charges[i] = 1.0 - cooldown[i] / Defs.WARD_RECHARGE
+		if def.has("mine_rack"):
+			charges[i] = 1.0 - cooldown[i] / Mines.COOLDOWN
 		if hp[i] <= 0.0 or cooldown[i] > 0.0:
 			continue
 		if def.has("point_defense"):
@@ -1928,7 +1933,7 @@ func pack_interior() -> void:
 
 ## Parts whose charge every peer sees: guns, and the bomb ward's recharge.
 func _charge_shown(i: int) -> bool:
-	return Defs.MODULES[types[i]].has("weapon") or Defs.MODULES[types[i]].has("ward")
+	return Defs.MODULES[types[i]].has("weapon") or Defs.MODULES[types[i]].has("ward") or Defs.MODULES[types[i]].has("mine_rack")
 
 
 func _unpack_charges() -> void:
@@ -2289,7 +2294,7 @@ func side_strength(d: Vector3) -> float:
 			score += shield_arc_hp[a]
 	var step := Vector3i(roundi(d.x), roundi(d.y), roundi(d.z))
 	for i in types.size():
-		if types[i] != "armor" or hp[i] <= 0.0 or ghost[i]:
+		if not types[i] in ["armor", "spikes"] or hp[i] <= 0.0 or ghost[i]:
 			continue
 		var c: Vector3i = cells[i]
 		var open := true

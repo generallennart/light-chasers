@@ -124,6 +124,8 @@ func _places(mine: int) -> String:
 	await _snap("incoming_target")
 	ctl._shot_incoming = false
 	_foe_at = Vector3(60, 0, 260)
+	if bad == "":
+		bad = await _own_ship_free()
 	if bad != "":
 		return bad
 	# Core news: both Cores out.
@@ -179,4 +181,47 @@ func _places(mine: int) -> String:
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)
+	return bad
+
+
+## Locked on, in a fight: the way out stands as a key row, and no world label
+## lies on your ship (QA r34). What can kill you keeps its name all the same.
+func _own_ship_free() -> String:
+	var g: Node = arena.galaxy
+	var made := []
+	for text: String in ["GUARD BELT · cruise crawls, openings are faster", "GUARD SUN · kills on touch"]:
+		var l := Label3D.new()
+		l.text = text
+		l.font_size = 40
+		l.pixel_size = 0.0006
+		l.fixed_size = true
+		g._roots[g.view_system].add_child(l)
+		l.global_position = _me.global_position
+		made.append(l)
+	g._label_cache.erase(g.view_system)
+	_me.last_hit = Defs.game_time()
+	ctl._lock_on = true
+	await _wait(1.0)
+	_me.last_hit = Defs.game_time()
+	await _wait(0.4)
+	await _snap("way_out")
+	var own := Clarity.own_ship_now()
+	var seen := {}
+	var bad := ""
+	if own.size.x <= 0.0:
+		bad = "no place of your own ship while locked on"
+	for f: Array in g._flat_labels:
+		var w := ThemeDB.fallback_font.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, f[3])
+		seen[f[0]] = Rect2(f[1] - w * 0.5, w)
+		if own.intersects(seen[f[0]]) and not "kill" in str(f[0]):
+			bad = "'%s' at %s lies on your ship %s" % [f[0], seen[f[0]], own]
+	if bad == "" and not seen.has(made[1].text):
+		bad = "a thing that kills lost its name at your ship: %s" % [seen.keys()]
+	if bad == "" and ctl.pilot_locked() and Engine.get_process_frames() - ctl.PilotHud.way_out_frame > 2:
+		bad = "locked on and hit: no emergency jump row"
+	if bad == "" and not ctl.pilot_locked():
+		bad = "the pilot is not locked on: nothing tested"
+	for l in made:
+		l.queue_free()
+	g._label_cache.erase(g.view_system)
 	return bad

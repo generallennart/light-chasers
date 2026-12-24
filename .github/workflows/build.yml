@@ -90,6 +90,14 @@ jobs:
           bad=0   # all of them run, the ones that fail are named at the end
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
           grep -q "ROOM GUARD PASS" /tmp/room.log || { echo "MISSING: ROOM GUARD PASS (/tmp/room.log)"; bad=1; }
+          for z in 1280 1920; do   # side by side: one took nearly four minutes
+            (timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard --foot-size=$z > /tmp/foot$z.log 2>&1) &
+          done
+          wait
+          cat /tmp/foot1280.log /tmp/foot1920.log
+          for z in 1280 1920; do
+            grep -q "FOOT GUARD PASS" /tmp/foot$z.log || { echo "MISSING: FOOT GUARD PASS (/tmp/foot$z.log)"; bad=1; }
+          done
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard | tee /tmp/miner.log
           grep -q "MINER GUARD PASS" /tmp/miner.log || { echo "MISSING: MINER GUARD PASS (/tmp/miner.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log
@@ -243,6 +251,12 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 120 godot --headless --path . -- --offline --crew-test
 
+      - name: Mine key guard (C lays one mine, K stays with the charges) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
+        run: |
+          timeout 200 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --bots=0 --scenario=1 --test-mode --no-loading "--my-ship=Bomber@armor>mines" --enemy-ship=Vanguard --mine-keys | tee /tmp/mk.log
+          grep -q "MINE KEYS PASS" /tmp/mk.log
+
       - name: Watch drone guard (a lone boarder cannot break the helm in front of it, but can win the fight)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: |
@@ -329,6 +343,10 @@ jobs:
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 2400 tools/dust_guard.sh godot 8 0
+
+      - name: No bot flies into a rock at the start (galaxy 57 had one at 166 m/s)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 900 tools/start_rocks.sh
 
       - name: Saved galaxies (a recipe gives the same galaxy; damaged ones are refused; a late friend gets the host's map)
         if: ${{ !cancelled() && matrix.part == 'core' }}

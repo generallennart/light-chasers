@@ -64,6 +64,7 @@ func _draw() -> void:
 	# on too, when the travel row that also writes it is not drawn).
 	var own = _ship_rect(ship, v)
 	Clarity.own_ship_rect = own if own != null else Rect2()
+	Clarity.own_ship_frame = Engine.get_process_frames()
 	var rect: Rect2 = v[1]
 	var mid := rect.position + rect.size / 2.0
 	# Text column clear of the sensor globe (top left) and the pose picture.
@@ -199,6 +200,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
 		_keycaps(cx, y - 34.0, state, act)
+		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], ["Q E", "over / under", mark], ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, FLY_ROW)
@@ -830,6 +832,26 @@ var _row_back := Rect2()   # the travel row's own block last frame
 var _ejump_why := ""
 
 
+static var way_out_frame := -10   # guard, and the text line waits while it stands
+
+## Locked on in a fight the travel row is away: hit lately, its SPACE entry
+## alone comes back in the row's own place and form (vision, 24 Dec: every key
+## stands in a cap; it was a sentence, "HOLD SPACE: emergency jump").
+func _draw_way_out(ship: Node, cx: float, y: float) -> void:
+	if ship.jump_charge > 0.0 or arena.get("galaxy") == null or Defs.game_time() - float(ship.last_hit) >= 10.0 \
+			or controller.lesson_blocks_ejump() or arena.galaxy.emergency_allowed(ship) != "" or ShipSystems.can_jump_size(ship) != "":
+		return
+	way_out_frame = Engine.get_process_frames()
+	for i in 6:
+		if not Clarity.under_hud_row(Rect2(cx - 220.0, y - 30.0, 440.0, 46.0), _row_back):
+			break
+		y -= 30.0
+	var sr := Clarity.own_ship_rect
+	if sr.size.x > 0.0:
+		y = minf(y, maxf(sr.end.y + 33.0, sr.get_center().y))
+	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
+
+
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
 	Clarity.travel_row_frame = Engine.get_process_frames()
@@ -917,6 +939,21 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		_shift_flash = now
 	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:
 		_space_flash = now
+	var mine_key := Keybinds.label("mine").to_upper()
+	if ship.count_alive("mines") > 0:
+		var no_mine: String = Mines.why_not(arena, ship)
+		var laid := "%d of %d mines out" % [Mines.out_of(arena, ship).size(), Mines.MAX_OUT]
+		if no_mine == "":   # a key cap means: it works now
+			whites.append([mine_key, "lay a mine, " + laid.replace(" mines", "")])
+		else:
+			greys.append(["", "%s, %s" % [no_mine.to_lower(), laid]])
+	var saw := Saws.words(ship, arena)
+	if not saw.is_empty():
+		var saw_key := "HOLD " + Keybinds.label("saw").to_upper()
+		if saw[0]:
+			whites.append([saw_key, saw[1]])
+		else:
+			greys.append(["", saw[1]])
 	if arena.get("galaxy") == null:
 		# Skirmish / Test Lab: SPACE hops the ship out of the fight.
 		var size_why: String = ShipSystems.can_jump_size(ship)
@@ -990,14 +1027,16 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		draw_rect(Rect2(br.position, Vector2(br.size.x * hf, br.size.y)), Color("fffbe8"))
 	var gcol := Color("fffbe8") if lit else Color(0.78, 0.78, 0.78, 0.9)
 	gcol.a *= row_in
-	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE.
+	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE,
+	# a mine rack's K last.
 	var row := []
-	for pass_shift in [true, false]:
+	var place := func(k: String) -> int: return 0 if k == shift else 2 if k in [mine_key, ""] else 1
+	for at in 3:
 		for wi in whites:
-			if (wi[0] == shift) == pass_shift:
+			if place.call(wi[0]) == at:
 				row.append(wi)
 		for gi in greys:
-			if (gi[0] == shift) == pass_shift:
+			if place.call(gi[0]) == at:
 				row.append([gi[0], gi[1], gcol])
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
