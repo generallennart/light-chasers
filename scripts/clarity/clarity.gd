@@ -343,6 +343,9 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## The team store's plate at the top left, last frame it was drawn (econ_hud.gd).
+static var store_plate := Rect2()
+static var store_frame := -10
 ## A card that owns part of the top band (the tutorial card). Its owner sets
 ## top_card and top_card_frame every frame; the HUD keeps clear of it.
 static var top_card := Rect2()
