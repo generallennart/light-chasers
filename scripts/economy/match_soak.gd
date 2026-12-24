@@ -209,6 +209,42 @@ func _seat_people() -> void:
 					s.set_meta("test_helm", {})   # nor does the galaxy's bot
 
 
+## Vision's guard (24 Dec): in no five minutes of a match does every ship of
+## every team stand still. Also when a team lost its Outpost.
+const STILL_LIMIT := 300.0
+const STILL_M := 300.0      # m a ship goes to count as moving
+var _still_at: Dictionary = {}                          # ship -> [place, system]
+var _still_from := {"all": 0.0, "armed": 0.0}           # s when one last moved
+var _still_max := {"all": 0.0, "armed": 0.0}
+var _homeless: Dictionary = {}                          # team -> true
+
+func _track_still(rules: Node, t: float) -> void:
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or econ.is_base(s) or s.team >= int(rules.teams) or _is_spare(id):
+			continue
+		var was: Array = _still_at.get(id, [])
+		if was.is_empty():
+			_still_at[id] = [s.global_position, s.system]
+		elif was[1] != s.system or s.global_position.distance_to(was[0]) > STILL_M:
+			_still_at[id] = [s.global_position, s.system]
+			_still_over("all", t)
+			if rules._armed(s) and not FarmBot.wants(s, econ):
+				_still_over("armed", t)
+	for team in int(rules.teams):
+		if not _homeless.has(team) and rules.home_base(team) == null:
+			_homeless[team] = true
+			print("[soak] HOMELESS T%d has no Outpost from min %.1f" % [team, t / 60.0])
+
+
+func _still_over(who: String, t: float) -> void:
+	var secs: float = t - _still_from[who]
+	if secs >= 120.0:
+		print("[soak] STILL min %.1f to %.1f: no %s moved" % [_still_from[who] / 60.0, t / 60.0, "ship" if who == "all" else "armed ship"])
+	_still_max[who] = maxf(_still_max[who], secs)
+	_still_from[who] = t
+
+
 func _physics_process(_delta: float) -> void:
 	if not multiplayer.is_server():
 		return
@@ -218,6 +254,7 @@ func _physics_process(_delta: float) -> void:
 		_next_cb = t + 1.0
 		_track_comebacks(rules, t)
 		_track_raids(rules, t)
+		_track_still(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -261,6 +298,9 @@ func _physics_process(_delta: float) -> void:
 		_report(t)
 		for team in _raids.keys():
 			_raid_over(team)
+		_still_over("all", t)
+		_still_over("armed", t)
+		print("[soak] STILL longest time without a ship moving: %.1f min, without an armed ship moving: %.1f min%s" % [_still_max.all / 60.0, _still_max.armed / 60.0, "  STALL" if _still_max.all >= STILL_LIMIT else ""])
 		for c in _comebacks:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
 		for team in _down_at:
