@@ -2016,6 +2016,9 @@ func dodge_sweep(s: Node) -> void:
 
 
 const BASE_ROOM := 40.0   # metres a bot leaves between its hull and a base it passes
+const MATE_ROOM := 12.0   # ... and a ship of its own team
+const MATE_NEAR := 500.0  # m: only mates this close are gone round
+const MATE_SLOW := 15.0   # m/s: ... and only while they (nearly) stand
 
 ## `dest`, or a point beside the base that stands on the straight way there.
 ## A base that IS the goal is left alone: docking and raids fly up to it.
@@ -2028,10 +2031,15 @@ func round_base(s: Node, dest: Vector3) -> Vector3:
 	var dir := to / dist
 	for id in arena.ships:
 		var b = arena.ships[id]
-		if b == s or not b.alive or not is_base(b) or not arena.same_system(b, s):
+		if b == s or not b.alive or not arena.same_system(b, s):
 			continue
-		var room: float = b.radius + s.radius + BASE_ROOM
 		var rel: Vector3 = b.global_position - from
+		# A mate that stands close ahead counts too: on map 5 a team's Dart went
+		# into cruise straight through its Mosquito 2 s into the match (QA r44).
+		var mate: bool = not is_base(b)
+		if mate and (b.team != s.team or b.velocity.length() > MATE_SLOW or rel.length() > MATE_NEAR):
+			continue
+		var room: float = b.radius + s.radius + (MATE_ROOM if mate else BASE_ROOM)
 		var ahead := rel.dot(dir)
 		if ahead <= 0.0 or ahead > dist or b.global_position.distance_to(dest) < room:
 			continue
