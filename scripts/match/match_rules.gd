@@ -63,6 +63,7 @@ var reveal_pos: Dictionary = {}
 var stats: Dictionary = {}        # team -> {...}
 var _next_reveal: Dictionary = {}
 var _bot_state: Dictionary = {}   # ship_id -> {"goal", "at"}
+var _shop_looks := {}    # team -> {"turn", "since"}: this turn's flight round the Exchange
 var bot_posts: BotPosts = null    # what bot teams do about field posts, with --field-posts
 var _repair_clock := 0.0
 var _grab: Dictionary = {}        # peer -> seconds spent taking a Core
@@ -1898,6 +1899,7 @@ const PATROL_LEG := 240.0        # s per place
 # from the stop itself nobody would ever see one. So the patrol flies round it.
 const LOOK_ROUND := 2500.0       # m from the Exchange to the point it steers for ...
 const LOOK_AHEAD := 0.7          # ... rad ahead of it: the ship itself flies about 1,900 m out
+const LOOK_TIME := 75.0          # s, once round
 const LOOK_CRUISE := 400.0       # and in cruise all the way: by hand a Ranger does 9 m/s
 const PATROL_BACK := 6000.0      # m from the Outpost
 const PATROL_LOOK := 2400.0      # m from the enemy's Outpost at most (closer where
@@ -1957,13 +1959,27 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	var stop := 0
 	if "--old-patrol" in OS.get_cmdline_user_args():   # to measure what the Exchange stop changes
 		stop = leg % places.size()
-	elif leg % 4 != 1 and places.size() > 1:
+	elif leg % 4 != 1 and places.size() > 1 and not (leg % 4 == 2 and bot_posts and _look_owed(s, mid, places[0], leg / 4)):
 		stop = 1 + (leg / 4 * 2 + leg % 4 / 2) % (places.size() - 1)
 	var round := Vector3.ZERO
-	if stop == 0 and leg % 4 == 1 and bot_posts and galaxy.ship_system(s) == mid:
+	if stop == 0 and leg % 4 in [1, 2] and bot_posts and _look_owed(s, mid, places[0], leg / 4) and galaxy.ship_system(s) == mid:
 		round = (s.global_position - places[0]) * Vector3(1, 0, 1)   # always a bit ahead of the ship, so it keeps its speed
 		round = (round if round.length() > 1.0 else Vector3.BACK).normalized().rotated(Vector3.UP, LOOK_AHEAD) * LOOK_ROUND
 	return {"goal": "patrol", "dest": galaxy.inside(mid, places[stop] + beside + round), "sys": mid, "round": round != Vector3.ZERO}
+
+
+## The team still owes its look round the Exchange of this turn. From home it is
+## 4 to 5 minutes away, one trip lasts 4: patrols turned off to the next stop
+## just before they got there, and in 6 of 8 matches nobody ever saw a post
+## (24 Dec). So the trip after it goes on until somebody has flown round once.
+func _look_owed(s: Node, mid: int, shop: Vector3, turn: int) -> bool:
+	var l: Dictionary = _shop_looks.get(s.team, {})
+	if l.get("turn", -1) != turn:
+		l = {"turn": turn, "since": INF}
+		_shop_looks[s.team] = l
+	if l.since == INF and galaxy.ship_system(s) == mid and s.global_position.distance_to(shop) < LOOK_ROUND * 1.2:
+		l.since = clock
+	return clock - l.since < LOOK_TIME
 
 
 ## The armed ships of a team that bots fly (ids in order), and how many of

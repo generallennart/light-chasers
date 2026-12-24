@@ -71,6 +71,11 @@ func _run() -> void:
 	arena.economy.posts.buy(post, "guns")
 	arena.economy.posts.finish(post)
 
+	if "--patrol-trip" in OS.get_cmdline_user_args():
+		post.queue_free()
+		arena.ships.erase(post.ship_id)
+		await _trip()
+		return
 	# Nobody has seen it: nobody goes.
 	_ship(0, "Ranger", home.global_position + Vector3(0, 300, 1200))   # the lowest id stays at home
 	var big := _ship(0, "Vanguard", home.global_position + Vector3(0, 300, 1600))
@@ -209,3 +214,30 @@ func _round(bp: BotPosts) -> bool:
 	arena.ships.erase(post.ship_id)
 	bp.known[0].clear()
 	return true
+
+
+## --patrol-trip: a patrol that sets out from home gets to the Exchange of the
+## front system and flies round it before its orders send it elsewhere.
+func _trip() -> void:
+	_clear()
+	var from: Node = rules.home_base(1)
+	var there: int = g.ship_system(from)
+	var way: Array = g.route(there, sys)
+	var mid: int = way[(way.size() - 1) / 2]
+	var shop: Vector3 = rules.bot_places(mid)[0]
+	var all := []
+	for n in ["Dart", "Ranger", "Ranger", "Vanguard"]:
+		all.append(arena.ships[arena.spawn_ship_at(1, n, rules.with_jump_drive(DesignLib.get_design(n)), from.global_position + Vector3(0, 300, 900 + 200 * all.size()), 0.0, there)])
+	arena._time = rules.PATROL_LEG * 5.0 + 1.0
+	await get_tree().create_timer(0.2).timeout
+	var t0: float = rules.clock
+	var near := func() -> bool: return all.any(func(o): return o.alive and g.ship_system(o) == mid and o.global_position.distance_to(shop) < rules.LOOK_ROUND * 1.2)
+	if not await _wait(rules.PATROL_LEG * 2.0 - rules.LOOK_TIME * 0.7, near):
+		return _fail("no patrol reached the Exchange before its orders changed: %s" % [all.map(func(o): return [rules.st_prev(o), g.ship_system(o)])])
+	var took: float = rules.clock - t0
+	await _wait(rules.LOOK_TIME * 0.6)
+	if not near.call():
+		return _fail("the patrol came to the Exchange and left at once")
+	print("bot posts: a patrol from home is at the Exchange after %.0f s and flies round it" % took)
+	print("BOT POSTS TEST PASSED")
+	get_tree().quit(0)
