@@ -25,6 +25,16 @@ func _run() -> void:
 	_check(sp.find_child("Graphics", true, false) is OptionButton, "graphics choice on the page")
 	var cb := sp.find_child("CameraShake", true, false) as CheckBox
 	_check(cb != null, "camera shake switch on the page")
+	var sharp := sp.find_child("SharpSpace", true, false) as CheckBox
+	var was := Quality.sharp_space
+	sharp.button_pressed = not was
+	_check(Quality.sharp_space != was, "sharper space view switch works")
+	sharp.button_pressed = was
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var done := sp.find_child("Done", true, false) as Button
+	_check(sp.get_viewport_rect().encloses(done.get_global_rect()) and sp.get_viewport_rect().encloses(sp.get_global_rect()), "the page and its Done button are on the screen")
 	_check(sp.find_child("Vol_master", true, false) is HSlider, "master volume slider")
 	_check(sp.find_child("Keys", true, false) is Button, "keys button")
 	for a in OS.get_cmdline_user_args():
