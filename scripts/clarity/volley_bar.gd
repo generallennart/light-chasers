@@ -31,6 +31,27 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## The charges' plate goes over into the weapon bar in 0.4 s: dark amber to a
+## pale READY bar in one frame was a flash (tools/flash_check.py), and it came
+## together with the blast.
+const LEAVE := 0.4
+var _left := ColorRect.new()
+
+func _leave_plate(delta: float) -> void:
+	if _left.get_parent() == null:
+		_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_left.color = Color(HEAT, 0.0)
+		add_child(_left)
+	var held: float = controller._det_hold if controller.my().get("seat", "") == "helm" else 0.0
+	if held > 0.0:
+		_left.position = Vector2(-3.0, 8.0)
+		_left.size = Vector2(W + 6.0, 32.0)
+		_left.color = Color(Color.BLACK.lerp(HEAT, minf(held / Defs.DETONATE_HOLD, 1.0)), 1.0)
+	elif _left.color.a > 0.0:
+		_left.color.a = maxf(0.0, _left.color.a - delta / LEAVE)
+	_left.visible = held <= 0.0 and _left.color.a > 0.0
+
+
 func _ship() -> Node:
 	return arena.ships.get(controller.my().get("ship", 0))
 
@@ -47,6 +68,7 @@ func _process(delta: float) -> void:
 		_was_shown = false
 		return
 	_pulse_t += delta
+	_leave_plate(delta)
 	var vs := get_viewport_rect().size
 	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
 	W = W_MAX
@@ -138,7 +160,7 @@ func _draw() -> void:
 		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
 			guns.append(i)
 	var dazed: float = ship.stun.get(seat, 0.0)
-	if seat == "helm" and controller._det_hold > 0.0 and controller._det_hold < Defs.DETONATE_HOLD and dazed <= 0.0:
+	if seat == "helm" and controller._det_hold > 0.0 and dazed <= 0.0:
 		_detonate_plate(ship, controller._det_hold)
 		return
 	if guns.is_empty() and dazed > 0.0:
@@ -578,20 +600,28 @@ func _detonate_plate(ship: Node, held: float) -> void:
 	shows = true
 	var n: int = ship.count_alive("charge")
 	var in_it := ShipSystems.crew_in_blast(ship, arena)
-	head_now = "DETONATING   let go to stop"
+	var is_armed := held >= Defs.DETONATE_HOLD
+	head_now = "ARMED · let go: detonate" if is_armed else "HOLD %d s more: arm · let go: stop" % maxi(1, ceili(Defs.DETONATE_HOLD - held - 0.05))
 	var bar := Rect2(0.0, 12.0, W, 34.0)
 	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
 	_heat(bar, held / Defs.DETONATE_HOLD, false)
 	draw_rect(bar.grow(3), READY, false, 2.0)
-	var t := plural_charges(n) + ("   %d CREW IN THE BLAST" % in_it if in_it > 0 else "")
+	var t := plural_charges(n) + ("   GO OFF AT THE TOUCH" if is_armed and n > 1 else "   GOES OFF AT THE TOUCH" if is_armed else "") + ("   %d CREW IN THE BLAST" % in_it if in_it > 0 else "")
 	tiles_now[-1] = t
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var at := Vector2((W - w) / 2.0, bar.position.y + 23.0)
 	draw_string_outline(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color.BLACK)
 	draw_string(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, READY)
-	var hw := _font.get_string_size(head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	draw_rect(Rect2((W - hw) / 2.0 - 8.0, -18.0, hw + 16.0, 23.0), Color(0.02, 0.03, 0.06, 0.86))
-	draw_string(_font, Vector2((W - hw) / 2.0, -1.0), head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, READY)
+	# The key itself first: whoever took the helm over must know which one.
+	var key := Keybinds.key_name(KEY_K).to_upper()
+	var kw := _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 14.0
+	var hw := kw + 8.0 + _font.get_string_size(head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var x := (W - hw) / 2.0
+	draw_rect(Rect2(x - 8.0, -22.0, hw + 16.0, 27.0), Color(0.02, 0.03, 0.06, 0.86))
+	draw_rect(Rect2(x, -18.0, kw, 21.0), READY, false, 2.0)
+	Clarity.key_string(self, _font, Vector2(x + 7.0, -1.5), key, 16, READY)
+	draw_string(_font, Vector2(x + kw + 8.0, -1.0), head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, READY)
+	head_now = "[%s] %s" % [key, head_now]
 	Clarity.add_block(Rect2(global_position + Vector2(-6.0, -18.0), Vector2(W + 12.0, 70.0)))
 
 

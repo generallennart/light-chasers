@@ -77,7 +77,7 @@ const FIXED := [
 	["helm", LETTER, [KEY_U], "Free roll: loops and rolls"],
 	["helm", LETTER, [KEY_P], "Choose what stays on"],
 	["helm", LETTER, [KEY_N], "Mining lasers on, off"],
-	["helm", SPOT, [KEY_K], "Hold: set off the charges", "charge"],
+	["helm", SPOT, [KEY_K], "Hold 8 s: arm the charges. Let go: set them off", "charge"],
 	["seat", MOUSE, "MOUSE", "Aim"],
 	["seat", MOUSE, "LEFT CLICK", "Fire (hold: every volley)"],
 	["seat", MOUSE, "RIGHT CLICK", "Zoom (target window: mark that part)"],
