@@ -158,6 +158,7 @@ func _give_posts(n: int) -> void:
 					econ.posts.finish(q)
 					econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE))
 					print("[soak] POST in %s, %d systems from home" % [g.system(sys).name, (way.size() - 1) / 2 + 1])
+					print("[soak] POST way %s, back %s, km from the patrol stops: %s" % [way, g.route(g.home_system(1), sys), arena.match_rules.bot_places(sys).map(func(o): return snappedf(o.distance_to(by) / 1000.0, 0.1))])
 					return
 	if _far > 0:
 		for at: Vector3 in spots:
@@ -280,7 +281,7 @@ func _physics_process(_delta: float) -> void:
 						break
 				print("[soak] SURVEY T%d->T%d at min %.1f (rule %s, stage %d), next fight %s" % [b[1], b[2], b[0], b[3], b[4], "%.1f min later" % nf if nf >= 0.0 else "none"])
 		for f in _fights:
-			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
+			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d, %s" % [float(f[0]) / 60.0, f[1], f[2], f[3], f[4]])
 		for team in econ.stats.size():
 			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
 		if "--posts-off-guard" in OS.get_cmdline_user_args():
@@ -464,6 +465,30 @@ func _report(t: float) -> void:
 	print("[soak] min %d | %s | npc %s trips %d" % [int(t / 60.0), " | ".join(parts), JSON.stringify(npc), trips])
 
 
+## Where in its system a fight begins: the nearest of the places ships go to.
+func _place(s: Node, sys: int) -> String:
+	var g = arena.get("galaxy")
+	if g == null or sys < 0:
+		return "somewhere"
+	var at: Vector3 = s.global_position
+	var near := {}
+	for b in arena.ships.values():
+		if b.alive and Outpost.is_base(b) and g.ship_system(b) == sys:
+			near["a field post" if FieldPost.is_post(b) else "an Outpost"] = b.global_position.distance_to(at)
+	var sy: Dictionary = g.system(sys)
+	if sy.get("merchant", false) and sy.has("station"):
+		near["the Exchange"] = g.to_world(sys, sy.station).distance_to(at)
+	for to in sy.jumps:
+		near["a gate"] = minf(near.get("a gate", INF), g.jump_point(sys, int(to)).distance_to(at))
+	for pk in sy.get("pockets", []):
+		near["ore"] = minf(near.get("ore", INF), g.to_world(sys, pk.pos).distance_to(at))
+	var best := ""
+	for k in near:
+		if best == "" or near[k] < near[best]:
+			best = k
+	return "%.1f km from %s" % [near[best] / 1000.0, best] if best != "" else "somewhere"
+
+
 func _scan_fights(t: float) -> void:
 	var gx = arena.get("galaxy")
 	for id in arena.ships:
@@ -493,6 +518,6 @@ func _scan_fights(t: float) -> void:
 			continue
 		if a < 4 and b < 4:
 			var sy: int = int(sh.get("system")) if sh.get("system") != null else -1
-			_fights.append([t, mini(a, b), maxi(a, b), sy])
+			_fights.append([t, mini(a, b), maxi(a, b), sy, _place(sh, sy)])
 		elif a == 8 or b == 8:
 			_pirate_fights += 1

@@ -127,13 +127,19 @@ func _run() -> void:
 	post.hp[post.types.find("reactor")] = post.max_hp[post.types.find("reactor")]
 	if bp._best(0, big) != post.ship_id:
 		return _fail("a post that lives again is forgotten")
-	# An Outpost raid comes first: no stop at the post on the way (24 Dec: the one
-	# stop in 12 matches held that raid up for ten minutes).
+	# Before it gathers for an Outpost raid a frigate takes the post it knows; a
+	# post that held, or that is silent, stops nobody.
 	Net.settings["bot_raid_minute"] = 0.0
+	g.place(big, sys, home.global_position + Vector3(0, 300, 1600))
+	if not await _wait(20.0, func(): return rules.st_prev(big) == "strike_gather"):
+		return _fail("a frigate sets out for an Outpost past a post it knows (%s, %s)" % [rules.st_prev(big), bp.raids])
+	bp.raids.clear()
+	bp.rest[0] = {post.ship_id: rules.clock + 600.0}
 	if not await _wait(20.0, func(): return rules.st_prev(big) == "gather"):
-		return _fail("a frigate that could raid an Outpost does not (%s, %s)" % [rules.st_prev(big), bp.raids])
+		return _fail("a post that held keeps the frigate from the Outpost (%s, %s)" % [rules.st_prev(big), bp.raids])
 	Net.settings["bot_raid_minute"] = 999.0
-	print("bot posts: an Outpost raid comes first")
+	bp.rest.clear()
+	print("bot posts: a known post on the way comes before the Outpost, once")
 	post.queue_free()
 	arena.ships.erase(post.ship_id)
 

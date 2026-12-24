@@ -1727,6 +1727,10 @@ func _bot_decide(s: Node) -> Dictionary:
 				best = b
 		if best:
 			if not best.team in beaten and not _raid_together(s, best):
+				if bot_posts:
+					var pf := bot_posts.first(s, best)
+					if not pf.is_empty():
+						return pf
 				return {"goal": "gather", "dest": _gather_place(t, best) + _beside(s), "base": best.ship_id, "sys": galaxy.ship_system(best)}
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
@@ -1847,7 +1851,7 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		return {}
 	var leg := int(clock / PATROL_LEG)
 	var beside := _beside(s)
-	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 4 == 1 else null
+	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 8 == 1 else null
 	if own:
 		return {"goal": "patrol", "dest": own.global_position + beside * 2.0, "sys": galaxy.ship_system(own)}
 	if leg % 4 == 0 and arena.economy:
@@ -1883,7 +1887,14 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	var places := bot_places(mid)
 	if places.is_empty():
 		return {}
-	return {"goal": "patrol", "dest": galaxy.inside(mid, places[leg % places.size()] + beside), "sys": mid}
+	# Once a round past the Exchange, where everybody comes by; the other trips
+	# go on through all the other stops (a system has up to 40 of them).
+	var stop := 0
+	if "--old-patrol" in OS.get_cmdline_user_args():   # to measure what the Exchange stop changes
+		stop = leg % places.size()
+	elif leg % 4 != 1 and places.size() > 1:
+		stop = 1 + (leg / 4 * 2 + leg % 4 / 2) % (places.size() - 1)
+	return {"goal": "patrol", "dest": galaxy.inside(mid, places[stop] + beside), "sys": mid}
 
 
 ## The armed ships of a team that bots fly (ids in order), and how many of

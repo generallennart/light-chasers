@@ -3,13 +3,16 @@ extends RefCounted
 ## Bot teams and field posts (specs/bots-and-posts-plan.md, vision passed it).
 ## A team knows an enemy post once its sensors held it. One frigate or three
 ## corvettes go for it, everybody else keeps out of its reach, and a post that
-## is hit calls its team. A raid on an Outpost always comes first.
+## is hit calls its team. A team that sets out for an Outpost takes a post it
+## knows on the way first, if it has the ships for it.
 
 const REACH := 1200.0          # m round an enemy post where only its raiders go (its longest gun: 900)
 const NEED := 3.0              # a frigate or bigger counts 3, a corvette 1, a shuttle nothing
 const STILL := 1.5             # raiders on the way in go on down to this
 const GATHER_WAIT := 240.0     # s the first one waits for the rest
 const RAID_TIME := 480.0       # s a raid may take
+const FIRST_WAIT := 120.0      # the same two for a post before an Outpost raid: short,
+const FIRST_TIME := 300.0      # the raid waits for it
 const REST := 600.0            # s before a post that held is tried again
 const CALL_AGAIN := 60.0       # s without a hit before the next one is news
 const HELP_TIME := 30.0        # s after the last hit that help still sets out
@@ -18,7 +21,7 @@ const FOE_NEAR := 3000.0       # m round the post that count as its attackers
 var rules: Node
 var arena: Node
 var known := {}     # team -> {post id: {"pos", "sys"}}
-var raids := {}     # team -> {"base", "since", "go", "went"}
+var raids := {}     # team -> {"base", "since", "go", "went", "first"}
 var rest := {}      # team -> {post id: clock}
 var hits := {}      # post id -> clock of the last hit
 var _hit_seen := {} # post id -> number of hits counted so far
@@ -112,19 +115,41 @@ func goal(s: Node) -> Dictionary:
 	var r: Dictionary = raids.get(t, {})
 	if not r.get("go", false) and _sum(group) < NEED:
 		return {}
+	return _join(t, s, false, [])
+
+
+## The post a ship on its way to that Outpost takes first, or {}. Called only
+## while the Outpost raid still gathers; who weighs nothing goes on gathering.
+func first(s: Node, outpost: Node) -> Dictionary:
+	var t: int = s.team
+	if weight(s) <= 0.0 or MatchRules._adrift(s) or ShipSystems.can_jump_size(s) != "":
+		return {}
+	if not raids.get(t, {}).get("go", false):
+		var able: Array = rules.bot_fleet(t).map(func(id): return arena.ships[id]).filter(func(o): return not MatchRules._adrift(o) and ShipSystems.can_jump_size(o) == "")
+		if _sum(able) < NEED:
+			return {}
+	var here: int = rules.galaxy.ship_system(s)
+	return _join(t, s, true, [here] + rules.galaxy.route(here, rules.galaxy.ship_system(outpost)))
+
+
+## Its part in the team's raid on a post; starts one if there is a post to
+## take, in one of these systems (none given: anywhere).
+func _join(t: int, s: Node, before: bool, systems: Array) -> Dictionary:
+	var r: Dictionary = raids.get(t, {})
 	if r.is_empty():
-		var id := _best(t, s)
+		var id := _best(t, s, systems)
 		if id < 0:
 			return {}
-		r = {"base": id, "since": -1.0, "go": false, "went": 0.0}
+		r = {"base": id, "since": -1.0, "go": false, "went": 0.0, "first": before}
 		raids[t] = r
+	r.first = before
 	var at: Dictionary = known[t][r.base]
 	if r.go:
 		return {"goal": "strike", "dest": at.pos, "base": r.base, "sys": at.sys}
 	return {"goal": "strike_gather", "dest": rules.gather_at(t, at.pos, at.sys) + rules._beside(s), "base": r.base, "sys": at.sys}
 
 
-func _best(t: int, s: Node) -> int:
+func _best(t: int, s: Node, systems := []) -> int:
 	var best := -1
 	var best_far := INF
 	for id in known.get(t, {}):
@@ -134,6 +159,8 @@ func _best(t: int, s: Node) -> int:
 		if p != null and rules.out.has(p.team):
 			continue
 		var at: Dictionary = known[t][id]
+		if not systems.is_empty() and not int(at.sys) in systems:
+			continue
 		var far: float = rules.galaxy.route(rules.galaxy.ship_system(s), at.sys).size() * 1e7
 		if far == 0.0:
 			far = s.global_position.distance_to(at.pos)
@@ -143,15 +170,22 @@ func _best(t: int, s: Node) -> int:
 	return best
 
 
+## How many of the ships that went in are dead now.
+func _dead(r: Dictionary) -> int:
+	return r.get("in", []).filter(func(id): return not arena.ships.has(id) or not arena.ships[id].alive).size()
+
+
 func _step_raid(t: int) -> void:
 	if not raids.has(t):
 		return
 	var r: Dictionary = raids[t]
 	if not known.get(t, {}).has(r.base) or not _standing(r.base):
 		if r.go and known[t].has(r.base):
-			arena.log_event("post_raid_done", {"team": t, "secs": int(rules.clock - r.went)})
+			arena.log_event("post_raid_done", {"team": t, "secs": int(rules.clock - r.went), "ships": r["in"].size(), "dead": _dead(r)})
 		raids.erase(t)
 		return
+	var wait: float = FIRST_WAIT if r.get("first", false) else GATHER_WAIT
+	var time: float = FIRST_TIME if r.get("first", false) else RAID_TIME
 	var at: Dictionary = known[t][r.base]
 	var on_it := []
 	var there := []
@@ -163,8 +197,8 @@ func _step_raid(t: int) -> void:
 			if rules.galaxy.ship_system(s) == at.sys and s.global_position.distance_to(place) < rules.GATHER_NEAR:
 				there.append(s)
 	if r.go:
-		if rules.clock - r.went > 10.0 and (_sum(on_it) < STILL or rules.clock - r.went > RAID_TIME):
-			arena.log_event("post_raid_off", {"team": t, "secs": int(rules.clock - r.went), "left": on_it.size()})
+		if rules.clock - r.went > 10.0 and (_sum(on_it) < STILL or rules.clock - r.went > time):
+			arena.log_event("post_raid_off", {"team": t, "secs": int(rules.clock - r.went), "left": on_it.size(), "ships": r["in"].size(), "dead": _dead(r)})
 			rest.get_or_add(t, {})[r.base] = rules.clock + REST
 			raids.erase(t)
 		return
@@ -179,11 +213,12 @@ func _step_raid(t: int) -> void:
 		return
 	if r.since < 0.0:
 		r.since = rules.clock
-	if _sum(there) >= NEED and (there.size() == on_it.size() or rules.clock - r.since > GATHER_WAIT):
+	if _sum(there) >= NEED and (there.size() == on_it.size() or rules.clock - r.since > wait):
 		r.go = true
 		r.went = rules.clock
-		arena.log_event("post_raid_goes_in", {"team": t, "ships": there.size()})
-	elif rules.clock - r.since > GATHER_WAIT * 2.0:
+		r["in"] = there.map(func(o): return o.ship_id)
+		arena.log_event("post_raid_goes_in", {"team": t, "ships": there.size(), "weight": _sum(there), "first": r.get("first", false)})
+	elif rules.clock - r.since > wait * 2.0:
 		rest.get_or_add(t, {})[r.base] = rules.clock + REST   # the rest never came
 		raids.erase(t)
 
