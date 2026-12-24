@@ -6168,7 +6168,7 @@ func scene_rebuilt() -> void:
 	var was := ""
 	while now_s() - t0 < 60.0:
 		var c := me()
-		var st := "eva %s dead %d ship %d walk %d seat %s hp %d" % [c.get("eva", false), int(ceilf(float(c.get("dead", 0.0)))) > 0, int(c.get("ship", 0)), int(c.get("walk", 0)), c.get("seat", ""), roundi(float(c.get("hp", 0)) / 25.0)]
+		var st := "eva %s dead %s ship %d walk %d seat %s hp %d" % [c.get("eva", false), float(c.get("dead", 0.0)) > 0.0, int(c.get("ship", 0)), int(c.get("walk", 0)), c.get("seat", ""), roundi(float(c.get("hp", 0)) / 25.0)]
 		if st != was:
 			was = st
 			qa("rebuilt", {"s": snappedf(now_s() - t0, 0.1), "st": st})
