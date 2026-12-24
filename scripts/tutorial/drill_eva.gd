@@ -170,7 +170,7 @@ func steps() -> Array:
 				await until(_back_in, 5.0),
 			"limit": 80.0},
 		{"id": "board", "card": true, "title": "BOARDING",
-			"text": "Enemy ships work the same way: a hole lets you straight in, a hatch takes 10 s to force and everyone sees you coming. Inside, hold {FIX} to sabotage and click to shoot their crew. There is no way back."},
+			"text": "Enemy ships work the same way: a hole lets you straight in, a hatch takes 10 s to force and everyone sees you coming. Inside, hold {FIX} to break things and click to shoot their crew. There is no way back."},
 	]
 
 

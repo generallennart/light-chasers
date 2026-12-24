@@ -246,19 +246,27 @@ static func _think_warhead(econ: Node, t: int) -> bool:
 	econ.set_meta("bot_war", all)
 	if econ.war.orders.has(t):
 		return false   # paid: the ship waits at the dock until it is loaded
+	var rest: Dictionary = econ.get_meta("bot_war_rest", {})
+	econ.set_meta("bot_war_rest", rest)
 	var s: Node = null
-	if not econ.war.sold.has(t) and econ.team_can_pay(t, WarheadDock.cost()):
+	if not econ.war.sold.has(t):
 		if all.has(t):
 			s = econ.arena.ships.get(all[t].ship)
 			if s == null or not s.alive or _launcher_seat(s) == "" or econ.time - all[t].since > WARHEAD_TRIP:
 				s = null
-		elif _warheads_now(econ) and store_share(econ, t) >= WARHEAD_STORE:
+				rest[t] = econ.time + WARHEAD_TRIP   # it did not work out: ships first
+		elif _warheads_now(econ) and econ.time >= float(rest.get(t, 0.0)) and store_share(econ, t) >= WARHEAD_STORE:
 			s = launcher_ship(econ, t)
 	if s == null:
 		all.erase(t)
 		return false
 	if not all.has(t):
 		all[t] = {"ship": s.ship_id, "since": econ.time}
+	# A store full of Ferrite alone pays for none (whole matches of 24 Dec: 100 %
+	# full with a launcher at hand for 20 min, and not one was bought).
+	if not econ.team_can_pay(t, WarheadDock.cost()):
+		_balance_stock(econ, t, WarheadDock.cost())
+		return true
 	econ.war.press(s, _launcher_seat(s), 0)   # does nothing away from the dock
 	return not econ.war.orders.has(t)
 

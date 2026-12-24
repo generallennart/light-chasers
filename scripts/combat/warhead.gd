@@ -218,7 +218,7 @@ static func bot_wants(s: Node, foe: Node, arena: Node, slack := 0.0) -> bool:
 		return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o != s and o.team == s.team and o.alive and arena.same_system(o, foe) and o.global_position.distance_to(foe.global_position) - o.radius < FRIEND:
+		if o != s and o.team == s.team and o.alive and arena.same_space(o, foe) and o.global_position.distance_to(foe.global_position) - o.radius < FRIEND:
 			return false
 	return true
 
@@ -380,7 +380,7 @@ static func in_the_way(arena: Node, from: Vector3, t: Node, by: Node) -> Array:
 					out.append([rk[0], float(rk[1]) + ROOM, Vector3.ZERO])
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o != t and o != by and not o.stowed and (o.alive or o.wreck >= 0.0) and arena.same_system(o, t):
+		if o != t and o != by and not o.stowed and (o.alive or o.wreck >= 0.0) and arena.same_space(o, t):
 			out.append([o.global_position, o.radius + ROOM, o.velocity])
 	return out
 

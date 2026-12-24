@@ -504,6 +504,29 @@ func _run() -> void:
 		fs.charges[i] = 0.2
 	_check(BotAim.loaded_bomb(fs, "helm") == "" and BotAim.seat_ready(fs, "helm"), "no bomb loaded: it aims and fires the laser, which waits for no bomb")
 
+	# With the nose 9 degrees off the line it keeps the fire bomb and still fires
+	# the stun EMP, from 150 m too (it never fired one: QA round 62).
+	await _clear()
+	var st_id: int = arena._next_ship_id
+	arena._next_ship_id += 2
+	arena._spawner.spawn({"id": st_id, "team": 0, "design": "Stun Ranger", "design_data": DesignLib.get_design("Stun Ranger"), "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	arena._spawner.spawn({"id": st_id + 1, "team": 1, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": 0, "pos": Vector3(0, 400, -150).rotated(Vector3.UP, deg_to_rad(9.0)), "yaw": 0.0})
+	await get_tree().physics_frame
+	var stn = arena.ships[st_id]
+	stn.target_id = st_id + 1
+	for i in stn.types.size():
+		stn.charges[i] = 1.0
+	var clicks: int = stn.get_meta("bot_volley_helm", 0)
+	var told: Dictionary = BotBrain.think(stn, "helm", arena)
+	_check(BotAim.loaded_bomb(stn, "helm") == "firebomb" and int(told.get("volley", 0)) == clicks + 1 and told.get("hold_bomb", false), "nose 9 degrees off: the stun EMP leaves, the fire bomb waits (%s)" % [told])
+	_check(ShipSystems.stun_who(["helm"]) == "PILOT STUNNED" and ShipSystems.stun_who(["gun1", "helm"]) == "2 STUNNED", "who is stunned goes by name")
+	var gun: int = range(stn.types.size()).filter(func(i): return stn.seat_of[i] == "gun1" and Defs.MODULES[stn.types[i]].has("weapon"))[0]
+	ShipSystems.ion_shot(stn, gun, Defs.ION_TIME)
+	var bar: GDScript = load("res://scripts/clarity/volley_bar.gd")
+	var whole: String = bar.meanwhile(stn, "gun1")
+	stn.hp[gun] = stn.max_hp[gun] * 0.5
+	_check(whole == "" and bar.meanwhile(stn, "gun1").contains("repair it meanwhile"), "a hurt gun that is off: its gunner reads that it can be repaired meanwhile")
+
 	# The Outpost: wherever a frigate stands, level or above, both roof guns
 	# reach it. With one it sat in front of the base unhurt (1 raid in 5).
 	await _clear()
@@ -808,6 +831,10 @@ static func arc_report(arena_node: Node) -> void:
 			n += 1
 			var cov := arc_clear(s, i)
 			cover_sum += cov.y
+			# A gunner's gun behind the middle faces the stern unless the drawing says
+			# otherwise: the Ionizer's Laser M did, NO ARC all fight (QA round 62).
+			if s.seat_of[i] != "helm" and Gunnery.arc_deg(s.types[i]) < 180.0 and (i >= s.facing_of.size() or s.facing_of[i] == "") and Gunnery.gun_dir(s, i) == Gunnery.DIRS.back:
+				problems.append("%s@%s faces the stern and its drawing does not say so (facing line)" % [s.types[i], str(s.cells[i])])
 			if cov.x > 0.5:
 				problems.append("%s@%s centre line blocked by own part" % [s.types[i], str(s.cells[i])])
 			elif cov.y < ARC_MIN_CLEAR:
@@ -1336,6 +1363,8 @@ class RockField extends Node:
 	var ships := {}
 	var person := false
 	func same_system(_a: Node, _b: Node) -> bool:
+		return true
+	func same_space(_a: Node, _b: Node) -> bool:
 		return true
 	func seat_taken(_id: int, _seat: String) -> bool:
 		return person

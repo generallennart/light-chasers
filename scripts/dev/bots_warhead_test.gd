@@ -62,6 +62,15 @@ func _run() -> void:
 	_check(not tried.call(), "none from a store that is 60 % full")
 	fill.call(0.95)
 	_check(tried.call() and econ.war.orders.is_empty(), "minute 21, a full store: the ship is told to dock, nothing is paid yet")
+	# A store of Ferrite alone is full and pays for none: it trades for the rest.
+	econ.get_meta("bot_war").clear()
+	var room: int = econ.store().squares_total(home)
+	econ.store().store(home.ship_id).clear()
+	econ.set_materials(home, {"ferrite": room * 0.95 * Items.per_square("ferrite"), "volatiles": 0.0})
+	econ.get_meta("team_bot_trade", {}).clear()
+	var had_v: float = econ.team_refined(0).get("volatiles", 0.0)
+	_check(tried.call() and econ.team_refined(0).get("volatiles", 0.0) > had_v, "a store full of Ferrite: it trades for the Volatiles it lacks (%s)" % [econ.team_refined(0)])
+	fill.call(0.95)
 	rules._bot_state.erase(s.ship_id)
 	_check(rules._bot_decide(s).goal == "load", "it goes to its dock (%s)" % rules._bot_decide(s).goal)
 	var buy := func() -> bool:   # the whole thinking: the money must last until it is there

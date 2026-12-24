@@ -403,9 +403,9 @@ static func on_hull_hit(arena: Node, p: Dictionary, s: Node, m: int) -> void:
 					ion_shot(s, j, Defs.EMP_TIME, 1)
 					hit.append(j)
 			_emp_drain(s)
-			var dazed: bool = w.get("stun", false) and _stun_near(s, c)
+			var dazed: Array = _stun_near(s, c) if w.get("stun", false) else []
 			arena.sys_fx.rpc(Fx.EMP_BURST, [s.ship_id, s.to_local(at), Defs.EMP_RADIUS * s.CELL, w.get("stun", false)])
-			_label(arena, at, "EMP · " + off_words(s, hit) + ("\nCREW STUNNED" if dazed else ""), p)
+			_label(arena, at, "EMP · " + off_words(s, hit) + ("" if dazed.is_empty() else "\n" + stun_who(dazed)), p)
 			_heard(arena, "stun_hit" if w.get("stun", false) else "emp_hit", s, m, p)
 			arena.log_event("emp", {"ship": s.display_name(), "on": "hull"})
 		"fire":
@@ -445,17 +445,27 @@ static func _emp_drain(s: Node) -> void:
 ## or boarder (vision 23 Dec: it hits the person, not the seat, so standing up
 ## does not free them). s.stun says it per station, for the bot who mans it as
 ## for a person. Returns whether there was a station in the blast.
-static func _stun_near(s: Node, center: Vector3) -> bool:
+static func _stun_near(s: Node, center: Vector3) -> Array:
 	_stun_people(s, center)
-	var any := false
+	var hit := []
 	for i in s.cells.size():
 		if s.seat_of[i] != "" and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS and not Skill.steady(s, s.seat_of[i]):
 			s.stun[s.seat_of[i]] = Defs.STUN_TIME
-			any = true
+			if not s.seat_of[i] in hit:
+				hit.append(s.seat_of[i])
 		if s.types[i] in Defs.BRAINS and _c(s, i).distance_to(center) <= Defs.EMP_RADIUS + 1.0 and not Skill.steady(s, "helm"):
 			s.stun["helm"] = Defs.STUN_TIME
-			any = true
-	return any
+			if not "helm" in hit:
+				hit.append("helm")
+	return hit
+
+
+## Who is stunned, by name: "CREW STUNNED" stood at seats nobody had stunned
+## (QA round 62). PILOT STUNNED, GUNNER 2 STUNNED, 2 STUNNED.
+static func stun_who(seats: Array) -> String:
+	if seats.size() != 1:
+		return "%d STUNNED" % seats.size()
+	return "PILOT STUNNED" if seats[0] == "helm" else str(DesignLib.SEAT_NAMES.get(seats[0], "CREW")) + " STUNNED"
 
 
 static func _stun_people(s: Node, center: Vector3) -> void:
@@ -582,7 +592,7 @@ static func hack_pulse(owner: Node, arena: Node) -> int:
 	var said := NO_PROBE
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team == owner.team or not s.alive or s.hacks.is_empty() or not arena.same_system(s, owner):
+		if s.team == owner.team or not s.alive or s.hacks.is_empty() or not arena.same_space(s, owner):
 			continue
 		var h: Dictionary = s.hacks.duplicate()
 		var any := false
@@ -616,7 +626,7 @@ static func _step_hacks(s: Node, delta: float, arena: Node) -> void:
 		h[k][6] = maxf(0.0, h[k][6] - delta)
 		var m: int = h[k][3]
 		var owner = arena.ships.get(h[k][4])
-		if s.hp[m] <= 0.0 or owner == null or not owner.alive or not arena.same_system(s, owner) or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
+		if s.hp[m] <= 0.0 or owner == null or not owner.alive or not arena.same_space(s, owner) or (not human and h[k][2] >= Defs.HACK_BOT_CLEAR):
 			h.erase(k)
 		elif h[k][6] <= 0.0 and probe_spent(h[k]):
 			arena.board_heard.rpc("probe_off", s.ship_id, s.cell_pos(m), 0, 0.0)
@@ -742,7 +752,7 @@ static func _first_ship_on_ray(s: Node, from: Vector3, dir: Vector3, length: flo
 	var best_p := Vector3.ZERO
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or not o.alive or not arena.same_system(s, o):
+		if o == s or not o.alive or not arena.same_space(s, o):
 			continue
 		var to: Vector3 = o.global_position - from
 		var t: float = to.dot(dir)
@@ -1115,7 +1125,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	if best == "":
 		# Fall back to the declared target if it is in range.
 		var tgt = arena.ships.get(s.target_id)
-		if tgt and tgt.alive and arena.same_system(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
+		if tgt and tgt.alive and arena.same_space(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
 	if best == "":
 		# Only to the person who pressed: a bot's failed try, over and over,
@@ -1141,7 +1151,7 @@ static func _tractor_end(s: Node, arena: Node) -> Array:
 	var k := int(parts[1])
 	if parts[0] == "ship":
 		var o = arena.ships.get(k)
-		if o == null or not o.alive or not arena.same_system(s, o):
+		if o == null or not o.alive or not arena.same_space(s, o):
 			return []
 		return [o.global_position, float(o.types.size()), o]
 	if parts[0] == "rock" and k < arena.rocks.size():
@@ -1272,7 +1282,7 @@ static func hook_target(s: Node, arena: Node):
 	if parts.size() != 3:
 		return null
 	var o = arena.ships.get(int(parts[1]))
-	return o if o and o.alive and arena.same_system(s, o) else null
+	return o if o and o.alive and arena.same_space(s, o) else null
 
 
 static func hook_part(s: Node) -> int:
@@ -1343,7 +1353,7 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		if not o.alive or not fight_foe(s, o):
 			continue
 		var d: float = o.global_position.distance_to(s.global_position)
-		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_system(s, o):
+		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
 			return true
 	return false
 
@@ -1432,7 +1442,7 @@ static func held_by(ship: Node, arena: Node) -> String:
 	var key := "ship:%d" % ship.ship_id
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == ship or not o.alive or not arena.same_system(o, ship):
+		if o == ship or not o.alive or not arena.same_space(o, ship):
 			continue
 		if o.tractor_on == key:
 			return "a tractor beam holds the ship"
@@ -1615,7 +1625,7 @@ static func charge_blast(s: Node, i: int, arena: Node) -> void:
 	s.set_meta("last_harm", CHARGE_HARM)
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or not arena.same_system(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
+		if not o.alive or not arena.same_space(s, o) or o.global_position.distance_to(center) > o.radius + Defs.CHARGE_RADIUS * o.CELL:
 			continue
 		var local: Vector3 = (o.global_transform.affine_inverse() * center) / o.CELL
 		# Nearest first; charges that go off together are one bang, and one bang
@@ -1776,7 +1786,7 @@ static func ram_ahead(s: Node, arena: Node) -> Dictionary:
 	var near := INF
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or not o.alive or o.team == s.team or not arena.same_system(s, o):
+		if o == s or not o.alive or o.team == s.team or not arena.same_space(s, o):
 			continue
 		var to: Vector3 = o.global_position - s.global_position
 		var ahead: float = to.dot(fwd)
@@ -1853,7 +1863,7 @@ static func ram_coming(s: Node, arena: Node) -> Array:
 	var out := []
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == s.team or not o.alive or not "ram" in o.types or o.count_alive("ram") == 0 or not arena.same_system(s, o):
+		if o.team == s.team or not o.alive or not "ram" in o.types or o.count_alive("ram") == 0 or not arena.same_space(s, o):
 			continue
 		var secs := ram_from(s, o, arena)
 		if secs <= RAM_WARN and (out.is_empty() or secs < out[0]):
@@ -1863,7 +1873,7 @@ static func ram_coming(s: Node, arena: Node) -> Array:
 
 ## Seconds until ship o rams s, INF = not on its way.
 static func ram_from(s: Node, o: Node, arena: Node) -> float:
-	if not arena.same_system(s, o) or o.count_alive("ram") == 0:
+	if not arena.same_space(s, o) or o.count_alive("ram") == 0:
 		return INF
 	var to: Vector3 = s.global_position - o.global_position
 	var rv: Vector3 = o.velocity - s.velocity
@@ -1919,7 +1929,7 @@ static func _on_plate(s: Node, from: Vector3, to: Vector3) -> bool:
 const CRASH := 40.0   # m/s: such a crash with a cruising ship is counted in the log
 
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
-	if not arena.same_system(a, b):
+	if not arena.same_space(a, b):
 		return
 	var d: float = a.global_position.distance_to(b.global_position)
 	if d > a.radius + b.radius:
@@ -2088,7 +2098,7 @@ static func _ships_ahead(s: Node, arena: Node) -> Array:
 	var out := []
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o == s or not o.alive or o.stowed or o.design.get("base", false) or not arena.same_system(s, o):
+		if o == s or not o.alive or o.stowed or o.design.get("base", false) or not arena.same_space(s, o):
 			continue
 		if id == s.target_id and s.count_alive("ram") > 0:
 			continue

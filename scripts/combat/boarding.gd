@@ -56,7 +56,7 @@ static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 ## "" if part i on ship s may beam into t now, else why not.
 static func teleport_block(s: Node, i: int, t: Node) -> String:
 	var tp: Dictionary = Defs.MODULES[s.types[i]].teleport
-	if not Hulk.boardable(t, s.team) or (Gunnery.arena and not Gunnery.arena.same_system(s, t)):
+	if not Hulk.boardable(t, s.team) or (Gunnery.arena and not Gunnery.arena.same_space(s, t)):
 		return "No enemy locked: the pilot must lock a target"
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
 	if origin.distance_to(t.global_position) > float(tp.range):
@@ -133,29 +133,56 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 		_fire_spike(arena, peer, s, i, t)
 
 
+## "" if the docking spike i on ship s may fire at t now, else why not.
+static func spike_block(arena: Node, s: Node, i: int, t) -> String:
+	var sp: Dictionary = Defs.MODULES[s.types[i]].spike
+	if not Hulk.boardable(t, s.team) or not arena.same_space(s, t):
+		return "No enemy locked: the pilot must lock a target"
+	var to_t: Vector3 = t.global_position - s.global_transform * s.cell_pos(i)
+	if to_t.length() > float(sp.range) + t.radius:
+		return "Too far: get within %d m of the hull" % int(sp.range)
+	if rad_to_deg((s.global_basis * Gunnery.gun_dir(s, i)).angle_to(to_t)) > SPIKE_CONE:
+		return "Point the spike at the enemy"
+	return "" if s.is_online(i) else "No Command Points for the spike"
+
+
+## The key row of the boarding spot at a tile: what {use} does there, or why it
+## does nothing. It goes before a door or a battery in reach, like the key.
+static func spot_line(arena: Node, s: Node, tile: Vector3i, team: int) -> String:
+	for e in arena.docks_view:
+		if e[0] == s.ship_id and Vector3i(e[1]) == tile:
+			return "{use}: cross into the enemy ship" if s.team == team else "{use}: cross back to your ship"
+	var i := part_at(s, tile)
+	if i < 0 or s.team != team:
+		return ""
+	if is_seeder(s.types[i]):
+		if s.seed_part == i:
+			return "{use}: call the strange seed off"
+		if arena.get("galaxy") == null or arena.galaxy.get("phenomena") == null or FabGear.seedless(s, i):
+			return ""
+		return "{use}: arm the strange seed (%d s, then this whole system turns)" % int(Defs.MODULES[s.types[i]].seeder.arm)
+	var t = arena.ships.get(s.target_id)
+	var tele := is_teleporter(s.types[i])
+	var why := teleport_block(s, i, t) if tele else spike_block(arena, s, i, t)
+	if why != "":
+		return ("TELEPORTER: " if tele else "DOCKING SPIKE: ") + why
+	return "{use}: beam into the enemy ship" if tele else "{use}: fire the docking spike into the enemy ship"
+
+
 static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	var sp: Dictionary = Defs.MODULES[s.types[i]].spike
 	if arena._time < s.get_meta("spike_ready_at", 0.0):
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "Reloading the spike")
 		return
-	if not Hulk.boardable(t, s.team) or not arena.same_system(s, t):
-		arena._tile_notice_to(peer, "DOCKING SPIKE", "No enemy locked: the pilot must lock a target")
-		return
 	for d in arena.docks:
 		if d.a == s.ship_id or d.b == s.ship_id:
 			return
+	var why := spike_block(arena, s, i, t)
+	if why != "":
+		arena._tile_notice_to(peer, "DOCKING SPIKE", why)
+		return
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
-	var fwd: Vector3 = s.global_basis * Gunnery.gun_dir(s, i)
 	var to_t: Vector3 = t.global_position - origin
-	if to_t.length() > float(sp.range) + t.radius:
-		arena._tile_notice_to(peer, "DOCKING SPIKE", "Too far: get within %d m of the hull" % int(sp.range))
-		return
-	if rad_to_deg(fwd.angle_to(to_t)) > SPIKE_CONE:
-		arena._tile_notice_to(peer, "DOCKING SPIKE", "Point the spike at the enemy")
-		return
-	if not s.is_online(i):
-		arena._tile_notice_to(peer, "DOCKING SPIKE", "No Command Points for the spike")
-		return
 	var m: int = t.raycast_module(origin, origin + to_t.normalized() * (to_t.length() + t.radius))
 	if m < 0:
 		arena._tile_notice_to(peer, "DOCKING SPIKE", "Missed the hull")
@@ -202,12 +229,12 @@ static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
 		return
 	if s.seed_part == i:
 		_seed_off(s)
-		arena._warn_team(s.team, "STRANGE SEED", "Seed disarmed")
+		arena._warn_team(s.team, "STRANGE SEED", "called off")
 		return
 	var secs: float = float(Defs.MODULES[s.types[i]].seeder.arm)
 	s.seed_part = i
 	s.seed_t = secs
-	arena._warn_team(s.team, "STRANGE SEED", "ARMED: in %d s this whole system starts turning to strange matter. Use again to disarm" % int(secs))
+	arena._warn_team(s.team, "STRANGE SEED ARMED", SEED_LINE % int(secs))
 	arena.log_event("seed_armed", {"ship": s.display_name()})
 
 
@@ -217,6 +244,21 @@ static func seed_left(s: Node, i: int) -> float:
 	if i < 0 or s.seed_part != i or not s.alive or i >= s.hp.size() or s.hp[i] <= 0.0:
 		return -1.0
 	return s.seed_t
+
+
+## What every one of the team reads when it is armed; its seconds run (player_controller).
+const SEED_LINE := "in %d s this whole system starts turning to strange matter"
+
+
+## The soonest seed armed on a ship of this team, in seconds, -1 = none.
+static func team_seed(arena: Node, team: int) -> float:
+	var best := -1.0
+	for s in arena.ships.values():
+		if s.team == team and s.seed_part >= 0:
+			var t := seed_left(s, s.seed_part)
+			if t >= 0.0 and (best < 0.0 or t < best):
+				best = t
+	return best
 
 
 static func _seed_off(s: Node) -> void:
@@ -258,7 +300,7 @@ static func step(arena: Node, delta: float) -> void:
 	for d in arena.docks:
 		var a = arena.ships.get(d.a)
 		var b = arena.ships.get(d.b)
-		if a == null or b == null or not a.alive or not b.alive or not arena.same_system(a, b):
+		if a == null or b == null or not a.alive or not b.alive or not arena.same_space(a, b):
 			continue
 		if arena._time >= d.until:
 			var away: Vector3 = (b.global_position - a.global_position).normalized()

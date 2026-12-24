@@ -868,6 +868,7 @@ const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offe
 const IONIZER := {
 	"name": "Ionizer", "category": "Offensive", "size": "M",
 	"note": "Shield-breaker corvette: a gunner's ion pulser and heavy laser on top, the pilot's EMP and one Laser S below. Job: take the shields down, then burn through. A small medbay. Weakness: slow to kill, and only its front is shielded. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"0,1,0": "front"},
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -912,11 +913,11 @@ const STUN_RANGER := {
 		],
 		0: [
 			". . Up^fFp. . ",
-			". Tbh H h Tb. ",
+			". Tbh h h Tb. ",
 			". + h h h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
-			"~ h h h Bt+ # ",
+			"~ h h H Bt+ # ",
 			"# QaQah m i # ",
 			"T QaQah QbQbT ",
 			"+ . J . QbQb+ ",
@@ -1191,6 +1192,7 @@ const ANVIL := {
 const HIVE := {
 	"name": "Hive", "category": "Offensive", "size": "M",
 	"note": "Drone carrier for two: two fighting bays and a guard bay at the stern, lasers for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"0,1,2": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . ",
