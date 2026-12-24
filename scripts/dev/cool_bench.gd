@@ -167,10 +167,21 @@ func _void(g: Node, sy: Dictionary) -> void:
 			var f: Node = foes[k][0]
 			f.cruise_state = 2
 			f.velocity = Vector3(60, 0, 900 if k == 0 else -1800)
-			if absf((f.global_position - sy.offset - (foes[k][1] as Vector3)).z) > 15000.0:
+			if absf((f.global_position - sy.offset - (foes[k][1] as Vector3)).z) > (2500.0 if k == 0 and (foes[k][1] as Vector3).distance_to(at) > 8000.0 and (foes[k][1] as Vector3).distance_to(at) < 20000.0 else 15000.0):
 				f.global_position = sy.offset + (foes[k][1] as Vector3) - Vector3(0, 0, 9000 if k == 0 else -9000)
 		foes[2][0].velocity = Vector3.ZERO)
-	await _views(g, sy, func(): return [[at, at + Vector3(-5000, 0, 0)]])
+	# The second view: at cruise yourself (the plate says so), one of them close by.
+	var mine: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var fast := [false]
+	get_tree().process_frame.connect(func():
+		if fast[0]:
+			mine.cruise_state = 2
+			mine.velocity = -mine.global_basis.z * 700.0
+			foes[0][1] = mine.global_position - sy.offset + Vector3(-3500, 300, 0))
+	await _views(g, sy, func():
+		if mine.global_position.distance_to(sy.offset + at + Vector3(-9000, 0, 0)) < 1500.0:
+			fast[0] = true
+		return [[at, at + Vector3(-5000, 0, 0)], [at + Vector3(-9000, 0, 0), at + Vector3(-15000, 0, 0)]])
 
 
 ## The dark matter lens: a scout holds still in its middle, an enemy flies on the

@@ -13,7 +13,9 @@ const UNSEEN := 300.0    # m
 const SHOT := 5.0        # s a shot gives you away
 const MARK := 5.0        # s between marks on the map
 const TAIL := 6.0        # s of flight a streak is long
-const FAR_K := 0.02      # ... and at least this share of its distance, so it reads right across the void
+const DASHES := [[0.0, 0.42], [0.52, 0.74], [0.84, 0.96]]   # a broken line: no shot and no comet's tail looks like it
+const NEAR := 400.0      # m: closer than this no streak (behind your own ship it was a white road across the view)
+const FAR_K := 0.04      # ... and at least this share of its distance, so it reads right across the void
 const TYPE := "rogue"
 
 var galaxy: Node
@@ -81,21 +83,27 @@ func _process(_delta: float) -> void:
 	global_transform = Transform3D.IDENTITY
 	if galaxy == null or not is_instance_valid(galaxy) or not here(galaxy.system(galaxy.view_system)):
 		return
+	# Seen from your own ship (the views have cameras of their own), else from
+	# wherever a spectator looks.
+	var own = galaxy.arena.ships.get(int(galaxy.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)))
 	var cam := get_viewport().get_camera_3d()
-	if cam == null:
+	if own == null and cam == null:
 		return
+	var eye: Vector3 = own.global_position if own != null else cam.global_position
 	for s in galaxy.arena.ships.values():
 		if not s.alive or galaxy.ship_system(s) != galaxy.view_system or s.velocity.length() <= SLOW:
 			continue
-		var d: float = cam.global_position.distance_to(s.global_position)
-		if d < s.radius * 4.0:
-			continue   # your own hull
+		var d: float = eye.distance_to(s.global_position)
+		if d < NEAR:
+			continue
 		var back: Vector3 = -s.velocity.normalized() * maxf(s.velocity.length() * TAIL, d * FAR_K)
-		_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _mat)
-		for i in 9:
-			for sd in [-1.0, 1.0]:
-				_im.surface_set_normal(back.normalized())
-				_im.surface_set_uv(Vector2(i / 8.0, sd))
-				_im.surface_set_color(Color(1, 1, 1, pow(1.0 - i / 8.0, 1.5)))
-				_im.surface_add_vertex(s.global_position + back * (i / 8.0))
-		_im.surface_end()
+		for dash: Array in DASHES:
+			_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _mat)
+			for i in 5:
+				var u := lerpf(dash[0], dash[1], i / 4.0)
+				for sd in [-1.0, 1.0]:
+					_im.surface_set_normal(back.normalized())
+					_im.surface_set_uv(Vector2(u, sd))
+					_im.surface_set_color(Color(1, 1, 1, 1.0 - u * 0.75))
+					_im.surface_add_vertex(s.global_position + back * u)
+			_im.surface_end()
