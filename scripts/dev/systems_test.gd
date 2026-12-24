@@ -806,6 +806,16 @@ func _reel_rules() -> void:
 	_check(Saws.bot_think(a, b, arena).boost, "a bot boosts the last metres after a ship that backs off as fast as it comes")
 	b.velocity = Vector3.ZERO
 	_check(not Saws.bot_think(a, b, arena).boost, "but not at one that stands")
+	# Torn off, it does not leap after them: S and SHIFT must get a pilot free.
+	var away: Vector3 = a.global_position
+	a.global_position += b.global_transform * b.cell_pos(_find(b, "armor")) - a.global_transform * Saws.disc(a, _find(a, "saw"))
+	a.inputs = {"helm": {"saw": true}}
+	Saws.step(a, 1.0 / 60.0, arena)
+	_check(not Saws.on_us(b, arena).is_empty(), "its disc is in the hull")
+	a.global_position = away
+	b.velocity = Vector3(0, 0, -6)
+	_check(not Saws.bot_think(a, b, arena).boost, "a ship that boosts off a bot's saw gets away: no leap for %d s" % Saws.TORN)
+	b.velocity = Vector3.ZERO
 
 
 func _hp_gone(s: Node, was: PackedFloat32Array) -> float:

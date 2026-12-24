@@ -19,6 +19,7 @@ const BEAT := 0.25         # s between two bites
 const GRIP := 4.0          # m/s2 it holds two hulls together with
 const LEAP := 45.0         # m from which a bot boosts in when the gap does not close
 const BACKS := 3.0         # m/s: it backs off this fast
+const TORN := 6.0          # s after it last touched a hull in which a bot does not leap again: a boost tears free
 const SLOW := 4.0          # s after which the slowest bot pilot answers a saw
 const SHOOT_IT := 250.0    # m from which bots aim at an enemy's saw arm
 const TOLD := 20.0         # m: bots start their saw this close
@@ -102,6 +103,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			if hit.is_empty():
 				out.append_array([i, 0, -1])
 				continue
+			s.set_meta("saw_bit", Defs.game_time())
 			var o: Node = hit[0]
 			var k: int = hit[1]
 			out.append_array([i, o.ship_id, k])
@@ -199,9 +201,10 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 		turn.y = 1.0 if nose.x <= 0.0 else -1.0
 	var cloak := Cloak.bot_sneaks(s, target, arena)
 	# The last metres are boosted too, or a ship that backs off as fast as this
-	# one closes is never touched (QA round 44).
+	# one closes is never touched (QA round 44). Not with the disc in a hull nor
+	# just after: S and SHIFT must get a pilot free, as the plate says.
 	var closing: float = (s.velocity - target.velocity).dot((goal - at).normalized())
-	var leaps: bool = best < LEAP and best > 2.0 and closing < 1.0 and target.velocity.dot((goal - at).normalized()) > BACKS and nose.z < -0.9
+	var leaps: bool = Defs.game_time() - float(s.get_meta("saw_bit", -INF)) > TORN and best < LEAP and best > 2.0 and closing < 1.0 and target.velocity.dot((goal - at).normalized()) > BACKS and nose.z < -0.9
 	if leaps:
 		push = Vector3(0, 0, -1)
 	return {"move": push.limit_length(1.0), "turn": turn, "boost": leaps or (best > 120.0 and nose.z < -0.95 and not cloak[1]), "cloak": cloak[0],

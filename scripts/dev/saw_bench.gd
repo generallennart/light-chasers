@@ -5,7 +5,7 @@ extends "res://scripts/dev/ram_bench.gd"
 ## key; the other pilot answers REACT seconds after the reeling started.
 ## Run: -- --offline --spectate --pirates=0 --saw-bench=Ranger,Vanguard
 
-const SAWYER := "Ranger@laser>saw"
+static var sawyer := "Ranger@laser>saw"   # --saw-by=Sawfish
 const REACT := 1.0
 const TRIES := 6
 const LONG := 12.0     # s of watching
@@ -17,6 +17,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--saw-bench="):
 			ships = a.trim_prefix("--saw-bench=").split(",")
+		elif a.begins_with("--saw-by="):
+			sawyer = a.trim_prefix("--saw-by=")
 	for i in 3:
 		await get_tree().physics_frame
 	for s in ships:
@@ -25,12 +27,14 @@ func _ready() -> void:
 			var free := 0
 			var bitten := 0.0
 			var rooms := 0.0
+			var sides := []   # s sawn on from astern, then round by the bow (the fourth)
 			for k in TRIES:
 				var r: Array = await _cut(s, flees, k)
 				free += int(r[0])
 				bitten += float(r[1]) / TRIES
 				rooms += float(r[2]) / TRIES
-			said.append("%s: free in %d of %d, sawn on for %.1f s, %.1f rooms lost" % ["boosts away" if flees else "does nothing", free, TRIES, bitten, rooms])
+				sides.append(snappedf(r[1], 0.1))
+			said.append("%s: free in %d of %d, sawn on for %.1f s, %.1f rooms lost, each %s" % ["boosts away" if flees else "does nothing", free, TRIES, bitten, rooms, sides])
 		print("SAW BENCH %s | %s" % [s, " | ".join(said)])
 	get_tree().quit()
 
@@ -41,7 +45,7 @@ func _cut(design: String, flees: bool, k: int) -> Array:
 	var yaw := TAU * k / TRIES
 	var out := Vector3(sin(yaw), 0, cos(yaw))
 	var hooks: bool = "--saw-hook" in OS.get_cmdline_user_args()
-	var a: Node = _spawn(0, "Sawfish" if hooks else SAWYER, b.global_position + out * (b.radius + (150.0 if hooks else 30.0)), yaw)
+	var a: Node = _spawn(0, "Sawfish" if hooks else sawyer, b.global_position + out * (b.radius + (150.0 if hooks else 30.0)), yaw)
 	_occupy(a)
 	_occupy(b)
 	for i in 3:
