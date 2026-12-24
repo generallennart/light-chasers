@@ -49,6 +49,8 @@ static func here(s: Node) -> bool:
 ## a Frigate's header, prompt, supply row and notices all say BRIDGE).
 static func brain_word(ship: Node) -> String:
 	if ship != null:
+		if FieldPost.is_post(ship):
+			return "REACTOR"
 		for b in ["command", "bridge"]:
 			if b in ship.types:
 				return ShipInterior.module_label(b)

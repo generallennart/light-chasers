@@ -106,21 +106,23 @@ func _ready() -> void:
 		if first < 0.0 and not gone and p.health_fraction() < 0.999:
 			first = t
 		if t >= log_at and not gone:
-			log_at += 30.0
+			log_at += 15.0
 			var dead := {}
 			for i in p.types.size():
 				if not p.ghost[i] and p.hp[i] <= 0.0:
 					dead[p.types[i]] = int(dead.get(p.types[i], 0)) + 1
 			var aim: Array = alive.map(func(i): var r = arena.ships[i]; return "%s %s" % [r.target_id == p.ship_id, p.types[r.target_module] if r.target_id == p.ship_id and r.target_module >= 0 and r.target_module < p.types.size() else "-"])
 			print("POST     broken %s   reactor %d%%   aim %s   ammo %s" % [str(dead), roundi(100.0 * p.hp[p.types.find("reactor")] / p.max_hp[p.types.find("reactor")]), str(aim), str(alive.map(func(i): return str(Storage.current.store(i))))])
+			print("POST     guns %s   raider shields %s" % [str(range(p.types.size()).filter(func(i): return Defs.MODULES[p.types[i]].has("weapon") and not p.ghost[i]).map(func(i): return "%s %s %.0f cd%.1f n%d %s" % [p.types[i], p.seat_of[i], p.store[i], p.cooldown[i], p.get_meta("bot_volley_" + p.seat_of[i], 0), "-" if alive.is_empty() else Gunnery.can_bear(p, i, Gunnery.fire_dir(p, i, (arena.ships[alive[0]].global_position - p.global_position).normalized()))] if p.hp[i] > 0.0 else "LOST")), str(alive.map(func(i): return Array(arena.ships[i].shield_arc_hp).map(func(x): return roundi(x))))])
 			print("POST t %3.0f  post %3.0f%% shield %s hit by %s   raiders %s" % [t, 100.0 * p.health_fraction(), str(Array(p.shield_arc_hp).map(func(x): return roundi(x))), str(p.get_meta("last_harm", "-")), ", ".join(alive.map(func(i): return "%.0f%% at %.0f m" % [100.0 * arena.ships[i].health_fraction(), arena.ships[i].global_position.distance_to(place)]))])
-		var silent: bool = not gone and p.count_alive("reactor") == 0
-		if gone or silent or alive.is_empty():
+		var silent: bool = is_instance_valid(p) and Hulk.is_wreck(p)
+		var away: bool = not alive.is_empty() and alive.all(func(i): return arena.ships[i].global_position.distance_to(place) > 3000.0)
+		if gone or silent or away or alive.is_empty():
 			var why := []
 			for i in ids:
 				if not i in alive and arena.ships.has(i):
 					why.append(str(arena.ships[i].get_meta("last_harm", "shot")))
-			print("POST RAID DONE %s: %s after %.0f s (first hull hit %.0f s), raiders left %d of %d %s, lowest over ground %.0f m, lost to: %s" % ["GROUND" if ground else "SPACE", "post fell" if gone else ("post silent" if silent else "post held"), t, first, alive.size(), ids.size(), alive.map(func(i): return "%.0f%%" % (100.0 * arena.ships[i].health_fraction())), low, ", ".join(why)])
+			print("POST RAID DONE %s: %s after %.0f s (first hull hit %.0f s), raiders left %d of %d %s, lowest over ground %.0f m, lost to: %s" % ["GROUND" if ground else "SPACE", "post silent" if silent else ("post fell" if gone else ("raiders gave up" if away else "post held")), t, first, alive.size(), ids.size(), alive.map(func(i): return "%.0f%%" % (100.0 * arena.ships[i].health_fraction())), low, ", ".join(why)])
 			get_tree().quit()
 			return
 	print("POST RAID DONE %s: undecided after %.0f s, post %.0f%%" % ["GROUND" if ground else "SPACE", SECS, 100.0 * p.health_fraction()])

@@ -764,6 +764,8 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 
 ## The tile where a seat's console stands: the module itself.
 static func seat_tile(s: Node, seat: String) -> Vector3i:
+	if seat == "helm" and FieldPost.is_post(s):
+		return nearest_walkable(s, s.cells[Hulk.brain(s)])   # only to take it (Hulk)
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
 			var t: Vector3i = s.cells[i]
