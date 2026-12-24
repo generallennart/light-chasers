@@ -270,7 +270,7 @@ static func _sabotage(arena: Node, s: Node, d: Dictionary, _m: Dictionary, delta
 
 static func _break(arena: Node, s: Node, d: Dictionary, i: int, delta: float) -> void:
 	s.damage_module(i, Defs.SABOTAGE_RATE * BREAKS * delta, 0.0, arena)
-	d.job = "sabotage|SABOTAGE|%.2f" % clampf(1.0 - s.hp[i] / maxf(s.max_hp[i], 1.0), 0.0, 1.0)
+	d.job = "sabotage|BREAKING THE %s|%.2f" % [ShipInterior.part_name(s.types[i]), clampf(1.0 - s.hp[i] / maxf(s.max_hp[i], 1.0), 0.0, 1.0)]
 
 
 ## Why it goes home now, "" = it stays. Without its own ship near there is

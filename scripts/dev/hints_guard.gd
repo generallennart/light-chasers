@@ -21,6 +21,7 @@ func _ready() -> void:
 		if a.begins_with("--hints-guard="):
 			_dir = a.trim_prefix("--hints-guard=")
 	process_physics_priority = 1000
+	process_priority = 1000
 	add_child(_view)
 	_run.call_deferred()
 
@@ -28,6 +29,14 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if _hold.is_valid():
 		_hold.call()
+
+
+## Fog where there is none: after body_warn, which writes it five times a second.
+var _fog := 0.0
+
+func _process(_delta: float) -> void:
+	if _fog > 0.0:
+		Clarity.fog_limit = _fog
 
 
 func _snap(what: String) -> void:
@@ -69,11 +78,131 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _dies]:
+	for part: Callable in [_outpost, _rock, _hook_words, _cloaked, _nobody, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## Right after a jump nothing far away "rushes at" you: "71.0 km   TURN AWAY".
+func _jumped() -> String:
+	_hold = Callable()
+	var g = arena.galaxy
+	var home: int = _me.system
+	var out := ""
+	_me.set_meta("tutorial_safe", true)   # some systems have a star that near
+	for sys: int in range(g.system_count()).filter(func(k): return k != home).slice(0, 3) + [home]:
+		if sys == home:
+			g.place(_me, home, g.outpost_pos(_me.team) + Vector3(0, 500, 0))
+		else:
+			g.place(_me, sys, g.to_world(sys, Vector3(0, 9000, 0)))
+		var t := 0.0
+		while t < 1.5:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			for i in _me.types.size():
+				if _me.hp[i] < _me.max_hp[i]:
+					_me.set_module_hp(i, _me.max_hp[i])
+			var w: Dictionary = _ctl._body_warn._w
+			if int(w.get("level", 0)) == 2 and float(w.d) > 3000.0:
+				out = "%.1f s after a jump it says TURN AWAY from something %d m away" % [t, int(w.d)]
+	await _wait(0.5)
+	_me.remove_meta("tutorial_safe")
+	for i in _me.types.size():   # what the star burned away the next parts need
+		_me.set_module_hp(i, _me.max_hp[i])
+	return out
+
+
+## An armed strange seed: what it is, its seconds and one order that can be met,
+## in its own room only; its crew elsewhere read the same seconds.
+func _seeds() -> String:
+	_hold = Callable()
+	var I := preload("res://scripts/interior/interior.gd")
+	var shots := preload("res://scripts/dev/fab_shots.gd")
+	var d: Dictionary = shots.design()
+	d.cells = d.cells.duplicate(true) + [["strange_seeder", 5, 0, 0, "", "", 0, false]]
+	var was: Array = [_me.ship_id, arena.crew[1].duplicate(true)]
+	var hud: Control = _ctl.walk_hud
+	var out := ""
+	for own in [true, false]:
+		var team: int = _me.team if own else 1 - int(_me.team)
+		var s: Node = arena.ships[arena.spawn_design(team, "Seeder", _me.global_position + Vector3(0, 900 if own else 1500, 0), 0.0, 0, d)]
+		var i: int = s.types.find("strange_seeder")
+		var at: Vector3 = I.tile_center(I.nearest_walkable(s, s.cells_of(i)[0]))
+		var far: Vector3 = I.tile_center(I.nearest_walkable(s, I.seat_tile(s, "helm")))
+		arena._put_on_foot(1, s.ship_id, at)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+		var side := "own" if own else "boarder"
+		var told := {}
+		for step: Array in [["door", 16.4, at], ["at", 16.4, at], ["late", 0.0 if own else 5.0, at], ["fire", 16.4, at], ["far", 16.4, far]]:
+			if step[1] <= 0.0:
+				continue
+			s.fires.clear()
+			if step[0] == "door" and own:
+				continue
+			arena._put_on_foot(1, s.ship_id, step[2])
+			var to: Vector3 = s.cell_pos(i) - at
+			_ctl._walk_yaw = PI / 2.0 if step[0] == "door" else atan2(-to.x, -to.z)
+			arena._sync_crew.rpc(arena.crew)
+			s.seed_part = i
+			s.seed_t = 1000.0
+			if step[0] == "door" or step[0] == "fire":   # called off, armed again: the old news goes
+				_ctl._show_notice("STRANGE SEED: called off")
+			await _wait(0.6)
+			if step[0] == "far" and own:
+				arena._warn_team(team, "STRANGE SEED ARMED", Boarding.SEED_LINE % 20)
+			if step[0] == "fire":
+				s.fires[I.tile_of(at)] = 0.6
+			s.seed_t = step[1]
+			await _wait(0.15)
+			await _snap("seed_%s_%s" % [side, step[0]])
+			told[step[0]] = [hud.seed_drawn.duplicate(true), hud.run_said.duplicate(), hud.run_drawn.has_area(), hud.seed_row.has_area(),
+				hud.rows_drawn.map(func(r): return r[0]) + ([hud.air_drawn[1][0]] if step[0] == "fire" and not hud.air_drawn.is_empty() else []) + ([_ctl._crew_overlay.job_said] if step[0] == "fire" and hud.leaving else []), _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else "", ceili(s.seed_t)]
+			if step[0] == "at":   # the key does what the plate says
+				var key := "use" if own else "fix"
+				var whole: float = s.hp[i]
+				_press(key, true)
+				await _wait(0.4)
+				_press(key, false)
+				await _wait(0.1)
+				if s.seed_part == i if own else s.hp[i] >= whole:
+					out = "%s at the seed: the key on the plate does nothing" % side
+			print("  a seed, %s %s: %s" % [side, step[0], told[step[0]]])
+		s.seed_part = -1
+		await _wait(0.3)
+		var want: Array = [Keybinds.label("use"), "call it off"] if own else ["HOLD " + Keybinds.label("fix"), "break it"]
+		if out != "":
+			pass
+		elif not own and told.door[1] != ["", "turn to it to break it"]:
+			out = "a boarder at the seed who faces a door is told %s" % [told.door[1]]
+		elif told.values().any(func(q): return "called off" in q[5]):
+			out = "'called off' stands beside an armed seed: %s" % [told]
+		elif told.at[1] != want or not told.at[0][0].begins_with("STRANGE SEED ARMED   1") or not told.at[2] or told.at[3]:
+			out = "an armed seed's room tells %s %s" % [side, told.at]
+		elif told.at[4].any(func(l): return "strange seed" in l or "the SEEDER" in l):
+			out = "the key of the plate stands below a second time: %s" % [told.at[4]]
+		elif not own and (told.late[1] != ["", "too late: leave this system"]):
+			out = "with 5 s left a boarder is told %s" % [told.late[1]]
+		elif told.fire[2] or not told.fire[3]:
+			out = "with a fire in the room the seed's small row is gone (%s): %s" % [side, told.fire]
+		elif not own and not str(told.fire[4][-1]).begins_with("AIR"):
+			out = "a boarder in a fire is not led out of the room, R puts nothing out on an enemy ship: %s" % [told.fire[4]]
+		elif not told.far[0].is_empty():
+			out = "%s far from the seed reads the plate of its room" % side
+		elif own and told.far[5] != "STRANGE SEED ARMED: " + Boarding.SEED_LINE % told.far[6] and told.far[5] != "STRANGE SEED ARMED: " + Boarding.SEED_LINE % (told.far[6] + 1):
+			out = "its crew elsewhere read '%s' at %d s" % [told.far[5], told.far[6]]
+		elif own and _ctl._notice.modulate.a > 0.5 and "ARMED" in _ctl._notice.text and str(_ctl.plates.now.get("text", "")) != "":
+			out = "the line about the seed stays after it was called off"
+		elif hud.seed_drawn.size() > 0:
+			out = "the plate stays after the seed was called off"
+		if out != "":
+			break
+	arena.crew[1].merge(was[1], true)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	return out
 
 
 ## Held before a real rock for four seconds: the line stands the whole time.
@@ -203,7 +332,7 @@ func _cloaked() -> String:
 	if not Cloak.hides(foe, _me.team):
 		return "the Ranger did not cloak (%s)" % Cloak.why_not(arena, foe)
 	await _right_click()
-	if _ctl._notice.text != "No enemy to lock on to":
+	if _ctl._notice.text != "No enemy in sight to lock on to":
 		return "a ship never locked is given away: '%s'" % _ctl._notice.text
 	Cloak.end(foe, arena, "still")
 	foe.cloak = Cloak.OFF
@@ -240,6 +369,82 @@ func _cloaked() -> String:
 			warn._scan = 0.0
 			_ctl.plates.aside = {}
 			await _wait(0.5)
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _wait(0.5)
+	return ""
+
+
+## Nobody in sight, then somebody is while the line still stands: it goes, and
+## the next click locks, also on one behind you.
+func _nobody() -> String:
+	var at: Vector3 = _me.global_position
+	var way := [Vector3(0, 0, -Clarity.SIGHT_RADIUS - 300.0)]
+	var foe: Node = await _foe("Ranger", at + way[0])
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = at + way[0]
+	for spot: Vector3 in [Vector3(-135, 0, 0), Vector3(0, 0, 135)]:
+		way[0] = Vector3(0, 0, -Clarity.SIGHT_RADIUS - 300.0)
+		if _ctl.pilot_locked():
+			await _right_click()
+		_me.target_id = 0
+		_ctl._set_heading_from(_me)
+		await _wait(1.0)
+		await _right_click()
+		if not _ctl.notice_now().begins_with("No enemy in sight to lock on to") or _ctl.pilot_locked():
+			return "nobody in sight, a right click reads '%s'" % _ctl.notice_now()
+		await _snap("nobody_in_sight")
+		way[0] = spot
+		await _wait(0.8)
+		if not foe.visible:
+			return "a Ranger at 135 m is not in sight"
+		await _snap("somebody_in_sight")
+		if _ctl.notice_now() != "":
+			return "a Ranger at 135 m and the line still reads '%s'" % _ctl.notice_now()
+		await _right_click()
+		if not _ctl.pilot_locked() or _me.target_id != foe.ship_id:
+			return "a Ranger 135 m off at %s is not locked on" % spot
+	# The longest form, in fog, right after a ship slipped out of sight: on the
+	# screen, on one line. Its window goes with it; should one stand at the right
+	# all the same, there is room for the whole line beside it.
+	_fog = 600.0
+	if _ctl.pilot_locked():
+		await _right_click()
+	way[0] = Vector3(-135, 0, 0)
+	await _wait(1.5)
+	var cards := Clarity.card_windows.duplicate()
+	if cards.is_empty():
+		return "a Ranger at 135 m has no window"
+	_me.target_id = 0
+	way[0] = Vector3(0, 0, -900)
+	await _wait(0.15)
+	await _right_click()
+	await _snap("nobody_in_fog")
+	if _ctl.notice_now() != "No enemy in sight to lock on to · you see only 600 m here":
+		return "in fog a right click reads '%s'" % _ctl.notice_now()
+	var plate: Rect2 = _ctl._notice.get_global_rect()
+	var vs := get_viewport().get_visible_rect()
+	if not vs.encloses(plate) or _ctl._notice.get_line_count() != 1:
+		return "in fog the line stands at %s on %d lines" % [plate, _ctl._notice.get_line_count()]
+	for card: Rect2 in Clarity.card_windows:
+		if card.intersects(plate):
+			return "in fog the line %s lies on a target window %s" % [plate, card]
+	var blocks: Array[Rect2] = []
+	blocks.append_array(cards)
+	blocks.append_array(Clarity.hud_blocks.filter(func(b: Rect2) -> bool: return b.size.x < vs.size.x * 0.6 and not b.intersects(plate)))
+	var room: Vector2 = _ctl.notice_span(plate.position.y, plate.size.y - 12.0, plate.size.x, vs.size.x, blocks)
+	if room.y - room.x < plate.size.x:
+		return "beside the target window %s there is room from %d to %d, the line needs %d" % [cards, room.x, room.y, plate.size.x]
+	print("[hints] in fog: line %s, windows %s now, %s before, room beside it %s" % [plate, Clarity.card_windows, cards, room])
+	_fog = 0.0
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()

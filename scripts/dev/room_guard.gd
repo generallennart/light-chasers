@@ -390,7 +390,7 @@ func _lost_air() -> String:
 	if held[0][0] != "fire" or not held[0][1].is_empty():
 		return "putting out a fire in good health: %s" % [held[0]]
 	for k in [1, 2]:
-		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["", hud.DYING_OUT] or held[k][2]:
+		if held[k][0] != ["fire", "breach"][k - 1] or held[k][1].is_empty() or held[k][1][1] != ["", ["you are dying: put out the fire", "you are dying: seal the hull breach"][k - 1] if held[k][1].size() > 1 and held[k][1][1][1] != hud.DYING_OUT else hud.DYING_OUT] or held[k][2] and held[k][1][1][1] == hud.DYING_OUT:
 			return "R held and nearly dead: %s" % [held[k]]
 	_thin = 2.0
 	for q in _me.air:

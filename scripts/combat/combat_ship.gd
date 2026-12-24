@@ -1717,7 +1717,7 @@ static func los_basis(from: Vector3, to: Vector3, up_hint: Vector3) -> Basis:
 
 func lock_ok(arena: Node) -> bool:
 	var t = arena.ships.get(target_id)
-	return Hulk.boardable(t, team) and arena.same_system(self, t)
+	return Hulk.boardable(t, team) and arena.same_space(self, t)
 
 
 ## Lock-on steers around asteroids by itself: a push away from any rock the

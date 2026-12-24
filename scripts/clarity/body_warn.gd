@@ -28,6 +28,9 @@ var _scan := 0.0
 var _w := {}          # the current warning (see _pick), or empty
 var _prev_d := {}     # body key -> last distance (closing speed)
 var _prev_t := 0.0
+var _prev_ship := 0
+var _prev_sys := -1
+var _prev_pos := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -85,6 +88,13 @@ func _pick() -> Dictionary:
 	var s: Dictionary = g.system(si)
 	var dt := maxf(_t - _prev_t, 0.05)   # game time: closing speed stays right when the frame rate drops
 	_prev_t = _t
+	# A jump, or another ship: nothing closed in on you. Without this the new
+	# system's first world seemed to rush at you, "71.0 km   TURN AWAY".
+	if ship.ship_id != _prev_ship or si != _prev_sys or pos.distance_to(_prev_pos) > ship.velocity.length() * dt * 3.0 + 150.0:
+		_prev_d = {}
+	_prev_ship = ship.ship_id
+	_prev_sys = si
+	_prev_pos = pos
 	var found: Array = []   # [key, kind, name, line word, distance, world pos, deadly]
 	var k := 0
 	for sp in g.phenomena.stars(s):

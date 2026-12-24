@@ -111,7 +111,7 @@ func _entries_base(role: String) -> Array:
 				["W A S D", "walk", "walk"],
 				["MOUSE", "look around", "mouse"],
 			], [
-				["HOLD " + Keybinds.label("fix").to_upper(), "sabotage the part / break the door", "repair"],
+				["HOLD " + Keybinds.label("fix").to_upper(), "break the part or the door", "repair"],
 				[Keybinds.label("use"), "take their Core out of the vault", "pod"],
 				["LMB", "shoot their crew", "fire"],
 			]]

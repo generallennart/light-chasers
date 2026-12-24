@@ -101,8 +101,20 @@ func _keys_page(sp: SettingsPanel) -> void:
 	if page == null:
 		_check(false, "the keys button opens the page")
 		return
-	_check(page.size.x <= 1280.0 and page.size.y <= 720.0, "the page of keys fits 1280x720, it is %s" % page.size)
+	_check(Rect2(0, 0, 1280, 720).encloses(page.get_global_rect()), "the page of keys fits 1280x720, it is %s" % page.get_global_rect())
 	_check(page.z_index > sp.z_index and page.top_level, "the page of keys lies over Settings")
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = page.get_viewport().get_final_transform() * (page._buttons["use"] as Button).get_global_rect().get_center()
+		e.global_position = e.position
+		Input.parse_input_event(e)
+		for i in 2:
+			await get_tree().process_frame
+	_check(page._waiting == "use", "a click on a key reaches the page of keys")
+	page._waiting = ""
+	page._refresh()
 	_check(page._fixed.size() == Keybinds.FIXED.filter(Keybinds.fixed_shown).size(), "every fixed key has its row")
 	_check(page._buttons.size() == Keybinds.ACTIONS.filter(func(a): return Keybinds.shown(a[0])).size(), "every key that can be changed has its button")
 	for a in OS.get_cmdline_user_args():
