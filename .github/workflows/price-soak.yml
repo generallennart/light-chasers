@@ -13,12 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [4, 7, 11, 15]
-        extra: ["", "--no-bot-posts"]
+        seed: [4, 7, 11, 15, 3, 9, 21, 28]
+        extra: [""]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f7d9e3d2d7c6e9f3ebaa656b104f0dac905c257d
+          ref: a791059daca1d56b8d1d8d9533a7883616c083b9
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
@@ -27,7 +27,7 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 6600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=50 --soak-debug --field-posts --soak-posts=1 --soak-post-front ${{ matrix.extra }} > soak.log 2>&1 || true
+          timeout 6600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=60 --soak-debug ${{ matrix.extra }} > soak.log 2>&1 || true
           echo "RUN seed ${{ matrix.seed }} ${{ matrix.extra }}"
           grep -aE "POST in|event\":\"(post_|raid_goes_in|team_out|match_end|core_|win)|SCRIPT ERROR|\[soak\] (min (5|10|15|20|25|30|35|40|45|50|55|60) |END|result|fight|first)" soak.log | cut -c1-420
           tail -n 30 soak.log | cut -c1-600
