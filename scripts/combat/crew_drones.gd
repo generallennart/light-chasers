@@ -59,9 +59,9 @@ static func points(s: Node) -> int:
 
 
 ## Would anybody fire gun i now? Its own seat, or a large control room linked
-## to it. A ship of NPCs: always.
+## to it. A ship of NPCs, and what is no gun: always.
 static func worked(s: Node, i: int) -> bool:
-	if not on(s):
+	if not on(s) or not Defs.MODULES[s.types[i]].has("weapon"):
 		return true
 	var seat: String = s.seat_of[i]
 	return seat in s.manned_seats or seat in s.hand_seats or seat in s.get_meta("dev_people", []) \

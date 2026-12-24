@@ -4508,6 +4508,11 @@ func _physics_process(delta: float) -> void:
 			if not seat_taken(id, seat):
 				if tutorial and tutorial.seat_input(s, seat):
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif seat == "helm" and CrewDrones.on(s) and not s.has_meta("dev_people"):
+					var held := crew_outside(id)
+					s.inputs[seat] = Autopilot.input(self, s, delta)
+					if held:
+						_no_jump_without(s)
 				elif seat == "helm" and crew_outside(id):
 					# Vision 18 Dec (provisional, for G): while any of the ship's
 					# own crew is out on a spacewalk, an empty helm never flies it
@@ -4518,17 +4523,9 @@ func _physics_process(delta: float) -> void:
 					# QA r14 (vision): no cruise and no jump either; a charge
 					# under way is called off.
 					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
-					if s.jump_charge > 0.0:
-						s.jump_charge = 0.0
-						s.jump_note = "JUMP CANCELLED"
-						s.set_meta("note_cancel_t", _time)
-						s.remove_meta("lone_warn")
-						s.remove_meta("jump_emergency")
+					_no_jump_without(s)
 				elif seat == "helm" and not s.autopilot.is_empty() and (s.autopilot.has("hold_vel") or s.lock_ok(self)):
 					s.inputs[seat] = s.autopilot   # holds current distance or movement
-				elif seat == "helm" and CrewDrones.on(s) and not s.has_meta("dev_people"):
-					# Crew drones never fly: with nobody at the helm it stops and holds.
-					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
 				elif (Engine.get_physics_frames() + id) % 2 == 0 or not s.inputs.has(seat):
 					# Perf: bots decide at 30 Hz; the ship keeps their last input between.
 					s.inputs[seat] = Bot.think(s, seat, self) if bot_at(s, seat) and not s.bot_out.has(seat) else {}
@@ -4595,6 +4592,16 @@ func _physics_process(delta: float) -> void:
 		match_rules.step(delta)
 		if not (tutorial and not tutorial.free_play):
 			get_node("Pirates").step(delta)   # pirates wait until Flight School is over
+
+
+## Host: somebody of the crew is outside: a jump under way is called off.
+func _no_jump_without(s: Node) -> void:
+	if s.jump_charge > 0.0:
+		s.jump_charge = 0.0
+		s.jump_note = "JUMP CANCELLED"
+		s.set_meta("note_cancel_t", _time)
+		s.remove_meta("lone_warn")
+		s.remove_meta("jump_emergency")
 
 
 ## Bot setting: 0 off, 1 every empty seat, 2 only the team with fewer players
@@ -8731,6 +8738,7 @@ func _crew_test_hired(fails: Array) -> void:
 		fails.append("no automation: the rule holds on your ship %s, on a ship of NPCs %s" % [CrewDrones.on(s), CrewDrones.on(foe)])
 	run.call(0.1)
 	_crew_test_empty_seats(fails, s)
+	_crew_test_empty_helm(fails, s, foe)
 	var guns := CrewDrones.guns(s)
 	if guns.size() < 2 or not drone_seats(s).is_empty() or _crew_aboard(s) != 1 or guns.any(func(g): return bot_at(s, g)):
 		fails.append("hired: no drone paid for, yet somebody mans %s (guns %s, %d aboard)" % [drone_seats(s), guns, _crew_aboard(s)])
@@ -8889,6 +8897,84 @@ func _crew_test_empty_seats(fails: Array, s: Node) -> void:
 		fails.append("empty seats: after 40 s somebody carried (%.1f), left a seat (%s) or sits at one" % [s.store[at], s.bot_out])
 	for i in full.size():
 		s.store[i] = full[i]
+
+
+## The pilot stands up: the ship keeps its movement for as long as the cockpit
+## has energy, then drifts; the parts the screen names go off when it says so.
+func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
+	const DT := 0.05
+	var cock := Supply.cockpit_of(s)
+	var at: Vector3 = s.global_position
+	var fly := func(secs: float):
+		for k in int(secs / DT):
+			s.manned_seats = PackedStringArray(s.seats().filter(func(q): return seat_taken(s.ship_id, q)))
+			s.helm_manned = "helm" in s.manned_seats
+			s.crew_aboard = _crew_aboard(s)
+			if not s.helm_manned:
+				s.inputs["helm"] = Autopilot.input(self, s, DT)
+			s.assign_control()
+			s.helm_empty_for = minf(s.helm_empty_for, Defs.CP_HOLD_SECONDS + 1.0)
+			Supply.charge(s, 1.0) if s.helm_manned else null
+			s.simulate(DT, self)
+	_put_in_seat(1, s.ship_id, "helm")
+	s.target_id = 0
+	s.velocity = Vector3(0, 0, -5)
+	s.inputs["helm"] = {"pilot": 1, "move": Vector3(0, 0, -1)}
+	fly.call(0.2)
+	var v: Vector3 = s.velocity
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
+	var says: Array = Autopilot.off_next(s)
+	var secs: float = Autopilot.off_in(s)
+	var was: PackedByteArray = s.online.duplicate()
+	if says.is_empty() or absf(secs - Defs.CP_HOLD_SECONDS) > 0.2 or Autopilot.state(s) != "course":
+		fails.append("empty helm: %s, %s go off in %.1f s" % [Autopilot.state(s), says, secs])
+	# Its own clock runs with the engine's: count the ticks it needs.
+	var ticks := 0
+	while Autopilot.off_in(s) > 0.0 and ticks < 5000:
+		if s.online != was:
+			fails.append("empty helm: something goes off %.1f s too early" % Autopilot.off_in(s))
+			break
+		s.assign_control()
+		ticks += 1
+	s.assign_control()
+	var went := range(s.types.size()).filter(func(i): return was[i] == 1 and s.online[i] != 1 and CrewDrones.worked(s, i))
+	if went != says:
+		fails.append("empty helm: the screen names %s, off go %s" % [says, went])
+	var had: float = Autopilot.left(s)
+	fly.call(20.0)
+	if s.velocity.distance_to(v) > 1.0 or absf(had - Autopilot.left(s) - 20.0) > 0.5:
+		fails.append("empty helm: it flew %s, after 20 s %s; %.0f s of energy, then %.0f" % [v, s.velocity, had, Autopilot.left(s)])
+	s.store[cock] = 0.0
+	fly.call(20.0)
+	if s.velocity.distance_to(v) > 1.0 or Autopilot.state(s) != "drifts" or Autopilot.left(s) != 0.0:
+		fails.append("empty helm: no energy, it %s at %s" % [Autopilot.state(s), s.velocity])
+	# Locked on: the distance. The enemy is gone: the movement of that moment.
+	Supply.charge(s, 1.0)
+	foe.global_position = s.global_position + Vector3(0, 0, -300)
+	s.autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	s.hold_range = 300.0
+	s.target_id = foe.ship_id
+	fly.call(DT)
+	var one := Autopilot.state(s)
+	s.target_id = 0
+	s.velocity = Vector3(10, 0, 0)
+	fly.call(1.0)
+	if [one, Autopilot.state(s)] != ["distance", "course"]:
+		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s" % [one, Autopilot.state(s)])
+	# Nobody aboard: it stops.
+	crew[1].walk = 0
+	fly.call(20.0)
+	if s.velocity.length() > 1.0 or Autopilot.state(s) != "still":
+		fails.append("empty helm: nobody aboard, it %s at %s" % [Autopilot.state(s), s.velocity])
+	Supply.charge(s, 1.0)
+	s.velocity = Vector3.ZERO
+	s.ang_velocity = Vector3.ZERO
+	s.global_position = at
+	foe.global_position = at + Vector3(0, 0, 300)
+	s.helm_empty_for = 0.0
+	s.autopilot = {}
+	_put_in_seat(1, s.ship_id, "helm")
 
 
 ## The floor under a drone is shot away: it steps back onto what is left and
