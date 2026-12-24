@@ -318,7 +318,7 @@ func _look_at_hole() -> void:
 	# Your own ship out of the picture.
 	place(my_ship(), my_ship().global_position - d.global_basis.z * 90.0)
 	my_ship().velocity = Vector3.ZERO
-	await sheet_cam(mid + d.global_basis.z * d.CELL, mid - d.global_basis.z * 8.0 + d.global_basis.x * 4.0, 24.0)
+	await sheet_cam(mid + d.global_basis.z * d.CELL, mid - d.global_basis.z * 8.0 + d.global_basis.x * 4.0, 19.0)
 
 
 func end_faults() -> PackedStringArray:
@@ -338,6 +338,15 @@ func end_faults() -> PackedStringArray:
 	return out
 
 
+## Sheet still: the last metres of your run, seen from the side.
+func _pose_run() -> void:
+	await until(func(): return my_ship() and ship_of("drone") and my_ship().velocity.length() > 20.0
+			and my_ship().global_position.distance_to(ship_of("drone").global_position) < 75.0, 40.0)
+	var s := my_ship()
+	var mid: Vector3 = (s.global_position + (_drone_at() as Vector3)) * 0.5
+	await sheet_cam(mid, mid + s.global_basis.x * 10.0 + s.global_basis.z * 5.0, 50.0)
+
+
 # --- Autoplay -------------------------------------------------------------------
 
 func _ram_solve() -> void:
@@ -353,6 +362,7 @@ func _step_aside() -> void:
 	await _lock_solve("foe")
 	for k in 6:
 		await until(func(): return not _run.is_empty() or _runs_missed > 0, 30.0)
+		await wait(0.7)   # a person has to see the warning first
 		key(KEY_D, true)
 		await until(func(): return _run.is_empty() or _runs_missed > 0, 10.0)
 		key(KEY_D, false)
@@ -364,25 +374,27 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "RAM AND CHARGES",
 			"text": "The **ram** is a spike on the nose: fly it into them. **Charges** blow up your own ship and tear a hole in the one it touches. You start in a Bomber, it has both."},
-		{"id": "ram", "enter": func(): _put_wall(RUN_UP), "sheet": 0.0,
+		{"id": "ram", "enter": func(): _put_wall(RUN_UP), "sheet": 0.0, "sheet_hide": ["marks", "aim"],
+			"sheet_pre": _pose_run, "sheet_post": sheet_cam_off,
 			"text": "Point your nose at the hull and hold {W} and {CRUISE}. Under **%d m/s** you only bump it." % int(Defs.RAM_MIN_SPEED),
 			"check": func(): return _blow_t > 0.0 and Defs.game_time() - _blow_t > 1.0,
 			"marker": _drone_at, "label": "HULL",
 			"hint": "Aim before you boost: while you boost in, the ship hardly turns.",
 			"solve": _ram_solve, "limit": 60.0},
-		{"id": "deep", "enter": _look_at_hole, "sheet": 0.5,
+		{"id": "deep", "enter": _look_at_hole, "sheet": 0.5, "sheet_hide": ["marks", "aim"],
 			"text": "**Two rooms deep**, no further: the third still stands. Whatever sits in the first two is gone. Keep your cockpit and reactor out of there.",
 			"check": func(): return Defs.game_time() - _look_t > 7.0,
 			"marker": _third, "label": "STANDS",
 			"solve": func(): await until(func(): return Defs.game_time() - _look_t > 7.0, 12.0), "limit": 20.0},
 		{"id": "dodge", "enter": func(): sheet_cam_off(); _put_rammer(), "sheet": 0.0,
-			"sheet_pre": func(): await until(func(): return not _run.is_empty(), 40.0); await wait(0.8),
+			"sheet_pre": func(): await until(func(): return not _run.is_empty(), 40.0); await wait(0.3),
 			"text": "Now one runs at **you**. Lock on to it ({RMB}). When INCOMING RAM shows, hold {A} or {D}: break sideways.",
 			"check": func(): return _runs_missed > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",
 			"hint": "Once it boosts it can hardly turn. Early is better than fast.",
 			"solve": _step_aside, "limit": 120.0},
-		{"id": "hold", "enter": _put_alongside, "sheet": 0.0,
+		{"id": "hold", "enter": _put_alongside, "sheet": 0.0, "sheet_keep": ["volley"],
+			"sheet_pre": func(): await until(func(): return my_ship() != null and my_ship().arming > 0.3, 30.0),
 			"text": "You lie beside the hull. Hold {K}: every inner door opens and the charges count %d s. **Let go once** before it is full: it stops." % int(Defs.DETONATE_HOLD),
 			"check": func(): return _let_go,
 			"marker": func(): return part_world(my_ship(), _charge(my_ship())), "label": "CHARGES",
@@ -400,7 +412,8 @@ func _steps_all() -> Array:
 				await until(func(): return _blew, 12.0)
 				key(KEY_K, false),
 			"limit": 40.0},
-		{"id": "stop", "enter": _put_boarder, "sheet": 0.0,
+		{"id": "stop", "enter": _put_boarder, "sheet": 0.0, "sheet_keep": ["keys"],
+			"sheet_pre": func(): await until(func(): return not Array(ship_of("foe").get_meta("defusing", [])).is_empty(), 40.0); await wait(0.6),
 			"text": "You are aboard an enemy Bomber and its pilot holds K. Run to a **charge** and hold {FIX}: defused, the whole blast is off.",
 			"check": func(): return _stopped_one,
 			"marker": func(): return part_world(ship_of("foe"), _charge(ship_of("foe"))), "label": "CHARGE",
