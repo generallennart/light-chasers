@@ -413,9 +413,11 @@ func steps() -> Array:
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
 			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR, 40.0), "limit": 60.0},
-		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [296, 262, 1110, 720]}], "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
+		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [296, 262, 1110, 720]}], "sheet_keep": ["keys"], "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
 			"sheet_pre": func():
 				await until(func(): return float(_drone(them(), "drones_watch").get("hp", 999.0)) < BayDrones.HP.watch * 0.7, 60.0)
+				await until(func(): return str(_drone(them(), "drones_watch").get("job", "")) == "shoot", 10.0)
+				Engine.time_scale = 0.02   # one more second and it is beaten
 				await _pose_drone(them(), "drones_watch", "shoot", func(): return my_local(), 5.0),
 			"text": "Now it is real. Click to shoot it, **%d hits**, or break its bay. Don't run past it: it is faster than you." % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE),
 			"check": func(): return _beaten != "",
