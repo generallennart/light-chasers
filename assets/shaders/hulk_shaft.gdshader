@@ -4,6 +4,7 @@
 // a glow, never a flame and never a beam.
 shader_type spatial;
 render_mode unshaded, fog_disabled, depth_draw_never, blend_mix, cull_back;
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform vec3 warm_white : source_color = vec3(1.0, 0.965, 0.90);
 uniform float lit = 0.0;   // 0..1, swells up when the opening is made
@@ -17,7 +18,7 @@ varying float far_k;
 void vertex() {
 	v_p = VERTEX;
 	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
-	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	VERTEX += NORMAL * px * (1.5 + 3.5 * UV.y) * smoothstep(90.0, 250.0, d);   // never a hairline
 	VERTEX += TANGENT * UV.y * max(0.0, px * min_px - shaft_len);
 	far_k = smoothstep(90.0, 250.0, d);

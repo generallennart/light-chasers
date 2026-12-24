@@ -313,11 +313,16 @@ func _pose_mend() -> void:
 
 func _pose_watch() -> void:
 	var s := my_ship()
-	await until(func(): return str(_drone(s, "drones_watch").get("job", "")) == "shoot", 60.0)
+	# The moment a shot lands, and then nearly no time: the
+	# camera moves in and that same shot's line is drawn once more, to stay.
+	var hp := [Defs.CREW_HP]
+	await until(func(): return arena.crew.has(OWNER) and float(arena.crew[OWNER].hp) < hp[0] - 1.0, 60.0)
+	Engine.time_scale = 0.02
 	var a: Vector3 = _drone(s, "drones_watch").get("at", Vector3.ZERO)
 	var b: Vector3 = arena.avatar_pos[OWNER][1]
-	# From behind the drone, a little aside: the boarder it shoots at faces you.
-	await _look_down(s, a.lerp(b, 0.3), (a - b).normalized().rotated(Vector3.UP, 0.75) * maxf(a.distance_to(b), 3.0) * 1.35 + Vector3.UP * 3.8)
+	await _look_down(s, a.lerp(b, 0.5), (a - b).normalized().rotated(Vector3.UP, -1.1) * maxf(a.distance_to(b), 3.0) * 1.35 + Vector3.UP * 3.8)
+	arena._hand_shot_fx(s.ship_id, a + Vector3(0, 0.4, 0), b + Vector3(0, 1.0, 0), s.team, OWNER)
+	await frames(1)
 
 
 ## Steeper than sheet_cam: over a room's walls onto what stands in it.
@@ -396,7 +401,7 @@ func steps() -> Array:
 			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
 		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
 		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [310, 56, 1062, 479]}], "sheet_post": sheet_cam_off,
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [400, 170, 896, 448]}], "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
 			"sheet_pre": _pose_watch,
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
@@ -408,9 +413,11 @@ func steps() -> Array:
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
 			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR, 40.0), "limit": 60.0},
-		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [296, 262, 1110, 720]}], "sheet_keep": ["keys"], "sheet_post": sheet_cam_off,
+		{"id": "beat", "sheet": 0.0, "sheet_out": [{"to": "bays/beat", "box": [296, 262, 1110, 720]}], "sheet_keep": ["keys"], "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
 			"sheet_pre": func():
 				await until(func(): return float(_drone(them(), "drones_watch").get("hp", 999.0)) < BayDrones.HP.watch * 0.7, 60.0)
+				await until(func(): return str(_drone(them(), "drones_watch").get("job", "")) == "shoot", 10.0)
+				Engine.time_scale = 0.02   # one more second and it is beaten
 				await _pose_drone(them(), "drones_watch", "shoot", func(): return my_local(), 5.0),
 			"text": "Now it is real. Click to shoot it, **%d hits**, or break its bay. Don't run past it: it is faster than you." % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE),
 			"check": func(): return _beaten != "",
