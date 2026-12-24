@@ -203,10 +203,14 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var cx := rect.position.x + rect.size.x * 0.5
 	var y := rect.end.y - 30.0
 	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
-	var was := _miner
 	_miner = _miner_of(ship)
-	_say_full(was, rect)
+	var was_full := _full
+	_full = _hold_full(ship)
+	_say_full(was_full, rect)
 	cx = _fly_cx(cx, y)
+	full_plate = Rect2()
+	if _full and _miner.is_empty():
+		_draw_full(cx + _fly_w() / 2.0, y, false)
 	if not _miner.is_empty():
 		var nw: float = _row_parts([MINER_WIDE], 14)[1]
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
@@ -377,6 +381,7 @@ func _wide(row: Array, ship: Node) -> Array:
 ## something fits again (specs/hud-doors-shots-hold-xp-plan.md, 3).
 const MINER_WIDE := ["N", "mining laser off"]
 var _miner := []          # [on, hold full], empty without a mining laser
+var _full := false        # nothing more goes in, whatever collects (every ship: vision, 24 Dec)
 var full_plate := Rect2() # guard: where HOLD FULL stands
 const FULL_SAID := 3.0    # s it also stands at the centre when the hold fills (vision)
 const FULL_AGAIN := 30.0  # not again sooner: a square may come free and fill at once
@@ -394,19 +399,32 @@ func _miner_of(ship: Node) -> Array:
 	return [not e[7], e.size() > 14 and bool(e[14])]
 
 
+func _hold_full(ship: Node) -> bool:
+	var econ = arena.get("economy") if arena else null
+	var e: Array = econ.view.snap.get("ships", {}).get(ship.ship_id, []) if econ != null and econ.view != null else []
+	return e.size() > 14 and bool(e[14])
+
+
 func _draw_miner(cx: float, y: float) -> void:
 	# The hints fade once learned; a laser switched off or a full hold is a
 	# state, so it stays.
 	var a := 0.8 if _miner[1] or not _miner[0] else 0.8 * Clarity.hint_alpha()
 	_keycaps(cx, y, [["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [MINER_WIDE])
-	full_plate = Rect2()
-	if not _miner[1] or Clarity.dialog_open():
+	if _miner[1]:
+		_draw_full(cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0, y, true)
+
+
+## HOLD FULL, small, over the key row until there is room: joined to N where the
+## ship has a mining laser, else over the row's right end.
+func _draw_full(x: float, y: float, joined: bool) -> void:
+	if Clarity.dialog_open():
 		return
 	var words := "HOLD FULL"
 	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
-	var x: float = cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0
-	var r := Rect2(x, y - 55.0, w, 25.0)
-	draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
+	var r := Rect2(x if joined else x - w, y - 55.0, w, 25.0)
+	x = r.position.x
+	if joined:
+		draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
 	draw_rect(r, PLATE_PALE)
 	_crate(Rect2(r.position + Vector2(7.0, 6.0), Vector2(13, 13)), 2.0)
 	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
@@ -414,14 +432,17 @@ func _draw_miner(cx: float, y: float) -> void:
 	full_plate = r
 
 
-func _say_full(was: Array, view: Rect2) -> void:
+## Once large as it fills, in the words of the cargo row; never in a fight.
+const FULL_WORDS := "HOLD FULL: no room free"
+
+func _say_full(was: bool, view: Rect2) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
-	if was.size() == 2 and not was[1] and _miner.size() == 2 and _miner[1] and now - _full_at > FULL_AGAIN:
+	if not was and _full and now - _full_at > FULL_AGAIN:
 		_full_at = now
 	full_centre = Rect2()
-	if now - _full_at > FULL_SAID or _miner.size() < 2 or not _miner[1] or Clarity.dialog_open():
+	if now - _full_at > FULL_SAID or not _full or Clarity.fight_now or Clarity.dialog_open():
 		return
-	var w := 52.0 + _font.get_string_size("HOLD FULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 16.0
+	var w := 52.0 + _font.get_string_size(FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 16.0
 	var r := Rect2(view.get_center().x - w / 2.0, controller.INCOMING_Y, w, 42.0)
 	for i in 4:   # what attacks you keeps the place
 		if not Clarity.under_hud(r):
@@ -429,7 +450,7 @@ func _say_full(was: Array, view: Rect2) -> void:
 		r.position.y += 44.0
 	draw_rect(r, PLATE_PALE)
 	_crate(Rect2(r.position + Vector2(16.0, 10.0), Vector2(22, 22)), 3.0)
-	draw_string(_font, r.position + Vector2(52.0, 30.0), "HOLD FULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.BLACK)
+	draw_string(_font, r.position + Vector2(52.0, 30.0), FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.BLACK)
 	Clarity.add_mark(r)
 	full_centre = r
 

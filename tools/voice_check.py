@@ -46,6 +46,24 @@ def code_strings():
     return out
 
 
+# A key the player can move is never written out: Keybinds.fmt("{fix}"), .label("fix").
+# Keys the game keeps (W A S D, Q, R nose back, H side, Y, M, K ...) may stand in words.
+MOVED_KEY = re.compile(r"\b(?:[Hh]old|HOLD|[Pp]ress|PRESS|[Tt]ap|TAP|[Pp]resses|[Hh]olding)\b:? \[?(?:[ERFCIGJOL]|SPACE|SHIFT|Space|Shift)\b\]?(?![\w'+-])|^(?:SHIFT|SPACE)\b(?::| (?:hold|jumps|to)\b)")
+
+
+def hard_keys():
+    for d in ("scripts", "assets/scripts"):
+        for p in (ROOT / d).rglob("*.gd"):
+            if "dev" in p.parts or p.name.endswith("_test.gd") or p.name == "keybinds.gd":
+                continue
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                if line.lstrip().startswith("#") or "fails.append" in line or "keys: fixed" in line:
+                    continue
+                for lit in LITERAL.findall(line):
+                    if MOVED_KEY.search(lit):
+                        yield "%s:%d  \"%s\"" % (p.relative_to(ROOT), n, lit[:110])
+
+
 def doc_lines():
     rules = False
     for n, line in enumerate(DOC.read_text(encoding="utf-8").splitlines(), 1):
@@ -124,7 +142,10 @@ def main():
     raw = keys_in_bold()
     for f, n, bold in raw:
         print("%s:%d  a key inside bold words shows as raw text: **%s**" % (f, n, bold))
-    off = len(bad) + len(raw)
+    hard = list(hard_keys())
+    for h in hard:
+        print("%s  names a key the player can move: Keybinds.fmt / .label" % h)
+    off = len(bad) + len(raw) + len(hard)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 

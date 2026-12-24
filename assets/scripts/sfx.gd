@@ -44,7 +44,7 @@ const MIX := {
 	"jump_charge_loop": [-6.0, 40.0], "jump_tick": [-6.0, 40.0], "jump_go": [-2.0, 120.0], "jump_arrive": [-3.0, 120.0], "jump_pulse": [-8.0, 150.0],
 	# Answers to what a crew just did (near only): emergency jump stopped, hook bites, tractor takes hold, a door gives way.
 	"cloak_go": [-5.0, 150.0], "cloak_back": [-5.0, 150.0], "line_strain_loop": [-6.0, 0.0],
-	"warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
+	"warhead_load": [-7.0, 40.0], "warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
 	"warhead_roar_loop": [-6.0, 0.0], "strange_near": [-11.0, 0.0], "strange_near_loop": [-3.5, 0.0], "strange_top_loop": [-10.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
 	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-11.0, 40.0],
 	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
@@ -60,7 +60,7 @@ const MIX := {
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
-	"rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
+	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
 	"drone_turn": [2.5, 15.0],
 	# The big dangers of space (DangerSound), flat at your ears: these levels are what you hear.
@@ -70,7 +70,7 @@ const MIX := {
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
-	"charge_bang": [-1.0, 110.0], "charge_tick": [-1.0, 10.0], "charge_defused": [-6.0, 20.0],
+	"charge_bang": [-1.0, 110.0], "charge_tick": [-1.0, 10.0], "charge_armed": [-5.0, 10.0], "charge_defused": [-6.0, 20.0],
 	"probe_launch": [-1.0, 60.0], "probe_land": [-5.0, 60.0], "probe_pulse": [-5.0, 60.0], "probe_off": [-6.0, 30.0], "sp_throat": [-8.0, 60.0],
 	"tele_out": [-7.0, 30.0], "tele_in": [-4.0, 40.0], "pod_launch": [-6.0, 60.0], "pod_land": [-1.0, 60.0], "spike_hit": [-4.0, 60.0],
 	"hatch_force_loop": [2.0, 30.0], "eva_out": [-7.0, 20.0], "eva_in": [-8.0, 20.0],

@@ -280,6 +280,35 @@ static var way_home_fx := ""
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
 
+## Goal marks in the picture (a Core, home), last frame's and this one's: no
+## notice lies on them or on the aim (vision, 24 Dec).
+static var _sights: Array[Rect2] = []
+static var _sights_prev: Array[Rect2] = []
+static var _sights_frame := -10
+
+
+static func add_sight(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _sights_frame:
+		_sights_prev = _sights if f - _sights_frame == 1 else ([] as Array[Rect2])
+		_sights = []
+		_sights_frame = f
+	_sights.append(r)
+
+
+static func sights() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var f := Engine.get_process_frames()
+	if f - _sights_frame <= 2:
+		out.append_array(_sights)
+		for r in _sights_prev:   # this frame is not all drawn yet
+			if f == _sights_frame and not r in out:
+				out.append(r)
+	if f - stick_ring_frame <= 2:
+		out.append(stick_ring)
+	return out
+
+
 
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
@@ -304,6 +333,13 @@ static func under_marks(r: Rect2, but := Rect2()) -> bool:
 		if b.intersects(r) and b != but:
 			return true
 	return false
+
+
+## The same for a mark that moves: `mine` = its own places of the last frames.
+static func on_marks(r: Rect2, mine: Array) -> bool:
+	if Engine.get_process_frames() - _marks_frame > 2:
+		return false
+	return (_marks + _marks_prev).any(func(b: Rect2) -> bool: return b.intersects(r) and not b in mine)
 
 
 ## World labels (Label3D: gates, fields, stations) get a dark outline so

@@ -252,7 +252,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -508,6 +508,10 @@ func _ready() -> void:
 			var cs: Node = load("res://scripts/dev/%s.gd" % flag[1]).new()
 			cs.arena = self
 			add_child(cs)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-air=")):
+		var sa: Node = load("res://scripts/dev/saw_air.gd").new()
+		sa.arena = self
+		add_child(sa)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--saw-shots=")):
 		var ss: Node = load("res://scripts/dev/saw_shots.gd").new()
 		ss.arena = self
@@ -526,6 +530,10 @@ func _ready() -> void:
 		var wc: Node = load("res://scripts/dev/warhead_clip.gd").new()
 		wc.arena = self
 		add_child(wc)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--news-clip=")):
+		var nc: Node = load("res://scripts/dev/news_clip.gd").new()
+		nc.arena = self
+		add_child(nc)
 	if "--silent-clip" in OS.get_cmdline_user_args():
 		var qc: Node = load("res://scripts/dev/silent_clip.gd").new()
 		qc.arena = self
@@ -1341,13 +1349,31 @@ func _guard_globe_letters(fails: Array) -> void:
 			for a in 72:
 				for d in [0.5, 0.8, 0.92]:
 					var at: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 72.0) * d
-					for off in [g.label_offset(at, setup[1], setup[2], 0), Vector2(26, 10)]:
+					for off in [g.label_offset(at, setup[1], setup[2]), Vector2(26, 10)]:
 						var box: Rect2 = g.text_box(at, setup[1], setup[2], off, false)
 						if letters.any(func(l: Rect2) -> bool: return l.intersects(box)):
 							if off == Vector2(26, 10):
 								naive += 1
-							if off == g.label_offset(at, setup[1], setup[2], 0):
+							if off == g.label_offset(at, setup[1], setup[2]):
 								hits += 1
+	# Three wrecks side by side (film 24 Dec): no words on other words.
+	g._box.size = Vector2(300, 300)
+	g._root.basis = Basis.IDENTITY
+	g._taken.clear()
+	var shown := 0
+	for i in 5:
+		var lab := Label3D.new()
+		lab.text = "WRECK  %d s" % (24 + i)
+		lab.font_size = 46
+		g.add_child(lab)
+		g._set_words(lab, Vector3(0.04 * i, 0.0, -0.6), 58.0, false)
+		shown += int(lab.visible)
+	for i in g._taken.size():
+		for j in i:
+			if g._taken[i].intersects(g._taken[j]):
+				fails.append("globe: the words of wreck %d lie on those of wreck %d" % [i, j])
+	if shown < 3:
+		fails.append("globe: only %d of five wrecks side by side have words" % shown)
 	g.queue_free()
 	if hits > 0:
 		fails.append("globe: a target's words lie on a compass letter in %d places" % hits)
@@ -1398,7 +1424,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("the gunner's key row moves with the sight")
 	# Stunned on foot: no key is offered, one line says why.
 	var Walk = preload("res://scripts/clarity/walk_hud.gd")
-	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]
+	var rows: Array = [["F", "fly the ship (BRIDGE)"], ["hold R", "PUT OUT THE FIRE"]]   # keys: fixed
 	if Walk.acts_now(rows, 0.0) != rows or Walk.acts_now(rows, 2.4) != [["", "STUNNED 3 s: you can't move or act"]]:
 		fails.append("stunned on foot still offers keys: %s" % str(Walk.acts_now(rows, 2.4)))
 	# The AIR bar on foot is the air of the room you stand in.
@@ -1502,8 +1528,8 @@ func _guard_hud_audit(fails: Array) -> void:
 	# 5: a fire starting never moves another prompt, with and without a fix row.
 	var fly := ["F", "fly the ship (BRIDGE)"]
 	var door := ["E", "open this door"]
-	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]
-	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]
+	var fire := ["Hold R", "PUT OUT THE FIRE (step to it first)"]   # keys: fixed
+	var fix := ["Hold R", "REPAIR the cockpit (40 %)"]   # keys: fixed
 	for c in [[[fly, door], [fly, fire, door]], [[fly, fix, door], [fly, fire, door]], [[], [fire]]]:
 		var had: bool = c[0].any(func(a): return wh.is_fix_row(a[0]))
 		var after: Array = wh.place_danger(c[1], wh.danger_on_top(false, true, had))
@@ -2330,6 +2356,8 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	crew[peer].ship = ship_id
 	crew[peer]["last_ship"] = ship_id
 	crew[peer].seat = seat
+	if seat == "helm" and ships.has(ship_id) and BotBoard.person(crew[peer]):
+		ships[ship_id].set_meta("flew", peer)   # whose ship it is, once it is a wreck (Hulk.whose)
 	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
 		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
@@ -4339,7 +4367,7 @@ func _crew_line_news(news: Array) -> void:
 @rpc("authority", "reliable")
 func _tile_notice(who: String, label: String) -> void:
 	if controller:
-		controller.on_ping(who, label)
+		controller.on_ping(who, Keybinds.fmt(label))   # your key, not the host's
 
 
 ## A ping marks a spot, a ship or one module for the whole team for 8 s.
@@ -6181,7 +6209,7 @@ func _boost_sounds() -> void:
 ## Spacewalk airlocks are only heard in the rooms around them.
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
-const WHOLE_SHIP := ["sp_throat"]
+const WHOLE_SHIP := ["sp_throat", "hull_wave"]
 const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
@@ -6540,13 +6568,14 @@ func _charge_sounds() -> void:
 	if hold <= 0.0:
 		return
 	var n := ticks_at(hold)
-	if hold >= Defs.DETONATE_HOLD:   # armed: one a second, until they go off
-		_armed_for += get_process_delta_time()
-		n += int(_armed_for)
+	var is_armed: bool = hold >= Defs.DETONATE_HOLD
+	if is_armed:   # the four a second it has reached, harder and higher, until they go off (vision: never slower while the danger grows)
+		_armed_for += get_physics_process_delta_time()   # (called once a physics tick)
+		n += 1 + int(_armed_for * 4.0)
 	else:
 		_armed_for = 0.0
 	if n > _ticked:
-		_charge_tick(s, c.get("seat", "") == "helm")
+		_charge_tick(s, c.get("seat", "") == "helm", "charge_armed" if is_armed else "charge_tick")
 	_ticked = n
 
 
@@ -6573,9 +6602,9 @@ func _charge_plate(s: Node) -> bool:
 	return s.team != crew[me].get("team", s.team) or WalkHud.charge_alarm(s, avatar_pos[me][1])
 
 
-func _charge_tick(s: Node, pilot: bool) -> void:
+func _charge_tick(s: Node, pilot: bool, snd: String) -> void:
 	if pilot:
-		Sfx.ui("charge_tick", float(Sfx.MIX["charge_tick"][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
+		Sfx.ui(snd, float(Sfx.MIX[snd][0]) - 1.5)   # ui() takes 4 off: nothing muffles it at the seat
 		return
 	var ear := _ear_in(s)
 	var at := ear
@@ -6585,7 +6614,7 @@ func _charge_tick(s: Node, pilot: bool) -> void:
 			at = s.cell_pos(i)
 			near = ear.distance_to(at)
 	var own: bool = s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)
-	Sfx.through_hull("charge_tick", s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
+	Sfx.through_hull(snd, s.to_global(at), near * TICK_HULL if near < INF else 0.0, s, TICK_OWN_DB if own else 0.0)
 
 
 ## Every peer (from ShipSystems' DEFUSED effect): a boarder made charge i dead.
@@ -11626,6 +11655,9 @@ func _run_crew_test() -> void:
 	if told != ["BOAR", "CORE 2", "BOAR 4", "SCOU 15"]:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
+	for own24: String in ["Dana's Shuttle Mosquito 3", "TEAM Shuttle Mosquito 3"]:
+		if TopPlates.rank_of(own24 + " IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it") != TopPlates.TAKE:
+			fails.append("the wreck of %s waits behind other news" % own24)
 	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
 	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
 	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
