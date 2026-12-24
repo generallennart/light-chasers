@@ -587,7 +587,7 @@ func steps() -> Array:
 			"marker": func(): return _lead(_owner_world()), "label": func(): return _lead_word("ENEMY"),
 			"hint": "Anyone of theirs alive aboard stops a take. Killed, they wait 30 s in the medbay's line and come again.",
 			"solve": _solve_owner, "limit": 60.0},
-		{"id": "medbay", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return them().hp[_medbay()] < them().max_hp[_medbay()] * 0.6, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 0.0)],
+		{"id": "medbay", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return them().hp[_medbay()] < them().max_hp[_medbay()] * 0.6, 40.0), "sheet_out": func(): return [_shot_box(_me_world(), 60.0, 640.0)],
 			"text": "They will wake again in 30 s. Hold {FIX} at their **medbay** to break it.",
 			"check": func(): return _medbay_done() or _taken,
 			"skip": func(): them().set_module_hp.rpc(_medbay(), 0.0),
