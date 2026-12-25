@@ -1996,7 +1996,9 @@ func _process(delta: float) -> void:
 			_place_camera(vs, _view_seat, delta)
 	_station_alerts()
 	_publish_hud_blocks()
-	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
+	# On an open map TAB only frees the pointer: the ship's plan and the Core
+	# lines came up beside the map and lay on each other.
+	Clarity.informed = Input.is_key_pressed(KEY_TAB) and not Clarity.map_open or _shot_info   # --shot-info: dev screenshots
 	# Hold Tab = the cursor too (G 2026-12-18: point at the ship bar for info);
 	# let go and the game has the mouse back. Alt still toggles it for good.
 	if Input.is_key_pressed(KEY_TAB) and not _tab_freed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and ship_bar != null and (ship_bar.visible or Clarity.map_open):

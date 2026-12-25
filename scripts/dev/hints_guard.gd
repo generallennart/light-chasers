@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1682,6 +1682,94 @@ func _click(at: Vector2) -> void:
 		Input.parse_input_event(ev)
 		await _wait(0.1)
 	await _wait(0.3)
+
+
+## A pirate nest on the system map: what it holds, only for who points at it,
+## only in a scouted system, and gone with the nest (economy's plan, 25 Dec).
+func _nest() -> String:
+	const Pir := preload("res://scripts/match/pirates.gd")
+	var gh: Control = arena.match_rules._hud
+	var g = arena.galaxy
+	var pir: Node = arena.get_node("Pirates")
+	var sys: int = range(g.system_count()).filter(func(k): return k != int(_me.system) and g.system(k).homes.is_empty())[0]   # nobody of ours is there
+	var at: Vector3 = g.to_world(sys, Vector3(GalaxyGen.radius_of(g.system(sys)) * 0.4, 0, -GalaxyGen.radius_of(g.system(sys)) * 0.3))
+	var nest: Node = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, Pir.NEST_NAME, Pir.nest_design(), at, 0.0, sys)]
+	var guard: Node = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, "Dart", DesignLib.get_design("Dart"), at + Vector3(0, 200, 0), 0.0, sys)]
+	pir._info[nest.ship_id] = {"mode": "nest", "home": at, "dest": at, "system": sys}
+	pir._info[guard.ship_id] = {"mode": "guard", "home": at, "dest": at, "system": sys}
+	pir._fill(nest, 5, sys, Vector3.ZERO)
+	var known: Array = g.known[_me.team].duplicate()
+	var map: int = gh.map_mode
+	gh.map_mode = 1
+	gh.shot_sys = sys
+	g.known[_me.team][sys] = 2
+	var out := await _nest_pointed(gh, nest, guard, sys)
+	_tab(false)
+	g.known[_me.team] = known
+	gh.map_mode = map
+	gh.shot_sys = -1
+	for s in [nest, guard]:
+		pir._info.erase(s.ship_id)
+		s.alive = false
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+	await _wait(0.5)
+	return out
+
+
+func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
+	await _wait(3.0)   # the snapshot comes round
+	if gh.nest_marks.size() != 1 or gh.nest_said != "":
+		return "the map marks %s, and says '%s' with nobody pointing" % [gh.nest_marks, gh.nest_said]
+	var at: Vector2 = gh.nest_marks[0][0]
+	await _snap("nest_map")
+	get_viewport().warp_mouse(at)   # the mouse still steers: it points at nothing
+	await _wait(0.3)
+	if gh.nest_said != "":
+		return "the mouse steers the ship, and the nest says '%s'" % gh.nest_said
+	_tab(true)
+	await _wait(0.5)
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		return "TAB on the open map does not free the pointer"
+	var middle: String = gh.nest_said
+	get_viewport().warp_mouse(at + Vector2(3, 2))
+	await _wait(0.4)
+	var full: String = gh.nest_said
+	var box: Rect2 = gh.nest_box
+	await _snap("nest_pointed")
+	if middle != "" or not full.begins_with("Holds 160 Volatiles, ") or not full.ends_with(". One guard."):
+		return "pointing at the nest: before it '%s', on it '%s'" % [middle, full]
+	if box.has_point(at) or not get_viewport().get_visible_rect().encloses(box):
+		return "its plate %s lies on the skull at %s, or leaves the screen" % [box, at]
+	if Clarity.informed or not gh.card_lines(sys, _me.team).any(func(l): return str(l[0]) == "Pirates: 1 nest"):
+		return "TAB on the map brings up more than the pointer, or the card says %s" % [gh.card_lines(sys, _me.team).map(func(l): return l[0])]
+	guard.alive = false
+	await _wait(3.0)
+	if not gh.nest_said.ends_with(" No guards."):
+		return "the guard is dead, and it says '%s'" % gh.nest_said
+	arena.galaxy.known[_me.team][sys] = 0
+	await _wait(0.4)
+	if not gh.nest_marks.is_empty() or gh.nest_said != "":
+		return "nobody scouted here, and the map says '%s'" % gh.nest_said
+	arena.galaxy.known[_me.team][sys] = 2
+	nest.alive = false
+	await _wait(3.0)
+	await _snap("nest_gone")
+	if not gh.nest_marks.is_empty() or gh.nest_said != "" or not gh.standing_nests(sys).is_empty():
+		return "the nest is gone, and its skull stands: %s" % [gh.nest_marks]
+	# The galaxy map: the same key, and the system you point at has the card.
+	gh.map_mode = 2
+	await _wait(0.4)
+	var there := Vector2.INF
+	for m: Array in gh.system_marks:
+		if m[1] == sys:
+			there = m[0]
+	get_viewport().warp_mouse(there)
+	await _wait(0.4)
+	await _snap("galaxy_pointed")
+	if gh.card_of != sys:
+		return "pointing at %s on the galaxy map, the card is %s's" % [arena.galaxy.system(sys).name, gh.card_of]
+	return ""
 
 
 ## A locked fight in a ship with too few people for all of it.

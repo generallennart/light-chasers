@@ -1088,7 +1088,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		if low != "":
 			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
 		for n: Array in standing_nests(sys_id):
-			var np: Vector2 = to_map.call(galaxy.to_local(sys_id, n[1]))
+			var np: Vector2 = to_map.call((n[1] as Vector3) - (sys.offset as Vector3))
 			skull(self, np, 9.0)
 			_ml_used.append(Rect2(np - Vector2(10, 10), Vector2(20, 20)))
 			_ml(np, 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
@@ -1112,6 +1112,11 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
+	if known and map_mode == 1 and not nest_marks.is_empty():   # how to point, once there is something to point at
+		var pl := "hold TAB and point at the nest"
+		_text_c(Vector2(centre.x, frame.end.y - 8.0), pl, 12, Color(0.6, 0.7, 0.95, 0.8))
+		var plw := _font.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_ml_used.append(Rect2(centre.x - plw * 0.5 - 4.0, frame.end.y - 24.0, plw + 8.0, 22.0))
 	_draw_survey_on(sys_id, team, to_map, scale)
 	if area.size.x <= 0.0:
 		if ShadeWay.active and ShadeWay.sys_id == sys_id:
@@ -1149,8 +1154,11 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 # Only for who points at its skull, only in a system the team has scouted. No
 # list and no other mark: nothing tells people where to go.
 
+const Pir := preload("res://scripts/match/pirates.gd")
 const NEST_REACH := 16.0    # px round the skull that count as pointing at it
 var nest_marks: Array = []  # [[place on the screen, row of the snapshot], ...]: skulls you can point at
+var system_marks: Array = []   # guard: [[place, system], ...] on the galaxy map
+var card_of := -1           # guard: whose card stands beside it
 var nest_said := ""         # guard: the words on the plate, "" = none
 var nest_box := Rect2()     # guard: where it stands
 
@@ -1174,7 +1182,7 @@ func _nest_plate(frame: Rect2) -> void:
 			best = m
 	if best.is_empty():
 		return
-	nest_said = Pirates.nest_words(best[1])
+	nest_said = Pir.nest_words(best[1])
 	draw_arc(best[0], 14.0, 0, TAU, 32, Color.WHITE, 1.5, true)
 	var lines: Array = [["PIRATE NEST", Clarity.NPC_GLOW]]
 	for l: String in wrap_words(_font, nest_said, 14, 260.0):
@@ -1826,7 +1834,12 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 			tr_line = "none here"
 	var pi_line: String = "not scouted"
 	if went or own_home:
-		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates)
+		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates).get_slice(" (", 0)
+	if seen and not is_home:   # the nests the map shows, as many as still stand
+		var stand := standing_nests(sys_id).size()
+		var nest_line := "" if stand == 0 else "%d nest%s" % [stand, "" if stand == 1 else "s"]
+		if nest_line != "":
+			pi_line = "%s (%s)" % [pi_line, nest_line] if went else nest_line
 	lines.append(["Traders: %s" % tr_line, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % pi_line, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []
@@ -2357,9 +2370,12 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var contacts: Array = galaxy.contacts.get(team, [])
 	var mouse := pointer()
 	var card_sys: int = galaxy.view_system
+	system_marks.clear()
 	for s in galaxy.data.systems:
+		system_marks.append([pos.call(s), int(s.id)])
 		if mouse.distance_to(pos.call(s)) < 30.0:
 			card_sys = s.id
+	card_of = card_sys
 	for s in galaxy.data.systems:
 		var p: Vector2 = pos.call(s)
 		var known: bool = galaxy.is_known(team, s.id)
