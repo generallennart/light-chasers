@@ -2763,6 +2763,17 @@ func _vault_secs() -> float:
 	return 1200.0
 
 
+## A person who does nothing but carry brings some twelve loads a minute
+## (CarryWalk, the same count as the shipyard's CREW NEEDED).
+const LOAD_SECS := 5.0
+
+func _vault_arg(what: String, none: float) -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-%s=" % what):
+			return float(a.get_slice("=", 1))
+	return none
+
+
 func _bench_dist() -> float:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-dist="):
@@ -2825,9 +2836,18 @@ func run_vault_bench(spec: String) -> void:
 	# --vault-human: one player at the first raider's helm (flown by the bot
 	# pilot's stick), bots in its other seats, so only the bots haul.
 	var human = arena.ships.get(ids[0]) if "--vault-human" in OS.get_cmdline_user_args() else null
+	var carriers := 0
 	var full := "--vault-full" in OS.get_cmdline_user_args()   # go on until the whole base is dead
 	if human:
 		arena.crew[1] = {"team": 1, "ship": human.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		# --vault-crew=N: N people at the guns beside the pilot, --vault-carry=N: and
+		# N on their feet, LOAD_SECS a load. Nobody works for free any more.
+		human.set_meta("crew_rule", true)
+		human.set_meta("crew_start", 0)
+		human.set_meta("dev_people", ["helm"] + CrewDrones.guns(human).slice(0, int(_vault_arg("crew", 9))))
+		carriers = int(_vault_arg("carry", 1))
+		human.set_meta("haul_time", LOAD_SECS * human.seats().size() / maxi(1, carriers))
+		print("VAULT BENCH crew: %d at guns %s, %d carrying" % [human.get_meta("dev_people").size() - 1, CrewDrones.guns(human), carriers])
 		var stc := Supply.storage()
 		print("VAULT BENCH human aboard: %s, hold %s" % [str(arena._has_human(human.ship_id)), str(stc.store(human.ship_id)) if stc else "-"])
 	var last_log := 0.0
@@ -2849,6 +2869,8 @@ func run_vault_bench(spec: String) -> void:
 					aimed[Defs.family(aim_at.types[b0.target_module])] = true
 			if human and is_instance_valid(human) and human.alive:
 				human.set_meta("test_helm", Bot.think(human, "helm", arena))
+				if carriers > 0:
+					Supply._bot_haul(human, 1.0 / Engine.physics_ticks_per_second)
 				for k in human.types.size():
 					if human.hp[k] <= 0.0 and not gone.has(k) and not human.ghost[k]:
 						gone[k] = true
