@@ -1435,6 +1435,10 @@ static func check(d: Dictionary) -> Dictionary:
 				add.call("no_medbay", ADVICE, "NO MEDBAY", "Crew come back at a CLONE COCKPIT: 1 min each in a fight, no healing, and it drains the cockpit.%s" % (
 					" Fix adds a Medbay S at the marked spot." if spot != null else ""),
 					covered(spot) if spot != null else [], {"part": "medbay_s", "at": Vector3i(spot[1], spot[2], spot[3]), "rot": spot[6]} if spot != null else {})
+	# An old ship may still carry a Mending drone: it did a person's work by itself (G: no automation).
+	for c in cells:
+		if c[0] == "drones" and not c[7]:
+			add.call("bay_stays_off", ADVICE, "MENDING DRONE", "Its bay does not start in a match: people mend. Take it off, or put a storage room there.", covered(c))
 	# A fabricator fetches its Ferrite from the hold only through a shared wall.
 	for c in cells:
 		if c[0] != Fabricator.PART:
@@ -2137,6 +2141,8 @@ static func save(d: Dictionary) -> String:
 	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells, "paint": d.get("paint", {})}
 	if d.has("doors"):
 		clean["doors"] = d.doors
+	if AsDesigned.origin(d) != d.name and AsDesigned.origin(d) != "":
+		clean["from"] = d.from
 	var path := "%s/%s.json" % [save_dir(), _file_name(d.name)]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -2164,6 +2170,8 @@ static func to_code(d: Dictionary) -> String:
 	var out := {"name": d.name, "cells": d.cells, "paint": d.get("paint", {})}
 	if d.has("doors"):
 		out["doors"] = d.doors
+	if AsDesigned.origin(d) != d.name and AsDesigned.origin(d) != "":
+		out["from"] = d.from
 	var raw := JSON.stringify(out).to_utf8_buffer()
 	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
 	return "%s%d:%s" % [CODE_PREFIX, raw.size(), Marshalls.raw_to_base64(packed)]

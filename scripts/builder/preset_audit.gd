@@ -86,6 +86,14 @@ const YARD_TEXT := Vector2(246, 60)   # px for a description, with the least roo
 
 
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
+const RAM_WORD := "a ram breaks its bow, "
+
+
+## Lines the shipyard needs for the two sentences of a card that always show.
+static func shop_lines(note: String) -> int:
+	return Yard.note_lines(". ".join(Array(note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:"))), ThemeDB.fallback_font, YARD_TEXT.x)
+
+
 static func faults() -> Array:
 	var out := []
 	for n: String in Designs.ORDER:
@@ -97,7 +105,7 @@ static func faults() -> Array:
 			if not "Job:" in r.note:
 				out.append("%s: its description names no job" % n)
 			elif not "Job:" in shown or not "Weakness:" in shown:
-				out.append("%s: job and weakness together are too long for the shipyard (%d lines, room for 4)" % [n, Yard.note_lines(". ".join(Array(r.note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:"))), ThemeDB.fallback_font, YARD_TEXT.x)])
+				out.append("%s: job and weakness together are too long for the shipyard (%d lines, room for 4)" % [n, shop_lines(r.note)])
 		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
 			out.append("%s: a shuttle's description says that it dies fast" % n)
 		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
@@ -131,6 +139,9 @@ static func faults() -> Array:
 		for it in r.issues:
 			if it.tag == "EXPOSED" and not "bare" in weak or it.tag == "OPEN LINE" and not ("cockpit" in weak or "bridge" in weak):
 				out.append("%s: the check says %s (%s) and its weakness does not" % [n, it.tag, it.text])
+		# A bow a ram breaks through: said where four lines have room for it (vision, 25 Dec).
+		if r.issues.any(func(it): return it.kind == "ram_reach") and not " ram" in weak and shop_lines(r.note.replace("Weakness: ", "Weakness: " + RAM_WORD)) <= 4:
+			out.append("%s: a ram breaks through its bow, its card has room for '%s' and does not say it" % [n, RAM_WORD])
 		var cp := DesignLib.cp_of(cells)
 		var crew: int = CrewNeed.of(cells).n
 		var given := cp.y - (DesignLib.seats_of(cells).size() - crew) * Defs.CP_PER_PLAYER

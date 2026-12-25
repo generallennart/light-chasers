@@ -1110,7 +1110,7 @@ func _ram_rules() -> void:
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
-	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
+	for who in ["Vanguard", "Citadel", "Mallet", "Ranger"]:
 		for gap in [75.0, 150.0]:
 			var pr := await _pair(who, "Ranger", gap)
 			var a: Node = pr[0]
@@ -1148,9 +1148,9 @@ func _pilot_scatter() -> void:
 			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
-	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
+	_check(minf(share["Vanguard 75"], share["Citadel 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
 	# 1280 bolts each leave about 1.4 % of chance; big and small are pooled too.
-	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
+	var big: float = (share["Vanguard 150"] + share["Citadel 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
 		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
@@ -1598,7 +1598,7 @@ func _run() -> void:
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
 	# The shield covers a part of the stroke: that part stops there, the rest cuts
 	# (QA round 21: one point in the middle decided for all 12 m).
-	pr = await _pair("Halberdier", "Lancer", 80.0)
+	pr = await _pair("Halberdier", "Frame M", 80.0)
 	a = pr[0]
 	b = pr[1]
 	var some := {}
@@ -1609,7 +1609,7 @@ func _run() -> void:
 		some = ShipSystems.halberd_plan(a, y, dir, arena)
 		if some.layers == 3:
 			break
-	_check(some.layers == 3, "a Lancer can be turned so that its shield covers a part of the cut")
+	_check(some.layers == 3, "a Frame M can be turned so that its shield covers a part of the cut")
 	var open_ := {}
 	var shut := {}
 	for e: Dictionary in some.steps:

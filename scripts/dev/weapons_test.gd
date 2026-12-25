@@ -795,7 +795,7 @@ func _run() -> void:
 const ARC_MIN_CLEAR := 0.5
 ## Presets bigger than a shuttle left without a medbay on purpose (vision
 ## 23 Dec 2026): Lancer is the light strike corvette, Mallet tests the drain.
-const CLONE_COCKPIT_ON_PURPOSE := ["Lancer", "Mallet"]
+const CLONE_COCKPIT_ON_PURPOSE := ["Mallet"]
 
 static func arc_report(arena_node: Node) -> void:
 	var base := Vector3(0, 900, 0)

@@ -2,14 +2,26 @@ name: Lancer
 const: LANCER
 category: Offensive
 size: M
-note: Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield. Job: hit hard from range. Two boosters to back off or close in. Weakness: rockets run dry, only its nose is shielded, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Strike corvette: a gunner's rocket pods on both flanks and heavy laser on top, one laser for the pilot, a small medbay. Job: hit hard from range. Two boosters to back off or close in. Weakness: slow, no shield in front or anywhere else, and the rockets run dry. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+facing 0,1,-1: front
+deck 1:
+. . . . . . . . . . 
+. . . . . . . . . . 
+. . . . . . . . . . 
+. . . . w1w1. . . . 
+. . . . w1w1. . . . 
+. . . . w1w1. . . . 
+. . . . . . . . . . 
+. . . . . . . . . . 
+. . . . . . . . . . 
+. . . . . . . . . . 
 deck 0:
-. . Tblp# lpTb. . 
-. . Tbh # h Tb. . 
+. . LpTb# Tb# . . 
+. . LpTb# Tb# . . 
 K1K1h h H h h K1K1
-K1K1h SfSfh m K1K1
-~ QbQbSfSfh i Qa# 
-# QbQbSfSfh QaQa# 
+K1K1h B h h m K1K1
+~ QbQbB h h i Qa# 
+# QbQbh h h QaQa# 
 TrR R h h h QaQaTl
 TrR R h h h QaQaTl
 . T ) h h h ) T . 

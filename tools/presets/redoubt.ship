@@ -2,7 +2,7 @@ name: Redoubt
 const: REDOUBT
 category: Defensive
 size: L
-note: Defensive frigate for a pilot and a gunner: shields front and sides, armour, two cannon turrets, a bridge deep behind armour, and drones that mend it. Job: hold a point. Weakness: slow, light guns, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Defensive frigate for a pilot and a gunner: shields front and sides, armour, two cannon turrets, and a bridge deep behind armour. Job: hold a point. Weakness: slow, light guns, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -1,1,-4: front
 facing -3,1,-1: front
 deck 1:
@@ -23,7 +23,7 @@ deck 0:
 SlSlR R W W m SrSr
 SlSlR R W W i SrSr
 SlSlh h W W h SrSr
-TrB QaQad d QbQbTl
-TrB QaQad d QbQbTl
+TrB QaQaQcQcQbQbTl
+TrB QaQaQcQcQbQbTl
 . T h j j h h T . 
 . T . j j . . T . 
