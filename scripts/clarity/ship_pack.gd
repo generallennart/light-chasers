@@ -65,11 +65,33 @@ func find(marks: Dictionary, metres: Dictionary, teams: Dictionary, shooters: Di
 		packs.append({"ids": of, "rect": box, "metres": metres[of[0]], "firing": fire})
 
 
+## The same for ships off the screen (specs/late-fight.md): `dirs` = ship id ->
+## which way it lies on the screen. Three or more within about 20 degrees share
+## one arrow. Whoever shot at you in the last 2 s keeps an arrow of its own.
+func find_edge(dirs: Dictionary, metres: Dictionary, teams: Dictionary, shooters: Dictionary, now: float) -> void:
+	for i: int in shooters:
+		_firing[i] = now
+	var marks := {}
+	for i: int in dirs:
+		if now - _firing.get(i, -INF) >= 2.0:
+			var at: Vector2 = (dirs[i] as Vector2).normalized() * 100.0
+			marks[i] = Rect2(at - Vector2(13, 13), Vector2(26, 26))
+	find(marks, metres, teams, {}, now)
+	for p: Dictionary in packs:   # a chain of ships may not reach round the screen
+		p.ids = p.ids.filter(func(i: int) -> bool: return absf((dirs[i] as Vector2).angle_to(dirs[p.ids[0]])) < deg_to_rad(35.0))
+	packs = packs.filter(func(p: Dictionary) -> bool: return p.ids.size() >= LEAST)
+
+
 func of(id: int) -> Dictionary:
 	for p: Dictionary in packs:
 		if id in p.ids:
 			return p
 	return {}
+
+
+## The plate of a pack, with the ships looked up.
+static func plate(p: Dictionary, ships: Dictionary) -> String:
+	return words(p, p.ids.map(func(i: int) -> String: return str(ships[i].design.get("class", ""))))
 
 
 ## `classes` = the class of each ship in it. Not all of one: the largest is

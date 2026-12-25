@@ -176,6 +176,10 @@ func _ready() -> void:
 			var cl: Node = load("res://scripts/dev/capture_lan_test.gd").new()
 			cl.arena = self
 			add_child(cl)
+		if a.begins_with("--nest-lan="):
+			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
+			nl.arena = self
+			add_child(nl)
 		if a.begins_with("--hired-lan="):
 			var hl: Node = load("res://scripts/dev/hired_lan_test.gd").new()
 			hl.arena = self
@@ -1573,9 +1577,32 @@ func _guard_hud_audit(fails: Array) -> void:
 	_guard_globe_letters(fails)
 	# A name stays clear of the gun sight's arms.
 	var Marks := preload("res://scripts/combat/markers.gd")
-	var tip := Rect2(1246, 330, 16, 18)   # an edge arrow and its words, right and left
-	if Marks.beside_arrow(tip, Rect2(1160, 330, 98, 15)) != 1148.0 or Marks.beside_arrow(Rect2(18, 330, 16, 18), Rect2(22, 330, 98, 15)) != 34.0 or Marks.beside_arrow(tip, Rect2(900, 330, 98, 15)) != 900.0:
-		fails.append("an edge arrow stands on the end of its own name")
+	# An edge arrow slides along its edge: left stays left, nearest place first.
+	var er := Rect2(28, 28, 1224, 594)
+	var slots: Array = Clarity.edge_slots(er, Vector2(28, 500))
+	if slots[0] != Vector2(28, 500) or slots.any(func(q: Vector2) -> bool: return er.grow(-1.0).has_point(q) or q.x > 900.0) or not slots.any(func(q: Vector2) -> bool: return q.y > 600.0 and q.x > 300.0) \
+			or Clarity.edge_slots(er, Vector2(28, 300)).any(func(q: Vector2) -> bool: return q.x > 30.0):
+		fails.append("an edge arrow leaves its edge")
+	# Far enemies off the screen in one direction share an arrow; the one that
+	# fires at you, one elsewhere and one near keep their own.
+	var ep := ShipPack.new()
+	var left := {1: Vector2(-9, 1), 2: Vector2(-9, 2), 3: Vector2(-9, 0), 4: Vector2(-9, 1), 5: Vector2(9, 0), 6: Vector2(-9, 1)}
+	var far6 := {1: 600.0, 2: 700.0, 3: 800.0, 4: 900.0, 5: 700.0, 6: 300.0}
+	var foes6 := {1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1}
+	for k in 12:
+		ep.find_edge(left, far6, foes6, {}, 50.0 + k * 0.1)
+	if ep.packs.size() != 1 or ep.packs[0].ids != [1, 2, 3, 4]:
+		fails.append("edge pack: %s" % [ep.packs])
+	ep.find_edge(left, far6, foes6, {2: true}, 51.3)
+	if ep.packs.size() != 1 or ep.packs[0].ids != [1, 3, 4]:
+		fails.append("edge pack: the one that fires at you has no arrow of its own: %s" % [ep.packs])
+	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
+		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
+			fails.append("gun view: a small target's name lies on its bracket")
+	Clarity.fight_now = true
+	if not preload("res://scripts/economy/econ_hud.gd").print_hushed(false) or preload("res://scripts/economy/econ_hud.gd").print_hushed(true):
+		fails.append("a print's progress stays in a fight, or goes from the open yard")
+	Clarity.fight_now = false
 	var beam := [[Vector2(200, 337), Vector2(1300, 339)]]
 	if not Marks.on_line(beam, Rect2(1148, 330, 98, 15)) or not Marks.on_line(beam, Rect2(1148, 340, 98, 15)) or Marks.on_line(beam, Rect2(1148, 345, 98, 15)):
 		fails.append("an edge arrow's name lies on a tractor beam")
@@ -11407,6 +11434,21 @@ func _run_crew_test() -> void:
 		crew[777]["home"] = 0
 		if _seat_order(777)[0] != i:
 			fails.append("a respawn does not put you back into the ship you last sat in")
+	# Whose ship is mine: the one I was in; a friend's in the same slot only in
+	# a fight with a set fleet, never in a match (QA, 25 Dec).
+	var me25 := {"team": own.team, "home": 0, "last_ship": two[1]}
+	var rules25 = match_rules
+	if Clarity.my_ship(self, me25) != ships[two[1]]:
+		fails.append("the ship I was in is not mine")
+	me25.last_ship = 999999
+	match_rules = null
+	if Clarity.my_ship(self, me25) == null:
+		fails.append("the ship rebuilt in my slot is not mine")
+	match_rules = Node.new()
+	if Clarity.my_ship(self, me25) != null:
+		fails.append("in a match a friend's ship is called mine")
+	match_rules.free()
+	match_rules = rules25
 	for k in two.size():
 		ships[two[k]].team = was_two[k][0]
 		ships[two[k]].set_meta("slot", was_two[k][1])

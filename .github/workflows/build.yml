@@ -77,6 +77,8 @@ jobs:
           grep -q "HALF GUARD PASS" /tmp/half1.log || { echo "MISSING: HALF GUARD PASS (/tmp/half1.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy --quality=0 --pirates=0 --no-bot-teams --systems=5 --seed=1 --system-types=common,common,common,common,common --half-type=common --half-look=/tmp/half --half-others | tee /tmp/half2.log
           grep -q "HALF OTHERS PASS" /tmp/half2.log || { echo "MISSING: HALF OTHERS PASS (/tmp/half2.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy --quality=0 --pirates=0 --no-bot-teams --systems=5 --seed=1 --system-types=common,common,common,common,common --half-type=common --half-look=/tmp/half --half-film=half --half-close | tee /tmp/half3.log
+          grep -q "HALF CLOSING PASS" /tmp/half3.log || { echo "MISSING: HALF CLOSING PASS (/tmp/half3.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
           grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log || { echo "MISSING: FIRE LINE GUARD PASS (/tmp/lg4.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard | tee /tmp/lg5.log
@@ -96,7 +98,7 @@ jobs:
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
           grep -q "ROOM GUARD PASS" /tmp/room.log || { echo "MISSING: ROOM GUARD PASS (/tmp/room.log)"; bad=1; }
           for z in 1280 1920; do   # side by side: one took nearly four minutes
-            (timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard --foot-size=$z > /tmp/foot$z.log 2>&1) &
+            (timeout 480 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard --foot-size=$z > /tmp/foot$z.log 2>&1) &
           done
           wait
           cat /tmp/foot1280.log /tmp/foot1920.log
@@ -617,6 +619,9 @@ jobs:
       - name: Crew drones over LAN (the second player buys one, it mans a gun and makes room)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/hired_lan.sh godot
+      - name: What a pirate nest holds, told to and loaded by the second player
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/nest_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

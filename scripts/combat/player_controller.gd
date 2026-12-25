@@ -916,21 +916,15 @@ var alone_said := {}   # ship id -> true
 func alone_words(s: Node) -> String:
 	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1 or s.crew_drones > 0:   # who bought crewmates knows
 		return ""
-	var empty := []
-	var guns := 0
 	var own := false
 	for i in s.types.size():
-		if s.ghost[i] or not Defs.MODULES[s.types[i]].has("weapon"):
-			continue
-		var seat: String = s.seat_of[i]
-		own = own or seat == "helm"
-		if seat != "helm" and _volley_bar.seat_out(s, seat) == "NO ONE":
-			guns += 1
-			if not seat in empty:
-				empty.append(seat)
+		own = own or not s.ghost[i] and Defs.MODULES[s.types[i]].has("weapon") and s.seat_of[i] == "helm"
+	# Seats, not barrels, and the very ones whose rows say NO ONE (vision, 25 Dec:
+	# "4 guns need more people" beside three such rows).
+	var empty: Array = ship_bar.empty_guns if ship_bar != null and ship_bar._ship == s else []
 	if empty.is_empty():
 		return ""
-	var need := "%s needs a second person" % str(_volley_bar.SEAT_NAMES.get(empty[0], empty[0].to_upper())) if empty.size() == 1 else "%d guns need more people" % guns
+	var need := "%s needs a second person" % empty[0] if empty.size() == 1 else "GUNS %s need more people" % ship_bar.numbers(empty)
 	return "ALONE ABOARD: you fly%s. %s" % [", shoot and carry" if own else " and carry", need]
 
 
@@ -2271,7 +2265,9 @@ func _update_volley_label() -> void:
 		if seat != "helm" and ship.helm_mode == "lock" and ship.helm_manned:   # no pilot, no "PILOT LOCKED ON" (QA r10)
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
-				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
+				# Not whom: the bracket and the window say so twice, and the
+				# name pushed the half a gunner needs off the plate (25 Dec).
+				lines.append("OUR %s FACES IT" % face_name(ship.helm_face))
 				extra.append(lines[-1])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
@@ -3925,19 +3921,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
-	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
 	# Taken by boarders while you waited: the news line says so, and "your
 	# other ship flies on" would be beside the point.
 	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
-	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
-		home = null
-	for id in arena.ships if home == null and taken == null else {}:
-		var hs = arena.ships[id]
-		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
-				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
-			home = hs
-			break
+	home = Clarity.my_ship(arena, me) if taken == null else null
 	var ship_lives: bool = home != null
 	# With no record and your ship alive the head says only YOU DIED: the
 	# last ship that shot at you is a guess (vision 2026-12-23).

@@ -1466,7 +1466,7 @@ func plate_free(r: Rect2) -> bool:
 
 
 ## [arrow point, label baseline, label placed?] for an off-screen ship: the
-## arrow slides along its edge (then a little inward) until arrow and name
+## arrow slides along its edge and round the corner (then a little inward) until arrow and name
 ## are both clear; with no room the arrow stays and the name is dropped
 ## (never a pile of text).
 func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named: bool) -> Array:
@@ -1477,9 +1477,13 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 		shifts.append(k * 40.0)
 		shifts.append(-k * 40.0)
 	var bounds := _rects[0].grow(-8.0)
+	var m := 40.0 if is_t else 28.0
+	var edge := _rects[0].grow_individual(-m, -m, -m, -m - 70.0)   # as in _screen_or_edge
+	var at_edge := not edge.grow(-2.0).has_point(p)
+	var slots: Array = Clarity.edge_slots(edge, p) if at_edge else shifts.map(func(sh: float) -> Vector2: return p + side * sh)
 	for inset in [0.0, 30.0, 60.0]:
-		for sh in shifts:
-			var a: Vector2 = p - dir * inset + side * float(sh)
+		for slot: Vector2 in slots:
+			var a: Vector2 = slot - (dir if not at_edge else (slot - edge.get_center()).normalized()) * inset
 			if not bounds.has_point(a):
 				continue
 			var ar := Rect2(a - Vector2(14, 14), Vector2(28, 28))
@@ -1543,6 +1547,7 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 
 
 var pack := ShipPack.new()   # far enemies on one spot of the screen: one plate
+var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
 
 
 ## `s` = the nearest ship of the pack.
@@ -1558,7 +1563,7 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
 	var r := maxf(box.size.x, box.size.y) * 0.5
-	if _mark_label(font, box.get_center(), r, ShipPack.words(spot, spot.ids.map(func(i: int) -> String: return str(arena.ships[i].design.get("class", "")))), col, 14, true, true, ShipPack.head(spot), s):
+	if _mark_label(font, box.get_center(), r, ShipPack.plate(spot, arena.ships), col, 14, true, true, ShipPack.head(spot), s):
 		for i: int in spot.ids:
 			if shooters.has(i):
 				fire_marked[i] = true
@@ -1588,6 +1593,7 @@ func _simple_marks(font: Font) -> void:
 	var pack_marks := {}
 	var pack_far := {}
 	var pack_team := {}
+	var off_dirs := {}
 	var sides := []
 	for id in order:
 		var o = arena.ships[id]
@@ -1603,8 +1609,13 @@ func _simple_marks(font: Font) -> void:
 					pack_marks[id] = mark
 					pack_team[id] = o.team
 					pack_far[id] = o.global_position.distance_to(mine.global_position)
+			elif ShipPack.may(o, mine, locked):
+				off_dirs[id] = oe[0] - _rects[0].get_center()
+				pack_team[id] = o.team
+				pack_far[id] = o.global_position.distance_to(mine.global_position)
 	TeamSign.see(sides)
 	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
+	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
@@ -1630,6 +1641,9 @@ func _simple_marks(font: Font) -> void:
 			if in_pack.ids[0] == id:
 				_pack_mark(font, s, in_pack, shooters)
 			continue
+		var off_pack := edge_pack.of(id)
+		if off_pack and off_pack.ids[0] != id:
+			continue   # the nearest of them holds the arrow
 		var is_t: bool = s == locked
 		var dead: bool = not s.alive
 		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
@@ -1827,7 +1841,7 @@ func _simple_marks(font: Font) -> void:
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			else:
-				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
@@ -1842,6 +1856,8 @@ func _simple_marks(font: Font) -> void:
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
 			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
+			if off_pack:
+				txt = ShipPack.plate(off_pack, arena.ships)
 			var named := true
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it

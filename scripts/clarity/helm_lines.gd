@@ -33,8 +33,8 @@ static func held(s: Node, to: Node) -> String:
 	var holds := "HOLDS %s" % Clarity.metres(s.hold_range)
 	if to == null:
 		return holds
-	var dist: float = s.global_position.distance_to(to.global_position)
-	holds += " TO " + (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+	var dist := CrewLine.gap(s, to)
+	holds += " TO " + CrewLine.called(to).to_upper()
 	return holds if absf(dist - s.hold_range) < s.hold_range * OFF_BY else "%s, NOW %s" % [holds, Clarity.metres(dist)]
 
 
