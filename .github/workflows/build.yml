@@ -306,6 +306,9 @@ jobs:
       - name: Yellow is only ever the yellow team
         run: python3 tools/yellow_check.py
 
+      - name: Sloped part models fit their sources (else run tools/bake_slopes.gd)
+        run: timeout 120 godot --headless --path . -s tools/bake_slopes.gd -- --check | grep "SLOPES CHECK PASS"
+
       - name: Number, space, unit in every line a player can read ("43 %", "720 m")
         run: python3 tools/unit_check.py
 
