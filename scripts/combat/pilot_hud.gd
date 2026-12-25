@@ -953,6 +953,7 @@ var _jump_why := ""
 var _jump_at := -10.0
 
 ## The SHIFT entry's words this frame (guards read it).
+static var row_words := ""   # guard: all words of the row
 static var shift_words := ""
 static var space_words := ""
 var _shift_flash := -10.0
@@ -1016,7 +1017,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	# Wording from weapons' ShipSystems.shift_line (clarity owns the final
 	# text); the job itself is the synced, latched ship.shift_boost.
-	if ship.shift_boost:
+	if ship.forward_dry():
+		# It crawled at 2 m/s for minutes under the word CRUISING (QA, 25 Dec).
+		var none: bool = ship.get("reactor_store") != null and float(ship.reactor_store) < 1.0
+		whites.append([shift, ("NO BOOST" if ship.shift_boost else "NO CRUISE") + ": THRUSTERS EMPTY" + (", a battery is being made" if none else ""), Clarity.AMBER])
+		if not none:
+			whites.append([Keybinds.label("man"), "stand up, bring a battery" + (" (%d ready)" % int(ship.reactor_store) if ship.get("reactor_store") != null else "")])
+	elif ship.shift_boost:
 		# In a fight (always in Skirmish / Test Lab): Shift boosts.
 		var bwhy: String = ShipSystems.boost_blocked(ship, arena)
 		if _force_charge:
@@ -1066,6 +1073,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			if w[0] == shift:
 				w[1] = str(w[1]).get_slice(" (", 0)
 				_plates[shift] = [out_there, false]
+	row_words = ", ".join((whites + greys).map(func(e): return str(e[1])))
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -1140,8 +1148,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
-			elif not fighting and now - _space_flash >= 4.0 and arena.economy and (arena.economy.docked_base(ship) != null or arena.crew_line.size() > 1 and arena.crew_line[1][0] == "shop"):
-				pass   # at your own dock nobody flees, nor at an Exchange (vision, 24 Dec); the key itself still answers
+			elif not fighting and now - _space_flash >= 4.0 and arena.economy and (ship.forward_dry() or arena.economy.docked_base(ship) != null or arena.crew_line.size() > 1 and arena.crew_line[1][0] == "shop"):
+				pass   # at your own dock nobody flees, nor at an Exchange (vision, 24 Dec), and with dry thrusters one order stands; the key itself still answers
 			elif not fighting and now - _space_flash >= 4.0 and not Clarity.informed and not controller.in_lesson() and not controller._body_warn.harmed():
 				pass   # calm flight: with TAB, with the key, in a fight or where something hurts you (vision, 25 Dec)
 			elif _ejump_why == "":

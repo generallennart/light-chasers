@@ -1621,6 +1621,20 @@ func thrust_by_dir() -> Dictionary:
 	return out
 
 
+## Nothing left in any battery that pushes it ahead: thrusters are there, and only
+## people can make them work again. False with none left (that is damage).
+func forward_dry() -> bool:
+	var any := false
+	for e in _thruster_list():
+		var i: int = e[0]
+		if e[2] != Vector3i(0, 0, -1) and not Vector3i(0, 0, 1) in e[3] or hp[i] <= 0.0 or ShipSystems.disabled(self, i):
+			continue
+		if Supply.has_charge(self, i) and (i >= store_max.size() or store_max[i] <= 0.0 or store[i] > store_max[i] * 0.02):
+			return false
+		any = true
+	return any
+
+
 ## The speed this ship ends at flying ahead with everything it has: thrusters
 ## boosting and boosters lit (m/s).
 func boost_speed() -> float:
