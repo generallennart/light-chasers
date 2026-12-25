@@ -1045,7 +1045,9 @@ func _dry() -> String:
 		var row: String = ph.shift_words + " | " + ph.row_words
 		# The line at the top tells the same, also when it began with other counts.
 		var says: String = {4.0: "(4\u00a0ready)", 0.0: "No battery ready yet"}.get(c[0], "")
-		if c[0] < 0.0 and "THRUSTERS" in top or says != "" and not (top.begins_with("THRUSTERS EMPTY") and says in top):
+		# In a fight (an earlier part can leave one) SHIFT boosts, and the top says why not.
+		var boost_says: bool = _me.shift_boost and top.begins_with("BOOST: no thruster")
+		if c[0] < 0.0 and "THRUSTERS" in top or says != "" and not boost_says and not (top.begins_with("THRUSTERS EMPTY") and says in top):
 			_hold = Callable()
 			return "dry_row_%d: the row says '%s' and the top '%s'" % [int(c[0]), row, top]
 		_shift(false)
