@@ -5724,14 +5724,13 @@ func _end_proj_visual(id: int) -> void:
 		var stop = visual_stop(int(m.get_meta("owner", 0)), int(m.get_meta("team", -1)), lp, lp + vel * (2.0 / 60.0), Defs.WEAPONS[m.get_meta("weapon")], 2.0 / 60.0)
 		if stop != null:
 			m.set_meta("lp", stop)
-			m.set_meta("stopped", true)
-	if m.get_meta("stopped", false):
-		m.set_meta("ended", true)
-		return
-	m.queue_free()
-	_proj_nodes.erase(id)
+		else:
+			m.set_meta("spent", true)   # ends in open space, goes dark where it is: a miss
+	m.set_meta("stopped", true)
+	m.set_meta("ended", true)
 
 
+const TAIL_S := 0.28      # s a stopped shot's tail takes to go, at the least
 const BOLT_GROW := 0.16   # half a new bolt's length per metre flown
 
 ## Shot visuals fly on every peer with the same maths as the host. The
@@ -5751,7 +5750,11 @@ func _step_projectile_visuals(delta: float) -> void:
 		var tip0: float = m.get_meta("tip0")
 		var tip: float = m.get_meta("tip", tip0)
 		if m.get_meta("stopped", false):
-			tip = maxf(0.0, tip - maxf(vel.length(), 60.0) * delta)
+			# Its tail runs in and dims over a moment: gone from one frame to
+			# the next, the four tails of a volley close by were a flash.
+			tip = maxf(0.0, tip - minf(maxf(vel.length(), 60.0), tip0 / TAIL_S) * delta)
+			if tip <= 0.05 and m.visible:
+				ArtFx.leave_trail(m, _fx_root)
 			m.visible = tip > 0.05
 			if not m.visible and m.get_meta("ended", false):
 				done.append(id)
@@ -5806,6 +5809,8 @@ func _step_projectile_visuals(delta: float) -> void:
 				m.rotate_object_local(Vector3.RIGHT, PI / 2)
 			if tip0 > 0.01:
 				m.scale = Vector3(1.0, maxf(0.02, tip / tip0), 1.0)
+				if m.get_meta("stopped", false):
+					ShotLook.dim(m, tip / tip0)
 	for id in done:
 		_proj_nodes[id].queue_free()
 		_proj_nodes.erase(id)
