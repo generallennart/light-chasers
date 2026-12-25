@@ -73,8 +73,9 @@ func of(id: int) -> Dictionary:
 
 
 ## `classes` = the class of each ship in it. Not all of one: the largest is
-## named, it changes the fight (vision, 24 Dec).
-static func words(p: Dictionary, classes: Array) -> String:
+## named, it changes the fight (vision, 24 Dec). `names` = the name of each, for
+## pirates: a lone largest one leads them and is called by its name ("1 Mallet").
+static func words(p: Dictionary, classes: Array, names: Array = []) -> String:
 	var big := ""
 	for c: Array in DesignLib.CLASSES:
 		var n := classes.count(c[0])
@@ -82,6 +83,8 @@ static func words(p: Dictionary, classes: Array) -> String:
 			break
 		if n > 0:
 			big = ", %d %s%s" % [n, str(c[0]).to_lower(), "" if n == 1 else "s"]
+			if n == 1 and not names.is_empty():
+				big = ", 1 " + str(names[classes.find(c[0])])
 			break
 	return "%d SHIPS%s · nearest %s" % [p.ids.size(), big, Clarity.metres(p.metres)]
 

@@ -23,7 +23,12 @@ const GATE_REACH := 150.0
 const ROAM_RESPAWN := 300.0
 const LEASH := 2200.0            # guards turn back this far from their nest
 const NEST_NAME := "Pirate Nest"
-const SHIPS := ["Dart", "Mosquito", "Mallet"]
+const SHIPS := ["Dart", "Mosquito"]
+## The hard group (vision 25 Dec, specs/npc-hands-plan.md): one in every four is
+## led by one Mallet, never more. Its rocket steers itself, whoever fires it, so
+## who sees the name on its label knows. Guards of a nest have none.
+const LEADER := "Mallet"
+const LEADER_EVERY := 4
 
 var arena: Node
 var galaxy: Node
@@ -123,8 +128,28 @@ func _spawn_world() -> void:
 			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
 
 
-func _spawn(sys: int, pos: Vector3, mode: String) -> int:
-	var design: String = SHIPS[randi() % SHIPS.size()]
+## Where in this run of four groups the led one comes: by chance, so that
+## nobody can count them.
+var _led_in := []
+
+func _led() -> bool:
+	if _led_in.is_empty():
+		_led_in = range(LEADER_EVERY).map(func(k): return k == 0)
+		_led_in.shuffle()
+	return _led_in.pop_back()
+
+
+## The ships of a new group, its leader first.
+func group_ships(n: int) -> Array:
+	var out := range(n).map(func(_k): return SHIPS[randi() % SHIPS.size()])
+	if _led():
+		out[0] = LEADER
+	return out
+
+
+func _spawn(sys: int, pos: Vector3, mode: String, design := "") -> int:
+	if design == "":
+		design = SHIPS[randi() % SHIPS.size()]
 	# Never inside a player's reach, nor with a player inside its own (vision 12-19).
 	pos = arena.clear_spawn(PIRATE_TEAM, DesignLib.get_design(design), pos, sys)
 	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU, sys)
@@ -141,8 +166,9 @@ func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
 	_next_group += 1
 	_groups[gid] = {"next": arena.match_rules.clock + _wander_gap(), "sys": sys, "goal": pos}
 	var ids := []
+	var ships := group_ships(n)
 	for k in n:
-		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode)
+		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode, ships[k])
 		_info[id].group = gid
 		ids.append(id)
 	return ids

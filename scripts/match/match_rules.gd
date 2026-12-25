@@ -6298,6 +6298,15 @@ func _radiation_check(near: Node) -> String:
 func _npc_travel_check() -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	var sent := []   # [ship, to, what]
+	if pir:
+		# One group in four is led by a Mallet, no other has one.
+		pir._led_in.clear()
+		var led := range(40).map(func(_k): return pir.group_ships(3))
+		for k in 10:
+			if led.slice(k * 4, k * 4 + 4).filter(func(g): return g[0] == pir.LEADER).size() != 1:
+				return "not one pirate group in four is led by a %s: %s" % [pir.LEADER, led.slice(k * 4, k * 4 + 4)]
+		if led.any(func(g): return pir.LEADER in g.slice(1)):
+			return "a pirate group with more than its leader's %s" % pir.LEADER
 	if pir and pir.level() > 0:
 		# No roaming group out yet (a quiet galaxy, e.g. Test Lab tangle):
 		# spawn one so the lane is still checked.
