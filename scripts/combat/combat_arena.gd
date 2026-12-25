@@ -176,6 +176,10 @@ func _ready() -> void:
 			var cl: Node = load("res://scripts/dev/capture_lan_test.gd").new()
 			cl.arena = self
 			add_child(cl)
+		if a.begins_with("--nest-lan="):
+			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
+			nl.arena = self
+			add_child(nl)
 		if a.begins_with("--hired-lan="):
 			var hl: Node = load("res://scripts/dev/hired_lan_test.gd").new()
 			hl.arena = self

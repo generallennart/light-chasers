@@ -347,10 +347,34 @@ func _film(sy: Dictionary, from: Vector3, to: Vector3, how: String) -> void:
 		_put(sy, from.lerp(to, first / float(N)), to + (to - from))
 		await RenderingServer.frame_post_draw
 	var ms := []
+	var was: Image = null
+	var worst := [0.0, 0]
 	for i in range(first, N if not close else 176):
 		_put(sy, from.lerp(to, (first + (i - first) * (0.2 if close else 1.0)) / N), to + (to - from))
 		var t := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		ms.append((Time.get_ticks_usec() - t) / 1000.0)
-		get_tree().root.get_texture().get_image().save_jpg("%s/%s_%03d.jpg" % [dir, how, i], 0.92)
+		var img := get_tree().root.get_texture().get_image()
+		img.save_jpg("%s/%s_%03d.jpg" % [dir, how, i], 0.92)
+		# Judged without words: names that go as the fog closes are 2 to 3 % by themselves.
+		img = PhenomenaArt.main_view(self).cam.get_viewport().get_texture().get_image()
+		img.convert(Image.FORMAT_L8)
+		img.resize(64, 36, Image.INTERPOLATE_TRILINEAR)
+		if was != null:
+			var jump := _jump(was, img)
+			if jump > worst[0]:
+				worst = [jump, i]
+		was = img
 	print("HALF FILM ", how, " ms a picture: ", ms.map(func(x): return roundi(x)))
+	if close:   # vision's limit for a sudden change, as in tools/flash_check.py
+		print("HALF CLOSING %s: at most %.2f %% of the picture jumps in one step (at %d), limit 3" % ["PASS" if worst[0] <= 3.0 else "FAIL", worst[0], worst[1]])
+
+
+## The share (percent) of a 64 x 36 picture that changes by more than 40 of 255.
+func _jump(a: Image, b: Image) -> float:
+	var pa := a.get_data()
+	var pb := b.get_data()
+	var n := 0
+	for i in 64 * 36:
+		n += int(absi(pa[i] - pb[i]) > 40)
+	return n * 100.0 / (64 * 36)
