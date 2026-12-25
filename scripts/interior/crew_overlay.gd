@@ -85,6 +85,7 @@ func _draw() -> void:
 	job_said = ""
 	drone_said = ""
 	arrows_drawn = 0
+	pointed = null
 	_door_top = INF
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		if not me.has("capture"):
@@ -950,6 +951,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 
 
 var _foe_near := false   # an enemy in your view: no word on where to sit (and none over their name)
+var pointed = null   # guard: the tile the last arrow points at, on your deck
+var pointed_part := -1   # guard: the part it points at, -1 for a tile
 var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
 
@@ -968,7 +971,8 @@ func _ladder_to(s: Node, deck: int) -> Variant:
 	var via = null
 	var best_d := INF
 	for t: Vector3i in Interior.tiles(s):
-		if t.y == my_deck and Interior.has_ladder(s, t, 1 if deck > my_deck else -1):
+		var up := 1 if deck > my_deck else -1
+		if t.y == my_deck and Interior.has_ladder(s, t, up) and (_reach.is_empty() or _reach.has(t) and _reach.has(t + Vector3i(0, up, 0))):
 			var ld: float = Interior.tile_center(t).distance_to(here)
 			if ld < best_d:
 				best_d = ld
@@ -1029,7 +1033,7 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 			pick = i
 	if pick >= 0 and Interior.work_target(s, here, false) != pick:
 		job_said = "CHARGE: go to it"
-		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
+		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0), _ladder_to(s, s.cells[pick].y), true)
 
 
 ## R works from one step away: farther off the arrow asks for that step and
@@ -1445,7 +1449,12 @@ func _side_arrow(p: Vector2, figure: Rect2, word: String, wpos: Vector3) -> bool
 func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via = null, via_strict := false, spot = null) -> void:
 	var p = _anchor(s, cam, maxi(i, 0), 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(maxi(i, 0))   # a boarder is no part: `spot` says where
-	var way_deck: int = spot.y if spot is Vector3i else s.cells[maxi(i, 0)].y
+	var way_deck: int = spot.y if spot is Vector3i else (Interior.tile_of(spot).y if spot is Vector3 else s.cells[maxi(i, 0)].y)
+	# Never through a ceiling or a floor (vision, 25 Dec): no ladder, no arrow.
+	if via == null and way_deck != Interior.tile_of(controller._walk_pos).y:
+		return
+	pointed = via if via != null else (spot if spot is Vector3i else (Interior.tile_of(spot) if spot is Vector3 else s.cells[maxi(i, 0)]))
+	pointed_part = maxi(i, 0) if via == null and spot == null else -1
 	if spot != null:
 		# Standing on it: your HOLD R row and head tag say it already; an
 		# arrow here would land on your own body (vision: one thing, once).
