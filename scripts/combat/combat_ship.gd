@@ -562,6 +562,8 @@ func _build_visuals() -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = DesignLib.paint_tint(def.color.lerp(team_color, 0.25), design.get("paint", {}), cells[i], types[i])
 		mat.vertex_color_use_as_albedo = true   # the model's panel shading
+		if not types[i] in ["hull", "armor", "spikes"]:
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED   # their plates may face down in the model
 		if Defs.family(types[i]) in ["helm", "bridge", "command", "reactor", "shield", "thruster"]:
 			mat.emission_enabled = true
 			mat.emission = def.color * 0.5
