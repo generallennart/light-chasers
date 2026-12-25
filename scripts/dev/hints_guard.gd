@@ -1509,7 +1509,8 @@ func _empty_seats() -> String:
 			var run: Array = guns.call().filter(func(g): return g.has("linked"))
 			await _snap("control_room")
 			var n: int = run.reduce(func(a, g): return a + int(g.linked), 0)
-			if n == 0 or room[0].runs != n or run.any(func(g): return bar._row_tag(g) in ["NO ONE", ""]):
+			var on: int = run.reduce(func(a, g): return a + g.parts.filter(func(i): return _me.is_online(i) and ControlLinks.gun_seat(_me, i, true) == "control").size(), 0)
+			if n == 0 or room[0].runs != on or room[0].idle != n - on or [bar.room_line(3, 1), bar.room_line(0, 1)] != ["runs 3 guns", "1 gun OFF"] or run.any(func(g): return bar._row_tag(g) in ["NO ONE", ""]):
 				out = "in the control room %s, the guns %s" % [room.map(func(g): return g.runs), run.map(func(g): return [g.name, g.linked, bar._row_tag(g)])]
 			arena.crew.erase(950)
 		if out != "":
