@@ -447,6 +447,11 @@ func _ready() -> void:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--led-group-test" in OS.get_cmdline_user_args() and match_rules:
+		get_tree().create_timer(6.0).timeout.connect(func():
+			var why: String = await match_rules._led_group_check(true)
+			print("LED GROUP TEST " + ("PASS" if why == "" else "FAIL: " + why))
+			get_tree().quit(0 if why == "" else 1))
 	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
 		var tt: Node = load("res://scripts/match/throat_test.gd").new()
 		match_rules.add_child(tt)
@@ -1225,7 +1230,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -5153,7 +5158,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
-		"sys": ship.system, "dense": dense}
+		"sys": ship.system, "dense": dense, "poor_hand": NpcHands.at_gun(ship, seat)}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module, int(ship.system), dense)
 
 
@@ -5570,6 +5575,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
 		p.target = 0   # it went through a throat: the missile flies on straight
 		tgt = null
+	if tgt != null and p.get("poor_hand", false) and w.has("homing") and p.age > NpcHands.GUIDE:
+		p.target = 0
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5821,6 +5829,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("rel", rel)
 	m.set_meta("col", col)
 	m.set_meta("dense", dense)
+	m.set_meta("poor_hand", NpcHands.at_gun(ships.get(owner), seat))
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
@@ -5888,6 +5897,9 @@ func _step_projectile_visuals(delta: float) -> void:
 					vt = null   # its target is in another system: fly on
 				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
 					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
+				if vt != null and m.get_meta("poor_hand", false) and w.has("homing") and age > NpcHands.GUIDE:
+					m.set_meta("target", 0)
 					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):

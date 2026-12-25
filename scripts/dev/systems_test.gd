@@ -3,6 +3,7 @@ extends Node
 ## Each part spawns its own pair of ships in empty space and checks one system.
 ## Prints SYSTEMS TEST PASS or the list of failures and quits.
 
+const Pirates := preload("res://scripts/match/pirates.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 
 var arena: Node
@@ -784,6 +785,101 @@ func _no_crash() -> void:
 		else:
 			near = minf(near, a.global_position.distance_to(b.global_position))
 	_check(near < 200.0 and near > hulls, "two Darts close in and do not crash (nearest %.0f m, their hulls %.0f m)" % [near, hulls])
+	Net.settings.bots = bots
+	await _clear()
+
+
+## Whoever the world sends works like the crewmate you hire (G: "leagues worse
+## than a player"): a pirate aims badly, lets a full gun wait, and drifts silent while
+## its one person carries. A bot team's ship does none of it.
+func _npc_hands() -> void:
+	var bots = Net.settings.bots
+	Net.settings.bots = 1
+	var spread := {}
+	var volleys := {}
+	for t in [Pirates.PIRATE_TEAM, 1]:
+		await _clear()
+		var foe := _spawn(0, "Vanguard", Vector3(0, 400, 0), 0.0)
+		foe.set_meta("bots_gone", true)   # a target, no more
+		var a := _spawn(t, "Dart", Vector3(0, 400, 200), 0.0)
+		a.set_meta("dev_no_haul", true)
+		await _frames(1500)
+		volleys[t] = int(a.get_meta("bot_volley_helm", 0))
+		var turns: Array[Vector3] = []
+		for k in 40:
+			a.set_meta("bot_volley_helm", 1000 + k)
+			a.remove_meta("bot_turn")   # no easing between two looks
+			turns.append(arena.Bot.think(a, "helm", arena).get("turn", Vector3.ZERO))
+		spread[t] = 0.0
+		for v in turns:
+			spread[t] += v.distance_to(turns[0]) / 40.0
+		a.set_meta("bot_volley_helm", 0)
+		if t == 1:
+			_check(not NpcHands.on(a), "a bot team's Dart keeps full hands")
+			continue
+		# One load carried: 6 s of nothing, then on.
+		a.remove_meta("dev_no_haul")
+		for i in a.types.size():
+			a.store[i] = minf(a.store[i], 1.0)
+		a.reactor_store = 3.0
+		a.set_meta("bot_haul_t", CrewDrones.CARRY_EVERY - 0.05)
+		await _frames(30)
+		_check(NpcHands.busy(a), "a pirate that carries is busy")
+		var at: int = a.get_meta("bot_volley_helm", 0)
+		await _frames(120)
+		var from: Vector3 = -a.global_basis.z
+		await _frames(120)
+		_check(rad_to_deg(from.angle_to(-a.global_basis.z)) < 3.0 and a.get_meta("bot_volley_helm", 0) == at and a.inputs.get("helm", {}).is_empty(),
+			"while it carries, its ship neither turns nor fires (%.1f degrees)" % rad_to_deg(from.angle_to(-a.global_basis.z)))
+		await _frames(120)
+		_check(not NpcHands.busy(a) and not a.inputs.get("helm", {}).is_empty(), "then it flies on")
+		a.team = 0
+		_check(not NpcHands.on(a), "a pirate's ship you took is yours, hands and all")
+	_check(spread[8] > spread[1] + 0.04, "a pirate's aim jumps with every volley (%.3f, a bot team's %.3f)" % [spread[8], spread[1]])
+	_check(volleys[8] > 0 and volleys[8] < volleys[1], "a pirate lets full guns wait: %d volleys in 25 s, a bot team %d" % [volleys[8], volleys[1]])
+	# Its missile is let go: a ship that crosses at 25 m/s 500 m off is missed. A bot
+	# team's finds it.
+	for t in [Pirates.PIRATE_TEAM, 1]:
+		await _clear()
+		var m := _spawn(t, "Mallet", Vector3(0, 400, 0), 0.0)
+		var run := _spawn(0, "Sparrow", Vector3(-60, 400, -500), 0.0)
+		for s in [m, run]:
+			s.set_meta("bots_gone", true)
+		m.target_id = run.ship_id
+		await _frames(2)
+		var had: float = Array(run.hp).reduce(func(a, b): return a + b, 0.0)
+		arena.fire(m, "rocket", m.global_position - m.global_basis.z * 20.0, (run.global_position - m.global_position).normalized() * 110.0)
+		for k in 480:
+			if not is_instance_valid(run) or not run.alive:
+				break
+			run.global_position = Vector3(-60.0 + 25.0 * k / 60.0, 400, -500)
+			run.velocity = Vector3(25, 0, 0)
+			await _frames(1)
+		var hurt: bool = not is_instance_valid(run) or not run.alive or Array(run.hp).reduce(func(a, b): return a + b, 0.0) < had - 1.0
+		_check(hurt == (t == 1), "a Mallet's rocket at a crossing Sparrow, team %d: %s" % [t, "hits" if hurt else "misses"])
+	# A hired crewmate steers no longer than a pirate, a person at the same gun does.
+	await _clear()
+	var own := _spawn(0, "Beacon", Vector3(0, 400, 0), 0.0)
+	var aim_at := _spawn(1, "Vanguard", Vector3(0, 400, -800), 0.0)
+	own.target_id = aim_at.ship_id
+	var poor := []
+	for who in [[], ["gun1"]]:
+		own.crew_drones = who.size()
+		own.hand_seats = PackedStringArray(who)
+		arena.fire(own, "rocket", own.global_position + Vector3(0, 30, -30), Vector3(0, 0, -110), "gun1")
+		var shot: int = arena._next_proj_id - 1
+		poor.append(arena._projectiles[shot].poor_hand)
+		poor.append(arena._proj_nodes[shot].get_meta("poor_hand") if arena._proj_nodes.has(shot) else poor[-1])
+	_check(poor == [false, false, true, true], "whose missile is let go early [person host, peer, crewmate host, peer]: %s" % [poor])
+	# The nest's gunners: they find a target with nobody at a helm, and wait too.
+	await _clear()
+	var prey := _spawn(0, "Vanguard", Vector3(0, 400, 0), 0.0)
+	prey.set_meta("bots_gone", true)
+	var nest: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, Pirates.NEST_NAME, Pirates.nest_design(), Vector3(0, 400, 150), 0.0)]   # its back gun looks away
+	await _frames(1100)
+	_check(Gunnery.can_bear(nest, nest.seat_of.find("gun1"), -nest.global_basis.z) == "" and Gunnery.can_bear(nest, nest.seat_of.find("gun2"), nest.global_basis.z) == "", "a nest's guns look over its hull, one each way")
+	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and int(nest.get_meta("bot_volley_gun1", 0)) + int(nest.get_meta("bot_volley_gun2", 0)) > 0,
+		"a nest's gunners shoot, with the hired crewmate's hands")
 	Net.settings.bots = bots
 	await _clear()
 
@@ -1806,6 +1902,7 @@ func _run() -> void:
 	await _probe_on_armour()
 	await _nobody_sits()
 	await _no_crash()
+	await _npc_hands()
 	await _hull_number()
 	await _tank_hits()
 	await _bomber_blast()
