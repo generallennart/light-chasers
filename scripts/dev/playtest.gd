@@ -317,10 +317,26 @@ func _run() -> void:
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
 			await w.run(scenario == "whole_gun")
+		"armour", "armour_turns":
+			var w: RefCounted = load("res://scripts/dev/armour_face.gd").new()
+			w.pt = self
+			if scenario == "armour_turns":
+				await w.turns()
+			else:
+				await w.run(false)
 		"whole_ram":
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
 			await w.ram()
+		"trip":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			var trip: RefCounted = load("res://scripts/dev/solo_trip.gd").new()
+			trip.pt = self
+			trip.wf = w
+			RenderingServer.render_loop_enabled = false
+			await trip.run()
+			RenderingServer.render_loop_enabled = true
 		"tour":
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self

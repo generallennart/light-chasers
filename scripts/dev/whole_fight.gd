@@ -13,6 +13,7 @@ const ANSWER := 1.0   # s in which a press must show something
 
 var pt: Node          # the playtest node: keys, mouse, stills
 var secs := 60.0
+var flip_every := 8.0   # s before the pilot circles the other way
 var _said: Array = []
 var _last := {}
 
@@ -113,6 +114,16 @@ func run(gun: bool) -> void:
 	RenderingServer.render_loop_enabled = true
 
 
+## For scenarios that fly this fight with something of their own (armour_face.gd):
+## every physics frame of it, and what goes into the report.
+func _each(_at: float, _t: Node) -> void:
+	pass
+
+
+func _extra() -> Dictionary:
+	return {}
+
+
 func _pilot() -> void:
 	var s = pt.ship()
 	var a: Node = pt.arena
@@ -136,7 +147,7 @@ func _pilot() -> void:
 	var full_since := -1.0
 	var flips: Array = []        # s from a new side key to moving that way
 	var flip_at := -1.0
-	var next_flip := 8.0
+	var next_flip := flip_every
 	var boosts: Array = []
 	var next_boost := 12.0
 	var seen := 0
@@ -156,6 +167,7 @@ func _pilot() -> void:
 		if not is_instance_valid(t) or not t.alive or not s.alive or pt.me().get("seat", "") != "helm":
 			break
 		_listen(t0)
+		_each(at, t)
 		n += 1
 		seen += 1 if pt.on_screen(t.global_position) else 0
 		var d: float = pt.dist()
@@ -173,7 +185,7 @@ func _pilot() -> void:
 			pt.key(KEY_W, false)
 			pt.key(strafe, true)
 			flip_at = at
-			next_flip = at + 8.0
+			next_flip = at + flip_every
 		elif not closing and d > s.weapon_reach():
 			pt.key(KEY_W, true)
 			closing = true
@@ -190,7 +202,7 @@ func _pilot() -> void:
 				strafe = KEY_A if strafe == KEY_D else KEY_D
 				pt.key(strafe, true)
 				flip_at = at
-				next_flip = at + 8.0
+				next_flip = at + flip_every
 		# Fire as soon as every pilot gun is ready.
 		var full: bool = s.seat_full_charge("helm") >= 1.0
 		if not open.is_empty():
@@ -250,6 +262,7 @@ func _pilot() -> void:
 		"dead_clicks": clicks.filter(func(c): return c[1] < 0.0), "special": specials,
 		"dealt": roundi(hp0 - (pt.hp_sum(t) if is_instance_valid(t) else 0.0)), "took": roundi(my0 - pt.hp_sum(s)),
 		"won": not is_instance_valid(t) or not t.alive, "died": not s.alive})
+	out.merge(_extra())
 	pt.report("whole", out)
 
 
