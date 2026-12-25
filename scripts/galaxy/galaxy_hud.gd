@@ -165,7 +165,9 @@ func _shot_rules() -> ShotRules:
 	return sr
 
 
+var way_said := ""   # guard: the goal marked in space this frame, "" = none
 func _draw_goals(vs: Vector2) -> void:
+	way_said = ""
 	if not _shot_core_read:
 		_shot_core_read = true
 		for a in OS.get_cmdline_user_args():
@@ -204,6 +206,7 @@ func _draw_goals(vs: Vector2) -> void:
 			_banner_text = ""
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
+		way_said = str(g0.get("mark", ""))
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:
