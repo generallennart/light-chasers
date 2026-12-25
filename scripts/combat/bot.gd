@@ -106,6 +106,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return _crew_drone(ship, seat, arena)
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
+	if NpcHands.busy(ship):
+		return {}   # its one person carries: the ship drifts and is silent
 	var target = arena.ships.get(ship.target_id)
 	if target != null and not arena.same_space(ship, target):
 		target = null
@@ -122,6 +124,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if not hunt.is_empty():
 			return hunt
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
+	if seat != "helm" and NpcHands.on(ship):
+		return _crew_drone(ship, seat, arena, target)
 	FabGear.bot_choice(ship, seat, target)
 	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
@@ -182,6 +186,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			bomb = ""   # it sits already: the click only switches it on
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
+		if NpcHands.on(ship):
+			aim_to = NpcHands.off_aim(ship, aim_to)
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
 		# Turn the side with the most firepower to the target (broadside
 		# frigates show their gun deck, pilot-gun ships their nose), like the
@@ -317,9 +323,9 @@ static func _gun_at(ship: Node, seat: String) -> Vector3:
 
 
 ## A bought crewmate at a gun (CrewDrones): the pilot's lock, nobody else. It aims worse than a bot and
-## lets a full gun wait.
-static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
-	var target = arena.ships.get(ship.hand_foe)
+## lets a full gun wait. A gunner the world sends (NpcHands) works the same at the ship it is given.
+static func _crew_drone(ship: Node, seat: String, arena: Node, at: Node = null) -> Dictionary:
+	var target = at if at != null else arena.ships.get(ship.hand_foe)
 	if target == null or not target.alive or not seat.begins_with("gun"):
 		return {}
 	var weapon := _weapon_for(ship, seat)
@@ -369,7 +375,7 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if d >= far:
 			continue
 		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, gun, Clarity.speed(w)) - gun
-		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * (CrewDrones.AIM_ERROR if NpcHands.on(ship) else AIM_ERROR)).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d
 			best = {"aim": aim}
@@ -422,6 +428,8 @@ static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 
 ## Bots fire full volleys only: they wait until every gun of the seat is charged.
 static func _volley(ship: Node, seat: String, want: bool, bombs := true) -> int:
+	if seat == "helm" and NpcHands.on(ship):
+		want = NpcHands.waited(ship, BotAim.seat_ready(ship, seat, bombs), float(Defs.WEAPONS[_weapon_for(ship, seat)].charge)) and want
 	var key := "bot_volley_" + seat
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
@@ -614,6 +622,7 @@ static func _shoots_apart(ship: Node, target: Node, arena: Node) -> bool:
 
 static func _target(ship: Node, arena: Node):
 	var bot_posts := BotPosts.of(arena)
+	var rules = arena.get("match_rules")
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
@@ -628,6 +637,8 @@ static func _target(ship: Node, arena: Node):
 			if s.has_meta("lesson_target") and not arena._has_human(ship.ship_id):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
+				continue
+			if rules and rules.scout_spares(ship, s):
 				continue
 			if ship.has_meta("board_trip") and not BotBoard.trip_fights(arena, ship, s):
 				continue   # out to board a miner: neither the Outpost nor a chase after a shuttle

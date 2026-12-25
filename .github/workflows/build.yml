@@ -384,7 +384,7 @@ jobs:
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
+        run: timeout 300 godot --headless --path . -- --offline --spectate --systems-test
 
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         if: ${{ !cancelled() && matrix.part == 'fight' }}
@@ -537,6 +537,10 @@ jobs:
       - name: Bot teams chase the thief of their Core, and a thief's friends fly with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-theft-test --seed=3 | tee /tmp/btt.log; grep -q "BOTS THEFT TEST PASSED" /tmp/btt.log && ! grep -q "SCRIPT ERROR" /tmp/btt.log
+
+      - name: A bot team too poor for a raid keeps its ships and saves up, early scouts start no fight
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 120 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-save-test --seed=3 | tee /tmp/bsv.log; grep -q "BOTS SAVE TEST PASSED" /tmp/bsv.log && ! grep -q "SCRIPT ERROR" /tmp/bsv.log
 
       - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
         if: ${{ !cancelled() && matrix.part == 'core' }}

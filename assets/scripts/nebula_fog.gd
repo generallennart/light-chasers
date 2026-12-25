@@ -232,7 +232,10 @@ func _ready() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
 		mi.top_level = true
-		mi.sorting_offset = -1.0e7   # drawn FIRST: shots, trails and glows nearer than a bank draw over it (vision regions r2)
+		# Drawn FIRST: shots, trails and glows nearer than a bank draw over it (vision
+		# regions r2). The widest before the others: with one and the same place they
+		# changed turns when the clouds went, and the whole fog jumped (25 Dec).
+		mi.sorting_offset = -1.0e7 - sight * float(sh[0])
 		add_child(mi)
 		_shells.append([mi, m, float(sh[1])])
 
@@ -280,7 +283,7 @@ func _add_shell(radius: float, a: float, kind: float, sc: float) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visible = false
 	mi.top_level = true
-	mi.sorting_offset = -1.0e7
+	mi.sorting_offset = -1.0e7 - radius
 	add_child(mi)
 	_shells.append([mi, m, a])
 

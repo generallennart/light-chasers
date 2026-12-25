@@ -575,6 +575,31 @@ static func work_door(s: Node, local: Vector3, yaw := NAN, ours := false) -> Arr
 	return best
 
 
+const DOOR_REACH := 2.2   # m, for E
+
+## The door E opens, shuts or bolts: the one you face, like R's (QA, 25 Dec: up
+## from the seat, eyes on the open door to a hole, and E opened the one behind).
+## An open door your air goes out of comes first, wherever you look. A broken
+## one is no door for E.
+static func use_door(s: Node, local: Vector3, yaw := NAN) -> Array:
+	var here := tile_of(local)
+	var leak: Array = Hazards.hole_door(s, Hazards.leak_now(s, here)[1])
+	var best := []
+	var best_d := INF
+	for k in door_edges(s):
+		var mid := door_mid(k)
+		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
+		if k.y != here.y or d >= DOOR_REACH or s.doors.get(k, DOOR_OPEN) == DOOR_BROKEN:
+			continue
+		if [k] == leak and s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
+			return [k]
+		d += turned(local, yaw, mid) * 4.0
+		if d < best_d:
+			best_d = d
+			best = [k]
+	return best
+
+
 ## What R does here besides fire and breach: {door} or {part} or {}. A door in
 ## reach goes first, unless you turn your back on it and face the part. Every
 ## peer asks this one function, so the prompt and the host agree.
@@ -598,6 +623,11 @@ static func door_name(s: Node, k: Vector4i, local: Vector3, locked := false) -> 
 	var on: Array = tiles(s).get(t, [])
 	var lock := "LOCKED " if locked else ""
 	return "THE %sDOOR TO THE %s" % [lock, place_name(s.types[on[0]])] if not on.is_empty() else "THIS %sDOOR" % lock
+
+
+## The same in a key row: "the door to the MEDBAY", "the hatch".
+static func door_words(s: Node, k: Vector4i, local: Vector3) -> String:
+	return door_name(s, k, local).replace("THE DOOR TO THE", "the door to the").replace("THE HATCH", "the hatch").replace("THIS DOOR", "this door")
 
 
 ## Floor point in the middle of a doorway.

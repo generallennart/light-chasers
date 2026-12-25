@@ -81,7 +81,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -419,6 +419,10 @@ func _exchange(to: Array) -> String:
 		out = "at the Exchange its name is gone: %s" % [seen]
 	elif not arena.economy.view.hud.shop_shown:
 		out = "docked at the Exchange, and no key to trade is named"
+	elif "emergency" in _ctl._pilot_hud.space_words:
+		out = "docked at the Exchange in peace, and the row says '%s'" % _ctl._pilot_hud.space_words
+	elif arena.match_rules.home_base(int(_me.team)).display_name() != "Outpost":
+		out = "an Outpost is called '%s'" % arena.match_rules.home_base(int(_me.team)).display_name()
 	_me.system = sys
 	return out
 
@@ -487,12 +491,82 @@ func _core_words() -> String:
 		line = "\n".join(gh.core_drawn)
 		if out == "" and not (line.begins_with(step[3]) and line.count("breaks in") == 1 and not "Core was taken" in gh.next_drawn):
 			out = "%s: I read '%s' and NEXT '%s'" % [step[0], line, gh.next_drawn]
+	# Held in our vault: its mark stands from afar, never on our own ship at that dock.
+	var ours: Node = rules.home_base(team)
+	rules.cores[1 - team].pos = ours.global_position
+	rules._sync_all()
+	for step: Array in [[2500.0, "%s CORE" % name], [20.0, ""]]:
+		_hold = func() -> void:
+			_me.velocity = Vector3.ZERO
+			_me.system = ours.system
+			_me.global_position = ours.global_position + Vector3(0, 0, ours.radius + _me.radius + step[0])
+		await _wait(1.5)
+		await _snap("core_vault_%d" % step[0])
+		if out == "" and (gh.way_said != step[1] or (arena.economy.docked_base(_me) != null) != (step[1] == "")):
+			out = "%d m from the vault with their Core its mark says '%s', not '%s'" % [step[0], gh.way_said, step[1]]
 	if out == "" and MatchRules.in_minutes(300.0) + MatchRules.in_minutes(260.0) != "5 min4:20 min":
 		out = "a time reads %s" % MatchRules.in_minutes(260.0)
 	rules.cores[1 - team] = was
 	rules._sync_all()
 	_hold = Callable()
 	_me.system = sys
+	_me.global_position = spot
+	await _wait(1.0)
+	return out
+
+
+## In a fight a cloud's name stands only where your ship could be in it within
+## 10 s; in calm flight as before (vision, 25 Dec).
+func _region() -> String:
+	var g = arena.galaxy
+	var s: Dictionary = g.system(int(_me.system))
+	var f: Dictionary = {}
+	for q: Dictionary in s.features:
+		if CloudShape.is_cloud(q) and GalaxyGen.static_cloud(q) and PhenomenaArt.REGION_NAME.has(str(q.kind)) and (f.is_empty() or q.radius > f.radius):
+			f = q
+	if f.is_empty():
+		return "no cloud in this system to look at"
+	var word: String = PhenomenaArt.REGION_NAME[str(f.kind)]
+	var others: Array = s.features.filter(func(q): return str(q.kind) == str(f.kind))
+	var clear := func(rel: Vector3, reach: float) -> bool:   # none of that kind within reach
+		return others.all(func(q): return not Galaxy.region_within(q, f.pos + rel - GalaxyGen.feature_pos(q, 0.0), Vector3.ZERO, reach))
+	var spot: Vector3 = _me.global_position
+	var reach: float = _me.boost_speed() * Galaxy.STAR_SOON
+	# Two places outside it: beyond those 10 s, and well within them.
+	var far := Vector3.INF
+	var near := Vector3.INF
+	for k in 24:
+		var way := Vector3(cos(TAU * k / 24.0), 0.0, sin(TAU * k / 24.0))
+		for d in range(int(float(f.radius) * 2.5), 0, -100):
+			if CloudShape.inside(f, way * d):
+				break
+			if far == Vector3.INF and clear.call(way * d, reach * 1.5) and not clear.call(way * d, reach * 4.0):
+				far = way * d
+			if near == Vector3.INF and clear.call(way * d, reach * 0.3) and not clear.call(way * d, reach * 0.6):
+				near = way * d
+	if far == Vector3.INF or near == Vector3.INF:
+		return "no place to look at the %s from (far %s, near %s)" % [word, far, near]
+	_me.set_meta("tutorial_safe", true)
+	var out := ""
+	for step: Array in [[far, false, true], [far, true, false], [near, true, true]]:   # [place, in a fight, its name stands]
+		var at: Vector3 = g.to_world(int(_me.system), f.pos + step[0])
+		_hold = func() -> void:
+			_me.velocity = Vector3.ZERO
+			_me.ang_velocity = Vector3.ZERO
+			_me.global_position = at
+			_me.look_at_from_position(at, g.to_world(int(_me.system), f.pos), Vector3.UP)
+			_me.set_meta("foe_hit_t", -100.0)
+			if step[1]:
+				ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+		await _wait(0.5)
+		_ctl._set_heading_from(_me)
+		await _wait(3.0)
+		await _snap("region_%s_%s" % ["far" if step[0] == far else "near", "fight" if step[1] else "calm"])
+		var stands: bool = g.label_texts().any(func(w): return w.begins_with(word))
+		if out == "" and stands != step[2]:
+			out = "%s, %s: the name %s is %s (%s)" % ["far off" if step[0] == far else "near it", "in a fight" if step[1] else "in calm flight", word, "there" if stands else "missing", g.label_texts()]
+	_hold = Callable()
+	_me.set_meta("foe_hit_t", -100.0)
 	_me.global_position = spot
 	await _wait(1.0)
 	return out
@@ -1922,7 +1996,15 @@ func _ore_pointed(gh: Control, nest: Vector2, sys: int, scout: Node) -> String:
 	get_viewport().warp_mouse(ores[0][0])
 	await look.call("ore_unseen")
 	scout.alive = true
+	get_viewport().warp_mouse(nest)
+	await _wait(0.5)
+	var beside := Rect2i(Vector2i((ores[0][0] as Vector2) * get_viewport().get_screen_transform().get_scale()) + Vector2i(9, -8), Vector2i(26, 14))
+	var plain := get_viewport().get_texture().get_image().get_region(beside)
 	mine.call(0.8)
+	await _wait(0.5)
+	if get_viewport().get_texture().get_image().get_region(beside).get_data() != plain.get_data():
+		return "with ore gone, something stands beside the field and nobody points at it"
+	get_viewport().warp_mouse(ores[0][0])
 	await look.call("")
 	scout.alive = false
 	await _wait(0.5)
