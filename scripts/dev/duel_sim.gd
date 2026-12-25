@@ -70,7 +70,6 @@ func _matchup(a: Array, b: Array) -> void:
 				_gear(s, gear)
 				if t == 1 and "--npc-hands" in OS.get_cmdline_user_args():
 					s.set_meta("npc_hands", true)
-					s.set_meta("haul_time", CrewDrones.CARRY_EVERY)
 				if t == 1 and "--duel-human" in OS.get_cmdline_user_args():
 					sides[t][-1].set_meta("dev_shield_turn", true)
 				if t == 0 and _station > 0:

@@ -106,10 +106,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return _crew_drone(ship, seat, arena)
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
-	if npc_hands(ship) and seat != "helm":
-		return _crew_drone(ship, seat, arena)
-	if npc_hands(ship) and Defs.game_time() < float(ship.get_meta("npc_busy", 0.0)):
-		return {}   # its one person is carrying
+	if NpcHands.busy(ship):
+		return {}   # its one person carries: the ship drifts and is silent
 	var target = arena.ships.get(ship.target_id)
 	if target != null and not arena.same_space(ship, target):
 		target = null
@@ -126,6 +124,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if not hunt.is_empty():
 			return hunt
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
+	if seat != "helm" and NpcHands.on(ship):
+		return _crew_drone(ship, seat, arena, target)
 	FabGear.bot_choice(ship, seat, target)
 	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
@@ -186,13 +186,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			bomb = ""   # it sits already: the click only switches it on
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
-		if npc_hands(ship):   # one error a volley, as at a gun
-			var n: int = ship.get_meta("bot_volley_helm", 0)
-			var err: Array = ship.get_meta("npc_err", [])
-			if err.is_empty() or err[0] != n:
-				err = [n, Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * CrewDrones.AIM_ERROR]
-				ship.set_meta("npc_err", err)
-			aim_to = (aim_to.normalized() + err[1]) * aim_to.length()
+		if NpcHands.on(ship):
+			aim_to = NpcHands.off_aim(ship, aim_to)
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
 		# Turn the side with the most firepower to the target (broadside
 		# frigates show their gun deck, pilot-gun ships their nose), like the
@@ -329,9 +324,10 @@ static func _gun_at(ship: Node, seat: String) -> Vector3:
 
 ## A bought crew drone at a gun (CrewDrones): the pilot's lock, else the nearest
 ## ship that fired on us, like the fighting drone. It aims worse than a bot and
-## lets a full gun wait.
-static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
-	var target = arena.ships.get(ship.target_id if npc_hands(ship) else ship.hand_foe)
+## lets a full gun wait. A gunner the world sends (NpcHands) works the same at
+## the ship it is given.
+static func _crew_drone(ship: Node, seat: String, arena: Node, at: Node = null) -> Dictionary:
+	var target = at if at != null else arena.ships.get(ship.hand_foe)
 	if target == null or not target.alive or not seat.begins_with("gun"):
 		return {}
 	var weapon := _weapon_for(ship, seat)
@@ -381,7 +377,7 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if d >= far:
 			continue
 		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, gun, Clarity.speed(w)) - gun
-		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * (CrewDrones.AIM_ERROR if NpcHands.on(ship) else AIM_ERROR)).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d
 			best = {"aim": aim}
@@ -433,20 +429,9 @@ static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 
 
 ## Bots fire full volleys only: they wait until every gun of the seat is charged.
-## Hands the world sends (pirates): as bad as the crewmate you hire. Bench only
-## until vision has passed specs/npc-hands-plan.md.
-static func npc_hands(ship: Node) -> bool:
-	return ship.has_meta("npc_hands")
-
-
 static func _volley(ship: Node, seat: String, want: bool, bombs := true) -> int:
-	if seat == "helm" and npc_hands(ship):   # a loaded gun waits
-		var ready: bool = BotAim.seat_ready(ship, seat, bombs)
-		var now := Defs.game_time()
-		var since: float = ship.get_meta("npc_ready", -1.0) if ready else -1.0
-		since = now if ready and since < 0.0 else since
-		ship.set_meta("npc_ready", since)
-		want = want and ready and now - since >= float(Defs.WEAPONS[_weapon_for(ship, seat)].charge) * CrewDrones.PATIENCE
+	if seat == "helm" and NpcHands.on(ship):
+		want = NpcHands.waited(ship, BotAim.seat_ready(ship, seat, bombs), float(Defs.WEAPONS[_weapon_for(ship, seat)].charge)) and want
 	var key := "bot_volley_" + seat
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
