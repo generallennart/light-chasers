@@ -221,7 +221,7 @@ func _others(sy: Dictionary, at: Vector3) -> void:
 						"kill camera": _off(a, c._kc_vp.get_texture().get_image(), "kill_%d" % step)}
 				print("HALF OTHERS level %d, the game's own: %s" % [step, o])
 				for k in o:
-					bad += int(o[k] >= (0.2 if k == "window" else 0.08))   # 320 x 180: the star's rim is a staircase there
+					bad += int(o[k] >= (0.08 if k == "death" else 0.2))   # the other two are smaller pictures: the ship's edges and the flat line of paths differ up to 0.16; a missing cloud is 0.4 and more
 	print("HALF OTHERS ", "PASS" if bad == 0 else "FAIL")
 
 
