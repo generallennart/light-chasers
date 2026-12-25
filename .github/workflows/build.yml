@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [screen, signs, hints, war, camera, school, wind, lan, fight, travel, ways, core, econ]
+        part: [screen, signs, hints, helm, war, camera, school, wind, lan, fight, travel, ways, core, econ]
     steps:
       - uses: actions/checkout@v4
 
@@ -141,11 +141,17 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'hints' }}
         run: |
           bad=0   # all of them run, the ones that fail are named at the end
-          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
+          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place | tee /tmp/hints_trade.log
           grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
           exit $bad
+
+      - name: The empty helm and what the screen says of it (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'helm' }}
+        run: |
+          timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_empty_helm | tee /tmp/helm.log
+          grep -q "HINTS GUARD PASS" /tmp/helm.log
 
       - name: The warhead's arrow and orders, the later weapons (xvfb)
         if: ${{ !cancelled() && matrix.part == 'war' }}
