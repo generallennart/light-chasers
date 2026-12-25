@@ -537,6 +537,13 @@ func _build_visuals() -> void:
 		part.root.scale = Vector3.ONE * CELL
 		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
+			# A big gun shows what a ship is for: it stays when small details go.
+			if types[i] in FAR_SHAPES and part.metal:
+				part.metal.visibility_range_end = 0.0
+			if part.barrel and sizes[i].x * sizes[i].z >= BIG_GUN:
+				for ch in part.barrel.get_children():
+					if ch is GeometryInstance3D and not (ch as GeometryInstance3D).material_override == Art.glow_material(team):
+						(ch as GeometryInstance3D).visibility_range_end = 0.0
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
@@ -615,6 +622,8 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
+const FAR_SHAPES := ["halberd", "shield", "shield_l", "ward", "tractor", "hook", "ion", "emp", "stunner", "firebomb", "breachbomb", "jump_l", "strange_seeder"]
+const BIG_GUN := 4   # cells it stands on
 const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
 
 
