@@ -10,6 +10,11 @@ extends Node
 ##   skip SECONDS (wait without drawing, much faster)
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
 ##   pirates METRES (three of them beside your ship)
+##   core TEAM me|mate|foe (that ship carries this team's Core now)
+##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
+##   turn YAW PITCH (your ship stands so, in degrees)
+##   breaks TEAM SECONDS (what is left of the countdown of its Core)
+##   shoot NAME (a still into DIR/NAME.png)
 ##   wound SHARE (your ship keeps that share of every part)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
@@ -72,6 +77,20 @@ func _key(name: String, down: bool) -> void:
 	await get_tree().process_frame
 
 
+func _arena() -> Node:
+	return get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat"))[0]
+
+
+## My ship, another armed one of my team, or an enemy's.
+func _who(a: Node, who: String) -> Node:
+	var me: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+	if who == "me":
+		return me
+	var all: Array = a.ships.values().filter(func(s: Node) -> bool: return s.alive and s != me and s.team in [0, 1] and (s.team == me.team) == (who == "mate") and a.match_rules._fights(s))
+	all.sort_custom(func(x: Node, y: Node) -> bool: return x.radius > y.radius)
+	return all[0]
+
+
 func _do(line: String) -> void:
 	var w := line.split(" ", false)
 	if w.is_empty():
@@ -110,6 +129,30 @@ func _do(line: String) -> void:
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
 				print("[drive] pirates ", ids)
+		"core":
+			var a := _arena()
+			var s := _who(a, w[2])
+			var c: Dictionary = a.match_rules.cores[int(n.call(1))]
+			a.match_rules._drop_core(int(n.call(1)), s.global_position + Vector3(0, 20, 0), "its vault was breached")
+			c.sys = s.system
+			print("[drive] core of ", w[1], " beside ", s.display_name(), ", team ", s.team)
+		"beside":
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(int(n.call(1)))
+			var s := _who(a, w[3] if w.size() > 3 else "me")
+			s.system = b.system
+			s.global_position = b.global_position + Vector3(0, 60, n.call(2))
+			s.velocity = Vector3.ZERO
+		"turn":   # turn YAW PITCH: my ship stands so, in degrees
+			var s := _who(_arena(), "me")
+			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
+			s.velocity = Vector3.ZERO
+		"breaks":
+			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
+			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
+		"shoot":
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
 		"wound":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
