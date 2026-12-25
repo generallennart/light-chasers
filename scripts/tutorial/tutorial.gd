@@ -158,7 +158,7 @@ const COURSES := [
 		"sheet": {"sub": "where things are, near and far",
 			"cards": [
 				["THE GLOBE", "Top left: you're the white dart. Ahead is the far side, behind the near side. Spiky = enemy, ball = friend.", "globe"],
-				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you, in this system.", "sysmap"],
+				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you. Hold {TAB} and point at a mark: what it is and what your team last saw there.", "note"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
 				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
 				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage.", "scanners"],
@@ -802,6 +802,14 @@ func _finish() -> void:
 func _autoplay() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var fails := []
+	# Guard: no plate sends you to the cockpit while the lesson keeps you on foot.
+	get_tree().process_frame.connect(func():
+		if step_i < 0 or step_i >= steps.size() or not "job_seat" in step().get("quiet", []) or lessons.is_empty() or lessons[0].ctl() == null:
+			return
+		var said := "%s/%s told to go to the cockpit" % [acts[act].id, step().get("id", "?")]
+		if lessons[0].ctl().walk_hud.nobody and not said in fails:
+			print("[tutorial] FAIL " + said)
+			fails.append(said))
 	while not free_play:
 		if step_i < 0 or step_i >= steps.size():
 			await get_tree().process_frame
