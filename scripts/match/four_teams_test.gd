@@ -79,7 +79,7 @@ func _team(t: int) -> void:
 	_check(s.hp[part] > s.max_hp[part] * 0.6, t, "is mended at its dock (%.0f %%)" % (100.0 * s.hp[part] / s.max_hp[part]))
 	# Sell at an Exchange.
 	if econ.merchants.stations.is_empty():
-		print("[four] this map has no Exchange: selling not looked at (try another --seed)")
+		_check(false, t, "an Exchange on the map")
 	else:
 		var st: Dictionary = econ.merchants.stations[0]
 		var trader: Node = _put(t, "Prospector", st.pos + Vector3(60, 0, 0), int(st.sys))
