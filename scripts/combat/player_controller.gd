@@ -1707,7 +1707,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# (G 20:07: Q mans stations now).
 			_carry_miss("door")
 			# Tap: open or close (on letting go). Held: lock or unlock.
-			_door_key = Interior.nearest_door(arena.ships[_my().walk], _walk_pos, 2.2)[0]
+			_door_key = Interior.use_door(arena.ships[_my().walk], _walk_pos, _face_yaw)[0]
 			_door_held = 0.0
 		else:
 			_use_first = true
@@ -2934,7 +2934,7 @@ func _use_hits_door() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws == null or not Hulk.ours(ws, int(_my().get("team", -1))):
 		return false
-	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
+	if Interior.use_door(ws, _walk_pos, _face_yaw).is_empty():
 		return false
 	if arena.match_rules and arena.match_rules.vault_prompt(ws, _walk_pos, _my().get("team", -1)) != "":
 		return false   # at your vault USE is for the Core; own crew pass doors anyway
@@ -3463,17 +3463,17 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
+		var door: Array = Interior.use_door(ship, _walk_pos, _face_yaw) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKED · you pass in %d s, boarders need %d s" % [roundi(Defs.LOCK_PASS), roundi(Defs.LOCK_BREAK)])
 			lines.append("Hold {door}: UNLOCK")
 		elif brief:
 			if not door.is_empty():
-				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else "open this door" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close this door", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else ("open " if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close ") + Interior.door_words(ship, door[0], _walk_pos), ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 		else:
 			if not door.is_empty():
-				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s %s%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", Interior.door_words(ship, door[0], _walk_pos), ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: break the")

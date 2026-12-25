@@ -8816,6 +8816,10 @@ func _crew_test_step_out(fails: Array, s: Node, helm: Vector3i, door: Vector4i) 
 		_put_on_foot(1, s.ship_id, by_door)
 		crew[1].team = s.team
 		crew[1].erase("eva_in_at")
+		if how == "open":   # your back to it: E still shuts the door the air goes out of
+			var mid := Interior.door_mid(door) - by_door
+			if Interior.use_door(s, by_door, atan2(mid.x, mid.z)) != [door]:
+				fails.append("door: E leaves the open door to a hole and takes %s" % [Interior.use_door(s, by_door, atan2(mid.x, mid.z))])
 		var said := Hazards.space_ways(s, helm).map(func(w): return [w[0] == door, w[2]])
 		eva_step_out()
 		got.append([how, said, evas.has(1)])
@@ -9922,6 +9926,8 @@ func _crew_test_outside(fails: Array) -> void:
 				var yaw := atan2(-to.x, -to.z)
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
+				if Interior.use_door(w, at, yaw) != [pick[1]]:
+					fails.append("door: E does not take the door you face (%s, %s)" % [Interior.use_door(w, at, yaw), pick[1]])
 				d[pick[1]] = Interior.DOOR_BROKEN
 				w.doors = d
 				if Interior.work_door(w, at, yaw, true) != [pick[1]]:
