@@ -33,8 +33,8 @@ static func held(s: Node, to: Node) -> String:
 	var holds := "HOLDS %s" % Clarity.metres(s.hold_range)
 	if to == null:
 		return holds
-	var dist: float = s.global_position.distance_to(to.global_position)
-	holds += " TO " + (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+	var dist := CrewLine.gap(s, to)
+	holds += " TO " + CrewLine.called(to).to_upper()
 	return holds if absf(dist - s.hold_range) < s.hold_range * OFF_BY else "%s, NOW %s" % [holds, Clarity.metres(dist)]
 
 
@@ -84,6 +84,22 @@ static func back(s: Node) -> String:
 		"no energy":
 			return "THE SHIP DRIFTED: the %s had no energy" % SeatSwap.place(s, "helm").to_lower()
 	return ""
+
+
+## Why a part stands still with people aboard, for every place that says so
+## (vision, 25 Dec: one cause, one name): NO PILOT when somebody at the helm
+## would turn it on, TOO FEW CREW when somebody flies and it is still too few.
+static func short_of(s: Node, i: int) -> String:
+	if s.helm_manned:
+		return "TOO FEW CREW"
+	var at := [s.get_instance_id(), Engine.get_process_frames()]   # one plan a frame for all rows
+	if _manned_at != at:
+		_manned_at = at
+		_manned = s.online_plan(true)
+	return "NO PILOT" if _manned[i] == 1 else "TOO FEW CREW"
+
+static var _manned_at := []
+static var _manned := PackedByteArray()
 
 
 ## What would run with somebody at the helm and does not.
