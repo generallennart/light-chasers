@@ -37,6 +37,47 @@ static func gun_seat(s: Node, i: int, control_guns: bool) -> String:
 	return "control" if in_link(s, i, "guns") else seat
 
 
+## The guns somebody at this seat works, as its bars and its sight show them: a
+## gunner's own, or every gun linked to the control room that has no gunner.
+## Point defence works alone and is not among them.
+static func guns_at(s: Node, seat: String) -> Array[int]:
+	var out: Array[int] = []
+	for i in s.types.size():
+		if s.ghost[i] or not Defs.MODULES.get(s.types[i], {}).has("weapon"):
+			continue
+		if s.seat_of[i] == seat if seat != "control" else s.seat_of[i] != "" and Defs.family(s.types[i]) != "pd" and gun_seat(s, i, true) == "control":
+			out.append(i)
+	return out
+
+
+## "GUN 2", or "GUN 2 MISSILE RACK M" where that gunner has more than one gun.
+static func gun_name(s: Node, i: int) -> String:
+	var out := str(s.seat_of[i]).to_upper().replace("GUN", "GUN ")
+	return out if guns_at(s, s.seat_of[i]).size() < 2 else out + " " + Clarity.part_name(s.types[i]).to_upper()
+
+
+## A gun under the hull: its own ship is above it and nothing below, so the eye
+## sits under the gun. Over it you looked into your own rooms.
+static func hangs(s: Node, i: int) -> bool:
+	if i < 0:
+		return false
+	var above := false
+	for c: Vector3i in s.cells_of(i):
+		if int(s.cell_owner.get(c + Vector3i.DOWN, i)) != i:
+			return false
+		above = above or int(s.cell_owner.get(c + Vector3i.UP, i)) != i
+	return above
+
+
+## The control room looks from over ONE of its guns, the eye, and all of them
+## fire at the point under its crosshair: guns ten metres apart that fired side by
+## side would pass a shuttle on both sides. Way from gun i to that point.
+static func dir_of(s: Node, i: int, eye: int, aim: Vector3, reach: float) -> Vector3:
+	if eye < 0 or eye >= s.types.size() or i == eye:
+		return aim
+	return (s.global_basis * (s.cell_pos(eye) - s.cell_pos(i)) + aim * maxf(reach, 40.0)).normalized()
+
+
 ## True if mining laser i is manned (host).
 static func mining_manned(s: Node, i: int, arena: Node) -> bool:
 	if not arena._has_human(s.ship_id):
