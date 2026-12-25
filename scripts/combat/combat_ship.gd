@@ -919,9 +919,11 @@ func _flash_module(i: int) -> void:
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
-	m.emission = Color(1.0, 0.95, 0.8)
-	m.emission_energy_multiplier = 4.0
+	# It lights up as the hit's own flash dies, not in the same frame: four parts
+	# of a near hull and four flashes at once lit too much of the view.
 	var tw := create_tween()
+	tw.tween_property(m, "emission", Color(1.0, 0.95, 0.8), 0.13)
+	tw.parallel().tween_property(m, "emission_energy_multiplier", 2.5, 0.13).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(m, "emission_energy_multiplier", 0.35, 0.35)
 	tw.tween_callback(_paint.bind(i))
 
@@ -1359,6 +1361,8 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+		if Supply.helm_dry(self):
+			turn_rate *= Supply.HELM_DRY_TURN
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
@@ -1759,6 +1763,8 @@ func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	if ShipSystems.ram_committed(self):
 		turn_rate *= Defs.RAM_RUN_TURN
+	if Supply.helm_dry(self):
+		turn_rate *= Supply.HELM_DRY_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 

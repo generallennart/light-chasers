@@ -1337,24 +1337,32 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 
 ## One rule for Shift (v0.15, vision): in a fight Shift boosts, outside one
 ## it cruises. The respawn stations, the HUD and the room lights ask it too.
-## A fight = a foe (not a hauler) within FIGHT_RANGE, or this ship hit / fired
-## in the last FIGHT_MEMORY s, or a foe in sight while either of us was
+## A fight = a foe (not a hauler) within FIGHT_RANGE, or this ship hit by one or
+## firing at the one it has locked in the last FIGHT_MEMORY s, or a foe in sight while either of us was
 ## shooting or hit in the last FIGHT_HOLD s: a long-range opening is a fight
 ## for the ship shot at before the first hit lands, and a lull with the enemy
-## still in sight does not end one (vision 23 Dec). Every peer can ask.
+## still in sight does not end one (vision 23 Dec). A shot into empty space is
+## none (QA r94: one click at your own dock took cruise away), and neither is a
+## cloaked ship we cannot see: Shift turning to boost would give it away (vision
+## 25 Dec). Seen, or once it hits us, it counts at once. Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Defs.game_time()
 	var mine := now - last_action(s)
-	if mine < Defs.FIGHT_MEMORY:
+	if mine < Defs.FIGHT_MEMORY and (now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or _aims_at_foe(s, arena)):
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or not fight_foe(s, o):
+		if not o.alive or not fight_foe(s, o) or Cloak.hides(o, s.team):
 			continue
 		var d: float = o.global_position.distance_to(s.global_position)
 		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
 			return true
 	return false
+
+
+static func _aims_at_foe(s: Node, arena: Node) -> bool:
+	var t = arena.ships.get(s.target_id)
+	return t != null and t.alive and fight_foe(s, t) and not Cloak.hides(t, s.team)
 
 
 ## When this ship last fired or was hit by a real foe. Only that counts: a
@@ -2581,10 +2589,10 @@ static func _fight_why(s: Node, arena: Node) -> String:
 	var now := Defs.game_time()
 	var out := ""
 	if now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY: out += "foe_hit "
-	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY: out += "last_fire "
+	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY and _aims_at_foe(s, arena): out += "last_fire "
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if o.alive and fight_foe(s, o) and not Cloak.hides(o, s.team) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
 			out += "near:%s/t%d " % [o.display_name(), o.team]
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "

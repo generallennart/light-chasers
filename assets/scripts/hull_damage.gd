@@ -9,6 +9,7 @@ extends Node
 const SHADER := preload("res://assets/shaders/hull_damage.gdshader")
 const SLOTS := 12
 const HOLES := 16          # lost cells whose soot is drawn (the ones furthest apart)
+const HEAT_UP := 0.2       # seconds the plate takes to turn white: the flash comes first, then the glow
 const COOL := 2.5          # seconds for a hit's ember to cool
 
 var ship: Node3D
@@ -16,6 +17,7 @@ var mat: ShaderMaterial
 var _local: Array = []     # Vector3 ship-local
 var _radius: Array = []
 var _heat: Array = []
+var _glow: Array = []      # what is shown of it: climbs over HEAT_UP, falls with it
 var _next := 0
 var _covered := {}        # holder -> material key
 var _mats := {}           # Vector2(amount, heat) -> ShaderMaterial
@@ -39,6 +41,7 @@ func _init() -> void:
 		_local.append(Vector3.ZERO)
 		_radius.append(0.0)
 		_heat.append(0.0)
+		_glow.append(0.0)
 
 
 ## The shared overlay material for one damage step (amount, heat).
@@ -82,6 +85,7 @@ func set_level(holder: Node3D, amount: float, heat: float) -> void:
 func add_hit(world_pos: Vector3, radius: float) -> void:
 	if ship == null:
 		return
+	_cover_far()
 	var lp: Vector3 = ship.global_transform.affine_inverse() * world_pos
 	# Merge into a nearby old hit instead of using a slot: soot builds up.
 	for k in SLOTS:
@@ -117,8 +121,13 @@ func set_holes(all: Array) -> void:
 		_holes.append(rest.pop_at(best))
 	for h: Vector4 in _holes:
 		_cover_near(Vector3(h.x, h.y, h.z), h.w * 1.5)   # the ring widens far off (shader)
+	_cover_far()
+
+
+## The plain plating at range too: a hit there showed only on the parts it hides.
+func _cover_far() -> void:
 	var far = ship.get("_far_hull")
-	if far != null:   # the plain plating at range too
+	if far != null:
 		far.material_overlay = material(0.0, 0.0)
 
 
@@ -158,7 +167,8 @@ func _process(delta: float) -> void:
 		_heat[k] = maxf(0.0, _heat[k] - delta / COOL)
 		var w: Vector3 = xf * _local[k]
 		hits.append(Vector4(w.x, w.y, w.z, _radius[k]))
-		heat.append(_heat[k] * _heat[k])
+		_glow[k] = minf(_heat[k] * _heat[k], _glow[k] + delta / HEAT_UP)
+		heat.append(_glow[k])
 	var holes := PackedVector4Array()
 	for h: Vector4 in _holes:
 		var w: Vector3 = xf * Vector3(h.x, h.y, h.z)

@@ -114,6 +114,7 @@ func _draw() -> void:
 		_label(cam.unproject_position(hw) - Vector2(0, 74.0 + 26.0 * SkillSigns.rise()), up, 18, Color.WHITE, 9)
 	_action_bar(s, cam)
 	_door_rings(s, cam)
+	_space_doors(s, cam)
 	_seal_rings(s, cam)
 	_air_warnings(s, cam)
 	_danger(s, cam, me)
@@ -150,6 +151,28 @@ func _turned_on_you(p: Vector2, left: float, cam: Camera3D, col: Color) -> void:
 	var dir := (q - p).normalized()
 	for w in [[6.0, Color(0, 0, 0, 0.7)], [3.0, col]]:
 		draw_dashed_line(p + dir * 34.0, q - dir * 26.0, w[1], w[0], 14.0)
+
+
+## A door to a lost room says it before you open it (vision, 25 Dec): space
+## behind it, the air goes, and it is a way out. Open: how you go.
+const SPACE_WORDS := {true: "OPEN SPACE: this room's air goes, you can get out here", false: "OPEN SPACE: walk on and you are outside"}
+var space_said := []   # guard: [[key, words, place], ...]
+
+func _space_doors(s: Node, cam: Camera3D) -> void:
+	space_said.clear()
+	if s.interior == null or not Hulk.ours(s, int(controller.my().get("team", -1))):
+		return
+	var here: Vector3 = controller._walk_pos
+	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)):
+		var mid := Interior.door_mid(w[0])
+		if mid.distance_to(here) > 4.5:
+			continue
+		var at: Vector3 = s.interior.global_transform * (mid + Vector3(0, FIRE_SPREAD_UP, 0))
+		if cam.is_position_behind(at):
+			continue
+		var p := cam.unproject_position(at)
+		_label(p, SPACE_WORDS[w[2]], 15, WANT, 4, false, Callable(), true)
+		space_said.append([w[0], SPACE_WORDS[w[2]], p])
 
 
 ## Fire can jump through this open door (crew lift 1; wording clarity's):

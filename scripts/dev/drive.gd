@@ -115,6 +115,20 @@ func _do(line: String) -> void:
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				for i in s.hp.size():
 					s.hp[i] *= n.call(1)
+		"lose", "stand", "cockpit":   # lose/stand FAMILY [n]: that part is shot away / I stand in it; cockpit SHARE: its battery
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				if w[0] == "cockpit":
+					s.store[Supply.cockpit_of(s)] = s.store_max[Supply.cockpit_of(s)] * n.call(1)
+					continue
+				var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
+				var i: int = these[int(n.call(2)) if w.size() > 2 else 0]
+				if w[0] == "stand":
+					a._put_on_foot(1, s.ship_id, ShipInterior.tile_center(s.cells[i]))
+				else:
+					s.damage_module(i, 9999.0, 0.0, a)
+					s.damage_module(i, 9999.0, 0.0, a)
+				print("[drive] ", w, " part ", i, " at ", s.cells[i])
 		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)

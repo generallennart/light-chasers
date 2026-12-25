@@ -226,6 +226,11 @@ func _draw() -> void:
 	if guns.is_empty() and dazed > 0.0:
 		_stunned_plate(dazed)
 		return
+	if guns.is_empty() and seat == "helm" and HelmLines.dry(ship) != "":
+		shows = true
+		head_now = HelmLines.dry(ship)
+		_tool_row(head_now, 29.0, READY)
+		return
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
 	shows = true
@@ -553,6 +558,8 @@ func _draw() -> void:
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
+	elif seat == "helm" and HelmLines.dry(ship) != "":
+		note = HelmLines.dry(ship)
 	elif note == "" and _new_foe(ship):
 		note = CrewDrones.line(arena, ship)   # said when it changes, also over a lasting OFF line
 		ink = Color(0.86, 0.92, 1.0, 0.9)
