@@ -1,7 +1,7 @@
 extends Node
 ## Pirates: NPC raiders, one of the main income sources (G). Design bible,
 ## "Gathering": pirates roam neutral systems in small groups and live in
-## nests (0-2 per neutral system, a stash and guards).
+## nests (0-3 per neutral system) with their guards.
 ##
 ## No raid timers (G 2026-12-09, Q38: "make it random. truly random. A
 ## dynamic world where NPCs do stuff and this sometimes happens"). Each
@@ -102,7 +102,7 @@ static func nest_design() -> Dictionary:
 			if part == "laser":
 				seat = "gun1" if code[1] == "1" else "gun2"
 			cells.append([part, col - 2, 0, r - 2, seat, ""])
-	return {"name": NEST_NAME, "note": "Pirate nest: a stash and its guards.", "cells": cells, "base": true, "pirate": true}
+	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true}
 
 
 func _spawn_world() -> void:
