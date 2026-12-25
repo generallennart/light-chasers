@@ -891,6 +891,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:
 		_i_flew = int(controller.my().ship) if controller.my().seat == "helm" else 0
+		if _i_flew != 0:
+			_empty_for = 0.0   # the next time I stand up counts from there
 	if Clarity.dialog_open():
 		return
 	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
