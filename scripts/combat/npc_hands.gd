@@ -8,11 +8,17 @@ extends RefCounted
 ## here as bad as a gunner, and while they carry, nobody flies the ship. It
 ## drifts and is silent: the moment to strike.
 ##
+## Their missiles are let go early: a missile that finds its way whoever fired it
+## ended a Sparrow from 500 m twelve times of thirteen, bad hands or not (QA, 25
+## Dec). After GUIDE seconds it flies on straight. Who crosses its way escapes
+## it; who sits still, flies straight at it or lets the pirate come near does not.
+##
 ## Bot teams' ships and Outpost staff stand in for people and keep their hands;
 ## so do the pirates of Flight School and the drills, whose fights are set by hand.
 
 const FIRST_TEAM := 4        # teams from here on belong to the world
 static var CARRY := 6.0      # s a lone pilot is away from the helm with a load
+static var GUIDE := 1.0      # s from the launch that a missile of theirs steers
 
 
 static func on(s: Node) -> bool:
@@ -49,3 +55,9 @@ static func waited(s: Node, ready: bool, charge: float) -> bool:
 		since = now
 	s.set_meta("npc_ready", since)
 	return ready and now - since >= charge * CrewDrones.PATIENCE
+
+
+## Is a missile from this seat steered by such a hand? A hired crewmate's is too.
+## Asked once, when it is fired, by the host and by every peer.
+static func at_gun(s: Node, seat: String) -> bool:
+	return s != null and (on(s) or CrewDrones.on(s) and seat in s.hand_seats)

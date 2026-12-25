@@ -225,6 +225,9 @@ func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
 		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode, ships[k])
 		_info[id].group = gid
 		ids.append(id)
+	if ships[0] == LEADER:
+		for id in ids:
+			_info[id].leader = ids[0]
 	return ids
 
 
@@ -351,16 +354,49 @@ func on_destroyed(s: Node) -> void:
 
 ## Called for pirate ships before flight; Bot.think already set fight inputs.
 func navigate(s: Node) -> void:
+	var goal = _navigate(s)
+	if goal != null and waits_for_leader(s, goal):
+		var helm: Dictionary = s.inputs.get("helm", {})
+		helm["move"] = Vector3.ZERO
+		helm["boost"] = false
+		helm["cruise"] = false
+		s.inputs["helm"] = helm
+
+
+## A Mallet's group arrives as one. Its shuttles are twice as fast: they were in
+## the fight before the name of the hard ship was in sight (QA, 25 Dec). One that
+## is ahead of its leader coasts, until JOINED m from the goal.
+const JOINED := 600.0
+const STRAGGLER := 4000.0        # m, a leader further behind is not waited for
+const AHEAD := 60.0
+const STUNG := 20.0              # s after a hit on any of them they all come, leader or not
+
+func waits_for_leader(s: Node, goal: Vector3) -> bool:
+	var i: Dictionary = _info.get(s.ship_id, {})
+	var led = arena.ships.get(i.get("leader", 0))
+	if led == null or led == s or not led.alive or not arena.same_system(led, s) or "--pirates-run-ahead" in OS.get_cmdline_user_args():
+		return false
+	for id in _info:   # never picked apart from afar while it waits (vision)
+		var m = arena.ships.get(id)
+		if m != null and _info[id].get("leader", 0) == i.leader and Defs.game_time() - m.last_hit < STUNG:
+			return false
+	var d: float = s.global_position.distance_to(goal)
+	return d > JOINED and d < STRAGGLER and led.global_position.distance_to(s.global_position) < STRAGGLER \
+		and led.global_position.distance_to(goal) > d + AHEAD
+
+
+## The helm's step; where the ship is bound for, or null.
+func _navigate(s: Node):
 	var i: Dictionary = _info.get(s.ship_id, {})
 	if i.is_empty() or i.mode == "nest":
-		return
+		return null
 	var t = arena.ships.get(s.target_id)
 	var fighting: bool = t != null and t.alive
 	if fighting and i.mode == "guard" and s.global_position.distance_to(i.home) > LEASH:
 		s.target_id = 0
 		fighting = false
 	if fighting:
-		return
+		return t.global_position
 	var dest: Vector3 = i.dest
 	if i.mode == "guard":
 		var a: float = float(s.ship_id) + arena.match_rules.clock * 0.05
@@ -387,8 +423,9 @@ func navigate(s: Node) -> void:
 				_hop(s, i)
 			else:
 				s.inputs["helm"] = dep[0]
-			return
+			return null
 	arena.match_rules._steer(s, dest, 60.0)
+	return dest
 
 
 # Systems weighted by their pirate_odds (default 1): pirates favour lawless

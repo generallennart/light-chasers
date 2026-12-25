@@ -6272,7 +6272,9 @@ func run_galaxy_test() -> void:
 		return fail.call("match ended with %d teams still in" % (teams - out.size()))
 	# Vision must 1: pirates and haulers still travel between systems, through
 	# the one jump switch, and arrive with the system id to match.
-	var why_travel: String = await _npc_travel_check()
+	var why_travel: String = await _led_group_check()
+	if why_travel == "":
+		why_travel = await _npc_travel_check()
 	if why_travel != "":
 		return fail.call(why_travel)
 	# Vision must 2: every linked system shows in the sky where its gate points.
@@ -6334,6 +6336,72 @@ func _radiation_check(near: Node) -> String:
 		return "no plate line inside a radiation belt ('%s')" % line
 	print("galaxy: radiation belt drains a working shield (%.0f of %.0f HP in 5 s)" % [full - left, full])
 	return ""
+
+
+## A Mallet and its shuttles go for a ship 2 km off: they get there together.
+## Alone: --led-group-test --offline --spectate --galaxy --seed=3.
+func _led_group_check(verbose := false) -> String:
+	var pir: Node = arena.get_node_or_null("Pirates")
+	if pir == null:
+		return ""
+	var sid := -1
+	for sy in galaxy.data.systems:
+		if not galaxy.no_entry(sy.id) and not sy.has("tangle"):
+			sid = sy.id
+			break
+	if sid < 0:
+		return ""
+	var at: Vector3 = galaxy.to_world(sid, Vector3(3500, 300, 0))
+	var prey = arena.ships.get(arena.spawn_design(0, "Vanguard", at, 0.0, 0, {}, sid))
+	prey.set_meta("bots_gone", true)
+	prey.set_meta("coast", true)
+	pir._led_in = [true]
+	var t_end := 150.0
+	var ids: Array = pir._spawn_group(sid, "roam", at + Vector3(0, 0, 2000), 3)
+	# Somewhere with a straight way in: no cloud, star or rock to go round.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for k in 400:
+		at = galaxy.to_world(sid, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sid)) * 0.8))
+		var from := at + Vector3(0, 0, 2000)
+		galaxy.place(arena.ships[ids[0]], sid, from)
+		if galaxy.way_round(arena.ships[ids[0]], at) == at and galaxy.safe_detour(from, at, 400.0, sid) == at and galaxy.nearest_jump(at, sid)[1] > 5000.0 \
+				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty():
+			break
+	galaxy.place(prey, sid, at)
+	prey.velocity = Vector3.ZERO
+	for k in 3:
+		galaxy.place(arena.ships[ids[k]], sid, at + Vector3(k * 60.0 - 60.0, 0, 2000))
+		arena.ships[ids[k]].velocity = Vector3.ZERO
+	var why := "a led pirate group never came near its prey"
+	var dart = arena.ships[ids[1]]
+	var ahead: Vector3 = arena.ships[ids[0]].global_position - Vector3(0, 0, 500)
+	dart.global_position = ahead
+	var waits := [pir.waits_for_leader(dart, at)]
+	arena.ships[ids[2]].last_hit = Defs.game_time()
+	waits.append(pir.waits_for_leader(dart, at))
+	arena.ships[ids[2]].last_hit = -100.0
+	galaxy.place(dart, sid, at + Vector3(0, 0, 2000))
+	if waits != [true, false]:
+		why = "a shuttle ahead of its Mallet waits, and waits when the group is shot at: %s" % [waits]
+		t_end = 0.0
+	var t0 := clock
+	while clock - t0 < t_end and prey.alive:
+		await get_tree().create_timer(0.25).timeout
+		var d: Array = ids.map(func(id): return arena.ships[id].global_position.distance_to(prey.global_position) if arena.ships.has(id) else INF)
+		if verbose and int((clock - t0) * 4.0) % 20 == 0:
+			print("led group %.0f s: %s m, speeds %s" % [clock - t0, d.map(func(x): return int(x)), ids.map(func(id): return int(arena.ships[id].velocity.length()) if arena.ships.has(id) else -1)])
+		if minf(d[1], d[2]) < 550.0:
+			why = "" if d[0] < minf(d[1], d[2]) + 250.0 else "the shuttles of a Mallet left it %.0f m behind" % (d[0] - minf(d[1], d[2]))
+			print("galaxy: a led pirate group arrives, its Mallet at %.0f m, the shuttles at %.0f and %.0f m, after %.0f s" % [d[0], d[1], d[2], clock - t0])
+			break
+	for id in ids + [prey.ship_id]:
+		var s = arena.ships.get(id)
+		if s:
+			arena.ships.erase(id)
+			pir._info.erase(id)
+			s.queue_free()
+	return why
 
 
 func _npc_travel_check() -> String:
