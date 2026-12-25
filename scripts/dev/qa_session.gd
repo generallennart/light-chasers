@@ -6634,6 +6634,10 @@ func scene_alone() -> void:
 	var said := {}
 	var hurt_at := {}
 	qa("alone", {"ship": named, "foe": foe.display_name() if foe else "none", "crew": arena.crew.size(), "bots_at": range(1).map(func(_i): return arena.drone_seats(s)) if s else []})
+	if "--qa-hire" in OS.get_cmdline_user_args():   # one paid crewmate at the big gun
+		s.crew_drones = 1
+		await wait(0.2)
+		qa("al_hired", {"why_not": CrewDrones.give(arena, s, 0, "gun1"), "jobs": s.crew_jobs})
 	var mine = s
 	if "--qa-dark" in OS.get_cmdline_user_args():   # no pictures: many times faster with --fixed-fps
 		RenderingServer.render_loop_enabled = false
@@ -6818,9 +6822,12 @@ func _gun_alone(foe: Node, seat := "gun1") -> Dictionary:
 	var n := 0
 	var foe0: float = foe.health_fraction()
 	var away := 0.0
+	var shot_at := -9.0
 	var why := "over"
 	var gap0: float = s.global_position.distance_to(foe.global_position)
-	while now_s() - t0 < 90.0:
+	var drawn := -1
+	var ticks := 0
+	while now_s() - t0 < (90.0 if seat == "gun1" else 15.0):
 		await get_tree().physics_frame
 		await tick("gun_alone")
 		if ship() == null or not s.alive or not is_instance_valid(foe) or not foe.alive:
@@ -6848,11 +6855,16 @@ func _gun_alone(foe: Node, seat := "gun1") -> Dictionary:
 		var ld: Vector3 = (s.global_basis.inverse() * (p - turret)).normalized()
 		var dy := wrapf(atan2(-ld.x, -ld.z) - ctl()._aim_yaw, -PI, PI)
 		var dp: float = asin(clampf(ld.y, -1.0, 1.0)) - ctl()._aim_pitch
-		var e := InputEventMouseMotion.new()
-		e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0)
-		Input.parse_input_event(e)
-		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03 and Engine.get_physics_frames() % 15 == 0:
+		ticks += 1
+		if Engine.get_process_frames() != drawn:   # once a picture: what is sent between two pictures arrives in one go
+			drawn = Engine.get_process_frames()
+			var e := InputEventMouseMotion.new()
+			e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0 * ticks)
+			Input.parse_input_event(e)
+			ticks = 0
+		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03 and now_s() - shot_at > 0.25:
 			n += 1
+			shot_at = now_s()
 			await click(MOUSE_BUTTON_LEFT)
 	return {"why": why, "secs": snappedf(now_s() - t0, 0.1), "volleys": n, "gap": [roundi(gap0), roundi(s.global_position.distance_to(foe.global_position)) if is_instance_valid(s) and is_instance_valid(foe) else -1],
 		"foe": [snappedf(foe0, 0.01), snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) and foe.alive else 0.0], "me": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) and s.alive else 0.0}
@@ -7139,3 +7151,91 @@ func scene_cutoff() -> void:
 		if walk_ship() != null:
 			qa("cutoff_helm", {"ok": await go_sit("helm")})
 			await shot("cut_helm")
+
+
+## One shot into empty space at your own dock: does it still count as a fight?
+func scene_dockshot() -> void:
+	var e = arena.economy
+	var first = ship()
+	var b: Node = e.team_bases(first.team)[0]
+	var at: Vector3 = b.global_position + (first.global_position - b.global_position).normalized() * (b.radius + 60.0)
+	first.global_position += Vector3(0, 900, 0)
+	var s: Node = arena.ships[arena.spawn_design(first.team, _qa_opt("ship", "Ranger"), at, 0.0, 0, {}, e.sys_of(b))]
+	arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+	arena._sync_crew(arena.crew)
+	await wait(4.0)
+	await shot("dock_before")
+	qa("dockshot", {"docked": e.docked_base(s) != null, "words": _key_words()})
+	await click(MOUSE_BUTTON_LEFT)
+	await wait(1.5)
+	await shot("dock_shot")
+	qa("dockshot", {"fired": arena.qa_fired, "words": _key_words()})
+	await wait(3.0)
+	key(KEY_SHIFT, true)
+	key(KEY_W, true)
+	await wait(5.0)
+	await shot("dock_shift")
+	qa("dockshot", {"speed": roundi(s.velocity.length()), "words": _key_words()})
+	key(KEY_SHIFT, false)
+	key(KEY_W, false)
+
+
+## Every visible line that speaks of cruise, boost or the emergency jump.
+func _key_words() -> Array:
+	var out := []
+	for l in get_tree().root.find_children("*", "Label", true, false):
+		var t := str(l.text)
+		if l.is_visible_in_tree() and ["cruise", "boost", "jump"].any(func(w): return w in t.to_lower()):
+			out.append(t.left(80))
+	return out
+
+
+## A paid crewmate at GUN 1: its room burns, then it is killed, then the
+## fight is over. When does it leave, come back, and does the medbay bring it?
+func scene_hired() -> void:
+	var s = ship()
+	var foe = _foe_ship()
+	s.crew_drones = 1
+	await wait(0.2)
+	qa("hired", {"why_not": CrewDrones.give(arena, s, 0, "gun1"), "jobs": s.crew_jobs})
+	if not ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	var t0 := now_s()
+	var last := ""
+	var step := 0
+	var seat: Vector3i = Interior.seat_tile(s, "gun1")
+	while now_s() - t0 < qa_secs and is_instance_valid(s) and s.alive and float(me().get("dead", 0.0)) <= 0.0:
+		await get_tree().physics_frame
+		var at := now_s() - t0
+		for i in s.types.size():   # the ship itself stays whole
+			if s.hp[i] > 0.0:
+				s.hp[i] = s.max_hp[i]
+		if step == 0 and at > 25.0:
+			step = 1
+			s.fires = {seat: 1.0}
+			qa("hired_step", {"at": roundi(at), "what": "fire at its seat"})
+		elif step == 1 and at > 30.0:
+			step = 2
+			await shot("hired_fire")
+		elif step == 2 and at > 50.0:
+			step = 3
+			s.fires = {}
+			qa("hired_step", {"at": roundi(at), "what": "fire out"})
+		elif step == 3 and at > 75.0:
+			step = 4
+			if s.hand_seats.is_empty():
+				qa("hired_step", {"at": roundi(at), "what": "not back at its gun"})
+			CrewDrones.died(s, "gun1")
+			qa("hired_step", {"at": roundi(at), "what": "killed at its gun"})
+		elif step == 4 and at > 78.0:
+			step = 5
+			await shot("hired_dead")
+			if is_instance_valid(foe):
+				foe.global_position += Vector3(0, 0, -20000)
+			qa("hired_step", {"at": roundi(at), "what": "enemy gone"})
+		var now := JSON.stringify({"jobs": s.crew_jobs, "at_gun": s.hand_seats, "hp": s.crew_hp, "back_in": s.crew_back, "walks": s.house_drones.keys().filter(func(i): return i < 0).size()})
+		if now != last and (at > 0.0):
+			if last == "" or JSON.parse_string(last).at_gun != JSON.parse_string(now).at_gun or JSON.parse_string(last).jobs != JSON.parse_string(now).jobs or JSON.parse_string(last).walks != JSON.parse_string(now).walks:
+				qa("hired_now", {"at": snappedf(at, 0.1), "now": now, "fired": arena.qa_fired.get("%d gun1 cannon" % s.ship_id, 0)})
+			last = now
+	qa("hired_end", {"now": last, "fired": arena.qa_fired, "dealt": arena.qa_dealt})
