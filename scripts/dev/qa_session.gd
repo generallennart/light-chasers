@@ -3767,6 +3767,8 @@ func _run() -> void:
 		return
 	var start_ship: String = ship().display_name()
 	qa("start", {"ship": start_ship, "seat": me().get("seat", ""), "secs": qa_secs})
+	if "--qa-dark" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
 	if "--qa-glance" in OS.get_cmdline_user_args():
 		await glance_all()
 		print("QA DONE {\"glance\": true}")
@@ -3814,14 +3816,13 @@ func _run() -> void:
 			qa("outside", {"air": snappedf(float(arena.evas.get(multiplayer.get_unique_id(), {}).get("air", -1.0)), 0.1)})
 			await shot("outside")
 			var to := now_s()
-			while me().get("eva", false) and me().get("dead", 0.0) <= 0.0 and now_s() - to < 60.0:
-				await tap(Keybinds.key("use"))
-				await wait(1.0)
+			await _eva_home(60.0)
 			qa("outside_end", {"back_in": not me().get("eva", false), "secs": roundi(now_s() - to)})
 			continue
 		if not alive_on_ship() or ship() == null and (walk_ship() == null or walk_ship().design.get("base", false)):
 			stats.deaths += 1
-			qa("dead", {"round": round_n})
+			await wait(1.5)
+			qa("dead", {"round": round_n, "says": str(ctl()._hud.text), "cause": str(me().get("cause", "")), "ended": "%s / %s" % [me().get("ended", ""), me().get("ended_part", "")]})
 			await shot("dead")
 			var lim := 150.0 if arena.galaxy != null else 40.0
 			if not await wait_respawn(lim):
@@ -7019,3 +7020,15 @@ func scene_crewmate() -> void:
 		if st != last:
 			last = st
 			qa("mate", {"now": st})
+
+
+## Dark runs (--qa-dark) draw only for a still.
+func shot(tag: String) -> void:
+	var dark := shots != "" and not RenderingServer.render_loop_enabled
+	if dark:
+		RenderingServer.render_loop_enabled = true
+		for k in 3:
+			await RenderingServer.frame_post_draw
+	await super.shot(tag)
+	if dark:
+		RenderingServer.render_loop_enabled = false
