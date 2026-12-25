@@ -42,7 +42,7 @@ func _host() -> void:
 	# A ship of the client's team looks at the nest's system and is gone; then
 	# somebody digs there. Their map must tell what that ship saw.
 	var scout: Node = arena.ships[arena.spawn_design(arena.crew[_other()].team, "Dart", row[1] + Vector3(0, 40000, 0), 0.0, 0, {}, row[0])]
-	await _wait(1.0)
+	await _wait(3.5)   # known, and the finds come out
 	scout.alive = false
 	await _wait(0.5)
 	for r in arena.rock_info:
@@ -52,8 +52,10 @@ func _host() -> void:
 	# their ship goes, then somebody empties the find and does a contract.
 	var team: int = arena.crew[_other()].team
 	var econ = arena.economy
-	var to: Array = _places()
+	var to: Array = _places(row[0])
 	for sys: int in to:
+		if sys == row[0]:   # the scout saw it
+			continue
 		var eye: Node = arena.ships[arena.spawn_design(team, "Dart", arena.galaxy.to_world(sys, Vector3(0, 40000, 0)), 0.0, 0, {}, sys)]
 		await _wait(2.5)   # known, and the finds come out
 		if sys == to[0] and econ.finds.placed.filter(func(p): return int(p.sys) == sys).is_empty():
@@ -97,17 +99,21 @@ func _host() -> void:
 	await _end("" if arena.economy.store().store(s.ship_id).size() >= 2 else "the ship loaded %s" % arena.economy.store().store(s.ship_id))
 
 
-## [system with a find, system with a merchant], nobody's home; the same on both machines.
-func _places() -> Array:
+## [system with a find, system with a merchant], nobody's home; the nest's own only
+## if it must be (a ship sent there later would see what was dug); the same on both machines.
+func _places(not_here: int) -> Array:
 	var g = arena.galaxy
 	var find := -1
 	var shop := -1
-	for k in g.system_count():
-		var s: Dictionary = g.system(k)
-		if s.homes.is_empty() and not s.get("finds", []).is_empty():
-			find = k
-		if s.homes.is_empty() and s.get("merchant", false) and s.has("station"):
-			shop = k
+	for here: bool in [true, false]:   # the nest's own only when no other has one
+		for k in g.system_count():
+			var s: Dictionary = g.system(k)
+			if (k == not_here) != here:
+				continue
+			if s.homes.is_empty() and not s.get("finds", []).is_empty():
+				find = k
+			if s.homes.is_empty() and s.get("merchant", false) and s.has("station"):
+				shop = k
 	return [find, shop]
 
 
@@ -140,7 +146,7 @@ func _client() -> void:
 	if share.call(g.ore_known(team, row[0])) < 0.95:
 		await _end("the map tells of ore dug after our ship was gone: %.2f" % share.call(g.ore_known(team, row[0])))
 		return
-	var to: Array = _places()
+	var to: Array = _places(row[0])
 	if -1 in to:
 		await _end("this galaxy has no find or no merchant: %s" % [to])
 		return
