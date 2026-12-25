@@ -2,7 +2,7 @@ name: Outpost
 const: OUTPOST
 category: Base
 size: L
-note: Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, a medbay. Weakness: it can't move.
+note: Home base (stand-in): cargo bays, three refineries, two docks, a shipyard, a medbay. Weakness: it can't move, and no armour covers the bridge from the front.
 deck 0:
 . QaQaQbQbQcQcQdQd. 
 ~ QaQaQbQbQcQcQdQd# 

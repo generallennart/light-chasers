@@ -339,6 +339,7 @@ var _layer_label: Label
 var _name_edit: LineEdit
 var _class_badge: Label
 var _class_bar: ProgressBar
+var _crew_label: Label   # CREW NEEDED: 3
 var _class_note: Label
 var _stats: RichTextLabel
 var _bars: Dictionary = {}
@@ -3471,7 +3472,7 @@ static func weapon_effect(t: String) -> String:
 		through += " Steers a little: a sharp turn shakes it off."
 	match str(w.get("effect", "")):
 		"ion":
-			return "Strips a shield, or switches a part off for %s s. Barely scratches the hull." % _num(Defs.ION_TIME)
+			return "Strips a shield or switches a part off for %s s, not again for %s s. Barely scratches the hull." % [_num(Defs.ION_TIME), _num(Defs.ION_REST)]
 		"emp":
 			return "Drops a shield, or switches off all within %s cells for %s s%s. No damage." % [_num(Defs.EMP_RADIUS), _num(Defs.EMP_TIME),
 				" and stuns crew there" if w.get("stun", false) else ""]
@@ -3945,10 +3946,18 @@ func _build_ui() -> void:
 	crow.add_child(_class_badge)
 	_class_bar = ProgressBar.new()
 	_class_bar.show_percentage = false
-	_class_bar.custom_minimum_size = Vector2(150, 12)
+	_class_bar.custom_minimum_size = Vector2(60, 12)
 	_class_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_class_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	crow.add_child(_class_bar)
+	_crew_label = Label.new()
+	_crew_label.add_theme_font_size_override("font_size", 15)
+	_crew_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	crow.add_theme_constant_override("separation", 8)
+	crow.add_child(_crew_label)
+	var edge := Control.new()   # keeps the number off the scroll bar
+	edge.custom_minimum_size.x = 6
+	crow.add_child(edge)
 	_class_note = Label.new()
 	_class_note.add_theme_font_size_override("font_size", 12)
 	_class_note.modulate = Color(1, 1, 1, 0.65)
@@ -4823,7 +4832,7 @@ func _relayout() -> void:
 	_layout_busy = false
 
 
-## "1 crew seat", "2 crew seats".
+## "1 cell", "2 cells".
 func _count(n: int, one: String, many := "") -> String:
 	return "%d %s" % [n, one if n == 1 else (many if many != "" else one + "s")]
 
@@ -4913,6 +4922,17 @@ func _lacks() -> Array[String]:
 	return out
 
 
+## CREW NEEDED beside the class; people = your team in a match, else 0.
+func _say_crew(need: Dictionary, a_ship: bool, alone: String, people: int) -> void:
+	var many := CrewNeed.too_many(need, people)
+	_crew_label.visible = a_ship and need.n > 0
+	_crew_label.text = CrewNeed.head(need) if many == "" else many
+	_crew_label.tooltip_text = (CrewNeed.jobs(need) + "\n" + alone).strip_edges()
+	_crew_label.add_theme_font_size_override("font_size", 15 if many == "" else 13)
+	_crew_label.add_theme_color_override("font_color", WARN if many != "" else Color(0.9, 0.94, 1.0))
+	_class_bar.visible = a_ship and many == ""   # the long line needs its room
+
+
 func _refresh_info_now() -> void:
 	_info_dirty = false
 	_ed_dirty = true
@@ -4933,6 +4953,7 @@ func _refresh_info_now() -> void:
 		_class_badge.text = "NOT A SHIP YET: needs " + ", ".join(lacks)
 		_class_badge.add_theme_font_size_override("font_size", 15)
 		_class_bar.visible = false
+	_say_crew(st.crew, lacks.is_empty(), DesignLib.alone(d.cells), CrewNeed.people(in_match.arena, int(in_match.me().get("team", -1))) if in_match != null else 0)
 	var next_at := 0.0
 	var prev_at := 0.0
 	for k in DesignLib.CLASSES:
@@ -4974,8 +4995,8 @@ func _refresh_info_now() -> void:
 		guns.append("[color=#9fb4d0]Planned (ghosts, not built)[/color]: " + _count_parts(pl))
 	if st.guns.is_empty():
 		guns.push_front("No weapons")
-	_stats.text = "%.0f m long, %.0f m wide, %s, %s\nValue [b]%s[/b]   %s, %s%s\n%s" % [
-		st.length_m, st.width_m, _count(st.tiles, "cell"), _count(st.seats.size(), "crew seat"), Items.num(st.value),
+	_stats.text = "%.0f m long, %.0f m wide, %s\nValue [b]%s[/b]   %s, %s%s\n%s" % [
+		st.length_m, st.width_m, _count(st.tiles, "cell"), Items.num(st.value),
 		_count(st.doors, "door"), _count(st.hatches, "deck hatch", "deck hatches"),
 		("\nRespawn: " + DesignLib.respawn_line(d)) if DesignLib.respawn_line(d) != "" else "", "\n".join(guns)]
 	if DesignLib.pilot_volleys(d.cells) > 0:   # a rule of the game, so a number, never a warning (vision 23 Dec)
@@ -6480,6 +6501,53 @@ func _mark_and_way_test() -> Array:
 	_ed_drag = 0
 	if _check_hi_t > 0.0 or not cells.values().any(func(e): return e[0] == "thruster"):
 		fails.append("a click on a mark with a part in hand does not place it")
+	return fails
+
+
+## CREW NEEDED: who counts, the edge of the carrying, the words, the tip.
+func _crew_need_test() -> Array:
+	var fails := []
+	for w in [["Dart", 1], ["Mallet", 1], ["Ranger", 2], ["Tug", 2], ["Lancer", 3], ["Lighthouse", 5], ["Outpost", 0]]:
+		var n: int = CrewNeed.of(DesignLib.get_design(w[0]).cells).n
+		if n != w[1]:
+			fails.append("%s: %d people counted, wanted %d" % [w[0], n, w[1]])
+	# One large control room runs what it reaches, and only whole seats.
+	var hull := [["helm", 0, 0, -2, "", "", 0, false], ["reactor", 0, 0, 0, "", "", 0, false],
+		["laser", 2, 0, 0, "gun1", "", 0, false], ["laser", -2, 0, 0, "gun2", "", 0, false]]
+	if CrewNeed.of(hull).n != 3:
+		fails.append("two gunner seats and a pilot are not three people")
+	var room := ["control_l", 0, 0, 3, "", "", 0, false]
+	var led := CrewNeed.of(hull + [room])
+	if led.n != 2 or not CrewNeed.jobs(led).contains("1 in the control room runs 2 guns"):
+		fails.append("a large control room does not take over two gunner seats: %s" % CrewNeed.jobs(led))
+	led = CrewNeed.of(hull + [room, ["laser", 0, 0, 40, "gun1", "", 0, false]])
+	if led.n != 3 or led.guns != ["gun1"]:
+		fails.append("a seat with one gun out of the room's reach still needs its gunner")
+	if CrewNeed.of(hull + [["control", 0, 0, 3, "", "", 0, false]]).n != 3:
+		fails.append("a small control room links no guns")
+	# Too much to carry for one: a tip, and one more person.
+	var many := [["helm", 0, 0, -2, "", "", 0, false], ["reactor_l", 0, 0, 0, "", "", 0, false]]
+	var was := CrewNeed.of(many)
+	while CrewNeed.loads(many) <= CrewNeed.LOADS_BY_HAND and many.size() < 40:
+		many.append(["cannon", many.size() * 2, 0, 0, "helm", "", 0, false])
+	var now := CrewNeed.of(many)
+	if was.n != 1 or was.carry or now.n != 2 or not now.carry or not CrewNeed.jobs(now).ends_with("1 carries batteries and shells."):
+		fails.append("more than %d loads a minute do not ask for a carrier" % int(CrewNeed.LOADS_BY_HAND))
+	if not DesignLib.check({"cells": many}).issues.any(func(it): return it.tag == "TOO MUCH TO CARRY") or DesignLib.check(DesignLib.get_design("Ranger")).issues.any(func(it): return it.tag == "TOO MUCH TO CARRY"):
+		fails.append("TOO MUCH TO CARRY stands on the wrong ship")
+	if CrewNeed.too_many({"n": 4}, 2) != "CREW NEEDED: 4. Your team is 2." or CrewNeed.too_many({"n": 2}, 2) != "" or CrewNeed.too_many({"n": 4}, 0) != "":
+		fails.append("the team line is wrong")
+	# What one person alone goes without (the Hive's second bay: crew, 24 Dec).
+	var hive := DesignLib.alone(DesignLib.get_design("Hive").cells)
+	if not hive.begins_with("Flown alone, nobody fires ") or not hive.ends_with("and Fighting drone stays off (Command Points).") or DesignLib.alone(DesignLib.get_design("Dart").cells) != "":
+		fails.append("what stays off alone: Hive '%s', Dart '%s'" % [hive, DesignLib.alone(DesignLib.get_design("Dart").cells)])
+	if DesignLib.alone(DesignLib.get_design("Ranger").cells).contains("Command"):
+		fails.append("a Ranger alone keeps all its pilot can use")
+	# The card at the mouse tells it before the click.
+	var a := {"st": DesignLib.stats({"cells": hull.slice(0, 3)}), "guns": GunSum.of(hull.slice(0, 3))}
+	var b := {"st": DesignLib.stats({"cells": hull}), "guns": GunSum.of(hull)}
+	if not GunSum.change(a, b)[1].begins_with("Crew needed 2 → 3"):
+		fails.append("the click's line hides that one more person is needed: %s" % [GunSum.change(a, b)])
 	return fails
 
 
@@ -8475,6 +8543,7 @@ func _selftest_run5(fails: Array) -> void:
 		fails.append("a corridor's reach: the card is wrong about what a click joins")
 	_new()
 	fails.append_array(_mark_and_way_test())
+	fails.append_array(_crew_need_test())
 	# F2. A second new ship never writes over the first, and Undo over New
 	# brings the first one back with its name (hand play 2026-12-24).
 	_new()
@@ -8580,6 +8649,21 @@ func _selftest_handplay(fails: Array) -> void:
 	_load("Dart")
 	if door_mode or not _tool_card.text.contains(_pname(tool)):
 		fails.append("DOORS stays on after loading a ship")
+	# CREW NEEDED keeps its place beside the longest class and name, also when
+	# the match adds the team (vision, 24 Dec).
+	for n in ["Lighthouse", "Citadel", "Lancer"]:
+		_load(n)
+		_name_edit.text = "The longest name anybody ever gave to a ship of this size"
+		for people in [0, 1]:
+			_refresh_info_now()
+			_say_crew(CrewNeed.of(_design().cells), true, "", people)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var room := _rscroll.get_global_rect().end.x - _rscroll.get_v_scroll_bar().size.x
+			if _crew_label.get_global_rect().end.x > room - 4.0 or _crew_label.get_global_rect().position.x < _class_badge.get_global_rect().end.x or not _crew_label.is_visible_in_tree():
+				fails.append("%s: '%s' at %s runs out of the panel (%d)" % [n, _crew_label.text, _crew_label.get_global_rect(), room])
+	_load("Dart")
+	await get_tree().process_frame
 	# The ship list: every ship, on the screen, off the button; a click
 	# outside only closes it.
 	await get_tree().process_frame
@@ -8594,6 +8678,14 @@ func _selftest_handplay(fails: Array) -> void:
 		fails.append("ship list opens on '%s', not on the ship in the builder" % _ship_list.showing)
 	for n in _ship_list.rows:   # pointing at any ship of ours says its job and its weakness
 		_ship_list.rows[n].mouse_entered.emit()
+		if _ship_list._said.facts.size() > ShipList.FACT_ROWS:
+			fails.append("ship list: the facts of %s run out of the card: %s" % [n, _ship_list._said.facts])
+		var word: Label = _ship_list.rows[n].get_child(0)
+		var called: Label = _ship_list.rows[n].get_child(1)
+		if word.text != ShipList.row_word(n) or word.get_global_rect().intersects(called.get_global_rect()):
+			fails.append("ship list: the row of %s hides its crew: '%s'" % [n, word.text])
+		if DesignLib.is_preset(n) and called.get_theme_font("font").get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > called.size.x:
+			fails.append("ship list: the name %s does not fit its row" % n)
 		var told: String = ShipList.note_shown(str(DesignLib.get_design(n).note), _ship_list.card.size.x - 410.0)
 		if _ship_list.showing != n or (DesignLib.is_preset(n) and n != "Outpost" and not ("Job:" in told and "Weakness:" in told)):
 			fails.append("ship list: pointing at %s shows %s: '%s'" % [n, _ship_list.showing, told])
@@ -8602,7 +8694,7 @@ func _selftest_handplay(fails: Array) -> void:
 		var ev := InputEventMouseButton.new()
 		ev.button_index = MOUSE_BUTTON_LEFT
 		ev.pressed = down
-		ev.position = Vector2(lr.end.x + 20.0, 300)
+		ev.position = Vector2(lr.get_center().x, lr.position.y - 12.0)   # beside it there may be no room
 		ev.global_position = ev.position
 		get_viewport().push_input(ev)
 		await get_tree().process_frame

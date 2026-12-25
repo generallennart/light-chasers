@@ -255,7 +255,7 @@ func _yard_shots(prefix: String) -> void:
 		push_warning("yard shots: no yard")
 		get_tree().quit(1)
 		return
-	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--crew-mode=")):   # the crew drone row needs a ship with guns
+	if "--yard-crew" in OS.get_cmdline_user_args():   # the crewmate row needs a ship with guns
 		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
 		e.arena._put_in_seat(1, id, "helm")
 		await get_tree().create_timer(1.0).timeout
@@ -1288,12 +1288,20 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 	return "%s Scrip" % Items.num(scrip) if tab else Items.num(scrip)
 
 
+## In a fight a print's progress goes: it lay across the locked target (a raid
+## filmed on 25 Dec). It is back when the fight is over, and with Tab.
+static func print_hushed(yard_open: bool) -> bool:
+	return Clarity.fight_now and not (Clarity.informed or yard_open)
+
+
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
 	var jobs: Array = snap.jobs
 	if "--shot-print" in OS.get_cmdline_user_args():   # dev still: one print under way
 		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
+	if print_hushed(Clarity.map_open or _panel.visible):
+		jobs = []
 	for j in jobs:
 		if j[0] != team:
 			continue

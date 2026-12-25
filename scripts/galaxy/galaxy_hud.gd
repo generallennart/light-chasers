@@ -283,7 +283,7 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
 		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
-			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9))
+			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
 			Clarity.add_mark(r)
 			_own_last[b.ship_id] = r
 			return r
@@ -359,7 +359,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
 			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(tp, text, 14, col)
+			_text_c(tp, text, 14, col, true)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -407,8 +407,17 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
-		tp = e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
+		# Right beside the arrow in every direction: the way out of a box is its
+		# nearer side (they stood 80 px above a slanted one).
+		var gone := minf((tw * 0.5 + 6.0) / maxf(absf(dir.x), 0.001), 10.5 / maxf(absf(dir.y), 0.001))
+		tp = e - dir * (16.0 + gone) + Vector2(0, 4.5 + nudge)
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
+		# Never over the screen's edge (end of a match, 25 Dec: the thief's way
+		# home had half its letters).
+		var y_was := tp.y
+		tp.y = clampf(tp.y, view.position.y + 21.0, view.end.y - 12.0)
+		if tp.y != y_was and tries < 2 * spots.size():
+			continue
 		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \
@@ -427,7 +436,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
-	_text_c(tp, text, 14, col)
+	_text_c(tp, text, 14, col, true)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	if _way_mine.size() > 24:   # a few arrows, a few frames
@@ -934,8 +943,12 @@ func _draw_dark(vs: Vector2, y: float) -> void:
 	Clarity.add_block(Rect2(global_position + box.position, box.size))
 
 
-func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
+## Centred on p. `way`: a place with its distance, which stands in white.
+func _text_c(p: Vector2, t: String, size: int, col: Color, way := false) -> void:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if way:
+		Clarity.name_dist(self, _font, p - Vector2(w * 0.5, 0), t, col, size, 3, 0.7)
+		return
 	draw_string(_font, p + Vector2(-w * 0.5 + 1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
 	draw_string(_font, p - Vector2(w * 0.5, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
@@ -954,6 +967,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_band.clear()
 	_ml_beam_at.clear()
 	_you_at = Vector2.INF
+	note_marks.clear()
+	_note_sys = sys_id
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
 	if area.size.x > 0.0:
@@ -1086,10 +1101,17 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		var low := _draw_pockets(sys, to_map)
 		if low != "":
 			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
-		for n in sys.get("nests", []):
-			skull(self, to_map.call(n), 9.0)
-			_ml_used.append(Rect2(to_map.call(n) - Vector2(10, 10), Vector2(20, 20)))
-			_ml(to_map.call(n), 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
+		for n: Array in galaxy.nests_known(team, sys_id):   # as your team last saw them
+			var np: Vector2 = to_map.call((n[1] as Vector3) - (sys.offset as Vector3))
+			skull(self, np, 9.0)
+			_ml_used.append(Rect2(np - Vector2(10, 10), Vector2(20, 20)))
+			_ml(np, 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
+			# Scouted by your home's help: a nest stands there, nothing more. What
+			# it holds is known once somebody of yours was there (vision, 25 Dec).
+			if n.size() < 3:
+				note_marks.append([np, "PIRATE NEST", "not visited: what it holds is unknown", Clarity.NPC_GLOW])
+			else:
+				note_marks.append([np, "PIRATE NEST", Pir.nest_words(n), Clarity.NPC_GLOW])
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
@@ -1108,6 +1130,13 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
+	if known and map_mode == 1 and not note_marks.is_empty():   # how to point, once there is something to point at
+		var pl := "hold TAB and point at a mark for its notes"
+		var plw := _font.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var plr := Rect2(centre.x - plw * 0.5 - 4.0, frame.end.y - 22.0, plw + 8.0, 20.0)
+		draw_rect(plr, Color(0.02, 0.03, 0.06))   # no cloud's edge through the words
+		_text_c(Vector2(centre.x, frame.end.y - 8.0), pl, 12, Color(0.75, 0.82, 1.0))
+		_ml_used.append(plr)
 	_draw_survey_on(sys_id, team, to_map, scale)
 	if area.size.x <= 0.0:
 		if ShadeWay.active and ShadeWay.sys_id == sys_id:
@@ -1137,6 +1166,86 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_you_mark(_you_at, 11.0, true)
 	_draw_wrecks(sys_id, team, to_map)
 	_ml_flush()
+	if map_mode == 1:
+		_note_plate(frame)
+
+
+# --- Notes of the mark you point at (economy's plan, passed by vision 25 Dec) ----------
+# Nests and ore fields, only for who points at them, only in a system the team
+# has scouted. No list and no other mark: nothing tells people where to go.
+
+const Pir := preload("res://scripts/match/pirates.gd")
+const NOTE_REACH := 16.0    # px round a mark that count as pointing at it
+var note_marks: Array = []  # [[place on the screen, name, words, colour], ...]: marks you can point at
+var system_marks: Array = []   # guard: [[place, system], ...] on the galaxy map
+var card_of := -1           # guard: whose card stands beside it
+var note_said := ""         # guard: the words on the plate, "" = none
+var note_old := false       # no ship of yours is there: the plate says so
+var _note_sys := -1         # the system on the map
+const AS_LAST_SEEN := "as last seen"
+var note_box := Rect2()     # guard: where it stands
+
+
+func _note_plate(frame: Rect2) -> void:
+	note_said = ""
+	note_old = false
+	note_box = Rect2()
+	var at := pointer()
+	var best: Array = []
+	for m: Array in note_marks:
+		if at.distance_to(m[0]) <= NOTE_REACH and (best.is_empty() or at.distance_to(m[0]) < at.distance_to(best[0])):
+			best = m
+	if best.is_empty():
+		return
+	note_said = best[2]
+	note_old = not note_said.begins_with("not visited") and not galaxy.watched(_my_team(), _note_sys)
+	draw_arc(best[0], 14.0, 0, TAU, 32, Color.WHITE, 1.5, true)
+	var lines: Array = [[best[1], best[3]]]
+	for l: String in wrap_words(_font, note_said, 14, 260.0):
+		lines.append([l, Color.WHITE])
+	if note_old:
+		lines.append([AS_LAST_SEEN, Color(0.75, 0.8, 0.9)])
+	var w := 0.0
+	for l: Array in lines:
+		w = maxf(w, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
+	note_box = _note_spot(best[0], Vector2(w + 20.0, lines.size() * 19.0 + 12.0), frame)
+	var near: Vector2 = (best[0] as Vector2).clamp(note_box.position, note_box.end)
+	if near.distance_to(best[0]) > 24.0:   # not right beside it: a line says whose notes these are
+		draw_line((best[0] as Vector2).move_toward(near, 14.0), near, Color(1, 1, 1, 0.7), 1.0, true)
+	draw_rect(note_box, Color(0.02, 0.03, 0.06))
+	draw_rect(note_box, Color(1, 1, 1, 0.7), false, 1.0)
+	for k in lines.size():
+		draw_string(_font, note_box.position + Vector2(10.0, 20.0 + 19.0 * k), lines[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, lines[k][1])
+
+
+## Where the plate opens: all of it on the map, the nearest place to its mark
+## that covers no name or mark. With none within NOTE_FAR it covers a mark
+## rather than a name.
+const NOTE_FAR := 70.0
+func _note_spot(p: Vector2, size: Vector2, frame: Rect2) -> Rect2:
+	var inner := frame.grow(-4.0)
+	var own := Rect2(p - Vector2(16.0, 16.0), Vector2(32.0, 32.0))   # the ring round the mark
+	var spots: Array = []   # [gap to the mark, place]
+	for x in range(int(-NOTE_FAR - size.x), int(NOTE_FAR) + 1, 6):
+		for y in range(int(-NOTE_FAR - size.y), int(NOTE_FAR) + 1, 6):
+			var box := Rect2(p + Vector2(x, y), size)
+			if inner.encloses(box) and not box.intersects(own):
+				spots.append([p.distance_to(p.clamp(box.position, box.end)), box])
+	spots.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var spot := Rect2(p + Vector2(20.0, -16.0), size)
+	var least := INF
+	for s: Array in spots:
+		var hides := 0.0
+		for u: Rect2 in _ml_used + _ship_icons:
+			hides += u.intersection(s[1]).get_area()
+		for l: Array in _ml_log:
+			hides += 20.0 * (l[1] as Rect2).intersection(s[1]).get_area()
+		if hides < least:
+			least = hides
+			spot = s[1]
+			if hides <= 0.0:
+				break
+	return spot
 
 
 ## CLEAR WAY on your system's map (vision 23 Dec, HUD's rules): a warm
@@ -1250,28 +1359,16 @@ func _find_mark(p: Vector2, kind: String) -> void:
 				draw_colored_polygon(pp, FIND_COL)
 
 
-## Ore left per pocket of a system: pocket index -> [left, total].
-func _pocket_ore(sys_id: int) -> Dictionary:
-	var out := {}
-	for info in arena.rock_info:
-		if info.system != sys_id or info.kind != "rock" or info.pocket < 0:
-			continue
-		var e: Array = out.get(info.pocket, [0.0, 0.0])
-		e[0] += float(info.amount)
-		e[1] += float(info.max_amount)
-		out[info.pocket] = e
-	return out
-
-
 ## Draws the pockets; returns a "home fields running low" line or "".
 func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
-	var ore := _pocket_ore(sys.id)
+	var ore: Dictionary = galaxy.ore_known(_my_team(), sys.id)   # as your team last saw it
 	var sum_left := 0.0
 	var sum_total := 0.0
 	for pi in ore:
 		var pk: Dictionary = sys.pockets[pi]
-		var left: float = ore[pi][0]
 		var total: float = ore[pi][1]
+		var unseen: bool = ore[pi][0] < 0.0
+		var left: float = total if unseen else ore[pi][0]
 		sum_left += left
 		sum_total += total
 		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
@@ -1281,6 +1378,8 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		var p: Vector2 = to_map.call(pk.pos)
 		_icon(p, ICONS.get(pk.material, "square"), 6.0 if pk.rich else 4.5, col)
 		_height_tick(p, pk.pos.y, col)
+		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
+			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
 		# How much is left, so a team sees its field running dry (vision).
 		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
 			draw_string(_font, p + Vector2(8, 4), "%d %%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
@@ -1292,8 +1391,8 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 			if other.id == sys.id or not galaxy.is_known(_my_team(), other.id) or galaxy.no_entry(other.id):
 				continue
 			var l := 0.0
-			for e in _pocket_ore(other.id).values():
-				l += float(e[0])
+			for e in galaxy.ore_known(_my_team(), other.id).values():
+				l += float(e[0]) if e[0] >= 0.0 else float(e[1])
 			if l > best_left * 1.5:
 				best_left = l
 				best = other.id
@@ -1772,7 +1871,15 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 			tr_line = "none here"
 	var pi_line: String = "not scouted"
 	if went or own_home:
-		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates)
+		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates).get_slice(" (", 0)
+	if went and not is_home:   # after a visit only (vision, 19 Dec): the nests that still stand
+		var stand: int = galaxy.nests_known(my_t, sys_id).size()
+		if stand > 0:
+			pi_line += " (%d nest%s%s)" % [stand, "" if stand == 1 else "s", "" if galaxy.watched(my_t, sys_id) else ", " + AS_LAST_SEEN]
+	elif seen and not is_home:   # scouted by your home's help: the skulls its map shows (vision, 25 Dec)
+		var stand: int = galaxy.nests_known(my_t, sys_id).size()
+		if stand > 0:
+			pi_line = "%d nest%s, not visited" % [stand, "" if stand == 1 else "s"]
 	lines.append(["Traders: %s" % tr_line, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % pi_line, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []
@@ -2223,8 +2330,18 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: merchant."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: merchant."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
+
+
+## Where you point on an open map; far away while the mouse still steers.
+func pointer() -> Vector2:
+	return get_viewport().get_mouse_position() if map_mode != 0 and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED else Vector2(-1e6, -1e6)
+
+
+## Where the freed pointer starts: between the marks, on none of them.
+func map_middle() -> Vector2:
+	return get_viewport_rect().size * 0.5 + Vector2(0, 20)
 
 
 ## [map side, height under it for the footer]: the panel holds every footer line
@@ -2291,11 +2408,14 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_line(a, b, Color(0.6, 0.8, 1.0, 0.5), 2.0)
 		_text_c((a + b) * 0.5 + Vector2(0, -4), "%.1f ly" % l[2], 12, Color(0.6, 0.8, 1.0, 0.8))
 	var contacts: Array = galaxy.contacts.get(team, [])
-	var mouse := get_viewport().get_mouse_position()
+	var mouse := pointer()
 	var card_sys: int = galaxy.view_system
+	system_marks.clear()
 	for s in galaxy.data.systems:
+		system_marks.append([pos.call(s), int(s.id)])
 		if mouse.distance_to(pos.call(s)) < 30.0:
 			card_sys = s.id
+	card_of = card_sys
 	for s in galaxy.data.systems:
 		var p: Vector2 = pos.call(s)
 		var known: bool = galaxy.is_known(team, s.id)
@@ -2333,7 +2453,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			for h in s.homes:
 				TeamSign.draw(self, p + Vector2(-52, -14 - 29 * s.homes.find(h)), TeamSign.LEAST, h)
 		if known:
-			if not s.get("nests", []).is_empty():
+			if not galaxy.nests_known(_my_team(), s.id).is_empty():
 				skull(self, p + Vector2(-52, -14 - 29 * s.homes.size()), 9.0)   # where homes stand; no home has one
 			if s.get("merchant", false):
 				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))

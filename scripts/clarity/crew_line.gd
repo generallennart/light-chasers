@@ -68,7 +68,7 @@ static func state(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
 	if on != null:
 		return ["fight", on.ship_id]
-	if s.last_hit > Defs.game_time() - HIT:
+	if s.last_hit > Defs.game_time() - HIT or boarded(arena, s):
 		return ["fight", 0]
 	var econ: Node = arena.economy
 	if econ.docked_base(s) != null:
@@ -113,10 +113,15 @@ static func bot_flies(arena: Node, s: Node) -> bool:
 ## Every peer.
 static func foe(arena: Node, s: Node) -> Node:
 	var on = arena.ships.get(s.target_id)
-	if on == null or not on.alive or on.team == s.team or not arena.same_system(s, on) or Cloak.hides(on, s.team) \
+	if on == null or not on.alive or on.team == s.team or not arena.same_space(s, on) or Cloak.hides(on, s.team) \
 			or bot_flies(arena, s) and on.global_position.distance_to(s.global_position) > BOT_FIGHT:
 		return null
 	return on
+
+
+## An enemy lives aboard: no calm words, also when nobody shoots at the ship.
+static func boarded(arena: Node, s: Node) -> bool:
+	return arena.crew.values().any(func(c): return c.team != s.team and int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0)
 
 
 ## The title of the picture from outside, on foot: [words before the metres,
@@ -125,12 +130,24 @@ static func foe(arena: Node, s: Node) -> Node:
 static func outside_title(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
 	if on != null:
-		return ["%s · target %s" % [YOURS, called(on)], ", %s m" % Items.num(on.global_position.distance_to(s.global_position))]
-	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT else YOURS, ""]
+		return ["%s · target %s" % [YOURS, called(on)], ", " + Clarity.metres(gap(s, on))]
+	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else YOURS, ""]
 
 
 static func called(on: Node) -> String:
-	return on.display_name() if FieldPost.is_post(on) else str(on.design.name)
+	return on.display_name() if FieldPost.is_post(on) else on.mark_name()
+
+
+## Metres to it, for all lines of one screen the same: read four times a second
+## (vision, 25 Dec: 242 m in the line, 241 m in the picture beside it).
+static func gap(s: Node, on: Node) -> float:
+	var now := Time.get_ticks_msec()
+	if _gap[0] != s.ship_id or _gap[1] != on.ship_id or now - _gap[2] >= GAP_MS or now < _gap[2]:
+		_gap = [s.ship_id, on.ship_id, now, s.global_position.distance_to(on.global_position)]
+	return _gap[3]
+
+const GAP_MS := 250
+static var _gap := [0, 0, 0, 0.0]
 
 
 ## Seconds until the jump, -1 = none charges: one number for every place.
@@ -182,7 +199,11 @@ static func words(arena: Node, s: Node) -> Array:
 			var room := ""
 			if Storage.current != null:
 				room = HUD.free_rooms_words(HUD.hold_rooms(Storage.current.squares(s, Storage.current.view(s.ship_id))))
-			return ["MINING" + ("" if room == "" else " · " + room), room.begins_with("no room")]
+			# Its own tools broken: the gunner's laser is what cuts (vision: MINING
+			# beside a chip that says BROKEN reads as two opposite words).
+			var tools := range(s.types.size()).filter(func(i): return s.types[i] == "mining")
+			var by := "MINING BY GUN" if not tools.is_empty() and tools.all(func(i): return s.hp[i] <= 0.0) else "MINING"
+			return [by + ("" if room == "" else " · " + room), room.begins_with("no room")]
 		"goal":
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]

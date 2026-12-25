@@ -158,7 +158,7 @@ func steps() -> Array:
 					return _carrying(), 90.0)
 				key(KEY_W, false),
 			"limit": 120.0},
-		{"id": "home", "sheet": 2.0, "text": "Carry it home: fly back to your **Outpost**. A Core is heavy: it slows you.",
+		{"id": "home", "text": "Carry it home: fly back to your **Outpost**. A Core is heavy: it slows you.",
 			"sheet_focus": func(): return [Clarity.own_ship_rect],
 			"check": func(): return _core().get("state", "") == "home",
 			"progress": func(): return clampf(1.0 - (_to_outpost() - 300.0) / 2500.0, 0.0, 1.0),

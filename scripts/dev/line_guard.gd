@@ -207,7 +207,7 @@ func _fights() -> String:
 	return "" if got == ["", "OUTSIDE"] else "aboard an enemy ship the line and the picture say %s" % [got]
 
 
-## A person at a gunner's laser takes pieces off the rock; the pilot, a bot, and
+## A person at a gunner's laser takes pieces off the rock; nobody at the gun, and
 ## a ship with mining switched off do not. It is no fight.
 func _cuts() -> String:
 	var pro := _spawn(_me.team, "Prospector", Vector3(0, 6000, 400))
@@ -251,22 +251,40 @@ func _cuts() -> String:
 		await _wait(1.0)
 		var before := _sum(m)
 		await _wait(8.0)
-		if who == "person" and not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
-			return "a bot flies, a person is at the gun, and the mining lasers rest"
+		if who == "person":   # nobody at the helm: nobody runs the mining lasers (no automation)
+			if ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
+				return "nobody flies and the mining lasers run"
+			pro.set_meta("dev_people", ["helm"])
+			if not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
+				return "somebody flies, a person is at the gun, and the mining lasers rest"
+			pro.remove_meta("dev_people")
 		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text,
 			ctl.find_child("GunSight", true, false).keys_now.any(func(q): return q[0] == "CLICK")]
 		await _snap("cut_" + who)
 	_hold = Callable()
-	if had.person[0] <= 0.0 or had.person[1] or had.person[2] != "[CLICK] cut ore" or not str(had.person[3]).begins_with("MINING"):
+	# One bolt takes the piece it meets, and the words ask for the right aim.
+	var j: int = econ.asteroids.struck(k, spot, aim)
+	var left: float = econ.asteroids.model(k).hp[j]
+	econ.asteroids.chip(pro, k, spot, aim, 0.5)
+	if absf(left - econ.asteroids.model(k).hp[j] - 0.5 * (1.0 if econ.asteroids.model(k).ore[j] == 1 else GunCut.GREY)) > 0.01:
+		return "a bolt does not work on the piece it hits"
+	Clarity.gun_bears = true
+	var cues := [GunCut.cue(arena, pro, spot, aim), GunCut.cue(arena, pro, spot, -aim)]
+	Clarity.gun_bears = false
+	Clarity.gun_bears_frame = Engine.get_process_frames()
+	cues.append(GunCut.cue(arena, pro, spot, aim))
+	if not cues[0].begins_with("[CLICK] cut ore: aim at the ") or not cues[1].begins_with("aim at a rock") or cues[2] != "":
+		return "the words at a rock, beside it and with the gun blocked: %s" % [cues]
+	if had.person[0] <= 0.0 or had.person[1] or not "cut ore" in had.person[2] or not str(had.person[3]).begins_with("MINING BY GUN"):
 		return "a person at the gun beside a rock: [cut, counts as a fight, words] %s" % [had.person]
 	if had.person[4]:
 		return "beside a rock CLICK stands on the screen twice, as fire and as cut ore"
-	if had.foe[2] == "[CLICK] cut ore" or not had.foe[4]:
+	if "cut ore" in had.foe[2] or not had.foe[4]:
 		return "an enemy in reach, and the gunner's key row does not say fire: %s" % [had.foe]
-	if had.off[0] > 0.0 or had.off[2] == "[CLICK] cut ore":
+	if had.off[0] > 0.0 or "cut ore" in had.off[2]:
 		return "mining is off and the gunner still cuts: %s" % [had.off]
 	if had.bot[0] > 0.0:
-		return "a bot's gun cuts ore: %s" % [had.bot]
+		return "a gun with nobody at it cuts ore: %s" % [had.bot]
 	return ""
 
 

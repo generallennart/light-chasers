@@ -52,7 +52,7 @@ static func hatch_here(s: Node, local: Vector3) -> Variant:
 
 ## Holes a person can use: {hole tile: the tile you stand on after climbing in}.
 ## That is the side with the most rooms to walk to. A hole that only opens into
-## a closed gun bay is left out: from in there you could go nowhere.
+## a closed gun bay (with the corridor and thruster behind it) is left out: from in there you could go nowhere.
 ## Kept until the ship loses (or regains) a part.
 static func hole_ways(s: Node, holes: Array) -> Dictionary:
 	var sig := holes.hash()
@@ -66,16 +66,17 @@ static func hole_ways(s: Node, holes: Array) -> Dictionary:
 			if not Interior.walkable(s, h + d):
 				continue
 			var rooms: Dictionary = Interior.reachable(s, h + d)
-			if rooms.size() > most and rooms.keys().any(func(t): return not _gun_bay(s, t)):
+			if rooms.size() > most and rooms.keys().any(func(t): return not _nothing_there(s, t)):
 				most = rooms.size()
 				out[h] = h + d
 	s.set_meta("hole_ways", [sig, out])
 	return out
 
 
-static func _gun_bay(s: Node, t: Vector3i) -> bool:
+## A gun bay, a thruster or bare corridor: a pocket of only these is a trap, not a way in.
+static func _nothing_there(s: Node, t: Vector3i) -> bool:
 	var parts: Array = Interior.tiles(s).get(t, [])
-	return not parts.is_empty() and Defs.MODULES[s.types[parts[0]]].has("weapon")
+	return not parts.is_empty() and (Defs.family(s.types[parts[0]]) in ["hull", "thruster"] or Defs.MODULES[s.types[parts[0]]].has("weapon"))
 
 
 ## Ways in for someone of `team`: [{ship, tile, pos, hatch}]. Hatches are
