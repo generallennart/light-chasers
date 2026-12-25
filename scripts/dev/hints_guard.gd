@@ -1718,54 +1718,68 @@ func _nest() -> String:
 
 
 func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
+	var skulls := func() -> Array: return gh.note_marks.filter(func(m): return m[1] == "PIRATE NEST")
 	await _wait(3.0)   # the snapshot comes round
-	if gh.nest_marks.size() != 1 or gh.nest_said != "":
-		return "the map marks %s, and says '%s' with nobody pointing" % [gh.nest_marks, gh.nest_said]
-	var at: Vector2 = gh.nest_marks[0][0]
+	if skulls.call().size() != 1 or gh.note_said != "":
+		return "the map marks %s, and says '%s' with nobody pointing" % [skulls.call(), gh.note_said]
+	var at: Vector2 = skulls.call()[0][0]
 	await _snap("nest_map")
 	get_viewport().warp_mouse(at)   # the mouse still steers: it points at nothing
 	await _wait(0.3)
-	if gh.nest_said != "":
-		return "the mouse steers the ship, and the nest says '%s'" % gh.nest_said
+	if gh.note_said != "":
+		return "the mouse steers the ship, and the nest says '%s'" % gh.note_said
 	_tab(true)
 	await _wait(0.5)
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		return "TAB on the open map does not free the pointer"
-	var middle: String = gh.nest_said
-	get_viewport().warp_mouse(at + Vector2(3, 2))
-	await _wait(0.4)
-	var full: String = gh.nest_said
-	var box: Rect2 = gh.nest_box
-	await _snap("nest_pointed")
-	if middle != "" or not full.begins_with("Holds 160 Volatiles, ") or not full.ends_with(". One guard."):
-		return "pointing at the nest: before it '%s', on it '%s'" % [middle, full]
-	if box.has_point(at) or not get_viewport().get_visible_rect().encloses(box):
-		return "its plate %s lies on the skull at %s, or leaves the screen" % [box, at]
-	if Clarity.informed:
-		return "TAB on the map brings up more than the pointer"
-	# The card: nothing about pirates before a visit (vision, 19 Dec), the standing nests after it.
+	if gh.note_said.begins_with("Holds") or gh.note_said.begins_with("not visited"):
+		return "the pointer is not on the nest yet, and it says '%s'" % gh.note_said
+	# Scouted by the home's help: a nest stands there, nothing more. After a
+	# visit: what it holds and who guards it (vision, 25 Dec).
 	var known: Dictionary = arena.galaxy.known   # its rows may be packed: write into them, never into a copy
 	var said: Array = []
 	for state in [2, 1]:
 		known[_me.team][sys] = state
-		said.append(gh.card_lines(sys, _me.team).map(func(l): return str(l[0])).filter(func(l): return l.begins_with("Pirates:")))
-	known[_me.team][sys] = 2
-	if said[0] != ["Pirates: not scouted"] or said[1].size() != 1 or not said[1][0].ends_with(" (1 nest)"):
-		return "the card says %s before a visit and %s after it" % said
+		get_viewport().warp_mouse(at + Vector2(3, 2))
+		await _wait(0.4)
+		said.append(gh.note_said)
+		said.append(gh.card_lines(sys, _me.team).map(func(l): return str(l[0])).filter(func(l): return l.begins_with("Pirates:"))[0])
+		await _snap("nest_unvisited" if state == 2 else "nest_pointed")
+		var box: Rect2 = gh.note_box
+		if box.has_point(at) or not get_viewport().get_visible_rect().encloses(box):
+			return "its plate %s lies on the skull at %s, or leaves the screen" % [box, at]
+		for l: Array in gh._ml_log:
+			if (l[1] as Rect2).intersects(box):
+				return "its plate %s covers the name %s" % [box, l]
+	if said[0] != "not visited: what it holds is unknown" or said[1] != "Pirates: 1 nest, not visited":
+		return "scouted, not visited: the nest says '%s', the card '%s'" % [said[0], said[1]]
+	if not said[2].begins_with("Holds 160 Volatiles, ") or not said[2].ends_with(". One guard.") or not said[3].ends_with(" (1 nest)"):
+		return "visited: the nest says '%s', the card '%s'" % [said[2], said[3]]
+	if Clarity.informed:
+		return "TAB on the map brings up more than the pointer"
+	# An ore field says what it is and how much is left.
+	var ores: Array = gh.note_marks.filter(func(m): return m[1].ends_with(" FIELD") and m[0].distance_to(at) > 40.0)
+	if not ores.is_empty():
+		get_viewport().warp_mouse(ores[0][0])
+		await _wait(0.4)
+		await _snap("ore_pointed")
+		if not (gh.note_said.ends_with("untouched") or gh.note_said.ends_with(" % left")):
+			return "pointing at %s says '%s'" % [ores[0], gh.note_said]
+		get_viewport().warp_mouse(at + Vector2(3, 2))
 	guard.alive = false
 	await _wait(3.0)
-	if not gh.nest_said.ends_with(" No guards."):
-		return "the guard is dead, and it says '%s'" % gh.nest_said
+	if not gh.note_said.ends_with(" No guards."):
+		return "the guard is dead, and it says '%s'" % gh.note_said
 	arena.galaxy.known[_me.team][sys] = 0
 	await _wait(0.4)
-	if not gh.nest_marks.is_empty() or gh.nest_said != "":
-		return "nobody scouted here, and the map says '%s'" % gh.nest_said
+	if not gh.note_marks.is_empty() or gh.note_said != "":
+		return "nobody scouted here, and the map says '%s'" % gh.note_said
 	arena.galaxy.known[_me.team][sys] = 2
 	nest.alive = false
 	await _wait(3.0)
 	await _snap("nest_gone")
-	if not gh.nest_marks.is_empty() or gh.nest_said != "" or not gh.standing_nests(sys).is_empty():
-		return "the nest is gone, and its skull stands: %s" % [gh.nest_marks]
+	if not skulls.call().is_empty() or gh.note_said.begins_with("not visited") or not gh.standing_nests(sys).is_empty():
+		return "the nest is gone, and its skull stands: %s" % [skulls.call()]
 	# The galaxy map: the same key, and the system you point at has the card.
 	gh.map_mode = 2
 	await _wait(0.4)
