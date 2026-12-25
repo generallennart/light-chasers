@@ -6493,7 +6493,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		hazards.append(["Corona", "Instant death within %.1f km of the star." % (st.kill / 1000.0)])
 		hazards.append(["Heat band", "Burns shields, then the star-facing side, out to %.1f km. Harvestable with collectors, shields, power and fire crews." % (st.heat / 1000.0)])
 	elif st.kind == "gas":
-		hazards.append(["Gas core", "The %.1f km gas ball: drag, then crushing damage deeper in. Skim the top for Volatiles." % (st.r / 1000.0)])
+		hazards.append(["Gas ball", "The %.1f km ball of gas: drag, then crushing damage deeper in. Skim the top for Volatiles." % (st.r / 1000.0)])
 	elif st.kind == "hole":
 		hazards.append(["Event horizon", "Lost for good within %.1f km." % (st.kill / 1000.0)])
 		hazards.append(["Accretion disc", "Burns in the plane out to %.1f km; skimmers get ore." % (st.heat / 1000.0)])
