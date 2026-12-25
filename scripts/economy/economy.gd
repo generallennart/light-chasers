@@ -1311,8 +1311,10 @@ func _next_value(j: Dictionary) -> float:
 
 func _finish(j: Dictionary) -> void:
 	var yard := yard_for(j)
-	var at: Vector3 = arena.TEAM_SPAWNS[j.team]
-	var yaw: float = arena.TEAM_YAW[j.team]
+	# The two start places are the arena's; teams 3 and 4 play only with a yard.
+	# (Without the modulo their paid ships never came out.)
+	var at: Vector3 = arena.TEAM_SPAWNS[j.team % 2]
+	var yaw: float = arena.TEAM_YAW[j.team % 2]
 	if yard:
 		yaw = yard.rotation.y
 		var d := DesignLib.flying(DesignLib.get_design(j.design))
