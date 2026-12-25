@@ -34,6 +34,9 @@ func _ready() -> void:
 		s.set_meta("tutorial_safe", true)
 	await _wait(0.3)
 	arena._put_in_seat(pid, id, "control")
+	# A pilot who does nothing, and hands enough for every system.
+	for k in 8:
+		arena.crew[9001 + k] = {"team": old.team, "ship": id, "seat": "helm" if k == 0 else "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	me.target_id = foe.ship_id
 	get_window().size = Vector2i(1366, 768)
 	await _wait(1.5)
@@ -77,6 +80,12 @@ func _ready() -> void:
 	_check(ctl._camera.global_position.y < (me.global_transform * me.cell_pos(ctl.eye_gun(me, "control"))).y, "under the hull the eye sits below the gun, not in our rooms")
 	_bars(guns, ctl.eye_gun(me, "control"))
 	await _snap("3_below")
+	# The pilot leaves: the head says why nothing fires.
+	for k in 8:
+		arena.crew.erase(9001 + k)
+	await _wait(14.0)
+	_check(ctl._volley_bar.head_now.begins_with("GUNS OFF: ") or ctl._volley_bar.head_now.begins_with("CONTROL ROOM OFF: "), "nobody flies: '%s'" % ctl._volley_bar.head_now)
+	await _snap("4_off")
 	print("CONTROL GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
 	get_tree().quit(0 if _bad == "" else 1)
 
@@ -86,8 +95,11 @@ func _ready() -> void:
 func _bars(guns: Array, eye: int) -> void:
 	var t: Dictionary = ctl._volley_bar.tiles_now
 	print("    ", t.values())
-	_check(t.keys() == guns and guns.all(func(g): return str(t[g]).begins_with("%s %s" % [str(me.seat_of[g]).to_upper().replace("GUN", "GUN "), Clarity.part_name(me.types[g]).to_upper()])
-			and str(t[g]).contains("<view>") == (g == eye)), "each bar: number, weapon, the eye on the view's gun")
+	var good: bool = t.keys() == guns
+	for g in guns:
+		var want := "%s %s" % [str(me.seat_of[g]).to_upper().replace("GUN", "GUN "), Clarity.part_name(me.types[g]).to_upper()]
+		good = good and str(t.get(g, "")).begins_with(want) and str(t.get(g, "")).contains("<view>") == (g == eye)
+	_check(good, "each bar: number, weapon, the eye on the view's gun")
 	var mk: Control = ctl._markers
 	_check(not mk.on_corner(mk.part_rect, Clarity.bracket_now()), "TARGET PART lies on no corner of the bracket")
 

@@ -151,6 +151,8 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 		word = "OFF %d s" % off
 	elif dry != "":
 		word = dry
+	elif not ship.is_online(g):
+		word = "OFF"
 	elif why != "":
 		word = "NO ARC" if why == "arc" else ("TOO SLOW" if why == "slow" else "BLOCKED")
 	var ink := Color(0.04, 0.05, 0.08) if pale else Color(1, 1, 1, 0.95 if ship.hp[g] > 0.0 else 0.55)
@@ -378,8 +380,9 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
-	if linked and not ship.control_guns:
-		head = "CONTROL ROOM OFF: %s" % ("NO PILOT" if not ship.helm_manned else "TOO FEW CREW")
+	var no_cp: bool = linked and guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
+	if linked and (no_cp or not ship.control_guns):
+		head = "%s OFF: TOO FEW CREW" % ("GUNS" if ship.control_guns else "CONTROL ROOM")   # the ship bar's words; the line below has the cure
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
@@ -413,7 +416,7 @@ func _draw() -> void:
 		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
-	if not why.is_empty() and not far and dazed <= 0.0 and not can_fire.is_empty():
+	if not why.is_empty() and not far and dazed <= 0.0 and not can_fire.is_empty() and not no_cp:
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
