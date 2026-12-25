@@ -522,7 +522,7 @@ func _warhead_checks() -> void:
 	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
 	var price := EconDefs.value_of(W.cost())
 	Net.settings["warhead_price"] = 1.5
-	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == 1500.0 and econ.war.snapshot().cost == W.cost(), "it costs what the cheapest corvette does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
+	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == roundf(ranger * 0.015) * 100.0 and econ.war.snapshot().cost == W.cost(), "it costs what a Ranger does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
 	Net.settings.erase("warhead_price")
 	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
 	arena.crew.erase(903)

@@ -317,10 +317,10 @@ func _ready() -> void:
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--disrupt-shots="):
-			var ds: Node = load("res://scripts/dev/disrupt_shots.gd").new()
+		if a.begins_with("--disrupt-shots=") or a.begins_with("--hacker-shots="):   # pictures of a sheet without a drill
+			var ds: Node = load("res://scripts/dev/%s.gd" % a.get_slice("=", 0).trim_prefix("--").replace("-", "_")).new()
 			ds.arena = self
-			ds.dir = a.trim_prefix("--disrupt-shots=")
+			ds.dir = a.get_slice("=", 1)
 			add_child(ds)
 		if a.begins_with("--off-guard"):
 			var og: Node = load("res://scripts/dev/off_guard.gd").new()
@@ -415,6 +415,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
+		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
+		bw.arena = self
+		add_child(bw)
 	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
@@ -2393,7 +2397,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		if back > 0:
 			notify_peer(peer, "%d %s back in the %s" % [back, "battery" if back == 1 else "batteries", preload("res://scripts/clarity/supply_bars.gd").source_name(stood).to_lower()])
 		if held - back > 0:
-			notify_peer(peer, "%s full: you still hold %d %s" % [preload("res://scripts/clarity/supply_bars.gd").source_name(stood).capitalize(), held - back, "battery" if held - back == 1 else "batteries"])
+			notify_peer(peer, "You still hold %d %s" % [held - back, "battery" if held - back == 1 else "batteries"])
 		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	if ships.has(ship_id):
 		ships[ship_id].stun.erase(seat)   # whoever was stunned here has gone; you are not
@@ -4374,7 +4378,7 @@ func lock_target(ship_id: int, target_id: int) -> void:
 ## Cosmoteer style: every gun of the ship then aims at it, and the tile is
 ## highlighted for the whole crew. module -1 clears the tile but keeps the lock.
 @rpc("any_peer", "reliable")
-func declare_tile(ship_id: int, target_id: int, module: int) -> void:
+func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _actor()
@@ -4392,6 +4396,8 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
 	for p in crew:
+		if stepping and p == peer:
+			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
 				_tile_notice(who, label)
