@@ -161,7 +161,7 @@ func nests() -> Array:
 
 
 ## "Holds 160 Volatiles, 16 Neutronium. Two guards.", for who points at it on
-## the map and has scouted its system.
+## the map; HUD shows it only after a visit by somebody of the team.
 static func nest_words(n: Array) -> String:
 	var goods := PackedStringArray()
 	for kind: String in n[2]:
