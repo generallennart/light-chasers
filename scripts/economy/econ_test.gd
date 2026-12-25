@@ -656,6 +656,66 @@ func _grinder_checks() -> void:
 	s.queue_free()
 
 
+## One rule for goods aboard (Economy.let_out), and the pirate nest's stash.
+func _let_out_checks(s: Node) -> void:
+	var before: Array = econ.drift.items.keys()
+	var fresh := func() -> Dictionary:
+		var sum := {}
+		for d in econ.drift.items.keys():
+			if not d in before:
+				var it: Dictionary = econ.drift.items[d]
+				sum[it.kind] = sum.get(it.kind, 0.0) + it.n
+				sum["pieces"] = sum.get("pieces", 0) + 1
+				sum["life"] = minf(sum.get("life", INF), it.born + EconDefs.PICKUP_LIFE - econ.time)
+				econ.drift.remove(d)
+		return sum
+	econ.clear_materials(s)
+	Storage.current.put(s, "exotics", 8.0)
+	Storage.current.put(s, "ferrite", 55.0)
+	var w: int = econ.on_ship_destroyed(s, false)
+	var got: Dictionary = fresh.call()
+	econ.wrecks.erase(w)
+	_check(got.get("exotics", 0.0) == 8.0 and absf(got.get("ferrite", 0.0) - 55.0) < 0.01 and got.life > EconDefs.WRECK_LIFE - 1.0 and Storage.current.store(s.ship_id).is_empty(),
+		"a ship dies: its rare matter and its Ferrite drift out whole, as long as the wreck lasts %s" % [got])
+	var Pir: GDScript = load("res://scripts/match/pirates.gd")
+	var pir: Node = Pir.new()
+	pir.arena = arena
+	var kinds := {}
+	var full := true
+	var value := Vector2(INF, 0)
+	var nest = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, Pir.NEST_NAME, Pir.nest_design(), s.global_position + Vector3(0, 900, 0), 0.0, econ.sys_of(s))]
+	for k in 12:
+		econ.clear_materials(nest)
+		for kind in Items.RARE:
+			Storage.current.take(nest, kind, 1e9)
+		pir._fill(nest, 5, 1, Vector3(k * 1000.0, 0, 0))
+		var hold: Dictionary = Storage.current.store(nest.ship_id)
+		var v := 0.0
+		for kind: String in hold:
+			v += hold[kind] * float(Items.KINDS[kind].value)
+			if kind != "volatiles":
+				kinds[kind] = true
+		value = Vector2(minf(value.x, v), maxf(value.y, v))
+		full = full and hold.size() == 2 and Storage.current.squares_used(nest) == 8
+	_check(full and kinds.size() == 3 and value == Vector2(560, 800), "a pirate nest: both storage rooms full, one of rare matter %s, worth %d to %d" % [kinds.keys(), value.x, value.y])
+	var hold: Dictionary = Storage.current.store(nest.ship_id).duplicate()
+	pir._info[nest.ship_id] = {"mode": "nest", "home": Vector3.ZERO, "dest": Vector3.ZERO, "system": 1}
+	pir._info[s.ship_id] = {"mode": "guard", "home": Vector3.ZERO, "dest": Vector3.ZERO, "system": 1}
+	var says: String = Pir.nest_words(pir.nests()[0])
+	pir._info.erase(s.ship_id)
+	var alone: String = Pir.nest_words(pir.nests()[0])
+	econ.wrecks.erase(econ.on_ship_destroyed(nest, false))
+	got = fresh.call()
+	var bare: String = Pir.nest_words(pir.nests()[0])
+	nest.alive = false
+	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "No guards." and pir.nests().is_empty(),
+		"the map's line is true or absent: '%s' '%s' '%s'" % [says, alone, bare])
+	_check(hold.keys().all(func(k2): return absf(got.get(k2, 0.0) - hold[k2]) < 0.01) and got.pieces <= 16, "the nest dies: all of it drifts out, in %d pieces" % got.pieces)
+	arena.ships.erase(nest.ship_id)
+	nest.queue_free()
+	pir.free()
+
+
 func _crew_drone_checks() -> void:
 	var b: Node = econ.team_bases(0)[0]
 	var keep: Dictionary = Storage.current.store(b.ship_id).duplicate()
@@ -688,6 +748,7 @@ func _crew_drone_checks() -> void:
 	s.crew_drones = 0
 	var w1: int = econ.on_ship_destroyed(s, false)
 	_check(with_one == econ.wrecks[w1].pool, "a crewmate is lost with the ship: nothing of the price lies in the wreck")
+	_let_out_checks(s)
 	Net.settings["crewmate_price"] = 0.5
 	var half := EconDefs.value_of(CrewDrones.cost())
 	Net.settings.erase("crewmate_price")
@@ -1816,7 +1877,8 @@ func _econ_test() -> void:
 				_check(Economy.builder_team(taken) == 0, "a ship its own team built is scrapped at the own rate")
 				econ._ship_team(spare, 1)
 				_check(taken.team == 1 and econ.salvage_rate(1, Economy.builder_team(taken)) == EconDefs.SALVAGE_ENEMY and econ.salvage_rate(0, Economy.builder_team(taken)) == EconDefs.SALVAGE_OWN, "a taken ship scraps at the enemy rate for its taker, at the own rate for its builders")
-				# Its hull pays by the builder, its cargo by whoever flew it.
+				# Its hull pays by the builder, the rounds in its guns by whoever
+				# flew it; what it carried drifts out whole for anybody.
 				econ.clear_materials(taken)
 				var ore: float = Storage.current.put(taken, "ferrite", 40.0)
 				var hull := {}
@@ -1828,7 +1890,14 @@ func _econ_test() -> void:
 					if EconDefs.AMMO.has(taken.types[k]) and taken.ghost[k] != 1:
 						ammo_f += float(EconDefs.AMMO[taken.types[k]].cost.get("ferrite", 0.0)) * Supply.shots_left(taken, k).x
 				var known: Array = econ.wrecks.keys()
+				var afloat: Array = econ.drift.items.keys()
 				econ.on_ship_destroyed(taken)
+				var out := 0.0
+				for d in econ.drift.items.keys():
+					if not d in afloat:
+						out += econ.drift.items[d].n if econ.drift.items[d].kind == "ferrite" else 0.0
+						econ.drift.remove(d)
+				_check(ore > 0.0 and absf(out - ore) < 0.01 and Storage.current.count(taken, "ferrite") == 0.0, "the %d Ferrite in its hold drift out whole" % int(ore))
 				var tw := {}
 				for wk in econ.wrecks.keys():
 					if not wk in known:
@@ -1850,8 +1919,8 @@ func _econ_test() -> void:
 				var fe: float = tw.pool.ferrite
 				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")
 				var builder_gets: float = fe * econ.wreck_rate(0, tw, "ferrite")
-				var own_f := ore + ammo_f
-				_check(ore > 0.0 and absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
+				var own_f := ammo_f
+				_check(absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
 					"a taken ship's wreck: the taker's own %d Ferrite pays 95%%, the hull's %d pays 35%%" % [int(own_f), int(hull.ferrite)])
 				econ._ship_team(spare, 2)
 				econ._ship_team(spare, 0)
