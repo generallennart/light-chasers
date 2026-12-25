@@ -1010,8 +1010,7 @@ func _apply_mood(sys: int) -> void:
 		var ma := sky_mood_args(sys)
 		WorldArt.set_mood(arena if arena else get_parent(), ma[0], ma[1], Vector3.ZERO, ma[2])
 	var t: Dictionary = Gen.TYPES[s.type]
-	_sun.light_color = t.star
-	_sun.light_energy = float(t.get("light", 1.1))
+	WorldArt.paint_light(_sun, t.star, float(t.get("light", 1.1)))
 	for r in _roots.size():
 		_roots[r].visible = r == sys
 		_rock_roots[r].visible = r == sys
