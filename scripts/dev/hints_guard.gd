@@ -955,7 +955,8 @@ func _no_battery(full: PackedFloat32Array, cockpit: int) -> String:
 			if "battery" in _ctl._notice.text and not "THRUSTERS" in _ctl._notice.text and _ctl._notice.modulate.a > 0.1:   # the last case's plate may still go
 				told += 0.25
 		await _snap("no_battery_%d" % int(ready))
-		var want := "NO BATTERY: [F] stand up, fetch one at the REACTOR (4 ready)" if ready > 0.0 else "NO BATTERY: the REACTOR is making one"
+		var src: String = _ctl.supply_bars.source_name(_me)
+		var want := "NO BATTERY: [F] stand up, fetch one at the %s (4 ready)" % src if ready > 0.0 else "NO BATTERY: the %s is making one" % src
 		if bar.head_now != want:
 			out = "without a battery, %d ready, the guns' title reads '%s'" % [int(ready), bar.head_now]
 		elif bar.signs_now == 0 or bar.tiles_now.values().any(func(w: String) -> bool: return "NO BATTERY" in w):
