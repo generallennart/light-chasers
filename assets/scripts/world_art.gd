@@ -210,7 +210,7 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 ## one would lean it to the blue team. The sky, the star, planets, clouds and
 ## rocks keep the full colour (vision 25 Dec: it is what makes systems differ).
 const STAR_TINT := 0.25
-const PLAIN_STAR := Color("fff4e0")   # an ordinary star: with the cool rim and fills it makes grey metal grey
+const PLAIN_STAR := Color("fffaf0")   # a touch warm, against the cool rim and fills: grey metal stays grey
 
 static func paint_light(light: DirectionalLight3D, star: Color, energy: float) -> void:
 	light.light_color = star
