@@ -222,6 +222,12 @@ jobs:
           tools/lock_flash.sh godot side & SIDE=$!
           OK=0; wait $LOCK || OK=1; wait $SIDE || OK=1; exit $OK
 
+      - name: Four big guns on a near hull on a slow computer (20 frames a second, at most 3 % of the view jumps in a frame) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 --fixed-fps 20 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --quality=0 --my-ship=Ranger --enemy-ship=Vanguard --volley-guard=cannon_l,cannon_m,rocket_m | tee /tmp/volley.log
+          grep "^VOLLEY 4" /tmp/volley.log; grep -q "VOLLEY GUARD PASS" /tmp/volley.log
+
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
