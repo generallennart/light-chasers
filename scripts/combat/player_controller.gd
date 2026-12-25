@@ -915,21 +915,15 @@ var alone_said := {}   # ship id -> true
 func alone_words(s: Node) -> String:
 	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1 or s.crew_drones > 0:   # who bought crewmates knows
 		return ""
-	var empty := []
-	var guns := 0
 	var own := false
 	for i in s.types.size():
-		if s.ghost[i] or not Defs.MODULES[s.types[i]].has("weapon"):
-			continue
-		var seat: String = s.seat_of[i]
-		own = own or seat == "helm"
-		if seat != "helm" and _volley_bar.seat_out(s, seat) == "NO ONE":
-			guns += 1
-			if not seat in empty:
-				empty.append(seat)
+		own = own or not s.ghost[i] and Defs.MODULES[s.types[i]].has("weapon") and s.seat_of[i] == "helm"
+	# Seats, not barrels, and the very ones whose rows say NO ONE (vision, 25 Dec:
+	# "4 guns need more people" beside three such rows).
+	var empty: Array = ship_bar.empty_guns if ship_bar != null and ship_bar._ship == s else []
 	if empty.is_empty():
 		return ""
-	var need := "%s needs a second person" % str(_volley_bar.SEAT_NAMES.get(empty[0], empty[0].to_upper())) if empty.size() == 1 else "%d guns need more people" % guns
+	var need := "%s needs a second person" % empty[0] if empty.size() == 1 else "GUNS %s need more people" % ship_bar.numbers(empty)
 	return "ALONE ABOARD: you fly%s. %s" % [", shoot and carry" if own else " and carry", need]
 
 
