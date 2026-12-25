@@ -1835,7 +1835,15 @@ func _ore_pointed(gh: Control, nest: Vector2, sys: int, scout: Node) -> String:
 	get_viewport().warp_mouse(ores[0][0])
 	await look.call("ore_unseen")
 	scout.alive = true
+	get_viewport().warp_mouse(nest)
+	await _wait(0.5)
+	var beside := Rect2i(Vector2i((ores[0][0] as Vector2) * get_viewport().get_screen_transform().get_scale()) + Vector2i(9, -8), Vector2i(26, 14))
+	var plain := get_viewport().get_texture().get_image().get_region(beside)
 	mine.call(0.8)
+	await _wait(0.5)
+	if get_viewport().get_texture().get_image().get_region(beside).get_data() != plain.get_data():
+		return "with ore gone, something stands beside the field and nobody points at it"
+	get_viewport().warp_mouse(ores[0][0])
 	await look.call("")
 	scout.alive = false
 	await _wait(0.5)

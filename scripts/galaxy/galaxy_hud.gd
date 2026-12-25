@@ -1367,9 +1367,8 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		_height_tick(p, pk.pos.y, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
 			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
-		# How much is left, so a team sees its field running dry (vision).
-		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
-			draw_string(_font, p + Vector2(8, 4), "%d %%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
+		# How much is left is in the note, for who points at it; no number stands
+		# beside the field (vision, 25 Dec; G, 9 Dec: information on pointing).
 	# Home running low: point at the richest field this team knows of.
 	if sum_total > 0.0 and sum_left / sum_total < 0.4 and _my_team() in sys.get("homes", []):
 		var best := -1
