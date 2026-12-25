@@ -1199,7 +1199,11 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 ## Bigger for heavier hits; `big` for your own shots. Hull soot/dents are
 ## HullDamage (the arena adds them).
 static func _far_size(at: Node, pos: Vector3) -> float:
-	var cam := at.get_viewport().get_camera_3d() if at.is_inside_tree() else null
+	if not at.is_inside_tree():
+		return 1.0
+	var cam: Camera3D = PhenomenaArt.main_view(at).get("cam")   # the match's view, not the window's own camera behind it
+	if cam == null:
+		cam = at.get_viewport().get_camera_3d()
 	return clampf(cam.global_position.distance_to(pos) * cam.fov / 4200.0, 1.0, 3.0) if cam else 1.0
 
 
