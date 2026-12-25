@@ -100,6 +100,18 @@ func _run() -> void:
 	_check(str(said.get(foes[0].ship_id, "")).begins_with("4 SHIPS, 1 juggernaut · nearest"), "a juggernaut in the pack is not named: %s" % [said])
 	_check(foes[2].mark_title().begins_with("Juggernaut "), "its window calls it %s" % foes[2].mark_title())
 	await _still("free")
+	# Pirates: their leader by its name.
+	for s: Node in foes:
+		s.team = 8
+	foes[2].design["name"] = "Mallet"
+	await wait(1.2)
+	said = await _named()
+	_check(str(said.get(foes[0].ship_id, "")).begins_with("4 SHIPS, 1 Mallet · nearest"), "a pirate group's leader is not named: %s" % [said])
+	await _still("pirates")
+	for s: Node in foes:
+		s.team = 1 - int(me.team)
+	foes[2].design["name"] = "Vanguard"
+	await wait(1.2)
 	# T takes the nearest one out of it, and that one has its own name again.
 	key(KEY_T, true)
 	await wait(0.2)

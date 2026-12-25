@@ -1545,7 +1545,8 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
 	var r := maxf(box.size.x, box.size.y) * 0.5
-	if _mark_label(font, box.get_center(), r, ShipPack.words(spot, spot.ids.map(func(i: int) -> String: return str(arena.ships[i].design.get("class", "")))), col, 14, true, true, ShipPack.head(spot), s):
+	var names: Array = spot.ids.map(func(i: int) -> String: return str(arena.ships[i].design.name)) if s.team >= 4 else []
+	if _mark_label(font, box.get_center(), r, ShipPack.words(spot, spot.ids.map(func(i: int) -> String: return str(arena.ships[i].design.get("class", ""))), names), col, 14, true, true, ShipPack.head(spot), s):
 		for i: int in spot.ids:
 			if shooters.has(i):
 				fire_marked[i] = true
