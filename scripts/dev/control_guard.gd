@@ -12,6 +12,7 @@ var me: Node
 var foe: Node
 var _at := Vector3(0, 0, -200)
 var _bad := ""
+var _broken := -1
 
 
 func _ready() -> void:
@@ -60,6 +61,15 @@ func _ready() -> void:
 	await _wait(0.15)
 	var shot: int = guns.filter(func(i): return me.cooldown[i] > 0.0).size()
 	_check(ok >= 2 and shot == ok, "one click fires the %d of 4 guns that bear (%d did, %s)" % [ok, shot, cd0])
+	# Count and wait take only guns that can fire: one broken, one slow that looks away.
+	_broken = guns[1]
+	for i in guns:
+		me.cooldown[i] = 0.0
+	me.cooldown[guns[3]] = 4.0
+	await _wait(0.3)
+	_check(ctl._volley_bar.head_now.contains("1/4 GUNS CAN HIT IT"), "one broken, one looking away, a tractor that hits nothing: '%s'" % ctl._volley_bar.head_now)
+	_check(ctl.seat_charge(me, "control") >= 1.0, "the volley does not wait for a gun that looks away (%.2f)" % ctl.seat_charge(me, "control"))
+	_broken = -1
 	# The target goes below: the eye follows to a belly gun, but not before 3 s.
 	await _wait(3.2)
 	var t0 := Defs.game_time()
@@ -84,7 +94,7 @@ func _ready() -> void:
 	for k in 8:
 		arena.crew.erase(9001 + k)
 	await _wait(14.0)
-	_check(ctl._volley_bar.head_now.begins_with("GUNS OFF: ") or ctl._volley_bar.head_now.begins_with("CONTROL ROOM OFF: "), "nobody flies: '%s'" % ctl._volley_bar.head_now)
+	_check(ctl._volley_bar.head_now.ends_with(" OFF: NO PILOT") and me.offline_note("control").contains("in the bridge"), "nobody flies: '%s'" % ctl._volley_bar.head_now)
 	await _snap("4_off")
 	print("CONTROL GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
 	get_tree().quit(0 if _bad == "" else 1)
@@ -129,7 +139,7 @@ func _physics_process(_d: float) -> void:
 		s.ang_velocity = Vector3.ZERO
 		s.fuel = maxf(s.fuel, 50.0)
 		for i in s.types.size():
-			s.hp[i] = s.max_hp[i]
+			s.hp[i] = s.max_hp[i] if s != me or i != _broken else 0.0
 			s.store[i] = s.store_max[i]
 	for i in foe.cooldown.size():
 		foe.cooldown[i] = 9.0
