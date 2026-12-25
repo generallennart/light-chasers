@@ -6466,9 +6466,10 @@ func run_galaxy_test() -> void:
 		return fail.call("match ended with %d teams still in" % (teams - out.size()))
 	# Vision must 1: pirates and haulers still travel between systems, through
 	# the one jump switch, and arrive with the system id to match.
-	var why_travel: String = await _led_group_check()
+	# The lane first: later the bots are at the gate and the pirates stay to fight.
+	var why_travel: String = await _npc_travel_check()
 	if why_travel == "":
-		why_travel = await _npc_travel_check()
+		why_travel = await _led_group_check()
 	if why_travel != "":
 		return fail.call(why_travel)
 	# Vision must 2: every linked system shows in the sky where its gate points.
