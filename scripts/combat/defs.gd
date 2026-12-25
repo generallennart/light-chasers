@@ -483,8 +483,8 @@ const HOOK_MIN_LEN := 25.0
 ## hold = HOOK_HOLD_BASE + the holder's forward thrust. A booster corvette
 ## tears off a corvette's hook in ~2-3 s; plain thrusters mostly can't.
 const HOOK_HOLD_BASE := 60.0
-## Shift rule: a fight is an enemy within FIGHT_RANGE m or a hit / shot of
-## ours in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
+## Shift rule: a fight is an enemy within FIGHT_RANGE m or a hit on us / a shot of
+## ours at a locked enemy in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
 const FIGHT_RANGE := 480.0
 const FIGHT_MEMORY := 8.0
 const FIGHT_HOLD := 25.0    # ... or this long, while a foe is within FIGHT_SIGHT

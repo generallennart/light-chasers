@@ -10200,7 +10200,7 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 	var need: float = Respawn.queue_time(s) + 1.0
 	s.drones_down = PackedStringArray(s.seats())
 	var n: int = s.drones_down.size()
-	s.set_meta("last_fire", Defs.game_time())
+	s.set_meta("foe_hit_t", Defs.game_time())
 	_step_drone_returns(s, need)
 	if s.drones_down.size() != n:
 		fails.append("drones: one came back in a fight")
@@ -10901,6 +10901,21 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 		foe.global_position = own.global_position + Vector3(1500, 0, 0)
 		if ShipSystems.in_fight(own, self):
 			fails.append("fight test: broken off to 1500 m is still a fight")
+		var shot = own.get_meta("last_fire", -100.0)
+		var aim: int = own.target_id
+		own.target_id = 0
+		own.set_meta("last_fire", Defs.game_time())
+		if ShipSystems.in_fight(own, self):
+			fails.append("fight test: a shot into empty space is a fight")
+		own.target_id = foe.ship_id
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: firing at the locked enemy is no fight")
+		own.target_id = 0
+		foe.global_position = own.global_position + Vector3(900, 0, 0)
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: firing with an enemy in sight is no fight")
+		own.target_id = aim
+		own.set_meta("last_fire", shot)
 		foe.set_meta("last_fire", was)
 		foe.global_position = own.global_position + Vector3(90000, 0, 0)
 		break
