@@ -2,7 +2,7 @@ name: Ranger
 const: RANGER
 category: Allrounder
 size: M
-note: Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top, two blocks of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: no shield.
+note: Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top, a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: no shield.
 // 2 m cells, Cosmoteer footprints: lasers 1x2, cannon 2x2, reactor 2x2, control room 2x2, storage room 2x2 (cannon shells).
 facing 0,1,-1: front
 deck 1:
@@ -16,9 +16,9 @@ deck 1:
 . . . . . . . 
 . . . . . . . 
 deck 0:
-. . Lp# Lp. . 
-. TbLp# LpTb. 
-. Tbh H h Tb. 
+. . Tb^fTb. . 
+. LpTb# TbLp. 
+. Lph H h Lp. 
 TrR R h @ @ Tl
 TrR R h @ @ Tl
 ~ h h h B B # 

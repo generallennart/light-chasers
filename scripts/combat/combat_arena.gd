@@ -8242,7 +8242,17 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it shoots from %.1f m" % apart)
 	if BayDrones.hunts(s, 9402) != [watch] or not BayDrones.hunts(s, 1).is_empty():
 		fails.append("drones: it hunts 9402, it says %s, and me: %s" % [BayDrones.hunts(s, 9402), BayDrones.hunts(s, 1)])
-	avatar_pos[9402][1] = Interior.open_spot(s, Interior.tile_of(turn.at), turn.at)
+	# In the most open place of the deck: in a niche it only keeps an ELBOW.
+	var wide := Interior.tile_of(turn.at)
+	var most_ways := 0
+	for t: Vector3i in Interior.tiles(s):
+		var ways: int = Interior.tiles(s).keys().filter(func(q): return (q - t).length() < 3.0 and q.y == t.y and Interior.walkable(s, q) and Interior.edge_open(s, t, q)).size()
+		if t.y == 0 and Interior.walkable(s, t) and ways > most_ways:
+			most_ways = ways
+			wide = t
+	turn.at = Interior.open_spot(s, wide, Interior.tile_center(wide))
+	s.house_drones[watch] = turn
+	avatar_pos[9402][1] = turn.at
 	for k in 60:
 		BayDrones.step(self, s, dt)
 		crew[9402].hp = 100.0

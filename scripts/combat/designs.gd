@@ -14,10 +14,10 @@ class_name Designs
 ## clear cells behind them (Cosmoteer).
 const FRAME_S := {
 	"name": "Sparrow", "category": "Frame", "size": "S",
-	"note": "The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour wedges. Job: dart in, sting, dart out. Weakness: it dies fast: one good hit ends it, and it brakes slowly.",
+	"note": "The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour before the cockpit. Job: dart in, sting, dart out. Weakness: it dies fast once that armour is gone, and it brakes slowly.",
 	"layers": {
 		0: [
-			". ^f^f. ",
+			". # # . ",
 			"lpH * lp",
 			"~ QaQaJ ",
 			"= QaQa= ",
@@ -44,9 +44,9 @@ const FRAME_M := {
 			". . . + + . . . . ",
 		],
 		0: [
-			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
-			". ~ h h h h h # . ",
+			". . LpTb# TbLp. . ",
+			". . + + # + + . . ",
+			". ~ h h H h h # . ",
 			"Sl+ h R + h m Sr+ ",
 			"+ + h + + h i + + ",
 			"+ + h @ + h B + + ",
@@ -80,13 +80,13 @@ const FRAME_L := {
 			". . . . . + + . . . . . . ",
 		],
 		0: [
-			". . . . TbLp^fLpTb. . . . ",
-			". . . . + + # + + . . . . ",
-			". . # h h Wt+ + h h # . . ",
-			". ~ h h h + + + h h h # . ",
+			". . . TbLp^f^f^fLpTb. . . ",
+			". . . + + # # # + + . . . ",
+			". . # h h # # # h h # . . ",
+			". ~ h h h m h i h h h # . ",
 			"Sl+ h R + h h h @ + h Sr+ ",
-			"+ + h + + h m h + + h + + ",
-			"+ + h h h h i h h h h + + ",
+			"+ + h + + Wt+ + + + h + + ",
+			"+ + h h h + + + h h h + + ",
 			"C2+ h M + h h h h O h C2+ ",
 			"+ + h + + h h h h + h + + ",
 			"D h QaQaQaQah h QbQbh h D ",
@@ -99,7 +99,7 @@ const FRAME_L := {
 
 const WAYFARER := {
 	"name": "Wayfarer", "category": "Allrounder", "size": "S",
-	"note": "Ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: it dies fast, one gun, nothing else, and it brakes slowly.",
+	"note": "Ferry shuttle: a small medbay and two storage squares to haul loot home, one laser. Job: get crew and goods places. Weakness: it dies fast, one gun, brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		0: [
 			". Lp^f. ",
@@ -115,7 +115,7 @@ const WAYFARER := {
 
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
-	"note": "Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top, two blocks of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: no shield.",
+	"note": "Two-player corvette: the pilot's lasers up front, a gunner's cannon turret on top, a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: no shield.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
 		1: [
@@ -130,8 +130,8 @@ const RANGER := {
 			". . . . . . . ",
 		],
 		0: [
-			". . Lp# Lp. . ",
-			". Tb+ # + Tb. ",
+			". . Tb^fTb. . ",
+			". Lp+ # + Lp. ",
 			". + h H h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
@@ -164,13 +164,13 @@ const VANGUARD := {
 			". . . . . + + . . . . . . ",
 		],
 		0: [
-			". . . . TbLp^fLpTb. . . . ",
-			". . . . + + # + + . . . . ",
-			". . # h h Wt+ + h h # . . ",
-			". ~ h h h + + + h h h # . ",
-			"D h h R + h Sf+ h @ + h D ",
-			"# h h + + h + + h + + h # ",
-			"# h m h h h + + 9 h i h # ",
+			". . . TbLp# # # LpTb. . . ",
+			". . . + + # # # + + . . . ",
+			". . # h h # Sf+ h h # . . ",
+			". ~ h h # # + + h h h # . ",
+			"D h h R + # + + h @ + h D ",
+			"# h h + + Wt+ + h + + h # ",
+			"# h m h h + + + 9 h i h # ",
 			"# h M + h QcQch h h O h # ",
 			"# h + + h QcQch h h + h # ",
 			"# h h QaQaQah QbQbQbh h # ",
@@ -198,7 +198,7 @@ const VANGUARD := {
 
 const GLEANER := {
 	"name": "Gleaner", "category": "Farming", "size": "S",
-	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: it dies fast to anything that shoots, and it brakes slowly.",
+	"note": "Starter miner: one mining laser, one collector, two storage, no guns. Job: farm quietly. Weakness: it dies fast, it brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		0: [
 			"& N + J ",
@@ -229,9 +229,9 @@ const PROSPECTOR := {
 			". . . . . . + + . ",
 		],
 		0: [
-			"N + Tb# ^f# TbN + ",
-			"+ + + h H h + + + ",
-			"+ + h h h h h + + ",
+			"N + Tb# # # TbN + ",
+			"+ + + h # h + + + ",
+			"+ + h h H h h + + ",
 			"~ h h m h i h h # ",
 			"TrR + h h B QaQaTl",
 			"+ + + h h + QaQa+ ",
@@ -265,12 +265,12 @@ const RECLAIMER := {
 		],
 		0: [
 			"N + . . Tb^f^f^fTb. . N + ",
-			"+ + # h + h # h + h # + + ",
-			"+ + h h h Wt+ + h h h + + ",
-			"~ h h h h + + + h h h h # ",
-			"Sl+ h R + h m h @ + h Sr+ ",
-			"+ + h + + h i h + + h + + ",
-			"+ + h h h h h h h h h + + ",
+			"+ + # h + # # # + h # + + ",
+			"+ + h h h # # # h h h + + ",
+			"~ h h h h m h i h h h h # ",
+			"Sl+ h R + h h h @ + h Sr+ ",
+			"+ + h + + Wt+ + + + h + + ",
+			"+ + h h h + + + h h h + + ",
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# d + h h h M + O h h h # ",
@@ -284,7 +284,7 @@ const RECLAIMER := {
 
 const GLINT := {
 	"name": "Mosquito", "category": "Scouting", "size": "S",
-	"note": "The Mosquito, a scout shuttle: the Sparrow plus thrusters above and below the storage (each with a small reverse thruster beside it) and pilot guns above and below the cockpit. Job: insanely fast scouting and harassment. Weakness: no defence, it dies fast, long walks to refuel four thrusters.",
+	"note": "The Mosquito, a scout shuttle: the Sparrow plus thrusters above and below the storage (each with a small reverse thruster beside it) and pilot guns above and below the cockpit. Job: insanely fast scouting. Weakness: it dies fast, four thrusters to refuel, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		1: [
 			". . . . ",
@@ -309,7 +309,7 @@ const GLINT := {
 
 const PATHFINDER := {
 	"name": "Pathfinder", "category": "Scouting", "size": "S",
-	"note": "Scout shuttle: a scanner, two Rapid lasers and four thrusters. Job: find and track the enemy, shoot missiles and bare parts on the way. Weakness: a light hull, it dies fast.",
+	"note": "Scout shuttle: a scanner, two Rapid lasers and four thrusters. Job: find the enemy, shoot missiles and bare parts on the way. Weakness: it dies fast, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		0: [
 			". Tb8p^f8pTb. ",
@@ -344,13 +344,13 @@ const WATCHTOWER := {
 			". . . . . + + . . . . . . ",
 		],
 		0: [
-			". . . . TbLp^fLpTb. . . . ",
-			". . . . + + # + + . . . . ",
-			". . # QbQbWt+ + h h # . . ",
-			". ~ h QbQb+ + + h Y h # . ",
-			"Sl+ h R + h h Z + + h Sr+ ",
-			"+ + h + + h m + + + h + + ",
-			"+ + h h h h i + + + h + + ",
+			". . . TbLp^f^f^fLpTb. . . ",
+			". . . + + # # # + + . . . ",
+			". . # QbQb# # # h h # . . ",
+			". ~ h QbQbm h i h Y h # . ",
+			"Sl+ h R + W + Z + + h Sr+ ",
+			"+ + h + + + + + + + h + + ",
+			"+ + h h h + + + + + h + + ",
 			"# h M + QaQaQaQah h O h # ",
 			"# h + + QaQaQaQah h + h # ",
 			"# h h h QaQaQaQah h h h # ",
@@ -477,7 +477,7 @@ const CITADEL := {
 
 const DART := {
 	"name": "Dart", "category": "Offensive", "size": "S",
-	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage, two small boosters. Job: boost in, burst a weak spot, get away. Weakness: it dies fast, runs dry fast, brakes slowly.",
+	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage, two small boosters. Job: boost in, burst a weak spot, get away. Weakness: it dies fast, runs dry fast, brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		0: [
 			"cp^f^fup",
@@ -494,9 +494,9 @@ const LANCER := {
 	"note": "Strike corvette: a gunner's rocket pods on both flanks, the pilot's two cheap lasers, a front shield. Job: hit hard from range. Two boosters to back off or close in. Weakness: rockets run dry, only its nose is shielded, thin sides, no medbay (its crew come back at the CLONE COCKPIT). Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
-			". . Tblp^flpTb. . ",
-			". . + h H h + . . ",
-			"K1+ h h h h h K1+ ",
+			". . Tblp# lpTb. . ",
+			". . + h # h + . . ",
+			"K1+ h h H h h K1+ ",
 			"+ + h Sf+ h m + + ",
 			"~ QbQb+ + h i Qa# ",
 			"# QbQb+ + h QaQa# ",
@@ -528,16 +528,16 @@ const RAVAGER := {
 			". . . . . + + . . . . . . ",
 		],
 		0: [
-			". . . . . /f^f/r. . . . . ",
-			". . Kp+ Tbh # h TbKp+ . . ",
-			". ~ + + + Wt+ + + + + # . ",
-			"D h h h h + + + h h h h D ",
-			"# h m h R + Sf+ M + h i # ",
-			"# h h h + + + + + + h h # ",
+			". . . . . # # # . . . . . ",
+			". . Kp+ Tb# # # TbKp+ . . ",
+			". ~ + + + h Sf+ + + + # . ",
+			"D h h h h h + + h h h h D ",
+			"# h m h R + + + M + h i # ",
+			"# h h h + + W + + + h h # ",
 			"# h O h QaQa+ + QbQbh h # ",
-			"# h + h QaQa@ + QbQbh h # ",
-			"# h QcQcQaQa+ + QbQbh h # ",
-			"# h QcQcQaQah h Qbh h h # ",
+			"# h + h QaQa+ + QbQbh h # ",
+			"# h QcQcQaQa@ + QbQbh h # ",
+			"# h QcQcQaQa+ + Qbh h h # ",
 			"TrT T h h j + h h h T T Tl",
 			"+ + + . . + + . . . + + + ",
 		],
@@ -546,7 +546,7 @@ const RAVAGER := {
 
 const NEEDLE := {
 	"name": "Needle", "category": "Boarding", "size": "S",
-	"note": "One-player boarding capsule: get close, launch the pod, fight inside. Job: deliver you. Weakness: it dies fast, a cheap laser, a bare power core at the back, no storage, and it brakes slowly.",
+	"note": "One-player boarding capsule: get close, launch the pod, fight inside. Job: deliver you. Weakness: it dies fast, a bare power core at the back, no storage, brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		0: [
 			". lp. ",
@@ -578,8 +578,8 @@ const WASP := {
 		0: [
 			". . TbLp? LpTb. . ",
 			". . + + h + + . . ",
-			". O h h h h h O . ",
-			"# + h m H i h + # ",
+			". O h # h h h O . ",
+			"# + h H m i h + # ",
 			"TrR + h h h B h Tl",
 			"+ + + h QaQa+ h + ",
 			"~ h h h QaQah h # ",
@@ -622,7 +622,7 @@ const SIEGE_BARGE := {
 		],
 		0: [
 			". . Tb# # /f^f/r# # Tb. . ",
-			". ~ + D h h # h h D + # . ",
+			". ~ + D h # # # h D + # . ",
 			"O h h @ + Wt+ + h h h h O ",
 			"+ h h + + + + + h h h h + ",
 			"# h M + h h i h h M + h # ",
@@ -663,8 +663,8 @@ const BEACON := {
 		],
 		0: [
 			". . . . . . . . . . . . . . . . . ",
-			". . . . /fTbLp# # # LpTb/r. . . . ",
-			". . . # # + + h # h + + # # . . . ",
+			". . . . TbLp# # # # LpTb/r. . . . ",
+			". . . # + + # # # # + + # # . . . ",
 			"# D QbQbSf+ X + + + Sf+ QcQch D # ",
 			"# h QbQb+ + + + + + + + QcQch h # ",
 			"~ h QbQb+ + + + + + + + @ + h h # ",
@@ -750,7 +750,7 @@ const LIGHTHOUSE := {
 			". # h h h h h h h h h h h $ + + h h h # . ",
 			". # h h M + h h h h h h h + + + h h h # . ",
 			". # h h + + h h h h h h h + + + h h h # . ",
-			". ~ h h h h h h h h h h h h h h h h h # . ",
+			". ~ h h h h h h # # # # h h h h h h h # . ",
 			". # h h h h h h X + + + h h h h h h h # . ",
 			". # Sl+ h i h h + + + + h h h h h Sr+ # . ",
 			". # + + h h h h + + + + h h h h h + + # . ",
@@ -882,9 +882,9 @@ const IONIZER := {
 			". . . . . . . ",
 		],
 		0: [
-			". . Lp^fEp. . ",
-			". Tb+ H h Tb. ",
-			". + h h h + . ",
+			". . Lp# Ep. . ",
+			". Tb+ # h Tb. ",
+			". + h H h + . ",
 			"TrR + h h h Tl",
 			"+ + + h h h + ",
 			"~ QaQah h h i ",
@@ -912,8 +912,8 @@ const STUN_RANGER := {
 			". . . . . . . ",
 		],
 		0: [
-			". . Up^fFp. . ",
-			". Tbh h h Tb. ",
+			". . Up# Fp. . ",
+			". Tbh # h Tb. ",
 			". + h h h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
@@ -942,9 +942,9 @@ const WARD_RANGER := {
 			". . . . . . . ",
 		],
 		0: [
-			". . Lp^fkp. . ",
-			". Tb+ H h Tb. ",
-			". + h h h + . ",
+			". . Lp# kp. . ",
+			". Tb+ # h Tb. ",
+			". + h H h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
 			"~ h h h Bt+ # ",
@@ -960,9 +960,9 @@ const HALBERDIER := {
 	"note": "Beam corvette: the gunner's Halberd cuts a line across several rooms at once, the pilot has one laser. Job: open up a ship whose shield is down. Weakness: one shield layer halves the cut, two stop it. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"layers": {
 		0: [
-			". . |1^fLp. . ",
-			". Tb+ H + Tb. ",
-			". + + h h + . ",
+			". . |1# Lp. . ",
+			". Tb+ # + Tb. ",
+			". + + H h + . ",
 			"TrR + h @ + Tl",
 			"+ + + h + + + ",
 			"~ h h h Bt+ # ",
@@ -994,7 +994,7 @@ const PRISM := {
 
 const TUG := {
 	"name": "Tug", "category": "Allrounder", "size": "S",
-	"note": "Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, and it brakes slowly and dies fast.",
+	"note": "Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, brakes slowly, dies fast, and one hit on the cockpit ends it: stay side on, or keep moving.",
 	"layers": {
 		0: [
 			". G1+ + . ",
@@ -1173,9 +1173,9 @@ const ANVIL := {
 			". . . + + . . . . ",
 		],
 		0: [
-			". . TbLp^fLpTb. . ",
-			". . + + H + + . . ",
-			"~ h h h h h h h h ",
+			". . TbLp# LpTb. . ",
+			". . + + # + + . . ",
+			"~ h h h H h h h h ",
 			"sl+ + r + + h B h ",
 			"+ + + + + + h + h ",
 			"+ + + + + + h m # ",
@@ -1276,7 +1276,7 @@ const SHADE := {
 			". . . . . . . ",
 		],
 		0: [
-			". . Lp^fLp. . ",
+			". . Lp# Lp. . ",
 			". Tb+ # + Tb. ",
 			". + h Y h + . ",
 			"# h h H h h # ",

@@ -102,6 +102,12 @@ static func faults() -> Array:
 			out.append("%s: a shuttle's description says that it dies fast" % n)
 		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
 			out.append("%s: in no group of the yard, nobody finds it (Designs.CATEGORIES)" % n)
+		var bare := bare_front(DesignLib.get_design(n).cells)
+		if r.category != "Base" and bare != "":
+			if r.stats.get("class", "") != "Shuttle":
+				out.append("%s: a shot from the front meets no block of armour before its %s" % [n, bare])
+			elif not "ne hit on the cockpit ends it" in r.note and not n in ["Prism", "Bomber"]:   # behind the array, behind a shield and two rooms
+				out.append("%s: nothing solid before its cockpit, and its weakness does not say that one hit there ends it" % n)
 		if r.category == "Defensive" and r.stats.get("class", "") != "Shuttle":
 			for side in _open_sides(n):
 				if not side.trim_prefix("the ") in r.note.get_slice("Weakness:", 1):
@@ -128,6 +134,31 @@ static func faults() -> Array:
 			elif not it.kind in ["ram_reach", "open_line"] and not OWES.get(it.kind, []).any(func(w): return str(w) in r.note):
 				out.append("%s: tip %s that its description does not explain" % [n, it.tag])
 	return out
+
+
+## The brain of a ship that a shot from the front reaches without breaking a
+## whole block of armour or going through four parts, "" = none. From corvette
+## up ours hold armour there that breaks first (vision, 25 Dec: a Ranger
+## fell to two shells with 90 % of its hull left).
+static func bare_front(cells: Array) -> String:
+	var occ := DesignLib.owners(cells)
+	var first := 0
+	for p: Vector3i in occ:
+		first = mini(first, p.z)
+	for c in cells:
+		if not c[0] in Defs.BRAINS or c[7]:
+			continue
+		for p: Vector3i in DesignLib.covered(c):
+			var met := {}
+			var solid := false
+			for z in range(first, p.z):
+				var i: int = occ.get(Vector3i(p.x, p.y, z), -1)
+				if i >= 0 and cells[i] != c:
+					met[i] = true
+					solid = solid or cells[i][0] in ["armor", "spikes", "grinder"]   # the drum is as thick
+			if not solid and met.size() < 4:
+				return DesignLib._plain(c[0]).to_lower()
+	return ""
 
 
 static func _open_sides(n: String) -> Array:

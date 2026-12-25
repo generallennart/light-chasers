@@ -22,12 +22,12 @@ deck 1:
 . . . . . . . . . . . . . 
 deck 0:
 N N . . Tb^f^f^fTb. . N N 
-N N # h Tbh # h Tbh # N N 
-N N h h h W W W h h h N N 
-~ h h h h W W W h h h h # 
-SlSlh R R h m h @ @ h SrSr
-SlSlh R R h i h @ @ h SrSr
-SlSlh h h h h h h h h SrSr
+N N # h Tb# # # Tbh # N N 
+N N h h h # # # h h h N N 
+~ h h h h m h i h h h h # 
+SlSlh R R h h h @ @ h SrSr
+SlSlh R R W W W @ @ h SrSr
+SlSlh h h W W W h h h SrSr
 # QaQah QbQbh QcQch QdQd# 
 # QaQah QbQbh QcQch QdQd# 
 # d d h h h M M O h h h # 

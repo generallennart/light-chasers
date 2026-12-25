@@ -22,13 +22,13 @@ deck 1:
 . . . . . j j . . . . . . 
 . . . . . j j . . . . . . 
 deck 0:
-. . . . TbLp^fLpTb. . . . 
-. . . . TbLp# LpTb. . . . 
-. . # h h W W W h h # . . 
-. ~ h h h W W W h h h # . 
+. . . TbLp^f^f^fLpTb. . . 
+. . . TbLp# # # LpTb. . . 
+. . # h h # # # h h # . . 
+. ~ h h h m h i h h h # . 
 SlSlh R R h h h @ @ h SrSr
-SlSlh R R h m h @ @ h SrSr
-SlSlh h h h i h h h h SrSr
+SlSlh R R W W W @ @ h SrSr
+SlSlh h h W W W h h h SrSr
 C2C2h M M h h h h O h C2C2
 C2C2h M M h h h h O h C2C2
 D h QaQaQaQah h QbQbh h D 
