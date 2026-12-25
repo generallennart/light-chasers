@@ -7230,6 +7230,11 @@ func scene_control() -> void:
 	await wait(1.5)
 	qa("control_seat", {"cp": [s.cp_used, s.cp_supply()], "off": range(s.types.size()).filter(func(i): return not s.is_online(i)).map(func(i): return s.types[i])})
 	await shot("seated")
+	if "--qa-break" in OS.get_cmdline_user_args():   # one of the big guns is broken
+		for i in s.types.size():
+			if Defs.MODULES[s.types[i]].has("weapon") and Defs.family(s.types[i]) == "cannon":
+				s.damage_module(i, 99999.0, 0.0, arena)
+				break
 	var clicks := 0
 	var t0 := now_s()
 	var shots := 0
@@ -7690,12 +7695,14 @@ func scene_opendoor() -> void:
 	if is_instance_valid(foe):
 		foe.global_position += Vector3(0, 0, -6000)
 	var helm := Interior.seat_tile(s, "helm")
+	var tries := 0
 	var gun := -1
 	var door := Vector4i.ZERO
 	var to := Vector3.ZERO
-	for d: Vector3i in Interior.FLAT:
+	for d: Vector3i in Interior.FLAT + Interior.FLAT:   # first a gun, second time any room that is no reactor
 		var col: Array = Interior.tiles(s).get(helm + d, [])
-		if gun < 0 and not col.is_empty() and Defs.family(s.types[col[0]]) == "laser" and s.doors.has(Interior.door_key(helm, helm + d)):
+		tries += 1
+		if gun < 0 and not col.is_empty() and (Defs.family(s.types[col[0]]) == "laser" or tries > 4 and not s.types[col[0]].begins_with("reactor")) and s.doors.has(Interior.door_key(helm, helm + d)):
 			gun = col[0]
 			door = Interior.door_key(helm, helm + d)
 			to = Vector3(d)
@@ -7788,3 +7795,18 @@ func _hungriest(s: Node) -> int:
 		if s.hp[i] > 0.0 and s.cell_sink_wants(i):
 			low = minf(low, s.store[i] / maxf(s.store_max[i], 0.01))
 	return nearest_module(s, func(i): return s.cell_sink_wants(i) and s.store[i] / maxf(s.store_max[i], 0.01) <= low + 0.1)
+
+
+## I die at the helm while my ship lives (a duel): what do the screen and the
+## target window say until I am back?
+func scene_dead() -> void:
+	await wait(1.0)
+	if ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	ship().target_id = 0
+	await wait(0.5)
+	arena._kill(multiplayer.get_unique_id(), "a boarder")
+	for k in 6:
+		await wait(0.4 if k < 2 else 1.5)
+		qa("dead", {"dead": me().get("dead", 0.0), "ship": me().get("ship", 0), "empty_words": ctl()._target_view.is_visible_in_tree() and ctl()._target_view._empty.visible})
+		await shot("dead")
