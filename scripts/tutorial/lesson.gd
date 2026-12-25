@@ -258,6 +258,15 @@ func beat_post() -> void:
 	ladder_beat = false
 
 
+## No arrow "TO THE COCKPIT: fly the ship" while the card sends you elsewhere.
+func no_seat_arrow(all: Array) -> Array:
+	for st: Dictionary in all:
+		var quiet: Array = st.get("quiet", [])
+		if not "job_seat" in quiet:
+			st["quiet"] = quiet + ["job_seat"]
+	return all
+
+
 # --- Sheet stills: a close camera (vision: a hurt ship close up) ------------
 var _sheet_pin: Node
 

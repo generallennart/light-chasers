@@ -412,7 +412,10 @@ func steps() -> Array:
 			"marker": func(): return _lead(part_world(them(), _vault(them()))), "label": func(): return _lead_word("THEIR VAULT"),
 			"hint": "Their crew sits at the guns and shoots: click to shoot back. If they get you, you wake in your own medbay; come across again.",
 			"solve": _solve_theirs, "limit": 90.0},
-		{"id": "carry", "sheet": 0.0, "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_carry_box(), _carry_box().merged({"to": "match/steal"})],
+		{"id": "carry", "sheet": 0.0, "enter": beat_arm, "sheet_pre": func():
+				await beat_pre()
+				arena.crew[multiplayer.get_unique_id()].hp = Defs.CREW_HP   # the still is about the Core, not a wound
+				await wait(0.8), "sheet_post": beat_post, "sheet_out": func(): return [_carry_box(), _carry_box().merged({"to": "match/steal"})],
 			"text": "You carry it, and everyone knows. Take it to the **outer room** by the hole: your ship is close, so it goes aboard.",
 			"check": func(): return _theirs() == "carried",
 			"skip": func():

@@ -123,6 +123,10 @@ func _tile_part(t: Vector3i) -> int:
 
 
 func steps() -> Array:
+	return no_seat_arrow(_steps_all())
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "CREW AND REPAIRS",
 			"text": "Ships break, burn and leak. The crew walks in and fixes them. One job at a time here; nothing can hurt you."},
@@ -158,9 +162,7 @@ func steps() -> Array:
 			"check": func(): return Input.is_physical_key_pressed(Keybinds.key("peek_deck")),
 			"hint": "Hold {PEEK_UP} for the deck above.",
 			"solve": func(): key(Keybinds.key("peek_deck"), true); await wait(1.5); key(Keybinds.key("peek_deck"), false)},
-		# Two pictures: the station, and WHO DOES WHAT on THE MATCH sheet (a
-		# friend flies, you are on foot, the gun is empty).
-		{"id": "man", "sheet_out": func(): return [{"box": [430, 250, 870, 705]}, {"to": "match/who", "box": _bar_box()}], "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": _two_aboard, "sheet_post": _friend_leaves, "enter": beat_arm, "text": "Stand at the cannon and press {MAN} to man it.",
+		{"id": "man", "sheet_out": [{"box": [430, 250, 870, 705]}], "sheet": 0.1, "sheet_keep": ["keys"], "sheet_pre": beat_pre, "sheet_post": beat_post, "enter": beat_arm, "text": "Stand at the cannon and press {MAN} to man it.",
 			"check": func(): return seated("gun1"),
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
 			"solve": func():
@@ -168,10 +170,12 @@ func steps() -> Array:
 				await beat()
 				await tap(Keybinds.key("man"))
 				await until(func(): return seated("gun1"), 5.0)},
-		{"id": "empty", "text": "Press {MAN} again to stand up. **GUN 1** now says NO ONE: a gun fires only while somebody sits at it.",
+		# Its picture is WHO DOES WHAT on THE MATCH sheet: a friend flies, you sit at the gun.
+		{"id": "empty", "enter": beat_arm, "sheet_out": func(): return [{"to": "match/who", "box": _bar_box()}], "sheet": 0.1, "sheet_pre": _two_aboard, "sheet_post": _friend_leaves,
+			"text": "Press {MAN} again to stand up. **GUN 1** now says NO ONE: a gun fires only while somebody sits at it.",
 			"check": func(): return not seated("gun1"),
 			"hint": "In a match a friend sits here while you fly. One person can also change seats, but not do both at once.",
-			"solve": func(): await tap(Keybinds.key("man"))},
+			"solve": func(): await beat(); await tap(Keybinds.key("man"))},
 	]
 
 
