@@ -191,6 +191,7 @@ func _draw_hooks(mine: Node) -> void:
 		if p == null:
 			continue
 		var ours: bool = mine != null and o == mine
+		var helm: bool = ours and str(controller.my().get("seat", "")) == "helm"
 		var col := Clarity.ACT if ours or (mine and o.team != mine.team) else Clarity.glow(o.team)
 		var r := 9.0
 		for w in [[Color(0, 0, 0, 0.8), 5.0], [col, 2.5]]:
@@ -208,18 +209,68 @@ func _draw_hooks(mine: Node) -> void:
 			draw_arc(p, ar, 0, TAU, 40, Color(0, 0, 0, 0.55), 6.0)
 			draw_arc(p, ar, -PI / 2.0, -PI / 2.0 + TAU * strain, 40, Color(0, 0, 0, 0.9), 7.0)
 			draw_arc(p, ar, -PI / 2.0, -PI / 2.0 + TAU * strain, 40, sc, 4.0)
-		var text := "HOOK BITES HERE: BREAK THIS PART OR PULL AWAY" if ours else "HOOKED"
+		var text := ("HOOKED BY %s" % str(s.design.name).to_upper() + (": pull away" if helm else "")) if ours else "HOOKED"
 		if strain > 0.75:
 			if ours:
-				text = "HOOK TEARING: KEEP PULLING"
+				text = "HOOK TEARING: keep pulling" if helm else "HOOK TEARING"
 			elif mine != null and s == mine:
 				text = "OUR HOOK IS TEARING"
 			else:
 				text = "HOOK TEARING"
 		var at: Vector2 = p + Vector2(r + 22.0, 5.0)
 		var box := Rect2(at + Vector2(-4, -14), Vector2(f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8, 19))
+		if ours:
+			_held_words(f, text, p, r, box.size, col)
+			continue
 		if Clarity.under_hud(box) or Clarity.under_marks(box):
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.55))
 		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+
+
+var held_at := Rect2()       # guard: where the words stand, no area = the chip says it
+var held_said := ""
+var _held_off := Vector2.INF   # their place beside your ship, kept while it is free
+var _held_frame := -10
+
+## Who holds your ship, beside the hull and always whole on the screen, with a
+## line to the bite (vision, 25 Dec). No free place: the chip says it (walk_hud).
+func _held_words(f: Font, text: String, p: Vector2, r: float, sz: Vector2, col: Color) -> void:
+	var now := Engine.get_process_frames()
+	var hull := Clarity.own_ship_now()
+	if not hull.has_area():
+		hull = Rect2(p, Vector2.ZERO).grow(r)
+	hull = hull.expand(p).grow(8.0)
+	var was := held_at if now - _held_frame <= 2 else Rect2()
+	if not was.has_area():
+		_held_off = Vector2.INF
+	held_at = Rect2()
+	held_said = text
+	_held_frame = now
+	var screen := get_viewport_rect().grow(-6.0)
+	if not get_viewport_rect().has_point(p):
+		return
+	var mid := clampf(p.x - sz.x / 2.0, screen.position.x, screen.end.x - sz.x)
+	var places: Array = [Vector2(mid, hull.position.y - sz.y), Vector2(mid, hull.end.y),
+		Vector2(hull.end.x, p.y - sz.y / 2.0), Vector2(hull.position.x - sz.x, p.y - sz.y / 2.0),
+		Vector2(mid, hull.position.y - sz.y * 2.5), Vector2(mid, hull.end.y + sz.y * 1.5)]
+	if _held_off != Vector2.INF:
+		places.push_front((hull.get_center() + _held_off).round())
+	for at: Vector2 in places:
+		var box := Rect2(at, sz)
+		if not screen.encloses(box) or Clarity.under_hud(box) or Clarity.under_marks(box, was) or Clarity.target_bracket.intersects(box):
+			continue
+		_held_off = at - hull.get_center()
+		held_at = box
+		Clarity.hook_said = now
+		Clarity.add_mark(box)
+		var end := p.clamp(box.position, box.end)
+		var from := p + (end - p).normalized() * r
+		draw_line(from, end, Color(0, 0, 0, 0.8), 4.0)
+		draw_line(from, end, col, 1.5)
+		draw_rect(box, Color(0, 0, 0, 0.75))
+		draw_rect(box, col, false, 1.5)
+		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		return
+	_held_off = Vector2.INF

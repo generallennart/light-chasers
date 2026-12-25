@@ -135,6 +135,12 @@ static var _env_ref: WeakRef = null
 # the 1.2 km clear pocket anyway): skip them all (Low perf, fill regions).
 static var _walled_until := -1
 static var _clouds_hidden := false
+# While a wall is coming up or going, every cloud lies under it, not only the one
+# you are in, and fades: the others lay over the wall, and all of them vanished in
+# one frame when it was up (vision 25 Dec).
+static var _walling_until := -1
+static var _clouds_under := false
+static var _clouds_fade := 1.0
 static var _region_in: Dictionary = {}   # region key -> [frame, prev max inside, max inside]
 static var _wall_k := [0, 0.0, 0.0]   # [frame, last frame's max sight-fog k, this frame's max]
 
@@ -229,6 +235,18 @@ func _ready() -> void:
 		mi.sorting_offset = -1.0e7   # drawn FIRST: shots, trails and glows nearer than a bank draw over it (vision regions r2)
 		add_child(mi)
 		_shells.append([mi, m, float(sh[1])])
+
+
+func _lay_clouds_under() -> void:
+	var under := Engine.get_process_frames() <= _walling_until
+	var left := 1.0 - smoothstep(0.35, 0.95, maxf(float(_wall_k[1]), float(_wall_k[2]))) if under else 1.0
+	if under == _clouds_under and left == _clouds_fade:
+		return
+	_clouds_under = under
+	_clouds_fade = left
+	for c in get_tree().get_nodes_in_group("cloud_volumes"):
+		(c as MeshInstance3D).sorting_offset = -2.0e7 if under or c.has_meta("under") else 0.0
+		((c as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("fade", left)
 
 
 func _hide_walled_clouds() -> void:
@@ -376,6 +394,9 @@ func _process(dt: float) -> void:
 		want = maxf(want, float(e[1]))
 	if sight > 0.0 and k >= 0.999:
 		_walled_until = Engine.get_process_frames() + 2
+	if sight > 0.0 and maxf(k, want) > 0.0:
+		_walling_until = Engine.get_process_frames() + 2
+	_lay_clouds_under()
 	_hide_walled_clouds()
 	if sight > 0.0:
 		# Overlapping nebulas hand the wall over: crossing from one into the next
@@ -401,7 +422,7 @@ func _process(dt: float) -> void:
 			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k_reg)
 			# Inside: the cloud draws before the fog shells (they lie over it), and
 			# both before shots, so a shot is never painted over (vision regions r3).
-			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 or feature.has("arm_of") else 0.0
+			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 or feature.has("arm_of") or _clouds_under else 0.0
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:

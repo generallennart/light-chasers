@@ -2,7 +2,7 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## TRAINING: CREW AND REPAIRS (G 2026-12-18, aspect list with vision).
 ## Aboard a Ranger (two decks; the Gleaner has one): stand up, mend a broken
 ## thruster, put out a fire, seal a hull breach, climb a ladder, peek at the
-## deck below, man the cannon. Trouble starts one job at a time, so each
+## deck below, man the cannon, leave it empty. Trouble starts one job at a time, so each
 ## job reads alone. About two minutes (reading pace).
 
 const SHIP := "Ranger"
@@ -123,6 +123,10 @@ func _tile_part(t: Vector3i) -> int:
 
 
 func steps() -> Array:
+	return no_seat_arrow(_steps_all())
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "CREW AND REPAIRS",
 			"text": "Ships break, burn and leak. The crew walks in and fixes them. One job at a time here; nothing can hurt you."},
@@ -166,4 +170,32 @@ func steps() -> Array:
 				await beat()
 				await tap(Keybinds.key("man"))
 				await until(func(): return seated("gun1"), 5.0)},
+		# Its picture is WHO DOES WHAT on THE MATCH sheet: a friend flies, you sit at the gun.
+		{"id": "empty", "enter": beat_arm, "sheet_out": func(): return [{"to": "match/who", "box": _bar_box()}], "sheet": 0.1, "sheet_pre": _two_aboard, "sheet_post": _friend_leaves,
+			"text": "Press {MAN} again to stand up. **GUN 1** now says NO ONE: a gun fires only while somebody sits at it.",
+			"check": func(): return not seated("gun1"),
+			"hint": "In a match a friend sits here while you fly. One person can also change seats, but not do both at once.",
+			"solve": func(): await beat(); await tap(Keybinds.key("man"))},
 	]
+
+
+const FRIEND := 9600
+
+
+func _two_aboard() -> void:
+	await beat_pre()
+	var s := my_ship()
+	Net.players[FRIEND] = "Anna"
+	arena.crew[FRIEND] = {"team": s.team, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await wait(1.0)
+
+
+func _friend_leaves() -> void:
+	arena.crew.erase(FRIEND)
+	Net.players.erase(FRIEND)
+	beat_post()
+
+
+func _bar_box() -> Array:
+	var r: Rect2 = hud_rect("ship_bar")
+	return [r.position.x, r.position.y + 24.0, r.end.x, r.position.y + 210.0]   # who is aboard and the stations, no keys

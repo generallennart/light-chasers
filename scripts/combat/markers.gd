@@ -38,6 +38,7 @@ var _names_placed: Array[Rect2] = []
 ## Every ship bracket on screen this frame (names keep off other brackets).
 var _brackets: Array[Rect2] = []
 var part_rect := Rect2()   # the words TARGET PART this frame
+var _pulls := []   # beams and cables on the screen this frame (pull_lines)
 var off_drawn := []   # guard: the off signs on the target this frame
 
 func _draw() -> void:
@@ -50,6 +51,7 @@ func _draw() -> void:
 	edge_words.clear()
 	_names_placed.clear()
 	mouth_said = Rect2()
+	_pulls = pull_lines(cam)
 	var me: Dictionary = controller.my()
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
@@ -245,6 +247,41 @@ static func beside_arrow(arrow: Rect2, words: Rect2) -> float:
 	return arrow.position.x - words.size.x if arrow.get_center().x > words.get_center().x else arrow.end.x
 
 
+## Tractor beams and hook cables on the screen, each as [from, to]: a beam
+## leaves the picture just where the name of the ship that holds it stands, and
+## its arrowheads ran through the letters (vision, 25 Dec).
+func pull_lines(cam: Camera3D) -> Array:
+	var out := []
+	for s: Node in arena.ships.values():
+		if not s.alive or not s.visible:
+			continue
+		var ends := []
+		if str(s.tractor_on) != "" and s.tractor_mod >= 0:
+			ends.append([s.global_transform * s.cell_pos(s.tractor_mod), ShipSystems.tractor_end_pos(s, arena)])
+		if str(s.hook_on) != "":
+			ends.append(ShipSystems.hook_ends(s, arena))
+		for e: Array in ends:
+			if e.size() < 2 or e[1] == null:
+				continue
+			var a: Vector3 = cam.global_transform.affine_inverse() * (e[0] as Vector3)
+			var b: Vector3 = cam.global_transform.affine_inverse() * (e[1] as Vector3)
+			if a.z > -1.0 and b.z > -1.0:
+				continue   # all of it behind the camera
+			if a.z > -1.0:
+				a = a.lerp(b, (a.z + 1.0) / (a.z - b.z))
+			elif b.z > -1.0:
+				b = b.lerp(a, (b.z + 1.0) / (b.z - a.z))
+			out.append([cam.unproject_position(cam.global_transform * a), cam.unproject_position(cam.global_transform * b)])
+	return out
+
+
+## Whether one of the lines runs through the box or closer than 5 pixels.
+static func on_line(lines: Array, box: Rect2) -> bool:
+	var g := box.grow(5.0)
+	var c := PackedVector2Array([g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)])
+	return lines.any(func(l: Array) -> bool: return not Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([l[0], l[1]]), c).is_empty())
+
+
 ## friendly: rounded corners + hollow edge arrow; hostile: square corners +
 ## solid arrow. Shape, not only colour, tells them apart (pirate teal and
 ## friendly blue both read pale grey with deutan/protan vision).
@@ -312,7 +349,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		box.position.x = beside_arrow(arrow, box)
 		var free := false
 		for _i in 8:
-			var hit := Clarity.under_hud(box)
+			var hit := Clarity.under_hud(box) or on_line(_pulls, box)
 			for u in _edge_used:
 				if u.intersects(box):
 					hit = true
@@ -325,13 +362,14 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
 		edge_words.append([txt, box])
+		# On a plate, as the pilot's are: shots fly through every edge.
+		draw_rect(box.grow_individual(4.0, 1.0, 1.0, 1.0), Color(0.02, 0.03, 0.06, 0.75 * col.a))
 		if sign_w > 0.0:
 			TeamSign.before(self, box.position + Vector2(0, down), 12, team)
 		if weak:
 			NearEnd.before(self, box.position + Vector2(sign_w, down), 12, weak, friendly)
 		sign_w += ring_w
-		draw_string_outline(font, box.position + Vector2(sign_w, down), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * col.a))
-		draw_string(font, box.position + Vector2(sign_w, down), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		Clarity.name_dist(self, font, box.position + Vector2(sign_w, down), txt, col, 12, 4, 0.8)
 		return
 	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
 	# reads on a white or orange star disc as well as on black space.
@@ -415,8 +453,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if weak:
 			NearEnd.before(self, lp, 13, weak, friendly)
 			lp.x += ring_w
-		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
-		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		Clarity.name_dist(self, font, lp, label, col, 13, 4, 0.8)
 		break
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
@@ -557,8 +594,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		if lp.x + lw > size.x - 8.0 or Clarity.under_hud(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))):
 			lp = p + Vector2(-r - 8.0 - lw, 5.0)
 		draw_rect(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
-		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
-		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+		Clarity.name_dist(self, font, lp, label, own, 14)
 		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
 		_names_placed.append(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)))
 		Clarity.add_pointer(w, Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)).merge(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))))
@@ -591,8 +627,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	if absf(d.x) > absf(d.y):
 		tp = Vector2(at.x - 22.0 - lw if d.x > 0.0 else at.x + 22.0, at.y + 5.0)
 	draw_rect(Rect2(tp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
-	draw_string_outline(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.9))
-	draw_string(font, tp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, own)
+	Clarity.name_dist(self, font, tp, label, own, 14)
 	# Taken ground: other edge arrows and their names keep off it, and the
 	# ship it points into gets no second arrow (QA r16 EVA pile-up).
 	var taken := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).merge(Rect2(tp + Vector2(-4, -15), Vector2(lw + 8.0, 20.0))).grow(4.0)
