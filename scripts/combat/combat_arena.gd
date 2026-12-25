@@ -8931,7 +8931,11 @@ func _crew_test_hired(fails: Array) -> void:
 	run.call(0.1)
 	_crew_test_empty_seats(fails, s)
 	_crew_test_empty_helm(fails, s, foe)
-	_crew_test_helm_energy(fails, s)
+	var rule := Supply.helm_energy
+	for on in [false, true]:   # waits behind a switch, checked both ways
+		Supply.helm_energy = on
+		_crew_test_helm_energy(fails, s)
+	Supply.helm_energy = rule
 	var guns := CrewDrones.guns(s)
 	if guns.size() < 2 or not drone_seats(s).is_empty() or _crew_aboard(s) != 1 or guns.any(func(g): return bot_at(s, g)):
 		fails.append("hired: no drone paid for, yet somebody mans %s (guns %s, %d aboard)" % [drone_seats(s), guns, _crew_aboard(s)])
@@ -9143,6 +9147,16 @@ func _crew_test_helm_energy(fails: Array, s: Node) -> void:
 			Supply._helm_drain(s, 0.1)
 		return full - s.store[cock]
 	var flown: float = uses.call(20.0)
+	if not Supply.helm_energy:
+		s.store[cock] = full
+		var fed: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+		s.store[cock] = 0.0
+		if flown != 0.0 or HelmLines.dry(s) != "" or s.turn_limits(s.turn_thrusters(), float(s.total_cells)) != fed or Supply.last_shot() != 1.0:
+			fails.append("helm energy: switched off, and it still uses %.2f or says '%s'" % [flown, HelmLines.dry(s)])
+		s.velocity = was[0]
+		s.helm_manned = was[1]
+		s.store[cock] = was[2]
+		return
 	var stands: float = uses.call(0.0)
 	if absf(flown - full * 10.0 / Supply.HELM_LASTS) > 0.01 or stands != 0.0:
 		fails.append("helm energy: 10 s flown take %.2f of %.0f, standing %.2f" % [flown, full, stands])
