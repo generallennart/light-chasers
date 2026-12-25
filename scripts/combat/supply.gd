@@ -486,6 +486,8 @@ static func _bot_haul(s: Node, delta: float) -> void:
 	var best := _emptiest(s)
 	if best < 0:
 		return
+	if s.has_meta("npc_hands") and s.seats().size() == 1:
+		s.set_meta("npc_busy", Defs.game_time() + 6.0)   # s on its feet
 	if kind(s.types[best]) == "energy":
 		s.reactor_store -= 1.0
 		s.store[best] = s.store_max[best]
