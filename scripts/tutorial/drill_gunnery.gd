@@ -213,6 +213,7 @@ func _scan_pose() -> void:
 		return
 	place(sc, at)
 	sc.velocity = Vector3.ZERO
+	sc.set_meta("lesson_target", true)   # the Ranger you scan has a crew: it leaves you whole
 	# A crewed ship with rooms: the scan opens its roof (rooms, crew, damage).
 	var dp: Vector3 = at + f * 70.0
 	var d := spawn("drone2", PIRATE, "Ranger", dp, _face_me(dp), true)
@@ -310,8 +311,8 @@ func _steps_all() -> Array:
 				await wait(0.4),
 			"sheet_post": sheet_cam_off,
 			"enter": _scan_pose,
-			"check": func(): return _scan_ready and tut._t_step > 6.0,
-			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 6.0, 40.0), "limit": 50.0},
+			"check": func(): return _scan_ready and tut._t_step > 36.0,
+			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 36.0, 48.0), "limit": 50.0},
 	]
 
 

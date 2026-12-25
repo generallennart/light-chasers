@@ -51,7 +51,7 @@ const COURSES := [
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
-				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go.", "lock"],
+				["LOCK ON", "{RMB} on a ship locks on: your nose stays on it. {RMB} again lets go. Its corners go thick and swell when it fires at you.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
 				["FIRE", "Click {LMB}: your guns fire where your nose points; hold it to keep firing. The bar at the bottom fills until the next volley is ready.", "fire"],
@@ -120,7 +120,7 @@ const COURSES := [
 				["THE HATCH", "Stand on a hatch and press {use}: you step outside. Hatches are airlocks, no air is lost.", "hatch"],
 				["THE SUIT", "It flies where you look: {W}{A}{S}{D}, {ladder_up} up, {ladder_down} down. 90 s of air, and one shot kills.", "fly"],
 				["SCRAP", "Hold {use} by it: its materials go into your hands. Carry them home.", "scrap"],
-				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to sabotage.", "back"],
+				["GETTING IN", "{use} near a hatch or a hole lets you in. An enemy's hatch takes 10 s to force; inside, hold {fix} to break things.", "back"],
 				["DOORS", "The small signs are how a ship plan shows them. Boarders break a closed door in 3 s, a LOCKED one in 10 s. Hold {use} at your own door to lock it.", "doors"],
 			]}},
 	{"id": "take", "title": "TAKE A SHIP", "prefix": 4,
@@ -249,21 +249,43 @@ const COURSES := [
 			]}},
 	{"id": "ram", "title": "RAM AND CHARGES", "prefix": 4, "needs": ["ram", "charge"], "whole": true,
 		"blurb": "Fly a Bomber into a hull, break sideways when one runs at you, tear a hole with explosive charges, and stop a blast as a boarder.",
-		"done": "You know what a ram breaks, how to dodge one, and what a charge costs. Next: CREW AND REPAIRS.",
+		"done": "You know what a ram breaks, how to dodge one, and what a charge costs. Next: MINES.",
 		"acts": [{"id": "drill_ram", "title": "RAM AND CHARGES", "script": "res://scripts/tutorial/drill_ram.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "ships that are weapons themselves",
 			"cards": [
 				["RAM", "At the very front of the ship. Hold {W} and {cruise} straight at them: over %d m/s it hurts them, not you." % int(Defs.RAM_MIN_SPEED), "ram"],
 				["BREAK SIDEWAYS", "INCOMING RAM shows about 5 s ahead. Locked on, hold {A} or {D}: a ship on its run can hardly turn.", "dodge"],
-				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.", "deep"],
+				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]", "deep"],
 				["CHARGES", "Hold {K} for %d s: they tear a hole in the ship you touch and take your own bow. Let go and it stops." % int(Defs.DETONATE_HOLD), "hold"],
 				["STOP IT", "Aboard, hold {fix} at one charge for %d s and the whole blast is off. Their doors stand open while they hold {K}." % int(Defs.DEFUSE_TIME), "stop"],
 				["THE BOMBER", "It carries both: ram them, stay against them, hold {K}. A shot at one of its charges sets it off early.", "blow"],
 			]}},
+	{"id": "mines", "title": "MINES", "prefix": 4, "needs": ["mines"], "whole": true,
+		"blurb": "Lay mines, see one work, then get past three of theirs.",
+		"done": "You know how to hold a place with mines and how to get past them. Next: SAW.",
+		"acts": [{"id": "drill_mines", "title": "MINES", "script": "res://scripts/tutorial/drill_mines.gd"}],
+		"length": "2 min",
+		"sheet": {"sub": "holding a place while you are gone",
+			"cards": [
+				["LAY A MINE", "Press {mine}: it stays behind you and wakes after %d s. The next one takes %d s. %d per ship at most, one more takes the oldest away." % [int(Mines.WAKE), int(Mines.COOLDOWN), Mines.MAX_OUT], "lay"],
+				["WHAT IT DOES", "Goes off %d m from an enemy hull and breaks one room. A raised shield takes the blow and loses a layer." % int(Mines.NEAR), "works"],
+				["MINE AHEAD", "No map shows mines. Fly round, shoot them, or go slowly: point defence clears them from %d m." % int(Mines.PD_REACH), "ahead"],
+			]}},
+	{"id": "saw", "title": "SAW", "prefix": 4, "needs": ["saw"], "whole": true,
+		"blurb": "Grapple a hull and saw a room out of it, then tear free of an enemy saw.",
+		"done": "You know how to use a saw and how to shake one off. Next: CREW AND REPAIRS.",
+		"acts": [{"id": "drill_saw", "title": "SAW", "script": "res://scripts/tutorial/drill_saw.gd"}],
+		"length": "2 min",
+		"sheet": {"sub": "eating what you touch",
+			"cards": [
+				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far. A raised shield stops the grapple." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
+				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour.", "saw"],
+				["SAW IN YOUR SHIP", "Boost away from the arm to tear free. When it is ahead of you, that is {S} and {cruise}. You lose the part it is in and the part behind.", "onyou"],
+			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
-		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: BUILDING.",
+		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: DRONE BAYS.",
 		"acts": [{"id": "drill_crew", "title": "CREW AND REPAIRS", "script": "res://scripts/tutorial/drill_crew.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "walking your ship and keeping it running",
@@ -274,6 +296,34 @@ const COURSES := [
 				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down.", "ladder"],
 				["PEEK", "Hold {peek_deck} or {peek_up} to see the deck below or above without climbing.", "peek"],
 				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up.", "man"],
+			]}},
+	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones", "drones_watch"], "whole": true,
+		"blurb": "Carry a battery to a bay, let a mending drone fix your ship and a watch drone meet a boarder, then beat an enemy one.",
+		"done": "You know how to start a drone, what it does for you and how to beat one. Next: DRONES OUTSIDE.",
+		"acts": [{"id": "drill_bays", "title": "DRONE BAYS", "script": "res://scripts/tutorial/drill_bays.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "machines that work while you fight",
+			"cards": [
+				["THE BAY", "Holds %d drones on racks, one works at a time. A destroyed one stays gone; a dock fills the racks again." % BayDrones.BODIES, "bay"],
+				["START IT", "Carry a battery to the bay and hold {use} for %d s. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
+				["MENDING DRONE", "Puts out fires, then closes holes, then mends parts, half as fast as a person.", "mend"],
+				["WATCH DRONE", "Walks to boarders and shoots them. Guards your ship while it stands.", "watch"],
+				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
+				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
+			]}},
+	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
+		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
+		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: BUILDING.",
+		"acts": [{"id": "drill_hive", "title": "DRONES OUTSIDE", "script": "res://scripts/tutorial/drill_hive.gd"}],
+		"length": "3 min",
+		"sheet": {"sub": "drones that fly out to protect you, or to attack",
+			"cards": [
+				["THE WAY OUT", "The bay's open side needs a clear line out to space. A wall in front of it keeps the drone inside.", "way"],
+				["START IT", "Carry a battery to the bay and hold {use} for %d s. One drone per bay flies at a time." % int(BayDrones.START), "start"],
+				["GUARD DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
+				["FIGHTING DRONE", "Goes for the ship your pilot locks on to. Without a lock: the nearest enemy that fired at you, never a neutral.", "fight"],
+				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
+				["BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -532,6 +582,7 @@ func _next_act(i: int) -> void:
 	if act > 0 and not lesson.get_meta("set_up", false):
 		lesson.setup_host()
 	lesson.set_meta("set_up", true)
+	_drop_old_news()
 	steps = lesson.steps()
 	step_i = -1
 	if act == _start_act:
@@ -598,6 +649,18 @@ func _drop_prefix_notices() -> void:
 		v.hud._notices.clear()
 
 
+## News the last act let in (an open panel makes it wait) is not the next one's.
+func _drop_old_news() -> void:
+	var v = arena.economy.view if arena.economy else null
+	if v and is_instance_valid(v) and v.hud:
+		v.hud._notices = v.hud._notices.filter(func(n): return not quiet(str(n[0])))
+	var ctl = lesson.ctl()
+	if ctl != null:
+		ctl.plates.waiting = ctl.plates.waiting.filter(func(w): return not quiet(str(w.text)))
+		if quiet(str(ctl.plates.now.get("text", ""))):
+			ctl._notice.modulate.a = 0.0
+
+
 ## Match news stays out of a lesson (vision, 24 Dec): only the card and the
 ## hazards' own plates speak. In free play it is all there again; a lesson
 ## that teaches one of them names it in `news`.
@@ -606,12 +669,16 @@ var news_held := 0   # test: lines held back
 
 
 func holds_back(text: String) -> bool:
-	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
-		return false
-	if lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)):
+	if not quiet(text):
 		return false
 	news_held += 1
 	return true
+
+
+func quiet(text: String) -> bool:
+	if free_play or not NEWS.any(func(n): return text.begins_with(n)):
+		return false
+	return not (lesson and (lesson.news as Array).any(func(n): return text.begins_with(n)))
 
 
 ## Test: match news that got onto the screen during a lesson.
@@ -768,6 +835,9 @@ func _autoplay() -> void:
 			await get_tree().create_timer(DONE_PAUSE + 0.3).timeout
 		else:
 			print("[tutorial] ok %s %s (%.1f s after solve)" % [acts[a].id, st.get("id", "?"), t])
+		# Guard: no cargo ship may cross a lesson (one rammed the SAW learner).
+		if not free_play and arena.ships.values().any(func(x): return x.team == Haulers.TRADER_TEAM and str(x.design.get("name", "")) == Haulers.DESIGN):
+			fails.append("%s/%s a cargo ship flies in the lesson" % [acts[a].id, st.get("id", "?")])
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_free_play")
 	# Vision (QA r15): a drill hands the ship back with every fire out.
@@ -998,7 +1068,7 @@ func _screen_px(p: Variant) -> Variant:
 		if c and c._split_on() and c._split and not c._split._cams.is_empty():
 			cam = c._split._cams[0]
 			rect = c._split._rects[0]
-			sub = Vector2(c._split._subs[0].size)
+			sub = c._split._subs[0].get_visible_rect().size
 		elif c and c._camera:
 			cam = c._camera
 		if cam == null or cam.is_position_behind(p):

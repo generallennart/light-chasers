@@ -43,6 +43,8 @@ func _clear() -> void:
 
 
 const TEST_DESIGNS := {
+	"PlateTest": {"name": "PlateTest", "layers": {0: ["# # # # # ", "h h H h h ", "R + h R + ", "+ + h + + ", "h h h h h ", "T h h h T "]}},
+	"SpikeTest": {"name": "SpikeTest", "layers": {0: ["{ { { { { ", "h h H h h ", "R + h R + ", "+ + h + + ", "h h h h h ", "T h h h T "]}},
 	"WardTest": {"name": "WardTest", "layers": {0: ["k d k h ", "h H h h ", "T R + T ", "+ + + + "]}},
 	"HookTest": {"name": "HookTest", "layers": {0: ["h (1h h ", "h + h h ", "h H h h ", "T R + T ", "+ + + + "]}},
 }
@@ -87,6 +89,510 @@ func _hold_r(s: Node, local: Vector3, secs: float, team := -1) -> void:
 
 ## Vision 24 Dec: a ram's blow wrecks what the spike reaches, two rooms deep,
 ## and never a whole ship; the run-in is committed, so a break in time dodges it.
+func _mine_rules() -> void:
+	var pr: Array = await _pair("Ranger@laser>mines", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	arena.mines.clear()
+	var rack := Mines.rack(a)
+	a.cooldown[rack] = 0.0   # a new ship's parts start loading
+	_check(rack >= 0 and Mines.why_not(arena, a) == "", "a rack is ready to lay (%s)" % Mines.why_not(arena, a))
+	var q0: Vector3i = a.cells[rack]
+	var was_cells: Array = a.cells.duplicate()
+	for n in 6:   # walls on every side, two cells off
+		var j: int = range(a.types.size()).filter(func(i): return i != rack and a.hp[i] > 0.0 and a.sizes[i] == Vector3i.ONE)[n]
+		a.cells[j] = q0 + [Vector3i(9, 0, 0), Vector3i(-9, 0, 0), Vector3i(9, 0, 1), Vector3i(-9, 0, 1), Vector3i(0, 0, 12), Vector3i(0, 0, -12)][n]
+	a.remove_meta("mine_open")
+	var walled := OutDrones.way_out(a, rack).is_empty()
+	_check(walled and Mines.why_not(arena, a) == "MINE RACK WALLED IN" and Mines.rack(a) < 0, "a walled-in rack does not lay (%s)" % Mines.why_not(arena, a))
+	for i in was_cells.size():
+		a.cells[i] = was_cells[i]
+	a.remove_meta("mine_open")
+	for n: String in DesignLib.names():
+		var d: Dictionary = DesignLib.get_design(n)
+		var there := {}
+		for e in d.cells:
+			for q in DesignLib.covered(e):
+				there[q] = true
+		for e in d.cells:
+			if e[0] == "mines":
+				_check(not DroneGate.of(DesignLib.covered(e), func(q): return there.has(q)).is_empty(), "%s: its mine rack looks out" % n)
+	a.set_meta("mine_pilot", 5)   # somebody else flew it a moment ago
+	a.inputs = {"helm": {"mine": 7}}
+	Mines.step_rack(a, arena)
+	_check(arena.mines.is_empty(), "a pilot who sits down lays nothing, whatever he pressed before")
+	a.inputs = {"helm": {"mine": 8}}
+	Mines.step_rack(a, arena)
+	_check(arena.mines.size() == 1, "one press, one mine")
+	var vic: Node = (await _pair("Ranger", "Vanguard", 400.0))[1]
+	vic.shield_arc_hp.fill(100.0)
+	vic._arc_delay.fill(0.0)
+	var on_it: Array = vic.shield_blocks(vic.global_position - vic.global_basis.z * (vic.radius + 5.0), vic.global_position)
+	Mines.blast(arena, {"team": 5, "sys": -1, "owner": 0}, vic.global_position - vic.global_basis.z * (vic.radius * 0.7 + 4.0))
+	_check(not on_it.is_empty() and on_it.all(func(q): return vic.shield_arc_hp[q.arc] == 0.0 and vic._arc_delay[q.arc] >= Mines.SHIELD_OUT - 1.0), "a mine takes every layer on its side, and they stay down for the next one (%s)" % [vic._arc_delay])
+	pr = await _pair("Ranger@laser>mines", "Vanguard", 400.0)
+	a = pr[0]
+	b = pr[1]
+	arena.mines.clear()
+	rack = Mines.rack(a)
+	a.cooldown[rack] = 0.0
+	a.set_meta("mine_pilot", 0)
+	a.set_meta("mine_seen", 0)
+	a.inputs = {"helm": {"mine": 1}}
+	Mines.step_rack(a, arena)
+	Mines.step_rack(a, arena)
+	a.inputs = {"helm": {"mine": int(a.get_meta("mine_seen", 0)) + 1}}
+	Mines.step_rack(a, arena)
+	_check(arena.mines.size() == 1 and Mines.why_not(arena, a).begins_with("NEXT MINE IN"), "the rack loads before the next one")
+	var id: int = arena.mines.keys()[0]
+	var m: Dictionary = arena.mines[id]
+	var now := Defs.game_time()
+	_check(not Mines.awake(m, now) and Mines.awake(m, now + Mines.WAKE), "it wakes after 3 s")
+	_check(Mines.at(m, now + 200.0).distance_to(Mines.at(m, now + 20.0)) < 0.1, "it brakes and stays")
+	m.v0 = Vector3.ZERO
+	# Never by its own side, a trader, a cruising ship or before it is awake.
+	var side: Vector3 = b.global_position + b.global_basis.x * (b.radius + 5.0)
+	m.p0 = side
+	Mines.step(arena)
+	_check(arena.mines.has(id), "asleep it does nothing")
+	m.born = now - 10.0
+	_check(not Mines.sets_off(m, a) and Mines.sets_off(m, b), "the own side passes, the enemy does not")
+	b.cruise = true
+	_check(not Mines.sets_off(m, b), "a cruising ship passes")
+	b.cruise = false
+	_check(Mines.no_lay(arena, side, -1) == "", "open space takes a mine")
+	# A shield takes it all, a hull does not.
+	var hull := 0.0
+	for v in b.hp:
+		hull += v
+	Mines.blast(arena, m, side)
+	var shot := 0.0
+	for v in b.hp:
+		shot += v
+	_check(shot == hull or b.shield_blocks(side, b.global_position).is_empty(), "a raised shield keeps the hull whole")
+	_check(b.shield_blocks(side, b.global_position).is_empty(), "and is down afterwards, the whole layer")
+	b.shield_arc_hp.fill(0.0)
+	Mines.step(arena)
+	var after := 0.0
+	for v in b.hp:
+		after += v
+	_check(not arena.mines.has(id) and hull - after > 100.0, "an enemy hull within 15 m sets it off (%.0f damage)" % (hull - after))
+	# One shot makes a dud.
+	arena.mine_add(901, Vector3(0, 900, 0), Vector3.ZERO, -1, 0, a.ship_id, 10.0)
+	var p := {"team": 1, "owner": b.ship_id, "weapon": "laser", "sys": -1}
+	_check(not Mines.shot_meets(arena, p, Vector3(50, 910, 0), Vector3(-50, 910, 0)) and arena.mines.has(901), "a shot 10 m off misses it")
+	_check(Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0)) and arena.mines.has(901), "a mine survives one stray bolt")
+	for i in 12:
+		if arena.mines.has(901):
+			Mines.shot_meets(arena, p, Vector3(50, 900, 0), Vector3(-50, 900, 0))
+	_check(not arena.mines.has(901), "enough of them kill it, without a blast")
+	arena.mine_add(902, b.global_position + Vector3(0, b.radius + 40.0, 0), Vector3.ZERO, -1, 0, a.ship_id, 10.0)
+	_check(not Mines.for_pd(arena, b, b.global_position, 200.0).is_empty() and Mines.for_pd(arena, a, b.global_position, 200.0).is_empty(), "point defence takes enemy mines only")
+	# Told only of what lies in the way.
+	b.velocity = Vector3(0, 20, 0)
+	_check(not Mines.ahead(arena, b).is_empty(), "flying at one: told")
+	b.velocity = Vector3(20, 0, 0)
+	_check(Mines.ahead(arena, b).is_empty(), "flying past one: not told")
+	arena.mines.clear()
+	# Six out, no more.
+	for k in Mines.MAX_OUT + 1:
+		Mines.lay(a, arena)
+	_check(Mines.out_of(arena, a).size() == Mines.MAX_OUT, "the seventh takes the oldest away")
+	arena.mines.clear()
+	# In a belt's gap: the arc is a quarter turn of rock from angle 0 on.
+	var belt := {"kind": "belt", "stand": true, "pos": Vector3.ZERO, "inner": 100.0, "radius": 200.0, "half_h": 50.0, "arcs": [[0.0, PI * 0.5, 0.0]]}
+	_check(Mines.in_opening(belt, Vector3(-150, 0, 0)) and not Mines.in_opening(belt, Vector3(100, 0, 100)) and not Mines.in_opening(belt, Vector3(-250, 0, 0)), "a gap in a belt is an opening, its rock is not")
+	# Vision: one mine never kills a shuttle that was whole.
+	for t in ["Dart", "Mosquito", "Ranger", "Hacker", "Bomber", "Firestarter"]:
+		var ways := 0
+		var least := 1.0
+		var rooms := 0
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
+			pr = await _pair("Vanguard", t, 500.0)
+			b = pr[1]
+			b.shield_arc_hp.fill(0.0)
+			Mines.blast(arena, {"team": 0, "sys": -1, "owner": 0}, b.global_position + d * 3.0)
+			await _frames(2)
+			ways += int(b.alive)
+			least = minf(least, 1.0 - b.rest_fraction())
+			rooms = maxi(rooms, range(b.types.size()).filter(func(i): return b.hp[i] <= 0.0).size())
+		_check(ways == 6, "a whole %s lives through one mine from every side (%d of 6)" % [t, ways])
+		print("[mine] %s: at least %d %% of the hull, at most %d rooms" % [t, roundi(least * 100.0), rooms])
+
+
+## The saw arm: eats what the disc is in, through a raised shield, only while the
+## key is held, never a friend; its bite holds slow ships, a push away frees them.
+func _saw_rules() -> void:
+	var pr: Array = await _pair("Ranger@laser>saw", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var arm: int = _find(a, "saw")
+	a.online.fill(1)
+	b.global_basis = Basis.IDENTITY
+	a.global_basis = Basis.IDENTITY
+	a.velocity = Vector3.ZERO
+	b.velocity = Vector3.ZERO
+	var k: int = _find(b, "jump_l")
+	b.global_position += a.global_transform * Saws.disc(a, arm) - b.global_transform * b.cell_pos(k)
+	var before := _hp_sum(b)
+	var sh: float = b.shield_hp
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check(_hp_sum(b) == before and a.saws.is_empty(), "no key, no saw")
+	a.inputs = {"helm": {"saw": true}}
+	var team: int = b.team
+	b.team = a.team
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check(_hp_sum(b) == before and a.saws.size() == 3 and a.saws[1] == 0, "it turns, and never cuts a friend")
+	b.team = team
+	for f in 121:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check(absf(before - _hp_sum(b) - Saws.EAT * 2.0) < Saws.EAT * 0.3 and is_equal_approx(b.shield_hp, sh), "two seconds eat %.0f off the part, the shield does not matter" % (before - _hp_sum(b)))
+	_check(not Saws.on_us(b, arena).is_empty() and Saws.on_us(a, arena).is_empty(), "the ship it is in reads SAW ON YOU")
+	b.velocity = Vector3(0, 0, -2.0)
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check((b.velocity - a.velocity).length() < 0.2, "it bites: a slow ship does not drift off")
+	b.velocity = Vector3(0, 0, -20.0)
+	for f in 60:
+		Saws.step(a, 1.0 / 60.0, arena)
+	_check((b.velocity - a.velocity).length() > 15.0, "a boost tears free")
+	a._hurt(arm, 9999.0, arena)
+	Saws.step(a, 1.0 / 60.0, arena)
+	_check(a.saws.is_empty(), "shoot the arm and it stops")
+
+
+## The grinder: an enemy in a suit who touches it dies, a friend does not; a real
+## harpoon takes hold of a person instead of killing them, the pull lasts 3 s at
+## least, R for 1 s cuts it, a hull in between holds them, inside a ship nothing.
+## Cloak (vision 24 Dec): who sees it, what ends it, and no shot out of nowhere.
+func _cloak_rules() -> void:
+	var due := []   # the lamps on its blades: ready, half faded, hidden, rest just begun, half, nearly over
+	for st in [[0, 0.0], [1, 1.5], [2, 9.0], [3, 60.0], [3, 30.0], [3, 0.5]]:
+		due.append(CloakArt.lamps_due({"cloak": st[0], "cloak_t": st[1]}))
+	_check(due == [5, 3, 0, 0, 2, 4], "the cloak generator's lamps tell ready, fading, hidden and how far it has rested %s" % [due])
+	var pr: Array = await _pair("Vanguard@control>cloak", "Vanguard", 900.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var tick := func(n := 1) -> void:
+		for k in n:
+			Cloak.step(a, 1.0 / 60.0, arena)
+			Cloak.step(b, 1.0 / 60.0, arena)
+	var part: int = _find(a, "cloak")
+	var fresh := func() -> void:
+		for s in [a, b]:
+			s.inputs = {}
+			s.online.fill(1)
+			s.cloak = Cloak.OFF
+			s.cloak_t = 0.0
+			s.cloak_lock = 0
+			s.cloak_last = {}
+			s.velocity = Vector3.ZERO
+			s.boosting = false
+			for m in ["cloak_guns", "cloak_wait", "cloak_shields", "cloak_over", "cloak_back", "cloak_press"]:
+				s.remove_meta(m)
+		a.shield_arc_hp.fill(100.0)
+		b.global_position = a.global_position + Vector3(0, 0, -900)
+		b.target_id = a.ship_id
+		b.target_module = 3
+		a.target_id = 0
+		arena.evas.clear()
+	var hide := func() -> void:
+		fresh.call()
+		Cloak.start(a, arena)
+		Cloak.track(arena)
+		tick.call(int(Cloak.FADE * 60.0) + 2)
+		Cloak.track(arena)
+	fresh.call()
+	_check(part >= 0 and Cloak.why_not(arena, a) == "", "a frigate with a cloak generator is ready (%s)" % Cloak.why_not(arena, a))
+	# The key.
+	a.inputs = {"helm": {"cloak": 3}}
+	a.set_meta("cloak_pilot", 77)
+	tick.call()
+	_check(a.cloak == Cloak.OFF, "a pilot who sits down starts nothing, whatever he pressed before")
+	a.inputs = {"helm": {"cloak": 4}}
+	tick.call()
+	_check(a.cloak == Cloak.FADING and Clarity.in_sight(b, a) and b.target_id == a.ship_id, "one press: it fades, and for 3 s everybody still sees and holds it")
+	a.inputs = {"helm": {"cloak": 5}}
+	tick.call()
+	_check(a.cloak == Cloak.FADING, "a second press at once counts for nothing")
+	# The fade: the hull stops it, a shield hit does not.
+	ShipSystems.on_shield_hit(arena, {"weapon": "laser", "team": b.team}, a, 0)
+	_check(a.cloak == Cloak.FADING, "a hit on the shield does not stop the fade")
+	ShipSystems.on_hull_hit(arena, {"weapon": "laser", "team": b.team}, a, 0)
+	_check(a.cloak == Cloak.RESTING and Cloak.just_off(a) and Cloak.why_not(arena, a) == "cloak resting 60 s", "a hit on the hull does, and it rests 60 s (%s)" % Cloak.why_not(arena, a))
+	# Gone.
+	hide.call()
+	_check(a.cloak == Cloak.HIDDEN and not Clarity.in_sight(b, a) and not arena.Bot.sees(b, a, arena) and Clarity.in_sight(a, a), "after 3 s it is gone at 900 m, for eyes and for bots")
+	_check(Clarity.fog_sees(b.global_position, a, a.team) and Clarity.fog_sees(b.global_position, a, -1), "its own side and a spectator still see it")
+	_check(a.shield_hp == 0.0 and a.shield_arc_hp[0] == 0.0, "its shields are down")
+	_check(b.target_id == 0 and b.cloak_lock == a.ship_id, "whoever held it lost it, and knows whom")
+	_check(arena._nearest_enemy(b.team, b.global_position) != a.ship_id, "no gun is helped to a ship nobody sees")
+	var shot := {"weapon": "rocket", "team": b.team, "target": a.ship_id, "module": -1, "pos": b.global_position, "vel": Vector3(0, 0, 50), "age": 0.0}
+	arena._home(shot, Defs.WEAPONS.rocket, 1.0 / 60.0)
+	_check(shot.target == 0, "a missile on its way loses it")
+	var was: Vector3 = a.global_position
+	a.global_position += Vector3(80, 0, 0)
+	Cloak.track(arena)
+	var seen: Array = Cloak.last_seen(a, b.team)
+	_check(seen.size() == 3 and (seen[0] as Vector3).distance_to(was) < 0.5 and Cloak.last_seen(a, a.team).is_empty(), "LAST SEEN stays where it went")
+	_check(CloakWords.no_lock(b, arena).ends_with("is CLOAKED: nothing to lock on to"), "a click to lock says why there is none (%s)" % CloakWords.no_lock(b, arena))
+	# Seen from 250 m, lost beyond 300, by the whole team.
+	for want in [[260.0, false], [245.0, true], [290.0, true], [310.0, false], [290.0, false]]:
+		b.global_position = a.global_position + Vector3(0, 0, -float(want[0]) - a.radius)
+		tick.call(8)
+		_check(Cloak.hides(a, b.team) != want[1], "%d m: %s" % [want[0], "seen" if want[1] else "not seen"])
+		if want[0] == 245.0:
+			_check(b.target_id == a.ship_id and b.target_module == 3 and a.cloak_by == b.ship_id, "the lock comes back with the bracket, and the pilot reads who sees him")
+	b.global_position = a.global_position + Vector3(0, 0, -900)
+	tick.call(8)
+	arena.evas[77] = {"pos": a.global_position + Vector3(0, 200, 0), "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 90.0, "team": b.team, "sys": -1, "from": 0}
+	tick.call(8)
+	_check(Clarity.in_sight(b, a) and a.cloak_by == Cloak.BY_SUIT, "one of a team is enough: a suit nearby shows it to a ship 900 m off")
+	arena.evas.clear()
+	# Scanners.
+	for sc in [["scanner", 600.0], ["deep_scanner", 1200.0]]:
+		var t0: String = b.types[0]
+		b.types[0] = sc[0]
+		b.hp[0] = 10.0
+		b.global_position = a.global_position + Vector3(0, 0, -float(sc[1]) - a.radius + 10.0)
+		tick.call(8)
+		var near: bool = not Cloak.hides(a, b.team)
+		b.global_position += Vector3(0, 0, -20)
+		tick.call(8)
+		_check(near and Cloak.hides(a, b.team), "a %s sees it to %d m" % [sc[0], sc[1]])
+		b.types[0] = t0
+	# The time.
+	hide.call()
+	tick.call(int(Cloak.HIDE * 60.0) - 60)
+	_check(a.cloak == Cloak.HIDDEN, "19 s later it is still gone")
+	tick.call(70)
+	_check(a.cloak == Cloak.RESTING and Clarity.in_sight(b, a) and b.target_id == a.ship_id, "20 s are the most, and the lock is back")
+	_check(a.shield_arc_hp[0] == 0.0, "its shield is not back in the same moment")
+	_check(Cloak.shields_due(a) > Cloak.SHIELD_BACK * (a.shield_arc_hp.size() - 1) and Cloak.shields_due(a) <= Cloak.SHIELD_BACK * a.shield_arc_hp.size(), "and the SHIELDS row counts until it is")
+	a.set_meta("cloak_over", Defs.game_time() - Cloak.SHIELD_BACK * a.shield_arc_hp.size())
+	tick.call()
+	_check(a.shield_arc_hp[0] == 100.0 and Cloak.shields_due(a) == 0.0, "it comes back as strong as it was")
+	# What ends it.
+	var ends := {
+		"boosting": func() -> void: a.boosting = true,
+		"cruising": func() -> void: a.cruise = true,
+		"the tractor": func() -> void: a.tractor_on = "ship:%d" % b.ship_id,
+		"a hook": func() -> void: a.hook_on = "ship:%d:0" % b.ship_id,
+		"the beam array": func() -> void: a.array_on = true,
+		"the saw": func() -> void: a.saws = PackedInt32Array([1, 0, -1]),
+		"a charge armed": func() -> void: a.charge_hold = 0.2,
+		"a generator without power": func() -> void: a.online[part] = 0,
+		"a broken generator": func() -> void: a.hp[part] = 0.0,
+		"a hull hit": func() -> void: ShipSystems.on_hull_hit(arena, {"weapon": "laser", "team": b.team}, a, 0),
+		"a second press": func() -> void: a.inputs = {"helm": {"cloak": int(a.get_meta("cloak_taps", 0)) + 1}},
+	}
+	var hp0: float = a.hp[part]
+	for what: String in ends:
+		hide.call()
+		a.inputs = {"helm": {"cloak": int(a.get_meta("cloak_taps", 0))}}
+		tick.call()
+		var held: bool = a.cloak == Cloak.HIDDEN
+		ends[what].call()
+		tick.call()
+		_check(held and a.cloak == Cloak.RESTING, "%s ends it" % what)
+		a.cruise = false
+		a.jump_charge = 0.0
+		a.tractor_on = ""
+		a.hook_on = ""
+		a.array_on = false
+		a.saws = PackedInt32Array()
+		a.charge_hold = 0.0
+		a.hp[part] = hp0
+	# The jump drive charges on while hidden; the jump itself is seen.
+	hide.call()
+	a.jump_charge = 0.5
+	tick.call()
+	_check(a.cloak == Cloak.HIDDEN, "a jump may charge while hidden")
+	a.jump_charge = 0.9999
+	var stood: Vector3 = a.global_position
+	ShipSystems._step_jump(a, 0.1, arena)
+	_check(a.cloak == Cloak.RESTING and a.jump_charge == 0.0, "the jump itself ends it")
+	a.global_position = stood
+	hide.call()
+	b.global_position = a.global_position + Vector3(0, 0, -a.CELL * 0.5)
+	ShipSystems._collide_pair(a, b, arena)
+	_check(a.cloak == Cloak.RESTING, "touching a ship ends it")
+	# A ram is told at the usual moment, and then it is no secret either.
+	var t1: String = a.types[1]
+	hide.call()
+	a.types[1] = "ram"
+	b.global_position = a.global_position + Vector3(0, 0, -200)
+	a.velocity = -a.global_basis.z * 45.0
+	tick.call()
+	_check(a.cloak == Cloak.RESTING, "a ram on its way is seen coming")
+	a.types[1] = t1
+	a.velocity = Vector3.ZERO
+	# A shot: asked first, then the cloak ends, then a full second.
+	hide.call()
+	arena.crew[78] = {"ship": a.ship_id, "seat": "gun1", "team": a.team, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0}
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.HIDDEN, "the first click only asks")
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.HIDDEN, "a double click is one click")
+	a.set_meta("cloak_ask_gun1", Defs.game_time() - 1.0)
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.RESTING, "the second ends the cloak and does not fire yet")
+	_check(Cloak.hold_fire(a, [], arena).is_empty() and Cloak.quiet(a), "for a full second nothing leaves the ship")
+	a.set_meta("cloak_guns", Defs.game_time() - 0.01)
+	_check(Cloak.hold_fire(a, [], arena) == ["gun1"] and not Cloak.quiet(a), "then the shot goes off")
+	arena.crew.erase(78)
+	hide.call()
+	_check(Cloak.hold_fire(a, ["gun1"], arena).is_empty() and a.cloak == Cloak.HIDDEN, "a bot at a gun never ends it")
+	# Who cannot.
+	a.design["class"] = "Juggernaut"
+	fresh.call()
+	_check(Cloak.why_not(arena, a) == "ship too big for a cloak", "nothing above a frigate")
+	a.design["class"] = "Frigate"
+	# A bot looks for it where it went.
+	hide.call()
+	b.cloak_lock = a.ship_id
+	var way: Dictionary = Cloak.bot_search(b, "helm", arena)
+	_check(way.has("turn") and way.has("move"), "a bot flies to the place it saw it last")
+	fresh.call()
+
+
+func _grinder_rules() -> void:
+	var pr: Array = await _pair("Ranger@laser>grinder@laser>hook", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	a.online.fill(1)
+	a.velocity = Vector3.ZERO
+	a.global_basis = Basis.IDENTITY
+	var part: int = _find(a, "grinder")
+	var gun: int = _find(a, "hook")
+	_check(part >= 0 and gun >= 0 and Grinder.grinds(a), "a ship with a hook and a running grinder")
+	var at: Vector3 = a.global_transform * Grinder.mouth(a, part)
+	var out := func(pos: Vector3, team: int) -> void:
+		arena.crew[77] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "eva": true, "carry": 0, "item": {}}
+		arena.evas[77] = {"pos": pos, "vel": Vector3.ZERO, "want": Vector3.ZERO, "air": 90.0, "team": team, "sys": -1, "from": 0}
+	var tick := func() -> void:
+		ShipSystems.step(a, 1.0 / 60.0, arena)
+		Eva.step(arena, 1.0 / 60.0)
+	out.call(at, a.team)
+	tick.call()
+	_check(arena.evas.has(77), "it spares its own side")
+	out.call(at + Vector3(0, 0, -6), 1)
+	tick.call()
+	_check(arena.evas.has(77), "6 m off it touches nobody")
+	a.online[part] = 0
+	out.call(at, 1)
+	tick.call()
+	_check(arena.evas.has(77), "switched off it does nothing")
+	a.online[part] = 1
+	tick.call()
+	_check(not arena.evas.has(77) and arena.crew[77].get("cause", "") == "grinder", "an enemy who touches it is dead (%s)" % arena.crew[77].get("cause", ""))
+	# A real harpoon through the arena's own shot step.
+	var spot: Vector3 = at + Vector3(0, 0, -60)
+	out.call(spot, 1)
+	arena.evas[77].vel = Vector3.ZERO
+	var from: Vector3 = a.global_transform * a.cell_pos(gun) + Vector3(0, 0, -4)
+	arena.fire(a, "hook", from, (spot - from).normalized() * 220.0, a.seat_of[gun])
+	for f in 60:
+		await _frames(1)
+		if a.hook_on != "":
+			break
+	_check(a.hook_on == "man:77" and arena.evas.has(77), "a harpoon close by takes hold of a person, it does not kill (%s)" % a.hook_on)
+	_check(arena._projectiles.values().filter(func(p): return p.weapon == "hook").all(func(p): return p.life <= 0.0) and ShipSystems.hook_ends(a, arena).size() == 2, "the harpoon is spent and the line shows")
+	if not arena.evas.has(77) or a.hook_on == "":
+		return
+	var secs := 0.0
+	while arena.evas.has(77) and secs < 9.0:
+		tick.call()
+		secs += 1.0 / 60.0
+	_check(not arena.evas.has(77) and secs >= Grinder.PULL_LEAST - 0.6 and secs < 5.0, "from 60 m the pull ends in the grinder, after %.1f s and never under 3" % secs)
+	tick.call()
+	_check(a.hook_on == "", "and the hook is free again")
+	# From very near it takes as long: time to cut the line.
+	for near in [3.0, 60.0]:
+		out.call(at + Vector3(0, 0, -near), 1)
+		Grinder.latch(a, "", 77, arena)
+		var n := 0
+		while arena.evas.has(77) and n < 600:
+			tick.call()
+			n += 1
+		_check(n >= int(Grinder.PULL_LEAST * 60.0) and n < 260, "%d m: %.1f s on the line" % [near, n / 60.0])
+		tick.call()
+	# R for a second.
+	out.call(at + Vector3(0, 0, -60), 1)
+	Grinder.latch(a, "", 77, arena)
+	for f in 50:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	arena._broadcast_evas(1.0)
+	var said: Array = Grinder.plate(arena, arena._eva_view.get(77, []))
+	_check(a.hook_on == "man:77" and said.size() == 2 and said[0] == "HOOKED   they pull you into a grinder" and said[1][0] == "Hold " + Keybinds.label("fix") and said[1][1].begins_with("cutting the line 8"), "they read what happens and the key (%s)" % [said])
+	for f in 15:
+		if arena.evas.has(77):
+			arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(a.hook_on == "" and arena.evas.has(77) and not arena.evas[77].has("hook") and (arena.evas[77].vel - a.velocity).length() < 5.5, "one second on R cuts the line, and they do not fly on")
+	arena._broadcast_evas(1.0)
+	_check(Grinder.plate(arena, arena._eva_view.get(77, [])).is_empty(), "then the plate is gone")
+	_check(not Grinder.latch(a, "", 77, arena), "whoever cut free is not hooked again at once")
+	arena.evas[77].free_until[a.ship_id] = arena._time - 0.1
+	_check(Grinder.latch(a, "", 77, arena), "but a few seconds later")
+	ShipSystems.hook_release(a, arena, "let go")
+	# Somebody who holds R on a plate: R goes to the line at once.
+	var patch: Node = pr[1]
+	var plate_at := -1
+	var beside := Vector3.ZERO
+	for i in patch.types.size():
+		for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP]:
+			var q: Vector3 = patch.cell_pos(i) + d * (Vector3(patch.sizes[i]).dot(d.abs()) * Unit.CELL * 0.5 + 1.5)
+			if plate_at < 0 and ShipInterior.is_structure(patch.types[i]) and not range(patch.types.size()).any(func(j): return EvaMend._off(patch, j, q) < 1.0):
+				plate_at = i
+				beside = q
+	patch.set_module_hp(plate_at, 1.0)
+	out.call(patch.global_transform * beside, 1)
+	for f in 20:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(arena.evas[77].has("mend"), "R mends the plate beside them")
+	Grinder.latch(a, "", 77, arena)
+	for f in 12:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(not arena.evas[77].has("mend") and float(arena.evas[77].hook.cut) > 0.15, "hooked, the same held R cuts the line at once")
+	for f in 60:
+		arena.evas[77]["mend_t"] = arena._time
+		tick.call()
+	_check(a.hook_on == "" and arena.evas.has(77), "and they are free after a second")
+	# A hull in between: they hang there.
+	var b: Node = pr[1]
+	b.velocity = Vector3.ZERO
+	b.global_position = at + Vector3(0, 0, -30.0 - b.radius)
+	out.call(b.global_position + Vector3(0, 0, -b.radius - 8.0), 1)
+	Grinder.latch(a, "", 77, arena)
+	for f in 600:
+		tick.call()
+	var hangs: bool = arena.evas.has(77) and (arena.evas[77].pos as Vector3).z < b.global_position.z
+	_check(hangs and a.hook_on == "man:77", "a hull in between holds them")
+	arena.evas.erase(77)   # as when they climb in
+	tick.call()
+	_check(a.hook_on == "", "whoever gets inside is free")
+	# Without a grinder it only brings them to the ship.
+	a.set_module_hp(part, 0.0)
+	b.global_position += Vector3(0, 5000, 0)
+	out.call(at + Vector3(0, 0, -40), 1)
+	Grinder.latch(a, "", 77, arena)
+	for f in 400:
+		tick.call()
+	_check(arena.evas.has(77) and a.hook_on == "" and (arena.evas[77].pos as Vector3).distance_to(at) < 12.0, "without a grinder they end beside the ship, alive")
+	arena.evas.erase(77)
+	arena.crew.erase(77)
+	arena._eva_view.erase(77)
+
+
+func _hp_sum(s: Node) -> float:
+	var n := 0.0
+	for v in s.hp:
+		n += v
+	return n
+
+
 ## A Bomber that touches a hull and holds K to the end tears a hole two or three
 ## rooms wide in it (vision 24 Dec: its charges sat behind the side armour and
 ## took nothing), lying alongside or nose on after a ram, into bow or side.
@@ -135,6 +641,48 @@ func _bomber_blast() -> void:
 			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 
 
+## The clone tank on a hull is solid: a shot through its glass hits the cockpit,
+## one over it misses, nobody gets stuck in it, and it never sticks out so far
+## that shots are not even looked at.
+func _tank_hits() -> void:
+	var tanks := 0
+	var out := []
+	for n: String in DesignLib.names():
+		var s := _spawn(0, n, Vector3(0, 3000, 0))
+		await _frames(1)
+		var t: Array = s._tank_body()
+		if t.is_empty():
+			if Respawn.clone_cockpit(s):
+				out.append(n + ": no tank")
+		else:
+			tanks += 1
+			var mid: Vector3 = (t[1] + t[2]) * 0.5
+			var away: Vector3 = (mid - s.cell_pos(t[0])) * Vector3(1, 0, 1)
+			away = away.normalized() if away.length() > t[3] + s.CELL else Vector3.RIGHT
+			var free := func(at: Vector3) -> bool: return s.cell_owner.get(Vector3i((at / s.CELL).round()), -1) < 0
+			var from: Vector3 = s.global_transform * (mid + away * (t[3] + 0.6))
+			var to: Vector3 = s.global_transform * mid
+			if not free.call(mid):
+				out.append(n + ": the tank stands inside a room")
+			elif free.call(mid + away * (t[3] + 0.6)):
+				if s.raycast_module(from, to) != t[0]:
+					out.append(n + ": a shot flies through the glass")
+				var at = s.hull_entry(from, to)
+				if at == null or absf((s.to_local(at) - mid).length() - t[3]) > 0.1:
+					out.append(n + ": the flash is not on the glass")
+			if s.raycast_module(to, to + s.global_basis * away * 0.1) >= 0:
+				out.append(n + ": stuck in the tank")
+			if maxf(t[1].length(), t[2].length()) + t[3] > s.shield_radius():
+				out.append("%s: sticks out %.1f of %.1f m" % [n, maxf(t[1].length(), t[2].length()) + t[3], s.radius])
+			if absf(t[2].y) > absf(t[1].y) and t[1].y > 0.0:
+				var over: Vector3 = Vector3(t[2]) + Vector3.UP * (t[3] + 0.3)
+				if free.call(over) and s.raycast_module(s.global_transform * (over + Vector3(0.5, 0, 0)), s.global_transform * (over - Vector3(0.5, 0, 0))) >= 0:
+					out.append(n + ": a shot over it hits")
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+	_check(tanks >= 5 and out.is_empty(), "the clone tank of %d ships is solid, a hit on it is a hit on the cockpit (%s)" % [tanks, ", ".join(out)])
+
+
 ## Hull = what is left of the ship as it was built (vision 24 Dec).
 func _hull_number() -> void:
 	var s: Node = (await _pair("Ranger", "Vanguard", 400.0))[0]
@@ -163,6 +711,232 @@ func _probe_on_armour() -> void:
 			_check(b.hacks.size() == 1 and not Interior.is_structure(b.types[b.hacks.keys()[0]]), "a probe on %s goes on to a system" % b.types[i])
 	_check(seen.has("nose") or seen.has("wedge"), "tried on shaped armour too (%s)" % [seen.keys()])
 	b.hacks = {}
+
+
+## Spike plates (vision 24 Dec): half of a ram's blow goes back into the ram.
+func _spike_plates() -> void:
+	var got := {}
+	for who in ["PlateTest", "SpikeTest"]:
+		var pr: Array = await _pair("Bomber", who, 200.0)
+		var a: Node = pr[0]
+		var b: Node = pr[1]
+		var plate := range(b.types.size()).filter(func(i): return Defs.family(b.types[i]) == "armor")[2] as int   # the middle of its bow
+		var ram: int = a.types.find("ram")
+		b.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 400, 0))
+		a.global_basis = Basis(Vector3.UP, PI)
+		var at: Vector3 = b.global_transform * (b.cell_pos(plate) + Vector3(0, 0, -b.CELL * 0.9))
+		a.global_position += at - a.global_transform * a.cell_pos(ram)
+		a.velocity = Vector3(0, 0, 26.0)
+		b.velocity = Vector3.ZERO
+		var was_a: PackedFloat32Array = a.hp.duplicate()
+		var was_b: PackedFloat32Array = b.hp.duplicate()
+		ShipSystems._collide_pair(a, b, arena)
+		_check(range(a.types.size()).any(func(i): return a.types[i] == "ram" and a.hp[i] <= 0.0) == (who == "SpikeTest"), "%s: the ram spike %s" % [who, "breaks on spike plates" if who == "SpikeTest" else "lives through plain armour"])
+		got[who] = [_hp_gone(a, was_a), _hp_gone(b, was_b)]
+	var bare: Array = got.PlateTest
+	var plated: Array = got.SpikeTest
+	_check(plated[0] > bare[0] * 2.0 and plated[1] < bare[1] * 0.8, "spike plates send half of a ram's blow back (rammer loses %d, was %d; the rammed ship %d, was %d)" % [plated[0], bare[0], plated[1], bare[1]])
+	# A saw that eats them wears itself down as fast.
+	var pr2: Array = await _pair("Ranger@laser>saw", "SpikeTest", 400.0)
+	var sawyer: Node = pr2[0]
+	var it: Node = pr2[1]
+	sawyer.online.fill(1)
+	sawyer.global_basis = Basis.IDENTITY
+	it.global_basis = Basis(Vector3.UP, PI)
+	var arm: int = _find(sawyer, "saw")
+	var hit: int = range(it.types.size()).filter(func(i): return it.types[i] == "spikes")[2]
+	it.global_position += sawyer.global_transform * Saws.disc(sawyer, arm) - it.global_transform * it.cell_pos(hit)
+	sawyer.inputs = {"helm": {"saw": true}}
+	var arm_was: float = sawyer.hp[arm]
+	var it_was: PackedFloat32Array = it.hp.duplicate()
+	for f in 61:
+		Saws.step(sawyer, 1.0 / 60.0, arena)
+	_check(absf(arm_was - sawyer.hp[arm] - Saws.EAT * 0.5) < 20.0 and absf(_hp_gone(it, it_was) - Saws.EAT * 0.5) < 20.0, "a saw on spike plates loses as much as it eats (%d and %d)" % [arm_was - sawyer.hp[arm], _hp_gone(it, it_was)])
+
+
+## A pilot's own hook reels in to his saw while the key is held; letting go only
+## holds; a boost tears it out at any time; bots leap at a ship that backs off.
+func _reel_rules() -> void:
+	var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	a.online.fill(1)
+	a.velocity = Vector3.ZERO
+	b.velocity = Vector3.ZERO
+	_check(Saws.words(a, arena)[0] == false, "no key cap before a hook holds")
+	var hk: int = _find(a, "hook")
+	var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hk)).normalized()
+	arena._projectiles.clear()
+	for k in 40:
+		a._queued.append([0.0, hk, line, Defs.HELM_SPREAD_MAX, false])
+	await _frames(1)
+	var off := 0.0
+	for p in arena._projectiles.values():
+		if p.weapon == "hook":
+			off = maxf(off, (p.vel - a.velocity).normalized().angle_to(line))
+	_check(arena._projectiles.size() >= 40 and off < 0.002, "a harpoon flies where it is aimed, from the pilot's seat too (%d shots, %.2f degrees off)" % [arena._projectiles.size(), rad_to_deg(off)])
+	arena._projectiles.clear()
+	a.hook_on = ""
+	ShipSystems.hook_latch(a, "helm", b, _find(b, "armor"), arena)
+	_check(Saws.reels(a) and Saws.words(a, arena) == [true, "reel in"], "hooked and apart the key says reel in (%s)" % [Saws.words(a, arena)])
+	var tick := func(n: int, held: bool) -> void:
+		a.inputs = {"helm": {"saw": held}}
+		for f in n:
+			ShipSystems._step_hook(a, 1.0 / 60.0, arena)
+	var long: float = a.hook_len
+	tick.call(60, false)
+	_check(a.hook_len == long and not a.reeling and Saws.reeled_by(b, arena) == null, "without the key the line only holds")
+	tick.call(60, true)
+	_check(a.hook_len < long - 5.0 and a.reeling and Saws.reeled_by(b, arena) == a, "with it the line gets shorter, and the other ship knows at once")
+	tick.call(1, false)
+	_check(a.hook_on != "" and Saws.reeled_by(b, arena) == null, "let go: it holds, nobody pulls")
+	b.boosting = true
+	tick.call(int(60 * ShipSystems.SAW_TEAR) + 20, true)
+	_check(a.hook_on == "", "a boost tears it out while it pulls")
+	b.boosting = false
+	b.global_basis = Basis.IDENTITY
+	a.global_position = b.global_position + Vector3(0, 0, -60)
+	a.look_at(b.global_position)
+	_check(Saws.back_off(b, a), "a saw ahead: the way out is back")
+	a.global_position = b.global_position + Vector3(0, 0, 60)
+	a.global_basis = Basis.IDENTITY
+	_check(not Saws.back_off(b, a), "a saw astern: the way out is ahead")
+	a.global_position = b.global_position + Vector3(0, 0, a.radius + b.radius + 12.0)
+	b.velocity = Vector3(0, 0, -6)
+	a.velocity = Vector3(0, 0, -6)
+	_check(Saws.bot_think(a, b, arena).boost, "a bot boosts the last metres after a ship that backs off as fast as it comes")
+	b.velocity = Vector3.ZERO
+	_check(not Saws.bot_think(a, b, arena).boost, "but not at one that stands")
+	# Torn off, it does not leap after them: S and SHIFT must get a pilot free.
+	var away: Vector3 = a.global_position
+	a.global_position += b.global_transform * b.cell_pos(_find(b, "armor")) - a.global_transform * Saws.disc(a, _find(a, "saw"))
+	a.inputs = {"helm": {"saw": true}}
+	Saws.step(a, 1.0 / 60.0, arena)
+	_check(not Saws.on_us(b, arena).is_empty(), "its disc is in the hull")
+	a.global_position = away
+	b.velocity = Vector3(0, 0, -6)
+	_check(not Saws.bot_think(a, b, arena).boost, "a ship that boosts off a bot's saw gets away: no leap for %d s" % Saws.TORN)
+	b.velocity = Vector3.ZERO
+	await _tear_rules()
+	await _shield_near_rules()
+	# On its way in a bot throws its harpoon, and not again right after one came off.
+	pr = await _pair("Sawfish", "Ranger", 120.0)
+	a = pr[0]
+	b = pr[1]
+	a.online.fill(1)
+	a.cooldown.fill(0.0)
+	a.charges.resize(a.types.size())
+	a.charges.fill(1.0)
+	a.look_at(b.global_position)
+	for f in 240:   # its nose settles on the part
+		var th: Dictionary = Saws.bot_think(a, b, arena)
+		a.global_basis = a.global_basis.rotated(a.global_basis.x.normalized(), th.turn.x * 0.01).rotated(a.global_basis.y.normalized(), th.turn.y * 0.01).orthonormalized()
+	var clicks: int = a.get_meta("bot_volley_helm", 0)
+	a.set_meta("line_on", Defs.game_time())
+	Saws.bot_think(a, b, arena)
+	_check(clicks > 0 and int(a.get_meta("bot_volley_helm", 0)) == clicks, "a bot with a saw throws its harpoon on the way in, and rests after a line came off")
+	# Its saw gone, it lets go and leaves.
+	ShipSystems.hook_latch(a, "helm", b, _find(b, "armor"), arena)
+	var held: bool = a.hook_on != ""
+	a.hp[_find(a, "saw")] = 0.0
+	arena.crew.clear()
+	a.target_id = b.ship_id
+	var BOTS := preload("res://scripts/combat/bot.gd")
+	BOTS.think(a, "helm", arena)
+	_check(held and a.hook_on == "" and BOTS.is_fleeing(a, arena), "without its saw it lets go of the line and leaves")
+
+
+## The blade is in: a boost away from the arm always tears free, whatever the
+## grip, and costs the part the disc is in (vision 24 Dec, QA round 46).
+## Side shields only: it turns the nearer one to a warhead, not always the left.
+func _shield_near_rules() -> void:
+	var pr: Array = await _pair("Watchtower", "Ranger", 300.0)
+	var a: Node = pr[0]
+	a.online.fill(1)
+	for q in a.shield_arc_hp.size():
+		a.shield_arc_hp[q] = 200.0
+	var said := []
+	for deg in [90.0, 146.0, -146.0, 30.0]:
+		var dir: Vector3 = a.global_basis * Vector3(sin(deg_to_rad(deg)), 0.0, -cos(deg_to_rad(deg)))
+		var near: Array = Warhead.shield_near(a, dir)
+		var turn: Vector3 = BotDodge.answer(a, "helm", {"pos": a.global_position + dir * 200.0, "vel": -dir * 45.0}, arena).get("turn", Vector3.ONE * 9.0)
+		said.append([a.arc_dir(near[0]).x > 0.0, roundi(near[1]), signf(snappedf(turn.y, 0.01))])
+	_check(said == [[true, 0, 0.0], [true, 56, -1.0], [false, -56, 1.0], [true, -60, 1.0]], "a ship with side shields turns the nearer one to a warhead (%s)" % [said])
+
+
+func _tear_rules() -> void:
+	for ahead in [true, false]:
+		var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
+		var a: Node = pr[0]
+		var b: Node = pr[1]
+		a.online.fill(1)
+		b.global_basis = Basis.IDENTITY
+		a.global_basis = Basis.IDENTITY.rotated(Vector3.UP, PI) if ahead else Basis.IDENTITY
+		b.force_update_transform()
+		a.force_update_transform()
+		var bit: int = _find(b, "helm" if ahead else "thruster")
+		ShipSystems.hook_latch(a, "helm", b, _find(b, "thruster"), arena)
+		var saws := func(move: float, n: int) -> void:
+			a.inputs = {"helm": {"saw": true}}
+			b.inputs = {"helm": {"move": Vector3(0, 0, move)}}
+			b.boosting = true
+			for f in n:
+				a.global_position += b.global_transform * b.cell_pos(bit) - a.global_transform * Saws.disc(a, _find(a, "saw"))
+				a.force_update_transform()
+				b.hp[bit] = b.max_hp[bit]   # only the way out counts here
+				if ahead:   # nothing else left within the teeth
+					for k in b.types.size():
+						if k != bit and ShipSystems.part_gap(b, k, b.cell_pos(bit) / b.CELL) < Saws.TOUCH:
+							b.hp[k] = 0.0
+				Saws.step(a, 1.0 / 60.0, arena)
+				if b.ghost[bit]:
+					break
+		_check(Saws.back_off(b, a) == ahead, "a saw %s: the plate names the way it does not push" % ("ahead" if ahead else "astern"))
+		saws.call(-1.0 if ahead else 1.0, 90)
+		_check(not b.ghost[bit] and Saws.price(b, arena) == bit and a.hook_on != "", "a boost into the disc frees nobody")
+		var second: int = Saws.price_behind(b, arena)
+		saws.call(1.0 if ahead else -1.0, 90)
+		_check(second == -1 if ahead else second >= 0 and b.ghost[second] == 1 and not b.types[second] in ["helm", "reactor"], "the part behind it goes too, never what the ship lives by (%s)" % (b.types[second] if second >= 0 else "none"))
+		_check(b.ghost[bit] == 1 and a.hook_on == "" and Saws.on_us(b, arena).is_empty() and (b.velocity - a.velocity).length() > Saws.OFF, "a boost away from it tears free: the part it was in is lost, the line is off")
+		_check(b.alive == not ahead, "its only cockpit bitten, that ends the ship" if ahead else "a thruster less, the ship lives")
+	var pr2: Array = await _pair("Sawfish", "Ranger", 120.0)
+	var saw: Node = pr2[0]
+	var hull: Node = pr2[1]
+	saw.online.fill(1)
+	saw.inputs = {"helm": {"saw": true}}
+	hull.global_basis = Basis.IDENTITY
+	saw.global_basis = Basis.IDENTITY.rotated(Vector3.UP, PI)
+	hull.force_update_transform()
+	saw.force_update_transform()
+	var pit: int = _find(hull, "helm")
+	var ticks := 0
+	while hull.alive and hull.hp[pit] == hull.max_hp[pit] and ticks < 600:
+		saw.global_position += hull.global_transform * hull.cell_pos(pit) - saw.global_transform * Saws.disc(saw, _find(saw, "saw"))
+		saw.force_update_transform()
+		Saws.step(saw, 1.0 / 60.0, arena)
+		ticks += 1
+	_check(ticks > 156, "a blade in the nose takes the cockpit last: %.1f s, longer than an answer after 2 s and the pull take" % (ticks / 60.0))
+	var bumped := []
+	for joined in [true, false]:
+		var pr3: Array = await _pair("Sawfish", "Ranger", 120.0)
+		var x: Node = pr3[0]
+		var y: Node = pr3[1]
+		x.global_position = y.global_position + Vector3(0, 0, y.CELL * 2.0)
+		x.force_update_transform()
+		x.velocity = Vector3.ZERO
+		y.velocity = (x.global_position - y.global_position).normalized() * 25.0
+		x.saws = PackedInt32Array([_find(x, "saw"), y.ship_id if joined else 0, 0 if joined else -1])
+		var was: PackedFloat32Array = y.hp.duplicate()
+		ShipSystems._collide_pair(x, y, arena)
+		bumped.append(_hp_gone(y, was))
+	_check(bumped[0] == 0.0 and bumped[1] > 0.0, "hulls that a saw holds together do not ram each other (%d, apart %d)" % [bumped[0], bumped[1]])
+
+
+func _hp_gone(s: Node, was: PackedFloat32Array) -> float:
+	var n := 0.0
+	for i in s.hp.size():
+		n += maxf(0.0, was[i]) - maxf(0.0, s.hp[i])
+	return n
 
 
 func _ram_rules() -> void:
@@ -199,6 +973,16 @@ func _ram_rules() -> void:
 	var broke: Dictionary = await bench.run("Ranger", 1.0, 1, true)
 	_check(flew_on.hit and flew_on.warned > 2.5, "a ship that flies on is rammed, and was warned %.1f s before" % flew_on.warned)
 	_check(not broke.hit and broke.warned > 0.0, "a ship that breaks sideways a second after the warning is missed")
+	# Spike plates across a bow: a bot that looks turns them to the ram, the
+	# spike breaks on them and nobody aboard is hurt (vision 24 Dec).
+	var looked: float = BotDodge.share()
+	BotDodge.looks = 1.0
+	var met := {"hit": false}
+	for k in [3, 7, 1, 9]:   # its spike may still pass beside the bow
+		if not met.hit:
+			met = await bench.run("Shell", 1.0, k, false, "bot", 1.0)
+	BotDodge.looks = looked
+	_check(met.hit and not met.dead and met.off < 45.0 and met.spikes > 0.99 and met.touched == "spikes", "a bot Shell turns its plates to a ram and breaks the spike (%s)" % met)
 	bench.queue_free()
 
 
@@ -229,7 +1013,7 @@ func _pilot_scatter() -> void:
 						continue
 					var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(i)).normalized()
 					lines.append(line)
-					for k in 40:
+					for k in 160:
 						a._queued.append([0.0, i, line, a.helm_scatter(), false])
 				await _frames(1)
 				for id in arena._projectiles:
@@ -247,7 +1031,7 @@ func _pilot_scatter() -> void:
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
 	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
-	# 320 bolts each leave about 3 % of chance, so big and small are pooled.
+	# 1280 bolts each leave about 1.4 % of chance; big and small are pooled too.
 	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
@@ -303,6 +1087,26 @@ func _looks_guard() -> void:
 		_check(hot.contains("%d%s for %d s" % [roundi(BeamArray.dps(2, p)), " damage a second" if p == 1 else "", roundi(BeamArray.secs(2, p))]), "BEAMS sheet: 2 emitters, prisms: %d" % p)
 	var cut := "at most %d %% of a room" % roundi(Defs.HALBERD_CUT * 100.0)
 	_check(str(c.sheet.cards[0][1]).contains(cut) and str(load("res://scripts/builder/ship_builder.gd").PART_HELP.halberd).contains(cut), "sheet and builder card: a Halberd stroke takes " + cut)
+	# DRONE BAYS: the watch drone's numbers can change, its cards have to follow.
+	c = GlanceSheet.course_by_id("bays")
+	var hits := " %d hits" % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE)
+	_check(str(c.sheet.cards[4][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[5][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
+	# The lessons' own ships: a wall ran through a drone bay where two parts lay on one cell.
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if not f.trim_suffix(".remap").ends_with(".gd"):
+			continue
+		var all: Dictionary = load("res://scripts/tutorial/" + f.trim_suffix(".remap")).get_script_constant_map()
+		for k in all:
+			if all[k] is Dictionary and all[k].has("layers"):
+				var bad: Array = DesignLib.check(DesignLib.normalize(all[k])).issues.filter(func(q): return q.kind == "overlap")
+				_check(bad.is_empty(), "lesson ship %s (%s): no two parts in one cell" % [all[k].name, f])
+	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_bombs.gd").boat("h ", "Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the lessons' corvette: no two parts in one cell")
+	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
+	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
+	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	for les in GlanceSheet.courses():
+		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
+		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)
@@ -847,8 +1651,17 @@ func _run() -> void:
 			"the rammed ship reads who rammed it (%s / %s)" % [b.get_meta("last_harm", ""), a.get_meta("last_harm", "")])
 
 	await _ram_rules()
+	await _spike_plates()
+	await _mine_rules()
+	await _saw_rules()
+	await _reel_rules()
+	await _cloak_rules()
+	await _grinder_rules()
+	await _warhead_rules()
+	await _warhead_way()
 	await _probe_on_armour()
 	await _hull_number()
+	await _tank_hits()
 	await _bomber_blast()
 
 	# --- Fire and breach bombs.
@@ -1210,3 +2023,257 @@ func _guard_drone() -> void:
 		if a.house_drones.has(bay):
 			BayDrones.step(arena, a, 0.05)
 	_check(not a.house_drones.has(bay) and BayDrones.bodies(a, bay) == BayDrones.BODIES - 1, "called back, it lands on its rack")
+
+
+## Its bow never leads through a rock, a third ship or its own team.
+func _warhead_way() -> void:
+	var pr: Array = await _pair("Watchtower", "Vanguard", 450.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	a.target_id = b.ship_id
+	a.target_module = -1
+	var from: Vector3 = a.global_position
+	var vel: Vector3 = (b.global_position - from).normalized() * 18.0
+	var free: Vector3 = Warhead.choose_bow(arena, from, vel, 0.0, b, -1, a)
+	var plain: PackedVector3Array = Warhead.way(arena, from, vel, 0.0, b, -1, free)
+	_check(free == Vector3.UP and plain[-1].distance_to(b.global_position) < b.radius, "a free way: it bows upwards and arrives")
+	var was_rocks: Array = arena.rocks.duplicate()
+	var top: Vector3 = plain[plain.size() / 2]
+	arena.rocks.append([top, 25.0])
+	arena.rock_gone(-1)
+	var round: Vector3 = Warhead.choose_bow(arena, from, vel, 0.0, b, -1, a)
+	var bent: PackedVector3Array = Warhead.way(arena, from, vel, 0.0, b, -1, round)
+	var near := INF
+	for q in bent:
+		near = minf(near, q.distance_to(top))
+	_check(round != free and round != Warhead.NO_WAY and near > 25.0 and bent[-1].distance_to(b.global_position) < b.radius, "a rock in its bow: it takes another side (%d m clear) and arrives" % roundi(near - 25.0))
+	# In flight the same, on the host.
+	var p := {"weapon": Warhead.WEAPON, "owner": a.ship_id, "team": a.team, "target": b.ship_id, "module": -1, "pos": from, "vel": vel, "sys": -1, "bow": free, "age": 0.0}
+	near = INF
+	for f in 60 * 14:
+		arena._home(p, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0)
+		p.pos += p.vel / 60.0
+		near = minf(near, (p.pos as Vector3).distance_to(top))
+		if (p.pos as Vector3).distance_to(b.global_position) < b.radius:
+			break
+	_check(near > 25.0 and (p.pos as Vector3).distance_to(b.global_position) < b.radius, "in flight it turns away from what stands in its bow")
+	# The moment and the side it strikes, for the plate: against the flight itself, their ship under way.
+	b.velocity = Vector3(9, 0, 9)
+	var ends: Dictionary = Warhead.arrival(arena, from, vel, 0.0, b, -1, free)
+	var spot: Vector3 = from
+	var fast: Vector3 = vel
+	var real := -1.0
+	for f in 60 * 20:
+		fast = arena.missile_step(b, -1, spot, fast, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0, f / 60.0, free)
+		var next: Vector3 = spot + (fast - b.velocity) / 60.0
+		if not b.shield_blocks(spot, next).is_empty() or b.hull_entry(spot, next) != null:
+			real = f / 60.0
+			break
+		spot = next
+	_check(not ends.is_empty() and absf(ends.secs - real) < 0.3 and (ends.at as Vector3).distance_to(spot) < 5.0, "the plate's count ends when it strikes (%.1f s, really %.1f)" % [ends.get("secs", -1.0), real])
+	b.velocity = Vector3.ZERO
+	# Shut in: the doors stay open, nothing flies.
+	arena.rocks.append([from.lerp(b.global_position, 0.5), 200.0])
+	arena.rock_gone(-1)
+	_check(Warhead.choose_bow(arena, from, vel, 0.0, b, -1, a) == Warhead.NO_WAY, "no clear way at all is said")
+	var i: int = _find(a, "rocket_l")
+	a.online.fill(1)
+	Warhead.load_one(a, i)
+	Warhead.arm(a, i, true)
+	a.look_at(b.global_position)
+	a.inputs = {a.seat_of[i]: {"aim": Gunnery.fire_dir(a, i, (b.global_position - from).normalized())}}
+	arena._projectiles.clear()
+	Warhead.open(a, i, a.seat_of[i], arena)
+	for f in int(Warhead.DOORS * 60) + 60:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "NO CLEAR WAY", "then it stays in the launcher and the tile says why")
+	arena.rocks.clear()
+	arena.rocks.append_array(was_rocks)
+	arena.rock_gone(-1)
+	var stood: Vector3 = a.global_position
+	a.global_position = b.global_position + (stood - b.global_position).normalized() * (b.radius + 65.0)
+	a.force_update_transform()
+	Warhead._shut(a)
+	Warhead.open(a, i, a.seat_of[i], arena)
+	for f in int(Warhead.DOORS * 60) + 60:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and Warhead.loaded(a, i) and Warhead.tile_word(a, i) == "TOO CLOSE", "under %d m it stays in the launcher and the tile says TOO CLOSE" % int(Warhead.NEAR))
+	# The target comes that near while the doors stand open: the count stands
+	# still, a minute long if need be, its plate goes on saying that they are
+	# open; out of it again the rest of the count runs, then the warhead flies.
+	var told := []
+	var close: Vector3 = a.global_position
+	Warhead._shut(a)
+	for at: Vector3 in [stood, close, stood]:
+		a.global_position = at
+		a.force_update_transform()
+		if told.is_empty():
+			Warhead.open(a, i, a.seat_of[i], arena)
+		for f in 3600 if at == close else 110:
+			Warhead.step(a, 1.0 / 60.0, arena)
+		told.append([Warhead.tile_word(a, i), Warhead.loaded(a, i)])
+		if at == close:
+			WarheadWarn._frame = -1
+			WarheadWarn.update(arena, b)
+			told[-1].append(WarheadWarn.plate() if WarheadWarn.active else "")
+			WarheadWarn.clear()
+	for f in 90:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(told == [["DOORS OPEN  4 s", true], ["TOO CLOSE", true, "WARHEAD · doors open"], ["DOORS OPEN  2 s", true]] and not Warhead.loaded(a, i) and arena._projectiles.size() == 1,
+		"too close while the doors stand open: the count waits, goes on from there and it flies (%s)" % [told])
+	arena._projectiles.clear()
+	Warhead.load_one(a, i)
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, a.seat_of[i], arena)
+	Warhead.switch_seat(a, a.seat_of[i])
+	_check(a.doors_part < 0 and Warhead.loaded(a, i), "the gunner closes the doors with the key and keeps the warhead")
+	arena._projectiles.clear()
+	Warhead._shut(a)
+	a.global_position = stood
+	a.force_update_transform()
+	Warhead.arm(a, i, false)
+	# A third ship in the bow: the way keeps clear of it too.
+	_check(not Warhead.is_clear(plain, [[top, 20.0, Vector3.ZERO]]) and Warhead.is_clear(plain, [[top, 20.0, Vector3.RIGHT * 60.0]]), "a ship that will have left the bow is no hindrance")
+	# The one order.
+	b.shield_arc_hp.fill(100.0)
+	var one: String = Warhead.order(b)
+	b.shield_arc_hp.fill(0.0)
+	_check(one == "TURN YOUR SHIELD TO IT" and Warhead.order(b) == "SHOOT IT DOWN", "the target is told one thing: its shield, or its guns")
+
+
+## The antimatter warhead (Warhead, specs/antimatter-warhead-page.md).
+func _warhead_rules() -> void:
+	var pr: Array = await _pair("Watchtower", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	a.online.fill(1)
+	var i: int = _find(a, "rocket_l")
+	var seat: String = a.seat_of[i]
+	# Loading and the key.
+	_check(not Warhead.load_one(a, _find(a, "reactor")) and Warhead.load_one(a, i) and not Warhead.load_one(a, i), "one warhead goes into a large launcher, and only there")
+	_check(not Warhead.armed(a, i), "loaded is not switched to")
+	FabGear.switch_seat(a, seat)
+	_check(Warhead.armed(a, i), "the key switches to it")
+	var sent: Array = FabGear.pack(a)
+	FabGear.unpack(b, sent)
+	_check(Warhead.loaded(b, i) and Warhead.armed(b, i), "the others get both with the snapshot")
+	FabGear.unpack(b, [])
+	_check(not b.has_meta("warhead") and not b.has_meta("warhead_on"), "and lose them again")
+	FabGear.person_sits(a, seat, 901, arena)
+	_check(not Warhead.armed(a, i), "whoever sits down has the normal rocket")
+	# Doors, then it flies.
+	a.target_id = b.ship_id
+	a.look_at(b.global_position)
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, seat, arena)
+	_check(a.doors_part == i and Warhead.tile_word(a, i).begins_with("DOORS OPEN"), "a click opens the doors")
+	FabGear.switch_seat(a, seat)
+	_check(a.doors_part == -1 and Warhead.loaded(a, i), "the key shuts them, nothing is lost")
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, seat, arena)
+	arena._projectiles.clear()
+	var aim := {"aim": Gunnery.fire_dir(a, i, (b.global_position - a.global_position).normalized())}
+	a.inputs = {seat: aim}
+	for f in int(Warhead.DOORS * 60) - 30:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.is_empty() and a.doors_part == i, "nothing flies before %d s are over" % Warhead.DOORS)
+	for f in 40:
+		Warhead.step(a, 1.0 / 60.0, arena)
+	_check(arena._projectiles.size() == 1 and not Warhead.loaded(a, i) and a.doors_part == -1, "then it does, once")
+	var rising: Vector3 = arena._projectiles.values()[0].vel.normalized() if arena._projectiles.size() == 1 else Vector3.ZERO
+	_check(rising.dot(a.global_basis.y) > 0.99 and not Warhead.covered(a, i), "it rises out of the launcher's roof, which is free")
+	# Something built over that roof: the same check for loading, doors and shot.
+	var roof: int = _find(a, "hull")
+	var was_at: Vector3i = a.cells[roof]
+	a.cells[roof] = a.cells[i] + Vector3i(0, 3, 0)
+	a.remove_meta("roofed")   # looked up once a ship: its cells never move in a match
+	_check(Warhead.covered(a, i) and not Warhead.load_one(a, i), "built over: it takes none")
+	Warhead._mark(a, "warhead", i, true)
+	Warhead.arm(a, i, true)
+	Warhead.open(a, i, seat, arena)
+	_check(a.doors_part == -1 and Gunnery.can_bear(a, i, aim.aim) == "blocked" and Warhead.tile_word(a, i) == "ROOF COVERED", "one that is in there all the same stays there, and the tile says why")
+	Warhead._mark(a, "warhead", i, false)
+	Warhead._mark(a, "warhead_on", i, false)
+	a.cells[roof] = was_at
+	a.remove_meta("roofed")
+	# Its bow over the line of fire.
+	var p: Dictionary = arena._projectiles.values()[0] if arena._projectiles.size() == 1 else {}
+	if not p.is_empty():
+		var start: Vector3 = p.pos
+		var off := 0.0
+		var vel: Vector3 = p.vel
+		var at: Vector3 = p.pos
+		for f in 60 * 12:
+			vel = arena.missile_step(b, -1, at, vel, Defs.WEAPONS[Warhead.WEAPON], 1.0 / 60.0, f / 60.0)
+			at += vel / 60.0
+			off = maxf(off, Geometry3D.get_closest_point_to_segment(at, start, b.global_position).distance_to(at))
+			if at.distance_to(b.global_position) < b.radius:
+				break
+		_check(off > 10.0 and at.distance_to(b.global_position) < b.radius + 1.0, "it flies %d m beside the line the two ships shoot along, and still arrives" % roundi(off))
+	arena._projectiles.clear()
+	# The table, too close, stopped by a ward.
+	_check(Warhead.damage_at(5.0) == 600.0 and Warhead.damage_at(20.0) == 300.0 and Warhead.damage_at(40.0) == 30.0 and Warhead.damage_at(41.0) == 0.0, "600 at the middle, 300 at 20 m, nothing beyond 40")
+	var shot := {"weapon": Warhead.WEAPON, "owner": a.ship_id, "team": a.team, "seat": "", "pos": b.global_position, "sys": -1}
+	var was := _hp_sum(b)
+	a.global_position = b.global_position + Vector3(0, 0, 120)
+	Warhead.arrive(arena, shot.duplicate(), b.global_position, b.ship_id)
+	_check(_hp_sum(b) == was, "under %d m from who fired it is a dud" % int(Warhead.DUD))
+	a.global_position = b.global_position + Vector3(0, 0, 400)
+	var wa: Node = (await _pair("Ward Ranger", "Vanguard", 400.0))[0]
+	wa.online.fill(1)
+	wa.cooldown.fill(0.0)
+	_check(ShipSystems.ward_blocks(arena, shot, wa, 0), "a bomb ward stops it")
+	# What it does to whom.
+	for w in [["Ranger", false, false], ["Vanguard", true, false], ["Lighthouse", true, true]]:
+		b = (await _pair("Watchtower", w[0], 400.0))[1]
+		b.shield_arc_hp.fill(0.0)
+		var m: int = b.raycast_module(b.global_position - b.global_basis.z * (b.radius + 40.0), b.global_position)
+		var spot: Vector3 = b.global_transform * b.cell_pos(m)
+		var it := {"team": 5, "owner": 0, "seat": "", "struck": b.ship_id}
+		Warhead.blast(arena, spot, -1, Warhead.REACH, it.duplicate())
+		_check(b.alive == w[1], "%s without a shield: one of them %s it" % [w[0], "cripples" if w[1] else "kills"])
+		if w[1]:
+			_check(b.health_fraction() < 0.95 and b.health_fraction() > 0.4, "%s keeps %d %% of its hull" % [w[0], roundi(b.health_fraction() * 100.0)])
+			b.shield_arc_hp.fill(0.0)
+			Warhead.blast(arena, spot, -1, Warhead.REACH, it.duplicate())
+			await _frames(2)
+			_check(w[2] == b.alive or w[0] == "Vanguard" and b.health_fraction() < 0.35, "%s: the second one %s" % [w[0], "does not kill it either" if w[2] else "kills it or leaves a wreck"])
+	# A raised shield takes all of it.
+	b = (await _pair("Watchtower", "Vanguard", 400.0))[1]
+	b.shield_arc_hp.fill(100.0)
+	was = _hp_sum(b)
+	var out: Vector3 = b.global_position - b.global_basis.z * (b.radius + 5.0)
+	var arc: int = b.shield_arc_for(out)
+	Warhead.blast(arena, out, -1, Warhead.REACH, {"team": 5, "owner": 0, "seat": "", "struck": 0})
+	_check(arc >= 0 and _hp_sum(b) == was and b.shield_arc_hp[arc] == 0.0, "a raised shield takes all of it and goes down")
+	# The same in flight: the step that meets the bubble ends inside it.
+	b.shield_arc_hp.fill(100.0)
+	var met: Array = b.shield_blocks(out, b.global_position)
+	var inward: Vector3 = (b.global_position - out).normalized()
+	ShipSystems.on_shield_hit(arena, {"weapon": Warhead.WEAPON, "owner": 0, "team": 5, "seat": "", "sys": -1, "vel": inward * 45.0,
+		"met": met[0].point, "pos": (met[0].point as Vector3) + inward * 0.7}, b, met[0].arc)
+	_check(_hp_sum(b) == was and b.shield_arc_hp[met[0].arc] == 0.0, "also when it flew into it")
+	# Whoever carries one lives beside it.
+	pr = await _pair("Watchtower", "Vanguard", 400.0)
+	a = pr[0]
+	i = _find(a, "rocket_l")
+	Warhead.load_one(a, i)
+	was = _hp_sum(a)
+	var own: float = a.hp[i]
+	a._hurt(i, a.hp[i], arena)
+	await _frames(2)
+	_check(not Warhead.loaded(a, i) and was - _hp_sum(a) > own + 300.0, "a launcher shot with one inside goes off")
+	# Bots.
+	pr = await _pair("Watchtower", "Vanguard", 400.0)
+	a = pr[0]
+	b = pr[1]
+	b.boosting = false
+	_check(Warhead.bot_wants(a, b, arena), "a bot fires it at a frigate 400 m off")
+	b.boosting = true
+	b.velocity = (b.global_position - a.global_position).normalized() * 20.0
+	_check(not Warhead.bot_wants(a, b, arena), "not at one that boosts away")
+	b.boosting = false
+	b.global_position = a.global_position + Vector3(0, 0, 800)
+	_check(not Warhead.bot_wants(a, b, arena), "not from 800 m")
+	pr = await _pair("Watchtower", "Ranger", 400.0)
+	_check(not Warhead.bot_wants(pr[0], pr[1], arena), "not at a corvette")

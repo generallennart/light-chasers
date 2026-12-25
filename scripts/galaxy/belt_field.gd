@@ -77,14 +77,22 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 
 
 ## Inside a disc's rock ring (variety disc pattern)? Cruise there runs at
-## RING_CRUISE: crossing off the openings is possible and costly (vision:
+## crawl_at: crossing off the openings is possible and costly (vision:
 ## ~2-3x going round), never lethal by rule.
-const RING_CRUISE := 0.18
+## The band is met twice on the way through and is 23 to 80 km wide, so the
+## crawl goes by its width: one crossing costs about 50 s in every such system,
+## a little more in a bigger one, whose way round is longer too (vision 24 Dec;
+## at a fixed 0.18 straight took 7 times the clear way and more).
+const RING_CRUISE_W := 40000.0     # m: a band this wide is crossed at plain cruise
+const HOLES_CRUISE_W := 34000.0    # ... round a pair of holes, whose space is small and its plain cruise slow
 const RING_CRAWL_REF := 110000.0   # m: a protoplanetary system; bigger systems crawl faster in proportion
 ## Standing asteroid belts (vision 23 Dec: a fence with gates) crawl the same
 ## way; BELT_CRUISE is measured so straight costs 2-3x an opening.
 const BELT_CRUISE := 0.18           # in a band BELT_CRUISE_W wide; wider bands crawl less, so every belt costs about the same time
 const BELT_CRUISE_W := 14000.0
+const ROCK_SPEED := 750.0           # m/s: what a standing belt slows a faster ship down to ...
+const ROCK_DRAG := 2.0              # ... in about 1 / this many s (as the dust arm does)
+const TORN_CRUISE := 0.6            # a torn planet's debris is 27 km deep at its head: straight through still costs 2-3x (flown 24 Dec)
 
 
 ## Rock that stands past the plane limit and is crossed by its openings: a
@@ -95,12 +103,16 @@ static func is_wall(f: Dictionary) -> bool:
 
 ## Cruise factor of the standing rock at a local point (1 outside it).
 func crawl_at(sys: int, local: Vector3) -> float:
-	if in_disc_ring(sys, local):
-		return RING_CRUISE
+	var ring := disc_ring_at(sys, local)
+	if not ring.is_empty():
+		# (Galaxy.cruise_mult multiplies it by the system's size again.)
+		var big := maxf(1.0, GalaxyGen.radius_of(galaxy.system(sys)) / RING_CRAWL_REF)
+		return clampf((float(ring.radius) - float(ring.inner)) / ((RING_CRUISE_W if str(galaxy.system(sys).type) != "binary_bh" else HOLES_CRUISE_W) * pow(big, 1.0 / 3.0)), 0.15, 3.0) / big * float(ring.get("pace", 1.0))   # GalaxyGen._pace_debris
 	var f := stand_at(sys, local)
+	if f.get("torn", false):
+		return TORN_CRUISE * float(f.get("pace", 1.0))
 	if not f.is_empty():
-		var k := 0.7 if f.has("shards") else 1.0   # a shattered belt is denser
-		return clampf(BELT_CRUISE * k * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35)
+		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35) * float(f.get("pace", 1.0))   # GalaxyGen._pace_belts
 	return 1.0
 
 
@@ -115,12 +127,16 @@ func stand_at(sys: int, local: Vector3) -> Dictionary:
 
 
 func in_disc_ring(sys: int, local: Vector3) -> bool:
+	return not disc_ring_at(sys, local).is_empty()
+
+
+func disc_ring_at(sys: int, local: Vector3) -> Dictionary:
 	for f in _belts.get(sys, []):
 		if f.get("disc_ring", false):
 			var rho := Vector2(local.x, local.z).length()
 			if rho > float(f.inner) and rho < float(f.radius) and absf(local.y) < half_h(f) and arc_k(f, local) > 0.0:
-				return true
-	return false
+				return f
+	return {}
 
 
 ## Boulders within `reach` of a system-local point: [[local pos, r, seed, id, rock entry]].
@@ -206,8 +222,29 @@ static func arc_shift(f: Dictionary, local: Vector3) -> float:
 	var ang := fposmod(atan2(local.z, local.x), TAU)
 	for arc in f.get("arcs", []):
 		if fposmod(ang - float(arc[0]), TAU) <= float(arc[1]) + 0.1:
-			return float(arc[2])
+			if arc.size() < 4:
+				return float(arc[2])
+			# A tapering arc: measured as if it were as wide here as at its head.
+			var off := Vector2(local.x, local.z).length() - float(arc[2]) - float(f.mid)
+			return float(arc[2]) + off - off / arc_wide(f, local)
 	return 0.0
+
+
+## How wide a tapering arc (4th number: its end's share of the full width)
+## is at this angle, 1 at its head and for every other belt.
+static func arc_wide(f: Dictionary, local: Vector3) -> float:
+	var ang := fposmod(atan2(local.z, local.x), TAU)
+	for arc in f.get("arcs", []):
+		var into := fposmod(ang - float(arc[0]), TAU)
+		if arc.size() > 3 and into <= float(arc[1]) + 0.1:
+			return lerpf(1.0, float(arc[3]), minf(into / float(arc[1]), 1.0))
+	return 1.0
+
+
+## In the rock of this belt, height left aside?
+static func at(f: Dictionary, local: Vector3) -> bool:
+	var rho := Vector2(local.x, local.z).length() - arc_shift(f, local)
+	return rho > float(f.inner) and rho < float(f.radius) and arc_k(f, local) > 0.5
 
 
 ## Half thickness of a belt (m): a thin band, or a disc's rock ring standing
@@ -235,7 +272,7 @@ static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -
 	if f.get("stand", false):
 		low = 0.35
 		cl = maxf(cl, arc_post(f, local))
-	return prof * thick * lerpf(low, 1.0, cl) * (1.0 if on_arc else arc_k(f, local))
+	return prof * thick * lerpf(low, 1.0, cl) * (1.0 if on_arc else arc_k(f, local)) * float(f.get("thin", 1.0))
 
 
 ## 1 at the ends of a standing belt's arcs, 0 from 0.12 rad in: the ends stand

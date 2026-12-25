@@ -42,7 +42,7 @@ static func make(s: Node, reach: float) -> FarHull:
 
 ## Parts whose outline a box would get wrong keep their own meshes at any range.
 static func fits(type: String) -> bool:
-	return not Defs.MODULES.get(type, {}).has("shape")
+	return not Defs.MODULES.get(type, {}).has("shape") and not Defs.MODULES.get(type, {}).has("spiked")
 
 
 static func _new_boxes(n: int) -> MultiMesh:
@@ -94,7 +94,7 @@ func _process(_dt: float) -> void:
 
 func _placed(i: int) -> Transform3D:
 	var n: Node3D = ship._meshes[i]
-	if ship.ghost[i]:
+	if ship.ghost[i] or CloakArt.hides(ship, i):
 		return Transform3D(Basis.from_scale(Vector3.ZERO), n.position)
 	return n.transform * _boxes[i]
 

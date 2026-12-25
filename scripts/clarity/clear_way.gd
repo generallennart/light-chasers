@@ -27,11 +27,11 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 ## disc and a wind only slow a ship that is already inside).
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
-	"belt": "out of the asteroid belt", "shards": "out of the shattered belt",
-	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm"}
+	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt",
+	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt",
-	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm"}
+const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
+	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
@@ -87,10 +87,10 @@ static func why(g, ship: Node) -> Array:
 		return ["", false]
 	var local: Vector3 = ship.global_position - sy.offset
 	if shot != "":
-		return [shot, shot not in ["dust", "soot"]]
+		return [shot, shot != "dust"]
 	# (The note stays while the key is held, also once the cruise runs again.)
 	if ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2:
-		return ["soot" if str(sy.get("type", "")) == "carbon_star" else "dust", false]
+		return ["dust", false]
 	if not ship.get("cruise"):
 		_crawl_t = -1.0
 		return ["", false]
@@ -100,11 +100,15 @@ static func why(g, ship: Node) -> Array:
 	elif g.get("belts") and g.belts.in_disc_ring(sid, local):
 		k = "ring"
 	elif g.get("belts") and not g.belts.stand_at(sid, local).is_empty():
-		k = "shards" if g.belts.stand_at(sid, local).has("shards") else "belt"
+		k = _stand_kind(g.belts.stand_at(sid, local))
 	elif WindArm.arm_at(sy, local, WindArm.clock) > 0.3:
-		k = "arm"
+		k = WindArm.word(sy)
+	elif Phenomena.soot_in(sy, local, g.phenomena.clock()):
+		k = "soot"
 	elif Phenomena.in_shell_wind(sy, local) and (ship.velocity as Vector3).dot(Vector3(local.x, 0.0, local.z)) < 0.0:
 		k = "wind"
+	elif MagField.at(sy, local):
+		k = "field"
 	if k == "":
 		_crawl_t = -1.0
 		return ["", false]
@@ -135,19 +139,25 @@ static func _still_following(ship: Node, now: float) -> bool:
 	return _off_t < 0.0 or now - _off_t < OFF_WAY
 
 
+static func _stand_kind(f: Dictionary) -> String:
+	return "torn" if f.get("torn", false) else ("shards" if f.has("shards") else "belt")
+
+
 static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: float) -> bool:
 	match k:
-		"dust", "soot":
+		"dust":
 			return Phenomena.grit_at(sy, local, t)
+		"soot":
+			return Phenomena.soot_in(sy, local, t)
 		"ring":
 			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
-		"belt", "shards":
-			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and g.belts.stand_at(sid, local).has("shards") == (k == "shards")
+		"belt", "shards", "torn":
+			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and _stand_kind(g.belts.stand_at(sid, local)) == k
 		"disc":
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
 			return Phenomena.in_shell_wind(sy, local)
-		"arm":
+		"arm", "dust_ring":
 			return WindArm.arm_at(sy, local, t) > 0.3
 	return false
 
@@ -160,7 +170,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		return
 	var sid0: int = g.ship_system(ship)
 	var sy0: Dictionary = g.system(sid0)
-	if sy0.is_empty() or not sy0.has("features"):
+	if sy0.is_empty() or not sy0.has("features") or str(sy0.get("type", "")) == "":   # nowhere yet: a friend who has just joined
 		clear()
 		return
 	var w: Array = why(g, ship)
@@ -266,14 +276,18 @@ static func kinds_in(sy: Dictionary) -> Array:
 		var k := ""
 		if Phenomena.grit_cloud(sy, f):
 			k = "dust"
+		elif f.kind == "soot":
+			k = "soot"
+		elif f.kind == "mag_field":
+			k = "field"
 		elif f.has("arm"):
-			k = "arm"
+			k = WindArm.word(sy)
 		elif f.get("burn", false):
 			k = "disc"
 		elif f.get("disc_ring", false):
 			k = "ring"
 		elif f.get("stand", false):
-			k = "shards" if f.has("shards") else "belt"
+			k = _stand_kind(f)
 		elif f.get("shell", false):
 			k = "wind"
 		if k != "" and not k in out:
@@ -452,7 +466,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "ring", "belt", "shards", "disc", "wind", "arm"]:
+			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "disc", "wind", "arm", "field", "tail"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break

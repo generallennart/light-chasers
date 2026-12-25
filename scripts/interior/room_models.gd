@@ -90,6 +90,14 @@ static func make(name: String, paint: Color, accent: Color, screen := SCREEN_COL
 					cm.set_shader_parameter("color", accent)
 					mi.material_override = cm
 					screens.append(cm)
+				elif name == "veil":   # five lamps that go out and come back one by one
+					var vm := ShaderMaterial.new()
+					vm.shader = preload("res://assets/shaders/cloak_lamps.gdshader")
+					vm.set_shader_parameter("tint", Vector3(accent.r, accent.g, accent.b))
+					vm.set_shader_parameter("gain", 0.95)
+					mi.material_override = vm
+					screens.append(vm)
+					root.set_meta("veil", vm)
 				else:
 					# Own lamp material: it goes dark when the part breaks.
 					var lv: float = LAMP_LEVEL.get(name, GLOW_LEVEL)
@@ -160,8 +168,9 @@ static func _solid(name: String, d: Dictionary, paint: Color) -> Mesh:
 
 ## Screens and cores: 1 on, 0 dark (broken / no power), in between dim.
 static func set_power(node: Node, p: float) -> void:
+	p *= float(node.get_meta("dim", 1.0))
 	for m in node.get_meta("screens", []):
 		if (m as ShaderMaterial).has_meta("lamp"):
 			(m as ShaderMaterial).set_shader_parameter("level", float((m as ShaderMaterial).get_meta("lamp")) * (0.08 + 0.92 * p))
 		else:
-			(m as ShaderMaterial).set_shader_parameter("power", p)
+			(m as ShaderMaterial).set_shader_parameter("power", p * float(node.get_meta("dim_screen", 1.0)))

@@ -6,11 +6,35 @@ LIGHT CHASERS
    scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.
 
+To play together: be on the same network. One of you presses SKIRMISH or
+GALAXY MATCH; when the others press either button, they join that game.
+
+NEW IN v0.19 (big dangers, new tricks, bots that board)
+- NEW PARTS, all in the ship builder: the ram and explosive charges (Bomber),
+  mines (Minelayer), the cloak (Shade), spike plates that hurt whoever rams you
+  (Shell), and drone bays for guard and fighting drones (Hive).
+- THREE NEW DRILLS under Training: RAM AND CHARGES, MINES, DRONES OUTSIDE.
+- BIG DANGERS in space: a pulsar's beams, a magnetar that switches lasers and
+  shields off, a star that lights up everyone hiding in its soot, a black widow,
+  a strange star and more. Each has its own way through.
+- NEW WORLDS up close, rocky and icy, and new stars with glowing winds.
+- BOTS BOARD YOU now, and defend their own ship against you. You are told when
+  one is aboard, where it is, and when it shoots at you.
+- A CORE GETS HOME: a ship that carries a Core cruises at half its speed. Before
+  it hardly cruised at all.
+- YOUR OUTPOST CALLS when somebody attacks it.
+- ON FOOT every room looks different, so you know where you stand. Your ship's
+  cargo shows as boxes, one for each storage room.
+- FEWER WORDS in a fight: one warning at a time, the one that matters.
+- SHIPS SAY what they are good at and which side has no shield.
+- NETWORK: if your game crashes, start it again and join: you get your team,
+  your ship and your seat back.
+- Many new sounds: mining, docking, the shipyard, every danger in space.
+
 NEW IN v0.18 (new weapons, races, taken ships)
 - NEW WEAPONS, all in the ship builder and the shipyard: the Halberd (one beam
   that cuts a line of rooms), the beam array (a gun built from pieces), fire
-  bombs, breach bombs, and the bomb ward that stops them. See the last part of
-  this file.
+  bombs, breach bombs, and the bomb ward that stops them.
 - EIGHT RACES: pick yours beside your name in the menu. Each one plays
   differently, and everybody gets better at what they do.
 - TAKE A SHIP: go aboard an enemy ship without a crew, or rebuild a wreck from
@@ -20,7 +44,7 @@ NEW IN v0.18 (new weapons, races, taken ships)
 - CREW: ask a friend for a seat, buy crew drones that man a gun (setting "Empty
   stations"), and build drone bays: one mends your ship, one hunts boarders.
 - FIVE NEW DRILLS under Training: TAKE A SHIP, TAKE A WRECK, THE VAULT, BEAMS
-  and BOMBS. That makes 18.
+  and BOMBS.
 - GALAXIES: roll a galaxy, change it, open a star system and move things by
   hand, save it and play a match on it.
 - SPACE: colliding winds with a turning dust arm, new rings and rare matter,
@@ -35,387 +59,70 @@ NEW IN v0.18 (new weapons, races, taken ships)
   asks first, and many ships are drawn better. The Citadel and the Redoubt keep
   their bridge deep inside.
 
-NEW IN v0.17 (clear at a glance)
-- SHIP BAR: every system and every crew member of the ship you are on, always
-  on screen. It shows what is broken, burning, empty or without power. Hold
-  TAB and point at a row to see where that room or person is.
-- TRAINING (on the Flight School card): 13 short drills, one per subject, each
-  with an AT A GLANCE sheet that explains it on one screen. In a match the
-  sheets are in the Esc menu.
-- Rooms look alive: real machinery, lamps that show the state of the ship,
-  dark rooms without power, crew you can see working.
-- Space regions are huge now. Nebulas, asteroid belts, radiation belts, shells
-  and rock rings make up the map, and both teams get a fair home.
-- The CLEAR WAY arrow shows the way round whatever stops a cruise. Dust stops
-  your cruise at its edge instead of killing you.
-- Mining: rocks lose ore where you cut them, and fall apart when empty.
-- Outposts shoot back and their vaults are tough: come with two ships or more.
-  Your enemy does not see where your Core is until somebody steals it.
-- Bots cross systems by the clear way, haul ammo and carry a loose Core home.
-  They do not break an Outpost on their own yet, so winning is up to you.
-- As a pilot you hear the fight from your own ship, at full strength.
-- Friends can bring their own saved ships into a LAN match. If the host leaves,
-  everybody is told so.
+HOW TO PLAY, THE SHORT VERSION
+Everything here is also in the game: F1 in a match shows the keys, and the Esc
+menu has one-page sheets with pictures. The TRAINING button has a short drill
+for each part of the game. Most keys can be changed in SETTINGS.
 
-NEW IN v0.16 (flight and keys)
-- Steering is a stick: drag the mouse and the ship turns that way; the pull
-  eases off by itself, and moving the mouse back stops the turn. The small
-  ring on screen shows how hard you pull.
-- Flight keys: SHIFT (hold) = cruise (in a fight: boost), SPACE = every jump
-  (tap at a jump point; hold anywhere = emergency jump).
-  On foot: SPACE climbs a ladder up, C climbs down, F mans a station.
-  All of them can be changed in the key settings.
-- Esc opens the game menu: Resume, Settings (graphics, camera shake on/off,
-  sound volumes, keys) and Leave match. A loading screen with tips covers
-  the start of a match.
-- Solar systems are much bigger, with solid asteroid belts (cruise slows
-  inside them), larger nebulas and a clear system edge.
-- The Core is never destroyed by space itself: stars, black holes and other
-  hazards push it clear, and a devouring black hole pushes it out to the
-  nearest system. Hiding it aboard a ship that survives near a sun is allowed.
-- New looks and sounds: solar prominences, meteor fields, the wormhole fold,
-  cruise and jump sounds.
-- Galaxy Match card: "System types (test)" lets you pick which system types
-  a test galaxy uses.
+FLYING (cockpit)
+  W / S          faster / brake. A ship drifts on until you brake.
+  Mouse          drag it the way you want to turn, back to the middle stops.
+  Q / E          drift up / down
+  Right click    lock on to a ship: your nose stays on it. Again: let go.
+                 Locked on, A / D circle it and W / S go closer or farther.
+  Left click     fire the guns in the nose
+  SHIFT (hold)   cruise, for long ways. In a fight: a short boost.
+  SPACE          tap at a jump gate to jump; hold anywhere for an emergency
+                 jump out of the system. Tap again to cancel.
+  N              mining laser on / off
+  P              choose what stays on when Command Points run short
+  C lay a mine, hold K to set off your charges, I cloak (if the ship has them)
 
-NEW IN v0.15
-- Space is to scale: stars and black holes are now at least 10x bigger than
-  ships. A warning card names any star, hole or planet you are closing on.
-- Combat look: impact flashes, comet-tail bolts, thruster puffs, MISS marks,
-  ships breaking up in a wave; tighter lock-on framing and a gun view (Z).
-- Fights are closer (about 2 ship lengths). Losing bots flee. New grapple hook
-  and tractor beam (Wasp, Vanguard), flak, knockback, reactor blasts.
-- EMERGENCY JUMP (hold SPACE): anywhere, hold SPACE for a moment; 25 s later
-  you jump out of the system (a hit on the jump drive or a tractor stops it).
-- Spare ships wait in your base hangar. Lost parts cannot be rebuilt in the
-  middle of a fight (20 s of calm first).
-- Galaxy finds: derelicts, caches and half ships to salvage; survey contracts.
-- BUILD SCHOOL: the ship builder now teaches itself on first open, and marks
-  each problem on the ship with a Fix button.
-- Join a ship on foot as crew; an arrow points to the next useful job.
-- Graphics setting High / Medium / Low in Settings (Low for older laptops).
+GUNS (gunner's seat)
+  Mouse aims, left click fires, hold right click to zoom.
+  T locks the nearest enemy and marks where to aim. Z swaps the view.
 
-NEW IN v0.14
-- FLIGHT SCHOOL: the playable tutorial, in five short acts.
-- A varied galaxy: 35 kinds of system with danger levels 1-5 (stars, giants,
-  black holes, white holes, pulsars, nebulae, jets, wormholes and more). A system
-  stays unnamed until someone scouts it. Hazards really hurt; the cruise
-  autopilot (hold SHIFT) steers round them.
-- TANGLED SPACE: an anomalous system where space is not straight. Hollows wrap
-  at their edges and throats link them no matter where they seem to point.
-  Follow the gold-glowing throat and the BEACON / JUMP GATE markers to get out.
-  Radar lies there. Test lab: Where = "Galaxy, start in Tangled space".
-- Black holes bend shots (and your aim line), swallow them at the horizon, and
-  a ship that falls in has seconds left. Neutron stars lens shots too.
-- Going outside (EVA) through a hatch, with a YOUR HATCH pointer back.
-- Hull damage shows as soot and wear that spreads as parts weaken; badly hit
-  parts break off. New sounds for weapons, impacts and space phenomena.
-- Every preset that travels carries its own jump drive. The shipyard warns
-  about ships with NO GUNS or NO JUMP DRIVE.
+ON FOOT
+  W A S D and mouse   walk and look
+  F                   man the station you stand at, or stand up
+  E                   use: take and plug in a battery, load shells, open a door
+                      or a hatch, take the extinguisher. Hold E at a door: lock.
+  R (hold)            repair, put out a fire, seal a hole
+  SPACE / C           ladder up / down
+  G / H (hold)        look at the deck below / above
+  Left click          shoot at people who came aboard
 
-NEW IN v0.13
-- Life inside, like FTL: F = man or leave the station you stand at (walk there,
-  no seat swapping), E = use (pick up / drop a battery, ammo, the Core, an
-  extinguisher, open a door or an outer hatch), hold R = repair.
-  SPACE / C = ladder up / down (outside in a suit: fly up / down).
-  All keys can be changed under CONTROLS in the menu.
-- Rooms show their machinery. Broken system, fire, hull breach and low air each
-  look different. Air (O2) like FTL: breaches and open hatches vent rooms, the
-  O2 generator refills them.
-- Energy and ammo like Cosmoteer: lasers, shields, the cockpit and thrusters run
-  on batteries (bottom-right SUPPLY bars, one block per shot). Carry a battery
-  from the reactor or core (G) to refill a system. Cannons and missiles have
-  built-in magazines that refill from storage.
-- Pilot guns only fire straight ahead: the nose is your one aim ring.
-- Locked on, the ship holds its current distance: A/D Q/E fly around the
-  enemy, W/S closer or farther. If you leave the cockpit, the autopilot keeps
-  holding that distance (or, not locked on, keeps your current movement) and
-  burns a little more energy. Nothing ever shoots by itself.
-- Boarding pod: at the pod bay press G to fire it where you look, then steer it
-  with the mouse. A miss means death.
-- Small shuttles are one-player ships (try the Mosquito). Bigger ships want crews.
-- New lasers, explosions and smoke you can fly through.
+EVERYWHERE
+  TAB (hold)          show more, and point at the ship bar to find a room
+  M                   map of the system, again: the galaxy
+  V                   ping something for your team
+  Y                   shipyard, station and trade, when you are docked
+  F1                  show the keys
+  Esc                 menu: settings, lesson sheets, leave the match
 
-SKIRMISH: pick your ship and the enemy's, then fight right away in one system.
-GALAXY MATCH: the full game (systems, mining, bases, the Core).
-BUILDER: design and save your own ships.
+WHAT KEEPS A SHIP ALIVE
+  Guns, shields and thrusters run on batteries, and nothing refills by itself:
+  somebody carries batteries from the reactor and shells from the storage room.
+  A shield guards one side. Turn a good side to the enemy, and go for his open
+  one. A ship is dead without its cockpit or its reactor.
+  Fire burns parts and people, a hole lets the air out. Shut doors help.
 
-If someone on your network is already playing, either play button joins them
-(their game decides the mode). Otherwise you start a game and the others join you.
+THE GALAXY MATCH
+  Every team has an Outpost that holds its Core. Mine ore, sell it or build
+  ships from it, find things, and take the other team's Core: break their vault,
+  or board and carry it out by hand. Bring a lost Core back to your Outpost.
+  A team is out when an enemy has held its Core at home for 5 minutes, or after
+  5 minutes with no ship and no powered Outpost. The last team wins.
 
-TEST LAB (menu row, offline, no network needed):
-  VS BOTS         - a normal fight against bots
-  TARGET DUMMIES  - enemy ships hold still and never shoot
-  MOVING DUMMIES  - enemy ships fly around but never shoot
-  GALAXY ALONE    - the full galaxy match with bots
-Or set it up yourself: pick Where (one system or the galaxy), Enemies (fight back /
-fly around / hold still / no enemy ships) and Unlimited money (galaxy), then START TEST.
-Free building: use the BUILDER card, save your ship, pick it under Skirmish, test it here.
-Press B in game to switch between still and moving dummies.
+PLAYING ALONE
+  TEST LAB in the menu: bots, targets that hold still or fly without shooting,
+  or the whole galaxy with bots. The host chooses under "Empty stations" and
+  with the bot setting (B in a match) where bots play.
 
-BOTS: the host picks one of five settings in the menu (or presses B in game):
-  Off                    - only humans
-  Fill every empty seat  - bots on both teams (default)
-  Only the smaller team  - evens out uneven teams, for example 3 vs 4
-  Target dummies         - enemy ships sit still and never shoot
-  Moving dummies         - enemy ships fly around but never shoot
-Every player sees the setting on screen and is told when it changes.
-
-Each team has a Frigate (pilot + 2 gunners) and a Corvette (pilot + 1 gunner).
-Bots fill every seat nobody sits in. To change seats, stand up (F), walk
-to the other station and press F there.
-
-THE BATTLE VIEW (new, default while you sit in a seat):
-         LEFT: your ship, big. Pilots see it from behind; gunners from
-         behind and above, looking at the enemies, with a bracket on every
-         ship ([1], [2] = which card shows it).
-         RIGHT: a TARGET CARD for each enemy that matters (the locked one,
-         ships shooting at you, then the nearest), up to three. The locked
-         one is big on top. Each card is a live side-on camera on that ship:
-         your shots come in from the left, so you see exactly which tile
-         they hit. The strip under the title shows shots in flight between
-         you and that ship. Click a card's title bar to lock that ship.
-         Broken parts carry a white X with their name, damaged parts a yellow
-         ring (white when nearly gone), REACTOR and COCKPIT a diamond (lose either and the ship is
-         finished). Arrows show which way each ship points. Damaged parts
-         smoke and burn; coloured rings stay where hits landed. A red
-         INCOMING line warns of enemy volleys on the way; cards of ships
-         shooting at you blink FIRING AT YOU. Top left: the SENSOR GLOBE.
-         SHIELDS are directional: each shield generator guards one side.
-         You see a purple shell on that side of the ship (brighter = more
-         left) and a purple arc around the ship maps. Turn a full side
-         toward incoming fire, or hit the enemy where its arc is down.
-SENSOR GLOBE (top left): a little 3D snow globe of the whole fight that
-         never depends on your camera. You are the white dart in the middle,
-         the glass disc is the system plane with N/E/S/W. It turns with your
-         ship (ahead = far side). Your team are BALLS, enemies SPIKY
-         DIAMONDS, in their team colour; ships above the plane stand on a solid stem, below it
-         hang on a dotted one. The yellow ring + LOCK is your target, a "!"
-         means that ship shoots at you, beads flow along who aims at whom.
-         Numbers match the target cards. Click an enemy in the globe to
-         lock it. F8 makes it big (shows every aim line, names and
-         distances), F9 switches heading-up / north-up.
-YOUR SHIP MAP runs light blue (healthy) -> yellow -> dark orange -> black
-         with a white X (destroyed).
-         Cards look at the target from YOUR side: the "YOU" arrow on the
-         card's edge points back at your ship, with your line of fire.
-         Shots hit the first part in their way: point at a covered tile and
-         the card shows "COVERED: hits LASER first" (or the shield arc that
-         faces you) and frames the tile that will really be hit. Fly around
-         the target to reach what is hidden.
-         GUNNERS: one mouse, no modes. Point at a tile on ANY card or on a
-         ship in the big view and click: the volley flies there, with lead.
-         Point at empty space to fire freely. Right click declares the tile
-         for the whole crew.
-CLARITY OPTIONS (try them all and tell us what works):
-         F1 shows controls and options. F2 switches the view: battle (above),
-         duel (your ship and one target side by side, v0.6), or the old
-         single camera behind the ship (v0.5). F3 damage smoke and fire,
-         F4 shot trails and hit rings, F5 incoming warning, F6 panel size,
-         F7 (host only) shot speed: normal, slower, or fast (the old v0.5
-         speeds). Shots now fly a third slower than in v0.5 so volleys can
-         be read and answered by turning.
-         Arrows show which way each ship points. Diamonds mark the REACTOR
-         and COCKPIT: lose either and the ship is finished. Enemies with shots
-         on the way to you get a "!" on the sensor globe.
-
-PILOT:   two ways to fly, same keys.
-         FREE FLIGHT (travel): the mouse moves your aim (the small circle in
-         the middle) and the ship turns to it; the bigger ring shows where
-         the nose points right now. A/D turn left and right, W faster,
-         S brake and reverse, Q/E up/down, Y/X slide sideways (Z/X on US
-         keyboards). The ship keeps its wings level by itself, so you never
-         end up upside down.
-         LOCK ON (fighting): RIGHT CLICK locks the enemy nearest your aim
-         (T steps to the next one). Your ship now keeps facing it by itself,
-         and the camera stays behind you looking at it. Then:
-           A/D circle around it, Q/E go over or under it,
-           W/S closer or farther (the new range is held when you let go),
-           the mouse turns your ship to show it another side (it clicks
-           into nose, left side, right side, stern, top and belly),
-           Y/X roll, R puts your nose back on it.
-         The picture top right of your view shows which side faces it.
-         RIGHT CLICK again lets go at once, keeping your speed: break away
-         to spoil their volley.
-         Left click fires a volley from the nose guns.
-         (Shift and Space are kept free for boost and hyperspeed later.)
-GUNNER:  mouse aims the turret, left click fires a volley
-
-VOLLEYS: guns charge up (bar at the bottom of the screen). One click fires
-         EVERY charged gun of your seat at once. Wait for "VOLLEY READY" to
-         hit hard. C toggles autofire (fires the moment the volley is ready).
-         Shots that point close to the target part are steered onto it.
-TEAM COLOURS: blue and red (yellow and grey when there are more teams).
-YOUR SHOTS ARE WHITE-HOT and bigger, your crewmates' a pale team colour,
-         everyone else's in their team colour (enemy trails are dashed).
-         Where a shot lands a number pops up ("-120 THRUSTER", "SHIELD DOWN",
-         "MISS"). Your own results are listed under the charge bar.
-INSIDE:  F leaves your seat and you stand INSIDE the ship. The inside IS the
-         ship: every block outside is a room in exactly the same place
-         (3 m per block), and every height level is a deck. Ladders connect
-         stacked rooms: E climbs up, C climbs down. Like FTL, each room
-         shows its system's MACHINERY (engine block, gun loader, shield
-         emitter...) and a big ICON on the floor. WASD walk, mouse looks.
-         THREE KEYS, one per kind of job:
-           F       MAN the station you stand at (or stand up from it)
-           G       USE: pick up / plug in / put back. Hold G at the reactor
-                   to take a POWER CELL, G at a gun, shield or pod bay plugs
-                   it in. G at a red cabinet takes a FIRE EXTINGUISHER.
-           R hold  FIX whatever is wrong here: fire first, then a breach,
-                   then the broken part (and broken doors).
-         THREE KINDS OF TROUBLE (as in FTL), each with its own look:
-           BROKEN  (wrench icon, blue-white sparks): the part does nothing
-                   until someone holds R at it. Nothing else happens.
-           FIRE    (flame icon, orange flames, black smoke): burns the part,
-                   the crew in the room and the room's AIR; spreads through
-                   open doors. Bare hands are slow, an extinguisher 3x faster.
-                   Starve it: no air, no fire.
-           BREACH  (crack icon, a hole with air rushing out): the room's air
-                   drains fast. Hold R to seal it.
-         AIR (O2): the O2 GENERATOR makes air for every room while it works
-         and the reactor runs. Ships without one only get a little air from
-         the cockpit. Rooms turn blue as air runs out; below 20 % the crew
-         chokes. Closed doors keep air in. An OUTER HATCH (E to open or close) vents its room
-         to space: a quick way to kill a fire, deadly for anyone inside.
-COMMAND POINTS (CP, as in Cosmoteer): the cockpit gives 10 CP while
-         someone flies from it (none when it is empty), every
-         player aboard (or bot in a seat) gives 4 more. Guns, shields,
-         point defence and the pod bay each cost CP (laser 3, cannon 4,
-         rocket 5, shield 2, PD 1, pod bay 2). Over budget, some systems
-         switch OFF; the line under the charge bar says which. The pilot
-         presses P to choose what stays on: BALANCED, GUNS FIRST, SHIELDS
-         FIRST or BOARDING. A system works just as well whoever runs it;
-         Command Points only decide whether it runs at all. More crew =
-         more on. When the pilot stands up (to refuel or fight boarders),
-         whatever is on stays on for about 12 seconds, then the cockpit's
-         Command Points are gone until someone sits down again.
-SCANNERS: a SCANNER module lets your ship look inside the enemy you lock
-         (within 700 m): its hull opens up in the target view and you see
-         every room, so you find their reactor and cockpit. A DEEP SCANNER also
-         shows their crew, fires, breaches and boarders.
-DOORS:   every room has doors, closed by default. Your crew walks through
-         them; enemies must stand at one and hold R to break it. Q opens or
-         closes the door next to you, L locks down (or opens) every door.
-         Closed doors also stop fire and keep the air in. Hold R on a broken
-         door to mend it. MEDBAY rooms (M+) heal everyone of your crew who
-         stands in them.
-CRITICAL: lose the COCKPIT or the REACTOR and the ship is out. A dying reactor
-         EXPLODES and wrecks the rooms around it.
-SHIELDS: each shield generator guards one SIDE of the ship (the side it
-         sits on). Hit a side whose shield is down to reach the hull. The
-         shield pips in the panels show the total.
-BOARDING: you can't just jump over. You need a BOARDING POD bay (B) and:
-         1. carry a power cell from the reactor into the pod bay (G),
-         2. lock a target within 260 m and declare the room you want to hit,
-         3. stand in the bay and press G. The target is warned, after 3 s
-            the pod flies. Point defence can shoot it down, and a healthy
-            shield on the side facing you bounces it: break that shield
-            first. The HUD in the pod bay tells you if it will bounce.
-         The pod smashes into the room you aimed at (a hull breach). There
-         is no way back: break doors (hold R), sabotage machines (hold R),
-         shoot their crew (left click). Their medbay and doors are their
-         advantage. The bay needs 25 s and a new cell for the next pod.
-
-EVERYONE: T locks the enemy in your crosshair for your whole crew: it shows
-         live in the target window (top right) with its parts below.
-         Your own ship's parts are bottom left.
-         Mouse wheel zooms the camera; gunners hold right mouse for a close-up.
-         Your team is BLUE with a cyan glow, the enemy is RED with an
-         orange glow, on every screen.
-         V or middle mouse pings what you point at for your team.
-         DECLARE A TARGET TILE: Alt frees the mouse, click a module in the
-         target panel (right side). Anyone aboard can do it. The tile pulses
-         gold on the ship, in the panel and in the target window, and every
-         gun of your ship aims at it. Click it again to clear. The small gold
-         circle shows where to point so your shot meets the tile.
-         Brackets: red = enemy, blue = friend, yellow = target.
-         Circles on your ship = damaged parts, X = broken. Broken parts stay
-         on the ship as black wrecks; "Working: Thrusters 3/5 ..." lists what
-         is left on your ship (top left) and the target (target window).
-
-Asteroids stop shots and hurt ships that crash into them.
-Lasers are weak against shields, cannons are strong. Rockets home in and can
-be shot down by point defence. Firing drains gun power and shields drain
-shield power: someone has to carry power cells.
-A destroyed ship is rebuilt after 20 s; you respawn after 10 s.
-Esc frees the mouse. The host can press B to switch bots on or off.
-
-SCENARIOS (menu, host only): pick which fleets fight, e.g. "4 small ships
-vs Behemoth Beacon". Beacon is the smallest Behemoth, Lighthouse the
-bible-size one (about 10,000 value, six times as many cells). "Play the other side" swaps the fleets. "Duel" lets
-you pick your ship and the enemy ship from every preset and saved design.
-The line under the picker shows both sides' crew seats and total value.
-
-SHIP BUILDER (menu button "Ship builder"):
-  Left click places the chosen part (drag to paint), right click removes,
-  right drag turns the view, wheel zooms. 1-0, -, = and Backspace pick parts.
-  Q / E go a deck down / up. One cell is 3 m. Crew walk every cell that
-  is not armour; stacked cells get ladders.
-  The class (Drone, Shuttle, Corvette, Frigate, Juggernaut, Behemoth) comes
-  from the power its parts drain (power cells from the reactor) plus the
-  Command Points they use. Even a ship with no guns can be a Behemoth. The builder shows
-  the score and what the next class needs.
-  Big parts (bridge 2x2, command deck 3x3, mining laser 1x2) cover several
-  cells: R turns them. G plans GHOST parts: they are in the blueprint but
-  not built; the ship flies without them and the crew builds them with R.
-  M mirrors left/right (on by default). Tab picks which seat fires a new
-  weapon: P = pilot (shoots straight ahead), 1-4 = gunners (aim freely).
-  F turns a shield: Auto faces outward, or pick front/right/back/left. The
-  blue fans on the grid show what your shields cover.
-  The right panel shows class, speed, value, Command Points (how much crew
-  the systems need) and any problems.
-  Save keeps the ship (presets are copied as "mk2"). Copy code puts a text
-  code on the clipboard for Discord; Paste code loads one.
-  TEST (T) saves and flies the ship at once against the ship you pick:
-  fighting back, holding still, or flying without shooting.
-
-NEW WEAPONS AND SYSTEMS (try them in a Duel with Halberdier, Prism, Tug or
-Firestarter; the drills BEAMS and BOMBS explain them):
-  Halberd beam: winds up for 3 s where everyone can see it, then cuts a line
-    of rooms. One shield layer halves the cut, two layers stop it.
-  Beam array (emitters + prisms + an aperture, touching): click to switch it
-    on, it burns while it has power. It heats up; overheated, crew must hold
-    R at an array part to vent it.
-  Tractor beam (gunner): click grabs the ship or small rock you aim at
-    (300 m). It pulls; hold Q to push; click again to let go.
-  Fire and breach bombs: slow, point defence can stop them, they pass through
-    shields and start a fire or tear a breach. Break sideways to dodge
-    them, or build a bomb ward.
-  Mending bay: its drone puts out fires, seals breaches and mends parts.
-  Watch bay: its drone hunts people who come aboard your ship.
-  Ships that touch collide; ramming hurts the parts that meet.
-  Jump drive: the pilot presses Space at a jump point to charge a jump
-    (10 s, 20 s under fire, everyone sees the ring). Away from jump points,
-    holding Shift cruises when the galaxy allows it (a short charge, then
-    the boost; let go and the ship slows back to normal speed).
-
-ECONOMY (on in every galaxy match; lobby "Economy: Off" or --no-economy
-switches it off; in test fights only in the scenario "Economy match"):
-  JUMP FUEL: your starting ship (and every spare) has fuel for 2 free jumps.
-    After that each jump burns refined Volatiles from your cargo (1 per 10
-    tiles of ship); with none, the jump charges for 60 s instead of 10 s.
-  Each team has an Outpost (a base: a ship without thrusters). You start in
-  a free ship; the base also holds spare ships, about one for every two
-  players. Lose your ship and you respawn inside the base: press Y to take
-  a spare ship or join a teammate's crew.
-  There is no free rebuild: a lost ship is gone, its wreck stays 20 min.
-  MINE: ships with a mining laser mine the rock or wreck they point at
-    within 120 m (N switches the miners on/off). Ferrite rocks carry small
-    square studs, Volatiles (ice) rocks small droplets.
-  HAUL: raw ore fills your cargo bays (raw takes 3x the room). Fly within
-    about 100 m of your Outpost to dock: cargo unloads, the Outpost refines
-    it, your ship rearms and gets repaired.
-  PRINT (Y): the shipyard prints any design. Parts are paid from team
-    storage as the frame grows (1 s per 20 value). "Launch now" flies a
-    half-built ship as soon as cockpit, reactor and thrusters exist; the rest
-    are ghost parts that fill in at a dock.
-  AMMO: cannons and rockets hold 3 shots; crew reload from cargo
-    (a shell = 3 Ferrite + 2 Volatiles), docks rearm from team storage.
-    Lasers cost no material.
-  SALVAGE: point a mining laser at a wreck. Your own wrecks give back
-    nearly everything; enemy wrecks about a third.
-  Top left: team storage and your ship's cargo (square = Ferrite,
-  droplet = Volatiles).
+BUILDING
+  BUILDER in the menu teaches itself the first time (Build School). It marks
+  every problem on the ship and can mend many of them for you. Save a ship, fly
+  it at once with TEST, and share it as a text code.
 
 CREDITS
 Sounds built from recorded library sounds: Kenney (CC0), OpenGameArt CC0 packs,

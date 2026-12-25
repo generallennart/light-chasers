@@ -2,11 +2,16 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
-const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "ion_storm": "ION STORM"}
+const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "ion_storm": "ION STORM"}
 
 
 ## The region's name in this system ("" if the kind has none here): a
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
+const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
+const ECHO_LINE := "SOOT · slow, hides you until the star's light comes by"
+const SOOT_LINE := "SOOT · slow, but nobody sees you"
+const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
+const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
 const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are clear"
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
@@ -19,6 +24,8 @@ const STRING_LABEL := "COSMIC STRING · cruise along it, never touch it"
 const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
 const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
 const RAD_ZONE_NAME := "RADIATION"
+const STRANGE_WIND_NAME := "STRANGELET WIND"
+const STRANGE_WIND_LINE := "STRANGELET WIND · rots ships without shields"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
 ## opened only at its marked gaps; a broken belt (arcs, shards) is shattered.
@@ -27,6 +34,8 @@ static func belt_line(f: Dictionary) -> String:
 		return "BURNING DISC · burns you, cruise crawls, streams are clear"
 	if f.get("disc_ring", false):
 		return "ROCK RING · boulders, cruise crawls, openings are faster"
+	if f.get("torn", false):
+		return "TORN PLANET · Ferrite, cruise crawls, the open side is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
 	if f.get("stand", false) and not f.has("shards"):
@@ -34,7 +43,7 @@ static func belt_line(f: Dictionary) -> String:
 	if f.has("arcs") or f.has("shards"):
 		# "dense ferrite": the most pockets of any type (30-40) and ferrite
 		# 8 of its 9 material shares (system_types "shattered").
-		return "SHATTERED BELT · dense ferrite, tight lanes"
+		return "SHATTERED BELT · dense Ferrite, tight lanes"
 	return "ASTEROID BELT · mining fields, crowded flying"
 
 
@@ -42,9 +51,11 @@ static func belt_name(f: Dictionary) -> String:
 	return belt_line(f).get_slice(" · ", 0)
 static func region_name(kind: String, sys_type: String, shell := false) -> String:
 	if kind == "dust" and sys_type == "carbon_star":
-		return "SOOT CLOUD"
+		return "SOOT"   # (a drawn galaxy still says dust until it is made)
 	if kind == "dust" and sys_type == "colliding_wind":
 		return "DUST ARM"
+	if kind == "dust" and sys_type == "binary":
+		return "DUST RING"
 	if kind == "dust" and shell and sys_type == "wolf_rayet":
 		return "STELLAR WIND"   # the dust shell's wind pushes you out (Phenomena.SHELL_WIND)
 	return str(REGION_NAME.get(kind, ""))
@@ -229,18 +240,28 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
-	if s.type == "colliding_wind":
+	if s.type == "black_widow" and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
+		var ta: Dictionary = WindArm.of(s).arm
+		root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)))
+	if s.type in ["colliding_wind", "binary"]:
+		root.add_child(WindPair.make(s))
+		if s.type == "binary" and not WindArm.of(s).is_empty():
+			var ra: Dictionary = WindArm.of(s).arm
+			root.add_child(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)))
 	var gz := GalaxyGen.giant_zone(s)
 	if gz > 0.0 and st.kind == "star":
 		# Giants (vision 20 Dec): the zone edge in the world, graded like the
 		# damage (heat: mild at the edge, deadly at the surface).
 		var rad := GalaxyGen.GIANT_RAD.has(str(s.type))
 		root.add_child(ZoneEdge.make(gz, float(st.kill), float(st.r), 1 if rad else 0, disc_seed(s)))
+	if GalaxyGen.strange_wind(s) > 0.0:
+		root.add_child(ZoneEdge.make(GalaxyGen.strange_wind(s), float(st.kill), float(st.r), 2, disc_seed(s)))
 	if st.kind == "star":
 		# Under the star (the heat band's label sits above): what it does.
 		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
 		stl.set_meta("no_leader", true)   # sits on the disc it names
+		stl.set_meta("star_reach", float(st.kill))
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
 		root.add_child(stl)
 	elif st.kind == "gas":
@@ -457,8 +478,9 @@ static func _jet_mesh() -> ArrayMesh:
 
 
 ## The precession frame of a microquasar (same as Phenomena.jet_dirs).
-static func _jet_frame() -> Array:
-	var axis := Vector3(1, 0.2, 0).normalized()
+## The jets turn round the line between two gates (GalaxyGen._jet_lobes sets it).
+static func _jet_frame(s: Dictionary) -> Array:
+	var axis: Vector3 = s.get("jet_axis", Vector3(1, 0.2, 0).normalized())
 	var side := axis.cross(Vector3.UP).normalized()
 	var up := side.cross(axis).normalized()
 	return [axis, side, up]
@@ -467,7 +489,7 @@ static func _jet_frame() -> Array:
 ## Where jet k (0/1) points at distance x from the hole (x/R in 0..1 lags):
 ## the deadly core follows this corkscrew, not a straight line.
 static func jet_dir_at(s: Dictionary, clock: float, frac: float, k := 0) -> Vector3:
-	var f := _jet_frame()
+	var f := _jet_frame(s)
 	var a := TAU * clock / Phenomena.JET_PERIOD + float(s.id) - JET_LAG * frac
 	var d: Vector3 = (f[0] * cos(Phenomena.JET_CONE) + (f[1] * cos(a) + f[2] * sin(a)) * sin(Phenomena.JET_CONE)).normalized()
 	return d if k == 0 else -d
@@ -475,7 +497,7 @@ static func jet_dir_at(s: Dictionary, clock: float, frac: float, k := 0) -> Vect
 
 ## Aim a microquasar's jets and tilt its disc square to them (call each frame).
 static func set_jets(cn: Node3D, s: Dictionary, clock: float, R: float) -> void:
-	var f := _jet_frame()
+	var f := _jet_frame(s)
 	var ph := TAU * clock / Phenomena.JET_PERIOD + float(s.id)
 	for k in 2:
 		for suf in ["", "s"]:
@@ -564,19 +586,23 @@ static func beam(length: float, width: float, col: Color, strength := 1.0, flow 
 	return mi
 
 
-## The pulsar's sweeping beam along +X (the galaxy spins the node): the
-## deadly strip (80 m wide, 400 m tall, matching Galaxy's hit test) and a
+## The pulsar's two sweeping beams along +X and -X (the galaxy spins the node): the
+## fan it strips (Phenomena.pulsar_half, matching the rule) and a
 ## faint leading sheet warn_angle ahead.
 static func pulsar_beams(length: float, warn_angle: float) -> Node3D:
 	var root := Node3D.new()
 	# The deadly strip: bright core = the hit strip, plus a faint halo.
-	for k in [[1.0, 0.0, 0.85], [2.6, 0.8, 0.12]]:
-		root.add_child(_pulsar_tube(length, k[0], k[1], k[2], Color("e8f0ff")))
-	# The faint leading glow that warns before the beam arrives.
-	var warn := Node3D.new()
-	warn.rotation.y = -warn_angle
-	warn.add_child(_pulsar_tube(length, 1.6, 0.5, 0.07, Color("cfe0ff")))
-	root.add_child(warn)
+	for pole in 2:
+		var arm := Node3D.new()
+		arm.rotation.y = PI * pole
+		root.add_child(arm)
+		for k in [[1.0, 0.0, 0.85], [1.9, 0.0, 0.1]]:
+			arm.add_child(_pulsar_tube(length, k[0], k[1], k[2], Color("e8f0ff")))
+		# The faint leading glow that warns before the beam arrives.
+		var warn := Node3D.new()
+		warn.rotation.y = -warn_angle
+		warn.add_child(_pulsar_tube(length, 1.0, 0.0, 0.07, Color("cfe0ff")))
+		arm.add_child(warn)
 	return root
 
 
@@ -589,8 +615,10 @@ static func _pulsar_tube(length: float, grow: float, spread: float, strength: fl
 	var m := ShaderMaterial.new()
 	m.shader = PULSAR_BEAM
 	m.set_shader_parameter("len", length)
-	m.set_shader_parameter("w", 40.0)
-	m.set_shader_parameter("h", 200.0)
+	m.set_shader_parameter("w", Phenomena.PULSAR_LEAST.x)
+	m.set_shader_parameter("h", Phenomena.PULSAR_LEAST.y)
+	m.set_shader_parameter("top", Phenomena.PULSAR_TOP)
+	m.set_shader_parameter("share", Vector2(Phenomena.PULSAR_WIDE, Phenomena.PULSAR_HIGH))
 	m.set_shader_parameter("grow", grow)
 	m.set_shader_parameter("spread", spread)
 	m.set_shader_parameter("strength", strength)
@@ -688,7 +716,16 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	# Up at the heat band the halo would lay a flat white veil over the
 	# whole surface (vision): it fades as you close in, the surface stays.
 	(halo.material_override as ShaderMaterial).set_shader_parameter("near_fade", r * 2.4)
+	(halo.material_override as ShaderMaterial).set_shader_parameter("solid", true)
 	n.add_child(halo)
+	# Clouds between you and a far star dim its disc but not its halo, which
+	# left a dull ball in a bright ring: the star shines through them.
+	var shine := glow(r, r * 1.3, Color(0.8, 0.91, 1.0) if wolf else col, 1.0)
+	shine.name = "Face"
+	(shine.material_override as ShaderMaterial).set_shader_parameter("face", 0.6)
+	shine.material_override.render_priority = 1   # after the clouds, or they swallow it
+	shine.add_to_group("star_faces")
+	n.add_child(shine)
 	# Scale cues (vision rule 1): drifting rubble round the star, from
 	# ship-sized to hill-sized. Seen against the disc they slide past with
 	# parallax as you move, so the star reads as huge and far, not a
@@ -703,6 +740,7 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 		var hb := glow(r, float(st.heat) * 1.15, col if ty == "blue_giant" or wolf else col.lerp(Color(1.0, 0.6, 0.3), 0.5), 0.16)
 		hb.name = "HeatHaze"
 		(hb.material_override as ShaderMaterial).set_shader_parameter("rays", 0.3)
+		(hb.material_override as ShaderMaterial).set_shader_parameter("solid", true)
 		n.add_child(hb)
 	return n
 
@@ -1302,6 +1340,20 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			wf.wind = true
 			n.add_child(wf)
 			n.add_child(label(WIND_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.6)))
+		"jet_lobe":
+			# What a microquasar's jets have blown up: hot violet gas in torn
+			# streaks, the jets' own colour.
+			var jl := cloud(f, Color(0.52, 0.4, 0.95), 0.3, {"seed": seed, "noise_scale": 3.2, "crisp": 1.0, "lit": 0.4, "flicker": 0.2})
+			n.add_child(jl)
+			_inside_look(jl, 0.28, 0.55)
+			n.add_child(NebulaFog.make_cap(f, Color(0.27, 0.2, 0.52), 0.62))
+			n.add_child(label(JET_LOBE_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.82, 0.78, 1.0)))
+		"soot" when f.get("shed", false):
+			# A red giant's shed shell outside the homes: soot by its rule, rust
+			# red by its look (the giant lights it from inside).
+			n.add_child(cloud(f, Color(0.42, 0.17, 0.11), 0.42, {"seed": seed, "noise_scale": 4.0, "speed": 0.006, "dull": 1.0, "shed": 1.0}))
+			n.add_child(NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.22, 0.09, 0.065)))
+			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.7, 0.62)))
 		"dust" when f.get("shed", false):
 			# Red giant shed shell (vision 20 Dec): the giant's cast-off outer
 			# layers. Sooty rust (not Wolf-Rayet amber, not plain brown dust),
@@ -1316,6 +1368,20 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# Inside: a tan cast + darker grit sheets (regions are felt, vision r2).
 			n.add_child(NebulaFog.make_cap(f, Color(0.36, 0.28, 0.19), 0.62))
 			n.add_child(label(REGION_NAME["dust"] + " · slows you, grit hurts", Vector3(0, f.radius * 0.3, 0), Color(0.8, 0.72, 0.6)))
+		"soot" when f.get("echo", false):
+			# A cepheid's old shells: grey-brown soot; the ring of light runs
+			# out through them (LightEcho.shade).
+			n.add_child(cloud(f, Color(0.2, 0.15, 0.12), 0.62, {"seed": seed, "noise_scale": 3.0, "speed": 0.004, "lit": 0.2, "shed": 0.7}))
+			n.set_meta("echo_cloud", float(f.radius))
+			n.add_child(NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.12, 0.085, 0.065)))
+			n.add_child(label(ECHO_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.8, 0.68)))
+		"soot":
+			# A carbon star's soot (vision 24 Dec: never drawn as dust): big soft
+			# rolls of near-black smoke, lit a deep ember red on the star side.
+			n.add_child(cloud(f, Color(0.13, 0.05, 0.04), 0.7, {"seed": seed, "noise_scale": 2.6, "speed": 0.004, "lit": 0.25}))
+			var sf := NebulaFog.make(f, Phenomena.SOOT_SIGHT, Color(0.1, 0.04, 0.035))
+			n.add_child(sf)
+			n.add_child(label(SOOT_LINE, Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.7, 0.62)))
 		"ion_storm":
 			n.add_child(cloud(f, Color(0.2, 0.22, 0.3), 0.55, {"seed": seed, "noise_scale": 3.5, "flicker": 1.0, "speed": 0.06}))
 			n.add_child(label(REGION_NAME["ion_storm"] + " · switches parts off", Vector3(0, f.radius * 0.45, 0), Color(0.75, 0.85, 1.0)))
@@ -1364,8 +1430,17 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 				n.add_child(ring)
 			n.add_child(label(Traps.TRAP_LABEL, Vector3(0, f.radius * 1.2, 0), Color(1.0, 0.85, 1.0)))
 		"dark_knot":
-			# Invisible mass: only a faint lensing ring hints at it.
-			n.add_child(volume(f.radius * 0.25, Color(0.0, 0.0, 0.0), 0.35, {"edge": 6.0}))
+			# Nothing to see but what it does to the light behind it: the sky
+			# bent into a ring, and a faint violet halo that finds it from afar.
+			# A glass, never a black hole: its middle magnifies what lies behind.
+			var bend := lens_warp(Phenomena.LENS_SPOT * 0.2, float(f.radius) * 2.2, float(f.radius) * 0.95)
+			(bend.material_override as ShaderMaterial).set_shader_parameter("core", 0.95 * 0.8 / 2.2)
+			bend.visible = true
+			n.add_child(bend)
+			n.add_child(volume(float(f.radius), Color(0.45, 0.42, 0.75), 0.1, {"edge": 1.2, "rings": 3.0, "speed": 0.03}))
+			var dl := label("DARK MATTER LENS · see right across the system from here", Vector3(0, float(f.radius) * 0.5, 0), Color(0.85, 0.85, 1.0))
+			dl.set_meta("namesake", true)
+			n.add_child(dl)
 		"cosmic_string":
 			var line := MeshInstance3D.new()
 			var im := ImmediateMesh.new()
@@ -1421,7 +1496,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# grains of strange matter, winking as they turn, over a thin haze.
 			n.add_child(cloud(f, Color(0.75, 0.6, 0.85), 0.14, {"cells": 9.0, "speed": 0.05, "seed": seed}))
 			n.add_child(strangelet_swarm(float(f.radius), int(seed * 100.0)))
-			n.add_child(label("STRANGELETS · convert unshielded parts", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
+			n.add_child(label("STRANGELET CLOUD · drains shields fast, rots what they do not cover", Vector3(0, f.radius * 0.5, 0), Color(1.0, 0.8, 0.95)))
 		"dyson_plates":
 			# Wreckage of a star-harvesting swarm: torn armour plates.
 			for pl in f.plates:
@@ -1502,6 +1577,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 		"radiation":
 			n.add_child(cloud(f, Color(0.75, 0.95, 0.55), 0.22, {"cells": 4.0, "flicker": 0.6, "speed": 0.15, "seed": seed}))
 			n.add_child(label("RADIATION · drains shields, then hurts crew", Vector3(0, f.radius * 0.6, 0), Color(0.85, 1.0, 0.7)))
+		"mag_field":
+			n.add_child(MagField.node(f))
+			n.add_child(ring_label(MagField.LINE, float(f.radius) * 0.95, float(f.radius) * 0.3, MagField.COL.lerp(Color.WHITE, 0.4)))
+		"charged_belt":
+			n.add_child(aurora_belt(f, seed))
+			n.add_child(ring_label(CHARGED_LINE, (float(f.inner) + float(f.radius)) * 0.5, float(f.radius) - float(f.inner), Color(0.75, 0.93, 1.0)))
 		"radiation_belt":
 			var belt := MeshInstance3D.new()
 			var tm := TorusMesh.new()
@@ -1523,6 +1604,105 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label(RAD_BELT_LINE, Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
+
+
+## The name of a ring round the star: the declutter moves it to the band where
+## you look (galaxy.gd _place_ring_label).
+static func ring_label(text: String, mid: float, width: float, col: Color) -> Label3D:
+	var l := label(text, Vector3(mid, width * 0.15, 0), col)
+	l.set_meta("ring_f", {"mid": mid, "width": width})
+	l.set_meta("namesake", true)   # what the system is about: never crowded out
+	return l
+
+
+const CHARGED_BELT := preload("res://assets/shaders/charged_belt.gdshader")
+## A brown dwarf's charged belt: rings of aurora curtains, as high at each
+## place as the torus the game tests (CloudShape.belt_inside).
+static func aurora_belt(f: Dictionary, seed: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "ChargedBelt"
+	var mid := (float(f.inner) + float(f.radius)) * 0.5
+	var half := (float(f.radius) - float(f.inner)) * 0.5 * CloudShape.SOFT
+	var rows := 5 if Quality.low() else 7
+	for k in rows:
+		var u := lerpf(-0.92, 0.92, k / float(rows - 1))
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = mid + half * u
+		cyl.bottom_radius = cyl.top_radius
+		cyl.height = half * CloudShape.BELT_FLAT * sqrt(1.0 - u * u) * 2.0
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		cyl.radial_segments = 128
+		cyl.rings = 0
+		var m := ShaderMaterial.new()
+		m.shader = CHARGED_BELT
+		m.set_shader_parameter("seed", float((seed + k * 37) % 101))
+		var mi := MeshInstance3D.new()
+		mi.mesh = cyl
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = Clarity.LAYER_FAR
+		root.add_child(mi)
+	return root
+
+
+const TORN_SHADER := preload("res://assets/shaders/torn_core.gdshader")
+## The biggest piece of a torn planet: half a world, broken along flat faces,
+## its inside still glowing. Fits inside a sphere of radius 1.
+static func torn_core(seed: int) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.frequency = 1.3
+	var cuts: Array = []
+	for k in 5:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 0.7), rng.randf_range(-1, 1)).normalized()
+		cuts.append([d, rng.randf_range(0.28, 0.5) if k < 2 else rng.randf_range(0.6, 0.85)])
+	const A := 48
+	const B := 96
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in A + 1:
+		for j in B + 1:
+			var th := PI * i / A
+			var ph := TAU * (j % B) / B
+			var d := Vector3(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+			var r := 0.98 + 0.02 * noise.get_noise_3dv(d * 3.0)
+			for c in cuts:
+				var along: float = d.dot(c[0])
+				if along > 0.05:
+					r = minf(r, (float(c[1]) + 0.09 * noise.get_noise_3dv(d * 2.2)) / along)
+			st.set_uv2(Vector2(1.0 - r, 0.0))
+			st.add_vertex(d * r)
+	for i in A:
+		for j in B:
+			var a := i * (B + 1) + j
+			for q in [a, a + 1, a + B + 1, a + 1, a + B + 2, a + B + 1]:
+				st.add_index(q)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "TornCore"
+	mi.mesh = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = TORN_SHADER
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Hot crumbs along a torn planet's debris, thick at the head.
+static func _torn_embers(f: Dictionary, seed: int) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 5
+	var pts: Array = []
+	var arc: Array = f.arcs[0]
+	for k in 420:
+		var u := pow(rng.randf(), 1.8)
+		var d := Vector3.RIGHT.rotated(Vector3.UP, -(float(arc[0]) + float(arc[1]) * u))
+		var wide := float(f.width) * BeltField.arc_wide(f, d) * 0.5
+		pts.append(d * (float(f.mid) + wide * clampf(rng.randfn(0.0, 0.42), -0.95, 0.95)) + Vector3.UP * rng.randfn(0.0, 0.14) * wide)
+	return _far_points("TornEmbers", pts, Color(1.0, 0.5, 0.2), 3.2)
 
 
 const RING_BAND := preload("res://assets/shaders/planet_ring_band.gdshader")
@@ -1623,6 +1803,7 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			var sr := _star_r(ph, int(b.x))
 			arena._flash(a, Color(0.85, 0.8, 1.0, 0.4), 1500.0, 1.0)
 			star_pulse(arena, a, sr, maxf(1500.0, sr * 8.0), Color(0.8, 0.82, 1.0), 2.4, 3, 0.9)
+			MagField.ring(arena, a)
 			# One thump if you are in the quake's reach (systems drop out:
 			# the shake says it happened to you).
 			var qcam: Camera3D = arena.get_viewport().get_camera_3d()
@@ -2248,7 +2429,9 @@ static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 	# BeltField bodies, exact position + radius) drawn at every range so they
 	# read from the gate; BeltBoulders skips them up close.
 	if not (f.get("shards", []) as Array).is_empty():
-		n.add_child(_belt_shards(f.shards, seed))
+		n.add_child(_belt_shards(f.shards, seed, f.get("torn", false)))
+	if f.get("torn", false):
+		n.add_child(_torn_embers(f, seed))
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.
@@ -2260,7 +2443,7 @@ static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 ## The shattered belt's shards: jagged rock meshes fitted inside their bodies,
 ## lit stone a touch paler than the boulders, plus a small glint so a 300 m
 ## shard still marks from tens of km.
-static func _belt_shards(shards: Array, seed: int) -> Node3D:
+static func _belt_shards(shards: Array, seed: int, torn := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "BeltShards"
 	WorldArt._load_rocks()
@@ -2268,6 +2451,12 @@ static func _belt_shards(shards: Array, seed: int) -> Node3D:
 	var marks: Array = []
 	for k in shards.size():
 		var sh: Array = shards[k]
+		if torn and k < 5:   # the great pieces of a world show its glowing inside
+			var tc := torn_core(seed * 7 + k)
+			tc.scale = Vector3.ONE * float(sh[1])
+			tc.position = sh[0]
+			root.add_child(tc)
+			continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed * 131 + k
 		var v := rng.randi() % WorldArt._rock_meshes.size()

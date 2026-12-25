@@ -87,6 +87,7 @@ const NOTICE_RANGE := 1500.0   # unused in galaxies now: Bot.sees (contacts) dec
 ## tries to flee; the chaser then shoots for thrusters (and jump drives).
 ## PROVISIONAL knobs. A bot flees when its hull is below FLEE_HEALTH and the
 ## enemy clearly outguns or outlasts it, or when it has no working guns.
+const APART_HELP := 8.0          # s they go on after your last shot
 const FLEE_HEALTH := 0.45
 const FLEE_GUN_SHARE := 0.6      # my firepower below this share of theirs
 const FLEE_HULL_GAP := 0.2       # or my hull this far below theirs
@@ -107,16 +108,21 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var target = arena.ships.get(ship.target_id)
 	if target != null and not arena.same_system(ship, target):
 		target = null
-	if target != null and not sees(ship, target, arena):
+	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
+	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
 		target = null
-	if target == null or not target.alive or target.team == ship.team:
+	if not apart and (target == null or not target.alive or target.team == ship.team):
 		target = _target(ship, arena)
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
 	if target == null:
+		var hunt := Cloak.bot_search(ship, seat, arena) if ship.cloak_lock != 0 and not arena._has_human(ship.ship_id) else {}
+		if not hunt.is_empty():
+			return hunt
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
 	FabGear.bot_choice(ship, seat, target)
+	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
 	if ship.has_meta("dev_hold_lock"):
@@ -128,6 +134,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
 				ship.target_module = -1
+		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
+			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close
 		if ship.target_module < 0 or ship.target_module >= target.hp.size() or target.hp[ship.target_module] <= 0.0:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
@@ -142,10 +150,24 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			var tt := _pick_tile(target, ["thruster", "jump"])
 			if tt >= 0:
 				ship.target_module = tt
+	var war := BotDodge.warhead_in(ship, arena)
+	if not war.is_empty():
+		var answer := BotDodge.answer(ship, seat, war, arena)
+		if not answer.is_empty():
+			return answer
 	if seat == "helm":
 		var off := BotDodge.way_out(ship, arena)
 		if off != Vector3.ZERO:
-			return BotDodge.think(ship, off)
+			var stand := BotDodge.meets(ship, arena)
+			return BotDodge.think(ship, off) if stand.is_empty() else stand
+	if seat == "helm":
+		var free := Saws.bot_tears_free(ship, arena)
+		if not free.is_empty():
+			return free
+		if Saws.spent(ship) and ship.hook_on != "" and not arena._has_human(ship.ship_id):
+			ShipSystems.hook_release(ship, arena, "let go")
+		if Saws.bot_wants(ship, target):
+			return Saws.bot_think(ship, target, arena)
 	if seat == "helm" and BotRam.wants(ship, target):
 		return BotRam.think(ship, target, arena)
 	if seat == "helm" and _wants_flee(ship, target, dist, arena):
@@ -173,7 +195,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var move := Vector3.ZERO
 		var flat := Vector3(local.x, 0.0, local.z).normalized()
 		# Close or open the range smoothly toward the preferred band.
-		var pref := preferred_range(ship, target)
+		var pref := maxf(preferred_range(ship, target), Warhead.keep_off(ship))
 		var band := pref * BAND_SHARE
 		var err := dist - pref
 		if absf(err) > band:
@@ -201,8 +223,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var dodging: bool = now < float(ship.get_meta("bot_dodge_until", 0.0))
 		move += round_dir * orbit * (ORBIT_DODGE if dodging else (ORBIT_SHIELDED if shielded else ORBIT_STEADY))
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
+		var mines := Mines.bot_sees(arena, ship)
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position, int(ship.system)):
+		for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -227,7 +250,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			if local.z > 0.0:
 				turn.y = 1.0 if local.x <= 0.0 else -1.0
 			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
-			for rk in arena.rocks_near(ship.global_position, int(ship.system)):
+			for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
 				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
@@ -244,7 +267,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR}
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR, "mine": _mine_taps(ship, arena)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -254,6 +277,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		point = target.global_transform * target.cell_pos(purpose)
 	elif ship.target_module >= 0 and ship.target_module < target.cells.size():
 		point = target.global_transform * target.cell_pos(ship.target_module)
+	if apart:
+		if float(w.get("damage", 0.0)) <= 0.0:
+			return {}   # a tractor or a hook would only pull us into it
+		point = target.global_transform * target.cell_pos(FieldPost.thickest(target))
 	var lead: Vector3 = (target.velocity - ship.velocity) * (dist / Clarity.speed(w))
 	var aim: Vector3 = (point - ship.global_position + lead).normalized()
 	aim = (aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
@@ -337,6 +364,21 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		best["volley"] = _volley(ship, seat, true)
 	return best
 
+
+
+## A gunner shoots at something small on its way, if the gun bears: {} = not this one.
+static func shoot_at(ship: Node, seat: String, at: Vector3, vel: Vector3, _arena: Node) -> Dictionary:
+	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
+	if float(w.get("damage", 0.0)) <= 0.0 or w.type == Defs.Dmg.ROCKET:
+		return {}
+	var gun: Vector3 = _gun_at(ship, seat)
+	if at.distance_to(gun) > float(w.range):
+		return {}
+	var to: Vector3 = at + (vel - ship.velocity) * (at.distance_to(gun) / Clarity.speed(w)) - gun
+	var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+	if not _clear_shot(ship, seat, aim):
+		return {}
+	return {"aim": aim, "volley": _volley(ship, seat, true)}
 
 
 ## The part this seat aims at for its weapon's purpose (BotAim), told to the
@@ -455,6 +497,10 @@ static func preferred_range(ship: Node, target: Node) -> float:
 	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
 
 
+static func dist_to(a: Node, b: Node) -> float:
+	return a.global_position.distance_to(b.global_position)
+
+
 static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
 	var options := []
 	for i in target.types.size():
@@ -471,11 +517,18 @@ const STAFF_LOOK := 5.0
 ## front of it. Staff who picked any part shot for minutes at a stern engine
 ## through the whole hull, and the raider left unhurt (1 raid in 5).
 static func _staff_part(base: Node, target: Node) -> int:
+	if not FieldPost.is_post(base) or str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+		return _open_part(base, target, Outpost.STAFF_AIM)
+	var part := _open_part(base, target, FieldPost.STAFF_AIM)
+	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
+
+
+static func _open_part(base: Node, target: Node, want: Array) -> int:
 	var open := []
 	for i in target.types.size():
-		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in Outpost.STAFF_AIM and _open_to(base, target, i):
+		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in want and _open_to(base, target, i):
 			open.append(i)
-	return open.pick_random() if open else _pick_tile(target, Outpost.STAFF_AIM)
+	return open.pick_random() if open else _pick_tile(target, want)
 
 
 ## Does the line from the base to part i of this ship reach it first?
@@ -492,6 +545,8 @@ static func _open_to(base: Node, target: Node, i: int) -> bool:
 ## scanner parts, nebula sight limits, shared like a player's map), or, for
 ## sides without a shared map (pirates), its own sensors. Test fights: all.
 static func sees(ship: Node, s: Node, arena: Node) -> bool:
+	if Cloak.hides(s, ship.team):
+		return false
 	var g = arena.get("galaxy")
 	if g == null:
 		return true
@@ -501,10 +556,30 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	if c != null:
 		return s.ship_id in c
 	var d: float = s.global_position.distance_to(ship.global_position)
-	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s)))
+	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s))) and d <= VoidSight.limit(g, s)
+
+
+## A silent post is left alone (somebody may want to take it) until a person
+## aboard shoots at it: then this ship's gunners help to shoot it apart.
+static func _shoots_apart(ship: Node, target: Node, arena: Node) -> bool:
+	if not FieldPost.is_post(target) or not Hulk.is_wreck(target):
+		return false
+	var now := Defs.game_time()
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.ship != ship.ship_id or c.seat == "":
+			continue
+		var n: int = ship.inputs.get(c.seat, {}).get("volley", 0)
+		var had: Dictionary = ship.get_meta("apart_by", {})
+		if n != int(had.get(p, n)):
+			ship.set_meta("apart_t", now)
+		had[p] = n
+		ship.set_meta("apart_by", had)
+	return now - float(ship.get_meta("apart_t", -100.0)) < APART_HELP
 
 
 static func _target(ship: Node, arena: Node):
+	var bot_posts := BotPosts.of(arena)
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
@@ -520,6 +595,8 @@ static func _target(ship: Node, arena: Node):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
+			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
+				continue   # a field post is a raid, not a chance meeting
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if d < best_d:
 				best_d = d
@@ -562,7 +639,7 @@ static func firepower(ship: Node) -> float:
 	var v := 0.0
 	for i in ship.types.size():
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
-		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
+		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or ShipSystems.mag_dead(ship, i):
 			continue
 		v += gun_worth(md.weapon)
 	return v
@@ -587,6 +664,8 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 		return ship.get_meta("bot_flee", false)
 	var mine := firepower(ship)
 	var theirs := firepower(target)
+	if Saws.spent(ship) and mine < theirs:
+		mine = 0.0
 	var hull: float = ship.rest_fraction()
 	# Every bot pilot has its own nerve (vision: players can't count on the
 	# moment): +-0.12 around FLEE_HEALTH, fixed per ship.
@@ -630,6 +709,10 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 		var r_sys: float = GalaxyGen.radius_of(gx.system(sys))
 		if rel_c.length() > r_sys * 0.85 and run_dir.dot(rel_c.normalized()) > 0.0:
 			run_dir = (run_dir - rel_c.normalized() * (run_dir.dot(rel_c.normalized()) + 0.5)).normalized()
+	var hiding := Cloak.on(ship)
+	run_dir = Cloak.bot_way(ship, run_dir)
+	var cloaks := Cloak.bot_taps(ship, target, arena) if arena else 0
+	hiding = hiding or cloaks != int(ship.get_meta("cloak_taps", cloaks))
 	var away: Vector3 = (ship.global_basis.inverse() * run_dir).normalized()
 	var turn := Vector3(clampf(away.y * 1.6, -1, 1), clampf(-away.x * 1.6, -1, 1), 0.0)
 	if away.z > 0.0:
@@ -654,8 +737,17 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 	ship.set_meta("bot_move", move)
 	ship.set_meta("bot_turn", turn)
 	# Runners boost away whenever they can.
-	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej, "boost": true}
+	return {"move": move, "turn": turn, "volley": ship.get_meta("bot_volley_helm", 0), "ejump": ej, "boost": not hiding, "cloak": cloaks}
 
 
 static func _has_boosters(ship: Node) -> bool:
 	return ship.has_family("booster")
+
+
+## How often this bot has tapped K for a mine: once more when one is worth it.
+static func _mine_taps(ship: Node, arena: Node) -> int:
+	var n: int = ship.get_meta("bot_mines", 0)
+	if ship.count_alive("mines") > 0 and n == int(ship.get_meta("mine_seen", 0)) and Mines.bot_lays(arena, ship):
+		n += 1
+		ship.set_meta("bot_mines", n)
+	return n

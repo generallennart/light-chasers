@@ -1,24 +1,38 @@
 class_name BayRack
 extends Node3D
-## A drone bay's rack: a low drum with three nests (make_rooms.py drone_bay). A
-## folded body sits in a nest for every one the ship has left, with a lit bar on
-## the rim before it. An empty nest is an empty nest, its bar dark. All round and
-## low, not in a row: from every door you count them, none hides another. The
-## one that walks out is gone from here in that moment (BayDrones, drone_rack).
+## A drone bay's rack (make_rooms.py drone_bay). On the stand in its middle is the
+## drone you start, awake and whole, its lights on while the bay has power. The
+## spares lie folded and small in two nests at its foot. The one that is out is
+## gone from the stand, and its outline lies there instead: the room says what
+## the bay's line says (QA round 51). Lost for good, a spare takes its place.
+## In the third gap is the socket for the battery that starts one: an empty
+## battery's outline while the bay waits, the battery itself while a drone is
+## out. It calls (the sockets' amber ring) only when you carry one it would take.
 
-const SMALL := 0.85      # folded bodies: three on a drum of one tile
-const OUT := 0.37        # m from the middle
-const TOP := 0.31        # the drum's top
-const SIT := {"mend": 0.17, "watch": 0.2, "guard": 0.2, "fight": 0.16}      # the body's middle over it
+const TOP := 0.67        # the stand's plate
+const NEST := 0.255      # the nests' floor
+const NESTS := [PI, PI / 3.0]      # turned from -Z, as in make_rooms.py
+const OUT := 0.50        # m from the middle
+const WIDE := 1.0        # m, the one on the stand fits in this ...
+const HIGH := 0.75       # ... and under this
+const SPARE := 0.42      # a spare
 const LIT := Color(0.86, 0.95, 1.0)
 
-static var _baked := {}   # [team, kind] -> [[mesh, material], ...]
+static var _baked := {}   # [team, kind, folded, asleep] -> [[mesh, material], ...]
+static var _flat := {}    # [team, kind] -> [line, inside]
 static var _bar_lit: StandardMaterial3D
 static var _bar_dark: StandardMaterial3D
 
+const POST := Vector3(-0.44, 0, -0.26)     # in the gap between the two nests
+
+var _post: BatteryPost
+var _awake: Node3D
+var _asleep: Node3D
+var _gone: Node3D
+var _rim: MeshInstance3D
 var _bodies: Array[Node3D] = []
 var _bars: Array[MeshInstance3D] = []
-var _shown := [-1, false]
+var _shown := []
 
 
 static func make(team: int, kind: String) -> BayRack:
@@ -30,53 +44,130 @@ static func make(team: int, kind: String) -> BayRack:
 		_bar_lit.albedo_color = LIT
 		_bar_dark = StandardMaterial3D.new()
 		_bar_dark.albedo_color = Color(0.05, 0.055, 0.06)
+	r._awake = r._body(_baked_body(team, kind, false, false), WIDE, Vector3(0, TOP, 0), 0.0)
+	r._asleep = r._body(_baked_body(team, kind, false, true), WIDE, Vector3(0, TOP, 0), 0.0)
+	r._gone = r._outline(_baked_body(team, kind, false, true), [team, kind])
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.355
+	ring.outer_radius = 0.40
+	ring.rings = 28
+	ring.ring_segments = 6
+	r._rim = MeshInstance3D.new()
+	r._rim.mesh = ring
+	r._rim.position = Vector3(0, TOP - 0.01, 0)
+	r._rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(r._rim)
 	var bar := BoxMesh.new()
-	bar.size = Vector3(0.5, 0.09, 0.05)
-	for k in BayDrones.BODIES:
-		var turn := Basis(Vector3.UP, -k * TAU / BayDrones.BODIES)
-		var nest := Node3D.new()
-		nest.transform = Transform3D(turn.scaled(Vector3.ONE * SMALL), turn * Vector3(0, TOP + SIT[kind], -OUT))
-		for part in _folded(team, kind):
-			var mi := MeshInstance3D.new()
-			mi.mesh = part[0]
-			mi.material_override = part[1]
-			nest.add_child(mi)
-		r.add_child(nest)
-		r._bodies.append(nest)
+	bar.size = Vector3(0.34, 0.05, 0.04)
+	for a: float in NESTS:
+		var turn := Basis(Vector3.UP, a)
+		r._bodies.append(r._body(_baked_body(team, kind, true, true), SPARE, turn * Vector3(0, NEST, -OUT), a))
 		var b := MeshInstance3D.new()
 		b.mesh = bar
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		b.transform = Transform3D(turn, turn * Vector3(0, TOP - 0.01, -0.675))
+		b.transform = Transform3D(turn, turn * Vector3(0, NEST - 0.01, -0.66))
 		r.add_child(b)
 		r._bars.append(b)
-	r.follow(BayDrones.BODIES, true)
+	r._post = BatteryPost.make()
+	r._post.position = POST
+	r.add_child(r._post)
+	r.follow(BayDrones.BODIES, true, false)
 	return r
 
 
-## bodies left; on = the bay has power.
-func follow(left: int, on: bool) -> void:
-	if _shown[0] == left and _shown[1] == on:
+## A baked figure under a node of its own, as large as fits in wide metres,
+## standing on `foot`.
+func _body(parts: Array, wide: float, foot: Vector3, turn: float) -> Node3D:
+	var box := _box(parts)
+	var k := minf(wide / maxf(box.size.x, box.size.z), HIGH / box.size.y)
+	var n := Node3D.new()
+	var mid := box.get_center()
+	n.transform = Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * k), foot) * Transform3D(Basis.IDENTITY, -Vector3(mid.x, box.position.y, mid.z))
+	for part in parts:
+		var mi := MeshInstance3D.new()
+		mi.mesh = part[0]
+		mi.material_override = part[1]
+		n.add_child(mi)
+	add_child(n)
+	return n
+
+
+static func _box(parts: Array) -> AABB:
+	var box: AABB = (parts[0][0] as Mesh).get_aabb()
+	for part in parts:
+		box = box.merge((part[0] as Mesh).get_aabb())
+	return box
+
+
+## The empty place: the body's own shape from above, flat on the plate, a pale
+## line round nothing.
+func _outline(parts: Array, key: Array) -> Node3D:
+	var box := _box(parts)
+	var k := minf(WIDE / maxf(box.size.x, box.size.z), HIGH / box.size.y)
+	if not _flat.has(key):
+		var two := []
+		for pale in [true, false]:
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for a in 12 if pale else 1:   # the line: the shape pushed out all round
+				var off := Vector3(cos(a * TAU / 12.0), 0, sin(a * TAU / 12.0)) * (0.022 / k if pale else 0.0)
+				for part in parts:
+					for n in (part[0] as Mesh).get_surface_count():
+						st.append_from(part[0], n, Transform3D(Basis.from_scale(Vector3(1, 0.002, 1)), off - box.get_center() * Vector3(1, 0.002, 1)))
+			two.append(st.commit())
+		_flat[key] = two
+	var n := Node3D.new()
+	n.position.y = TOP + 0.008
+	n.scale = Vector3.ONE * k
+	for layer in 2:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color(0.72, 0.78, 0.84) if layer == 0 else Color(0.10, 0.10, 0.11)
+		var mi := MeshInstance3D.new()
+		mi.mesh = _flat[key][layer]
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position.y = layer * 0.008 / k
+		n.add_child(mi)
+	add_child(n)
+	return n
+
+
+## full = a battery is in it (its drone is out), wants = you carry one for it.
+func socket(full: bool, wants: bool) -> void:
+	_post.follow(full, wants)
+
+
+## left = bodies in the bay, on = it has power, out = one of its drones is at work.
+func follow(left: int, on: bool, out: bool) -> void:
+	if _shown == [left, on, out]:
 		return
-	_shown = [left, on]
+	_shown = [left, on, out]
+	var ready := left > 0 and not out
+	_awake.visible = ready and on
+	_asleep.visible = ready and not on
+	_gone.visible = not ready
+	_rim.material_override = _bar_lit if ready and on else _bar_dark
 	for k in _bodies.size():
-		_bodies[k].visible = k < left
-		_bars[k].material_override = _bar_lit if on and k < left else _bar_dark
+		_bodies[k].visible = k < left - (0 if out else 1)
+		_bars[k].material_override = _bar_lit if on and _bodies[k].visible else _bar_dark
 
 
-## One folded body as few meshes: a mesh for each material, once per team.
-static func _folded(team: int, kind: String) -> Array:
-	var key := [team, kind]
+## One body as few meshes: a mesh for each material, once per team.
+static func _baked_body(team: int, kind: String, folded: bool, asleep: bool) -> Array:
+	var key := [team, kind, folded, asleep]
 	if _baked.has(key):
 		return _baked[key]
 	var fig: Node3D
-	var whole := Transform3D.IDENTITY
 	if OutDrones.is_out(kind):
 		fig = FlyerArt.figure(team, kind)
-		FlyerArt.pose(fig, false, Vector3.ZERO, Vector3.ZERO, 9.0)
-		whole = Transform3D(Basis.from_scale(Vector3.ONE * FlyerArt.NEST), Vector3(0, 0, -0.06))   # far bigger than the room: small and folded here
+		if folded:
+			FlyerArt.pose(fig, false, Vector3.ZERO, Vector3.ZERO, 9.0)
+		for flame: Node3D in fig.get_meta("flames", []):
+			flame.visible = false
 	else:
 		fig = WalkerArt.figure(team, kind)
-		WalkerArt.pose(fig, "fold", 0.0, 0.0, 9.0)
+		WalkerArt.pose(fig, "fold" if folded else ("off" if asleep and kind == "mend" else "idle"), 0.0, 0.0, 9.0)
 	var tools := {}
 	for mi: MeshInstance3D in fig.find_children("*", "MeshInstance3D", true, false):
 		if mi.name == "ink" or not mi.visible:
@@ -86,9 +177,10 @@ static func _folded(team: int, kind: String) -> Array:
 		while up != fig:
 			at = (up as Node3D).transform * at
 			up = up.get_parent()
-		at = whole * at
 		for m: MeshInstance3D in [mi] + mi.get_children():
 			var mat: Material = m.material_override
+			if asleep and mi in fig.get_meta("lights", []):
+				mat = fig.get_meta("dark")
 			if not tools.has(mat):
 				tools[mat] = SurfaceTool.new()
 				tools[mat].begin(Mesh.PRIMITIVE_TRIANGLES)

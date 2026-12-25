@@ -8,6 +8,8 @@ extends Node
 var arena: Node
 var _fails := 0
 
+const TWIN_MOVES := 8.0   # m/s a ram's twin must have flown on average (vision 24 Dec)
+
 
 func _check(ok: bool, what: String) -> void:
 	print("  %s   %s" % ["ok" if ok else "FAIL", what])
@@ -236,6 +238,13 @@ func _matrix(spec: String) -> void:
 			r.sb = arena.ships.get(r.b)
 			if passive and r.sb != null:
 				r.sb.set_meta("dev_hold_lock", true)   # B: a player who locks on and holds
+			# A ram has one blow, and a twin that looks breaks away from half of
+			# them: whether it can land one is asked of a twin that does not look.
+			if mirrors:
+				for s in [r.sa, r.sb]:
+					if s != null and "ram" in s.types:
+						s.set_meta("dev_no_look", true)
+						r.way = [0.0, 0.0]   # m each of them flew: the blow must land on a moving one
 			r.hp = [_harm(r.sa), _harm(r.sb)]
 			r.pref = BotBrain.preferred_range(r.sa, r.sb)
 		var t0: float = Defs.game_time()
@@ -265,6 +274,9 @@ func _matrix(spec: String) -> void:
 				if not r.has("fire") and is_instance_valid(r.sa) and is_instance_valid(r.sb) and (r.sa.last_fired > t0 or r.sb.last_fired > t0):
 					r.fire = [Defs.game_time() - t0, r.sa.global_position.distance_to(r.sb.global_position)]
 				left += 1
+				if r.has("way") and is_instance_valid(r.sa) and is_instance_valid(r.sb):
+					r.way[0] += r.sa.velocity.length() / Engine.physics_ticks_per_second
+					r.way[1] += r.sb.velocity.length() / Engine.physics_ticks_per_second
 				if not is_instance_valid(r.sa) or not is_instance_valid(r.sb):
 					r.t = Defs.game_time() - t0
 					continue
@@ -273,6 +285,11 @@ func _matrix(spec: String) -> void:
 			if left == 0 and not dist_mode:
 				break
 		for r in run:
+			if r.has("way") and r.t > 0.0:
+				var slow: float = minf(r.way[0], r.way[1]) / r.t
+				print("FSM %s: its twin flew %d m, %d m/s on average, until the blow" % [r.pair[0], int(r.way[1]), int(r.way[1] / r.t)])
+				if slow < TWIN_MOVES and not passive:
+					r.t = -1.0   # a blow on a ship that stands still proves nothing
 			var tt: float = r.t if r.t >= 0.0 else 999.0
 			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), ("  EARLY (<3 s)" if tt < 3.0 else "") + (("  (first shot %.1f s at %d m)" % [r.fire[0], int(r.fire[1])]) if r.has("fire") else "")])
 			# Two equal ships can miss each other for 20 s by chance (1 mirror in
@@ -396,6 +413,33 @@ func _lock_pick(a: Node, b: Node) -> void:
 	ctl._pilot_next_target()
 	await get_tree().physics_frame
 	_check(a.target_id == cid, "T cycles to the other enemy (got %s)" % _name_of(a.target_id))
+	# Back from the dead (QA 24 Dec): your own wreck lies under the nose, the
+	# enemy is behind you or off to the side. The living enemy takes the lock,
+	# also when the wreck was the ship's last target.
+	var wid: int = arena.spawn_design(a.team, "Ranger", a.global_position + fwd * 300.0, 0.0, 0)
+	for k in 3:
+		await get_tree().physics_frame
+	var w = arena.ships.get(wid)
+	w.alive = false
+	w.wreck = 0.0
+	c.alive = false
+	for deg: float in [70.0, 180.0]:
+		b.global_position = a.global_position + fwd.rotated(Vector3.UP, deg_to_rad(deg)) * 600.0
+		for last: int in [0, wid]:
+			ctl.set("_lock_on", false)
+			ctl.set("_forget_target", false)
+			a.target_id = last
+			ctl._pilot_toggle_lock()
+			await get_tree().physics_frame
+			_check(a.target_id == b.ship_id, "own wreck under the nose, living enemy %d deg off, last target %d: RMB locks the enemy (got %s)" % [int(deg), last, _name_of(a.target_id)])
+	# With no enemy about, you can lock your wreck and fly to it.
+	b.global_position = a.global_position - fwd * (Defs.FIGHT_SIGHT + 500.0)
+	ctl.set("_lock_on", false)
+	ctl.set("_forget_target", false)
+	a.target_id = 0
+	ctl._pilot_toggle_lock()
+	await get_tree().physics_frame
+	_check(a.target_id == wid, "the enemy is far away: RMB locks your own wreck (got %s)" % _name_of(a.target_id))
 	print("DUEL OPEN TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(0 if _fails == 0 else 1)
 

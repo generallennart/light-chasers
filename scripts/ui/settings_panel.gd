@@ -15,6 +15,7 @@ var _dim: ColorRect   # darkens whatever is behind the page
 func _ready() -> void:
 	GameSettings.load_settings()
 	Quality.load_settings()
+	theme = Art.ui_theme()   # empty tick boxes stand out, also from the match's own menu
 	set_anchors_preset(Control.PRESET_CENTER)
 	custom_minimum_size = Vector2(640, 0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -27,20 +28,29 @@ func _ready() -> void:
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dim.position = Vector2.ZERO
 	_dim.size = get_viewport_rect().size
-	get_parent().add_child.call_deferred(_dim)
+	_put_dim.call_deferred()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
 	sb.border_color = ACCENT
 	sb.set_border_width_all(2)
 	sb.set_content_margin_all(20)
 	add_theme_stylebox_override("panel", sb)
-	_box = VBoxContainer.new()
-	_box.add_theme_constant_override("separation", 8)
-	add_child(_box)
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 8)
+	add_child(page)
 	var title := Label.new()
 	title.text = "SETTINGS"
 	title.add_theme_font_size_override("font_size", 26)
-	_box.add_child(title)
+	page.add_child(title)
+	# What does not fit a small window scrolls; the title and Done stay.
+	var roll := ScrollContainer.new()
+	roll.name = "Roll"
+	roll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(roll)
+	_box = VBoxContainer.new()
+	_box.add_theme_constant_override("separation", 8)
+	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roll.add_child(_box)
 	_graphics()
 	_camera()
 	_sound()
@@ -53,11 +63,26 @@ func _ready() -> void:
 	done.custom_minimum_size = Vector2(120, 36)
 	done.pressed.connect(close)
 	bottom.add_child(done)
-	_box.add_child(bottom)
-	# Centre on screen once the size is known.
+	page.add_child(bottom)
+	# Fit and centre on screen once the size is known.
 	await get_tree().process_frame
 	if is_inside_tree():
+		var rest := title.size.y + bottom.get_combined_minimum_size().y + 16.0 + 40.0 + 24.0
+		var room := get_viewport_rect().size.y - rest
+		var all := _box.get_combined_minimum_size()
+		roll.custom_minimum_size = Vector2(all.x + (16.0 if all.y > room else 0.0), minf(all.y, room))
+		await get_tree().process_frame
+	if is_inside_tree():
+		size = get_combined_minimum_size()
 		position = (get_viewport_rect().size - size) * 0.5
+
+
+## Behind this page in the tree too: the mouse goes by the order of the tree and
+## not by z_index, so a cover added after the page took every click meant for it.
+func _put_dim() -> void:
+	if is_inside_tree() and is_instance_valid(_dim):
+		get_parent().add_child(_dim)
+		get_parent().move_child(_dim, get_index())
 
 
 func close() -> void:
@@ -109,8 +134,16 @@ func _graphics() -> void:
 		Quality.show_fps = on
 		Quality.save_settings())
 	row.add_child(fps)
+	var sharp := CheckBox.new()
+	sharp.name = "SharpSpace"
+	sharp.text = "Sharper space view"
+	sharp.button_pressed = Quality.sharp_space
+	sharp.toggled.connect(func(on):
+		Quality.sharp_space = on
+		Quality.save_settings())
+	row.add_child(sharp)
 	_box.add_child(row)
-	_note("High is the full look. Medium drops edge smoothing. Low also draws the 3D world at 75 % resolution and simplifies the heaviest space effects. Use it if the game stutters.")
+	_note("If the game stutters, take Medium (rougher edges) or Low (a coarser picture and simpler space effects). Sharper space view draws ships and stars as sharp as the text; it needs a strong graphics card.")
 
 
 func _camera() -> void:
@@ -140,6 +173,7 @@ func _slider(label: String, id: String) -> void:
 	row.add_child(l)
 	var s := HSlider.new()
 	s.name = "Vol_" + id
+	s.scrollable = false   # the wheel moves the page: a slider under the mouse changed on the way (QA, 24 Dec)
 	s.min_value = -40.0
 	s.max_value = 6.0
 	s.step = 1.0
@@ -169,7 +203,5 @@ func _controls() -> void:
 	b.name = "Keys"
 	b.text = "Change keys..."
 	b.pressed.connect(func():
-		var kp := KeybindPanel.new()
-		get_parent().add_child(kp)
-		kp.position = (get_viewport_rect().size - Vector2(620, 380)) / 2.0)
+		get_parent().add_child(KeybindPanel.new()))
 	_box.add_child(b)

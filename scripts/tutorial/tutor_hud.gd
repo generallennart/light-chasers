@@ -130,6 +130,7 @@ func _build_why() -> void:
 	_why.add_theme_stylebox_override("panel", _panel_style(C_LOOK, 5))
 	_why.visible = false
 	add_child(_why)
+	_why.add_to_group("mouse_page")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
 	_why.add_child(v)
@@ -165,6 +166,7 @@ func _build_menu() -> void:
 	_menu.add_theme_stylebox_override("panel", _panel_style(C_EDGE, 5))
 	_menu.visible = false
 	add_child(_menu)
+	_menu.add_to_group("mouse_page")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_menu.add_child(v)
@@ -183,6 +185,7 @@ func _build_done() -> void:
 	_done_panel.add_theme_stylebox_override("panel", _panel_style(C_DONE, 6))
 	_done_panel.visible = false
 	add_child(_done_panel)
+	_done_panel.add_to_group("mouse_page")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	_done_panel.add_child(v)
@@ -280,7 +283,7 @@ func show_drill_done(c: Dictionary) -> void:
 	_where = null
 	_done_panel.visible = true
 	_done_title.text = "Drill done: %s" % str(c.get("title", "")).capitalize()
-	_done_text.text = _plain(str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu.")))
+	_done_text.text = _plain(GlanceSheet.done_words(c))
 	_done_builder.visible = false
 	_done_again.visible = true
 	_done_next.grab_focus.call_deferred()
@@ -322,7 +325,8 @@ static func cap_text(k: String) -> String:
 		return CAPS[k]
 	# The game's job keys, wherever they are bound (G: rebindable).
 	var job := {"MAN": "man", "USE": "use", "FIX": "fix", "UP": "ladder_up", "DOWN": "ladder_down", "DOOR": "door",
-		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up"}
+		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up",
+		"MINE": "mine", "SAW": "saw"}
 	if job.has(k):
 		return Keybinds.label(job[k])
 	if k.length() == 1:
@@ -335,7 +339,7 @@ static func cap_text(k: String) -> String:
 
 
 func _plain(t: String) -> String:
-	var out := t.replace("**", "")
+	var out := GlanceSheet.when_built(t).replace("**", "")
 	for k in CAPS:
 		out = out.replace("{%s}" % k, CAPS[k])
 	var re := RegEx.create_from_string("\\{([^}]+)\\}")
@@ -345,6 +349,7 @@ func _plain(t: String) -> String:
 
 
 func _fill_line(t: String) -> void:
+	t = GlanceSheet.when_built(t)
 	for c in _line.get_children():
 		c.queue_free()
 	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^\\s{*]+")
@@ -390,6 +395,9 @@ func _cap(k: String) -> PanelContainer:
 	l.text = cap_text(k)
 	l.add_theme_font_size_override("font_size", 21)
 	l.add_theme_color_override("font_color", Color("111722"))
+	l.draw.connect(func():
+		for bar: Rect2 in Clarity.key_serifs(l.get_theme_font("font"), l.text, 21):
+			l.draw_rect(Rect2(Vector2(0, l.get_theme_font("font").get_ascent(21)) + bar.position, bar.size), Color("111722")))
 	p.add_child(l)
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return p
@@ -517,7 +525,7 @@ func _main_view() -> Array:
 	if ctl and ctl._split_on() and ctl._split.half_rect(0).size.x > 0.0:
 		var r: Rect2 = ctl._split.half_rect(0)
 		var sub: SubViewport = ctl._split._subs[0]
-		return [ctl._split._cams[0], r, r.size / Vector2(sub.size)]
+		return [ctl._split._cams[0], r, r.size / sub.get_visible_rect().size]
 	return [get_viewport().get_camera_3d(), Rect2(Vector2.ZERO, vp), Vector2.ONE]
 
 

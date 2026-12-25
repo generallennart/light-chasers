@@ -47,6 +47,30 @@ func _process(delta: float) -> void:
 	visible = not (_seen.is_empty() and _hot == null) and not Clarity.map_open
 	if visible:
 		queue_redraw()
+	_place_small()
+
+
+## The small plate's place, known before anything is drawn: the notices and the
+## YOU plate make room in the same frame.
+func _place_small() -> void:
+	small_rect = Rect2()
+	if not Clarity.fight_now or not visible or Clarity.sheet_no_clock:
+		return
+	var me_id := multiplayer.get_unique_id()
+	var my_team := int(arena.crew.get(me_id, {}).get("team", -1))
+	if not _seen.keys().any(func(p): return p != me_id and int(arena.crew[p].team) != my_team \
+			and arena.ships.has(int(arena.crew[p].capture.get("ship", 0))) and arena.ships[int(arena.crew[p].capture.ship)].team == my_team):
+		return
+	var vs := get_viewport_rect().size
+	var span: Vector2 = controller.stands_span(vs, controller._stands_blocks())
+	var w := minf(SMALL.x, span.y - span.x)
+	if w < 260.0:
+		return
+	small_rect = Rect2(clampf((vs.x - w) * 0.5, span.x, span.y - w), TopPlates.STANDS_Y, w, SMALL.y)
+	stands_frame = Engine.get_process_frames()
+	controller._step_notice(0.0)   # what stands there goes back into the line now
+	Clarity.stands_rect = small_rect
+	Clarity.stands_frame = stands_frame
 
 
 func _left(p: int) -> float:
@@ -80,8 +104,8 @@ func _draw() -> void:
 	if _hot != null:
 		# Aboard a wreck: the clock, and the two ways out of it.
 		var end: bool = _hot.wreck <= Hulk.WARN
-		_plate(Vector2(cx, top), "REACTOR BLOWS: GET OUT" if end else "REACTOR RUNNING HOT",
-			Keybinds.fmt("or hold {use} at the reactor for %d s to shut it down" % roundi(Hulk.SHUT)) if end else Keybinds.fmt("Hold {use} at the reactor for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT)),
+		_plate(Vector2(cx, top), Hulk.source(_hot) + (" BLOWS: GET OUT" if end else " RUNNING HOT"),
+			Keybinds.fmt("or hold {use} at the %s for %d s to shut it down" % [Hulk.source(_hot).to_lower(), roundi(Hulk.SHUT)]) if end else Keybinds.fmt("Hold {use} at the %s for %d s, or it blows with everyone aboard" % [Hulk.source(_hot).to_lower(), roundi(Hulk.SHUT)]),
 			_hot.wreck / Hulk.MELT, _hot.wreck, Color("d55e00"), end, 6)
 		row += 1
 	for p in _seen:
@@ -102,15 +126,44 @@ func _draw() -> void:
 			var mine = arena.ships.get(int(me.get("ship", 0)), arena.ships.get(int(me.get("walk", 0))))
 			if mine != null and mine != s:
 				dist = ". %s away" % _metres(mine.global_position.distance_to(s.global_position))
-			var where := "Get aboard and kill them, or it is theirs" if mine != s else ("They are in the %s. Get there and shoot them" % Clarity.brain_word(s))
+			var where := "Get aboard and kill them, or it is theirs" if mine != s else (("They are in the %s with you: shoot them" if controller.in_part(s, Hulk.brain(s)) else "They are in the %s. Get there and shoot them") % (controller.boarder_room(s, p) if controller.boarder_room(s, p) != "" else Clarity.brain_word(s)))
 			if dead:
 				where = Respawn.take_race(arena, s, left)
 				dist = ""
+			# At your seat in a fight: at STANDS, low enough to end over INCOMING.
+			if small_rect.has_area() and row == 0:
+				_small_plate(small_rect, owner_title(s.display_name(), int(arena.crew[p].team)), ("PAUSED: STUNNED. " if held else "") + where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)))
+				row += 1
+				if mine != s:
+					_world_mark(s, left, held)
+				continue
 			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), owner_title(s.display_name(), int(arena.crew[p].team)),
 				("PAUSED: STUNNED. " if held else "") + where + dist, frac, left, Clarity.hull(int(arena.crew[p].team)), true)
 			row += 1
 			if mine != s:
 				_world_mark(s, left, held)
+
+
+const SMALL := Vector2(460.0, 72.0)
+var small_rect := Rect2()
+var stands_frame := -10   # the small plate stood in this frame: the notices wait
+
+func _small_plate(r: Rect2, title: String, sub: String, frac: float, left: float, col: Color) -> void:
+	var w := r.size.x
+	Clarity.add_block(r)
+	draw_rect(r, Color(0.02, 0.03, 0.06, 0.92))
+	draw_rect(r, col.lerp(Color.WHITE, 0.35 + 0.35 * sin(_t * 7.0)), false, 3.0)
+	var fit := func(words: String, fs: int) -> int:
+		while fs > 11 and _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 24.0:
+			fs -= 1
+		return fs
+	_text(r.position + Vector2(12, 23), title, fit.call(title, 18), Color("fffbe8"))
+	var bar := Rect2(r.position + Vector2(12, 31), Vector2(w - 24.0 - 56.0, 14))
+	draw_rect(bar, Color(0.12, 0.13, 0.17))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(frac, 0.0, 1.0), bar.size.y)), col.lightened(0.25))
+	draw_rect(bar, Color(0.7, 0.72, 0.78), false, 1.5)
+	_text(Vector2(bar.end.x + 10.0, bar.end.y + 2.0), "%d s" % ceili(left), 20, Color("fffbe8"))
+	_text(r.position + Vector2(12, 63), sub, fit.call(sub, 13), Color(0.86, 0.87, 0.92))
 
 
 func _metres(d: float) -> String:

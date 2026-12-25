@@ -104,7 +104,8 @@ func begin() -> void:
 		b.cells[Vector3i(0, 0, z)] = ["hull", "", "", 0, false]
 	for x in [-2, -1, 1, 2]:
 		b.cells[Vector3i(x, 0, 1)] = ["hull", "", "", 0, false]
-	b.design_name = "My first ship"
+	b.design_name = DesignLib.free_name("My first ship")
+	b._home = ""
 	b.note = ""
 	if b._name_edit:
 		b._name_edit.text = b.design_name

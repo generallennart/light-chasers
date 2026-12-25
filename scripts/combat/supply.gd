@@ -156,6 +156,14 @@ static func charge(s: Node, share: float) -> void:
 			s.store[i] = minf(s.store_max[i], s.store[i] + s.store_max[i] * share)
 
 
+## Whether it has a working battery at all.
+static func has_batteries(s: Node) -> bool:
+	for i in s.types.size():
+		if i < s.store_max.size() and s.store_max[i] > 0.0 and s.hp[i] > 0.0 and kind(s.types[i]) == "energy":
+			return true
+	return false
+
+
 ## How full a ship's working batteries are together, 0..1 (1 without any).
 static func charged(s: Node) -> float:
 	var has := 0.0
@@ -310,7 +318,7 @@ static func _enemy_near(s: Node) -> bool:
 	if a != null and "ships" in a:
 		for id in a.ships:
 			var o = a.ships[id]
-			if o.alive and o.team != s.team and a.same_system(o, s) and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
+			if o.alive and o.team != s.team and not Cloak.hides(o, s.team) and a.same_system(o, s) and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
 				near = true
 				break
 	else:
@@ -462,6 +470,10 @@ static func _bot_haul(s: Node, delta: float) -> void:
 		s.set_meta("bot_haul_t", t)
 		return
 	s.set_meta("bot_haul_t", 0.0)
+	if BotBoard.wants_load(s) and s.reactor_store >= 1.0:
+		s.reactor_store -= 1.0
+		s.pod_loaded = true
+		return
 	var best := _emptiest(s)
 	if best < 0:
 		return

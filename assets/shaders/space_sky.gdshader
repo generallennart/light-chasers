@@ -73,15 +73,26 @@ float fbm(vec3 p) {
 	return s;
 }
 
-float stars(vec3 d, float scale, float thresh) {
-	vec3 p = d * scale + seed;
+// A star is never drawn smaller than STAR_PX pixels from its middle: the
+// smallest ones fell between the pixels and flickered at every turn of the camera
+// (vision 24 Dec). Of the stars that grow by this only so many stay that the sky
+// is as bright and as full as before. px = the angle of one pixel. The grid must
+// stay coarse enough (scale 120 or less) for a star to fit into its cell.
+const float STAR_PX = 1.5;
+float stars(vec3 d, float px, float scale, float thresh, float field) {
+	vec3 p = d * scale + seed + field;
 	vec3 c = floor(p);
 	vec3 h = hash33(c);
 	if (h.x > thresh * star_density) return 0.0;
 	vec3 pos = c + 0.25 + 0.5 * h;
 	float dist = length(p - pos);
 	float size = 0.06 + 0.1 * h.y;
-	return smoothstep(size, 0.0, dist) * (0.4 + 1.2 * h.z * h.z);
+	float r = clamp(STAR_PX * px * scale, size, 0.3);
+	float stay = size / r;   // cubed: how much more light the grown star would give
+	stay *= stay * stay;
+	if (stay < 1.0) stay = min(stay * 1.5, 0.99);   // a few more: steady points look fewer than flickering ones
+	float kept = stay >= 1.0 ? 1.0 : smoothstep(stay * 1.2, stay * 0.8, hash13(c + 7.7));
+	return smoothstep(r, 0.0, dist) * (0.4 + 1.2 * h.z * h.z) * kept;
 }
 
 vec3 planet(vec3 d, vec4 pl, vec3 col, float idx, vec3 sdir, inout float cover) {
@@ -180,8 +191,9 @@ void sky() {
 	float cl = smoothstep(0.78, 0.95, fbm(d * 3.0 - seed * 0.3)) * 0.8;
 
 	// stars, denser in the band
-	float s = stars(d, 120.0, 0.18 + 0.25 * band + cl * 0.4) + stars(d, 260.0, 0.12 + 0.2 * band + cl * 0.5) * 0.7 + stars(d, 520.0, 0.08 + 0.3 * band + cl) * 0.45;
-	float s3 = stars(d, 45.0, 0.05);
+	float px = max(length(dFdx(d)), length(dFdy(d)));
+	float s = stars(d, px, 120.0, 0.18 + 0.25 * band + cl * 0.4, 0.0) + stars(d, px, 105.0, 0.12 + 0.2 * band + cl * 0.5, 31.4) * 0.7 + stars(d, px, 90.0, 0.08 + 0.3 * band + cl, 57.3) * 0.45;
+	float s3 = stars(d, px, 45.0, 0.05, 0.0);
 	vec3 tint = mix(vec3(1.0, 0.92, 0.8), vec3(0.85, 0.9, 1.0), hash13(floor(d * 120.0 + seed)));
 	if (bake_mode == 0) {
 		col += tint * (s * 1.3 + s3 * 1.6) * (1.0 - neb * 0.5);

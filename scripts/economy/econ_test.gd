@@ -411,6 +411,128 @@ func _fab_gear_checks() -> void:
 	_check(fine and warns.call(alone), "the builder warns of a fabricator with no storage room beside it")
 
 
+## The antimatter warhead: made in the fabricator and carried to a large
+## launcher, or bought at the dock; what it costs to own one.
+func _warhead_checks() -> void:
+	var F := Fabricator
+	var W := WarheadDock
+	var I := preload("res://scripts/interior/interior.gd")
+	var st := Storage.current
+	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", false)]
+	var b: Node = econ.team_bases(0)[0]
+	var bank: Dictionary = st.store(b.ship_id).duplicate()
+	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
+	var i: int = s.types.find(F.PART)
+	Net.settings["warhead"] = false
+	_check(F.room(s, i, W.MATTER) == 0 and F.line(s, i, W.MATTER) == "Antimatter: sell it at an Exchange", "without its switch nobody hears of the warhead (%s)" % F.line(s, i, W.MATTER))
+	Net.settings["fabricator"] = true
+	Net.settings["warhead"] = true
+	# Made: 2 antimatter, 40 Ferrite, 30 s.
+	st.store(s.ship_id).clear()
+	st.put(s, "ferrite", 40)
+	var said := [F.line(s, i, W.MATTER)] + F.strange_lines(s, i, W.MATTER)
+	F.bring(s, i, W.MATTER, 2)
+	for k in 310:
+		F.step(econ, s, 0.1)
+	said.append(F.line(s, i))
+	var spot: Vector3 = I.tile_center(FabShots.ROOM[2])
+	var c := {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.crew[903] = c
+	var took: bool = I.use_action(s, spot, c, arena.crew, 903).get("do", "") == "econ_take" and st.pick_up(903, s, i)
+	_check(took and st.item_of(903) == {"kind": W.ITEM, "n": 1.0} and st.count(s, "ferrite") == 0.0 and said[0] == "Antimatter warhead: 2 Antimatter and 40 Ferrite"
+		and said[3] == W.DANGER and said[4] == "Antimatter warhead ready: take it", "2 antimatter + 40 Ferrite make one antimatter warhead (%s)" % [said])
+	# Carried into a large launcher, and into nothing else.
+	var gun = arena.ships[arena.spawn_design(0, "Watchtower", b.global_position + Vector3(0, 1500, 0), 0.0)]
+	var l: int = gun.types.find(Warhead.LAUNCHER)
+	_check(l >= 0, "a Watchtower has a large launcher")
+	var takers := range(gun.types.size()).filter(func(k): return Defs.family(gun.types[k]) != "cargo" and I._takes(gun, k, Defs.family(gun.types[k]), W.ITEM))
+	var only: bool = takers.all(func(k): return gun.types[k] == Warhead.LAUNCHER)
+	var put: bool = st.put_down(903, gun, l)
+	_check(only and put and st.item_of(903).is_empty() and Warhead.loaded(gun, l) and not I._takes(gun, l, "rocket", W.ITEM) and not Warhead.armed(gun, l), "it goes by hand into a large launcher, one at a time, and nowhere else (%d takers)" % takers.size())
+	# A base makes none by itself and docking leaves the antimatter aboard.
+	var home = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 2100, 0), 0.0, 0, FabShots.design(true))]
+	st.store(home.ship_id).clear()
+	st.put(home, W.MATTER, 2)
+	st.put(home, "ferrite", 80)
+	for k in 320:
+		F.step(econ, home, 0.1)
+	_check(st.count(home, W.MATTER) == 2.0 and st.count(home, W.ITEM) == 0.0, "a base makes none unasked")
+	# A destroyed room with one inside goes off: counted by the log.
+	st.store(home.ship_id).clear()
+	st.put(home, W.ITEM, 1)
+	W.watch(home, arena)
+	var rooms: Array = home.get_meta("war_rooms", []).duplicate()
+	var bangs: int = W.went_off
+	home.hp[rooms[0]] = 0.0
+	W.watch(home, arena)
+	W.watch(home, arena)
+	_check(rooms.size() == 1 and W.went_off == bangs + 1 and st.count(home, W.ITEM) == 0.0, "a storage room destroyed with one inside goes off, once (%d)" % (W.went_off - bangs))
+	F.bring(s, i, W.MATTER, 2)
+	F.bring(s, i, "ferrite", 40)
+	F.step(econ, s, 0.1)
+	s.hp[i] = 0.0
+	F.step(econ, s, 0.1)
+	_check(W.went_off == bangs + 2, "a fabricator destroyed while it makes one goes off")
+	# Bought: 60 s docked, one at a time, money back when he leaves.
+	Warhead._mark(gun, "warhead", l, false)
+	var seat: String = gun.seat_of[l]
+	econ.set_materials(b, {"ferrite": 700, "volatiles": 100})
+	_check(not econ.war.press(gun, seat, 1) and W.lines(gun, "helm", econ.war.snapshot(), econ.team_refined(0)).is_empty(), "away from the dock the key keeps its old meaning")
+	gun.global_position = b.global_position + Vector3(0, b.radius + 40.0, 0)
+	var words := [W.lines(gun, seat, econ.war.snapshot(), econ.team_refined(0))[0][0]]
+	var refused: bool = econ.war.press(gun, seat, 1) and econ.war.orders.is_empty()
+	econ.set_materials(b, {"ferrite": 900, "volatiles": 300})
+	words.append(W.lines(gun, seat, econ.war.snapshot(), econ.team_refined(0))[0][0])
+	econ.war.press(gun, seat, 1)
+	econ.war.step(20.0)
+	words.append(W.lines(gun, seat, econ.war.snapshot(), econ.team_refined(0))[0][0])
+	var paid: bool = st.count(b, "ferrite") == 300.0 and st.count(b, "volatiles") == 100.0
+	gun.global_position += Vector3(0, 3000, 0)
+	econ.war.step(0.1)
+	var back: bool = st.count(b, "ferrite") == 900.0 and st.count(b, "volatiles") == 300.0 and econ.war.orders.is_empty()
+	gun.global_position -= Vector3(0, 3000, 0)
+	econ.war.press(gun, seat, 1)
+	econ.war.press(gun, seat, 1)
+	back = back and st.count(b, "ferrite") == 900.0 and econ.war.orders.is_empty()
+	_check(refused and paid and back, "1,000 value is taken at once and comes back when he leaves or presses again")
+	econ.war.press(gun, seat, 1)
+	econ.war.step(59.0)
+	var early: bool = Warhead.loaded(gun, l)
+	econ.war.step(1.1)
+	var second = arena.ships[arena.spawn_design(0, "Watchtower", b.global_position + Vector3(b.radius + 60.0, 0, 0), 0.0)]
+	econ.set_materials(b, {"ferrite": 900, "volatiles": 300})
+	econ.war.press(second, seat, 1)
+	words.append(W.lines(second, seat, econ.war.snapshot(), econ.team_refined(0))[0][0])
+	var one: bool = econ.war.orders.is_empty() and not early and Warhead.loaded(gun, l)
+	Warhead._mark(gun, "warhead", l, false)   # it has flown
+	econ.war.step(0.1)
+	econ.war.press(second, seat, 1)
+	_check(one and econ.war.orders.has(0), "one bought warhead per team: the next after it has flown")
+	# Under a roof: no sale, no loading by hand, and the reason in words.
+	econ.war.orders.clear()
+	second.set_meta("roofed", {"n": second.types.size(), l: true})
+	var why: Array = W.lines(second, seat, econ.war.snapshot(), econ.team_refined(0))
+	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
+		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
+	print("[econ] warhead lines: ", words)
+	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
+	var price := EconDefs.value_of(W.cost())
+	Net.settings["warhead_price"] = 1.5
+	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == 1500.0 and econ.war.snapshot().cost == W.cost(), "it costs what the cheapest corvette does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
+	Net.settings.erase("warhead_price")
+	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
+	arena.crew.erase(903)
+	econ.war.orders.clear()
+	st.stores[b.ship_id] = bank
+	for g in [s, gun, home, second]:
+		st.store(g.ship_id).clear()
+		g.alive = false
+		arena.ships.erase(g.ship_id)
+		g.queue_free()
+	Net.settings["fabricator"] = had[0]
+	Net.settings["warhead"] = had[1]
+
+
 ## Strange matter in the fabricator: warned first, one switch, one load at a
 ## time, never used by a base unasked, and dangerous when the room is lost.
 func _strange_checks() -> void:
@@ -470,6 +592,7 @@ func _strange_checks() -> void:
 	var late: bool = FabGear.seedless(l, se)
 	FabGear.unpack(l, [])
 	_check(in1 and no and in2 and late and not FabGear.seedless(l, se), "a warhead goes into an empty launcher, a seed only into a used seeder, late joiners see it")
+	_seed_test(l, se)
 	arena.crew.erase(901)
 	# Lost with the room: a strangelet cloud at that place.
 	F.bring(s, i, S, 1)
@@ -494,6 +617,41 @@ func _strange_checks() -> void:
 
 ## Buying a crew drone: at your base only, paid once, never more than there are
 ## stations, and its worth is in the ship's wreck.
+## A grinder held against a wreck: three times a mining laser, into the hold,
+## without a collector; nothing while it is away from it.
+func _grinder_checks() -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var s = arena.ships[arena.spawn_design(0, "Gleaner@mining>grinder@collector>hull", b.global_position + Vector3(0, b.radius + 4000.0, 0), 0.0)]
+	s.online.fill(1)
+	s.hook_on = ""
+	var i: int = s.types.find("grinder")
+	var had := EconDefs.value_of(Storage.current.store(s.ship_id))
+	var mouth: Vector3 = s.global_transform * Grinder.mouth(s, i)
+	var w: int = econ.add_wreck(mouth - s.global_basis.z * 60.0, 10.0, {"ferrite": 800.0}, 1, null, false, [], Basis.IDENTITY, econ.sys_of(s))
+	for f in 120:
+		Grinder.step(s, 1.0 / 60.0, arena)
+	var idle: bool = is_equal_approx(econ.wrecks[w].pool.ferrite, 800.0)
+	econ.wrecks[w].pos = mouth - s.global_basis.z * 12.0
+	for f in 1800:
+		Grinder.step(s, 1.0 / 60.0, arena)
+	var meal: Dictionary = Grinder.meal(s, arena)
+	var took: float = (800.0 - econ.wrecks[w].pool.ferrite) * EconDefs.MATERIALS.ferrite.value
+	var due: float = EconDefs.MINING_VALUE_PER_S * econ.gather_mult() * Grinder.RATE * 30.0
+	var got := EconDefs.value_of(Storage.current.store(s.ship_id)) - had
+	_check(i >= 0 and idle and absf(took - minf(due, 800.0 * EconDefs.MATERIALS.ferrite.value)) < due * 0.1 and got > 0.0, "a grinder on a wreck takes %d value in 30 s (a mining laser %d), %d of it is in the hold" % [took, due / Grinder.RATE, got])
+	_check(782.0 / (due / 30.0) > 60.0 and 782.0 / (due / 30.0) < 90.0, "a Ranger's wreck is gone in %d s" % roundi(782.0 / (due / 30.0)))
+	_check(absf(float(meal.get("left", -1.0)) - econ.wrecks[w].pool.ferrite / 800.0) < 0.02 and absf(EconDefs.value_of(meal.get("hold", {})) - got) < maxf(1.0, got * 0.05), "its pilot can read what is left (%d %%, %d s) and what is in the hold (%d)" % [roundi(float(meal.get("left", 0.0)) * 100.0), roundi(float(meal.get("secs", 0.0))), roundi(EconDefs.value_of(meal.get("hold", {})))])
+	econ.wrecks.erase(w)
+	b.wreck = 40.0
+	var b_at: Vector3 = b.global_position
+	b.global_position = s.global_transform * Grinder.mouth(s, i) - s.global_basis.z * (b.radius + 5.0)
+	_check(Grinder.meal(s, arena).get("hot", 0.0) == 40.0, "a wreck still hot says for how long")
+	b.wreck = -1.0
+	b.global_position = b_at
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 func _crew_drone_checks() -> void:
 	var b: Node = econ.team_bases(0)[0]
 	var keep: Dictionary = Storage.current.store(b.ship_id).duplicate()
@@ -714,6 +872,18 @@ func _base_room_checks(b: Node) -> void:
 	econ.bank_owed.erase(b.team)
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
+	# Income that finds no room is lost, and the plate says so while it lasts.
+	var said := []
+	for left in [[0.0, 0.0], [0.0, 99999.0], [500.0, 0.0]]:   # Ferrite full, both full, spent
+		st.take(b, "ferrite", left[0])
+		st.put(b, "volatiles", left[1])
+		if left[0] > 0.0:
+			st.take(b, "volatiles", 250.0)
+		econ._step_income(1.0)
+		said.append(preload("res://scripts/economy/econ_hud.gd").waiting_words({"lost_income": econ.income_lost}, b.team))
+	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
+	econ.clear_materials(b)
+	st.put(b, "ferrite", 99999.0)
 	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
 	econ.clear_materials(b)
 	for k in saved:
@@ -743,6 +913,10 @@ func _storage_checks(f: Node) -> void:
 	if zs.size() >= 2:
 		st.put(f, "shell", 2)
 		_check(st.squares_used(f) == zs[0].squares + zs[1].squares, "storage: shells open a second storage")
+		var hud := preload("res://scripts/economy/econ_hud.gd")
+		var rooms: Array = hud.hold_rooms(st.squares(f))
+		_check(rooms.size() == zs.size() and rooms.filter(func(r): return r.kind != "").map(func(r): return r.n) == [2.0, 2.0] and hud.free_rooms_words(rooms) == ("no room free" if zs.size() == 2 else "%d room%s free" % [zs.size() - 2, "" if zs.size() == 3 else "s"]),
+			"storage: the plate shows one box a room, what is in it, and how many are free (%s)" % hud.free_rooms_words(rooms))
 	else:
 		_check(st.room_for(f, "shell") == 0.0, "storage: one storage holding Ferrite has no room for shells")
 	st.put(f, "ferrite", 1e6)
@@ -791,6 +965,57 @@ func _storage_checks(f: Node) -> void:
 	_check(not st.can_put_down(peer, f, bay) and not st.put_down(peer, f, bay), "storage: an extinguisher never goes into storage")
 	arena.crew.erase(peer)
 	st.stores.erase(f.ship_id)
+
+
+## Guard (vision 24 Dec): every peer can ask how long an armed strange seed has
+## left. -1 again at once when it is called off, broken or spent.
+func _seed_test(s: Node, i: int) -> void:
+	var was: Node = arena.galaxy
+	var there := SeedPlace.new()
+	there.phenomena = there
+	arena.galaxy = there
+	arena.crew[901] = {"team": s.team, "ship": s.ship_id, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var use := func(): Boarding.use(arena, 901, s, s.cells[i])
+	var hp: float = s.hp[i]
+	var full: float = Defs.MODULES.strange_seeder.seeder.arm
+	var none: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	var armed: bool = Boarding.seed_left(s, i) == full and Boarding.seed_left(s, i + 1) == -1.0
+	Boarding.step(arena, 5.0)
+	var runs: bool = is_equal_approx(Boarding.seed_left(s, i), full - 5.0)
+	use.call()
+	var off: bool = Boarding.seed_left(s, i) == -1.0
+	use.call()
+	s.hp[i] = 0.0
+	var broken: bool = Boarding.seed_left(s, i) == -1.0
+	Boarding.step(arena, 0.1)
+	s.hp[i] = hp
+	broken = broken and Boarding.seed_left(s, i) == -1.0
+	use.call()
+	Boarding.step(arena, full - 0.1)
+	var early: bool = there.seeded == -1
+	Boarding.step(arena, 0.2)
+	var spent: bool = there.seeded == 3 and Boarding.seed_left(s, i) == -1.0
+	arena.galaxy = was
+	there.free()
+	var told := false
+	for sync: MultiplayerSynchronizer in s.find_children("*", "MultiplayerSynchronizer", true, false):
+		var cfg := sync.replication_config
+		told = told or (cfg.has_property(NodePath(".:seed_part")) and cfg.has_property(NodePath(".:seed_t")))
+	_check(none and armed and runs and off and broken and early and spent and told,
+		"everybody knows how long an armed strange seed has left (%s)" % [[none, armed, runs, off, broken, early, spent, told]])
+
+
+## A system to seed, for _seed_test.
+class SeedPlace extends Node:
+	var phenomena: Node
+	var seeded := -1
+
+	func ship_system(_s: Node) -> int:
+		return 3
+
+	func seed_system(sys: int, _team := -1) -> void:
+		seeded = sys
 
 
 # --- Trade test (galaxy match: --galaxy --trade-test) ---------------------------
@@ -1034,10 +1259,36 @@ func _post_site_checks(s: Node) -> void:
 
 
 ## A post whose reactor died: a wreck to take, by power alone, or to shoot apart.
+## Your gunners leave a silent post alone until you shoot at it, then they help,
+## and stop again after your last shot.
+func _post_gunners(p: Node) -> void:
+	var s = arena.ships[arena.spawn_ship_at(0, "Vanguard", DesignLib.get_design("Vanguard"), p.global_position + Vector3(150, 40, 0), 0.0, p.system)]
+	arena.crew[902] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	s.target_id = p.ship_id
+	s.inputs = {"helm": {"volley": 4}}
+	var gun := ""
+	for seat in s.seats():
+		if seat.begins_with("gun"):
+			gun = seat
+			break
+	var before := BotBrain._shoots_apart(s, p, arena)
+	s.inputs = {"helm": {"volley": 5}}
+	var joins := BotBrain._shoots_apart(s, p, arena)
+	var does: Dictionary = BotBrain.think(s, gun, arena)
+	s.set_meta("apart_t", Defs.game_time() - BotBrain.APART_HELP - 0.1)
+	_check(gun != "" and not before and joins and does.has("aim") and not BotBrain._shoots_apart(s, p, arena), "gunners help to shoot a silent post apart only while you do (%s %s %s)" % [before, joins, does])
+	arena.crew.erase(902)
+	s.alive = false
+	s.destroyed.emit(s)
+
+
 func _post_wreck_checks(p: Node) -> void:
 	var r: int = p.types.find("reactor")
+	_check(FieldPosts.own_here(arena, arena.ships.values().filter(func(q): return q.team == p.team and q.alive and q.system == p.system)[0])[0] == p, "the way to your own post is known to the HUD")
+	_check(FieldPost.built_to(p) == "takes a frigate or three corvettes", "a post with guns says what it takes (%s)" % FieldPost.built_to(p))
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
+	_check(FieldPost.built_to(p) == "" and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it, or shoot it apart", "a silent one says how to take it (%s)" % StationMark.line(arena, p, false))
 	_check(not p.alive and p.wreck == 0.0 and p.count_alive("laser") > 0 and not p in econ.team_bases(0), "a post without its reactor is a wreck with no clock, and nobody's base")
 	var at: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(p, "helm"))
 	arena.crew[901] = {"team": 1, "ship": 0, "seat": "", "walk": p.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
@@ -1054,18 +1305,18 @@ func _post_wreck_checks(p: Node) -> void:
 	_check(p.alive and p.wreck < 0.0 and p.team == 1 and arena.crew[901].walk == p.ship_id and p in econ.team_bases(1), "the usual hold at the reactor takes it, and you stay on your feet")
 	p.hp[r] = 0.0
 	p._check_destroyed(arena)
-	var hurt := 0.0
-	for i in p.types.size():
-		if hurt < FieldPost.SHOT_APART - 50.0 and p.hp[i] > 0.0:
-			var n: float = minf(p.hp[i] - 1.0, FieldPost.SHOT_APART - 50.0 - hurt)
-			p.hp[i] -= n
-			hurt += n
+	# Every hit counts, on what is broken already too, and the number never falls.
+	p.ghost[r] = 0
+	FieldPost.count_hit(p, FieldPost.SHOT_APART - 150.0)
+	p._hurt(r, 50.0, arena)
+	var told: float = FieldPost.apart(p)
+	p.ghost[r] = 1   # the dead reactor breaks off
+	_check(is_equal_approx(told, 1.0 - 100.0 / FieldPost.SHOT_APART) and FieldPost.apart(p) >= told, "a hit on its broken reactor counts, and a part that breaks off takes nothing back (%.3f)" % told)
+	_post_gunners(p)
 	Hulk.step(arena, p, 0.1)
+	_check(econ.posts.silent().get(p.ship_id, 0.0) >= 0.96 and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it  ·  %d %% shot apart" % roundi(100.0 * p.get_meta("apart")), "its line says how to take it and how far it is shot apart (%s)" % StationMark.line(arena, p, false))
 	var stood: bool = p.wreck >= 0.0
-	for i in p.types.size():
-		if p.hp[i] > 60.0:
-			p.hp[i] -= 55.0
-			break
+	FieldPost.count_hit(p, 101.0)
 	Hulk.step(arena, p, 0.1)
 	_check(stood and p.wreck < 0.0 and not p.alive, "shot at after that it breaks up at %d damage" % int(FieldPost.SHOT_APART))
 	arena.crew.erase(901)
@@ -1350,8 +1601,10 @@ func _econ_test() -> void:
 			_storage_checks(arena.ships[_ids.farmer])
 			_dock_load_checks(arena.ships[_ids.farmer])
 			_crew_drone_checks()
+			_grinder_checks()
 			_fabricator_checks()
 			_fab_gear_checks()
+			_warhead_checks()
 			_strange_checks()
 			_phase = 1
 		1:

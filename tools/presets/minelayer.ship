@@ -1,0 +1,34 @@
+name: Minelayer
+const: MINELAYER
+category: Offensive
+size: M
+note: Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass. Each one stays behind you, and whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, only its nose is shielded, and mines that are seen can be shot.
+// The racks lay over the stern: nothing may ever stand behind them.
+deck 1:
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . lp. . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+deck 0:
+. . Lp# Lp. . 
+. TbLp# LpTb. 
+. Tbh h h Tb. 
+Trh J H SfSfTl
+Trh R R SfSfTl
+~ h R R SfSf# 
+# QaQah B B # 
+# QaQah h i # 
+# h m h h h # 
+T h T # T h T 
+T h T . T h T 
+. , . . . , . 
+. , . . . , . 

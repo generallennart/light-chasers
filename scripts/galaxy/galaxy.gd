@@ -397,8 +397,22 @@ func no_entry(sys: int) -> bool:
 
 
 ## Shortest jump path from a to b (systems after a), avoiding no_entry
-## systems; [] when b can't be reached that way.
-func route(a: int, b: int) -> Array:
+## systems; [] when b can't be reached that way. For a ship: round systems that
+## would rot it, where there is a way round.
+func route(a: int, b: int, ship: Node = null) -> Array:
+	if ship:
+		var way := _route(a, b, ship)
+		if not way.is_empty() or a == b:
+			return way
+	return _route(a, b, null)
+
+
+## A bot sends no ship without shields into strange matter (vision, 24 Dec).
+func rots(ship: Node, sys: int) -> bool:
+	return phenomena != null and phenomena.rots(ship, system(sys))
+
+
+func _route(a: int, b: int, ship: Node) -> Array:
 	var prev := {a: -1}
 	var queue := [a]
 	while not queue.is_empty():
@@ -406,7 +420,7 @@ func route(a: int, b: int) -> Array:
 		if c == b:
 			break
 		for n in system(c).links:
-			if not prev.has(n) and not no_entry(n):
+			if not prev.has(n) and not no_entry(n) and not (ship and rots(ship, n)):
 				prev[n] = c
 				queue.append(n)
 	if not prev.has(b):
@@ -495,8 +509,13 @@ func _build() -> void:
 	StarActivity.clock_fn = phenomena.clock   # art: sun loops drawn on the synced clock (they burn)
 	HoleWatch.growth_fn = phenomena.hole_growth   # art: devourer holes drawn at their grown size
 	add_child(phenomena)
+	if DisplayServer.get_name() != "headless" and data.systems.any(func(s): return VoidSight.here(s)):
+		var streaks := VoidSight.new()
+		streaks.galaxy = self
+		add_child(streaks)
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
+		add_child(DangerSound.new(self))   # ... and of what they are about to do to you
 	for s in data.systems:
 		var root := Node3D.new()
 		root.name = "System%d" % s.id
@@ -664,9 +683,12 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			root.add_child(gl)
 	# A blue giant's radiation zone names itself on its edge (vision disc
 	# group point 3), placed like a ring label: on the edge where you look.
-	if Gen.GIANT_RAD.has(str(s.type)) and DisplayServer.get_name() != "headless":
-		var rz := Gen.giant_zone(s)
-		var zl := PhenomenaArt.label(PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(0.7, 0.85, 1.0))
+	var strange := Gen.strange_wind(s)
+	if (Gen.GIANT_RAD.has(str(s.type)) or strange > 0.0) and DisplayServer.get_name() != "headless":
+		var rz := maxf(Gen.giant_zone(s), strange)
+		var zl := PhenomenaArt.label(PhenomenaArt.STRANGE_WIND_LINE if strange > 0.0 else PhenomenaArt.RAD_ZONE_LINE, Vector3(rz, rz * 0.01, 0), Color(1.0, 0.72, 0.86) if strange > 0.0 else Color(0.7, 0.85, 1.0))
+		if strange > 0.0:
+			zl.set_meta("namesake", true)
 		zl.set_meta("ring_f", {"kind": "rad_zone", "mid": rz, "width": rz * 0.06, "inner": rz * 0.97, "radius": rz})
 		root.add_child(zl)
 	# Features: nebulae, storms, comets, strings, plates...
@@ -710,13 +732,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			rl.set_meta("ring_f", f)
 			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
-		if str(f.kind) == "dust" and str(s.type) == "carbon_star":
-			# A carbon star's dust is soot: its own name and effect (one name
-			# on label, plate and map; number from Phenomena.SOOT_SIGHT).
-			for ch in fnode.get_children():
-				if ch is Label3D:
-					ch.text = SOOT_LINE % roundi(Phenomena.SOOT_SIGHT)
-		elif str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
+		if str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
 			# The Wolf-Rayet's dust shell blows you outward (Phenomena.SHELL_WIND):
 			# its own name on label, plate and map.
 			for ch in fnode.get_children():
@@ -1039,6 +1055,7 @@ func _process(delta: float) -> void:
 	_refresh_gate_labels(delta)
 	if not built:
 		return
+	MagField.update(self, arena)
 	var sys := _local_system()
 	if sys != view_system:
 		_apply_mood(sys)
@@ -1087,11 +1104,14 @@ func _process(delta: float) -> void:
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
-	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
-		var bp: Array = Gen.binary_pos(vs, now)
+	if LightEcho.here(vs) and phenomena:
+		LightEcho.shade(_roots[view_system], vs, phenomena.clock())
+	if vs.get("turns", false) and _centre_nodes.has(view_system):
 		var wp := _centre_nodes[view_system].get_node_or_null("WindPair") as WindPair
 		if wp:
 			wp.update(now)
+	if Gen.star_of(vs).binary > 0.0 and _centre_nodes.has(view_system):
+		var bp: Array = Gen.binary_pos(vs, now)
 		for k in 2:
 			var star = _centre_nodes[view_system].get_node_or_null("Star%d" % k)
 			if star:
@@ -1240,10 +1260,11 @@ func _update_contacts() -> void:
 		out[t] = []
 		hulks[t] = []
 	var list: Array = arena.ships.values()
+	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
-		var r := sensor_range(s)
+		var r := INF if phenomena and phenomena.lens_open(s) else sensor_range(s)
 		for e in list:
 			# Wrecks apart from contacts: nobody is fought, blocked or chased by one.
 			if Hulk.is_wreck(e) and not e.ship_id in hulks[s.team] and ship_system(e) == ship_system(s):
@@ -1253,12 +1274,20 @@ func _update_contacts() -> void:
 				continue
 			if e.team == s.team or not e.alive or e.stowed or e.ship_id in out[s.team] or ship_system(e) != ship_system(s):
 				continue
+			if Cloak.hides(e, s.team):
+				continue
 			var de: float = s.global_position.distance_to(e.global_position)
 			if system(ship_system(s)).has("tangle") and ship_system(e) == ship_system(s):
 				out[s.team].append(e.ship_id)   # tangled space: scans reach every hollow (as echoes)
 				continue
+			if phenomena and phenomena.in_lens(e):
+				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in echo_lit:
+				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
+				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
-			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))):
+			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))) and de <= VoidSight.limit(self, e):
 				out[s.team].append(e.ship_id)
 	contacts = out
 	wrecks_seen = hulks
@@ -1274,6 +1303,44 @@ func _update_contacts() -> void:
 	for id in jumping:
 		jump_left[id] = jumping[id].t
 	_sync_contacts.rpc(out, jump_left, hulks)
+	_update_void()
+
+
+## The starless void (VoidSight): who is loud leaves a mark for everyone,
+## renewed every VoidSight.MARK s; a shot at once.
+var void_marks := {}   # ship id -> [place, way it flies, seen at (game time), team, system]
+var void_shots := {}   # clients: ship id -> game time its shot is forgotten
+var _void_next := 0.0
+
+func _update_void() -> void:
+	var loud: Array = []
+	var shots := {}
+	var renew: bool = Defs.game_time() >= _void_next
+	for s in arena.ships.values():
+		if not s.alive or s.stowed or s.design.get("base", false) or not VoidSight.here(system(ship_system(s))):
+			continue
+		var left := VoidSight.shot_left(self, s)
+		if left > 0.0:
+			shots[s.ship_id] = left
+		if VoidSight.loud(self, s) != "" and (renew or not void_marks.has(s.ship_id)):
+			loud.append([s.ship_id, s.global_position, s.velocity.normalized() if s.velocity.length() > VoidSight.SLOW else Vector3.ZERO, s.team, ship_system(s)])
+	if renew:
+		_void_next = Defs.game_time() + VoidSight.MARK
+	if not loud.is_empty() or not shots.is_empty() or not void_marks.is_empty():
+		_sync_void.rpc(loud, shots)
+
+
+@rpc("authority", "call_local", "unreliable_ordered")
+func _sync_void(loud: Array, shots: Dictionary) -> void:
+	var now := Defs.game_time()
+	for id in void_marks.keys():
+		if now - float(void_marks[id][2]) > VoidSight.MARK + 1.0:
+			void_marks.erase(id)
+	for l in loud:
+		void_marks[int(l[0])] = [l[1], l[2], now, int(l[3]), int(l[4])]
+	void_shots = {}
+	for id in shots:
+		void_shots[int(id)] = now + float(shots[id])
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -1359,7 +1426,7 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		return [1.0, 0.0]   # dust stops it
 	var crawl: float = belts.crawl_at(sys, local) if belts else 1.0
 	var burn: bool = not Phenomena.burn_ring_at(sd, local).is_empty()
-	if shadow != "" or crawl < 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
+	if shadow != "" or crawl != 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
 		pulse = minf(pulse, PULSE_SPOOL)
 	var k := clampf((pulse - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
 	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k) * Space.of(str(sd.type))
@@ -1367,13 +1434,33 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
-	if crawl < 1.0:
+	elif shadow == "dyson_plates":
+		m *= Phenomena.PLATES_PACE
+	if crawl != 1.0:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif burn:
 		m *= Phenomena.BURN_CRUISE
+	if Phenomena.soot_in(sd, local, phenomena.clock()):
+		m *= float(sd.get("soot_pace", 1.0))
+	elif sd.has("lobe_pace") and _cloud_at(sd, local):
+		m *= float(sd.lobe_pace)
+	if Phenomena.in_shell_wind(sd, local):
+		m *= Phenomena.SHELL_PACE
+	elif Phenomena.in_jet_lobe(sd, local):
+		m *= Phenomena.JET_LOBE_PACE
+	elif MagField.at(sd, local):
+		m *= MagField.PACE
 	if sd.get("turns", false):
-		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, local, WindArm.clock))
+		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, local, WindArm.clock))
 	return [m, pulse]
+
+
+const BEAM_COAST := 300.0    # m/s: a ship the beam has caught slows down to this ...
+const BEAM_BRAKE := 1.6      # ... in about 1 / this many s
+const BEAM_NOTE := "PULSAR BEAM took your cruise: "
+## Host: seconds until the cruise runs again after a pulsar's beam.
+static func beam_left(ship: Node) -> float:
+	return maxf(0.0, float(ship.get_meta("beam_hit_t", -100.0)) + Phenomena.PULSAR_HOLD - Defs.game_time())
 
 
 func cruise_mult(ship: Node) -> float:
@@ -1382,7 +1469,7 @@ func cruise_mult(ship: Node) -> float:
 		ship.set_meta("pulse_t", 0.0)
 		ship.set_meta("floor_t", 0.0)
 		return env
-	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
+	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0 or beam_left(ship) > 0.0:
 		ship.set_meta("pulse_t", 0.0)
 		ship.set_meta("floor_t", 0.0)
 		return env
@@ -1440,12 +1527,20 @@ func cruise_mult(ship: Node) -> float:
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
 		m *= sqrt(maxf(Space.planet(str(sd.type)), 1.0))
+	elif shadow == "dyson_plates":
+		m *= Phenomena.PLATES_PACE
 	if _blown_out(ship):
 		m *= Phenomena.SHELL_BLOWN
+	elif not free and Phenomena.in_shell_wind(sd, ship.global_position - sd.offset):
+		m *= Phenomena.SHELL_PACE
+	elif Phenomena.in_jet_lobe(sd, ship.global_position - sd.offset):
+		m *= Phenomena.JET_LOBE_PACE
+	elif MagField.at(sd, ship.global_position - sd.offset):
+		m *= MagField.PACE
 	var crawl: float = belts.crawl_at(ship_system(ship), ship.global_position - sd.offset) if belts else 1.0
 	if free:
 		pass   # no cloud, belt or disc holds it
-	elif crawl < 1.0:
+	elif crawl != 1.0:
 		# Vision 20 Dec (TZO crossed straight at 13x the opening): the crawl is
 		# a share of plain cruise, but a big system's pulse climbs with its
 		# size, so the crawl grows with the system past the protoplanetary
@@ -1453,8 +1548,12 @@ func cruise_mult(ship: Node) -> float:
 		m *= crawl * maxf(1.0, Gen.radius_of(sd) / BeltField.RING_CRAWL_REF)
 	elif not Phenomena.burn_ring_at(sd, ship.global_position - sd.offset).is_empty():
 		m *= Phenomena.BURN_CRUISE
+	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
+		m *= float(sd.get("soot_pace", 1.0))
+	elif not free and sd.has("lobe_pace") and _cloud_at(sd, ship.global_position - sd.offset):
+		m *= float(sd.lobe_pace)
 	if sd.get("turns", false):
-		m *= lerpf(1.0, WindArm.CRUISE, WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
+		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
 
 
@@ -1592,7 +1691,7 @@ func begin_jump(ship: Node, to := -1) -> String:
 func _has_humans(ship: Node) -> bool:
 	for peer in arena.crew:
 		var c = arena.crew[peer]
-		if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
+		if BotBoard.person(c) and (c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id):
 			return true
 	return false
 
@@ -1797,17 +1896,22 @@ func _step_hazards(delta: float) -> void:
 		if st.has("tangle"):
 			_step_tangle(s, sys, st, local, now)
 		if st.type == "pulsar":
-			var ang := TAU * fmod(now / PULSAR_PERIOD, 1.0)
-			var beam := Vector2(cos(ang), sin(ang))   # (x, z), matches the visual (rotation.y = -ang)
-			var flat := Vector2(local.x, local.z)
-			if flat.length() > 150.0 and absf(local.y) < 200.0:
-				var cross := beam.x * flat.y - beam.y * flat.x
-				if absf(cross) < 40.0 and beam.dot(flat) > 0.0:
-					if s.shield_hp > 0.0:
-						for a in s.shield_arc_hp.size():
-							if s.shield_arc_hp[a] > 0.0:
-								s.damage_shield(9999.0, a)
-					Supply.drain_energy(s, 1.0, "shield")
+			# Shields, power and cruise, never hull (vision 24 Dec).
+			if Phenomena.in_pulsar_beam(local, now):
+				if s.shield_hp > 0.0:
+					for a in s.shield_arc_hp.size():
+						if s.shield_arc_hp[a] > 0.0:
+							s.damage_shield(9999.0, a)
+				Supply.drain_energy(s, 1.0, "shield")
+				s.set_meta("beam_hit_t", Defs.game_time())
+			var wait := beam_left(s)
+			if wait > 0.0 and s.velocity.length() > BEAM_COAST:
+				# It stops, it does not coast on at 2 km/s into the next rocks (24 Dec: a Dart died so).
+				s.velocity = s.velocity.lerp(s.velocity.limit_length(BEAM_COAST), 1.0 - exp(-BEAM_BRAKE * delta))
+			if wait > 0.0 and (s.jump_note == "" or s.jump_note.begins_with(BEAM_NOTE)):
+				s.jump_note = BEAM_NOTE + "back in %d s" % ceili(wait)
+			elif wait <= 0.0 and s.jump_note.begins_with(BEAM_NOTE):
+				s.jump_note = ""
 
 
 ## An open wormhole takes any ship that flies into its mouth to the other
@@ -1951,6 +2055,24 @@ func hollow_at(sys: int, local: Vector3) -> int:
 	return -1
 
 
+var throats_open := "--throats-open" in OS.get_cmdline_user_args()   # dev: the rule off, so that its test must fail
+
+## Two world points of one system in the same hollow (always true outside
+## tangled space). The void just outside a hollow counts to the nearest one.
+func same_hollow(sys: int, a: Vector3, b: Vector3) -> bool:
+	if throats_open:
+		return true
+	if sys < 0 or sys >= system_count() or not system(sys).has("tangle"):
+		return true
+	return _hollow_near(sys, a) == _hollow_near(sys, b)
+
+
+func _hollow_near(sys: int, at: Vector3) -> int:
+	var local: Vector3 = at - system(sys).offset
+	var h := hollow_at(sys, local)
+	return h if h >= 0 else nearest_hollow(sys, local)
+
+
 ## Nearest hollow (by its edge) to a local point.
 func nearest_hollow(sys: int, local: Vector3) -> int:
 	var hs: Array = system(sys).tangle.hollows
@@ -2063,12 +2185,14 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		var turn := Quaternion(fly, out_dir) if fly.dot(out_dir) > -0.999 else Quaternion(Vector3.UP, PI)
 		var old: Vector3 = s.global_position
 		var old_xf: Transform3D = s.global_transform
+		_throat_passed.rpc(s.ship_id, old)
 		place(s, sys, to_world(sys, ex.pos + out_dir * (float(ex.r) + s.radius + 60.0)))
 		s.global_basis = Basis(turn) * s.global_basis
 		s.velocity = turn * s.velocity
 		_carry_along(s, old_xf, sys)
 		s.set_meta(key, int(ex.h))
 		_tangle_cd[s.ship_id] = now + 3.0
+		_drop_far_locks()
 		_tangle_flash.rpc(old, s.global_position, true)
 		arena.board_heard.rpc("sp_throat", s.ship_id, Vector3.ZERO, 0, 0.0)
 		arena.log_event("throat", {"ship": s.display_name(), "team": s.team, "from": int(th.h), "to": int(ex.h)})
@@ -2079,6 +2203,45 @@ func _step_tangle(s: Node, sys: int, st: Dictionary, local: Vector3, now: float)
 		else:
 			_tangle_tell(s, "throat", "THROAT", "Through a throat: it always leads here. Gold-lit throats are the shortest way to a jump gate.")
 		return
+
+
+## Host: nobody keeps a target that another hollow holds.
+func _drop_far_locks() -> void:
+	for o in arena.ships.values():
+		var t = arena.ships.get(o.target_id)
+		if t != null and o.system == t.system and not arena.same_space(o, t):
+			o.target_id = 0
+			o.target_module = -1
+
+
+## Every peer: who went through a throat last, where its mouth was and when, so
+## that the pilot's words can say why the lock is gone.
+var throat_last := {}   # ship id -> [world place of the mouth, Defs.game_time()]
+
+@rpc("authority", "call_local", "reliable")
+func _throat_passed(ship_id: int, mouth: Vector3) -> void:
+	throat_last[ship_id] = [mouth, Defs.game_time()]
+
+
+## Why `ship` lost its lock on `t` in tangled space, or "" when no throat came
+## between them. Only what you could see is told (vision 24 Dec): a throat
+## behind the fog is not given away.
+func lock_lost_words(ship: Node, t: Node) -> String:
+	if t == null or not t.alive or t.system != ship.system or arena.same_space(ship, t):
+		return ""
+	var now := Defs.game_time()
+	var mine: Array = throat_last.get(ship.ship_id, [])
+	var its: Array = throat_last.get(t.ship_id, [])
+	if not mine.is_empty() and now - float(mine[1]) < THROAT_TOLD and (its.is_empty() or float(mine[1]) >= float(its[1])):
+		return "LOCK LOST: you went through a throat"
+	if not its.is_empty() and now - float(its[1]) < THROAT_TOLD:
+		var far: float = (its[0] as Vector3).distance_to(ship.global_position)
+		if far <= Clarity.SIGHT_RADIUS and far <= phenomena.sight_limit(its[0], int(ship.system)):
+			return "LOCK LOST: %s went through a throat" % t.mark_name()
+	return "LOCK LOST: %s is out of sight" % t.mark_name()
+
+
+const THROAT_TOLD := 3.0   # s
 
 
 func _tangle_tell(s: Node, what: String, title: String, text: String) -> void:
@@ -2225,7 +2388,9 @@ func _draw_flat_labels() -> void:
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
-			if dot_ok:
+			if dot_ok and it.size() > 5 and it[5]:
+				LandingSites.draw_sign(_flat_ctl, b2)
+			elif dot_ok:
 				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
 				_flat_ctl.draw_circle(b2, 2.8, it[2])
 			elif b2.distance_to(tip) > 10.0:
@@ -2291,9 +2456,6 @@ func _line_under_hud(a: Vector2, b: Vector2) -> bool:
 	return false
 
 
-## A carbon star's dust clouds (world label; voice in docs/hud-voice.md).
-const SOOT_LINE := "SOOT CLOUD · slows you, hides ships past %d m"
-
 
 ## What a dot on a star's or hole's disc may name: the disc itself.
 const DISC_NAMES := ["STAR", "SECOND SUN", "COMPANION STAR", "HEAT BAND", "RADIATION BELT", "RADIATION", "BURNING DISC", "BLACK HOLE", "TWO BLACK HOLES", "WHITE HOLE"]
@@ -2326,7 +2488,7 @@ func _place_sweep_label(l: Label3D, cam: Camera3D) -> void:
 	var fwd: Vector3 = -cam.global_basis.z
 	var best := INF
 	var on := Vector3.INF
-	for i in range(1, 46):
+	for i: int in (range(1, 46) if s.type != "pulsar" else range(-45, 46)):   # its two beams: one line through the star
 		var fr := i / 50.0
 		var p: Vector3
 		if s.type == "pulsar":
@@ -2526,6 +2688,17 @@ const SAME_ROW_GAP := 56.0
 const LABEL_HUD_GAP_Y := 18.0
 
 
+## In a fight a star's name waits unless your ship could be in it within 10 s
+## with full boost (vision, 24 Dec).
+const STAR_SOON := 10.0
+func _star_soon(l: Label3D) -> bool:
+	var ship = Clarity.me_ship
+	if ship == null:
+		return true
+	var par: Node3D = l.get_parent()
+	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
+
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
@@ -2589,6 +2762,12 @@ func _declutter_labels() -> void:
 			_place_ring_label(l, cam)
 		elif l.has_meta("sweep_k"):
 			_place_sweep_label(l, cam)
+		elif l.has_meta("site"):
+			_place_site_label(l, cam, solids)
+			if cam.global_position.distance_to((l.get_parent() as Node3D).to_global(l.get_meta("site")[0])) < SITE_NEAR:
+				l.visible = false
+				l.set_meta("declutter_hidden", true)
+				continue
 		# A strange warhead's zone: silent before its dust, named from 2 km.
 		if l.has_meta("label_zone") and (l.text == "" or cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_zone"))):
 			l.visible = false
@@ -2657,6 +2836,8 @@ func _declutter_labels() -> void:
 		var thing := body   # a far system's beacon hangs near you: its system is far behind
 		if l.has_meta("label_last"):
 			thing = cam.global_position + (body - cam.global_position).normalized() * 1.0e6
+		if l.has_meta("site"):
+			thing = l.global_position   # its own far side is no hiding place, another world is
 		var seen := not hidden_behind(cam.global_position, thing, solids) and not (thing != body and _behind_hole(cam.global_position, thing))
 		if not seen and (l.has_meta("label_last") or not " · " in l.text or l.text.get_slice(" · ", 0) in SMALL_NAMES):
 			l.visible = false
@@ -2692,7 +2873,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX):
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or (Clarity.fight_now and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -2716,7 +2897,8 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
-		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0)
+		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0) \
+			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring
 		if hazard or plain_disc:
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
@@ -2740,7 +2922,7 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
-			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r)   # combat marks win
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
 			if not clash and Clarity.incoming_keep.size.x > 0.0 and Clarity.incoming_keep.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y).intersects(r):
 				clash = true
 			# Never on the aim ring (vision, WR gap still: the belt line's
@@ -2836,7 +3018,7 @@ func _declutter_labels() -> void:
 				kinds[kind] = true
 				hazards_shown += 1
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5]])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD])
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
@@ -2895,6 +3077,18 @@ func window_faults() -> Array:
 			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
 			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
 				bad.append("%s across the target window %s" % [str(it[0]).get_slice(" · ", 0), w])
+	return bad
+
+
+## Guard: labels drawn over a ship's name or LAST SEEN this frame.
+func name_faults() -> Array:
+	var f: Font = ThemeDB.fallback_font
+	var bad: Array = []
+	for w: Rect2 in arena.controller._split.names_now():
+		for it in _flat_labels:
+			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):
+				bad.append("%s at %s across a ship's name %s" % [str(it[0]).get_slice(" · ", 0), it[1], w])
 	return bad
 
 
@@ -3175,7 +3369,7 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
 		return dest
 	if not _way_free.has(sd.id) or (sd.get("turns", false) and arena._time - float(_way_free_t.get(sd.id, -99.0)) > 15.0):
-		_way_free[sd.id] = Gen.clear_way_free(sd)   # (a dust arm turns: look again)
+		_way_free[sd.id] = Gen.fly_free(sd)   # (a dust arm turns: look again)
 		_way_free_t[sd.id] = arena._time
 	var w: Dictionary = ship.get_meta("way_round", {})
 	var now: float = arena._time
@@ -3407,3 +3601,24 @@ func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
 	var marks := PostGround.site_marks(r, LandingSites.WIDE)
 	root.add_child(marks)
 	marks.transform = Transform3D(PostGround._turn(si.up), si.pos)
+	# Its name in the world, with the map's sign on the spot (vision, 24 Dec).
+	var l := PhenomenaArt.label(LandingSites.WORD, si.pos, LandingSites.COL)
+	l.set_meta("site", [si.pos, si.pos - si.up * r, r])
+	root.add_child(l)
+
+
+const SITE_NEAR := 2500.0   # m: from here its lights on the ground say it, and a base there has its own name
+## Over the site while you see the ground there; round the back of its world
+## it says so and points at the world itself.
+func _place_site_label(l: Label3D, cam: Camera3D, solids: Array) -> void:
+	var site: Array = l.get_meta("site")
+	var root := l.get_parent() as Node3D
+	var from := cam.global_position
+	var spot := root.to_global(site[0])
+	var mid := root.to_global(site[1])
+	var up := cam.global_basis.y
+	var seen := (from - spot).dot(spot - mid) > 0.0 and not hidden_behind(from, spot, solids)
+	l.text = LandingSites.WORD if seen else LandingSites.WORD + ", far side"
+	l.set_meta("body_local", site[0] if seen else site[1])
+	l.global_position = spot + up * from.distance_to(spot) * 0.1 if seen \
+		else mid + up * (float(site[2]) * 1.15 + from.distance_to(mid) * 0.04)

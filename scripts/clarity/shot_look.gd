@@ -398,6 +398,10 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			for a in 2:
 				var fin := _part(root, _box(Vector3(r * 4.2, h * 0.22, r * 0.25)), _body(col), h * 0.42)
 				fin.rotation.y = a * PI / 2.0
+		"warhead":
+			WarheadArt.shot(root, col)
+		"strange":
+			_strange(root, col)
 		"flak":
 			# Flak: a small bright pellet; the burst is the impact flash.
 			var r: float = (sz[0] if sz else 0.22) * k
@@ -469,6 +473,45 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 	root.set_meta("look", look)
 	root.set_meta("col", col)
 	return root
+
+
+## The strange warhead under way: the very round that lay in the launcher (Art,
+## ROUND_ABOARD), near-black and split by white cracks, with the same sign over it
+## from afar. Who fired it shows in the band, the flame and the tips of the sign.
+const STRANGE_LONG := 5.0     # m
+const STRANGE_SIGN := 9.0     # m across
+const STRANGE_PX := 22.0      # and never smaller than this on a screen 720 high: it erases a whole ship
+
+
+static func _strange(root: MeshInstance3D, col: Color) -> void:
+	root.mesh = _cyl(0.1, 0.1, STRANGE_LONG, 6)   # an axle through it: the arena reads the length off this mesh
+	root.material_override = Art.round_material()
+	var scale := STRANGE_LONG / 2.44
+	var round := _part(root, Art.meshes("strange_round").glow, Art.round_material(), 0.0)
+	# From its place in the cradle (make_parts.py ROUND_AT, ROUND_LEAN) to the flight line, nose at -Y.
+	round.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2.0).scaled(Vector3.ONE * scale), Vector3(0, 0.1 * scale, 0)) \
+		* Transform3D(Basis(Vector3.RIGHT, 0.13), Vector3(0, 0.2, 0)).affine_inverse()
+	_part(root, _cyl(0.31 * scale, 0.31 * scale, 0.34 * scale, 12), _glow(col, 2.2), 0.42 * scale)
+	var key := "strange_sign_" + col.to_html()
+	if not _mat_cache.has(key):
+		var m: ShaderMaterial = Art.round_sign().duplicate()
+		m.set_shader_parameter("near", 40.0)
+		m.set_shader_parameter("whole", 70.0)
+		m.set_shader_parameter("least", STRANGE_PX)
+		m.set_shader_parameter("tips", Vector3(col.r, col.g, col.b))
+		_mat_cache[key] = m
+	var card := _part(root, _card(), _mat_cache[key], 0.0)
+	card.scale = Vector3.ONE * STRANGE_SIGN
+	card.extra_cull_margin = 60.0
+	card.visibility_range_begin = 38.0
+
+
+static func _card() -> Mesh:
+	if not _mesh_cache.has("card"):
+		var m := QuadMesh.new()
+		m.size = Vector2.ONE
+		_mesh_cache["card"] = m
+	return _mesh_cache["card"]
 
 
 ## Weapons whose look is still owed: they borrow the laser bolt until then.

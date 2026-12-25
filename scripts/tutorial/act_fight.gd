@@ -24,9 +24,11 @@ const BUOY := {
 	"name": "Pirate buoy", "category": "Pirates", "size": "S",
 	"note": "Flight School: a pirate signal buoy, shield on its front, its power core at the back, no guns.",
 	"layers": {0: [
-		". Sf. ",
-		"h H h ",
-		"h * h ",
+		"h Sf+ h ",
+		"h + + h ",
+		"h + + h ",
+		". H h . ",
+		". * h . ",
 	]},
 }
 const FLOOR := 0.35

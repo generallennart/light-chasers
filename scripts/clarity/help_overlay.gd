@@ -101,7 +101,7 @@ func _entries_base(role: String) -> Array:
 				[Keybinds.label("man"), "MAN the station you stand at", "seat"],
 				[Keybinds.fmt("{ladder_up} / {ladder_down}"), "ladder up / hatch down", "walk"],
 			], [
-				[Keybinds.label("use"), "USE: take / plug in a power cell, take an extinguisher", "pod"],
+				[Keybinds.label("use"), "USE: take / plug in a battery, take an extinguisher", "pod"],
 				["HOLD " + Keybinds.label("fix").to_upper(), "FIX: fire, then breach, then broken part", "repair"],
 				[Keybinds.label("use"), "at a door: open / close it", "door"],
 				[Keybinds.label("use"), "in the pod room: launch the boarding pod", "pod"],
@@ -112,7 +112,7 @@ func _entries_base(role: String) -> Array:
 				["W A S D", "walk", "walk"],
 				["MOUSE", "look around", "mouse"],
 			], [
-				["HOLD " + Keybinds.label("fix").to_upper(), "sabotage the part / break the door", "repair"],
+				["HOLD " + Keybinds.label("fix").to_upper(), "break the part or the door", "repair"],
 				[Keybinds.label("use"), "take their Core out of the vault", "pod"],
 				["LMB", "shoot their crew", "fire"],
 			]]
@@ -282,7 +282,7 @@ func _keycap(at: Vector2, k: String) -> float:
 	draw_rect(r, Color(0.1, 0.13, 0.2))
 	draw_rect(r, KEY_COL, false, 1.5)
 	draw_line(r.position + Vector2(2, r.size.y + 1.5), r.end + Vector2(-2, 1.5), Color(KEY_COL, 0.5), 2.5)
-	draw_string(_font, at + Vector2((r.size.x - tw) / 2.0, 19), k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, KEY_COL)
+	Clarity.key_string(self, _font, at + Vector2((r.size.x - tw) / 2.0, 19), k, fs, KEY_COL)
 	return r.size.x
 
 

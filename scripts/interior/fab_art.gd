@@ -6,29 +6,29 @@ extends RefCounted
 ## lies there is the real item. The press between them works while a job runs.
 ## Positions in floor-plan spots (RoomArt.SPOT); show() drives it every frame.
 
-const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed"]
-const TOP := 0.8           # hand height of both trays
+const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed", "antimatter_warhead"]
+const TOP := 0.95          # both trays: seen over the near wall too
 const STROKE := 0.2         # travel of the press head
 const HEAD_UP := 0.94        # its lower face when open (above the bed)
 const BED := 0.58         # the whole machine stays under the wall tops (1.5 m)
-const GLOW := Color(1.0, 0.62, 0.28)
-const VIOLET := Color(0.5, 0.2, 1.0)   # strange matter: the machine shines while it holds any
+const GLOW := Color(1.0, 0.45, 0.14)
+const STRANGE := Color(0.94, 0.96, 1.0)   # strange matter as a thing: near-black, split by bare white cracks, as the ship it takes. Violet is the antimatter warhead's (vision 24 Dec)
 
 
 static func build(b: Dictionary, w: int, h: int) -> void:
 	var at := func(x: float, z: float) -> Vector3:
 		return Vector3((x - (w - 1) * 0.5) * RoomArt.SPOT, 0.0, (z - (h - 1) * 0.5) * RoomArt.SPOT)
-	var steel := RoomArt._mat_flat(Color(0.52, 0.53, 0.55), 0.55)
-	var dark := RoomArt._mat_flat(Color(0.2, 0.21, 0.23), 0.6)
-	var bare := RoomArt._mat_flat(Color(0.74, 0.74, 0.72), 0.4)
-	var p: Vector3 = at.call(2.5, 0.12)
+	var steel := RoomArt._mat_flat(Color(0.17, 0.18, 0.21), 0.5)
+	var dark := RoomArt._mat_flat(Color(0.08, 0.085, 0.10), 0.6)
+	var bare := RoomArt._mat_flat(Color(0.40, 0.41, 0.44), 0.4)
+	var p: Vector3 = at.call(2.5, 2.5)
 	# The room's lamp stands in front of the press: a gap that glows must mean
 	# "working" and nothing else.
-	b["hero_pos"] = p + Vector3(0, 0, 2.0)
+	b["hero_pos"] = p + Vector3(0, 0, 1.6)
 	# Bed, two columns, crosshead; the crew side is +z.
 	RoomArt._box(b, p + Vector3(0, BED * 0.5, 0), Vector3(1.9, BED, 1.16), steel)
 	RoomArt._box(b, p + Vector3(0, 0.07, 0.03), Vector3(2.0, 0.14, 1.26), dark)
-	RoomArt._box(b, p + Vector3(0, BED * 0.62, 0.585), Vector3(1.7, 0.1, 0.02), RoomArt._stripe_mat())
+	RoomArt._box(b, p + Vector3(0, BED * 0.62, 0.585), Vector3(1.7, 0.1, 0.02), RoomArt._mat_flat(b.team, 0.5))
 	for x in [-0.78, 0.78]:
 		RoomArt._box(b, p + Vector3(x, 0.9, -0.05), Vector3(0.26, 0.64, 0.8), steel)
 	RoomArt._box(b, p + Vector3(0, 1.33, -0.05), Vector3(1.9, 0.22, 0.9), steel)
@@ -60,24 +60,23 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 	RoomArt._cyl(b, i + Vector3(0, 0.05, 0), 0.34, 0.1, dark)
 	RoomArt._cyl(b, i + Vector3(0, TOP * 0.5, 0), 0.13, TOP - 0.1, steel)
 	RoomArt._cyl(b, i + Vector3(0, TOP - 0.05, 0), 0.42, 0.04, RoomArt._mat_flat(Color(0.06, 0.065, 0.075), 0.9), Vector3.ZERO, -1.0, 6)
+	var rim_in := _rim()
 	for k in 6:
 		var a := TAU * (k + 0.5) / 6.0
 		var side := i + Vector3(sin(a) * 0.5, TOP, cos(a) * 0.5)
-		RoomArt._box(b, side, Vector3(0.64, 0.14, 0.1), bare, Vector3(0, a, 0))
+		RoomArt._box(b, side, Vector3(0.64, 0.14, 0.1), rim_in, Vector3(0, a, 0))
 	# OUT: a flat tray with a raised edge on a cabinet.
-	var o: Vector3 = at.call(5.0, 0.0) + Vector3(-0.14, 0, 0.14)
+	var o: Vector3 = at.call(5.0, 5.0) + Vector3(-0.14, 0, -0.14)
 	RoomArt._box(b, o + Vector3(0, (TOP - 0.08) * 0.5, 0), Vector3(0.96, TOP - 0.08, 0.9), steel)
 	RoomArt._box(b, o + Vector3(0, TOP - 0.06, 0), Vector3(1.16, 0.05, 1.16), RoomArt._mat_flat(Color(0.06, 0.065, 0.075), 0.9))
-	var rim := RoomArt._mat_flat(Color(0.74, 0.74, 0.72), 0.4)   # lights up when something lies ready
-	rim.emission_enabled = true
-	rim.emission = Color(1.0, 0.97, 0.9)
-	rim.emission_energy_multiplier = 0.0
+	var rim := _rim()
 	for e in [[Vector3(0, 0, 0.56), Vector3(1.2, 0.14, 0.08)], [Vector3(0, 0, -0.56), Vector3(1.2, 0.14, 0.08)],
 			[Vector3(0.56, 0, 0), Vector3(0.08, 0.14, 1.2)], [Vector3(-0.56, 0, 0), Vector3(0.08, 0.14, 1.2)]]:
 		RoomArt._box(b, o + Vector3(0, TOP, 0) + e[0], e[1], rim)
-	# The bar above the press: empty track, fill, seconds. Only while it works.
+	# The bar on the press: empty track, fill, seconds. Only while it works.
 	var bar := Node3D.new()
-	bar.position = p + Vector3(0, 1.33, 0.43)
+	bar.position = p + Vector3(0, 1.49, 0.27)   # flat on its top: read from every side
+	bar.rotation.x = -PI / 2.0
 	bar.visible = false
 	(b.root as Node3D).add_child(bar)
 	var bb := b.duplicate()
@@ -92,7 +91,7 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 	secs.pixel_size = 0.0055
 	secs.outline_size = 18
 	secs.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	secs.position = p + Vector3(0, 1.8, 0.3)
+	secs.position = p + Vector3(0, 1.8, 0)
 	secs.visible = false
 	(b.root as Node3D).add_child(secs)
 	# Trays: item holders, undoing the floor squeeze of plan art.
@@ -102,30 +101,44 @@ static func build(b: Dictionary, w: int, h: int) -> void:
 		n.position = (t[1] as Vector3) + Vector3(0, TOP + 0.01, 0)
 		(b.root as Node3D).add_child(n)
 		trays[t[0]] = n
-	# Strange matter inside: a violet band round the machine's top (it lies
-	# open to the sky, so it shows from outside too) and its light.
-	var vio := _shine(VIOLET, 1.0)
+	# Strange matter inside: bare white cracks across the machine's top (it lies
+	# open to the sky, so they show from outside too) and their light.
+	var crack := _shine(STRANGE, 1.0)
 	var strange := Node3D.new()
 	strange.visible = false
 	(b.root as Node3D).add_child(strange)
 	var sb := b.duplicate()
 	sb.root = strange
-	for z in [-0.42, 0.32]:
-		RoomArt._box(sb, p + Vector3(0, 1.455, z), Vector3(1.94, 0.05, 0.12), vio)
-	for x in [-0.91, 0.91]:
-		RoomArt._box(sb, p + Vector3(x, 1.455, -0.05), Vector3(0.12, 0.05, 0.86), vio)
+	var way := [Vector2(-0.94, 0.12), Vector2(-0.62, -0.16), Vector2(-0.34, 0.14), Vector2(0.02, -0.12), Vector2(0.30, 0.18), Vector2(0.66, -0.06), Vector2(0.94, 0.16)]
+	var lines := [[way[2], Vector2(-0.46, 0.38)], [way[3], Vector2(0.12, -0.46)], [way[5], Vector2(0.60, -0.44)]]
+	for k in way.size() - 1:
+		lines.append([way[k], way[k + 1]])
+	for l: Array in lines:
+		var a: Vector2 = l[0]
+		var d: Vector2 = (l[1] as Vector2) - a
+		RoomArt._box(sb, p + Vector3(a.x + d.x * 0.5, 1.485, a.y + d.y * 0.5 - 0.05), Vector3(d.length() + 0.03, 0.03, 0.045), crack, Vector3(0, -d.angle(), 0))
 	var glow := OmniLight3D.new()
 	glow.position = p + Vector3(0, 1.7, 0.9)
-	glow.light_color = VIOLET
+	glow.light_color = STRANGE
 	glow.omni_range = 5.0
-	glow.light_energy = 1.1
+	glow.light_energy = 0.7
 	strange.add_child(glow)
-	b["fab"] = {"head": head, "strange": strange, "head_y": head.position.y, "piece": piece, "lamp": lamp, "bar": bar, "fill": fill, "secs": secs, "rim": rim,
+	b["fab"] = {"head": head, "strange": strange, "head_y": head.position.y, "piece": piece, "lamp": lamp, "bar": bar, "fill": fill, "secs": secs, "rim": rim, "rim_in": rim_in,
 		"in": trays["in"], "out": trays["out"], "in_key": "", "out_key": ""}
 
 
-## j = Fabricator.state of this part ({} = idle and empty).
-static func show(m: Dictionary, j: Dictionary, works: bool, now: float) -> void:
+## The edge of a tray: it shines only while you can do something at it.
+static func _rim() -> StandardMaterial3D:
+	var m := RoomArt._mat_flat(Color(0.46, 0.47, 0.49), 0.4)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.97, 0.9)
+	m.emission_energy_multiplier = 0.0
+	return m
+
+
+## j = Fabricator.state of this part ({} = idle and empty); takes = its IN tray
+## has room for something.
+static func show(m: Dictionary, j: Dictionary, works: bool, now: float, takes := false) -> void:
 	var f: Dictionary = m.fab
 	var kind: String = j.get("kind", "")
 	var left: float = j.get("left", 0.0)
@@ -139,7 +152,7 @@ static func show(m: Dictionary, j: Dictionary, works: bool, now: float) -> void:
 	f.strange.visible = Fabricator.holds_strange(j)
 	f.piece.visible = busy
 	f.lamp.light_energy = (0.8 + 0.7 * down) if busy and works else 0.0
-	((f.piece as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = (1.6 + 1.4 * down) if works else 0.15
+	((f.piece as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = (0.75 + 0.6 * down) if works else 0.15
 	f.bar.visible = busy
 	f.secs.visible = busy
 	if busy:
@@ -147,6 +160,7 @@ static func show(m: Dictionary, j: Dictionary, works: bool, now: float) -> void:
 		f.fill.scale.x = maxf(done, 0.01)
 		f.fill.position.x = -0.8 * (1.0 - done)
 		f.secs.text = "%d s" % ceili(left) if works else "NO POWER"
+	(f.rim_in as StandardMaterial3D).emission_energy_multiplier = 0.9 if takes and works and int(j.get("out", 0)) == 0 else 0.0
 	_lay(f, "in", kind, int(j.get("rare", 0)))
 	(f.rim as StandardMaterial3D).emission_energy_multiplier = 0.9 if int(j.get("out", 0)) > 0 and works else 0.0
 	var made := Fabricator.make_of(kind, j.get("seed", false))
@@ -198,31 +212,45 @@ static func item(kind: String) -> Node3D:
 			root.set_meta("h", 0.12)
 		"strange_matter":
 			# A shard that shines by itself, held in a steel claw.
-			var vm := _shine(VIOLET, 1.1)
-			RoomArt._cyl(b, Vector3(0, 0.05, 0), 0.11, 0.26, vm, Vector3(0.25, 0, 0.12), 0.02, 4)
-			RoomArt._cyl(b, Vector3(0.05, -0.02, 0.04), 0.07, 0.16, vm, Vector3(-0.3, 0.6, -0.35), 0.01, 4)
+			var vm := _shine(STRANGE, 1.0)
+			var black := _metal(Color(0.05, 0.05, 0.06), 0.3)
+			RoomArt._cyl(b, Vector3(0, 0.05, 0), 0.115, 0.26, black, Vector3(0.25, 0, 0.12), 0.02, 4)
+			RoomArt._cyl(b, Vector3(0.05, -0.02, 0.04), 0.075, 0.16, black, Vector3(-0.3, 0.6, -0.35), 0.01, 4)
+			for y in [-0.03, 0.05, 0.12]:
+				RoomArt._cyl(b, Vector3(0.02 * y * 10.0, y, 0.02), 0.13 - y * 0.45, 0.02, vm, Vector3(0.6 - y * 4.0, y * 9.0, 0.35), -1.0, 4)
 			RoomArt._cyl(b, Vector3(0, -0.1, 0), 0.16, 0.06, _metal(Color(0.2, 0.21, 0.24), 0.5), Vector3.ZERO, -1.0, 6)
 			root.set_meta("h", 0.34)
 		"strange_warhead":
-			# A long missile body with a shining nose and band, fins behind.
-			var shell := _metal(Color(0.3, 0.27, 0.38), 0.35)
+			# A long missile body split by white cracks, fins behind.
+			var shell := _metal(Color(0.08, 0.085, 0.10), 0.35)
 			var side := Vector3(PI / 2.0, 0, 0)
 			RoomArt._cyl(b, Vector3.ZERO, 0.13, 0.62, shell, side, -1.0, 12)
-			RoomArt._cyl(b, Vector3(0, 0, 0.41), 0.13, 0.2, _shine(VIOLET, 1.1), side, 0.01, 12)
-			RoomArt._cyl(b, Vector3(0, 0, 0.1), 0.137, 0.07, _shine(VIOLET, 1.1), side, -1.0, 12)
+			RoomArt._cyl(b, Vector3(0, 0, 0.41), 0.13, 0.2, shell, side, 0.01, 12)
+			var crack := _shine(STRANGE, 1.0)
+			for q: Array in [[0.32, 0.5, 0.1], [0.20, -0.45, 0.5], [0.08, 0.35, -0.55], [-0.06, -0.3, 0.25]]:
+				RoomArt._cyl(b, Vector3(0, 0, q[0]), 0.139, 0.022, crack, side + Vector3(q[1], 0, q[2]), -1.0, 12)
 			for a in 2:
 				RoomArt._box(b, Vector3(0, 0, -0.27), Vector3(0.42, 0.02, 0.14), shell, Vector3(0, 0, PI / 4.0 + a * PI / 2.0))
 			root.set_meta("h", 0.32)
+		"antimatter_warhead":
+			# The thing that flies, small: a casing in two halves, violet threads
+			# round a white heart between them (WarheadArt).
+			var small := Node3D.new()
+			small.rotation.x = -PI / 2.0
+			small.scale = Vector3.ONE * 0.21
+			root.add_child(small)
+			WarheadArt.casing(small, 0.68, 4.2, _metal(Color(0.16, 0.17, 0.20), 0.45), Color(0.62, 0.64, 0.68), 0.25)
+			root.set_meta("h", 0.32)
 		"strange_seed":
 			# A dark ball in a cage of three rings.
-			RoomArt._sphere(b, Vector3.ZERO, 0.13, _shine(Color(0.16, 0.05, 0.3), 0.6))
+			RoomArt._sphere(b, Vector3.ZERO, 0.13, SeedStand.stone(9.0))
 			for rot in [Vector3.ZERO, Vector3(PI / 2.0, 0, 0), Vector3(0, 0, PI / 2.0)]:
 				var ring := TorusMesh.new()
 				ring.inner_radius = 0.18
 				ring.outer_radius = 0.215
 				ring.rings = 24
 				ring.ring_segments = 8
-				RoomArt._mesh(b, ring, Vector3.ZERO, _shine(VIOLET, 1.1) if rot == Vector3.ZERO else _metal(Color(0.62, 0.63, 0.66), 0.35), rot)
+				RoomArt._mesh(b, ring, Vector3.ZERO, _shine(STRANGE, 1.0) if rot == Vector3.ZERO else _metal(Color(0.62, 0.63, 0.66), 0.35), rot)
 			root.set_meta("h", 0.44)
 		"plate":
 			# A thick hexagon plate, pale and polished with a dark seam and

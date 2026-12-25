@@ -20,11 +20,22 @@ func _run() -> void:
 	var keep_db: float = Sfx.get_volume("master")
 	# Settings page builds every section.
 	var sp := SettingsPanel.new()
+	get_tree().root.size = Vector2i(1280, 720)   # the smallest window; a headless one is 64 x 64
 	get_tree().root.add_child(sp)
 	await get_tree().process_frame
 	_check(sp.find_child("Graphics", true, false) is OptionButton, "graphics choice on the page")
 	var cb := sp.find_child("CameraShake", true, false) as CheckBox
 	_check(cb != null, "camera shake switch on the page")
+	var sharp := sp.find_child("SharpSpace", true, false) as CheckBox
+	var was := Quality.sharp_space
+	sharp.button_pressed = not was
+	_check(Quality.sharp_space != was, "sharper space view switch works")
+	sharp.button_pressed = was
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var done := sp.find_child("Done", true, false) as Button
+	_check(sp.get_viewport_rect().encloses(done.get_global_rect()) and sp.get_viewport_rect().encloses(sp.get_global_rect()), "the page and its Done button are on the screen")
 	_check(sp.find_child("Vol_master", true, false) is HSlider, "master volume slider")
 	_check(sp.find_child("Keys", true, false) is Button, "keys button")
 	for a in OS.get_cmdline_user_args():
@@ -32,6 +43,26 @@ func _run() -> void:
 			await get_tree().create_timer(0.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--settings-shot="))
+	# A real click, not one pressed in code: the cover behind the page took them all (QA round 61).
+	var shook := cb.button_pressed
+	await _click(cb)
+	_check(cb.button_pressed != shook, "a click on the page reaches its switch")
+	cb.button_pressed = shook
+	# The wheel moves the page, never the slider that happens to lie under it.
+	var vol := sp.find_child("Vol_master", true, false) as HSlider
+	var loud := vol.value
+	for down in [true, false]:
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed = down
+		wheel.position = vol.get_viewport().get_final_transform() * vol.get_global_rect().get_center()
+		wheel.global_position = wheel.position
+		Input.parse_input_event(wheel)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_check(vol.value == loud, "the wheel over a slider leaves it alone")
+	vol.value = loud
+	await _keys_page(sp)
 	_keys()
 	# Shake switch writes the setting and survives a reload.
 	cb.button_pressed = false
@@ -74,6 +105,46 @@ func _run() -> void:
 	Sfx.set_volume("master", keep_db)
 	print("SETTINGS TEST %s" % ("PASS" if fails.is_empty() else "FAIL " + str(fails)))
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _click(on: Control) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = on.get_viewport().get_final_transform() * on.get_global_rect().get_center()
+		e.global_position = e.position
+		Input.parse_input_event(e)
+		for i in 2:
+			await get_tree().process_frame
+
+
+## The page of keys, opened from its button, lies over Settings: a click on its
+## first key reaches it. It was behind: its words hidden, its foot off the screen.
+func _keys_page(sp: SettingsPanel) -> void:
+	(sp.find_child("Keys", true, false) as Button).pressed.emit()
+	for i in 4:
+		await get_tree().process_frame
+	var page: KeybindPanel = null
+	for c in sp.get_parent().get_children():
+		if c is KeybindPanel:
+			page = c
+	if page == null:
+		_check(false, "the keys button opens the page")
+		return
+	_check(page.z_index > sp.z_index and page.top_level, "the page of keys lies over Settings")
+	_check(Rect2(Vector2.ZERO, page.get_viewport_rect().size).encloses(page.get_global_rect()), "the page of keys is on the screen, it is %s" % page.get_global_rect())
+	await _click(page._buttons["use"])
+	_check(page._waiting == "use", "a click on a key reaches the page of keys")
+	page._waiting = ""
+	page._refresh()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--keys-shot="):
+			await get_tree().create_timer(0.5).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(a.trim_prefix("--keys-shot="))
+	page.queue_free()
+	await get_tree().process_frame
 
 
 ## Changing a key never leaves two actions on one key in one place, and never

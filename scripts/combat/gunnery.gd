@@ -105,7 +105,7 @@ static func too_slow_for(s: Node, i: int, target: Node) -> bool:
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
 ## corvette is spared (vision 23 Dec). "" without such guns alive.
 static func roof_gun_words(target: Node, mine: Node) -> String:
-	if target == null or mine == null:
+	if target == null or mine == null or not target.alive:   # a silent post shoots at nobody
 		return ""
 	for i in target.types.size():
 		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:
@@ -122,7 +122,8 @@ static func can_bear(s: Node, i: int, dir: Vector3) -> String:
 		return "slow"
 	if not in_arc(s, i, dir):
 		return "arc"
-	if blocker(s, i, dir) >= 0:
+	# A warhead leaves through the launcher's roof, so that is the way that counts.
+	if Warhead.covered(s, i) if Warhead.armed(s, i) else blocker(s, i, dir) >= 0:
 		return "blocked"
 	return ""
 

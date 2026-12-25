@@ -24,7 +24,7 @@ import zlib
 import bpy  # noqa: F401  (must come before bmesh)
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lc_mesh import (BLACK, DARK, METAL, PANEL, SEAM, box, cyl, export_glb, new_bm, paint,  # noqa: E402
@@ -412,19 +412,38 @@ def p_breachbomb(b):
 
 
 def _probe_launcher(b, big):
-    base(b["body"], -0.1)
-    turret_ring(b["body"], -0.1, 0.28)
+    """A lit probe in a tall fork: the fork breaks the ship's outline from every
+    side, the light says what to shoot. As tall and wide as a barrel may be."""
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.22)
+    box(bm, (0.5, 0.2, 0.6), (0, -0.14, 0), DARK, bevel=0.04)
+    for s in (-1, 1):
+        # Each horn leans out, then stands up; its edge is a lamp.
+        foot, knee, tip = Vector((s * 0.22, -0.2, 0.1)), Vector((s * 0.6, 0.2, 0.1)), Vector((s * 0.68, 0.75, -0.06))
+        for p0, p1, w0, w1 in ((foot, knee, 0.24, 0.2), (knee, tip, 0.16, 0.09)):
+            for vert in box(bm, (1, 1, 1), (0, 0, 0), METAL):
+                t = vert.co.y + 0.5
+                w = w0 + (w1 - w0) * t
+                vert.co = p0.lerp(p1, t) + Vector((vert.co.x * w, 0, vert.co.z * w * 1.9))
+        for vert in box(g, (1, 1, 1), (0, 0, 0), 1.0):      # the blade itself is the lamp, its spine is steel
+            t = vert.co.y + 0.5
+            vert.co = knee.lerp(tip, 0.08 + 0.92 * t) + Vector((vert.co.x * (0.13 - 0.04 * t), 0, vert.co.z * (0.34 - 0.12 * t)))
     bm, g = b["barrel"], b["barrel_glow"]
-    box(bm, (0.3, 0.2, 0.35), (0, 0.1, 0.05), PANEL, bevel=0.04)
-    # Hacking probe: a spike with fins, nose forward.
-    cyl(bm, 0.07, 0.0, 0.3, (0, 0.12, -0.3), "z", 6, METAL)
-    cyl(bm, 0.07, 0.07, 0.2, (0, 0.12, -0.05), "z", 6, DARK)
-    for x in (-1, 1):
-        box(bm, (0.16, 0.02, 0.1), (x * 0.1, 0.12, 0.02), SEAM)
-    sphere(g, 0.04, (0, 0.12, -0.18), 1, 1.0)
-    if big:
-        for x in (-0.12, 0.12):
-            box(g, (0.03, 0.03, 0.35), (x, 0.24, -0.05), 1.0)
+    # The hacking probe: a long spike with fins, nose forward, lit all along.
+    r = 0.21 if big else 0.18
+    y = 0.27
+    cyl(bm, r, 0.0, 0.42, (0, y, -0.54), "-z", 6, METAL)
+    cyl(bm, r, r, 0.2, (0, y, 0.42), "z", 6, METAL)
+    cyl(g, r * 0.86, r * 0.86, 0.66, (0, y, 0.0), "z", 6, 1.0)
+    for z in (-0.3, 0.02, 0.32):
+        cyl(bm, r * 1.12, r * 1.12, 0.07, (0, y, z), "z", 6, DARK)
+    for k in range(4 if big else 3):
+        t = math.pi / 2 + k * 2 * math.pi / (4 if big else 3)
+        box(bm, (0.26, 0.035, 0.24), (math.cos(t) * (r + 0.1), y + math.sin(t) * (r + 0.1), 0.44), METAL, rot=Matrix.Rotation(t, 3, "Z"))
+    box(bm, (0.1, 0.24, 0.16), (0, 0.02, 0.05), DARK)
+    if big:   # the armoured one: a second pair of rails closes the cradle
+        for s in (-1, 1):
+            box(bm, (0.08, 0.16, 0.9), (s * 0.3, y, -0.02), PANEL, bevel=0.02)
 
 
 def p_probe(b):
@@ -497,6 +516,32 @@ def p_charge(b):
         warning_stripes(b, (s * 0.375, 0.27, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0), 0.56, 0.19, 2)
         warning_stripes(b, (0, 0.13, s * 0.455), (1, 0, 0), (0, 1, 0), (0, 0, s), 0.94, 0.26, 3)    # sides
         warning_stripes(b, (s * 0.455, 0.13, 0), (0, 0, 1), (0, 1, 0), (s, 0, 0), 0.94, 0.26, 3)
+
+
+def p_mines(b):
+    """Mine rack, 1x1x2, its open end astern (+Z): two mines, the balls with horns
+    that lie out there, hang in the open under a rail; the tail end wears the
+    stripes. Said by shape: don't follow me."""
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.94, 0.2), (0, 0, -0.89), PANEL, bevel=0.04, inset=0.08)       # where it holds the ship
+    # The roof the mines hang from: broad bright stripes, seen from far above
+    # and behind, where a hunter looks from.
+    warning_stripes(b, (0, 0.44, 0.02), (0, 0, 1), (1, 0, 0), (0, 1, 0), 1.7, 0.94, 3)
+    box(bm, (0.94, 0.06, 1.7), (0, 0.395, 0.02), DARK)
+    for s in (-1, 1):
+        box(bm, (0.08, 0.08, 1.7), (s * 0.4, -0.43, -0.05), METAL)
+        box(bm, (0.08, 0.9, 0.08), (s * 0.4, 0.0, 0.78), METAL)                    # the gate the mines leave by
+    box(bm, (0.88, 0.1, 0.1), (0, 0.43, 0.78), METAL)
+    warning_stripes(b, (0, 0.38, 0.86), (1, 0, 0), (0, 1, 0), (0, 0, 1), 0.94, 0.24, 3)
+    for z in (-0.32, 0.6):
+        c = Vector((0, -0.07, z))
+        sphere(bm, 0.36, c, 2, 0.6)
+        box(bm, (0.08, 0.14, 0.12), (0, 0.36, z), DARK)
+        for d in ((1, 0.35, 0), (-1, 0.35, 0), (0, 0.35, 1), (0, 0.35, -1), (1, -0.6, 1), (-1, -0.6, 1),
+                  (1, -0.6, -1), (-1, -0.6, -1), (0, -1, 0)):
+            n = Vector(d).normalized()
+            cyl(bm, 0.075, 0.045, 0.17, c + n * 0.42, tuple(n), 6, METAL)
+        torus(g, 0.365, 0.045, c, "y", 16, 4, 1.0)                                  # a lit belt: seen from every side
 
 
 def p_ram(b):
@@ -705,14 +750,14 @@ PARTS.update({
     "cargo": p_cargo, "ion": p_ion, "emp": p_emp, "stunner": p_stunner, "halberd": p_halberd,
     "emitter": p_emitter, "prism": p_prism, "aperture": p_aperture, "tractor": p_tractor,
     "firebomb": p_firebomb, "breachbomb": p_breachbomb, "probe": p_probe, "probe2": p_probe2,
-    "ward": p_ward, "drones": p_drones, "charge": p_charge, "ram": p_ram, "jump": p_jump,
+    "ward": p_ward, "drones": p_drones, "charge": p_charge, "ram": p_ram, "mines": p_mines, "jump": p_jump,
     "jump_l": p_jump_l, "refinery": p_refinery, "dock": p_dock, "yard": p_yard,
 })
 
 # Native footprint of each model in cells (x, y up, z). The game scales by
 # CELL only when a part's footprint matches (turned parts are rotated); other
 # models are stretched to fit. Mining 1x1x2 and Halberd 1x1x3 run along Z.
-FOOTPRINT = {"storage_l": (2, 1, 2), "mining": (1, 1, 2), "halberd": (1, 1, 3), "tractor": (3, 1, 3), "jump_l": (2, 2, 2),
+FOOTPRINT = {"storage_l": (2, 1, 2), "mining": (1, 1, 2), "mines": (1, 1, 2), "halberd": (1, 1, 3), "tractor": (3, 1, 3), "jump_l": (2, 2, 2),
              "bridge": (2, 1, 2), "command": (3, 1, 3)}
 
 
@@ -952,6 +997,130 @@ def p_dock_spike(b):
     box(g, (0.04, 0.03, 0.5), (0.2, 0.12, -0.05), 1.0)
 
 
+def p_strange_seeder(b):
+    # 2 x 1 x 2: half a ball of strange matter, near-black shards with white
+    # cracks between them, held down by four steel claws.
+    bm, g = b["body"], b["glow"]
+    fbase(bm, 2, 2, -0.24)
+    cyl(bm, 0.86, 0.90, 0.10, (0, -0.20, 0), "y", 24, METAL)
+    rnd = random.Random(4)
+    ball = bmesh.new()
+    bmesh.ops.create_icosphere(ball, subdivisions=2, radius=1.0)
+    size = Vector((0.74, 0.66, 0.74))
+    for v in ball.verts:
+        if v.co.y > 0.05:
+            v.co = (v.co + Vector([rnd.uniform(-0.13, 0.13) for _ in range(3)])).normalized() * rnd.uniform(0.95, 1.03)
+    at = {v: Vector((v.co.x * size.x, v.co.y * size.y - 0.20, v.co.z * size.z)) for v in ball.verts}
+    layer = bm.loops.layers.float_color["Col"]
+    new = {v: bm.verts.new(p) for v, p in at.items()}
+    for f in ball.faces:                 # whole, or its faces turn inside out
+        shade = rnd.uniform(0.002, 0.016)
+        for lo in bm.faces.new([new[v] for v in f.verts]).loops:
+            lo[layer] = (shade, shade, shade, 1.0)
+    bm.normal_update()
+    for e in ball.edges:
+        a, c = (at[v] for v in e.verts)
+        if min(a.y, c.y) < -0.22 or rnd.random() < 0.36:   # not every seam has opened
+            continue
+        mid, along = (a + c) / 2, (c - a)
+        out = (mid - Vector((0, -0.20, 0))).normalized()
+        side = along.cross(out).normalized() * rnd.uniform(0.016, 0.030)
+        lift = out * 0.012
+        q = [a + lift - side, c + lift - side, c + lift + side, a + lift + side]
+        if (q[1] - q[0]).cross(q[2] - q[0]).dot(out) < 0:
+            q.reverse()
+        gf = g.faces.new([g.verts.new(p) for p in q])
+        gl = g.loops.layers.float_color["Col"]
+        for lo in gf.loops:
+            lo[gl] = (1.0, 1.0, 1.0, 1.0)
+    ball.free()
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        x, z = math.cos(a), math.sin(a)
+        turn = Matrix.Rotation(-a, 3, "Y")
+        box(bm, (0.22, 0.44, 0.16), (x * 0.84, -0.04, z * 0.84), PANEL, bevel=0.03, rot=turn)
+        box(bm, (0.26, 0.08, 0.10), (x * 0.70, 0.17, z * 0.70), METAL, rot=turn)
+
+
+ROUND_LEAN = Matrix.Rotation(0.13, 3, "X")       # nose up
+ROUND_AT = Vector((0, 0.20, 0.0))                  # its middle in the cradle
+
+
+def p_strange_launcher(b):
+    # 2 x 1 x 3: an open cradle for one big round, no turret and no tubes. A tall
+    # blast wall astern, a rail that climbs to a fork at the bow. The round is a
+    # model of its own (strange_round): the game shows it only while one is loaded.
+    bm = b["body"]
+    paint_it = (1.0, 1.0, 1.0, 2.0)                # painted on every side, so the outline holds from afar
+    fbase(bm, 2, 3, -0.27)
+    box(bm, (1.5, 0.05, 2.5), (0, -0.25, -0.1), DARK)
+    for s in (-1, 1):                              # the wall, its wings bent forward
+        box(bm, (0.72, 0.86, 0.14), (s * 0.36, 0.14, 1.34), paint_it, bevel=0.03)
+        box(bm, (0.14, 0.70, 0.42), (s * 0.80, 0.06, 1.18), paint_it, bevel=0.03, rot=Matrix.Rotation(s * 0.35, 3, "Y"))
+        box(bm, (0.14, 0.86, 0.26), (s * 0.66, 0.14, -0.98), paint_it, bevel=0.03, rot=Matrix.Rotation(-s * 0.32, 3, "Z"))   # the fork
+        box(bm, (0.09, 0.10, 2.2), ROUND_AT + ROUND_LEAN @ Vector((s * 0.24, -0.34, 0.1)), METAL, rot=ROUND_LEAN)
+    for z in (0.85, 0.1, -0.7):
+        box(bm, (0.62, 0.30, 0.12), (0, -0.16 + (0.85 - z) * 0.055, z), METAL)
+
+
+def p_strange_round(b):
+    # The strange warhead itself: a swollen near-black head, a slimmer body, four
+    # fins; broad white cracks. One mesh, its own light: the shade is the colour.
+    g = b["glow"]
+    rnd = random.Random(11)
+    layer = g.loops.layers.float_color["Col"]
+    segs = 9
+    rings = [(-1.32, 0.03), (-1.20, 0.22), (-0.95, 0.38), (-0.62, 0.42), (-0.30, 0.32), (0.05, 0.27), (0.45, 0.27), (0.85, 0.27), (1.12, 0.22)]
+
+    def put(p):
+        return ROUND_AT + ROUND_LEAN @ Vector(p)
+
+    grid = []
+    for k, (z, r) in enumerate(rings):
+        row = []
+        for a in range(segs):
+            t = (a + 0.5 * (k % 2)) * math.tau / segs
+            wob = rnd.uniform(-0.05, 0.05) if 0 < k < len(rings) - 1 else 0.0
+            row.append(Vector((math.cos(t) * r, math.sin(t) * r, z + wob)))
+        grid.append(row)
+
+    def face(pts, shade):
+        f = g.faces.new([g.verts.new(put(q)) for q in pts])
+        for lo in f.loops:
+            lo[layer] = (shade, shade, shade * 1.1, 1.0)
+
+    edges = set()
+    for k in range(len(rings) - 1):
+        for a in range(segs):
+            n = (a + 1) % segs
+            lo, hi = (k, a), (k, n)
+            up, un = (k + 1, a), (k + 1, n)
+            tris = ((lo, hi, up), (hi, un, up)) if k % 2 else ((lo, un, up), (lo, hi, un))
+            for t in tris:
+                face([grid[i][j] for i, j in t], rnd.uniform(0.006, 0.075))
+                for q in range(3):
+                    edges.add(tuple(sorted((t[q], t[(q + 1) % 3]))))
+    face(grid[-1], 0.01)
+    for (e0, e1) in sorted(edges):
+        if rnd.random() < 0.70:
+            continue
+        p0, p1 = grid[e0[0]][e0[1]], grid[e1[0]][e1[1]]
+        mid = (p0 + p1) / 2
+        out = Vector((mid.x, mid.y, 0)).normalized()
+        side = (p1 - p0).cross(out).normalized() * rnd.uniform(0.018, 0.032)
+        lift = out * 0.014
+        face([p0 + lift - side, p1 + lift - side, p1 + lift + side, p0 + lift + side], 1.0)
+    for a in range(4):                             # fins, a white seam along each edge
+        t = a * math.pi / 2 + math.pi / 4
+        o = Vector((math.cos(t), math.sin(t), 0))
+        fin = [o * 0.22 + Vector((0, 0, 0.62)), o * 0.52 + Vector((0, 0, 1.02)), o * 0.52 + Vector((0, 0, 1.24)), o * 0.20 + Vector((0, 0, 1.12))]
+        face(fin, 0.015)
+        face([fin[0], fin[1], fin[1] + Vector((0, 0, 0.07)), fin[0] + Vector((0, 0, 0.07))], 1.0)
+
+
+FOOTPRINT["strange_seeder"] = (2, 1, 2)
+FOOTPRINT["strange_launcher"] = FOOTPRINT["strange_round"] = (2, 1, 3)
+PARTS.update({"strange_seeder": p_strange_seeder, "strange_launcher": p_strange_launcher, "strange_round": p_strange_round})
 PARTS.update({"laser_rapid": p_laser_rapid, "teleporter": p_teleporter, "teleporter_l": p_teleporter_l,
               "dock_spike": p_dock_spike})
 
@@ -1219,6 +1388,35 @@ def weather(bm, seed, fp):
             l[layer] = (col[0] * k, col[1] * k, col[2] * k, 1.0)
 
 
+def p_cloak(b):
+    """Cloak generator, 2x1x2: five dark mirror blades across the part, tall and
+    broad astern, low and narrow towards the bow: the ship's own fading, as its
+    sign on the floor shows it. Dark glass, a thin lamp along each top edge."""
+    bm, g = b["body"], b["glow"]
+    box(bm, (1.94, 0.3, 1.94), (0, -0.33, 0), PANEL, bevel=0.035, inset=0.08)
+    box(bm, (1.6, 0.05, 1.76), (0, -0.165, 0), DARK)
+    for i, z in enumerate((0.72, 0.36, 0.01, -0.33, -0.66)):
+        k = 1.0 - i * 0.17
+        wide, tall = 1.8 * k, 0.98 * k
+        lean = Matrix.Rotation(-0.3, 3, "X")
+        foot = Vector((0, -0.16, z))
+        for s in (-1, 0, 1):          # three panes: the outer two bent towards the bow
+            turn = Matrix.Rotation(-s * 0.42, 3, "Y")
+            mid = Vector((s * wide * 0.32, tall * 0.5, -abs(s) * wide * 0.055))
+            box(bm, (wide * 0.35, tall, 0.045), foot + lean @ mid, BLACK, rot=lean @ turn)
+            top = Vector((s * wide * 0.32, tall + 0.03, -abs(s) * wide * 0.055))
+            box(g, (wide * 0.35, 0.085 - i * 0.008, 0.09), foot + lean @ top, 1.0 - 0.1 * i, rot=lean @ turn)   # the shade is the lamp's number (cloak_lamps.gdshader)
+            if i == 0:                # a broad band on the back, for whoever hunts it from astern:
+                back = Vector((mid.x, tall * 0.58, mid.z + 0.035))   # the last lamp's number, so lit = ready
+                box(g, (wide * 0.34, 0.62, 0.03), foot + lean @ back, 0.6, rot=lean @ turn)
+    for s in (-1, 1):                 # the rails that carry them
+        box(bm, (0.1, 0.16, 1.8), (s * 0.88, -0.12, 0), METAL)
+
+
+PARTS["cloak"] = p_cloak
+FOOTPRINT["cloak"] = (2, 1, 2)
+
+
 def split_paint(bm):
     """Painted panels (team colour) and bare metal (frames, machinery) go to
     two meshes. Returns (painted, metal) bmeshes."""
@@ -1266,7 +1464,8 @@ def build(name, fn):
             bm.free()
             continue
         obs.append(to_object(bm, k))
-    obs.append(make_wreck(wreck_src, "wreck", seed, fp))
+    if len(wreck_src.data.polygons):
+        obs.append(make_wreck(wreck_src, "wreck", seed, fp))
     bpy.data.objects.remove(wreck_src)
     path = os.path.abspath(os.path.join(OUT, name + ".glb"))
     export_glb(path, obs)

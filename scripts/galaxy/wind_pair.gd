@@ -23,6 +23,9 @@ static func make(s: Dictionary) -> WindPair:
 	var n := WindPair.new()
 	n.name = "WindPair"
 	n.sys = s
+	if s.type != "colliding_wind":   # an ordinary pair has the ring alone
+		n._dust()
+		return n
 	var small := GalaxyGen.pair_star(s, SMALL)
 	var r0 := float(small.r) * APEX
 	n._shock = MeshInstance3D.new()
@@ -39,6 +42,12 @@ static func make(s: Dictionary) -> WindPair:
 	m.render_priority = 1
 	n._shock.material_override = m
 	n.add_child(n._shock)
+	n._dust()
+	return n
+
+
+func _dust() -> void:
+	var n := self
 	n._arm = MeshInstance3D.new()
 	n._arm.name = "Arm"
 	var cyl := CylinderMesh.new()
@@ -61,11 +70,31 @@ static func make(s: Dictionary) -> WindPair:
 	am.set_shader_parameter("fine", 0 if Quality.low() else 1)
 	n._arm.material_override = am
 	n.add_child(n._arm)
+	if _tail():
+		# A companion's boiled-off gas: glowing nebula, not dust.
+		am.set_shader_parameter("hot", Color(1.0, 0.66, 0.6))
+		am.set_shader_parameter("cold", Color(0.66, 0.34, 0.4))
+		PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
+		n.add_child(NebulaFog.make_cap({"kind": "nebula_emission", "arm_of": n}, Color(0.5, 0.28, 0.27), 0.62))
+		n.update(0.0)
+		return
 	# Inside: the same tan cast and grit sheets as any dust cloud.
 	PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
 	n.add_child(NebulaFog.make_cap({"kind": "dust", "arm_of": n}, Color(0.36, 0.28, 0.19), 0.62))
 	n.update(0.0)
-	return n
+
+
+func _tail() -> bool:
+	return WindArm.of(sys).get("arm", {}).has("gas")
+
+
+## The two bodies: [[place, radius], ...].
+func _bodies(t: float) -> Array:
+	if _tail():
+		var c: Dictionary = sys.features.filter(func(f): return str(f.kind) == "companion")[0]
+		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [GalaxyGen.feature_pos(c, t), float(c.radius)]]
+	var bp: Array = GalaxyGen.binary_pos(sys, t)
+	return [[bp[0], float(GalaxyGen.pair_star(sys, 0).r)], [bp[1], float(GalaxyGen.pair_star(sys, 1).r)]]
 
 
 ## How deep in the dust a point of the system is (0 outside, 1 in the middle).
@@ -76,10 +105,11 @@ func depth(local: Vector3) -> float:
 ## The pair's clock now: places the bowl and turns the arm.
 func update(t: float) -> void:
 	_t = t
-	var bp: Array = GalaxyGen.binary_pos(sys, t)
-	var b: Vector3 = bp[SMALL]
-	var to_big: Vector3 = ((bp[1 - SMALL] as Vector3) - b).normalized()
-	_shock.transform = Transform3D(Basis(to_big, Vector3.UP, to_big.cross(Vector3.UP)).scaled(Vector3.ONE * _shock.scale.x), b)
+	var bodies := _bodies(t)
+	var b: Vector3 = bodies[SMALL][0]
+	var to_big: Vector3 = ((bodies[1 - SMALL][0] as Vector3) - b).normalized()
+	if _shock:
+		_shock.transform = Transform3D(Basis(to_big, Vector3.UP, to_big.cross(Vector3.UP)).scaled(Vector3.ONE * _shock.scale.x), b)
 	var p := WindArm.arm_params(sys, t)
 	_arm.visible = not p.is_empty()   # (a shown-off system without its map has no arm)
 	if p.is_empty():
@@ -89,7 +119,8 @@ func update(t: float) -> void:
 	_arm.scale = Vector3(reach * 1.01, float(p.half_h) * 1.2, reach * 1.01)
 	for k in ["r0", "r1", "step", "w0", "w1", "half_h", "a2"]:
 		m.set_shader_parameter("arm_" + k, float(p[k]))
-	m.set_shader_parameter("turns", t / GalaxyGen.BINARY_PERIOD)
+	m.set_shader_parameter("arm_ring", float(p.get("ring", 0.0)))
+	m.set_shader_parameter("turns", t * float(p.w) / TAU if p.has("w") else t / GalaxyGen.BINARY_PERIOD)
 	var hs := PackedVector4Array()
 	for h in p.get("holes", []):
 		hs.append(h)
@@ -99,10 +130,11 @@ func update(t: float) -> void:
 	m.set_shader_parameter("holes", hs)
 	var stars := PackedVector4Array()
 	for k in 2:
-		var c: Vector3 = bp[k]
-		stars.append(Vector4(c.x, c.y, c.z, float(GalaxyGen.pair_star(sys, k).r)))
+		var c: Vector3 = bodies[k][0]
+		stars.append(Vector4(c.x, c.y, c.z, float(bodies[k][1])))
 	m.set_shader_parameter("stars", stars)
-	_dim_shock(b + to_big * _shock.scale.x)
+	if _shock:
+		_dim_shock(b + to_big * _shock.scale.x)
 
 
 ## The bowl is light drawn over everything: a turn of dust between it and you

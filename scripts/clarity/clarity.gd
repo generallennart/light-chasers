@@ -25,6 +25,10 @@ static var view_sys := -1
 ## Camera far plane for the system on screen (set with view_sys): its whole
 ## width plus its sun's glow, never past Space.FAR. Space-local: a far plane
 ## sized to the galaxy would reach into nothing (other systems are hidden).
+## Nothing comes nearer to a camera outside a ship. How far off the picture still
+## tells near from far goes by this: at the usual 5 cm a star 100 km away and the
+## light before its face came out in either order (black star, 24 Dec).
+const NEAR_OUTSIDE := 0.5
 static var view_far := 0.0
 
 
@@ -72,7 +76,7 @@ static func in_sight(mine: Node, s: Node) -> bool:
 		return false   # another system (space-local: same coordinates, other space)
 	if mine == null or s == mine:
 		return true
-	return fog_sees(mine.global_position, s)
+	return fog_sees(mine.global_position, s, mine.team)
 
 
 ## Nebula sight (art r3 / vision): set every 0.2 s by body_warn from the ship
@@ -90,12 +94,12 @@ static func lost_where() -> String:
 			return "TANGLED SPACE"
 		"STELLAR WIND":
 			return "THE DUST"
-		"SOOT CLOUD":
+		"SOOT":
 			return "THE SOOT"
 	return "THE NEBULA"
 
 
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT CLOUD" or ""
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null
@@ -129,6 +133,14 @@ static var notice_frame := -10
 ## The economy's small notices as drawn last: they queue under the big one,
 ## which therefore never steps aside for them.
 static var side_notices: Array = []
+## You sit in a ship that is in a fight: the top middle has its two fixed
+## plates, NOW (INCOMING's place) and STANDS (TopPlates).
+static var fight_now := false
+## What stands at STANDS this frame: the place's name goes to its right end.
+static var stands_rect := Rect2()
+static var stands_frame := -10
+static func stands_now() -> Rect2:
+	return stands_rect if Engine.get_process_frames() - stands_frame <= 1 else Rect2()
 static func notice_now() -> Rect2:
 	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
 ## The Tab info lines under the globe (clock and system, heading, Core
@@ -149,8 +161,11 @@ static func travel_row_on() -> bool:
 	return Engine.get_process_frames() - travel_row_frame <= 2
 
 
-## Can a viewer at eye see ship s? Sight radius, your cover and theirs.
-static func fog_sees(eye: Vector3, s: Node) -> bool:
+## Can a viewer at eye see ship s? Sight radius, your cover and theirs, its
+## cloak. Without a team it is the one of the person at this screen.
+static func fog_sees(eye: Vector3, s: Node, team := -2) -> bool:
+	if s.get("cloak") == Cloak.HIDDEN and Cloak.hides(s, Cloak.viewer_team(Gunnery.arena) if team == -2 else team):
+		return false
 	# Measured to the hull's edge, so a huge ship shows up when its bow does.
 	var r: float = s.radius if "radius" in s else 0.0
 	var d: float = s.global_position.distance_to(eye) - r
@@ -159,6 +174,10 @@ static func fog_sees(eye: Vector3, s: Node) -> bool:
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
 		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		if "design" in s:
+			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
+			if LightEcho.lit(fog_phen.galaxy, s):
+				lim = fog_limit   # the ring of light is on it
 	return d <= lim
 const PANEL_NAMES := ["small", "medium", "large"]
 ## Shot speed multipliers (host setting, F7). Defaults (v0.6.1) are 2/3 of
@@ -324,6 +343,9 @@ static func sound(name: String) -> void:
 ## under_globe = first free y under the globe; under_globe_next = after the
 ## galaxy status lines (economy print jobs go there).
 static var top_reserved := 0.0
+## The team store's plate at the top left, last frame it was drawn (econ_hud.gd).
+static var store_plate := Rect2()
+static var store_frame := -10
 ## A card that owns part of the top band (the tutorial card). Its owner sets
 ## top_card and top_card_frame every frame; the HUD keeps clear of it.
 static var top_card := Rect2()
@@ -483,6 +505,34 @@ static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
 static var target_bracket := Rect2()
 static var target_bracket_frame := -10
+## A key's name in its cap. A lone I reads as a line, so it gets its serifs
+## (weapons, 24 Dec: the cloak's key).
+static func key_string(ci: CanvasItem, font: Font, at: Vector2, text: String, fs: int, col: Color) -> void:
+	ci.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	for bar: Rect2 in key_serifs(font, text, fs):
+		ci.draw_rect(Rect2(at.x + bar.position.x, roundf(at.y + bar.position.y), bar.size.x, bar.size.y), col)
+
+
+## The serifs of a lone I at the end of `text`, from its baseline's start.
+static func key_serifs(font: Font, text: String, fs: int) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if text != "I" and not text.ends_with(" I"):
+		return out
+	var full := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w := font.get_string_size("I", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var wide := maxf(roundf(fs * 0.46), 5.0)
+	var thick := maxf(roundf(fs * 0.1), 1.0)
+	for y: float in [-fs * 0.714, -thick]:
+		out.append(Rect2(full - (w + wide) * 0.5, y, wide, thick))
+	return out
+
+
+## A plate covers what is behind it whole: a bracket's corner that INCOMING
+## lies on is not drawn at all, no ends stick out of it (vision, 24 Dec).
+static func corner_covered(a: Vector2, b: Vector2) -> bool:
+	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(Rect2(a, Vector2.ZERO).expand(b))
+
+
 static func bracket_now() -> Rect2:
 	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
 static var gun_bears_frame := -10
@@ -858,4 +908,6 @@ static func panel_env(world: World3D) -> Environment:
 static func target_word(s: Node) -> String:
 	if s == null or s.get("_hulk") == null:
 		return "TARGET"
+	if FieldPost.is_post(s):
+		return "SILENT"   # no scrap: rebuild its reactor and it is yours
 	return "WRECK" if s.count_alive("reactor") > 0 else "SCRAP"

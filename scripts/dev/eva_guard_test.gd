@@ -56,6 +56,12 @@ func _ready() -> void:
 	var wall := Time.get_ticks_msec()
 	while arena._time - t0 < SECS:
 		await get_tree().process_frame
+		# Any shot close by kills outside, by chance: the enemy flies, but fires none.
+		for o in arena.ships.values():
+			if o.team != own.team:
+				o.online.fill(0)
+				o.inputs["helm"] = o.inputs.get("helm", {}).merged({"volley": 0}, true)
+				o.drones_down = PackedStringArray(o.seats().filter(func(q): return q != "helm"))
 		if Time.get_ticks_msec() - wall > WATCHDOG_MS:
 			_done(["no progress: game time %.0f of %.0f s after %d s real (match over or paused?)" % [arena._time - t0, SECS, WATCHDOG_MS / 1000]])
 			return
@@ -71,7 +77,7 @@ func _ready() -> void:
 			return
 		arena.evas[me].air = 999.0   # the suit must outlast the test
 		arena.evas[me].vel = Vector3.ZERO
-		arena.crew[me].hp = Defs.CREW_HP
+		arena.crew[me].hp = 99999.0   # nor may a stray shell end it
 		far = maxf(far, own.global_position.distance_to(p0))
 		if arena._time - t0 < SECS * 0.5:
 			p_half = own.global_position

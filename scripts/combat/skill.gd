@@ -14,12 +14,22 @@ const WHAT := ["fix", "fight", "carry", "station"]
 const TOP := 4
 const BUMP := 0.25
 const NEED := [100.0, 200.0, 300.0, 400.0]   # points for level 1, 2, 3, 4 (knobs)
+## STATION is learned in fights only, and those are few (QA soak, 24 Dec: nobody
+## reached a level in an hour). Vision's pace: level 1 after about 20 min of an
+## ordinary match, 2 after 60, the last not inside 80.
+const NEED_STATION := [50.0, 100.0, 200.0, 800.0]
 const PER_SEC := 1.0         # points for a second of work that did something
 const PER_HIT := 2.0         # a hand shot that hit
 const PER_LOAD := 6.0        # a load that arrived where it was needed
-const PER_SHOT := 2.0        # a hit on an enemy ship from your gun, at most one every SHOT_GAP
+const PER_SHOT := 10.0       # a hit on an enemy ship from your gun, at most one every SHOT_GAP
+## One fight teaches so much and no more (QA round 57: a single long one gave
+## two or three levels in a minute). It is over after FIGHT_QUIET s without a
+## point; what goes on past FIGHT_LONG s counts as the next.
+const PER_FIGHT := 25.0
+const FIGHT_QUIET := 60.0
+const FIGHT_LONG := 300.0
 const SHOT_GAP := 1.0
-const PER_FLIGHT := 0.5      # a second at the helm of a moving ship that hit an enemy or was hit
+const PER_FLIGHT := 0.75      # a second at the helm of a moving ship that hit an enemy or was hit
 const FLIGHT_MEMORY := 5.0   # ... within this time: circling a harmless one teaches nothing
 const LONGER := 0.15         # STATION, a level
 const RACE_SECS := 0.25
@@ -63,7 +73,12 @@ static func level(c: Dictionary, what: String) -> int:
 ## 0..1 of the way to the next level (1 at the top).
 static func way(c: Dictionary, what: String) -> float:
 	var l := level(c, what)
-	return 1.0 if l >= TOP else float(c.get("skill", {}).get(what, [0, 0.0])[1]) / NEED[l]
+	return 1.0 if l >= TOP else float(c.get("skill", {}).get(what, [0, 0.0])[1]) / need(what, l)
+
+
+## Points from level l to the next.
+static func need(what: String, l: int) -> float:
+	return NEED_STATION[l] if what == "station" else NEED[l]
 
 
 ## How many times today's speed (or damage) this person works at.
@@ -77,6 +92,8 @@ static func arms(c: Dictionary) -> int:
 
 
 static func top_hp(c: Dictionary) -> float:
+	if c.has("bot"):
+		return BotBoard.HP
 	return Defs.CREW_HP * float(race(c).get("hp", 1.0))
 
 
@@ -124,8 +141,21 @@ static func hit(arena: Node, ship_id: int, seat: String) -> void:
 			var now := Defs.game_time()
 			if now - float(arena.shot_paid.get(p, -9.0)) >= SHOT_GAP:
 				arena.shot_paid[p] = now
-				earn(arena, p, "station", PER_SHOT)
+				_in_fight(arena, p, PER_SHOT)
 			return
+
+
+## Host: STATION points for work in a fight, up to PER_FIGHT for this one.
+static func _in_fight(arena: Node, peer: int, points: float) -> void:
+	var now := Defs.game_time()
+	var f: Array = arena.fight_paid.get(peer, [])   # [began, last point, points so far]
+	if f.is_empty() or now - float(f[1]) > FIGHT_QUIET or now - float(f[0]) > FIGHT_LONG or now < float(f[1]):
+		f = [now, now, 0.0]
+		arena.fight_paid[peer] = f
+	f[1] = now
+	var some := minf(points, PER_FIGHT - float(f[2]))
+	f[2] += some
+	earn(arena, peer, "station", some)
 
 
 ## Does somebody sit there whom no stun reaches (Slug)?
@@ -149,7 +179,7 @@ static func step_races(arena: Node) -> void:
 		var flies = arena.ships.get(int(arena.crew[peer].get("ship", 0)))
 		if flies != null and str(arena.crew[peer].get("seat", "")) == "helm" and flies.alive and flies.velocity.length() > 5.0 \
 				and not flies.cruise and maxf(float(flies.get_meta("foe_hit_t", -99.0)), float(flies.get_meta("did_hit_t", -99.0))) > Defs.game_time() - FLIGHT_MEMORY:
-			earn(arena, peer, "station", PER_FLIGHT * RACE_SECS)
+			_in_fight(arena, peer, PER_FLIGHT * RACE_SECS)
 		if not (r.has("thrift") or r.has("airless")):
 			continue
 		var w := at(arena, peer)
@@ -164,7 +194,11 @@ static func step_races(arena: Node) -> void:
 			for i in ShipInterior.tiles(s).get(w[1], []):
 				bed = bed or Defs.family(s.types[i]) == "medbay"
 			if not bed:
-				drain.get_or_add(w[0], {})[w[1]] = LANIUS_DRAIN
+				# From every tile of the room: from the one underfoot alone a big
+				# room hardly noticed, its other tiles were refilled meanwhile.
+				for t in ShipInterior.tiles(s):
+					if Hazards.same_room(s, w[1], t):
+						drain.get_or_add(w[0], {})[t] = LANIUS_DRAIN
 	for id in arena.ships:
 		arena.ships[id].thrift = thrift.get(id, {})
 		arena.ships[id].air_eaters = drain.get(id, {})
@@ -314,9 +348,9 @@ static func earn(arena: Node, peer: int, what: String, points: float) -> void:
 		return
 	s[1] += points * float(race(c).get("learn", 1.0))
 	arena.skills_dirty = true
-	if s[1] < NEED[s[0]]:
+	if s[1] < need(what, s[0]):
 		return
-	s[1] -= NEED[s[0]]
+	s[1] -= need(what, s[0])
 	s[0] += 1
 	if s[0] >= TOP:
 		s[1] = 0.0

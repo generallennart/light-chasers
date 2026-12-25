@@ -11,11 +11,17 @@ extends Node
 ##      AND no sensor contact of the buyer with any of its ships.
 ## The clock alone never opens it, so scouting stays the way to find people.
 ## The target is told at once; after a 20 s charge the buyer sees rough
-## areas (0.5 R, then 0.2 R, then exact markers), each use dearer. The found
+## areas (0.5 R, then 0.2 R, then exact markers), each use dearer; from the
+## second exact one on they get cheaper again (vision 24 Dec: a team that runs
+## at every warning held out for half an hour while the hunters saved). The found
 ## team sees the same areas. Everything runs on game time.
 ## Host owns the state; clients get it through MatchRules' sync.
 
-const PRICES := [400.0, 800.0, 1600.0]   # Scrip, 1st / 2nd / 3rd+ use against a team
+# Scrip, 1st / 2nd / 3rd use against a team. Vision 24 Dec: who hides is found
+# exactly within about 20 minutes of the survey opening, out within about 30
+# (a team earns some 75 Scrip a minute; 400/800/1600 took 36).
+const PRICES := [400.0, 600.0, 1000.0]
+const REPEAT := 0.5                      # each further exact one costs this share of the last, never below the 1st price (knob "survey_repeat")
 const AREA := [0.5, 0.2, 0.0]            # area radius as a share of the system radius (0 = exact)
 const CHARGE := 20.0                     # s between buying and the result
 const SHOW := 90.0                       # s the areas stay on the map
@@ -66,6 +72,10 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = 7741
+	if "--map-hash" in OS.get_cmdline_user_args() and not multiplayer.is_server():   # tools/galaxy_lan.sh: what a friend's shipyard shows
+		while arena.economy == null or arena.economy.view.snap.is_empty():
+			await get_tree().process_frame
+		print("[survey] purse %s" % Items.num(scrip(0)))
 
 
 static func key(by: int, on: int) -> String:
@@ -77,20 +87,30 @@ static func knob(n: String, d: float) -> float:
 
 
 func price(by: int, on: int) -> float:
-	var n: int = mini(int(uses.get(key(by, on), 0)), PRICES.size() - 1)
-	return PRICES[n] * knob("survey_price", PRICES[0]) / PRICES[0]
+	var used := int(uses.get(key(by, on), 0))
+	var p: float = PRICES[mini(used, PRICES.size() - 1)]
+	if used >= PRICES.size():
+		p = maxf(PRICES[0], p * pow(knob("survey_repeat", REPEAT), used - PRICES.size() + 1))
+	return p * knob("survey_price", PRICES[0]) / PRICES[0]
 
 
 func stage_next(by: int, on: int) -> int:
 	return mini(int(uses.get(key(by, on), 0)) + 1, 3)
 
 
+## The merchants live on the host; a friend's PC has them from the snapshot.
+func _traders() -> Dictionary:
+	return arena.economy.view.snap.get("merchants", {}) if arena.economy != null and arena.economy.view != null else {}
+
+
 func no_cost() -> bool:
-	return arena.economy == null or arena.economy.merchants == null
+	return arena.economy == null or (arena.economy.merchants == null and _traders().is_empty())
 
 
 func scrip(t: int) -> float:
-	return INF if no_cost() else arena.economy.merchants.team_scrip(t)
+	if no_cost():
+		return INF
+	return arena.economy.merchants.team_scrip(t) if arena.economy.merchants != null else float(_traders().get("scrip", {}).get(t, 0.0))
 
 
 ## Which rule opens by's survey of on right now ("" = shut). Host.
@@ -222,6 +242,7 @@ func buy(by: int, on: int) -> String:
 	var bn: String = Clarity.TEAM_NAMES[by % 4]
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
 	_tell_team(on, "%s IS SEARCHING FOR YOU" % bn, "in %d s they see %s" % [int(charge), ["", "wide areas you are in", "small areas you are in", "exactly where you are"][st]])
+	arena.news_to(on, "sonar_ping")
 	if TeamBot._is_bot_team(arena, on) and rules.home_base(on) == null:
 		_run_away(on)
 	return ""
@@ -363,8 +384,10 @@ func _land(c: Dictionary) -> void:
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
 	if st >= 3:
 		_tell_team(on, "%s SEES WHERE YOU ARE" % bn, "for %d s" % int(show))
+		arena.news_to(on, "sonar_ping", 2)
 	else:
 		_tell_team(on, "%s KNOWS YOUR AREA" % bn, "it does not follow you, so move away")
+		arena.news_to(on, "sonar_ping")
 	_tell_team(by, "%s FOUND" % onn, "%d %s on your maps" % [areas.size(), ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s")])
 	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
 	if TeamBot._is_bot_team(arena, by):
@@ -593,10 +616,12 @@ func _bots_buy() -> void:
 
 
 ## Scrip a bot team still needs for the survey it could buy now (0 = none to
-## buy, or paid for): TeamBot sells cargo for it. While its ships still look
-## through the last areas it does not save for the next one.
+## buy, or paid for): TeamBot sells cargo for it. It saves for the next one
+## while its ships still look through the last areas, as people would: saving
+## only after the ten minutes of looking put half an hour between the first
+## survey and the exact one, whatever they cost (soak 24 Dec).
 func bot_short(by: int) -> float:
-	if no_cost() or rules.clock < float(ready_at.get(by, 0.0)) or not (leads.get(by, {}).get("areas", []) as Array).is_empty():
+	if no_cost():
 		return 0.0
 	for on in rules.teams:
 		if on != by and _bot_wants(on) and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):

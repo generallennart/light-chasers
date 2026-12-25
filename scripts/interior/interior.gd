@@ -188,14 +188,15 @@ const NEIGHBOURS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vect
 
 
 ## Tiles a crew member at `from` can walk to (own crew pass closed doors).
-static func reachable(s: Node, from: Vector3i) -> Dictionary:
+## `past` (tile, next tile -> bool) false = no step from the one to the other.
+static func reachable(s: Node, from: Vector3i, past := Callable()) -> Dictionary:
 	var seen := {from: true}
 	var todo := [from]
 	while not todo.is_empty():
 		var t: Vector3i = todo.pop_back()
 		for d: Vector3i in NEIGHBOURS:
 			var n: Vector3i = t + d
-			if not seen.has(n) and walkable(s, n) and connected(s, t, n):
+			if not seen.has(n) and walkable(s, n) and connected(s, t, n) and (not past.is_valid() or past.call(t, n)):
 				seen[n] = true
 				todo.append(n)
 	return seen
@@ -267,6 +268,14 @@ static func _along_door(a: Vector3i, b: Vector3i, local: Vector3) -> float:
 	if a.x != b.x:
 		return local.z - a.z * TILE
 	return local.x - a.x * TILE
+
+
+## The cell of part i with the lowest x and z: where its floor plan starts.
+static func low_corner(s: Node, i: int) -> Vector3i:
+	var lo: Vector3i = s.cells[i]
+	for c: Vector3i in s.cells_of(i):
+		lo = Vector3i(mini(lo.x, c.x), lo.y, mini(lo.z, c.z))
+	return lo
 
 
 ## Neighbouring tiles joined: free passage or a built door / deck hatch
@@ -673,6 +682,8 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 		if friendly:
 			if frac < REPAIRED_FRAC:   # (85 / 85 after rounding is not a job)
 				score = frac * 10.0 + d * 0.1 + turn * 20.0
+				if s.part_gone(i) and s.battle_left > 0.0:
+					score += 1000.0   # nothing you can do now: any other job goes first (QA r54)
 		elif s.hp[i] > 0.0:
 			score = -100.0 if s.types[i] == "charge" else d + turn * 4.0 + (20.0 if is_structure(s.types[i]) else 0.0)
 		if score < best_score:
@@ -706,7 +717,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	if s.wreck >= 0.0:
 		# A wreck gives and takes nothing; its reactor can be shut down.
 		var r := Hulk.reactor_here(s, local) if s.wreck > 0.0 else -1
-		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE REACTOR"}
+		return {} if r < 0 else {"do": "shut_down", "module": r, "hold": true, "time": Hulk.SHUT, "text": "Hold {use}: SHUT DOWN THE " + source_word(s.types[r])}
 	var econ: Storage = Storage.current
 	var order := []
 	var broken_sink := -1
@@ -747,7 +758,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
-				if holding == FabGear.PLATE and t == "armor":
+				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
 					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
 				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
@@ -758,7 +769,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % module_label(t).get_slice("\n", 0)}
+			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % source_word(s.types[i])}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
 			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
@@ -802,7 +813,7 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 		return Supply.ammo_kind(s.types[i]) == kind and (s.ammo_room(i) > 0 if s.has_method("ammo_room") else true)
 	if kind == "battery":
 		return s.cell_sink_wants(i) if s.has_method("cell_sink_wants") else false
-	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED]:
+	if kind in [FabGear.PLATE, FabGear.DENSE, FabGear.WARHEAD, FabGear.SEED, WarheadDock.ITEM]:
 		return FabGear.takes(s, i, kind)
 	# Rare matter and Ferrite: only the fabricator works with them.
 	return Fabricator.room(s, i, kind) > 0
@@ -812,11 +823,28 @@ static func _takes(s: Node, i: int, fam: String, kind: String) -> bool:
 static func seat_tile(s: Node, seat: String) -> Vector3i:
 	if seat == "helm" and FieldPost.is_post(s):
 		return nearest_walkable(s, s.cells[Hulk.brain(s)])   # only to take it (Hulk)
+	var i := seat_part(s, seat)
+	if i < 0:
+		return nearest_walkable(s, Vector3i.ZERO)
+	var t: Vector3i = s.cells[i]
+	return t if walkable(s, t) else nearest_walkable(s, t)
+
+
+## The part you sit at for this seat: the first that works, else the first that
+## is still there, else the first (QA r76: a station of two guns could not be
+## manned once its first was shot off). -1 = none.
+static func seat_part(s: Node, seat: String) -> int:
+	var best := -1
+	var rank := 0
 	for i in s.types.size():
 		if (seat == "helm" and s.types[i] in Defs.BRAINS) or (seat != "helm" and s.seat_of[i] == seat):
-			var t: Vector3i = s.cells[i]
-			return t if walkable(s, t) else nearest_walkable(s, t)
-	return nearest_walkable(s, Vector3i.ZERO)
+			if s.hp[i] > 0.0 and not s.ghost[i]:
+				return i
+			var r := 1 if s.ghost[i] or s.part_gone(i) else 2
+			if r > rank:
+				rank = r
+				best = i
+	return best
 
 
 static func nearest_walkable(s: Node, t: Vector3i) -> Vector3i:
@@ -862,9 +890,27 @@ static func room_here(s: Node, local: Vector3) -> String:
 	return place_name(ty)
 
 
+## The same for an alarm: a gun's room by its row in the ship bar ("GUN 1 ROOM",
+## not "CANNON M"), so that everybody finds it.
+static func alarm_room(s: Node, tile: Vector3i) -> String:
+	var col: Array = tiles(s).get(tile, [])
+	if col.is_empty():
+		return "CORRIDOR"
+	var seat: String = s.seat_of[col[0]]
+	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
+		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
+	return place_name(s.types[col[0]])
+
+
 ## The room of a part as people say it; walkable hull is a corridor.
 static func place_name(type: String) -> String:
 	return "CORRIDOR" if Defs.family(type) == "hull" else part_name(type).to_upper()
+
+
+## What gives a ship its batteries, by its one name everywhere: a shuttle's is
+## the POWER CORE (vision, 18 Dec; "CORE" alone is always the team's).
+static func source_word(type: String) -> String:
+	return "POWER CORE" if type.begins_with("core") else "REACTOR"
 
 
 static func module_label(type: String) -> String:
@@ -874,11 +920,11 @@ static func module_label(type: String) -> String:
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
 		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
-		"hull": "", "armor": "ARMOUR",
+		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
-		"charge": "CHARGE\npilot holds K", "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
+		"charge": "CHARGE\npilot holds K", "saw": Keybinds.fmt("SAW ARM\npilot holds {saw}"), "grinder": "GRINDER", "cloak": Keybinds.fmt("CLOAK GENERATOR\npilot: {cloak}"), "mines": Keybinds.fmt("MINE RACK\npilot: {mine}"), "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
 		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
 
 
@@ -1066,21 +1112,15 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 		into.y = 0.0
 		into = into.normalized()
 		var side := Vector3(into.z, 0, -into.x)
-		var lab := Label3D.new()
-		lab.text = Clarity.part_name(ship.types[main]).to_upper()
-		lab.font_size = 30
-		lab.pixel_size = 0.0045
-		lab.outline_size = 0
-		lab.modulate = Color(0.08, 0.08, 0.1, 0.5)
-		lab.double_sided = true
-		lab.shaded = false
-		lab.no_depth_test = false
-		# Flat on the floor, reading along the wall, a step in from the door
-		# and to its side (clear of the doorway and of the room symbol).
-		lab.position = mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0)
-		lab.rotation = Vector3(PI / 2.0, atan2(-into.x, -into.z), 0)
-		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		root.add_child(lab)
+		# Letters read from the crew's camera or are not there (vision 24 Dec):
+		# beside a door in a side wall they would have to lie on their side.
+		# In a room one cell wide they would run into the wall.
+		var next := t + Vector3i(roundi(side.x), 0, roundi(side.z))
+		if absf(into.z) < 0.5 or not layout.has(next) or layout[next][0] != main:
+			continue
+		# A step in from the door and to its side (clear of the doorway and of
+		# the room symbol).
+		_stencil(Clarity.part_name(ship.types[main]).to_upper(), mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0), 30, Color(0.08, 0.08, 0.1, 0.5), root)
 
 
 ## Corridors (vision r5): worn walk paths between corridor tiles, wall
@@ -1233,7 +1273,7 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), Vector3(1, 0, 0), 34, ink, root)
+	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 34, ink, root)
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d
@@ -1252,14 +1292,12 @@ func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout:
 		if name == "":
 			continue
 		var dv := Vector3(d.x, 0, d.z)
-		# Text always reads from the camera (left to right, or bottom to top
-		# along z); the chevron points down the branch.
-		var right := Vector3(1, 0, 0) if d.x != 0 else Vector3(0, 0, -1)
-		var fwd: bool = dv.dot(right) > 0.0
-		_stencil(("> " + name) if fwd else (name + " <"), c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), right, 24, ink, root)
+		var line: String = {Vector3i(1, 0, 0): "%s >", Vector3i(-1, 0, 0): "< %s", Vector3i(0, 0, -1): "^ %s", Vector3i(0, 0, 1): "v %s"}[d] % name
+		_stencil(line, c + dv * TILE * 0.3 + Vector3(0, 0.014, 0), 24, ink, root)
 
 
-func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color, root: Node3D) -> void:
+## Words on the floor: always upright for the crew's camera (bow up the screen).
+func _stencil(text: String, pos: Vector3, size: int, ink: Color, root: Node3D) -> void:
 	var lab := Label3D.new()
 	lab.text = text
 	lab.font_size = size
@@ -1269,7 +1307,7 @@ func _stencil(text: String, pos: Vector3, right: Vector3, size: int, ink: Color,
 	lab.double_sided = true
 	lab.shaded = false
 	# Flat on the floor, facing up, readable from the high camera.
-	lab.transform = Transform3D(Basis(right, Vector3.UP.cross(right), Vector3.UP), pos)
+	lab.transform = Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), pos)
 	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(lab)
 
@@ -1776,7 +1814,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
 		var facing: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 		plan = FloorPlan.of_part(type, size, rot, facing)
-		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "")
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
@@ -1787,15 +1825,19 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		if not cf.has_meta("canopy_split"):
 			continue
 		var cs: Node3D = cf.get_meta("canopy_split")
-		var lo: Vector3i = ship.cells[i]
-		for c: Vector3i in ship.cells_of(i):
-			lo = Vector3i(mini(lo.x, c.x), lo.y, mini(lo.z, c.z))
-		var t0 := lo + Vector3i(int(cf.get_meta("cell_x", 0)), 0, 0)
+		var t0 := low_corner(ship, i) + Vector3i(int(cf.get_meta("cell_x", 0)), 0, 0)
 		var door := walkable(ship, t0 + Vector3i(0, 0, -1)) and connected(ship, t0, t0 + Vector3i(0, 0, -1))
 		var drop: Node3D = cf if door else cs
 		(cs if door else cf as Node3D).visible = true
 		(machine.get("models", []) as Array).erase(drop)
 		drop.queue_free()
+	for wf in node.get_children():   # pipes on a wall that has a door after all
+		if wf.has_meta("wall_cell"):
+			var wc := low_corner(ship, i) + Vector3i(wf.get_meta("wall_cell").x, 0, wf.get_meta("wall_cell").y)
+			var wn := wc + Vector3i(wf.get_meta("wall_dir").x, 0, wf.get_meta("wall_dir").y)
+			if links(ship).has(Doorways.key(wc, wn)):
+				(machine.get("models", []) as Array).erase(wf)
+				wf.queue_free()
 	node.position = floor_center
 	if plan.is_empty() and foot == Vector2i(1, 1):
 		node.scale = Vector3.ONE * 1.12   # one bold silhouette per room
@@ -1806,16 +1848,71 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
+	if type in Defs.BRAINS and i == CloneTank.brain(ship) and Respawn.clone_cockpit(ship):
+		# People come back here: the hull's tank, seen from inside, behind the
+		# first seat in the corner nearest you, so it hides no desk. Its cable
+		# comes from the right desk, where the battery goes in.
+		var cell0 := floor_center + Vector3(1 - foot.x, 0, 1 - foot.y) * TILE * 0.5
+		var h := TILE * 0.5 - 0.12
+		var spot := Vector3(-h + TankInside.FOOT_R, 0, h - TankInside.FOOT_R)
+		var tank := TankInside.build(spot, PackedVector3Array([Vector3(h - 0.32, 0, 0.0), Vector3(h - 0.32, 0, 0.5), Vector3(spot.x + TankInside.FOOT_R + 0.10, 0, 0.5)]))
+		tank.position = cell0
+		root.add_child(tank)
+		_clear_units(machine, node, cell0 + spot, 0.45)
+		machine["respawn_bed"] = tank
+	var face: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
+	var ahead: Vector3 = {"back": Vector3.BACK, "left": Vector3.LEFT, "right": Vector3.RIGHT}.get(face, Vector3.FORWARD)
+	if Defs.family(type) == "rocket" and machine.has("hero_pos"):
+		var spot0: Vector3 = node.transform * (machine.hero_pos as Vector3)
+		var reach := absf(ahead.x) * foot.x * TILE * 0.5 + absf(ahead.z) * foot.y * TILE * 0.5 - (spot0 - floor_center).dot(ahead)
+		var rr := RoundRack.make(type, ahead, reach)
+		rr.position = spot0
+		_clear_units(machine, node, spot0 + ahead * (reach - 0.24), 0.72)
+		root.add_child(rr)
+		machine["rounds"] = rr
+	elif type == "halberd":
+		machine["tube"] = _halberd_tube(i, floor_center, ahead, root)
+	elif type in ["grinder", "saw", "mines", "probe", "probe2"]:
+		machine["works"] = _room_works(i, machine, node, floor_center, ahead, root)
 	var bay: String = Defs.MODULES[type].get("bay", "")
 	if bay != "" and machine.has("hero_pos"):
 		var rack := BayRack.make(ship.team, bay)      # bodies at crew scale: beside the squeezed machinery
 		rack.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(rack)
 		machine["bay_rack"] = rack
+	if type == "ward":
+		var over := WardRing.make(ship.team)
+		over.position = floor_center
+		for q in [-1.0, 1.0]:
+			_clear_units(machine, node, floor_center + Vector3(WardRing.CORNER, 0, WardRing.CORNER) * q, 0.4)
+		root.add_child(over)
+		machine["ward_ring"] = over
+	if type == "strange_seeder":
+		var seat := SeedStand.make()
+		seat.position = floor_center
+		root.add_child(seat)
+		machine["seed_stand"] = seat
+	if Defs.family(type) == "teleporter":
+		var pad := TelePad.make(type == "teleporter_l")
+		pad.position = floor_center
+		for q in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
+			_clear_units(machine, node, floor_center + q * TelePad.CORNER, 0.4)
+		root.add_child(pad)
+		machine["tele_pad"] = pad
+	if type == "pod" and machine.has("hero_pos"):
+		var stand := PodStand.make(ship.team, PodStand.way_out(ship, i), size.x > size.z)
+		stand.position = floor_center
+		root.add_child(stand)
+		machine["pod_stand"] = stand
 	# Big painted symbol under the machines: the room's name at a glance.
 	var mark := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
 	mark.position += floor_center
 	root.add_child(mark)
+	if type == "pod":
+		mark.position += Vector3(foot.x - 1, 0, foot.y - 1) * TILE * 0.5   # clear of the pod
+	if type == "strange_seeder":
+		mark.pixel_size *= 0.4
+		mark.position += Vector3(foot.x, 0, foot.y) * TILE * 0.34   # off the cracked plate
 	if bay != "":
 		# The rack stands on the middle: the bay's sign lies in two opposite
 		# corners instead, one of them before you from any door.
@@ -1851,7 +1948,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
 	var fam := Defs.family(type)
-	if fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1:
+	if fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1 and not machine.has("stock") and not type in ["grinder", "saw", "mines"]:   # those keep their floor free
 		var top := _top_of_biggest(node)
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
@@ -2458,6 +2555,7 @@ func _process(delta: float) -> void:
 	_update_doors()
 	_update_vents(_clock)   # game clock: the rush lasts game seconds (clips run slower than real time)
 	_update_near_labels()
+	_show_stock()
 	for i in _machines.size():
 		var m = _machines[i]
 		if m == null:
@@ -2466,17 +2564,44 @@ func _process(delta: float) -> void:
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		RoomArt.set_working(m.machine, frac, online or burning, now)
+		if ship.types[i] == "cloak" and ship.get("_cloak_look"):
+			RoomArt.set_veil(m.machine, ship._cloak_look._lit)
 		if burning:   # a wreck's reactor: its glow is the clock you can see
 			for gm: StandardMaterial3D in (m.machine as Dictionary).get("lights", []):
 				gm.emission_energy_multiplier *= _wreck_glow()
 			if (m.machine as Dictionary).has("key"):
 				((m.machine as Dictionary).key.light as OmniLight3D).light_energy *= _wreck_glow()
+		if (m.machine as Dictionary).has("rounds"):
+			var t0: String = ship.types[i]
+			if Warhead.loaded(ship, i) and frac > 0.0:   # inside, the cage is the only sign of it
+				(m.machine.rounds as RoundRack).follow(1, "antimatter_warhead")
+			else:
+				(m.machine.rounds as RoundRack).follow(Supply.shots_left(ship, i).x if frac > 0.0 else 0, "strange_warhead" if Supply.is_warhead(t0) else "")
+		if (m.machine as Dictionary).has("works"):
+			(m.machine.works as RoomWorks).follow(online and frac > 0.0, _works_state(i), get_process_delta_time())
+		if (m.machine as Dictionary).has("tube"):
+			(m.machine.tube as ChargeTube).follow(ship.charges[i] if frac > 0.0 and i < ship.charges.size() else 0.0)
+		if (m.machine as Dictionary).has("ward_ring"):
+			(m.machine.ward_ring as WardRing).follow(online and frac > 0.0, 1.0 - ShipSystems.ward_left(ship, i) / Defs.WARD_RECHARGE)
+		if (m.machine as Dictionary).has("seed_stand"):
+			var secs := Boarding.seed_left(ship, i)
+			(m.machine.seed_stand as SeedStand).follow(frac > 0.0 and not FabGear.seedless(ship, i),
+				1.0 - secs / float(Defs.MODULES[ship.types[i]].seeder.arm) if secs >= 0.0 else -1.0)
+		if (m.machine as Dictionary).has("tele_pad"):
+			(m.machine.tele_pad as TelePad).follow(online and frac > 0.0)
+		if (m.machine as Dictionary).has("pod_stand"):
+			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, frac > 0.0 and ship.pod_loaded, PodStand.is_away(ship),
+				ship.cell_sink_wants(i) and _my_battery())
 		if (m.machine as Dictionary).has("bay_rack"):
-			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0)
+			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0, ship.house_drones.has(i))
+			var mine: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
+			var load: int = mine.get("carry", 0) if mine.get("walk", 0) == ship.ship_id and mine.get("team", -1) == ship.team else 0
+			(m.machine.bay_rack as BayRack).socket(ship.house_drones.has(i), load > 0 and BayDrones.use(ship, i, load).get("do", "") == "drone_start")
 		if (m.machine as Dictionary).has("respawn_bed") and ship.has_method("respawn_state"):
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
 		if (m.machine as Dictionary).has("fab"):
-			FabArt.show(m.machine, Fabricator.state(ship, i), frac > 0.0 and Fabricator.has_power(ship, i), now)
+			FabArt.show(m.machine, Fabricator.state(ship, i), frac > 0.0 and Fabricator.has_power(ship, i), now,
+				(Fabricator.RECIPES.keys() + ["ferrite"]).any(func(k): return Fabricator.room(ship, i, k) > 0))
 		# Power coming back: screens boot once (dark, dim, on), the glow
 		# strips and key light come up with the room's lamps.
 		if online and frac > 0.0 and _power_on_at.has(i):
@@ -3984,6 +4109,109 @@ func _vent_tiles(t: Vector3i) -> Array:
 		if walkable(ship, t + d) and edge_open(ship, t, t + d):
 			out.append(t + d)
 	return out
+
+
+var _stock_next := 0.0
+
+## Takes the wall units off a place where something else now stands.
+func _clear_units(machine: Dictionary, node: Node3D, at: Vector3, near: float) -> void:
+	for old in (machine.get("models", []) as Array).duplicate():
+		var gap := node.transform * (old as Node3D).position - at
+		if Vector2(gap.x, gap.z).length() < near:
+			(machine.models as Array).erase(old)
+			old.queue_free()
+
+
+## The inside of a machine that works outside the hull, on the front wall; the
+## mines hang along the longer wall and leave by the stern.
+func _room_works(i: int, machine: Dictionary, node: Node3D, floor_center: Vector3, ahead: Vector3, root: Node3D) -> RoomWorks:
+	var type: String = ship.types[i]
+	var size: Vector3i = ship.sizes[i]
+	var half := Vector3(size.x, 0, size.z) * TILE * 0.5
+	var works: RoomWorks
+	if type == "mines":
+		var long := Vector3.BACK if size.z >= size.x else Vector3.RIGHT
+		var side := long.cross(Vector3.UP)   # the wall it hangs on; the crew's camera looks at both sides
+		works = RoomWorks.make(type, ship.team, maxf(size.x, size.z) * TILE - 0.1)
+		works.basis = Basis(long, Vector3.UP, long.cross(Vector3.UP))
+		works.position = floor_center - side * (absf(side.dot(half)) - 0.06)
+	else:
+		works = RoomWorks.make(type, ship.team)
+		works.basis = Basis(Vector3.UP.cross(-ahead), Vector3.UP, -ahead)
+		works.position = floor_center + ahead * (absf(ahead.dot(half)) - 0.06)
+		var across := ahead.cross(Vector3.UP)
+		for q in ([-0.65, 0.0, 0.65] if type in ["grinder", "saw"] else [works.basis.x.dot(across) * RoomWorks.TUBE_X]):
+			_clear_units(machine, node, works.position - ahead * 0.3 + across * float(q), 0.42)
+	root.add_child(works)
+	return works
+
+
+## Whether I carry a battery aboard this ship of my team.
+func _my_battery() -> bool:
+	var me: Dictionary = _crew().get(multiplayer.get_unique_id(), {})
+	return me.get("carry", 0) == 1 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team
+
+
+## What a RoomWorks shows: the same numbers as the ship's own bar and tiles.
+func _works_state(i: int) -> Variant:
+	match ship.types[i]:
+		"grinder":
+			return Grinder.runs(ship, i)
+		"saw":
+			for k in range(0, ship.saws.size(), 3):
+				if ship.saws[k] == i:
+					return true
+			return false
+		"mines":
+			return [Mines.out_of(ship.arena_node, ship).size() if ship.arena_node else 0, Mines.ready_in(ship, i)]
+	return ship.charges[i] if i < ship.charges.size() else 0.0
+
+
+## The Halberd's glass tube on the long wall with fewer doors, the outer one if
+## both have as many: high up, so it crosses only the top of a doorway.
+func _halberd_tube(i: int, floor_center: Vector3, ahead: Vector3, root: Node3D) -> ChargeTube:
+	var side := Vector3i(ahead.cross(Vector3.UP).round())
+	var best := side
+	var least := INF
+	for d: Vector3i in [side, -side]:
+		var n := 0.0
+		for c: Vector3i in ship.cells_of(i):
+			var hole: bool = links(ship).has(Doorways.key(c, c + d))
+			n += 1.0 if hole else (0.0 if not ship.cell_owner.has(c + d) else 0.1)
+		if n < least:
+			least = n
+			best = d
+	var tube := ChargeTube.make(ship.cells_of(i).size() * TILE - 0.2)
+	tube.basis = Basis(Vector3(best), Vector3.UP, Vector3(best).cross(Vector3.UP))
+	if tube.basis.z.dot(ahead) > 0.0:
+		tube.basis = Basis(-tube.basis.x, Vector3.UP, -tube.basis.z)
+		for m: Node3D in tube.get_children():     # its brackets reach for the wall
+			if m is MeshInstance3D and (m as MeshInstance3D).mesh is BoxMesh:
+				m.position.x = -m.position.x
+	tube.position = floor_center + Vector3(best) * (TILE * 0.5 - 0.30)
+	root.add_child(tube)
+	return tube
+
+
+## The storages' trays hold what the ship holds (the same squares the hold's
+## window shows). Four looks a second are plenty.
+func _show_stock() -> void:
+	if _clock < _stock_next and _clock > _stock_next - 1.0:
+		return
+	_stock_next = _clock + 0.25
+	if Storage.current == null:
+		return
+	var by := {}
+	for i in _machines.size():
+		if _machines[i] != null and (_machines[i].machine as Dictionary).has("stock"):
+			by[i] = []
+	if by.is_empty():
+		return
+	for sq in Storage.current.squares(ship, Storage.current.view(ship.ship_id)):
+		if by.has(sq.module):
+			by[sq.module].append(sq)
+	for i in by:
+		(_machines[i].machine.stock as StockShelf).follow(by[i])
 
 
 func _update_vents(now: float, force := false) -> void:

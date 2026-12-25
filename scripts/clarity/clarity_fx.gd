@@ -704,6 +704,8 @@ func _update_incoming() -> void:
 		var sp: float = rv.length()
 		if sp < 1.0:
 			continue
+		if m.get_meta("weapon") == Warhead.WEAPON:
+			continue   # it has a line and an arrow of its own (WarheadWarn)
 		var t: float = rel.dot(rv) / (sp * sp)
 		# A bomb is named from the throw: slow, so its first seconds are the ones
 		# that help (vision, 24 Dec).
@@ -715,6 +717,8 @@ func _update_incoming() -> void:
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		shooters[m.get_meta("owner", 0)] = true
 		last_shooter = int(m.get_meta("owner", 0))
+		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))):
+			_announce(m, t)
 		if not started:
 			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 			started = true
@@ -735,6 +739,43 @@ func _update_incoming() -> void:
 	incoming.sort()
 
 
+## Rockets on their way to your ship: one dry rattle with the words, at a seat
+## (on foot you can do nothing about them). Every volley is told once (vision):
+## rockets of one ship within VOLLEY s of each other are one. After a rattle it
+## is quiet for RATTLE_EVERY s; a volley fired in that time is told right after,
+## and all that are in the air then are told with it.
+const RATTLE_EVERY := 4.0
+const VOLLEY := 1.5
+var _rattle_t := -99.0
+var _volleys := {}   # ship that fired -> [when its last rocket at you was first seen, its volley's number]
+var _volley_n := 0
+var _told := 0       # volleys up to this number have been told
+
+func _announce(m: Node, left: float) -> void:
+	var now := Defs.game_time()
+	if not m.has_meta("volley"):
+		var by := int(m.get_meta("owner", 0))
+		var last: Array = _volleys.get(by, [-99.0, 0])
+		if now - float(last[0]) > VOLLEY:
+			_volley_n += 1
+			last = [now, _volley_n]
+		_volleys[by] = [now, last[1]]
+		m.set_meta("volley", last[1])
+	if int(m.get_meta("volley")) <= _told or now - _rattle_t < RATTLE_EVERY or left < 0.3:
+		return
+	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+	if str(me.get("seat", "")) == "" or int(me.get("walk", 0)) != 0:
+		return
+	_told = _volley_n
+	_rattle_t = now
+	Sfx.ui("rocket_rattle", -3.0)
+
+
+## A probe is no rocket, and the antimatter warhead brings its own sounds.
+static func rattles(weapon: String) -> bool:
+	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and weapon != "antimatter_warhead"
+
+
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
 
 ## What you can still do most about comes first: 0 a ram (the controller puts it
@@ -747,8 +788,27 @@ static func dodge_rank(weapon: String) -> int:
 	return 2 if int(Defs.WEAPONS.get(weapon, {}).get("type", -1)) == Defs.Dmg.ROCKET or weapon.contains("probe") else 4
 
 
-## "INCOMING  1 Breach bomb   3.2 s" and, on a second line, every other kind with
-## its own time: "3 Laser S   2 Fire bombs 2.4 s" (no time under half a second: a
+const SOONEST := 0.5   # s: under it no time stands, and no laser starts the plate
+
+## A weapon's own name inside a line: lower case, one or many, its size letter
+## as it is ("1 rocket S", "2 lasers S", "3 heavy cannons").
+static func shot_word(part: String, n: int) -> String:
+	var words := part.split(" ", false)
+	var noun := words.size() - 1
+	if noun > 0 and words[noun] in ["S", "M", "L", "XL"]:
+		noun -= 1
+	for k in words.size():
+		if words[k].length() > 2 and words[k] != words[k].to_upper() or k == noun and words[k] != words[k].to_upper():
+			words[k] = words[k].to_lower()
+	if n == 1:
+		words[noun] = words[noun].trim_suffix("s")
+	elif not words[noun].ends_with("s"):
+		words[noun] += "s"
+	return " ".join(words)
+
+
+## "INCOMING  1 breach bomb   3.2 s" and, on a second line, every other kind with
+## its own time: "3 lasers S   2 fire bombs 2.4 s" (no time under half a second: a
 ## laser's 0.1 s hid the bomb's, QA round 33). "" with nothing on its way.
 ## `list`: [[seconds, name, weapon id]], soonest first.
 static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String:
@@ -758,14 +818,15 @@ static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String
 	for e in list:
 		if not kinds.has(e[1]):
 			kinds[e[1]] = [dodge_rank(e[2]), e[0], 0, str(e[1])]
+			if kinds[e[1]][0] == 4 and e[0] < SOONEST:
+				kinds[e[1]][0] = 5   # nobody can act on it: it never leads
 		kinds[e[1]][2] += 1
 	var order: Array = kinds.values()
 	order.sort()   # by rank, then by time
+	if order[0][0] == 5:
+		return ""
 	var named := func(k: Array) -> String:
-		if k[0] == 3 and k[2] == 1:
-			return k[3]
-		var one: bool = k[2] == 1 and [" bombs", " probes", " rockets"].any(func(w): return k[3].ends_with(w))
-		return "%d %s" % [k[2], k[3].trim_suffix("s") if one else k[3]]
+		return "%d %s" % [k[2], shot_word(k[3], k[2])]
 	var head := "INCOMING  %s   %.1f s" % [named.call(order[0]), order[0][1]]
 	if order[0][0] == 3 and can_shield:
 		return head + "\nturn a shield to it"   # one instruction beats the list

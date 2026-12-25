@@ -7,8 +7,16 @@ extends Node
 ## godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate \
 ##   --pirates=0 --no-bot-teams --systems=3 --system-types=common,TYPE,common \
 ##   --cross-bench=TYPE [--cross-ship=Dart]
+## --cross-bench=all flies every system between the homes at once and fails when
+## a straight way costs over MOST_WAYS clear ways (tools/cross_guard.sh).
 
-const MOST := 600.0   # s a trip may take
+const MOST_WAYS := 3.3   # straight never costs more clear ways than this, on any map (vision 24 Dec)
+const FLARED := "was caught in a stellar flare"   # Phenomena._flare, always warned 60 s ahead
+## A strange star's wind rots every ship without shields in seconds: there a
+## shielded ship flies the straight way (team 8: pirates have a crew, and nobody
+## aboard means no shields). The clear way goes round the wind, for anybody.
+const SHIP_FOR := {"strange": "Citadel"}
+const MOST := 330.0   # s a trip may take (a straight line that meets a world never gets there)
 
 var rules: Node
 
@@ -23,33 +31,77 @@ func _ready() -> void:
 		if x.begins_with("--cross-ship="):
 			ship = x.trim_prefix("--cross-ship=")
 	var g: Node = rules.galaxy
-	var list: Array = g.data.systems.filter(func(s): return s.type == type and s.homes.is_empty() and s.jumps.size() >= 2)
+	var list: Array = g.data.systems.filter(func(s): return (type == "all" or s.type == type) and s.homes.is_empty() and s.jumps.size() >= 2)
 	if list.is_empty():
 		print("CROSS FAILED no neutral %s with two gates" % type)
 		get_tree().quit(1)
 		return
-	var s: Dictionary = list[0]
-	var a: Vector3 = s.jumps.values()[0]
-	var b: Vector3 = s.jumps.values()[1]
-	var runs := [_start(s, a, b, ship, 0.0), _start(s, a, b, ship, 130.0)]
-	runs[1].way = true
+	if type != "all":
+		list = list.slice(0, 1)
+	var runs: Array = []
+	for s: Dictionary in list:
+		var a: Vector3 = s.jumps.values()[0]
+		var b: Vector3 = s.jumps.values()[1]
+		for way in [false, true]:
+			var who: String = SHIP_FOR.get(s.type, ship) if type == "all" and not way else ship
+			var r := _start(s, a, b, who, 130.0 if way else 0.0)
+			r.merge({"who": who, "way": way, "s": s, "b": b, "far": a.distance_to(b)}, true)
+			runs.append(r)
 	var t := 0.0
 	while t < MOST and runs.any(func(r): return not r.done):
 		for r in runs:
-			_steer(s, b, r)
+			_steer(r.s, r.b, r)
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 		for r in runs:
-			_count(s, b, r, t)
+			_count(r.s, r.b, r, t)
+	var bad := 0
 	for r in runs:
-		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [type, int(g.data.seed), ship, "clear way" if r.way else "straight",
-			"DIED" if r.died else ("there" if r.done else "NOT THERE"), r.t, a.distance_to(b) / 1000.0, r.path / 1000.0, r.top, r.slow, 100.0 * (1.0 - r.hp_now / r.hp), r.zone])
-	get_tree().quit()
+		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), r.who, "clear way" if r.way else "straight",
+			"DIED" if r.died else ("there" if r.done else "NOT THERE"), r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.slow, 100.0 * (1.0 - r.hp_now / r.hp), r.zone] + ("; first hurt: " + r.harm if r.has("harm") else ""))
+	for k in range(0, runs.size(), 2):
+		var x: Dictionary = runs[k]
+		var y: Dictionary = runs[k + 1]
+		var why := []
+		for r in [x, y]:
+			if r.died or not r.done:
+				why.append("%s %s" % ["the clear way" if r.way else "straight", "died" if r.died else "never got there"])
+		if x.t > MOST_WAYS * y.t:
+			why.append("straight costs more than %.1f clear ways" % MOST_WAYS)
+		if x.s.type == "lbv" and str(x.get("harm", FLARED)) != FLARED:
+			why.append("lost hull before any eruption was announced (%s)" % x.harm)   # vision 24 Dec
+		if y.hp_now < y.hp * 0.9:
+			why.append("the clear way lost hull")
+		if type == "all" or not why.is_empty():
+			print("CROSS WAYS %s %s seed %d: straight %.0f s, clear way %.0f s, x%.2f%s" % ["ok  " if why.is_empty() else "OVER", x.s.type, int(g.data.seed), x.t, y.t, x.t / y.t, "" if why.is_empty() else "; " + ", ".join(why)])
+		bad += int(not why.is_empty())
+	for s: Dictionary in list:
+		if s.type == "strange" and type == "all":
+			bad += int(not _bots_keep_out(s))
+	get_tree().quit(int(bad > 0))
+
+
+## No bot without shields goes into strange matter; one with shields may.
+func _bots_keep_out(s: Dictionary) -> bool:
+	var g: Node = rules.galaxy
+	var home: Node = rules.home_base(0)
+	var ok := true
+	g.known[0].erase(int(s.id))
+	for who in ["Dart", "Citadel"]:
+		var id: int = rules.arena.spawn_ship_at(0, who, {}, home.global_position + Vector3(0, 0, 900), 0.0, g.ship_system(home))
+		var me: Node = rules.arena.ships[id]
+		if who == "Citadel":
+			me.shield_arc_hp[0] = 100.0   # nobody aboard to raise it
+		var to: int = int(rules._scout_dest(me).get("sys", -1))
+		var right: bool = (to != int(s.id) and g.rots(me, int(s.id))) if who == "Dart" else (to == int(s.id) and not g.rots(me, int(s.id)))
+		print("CROSS BOTS %s %s, scouting: system %d, strange star: %d" % ["ok  " if right else "OVER", who, to, int(s.id)])
+		ok = ok and right
+	return ok
 
 
 func _start(s: Dictionary, a: Vector3, b: Vector3, ship: String, up: float) -> Dictionary:
 	var at: Vector3 = s.offset + a * 0.99 + Vector3.UP * up
-	var id: int = rules.arena.spawn_ship_at(0, ship, {}, at, 0.0, int(s.id))
+	var id: int = rules.arena.spawn_ship_at(8 if SHIP_FOR.has(s.type) else 0, ship, {}, at, 0.0, int(s.id))
 	var me: Node = rules.arena.ships[id]
 	rules.galaxy.place(me, s.id, at)
 	me.look_at(s.offset + b, Vector3.UP)
@@ -78,7 +130,11 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 	var dt := get_physics_process_delta_time()
 	var g: Node = rules.galaxy
 	var v: float = r.me.velocity.length()
+	if OS.has_environment("CROSS_TRACE") and not r.way and t > float(OS.get_environment("CROSS_TRACE")) and t < float(OS.get_environment("CROSS_TRACE")) + 40.0 and Engine.get_physics_frames() % 6 == 0:
+		print("TRACE %.1f st %d v %.0f %s note '%s' boost %s fight '%s' hp %.0f shadow %s" % [t, r.me.cruise_state, v, (r.me.global_position - s.offset).round(), r.me.jump_note, r.me.shift_boost, ShipSystems._fight_why(r.me, rules.arena), rules._hp_sum(r.me), g.phenomena.shadow_why(r.me.global_position, int(s.id))])
 	r.hp_now = rules._hp_sum(r.me)
+	if r.hp_now < r.hp * 0.98 and not r.has("harm"):
+		r["harm"] = str(r.me.get_meta("last_harm", "unknown"))   # what took the first of its hull
 	r.path += v * dt
 	r.top = maxf(r.top, v)
 	r.slow += dt if v < 300.0 else 0.0
@@ -94,3 +150,9 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 		if w != "":
 			r.zone[w] = float(r.zone.get(w, 0.0)) + 0.5
 	r.done = loc.distance_to(b) < 3000.0
+	if r.done or fmod(t, 30.0) < dt:   # a flight that hangs shows where
+		printerr("CROSS at %.0f s: %s %s %s, %.0f km to go, %.0f m/s" % [t, s.type, "clear way" if r.way else "straight", "there" if r.done else "under way", loc.distance_to(b) / 1000.0, v])
+		if not r.done and v < 300.0:
+			print("CROSS   slow at %s (%.0f km out): cruise %s, charged %.2f, shadow '%s', cloud %s, rock band %s, dust %s" % [loc.round(), loc.length() / 1000.0, r.me.cruise_state, Supply.charged(r.me), g.phenomena.shadow_why(r.me.global_position, int(s.id)), g._cloud_at(s, loc), g.belts.in_band(int(s.id), loc, 0.0) if g.belts else false, Phenomena.grit_at(s, loc, g.phenomena.clock())])
+			var gone: Array = range(r.me.types.size()).filter(func(i): return r.me.hp[i] <= 0.0 or not r.me.is_online(i)).map(func(i): return "%s %.0f%s" % [r.me.types[i], r.me.hp[i], "" if r.me.is_online(i) else " off"])
+			print("CROSS   parts down: %s of %d; nose off the way %.0f deg; %s" % [gone, r.me.types.size(), rad_to_deg((-r.me.global_basis.z).angle_to(s.offset + b - r.me.global_position)), [r.me.jump_note, r.me.normal_top, ShipSystems.dust_ahead(g, r.me, g.phenomena.clock())]])

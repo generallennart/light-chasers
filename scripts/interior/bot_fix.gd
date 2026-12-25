@@ -18,8 +18,13 @@ const RETHINK := 0.5
 
 
 static func step(arena: Node, s: Node, delta: float) -> void:
+	if s.has_meta("bots_sit"):
+		return   # a lesson about drones: its bot leaves the fire to them
 	var seats: Array = []
-	if s.bot_out.is_empty() and s.oxygen >= 99.9 and s.fires.is_empty() and s.breaches.is_empty():
+	var raid: bool = s.has_meta("boarded_at") and arena.boarders_aboard(s) > 0
+	if not raid and s.has_meta("boarded_at"):
+		s.remove_meta("boarded_at")
+	if not raid and s.bot_out.is_empty() and s.oxygen >= 99.9 and s.fires.is_empty() and s.breaches.is_empty():
 		# Nothing wrong with the ship: now and then a look at the hurt.
 		var look: float = s.get_meta("bot_look", 1.0) - delta
 		s.set_meta("bot_look", look if look > 0.0 else 1.0)
@@ -37,6 +42,7 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		if not seat in seats:   # dead, or a person took the station
 			out.erase(seat)
 			minds.erase(seat)
+	var guard := _guard(s, seats, out, minds) if raid else ""
 	for seat: String in seats:
 		var home := ShipInterior.seat_tile(s, seat)
 		var there := ShipInterior.tile_of(out[seat].at) if out.has(seat) else home
@@ -50,6 +56,12 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		var m: Dictionary = minds.get_or_add(seat, {"path": [], "think": 0.0, "wait": 0.0, "goal": ""})
 		m.think -= delta
 		m.wait -= delta
+		if seat == guard:
+			m.goal = "guard"
+			m["to"] = s.get_meta("boarded_at")
+			m.path = []
+			m.think = GUARD_WAKE
+			out[seat] = {"at": spot(s, seat), "yaw": 0.0, "job": ""}
 		if not out.has(seat):
 			if m.think <= 0.0 and (s.fires.has(home) or float(s.air.get(home, 100.0)) < GET_UP):
 				m.think = RETHINK
@@ -69,7 +81,14 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 		var d: Dictionary = out[seat]
 		d["pace"] = PACE
 		d.job = ""
+		if m.goal == "guard" and _defend(arena, s, d, m, delta, raid):
+			continue
 		if BayDrones._walk(s, d, m, delta):
+			continue
+		if m.goal == "board":
+			if BotBoard.board(arena, s, seat, m):
+				out.erase(seat)
+				minds.erase(seat)
 			continue
 		var burns: bool = not s.fires.is_empty()
 		if m.goal == "work" and Hazards.work(s, d.at, delta):
@@ -90,6 +109,56 @@ static func step(arena: Node, s: Node, delta: float) -> void:
 			_aim(s, seat, home, d.at, m, minds)
 	if out != s.bot_out:
 		s.bot_out = out
+
+
+const GUARD_WAKE := 1.5   # s before it is on its feet
+
+
+## Boarders aboard: the gun bot nearest to the room the ALARM names goes there
+## (vision 24 Dec), one at a time. "" = somebody goes already, or nobody can.
+static func _guard(s: Node, seats: Array, out: Dictionary, minds: Dictionary) -> String:
+	if minds.values().any(func(o): return o.goal == "guard"):
+		return ""
+	var to: Vector3i = s.get_meta("boarded_at")
+	var best := ""
+	var least := 99999
+	for seat: String in seats:
+		if not seat.begins_with("gun") or out.has(seat) and minds.get(seat, {}).get("goal", "") != "home":
+			continue
+		var way = BayDrones.way(s, spot(s, seat), func(_p, t): return t == to)
+		if way != null and way.size() < least:
+			least = way.size()
+			best = seat
+	return best
+
+
+## It walks to the room of the ALARM, then to the cockpit, and stands where it
+## sees one of them; the shots are the arena's (_step_drones). False = over.
+static func _defend(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: float, raid: bool) -> bool:
+	if not raid:
+		m.goal = "home"
+		m.path = []
+		m.think = 0.0
+		return false
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0 or not arena.avatar_pos.has(p):
+			continue
+		var at: Vector3 = arena.avatar_pos[p][1]
+		if ShipInterior.tile_of(at).y == ShipInterior.tile_of(d.at).y and at.distance_to(d.at) <= Defs.PISTOL_RANGE and ShipInterior.line_of_sight(s, d.at, at):
+			d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)
+			d.job = "guard"
+			m.path = []
+			return true
+	if m.path.is_empty() and m.think <= 0.0:
+		m.think = RETHINK
+		if ShipInterior.tile_of(d.at) == m.to:
+			m.to = ShipInterior.seat_tile(s, "helm")
+		var to: Vector3i = m.to
+		var way = BayDrones.way(s, d.at, func(_p, t): return t == to)
+		m.path = way if way != null else []
+	BayDrones._walk(s, d, m, delta)
+	return true
 
 
 ## Holes nobody walks to yet, and the way to the nearest. False = none.

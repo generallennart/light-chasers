@@ -1,0 +1,28 @@
+name: Thresher
+const: THRESHER
+category: Farming
+size: M
+note: Salvage corvette for two: a grinder at the bow with a grapple hook beside it, two lasers for the pilot, a cannon on top and storage for what it grinds. Job: grind up wrecks after a fight. Hold the bow against one and it runs into your hold, far faster than with a Mining laser. Somebody floating outside can be hooked and pulled in: a lucky catch, no plan. Weakness: no shield, and the grinder does nothing to a ship that is whole.
+facing 0,1,-1: front
+deck 1:
+. . . . . . . 
+. . . . . . . 
+. . Lp. . . . 
+. . LpC1C1. . 
+. . . C1C1. . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+deck 0:
+. . (p} Lp. . 
+. Tb(p} LpTb. 
+. Tb# h # Tb. 
+# h h H h h # 
+Trh J h h h Tl
+Trh R R QbQbTl
+~ h R R QbQb# 
+# QaQah B m # 
+T QaQah B i T 
+T . . # . . T 
