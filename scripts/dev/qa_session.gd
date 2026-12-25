@@ -7083,3 +7083,59 @@ func scene_control() -> void:
 		qa("control_fire", {"at": snappedf(now_s() - t0, 0.1), "round": r, "cp": [s.cp_used, s.cp_supply()], "fired": arena.qa_fired, "dealt": arena.qa_dealt})
 		await wait(0.5)
 	qa("control_end", {"at": snappedf(now_s() - t0, 0.1), "clicks": clicks, "fired": arena.qa_fired, "seat": me().get("seat", ""), "me_up": is_instance_valid(s) and s.alive, "foe_up": is_instance_valid(foe) and foe.alive})
+
+
+## You mend a side thruster while the room between it and the cockpit is shot
+## off. What does the screen say, and can you get back?
+func scene_cutoff() -> void:
+	var s = ship()
+	var foe = _foe_ship()
+	if is_instance_valid(foe):
+		foe.global_position += Vector3(0, 0, -6000)
+	await tap(Keybinds.key("man"))
+	await wait(0.8)
+	var from := Vector3i(3, 0, -1)
+	await walk_to(from, 25.0, "to_thruster")
+	var room: int = s.types.find("control")
+	var gate := from
+	for d in Interior.FLAT:
+		if Interior.tiles(s).get(from + d, []).has(room):
+			gate = from + d
+	s._ruin(room, 9999.0, arena)
+	await wait(2.0)
+	await shot("cut_2s")
+	var here := my_tile()
+	qa("cutoff", {"at": str(here), "door_to": str(gate), "reach": Interior.reachable(s, here).size(), "tiles": Interior.tiles(s).size(), "to_helm": path_to(s, here, Interior.seat_tile(s, "helm")).size(), "air": roundi(float(s.air.get(here, 100.0)))})
+	await wait(6.0)
+	await shot("cut_8s")
+	var to := Vector3(gate - here)
+	ctl()._walk_yaw = atan2(-to.x, -to.z)
+	await wait(0.3)
+	var act: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+	qa("cutoff_offer", {"act": str(act).left(300)})
+	key(Keybinds.key("use"), true)   # a tap under 0.35 s, however slow the pictures come
+	for q in 6:
+		await get_tree().physics_frame
+	key(Keybinds.key("use"), false)
+	var seen := []
+	for k in 60:
+		await get_tree().physics_frame
+		var st := str(s.doors.get(Interior.door_key(here, gate), "none"))
+		if seen.is_empty() or seen[-1] != st:
+			seen.append(st)
+	qa("cutoff_states", {"door": seen})
+	await wait(0.5)
+	await shot("cut_used")
+	qa("cutoff_door", {"doors": str(s.doors.get(Interior.door_key(here, gate), "none")), "eva": me().get("eva", false), "walk": me().get("walk", 0), "air": roundi(float(s.air.get(here, 100.0))), "hp": me().get("hp", 0)})
+	key(KEY_W, true)
+	await wait(2.5)
+	key(KEY_W, false)
+	await shot("cut_walked")
+	qa("cutoff_out", {"eva": me().get("eva", false), "walk": me().get("walk", 0), "hp": me().get("hp", 0), "at": str(my_tile()) if walk_ship() != null else "out"})
+	if me().get("eva", false):
+		var t0 := now_s()
+		await _eva_home(60.0)
+		qa("cutoff_home", {"secs": snappedf(now_s() - t0, 0.1), "walk": me().get("walk", 0), "seat": me().get("seat", ""), "dead": me().get("dead", 0.0)})
+		if walk_ship() != null:
+			qa("cutoff_helm", {"ok": await go_sit("helm")})
+			await shot("cut_helm")
