@@ -63,6 +63,7 @@ var reveal_pos: Dictionary = {}
 var stats: Dictionary = {}        # team -> {...}
 var _next_reveal: Dictionary = {}
 var _bot_state: Dictionary = {}   # ship_id -> {"goal", "at"}
+var _shop_looks := {}    # team -> {"turn", "since"}: this turn's flight round the Exchange
 var bot_posts: BotPosts = null    # what bot teams do about field posts, with --field-posts
 var _repair_clock := 0.0
 var _grab: Dictionary = {}        # peer -> seconds spent taking a Core
@@ -1715,6 +1716,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	# A target the team cannot see is no fight (Bot.think drops it): two
 	# Vanguards hung 600 m from a base in a dark cloud, neither flying nor firing.
 	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6 and Bot.sees(s, target, arena)
+	fighting = fighting or s.has_meta("bench_apart")   # the raid bench: this pilot faces a silent post like a person does
 	# An escort stays with its carrier: no siege on the way, no chase out of sight.
 	if fighting and st.goal == "escort" and (is_base(target) or _off_carrier(s, st) > ESCORT_LOOSE or st.has("takes")):
 		fighting = false
@@ -1750,7 +1752,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 			s.inputs["helm"] = h
 			return
 	var stop := 120.0 if st.goal == "guard" else 20.0
-	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] else 1500.0)   # a Core crawls by hand
+	_steer(s, dest, stop, GATE_CRUISE if here != there or st.goal in ["carry", "escort", "mend"] or s.has_meta("board_trip") else LOOK_CRUISE if st.get("round", false) else 1500.0)   # a Core crawls by hand
 
 
 ## The Outpost this ship is raiding right now, or null: the one its goal names,
@@ -1850,6 +1852,9 @@ func _bot_decide(s: Node) -> Dictionary:
 	var theft := _theft_goal(s)
 	if not theft.is_empty():
 		return theft
+	var party := BotBoard.trip(arena, s, self)
+	if not party.is_empty():
+		return party
 	# Enemy ships our team senses close by in this system: go for them.
 	var here_sys: int = galaxy.ship_system(s)
 	var prey = null
@@ -1923,6 +1928,10 @@ func _bot_decide(s: Node) -> Dictionary:
 				best = b
 		if best:
 			if not best.team in beaten and not _raid_together(s, best):
+				if bot_posts:
+					var pf := bot_posts.first(s, best)
+					if not pf.is_empty():
+						return pf
 				return {"goal": "gather", "dest": _gather_place(t, best) + _beside(s), "base": best.ship_id, "sys": galaxy.ship_system(best)}
 			return {"goal": "raid", "dest": best.global_position, "base": best.ship_id, "sys": galaxy.ship_system(best)}
 	var home := home_base(t)
@@ -2197,6 +2206,12 @@ func _raid_together(s: Node, b: Node) -> bool:
 ## has no armed ship left (_beaten). An enemy near home calls them back.
 const PATROL_MINUTE := 8.0
 const PATROL_LEG := 240.0        # s per place
+# No field post may stand within 3,500 m of an Exchange and a ship senses 3,000:
+# from the stop itself nobody would ever see one. So the patrol flies round it.
+const LOOK_ROUND := 2500.0       # m from the Exchange to the point it steers for ...
+const LOOK_AHEAD := 0.7          # ... rad ahead of it: the ship itself flies about 1,900 m out
+const LOOK_TIME := 75.0          # s, once round
+const LOOK_CRUISE := 400.0       # and in cruise all the way: by hand a Ranger does 9 m/s
 const PATROL_BACK := 6000.0      # m from the Outpost
 const PATROL_LOOK := 2400.0      # m from the enemy's Outpost at most (closer where
                                  # weather cuts sensors, never within its guns)
@@ -2214,7 +2229,7 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		return {}
 	var leg := int(clock / PATROL_LEG)
 	var beside := _beside(s)
-	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 4 == 1 else null
+	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 8 == 1 else null
 	if own:
 		return {"goal": "patrol", "dest": own.global_position + beside * 2.0, "sys": galaxy.ship_system(own)}
 	if leg % 4 == 0 and arena.economy:
@@ -2250,7 +2265,33 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	var places := bot_places(mid)
 	if places.is_empty():
 		return {}
-	return {"goal": "patrol", "dest": galaxy.inside(mid, places[leg % places.size()] + beside), "sys": mid}
+	# Once a round past the Exchange, where everybody comes by; the other trips
+	# go on through all the other stops (a system has up to 40 of them).
+	var stop := 0
+	if "--old-patrol" in OS.get_cmdline_user_args():   # to measure what the Exchange stop changes
+		stop = leg % places.size()
+	elif leg % 4 != 1 and places.size() > 1 and not (leg % 4 == 2 and bot_posts and _look_owed(s, mid, places[0], leg / 4)):
+		stop = 1 + (leg / 4 * 2 + leg % 4 / 2) % (places.size() - 1)
+	var round := Vector3.ZERO
+	if stop == 0 and leg % 4 in [1, 2] and bot_posts and _look_owed(s, mid, places[0], leg / 4) and galaxy.ship_system(s) == mid:
+		round = (s.global_position - places[0]) * Vector3(1, 0, 1)   # always a bit ahead of the ship, so it keeps its speed
+		round = (round if round.length() > 1.0 else Vector3.BACK).normalized().rotated(Vector3.UP, LOOK_AHEAD) * LOOK_ROUND
+	return {"goal": "patrol", "dest": galaxy.inside(mid, places[stop] + beside + round), "sys": mid, "round": round != Vector3.ZERO}
+
+
+## The team still owes its look round the Exchange of this turn. From home it is
+## 4 to 5 minutes away, one trip lasts 4: patrols turned off to the next stop
+## just before they got there, and in 6 of 8 matches nobody ever saw a post
+## (24 Dec). So the trip after it goes on until somebody has flown round once.
+func _look_owed(s: Node, mid: int, shop: Vector3, turn: int) -> bool:
+	var l: Dictionary = _shop_looks.get(s.team, {})
+	if l.get("turn", -1) != turn:
+		l = {"turn": turn, "since": INF}
+		_shop_looks[s.team] = l
+	if l.since == INF and galaxy.ship_system(s) == mid and s.global_position.distance_to(shop) < LOOK_ROUND * 1.2:
+		l.since = clock
+		arena.log_event("post_look", {"team": s.team})
+	return clock - l.since < LOOK_TIME
 
 
 ## The armed ships of a team that bots fly (ids in order), and how many of
@@ -2788,7 +2829,7 @@ func run_vault_bench(spec: String) -> void:
 	if human:
 		arena.crew[1] = {"team": 1, "ship": human.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		var stc := Supply.storage()
-		print("VAULT BENCH human aboard: %s, bots hauling %d, hold %s" % [str(arena._has_human(human.ship_id)), Supply.bot_hands(human, arena), str(stc.store(human.ship_id)) if stc else "-"])
+		print("VAULT BENCH human aboard: %s, hold %s" % [str(arena._has_human(human.ship_id)), str(stc.store(human.ship_id)) if stc else "-"])
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
