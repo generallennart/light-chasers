@@ -1090,7 +1090,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
 			else:
 				_core_sound(t, "core_handoff")
-			_announce_all("CORE STOLEN" if cr.team != t else "CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], b.display_name(), s.display_name()])
+			_announce_all("CORE STOLEN" if cr.team != t else "CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), s.display_name()])
 			return
 
 
