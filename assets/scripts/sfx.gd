@@ -61,7 +61,7 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"match_win": [-5.5, 0.0], "match_lost": [-4.5, 0.0], "core_crack": [-11.0, 0.0], "step_out": [-9.0, 20.0], "step_in": [-6.0, 20.0],
-	"view_moves": [-8.0, 0.0], "mate_step": [-17.0, 6.0], "spill_knock": [-7.0, 20.0],
+	"view_moves": [-8.0, 0.0], "mate_step": [-9.0, 6.0], "spill_knock": [-7.0, 20.0],
 	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
 	"drone_turn": [2.5, 15.0],

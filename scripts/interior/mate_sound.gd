@@ -7,7 +7,7 @@ extends RefCounted
 
 const STRIDE := 0.7      # m; a person's is longer
 const HEAR := 25.0
-const WALL := 8.0        # m a wall adds
+const WALL := 5.0        # m a wall adds
 const SOFTER := -6.0     # than the same thing in a person's hands
 
 

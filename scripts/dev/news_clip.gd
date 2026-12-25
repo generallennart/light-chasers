@@ -169,6 +169,9 @@ func _go() -> void:
 			for i in _s.types.size():
 				if _s.store_max[i] > 0.0:
 					_s.store[i] = _s.store_max[i] * 0.2
+			await _wait(0.4)
+			arena._put_on_foot(1, _s.ship_id, _s.house_drones[-1].at)   # where it works: walls take its sounds
+			arena._sync_crew.rpc(arena.crew)
 			for k in 5:
 				await _wait(1.0)
 				if k % 4 == 0 and _s.house_drones.has(-1):
