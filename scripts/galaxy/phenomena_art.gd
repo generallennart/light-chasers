@@ -1313,6 +1313,7 @@ static func cloud(f: Dictionary, tint: Color, density: float, opts := {}) -> Nod
 	mi.scale = Vector3.ONE * size
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group("cloud_volumes")
+	CloudHalf.watch(Engine.get_main_loop() as SceneTree)
 	# Main view only: target cards and other small views skip the march (cost).
 	mi.layers = Clarity.LAYER_FAR
 	root.add_child(mi)

@@ -234,14 +234,37 @@ func cut(ship: Node, module: int, i: int, from: Vector3, amount: float):
 	return at
 
 
-## Host: a gunner's bolt that met rock i at this point takes `amount` off it
-## (GunCut). It works on the piece a mining laser standing there would take.
-func chip(ship: Node, i: int, at: Vector3, amount: float) -> void:
+## The first piece of rock i that a bolt flying along dir through `at` meets,
+## else the outer one nearest to `at`. -1 = nothing is left.
+func struck(i: int, at: Vector3, dir: Vector3) -> int:
 	var m := model(i)
-	var j := pick_chunk(i, at)
+	var local: Vector3 = at - arena.rocks[i][0]
+	var pick := -1
+	var first := INF
+	var near := -1
+	var least := INF
+	for j in m.pts.size():
+		if m.alive[j] == 0 or not _exposed(m, j):
+			continue
+		var to: Vector3 = m.pts[j] - local
+		var along := to.dot(dir)
+		if (to - dir * along).length() <= m.c * 0.6 and along < first:
+			first = along
+			pick = j
+		if to.length_squared() < least:
+			least = to.length_squared()
+			near = j
+	return pick if pick >= 0 else near
+
+
+## Host: a gunner's bolt that met rock i takes `amount` off the piece it hit
+## (GunCut): the bright ones are ore, the grey ones only lie in the way.
+func chip(ship: Node, i: int, at: Vector3, dir: Vector3, amount: float) -> void:
+	var m := model(i)
+	var j := struck(i, at, dir)
 	if j < 0:
 		return
-	m.hp[j] -= amount
+	m.hp[j] -= amount * (1.0 if m.ore[j] == 1 else GunCut.GREY)
 	if m.hp[j] <= 0.0:
 		_break(i, j, ship)
 		_broken.rpc(i, j)

@@ -313,6 +313,9 @@ func _steps_all() -> Array:
 			"enter": _scan_pose,
 			"check": func(): return _scan_ready and tut._t_step > 36.0,
 			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 36.0, 48.0), "limit": 50.0},
+		# QA 24 Dec: a Ranger flown alone won 0 of 6 from the helm, 3 of 6 like this.
+		{"id": "alone", "card": true, "title": "ALONE IN A SHIP FOR TWO?",
+			"text": "In the cockpit, lock on to the enemy ({RMB}), then stand up ({MAN}). The **autopilot** holds the distance while you sit here and fire the big gun yourself."},
 	]
 
 

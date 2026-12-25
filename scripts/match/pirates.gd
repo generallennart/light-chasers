@@ -1,7 +1,7 @@
 extends Node
 ## Pirates: NPC raiders, one of the main income sources (G). Design bible,
 ## "Gathering": pirates roam neutral systems in small groups and live in
-## nests (0-2 per neutral system, a stash and guards).
+## nests (0-3 per neutral system) with their guards.
 ##
 ## No raid timers (G 2026-12-09, Q38: "make it random. truly random. A
 ## dynamic world where NPCs do stuff and this sometimes happens"). Each
@@ -90,7 +90,7 @@ static func nest_design() -> Dictionary:
 		"h L1h L2h ",
 		"D h X h D ",
 		"h G R G h ",
-		"# h S h # ",
+		"# G S G # ",   # two storage rooms of two cells: what a nest is worth
 	]
 	var codes := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 		"L": "laser", "D": "pd", "G": "cargo"}
@@ -107,7 +107,7 @@ static func nest_design() -> Dictionary:
 			if part == "laser":
 				seat = "gun1" if code[1] == "1" else "gun2"
 			cells.append([part, col - 2, 0, r - 2, seat, ""])
-	return {"name": NEST_NAME, "note": "Pirate nest: a stash and its guards.", "cells": cells, "base": true, "pirate": true}
+	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true}
 
 
 func _spawn_world() -> void:
@@ -117,7 +117,8 @@ func _spawn_world() -> void:
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
 			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
-			_info[id] = {"mode": "nest", "home": pos, "dest": pos}
+			_info[id] = {"mode": "nest", "home": pos, "dest": pos, "system": s.id}
+			_fill(arena.ships[id], int(galaxy.data.get("seed", 0)), s.id, n)
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
 				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
@@ -126,6 +127,53 @@ func _spawn_world() -> void:
 		# 1 = one group, 2+ = that many groups.
 		for k in int(round(float(s.get("pirate_odds", 1.0)))):
 			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
+
+
+## Its two storage rooms are full (vision, 25 Dec 2026; specs/nest-worth-plan.md):
+## one of Volatiles, one of one kind of rare matter, drawn with the map. Once
+## only. When the nest dies it drifts out like any hold (Economy.let_out).
+const NEST_VOLATILES := 160.0
+const NEST_RARE := [["heavy_metals", 20.0], ["heavy_metals", 20.0], ["neutronium", 16.0], ["exotics", 16.0]]   # value 240, 240, 320, 480
+
+func _fill(nest: Node, map_seed: int, sys: int, spot: Vector3) -> void:
+	if arena.economy == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, sys, spot.snapped(Vector3.ONE)])
+	var rare: Array = NEST_RARE[rng.randi() % NEST_RARE.size()]
+	var share := float(EconDefs.knob("nest_stash", 1.0))
+	arena.economy.store().put(nest, "volatiles", NEST_VOLATILES * share)
+	arena.economy.store().put(nest, rare[0], roundf(rare[1] * share))
+
+
+## Host, for every peer's map (econ view snap "nests"): [system, place, hold,
+## guards alive] of each nest that stands. True or absent: it changes at once
+## when a guard dies, and the nest is out of the list when it dies itself.
+func nests() -> Array:
+	var out := []
+	for id in _info:
+		var i: Dictionary = _info[id]
+		var s = arena.ships.get(id)
+		if i.mode != "nest" or s == null or not s.alive:
+			continue
+		var guards := 0
+		for g in _info:
+			var gs = arena.ships.get(g)
+			if _info[g].mode == "guard" and _info[g].home == i.home and gs != null and gs.alive:
+				guards += 1
+		out.append([i.system, i.home, arena.economy.store().store(id).duplicate(), guards])
+	return out
+
+
+## "Holds 160 Volatiles, 16 Neutronium. Two guards.", for who points at it on
+## the map and has scouted its system.
+static func nest_words(n: Array) -> String:
+	var goods := PackedStringArray()
+	for kind: String in n[2]:
+		if n[2][kind] >= 1.0:
+			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
+	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
+		+ ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
 
 
 ## Where in this run of four groups the led one comes: by chance, so that

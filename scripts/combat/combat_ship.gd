@@ -105,8 +105,14 @@ var crew_aboard := 0
 var arena_node: Node
 ## Host: someone (player or bot) sits in the pilot seat. Synced.
 var helm_manned := false
-## Host: seconds the pilot seat has been empty (systems hold for a while).
+## Seconds the pilot seat has been empty (systems hold for a while). Synced.
 var helm_empty_for := 0.0
+## What the ship does with nobody at the helm, synced: Autopilot.STATES.
+var auto_state := 0
+## ... and what ended its hold since the pilot left, synced: Autopilot.LOST.
+var auto_lost := 0
+var auto_kept := []   # host: [target, distance, set by hand] the pilot left; theirs again when they sit down
+var auto_name := ""   # ... the target it held, by name
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
 ## byte per weapon, so big ships stay under the network packet size.
@@ -126,7 +132,9 @@ var breaches: Dictionary = {}
 var oxygen := 100.0
 var air: Dictionary = {}
 ## Boarding pod bay loaded with a power cell (needed to launch).
+## One charge readies every pod of the ship; each goes once (vision 24 Dec).
 var pod_loaded := false
+var pods_out: PackedInt32Array = []   # pod bays whose pod left on this charge
 ## Doorways {Vector4i: 0 open, 1 closed, -1 broken} (scripts/interior/interior.gd).
 var doors: Dictionary = {}
 ## LOCKED doors {Vector4i: true}: shut and bolted, by hand or by a lockdown.
@@ -385,15 +393,42 @@ func load_ammo(i: int, n: int) -> int:
 	return Supply.load_ammo(self, i, n)
 
 
+## Has bay i a pod with a charge?
+func pod_ready(i: int) -> bool:
+	return types[i] == "pod" and hp[i] > 0.0 and pod_loaded and not i in pods_out
+
+
+## Host: a battery went into a pod bay.
+func load_pods() -> void:
+	pod_loaded = true
+	pods_out = PackedInt32Array()
+
+
+## Host: the pod of bay i is gone. The last one takes the charge with it.
+func pod_left(i: int, now: float) -> void:
+	pods_out = pods_out + PackedInt32Array([i])
+	var back: Dictionary = get_meta("pod_back", {})
+	back[i] = now + Defs.POD_COOLDOWN
+	set_meta("pod_back", back)
+	if not range(types.size()).any(pod_ready):
+		pod_loaded = false
+		pods_out = PackedInt32Array()
+
+
+## Host: a new pod stands in bay i again after its last one left.
+func pod_back(i: int, now: float) -> bool:
+	return now >= float((get_meta("pod_back", {}) as Dictionary).get(i, 0.0))
+
+
 ## Crew thread's carry hooks (hold G): batteries from a reactor or core to
 ## any energy system (lasers, shields, cockpit, thrusters) or a pod bay.
 func cell_sink_wants(i: int) -> bool:
-	return Supply.wants_battery(self, i) or (types[i] == "pod" and hp[i] > 0.0 and not pod_loaded)
+	return Supply.wants_battery(self, i) or (types[i] == "pod" and hp[i] > 0.0 and not pod_ready(i))
 
 
 func cell_sink_add(i: int) -> void:
-	if types[i] == "pod" and not pod_loaded and not Supply.wants_battery(self, i):
-		pod_loaded = true
+	if types[i] == "pod" and not pod_ready(i) and not Supply.wants_battery(self, i):
+		load_pods()
 	else:
 		Supply.load_battery(self, i)
 
@@ -960,9 +995,9 @@ var net_quat: Quaternion:
 func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
-	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
+	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
-			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":hand_foe", ":bots_left"]:
+			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state", ":auto_lost", ":auto_name", ":crew_hp", ":crew_back"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
@@ -1297,6 +1332,11 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
 	if helm.has("pilot") and not helm.has("auto"):
+		if not auto_kept.is_empty():
+			if helm.get("lock", false) and lock_ok(arena) and target_id == auto_kept[0]:
+				hold_range = auto_kept[1]
+				hold_set = auto_kept[2]
+			auto_kept = []
 		# Autopilot (G 2026-12-09): cockpit only, two behaviours. Locked on:
 		# hold the current distance (and the pilot's pose). Otherwise: hold
 		# the current movement. Nothing else; it never shoots.
@@ -1308,6 +1348,10 @@ func simulate(delta: float, arena: Node) -> void:
 		_thrust_toward(helm.hold_vel, delta, accel)
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
 		piloted = true
+	elif helm.has("drift"):
+		# Nobody at the helm and no energy in the cockpit: it goes on as it was.
+		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
+		piloted = true
 	elif can_steer and helm.has("pilot"):
 		piloted = _pilot(helm, delta, accel, thrusters, mass, arena)
 	elif can_steer and not helm.is_empty():
@@ -1317,6 +1361,8 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+		if Supply.helm_dry(self):
+			turn_rate *= Supply.HELM_DRY_TURN
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
@@ -1465,9 +1511,13 @@ func simulate(delta: float, arena: Node) -> void:
 			continue
 		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
 		var dense := FabGear.spend(self, i)
+		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
+		var src := Supply.source_of(self, i)
+		var had: float = store[src] if src >= 0 else 0.0
 		if not dense:
 			Supply.use(self, i)
-		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
+			if work and src >= 0:
+				store[src] = lerpf(had, store[src], GunCut.BATTERY)
 		if not work:
 			last_fired = Defs.game_time()
 		for b in int(w.burst):
@@ -1524,7 +1574,10 @@ var hold_set := false
 ## Vision 19 Dec (QA r14): does the lock hold let a closing enemy come in?
 ## Yes beyond our own longest reach, and whenever the pilot set no distance;
 ## inside reach a distance set by hand is held, backing off if need be.
+## Nobody at the helm: never, the autopilot holds what it has (vision, 25 Dec).
 func hold_yields(dist: float) -> bool:
+	if Autopilot.state(self) == "distance":
+		return false
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
 ## Cannot move itself: a station, or a ship with no working thruster.
 func is_stuck() -> bool:
@@ -1710,6 +1763,8 @@ func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	if ShipSystems.ram_committed(self):
 		turn_rate *= Defs.RAM_RUN_TURN
+	if Supply.helm_dry(self):
+		turn_rate *= Supply.HELM_DRY_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 
@@ -1805,7 +1860,7 @@ static func spot_of(t: Node, pos: Vector3) -> Vector3:
 
 ## What the helm flies when nobody sits there: the last locked pose and spot.
 var autopilot := {}
-## Host: seats players sit in right now.
+## Seats players sit in right now. Synced.
 var manned_seats := PackedStringArray()
 ## Seats whose drone (bot crew body) was killed, synced: those seats run no
 ## bot any more (capture route B; arena.shoot_drone).
@@ -1816,6 +1871,10 @@ var house_drones := {}
 var crew_drones := -1
 var drones_lost := 0
 var hand_seats := PackedStringArray()
+var crew_jobs := PackedStringArray()
+var crew_hp := PackedByteArray()   # health of each in percent, 0 = dead
+var crew_back := -1                # s until the next dead one is back, -1 = nothing counts
+var crew_sits: Array = []   # host: the gun each of them sits at, "" = on its feet
 var hand_foe := 0
 var drone_rack := {}
 
@@ -2101,15 +2160,15 @@ func count_brains() -> int:
 	return n
 
 
-func cp_supply() -> int:
+func cp_supply(helm := helm_manned) -> int:
 	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
-	if helm_manned:
+	if helm:
 		for i in types.size():
 			if hp[i] > 0.0:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
 		if Respawn.clone_cockpit(self):
 			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
-	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER
+	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
 
 
 ## The bridge or command deck that is broken or lost while a lesser one flies
@@ -2146,7 +2205,7 @@ static func cp_group(type: String) -> String:
 
 
 ## What a priority would switch on and off now: [Command Points used, {parts off: true}].
-func control_plan(prio: int) -> Array:
+func control_plan(prio: int, helm := helm_manned) -> Array:
 	var off := {}
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
@@ -2168,12 +2227,23 @@ func control_plan(prio: int) -> Array:
 	else:
 		for g in mode.order:
 			order.append_array(groups[g])
-	if not helm_manned and prio == 0:
+	if not helm and prio == 0:
 		# Nobody flies: point defence first, so no pod gets in while the player
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
 		order = pds + order.filter(func(i): return not i in pds)
-	var budget := cp_supply()
+	# A gun nobody can fire comes last of all: a ship never switches off what its
+	# people can use to feed what nobody sits at (vision, 24 Dec).
+	if CrewDrones.on(self):
+		# `helm`: as if the pilot sat there, so the pilot's own guns count as used
+		# (else standing up for one battery cost them their charge).
+		var idle := order.filter(func(i): return not CrewDrones.worked(self, i) and not (helm and seat_of[i] == "helm"))
+		order = order.filter(func(i): return not i in idle) + idle
+		# Somebody sits in the control room: it runs before the guns it fires.
+		if "control" in manned_seats:
+			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
+			order = desk + order.filter(func(i): return not i in desk)
+	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:
 		var c: int = Defs.MODULES[types[i]].cp
@@ -2183,42 +2253,54 @@ func control_plan(prio: int) -> Array:
 	return [used, off]
 
 
-## Host: switch systems on in the pilot's priority order until the budget
-## runs out. Broken parts cost nothing (Cosmoteer).
-func assign_control() -> void:
-	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
-	if helm_manned:
-		helm_empty_for = 0.0
-	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
-		helm_empty_for += get_physics_process_delta_time()
-		return   # nobody at the helm: what was on runs on stored power for a bit
-	# Perf: same parts alive, same crew, same mode as last tick: same answer.
+## What runs with somebody at the helm, or with nobody: one byte a part. Every peer.
+func online_plan(helm: bool) -> PackedByteArray:
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm_manned, crew_aboard, manned_seats, types.size(), watch]
-	if key == _ctl_key and online.size() == types.size():
-		return
-	_ctl_key = key
-	online.resize(types.size())
-	var plan := control_plan(cp_mode)
+	var on := PackedByteArray()
+	on.resize(types.size())
+	var off: Dictionary = control_plan(cp_mode, helm)[1]
 	for i in types.size():
-		online[i] = 0 if plan[1].has(i) else 1
-	var used: int = plan[0]
-	if not helm_manned and Defs.SOLO_STATION_STAYS_ON:
+		on[i] = 0 if off.has(i) else 1
+	if not helm and Defs.SOLO_STATION_STAYS_ON:
 		# The station a player physically mans keeps working (vision knob).
 		for i in types.size():
 			if hp[i] > 0.0 and seat_of[i] in manned_seats:
-				online[i] = 1
-	if not helm_manned and crew_aboard > 0:
+				on[i] = 1
+	if not helm and crew_aboard > 0:
 		# Everybody up and fighting a fire: the drones inside still help (vision).
 		for i in types.size():
 			if hp[i] > 0.0 and Defs.MODULES[types[i]].get("bay", "") in ["mend", "watch"]:
-				online[i] = 1
+				on[i] = 1
 	# A watch drone somebody started hunts on when the last of the crew is down
 	# (vision, 24 Dec). It still needs its bay and power (BayDrones.running).
 	for i: int in watch:
 		if i >= 0 and i < types.size() and hp[i] > 0.0:
-			online[i] = 1
-	cp_used = used
+			on[i] = 1
+	return on
+
+
+## Host: switch systems on in the pilot's priority order until the budget
+## runs out. Broken parts cost nothing (Cosmoteer).
+func assign_control() -> void:
+	battle_left = maxf(0.0, Defs.REBUILD_CALM_SECS - (Defs.game_time() - maxf(last_hit, last_fired)))
+	var helm := helm_manned
+	if helm_manned:
+		helm_empty_for = 0.0
+	elif Defs.CP_HOLD_WHEN_HELM_EMPTY and online.size() == types.size() and helm_empty_for < Defs.CP_HOLD_SECONDS:
+		# Nobody at the helm: for a bit it is as if the pilot still sat there, so
+		# a gun they sit down at goes on. A lost cockpit: what was on runs on.
+		helm_empty_for += get_physics_process_delta_time()
+		if count_brains() == 0:
+			return
+		helm = true
+	# Perf: same parts alive, same crew, same mode as last tick: same answer.
+	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats]
+	if key == _ctl_key and online.size() == types.size():
+		return
+	_ctl_key = key
+	online = online_plan(helm)
+	cp_used = control_plan(cp_mode, helm)[0]
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
 	for i in types.size():
@@ -2247,9 +2329,11 @@ func offline_summary(which := "") -> String:
 	return ", ".join(out)
 
 
-## The parts that are off now; `which`: only those off by "ion", "hacked", "field" (a magnetic field) or "control".
+## The parts that are off now; `which`: only those off by "ion", "hacked", "field" (a magnetic field) or "control"
+## (not a gun nobody sits at: that one waits for a person, not for points).
 func offline_parts(which := "") -> Array:
 	return range(types.size()).filter(func(i): return hp[i] > 0.0 and not is_online(i) \
+		and (which != "control" or CrewDrones.worked(self, i)) \
 		and (which == "" or which == ("ion" if i < ion_t.size() and ion_t[i] > 0.0 else ("hacked" if ShipSystems.hacked(self, i) else ("field" if ShipSystems.mag_dead(self, i) else "control")))))
 
 

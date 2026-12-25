@@ -547,6 +547,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
 			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
 				_row_last = []
+		# Under the weapon bar, before it would lie on your own ship (vision,
+		# 25 Dec: the way out lay across the stern in a raid).
+		if guns != null and guns.visible and guns.shows and not _row_bar.has_area():
+			offs.append(guns.get_global_rect().end.y + 6.0 - back.position.y)
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
