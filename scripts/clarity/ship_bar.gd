@@ -917,6 +917,7 @@ const FOLD := 4   # that many empty gun stations share one row, until Tab
 func _note_empty(groups: Dictionary) -> void:
 	var room: Dictionary = groups.get("control", {})
 	var runs := 0
+	var idle := 0
 	var could := []
 	for key: String in groups:
 		var g: Dictionary = groups[key]
@@ -926,7 +927,10 @@ func _note_empty(groups: Dictionary) -> void:
 		if g.by == "" and _ship.control_guns and not room.is_empty() and str(room.by) != "" and not linked.is_empty():
 			g.by = room.by
 			g["linked"] = linked.size()
-			runs += linked.size()
+			# Only those that are on (QA, 25 Dec: "runs 2 guns", and both were off).
+			var on: int = linked.filter(func(i): return _ship.is_online(i)).size()
+			runs += on
+			idle += linked.size() - on
 		elif g.by == "":
 			g["empty"] = true
 			g.off = g.zap
@@ -937,8 +941,16 @@ func _note_empty(groups: Dictionary) -> void:
 	if room.is_empty():
 		return
 	room["runs"] = runs
+	room["idle"] = idle
 	room["could"] = could
 	room["gunroom"] = room.parts.any(func(i): return "guns" in Defs.MODULES[_ship.types[i]].get("controls", []))
+
+
+## The control room's second line: the guns it fires now; with none on, that
+## (the guns' own rows say why).
+static func room_line(runs: int, idle: int) -> String:
+	var n := runs if runs > 0 else idle
+	return ("runs %d gun%s" if runs > 0 else "%d gun%s OFF") % [n, "" if n == 1 else "s"]
 
 
 ## Four and more empty gun stations without any trouble: "GUNS 2 TO 5: NO ONE".
@@ -1818,8 +1830,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	elif g.has("auto"):
 		_txt(Vector2(hx, py + 9.0), g.auto, 10, WARN if HelmLines.soon(_ship) else Color.WHITE)
 		hx += f.get_string_size(g.auto, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
-	elif int(g.get("runs", 0)) > 0:
-		var rw := "runs %d gun%s" % [g.runs, "" if g.runs == 1 else "s"]
+	elif int(g.get("runs", 0)) + int(g.get("idle", 0)) > 0:
+		var rw := room_line(g.runs, g.idle)
 		_txt(Vector2(hx, py + 9.0), rw, 10, Color.WHITE)
 		hx += f.get_string_size(rw, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
 	elif str(g.get("job", {}).get("word", "")) != "":
