@@ -5,7 +5,7 @@ extends RefCounted
 ## a ship of a team with people an empty station stays empty: no gun fires,
 ## nobody carries, mends or flies. A team may pay for a CREWMATE, dear and
 ## "leagues worse than a player": it carries, or sits at the gun you give it.
-## It never flies the ship. Bases, bot teams, pirates and lessons stay as they are.
+## It never flies the ship. Bases, bot teams and pirates stay as they are.
 ##
 ## On the ship, for every peer:
 ##   crew_drones  crewmates the team owns on it, the dead ones too; -1 = the
@@ -48,13 +48,15 @@ static func cost() -> Dictionary:
 static func rules(arena: Node, s: Node) -> bool:
 	if s.has_meta("crew_rule"):
 		return bool(s.get_meta("crew_rule"))
-	if PLACED or s.team < 0 or s.team >= 4 or arena.tutorial != null or s.design.get("base", false) or s.has_meta("lab_crew") \
+	if PLACED or s.team < 0 or s.team >= 4 or s.design.get("base", false) or s.has_meta("lab_crew") \
 			or int(Net.settings.get("bots", 1)) in [Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES] or not arena._team_has_humans(s.team):
 		return false
 	if arena._has_human(s.ship_id):
 		s.set_meta("peopled", true)
 	# A test fight with a set fleet: the ships beside yours are NPC ships until
-	# somebody of you goes aboard.
+	# somebody of you goes aboard. A lesson the same: it shows what a match does.
+	if arena.tutorial != null:
+		return s.has_meta("peopled")
 	return arena.match_rules != null or arena.economy != null or s.has_meta("peopled")
 
 

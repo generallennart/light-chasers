@@ -382,15 +382,8 @@ func _with_still(step: Dictionary, to: String, box: Array, pose: Callable, keep:
 	return step
 
 
-## No "TO THE COCKPIT: take over from the BOT" while the lesson sends you
-## elsewhere: one instruction at a time.
 func steps() -> Array:
-	var all := _steps_all()
-	for st: Dictionary in all:
-		var quiet: Array = st.get("quiet", [])
-		if not "job_seat" in quiet:
-			st["quiet"] = quiet + ["job_seat"]
-	return all
+	return no_seat_arrow(_steps_all())
 
 
 func _steps_all() -> Array:
