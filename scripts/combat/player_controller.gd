@@ -2009,15 +2009,20 @@ func _process(delta: float) -> void:
 			_place_camera(vs, _view_seat, delta)
 	_station_alerts()
 	_publish_hud_blocks()
-	Clarity.informed = Input.is_key_pressed(KEY_TAB) or _shot_info   # --shot-info: dev screenshots
+	# On an open map TAB only frees the pointer: the ship's plan and the Core
+	# lines came up beside the map and lay on each other.
+	Clarity.informed = Input.is_key_pressed(KEY_TAB) and not Clarity.map_open or _shot_info   # --shot-info: dev screenshots
 	# Hold Tab = the cursor too (G 2026-12-18: point at the ship bar for info);
 	# let go and the game has the mouse back. Alt still toggles it for good.
-	if Input.is_key_pressed(KEY_TAB) and not _tab_freed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and ship_bar != null and ship_bar.visible:
+	if Input.is_key_pressed(KEY_TAB) and not _tab_freed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and ship_bar != null and (ship_bar.visible or Clarity.map_open):
 		_tab_freed = true
 		_stick_px = Vector2.ZERO   # pointing never steers: the stick lets go, the ship holds its course
 		stick = Vector2.ZERO
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		get_viewport().warp_mouse(ship_bar.get_global_rect().position + Vector2(ship_bar.size.x * 0.5, 10.0))   # onto the bar's top edge
+		# Onto the bar's top edge; an open map has what you point at itself, and
+		# says so (it said "point at a system" and nothing freed the cursor).
+		get_viewport().warp_mouse(arena.match_rules._hud.map_middle() if Clarity.map_open and arena.match_rules != null and arena.match_rules.get("_hud") != null \
+			else ship_bar.get_global_rect().position + Vector2(ship_bar.size.x * 0.5, 10.0))
 	elif _tab_freed and not Input.is_key_pressed(KEY_TAB):
 		_tab_freed = false
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
