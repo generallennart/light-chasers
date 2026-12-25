@@ -407,8 +407,17 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
-		tp = e - dir * (30.0 + tw * 0.5 * absf(dir.x)) + Vector2(0, 5 + nudge - dir.y * 14.0)
+		# Right beside the arrow in every direction: the way out of a box is its
+		# nearer side (they stood 80 px above a slanted one).
+		var gone := minf((tw * 0.5 + 6.0) / maxf(absf(dir.x), 0.001), 10.5 / maxf(absf(dir.y), 0.001))
+		tp = e - dir * (16.0 + gone) + Vector2(0, 4.5 + nudge)
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
+		# Never over the screen's edge (end of a match, 25 Dec: the thief's way
+		# home had half its letters).
+		var y_was := tp.y
+		tp.y = clampf(tp.y, view.position.y + 21.0, view.end.y - 12.0)
+		if tp.y != y_was and tries < 2 * spots.size():
+			continue
 		tr = Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 		var piece := Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 		if not Clarity.under_hud(piece.grow(GOAL_MARGIN if tries < spots.size() else 1.0)) and not piece.intersects(Clarity.own_ship_rect) \

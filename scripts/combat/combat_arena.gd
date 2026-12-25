@@ -12307,6 +12307,17 @@ func _run_crew_test() -> void:
 	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 3.6, true)
 	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():
 		fails.append("boarders: the plate names a room they have left")
+	# Later news of a Core takes out the older; the other Core's news stays (25 Dec).
+	tp = TopPlates.new()
+	for core25: Array in [["CORE: Your Core breaks in 60 s", 0.0], ["CORE: RED Core knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED Core. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
+		tp.say(core25[0], TopPlates.rank_of(core25[0]), core25[1], true)
+	var of25: Array = ([tp.now] + tp.waiting).map(func(e: Dictionary) -> String: return str(e.get("text", "")).left(12))
+	of25.sort()
+	if of25 != ["CORE: Your C", "THE RED CORE"]:
+		fails.append("old news of a Core still waits: %s" % [of25])
+	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
+		if TopPlates.core_of(core26[0]) != core26[1]:
+			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
 	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).
 	var te := TopPlates.new()
 	te.say("GUN 1 BROKEN", TopPlates.LOSS, 0.0, true)
