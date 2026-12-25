@@ -2,7 +2,7 @@ name: Tug
 const: TUG
 category: Allrounder
 size: S
-note: Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, and it brakes slowly and dies fast.
+note: Tractor tug: a 3x3 tractor beam and no guns. The gunner grabs ships or small rocks within 300 m and pulls them in (Q pushes). Job: hold a fleeing ship for your friends. Weakness: it can't shoot, brakes slowly, dies fast, and one hit on the cockpit ends it: stay side on, or keep moving.
 deck 0:
 . G1G1G1. 
 . G1G1G1. 
