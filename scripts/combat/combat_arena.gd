@@ -1567,6 +1567,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	var tip := Rect2(1246, 330, 16, 18)   # an edge arrow and its words, right and left
 	if Marks.beside_arrow(tip, Rect2(1160, 330, 98, 15)) != 1148.0 or Marks.beside_arrow(Rect2(18, 330, 16, 18), Rect2(22, 330, 98, 15)) != 34.0 or Marks.beside_arrow(tip, Rect2(900, 330, 98, 15)) != 900.0:
 		fails.append("an edge arrow stands on the end of its own name")
+	var beam := [[Vector2(200, 337), Vector2(1300, 339)]]
+	if not Marks.on_line(beam, Rect2(1148, 330, 98, 15)) or not Marks.on_line(beam, Rect2(1148, 340, 98, 15)) or Marks.on_line(beam, Rect2(1148, 345, 98, 15)):
+		fails.append("an edge arrow's name lies on a tractor beam")
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
 	# A target close and high: its name steps off the INCOMING line.
