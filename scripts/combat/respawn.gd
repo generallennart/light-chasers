@@ -419,7 +419,7 @@ static func leave_block(arena: Node, peer: int) -> String:
 		var e: Dictionary = arena.evas[peer]
 		for id in arena.ships:
 			var o = arena.ships[id]
-			if o.alive and o.team != c.team and ShipSystems.fight_foe_team(c.team, o) \
+			if o.alive and o.team != c.team and ShipSystems.fight_foe_team(c.team, o) and not Cloak.hides(o, c.team) \
 					and arena.galaxy_system_of(o) == int(e.get("sys", -1)) and o.global_position.distance_to(e.pos) < Defs.FIGHT_RANGE:
 				return "not during a fight"
 		return ""

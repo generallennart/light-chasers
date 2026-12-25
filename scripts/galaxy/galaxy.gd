@@ -1438,10 +1438,11 @@ func in_fight(ship: Node) -> bool:
 
 
 ## Someone you can be in a fight with: another real team or pirates. Never
-## NPC traders/miners (team 9), nobody's ships (Finds.TEAM 10) or team-less
+## NPC traders/miners (team 9), nobody's ships (Finds.TEAM 10), a cloaked ship
+## you cannot see (Shift would give it away) or team-less
 ## wrecks (tutorial: a neutral farmer 1 km off made Shift boost, not cruise).
 static func fight_foe(ship: Node, e: Node) -> bool:
-	return e != ship and e.alive and ShipSystems.fight_foe(ship, e)   # one list (weapons)
+	return e != ship and e.alive and ShipSystems.fight_foe(ship, e) and not Cloak.hides(e, ship.team)   # one list (weapons)
 
 
 ## Inside a static cloud region (nebula, dust, lane) of the ship's system?
