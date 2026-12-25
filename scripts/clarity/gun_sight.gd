@@ -50,10 +50,8 @@ func _draw() -> void:
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or seat == "" or seat == "helm":
 		return
-	var guns: Array[int] = []
-	for i in ship.types.size():
-		if ship.seat_of[i] == seat and not ship.ghost[i] and Defs.MODULES.get(ship.types[i], {}).has("weapon"):
-			guns.append(i)
+	var guns := ControlLinks.guns_at(ship, seat)
+	var eye: int = controller.eye_gun(ship, seat)   # the control room looks from this one
 	if guns.is_empty():
 		return
 	var dir: Vector3 = controller._aim_dir(ship)
@@ -78,6 +76,8 @@ func _draw() -> void:
 		if ship.hp[i] > 0.0:
 			g = i
 			break
+	if eye >= 0:
+		g = eye
 	var arc := Gunnery.arc_deg(ship.types[g])
 	var face: Vector3 = (ship.global_basis * Gunnery.gun_dir(ship, g)).normalized()
 	if arc < 180.0:
@@ -91,13 +91,15 @@ func _draw() -> void:
 		if ship.hp[i] <= 0.0:
 			continue
 		alive += 1
-		var b := Gunnery.can_bear(ship, i, dir)
+		var b := Gunnery.can_bear(ship, i, ControlLinks.dir_of(ship, i, eye, dir, reach))
 		if b == "":
 			ok += 1
 		elif b in ["blocked", "slow"]:
 			why = b
 	Clarity.gun_bears = ok > 0
 	Clarity.gun_bears_frame = Engine.get_process_frames()
+	if eye >= 0:
+		_from_gun(font, ship, eye)
 	_drone(cam, font, ship, from, dir, Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon]))
 	if _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
 		# Until you have fired once (or 20 s): what to do here. CLICK goes dim
@@ -147,6 +149,16 @@ func _draw() -> void:
 		_cross(p, SIGHT)
 		if ok < alive:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
+
+
+var from_now := ""   # guard: the gun the view is from, as written
+
+## The control room names the gun it looks from, over the bar's head word.
+func _from_gun(font: Font, ship: Node, eye: int) -> void:
+	from_now = "VIEW FROM %s" % ControlLinks.gun_name(ship, eye)
+	var bar: Control = controller.get("_volley_bar")
+	var y: float = bar.global_position.y - 26.0 if bar and bar.visible and bar.shows else size.y - 130.0
+	_label(font, Vector2(size.x / 2.0, y), from_now, SIGHT, 0.0)
 
 
 ## What the mark says, for the guard test ("" = no enemy drone near the sight).

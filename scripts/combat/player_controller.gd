@@ -244,6 +244,7 @@ func _ready() -> void:
 	rh.controller = self
 	layer.add_child(rh)
 	var gs := preload("res://scripts/clarity/gun_sight.gd").new()
+	gun_sight = gs
 	gs.arena = arena
 	gs.controller = self
 	gs.name = "GunSight"
@@ -1961,6 +1962,7 @@ func _process(delta: float) -> void:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Clarity.at_gun = _my().get("seat", "") not in ["", "helm"]
+	_eye_step()
 	_gun_turn(delta)
 	if _my().get("seat", "") != "" or _my().get("walk", 0) != 0:
 		_kc_record(delta)
@@ -2350,6 +2352,9 @@ func _physics_process(delta: float) -> void:
 		input["arming"] = _det_hold   # seconds; the charges' lamps and the HUD follow it
 	else:
 		input = {"aim": _aim_dir(ship), "volley": _volley}
+		if seat == "control":
+			input["eye"] = eye_gun(ship, seat)
+			input["reach"] = eye_reach(ship, _turret_pos(ship, seat))
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 		# Grapple hook line: Q pays out, E reels in, otherwise it holds.
@@ -3620,18 +3625,84 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
 		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
-		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (3.2 if Clarity.gun_pov else 1.6) * u
+		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (3.2 if Clarity.gun_pov else 1.6) * u * (-1.0 if ControlLinks.hangs(ship, _turret_part(ship, seat)) else 1.0)
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
 			_camera.look_at(pos + dir, up)
 
 
+## The control room's eye: the linked gun it looks from (vision 25 Dec). It stays
+## until that gun can no longer bear on the target (with no target: where you
+## point), and it never moves twice within EYE_HOLD.
+const EYE_HOLD := 3.0
+var gun_sight: Control
+var _room_eye := -1
+var _room_eye_ship := 0
+var _room_eye_t := -99.0
+
+func eye_gun(ship: Node, seat: String) -> int:
+	return _room_eye if seat == "control" and ship.ship_id == _room_eye_ship and _room_eye < ship.types.size() else -1
+
+
+func eye_reach(ship: Node, from: Vector3) -> float:
+	var t = arena.ships.get(ship.target_id)
+	return clampf(from.distance_to(t.global_position), 40.0, 2000.0) if t != null and t.alive else 600.0
+
+
+func _eye_step() -> void:
+	var me := _my()
+	var ship = arena.ships.get(me.get("ship", 0))
+	if ship == null or me.get("seat", "") != "control":
+		_room_eye = -1
+		return
+	var guns := ControlLinks.guns_at(ship, "control")
+	var fresh: bool = _room_eye < 0 or _room_eye_ship != ship.ship_id
+	if not fresh and _room_eye in guns and (Defs.game_time() - _room_eye_t < EYE_HOLD or _eye_bears(ship, _room_eye)):
+		return
+	guns.sort_custom(func(a, b): return ship.cell_pos(a).y > ship.cell_pos(b).y)   # the highest sees most
+	var best := -1
+	for g in guns:
+		if _eye_bears(ship, g):
+			best = g
+			break
+	if best < 0:
+		if not fresh and _room_eye in guns:
+			return   # none can: stay where you are
+		best = guns[0] if not guns.is_empty() else -1
+	if best == _room_eye and not fresh:
+		return
+	if not fresh and best >= 0:
+		# From the new place at the same point, so the sight stays on it.
+		var aim := _aim_dir(ship)
+		var d: Vector3 = ship.global_basis.inverse() * ControlLinks.dir_of(ship, best, _room_eye, aim, eye_reach(ship, _turret_pos(ship, "control")))
+		_aim_yaw = atan2(-d.x, -d.z)
+		_aim_pitch = clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3)
+	_room_eye = best
+	_room_eye_ship = ship.ship_id
+	_room_eye_t = Defs.game_time()
+
+
+func _eye_bears(ship: Node, g: int) -> bool:
+	if ship.hp[g] <= 0.0:
+		return false
+	var t = arena.ships.get(ship.target_id)
+	var at: Vector3 = (t.global_position - ship.global_transform * ship.cell_pos(g)).normalized() if t != null and t.alive else _aim_dir(ship)
+	return Gunnery.can_bear(ship, g, at) == ""
+
+
 func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 	var x: Transform3D = Smooth.xf(ship) if smooth else ship.global_transform
+	var part := _turret_part(ship, seat)
+	return x * ship.cell_pos(part) if part >= 0 else x.origin
+
+
+func _turret_part(ship: Node, seat: String) -> int:
+	if eye_gun(ship, seat) >= 0:
+		return _room_eye
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat:
-			return x * ship.cell_pos(i)
-	return x.origin
+			return i
+	return -1
 
 
 var _pod_steer_t := 0.0
