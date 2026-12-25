@@ -27,6 +27,7 @@ func _ready() -> void:
 
 ## Turns blocks of 2 x 2 storage cells into these parts, in memory only.
 static func swap_bays(design: String, parts: Array) -> void:
+	BayDrones.SHELVED = []
 	var d := DesignLib.get_design(design)
 	var left := parts.duplicate()
 	var hold := {}

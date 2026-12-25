@@ -20,6 +20,7 @@ var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
 
 func _ready() -> void:
+	BayDrones.SHELVED = []   # its row and chips stay checked
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--room-guard="):
 			_dir = a.trim_prefix("--room-guard=")
