@@ -8130,6 +8130,9 @@ func _crew_test_gives_up(fails: Array) -> void:
 	if go.call(true, false, true, s.ship_id) != s.ship_id:
 		fails.append("gives up: a place picked by hand is taken away")
 	go.call(true, false, true)
+	var eyes := [s, home].map(func(x): return Controller.watch_words(x, Clarity.my_ship(self, crew[1])))
+	if eyes[0] != "WATCHING your Vanguard" or not eyes[1].begins_with("WATCHING ally: "):
+		fails.append("dead, whose ship you see: %s" % [eyes])
 	var said: String = Respawn.why(self, 1, home).lines[0]
 	s.hp[brain] = s.max_hp[brain]
 	NearEnd._memo = {}

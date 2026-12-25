@@ -4002,7 +4002,7 @@ func _update_dead_view(me: Dictionary) -> void:
 			# Whose ship it is, said first (QA r14: killed by a pirate
 			# "Shuttle Mosquito", then "WATCHING Shuttle Mosquito" read as
 			# watching your killer).
-			label = "WATCHING ally: %s" % watch.mark_title()
+			label = watch_words(watch, Clarity.my_ship(arena, me))
 			if not respawn_picker.plate_on(me) and team_ships.size() > 1:
 				label += "   (Q / E: other ally)"   # else the keys are under the plate
 	dead_watch = watch
@@ -4035,6 +4035,11 @@ func _update_dead_view(me: Dictionary) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
+
+
+## Whose ship a dead player sees: their own is no ally (vision, 25 Dec).
+static func watch_words(s: Node, own: Node) -> String:
+	return "WATCHING your " + s.mark_name() if s == own else "WATCHING ally: " + s.mark_title()
 
 
 ## Top of the dead player's one line above a panel that starts at `top`.
