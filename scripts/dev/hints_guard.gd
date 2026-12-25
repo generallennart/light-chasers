@@ -78,7 +78,7 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -166,12 +166,22 @@ func _by_myself() -> String:
 	await _wait(8.0)
 	var stands: bool = _ctl.alone_said.has(_me.ship_id)
 	await _snap("alone_aboard")
+	# Somebody comes aboard while it stands: it goes.
+	_ctl.alone_said.clear()
+	var t := 0.0
+	while t < 12.0 and not (_ctl.alone_said.has(_me.ship_id) and _ctl._notice.modulate.a > 0.5):
+		await _wait(0.2)
+		t += 0.2
+	arena.crew[950] = {"team": _me.team, "ship": _me.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(0.5)
+	var stale: bool = t >= 12.0 or _ctl._notice.modulate.a > 0.1 and _ctl._notice.text.begins_with("ALONE")
+	arena.crew.erase(950)
 	_me.seat_of = seats
 	_me.drones_down = down
 	_ctl.alone_said[_me.ship_id] = true
 	if own != "" or one != "ALONE ABOARD: you fly, shoot and carry. GUN 1 needs a second person" or two != "ALONE ABOARD: you fly, shoot and carry. 2 guns need more people" or not stands:
 		return "alone aboard I read '%s', '%s', '%s' (said %s)" % [own, one, two, stands]
-	return ""
+	return "" if not stale else "a second person is aboard and ALONE ABOARD still stands (%.1f s)" % t
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
@@ -643,7 +653,7 @@ func _arrives() -> String:
 	if there < 0:
 		return "no other system with a find in this galaxy"
 	g.known[team][there] = 0   # a part before this one may have been there
-	arena.economy.finds._opened.erase(there)
+	arena.economy.finds._opened.erase(there)   # and its finds were told then
 	var more: Dictionary = g.system(there).finds[0].duplicate()   # always two at least
 	more.pos += Vector3(200, 0, 0)
 	g.system(there).finds.append(more)
@@ -900,8 +910,9 @@ func _dry() -> String:
 	var full: PackedFloat32Array = _me.store_max.duplicate()
 	var drives: Array = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "thruster")
 	var brain: Array = range(_me.types.size()).filter(func(i): return _me.types[i] in Defs.BRAINS)
-	for c: Array in [[brain, "COCKPIT EMPTY: your guns can't fire", true], [drives.slice(0, 1), "1 of %d THRUSTERS EMPTY: the ship is slower" % drives.size(), true],
-			[drives, "THRUSTERS EMPTY: the ship hardly moves", false], [drives + brain, "THRUSTERS AND COCKPIT EMPTY: the ship hardly moves, no pilot guns", false]]:
+	for c: Array in [[drives.slice(0, 1), "1 of %d THRUSTERS EMPTY: the ship is slower" % drives.size(), true],
+			[drives, "THRUSTERS EMPTY: the ship hardly moves", false], [drives + brain, "THRUSTERS EMPTY: the ship hardly moves", false]]:
+		_ctl.supply_bars._crit_told = ""
 		_hold = func() -> void:
 			var s := full.duplicate()
 			for i: int in c[0]:
@@ -924,7 +935,70 @@ func _dry() -> String:
 			return "dry %s: the notice reads '%s'" % [c[1], said]
 		if flies != c[2]:
 			return "'%s', and its push forward is %.1f" % [c[1], push]
-	return await _nearly_dry(full, brain[0])
+	var bad := await _no_battery(full, brain[0])
+	return bad if bad != "" else await _nearly_dry(full, brain[0])
+
+
+## The pilot's guns without a battery: one order, over the guns, whole on the
+## screen, its key in it; each tile shows the sign, nothing else says it.
+func _no_battery(full: PackedFloat32Array, cockpit: int) -> String:
+	var bar: Control = _ctl._volley_bar
+	var out := ""
+	for ready: float in [4.0, 0.0]:
+		_hold = func() -> void:
+			_me.store = full.duplicate()
+			_me.store[cockpit] = 0.0
+			_me.reactor_store = ready
+		var told := 0.0
+		for i in 12:
+			await _wait(0.25)
+			if "battery" in _ctl._notice.text and not "THRUSTERS" in _ctl._notice.text and _ctl._notice.modulate.a > 0.1:   # the last case's plate may still go
+				told += 0.25
+		await _snap("no_battery_%d" % int(ready))
+		var src: String = _ctl.supply_bars.source_name(_me)
+		var want := "NO BATTERY: [F] stand up, fetch one at the %s (4 ready)" % src if ready > 0.0 else "NO BATTERY: the %s is making one" % src
+		if bar.head_now != want:
+			out = "without a battery, %d ready, the guns' title reads '%s'" % [int(ready), bar.head_now]
+		elif bar.signs_now == 0 or bar.tiles_now.values().any(func(w: String) -> bool: return "NO BATTERY" in w):
+			out = "without a battery the tiles read %s, %d with the sign" % [bar.tiles_now.values(), bar.signs_now]
+		elif told > 0.0 or "attery" in _ctl.ship_bar._foot:
+			out = "the battery is told again: at the top %.1f s, under the ship bar '%s'" % [told, _ctl.ship_bar._foot]
+		if out != "":
+			break
+	_hold = Callable()
+	_me.store = full.duplicate()
+	return out
+
+
+## A hook in your hull: who holds you, beside the bite and whole on the screen,
+## or on the chip, never on both.
+func _held() -> String:
+	var foe: Node = await _foe("Wasp", _me.global_position + _me.global_basis * Vector3(60, 0, -120))
+	var k: int = range(_me.types.size()).filter(func(i): return _me.types[i] in ["hull", "armor"]).front()
+	var said := "ship:%d:%d" % [_me.ship_id, k]
+	var rh: Control = _ctl.get_tree().root.find_children("*", "Control", true, false).filter(func(c): return "held_at" in c).front()
+	var out := ""
+	for aside: float in [60.0, -200.0]:
+		_hold = func() -> void:
+			foe.hook_on = said
+			foe.global_position = _me.global_position + _me.global_basis * Vector3(aside, 0, -120)
+		await _wait(1.5)
+		await _snap("held_%d" % int(absf(aside)))
+		var chip: bool = _ctl.walk_hud.chips_drawn.any(func(c): return str(c).begins_with("HOOKED BY"))
+		var at: Rect2 = rh.held_at
+		var frame := get_viewport().get_visible_rect()
+		if at.has_area() == chip:
+			out = "held by a hook: the words at the bite %s, the chip %s" % [at, chip]
+		elif at.has_area() and (not frame.encloses(at) or at.intersects(Clarity.own_ship_rect) or not rh.held_said.begins_with("HOOK")):
+			out = "'%s' at %s, the ship at %s" % [rh.held_said, at, Clarity.own_ship_rect]
+		if out != "":
+			break
+	_hold = Callable()
+	foe.hook_on = ""
+	arena.crew.erase(900 + foe.ship_id)
+	foe.global_position += Vector3(0, 0, -20000)
+	await _wait(1.0)
+	return out
 
 
 ## Two shots left: the pilot's guns ask for more; at three and at none they do not.
@@ -1043,7 +1117,7 @@ func _nobody() -> String:
 		if not foe.visible:
 			return "a Ranger at 135 m is not in sight"
 		await _snap("somebody_in_sight")
-		if _ctl.notice_now() != "":
+		if _ctl.notice_now().begins_with("No enemy in sight"):   # other news may take its place
 			return "a Ranger at 135 m and the line still reads '%s'" % _ctl.notice_now()
 		await _right_click()
 		if not _ctl.pilot_locked() or _me.target_id != foe.ship_id:
@@ -1213,7 +1287,7 @@ func _shot_at(id: int, bot: int) -> String:
 	await _wait(0.3)
 	var after: Array = hud.air_drawn.duplicate()
 	_me.fires.erase(seat)
-	if said.is_empty() or said[0] != "ENEMY CREW SHOOTS YOU" or said[1] != ["F", "stand up and shoot back"]:
+	if said.is_empty() or said[0] != "BOARDER SHOOTS YOU" or said[1] != ["F", "stand up and shoot back"]:
 		return "shot at in the seat the plate reads %s" % [said]
 	if Clarity.card_windows.any(func(c): return c.intersects(said[2])):
 		return "the shooter's plate %s lies on the target window" % said[2]
@@ -1248,6 +1322,17 @@ func _titles() -> String:
 	arena.avatar_pos.erase(961)
 	if rows != ["BOARDER SHOOTS YOU: shoot back"] or not plate.is_empty():
 		return "shot at on foot the rows read %s, the plate %s" % [rows, plate]
+	var fought: bool = Clarity.fighting
+	var line: String = _ctl._incoming.text
+	Clarity.fighting = true
+	var tops := {}
+	for text: String in ["", "INCOMING 1 laser 2.0 s", "INCOMING 1 laser 2.0 s\n1 rocket"]:
+		_ctl._incoming.text = text
+		tops[hud._big_top()] = true
+	Clarity.fighting = fought
+	_ctl._incoming.text = line
+	if tops.size() != 1:
+		return "in a fight the big plate stands at %s, by what comes in" % [tops.keys()]
 	return "a warning's title counts as a person who pinged" \
 		if _ctl.is_person("YOUR Mosquito IS A WRECK") or not _ctl.is_person("Mara") or _ctl.is_person("EMERGENCY JUMP") else ""
 
@@ -1550,14 +1635,34 @@ func _helm_left() -> String:
 		await _wait(0.4)
 		_ctl._lock_on = true
 		await _wait(0.6)
+		s.hold_set = false
 		foot.call()
 		await _wait(1.0)
+		# Nobody at the helm: the distance of that moment is held, set by hand or
+		# not, and it stays that number when the enemy comes closer (vision, 25 Dec).
+		var said: String = _helm_says()[0].get_slice(":", 0)
+		var kept: float = s.hold_range
+		foe.global_position = s.global_position + (foe.global_position - s.global_position).normalized() * (kept - 100.0)
+		foe.velocity = Vector3.ZERO
+		await _wait(0.3)
+		var near: float = s.global_position.distance_to(foe.global_position)
+		var secs := 0.3
+		while secs < 45.0 and absf(s.global_position.distance_to(foe.global_position) - kept) > 8.0:
+			await _wait(0.5)
+			secs += 0.5
+		var stands: float = s.global_position.distance_to(foe.global_position)
+		if not said.begins_with("AUTOPILOT HOLDS") or _helm_says()[0].get_slice(":", 0) != said or near > kept - 80.0 or absf(stands - kept) > 8.0:
+			return "no distance set, the enemy came from %.0f to %.0f m: '%s', then '%s' at %.0f m after %.0f s" % [kept, near, said, _helm_says()[0], stands, secs]
 		await _snap("helm_holds_" + why.get_slice(" ", 0))
 		read.append(_helm_says()[0])
 		if why == "gone":
 			for i in foe.types.size():
-				foe.set_module_hp(i, 0.0)
+				if Defs.family(foe.types[i]) == "reactor":
+					foe.set_module_hp(i, 0.0)
+			foe._check_destroyed(arena)
 			await _wait(1.0)
+			if is_instance_valid(foe) and foe.alive and foe.wreck < 0.0:
+				return "the test's enemy does not die"
 		_ctl.plates.now = {}
 		_ctl._notice.text = ""
 		arena._put_in_seat(1, s.ship_id, "helm")
@@ -1565,7 +1670,7 @@ func _helm_left() -> String:
 		await _wait(0.6)
 		await _snap("helm_back_" + why.get_slice(" ", 0))
 		read.append(_ctl.notice_now())
-	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART: " in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
+	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART" in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
 		return "locked on, away and back: %s" % [read]
 	return ""
 
@@ -1721,7 +1826,7 @@ func _calm() -> String:
 	await _wait(0.5)
 	if shot != "":
 		return shot
-	if names != ["BOARDER", "ENEMY CREW"]:
+	if names != ["BOARDER", "BOARDER"]:
 		return "a person and a bot aboard read %s" % [names]
 	if not shape:
 		return "the two boarders' chips do not both show their team's shape (%s)" % [TeamSign.drawn]

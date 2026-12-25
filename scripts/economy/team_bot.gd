@@ -23,6 +23,12 @@ const WAR_CATEGORIES := ["Offensive", "Allrounder", "Defensive", "Offensive", "A
 # the boarders' aim runs tools/boarding_count.py: under a third of the ships
 # lost may be lost to boarding.
 static var BOARDING := true
+## A bot team buys an antimatter warhead (vision 24 Dec): never before this minute,
+## only from a store this full, one at a time as people do, so it costs no ship.
+## Whom it fires at: Warhead.bot_wants. Dev: --bots-warhead-minute=N.
+const WARHEAD_MINUTE := 20.0
+const WARHEAD_STORE := 0.8
+const WARHEAD_TRIP := 360.0   # so long it keeps the money while the ship flies to the dock and it trades
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
 const BOARD_PATIENCE := 600.0   # the same for a boarding ship: there is no smaller one that boards
@@ -111,6 +117,7 @@ static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
 		return
+	var kept := _think_warhead(econ, t)
 	# One paid print at a time; a stalled one launches with ghosts.
 	for j in econ.prints:
 		if j.team != t or j.free:
@@ -127,6 +134,9 @@ static func _think(econ: Node, t: int) -> void:
 				EconDefs.add_to(left, c)
 			_balance_stock(econ, t, left)
 		_note(econ, t, "printing " + str(j.design))
+		return
+	if kept:
+		_note(econ, t, "a warhead for %s" % econ.arena.ships[econ.get_meta("bot_war")[t].ship].display_name())
 		return
 	var farmers := 0
 	var war := 0
@@ -172,6 +182,8 @@ static func _think(econ: Node, t: int) -> void:
 	var bought := _bought(econ)
 	var cat := war_category(int(bought.get(t, 0)) + t, tier)
 	var list: Array = Designs.CATEGORIES.get(cat, [])
+	if _warheads_now(econ) and tier == 2 and war >= MIN_WARSHIPS and (war + t) % 2 == 0 and launcher_ship(econ, t) == null:
+		list = Designs.CATEGORIES["Scouting"]   # one ship that can carry a warhead (Watchtower)
 	if list.is_empty():
 		return
 	var top: int = mini(tier, list.size() - 1)
@@ -198,6 +210,78 @@ static func _think(econ: Node, t: int) -> void:
 				return
 	elif farmers < FARMERS_RICH and war >= MIN_WARSHIPS + 2:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)
+
+
+static func _warheads_now(econ: Node) -> bool:
+	var from := WARHEAD_MINUTE
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bots-warhead-minute="):
+			from = float(a.trim_prefix("--bots-warhead-minute="))
+	return WarheadDock.on() and econ.time >= from * 60.0
+
+
+## A flying ship of the team with an empty large launcher nothing stands over.
+static func launcher_ship(econ: Node, t: int) -> Node:
+	for id in econ.arena.ships:
+		var s = econ.arena.ships[id]
+		if s.alive and s.team == t and not econ.is_base(s) and not econ.is_parked(id) and _launcher_seat(s) != "":
+			return s
+	return null
+
+
+static func _launcher_seat(s: Node) -> String:
+	for i in s.types.size():
+		if Warhead.fits(s, i) and WarheadDock.launcher(s, s.seat_of[i]) == i:
+			return s.seat_of[i]
+	return ""
+
+
+## How full the team's stores are, all bases together.
+static func store_share(econ: Node, t: int) -> float:
+	var used := 0.0
+	var all := 0.0
+	for b in econ.team_bases(t):
+		used += econ.store().fill(b)
+		all += econ.store().squares_total(b)
+	return used / maxf(1.0, all)
+
+
+## Is this ship on its way to the dock for a warhead, or waiting there for it?
+static func loads_warhead(econ: Node, s: Node) -> bool:
+	return int(econ.get_meta("bot_war", {}).get(s.team, {}).get("ship", 0)) == s.ship_id
+
+
+## Sends one ship to the dock when the store is that full, and buys there. True
+## while the team keeps the money for it.
+static func _think_warhead(econ: Node, t: int) -> bool:
+	var all: Dictionary = econ.get_meta("bot_war", {})
+	econ.set_meta("bot_war", all)
+	if econ.war.orders.has(t):
+		return false   # paid: the ship waits at the dock until it is loaded
+	var rest: Dictionary = econ.get_meta("bot_war_rest", {})
+	econ.set_meta("bot_war_rest", rest)
+	var s: Node = null
+	if not econ.war.sold.has(t):
+		if all.has(t):
+			s = econ.arena.ships.get(all[t].ship)
+			if s == null or not s.alive or _launcher_seat(s) == "" or econ.time - all[t].since > WARHEAD_TRIP:
+				s = null
+				rest[t] = econ.time + WARHEAD_TRIP   # it did not work out: ships first
+		elif _warheads_now(econ) and econ.time >= float(rest.get(t, 0.0)) and store_share(econ, t) >= WARHEAD_STORE \
+				and not econ.prints.any(func(j): return j.team == t and not j.free):   # a print eats what is traded for (matches of 24 Dec)
+			s = launcher_ship(econ, t)
+	if s == null:
+		all.erase(t)
+		return false
+	if not all.has(t):
+		all[t] = {"ship": s.ship_id, "since": econ.time}
+	# A store full of Ferrite alone pays for none (whole matches of 24 Dec: 100 %
+	# full with a launcher at hand for 20 min, and not one was bought).
+	if not econ.team_can_pay(t, WarheadDock.cost()):
+		_balance_stock(econ, t, WarheadDock.cost())
+		return true
+	econ.war.press(s, _launcher_seat(s), 0)   # does nothing away from the dock
+	return not econ.war.orders.has(t)
 
 
 ## An enemy is beaten or in hiding and the deep survey is open: sell cargo for

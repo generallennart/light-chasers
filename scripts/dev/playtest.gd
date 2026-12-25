@@ -321,6 +321,15 @@ func _run() -> void:
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
 			await w.ram()
+		"trip":
+			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
+			w.pt = self
+			var trip: RefCounted = load("res://scripts/dev/solo_trip.gd").new()
+			trip.pt = self
+			trip.wf = w
+			RenderingServer.render_loop_enabled = false
+			await trip.run()
+			RenderingServer.render_loop_enabled = true
 		"tour":
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
