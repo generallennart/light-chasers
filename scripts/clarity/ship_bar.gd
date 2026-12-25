@@ -61,8 +61,9 @@ var controller: Node
 var _ship: Node
 var _sys: Array = []      # [{key, name, icon, parts, pips, state, by, you, fires, breaches, lines}]
 var _bots: Array = []     # bots at seats (compact chips, or one BOTS n chip)
-const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "FIRE", "defuse": "DEFUSING"}
+const JOB_WORD := {"breach": "SEALING", "fix": "REPAIRING", "fire": "AT THE FIRE", "defuse": "DEFUSING"}
 var _crew: Array = []     # [{peer, name, you, hp, where, tile, job, kind, bot, foe, seat}]
+var _doing := CrewDoing.new()   # what the others on foot are on the way to
 var _drones: Array = []   # drones out of a bay: [{bay, kind, hp, where, tile, job, home, off}]
 var _rects: Array = []    # [[Rect2 (unscaled), "sys"|"crew", index]]
 var _hover_kind := ""
@@ -511,6 +512,10 @@ func _collect() -> void:
 				e.kind = str(job.get("kind", ""))
 			elif e.carry > 0:
 				e.job = "carrying %d" % e.carry
+			# A friend on the way to a fire says so: two got up for one fire,
+			# or neither did (film, 25 Dec).
+			if job.is_empty() and p != me_id and not foe and not foreign and local != null and BotBoard.person(c):
+				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time())
 		var robot: bool = not BotBoard.person(c)
 		if robot:
 			e["robot"] = true
@@ -2056,7 +2061,12 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		# a crewmate's keeps the place (pointing gives the rest).
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = word if e.you else where
+		if e.kind == "fire" and not e.foe:
+			low = word   # the fire stands in its own row: the job alone
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	if e.get("way", "") != "":
+		low = e.way
+		lc = Color.WHITE
 	if mate:
 		low = e.does
 	var off := gone_word(e) if not mate else ""
@@ -2141,7 +2151,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		_cross(Vector2(end - 4.0, r.position.y + 8.5), 3.0)
 		end -= 13.0
 	var off := gone_word(e) if not e.has("mate") else str(e.does)
-	var low := off if off != "" else (word if word != "" else where)
+	var low: String = off if off != "" else (word if word != "" else (e.way if e.get("way", "") != "" else where))
 	var ww := f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	var name := "YOU" if e.you else str(e.name)
 	if _name_w(name, 11) <= end - SkillSigns.NUMBER_W - 3.0 - ww - 11.0 - r.position.x:

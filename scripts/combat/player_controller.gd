@@ -2265,7 +2265,9 @@ func _update_volley_label() -> void:
 		if seat != "helm" and ship.helm_mode == "lock" and ship.helm_manned:   # no pilot, no "PILOT LOCKED ON" (QA r10)
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
-				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
+				# Not whom: the bracket and the window say so twice, and the
+				# name pushed the half a gunner needs off the plate (25 Dec).
+				lines.append("OUR %s FACES IT" % face_name(ship.helm_face))
 				extra.append(lines[-1])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
@@ -2570,6 +2572,7 @@ func _walk(ship: Node, delta: float) -> void:
 			if Interior.can_stand(ship, out):
 				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
 		_walk_pos = _through_lock(ship, was_at, _walk_pos, delta)
+		_step_out(ship, move, delta)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	# Standing on a cell that was just destroyed: the host decides (you fly
 	# out or die), so do not slide to safety here.
@@ -2702,6 +2705,30 @@ func _carry_miss(branch: String) -> void:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws:
 		arena.carry_miss(ws, _walk_pos, branch, Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id()))
+
+
+func _shut_to_space(ship: Node, k: Vector4i) -> bool:
+	return Hazards.space_ways(ship, Interior.tile_of(_walk_pos)).any(func(w): return w[0] == k and w[2])
+
+
+## Walking on against the open doorway of a lost room takes you outside. It takes
+## a moment, so nobody falls out who only passes by.
+const OUT_AFTER := 0.5   # s
+var _out_for := 0.0
+
+func _step_out(ship: Node, move: Vector3, delta: float) -> void:
+	var way := [] if ship.breaches.is_empty() or move.length() < 0.5 or not Hulk.ours(ship, int(_my().get("team", -1))) else Hazards.way_out(ship, _walk_pos)
+	if not way.is_empty():
+		var on := Interior.tile_center(way[1]) - _walk_pos
+		if move.normalized().dot(Vector3(on.x, 0, on.z).normalized()) < 0.7:
+			way = []
+	_out_for = 0.0 if way.is_empty() else _out_for + delta
+	if _out_for >= OUT_AFTER:
+		_out_for = -1.0   # asked once a second and a half
+		if multiplayer.is_server():
+			arena.eva_step_out()
+		else:
+			arena.eva_step_out.rpc_id(1)
 
 
 func _on_own_hatch() -> bool:
@@ -3433,7 +3460,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("Hold {door}: UNLOCK")
 		elif brief:
 			if not door.is_empty():
-				lines.append("{door}: %s this door%s" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else "open this door" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close this door", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 		else:
 			if not door.is_empty():
 				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
@@ -3894,19 +3921,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
-	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
 	# Taken by boarders while you waited: the news line says so, and "your
 	# other ship flies on" would be beside the point.
 	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
-	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
-		home = null
-	for id in arena.ships if home == null and taken == null else {}:
-		var hs = arena.ships[id]
-		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
-				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
-			home = hs
-			break
+	home = Clarity.my_ship(arena, me) if taken == null else null
 	var ship_lives: bool = home != null
 	# With no record and your ship alive the head says only YOU DIED: the
 	# last ship that shot at you is a guess (vision 2026-12-23).

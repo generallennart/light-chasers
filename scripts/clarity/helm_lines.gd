@@ -72,6 +72,11 @@ static func goes_off(s: Node) -> String:
 	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
 
 
+## In the seat, the cockpit's battery empty (vision 25 Dec).
+static func dry(s: Node) -> String:
+	return "NO ENERGY IN THE %s: turns slowly" % Clarity.brain_word(s) if Supply.helm_dry(s) else ""
+
+
 ## Back at the helm: why the ship is not as you left it; "" = it is (vision).
 static func back(s: Node) -> String:
 	var name := Autopilot.lost_name(s)

@@ -9,6 +9,7 @@ extends Node
 ##   print DESIGN TEAM (a free ship from the yard, at once)
 ##   skip SECONDS (wait without drawing, much faster)
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
+##   pirates METRES (three of them beside your ship)
 ##   wound SHARE (your ship keeps that share of every part)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
@@ -102,11 +103,32 @@ func _do(line: String) -> void:
 						s.velocity = Vector3.ZERO
 						k += 1
 				print("[drive] raid with ", k)
+		"pirates":
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
+				var me: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				var ids: Array = a.get_node("Pirates")._spawn_group(me.system, "roam", me.global_position + Vector3(n.call(1), 80, 0), 3)
+				for i in ids:
+					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
+				print("[drive] pirates ", ids)
 		"wound":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				for i in s.hp.size():
 					s.hp[i] *= n.call(1)
+		"lose", "stand", "cockpit":   # lose/stand FAMILY [n]: that part is shot away / I stand in it; cockpit SHARE: its battery
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				if w[0] == "cockpit":
+					s.store[Supply.cockpit_of(s)] = s.store_max[Supply.cockpit_of(s)] * n.call(1)
+					continue
+				var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
+				var i: int = these[int(n.call(2)) if w.size() > 2 else 0]
+				if w[0] == "stand":
+					a._put_on_foot(1, s.ship_id, ShipInterior.tile_center(s.cells[i]))
+				else:
+					s.damage_module(i, 9999.0, 0.0, a)
+					s.damage_module(i, 9999.0, 0.0, a)
+				print("[drive] ", w, " part ", i, " at ", s.cells[i])
 		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)
