@@ -3430,6 +3430,24 @@ func eva_exit() -> void:
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity, s)
 
 
+## Walking on through an open door to a lost room of your own ship: outside, as
+## from a hatch, only nothing holds the air behind you (vision, 25 Dec).
+@rpc("any_peer", "reliable")
+func eva_step_out() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _actor()
+	var c = crew.get(peer)
+	if c == null or c.get("dead", 0.0) > 0.0 or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer) or person_stun(peer) > 0.0:
+		return
+	var s = ships[c.walk]
+	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], Hazards.STEP_OUT + 0.6)   # the walker's own screen is a step ahead
+	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+		return
+	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
+	eva_start(peer, s.global_transform * (s.interior.transform * at) if s.interior else s.global_transform * at, s.velocity, s)
+
+
 @rpc("any_peer", "unreliable_ordered")
 func eva_steer(dir: Vector3) -> void:
 	var e = evas.get(_sender())
@@ -8711,8 +8729,50 @@ func _crew_test_lost_room(fails: Array) -> void:
 			fails.append("lost room: the gun's room still stands")
 		elif got != [["shut", false, true, 0], ["open", true, false, 1], ["shut again", false, true, 0], ["broken", true, false, 0], ["sealed", false, true, 0]]:
 			fails.append("lost room beside the cockpit: [door, breach, air, a door to shut] = %s" % [got])
+		else:
+			_crew_test_step_out(fails, s, helm, door)
 	ships.erase(nid)
 	s.queue_free()
+
+
+## Out through that door and home round the hull (vision, 25 Dec).
+func _crew_test_step_out(fails: Array, s: Node, helm: Vector3i, door: Vector4i) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var at0: Dictionary = avatar_pos.duplicate(true)
+	var hole: Vector3i = Interior.door_tiles(door)[1] if Interior.door_tiles(door)[0] == helm else Interior.door_tiles(door)[0]
+	var by_door := Interior.tile_center(helm).lerp(Interior.door_mid(door), 0.5)
+	var out := {}
+	var got := []
+	s.remove_meta("lost_ways")   # it was sealed by hand a moment ago
+	for how in ["shut", "open", "sealed"]:
+		evas.erase(1)
+		var dd: Dictionary = s.doors.duplicate()
+		dd[door] = {"sealed": Interior.DOOR_BROKEN, "shut": Interior.DOOR_CLOSED, "open": Interior.DOOR_OPEN}[how]
+		s.doors = dd
+		Hazards._step_air(s, 0.05)
+		if how == "sealed":
+			s.breaches = {}
+			Hazards._step_air(s, 0.05)
+		_put_on_foot(1, s.ship_id, by_door)
+		crew[1].team = s.team
+		crew[1].erase("eva_in_at")
+		var said := Hazards.space_ways(s, helm).map(func(w): return [w[0] == door, w[2]])
+		eva_step_out()
+		got.append([how, said, evas.has(1)])
+		if how == "open" and evas.has(1):
+			out = evas[1].duplicate()
+	if got != [["shut", [[true, true]], false], ["open", [[true, false]], true], ["sealed", [], false]]:
+		fails.append("step out: [door, the ways it names, outside] = %s" % [got])
+	elif Eva.entries(self, s.team, out.pos, Eva.ENTER_DIST).filter(func(w): return w.ship == s and not w.hatch).is_empty():
+		fails.append("step out: no way back in at the hole %s" % hole)
+	else:
+		evas[1] = out
+		eva_enter_as(1)
+		if evas.has(1) or int(crew[1].walk) != s.ship_id or not Interior.can_stand(s, avatar_pos[1][1]):
+			fails.append("step out: not home again: %s" % [crew[1]])
+	evas.erase(1)
+	crew = keep
+	avatar_pos = at0
 
 
 func _crew_test_party(fails: Array) -> void:
@@ -8826,6 +8886,7 @@ func _crew_test_hired(fails: Array) -> void:
 	run.call(0.1)
 	_crew_test_empty_seats(fails, s)
 	_crew_test_empty_helm(fails, s, foe)
+	_crew_test_helm_energy(fails, s)
 	var guns := CrewDrones.guns(s)
 	if guns.size() < 2 or not drone_seats(s).is_empty() or _crew_aboard(s) != 1 or guns.any(func(g): return bot_at(s, g)):
 		fails.append("hired: no drone paid for, yet somebody mans %s (guns %s, %d aboard)" % [drone_seats(s), guns, _crew_aboard(s)])
@@ -9024,6 +9085,42 @@ func _crew_test_empty_seats(fails: Array, s: Node) -> void:
 
 ## The pilot stands up: the ship keeps its movement for as long as the cockpit
 ## has energy, then drifts; the parts the screen names go off when it says so.
+## Flying lives off the cockpit's battery (vision, 25 Dec).
+func _crew_test_helm_energy(fails: Array, s: Node) -> void:
+	var cock := Supply.cockpit_of(s)
+	var full: float = s.store_max[cock]
+	var was := [s.velocity, s.helm_manned, s.store[cock]]
+	s.helm_manned = true
+	var uses := func(speed: float) -> float:
+		s.store[cock] = full
+		s.velocity = Vector3(0, 0, -speed)
+		for k in 100:
+			Supply._helm_drain(s, 0.1)
+		return full - s.store[cock]
+	var flown: float = uses.call(20.0)
+	var stands: float = uses.call(0.0)
+	if absf(flown - full * 10.0 / Supply.HELM_LASTS) > 0.01 or stands != 0.0:
+		fails.append("helm energy: 10 s flown take %.2f of %.0f, standing %.2f" % [flown, full, stands])
+	if Supply.HELM_LASTS <= Autopilot.LASTS:
+		fails.append("helm energy: the autopilot must need more than a pilot")
+	var quick: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+	if Supply.helm_dry(s) or HelmLines.dry(s) != "":
+		fails.append("helm energy: full and it reads '%s'" % HelmLines.dry(s))
+	s.store[cock] = 0.0
+	var slow: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+	if not slow.is_equal_approx(quick * Supply.HELM_DRY_TURN) or not HelmLines.dry(s).begins_with("NO ENERGY IN THE "):
+		fails.append("helm energy: dry it turns %s of %s and reads '%s'" % [slow, quick, HelmLines.dry(s)])
+	s.helm_manned = false
+	s.store[cock] = full
+	s.velocity = Vector3(0, 0, -20)
+	Supply._helm_drain(s, 10.0)
+	if s.store[cock] != full or Supply.helm_dry(s):
+		fails.append("helm energy: nobody at the helm, and the pilot's share is taken too")
+	s.velocity = was[0]
+	s.helm_manned = was[1]
+	s.store[cock] = was[2]
+
+
 func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	const DT := 0.05
 	var cock := Supply.cockpit_of(s)
