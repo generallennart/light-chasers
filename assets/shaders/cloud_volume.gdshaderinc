@@ -203,6 +203,21 @@ float dens(vec3 c, float rq, vec3 lq, float wisp, float far_k, out float knot, o
 float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
 float n_rim(vec3 q) { return tn(q * ns * 0.7 + seed * 0.3).a; }
 
+#ifdef HALF
+// The renderer turns every colour it writes into light and back, roughly: dark
+// values come out darker (0.05 as 0.03), below 0.027 black. Once is how the
+// game looks; the sheet would do it a second time and a cloud's thin rims came
+// out too dark. This is the value that comes out as c.
+vec3 kept(vec3 c) {
+	vec3 l = pow((c + 0.055) / 1.055, vec3(2.4));
+	vec3 x = (sqrt(0.000156822 + 2.728684444 * l) - 0.012522878) / 1.364342222;
+	for (int i = 0; i < 3; i++) {
+		x -= (x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878) - l) / (x * (x * 0.915918033 + 1.364342222) + 0.012522878);
+	}
+	return x;
+}
+#endif
+
 void fragment() {
 	vec3 ro = cam_obj;
 	vec3 rd = normalize(obj - cam_obj);
@@ -422,6 +437,6 @@ void fragment() {
 	ALBEDO = alb;
 	ALPHA = clamp(acc, 0.0, 0.82) * fade * (1.0 - gone) * mix(1.0, inside_alpha, inside_k);
 #ifdef HALF
-	ALBEDO *= ALPHA;
+	ALBEDO = kept(ALBEDO * ALPHA);
 #endif
 }

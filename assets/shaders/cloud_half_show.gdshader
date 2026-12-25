@@ -3,7 +3,7 @@ shader_type spatial;
 // cloud_half.gd): the same ball, depth test and blending as cloud_volume.
 render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled;
 
-uniform sampler2D half_sheet : source_color, repeat_disable, filter_linear;
+uniform sampler2D half_sheet : repeat_disable, filter_linear;
 uniform vec2 half_from = vec2(0.0);      // this cloud's corner in the main view, in the sheet's pixels
 uniform vec2 half_at = vec2(0.0);        // and on the sheet
 uniform vec2 half_size = vec2(0.0);      // 0 = not on the sheet
