@@ -604,6 +604,10 @@ func _draw_status(vs: Vector2) -> void:
 	if goal:   # the notice with the same words goes meanwhile (_step_goal)
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
+	if rules.out.has(team) and rules.winner == -2:
+		var ship := _my_ship()
+		core_drawn.append(CoreWords.out_line(rules.teams, rules.out, ship != null and ship.alive))
+		y += _core_chip(Vector2(Clarity.under_globe_x, y), core_drawn[-1], Clarity.glow(team), true, team)
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team else "YOUR"
@@ -632,7 +636,7 @@ func _draw_status(vs: Vector2) -> void:
 					if c.state == "vault" and rules.get("survey") and rules.survey.sees_core(team, int(t)):
 						txt = "%s CORE: in its vault in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"broken":
-				txt = "%s CORE broke" % tn
+				txt = "" if int(t) == team else "%s CORE broke" % tn   # your own: the line above says what it means
 		if map_mode != 0 and c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team != int(t):
 			txt += " · on every map"
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0 and not CoreWords.on_plate(int(t)):
@@ -680,8 +684,6 @@ func _draw_status(vs: Vector2) -> void:
 		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
-	if rules.out.has(team) and rules.winner == -2:
-		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
 	_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
@@ -2563,6 +2565,8 @@ func _next_step(team: int) -> String:
 			return ""   # the Core's own line has the clock (vision, 24 Dec: 4:56 stood twice)
 		if c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team == team:
 			return "" if c.get("from", 0) != 0 else "bring your Core home to its vault"
+		if c.state == "carried":
+			return ""   # its line, its mark and the notice say who has it
 		return "your Core is out of its vault: get it back"
 	return ""
 

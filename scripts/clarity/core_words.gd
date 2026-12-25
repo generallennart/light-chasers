@@ -59,6 +59,13 @@ static func cause(t: int, why: String, team: int) -> String:
 	return ("Your team has " if t == team else "%s has " % Clarity.TEAM_NAMES[t % 4]) + said
 
 
+## A team that is out while others play on: its line under the globe. It keeps its
+## ships and may fly and fight; only the others can still win.
+static func out_line(teams: int, out: Dictionary, flies: bool) -> String:
+	var left := range(teams).filter(func(t): return not out.has(t)).map(func(t): return Clarity.TEAM_NAMES[t % 4])
+	return "YOUR TEAM IS OUT: %s%s will win" % ["you can fly on, " if flies else "", " or ".join(left)]
+
+
 ## The Core whose last seconds this team must know: {"t", "text", "left", "of"}, or
 ## empty. Your own goes before one you hold.
 static func last_seconds(cores: Dictionary, out: Dictionary, team: int) -> Dictionary:
