@@ -2584,40 +2584,6 @@ const STANCE_FACES := [
 	["BELLY", Vector3.DOWN, Vector3(PI / 2.0, 0, 0)],
 ]
 
-## Strength of the side that faces direction d (ship-local): shield arcs
-## guarding it plus the armour exposed on it.
-func side_strength(d: Vector3) -> float:
-	var score := 0.0
-	var c_arc := cos(deg_to_rad(Defs.SHIELD_ARC_DEG))
-	for a in shield_mods.size():
-		if a < shield_arc_hp.size() and arc_dir(a).dot(d) >= c_arc:
-			score += shield_arc_hp[a]
-	var step := Vector3i(roundi(d.x), roundi(d.y), roundi(d.z))
-	for i in types.size():
-		if not types[i] in ["armor", "spikes"] or hp[i] <= 0.0 or ghost[i]:
-			continue
-		var c: Vector3i = cells[i]
-		var open := true
-		for k in range(1, 24):
-			if cell_owner.has(c + step * k):
-				open = false
-				break
-		if open:
-			score += hp[i] * 0.5
-	return score
-
-
-## Index into STANCE_FACES of the strongest side (nose wins ties).
-func best_face() -> int:
-	var best := 0
-	var bs := -1.0
-	for k in STANCE_FACES.size():
-		var v := side_strength(STANCE_FACES[k][1])
-		if v > bs + 1.0:
-			bs = v
-			best = k
-	return best
-
 
 ## Longest range at which every working gun still reaches.
 func weapon_reach() -> float:
