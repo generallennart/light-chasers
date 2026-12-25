@@ -1638,12 +1638,21 @@ func _helm_left() -> String:
 		s.hold_set = false
 		foot.call()
 		await _wait(1.0)
-		# Only a distance the pilot set by hand is held (hold_yields).
-		var let: String = _helm_says()[0]
-		s.hold_set = true
-		await _wait(0.4)
-		if not let.begins_with("AUTOPILOT LOCKED ON DART") or not " m: " in let:
-			return "no distance set, the enemy may come closer: %s" % let
+		# Nobody at the helm: the distance of that moment is held, set by hand or
+		# not, and it stays that number when the enemy comes closer (vision, 25 Dec).
+		var said: String = _helm_says()[0].get_slice(":", 0)
+		var kept: float = s.hold_range
+		foe.global_position = s.global_position + (foe.global_position - s.global_position).normalized() * (kept - 100.0)
+		foe.velocity = Vector3.ZERO
+		await _wait(0.3)
+		var near: float = s.global_position.distance_to(foe.global_position)
+		var secs := 0.3
+		while secs < 45.0 and absf(s.global_position.distance_to(foe.global_position) - kept) > 8.0:
+			await _wait(0.5)
+			secs += 0.5
+		var stands: float = s.global_position.distance_to(foe.global_position)
+		if not said.begins_with("AUTOPILOT HOLDS") or _helm_says()[0].get_slice(":", 0) != said or near > kept - 80.0 or absf(stands - kept) > 8.0:
+			return "no distance set, the enemy came from %.0f to %.0f m: '%s', then '%s' at %.0f m after %.0f s" % [kept, near, said, _helm_says()[0], stands, secs]
 		await _snap("helm_holds_" + why.get_slice(" ", 0))
 		read.append(_helm_says()[0])
 		if why == "gone":

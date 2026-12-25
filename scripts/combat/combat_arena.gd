@@ -317,10 +317,10 @@ func _ready() -> void:
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--disrupt-shots="):
-			var ds: Node = load("res://scripts/dev/disrupt_shots.gd").new()
+		if a.begins_with("--disrupt-shots=") or a.begins_with("--hacker-shots="):   # pictures of a sheet without a drill
+			var ds: Node = load("res://scripts/dev/%s.gd" % a.get_slice("=", 0).trim_prefix("--").replace("-", "_")).new()
 			ds.arena = self
-			ds.dir = a.trim_prefix("--disrupt-shots=")
+			ds.dir = a.get_slice("=", 1)
 			add_child(ds)
 		if a.begins_with("--off-guard"):
 			var og: Node = load("res://scripts/dev/off_guard.gd").new()
@@ -415,6 +415,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
+		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
+		bw.arena = self
+		add_child(bw)
 	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
@@ -2399,7 +2403,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		if back > 0:
 			notify_peer(peer, "%d %s back in the %s" % [back, "battery" if back == 1 else "batteries", preload("res://scripts/clarity/supply_bars.gd").source_name(stood).to_lower()])
 		if held - back > 0:
-			notify_peer(peer, "%s full: you still hold %d %s" % [preload("res://scripts/clarity/supply_bars.gd").source_name(stood).capitalize(), held - back, "battery" if held - back == 1 else "batteries"])
+			notify_peer(peer, "You still hold %d %s" % [held - back, "battery" if held - back == 1 else "batteries"])
 		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	if ships.has(ship_id):
 		ships[ship_id].stun.erase(seat)   # whoever was stunned here has gone; you are not
@@ -4379,7 +4383,7 @@ func lock_target(ship_id: int, target_id: int) -> void:
 ## Cosmoteer style: every gun of the ship then aims at it, and the tile is
 ## highlighted for the whole crew. module -1 clears the tile but keeps the lock.
 @rpc("any_peer", "reliable")
-func declare_tile(ship_id: int, target_id: int, module: int) -> void:
+func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _actor()
@@ -4397,6 +4401,8 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
 	for p in crew:
+		if stepping and p == peer:
+			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
 				_tile_notice(who, label)
@@ -9082,6 +9088,36 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	fly.call(1.0)
 	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
 		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
+	# Up from a lock with no distance set, beyond the guns' reach, the enemy
+	# closing in: it holds the distance of that moment, not the pilot's number.
+	_put_in_seat(1, s.ship_id, "helm")
+	s.global_position = at + Vector3(0, 0, 4000)
+	s.velocity = Vector3.ZERO
+	var far: float = s.weapon_reach() + 60.0
+	foe.global_position = s.global_position + Vector3(0, 0, -far)
+	s.target_id = foe.ship_id
+	s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	fly.call(0.2)
+	s.hold_range = far + 240.0
+	s.hold_set = false
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
+	var held: float = s.hold_range
+	for k in 100:
+		foe.velocity = Vector3(0, 0, 3)
+		foe.global_position.z += 3.0 * DT
+		fly.call(DT)
+	var gap: float = s.global_position.distance_to(foe.global_position)
+	if absf(held - far) > 10.0 or s.hold_range != held or absf(gap - held) > 12.0:
+		fails.append("empty helm: up at %.0f m, it holds %.0f, then %.0f, and stands at %.0f" % [far, held, s.hold_range, gap])
+	_put_in_seat(1, s.ship_id, "helm")
+	s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, 0)}
+	foe.velocity = Vector3.ZERO
+	fly.call(DT)
+	if s.hold_range != far + 240.0 or s.hold_set:
+		fails.append("empty helm: the pilot left %.0f m unset and finds %.0f, set %s" % [far + 240.0, s.hold_range, s.hold_set])
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
 	# It only cloaked: hidden, not destroyed.
 	s.target_id = foe.ship_id
 	s.autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": Vector3.ZERO, "move": Vector3.ZERO}
@@ -11909,7 +11945,7 @@ func _run_crew_test() -> void:
 	for c in [[{"hits": 1, "shots": 1, "notes": ["-90 SHIELD"]}, "LAST VOLLEY  1/1 HIT   THEIR SHIELD HELD"],
 			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "SHIELD DOWN"]}, "LAST VOLLEY  2/2 HIT   SHIELD DOWN"],
 			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "-40 LASER S"]}, "LAST VOLLEY  2/2 HIT"],
-			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT   SPIKE PLATES LOST"]]:
+			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT · their SPIKE PLATES lost"]]:
 		if fx19.volley_line(c[0], false) != c[1]:
 			fails.append("volley line: '%s' instead of '%s'" % [fx19.volley_line(c[0], false), c[1]])
 	# Guard (HUD thread, QA r15 + builder cold run 3).

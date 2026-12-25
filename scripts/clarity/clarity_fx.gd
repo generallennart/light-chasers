@@ -693,7 +693,10 @@ static func volley_line(batch: Dictionary, informed: bool) -> String:
 	# Big news first.
 	out.sort_custom(func(a, b): return (" LOST" in a or " BROKEN" in a or "DOWN" in a) and not (" LOST" in b or " BROKEN" in b or "DOWN" in b))
 	if batch.get("ram", false):
-		return ("YOUR RAM HIT   %s" % "   ".join(out.slice(0, 5))).strip_edges()
+		# Whose part it was stands with it: beside YOUR RAM SPIKE BROKE a bare
+		# LOST reads as your own loss (vision, 25 Dec).
+		var theirs := out.slice(0, 5).map(func(o): return "their " + o.replace(" LOST", " lost").replace(" BROKEN", " broken").replace(" DOWN", " down"))
+		return "YOUR RAM HIT" + ("" if theirs.is_empty() else " · " + "   ".join(theirs))
 	return ("LAST VOLLEY  %d/%d HIT   %s" % [batch.hits, batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
 
 

@@ -119,7 +119,6 @@ static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the no
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
-var _back_said := ""       # why the ship was not as you left it, said on sitting down
 var _pilot_away := false   # out of the helm since the last tick at it
 var _pilot_xform := Transform3D.IDENTITY
 var _pilot_hud: Control
@@ -1719,7 +1718,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
 		_kc_skip = true   # skip the killcam
 	elif _is_key(event, "shells") and (_my().get("seat", "") != "" or _my().get("walk", 0) != 0):
-		_call("switch_shells")
+		if not _probe_step():
+			_call("switch_shells")
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
@@ -2047,8 +2047,7 @@ func _process(delta: float) -> void:
 			_eye_xf = _eye.global_transform
 			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
-	# What was said on sitting down at the helm belongs to this seat, not the last one.
-	if seat_snd != _seat_sound and _notice and _notice.text != "" and not (seat_snd == "helm" and _notice.text == _back_said):
+	if seat_snd != _seat_sound and seat_snd != "helm" and _notice and _notice.text != "":   # what was said on sitting down stays
 		for pre in SEAT_NOTICES:
 			if _notice.text.begins_with(pre):
 				_notice.text = ""
@@ -4801,11 +4800,33 @@ static func tool_line(ship: Node, seat: String) -> String:
 
 ## The row under the weapon bar: while the grinder bites, or a wreck at its mouth
 ## is still too hot, that comes before what a click would do (QA round 45).
+## The key "shells" at a seat with a probe launcher: what the next probe hacks.
+func _probe_step() -> bool:
+	var ship = arena.ships.get(_my().get("ship", 0))
+	var seat: String = _my().get("seat", "")
+	if ship == null or seat == "" or not BotAim.has_probe(ship, seat):
+		return false
+	var foe = arena.ships.get(ship.target_id)
+	var m: int = BotAim.hack_next(ship, foe) if foe != null and foe.alive else -1
+	if m >= 0:
+		_call("declare_tile", [ship.ship_id, foe.ship_id, m, true])
+	return true
+
+
+func _probe_words(ship: Node, seat: String) -> String:
+	var foe = arena.ships.get(ship.target_id)
+	if foe == null or not foe.alive or not BotAim.has_probe(ship, seat) or not ShipSystems.probe_out(ship, arena).is_empty():
+		return ""
+	var m: int = ship.target_module
+	return Keybinds.fmt("[{shells}] choose what the probe hacks") if m < 0 or m >= foe.types.size() else Keybinds.fmt("PROBE GOES FOR: %s   [{shells}] another" % Clarity.part_name(foe.types[m]).to_upper())
+
+
 func tool_words(ship: Node, seat: String) -> String:
 	var hooks: bool = range(ship.types.size()).any(func(i): return ship.types[i] == "hook" and ship.seat_of[i] == seat and ship.hp[i] > 0.0)
 	var meal: String = Grinder.meal_words(ship, arena) if seat == "helm" or hooks else ""
 	if meal == "":
-		return tool_line(ship, seat)
+		var line: String = tool_line(ship, seat)
+		return line if line != "" else _probe_words(ship, seat)
 	return meal + ("   [CLICK] let go of the hook" if hooks and ship.hook_on != "" else "")
 
 
@@ -4935,7 +4956,6 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	if _pilot_away:
 		_pilot_away = false
 		back = HelmLines.back(ship)
-		_back_said = back
 		if back != "":
 			_show_notice(back)
 		if not _lock_on:

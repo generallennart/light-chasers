@@ -29,6 +29,7 @@ func _host() -> void:
 	var pal := _other()
 	var team: int = arena.crew[pal].team
 	var b: Node = arena.economy.team_bases(team)[0]
+	arena.economy.bank_owed.erase(team)   # else what the full base still owes us comes in now
 	arena.economy.set_materials(b, {"ferrite": 400, "volatiles": 200})   # one crewmate, not two
 	var s = arena.ships[arena.spawn_design(team, "Vanguard", b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, arena.economy.sys_of(b))]
 	arena._put_in_seat(pal, s.ship_id, "helm")

@@ -125,8 +125,8 @@ static var _loaded := false
 ## Parts kept in code but out of the prototype's part list and presets (G
 ## 2026-12-08: lasers, bullets and missiles are enough for now). --all-parts
 ## shows them again.
-const LATER_PARTS := ["ion", "emp", "stunner",
-	"probe", "probe2", "saw", "grinder"]
+const LATER_PARTS := [
+	"probe2", "saw"]
 
 ## Rooms nobody has to walk into: no corridor is opened to them, no door is
 ## missing. A spike is a block of steel at the bow (first-timer round 3).
