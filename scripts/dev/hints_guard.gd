@@ -2087,7 +2087,9 @@ func _marks() -> String:
 				if what in SweepWarn.NAME.values() and out == "":   # it turns on, and you still read
 					var from: Rect2 = gh.note_box
 					_stands_at = -1.0
-					await _wait(2.0)
+					var till := Time.get_ticks_msec() + 2000   # seconds of the reader: a loaded machine's match runs slower
+					while Time.get_ticks_msec() < till:
+						await get_tree().process_frame
 					if gh.note_said != words or gh.note_box != from:
 						out = "%s: %s turned on, and its plate says '%s' at %s, not %s" % [g.system(k).name, what, gh.note_said, gh.note_box, from]
 					_stands_at = float(rules.clock)
