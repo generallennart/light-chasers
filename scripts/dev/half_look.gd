@@ -1,10 +1,10 @@
 extends Node
-## Clouds whole and at half size, side by side (--half-clouds, CloudHalf):
+## Clouds whole and at half size, side by side (CloudHalf):
 ## --half-look=DIR with --system-types: at a gate, near the star, at a cloud's
 ## rim with another ship close by, and deep in it: the same frozen moment both
 ## ways as <type>_<spot>_whole.png and _half.png, and how long a picture takes.
 ## Switching inside one match disturbs the picture a little, so for comparing in
-## numbers: --half-film=whole (without --half-clouds) and --half-film=half in two
+## numbers: --half-film=whole (with --whole-clouds) and --half-film=half in two
 ## matches: the same stills and a flight into the cloud, a picture per frame.
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
@@ -49,6 +49,15 @@ func _ready() -> void:
 		var edge: Vector3 = f.pos + away * f.radius * rim
 		var st: Dictionary = Gen.star_of(sy)
 		var near := maxf(maxf(float(st.heat) * 1.3, float(st.kill) * 3.0), float(st.r) * 2.5)
+		if "--half-others" in OS.get_cmdline_user_args():
+			await _others(sy, gate.normalized() * near)
+			break
+		if "--half-guard" in OS.get_cmdline_user_args():
+			await _bright(sy, edge, away, f.pos)
+			break
+		if "--half-close" in OS.get_cmdline_user_args():
+			await _film(sy, edge + away * 6000.0, edge - away * 3000.0, film)
+			break
 		if film != "":
 			await _still(sy, "gate", gate * 0.985 + Vector3.UP * 200.0, Vector3.ZERO, film)
 			await _still(sy, "centre", gate.normalized() * near, Vector3.ZERO, film)
@@ -156,6 +165,171 @@ func _cpu() -> float:
 	return (float(p[11]) + float(p[12])) * 10.0   # 100 ticks a second
 
 
+## --half-others: another camera at the same place sees the same clouds, and the
+## graphics level can change in a match (High: full size, back: half again).
+func _others(sy: Dictionary, at: Vector3) -> void:
+	g.place(ship, int(sy.id), sy.offset + at)
+	var level := Quality.level
+	var main: Camera3D = PhenomenaArt.main_view(self).cam
+	var sv := SubViewport.new()
+	sv.world_3d = main.get_viewport().world_3d
+	sv.size = (main.get_viewport() as SubViewport).size
+	add_child(sv)
+	var cam := Camera3D.new()
+	sv.add_child(cam)
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var bad := 0
+	for step in [level, Quality.HIGH, level]:
+		Quality.level = step
+		for i in (30 if step == level else 8):
+			_put(sy, at, Vector3.ZERO)
+			cam.global_transform = main.global_transform
+			cam.fov = main.fov
+			cam.near = main.near
+			cam.far = main.far
+			cam.cull_mask = CloudHalf.other_view(main.cull_mask)
+			await RenderingServer.frame_post_draw
+		var a := main.get_viewport().get_texture().get_image()
+		var off := _off(a, sv.get_texture().get_image(), "copy_%d" % step)
+		a.save_png("%s/others_%d_main.png" % [dir, step])
+		var n: int = CloudHalf._one._halves.size() if CloudHalf._one else 0
+		var ok: bool = (n > 0) == (step < Quality.HIGH) and off < 0.08
+		bad += int(not ok)
+		print("HALF OTHERS level %d: %d clouds at half size, the other camera differs by %.3f at most  %s" % [step, n, off, "ok" if ok else "FAIL"])
+		if step == Quality.HIGH:
+			continue
+		# The game's own other cameras: the window on foot, the last look of the
+		# dead, the pictures the kill camera keeps.
+		var c: Node = rules.arena.controller
+		var win: SubViewport = c._window_cam.get_viewport()
+		win.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		for i in 3:
+			_put(sy, at, Vector3.ZERO)
+			c._window_cam.global_transform = main.global_transform
+			c._window_cam.fov = main.fov
+			c._window_cam.far = main.far
+			if i == 1:
+				c._fade_from_life()
+				Clarity.fighting = true
+				c._kc_clock = 9.0
+				c._kc_record(0.0)
+			await RenderingServer.frame_post_draw
+			if i == 1:
+				a = main.get_viewport().get_texture().get_image()
+				var o := {"window": _off(a, win.get_texture().get_image(), "window_%d" % step),
+						"death": _off(a, c._death_vp.get_texture().get_image(), "death_%d" % step),
+						"kill camera": _off(a, c._kc_vp.get_texture().get_image(), "kill_%d" % step)}
+				print("HALF OTHERS level %d, the game's own: %s" % [step, o])
+				for k in o:
+					bad += int(o[k] >= (0.2 if k == "window" else 0.08))   # 320 x 180: the star's rim is a staircase there
+	print("HALF OTHERS ", "PASS" if bad == 0 else "FAIL")
+
+
+## How far two pictures of the same view are apart at most, seen small (0..1).
+func _off(whole: Image, other: Image, name_: String) -> float:
+	other.save_png("%s/others_%s.png" % [dir, name_])
+	var a: Image = whole.duplicate()
+	var b: Image = other.duplicate()
+	a.resize(80, 45, Image.INTERPOLATE_LANCZOS)
+	b.resize(80, 45, Image.INTERPOLATE_LANCZOS)
+	var off := 0.0
+	for y in 45:
+		for x in 80:
+			off = maxf(off, absf(a.get_pixel(x, y).get_luminance() - b.get_pixel(x, y).get_luminance()))
+	return off
+
+
+## --half-guard: bright things before a cloud (shots, a shield taking a hit, a
+## blast, engine glow), the same frozen moment with whole and with half-size
+## clouds. A cloud may be softer, but it ends where it ended, and nothing before
+## it gets a rim. Both measures are then shown a fault, which they must see.
+func _bright(sy: Dictionary, edge: Vector3, away: Vector3, mid: Vector3) -> void:
+	var arena: Node = rules.arena
+	var side := away.cross(Vector3.UP).normalized()
+	var at := edge + away * 170.0
+	g.place(ship, int(sy.id), sy.offset + at)
+	var foe: Node = arena.ships[arena.spawn_design(1, "Vanguard", sy.offset + edge + away * 110.0 + side * 22.0, 0.6, 0, {}, int(sy.id))]
+	var foe_at: Vector3 = foe.global_position
+	for s in [ship, foe]:
+		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": -away, "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
+	for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if c.find_children("*", "SubViewportContainer", true, false).is_empty():
+			c.visible = false
+	for i in 40:
+		_put(sy, at, mid)
+		foe.global_position = foe_at
+		foe.velocity = Vector3.ZERO
+		foe.look_at(foe_at + away + side * 0.8, Vector3.UP)
+		if i == 28:
+			arena._explode(sy.offset + edge + away * 100.0 - side * 32.0, 12.0, true)
+		if i in [34, 36, 38]:
+			for k in 3:
+				var w: String = ["laser", "cannon", "rocket"][k]
+				var from: Vector3 = sy.offset + at - away * 20.0 + side * (k * 7.0 - 10.0) + Vector3.UP * (7.0 + k * 3.0)
+				arena.fire(ship, w, from, -away * minf(60.0, Clarity.speed(Defs.WEAPONS[w])))
+		if i == 38:
+			for a in foe.shield_arc_hp.size():
+				foe.damage_shield(5.0, a)
+		await RenderingServer.frame_post_draw
+	Engine.time_scale = 0.0
+	var shots := {}
+	for how in ["whole", "again", "half", "moved"]:
+		CloudHalf.hold = how in ["whole", "again"]
+		if how == "moved":
+			RenderingServer.frame_pre_draw.connect(_move_balls)
+		for i in 4:
+			foe.shield_hit_time = Time.get_ticks_msec() / 1000.0 - 0.12
+			await RenderingServer.frame_post_draw
+		shots[how] = get_tree().root.get_texture().get_image()
+		shots[how].convert(Image.FORMAT_RGB8)
+		if how != "moved":
+			shots[how].save_png("%s/bright%d_%s.png" % [dir, Quality.level, how])
+	RenderingServer.frame_pre_draw.disconnect(_move_balls)
+	CloudHalf.hold = false
+	Engine.time_scale = 1.0
+	for s in [ship, foe]:
+		s.remove_meta("dev_helm")
+	# What everything at half size would do to a ship's edge.
+	var soft: Image = shots.whole.duplicate()
+	soft.resize(soft.get_width() / 2, soft.get_height() / 2, Image.INTERPOLATE_BILINEAR)
+	soft.resize(shots.whole.get_width(), shots.whole.get_height(), Image.INTERPOLATE_BILINEAR)
+	var got := {"again": _apart(shots.whole, shots.again), "half": _apart(shots.whole, shots.half), "moved": _apart(shots.whole, shots.moved), "soft": _apart(shots.whole, soft)}
+	# Measured 25 Dec: the same twice 2.7 and 43, half size 3.6 and 65, moved 21, soft 53000.
+	var ok: bool = got.half[0] < 8.0 and got.half[1] < 200
+	var sees: bool = got.moved[0] >= 8.0 and got.soft[1] >= 200
+	print("HALF BRIGHT [worst 16-pixel block, pixels wrong at hard edges] ", got)
+	print("HALF GUARD ", "PASS" if ok and sees else ("FAIL: a rim moved or a ship has a fringe" if sees else "FAIL: it no longer sees a fault"))
+
+
+func _move_balls() -> void:
+	for c in CloudHalf._one._halves:
+		var bm: ShaderMaterial = CloudHalf._one._halves[c][1].material_override
+		bm.set_shader_parameter("half_from", bm.get_shader_parameter("half_from") + Vector2(4, 0))   # 8 pixels of the picture
+
+
+## Two pictures: how far the worst 16-pixel block is apart (0..255), and how many
+## pixels beside a hard edge of the first are clearly brighter or darker.
+func _apart(a: Image, b: Image) -> Array:
+	var w := a.get_width()
+	var h := a.get_height()
+	var pa := a.get_data()
+	var pb := b.get_data()
+	var blocks := PackedFloat32Array()
+	blocks.resize((w / 16 + 1) * (h / 16 + 1))
+	var wrong := 0
+	for y in range(1, h - 1):
+		for x in range(1, w - 1):
+			var i := (y * w + x) * 3 + 1   # green stands for brightness
+			var d := pb[i] - pa[i]
+			blocks[(y / 16) * (w / 16 + 1) + x / 16] += d
+			if absi(d) > 20 and (absi(pa[i + 3] - pa[i - 3]) > 50 or absi(pa[i + w * 3] - pa[i - w * 3]) > 50):
+				wrong += 1
+	var worst := 0.0
+	for v in blocks:
+		worst = maxf(worst, absf(v) / 256.0)
+	return [snappedf(worst, 0.1), wrong]
+
+
 func _still(sy: Dictionary, spot: String, at: Vector3, to: Vector3, how: String) -> void:
 	g.place(ship, int(sy.id), sy.offset + at)
 	for i in 40:
@@ -165,14 +339,16 @@ func _still(sy: Dictionary, spot: String, at: Vector3, to: Vector3, how: String)
 
 
 func _film(sy: Dictionary, from: Vector3, to: Vector3, how: String) -> void:
+	const N := 192
+	var close := "--half-close" in OS.get_cmdline_user_args()   # only the fog closing, at 190 m/s
+	var first := 126 if close else 0
 	g.place(ship, int(sy.id), sy.offset + from)
 	for i in 30:
-		_put(sy, from, to)
+		_put(sy, from.lerp(to, first / float(N)), to + (to - from))
 		await RenderingServer.frame_post_draw
-	const N := 192
 	var ms := []
-	for i in N:
-		_put(sy, from.lerp(to, i / float(N)), to + (to - from))
+	for i in range(first, N if not close else 176):
+		_put(sy, from.lerp(to, (first + (i - first) * (0.2 if close else 1.0)) / N), to + (to - from))
 		var t := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		ms.append((Time.get_ticks_usec() - t) / 1000.0)

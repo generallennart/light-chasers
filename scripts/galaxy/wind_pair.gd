@@ -63,6 +63,7 @@ func _dust() -> void:
 	# Always drawn first: by distance its place against the stars' glare flipped
 	# as you flew past, and the glare jumped on and off.
 	n._arm.sorting_offset = -2.0e7
+	n._arm.set_meta("under", true)   # stays there (NebulaFog moves the others)
 	n._arm.add_to_group("cloud_volumes")
 	var am := ShaderMaterial.new()
 	am.shader = ARM

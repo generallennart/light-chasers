@@ -1,6 +1,6 @@
 class_name CloudHalf
 extends Node
-## Clouds at half size (a trial: --half-clouds, Graphics Low and Medium).
+## Clouds at half size, on Graphics Low and Medium (--whole-clouds: never).
 ##
 ## Marching through clouds is most of what a system costs to draw. Here every
 ## cloud the main view sees is marched at half the picture's width and height
@@ -31,13 +31,17 @@ var _halves: Dictionary = {}   # cloud mesh -> [plate for the sheet, ball in the
 var _plate := QuadMesh.new()
 
 
+static func on() -> bool:
+	return not "--whole-clouds" in OS.get_cmdline_user_args()
+
+
 static func wanted() -> bool:
-	return "--half-clouds" in OS.get_cmdline_user_args() and Quality.level < Quality.HIGH and not hold
+	return on() and Quality.level < Quality.HIGH and not hold
 
 
 ## Every cloud calls this when it is built.
 static func watch(tree: SceneTree) -> void:
-	if "--half-clouds" in OS.get_cmdline_user_args() and _one == null and tree:
+	if on() and _one == null and tree:
 		_one = CloudHalf.new()
 		_one.name = "CloudHalf"
 		tree.root.add_child.call_deferred(_one)
@@ -81,7 +85,7 @@ func _place() -> void:
 		if not is_instance_valid(c):
 			_halves.erase(c)
 	if main == null or not main.is_inside_tree():
-		for c in _halves:
+		for c in _halves.keys():   # _whole takes them out as it goes
 			_whole(c)
 		_sheet.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
