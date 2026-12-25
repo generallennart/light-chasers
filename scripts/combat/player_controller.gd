@@ -469,6 +469,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask)
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()
@@ -1154,6 +1155,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
@@ -1196,17 +1198,28 @@ func _boarder_watch(delta: float) -> void:
 		known[1] = room
 		# Half a second in it: running through a doorway is no news. A corridor
 		# leads somewhere, the room it leads to is said.
-		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR":
+		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR" and p != arena.shooter_on_you():
 			known[0] = room
 			var words := "BOARDERS IN THE %s" % room
 			if not breaks and not (plates.now.get("rank", -1) == TopPlates.BOARD and str(plates.now.text).contains(room)):
 				_show_notice(words)
 	# The plate names the room where they are, as the ship bar's chip does: one
-	# that ran on takes the plate along, with the seconds it has left.
+	# that ran on takes the plate along, with the seconds it has left. The one who
+	# shoots at you has a line of its own: this one names where the others are, and
+	# goes if there are none (vision, 25 Dec).
+	var shooter: int = arena.shooter_on_you()
+	if shooter == 0 and _shot_cut != 0:
+		if _board_rooms.has(_shot_cut):
+			_board_rooms[_shot_cut][0] = ""   # it lives and shoots no more: its room is told again
+		_shot_cut = 0
 	if str(plates.now.get("text", "")).begins_with(TopPlates.ROOMS):
-		var live: Array = _board_rooms.keys().map(func(p): return boarder_room(s, p))
+		var others: Array = _board_rooms.keys().filter(func(p): return p != shooter)
+		if shooter != 0 and others.is_empty():
+			plates.now = {}
+			_shot_cut = shooter
+		var live: Array = others.map(func(p): return boarder_room(s, p))
 		live.erase("")
-		if not live.is_empty() and not _plate_room() in live:
+		if not plates.now.is_empty() and not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
 
@@ -1851,7 +1864,7 @@ func nothing_to_shoot(ship: Node) -> bool:
 		return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) \
+		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) and not Cloak.hides(o, ship.team) \
 				and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_RANGE:
 			_quiet = false
 			break
@@ -2429,7 +2442,7 @@ func _physics_process(delta: float) -> void:
 		_show_notice(NO_PILOT_GUN_LINE)
 	var pressed_now := holding and not _fire_was
 	_fire_was = holding
-	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and ship.seat_full_charge(seat) >= 1.0:
+	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -3744,6 +3757,21 @@ func _eye_step() -> void:
 	_room_eye_t = Defs.game_time()
 
 
+## Charge of the volley a click fires now, 1 = ready. The control room waits only for
+## those of its guns that could fire at the crosshair (QA 25 Dec): a slow one that
+## looks the other way held up the rest.
+func seat_charge(ship: Node, seat: String) -> float:
+	if seat != "control":
+		return ship.seat_full_charge(seat)
+	var aim := _aim_dir(ship)
+	var reach := eye_reach(ship, _turret_pos(ship, seat))
+	var low := 2.0
+	for i in ControlLinks.guns_at(ship, seat):
+		if ship.hp[i] > 0.0 and ship.is_online(i) and Supply.can_fire(ship, i) and Gunnery.can_bear(ship, i, ControlLinks.dir_of(ship, i, _room_eye, aim, reach)) == "":
+			low = minf(low, ship.charges[i] if i < ship.charges.size() else 1.0)
+	return low if low <= 1.0 else ship.seat_full_charge(seat)
+
+
 func _eye_bears(ship: Node, g: int) -> bool:
 	if ship.hp[g] <= 0.0:
 		return false
@@ -3840,7 +3868,7 @@ func _fade_from_life() -> void:
 	_death_cam.fov = _eye_fov
 	_death_cam.near = _eye.near
 	_death_cam.far = _eye.far
-	_death_cam.cull_mask = _eye.cull_mask
+	_death_cam.cull_mask = CloudHalf.other_view(_eye.cull_mask)
 	_death_cam.environment = _eye.environment
 	_death_cam.attributes = _eye.attributes
 	_death_cam.current = true
@@ -4554,7 +4582,7 @@ func _kc_record(delta: float) -> void:
 	_kc_cam.fov = cam.fov
 	_kc_cam.near = cam.near
 	_kc_cam.far = cam.far
-	_kc_cam.cull_mask = cam.cull_mask
+	_kc_cam.cull_mask = CloudHalf.other_view(cam.cull_mask)
 	_kc_cam.current = true
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_ONCE   # re-arm every tick

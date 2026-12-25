@@ -50,10 +50,10 @@ static func guns_at(s: Node, seat: String) -> Array[int]:
 	return out
 
 
-## "GUN 2", or "GUN 2 ROCKET" where that gunner has more than one gun.
+## "GUN 2", or "GUN 2 MISSILE RACK M" where that gunner has more than one gun.
 static func gun_name(s: Node, i: int) -> String:
 	var out := str(s.seat_of[i]).to_upper().replace("GUN", "GUN ")
-	return out if guns_at(s, s.seat_of[i]).size() < 2 else out + " " + Defs.family(s.types[i]).to_upper()
+	return out if guns_at(s, s.seat_of[i]).size() < 2 else out + " " + Clarity.part_name(s.types[i]).to_upper()
 
 
 ## A gun under the hull: its own ship is above it and nothing below, so the eye

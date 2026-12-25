@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [screen, signs, hints, war, camera, school, wind, lan, fight, travel, ways, core, econ]
+        part: [screen, signs, hints, helm, war, camera, school, wind, lan, fight, travel, ways, core, econ]
     steps:
       - uses: actions/checkout@v4
 
@@ -72,6 +72,11 @@ jobs:
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,planetary_nebula,planetary_nebula,planetary_nebula --pirates=0 --no-bot-teams --shot-gate=Oscorpe --quality=0 --leader-guard --galaxy-shot=/tmp/lg/l | tee /tmp/lg3.log
           grep -q "LEADER GUARD PASS" /tmp/lg3.log || { echo "MISSING: LEADER GUARD PASS (/tmp/lg3.log)"; bad=1; }
           grep -q "WINDOW LABEL GUARD PASS" /tmp/lg3.log || { echo "MISSING: WINDOW LABEL GUARD PASS (/tmp/lg3.log)"; bad=1; }
+          mkdir -p /tmp/half   # clouds at half size: no rim moves, no ship gets a fringe, other cameras and a change of level
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy --quality=0 --pirates=0 --no-bot-teams --systems=5 --seed=1 --system-types=common,common,common,common,common --half-type=common --half-look=/tmp/half --half-guard | tee /tmp/half1.log
+          grep -q "HALF GUARD PASS" /tmp/half1.log || { echo "MISSING: HALF GUARD PASS (/tmp/half1.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 20 -- --offline --galaxy --quality=0 --pirates=0 --no-bot-teams --systems=5 --seed=1 --system-types=common,common,common,common,common --half-type=common --half-look=/tmp/half --half-others | tee /tmp/half2.log
+          grep -q "HALF OTHERS PASS" /tmp/half2.log || { echo "MISSING: HALF OTHERS PASS (/tmp/half2.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --test-mode --no-loading --lab-enemy-count=2 --enemy-ship=Ranger --my-ship=Dart --bots=3 --shot-firing --fire-line-guard | tee /tmp/lg4.log
           grep -q "FIRE LINE GUARD PASS" /tmp/lg4.log || { echo "MISSING: FIRE LINE GUARD PASS (/tmp/lg4.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Vanguard --off-guard | tee /tmp/lg5.log
@@ -141,11 +146,17 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'hints' }}
         run: |
           bad=0   # all of them run, the ones that fail are named at the end
-          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard | tee /tmp/hints.log
+          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place | tee /tmp/hints_trade.log
           grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
           exit $bad
+
+      - name: The empty helm and what the screen says of it (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'helm' }}
+        run: |
+          timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_empty_helm | tee /tmp/helm.log
+          grep -q "HINTS GUARD PASS" /tmp/helm.log
 
       - name: The warhead's arrow and orders, the later weapons (xvfb)
         if: ${{ !cancelled() && matrix.part == 'war' }}
@@ -234,6 +245,12 @@ jobs:
           tools/lock_flash.sh godot side & SIDE=$!
           OK=0; wait $LOCK || OK=1; wait $SIDE || OK=1; exit $OK
 
+      - name: Four big guns on a near hull on a slow computer (20 frames a second, at most 3 % of the view jumps in a frame) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 --fixed-fps 20 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --quality=0 --my-ship=Ranger --enemy-ship=Vanguard --volley-guard=cannon_l,cannon_m,rocket_m | tee /tmp/volley.log
+          grep "^VOLLEY 4" /tmp/volley.log; grep -q "VOLLEY GUARD PASS" /tmp/volley.log
+
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}
         run: |
@@ -305,6 +322,9 @@ jobs:
 
       - name: Yellow is only ever the yellow team
         run: python3 tools/yellow_check.py
+
+      - name: Sloped part models fit their sources (else run tools/bake_slopes.gd)
+        run: timeout 120 godot --headless --path . -s tools/bake_slopes.gd -- --check | grep "SLOPES CHECK PASS"
 
       - name: Number, space, unit in every line a player can read ("43 %", "720 m")
         run: python3 tools/unit_check.py

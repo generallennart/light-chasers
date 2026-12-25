@@ -2361,7 +2361,7 @@ func offline_note(seat: String = "") -> String:
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"
-	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
+	var cure := "%s a pilot in the %s" % [need, Clarity.brain_word(self).to_lower()] if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
 		var gone := lost_brain()
 		if gone >= 0:

@@ -105,7 +105,7 @@ func _client() -> void:
 		await _end("I am not on my feet")
 		return
 	await _wait(1.6)
-	if arena.boarder_on_you() != "ENEMY CREW":
+	if arena.boarder_on_you() != "BOARDER":
 		await _end("it shoots at me and nobody tells: %s" % [arena._shot_at_me])
 		return
 	var went: bool = not arena.avatar_pos.has(id) or (arena.avatar_pos[id][1] as Vector3).distance_to(from) > 0.0 or float(arena.crew[me].hp) < Defs.CREW_HP

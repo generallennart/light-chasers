@@ -517,7 +517,7 @@ func _collect() -> void:
 			e.name = "CREW"   # yours, aboard their ship
 		if foe:
 			# An enemy at a glance, never plain BOT: that is your own free crew (vision).
-			e.name = "BOARDER" if not robot else "ENEMY CREW"
+			e.name = "BOARDER" if Hulk.ours(s, int(me.get("team", -1))) or not robot else "ENEMY CREW"
 			# Its true room always, seen or not (vision, 18 and 24 Dec); its spot on
 			# the plan and what it does only if somebody sees it (PeopleSeen, 23 Dec).
 			e.where = controller.boarder_room(s, p)
@@ -1307,7 +1307,10 @@ func _foot_line() -> String:
 							batt = true
 						elif rounds == "":
 							rounds = str(p[2])
-		if batt or rounds == "":
+		var bar: Control = controller._volley_bar
+		if (batt or rounds == "") and bar != null and bar.is_visible_in_tree() and bar.head_now.begins_with("NO BATTERY: "):
+			pass   # said once, over the guns (vision, 25 Dec)
+		elif batt or rounds == "":
 			# No order to fetch what is not there (vision, 24 Dec).
 			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""] if ready == null or float(ready) >= 1.0
 				else "No battery ready yet: the %s is making one" % SupplyBars.source_name(_ship))
