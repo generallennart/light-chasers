@@ -33,8 +33,8 @@ static func held(s: Node, to: Node) -> String:
 	var holds := "HOLDS %s" % Clarity.metres(s.hold_range)
 	if to == null:
 		return holds
-	var dist: float = s.global_position.distance_to(to.global_position)
-	holds += " TO " + (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+	var dist := CrewLine.gap(s, to)
+	holds += " TO " + CrewLine.called(to).to_upper()
 	return holds if absf(dist - s.hold_range) < s.hold_range * OFF_BY else "%s, NOW %s" % [holds, Clarity.metres(dist)]
 
 
@@ -70,6 +70,11 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 static func goes_off(s: Node) -> String:
 	var next: Array = Autopilot.off_next(s) if CrewDrones.on(s) else []
 	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
+
+
+## In the seat, the cockpit's battery empty (vision 25 Dec).
+static func dry(s: Node) -> String:
+	return "NO ENERGY IN THE %s: turns slowly" % Clarity.brain_word(s) if Supply.helm_dry(s) else ""
 
 
 ## Back at the helm: why the ship is not as you left it; "" = it is (vision).

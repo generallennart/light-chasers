@@ -1361,6 +1361,8 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+		if Supply.helm_dry(self):
+			turn_rate *= Supply.HELM_DRY_TURN
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
@@ -1763,6 +1765,8 @@ func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	if ShipSystems.ram_committed(self):
 		turn_rate *= Defs.RAM_RUN_TURN
+	if Supply.helm_dry(self):
+		turn_rate *= Supply.HELM_DRY_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 
