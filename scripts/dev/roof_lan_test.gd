@@ -45,7 +45,7 @@ func _host() -> void:
 	var s = arena.ships[arena.spawn_design(b.team, "Dart", b.global_position + Vector3(0, 3000, 0), 0.0, 0, {}, arena.galaxy.ship_system(b))]
 	arena._put_in_seat(pal, s.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
-	await _wait(6.0)
+	await _wait(12.0)   # a slow machine is still loading: it must see the ship out here
 	if not econ.roof.own(b).is_empty():
 		await _end("bought from 3 km away")
 		return
@@ -75,15 +75,17 @@ func _client() -> void:
 	if not b._hides(i):
 		await _end("I see a Repair dock nobody bought")
 		return
-	var mine := func() -> Dictionary: return arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0), b).design
-	if not await _until(func(): return mine.call().get("name", "") == "Dart", 30.0):
+	# The shuttle one starts with may be a Dart too: the test's own stands 3 km off.
+	var mine := func() -> Node: return arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0), b)
+	print("ROOF I start in ship %d, a %s" % [mine.call().ship_id, mine.call().design.get("name", "")])
+	if not await _until(func(): return mine.call().design.get("name", "") == "Dart" and mine.call().global_position.distance_to(b.global_position) > 2500.0, 30.0):
 		await _end("never got my ship")
 		return
 	await _wait(1.0)
 	ask.call()   # from far away
-	var s: Node = arena.ships[arena.crew[multiplayer.get_unique_id()].ship]
+	var s: Node = mine.call()
 	if not await _until(func(): return s.global_position.distance_to(b.global_position) < b.radius + s.radius + 60.0, 30.0):
-		await _end("never at my Outpost")
+		await _end("never at my Outpost: %d m away, base %s %d m, ship %s %d m, seat %s" % [s.global_position.distance_to(b.global_position), b.global_position, b.radius, s.global_position, s.radius, arena.crew.get(multiplayer.get_unique_id(), {})])
 		return
 	if b.get_meta("roof_own", []) != []:
 		await _end("bought from far away")

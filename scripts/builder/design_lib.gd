@@ -76,7 +76,7 @@ const BIBLE := {
 	"charge": {"value": 10, "cp": 0}, "mines": {"value": 70, "cp": 2}, "saw": {"value": 60, "cp": 3}, "cloak": {"value": 120, "cp": 4}, "grinder": {"value": 50, "cp": 2}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2}, "drones_watch": {"value": 75, "cp": 2}, "drones_guard": {"value": 85, "cp": 2}, "drones_fight": {"value": 138, "cp": 4},
 	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
-	"fabricator": {"value": 250, "cp": 0},
+	"fabricator": {"value": 250, "cp": 0}, "mender": {"value": 450, "cp": 0},
 }
 
 ## What a part really costs, from the yard's own recipes (EconDefs.RECIPES).
