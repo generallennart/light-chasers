@@ -106,6 +106,12 @@ static func nest_design() -> Dictionary:
 			var seat := ""
 			if part == "laser":
 				seat = "gun1" if code[1] == "1" else "gun2"
+			# Its guns stand on the roof, one looking each way: walled in by the
+			# hull they never bore on a ship level with the nest (25 Dec).
+			if seat != "":
+				cells.append(["hull", col - 2, 0, r - 2, "", ""])
+				cells.append([part, col - 2, 1, r - 2, seat, "front" if seat == "gun1" else "back"])
+				continue
 			cells.append([part, col - 2, 0, r - 2, seat, ""])
 	return {"name": NEST_NAME, "note": "Pirate nest: a stash and its guards.", "cells": cells, "base": true, "pirate": true}
 

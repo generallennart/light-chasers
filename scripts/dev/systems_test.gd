@@ -800,11 +800,12 @@ func _npc_hands() -> void:
 		foe.set_meta("bots_gone", true)   # a target, no more
 		var a := _spawn(t, "Dart", Vector3(0, 400, 200), 0.0)
 		a.set_meta("dev_no_haul", true)
-		await _frames(300)
+		await _frames(1500)
 		volleys[t] = int(a.get_meta("bot_volley_helm", 0))
 		var turns: Array[Vector3] = []
 		for k in 40:
 			a.set_meta("bot_volley_helm", 1000 + k)
+			a.remove_meta("bot_turn")   # no easing between two looks
 			turns.append(arena.Bot.think(a, "helm", arena).get("turn", Vector3.ZERO))
 		spread[t] = 0.0
 		for v in turns:
@@ -832,13 +833,14 @@ func _npc_hands() -> void:
 		a.team = 0
 		_check(not NpcHands.on(a), "a pirate's ship you took is yours, hands and all")
 	_check(spread[8] > spread[1] + 0.04, "a pirate's aim jumps with every volley (%.3f, a bot team's %.3f)" % [spread[8], spread[1]])
-	_check(volleys[8] > 0 and volleys[8] < volleys[1], "a pirate lets full guns wait: %d volleys in 5 s, a bot team %d" % [volleys[8], volleys[1]])
+	_check(volleys[8] > 0 and volleys[8] < volleys[1], "a pirate lets full guns wait: %d volleys in 25 s, a bot team %d" % [volleys[8], volleys[1]])
 	# The nest's gunners: they find a target with nobody at a helm, and wait too.
 	await _clear()
 	var prey := _spawn(0, "Vanguard", Vector3(0, 400, 0), 0.0)
 	prey.set_meta("bots_gone", true)
-	var nest: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, Pirates.NEST_NAME, Pirates.nest_design(), Vector3(0, 400, 220), 0.0)]
-	await _frames(600)
+	var nest: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, Pirates.NEST_NAME, Pirates.nest_design(), Vector3(0, 400, 150), 0.0)]   # its back gun looks away
+	await _frames(1100)
+	_check(Gunnery.can_bear(nest, nest.seat_of.find("gun1"), -nest.global_basis.z) == "" and Gunnery.can_bear(nest, nest.seat_of.find("gun2"), nest.global_basis.z) == "", "a nest's guns look over its hull, one each way")
 	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and int(nest.get_meta("bot_volley_gun1", 0)) + int(nest.get_meta("bot_volley_gun2", 0)) > 0,
 		"a nest's gunners shoot, with the hired crewmate's hands")
 	Net.settings.bots = bots
