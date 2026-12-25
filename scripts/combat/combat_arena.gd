@@ -9002,16 +9002,16 @@ func _crew_test_empty_seats(fails: Array, s: Node) -> void:
 	settle.call()
 	var id: int = _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": id, "team": 0, "design": "Lighthouse", "design_data": DesignLib.get_design("Lighthouse"), "slot": 0, "pos": Vector3(0, -6000, 0), "yaw": 0.0})
+	_spawner.spawn({"id": id, "team": 0, "design": "Citadel", "design_data": DesignLib.get_design("Citadel"), "slot": 0, "pos": Vector3(0, -6000, 0), "yaw": 0.0})
 	var big: Node = ships[id]
 	big.crew_drones = 0
-	big.crew_aboard = 2
+	big.crew_aboard = 3   # = its CREW NEEDED
 	big.helm_manned = true
 	big.manned_seats = PackedStringArray(["helm", "control"])
 	big.assign_control()
 	var dark := range(big.types.size()).filter(func(i): return big.hp[i] > 0.0 and big.online[i] != 1 and CrewDrones.worked(big, i))
 	if range(big.types.size()).filter(func(i): return Defs.MODULES[big.types[i]].has("weapon") and big.seat_of[i] != "helm" and CrewDrones.worked(big, i)).is_empty() or not dark.is_empty():
-		fails.append("control room: with two aboard these are off: %s" % [dark.map(func(i): return big.types[i])])
+		fails.append("control room: with three aboard these are off: %s" % [dark.map(func(i): return big.types[i])])
 	ships.erase(id)
 	big.queue_free()
 	var full: Array = s.store.duplicate()

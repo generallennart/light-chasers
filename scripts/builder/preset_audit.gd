@@ -126,6 +126,16 @@ static func faults() -> Array:
 			# A small drive moves anything up to a corvette (vision 24 Dec).
 			if r.stats.get("class", "") == "Frigate" and cells.size() <= int(Defs.MODULES.jump.jump) and not n in FEW_PARTS:
 				out.append("%s: a frigate that a Jump drive S could move (%d parts)" % [n, cells.size()])
+		# What a check flags, the card owns up to: nobody buys a bare core unawares.
+		var weak: String = r.note.get_slice("Weakness:", 1)
+		for it in r.issues:
+			if it.tag == "EXPOSED" and not "bare" in weak or it.tag == "OPEN LINE" and not ("cockpit" in weak or "bridge" in weak):
+				out.append("%s: the check says %s (%s) and its weakness does not" % [n, it.tag, it.text])
+		var cp := DesignLib.cp_of(cells)
+		var crew: int = CrewNeed.of(cells).n
+		var given := cp.y - (DesignLib.seats_of(cells).size() - crew) * Defs.CP_PER_PLAYER
+		if crew > 0 and given < cp.x:
+			out.append("%s: CREW NEEDED %d, but so many run only %d of its %d Command Points" % [n, crew, given, cp.x])
 		if r.hatches == 0:
 			out.append("%s: no outer hatch" % n)
 		for it in r.issues:

@@ -2,11 +2,11 @@ name: Citadel
 const: CITADEL
 category: Defensive
 size: L
-note: Fortress: two reactors, three shields, heavy armour, cannons on top, a bridge deep inside, a bomb ward, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Fortress: two reactors, three shields, heavy armour, cannons on top and two cheap ones below the bow, a bridge deep inside, a big control room where one player fires every gunner's gun, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -5,1,-1: front
 facing 3,1,-1: front
-facing -2,1,4: left
-facing 2,1,4: right
+facing -2,-1,-4: front
+facing 2,-1,-4: front
 deck 1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
@@ -18,21 +18,21 @@ deck 1:
 . g1g1g1. . . . . g1g1g1. 
 . . . . # # # . . . . . . 
 . . . . # # # . . . . . . 
-. . . . c2. . . c2. . . . 
-. . . . c2. . . c2. . . . 
+. . . . . . . . . . . . . 
+. . . . . . . . . . . . . 
 . . . . . . . j j . . . . 
 . . . . . . . j j . . . . 
 deck 0:
 . . . # /f^f^f^f/r# . . . 
 . . Tb# # # # # # # Tb. . 
-. ~ Tbh h M M h h h Tb# . 
-D h h @ @ M M h h h h h D 
-# h h @ @ # SfSfh i h h # 
+. ~ Tb$ $ $ h M M h Tb# . 
+D h h $ $ $ h M M h h h D 
+# h h $ $ $ SfSfh i h h # 
 SlSlh R R # SfSfh R R SrSr
 SlSlh R R # SfSfh R R SrSr
 SlSlh h h h h h h h h SrSr
-# 5 5 m W W W h O h i h # 
-# 5 5 h W W W h O h h k # 
+# 5 5 m W W W h h h i h # 
+# 5 5 h W W W h h h h # # 
 # h QaQaQaQah h h QbQbh # 
 # h QaQaQaQam h h QbQbh # 
 TrT T h # # # j j h T T Tl
@@ -40,8 +40,8 @@ TrT T . . . . j j . T T Tl
 deck -1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
-. . . . . . . . . . . . . 
+. . . . c2. . . c2. . . . 
+. . . . c2. . . c2. . . . 
 . . . . . . . . . . . . . 
 . . . . # # # # # . . . . 
 . . . . # # # # # . . . . 

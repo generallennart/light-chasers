@@ -5,13 +5,14 @@ size: L
 note: Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -3,1,-4: front
 facing 3,1,-4: front
-facing -1,-1,1: back
+facing -1,-1,1: front
+facing 2,1,-4: front
 facing 0,1,0: front
 deck 1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
-. . . g1g1g1. . . v2v2. . 
-. . . g1g1g1. . . v2v2. . 
+. . . g1g1g1. . L1v2v2. . 
+. . . g1g1g1. . L1v2v2. . 
 . . . g1g1g1. . . v2v2. . 
 . . . . . . . . . . . . . 
 . . . . . . G3G3G3. . . . 
