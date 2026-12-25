@@ -955,6 +955,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_beam_at.clear()
 	_you_at = Vector2.INF
 	note_marks.clear()
+	_note_sys = sys_id
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
 	if area.size.x > 0.0:
@@ -1087,16 +1088,16 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		var low := _draw_pockets(sys, to_map)
 		if low != "":
 			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
-		for n: Array in standing_nests(sys_id):
+		for n: Array in galaxy.nests_known(team, sys_id):   # as your team last saw them
 			var np: Vector2 = to_map.call((n[1] as Vector3) - (sys.offset as Vector3))
 			skull(self, np, 9.0)
 			_ml_used.append(Rect2(np - Vector2(10, 10), Vector2(20, 20)))
 			_ml(np, 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
 			# Scouted by your home's help: a nest stands there, nothing more. What
 			# it holds is known once somebody of yours was there (vision, 25 Dec).
-			if not galaxy.visited(team, sys_id):
+			if n.size() < 3:
 				note_marks.append([np, "PIRATE NEST", "not visited: what it holds is unknown", Clarity.NPC_GLOW])
-			elif n.size() > 2:
+			else:
 				note_marks.append([np, "PIRATE NEST", Pir.nest_words(n), Clarity.NPC_GLOW])
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
@@ -1166,20 +1167,15 @@ var note_marks: Array = []  # [[place on the screen, name, words, colour], ...]:
 var system_marks: Array = []   # guard: [[place, system], ...] on the galaxy map
 var card_of := -1           # guard: whose card stands beside it
 var note_said := ""         # guard: the words on the plate, "" = none
+var note_old := false       # no ship of yours is there: the plate says so
+var _note_sys := -1         # the system on the map
+const AS_LAST_SEEN := "as last seen"
 var note_box := Rect2()     # guard: where it stands
-
-
-## The nests that still stand in a system: rows of the snapshot (pirates.gd,
-## nests()), or [system, place] from the map's plan until the first one is here.
-func standing_nests(sys_id: int) -> Array:
-	var snap: Dictionary = arena.economy.view.snap if arena.get("economy") != null and arena.economy.get("view") != null else {}
-	if snap.has("nests"):
-		return snap.nests.filter(func(n): return int(n[0]) == sys_id)
-	return galaxy.system(sys_id).get("nests", []).map(func(n): return [sys_id, galaxy.to_world(sys_id, n)])
 
 
 func _note_plate(frame: Rect2) -> void:
 	note_said = ""
+	note_old = false
 	note_box = Rect2()
 	var at := pointer()
 	var best: Array = []
@@ -1189,10 +1185,13 @@ func _note_plate(frame: Rect2) -> void:
 	if best.is_empty():
 		return
 	note_said = best[2]
+	note_old = not note_said.begins_with("not visited") and not galaxy.watched(_my_team(), _note_sys)
 	draw_arc(best[0], 14.0, 0, TAU, 32, Color.WHITE, 1.5, true)
 	var lines: Array = [[best[1], best[3]]]
 	for l: String in wrap_words(_font, note_said, 14, 260.0):
 		lines.append([l, Color.WHITE])
+	if note_old:
+		lines.append([AS_LAST_SEEN, Color(0.75, 0.8, 0.9)])
 	var w := 0.0
 	for l: Array in lines:
 		w = maxf(w, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
@@ -1861,11 +1860,11 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	if went or own_home:
 		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates).get_slice(" (", 0)
 	if went and not is_home:   # after a visit only (vision, 19 Dec): the nests that still stand
-		var stand := standing_nests(sys_id).size()
+		var stand: int = galaxy.nests_known(my_t, sys_id).size()
 		if stand > 0:
-			pi_line += " (%d nest%s)" % [stand, "" if stand == 1 else "s"]
+			pi_line += " (%d nest%s%s)" % [stand, "" if stand == 1 else "s", "" if galaxy.watched(my_t, sys_id) else ", " + AS_LAST_SEEN]
 	elif seen and not is_home:   # scouted by your home's help: the skulls its map shows (vision, 25 Dec)
-		var stand := standing_nests(sys_id).size()
+		var stand: int = galaxy.nests_known(my_t, sys_id).size()
 		if stand > 0:
 			pi_line = "%d nest%s, not visited" % [stand, "" if stand == 1 else "s"]
 	lines.append(["Traders: %s" % tr_line, 12, Color(0.85, 0.88, 0.95)])
@@ -2441,7 +2440,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			for h in s.homes:
 				TeamSign.draw(self, p + Vector2(-52, -14 - 29 * s.homes.find(h)), TeamSign.LEAST, h)
 		if known:
-			if not standing_nests(s.id).is_empty():
+			if not galaxy.nests_known(_my_team(), s.id).is_empty():
 				skull(self, p + Vector2(-52, -14 - 29 * s.homes.size()), 9.0)   # where homes stand; no home has one
 			if s.get("merchant", false):
 				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))

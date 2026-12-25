@@ -1698,6 +1698,8 @@ func _nest() -> String:
 	pir._info[nest.ship_id] = {"mode": "nest", "home": at, "dest": at, "system": sys}
 	pir._info[guard.ship_id] = {"mode": "guard", "home": at, "dest": at, "system": sys}
 	pir._fill(nest, 5, sys, Vector3.ZERO)
+	var planned: Array = g.system(sys).get("nests", [])
+	g.system(sys)["nests"] = [at - (g.system(sys).offset as Vector3)]   # what the home's scouts told
 	var known = g.known[_me.team].duplicate()
 	var map: int = gh.map_mode
 	gh.map_mode = 1
@@ -1706,6 +1708,7 @@ func _nest() -> String:
 	var out := await _nest_pointed(gh, nest, guard, sys)
 	_tab(false)
 	g.known[_me.team] = known
+	g.system(sys)["nests"] = planned
 	gh.map_mode = map
 	gh.shot_sys = -1
 	for s in [nest, guard]:
@@ -1718,6 +1721,7 @@ func _nest() -> String:
 
 
 func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
+	var g = arena.galaxy
 	var skulls := func() -> Array: return gh.note_marks.filter(func(m): return m[1] == "PIRATE NEST")
 	await _wait(3.0)   # the snapshot comes round
 	if skulls.call().size() != 1 or gh.note_said != "":
@@ -1732,50 +1736,69 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 	await _wait(0.5)
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		return "TAB on the open map does not free the pointer"
-	if gh.note_said.begins_with("Holds") or gh.note_said.begins_with("not visited"):
+	if gh.note_said.begins_with("Holds") or skulls.call().any(func(m): return m[2] == gh.note_said):
 		return "the pointer is not on the nest yet, and it says '%s'" % gh.note_said
-	# Scouted by the home's help: a nest stands there, nothing more. After a
-	# visit: what it holds and who guards it (vision, 25 Dec).
-	var known: Dictionary = arena.galaxy.known   # its rows may be packed: write into them, never into a copy
-	var said: Array = []
-	for state in [2, 1]:
-		known[_me.team][sys] = state
-		get_viewport().warp_mouse(at + Vector2(3, 2))
-		await _wait(0.4)
-		said.append(gh.note_said)
-		said.append(gh.card_lines(sys, _me.team).map(func(l): return str(l[0])).filter(func(l): return l.begins_with("Pirates:"))[0])
-		await _snap("nest_unvisited" if state == 2 else "nest_pointed")
+	get_viewport().warp_mouse(at + Vector2(3, 2))
+	# Scouted by the home's help: a nest stands there, nothing more. What it
+	# holds and who guards it is live while a ship of yours is there, and as
+	# last seen after that, whoever raids it meanwhile (vision, 25 Dec).
+	var far: Vector3 = g.to_world(sys, Vector3(0, GalaxyGen.radius_of(g.system(sys)) * 0.5, 0))
+	var scout: Node = null
+	var wrong := ""
+	for step: Array in [   # [shot, scout there, what happens first, the plate, old, the card]
+			["nest_unvisited", false, null, "not visited: what it holds is unknown", false, "1 nest, not visited"],
+			["nest_pointed", true, null, "One guard.", false, "(1 nest)"],
+			["nest_last_seen", false, null, "One guard.", true, "(1 nest, as last seen)"],
+			["", false, guard, "One guard.", true, "(1 nest, as last seen)"],
+			["", true, null, "No guards.", false, "(1 nest)"],
+			["", false, null, "No guards.", true, "(1 nest, as last seen)"],
+			["nest_raided_away", false, nest, "No guards.", true, "(1 nest, as last seen)"],
+			["nest_gone", true, null, "", false, ""]]:
+		if step[1] and scout == null:
+			scout = arena.ships[arena.spawn_ship_at(_me.team, "Dart", DesignLib.get_design("Dart"), far, 0.0, sys)]
+		elif scout != null:
+			scout.alive = step[1]
+		if step[2] != null:
+			step[2].alive = false
+			await _wait(2.5)
+		await _wait(0.5)
+		if step[0] != "":
+			await _snap(step[0])
+		var card: String = gh.card_lines(sys, _me.team).map(func(l): return str(l[0])).filter(func(l): return l.begins_with("Pirates:"))[0]
+		var fine: bool = gh.note_said.ends_with(step[3]) and gh.note_old == step[4] and card.ends_with(step[5]) if step[3] != "" \
+			else skulls.call().is_empty() and not gh.note_said.begins_with("Holds") and not "nest" in card
+		if fine and " guard" in step[3]:
+			fine = gh.note_said.begins_with("Holds 160 Volatiles, ")
+		if not fine:
+			wrong = "a ship of ours there: %s, just lost: %s. The nest says '%s' (old: %s), the card '%s'" % [step[1], step[2] != null, gh.note_said, gh.note_old, card]
+			break
 		var box: Rect2 = gh.note_box
-		if box.has_point(at) or not get_viewport().get_visible_rect().encloses(box):
-			return "its plate %s lies on the skull at %s, or leaves the screen" % [box, at]
+		if step[3] != "" and (box.has_point(at) or not get_viewport().get_visible_rect().encloses(box)):
+			wrong = "its plate %s lies on the skull at %s, or leaves the screen" % [box, at]
+			break
 		for l: Array in gh._ml_log:
 			if (l[1] as Rect2).intersects(box):
-				return "its plate %s covers the name %s" % [box, l]
-	if said[0] != "not visited: what it holds is unknown" or said[1] != "Pirates: 1 nest, not visited":
-		return "scouted, not visited: the nest says '%s', the card '%s'" % [said[0], said[1]]
-	if not said[2].begins_with("Holds 160 Volatiles, ") or not said[2].ends_with(". One guard.") or not said[3].ends_with(" (1 nest)"):
-		return "visited: the nest says '%s', the card '%s'" % [said[2], said[3]]
-	if Clarity.informed:
-		return "TAB on the map brings up more than the pointer"
-	# An ore field says what it is and how much is left.
-	var ore := await _ore_pointed(gh, at, sys)
-	if ore != "":
-		return ore
-	get_viewport().warp_mouse(at + Vector2(3, 2))
-	guard.alive = false
-	await _wait(3.0)
-	if not gh.note_said.ends_with(" No guards."):
-		return "the guard is dead, and it says '%s'" % gh.note_said
-	arena.galaxy.known[_me.team][sys] = 0
+				wrong = "its plate %s covers the name %s" % [box, l]
+	if wrong == "" and Clarity.informed:
+		wrong = "TAB on the map brings up more than the pointer"
+	if wrong == "":
+		scout.alive = false
+		await _wait(0.3)
+		g.last_seen.erase(_me.team)
+		wrong = await _ore_pointed(gh, at, sys, scout)
+	if scout != null:
+		scout.alive = false
+		await _wait(0.3)
+		arena.ships.erase(scout.ship_id)
+		scout.queue_free()
+	g.last_seen.erase(_me.team)
+	if wrong != "":
+		return wrong
+	g.known[_me.team][sys] = 0
 	await _wait(0.4)
 	if not gh.note_marks.is_empty() or gh.note_said != "":
 		return "nobody scouted here, and the map says '%s'" % gh.note_said
-	arena.galaxy.known[_me.team][sys] = 2
-	nest.alive = false
-	await _wait(3.0)
-	await _snap("nest_gone")
-	if not skulls.call().is_empty() or gh.note_said.begins_with("not visited") or not gh.standing_nests(sys).is_empty():
-		return "the nest is gone, and its skull stands: %s" % [skulls.call()]
+	g.known[_me.team][sys] = 2
 	# The galaxy map: the same key, and the system you point at has the card.
 	gh.map_mode = 2
 	await _wait(0.4)
@@ -1794,8 +1817,7 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 ## An ore field on the map tells what your own team last saw: nothing before
 ## the first visit, live while a ship of yours is there, and no enemy mining
 ## there after you left shows (vision, 25 Dec).
-func _ore_pointed(gh: Control, nest: Vector2, sys: int) -> String:
-	var g = arena.galaxy
+func _ore_pointed(gh: Control, nest: Vector2, sys: int, scout: Node) -> String:
 	var ores: Array = gh.note_marks.filter(func(m): return m[1].ends_with(" FIELD") and m[0].distance_to(nest) > 40.0)
 	if ores.is_empty():
 		return "no ore field on the map to point at"
@@ -1809,11 +1831,10 @@ func _ore_pointed(gh: Control, nest: Vector2, sys: int) -> String:
 		await _wait(0.5)
 		if shot != "":
 			await _snap(shot)
-		said.append(gh.note_said.trim_prefix("rich, "))
+		said.append(gh.note_said.trim_prefix("rich, ") + (", old" if gh.note_old else ""))
 	get_viewport().warp_mouse(ores[0][0])
 	await look.call("ore_unseen")
-	var far: Vector3 = g.to_world(sys, Vector3(0, GalaxyGen.radius_of(g.system(sys)) * 0.5, 0))
-	var scout: Node = arena.ships[arena.spawn_ship_at(_me.team, "Dart", DesignLib.get_design("Dart"), far, 0.0, sys)]
+	scout.alive = true
 	mine.call(0.8)
 	await look.call("")
 	scout.alive = false
@@ -1822,14 +1843,9 @@ func _ore_pointed(gh: Control, nest: Vector2, sys: int) -> String:
 	await look.call("ore_pointed")
 	scout.alive = true
 	await look.call("")
-	scout.alive = false
-	arena.ships.erase(scout.ship_id)
-	scout.queue_free()
 	for k in rocks.size():
 		rocks[k].amount = full[k]
-	await _wait(0.3)
-	g.ore_seen.get(_me.team, {}).erase(sys)
-	var want := ["not visited: how much is left is unknown", "80 % left", "80 % left", "30 % left"]
+	var want := ["not visited: how much is left is unknown", "80 % left", "80 % left, old", "30 % left"]
 	return "" if said == want else "an ore field says %s, not %s" % [said, want]
 
 

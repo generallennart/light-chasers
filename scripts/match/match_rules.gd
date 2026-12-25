@@ -5977,7 +5977,7 @@ func run_galaxy_test() -> void:
 			return fail.call("card names a home before a visit: %s" % sy.name)
 		# A neutral system scouted by your home's help: the card counts the skulls
 		# its map shows, nothing more (vision, 25 Dec). Homes stay unsaid.
-		var stand: int = gh.standing_nests(int(sy.id)).size() if galaxy.is_known(0, int(sy.id)) and sy.homes.is_empty() else 0
+		var stand: int = galaxy.nests_known(0, int(sy.id)).size() if galaxy.is_known(0, int(sy.id)) and sy.homes.is_empty() else 0
 		var pirates := "Pirates: not scouted\n" if stand == 0 else "Pirates: %d nest%s, not visited\n" % [stand, "" if stand == 1 else "s"]
 		if not pirates in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
 			gh.free()

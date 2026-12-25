@@ -62,10 +62,10 @@ var recipe: Dictionary = {}   # this map as it started, to keep it after the mat
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
-## team -> {system: {pocket: [left, total]}}: the ore fields as the team's last
-## ship there saw them. The map never tells more (vision, 25 Dec: a live number
-## would betray who mines far away).
-var ore_seen: Dictionary = {}
+## team -> {system: {"ore": ore_now(), "nests": nests_now()}}: what the team's
+## last ship there saw. The map never tells more (vision, 25 Dec: a live number
+## would betray who mines or raids far away).
+var last_seen: Dictionary = {}
 var _was_at: Dictionary = {}   # host: team -> {system: true}, the step before
 ## Host: team -> PackedFloat32Array survey seconds per system.
 var surveyed: Dictionary = {}
@@ -193,7 +193,7 @@ class LabelPass extends Node:
 func _request_data() -> void:
 	if multiplayer.is_server() and built:
 		_receive_data.rpc_id(multiplayer.get_remote_sender_id(), data.seed, data.settings, data.players)
-		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data, ore_seen)
+		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data, last_seen)
 
 
 @rpc("authority", "reliable")
@@ -1251,11 +1251,11 @@ func step(delta: float) -> void:
 	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
 		for sys in _was_at[team]:
 			if not present.get(team, {}).has(sys):
-				ore_seen.get_or_add(team, {})[sys] = ore_now(sys)
+				last_seen.get_or_add(team, {})[sys] = {"ore": ore_now(sys), "nests": nests_now(sys)}
 				changed = true
 	_was_at = present
 	if changed:
-		_sync_state.rpc(known, survey_data, ore_seen)
+		_sync_state.rpc(known, survey_data, last_seen)
 	_contact_clock -= delta
 	if _contact_clock <= 0.0:
 		_contact_clock = 0.5
@@ -1276,10 +1276,10 @@ func surveyed_count(team: int) -> int:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_state(k: Dictionary, sd: Dictionary, ore: Dictionary) -> void:
+func _sync_state(k: Dictionary, sd: Dictionary, seen: Dictionary) -> void:
 	known = k
 	survey_data = sd
-	ore_seen = ore
+	last_seen = seen
 
 
 ## Ore in each field of a system this moment: pocket -> [left, total].
@@ -1295,16 +1295,45 @@ func ore_now(sys: int) -> Dictionary:
 	return out
 
 
-## The same as `team` knows it: live while a ship of theirs is there, else as
-## the last one saw it; [-1, total] for a field nobody of theirs has seen.
+## The pirate nests that stand in a system this moment: rows of the snapshot
+## (pirates.gd, nests()), or [system, place] from the map's plan before it is here.
+func nests_now(sys: int) -> Array:
+	if arena.has_node("Pirates") and multiplayer.is_server():
+		return arena.get_node("Pirates").nests().filter(func(n): return int(n[0]) == sys)
+	var view = arena.economy.get("view") if arena.get("economy") != null else null
+	if view != null and view.snap.has("nests"):
+		return view.snap.nests.filter(func(n): return int(n[0]) == sys)
+	return _nests_planned(sys)
+
+
+func _nests_planned(sys: int) -> Array:
+	return system(sys).get("nests", []).map(func(n): return [sys, to_world(sys, n)])
+
+
+## A ship of `team` is in the system: what the map tells of it is live.
+func watched(team: int, sys: int) -> bool:
+	return arena.ships.values().any(func(s): return s.alive and s.team == team and ship_system(s) == sys)
+
+
+## The ore as `team` knows it: live while watched, else as last seen;
+## [-1, total] for a field nobody of theirs has seen.
 func ore_known(team: int, sys: int) -> Dictionary:
 	var out := ore_now(sys)
-	if arena.ships.values().any(func(s): return s.alive and s.team == team and ship_system(s) == sys):
+	if watched(team, sys):
 		return out
-	var seen: Dictionary = ore_seen.get(team, {}).get(sys, {})
+	var seen: Dictionary = last_seen.get(team, {}).get(sys, {}).get("ore", {})
 	for pocket in out:
 		out[pocket] = seen.get(pocket, [-1.0, out[pocket][1]])
 	return out
+
+
+## The nests as `team` knows them, by the same rule; before the first visit the
+## places your home's scouts told of, with nothing about hold or guards.
+func nests_known(team: int, sys: int) -> Array:
+	if watched(team, sys):
+		return nests_now(sys)
+	var seen: Dictionary = last_seen.get(team, {}).get(sys, {})
+	return seen.nests if seen.has("nests") else _nests_planned(sys)
 
 
 func _announce_team(team: int, text: String) -> void:
