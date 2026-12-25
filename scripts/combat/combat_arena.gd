@@ -4539,6 +4539,7 @@ func _step_lab_drill(delta: float) -> void:
 ## Shots, missiles and pods are drawn at the screen's rate (not the 60 Hz
 ## tick), so they move as smoothly as the in-between ships (Smooth).
 func _process(delta: float) -> void:
+	ArtFx.pace(delta)
 	var left := minf(delta, 0.25)
 	while left > 0.0001:
 		var d := minf(left, 1.0 / 60.0)
