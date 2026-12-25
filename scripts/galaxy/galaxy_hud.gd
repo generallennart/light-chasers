@@ -1114,9 +1114,11 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
 	if known and map_mode == 1 and not nest_marks.is_empty():   # how to point, once there is something to point at
 		var pl := "hold TAB and point at the nest"
-		_text_c(Vector2(centre.x, frame.end.y - 8.0), pl, 12, Color(0.6, 0.7, 0.95, 0.8))
 		var plw := _font.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		_ml_used.append(Rect2(centre.x - plw * 0.5 - 4.0, frame.end.y - 24.0, plw + 8.0, 22.0))
+		var plr := Rect2(centre.x - plw * 0.5 - 4.0, frame.end.y - 22.0, plw + 8.0, 20.0)
+		draw_rect(plr, Color(0.02, 0.03, 0.06))   # no cloud's edge through the words
+		_text_c(Vector2(centre.x, frame.end.y - 8.0), pl, 12, Color(0.75, 0.82, 1.0))
+		_ml_used.append(plr)
 	_draw_survey_on(sys_id, team, to_map, scale)
 	if area.size.x <= 0.0:
 		if ShadeWay.active and ShadeWay.sys_id == sys_id:
@@ -1835,11 +1837,10 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var pi_line: String = "not scouted"
 	if went or own_home:
 		pi_line = ("raids possible (%s)" % home_word) if is_home else str(inf.pirates).get_slice(" (", 0)
-	if seen and not is_home:   # the nests the map shows, as many as still stand
+	if went and not is_home:   # after a visit only (vision, 19 Dec): the nests that still stand
 		var stand := standing_nests(sys_id).size()
-		var nest_line := "" if stand == 0 else "%d nest%s" % [stand, "" if stand == 1 else "s"]
-		if nest_line != "":
-			pi_line = "%s (%s)" % [pi_line, nest_line] if went else nest_line
+		if stand > 0:
+			pi_line += " (%d nest%s)" % [stand, "" if stand == 1 else "s"]
 	lines.append(["Traders: %s" % tr_line, 12, Color(0.85, 0.88, 0.95)])
 	lines.append(["Pirates: %s" % pi_line, 12, Color(0.85, 0.88, 0.95)])
 	var hz: Array = []

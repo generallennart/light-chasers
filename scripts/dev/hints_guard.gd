@@ -1698,7 +1698,7 @@ func _nest() -> String:
 	pir._info[nest.ship_id] = {"mode": "nest", "home": at, "dest": at, "system": sys}
 	pir._info[guard.ship_id] = {"mode": "guard", "home": at, "dest": at, "system": sys}
 	pir._fill(nest, 5, sys, Vector3.ZERO)
-	var known: Array = g.known[_me.team].duplicate()
+	var known = g.known[_me.team].duplicate()
 	var map: int = gh.map_mode
 	gh.map_mode = 1
 	gh.shot_sys = sys
@@ -1741,8 +1741,17 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 		return "pointing at the nest: before it '%s', on it '%s'" % [middle, full]
 	if box.has_point(at) or not get_viewport().get_visible_rect().encloses(box):
 		return "its plate %s lies on the skull at %s, or leaves the screen" % [box, at]
-	if Clarity.informed or not gh.card_lines(sys, _me.team).any(func(l): return str(l[0]) == "Pirates: 1 nest"):
-		return "TAB on the map brings up more than the pointer, or the card says %s" % [gh.card_lines(sys, _me.team).map(func(l): return l[0])]
+	if Clarity.informed:
+		return "TAB on the map brings up more than the pointer"
+	# The card: nothing about pirates before a visit (vision, 19 Dec), the standing nests after it.
+	var known: Dictionary = arena.galaxy.known   # its rows may be packed: write into them, never into a copy
+	var said: Array = []
+	for state in [2, 1]:
+		known[_me.team][sys] = state
+		said.append(gh.card_lines(sys, _me.team).map(func(l): return str(l[0])).filter(func(l): return l.begins_with("Pirates:")))
+	known[_me.team][sys] = 2
+	if said[0] != ["Pirates: not scouted"] or said[1].size() != 1 or not said[1][0].ends_with(" (1 nest)"):
+		return "the card says %s before a visit and %s after it" % said
 	guard.alive = false
 	await _wait(3.0)
 	if not gh.nest_said.ends_with(" No guards."):

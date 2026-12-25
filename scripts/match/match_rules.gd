@@ -5975,9 +5975,7 @@ func run_galaxy_test() -> void:
 		if "home" in txt.to_lower() and ("rough home" in txt or "(enemy home)" in txt or "Home:" in txt):
 			gh.free()
 			return fail.call("card names a home before a visit: %s" % sy.name)
-		# Scouted by your home's help, the map shows its nests: the card counts the same.
-		var stand: int = gh.standing_nests(int(sy.id)).size() if galaxy.is_known(0, int(sy.id)) else 0
-		if not ("Pirates: not scouted" if stand == 0 else "Pirates: %d nest" % stand) in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
+		if not "Pirates: not scouted" in txt or (not galaxy.is_known(0, int(sy.id)) and not "Traders: not scouted" in txt):
 			gh.free()
 			return fail.call("unvisited card shows traders/pirates: %s" % sy.name)
 	# Guard (vision 19 Dec): a region's map word is its world word, and its
