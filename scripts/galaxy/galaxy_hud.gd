@@ -1351,28 +1351,16 @@ func _find_mark(p: Vector2, kind: String) -> void:
 				draw_colored_polygon(pp, FIND_COL)
 
 
-## Ore left per pocket of a system: pocket index -> [left, total].
-func _pocket_ore(sys_id: int) -> Dictionary:
-	var out := {}
-	for info in arena.rock_info:
-		if info.system != sys_id or info.kind != "rock" or info.pocket < 0:
-			continue
-		var e: Array = out.get(info.pocket, [0.0, 0.0])
-		e[0] += float(info.amount)
-		e[1] += float(info.max_amount)
-		out[info.pocket] = e
-	return out
-
-
 ## Draws the pockets; returns a "home fields running low" line or "".
 func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
-	var ore := _pocket_ore(sys.id)
+	var ore: Dictionary = galaxy.ore_known(_my_team(), sys.id)   # as your team last saw it
 	var sum_left := 0.0
 	var sum_total := 0.0
 	for pi in ore:
 		var pk: Dictionary = sys.pockets[pi]
-		var left: float = ore[pi][0]
 		var total: float = ore[pi][1]
+		var unseen: bool = ore[pi][0] < 0.0
+		var left: float = total if unseen else ore[pi][0]
 		sum_left += left
 		sum_total += total
 		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
@@ -1383,7 +1371,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		_icon(p, ICONS.get(pk.material, "square"), 6.0 if pk.rich else 4.5, col)
 		_height_tick(p, pk.pos.y, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
-			("rich, " if pk.rich else "") + ("untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
+			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
 		# How much is left, so a team sees its field running dry (vision).
 		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
 			draw_string(_font, p + Vector2(8, 4), "%d %%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
@@ -1395,8 +1383,8 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 			if other.id == sys.id or not galaxy.is_known(_my_team(), other.id) or galaxy.no_entry(other.id):
 				continue
 			var l := 0.0
-			for e in _pocket_ore(other.id).values():
-				l += float(e[0])
+			for e in galaxy.ore_known(_my_team(), other.id).values():
+				l += float(e[0]) if e[0] >= 0.0 else float(e[1])
 			if l > best_left * 1.5:
 				best_left = l
 				best = other.id

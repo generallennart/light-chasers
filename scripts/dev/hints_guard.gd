@@ -1845,14 +1845,10 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 	if Clarity.informed:
 		return "TAB on the map brings up more than the pointer"
 	# An ore field says what it is and how much is left.
-	var ores: Array = gh.note_marks.filter(func(m): return m[1].ends_with(" FIELD") and m[0].distance_to(at) > 40.0)
-	if not ores.is_empty():
-		get_viewport().warp_mouse(ores[0][0])
-		await _wait(0.4)
-		await _snap("ore_pointed")
-		if not (gh.note_said.ends_with("untouched") or gh.note_said.ends_with(" % left")):
-			return "pointing at %s says '%s'" % [ores[0], gh.note_said]
-		get_viewport().warp_mouse(at + Vector2(3, 2))
+	var ore := await _ore_pointed(gh, at, sys)
+	if ore != "":
+		return ore
+	get_viewport().warp_mouse(at + Vector2(3, 2))
 	guard.alive = false
 	await _wait(3.0)
 	if not gh.note_said.ends_with(" No guards."):
@@ -1880,6 +1876,48 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 	if gh.card_of != sys:
 		return "pointing at %s on the galaxy map, the card is %s's" % [arena.galaxy.system(sys).name, gh.card_of]
 	return ""
+
+
+## An ore field on the map tells what your own team last saw: nothing before
+## the first visit, live while a ship of yours is there, and no enemy mining
+## there after you left shows (vision, 25 Dec).
+func _ore_pointed(gh: Control, nest: Vector2, sys: int) -> String:
+	var g = arena.galaxy
+	var ores: Array = gh.note_marks.filter(func(m): return m[1].ends_with(" FIELD") and m[0].distance_to(nest) > 40.0)
+	if ores.is_empty():
+		return "no ore field on the map to point at"
+	var rocks: Array = arena.rock_info.filter(func(r): return r.system == sys and r.kind == "rock" and r.pocket >= 0)
+	var full: Array = rocks.map(func(r): return r.amount)
+	var mine := func(part: float) -> void:
+		for r in rocks:
+			r.amount = r.max_amount * part
+	var said: Array = []
+	var look := func(shot: String) -> void:
+		await _wait(0.5)
+		if shot != "":
+			await _snap(shot)
+		said.append(gh.note_said.trim_prefix("rich, "))
+	get_viewport().warp_mouse(ores[0][0])
+	await look.call("ore_unseen")
+	var far: Vector3 = g.to_world(sys, Vector3(0, GalaxyGen.radius_of(g.system(sys)) * 0.5, 0))
+	var scout: Node = arena.ships[arena.spawn_ship_at(_me.team, "Dart", DesignLib.get_design("Dart"), far, 0.0, sys)]
+	mine.call(0.8)
+	await look.call("")
+	scout.alive = false
+	await _wait(0.5)
+	mine.call(0.3)   # somebody else digs while nobody of ours is there
+	await look.call("ore_pointed")
+	scout.alive = true
+	await look.call("")
+	scout.alive = false
+	arena.ships.erase(scout.ship_id)
+	scout.queue_free()
+	for k in rocks.size():
+		rocks[k].amount = full[k]
+	await _wait(0.3)
+	g.ore_seen.get(_me.team, {}).erase(sys)
+	var want := ["not visited: how much is left is unknown", "80 % left", "80 % left", "30 % left"]
+	return "" if said == want else "an ore field says %s, not %s" % [said, want]
 
 
 ## A locked fight in a ship with too few people for all of it.
