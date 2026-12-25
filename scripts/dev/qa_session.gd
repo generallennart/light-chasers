@@ -7553,17 +7553,22 @@ func scene_nest() -> void:
 	for id in pir._info:
 		if pir._info[id].mode == "guard" and pir._info[id].home == pir._info[nest.ship_id].home:
 			_first_foes.append(id)
-	if _qa_opt("guards", "") == "1":
+	while _qa_opt("guards", "") != "" and _first_foes.size() - 1 > int(_qa_opt("guards", "")):
 		var g: int = _first_foes.pop_back()
 		arena.ships[g].damage_module(0, 0.0, 0.0, arena)
 		arena.ships[g].global_position += Vector3(0, 90000, 0)
 	qa("nest", {"system": gx.system(sys).name, "type": gx.system(sys).type, "lanes_home": gx.system(sys).get("ring", -1), "holds": arena.economy.store().store(nest.ship_id), "words": pir.nest_words([sys, at, arena.economy.store().store(nest.ship_id), _first_foes.size() - 1]), "foes": _first_foes.map(func(q): return arena.ships[q].display_name()), "room": {"volatiles": arena.economy.store().room_for(s, "volatiles")}, "seats_mine": s.seats()})
 	await shot("nest_before")
+	if "--qa-open" in OS.get_cmdline_user_args():   # only the loading is the question
+		for i in nest.types.size():
+			if nest.types[i] in ["cargo", "laser"]:
+				nest.damage_module(i, 99999.0, 0.0, arena)
 	var had: Dictionary = arena.economy.store().store(s.ship_id).duplicate()
 	await scene_alone()
 	RenderingServer.render_loop_enabled = true
 	qa("nest_over", {"nest_up": is_instance_valid(nest) and nest.alive, "second": snappedf(second.health_fraction(), 0.01) if second != null and is_instance_valid(second) and second.alive else 0.0, "floating": arena.economy.drift.items.size()})
 	await shot("nest_after")
+	RenderingServer.render_loop_enabled = not "--qa-dark" in OS.get_cmdline_user_args()
 	if ship() == null and walk_ship() != null:
 		await go_sit("helm")
 	if ship() == null:
@@ -7572,15 +7577,32 @@ func scene_nest() -> void:
 	var t0 := now_s()
 	if ctl().pilot_locked():
 		await click(MOUSE_BUTTON_RIGHT)
-	while now_s() - t0 < 180.0 and ship() != null and not arena.economy.drift.items.is_empty():
+	# Flown with the real keys: to the nearest piece, slower than the hull may
+	# touch it (EconDefs.SCOOP_SPEED), one after the other.
+	var said := 0.0
+	var n0: int = arena.economy.drift.items.size()
+	var far: Array = arena.economy.drift.items.values().map(func(it): return roundi(it.pos.distance_to(nest.global_position) if is_instance_valid(nest) else -1.0))
+	far.sort()
+	qa("nest_load", {"pieces": n0, "from_nest": [far[0], far[far.size() / 2], far[-1]] if n0 > 0 else [], "radius": roundi(s.radius)})
+	while now_s() - t0 < 240.0 and ship() != null and not arena.economy.drift.items.is_empty():
 		var best := Vector3.INF
 		for it in arena.economy.drift.items.values():
 			if arena.economy.store().room_for(s, it.kind) > 0.0 and s.global_position.distance_to(it.pos) < s.global_position.distance_to(best):
 				best = it.pos
 		if best == Vector3.INF:
 			break
-		s.global_position = s.global_position.move_toward(best, 25.0 * get_physics_process_delta_time())   # straight at walking pace of a ship: the flying is not the question
+		var gap := steer_to(best)
+		var ahead: float = (-s.global_basis.z).dot((best - s.global_position).normalized())
+		var v: float = s.velocity.length()
+		var top := 12.0 if gap < 60.0 else 40.0
+		key(KEY_W, ahead > 0.9 and v < top)
+		key(KEY_S, v > top + 3.0)
+		if now_s() - said > 15.0:
+			said = now_s()
+			qa("nest_load", {"s": roundi(now_s() - t0), "left": arena.economy.drift.items.size(), "gap": roundi(gap), "ahead": snappedf(ahead, 0.01), "v": roundi(v), "aboard": arena.economy.store().store(s.ship_id)})
 		await get_tree().physics_frame
+	key(KEY_W, false)
+	key(KEY_S, false)
 	var aboard: Dictionary = arena.economy.store().store(s.ship_id)
 	qa("nest_loaded", {"secs": roundi(now_s() - t0), "had": had, "aboard": aboard, "left": arena.economy.drift.items.values().map(func(it): return "%s %.0f" % [it.kind, it.n]), "wrecks": arena.economy.wrecks.values().map(func(w): return roundi(EconDefs.value_of(w.pool)))})
 	await shot("nest_loaded")
