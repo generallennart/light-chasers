@@ -88,6 +88,7 @@ func _matchup(a: Array, b: Array) -> void:
 				s.set_meta("dev_aim", off_way)
 		var struck := [INF, INF]   # s of the first hit on the hull of each side
 		var lost := [[], []]       # what broke, in order
+		_flow = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
 		while arena._time - t0 < _limit:
 			if off_way == "no":
 				await _frames(30)
@@ -147,6 +148,8 @@ func _matchup(a: Array, b: Array) -> void:
 		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d shield %d rock %d  hull A %d%% B %d%%  gap %d m" % ["+".join(a), "+".join(b), k + 1,
 			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
 			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)], "  died ", ",".join(why))
+		for t in 2:
+			print("FLOW %s  hull lost %d, mended %d; shield lost %d, back %d" % ["+".join([a, b][t]), _flow[t][0], _flow[t][1], _flow[t][2], _flow[t][3]])
 		if winner < 2:   # vision 24 Dec: a corvette lives 40 to 60 s from the first hit
 			print("LIFE %s  %.0f s from the first hit on it, broke before it went: %s" % ["+".join(b if winner == 0 else a), secs - minf(secs, struck[1 - winner]), " ".join(lost[1 - winner])])
 		for seat in _idle:
@@ -174,11 +177,21 @@ func _matchup(a: Array, b: Array) -> void:
 		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
 
 
+var _flow := [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]   # each side: hull lost, hull mended, shield lost, shield back
+
 func _watch(side: Array, t: int, now: float, struck: Array, lost: Array) -> void:
 	var gone := []
 	for s in side:
 		if not is_instance_valid(s):
 			continue
+		var was: Array = s.get_meta("dev_was", [])
+		for i in s.hp.size():
+			if was.size() == 2 and i < was[0].size():
+				_flow[t][0 if s.hp[i] < was[0][i] else 1] += absf(s.hp[i] - was[0][i])
+		for i in s.shield_arc_hp.size():
+			var before: float = was[1][i] if was.size() == 2 and i < was[1].size() else s.shield_arc_hp[i]
+			_flow[t][2 if s.shield_arc_hp[i] < before else 3] += absf(s.shield_arc_hp[i] - before)
+		s.set_meta("dev_was", [s.hp.duplicate(), s.shield_arc_hp.duplicate()])
 		for i in s.hp.size():
 			if s.hp[i] < s.max_hp[i] - 0.5:
 				struck[t] = minf(struck[t], now)
