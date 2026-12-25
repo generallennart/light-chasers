@@ -3500,6 +3500,7 @@ func eva_step_out() -> void:
 	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
+	board_heard.rpc("step_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)
 	eva_start(peer, s.global_transform * (s.interior.transform * at) if s.interior else s.global_transform * at, s.velocity, s)
 
 
@@ -3561,8 +3562,7 @@ func eva_enter_as(peer: int) -> void:
 	if w.hatch and w.ship.team == e.team:
 		crew[peer]["hatch_at"] = [w.ship.ship_id, w.key, _time]   # airlock cycle in
 	_put_on_foot(peer, w.ship.ship_id, land)
-	if w.hatch:
-		board_heard.rpc("eva_in", w.ship.ship_id, land, peer, 0.0)
+	board_heard.rpc("eva_in" if w.hatch else "step_in", w.ship.ship_id, land, peer, 0.0)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if not Hulk.ours(w.ship, e.team):
 		# An enemy came in by hand: the hatch is left open (the room vents
@@ -6346,7 +6346,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
+const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6368,7 +6369,7 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 		var reach: float = BOARD_NEAR.get(snd, INF)
 		if d < reach:
 			Sfx.through_hull(snd, pos, d, s, db if is_inf(reach) else db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
-	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
+	elif not snd in ABOARD_ONLY and in_view_system(galaxy.ship_system(s) if galaxy else -1):
 		var p := _play_near(snd, pos, 0.04, s, BOOST_HEAR, db)
 		if p:
 			p.max_db += db   # the close-up cap must not hide the step

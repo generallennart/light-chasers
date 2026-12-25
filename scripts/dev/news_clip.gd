@@ -5,7 +5,8 @@ extends Node
 ##   merge (merging_bh: beside the gas ring, in it, then the merger from the rim),
 ##   halo (boson: beside a lump, in it, the collapse), load (--test-mode --my-ship=NAME instead of --galaxy: a warhead goes in; refused shots),
 ##   charges (the same: armed, let go early; armed, held, let go),
-##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half).
+##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half),
+##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
@@ -186,5 +187,52 @@ func _go() -> void:
 			if _s.house_drones.has(-2):
 				BayDrones.hurt(arena, _s, -2, 999.0, 0)
 			await _wait(3.0)
+		"end-win", "end-lose":
+			var rules = arena.match_rules
+			var mine: int = _s.team
+			var t: int = 1 - mine if part == "end-win" else mine
+			_shots()
+			_at = _s.global_position
+			await _wait(1.0)
+			_say("%s breaks in 31 s" % ("their Core" if part == "end-win" else "our Core"))
+			rules.cores[t].merge({"state": "captured", "holder": 1 - t, "countdown": 31.0}, true)
+			while rules.winner == -2:
+				await _wait(0.1)
+			_say("the match is over, team %d wins" % rules.winner)
+			await _wait(12.0)
+		"people":
+			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
+			arena._put_on_foot(1, _s.ship_id, helm)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(2.0)
+			for snd in ["step_out", "eva_out", "step_in", "eva_in"]:
+				_say("you: %s" % snd)
+				arena.board_heard(snd, _s.ship_id, helm, 1, 0.0)
+				await _wait(2.0)
+			_say("somebody else, 9 m away: step_in")
+			arena.board_heard("step_in", _s.ship_id, helm + Vector3(9, 0, 0), 0, 0.0)
+			await _wait(2.0)
+			_say("a person walks beside us")
+			for k in 5:
+				Sfx.play("footstep_metal", get_viewport().get_camera_3d().global_position, -4.0)
+				await _wait(0.5)
+			_say("the control room looks from another gun")
+			Sfx.ui("view_moves", Sfx.level("view_moves") + 4.0)
+			await _wait(2.0)
+			for i in _s.types.size():
+				if Defs.family(_s.types[i]) == "cargo":
+					var st = arena.economy.store()
+					st.put(_s, "ferrite", 9999.0)
+					_say("a cargo bay breaks, goods aboard: %s" % [st.store(_s.ship_id)])
+					_s.damage_module(i, _s.max_hp[i] * 2.0, 0.0, arena)
+					break
+			await _wait(4.0)
 	print("NEWS CLIP DONE")
 	get_tree().quit()
+
+
+## A fight goes on somewhere near, so that one hears it sink away.
+func _shots() -> void:
+	while is_inside_tree():
+		Sfx.play(["cannon_fire_m", "laser_fire_m", "hit_hull"].pick_random(), _s.global_position + Vector3(120, 0, 0))
+		await _wait(0.6)

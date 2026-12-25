@@ -23,6 +23,7 @@ static var _bang := -INF
 static var _good := 0.0    # s of good air
 static var _ship := 0
 static var _drones := -1
+static var _sits := PackedStringArray()
 static var _off: Array = []      # parts that go off when the helm's count ends
 static var _off_ship := 0        # whose count runs, 0 = none
 
@@ -115,5 +116,10 @@ static func _drone(arena: Node) -> void:
 		if not s.hand_seats.is_empty():
 			at = ShipInterior.tile_center(ShipInterior.seat_tile(s, s.hand_seats[-1]))
 		Sfx.through_hull("drone_aboard", s.to_global(at), arena._ear_in(s).distance_to(at), s)
+	if s != null and s.ship_id == _ship:
+		for seat: String in s.hand_seats:
+			if not seat in _sits:
+				MateSound.sits(s, seat)
+	_sits = s.hand_seats if s != null else PackedStringArray()
 	_ship = s.ship_id if s != null else 0
 	_drones = n

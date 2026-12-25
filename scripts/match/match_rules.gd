@@ -233,7 +233,9 @@ func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, 
 		return
 	var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
 	var team: int = int(me.get("team", get_meta("snd_team", -1)))
-	if news != "":
+	if news.begins_with("team_out") and team >= 0 and team == bad:
+		EndSound.lost(self, news == "team_out_last")
+	elif news != "" and news != "team_out_last":   # with the last team out the match ends: EndSound.over
 		var mood := 0
 		if team >= 0 and team == bad:
 			mood = -1
@@ -249,6 +251,8 @@ func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, 
 func _process(delta: float) -> void:
 	if not multiplayer.is_server():
 		clock += delta   # smooth between syncs
+	if _hud and winner == -2:
+		EndSound.step(cores, out, _peer_team(multiplayer.get_unique_id()))
 
 
 # --- Spawning ---------------------------------------------------------------------
@@ -1673,7 +1677,7 @@ func _eliminate(t: int, why: String) -> void:
 	out[t] = why
 	out_order.append(t)
 	arena.log_event("team_out", {"team": t, "why": why})
-	_core_sound(t, "", "team_out", -1, t)
+	_core_sound(t, "", "team_out" if teams - out.size() > 1 else "team_out_last", -1, t)
 	told_all += 1
 	for of in teams:
 		_told_at[of] = clock
@@ -1687,6 +1691,7 @@ func _eliminate(t: int, why: String) -> void:
 func _show_end() -> void:
 	if _hud:
 		_hud.show_end()
+		EndSound.over(self, winner)
 
 
 ## "5 min", "4:20 min".

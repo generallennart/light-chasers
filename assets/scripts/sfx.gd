@@ -60,6 +60,8 @@ const MIX := {
 	"emp_launch": [-3.0, 60.0], "bomb_launch": [-5.0, 60.0],
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
+	"match_win": [-5.5, 0.0], "match_lost": [-4.5, 0.0], "core_crack": [-11.0, 0.0], "step_out": [-9.0, 20.0], "step_in": [-6.0, 20.0],
+	"view_moves": [-8.0, 0.0], "mate_step": [-17.0, 6.0], "spill_knock": [-7.0, 20.0],
 	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
 	"drone_turn": [2.5, 15.0],
@@ -114,13 +116,13 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["low_air", "post_blow", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
+const ALERTS := ["core_crack", "match_win", "match_lost", "low_air", "post_blow", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -187,7 +189,46 @@ static func _apply_inside(on: bool) -> void:
 		var b := AudioServer.get_bus_index(bus)
 		var lp := AudioServer.get_bus_effect(b, 0) as AudioEffectLowPassFilter
 		lp.cutoff_hz = lerpf(20000.0, 650.0, muffle) if on else 20000.0
-		AudioServer.set_bus_volume_db(b, -7.0 * muffle if on else 0.0)
+		AudioServer.set_bus_volume_db(b, (-7.0 * muffle if on else 0.0) + _sunk_db)
+
+
+## The match is over: everything sinks away in `secs` and stays away until
+## `page` (what stands on the screen) is gone. Only clicks and the end's own
+## sound are left (match_over).
+const SUNK_DB := -80.0
+static var _sunk_db := 0.0
+static var sunk := false
+
+static func sink(page: Node, secs: float) -> void:
+	if not _ok() or sunk:
+		return
+	sunk = true
+	page.tree_exiting.connect(func():
+		sunk = false
+		_sink_to(0.0))
+	page.create_tween().tween_method(_sink_to, 0.0, SUNK_DB, secs).set_ease(Tween.EASE_IN)
+
+
+static func _sink_to(db: float) -> void:
+	_sunk_db = db
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(BUS_IN), db)
+	_apply_inside(_inside)
+
+
+## The end's own sound, past everything that has sunk.
+static func match_over(name: String) -> void:
+	if not _ok():
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = stream(name)
+	p.volume_db = MIX[name][0]
+	p.bus = cat_bus("alerts", BUS_NEWS)
+	_root().add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	_track(name, p)
+	if OS.has_environment("SFX_LOG"):
+		print("SFX %.2f end %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 
 
 static var _ducks: Dictionary = {}   # bus effect -> {dip number: dB now}
@@ -340,7 +381,7 @@ static var beat_until_ms := -1
 const BEAT_UNDER := {"ui_volley_ready": -8.0}
 
 static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
-	if not _ok():
+	if not _ok() or sunk and category(name) != "crew":
 		return null
 	var s := stream(name)
 	var root := _root()
@@ -351,7 +392,7 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	p.volume_db = volume_db - 4.0
 	if Time.get_ticks_msec() < beat_until_ms:
 		p.volume_db += BEAT_UNDER.get(name, 0.0)
-	p.bus = cat_bus(category(name), BUS_IN)
+	p.bus = cat_bus(category(name), BUS_NEWS if sunk else BUS_IN)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
@@ -385,7 +426,7 @@ static func power_off(pos: Vector3, ship: Node = null, dist := 0.0) -> void:
 		return
 	_off_ms = now
 	if ship != null:
-		through_hull("power_off", pos, dist, ship)
+		through_hull("power_off", pos, dist, ship, 3.0)   # as clear in any seat as beside it
 	else:
 		play("power_off", pos)
 
@@ -462,7 +503,7 @@ static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, 
 ## -1 bad for you (lower, darker), 0 between other teams (plain, 6 dB under).
 ## The fight steps back 5 dB for a second under it.
 static func news(name: String, mood: int) -> void:
-	if not _ok():
+	if not _ok() or sunk:
 		return
 	var take := name + ("_bad" if mood < 0 else "_good")
 	if not ResourceLoader.exists(DIR + take + ".wav"):

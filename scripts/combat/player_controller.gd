@@ -3816,6 +3816,8 @@ func _eye_step() -> void:
 		var d: Vector3 = ship.global_basis.inverse() * ControlLinks.dir_of(ship, best, _room_eye, aim, eye_reach(ship, _turret_pos(ship, "control")))
 		_aim_yaw = atan2(-d.x, -d.z)
 		_aim_pitch = clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3)
+	if not fresh and not _headless:
+		Sfx.ui("view_moves", Sfx.level("view_moves") + 4.0)   # ui() takes 4 off
 	_room_eye = best
 	_room_eye_ship = ship.ship_id
 	_room_eye_t = Defs.game_time()

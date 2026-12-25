@@ -1850,7 +1850,11 @@ func _on_spill(s: Node, lost: Dictionary) -> void:
 		if s.get_meta("war_rooms", []).all(func(i): return s.hp[i] > 0.0):
 			drift.spawn(WarheadDock.ITEM, lost[WarheadDock.ITEM], s.global_position + Vector3(0, -s.radius, 0), s.velocity * 0.3, sys_of(s))
 		lost.erase(WarheadDock.ITEM)
+	if s.alive and not lost.is_empty():
+		arena.board_heard.rpc("spill_knock", s.ship_id, Vector3.ZERO, 0, SPILL_AFTER)
 	let_out(s, lost)
+
+const SPILL_AFTER := 0.5   # s after the bay's own breaking it knocks along the hull
 
 
 # --- Hooks for the galaxy code ---------------------------------------------------

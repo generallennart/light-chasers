@@ -1019,3 +1019,23 @@ out("warhead_load", [[L(S("gear_chain_element_start_stop_014"), dur=1.25, pitch=
 out("dry_click", [[L(S("steampunk_mechanical_mechanism_metal_039_03"), start=t, dur=0.09, hp=300, fout=0.05, snap=False)] for t in (0.205,)], tilt=(0.5, 0.5))
 # A wave goes through the whole hull (two black holes merged, a supernova's shock front): a big steel sheet bends and swings back.
 out("hull_wave", [[L(S("Metal_Large_Sheet_Oscillating_19"), start=0.05, dur=2.8, pitch=0.75, hp=130, sat=10, fout=1.2)]], tilt=(0.5, 0.6))
+# ==== v0.21: the end of a match, the Core's last seconds, people at an empty ship (25 Dec) ==========
+# Your team wins: one long blast of a cruise liner's horn as it leaves a harbour, and the harbour answering.
+out("match_win", [[L(F("v21", 352374), start=12.17, dur=11.0, hp=100, fin=0.01, fout=4.5)]], tilt=(0.4, 0.4), peak=-2.0)
+# Your team is out: a 400 kW generator is shut down and turns out.
+out("match_lost", [[L(F("v21", 169940), start=56.8, dur=9.6, pitch=0.85, hp=110, fin=0.05, fout=2.5)]], tilt=(0.4, 0.4), peak=-2.0)
+# The Core's last seconds: its shell cracks, the metal that breaks at the end (core_break).
+CRK = S("dry rusty metal impact with collapse 08")
+out("core_crack", [[L(CRK, start=s, dur=0.5, pitch=p, hp=250, lp=2500, fout=0.3, sat=14, snap=True)] for s, p in ((1.33, 0.5), (2.61, 0.5), (1.33, 0.6))], tilt=(0.6, 0.6), peak=-1.5)
+# Out through a hole: a foot drags over the steel edge and pushes off. In again: two feet land on the deck plates.
+out("step_out", [[L(S("Metal Plate Slide Barefoot Male - 11"), dur=0.45, pitch=0.7, hp=200, fout=0.2, sat=6, snap=True), L(S("Metal Plate Jump Barefoot Male - 17"), start=0.17, at=0.4, dur=0.4, pitch=0.7, hp=180, gain=-2, fout=0.2, sat=6, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+out("step_in", [[L(S("Metal Plate Land Barefoot Male - 1"), dur=0.5, pitch=0.62, hp=170, lp=5000, fout=0.3, sat=6, snap=True), L(S("Metal Board Land Barefoot Male - 1"), at=0.24, dur=0.4, pitch=0.7, hp=170, gain=-3, fout=0.25, sat=6, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# The control room looks from another gun: a panel breaker, thrown once.
+out("view_moves", [[L(S("Switch,ElectricalPanelBreaker,On"), dur=0.3, pitch=0.75, hp=250, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# A crewmate walks: a small hard foot on a steel lid.
+LID = S("contact small metal box lid subtle hits with finger")
+out("mate_step", [[L(LID, start=t, dur=0.12, pitch=p, hp=350, fout=0.08, sat=6, snap=True)] for t, p in ((8.57, 1.7), (10.73, 1.6), (0.07, 1.75), (4.37, 1.65))], tilt=(0.4, 0.5), peak=-3.0)
+# Goods drift out of a broken cargo bay and knock along the hull outside.
+BOX = lambda k: S("Metal Tackle Box " + k)
+out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),
+    L(BOX("From Metal Bucket, 01"), start=0.3, at=0.46, dur=0.4, pitch=0.75, hp=180, lp=3500, gain=4, fout=0.2, snap=True), L(BOX("From Metal Bucket, 03"), at=0.83, dur=0.4, pitch=0.6, hp=180, lp=2500, gain=-6, fout=0.25, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)

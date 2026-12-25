@@ -664,6 +664,8 @@ static func look(s: Node) -> void:
 		f.rotation.y = lerp_angle(f.rotation.y, float(d.yaw), 1.0 - exp(-10.0 * delta))
 		var made := Vector2(f.position.x - was.x, f.position.z - was.z).length()
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
+		if d.kind == "crew":
+			MateSound.step(s, f, d, made)
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if d.job == "aim" and f.get_meta("job", "") != "aim":

@@ -221,6 +221,15 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2023 | InspectorJ - Essentials 03 Fireworks | FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav |
 | GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | bearproof_trashcan_metal_open_close_10.wav |
 | GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Large_Sheet_Oscillating_19.wav |
+| GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Plate Slide Barefoot Male - 11.wav |
+| GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Plate Jump Barefoot Male - 17.wav |
+| GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Plate Land Barefoot Male - 1.wav |
+| GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Board Land Barefoot Male - 1.wav |
+| GDC 2018 | UberDuo - The Cabin Audio Playset | Switch,ElectricalPanelBreaker,On.wav |
+| GDC 2017 | SoundHolder -  Metal Contact | contact small metal box lid subtle hits with finger resonate mono.wav |
+| GDC 2020 | Badlands Sound - Fishing Tackle Box | Setting Down Metal Tackle Box From Metal Bucket, 03.wav |
+| GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
+| GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -402,3 +411,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [322021](https://freesound.org/s/322021/) | Burningmonkey | Servo motor | a hired crew drone comes aboard |
 | [12677](https://freesound.org/s/12677/) | Peter_Gross | Sonar_pings.ogg | somebody searches for you |
 | [870838](https://freesound.org/s/870838/) | CHallSmith | Large Wooden Ratchet | rockets on their way to your ship |
+| [352374](https://freesound.org/s/352374/) | Kinoton | Cruise Ship Horn, 3x | your team wins the match |
+| [169940](https://freesound.org/s/169940/) | JeffWojo | Generator StartUp, Run, Shutdown.wav | your team is out |
