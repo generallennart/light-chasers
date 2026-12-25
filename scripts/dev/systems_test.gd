@@ -790,6 +790,23 @@ func _no_crash() -> void:
 
 ## No automation (G 24 Dec): with a person at the helm who does not click and nobody
 ## at the other seats, no gun of the ship fires. Point defence alone works by itself.
+## TAKE A WRECK: the learner shoots the cockpit from straight ahead, and the
+## lesson takes only armour out of the way (a redrawn Ranger once put armour
+## there and the lesson had no end).
+func _wreck_lesson() -> void:
+	var drill := load("res://scripts/tutorial/drill_wreck.gd")
+	await _clear()
+	var t := _spawn(1, drill.SHIP, Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	var left: Array = drill.before_cockpit(t).map(func(i): return t.types[i]).filter(func(k): return Defs.family(k) != "armor")
+	_check(left.is_empty(), "TAKE A WRECK: nothing but armour before the cockpit of its %s: %s" % [drill.SHIP, left])
+	for i: int in drill.before_cockpit(t):   # the check sees what is not armour
+		t.types[i] = "hull"
+		_check(drill.before_cockpit(t).any(func(k): return Defs.family(t.types[k]) != "armor"), "TAKE A WRECK: hull plating before the cockpit is found")
+		break
+	await _clear()
+
+
 func _nobody_sits() -> void:
 	var bots = Net.settings.bots
 	Net.settings.bots = 0
@@ -1214,7 +1231,7 @@ func _looks_guard() -> void:
 	# DRONE BAYS: the watch drone's numbers can change, its cards have to follow.
 	c = GlanceSheet.course_by_id("bays")
 	var hits := " %d hits" % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE)
-	_check(str(c.sheet.cards[4][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[5][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
+	_check(str(c.sheet.cards[3][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[4][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
 	# The lessons' own ships: a wall ran through a drone bay where two parts lay on one cell.
 	for f in DirAccess.get_files_at("res://scripts/tutorial"):
 		if not f.trim_suffix(".remap").ends_with(".gd"):
@@ -1805,6 +1822,7 @@ func _run() -> void:
 	await _warhead_way()
 	await _probe_on_armour()
 	await _nobody_sits()
+	await _wreck_lesson()
 	await _no_crash()
 	await _hull_number()
 	await _tank_hits()

@@ -24,11 +24,11 @@ func _new_foe() -> Node:
 	var s := my_ship()
 	var f: Vector3 = -s.global_basis.z
 	f.y = 0.0
-	# A bit to your left, nose the other way round: you see its cockpit and its
-	# hatch, and your own hatch is on that side too. If the shot leaves no hole,
+	# A bit to your left, its nose straight at you: nothing but armour stands
+	# before its cockpit there, and your own hatch is on that side too. If the shot leaves no hole,
 	# the hatch must still be in reach within the 60 s.
 	var p: Vector3 = s.global_position + f.normalized().rotated(Vector3.UP, LEFT) * FAR
-	var t := spawn("them", FOE, SHIP, tut.world(Vector3.ZERO), s.rotation.y + PI, false)
+	var t := spawn("them", FOE, SHIP, tut.world(Vector3.ZERO), s.rotation.y + PI + LEFT, false)
 	if t == null:
 		return null
 	place(t, p)
@@ -112,10 +112,16 @@ func tick(_delta: float) -> void:
 ## The Ranger wears armour before its cockpit, and tick() keeps every other part
 ## whole: that armour is gone before you come, or no shot ever reached the cockpit.
 func _open_nose(t: Node) -> void:
-	var brain := first_part(t, "helm")
-	for i in t.types.size():
-		if Defs.family(t.types[i]) == "armor" and t.cells[i].x == t.cells[brain].x and t.cells[i].y == t.cells[brain].y and t.cells[i].z < t.cells[brain].z:
+	for i: int in before_cockpit(t):
+		if Defs.family(t.types[i]) == "armor":
 			t._hurt(i, 99999.0, arena)
+
+
+## The parts that stand between a ship's cockpit and whoever is straight ahead.
+## Only armour may be there: the systems test asks it of the lesson's ship.
+static func before_cockpit(t: Node) -> Array:
+	var brain: Vector3i = t.cells[range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]]
+	return range(t.types.size()).filter(func(i): return t.hp[i] > 0.0 and t.cells_of(i).any(func(c): return c.x == brain.x and c.y == brain.y and c.z < brain.z))
 
 
 func _break_cockpit(t: Node) -> void:
