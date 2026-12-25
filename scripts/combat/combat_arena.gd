@@ -342,6 +342,11 @@ func _ready() -> void:
 			w2.arena = self
 			w2.dir = a.trim_prefix("--wave2-guard").trim_prefix("=")
 			add_child(w2)
+		if a.begins_with("--volley-guard="):
+			var vg: Node = load("res://scripts/dev/volley_guard.gd").new()
+			vg.arena = self
+			vg.weapons = a.trim_prefix("--volley-guard=").split(",")
+			add_child(vg)
 		if a.begins_with("--fire-line-guard"):
 			var fl: Node = load("res://scripts/dev/fire_line_guard.gd").new()
 			fl.arena = self
@@ -2117,16 +2122,22 @@ var _shot_at_me := [0, 0, -INF]   # [who, on which ship, when]: the last shot at
 const SHOT_STAYS := 3.0           # s a shooter is told after its last shot
 
 
-## The boarder who shoots at you on your own side's ship, "" = nobody does.
-func boarder_on_you() -> String:
+## The boarder who shoots at you on your own side's ship, 0 = nobody does.
+func shooter_on_you() -> int:
 	var s = ships.get(_shot_at_me[1])
 	var c: Dictionary = crew.get(_shot_at_me[0], {})
 	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
 	if s == null or c.is_empty() or me.is_empty() or Defs.game_time() - _shot_at_me[2] > SHOT_STAYS or not Hulk.ours(s, int(me.team)):
-		return ""
+		return 0
 	if float(c.get("dead", 0.0)) > 0.0 or int(c.get("walk", 0)) != s.ship_id or _aboard() != s.ship_id or c.team == me.team:
-		return ""
-	return "ENEMY CREW" if c.has("bot") else "BOARDER"
+		return 0
+	return _shot_at_me[0]
+
+
+## Its word: who came aboard your ship is a BOARDER, person or bot; ENEMY CREW
+## are the people aboard their own (vision, 25 Dec).
+func boarder_on_you() -> String:
+	return "BOARDER" if shooter_on_you() != 0 else ""
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -4340,12 +4351,11 @@ func _other_race(a: Node3D, peer: int) -> bool:
 func _tag_word(peer: int) -> String:
 	var c: Dictionary = crew.get(peer, {})
 	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
-	if BotBoard.is_bot(self, peer):
-		return "CREW" if int(c.team) == mine else "ENEMY CREW"
+	var bot: bool = BotBoard.is_bot(self, peer)
 	if int(c.get("team", mine)) == mine:
-		return str(Net.players.get(peer, "Crew"))
+		return "CREW" if bot else str(Net.players.get(peer, "Crew"))
 	var s = ships.get(int(c.get("walk", 0)))
-	return "BOARDER" if s != null and Hulk.ours(s, mine) else str(Net.players.get(peer, "ENEMY"))
+	return "BOARDER" if s != null and Hulk.ours(s, mine) else "ENEMY CREW" if bot else str(Net.players.get(peer, "ENEMY"))
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -4552,6 +4562,7 @@ func _step_lab_drill(delta: float) -> void:
 ## Shots, missiles and pods are drawn at the screen's rate (not the 60 Hz
 ## tick), so they move as smoothly as the in-between ships (Smooth).
 func _process(delta: float) -> void:
+	ArtFx.pace(delta)
 	var left := minf(delta, 0.25)
 	while left > 0.0001:
 		var d := minf(left, 1.0 / 60.0)
@@ -10302,7 +10313,7 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 	var need: float = Respawn.queue_time(s) + 1.0
 	s.drones_down = PackedStringArray(s.seats())
 	var n: int = s.drones_down.size()
-	s.set_meta("last_fire", Defs.game_time())
+	s.set_meta("foe_hit_t", Defs.game_time())
 	_step_drone_returns(s, need)
 	if s.drones_down.size() != n:
 		fails.append("drones: one came back in a fight")
@@ -11003,6 +11014,41 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 		foe.global_position = own.global_position + Vector3(1500, 0, 0)
 		if ShipSystems.in_fight(own, self):
 			fails.append("fight test: broken off to 1500 m is still a fight")
+		var shot = own.get_meta("last_fire", -100.0)
+		var aim: int = own.target_id
+		own.target_id = 0
+		own.set_meta("last_fire", Defs.game_time())
+		if ShipSystems.in_fight(own, self):
+			fails.append("fight test: a shot into empty space is a fight")
+		own.target_id = foe.ship_id
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: firing at the locked enemy is no fight")
+		own.target_id = 0
+		foe.global_position = own.global_position + Vector3(900, 0, 0)
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: firing with an enemy in sight is no fight")
+		# Cloaked at 300 m it changes nothing, not even beside a shot of ours;
+		# seen, or once it has hit us, it counts at once.
+		var hid := [foe.cloak, foe.cloak_seen, own.get_meta("foe_hit_t", -100.0)]
+		foe.global_position = own.global_position + Vector3(300, 0, 0)
+		foe.cloak = Cloak.HIDDEN
+		foe.cloak_seen = 0
+		own.target_id = 0
+		own.set_meta("foe_hit_t", -100.0)
+		if ShipSystems.in_fight(own, self) or Respawn.fighting(self, own) or preload("res://scripts/galaxy/galaxy.gd").fight_foe(own, foe):
+			fails.append("fight test: a cloaked enemy nobody sees at 300 m is a fight")
+		foe.cloak_seen = 1 << own.team
+		if not ShipSystems.in_fight(own, self) or not Respawn.fighting(self, own) or not preload("res://scripts/galaxy/galaxy.gd").fight_foe(own, foe):
+			fails.append("fight test: a cloaked enemy we see at 300 m is no fight")
+		foe.cloak_seen = 0
+		ShipSystems.mark_foe_hit(own, foe.team)
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: hit by a cloaked enemy, and no fight")
+		foe.cloak = hid[0]
+		foe.cloak_seen = hid[1]
+		own.set_meta("foe_hit_t", hid[2])
+		own.target_id = aim
+		own.set_meta("last_fire", shot)
 		foe.set_meta("last_fire", was)
 		foe.global_position = own.global_position + Vector3(90000, 0, 0)
 		break
@@ -12390,7 +12436,7 @@ func _run_crew_test() -> void:
 	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
 		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
-	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
+	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, \"FIRING AT YOU\")"):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	# Two attackers left and right of the aiming circle, and one inside it: the
 	# warning stands beside the circle whenever a place there is on offer.
@@ -12406,8 +12452,8 @@ func _run_crew_test() -> void:
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
 		fails.append("side line of attackers out of view: words")
-	if not sv18.contains("\"FIRING AT YOU\", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true)"):
-		fails.append("FIRING AT YOU: asks for a place off the aiming circle")
+	if not sv18.contains("_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)"):
+		fails.append("FIRING AT YOU: the words do not stand in full white")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# The store plate names its coin while Tab is held, inside the plate.

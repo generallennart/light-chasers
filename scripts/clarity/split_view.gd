@@ -1167,7 +1167,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 	if Engine.get_process_frames() != _names_frame:
 		_names_frame = Engine.get_process_frames()
 		_names_placed.clear()
-	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if head != "" else 0.0
+	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + FIRE_ROOM if head != "" else 0.0
 	var tm := TeamSign.ROOM if ship != null and ship.alive and TeamSign.named(ship.team) else 0.0
 	var weak: bool = ship != null and NearEnd.weak(ship)
 	var rm := NearEnd.SIGN_ROOM if weak else 0.0
@@ -1234,8 +1234,9 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		if weak:
 			NearEnd.before(self, at + Vector2(tm, 0), size, ship, ship.team == mine.team)
 		if head != "":
-			_label(font, at + Vector2(tm + rm, 0), head, _fire_white(), size)
-		_label(font, at + Vector2(hw, 0), text, col, size)
+			_fire_words(font, at + Vector2(tm + rm, 0), head, size)
+		if text != "":
+			_label(font, at + Vector2(hw, 0), text, col, size)
 		return true
 	if weak:
 		# No room for the name: the ring alone at the bracket.
@@ -1272,9 +1273,21 @@ func names_now() -> Array:
 	return _names_placed if Engine.get_process_frames() == _names_frame else []
 
 
-## FIRING AT YOU breathes between 60 and 100 % white, 1.7 times a second.
-func _fire_white() -> Color:
-	return Color(1, 1, 1, 0.8 + 0.2 * sin(Defs.game_time() * FIRE_PULSE))
+## FIRING AT YOU: the words stand still in full white, grey is the look of what is
+## off. A short bar before them breathes, 1.7 times a second; no arrowhead, an
+## arrow means "there" (vision, 25 Dec).
+const FIRE_ROOM := 12.0   # px the bar takes before the words
+
+static func fire_white() -> Color:
+	var share := -1.0 if "--shot-fire-dim" in OS.get_cmdline_user_args() else sin(Defs.game_time() * FIRE_PULSE)   # dev still: the dimmest moment
+	return Color(1, 1, 1, 0.8 + 0.2 * share)
+
+
+## The bar at the baseline `at`, the words FIRE_ROOM px further right.
+func _fire_words(font: Font, at: Vector2, words: String, size: int) -> void:
+	draw_rect(Rect2(at.x, at.y - size * 0.85, 6.0, size * 1.0).grow(1.5), Color(0, 0, 0, 0.85))
+	draw_rect(Rect2(at.x, at.y - size * 0.85, 6.0, size * 1.0), fire_white())
+	_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)
 
 
 ## For a ship inside or at the aiming circle: level with it beside the circle, on
@@ -1819,10 +1832,9 @@ func _simple_marks(font: Font) -> void:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing and not fire_marked.has(id):
-				var pulse := 0.5 + 0.5 * sin(Defs.game_time() * FIRE_PULSE)
 				# Placed like a name, after the names: beside the bracket it was
 				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
-				if _mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true):
+				if _mark_label(font, p, r, "", Color.WHITE, 15, true, true, "FIRING AT YOU"):
 					fire_marked[id] = true
 		elif not dead or is_t or hot != "":
 			# Off screen: an arrow on the edge pointing at it.
@@ -1837,7 +1849,7 @@ func _simple_marks(font: Font) -> void:
 			var head := "FIRING AT YOU:  " if firing and named else ""
 			if firing and not is_t:
 				fsz = 15
-			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x if head != "" else 0.0
+			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + FIRE_ROOM if head != "" else 0.0
 			var tm := TeamSign.ROOM if named and s.alive and TeamSign.named(s.team) else 0.0
 			var weak: bool = named and NearEnd.weak(s)
 			var rm := NearEnd.SIGN_ROOM if weak else 0.0
@@ -1870,7 +1882,7 @@ func _simple_marks(font: Font) -> void:
 				if head != "":
 					fire_marked[id] = true
 					fire_edged[id] = pr
-					_label(font, lp + Vector2(tm + rm, 0), head, _fire_white(), fsz)
+					_fire_words(font, lp + Vector2(tm + rm, 0), head, fsz)
 				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
@@ -2193,8 +2205,7 @@ func _card(c: int, font: Font) -> void:
 		draw_rect(Rect2(bx, hr.position.y + 52, w * clampf(s.shield_hp / s.shield_max, 0.0, 1.0), 6), Color(0.6, 0.5, 1.0))
 		_label(font, Vector2(bx + w + 8, hr.position.y + 60), "SHIELD" if s.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 12)
 	if firing:
-		var pulse := 0.5 + 0.5 * sin(Defs.game_time() * FIRE_PULSE)
-		_label(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", Color(1.0, 0.25, 0.15, 0.5 + 0.5 * pulse), 18)
+		_fire_words(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", 18)
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
 	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
 		var cat := Vector2(hr.position.x + 14, hr.position.y + TITLE_H + 32)
@@ -2450,7 +2461,7 @@ func _lane(c: int, r: Rect2) -> void:
 		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.0, col)
 
 
-const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second, never under 60 % bright
+const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second
 var _marks_at := []     # brackets of the ships on screen this frame
 var fire_marked := {}   # ship id -> true: says FIRING AT YOU itself (ship or edge arrow) this frame
 var fire_edged := {}    # ship id -> plate: says it on its edge arrow this frame

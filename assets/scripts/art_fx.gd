@@ -1199,7 +1199,11 @@ static func shot_pop(parent: Node, pos: Vector3, size := 1.0) -> void:
 ## Bigger for heavier hits; `big` for your own shots. Hull soot/dents are
 ## HullDamage (the arena adds them).
 static func _far_size(at: Node, pos: Vector3) -> float:
-	var cam := at.get_viewport().get_camera_3d() if at.is_inside_tree() else null
+	if not at.is_inside_tree():
+		return 1.0
+	var cam: Camera3D = PhenomenaArt.main_view(at).get("cam")   # the match's view, not the window's own camera behind it
+	if cam == null:
+		cam = at.get_viewport().get_camera_3d()
 	return clampf(cam.global_position.distance_to(pos) * cam.fov / 4200.0, 1.0, 3.0) if cam else 1.0
 
 
@@ -1376,6 +1380,19 @@ static func impact_flash(parent: Node, pos: Vector3, col: Color, size: float, li
 	tw.tween_callback(mi.queue_free)
 
 
+## How calm the lights must be, 0 .. 1: the slower the frames, the more changes
+## between two of them, so below about 30 a second flashes are smaller and near
+## streaks dimmer (vision 25 Dec: under 3 % of the view at once on every
+## computer). It follows slowly, so one late frame dims nothing.
+static var calm := 0.0
+
+static func pace(delta: float) -> void:
+	var now := move_toward(calm, smoothstep(1.0 / 45.0, 1.0 / 28.0, delta), delta * 2.0)
+	if now != calm:
+		calm = now
+		RenderingServer.global_shader_parameter_set("lc_calm", calm)
+
+
 ## A volley's flashes share the view (vision 24 Dec: five cannon hits at once on
 ## a near hull lit 8 % of it, the limit is 3): one alone may be large, those that
 ## land beside it are small. Returns the part of its radius this one gets.
@@ -1392,7 +1409,8 @@ static func _flash_share(mi: Node3D, size: float) -> float:
 	var used := 0.0
 	for f in _flashes:
 		used += f[1]
-	var got := minf(want, FLASH_ONE if used == 0.0 else maxf((FLASH_ROOM - used) * 0.5, want * 0.05))
+	var give := 1.0 - 0.6 * calm
+	var got := minf(want, FLASH_ONE * give if used == 0.0 else maxf((FLASH_ROOM * give - used) * 0.5, want * 0.05 * give))
 	_flashes.append([mi, got])
 	return sqrt(got / want)
 

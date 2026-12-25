@@ -1153,6 +1153,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
@@ -1195,17 +1196,28 @@ func _boarder_watch(delta: float) -> void:
 		known[1] = room
 		# Half a second in it: running through a doorway is no news. A corridor
 		# leads somewhere, the room it leads to is said.
-		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR":
+		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR" and p != arena.shooter_on_you():
 			known[0] = room
 			var words := "BOARDERS IN THE %s" % room
 			if not breaks and not (plates.now.get("rank", -1) == TopPlates.BOARD and str(plates.now.text).contains(room)):
 				_show_notice(words)
 	# The plate names the room where they are, as the ship bar's chip does: one
-	# that ran on takes the plate along, with the seconds it has left.
+	# that ran on takes the plate along, with the seconds it has left. The one who
+	# shoots at you has a line of its own: this one names where the others are, and
+	# goes if there are none (vision, 25 Dec).
+	var shooter: int = arena.shooter_on_you()
+	if shooter == 0 and _shot_cut != 0:
+		if _board_rooms.has(_shot_cut):
+			_board_rooms[_shot_cut][0] = ""   # it lives and shoots no more: its room is told again
+		_shot_cut = 0
 	if str(plates.now.get("text", "")).begins_with(TopPlates.ROOMS):
-		var live: Array = _board_rooms.keys().map(func(p): return boarder_room(s, p))
+		var others: Array = _board_rooms.keys().filter(func(p): return p != shooter)
+		if shooter != 0 and others.is_empty():
+			plates.now = {}
+			_shot_cut = shooter
+		var live: Array = others.map(func(p): return boarder_room(s, p))
 		live.erase("")
-		if not live.is_empty() and not _plate_room() in live:
+		if not plates.now.is_empty() and not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
 
@@ -1850,7 +1862,7 @@ func nothing_to_shoot(ship: Node) -> bool:
 		return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) \
+		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) and not Cloak.hides(o, ship.team) \
 				and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_RANGE:
 			_quiet = false
 			break

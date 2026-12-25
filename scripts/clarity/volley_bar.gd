@@ -100,6 +100,8 @@ var strip := false   # the crew's volleys stand under the tiles
 const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where a saw ship's key row stands, under the tiles
 var head_now := ""   # guard: the line over the bar
+var head_rect := Rect2()   # guard: a title with a key, in the bar's own places
+var signs_now := 0         # guard: tiles that show an empty battery
 var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
 var note_now := ""   # guard: what it says
@@ -137,6 +139,58 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
 
 
+## Nothing left for the guns of your seat: the one order, with its key. No order
+## to fetch what is not there, and none while a lesson teaches something else.
+func dry_head(ship: Node) -> String:
+	var bars = controller.supply_bars
+	if bars != null and bars.hushed():
+		return "NO BATTERY"
+	var src := SupplyBars.source_name(ship)
+	var ready = ship.get("reactor_store")
+	if ready != null and float(ready) < 1.0:
+		return "NO BATTERY: the %s is making one" % src
+	return Keybinds.fmt("NO BATTERY: [{man}] stand up, fetch one at the %s" % src) + (" (%d ready)" % int(ready) if ready != null else "")
+
+
+## A title with a key in it, whole on the bar's width.
+func _order_head(line: String) -> void:
+	var room := W + 60.0 if W >= W_MAX else W
+	for text: String in [line, line.get_slice(" (", 0), line.get_slice(" (", 0).replace("stand up, ", "")]:
+		line = text
+		if controller.cap_line_w(_font, text, 13) <= room:
+			break
+	var fs := 16
+	while fs > 11 and controller.cap_line_w(_font, line, fs) > room:
+		fs -= 1
+	var w: float = controller.cap_line_w(_font, line, fs)
+	var x := (W - w) / 2.0
+	var plate := Rect2(x - 8.0, -17.0, w + 16.0, 24.0)
+	head_rect = plate
+	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.82))
+	Clarity.add_block(Rect2(global_position + plate.position, plate.size))
+	for r: Array in controller.cap_runs(line):
+		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if r[1]:
+			draw_rect(Rect2(x + 1.0, plate.position.y + 2.0, tw + 10.0, plate.size.y - 4.0), Color(1, 1, 1, 0.8), false, 1.5)
+			Clarity.key_string(self, _font, Vector2(x + 6.0, 0.0), r[0], fs, Color.WHITE)
+			x += tw + 14.0
+		else:
+			draw_string(_font, Vector2(x, 0.0), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+			x += tw
+
+
+## An empty battery at the right end of a tile: its outline, a pole, a slash.
+func _empty_sign(r: Rect2) -> float:
+	var b := Rect2(r.end.x - 38.0, r.get_center().y - 7.0, 26.0, 14.0)
+	draw_rect(b, Color(0.02, 0.02, 0.03))
+	draw_rect(b, Color.WHITE, false, 2.0)
+	draw_rect(Rect2(b.end.x + 1.0, b.position.y + 4.0, 3.0, 6.0), Color.WHITE)
+	draw_line(b.position + Vector2(5.0, 18.0), b.position + Vector2(21.0, -4.0), Color(0.02, 0.02, 0.03), 5.0)
+	draw_line(b.position + Vector2(5.0, 18.0), b.position + Vector2(21.0, -4.0), Color.WHITE, 2.0)
+	signs_now += 1
+	return 40.0
+
+
 ## The signs of the materials a line names, in the gaps it leaves for them.
 func _signs(line: String, at: Vector2, fs: int) -> void:
 	for part: String in line.split(Grinder.SIGN_GAP).slice(1):
@@ -149,6 +203,8 @@ func _signs(line: String, at: Vector2, fs: int) -> void:
 func _draw() -> void:
 	shows = false
 	head_now = ""
+	head_rect = Rect2()
+	signs_now = 0
 	tiles_now.clear()
 	note_rect = Rect2()
 	note_now = ""
@@ -245,6 +301,11 @@ func _draw() -> void:
 	# Its dark ground reaches past the pale frame, so the bar keeps an edge in
 	# front of a bright star (vision, 23 Dec).
 	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
+	# Every gun that still stands waits for a battery: the title says it once, each
+	# tile only shows an empty battery (vision, 25 Dec). A hook or a tractor beam
+	# shoots nothing: they do not make the guns ready.
+	var shoots := can_fire.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
+	var out_of_battery: bool = shoots.is_empty() and dead.is_empty() and offs.is_empty() and not dry.is_empty() and dry.values().all(func(w): return w == "NO BATTERY")
 	var n := maxi(guns.size(), 1)
 	var gap := 4.0
 	var sw := (W - gap * (n - 1)) / n
@@ -293,7 +354,10 @@ func _draw() -> void:
 		# The whole array is one weapon to its gunner, not its aperture.
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
-		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
+		var signs: bool = dry.has(g) and out_of_battery   # the title has the words
+		if signs:
+			room -= _empty_sign(r)
+		var tail: String = "" if signs else ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
 		if dead.has(g):
 			tail = "  OFF" if dead.size() == guns.size() else "  OFF · " + MagField.CAUSE
 		elif offs.has(g):
@@ -312,7 +376,7 @@ func _draw() -> void:
 		else:
 			_low_at.erase(g)
 			lows.erase(g)
-		if tail == "" and not why.has(g):
+		if tail == "" and not signs and not why.has(g):
 			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 else Color.WHITE)
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
@@ -345,6 +409,8 @@ func _draw() -> void:
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
+	elif out_of_battery:
+		head = dry_head(ship)
 	elif can_fire.is_empty() and not dead.is_empty():
 		head = "%s OFF · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
 	elif can_fire.is_empty() and not dry.is_empty():
@@ -355,7 +421,7 @@ func _draw() -> void:
 			words[dry[gi]] = true
 		if words.size() == 1:
 			var w0: String = words.keys()[0]
-			head = w0 + (": fetch a battery at the %s" % SupplyBars.source_name(ship) if w0 == "NO BATTERY" else ": " + _carry(w0.trim_prefix("NO ").to_lower()))
+			head = w0 + ": " + _carry(w0.trim_prefix("NO ").to_lower())
 		else:
 			head = "NOTHING LOADED AT THIS SEAT"
 	elif can_fire.is_empty() and not offs.is_empty():
@@ -373,7 +439,7 @@ func _draw() -> void:
 		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
-	if not why.is_empty() and not far and dazed <= 0.0 and not can_fire.is_empty():
+	if not why.is_empty() and not far and dazed <= 0.0 and not shoots.is_empty():
 		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
@@ -382,7 +448,7 @@ func _draw() -> void:
 		# (out of range, nothing loaded, lost) get no promise added.
 		if head.begins_with("CHARGING"):
 			head += "    FIRES WHEN CHARGED"
-		elif ready and arrays.is_empty() and not Clarity.gun_blocked():
+		elif ready and arrays.is_empty() and not Clarity.gun_blocked() and not head.contains("["):
 			head += "    FIRING"
 	if ready and Cloak.on(ship):   # the first click only asks (Cloak.hold_fire)
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
@@ -395,6 +461,9 @@ func _draw() -> void:
 	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
 		head = ""
 	head_now = head
+	if head.contains("["):
+		_order_head(head)
+		head = ""
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
 		# Narrow pane: short words, same facts.
