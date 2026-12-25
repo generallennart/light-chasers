@@ -12293,7 +12293,7 @@ func _run_crew_test() -> void:
 	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
 		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
-	if not sv18.contains("_mark_label(font, p, r, \"FIRING AT YOU\""):
+	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, \"FIRING AT YOU\")"):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	# Two attackers left and right of the aiming circle, and one inside it: the
 	# warning stands beside the circle whenever a place there is on offer.
@@ -12309,8 +12309,8 @@ func _run_crew_test() -> void:
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
 		fails.append("side line of attackers out of view: words")
-	if not sv18.contains("\"FIRING AT YOU\", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true)"):
-		fails.append("FIRING AT YOU: asks for a place off the aiming circle")
+	if not sv18.contains("_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)"):
+		fails.append("FIRING AT YOU: the words do not stand in full white")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
 		fails.append("ALSO FIRING AT YOU: on a plate that other labels step off")
 	# The store plate names its coin while Tab is held, inside the plate.
