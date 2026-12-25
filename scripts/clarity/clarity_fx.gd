@@ -633,8 +633,11 @@ static func miss_joins(batch: Dictionary, now: float, weapon: String) -> bool:
 func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, weapon := "") -> void:
 	var now := Defs.game_time()   # shots fly in game time (a slow frame must not split a volley)
 	var late_miss: bool = kind == arena.IMPACT_MISS and miss_joins(_batch, now, weapon)
-	if _batch.is_empty() or (now - _batch.last > 1.0 and not late_miss):
+	# What a ram broke is never told as the work of the last volley.
+	var ram: bool = weapon in ["ram", "crash"]
+	if _batch.is_empty() or (now - _batch.last > 1.0 and not late_miss) or ram != _batch.get("ram", false):
 		_batch = {"start": now, "last": now, "hits": 0, "shots": 0, "notes": []}
+	_batch["ram"] = ram
 	_batch.last = now
 	_batch.shots += 1
 	match kind:
@@ -657,11 +660,16 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, we
 func volley_text() -> String:
 	if _batch.is_empty() or Defs.game_time() - _batch.last > 3.5:
 		return ""
+	return volley_line(_batch, Clarity.informed)
+
+
+## The words of one volley (or ram); `informed` = Tab is held, with numbers.
+static func volley_line(batch: Dictionary, informed: bool) -> String:
 	# Merge repeats: damage per part summed, events counted ("ROCK x3").
 	var dmg := {}
 	var events := {}
 	var order := []
-	for n in _batch.notes:
+	for n in batch.notes:
 		var t: String = n
 		if t.begins_with("-") and " " in t:
 			var part := t.substr(t.find(" ") + 1)
@@ -676,12 +684,20 @@ func volley_text() -> String:
 	for k in order:
 		if events.has(k):
 			out.append(k if events[k] == 1 else "%s x%d" % [k, events[k]])
-		elif dmg.has(k) and Clarity.informed:
+		elif dmg.has(k) and informed:
 			# Vision r5: damage numbers only on Tab; the tiles show damage.
 			out.append("-%d %s" % [dmg[k], k])
+	# "1/1 HIT" twenty times over, and nothing came through: say what held.
+	if not informed and dmg.keys() == ["SHIELD"] and events.is_empty():
+		out.append("THEIR SHIELD HELD")
 	# Big news first.
 	out.sort_custom(func(a, b): return (" LOST" in a or " BROKEN" in a or "DOWN" in a) and not (" LOST" in b or " BROKEN" in b or "DOWN" in b))
-	return ("LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
+	if batch.get("ram", false):
+		# Whose part it was stands with it: beside YOUR RAM SPIKE BROKE a bare
+		# LOST reads as your own loss (vision, 25 Dec).
+		var theirs := out.slice(0, 5).map(func(o): return "their " + o.replace(" LOST", " lost").replace(" BROKEN", " broken").replace(" DOWN", " down"))
+		return "YOUR RAM HIT" + ("" if theirs.is_empty() else " · " + "   ".join(theirs))
+	return ("LAST VOLLEY  %d/%d HIT   %s" % [batch.hits, batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
 
 
 # --- Incoming volley warning --------------------------------------------------------------

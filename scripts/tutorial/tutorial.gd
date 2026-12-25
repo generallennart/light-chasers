@@ -132,10 +132,10 @@ const COURSES := [
 			"cards": [
 				["FORCE THE HATCH", "Press {use} at an enemy's hatch: 10 s, and you can't shoot meanwhile. A hole in the hull lets you in at once.", "force"],
 				["DOORS", "Hold {fix} to break one: 3 s, a LOCKED one 10 s. You leave the hatch open, so its room loses its air.", "doors"],
-				["BOT CREW", "A bot sits at a station and shoots at you. Click it, 2 hits. Shots stop at walls and shut doors.", "drones"],
+				["THEIR CREW", "They sit at the stations and shoot at you. Click one, 2 hits. Shots stop at walls and shut doors.", "drones"],
 				["THE COCKPIT", "Nobody of theirs left alive aboard: press {man} in the cockpit and hold it 20 s.", "sit"],
 				["THEIR MEDBAY", "While it works, their dead wake in it, one every 30 s, and stop you. Hold {fix} to break it.", "medbay"],
-				["YOURS", "It comes with its cargo, its ammo and its damage. Its bots stay dead: bring crew.", "fly"],
+				["YOURS", "It comes with its cargo, its ammo and its damage. Nobody comes with it: its guns need people.", "fly"],
 			]}},
 	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
 		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
@@ -338,10 +338,20 @@ const COURSES := [
 		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
 		"sheet": {"sub": "guns that don't break a ship but stop it from working",
 			"cards": [
-				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
+				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Then that part holds out for 8 s: aim at another.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
 				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
 				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
 			]}},
+	{"id": "hacker", "title": "HACKER", "needs": ["probe"], "whole": true,
+		"blurb": "A probe that sticks to an enemy ship and switches one of its parts off, and how to get rid of one.",
+		"sheet": {"sub": "a probe that switches off the part you choose",
+			"cards": [
+				["CHOOSE", "At the launcher's seat, lock on ({RMB}), then {shells} chooses what the probe goes for: cockpit, reactor, best gun, thrusters or shield.", "choose"],
+				["IT STICKS", "The part goes off for 10 s when the probe lands. Click again: 10 s more each time, 20 s apart, 3 times in all. Then it drops off.", "sticks"],
+				["WHAT STOPS IT", "A standing shield throws it off. Point defence shoots it down.", "shield"],
+				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
+			],
+			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).

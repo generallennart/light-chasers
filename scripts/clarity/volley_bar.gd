@@ -490,9 +490,11 @@ func _draw() -> void:
 	elif note == "" and ship.offline_summary() != "":
 		note = ship.offline_note(seat)
 		if (head.begins_with("OFF BY ") or head.begins_with("HACKED")) and (note.begins_with("OFF ") or note.begins_with("HACKED")) and not note.contains(" need"):
-			note = ""   # the head has said it
-	elif note == "" and seat != "helm" and not ship.helm_manned and HelmLines.count(ship) != "":
-		note = HelmLines.count(ship)   # only what really goes off, and only while it counts
+			note = meanwhile(ship, seat)   # the head has said the rest
+			if note != "":
+				ink = Color(0.86, 0.92, 1.0, 0.9)
+	elif note == "" and HelmLines.goes_off(ship) != "":
+		note = HelmLines.goes_off(ship)
 	elif note == "":
 		note = OutDrones.line(arena, ship)
 		if note == "" and ship.hand_foe != 0:
@@ -569,6 +571,7 @@ static func off_short(note: String, n: int) -> String:
 
 
 const HEAT := Color("c06a14")
+const HURT := 0.8          # below this share of its health a gun is worth mending while it is off
 const HOT_LAST := 3.0   # s before the shutdown in which the tile's frame pulses
 
 ## Heat fills the tile like charge, but full means off: amber, with a scale of
@@ -610,6 +613,16 @@ static func off_head(n: int, by: String) -> String:
 	if by == "HACK":
 		return Keybinds.fmt("HACKED: hold {fix} at the probe")
 	return "OFF BY %s, back by %s" % [by, "itself" if n == 1 else "themselves"]
+
+
+## What its gunner can do in those seconds: a hurt gun is mended while it is off
+## (QA round 62: "back by itself" reads as wait).
+static func meanwhile(ship: Node, seat: String) -> String:
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and seat != "helm" and Defs.MODULES[ship.types[i]].has("weapon") and ship.hp[i] > 0.0 \
+				and ship.hp[i] < ship.max_hp[i] * HURT and ShipSystems.off_secs(ship, i) > 0 and ShipSystems.off_cause(ship, i) != "HACK":
+			return Keybinds.fmt("your gun is hurt: stand up ({man}), hold {fix}: repair it meanwhile")
+	return ""
 
 
 static func stun_words(secs: float) -> String:

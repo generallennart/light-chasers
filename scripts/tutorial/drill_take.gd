@@ -573,7 +573,7 @@ func steps() -> Array:
 				await _break_way(Interior.seat_tile(them(), "helm")),
 			"limit": 90.0},
 		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_world(), -40.0)],
-			"text": "**Bots** at the stations shoot at you. Click to shoot them, 2 hits each.",
+			"text": "Their **crew** at the stations shoots at you. Click to shoot them, 2 hits each.",
 			"check": func(): return _drones_left().is_empty(),
 			"skip": func():
 				for seat in _drones_left():
