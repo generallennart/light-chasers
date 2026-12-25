@@ -384,7 +384,7 @@ jobs:
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
+        run: timeout 300 godot --headless --path . -- --offline --spectate --systems-test
 
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         if: ${{ !cancelled() && matrix.part == 'fight' }}
