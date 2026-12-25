@@ -6600,6 +6600,7 @@ func _jobs(s: Node) -> Array:
 func scene_alone() -> void:
 	crew_urgent = true
 	var duo := _qa_opt("way", "helm") == "duo"
+	var galaxy_foes := not _first_foes.is_empty()
 	var mate := 0
 	if duo:   # host: a friend joins and takes the gun of my ship
 		var w0 := wall_s()
@@ -6624,6 +6625,15 @@ func scene_alone() -> void:
 				sh.velocity = Vector3.ZERO
 		qa("al_mate", {"peer": mate, "crew": arena.crew.get(mate, {}).get("seat", "none")})
 	var foe = _foe_ship()
+	if not _first_foes.is_empty():
+		foe = _near_foe(null)
+	else:
+		_first_foes = arena.ships.values().filter(func(e): return e.team != me().get("team", 0)).map(func(e): return e.ship_id)
+	var npc := {"busy_s": 0.0, "pauses": 0, "last": {}, "rockets": 0, "rocket_hits": 0}
+	if "--qa-npc" in OS.get_cmdline_user_args():
+		for e in arena.ships.values():
+			if e.team != me().get("team", 0):
+				e.set_meta("npc_hands", true)
 	var s = ship()
 	var t0 := now_s()
 	var spent := {}
@@ -6641,7 +6651,11 @@ func scene_alone() -> void:
 	var mine = s
 	if "--qa-dark" in OS.get_cmdline_user_args():   # no pictures: many times faster with --fixed-fps
 		RenderingServer.render_loop_enabled = false
-	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and is_instance_valid(foe) and foe.alive and (alive_on_ship() or bool(me().get("eva", false))):
+	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and _near_foe(null) != null and (alive_on_ship() or bool(me().get("eva", false))):
+		if not is_instance_valid(foe) or not foe.alive:
+			foe = _near_foe(foe)
+			qa("al_next_foe", {"at": snappedf(now_s() - t0, 0.1), "foe": foe.display_name() if foe else "none"})
+			continue
 		s = ship()
 		if s == null:
 			if me().get("eva", false):   # thrown out through a hole: back in by the nearest way
@@ -6662,8 +6676,24 @@ func scene_alone() -> void:
 		await get_tree().physics_frame
 		await tick("alone")
 		var dt := now_s() - before
-		if not is_instance_valid(foe) or not foe.alive or not is_instance_valid(s) or not s.alive:
+		if not is_instance_valid(s) or not s.alive:
 			break
+		if not is_instance_valid(foe) or not foe.alive:
+			continue
+		for e in arena.ships.values():   # the pirate's one person carries: how long do they give me, how often?
+			if e.ship_id in _first_foes and e.alive and NpcHands.busy(e) and e.global_position.distance_to(s.global_position) < 700.0:
+				npc["busy_s"] += dt
+				if int(npc["last"].get(e.ship_id, 0)) != int(e.get_meta("npc_busy")):
+					npc["last"][e.ship_id] = int(e.get_meta("npc_busy"))
+					npc["pauses"] += 1
+					if shots != "" and "--qa-dark" not in OS.get_cmdline_user_args() and npc["pauses"] <= 3:
+						qa("al_busy", {"who": e.display_name(), "gap": roundi(e.global_position.distance_to(s.global_position)), "speed": roundi(e.velocity.length())})
+						await shot("busy_%d" % npc["pauses"])
+						for f in 9:   # three of them after it is back at work
+							await wait(1.0)
+							if is_instance_valid(e):
+								qa("al_busy_t", {"f": f, "busy": NpcHands.busy(e), "speed": roundi(e.velocity.length()), "gap": roundi(e.global_position.distance_to(s.global_position)) if is_instance_valid(s) else -1})
+							await shot("busy_%d_%d" % [npc["pauses"], f])
 		var gap: float = s.global_position.distance_to(foe.global_position)
 		var jobs := _jobs(s)
 		waiting["none" if jobs.is_empty() else ("one" if jobs.size() == 1 else "two_or_more")] += dt
@@ -6736,7 +6766,22 @@ func scene_alone() -> void:
 					await go_sit("helm")
 			hurt_at["up"] = now_s()
 			continue
-		if not ctl().pilot_locked():
+		if galaxy_foes:   # the hard one of the group: where is it when I first could read its name?
+			for e in arena.ships.values():
+				if e.ship_id in _first_foes and e.display_name().contains("Mallet"):
+					for r in [1500, 1000, 800, 650, 520]:
+						if e.global_position.distance_to(s.global_position) < r and not said.has("mal%d" % r):
+							said["mal%d" % r] = true
+							qa("al_mallet", {"r": r, "s": snappedf(now_s() - t0, 0.1), "gaps": _first_foes.map(func(q): return roundi(arena.ships[q].global_position.distance_to(s.global_position)) if arena.ships.has(q) else -1), "me": snappedf(s.health_fraction(), 0.01)})
+							await shot("mallet_%d" % r)
+							break
+		for r in [2000, 1500, 1200, 1000, 800, 650, 520]:   # what is written over them, and from where on?
+			if galaxy_foes and gap < r and not said.has("gap%d" % r):
+				said["gap%d" % r] = true
+				qa("al_near", {"r": r, "s": snappedf(now_s() - t0, 0.1), "foe": foe.display_name(), "fight": s.last_hit_t if "last_hit_t" in s else -1.0})
+				await shot("near_%d" % r)
+				break
+		if not ctl().pilot_locked() and not said.has("flee"):
 			if Engine.get_physics_frames() % 60 == 0:
 				await click(MOUSE_BUTTON_RIGHT)
 			continue
@@ -6752,6 +6797,84 @@ func scene_alone() -> void:
 		key(KEY_W, gap > reach * 0.5)
 		key(KEY_S, gap < reach * 0.25)
 		var left := int((now_s() - t0) / 9.0) % 2 == 1   # round it, the other way after a while
+		# --qa-careful: what INCOMING ... rocket asks for. Boost across its way, the
+		# other side at half its flight; between rockets fight on.
+		var rk := _rocket_at(s)
+		if not rk.is_empty() and not npc["last"].has(rk.id):
+			npc["last"][rk.id] = 1
+			npc["rockets"] += 1
+		if not rk.is_empty() and Engine.get_physics_frames() % 15 == 0:
+			qa("al_rk", {"s": snappedf(now_s() - t0, 0.1), "eta": snappedf(rk.eta, 0.1), "d": roundi(rk.d), "v": roundi(rk.v), "mine": roundi(s.velocity.length()), "gap": roundi(gap), "boost": s.shift_boost})
+		if "--qa-away" in OS.get_cmdline_user_args():   # nose away and boost for as long as the rocket flies
+			key(KEY_SHIFT, not rk.is_empty())
+			if not rk.is_empty():
+				key(KEY_W, false)
+				key(KEY_S, true)
+				key(KEY_A, false)
+				key(KEY_D, false)
+				spent["dodging"] = float(spent.get("dodging", 0.0)) + dt
+				continue
+		if "--qa-last" in OS.get_cmdline_user_args():   # across at full boost, thrust round once its motor is out
+			key(KEY_SHIFT, not rk.is_empty())
+			if not rk.is_empty():
+				var turn := float(rk.eta) < 1.2
+				key(KEY_W, false)
+				key(KEY_S, false)
+				key(KEY_D, not turn)
+				key(KEY_A, turn)
+				spent["dodging"] = float(spent.get("dodging", 0.0)) + dt
+				continue
+		if "--qa-side" in OS.get_cmdline_user_args():   # one way, across, boost, never back
+			key(KEY_SHIFT, not rk.is_empty())
+			if not rk.is_empty():
+				key(KEY_W, false)
+				key(KEY_S, false)
+				key(KEY_A, false)
+				key(KEY_D, true)
+				spent["dodging"] = float(spent.get("dodging", 0.0)) + dt
+				continue
+		if "--qa-careful" in OS.get_cmdline_user_args():
+			key(KEY_SHIFT, not rk.is_empty())
+			if not rk.is_empty():
+				key(KEY_W, true)
+				key(KEY_S, false)
+				key(KEY_D, float(rk.eta) > 1.5)
+				key(KEY_A, float(rk.eta) <= 1.5)
+				spent["dodging"] = float(spent.get("dodging", 0.0)) + dt
+				continue
+		if "--qa-flee" in OS.get_cmdline_user_args() and (said.has("flee") or s.health_fraction() < 0.9 or gap < float(_qa_opt("flee-at", "0")) or said.has("mal%s" % _qa_opt("flee-mallet", "x"))):
+			if not said.has("flee"):
+				said["flee"] = now_s()
+				qa("al_flee", {"at": snappedf(now_s() - t0, 0.1), "gap": roundi(gap), "me": snappedf(s.health_fraction(), 0.01)})
+				key(KEY_W, false)
+				if not galaxy_foes:
+					await tap(KEY_SPACE)
+				await wait(0.3)
+			if int((now_s() - float(said["flee"])) / 5.0) != int(said.get("flee_n", -1)):
+				said["flee_n"] = int((now_s() - float(said["flee"])) / 5.0)
+				qa("al_fleeing", {"s": roundi(now_s() - float(said["flee"])), "gap": roundi(gap), "me": snappedf(s.health_fraction(), 0.01), "jump": snappedf(s.jump_charge, 0.01), "note": s.jump_note, "gaps": _first_foes.map(func(q): return roundi(arena.ships[q].global_position.distance_to(s.global_position)) if arena.ships.has(q) else -1), "locked": ctl().pilot_locked(), "speed": roundi(s.velocity.length())})
+			if galaxy_foes:   # no quick jump without jump fuel: turn about and run
+				if ctl().pilot_locked():
+					await click(MOUSE_BUTTON_RIGHT)
+					await wait(0.3)
+				var big: Node = foe   # away from the one I fear, not from the nearest
+				for e in arena.ships.values():
+					if e.ship_id in _first_foes and e.display_name().contains("Mallet"):
+						big = e
+				var off: float = rad_to_deg((-s.global_basis.z).angle_to(big.global_position - s.global_position))
+				key(KEY_D, off < 150.0)
+				key(KEY_W, true)
+				key(KEY_SHIFT, off > 120.0)
+				if not said.has("fled") and off > 150.0:
+					said["fled"] = true
+					await shot("fled")
+				foe = _near_foe(null) if Engine.get_physics_frames() % 30 == 0 else foe
+				if arena.ships.values().any(func(e): return e.ship_id in _first_foes and e.global_position.distance_to(s.global_position) < 1500.0):
+					continue
+			if gap > 1500.0:
+				qa("al_away", {"s": roundi(now_s() - float(said["flee"])), "me": snappedf(s.health_fraction(), 0.01)})
+				break
+			continue
 		key(KEY_D, not left and gap < reach)
 		key(KEY_A, left and gap < reach)
 		var state := "seat, out of reach" if gap > reach else ("seat, no gun left" if guns.is_empty() else "seat, shooting")
@@ -6765,9 +6888,9 @@ func scene_alone() -> void:
 		spent[k] = roundi(spent[k])
 	for k in waiting:
 		waiting[k] = roundi(waiting[k])
-	var won: bool = not is_instance_valid(foe) or not foe.alive
+	var won: bool = _near_foe(null) == null
 	qa("alone_end", {"ship": named, "secs": roundi(now_s() - t0), "won": won, "ship_up": is_instance_valid(mine) and mine.alive, "alive": me().get("dead", 0.0) <= 0.0, "me": snappedf(mine.health_fraction(), 0.01) if is_instance_valid(mine) and mine.alive else 0.0, "last_harm": str(mine.get_meta("last_harm", "")) if is_instance_valid(mine) else "",
-		"foe": snappedf(foe.health_fraction(), 0.01) if not won else 0.0, "clicks": clicks, "ups": ups.size(), "spent": spent, "jobs_waiting_while_seated": waiting, "my_id": mine.ship_id if is_instance_valid(mine) else -1, "fired": arena.qa_fired, "dealt": arena.qa_dealt})
+		"foe": snappedf(foe.health_fraction(), 0.01) if not won and is_instance_valid(foe) and foe.alive else 0.0, "npc": npc, "clicks": clicks, "ups": ups.size(), "spent": spent, "jobs_waiting_while_seated": waiting, "my_id": mine.ship_id if is_instance_valid(mine) else -1, "fired": arena.qa_fired, "dealt": arena.qa_dealt})
 	if shots != "":
 		await shot("alone_end")
 
@@ -6883,9 +7006,12 @@ func scene_mate() -> void:
 	var spent := {"gun": 0.0, "on foot": 0.0}
 	var volleys := 0
 	var foe = _foe_ship()
+	_first_foes = arena.ships.values().filter(func(e): return e.team != me().get("team", 0)).map(func(e): return e.ship_id)
 	var mine = ship()
 	qa("al_mate_in", {"ship": mine.display_name() if mine else "none", "foe": foe.display_name() if foe else "none"})
-	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and is_instance_valid(foe) and foe.alive and (alive_on_ship() or bool(me().get("eva", false))):
+	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and _near_foe(null) != null and (alive_on_ship() or bool(me().get("eva", false))):
+		if not is_instance_valid(foe) or not foe.alive:
+			foe = _near_foe(foe)
 		var a0 := now_s()
 		if me().get("eva", false):
 			await _eva_home(60.0)
@@ -7312,3 +7438,239 @@ func scene_cloudfight() -> void:
 		await wait(0.12 if k < 6 else 0.5)
 		await shot("end%s" % ("_replay" if ctl()._kc_at >= 0.0 else ""))
 	qa("cloudfight", {"up": is_instance_valid(s) and s.alive, "dead": me().get("dead", 0.0)})
+
+
+var _first_foes := []
+
+func _near_foe(not_this) -> Node:
+	var best: Node = null
+	for e in arena.ships.values():
+		if e.ship_id in _first_foes and e.team != me().get("team", 0) and e.alive and e != not_this and (best == null or ship() != null and e.global_position.distance_to(ship().global_position) < best.global_position.distance_to(ship().global_position)):
+			best = e
+	return best
+
+
+## The nearest enemy rocket that flies at this ship: {id, eta} or {}.
+func _rocket_at(s: Node) -> Dictionary:
+	var best := {}
+	for id in arena._projectiles:
+		var p: Dictionary = arena._projectiles[id]
+		if p.team == s.team or not str(p.weapon).begins_with("rocket") or int(p.get("target", 0)) != s.ship_id and int(p.get("aim_ship", 0)) != s.ship_id:
+			continue
+		var to: Vector3 = s.global_position - p.pos
+		var closing: float = (p.vel - s.velocity).dot(to.normalized())
+		if closing < 5.0:
+			continue
+		var eta := to.length() / closing
+		if best.is_empty() or eta < float(best.eta):
+			best = {"id": "r%d" % id, "eta": eta, "d": to.length(), "v": p.vel.length()}
+	return best
+
+
+## A roaming pirate group of a real match (--galaxy --economy) finds me in the
+## open: --my-ship, --qa-n=3 ships, --qa-led with the Mallet, --qa-far=2200 m.
+## Then scene alone goes on with its ways (--qa-flee --qa-flee-at=N ...).
+func scene_pirates() -> void:
+	var gx = arena.galaxy
+	var home: Node = null
+	for id in arena.ships:
+		if MatchRules.is_base(arena.ships[id]) and arena.ships[id].team == me().get("team", 0):
+			home = arena.ships[id]
+	var sys: int = gx.ship_system(home)
+	var spot: Vector3 = gx.local_of(home.global_position) + Vector3(0, float(_qa_opt("up", "4000")), 0)
+	var s = await scene_ship(_qa_opt("ship", "Sparrow"), sys, spot, spot + Vector3(0, 0, -1000))
+	var pir = arena.get_node("Pirates")
+	pir._led_in = ["--qa-led" in OS.get_cmdline_user_args()]
+	var ids: Array = pir._spawn_group(sys, "roam", s.global_position + Vector3(0, 0, -float(_qa_opt("far", "2200"))), int(_qa_opt("n", "3")))
+	await wait(0.5)
+	_first_foes = ids
+	qa("pirates", {"ships": ids.map(func(q): return arena.ships[q].display_name()), "far": ids.map(func(q): return roundi(arena.ships[q].global_position.distance_to(s.global_position))), "hands": ids.map(func(q): return NpcHands.on(arena.ships[q]))})
+	await scene_alone()
+
+
+## Raid on a pirate nest (--galaxy --economy): --ship=mine, --qa-second=Ranger
+## (a second ship of my team, flown by whom --bots says), then load what floats
+## and look what is aboard. --qa-way=duo: a friend joins at my gun.
+func scene_nest() -> void:
+	var gx = arena.galaxy
+	var pir = arena.get_node("Pirates")
+	var home: Node = null
+	for id in arena.ships:
+		if MatchRules.is_base(arena.ships[id]) and arena.ships[id].team == me().get("team", 0):
+			home = arena.ships[id]
+	var nest = null
+	for id in pir._info:   # the nest of the system nearest by lanes is what a team would raid: the first will do
+		if pir._info[id].mode == "nest" and nest == null:
+			nest = arena.ships[id]
+	if nest == null:
+		qa("nest", {"none": true})
+		return
+	var sys: int = int(nest.system)
+	var at: Vector3 = gx.local_of(nest.global_position)
+	var out: Vector3 = Vector3(at.x, 0, at.z).normalized() if Vector3(at.x, 0, at.z).length() > 1.0 else Vector3.RIGHT
+	var from := at + out * float(_qa_opt("far", "1500"))
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), sys, from, at)
+	if s == null:
+		qa("nest", {"no_ship": true})
+		return
+	var second = null
+	if _qa_opt("second", "") != "":
+		var d := (at - from).normalized()
+		var side := d.cross(Vector3.UP) * 90.0
+		var sid: int = arena.spawn_design(me().get("team", 0), _qa_opt("second", ""), gx.to_world(sys, from + side), atan2(-d.x, -d.z), 0, DesignLib.get_design(_qa_opt("second", "")), sys)
+		second = arena.ships[sid]
+		second.set_meta("dev_people", Array(second.seats()))   # bots with full hands stand in for people
+	if "--qa-mates" in OS.get_cmdline_user_args():
+		s.set_meta("dev_people", Array(s.seats()).filter(func(q): return q != "helm"))
+	await wait(0.5)
+	_first_foes = [nest.ship_id]
+	for id in pir._info:
+		if pir._info[id].mode == "guard" and pir._info[id].home == pir._info[nest.ship_id].home:
+			_first_foes.append(id)
+	if _qa_opt("guards", "") == "1":
+		var g: int = _first_foes.pop_back()
+		arena.ships[g].damage_module(0, 0.0, 0.0, arena)
+		arena.ships[g].global_position += Vector3(0, 90000, 0)
+	qa("nest", {"system": gx.system(sys).name, "type": gx.system(sys).type, "lanes_home": gx.system(sys).get("ring", -1), "holds": arena.economy.store().store(nest.ship_id), "words": pir.nest_words([sys, at, arena.economy.store().store(nest.ship_id), _first_foes.size() - 1]), "foes": _first_foes.map(func(q): return arena.ships[q].display_name()), "room": {"volatiles": arena.economy.store().room_for(s, "volatiles")}, "seats_mine": s.seats()})
+	await shot("nest_before")
+	var had: Dictionary = arena.economy.store().store(s.ship_id).duplicate()
+	await scene_alone()
+	RenderingServer.render_loop_enabled = true
+	qa("nest_over", {"nest_up": is_instance_valid(nest) and nest.alive, "second": snappedf(second.health_fraction(), 0.01) if second != null and is_instance_valid(second) and second.alive else 0.0, "floating": arena.economy.drift.items.size()})
+	await shot("nest_after")
+	if ship() == null or (is_instance_valid(nest) and nest.alive):
+		return
+	s = ship()
+	var t0 := now_s()
+	if ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	while now_s() - t0 < 180.0 and ship() != null and not arena.economy.drift.items.is_empty():
+		var best := Vector3.INF
+		for it in arena.economy.drift.items.values():
+			if arena.economy.store().room_for(s, it.kind) > 0.0 and s.global_position.distance_to(it.pos) < s.global_position.distance_to(best):
+				best = it.pos
+		if best == Vector3.INF:
+			break
+		s.global_position = s.global_position.move_toward(best, 25.0 * get_physics_process_delta_time())   # straight at walking pace of a ship: the flying is not the question
+		await get_tree().physics_frame
+	var aboard: Dictionary = arena.economy.store().store(s.ship_id)
+	qa("nest_loaded", {"secs": roundi(now_s() - t0), "had": had, "aboard": aboard, "left": arena.economy.drift.items.values().map(func(it): return "%s %.0f" % [it.kind, it.n]), "wrecks": arena.economy.wrecks.values().map(func(w): return roundi(EconDefs.value_of(w.pool)))})
+	await shot("nest_loaded")
+	var way: Array = gx.route(sys, gx.ship_system(home)) if gx.has_method("route") else []
+	qa("nest_home", {"route": way, "cruise": s.normal_top})
+
+
+## From the dock to a fight and home (--galaxy --economy), alone or --qa-way=duo:
+## out with cruise, two pirates come, fight, mend what is broken, fly home, dock.
+func scene_sortie() -> void:
+	var e = arena.economy
+	var b: Node = e.team_bases(int(me().get("team", 0)))[0]
+	var first = ship()
+	var up := Vector3(0, 1, 0)
+	var at: Vector3 = b.global_position + up * (b.radius + 60.0)
+	first.global_position += Vector3(0, 0, 900)
+	var s: Node = arena.ships[arena.spawn_design(first.team, _qa_opt("ship", "Ranger"), at, 0.0, 0, {}, e.sys_of(b))]
+	arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(2.0)
+	if "--qa-dark" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
+	var t0 := now_s()
+	qa("sortie", {"what": "at the dock", "docked": e.docked_base(s) != null, "off": range(s.types.size()).filter(func(i): return s.online[i] == 0).map(func(i): return s.types[i])})
+	await shot("so_dock")
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	await wait(15.0)
+	key(KEY_SHIFT, false)
+	await wait(3.0)
+	key(KEY_W, false)
+	qa("sortie", {"what": "out", "from_base": roundi(s.global_position.distance_to(b.global_position)), "speed": roundi(s.velocity.length()), "s": roundi(now_s() - t0)})
+	var pir = arena.get_node("Pirates")
+	pir._led_in = [false]
+	_first_foes = pir._spawn_group(int(s.system), "roam", s.global_position - s.global_basis.z * 1600.0, 2)
+	await wait(0.3)
+	await scene_alone()
+	if not is_instance_valid(s) or not s.alive:
+		qa("sortie", {"what": "ship lost", "s": roundi(now_s() - t0)})
+		return
+	var broken := func(): return range(s.types.size()).filter(func(i): return not s.ghost[i] and s.hp[i] < s.max_hp[i] * 0.5).map(func(i): return s.types[i])
+	qa("sortie", {"what": "fight over", "s": roundi(now_s() - t0), "hull": snappedf(s.health_fraction(), 0.01), "broken": broken.call(), "lost": range(s.types.size()).filter(func(i): return s.ghost[i]).map(func(i): return s.types[i]), "jobs": _jobs(s).map(func(j): return j[0])})
+	await phase_crew(60.0)
+	qa("sortie", {"what": "mended aboard", "s": roundi(now_s() - t0), "hull": snappedf(s.health_fraction(), 0.01), "broken": broken.call(), "jobs": _jobs(s).map(func(j): return j[0])})
+	if walk_ship() != null:
+		await go_sit("helm")
+	if ctl().pilot_locked():
+		await click(MOUSE_BUTTON_RIGHT)
+	var h0 := now_s()
+	while now_s() - h0 < 240.0 and is_instance_valid(s) and s.alive and e.docked_base(s) == null:
+		await get_tree().physics_frame
+		await tick("home")
+		var to: Vector3 = s.global_basis.inverse() * (b.global_position - s.global_position)
+		var gap := to.length()
+		var yaw := rad_to_deg(atan2(-to.x, -to.z))
+		var pitch := rad_to_deg(asin(clampf(to.y / gap, -1.0, 1.0)))
+		if Engine.get_physics_frames() % 3 == 0 and absf(yaw) + absf(pitch) > 2.0:   # the mouse turns the ship
+			var m := InputEventMouseMotion.new()
+			m.relative = Vector2(-yaw, -pitch).limit_length(20.0)
+			Input.parse_input_event(m)
+		var there := absf(yaw) + absf(pitch) < 15.0
+		key(KEY_W, there and gap > b.radius + 200.0)
+		key(KEY_SHIFT, there and gap > 1500.0)
+		key(KEY_S, gap < 700.0 and s.velocity.length() > 25.0)
+	for k in [KEY_W, KEY_S, KEY_SHIFT]:
+		key(k, false)
+	qa("sortie", {"what": "home", "took": roundi(now_s() - h0), "docked": e.docked_base(s) != null, "from_base": roundi(s.global_position.distance_to(b.global_position))})
+	await wait(20.0)
+	qa("sortie", {"what": "after 20 s at the dock", "s": roundi(now_s() - t0), "hull": snappedf(s.health_fraction(), 0.01), "broken": broken.call(), "words": _key_words()})
+	RenderingServer.render_loop_enabled = true
+	await shot("so_home")
+
+
+## The door from the cockpit to a pilot gun's room stands open (--qa-do=broken:
+## broken) as that room is shot off. You sit on: when do you learn it, and does
+## shutting the door (or sealing the hole, R) help?
+func scene_opendoor() -> void:
+	var s = ship()
+	var foe = _foe_ship()
+	if is_instance_valid(foe):
+		foe.global_position += Vector3(0, 0, -6000)
+	var helm := Interior.seat_tile(s, "helm")
+	var gun := -1
+	var door := Vector4i.ZERO
+	var to := Vector3.ZERO
+	for d: Vector3i in Interior.FLAT:
+		var col: Array = Interior.tiles(s).get(helm + d, [])
+		if gun < 0 and not col.is_empty() and Defs.family(s.types[col[0]]) == "laser" and s.doors.has(Interior.door_key(helm, helm + d)):
+			gun = col[0]
+			door = Interior.door_key(helm, helm + d)
+			to = Vector3(d)
+	if gun < 0:
+		qa("opendoor", {"none": true})
+		return
+	var broken := _qa_opt("do", "open") == "broken"
+	arena._set_door(s, door, Interior.DOOR_BROKEN if broken else Interior.DOOR_OPEN)
+	await wait(2.0)
+	s._ruin(gun, 9999.0, arena)
+	var t0 := now_s()
+	for at in [2.0, 8.0, 16.0]:
+		while now_s() - t0 < at:
+			await get_tree().physics_frame
+		await shot("open_%d" % int(at))
+		qa("opendoor", {"at": at, "seat_air": _seat_air(), "ship_air": roundi(s.oxygen), "hp": roundi(float(me().get("hp", 0.0)))})
+	await tap(Keybinds.key("man"))
+	await wait(1.0)
+	ctl()._walk_yaw = atan2(-to.x, -to.z) + deg_to_rad(float(_qa_opt("yaw", "0")))
+	await wait(0.5)
+	await shot("stood")
+	key(Keybinds.key("fix" if broken else "use"), true)
+	if broken:
+		await wait(9.0)
+	else:
+		for q in 6:   # a tap, not a hold (that locks)
+			await get_tree().physics_frame
+	key(Keybinds.key("fix" if broken else "use"), false)
+	await wait(1.0)
+	await shot("shut")
+	await wait(15.0)
+	await shot("after")
+	qa("opendoor", {"door": s.doors.get(door, "none"), "tile_air": roundi(float(s.air.get(helm, 100.0))), "ship_air": roundi(s.oxygen), "hp": roundi(float(me().get("hp", 0.0))), "breaches": s.breaches.size()})
