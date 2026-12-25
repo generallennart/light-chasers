@@ -1607,7 +1607,7 @@ func _helm_left() -> String:
 	await _snap("helm_13")
 	# Each of them says so in its row of the bar as well, never NO CREW.
 	for g: Dictionary in bar._sys:
-		if g.parts.any(func(i): return i in then) and g.word == "" or g.word == "NO CREW":
+		if g.parts.any(func(i): return i in then) and g.word == "" or g.word in ["NO CREW", "TOO FEW CREW"]:   # one cause, one name (vision, 25 Dec)
 			return "nobody at the helm, and the row %s says '%s'" % [g.name, g.word]
 	if not then.is_empty() and (not " OFF IN 1 s: nobody at the helm" in last or gone != then or _helm_says().size() < 2 or not str(_helm_says()[1]).ends_with(" OFF: nobody at the helm")):
 		return "the last word before it was '%s', named %s, gone %s, then %s" % [last, then, gone, _helm_says()]

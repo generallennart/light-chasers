@@ -91,6 +91,22 @@ static func back(s: Node) -> String:
 	return ""
 
 
+## Why a part stands still with people aboard, for every place that says so
+## (vision, 25 Dec: one cause, one name): NO PILOT when somebody at the helm
+## would turn it on, TOO FEW CREW when somebody flies and it is still too few.
+static func short_of(s: Node, i: int) -> String:
+	if s.helm_manned:
+		return "TOO FEW CREW"
+	var at := [s.get_instance_id(), Engine.get_process_frames()]   # one plan a frame for all rows
+	if _manned_at != at:
+		_manned_at = at
+		_manned = s.online_plan(true)
+	return "NO PILOT" if _manned[i] == 1 else "TOO FEW CREW"
+
+static var _manned_at := []
+static var _manned := PackedByteArray()
+
+
 ## What would run with somebody at the helm and does not.
 static func off_now(s: Node) -> Array:
 	var then: PackedByteArray = s.online_plan(true)
