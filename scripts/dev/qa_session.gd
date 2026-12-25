@@ -625,7 +625,8 @@ func phase_crew(secs: float) -> void:
 			stats.repairs += 1
 			continue
 		# 3 a battery run.
-		var sink := nearest_module(s, func(i): return s.cell_sink_wants(i))
+		# The emptiest first: the nearest alone kept topping up the cockpit while every thruster was dry.
+		var sink := _hungriest(s)
 		if sink < 0:
 			stats.no_sink += 1
 			await wait(1.0)
@@ -666,7 +667,7 @@ func phase_crew(secs: float) -> void:
 		stats.cells_taken += 1
 		qa("battery", {"take_s": snappedf(now_s() - t3, 0.1)})
 		await shot("carry_battery")
-		sink = nearest_module(s, func(i): return s.cell_sink_wants(i))
+		sink = _hungriest(s)
 		if sink < 0:
 			issue("took a battery but nothing wants it any more")
 			continue
@@ -6614,7 +6615,7 @@ func scene_alone() -> void:
 			arena.crew[mate].team = me().team
 			arena._put_in_seat(mate, me().ship, "gun1")
 			arena._sync_crew.rpc(arena.crew)
-			for sh in arena.ships.values():   # what happened while we waited does not count
+			for sh in [] if galaxy_foes else arena.ships.values():   # what happened while we waited does not count
 				for i in sh.types.size():
 					if sh.hp[i] < sh.max_hp[i] or sh.ghost[i]:
 						sh.set_module_hp(i, sh.max_hp[i])
@@ -6652,6 +6653,10 @@ func scene_alone() -> void:
 	if "--qa-dark" in OS.get_cmdline_user_args():   # no pictures: many times faster with --fixed-fps
 		RenderingServer.render_loop_enabled = false
 	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and _near_foe(null) != null and (alive_on_ship() or bool(me().get("eva", false))):
+		if is_instance_valid(foe) and foe.alive and foe.team == 8 and foe.types.has("cargo") and MatchRules.is_base(foe) \
+				and range(foe.types.size()).all(func(i): return not foe.types[i] in ["cargo", "laser"] or foe.hp[i] <= 0.0):
+			qa("al_nest_empty", {"at": snappedf(now_s() - t0, 0.1), "foe": snappedf(foe.health_fraction(), 0.01)})   # its goods float, its guns are gone: nobody shoots on
+			break
 		if not is_instance_valid(foe) or not foe.alive:
 			foe = _near_foe(foe)
 			qa("al_next_foe", {"at": snappedf(now_s() - t0, 0.1), "foe": foe.display_name() if foe else "none"})
@@ -6774,6 +6779,11 @@ func scene_alone() -> void:
 							said["mal%d" % r] = true
 							qa("al_mallet", {"r": r, "s": snappedf(now_s() - t0, 0.1), "gaps": _first_foes.map(func(q): return roundi(arena.ships[q].global_position.distance_to(s.global_position)) if arena.ships.has(q) else -1), "me": snappedf(s.health_fraction(), 0.01)})
 							await shot("mallet_%d" % r)
+							if r == 1500 and "--qa-sting" in OS.get_cmdline_user_args():   # one hit from far on a waiting shuttle: do they all come?
+								arena.ships[_first_foes[1]].damage_module(0, 5.0, 0.0, arena)
+								for f in 8:
+									await wait(3.0)
+									qa("al_stung", {"s": f * 3 + 3, "gaps": _first_foes.map(func(q): return roundi(arena.ships[q].global_position.distance_to(s.global_position)) if arena.ships.has(q) else -1)})
 							break
 		for r in [2000, 1500, 1200, 1000, 800, 650, 520]:   # what is written over them, and from where on?
 			if galaxy_foes and gap < r and not said.has("gap%d" % r):
@@ -6781,8 +6791,17 @@ func scene_alone() -> void:
 				qa("al_near", {"r": r, "s": snappedf(now_s() - t0, 0.1), "foe": foe.display_name(), "fight": s.last_hit_t if "last_hit_t" in s else -1.0})
 				await shot("near_%d" % r)
 				break
+		if Engine.get_physics_frames() % 900 == 0:
+			qa("al_now", {"s": roundi(now_s() - t0), "gap": roundi(gap), "foe": "%s %.2f" % [foe.display_name(), foe.health_fraction()], "lock": arena.ships[s.target_id].display_name() if arena.ships.has(s.target_id) else "none", "me": snappedf(s.health_fraction(), 0.01), "clicks": clicks, "th": range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "thruster").map(func(i): return snappedf(s.store[i] / maxf(s.store_max[i], 0.01), 0.1))})
+		if galaxy_foes and ctl().pilot_locked() and s.target_id != foe.ship_id and not s.target_id in _first_foes:   # locked on somebody else (a trader): let go
+			await click(MOUSE_BUTTON_RIGHT)
+			await wait(0.3)
+			continue
 		if not ctl().pilot_locked() and not said.has("flee"):
-			if Engine.get_physics_frames() % 60 == 0:
+			if galaxy_foes:   # nose to it and closer, till it can be locked
+				steer_to(foe.global_position)
+				key(KEY_W, gap > 400.0)
+			if Engine.get_physics_frames() % 60 == 0 and (not galaxy_foes or gap < 1050.0 and nose_error_to(foe.global_position) < 12.0):
 				await click(MOUSE_BUTTON_RIGHT)
 			continue
 		var reach: float = s.weapon_reach()
@@ -6985,7 +7004,7 @@ func _gun_alone(foe: Node, seat := "gun1") -> Dictionary:
 			e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0 * ticks)
 			Input.parse_input_event(e)
 			ticks = 0
-		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03 and now_s() - shot_at > 0.25:
+		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03 and now_s() - shot_at > 0.25 and gap < s.weapon_reach():
 			n += 1
 			shot_at = now_s()
 			await click(MOUSE_BUTTON_LEFT)
@@ -7006,7 +7025,12 @@ func scene_mate() -> void:
 	var spent := {"gun": 0.0, "on foot": 0.0}
 	var volleys := 0
 	var foe = _foe_ship()
-	_first_foes = arena.ships.values().filter(func(e): return e.team != me().get("team", 0)).map(func(e): return e.ship_id)
+	if arena.galaxy != null:   # a sortie: they come to us
+		await wait(3.0)
+		_first_foes = arena.ships.values().filter(func(e): return e.team == 8 and mine_now() != null and e.global_position.distance_to(mine_now().global_position) < 4000.0).map(func(e): return e.ship_id)
+		foe = _near_foe(null)
+	else:
+		_first_foes = arena.ships.values().filter(func(e): return e.team != me().get("team", 0)).map(func(e): return e.ship_id)
 	var mine = ship()
 	qa("al_mate_in", {"ship": mine.display_name() if mine else "none", "foe": foe.display_name() if foe else "none"})
 	while now_s() - t0 < qa_secs and is_instance_valid(mine) and mine.alive and _near_foe(null) != null and (alive_on_ship() or bool(me().get("eva", false))):
@@ -7040,6 +7064,8 @@ func scene_mate() -> void:
 			spent["on foot"] += now_s() - a0
 		else:
 			await wait(0.2)
+	if arena.galaxy != null and alive_on_ship():   # the fight is over: help to mend
+		await phase_crew(40.0)
 	qa("al_mate_end", {"secs": roundi(now_s() - t0), "volleys": volleys, "spent": spent, "up": alive_on_ship()})
 
 
@@ -7538,7 +7564,9 @@ func scene_nest() -> void:
 	RenderingServer.render_loop_enabled = true
 	qa("nest_over", {"nest_up": is_instance_valid(nest) and nest.alive, "second": snappedf(second.health_fraction(), 0.01) if second != null and is_instance_valid(second) and second.alive else 0.0, "floating": arena.economy.drift.items.size()})
 	await shot("nest_after")
-	if ship() == null or (is_instance_valid(nest) and nest.alive):
+	if ship() == null and walk_ship() != null:
+		await go_sit("helm")
+	if ship() == null:
 		return
 	s = ship()
 	var t0 := now_s()
@@ -7576,6 +7604,12 @@ func scene_sortie() -> void:
 	if "--qa-dark" in OS.get_cmdline_user_args():
 		RenderingServer.render_loop_enabled = false
 	var t0 := now_s()
+	if _qa_opt("way", "helm") == "duo":
+		var w0 := wall_s()
+		while wall_s() - w0 < 240.0 and arena.crew.keys().filter(func(q): return q != multiplayer.get_unique_id() and BotBoard.person(arena.crew[q])).is_empty():
+			await get_tree().physics_frame
+		await wait(2.0)
+		s.damage_module(0, 0.0, 0.0, arena)
 	qa("sortie", {"what": "at the dock", "docked": e.docked_base(s) != null, "off": range(s.types.size()).filter(func(i): return s.online[i] == 0).map(func(i): return s.types[i])})
 	await shot("so_dock")
 	key(KEY_W, true)
@@ -7609,10 +7643,9 @@ func scene_sortie() -> void:
 		var gap := to.length()
 		var yaw := rad_to_deg(atan2(-to.x, -to.z))
 		var pitch := rad_to_deg(asin(clampf(to.y / gap, -1.0, 1.0)))
-		if Engine.get_physics_frames() % 3 == 0 and absf(yaw) + absf(pitch) > 2.0:   # the mouse turns the ship
-			var m := InputEventMouseMotion.new()
-			m.relative = Vector2(-yaw, -pitch).limit_length(20.0)
-			Input.parse_input_event(m)
+		steer_to(b.global_position)
+		if Engine.get_physics_frames() % 600 == 0:
+			qa("sortie_way", {"gap": roundi(gap), "yaw": roundi(yaw), "pitch": roundi(pitch), "speed": roundi(s.velocity.length())})
 		var there := absf(yaw) + absf(pitch) < 15.0
 		key(KEY_W, there and gap > b.radius + 200.0)
 		key(KEY_SHIFT, there and gap > 1500.0)
@@ -7674,3 +7707,62 @@ func scene_opendoor() -> void:
 	await wait(15.0)
 	await shot("after")
 	qa("opendoor", {"door": s.doors.get(door, "none"), "tile_air": roundi(float(s.air.get(helm, 100.0))), "ship_air": roundi(s.oxygen), "hp": roundi(float(me().get("hp", 0.0))), "breaches": s.breaches.size()})
+
+
+func mine_now() -> Node:
+	return ship() if ship() != null else walk_ship()
+
+
+## Far from home after a fight: every thruster is empty, nobody near. What does
+## the screen say at the helm, how fast is W, does cruise go, and how long does
+## one person carry until she flies again?
+func scene_dryhome() -> void:
+	var gx = arena.galaxy
+	var b: Node = arena.economy.team_bases(int(me().get("team", 0)))[0]
+	var sys: int = gx.ship_system(b)
+	var home: Vector3 = gx.local_of(b.global_position)
+	var spot := home + Vector3(0, 4000, 20000)
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), sys, spot, home)
+	var th := func(): return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "thruster").map(func(i): return snappedf(s.store[i] / maxf(s.store_max[i], 0.01), 0.01))
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "thruster":
+			s.store[i] = 0.0
+	var log_it := func(what: String):
+		qa("dryhome", {"what": what, "s": roundi(now_s()), "speed": roundi(s.velocity.length()), "thrusters": th.call(), "helm": snappedf(s.store[s.types.find("helm")], 0.1), "cruise": s.cruise, "words": _key_words()})
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	for k in 3:
+		await wait(5.0)
+		log_it.call("dry, W and Shift")
+	await shot("dry")
+	key(KEY_W, false)
+	key(KEY_SHIFT, false)
+	var t0 := now_s()
+	crew_urgent = false
+	while now_s() - t0 < 120.0 and th.call().any(func(v): return v < 0.15):
+		await phase_crew(20.0)
+		log_it.call("carried %d s" % roundi(now_s() - t0))
+	if walk_ship() != null:
+		await go_sit("helm")
+	log_it.call("back at the helm after %d s" % roundi(now_s() - t0))
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	for k in 6:
+		await wait(5.0)
+		log_it.call("again, W and Shift")
+	await shot("again")
+	key(KEY_W, false)
+	key(KEY_SHIFT, false)
+
+
+func nose_error_to(p: Vector3) -> float:
+	var s = ship()
+	return 180.0 if s == null else rad_to_deg((-s.global_basis.z).angle_to(p - s.global_position))
+
+
+func _hungriest(s: Node) -> int:
+	var low := 2.0
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and s.cell_sink_wants(i):
+			low = minf(low, s.store[i] / maxf(s.store_max[i], 0.01))
+	return nearest_module(s, func(i): return s.cell_sink_wants(i) and s.store[i] / maxf(s.store_max[i], 0.01) <= low + 0.1)
