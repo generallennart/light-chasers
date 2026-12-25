@@ -62,6 +62,11 @@ var recipe: Dictionary = {}   # this map as it started, to keep it after the mat
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
+## team -> {system: {pocket: [left, total]}}: the ore fields as the team's last
+## ship there saw them. The map never tells more (vision, 25 Dec: a live number
+## would betray who mines far away).
+var ore_seen: Dictionary = {}
+var _was_at: Dictionary = {}   # host: team -> {system: true}, the step before
 ## Host: team -> PackedFloat32Array survey seconds per system.
 var surveyed: Dictionary = {}
 ## Synced: team -> Survey Data (the research counter).
@@ -188,7 +193,7 @@ class LabelPass extends Node:
 func _request_data() -> void:
 	if multiplayer.is_server() and built:
 		_receive_data.rpc_id(multiplayer.get_remote_sender_id(), data.seed, data.settings, data.players)
-		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data)
+		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data, ore_seen)
 
 
 @rpc("authority", "reliable")
@@ -1243,8 +1248,14 @@ func step(delta: float) -> void:
 					survey_data[team] += SURVEY_FULL
 					changed = true
 					_announce_team(team, "Survey of %s complete (+%d Survey Data)" % [system(sys).name, SURVEY_FULL])
+	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
+		for sys in _was_at[team]:
+			if not present.get(team, {}).has(sys):
+				ore_seen.get_or_add(team, {})[sys] = ore_now(sys)
+				changed = true
+	_was_at = present
 	if changed:
-		_sync_state.rpc(known, survey_data)
+		_sync_state.rpc(known, survey_data, ore_seen)
 	_contact_clock -= delta
 	if _contact_clock <= 0.0:
 		_contact_clock = 0.5
@@ -1265,9 +1276,35 @@ func surveyed_count(team: int) -> int:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_state(k: Dictionary, sd: Dictionary) -> void:
+func _sync_state(k: Dictionary, sd: Dictionary, ore: Dictionary) -> void:
 	known = k
 	survey_data = sd
+	ore_seen = ore
+
+
+## Ore in each field of a system this moment: pocket -> [left, total].
+func ore_now(sys: int) -> Dictionary:
+	var out := {}
+	for info in arena.rock_info:
+		if info.system != sys or info.kind != "rock" or info.pocket < 0:
+			continue
+		var e: Array = out.get(info.pocket, [0.0, 0.0])
+		e[0] += float(info.amount)
+		e[1] += float(info.max_amount)
+		out[info.pocket] = e
+	return out
+
+
+## The same as `team` knows it: live while a ship of theirs is there, else as
+## the last one saw it; [-1, total] for a field nobody of theirs has seen.
+func ore_known(team: int, sys: int) -> Dictionary:
+	var out := ore_now(sys)
+	if arena.ships.values().any(func(s): return s.alive and s.team == team and ship_system(s) == sys):
+		return out
+	var seen: Dictionary = ore_seen.get(team, {}).get(sys, {})
+	for pocket in out:
+		out[pocket] = seen.get(pocket, [-1.0, out[pocket][1]])
+	return out
 
 
 func _announce_team(team: int, text: String) -> void:
