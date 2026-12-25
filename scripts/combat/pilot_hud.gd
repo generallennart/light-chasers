@@ -1142,6 +1142,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
 			elif not fighting and now - _space_flash >= 4.0 and arena.economy and (arena.economy.docked_base(ship) != null or arena.crew_line.size() > 1 and arena.crew_line[1][0] == "shop"):
 				pass   # at your own dock nobody flees, nor at an Exchange (vision, 24 Dec); the key itself still answers
+			elif not fighting and now - _space_flash >= 4.0 and not Clarity.informed and not controller.in_lesson() and not controller._body_warn.harmed():
+				pass   # calm flight: with TAB, with the key, in a fight or where something hurts you (vision, 25 Dec)
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)

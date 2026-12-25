@@ -62,7 +62,7 @@ var recipe: Dictionary = {}   # this map as it started, to keep it after the mat
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
-## team -> {system: {"ore": ore_now(), "nests": nests_now()}}: what the team's
+## team -> {system: {"ore": ore_now(), "nests": nests_now(), "finds": .., "shop": ..}}: what the team's
 ## last ship there saw. The map never tells more (vision, 25 Dec: a live number
 ## would betray who mines or raids far away).
 var last_seen: Dictionary = {}
@@ -1256,7 +1256,7 @@ func step(delta: float) -> void:
 	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
 		for sys in _was_at[team]:
 			if not present.get(team, {}).has(sys):
-				last_seen.get_or_add(team, {})[sys] = {"ore": ore_now(sys), "nests": nests_now(sys)}
+				last_seen.get_or_add(team, {})[sys] = {"ore": ore_now(sys), "nests": nests_now(sys), "finds": finds_now(sys), "shop": shop_now(sys)}
 				changed = true
 	_was_at = present
 	if changed:
@@ -1315,6 +1315,36 @@ func _nests_planned(sys: int) -> Array:
 	return system(sys).get("nests", []).map(func(n): return [sys, to_world(sys, n)])
 
 
+## The finds still there this moment: [kind, world position, system].
+func finds_now(sys: int) -> Array:
+	var econ = arena.get("economy")
+	if econ == null:
+		return []
+	var list: Array = []
+	if multiplayer.is_server():
+		list = econ.finds.snapshot() if econ.finds else []
+	elif econ.view != null:
+		list = econ.view.snap.get("finds", [])
+	return list.filter(func(f): return int(f[2]) == sys)
+
+
+## The merchant's board this moment: [name, pays well for, sells cheap, contracts],
+## [] = no merchant here.
+func shop_now(sys: int) -> Array:
+	var econ = arena.get("economy")
+	if econ == null:
+		return []
+	if multiplayer.is_server():
+		for st: Dictionary in (econ.merchants.stations if econ.merchants else []):
+			if int(st.sys) == sys:
+				return [st.name, st.want, st.cheap, st.quests.size()]
+	elif econ.view != null:
+		for st: Array in econ.view.snap.get("merchants", {}).get("stations", []):
+			if int(st[6]) == sys:
+				return [st[0], st[2], st[3], st[5].size()]
+	return []
+
+
 ## A ship of `team` is in the system: what the map tells of it is live.
 func watched(team: int, sys: int) -> bool:
 	return arena.ships.values().any(func(s): return s.alive and s.team == team and ship_system(s) == sys)
@@ -1339,6 +1369,20 @@ func nests_known(team: int, sys: int) -> Array:
 		return nests_now(sys)
 	var seen: Dictionary = last_seen.get(team, {}).get(sys, {})
 	return seen.nests if seen.has("nests") else _nests_planned(sys)
+
+
+## Finds and the merchant's board as `team` last saw them (vision, 25 Dec): what
+## somebody else emptied stays on the map until a ship of yours is there. The
+## caller asks known == 1 first: a team that was never there has seen nothing.
+func finds_known(team: int, sys: int) -> Array:
+	if watched(team, sys):
+		return finds_now(sys)
+	var seen: Dictionary = last_seen.get(team, {}).get(sys, {})
+	return seen.finds if seen.has("finds") else []
+
+
+func shop_known(team: int, sys: int) -> Array:
+	return shop_now(sys) if watched(team, sys) else last_seen.get(team, {}).get(sys, {}).get("shop", [])
 
 
 func _announce_team(team: int, text: String) -> void:
@@ -3211,9 +3255,14 @@ func _declutter_labels() -> void:
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
-		var over_ship = null  # first spot whose only fault is your own ship under it
 		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text)
-		for dv in steps:
+		var near_steps := steps.size()
+		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
+			steps.append_array(_far_steps())
+		for si in steps.size():
+			if si >= near_steps and plain_dv != null:
+				break
+			var dv: Vector2 = steps[si]
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
@@ -3232,11 +3281,9 @@ func _declutter_labels() -> void:
 				clash = true
 			# Never on your own ship (vision r5).
 			# ... locked on too (QA r34: ASTEROID BELT lay across a burning ship).
-			# What can kill you keeps this spot in hand, should no other be free.
-			if not clash and own_now.size.x > 0.0 and own_now.intersects(r):
+			# Whatever it names (vision, 25 Dec: COMET lay across it): no exception.
+			if not clash and own_now.size.x > 0.0 and own_now.intersects(r.grow_individual(6.0, 0.0, 6.0, 0.0)):
 				clash = true
-				if kills and over_ship == null and Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):
-					over_ship = dv
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.
 			if not Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):   # whole, with a margin
@@ -3272,7 +3319,7 @@ func _declutter_labels() -> void:
 				# Nor through a HUD row: its line was dropped there and left a
 				# dot alone, far from its label (label sweep, 23 Dec). A dot
 				# that lies under the HUD itself keeps its edge tick.
-				if lead != null and (_leader_crosses(r, lead, kept) or (_leader_crosses(r, lead, huds) and not huds.any(func(b: Rect2) -> bool: return b.grow(10.0).has_point(lead)))):
+				if lead != null and (_leader_crosses(r, lead, kept) or (own_now.size.x > 0.0 and _leader_crosses(r, lead, [own_now])) or (_leader_crosses(r, lead, huds) and not huds.any(func(b: Rect2) -> bool: return b.grow(10.0).has_point(lead)))):
 					if plain_dv == null:
 						plain_dv = dv
 					clash = true
@@ -3297,11 +3344,6 @@ func _declutter_labels() -> void:
 						break
 			it[3] = it[3] + plain_dv
 			clash = false
-		if clash and over_ship != null:   # a thing that can kill you never loses its name (vision, 24 Dec)
-			r = Rect2(r0.position + over_ship, r0.size)
-			it[5] = null
-			it[3] = it[3] + over_ship
-			clash = false
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
 		it[1].set_meta("declutter_hidden", true)
@@ -3317,6 +3359,17 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Places up to a screen away, the nearest first.
+static var _far: Array = []
+static func _far_steps() -> Array:
+	if _far.is_empty():
+		for x in range(-700, 701, 70):
+			for y in range(-600, 601, 30):
+				_far.append(Vector2(x, y))
+		_far.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
+	return _far
+
 
 ## Where the thing a label names is (world).
 func _named_at(l: Label3D) -> Vector3:

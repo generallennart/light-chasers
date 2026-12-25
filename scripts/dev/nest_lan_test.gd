@@ -48,6 +48,23 @@ func _host() -> void:
 	for r in arena.rock_info:
 		if r.system == row[0] and r.kind == "rock":
 			r.amount = r.max_amount * 0.5
+	# The same in a system with a find, and one with a merchant (specs/map-notes-plan.md):
+	# their ship goes, then somebody empties the find and does a contract.
+	var team: int = arena.crew[_other()].team
+	var econ = arena.economy
+	var to: Array = _places()
+	for sys: int in to:
+		var eye: Node = arena.ships[arena.spawn_design(team, "Dart", arena.galaxy.to_world(sys, Vector3(0, 40000, 0)), 0.0, 0, {}, sys)]
+		await _wait(2.5)   # known, and the finds come out
+		if sys == to[0] and econ.finds.placed.filter(func(p): return int(p.sys) == sys).is_empty():
+			await _end("no find came out in system %d" % sys)
+			return
+		eye.alive = false
+		await _wait(0.5)
+	econ.finds.placed = econ.finds.placed.filter(func(p): return int(p.sys) != to[0])
+	for st: Dictionary in econ.merchants.stations:
+		if int(st.sys) == to[1]:
+			st.quests = st.quests.slice(1) if not st.quests.is_empty() else [{"id": 9001, "kind": "deliver", "item": "ferrite", "n": 1.0, "reward": 1.0, "until": 1.0e9, "text": "x"}]
 	await _wait(6.0)   # the client reads it
 	for g in guards:
 		_wreck(g)
@@ -80,6 +97,20 @@ func _host() -> void:
 	await _end("" if arena.economy.store().store(s.ship_id).size() >= 2 else "the ship loaded %s" % arena.economy.store().store(s.ship_id))
 
 
+## [system with a find, system with a merchant], nobody's home; the same on both machines.
+func _places() -> Array:
+	var g = arena.galaxy
+	var find := -1
+	var shop := -1
+	for k in g.system_count():
+		var s: Dictionary = g.system(k)
+		if s.homes.is_empty() and not s.get("finds", []).is_empty():
+			find = k
+		if s.homes.is_empty() and s.get("merchant", false) and s.has("station"):
+			shop = k
+	return [find, shop]
+
+
 ## Shot to pieces, part by part: the storage rooms go on the way, too.
 func _wreck(s: Node) -> void:
 	for i in s.types.size():
@@ -109,6 +140,17 @@ func _client() -> void:
 	if share.call(g.ore_known(team, row[0])) < 0.95:
 		await _end("the map tells of ore dug after our ship was gone: %.2f" % share.call(g.ore_known(team, row[0])))
 		return
+	var to: Array = _places()
+	if -1 in to:
+		await _end("this galaxy has no find or no merchant: %s" % [to])
+		return
+	if not await _until(func(): return g.last_seen.get(team, {}).has(to[0]) and g.last_seen.get(team, {}).has(to[1]) and g.finds_now(to[0]).is_empty() and g.shop_now(to[1]) != g.shop_known(team, to[1]), 25.0):
+		await _end("no word of the find and the contract that went: finds now %s, known %s, shop now %s, known %s" % [g.finds_now(to[0]), g.finds_known(team, to[0]), g.shop_now(to[1]), g.shop_known(team, to[1])])
+		return
+	if g.finds_known(team, to[0]).is_empty() or g.shop_known(team, to[1]).size() != 4:
+		await _end("the map tells of a find emptied after our ship was gone (%s, shop %s)" % [g.finds_known(team, to[0]), g.shop_known(team, to[1])])
+		return
+	print("NEST my map still has ", g.finds_known(team, to[0]), " ", g.shop_known(team, to[1]))
 	var mine := func():   # this nest's row, [] = gone
 		var hit: Array = nests.call().filter(func(n): return n[1] == row[1] and n[0] == row[0])
 		return hit[0] if not hit.is_empty() else []

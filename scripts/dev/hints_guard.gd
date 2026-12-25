@@ -34,7 +34,10 @@ func _physics_process(_delta: float) -> void:
 ## Fog where there is none: after body_warn, which writes it five times a second.
 var _fog := 0.0
 
+var _stands_at := -1.0   # >= 0: the match clock stands here, so what turns on a map does
 func _process(_delta: float) -> void:
+	if _stands_at >= 0.0:
+		arena.match_rules.clock = _stands_at
 	if _fog > 0.0:
 		Clarity.fog_limit = _fog
 
@@ -81,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -325,8 +328,28 @@ func _docked() -> String:
 		out = "docked, the jump key pressed, and nothing answers"
 	place[0] = spot
 	await _wait(1.0)
-	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or not ph.space_words.ends_with(" s)")):
+	# Out in space it stays off the plate in calm flight, and is there with TAB, with
+	# its key, in a danger and in a fight (vision, 25 Dec).
+	await _wait(4.0)
+	if out == "" and "emergency" in ph.space_words:
 		out = "in calm flight the row says '%s'" % ph.space_words
+	_tab(true)
+	await _wait(0.5)
+	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or not ph.space_words.ends_with(" s)")):
+		out = "in calm flight with TAB the row says '%s'" % ph.space_words
+	_tab(false)
+	await _wait(0.5)
+	var warn: Control = _ctl._body_warn
+	var told := false
+	for k in 20:
+		warn._in_heat = true   # (as in a star's heat; it looks for itself five times a second)
+		await get_tree().process_frame
+		told = told or "emergency" in ph.space_words
+	if out == "" and not told:
+		out = "in a star's heat no word of the way out: '%s'" % ph.space_words
+	await _wait(0.6)
+	if out == "" and "emergency" in ph.space_words:
+		out = "calm again, and the row says '%s'" % ph.space_words
 	ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
 	await _wait(0.3)
 	if out == "" and not ph.space_words.ends_with("can be stopped)"):
@@ -1881,9 +1904,221 @@ func _nest() -> String:
 	return out
 
 
+## A pilot who shoots at ore with no mining laser aboard is told once why none
+## comes (vision, 25 Dec). Only where there are goods (--economy).
+func _pilot_ore() -> String:
+	var econ = arena.economy
+	if econ == null:
+		return "nothing to mine in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var k := -1
+	for i in econ.rock_info.size():
+		if k < 0 and econ.rock_info[i].amount > 0.01 and econ.asteroids.minable(i) and econ.rock_sys(i) == int(_me.system):
+			k = i
+	if k < 0:
+		return "no ore here to shoot at"
+	var said: Array = []
+	var hear := func(t: String) -> void: said.append(t)
+	_ctl.said.connect(hear)
+	_me.remove_meta("ore_told")
+	_me.set_meta("foe_hit_t", -100.0)
+	var tools: Array = range(_me.types.size()).filter(func(i): return _me.types[i] == "mining")
+	var bolt := {"owner": _me.ship_id, "seat": "helm", "weapon": "laser", "vel": Vector3.FORWARD * 400.0}
+	for n in 3:
+		GunCut.hit(arena, bolt, arena.rocks[k], arena.rocks[k][0])
+		await _wait(0.2)
+	await _snap("pilot_ore")
+	_ctl.said.disconnect(hear)
+	var want := 1 if tools.all(func(i): return _me.hp[i] <= 0.0) else 0
+	var times: int = said.filter(func(t): return t == GunCut.PILOT_LINE).size()
+	return "" if times == want else "three pilot shots at ore, %d mining lasers aboard, and I am told %d times: %s" % [tools.size(), times, said]
+
+
+## Nothing lies on your own ship, a deadly thing's name least of all: it finds
+## another place and is never lost (vision, 25 Dec: COMET lay across the ship).
+func _bare_ship() -> String:
+	var g = arena.galaxy
+	var l := PhenomenaArt.label("COMET · the head kills on touch, the tail hides you", Vector3.ZERO, Color(0.85, 0.92, 1.0))
+	l.add_to_group("world_labels")
+	arena.add_child(l)
+	_me.set_meta("tutorial_safe", true)
+	var spot: Vector3 = _me.global_position
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+		# Marks close on every side of it, as in a crowded fight: a name fits in only across the ship.
+		var own := Clarity.own_ship_now()
+		for m: Rect2 in [Rect2(own.position - Vector2(330, 160), Vector2(own.size.x + 660, 156)), Rect2(own.position - Vector2(330, 0), Vector2(170, own.size.y)), Rect2(own.end - Vector2(-160, own.size.y), Vector2(170, own.size.y))]:
+			Clarity.add_mark(m)
+	await _wait(2.5)
+	var out := ""
+	var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
+	for off: Vector2 in [Vector2(0, 0), Vector2(0.6, 0), Vector2(-0.6, 0.3), Vector2(0, -0.6), Vector2(0.9, 0.9), Vector2(0, 0.9)]:
+		var own := Clarity.own_ship_now()
+		l.global_position = cam.project_position(own.get_center() + off * own.size * 0.5, 4000.0)
+		await _wait(0.5)
+		if out != "":
+			continue
+		var here: Array = []
+		for _k in 20:   # labels are laid out a few times a second
+			here = g._flat_labels.filter(func(it): return str(it[0]) == l.text)
+			if not here.is_empty():
+				break
+			await _wait(0.1)
+		await _snap("bare_ship_%d_%d" % [off.x * 10, off.y * 10])
+		if here.is_empty():
+			out = "a deadly thing behind my ship (%s) has lost its name" % off
+			continue
+		for it: Array in g._flat_labels:
+			var w: float = ThemeDB.fallback_font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			if Rect2(it[1] + Vector2(-w * 0.5 - 4.0, -it[3] * 0.6), Vector2(w + 8.0, it[3] * 1.2)).intersects(Clarity.own_ship_now()):
+				out = "'%s' lies across my own ship %s (%s)" % [it[0], Clarity.own_ship_now(), off]
+	l.queue_free()
+	_hold = Callable()
+	_me.set_meta("foe_hit_t", -100.0)
+	await _wait(0.4)
+	return out
+
+
+## Every mark and every region's name on the system map of every system answers
+## to a real mouse; its plate is on the map, off its own mark, off YOU; a name
+## with no note is in this list. Then a find is emptied and a contract gone while
+## nobody of ours is there (specs/map-notes-plan.md; vision, 25 Dec).
+const SILENT := ["SUNS SWING HERE", "THE HOLES TURN", "SHADE", "YOUR OUTPOST", "OUTPOST"]
+func _marks() -> String:
+	var gh: Control = arena.match_rules._hud
+	var g = arena.galaxy
+	var team := int(_me.team)
+	var econ = arena.economy
+	var known = g.known[team].duplicate()
+	var map: int = gh.map_mode
+	for k in g.system_count():
+		g.known[team][k] = 1
+	await _wait(3.0)   # the finds come out, the snapshot comes round
+	for k in g.system_count():
+		g.last_seen.get_or_add(team, {})[k] = {"ore": g.ore_now(k), "nests": g.nests_now(k), "finds": g.finds_now(k), "shop": g.shop_now(k)}
+	gh.map_mode = 1
+	_tab(true)
+	await _wait(0.4)
+	var out := ""
+	var told := {}
+	var here := int(_me.system)
+	var rules: Node = arena.match_rules
+	_stands_at = float(rules.clock)   # the beams stand while the mouse goes round
+	for k in g.system_count():
+		gh.shot_sys = k
+		await _wait(0.4)
+		var points: Array = []   # [place, name it must say, words]
+		for m: Array in gh.note_marks:
+			if m.size() < 6 or not (m[5] as Rect2).has_area():
+				points.append([m[0], m[1]])
+		for l: Array in gh._ml_log:
+			points.append([(l[1] as Rect2).get_center(), "", l[0]])
+		for p: Array in points:
+			if out != "":
+				break
+			for _again in 3:   # what turns or drifts has gone on since the list was made
+				var now_at := Vector2.INF
+				for q: Array in (gh.note_marks.map(func(m): return [m[0], m[1]]) if p[1] != "" else gh._ml_log.map(func(l): return [(l[1] as Rect2).get_center(), l[0]])):
+					if q[1] == (p[1] if p[1] != "" else p[2]) and q[0].distance_to(p[0]) < now_at.distance_to(p[0]):   # (its name may have changed sides)
+						now_at = q[0]
+				p[0] = now_at if now_at != Vector2.INF else p[0]
+				get_viewport().warp_mouse(p[0])
+				await _wait(0.1)
+				for _f in 3:   # a slow machine draws fewer pictures than that
+					await RenderingServer.frame_post_draw
+				var asked: String = p[1] if p[1] != "" else p[2] if gh._region_notes.has(p[2]) else ""
+				if gh.note_said != "" and (asked == "" or asked in gh.note_names):
+					break
+			var words: String = gh.note_said
+			var what: String = p[1] if p[1] != "" else p[2]
+			if words == "":
+				if p[1] == "" and (SILENT.any(func(w): return what.begins_with(w)) or arena.ships.values().any(func(s): return s.display_name() in what)):
+					continue
+				out = "%s: %s says nothing" % [g.system(k).name, what]
+			elif not what in gh.note_names and (p[1] != "" or gh._region_notes.has(what)):
+				out = "%s: at %s the plate tells of %s" % [g.system(k).name, what, gh.note_names]
+			elif words.length() > 130:
+				out = "%s: %s takes %d letters" % [g.system(k).name, what, words.length()]
+			elif not get_viewport().get_visible_rect().encloses(gh.note_box):
+				out = "%s: the plate of %s leaves the screen: %s" % [g.system(k).name, what, gh.note_box]
+			elif gh.note_box.has_point(get_viewport().get_mouse_position()) or gh._you_box.has_area() and gh.note_box.intersects(gh._you_box):
+				out = "%s: the plate of %s at %s lies on it, or on YOU %s" % [g.system(k).name, what, gh.note_box, gh._you_box]
+			if not told.has(what.get_slice(" TO ", 0)):
+				told[what.get_slice(" TO ", 0)] = words
+				if what in SweepWarn.NAME.values() and out == "":   # it turns on, and you still read
+					var from: Rect2 = gh.note_box
+					_stands_at = -1.0
+					await _wait(2.0)
+					if gh.note_said != words or gh.note_box != from:
+						out = "%s: %s turned on, and its plate says '%s' at %s, not %s" % [g.system(k).name, what, gh.note_said, gh.note_box, from]
+					_stands_at = float(rules.clock)
+				await _snap("mark_" + what.get_slice(" TO ", 0).to_lower().replace(" ", "_").replace(">", "to"))
+		if out != "":
+			await _snap("mark_wrong")
+			break
+	print("  marks: ", told)
+	_stands_at = -1.0
+	# Somebody else empties a find and does a contract while we are away.
+	var spot := -1
+	for k in g.system_count():
+		if k != here and econ != null and not g.finds_now(k).is_empty():
+			spot = k
+	if out == "" and econ != null and spot < 0:
+		out = "no find to empty in this galaxy" if "--economy" in OS.get_cmdline_user_args() else ""
+	if out == "" and spot >= 0:
+		out = await _emptied(gh, spot, team)
+	_tab(false)
+	gh.shot_sys = -1
+	gh.map_mode = map
+	g.known[team] = known
+	g.last_seen.erase(team)
+	await _wait(0.4)
+	return out
+
+
+func _emptied(gh: Control, spot: int, team: int) -> String:
+	var g = arena.galaxy
+	var econ = arena.economy
+	var names := ["DERELICT", "CACHE", "ABANDONED SHIP"]
+	var marks := func() -> int: return gh.note_marks.filter(func(m): return m[1] in names and not (m[5] as Rect2).has_area()).size()
+	var card := func(sys: int) -> String: return "\n".join(gh.card_lines(sys, team, true).map(func(l): return str(l[0])))
+	gh.shot_sys = spot
+	await _wait(0.4)
+	var before: int = marks.call()
+	if before == 0 or not "as last seen: " in card.call(spot):
+		return "%d finds marked, and the long card reads '%s'" % [before, card.call(spot)]
+	econ.finds.placed = econ.finds.placed.filter(func(p): return int(p.sys) != spot)
+	await _wait(2.5)
+	if marks.call() != before:
+		return "a find emptied while nobody of ours was there: %d marks, %d before" % [marks.call(), before]
+	var shop: Dictionary = econ.merchants.stations[0] if not econ.merchants.stations.is_empty() else {}
+	var board := func() -> String: return "" if shop.is_empty() else gh.shop_words(g.shop_known(team, int(shop.sys)))
+	var said: String = board.call()
+	if not shop.is_empty():
+		shop.quests = shop.quests.slice(1) if not shop.quests.is_empty() else [{"id": 9001, "kind": "deliver", "item": "ferrite", "n": 1.0, "reward": 1.0, "until": 1.0e9, "text": "x"}]
+		await _wait(0.5)
+		if board.call() != said:
+			return "a contract is gone while nobody of ours was there, and the board says '%s'" % board.call()
+	var out := ""
+	for sys: int in [spot] + ([int(shop.sys)] if not shop.is_empty() else []):
+		var scout: Node = arena.ships[arena.spawn_ship_at(team, "Dart", DesignLib.get_design("Dart"), g.to_world(sys, Vector3(0, GalaxyGen.radius_of(g.system(sys)) * 0.5, 0)), 0.0, sys)]
+		await _wait(0.6)
+		if sys == spot and marks.call() != 0:
+			out = "a ship of ours is there, and the emptied finds still stand"
+		elif sys != spot and board.call() == said:
+			out = "a ship of ours is at the Exchange, and the board still says '%s'" % said
+		scout.alive = false
+		await _wait(0.4)
+		arena.ships.erase(scout.ship_id)
+		scout.queue_free()
+	return out
+
+
 func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 	var g = arena.galaxy
-	var skulls := func() -> Array: return gh.note_marks.filter(func(m): return m[1] == "PIRATE NEST")
+	var skulls := func() -> Array: return gh.note_marks.filter(func(m): return m[1] == "PIRATE NEST" and m.size() < 6)   # (its printed name answers, too)
 	await _wait(3.0)   # the snapshot comes round
 	if skulls.call().size() != 1 or gh.note_said != "":
 		return "the map marks %s, and says '%s' with nobody pointing" % [skulls.call(), gh.note_said]
@@ -1957,8 +2192,9 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 		return wrong
 	g.known[_me.team][sys] = 0
 	await _wait(0.4)
-	if not gh.note_marks.is_empty() or gh.note_said != "":
-		return "nobody scouted here, and the map says '%s'" % gh.note_said
+	var afar := ["GATE TO", "WORMHOLE", "LANDING", "HEAT", "DISC", "RADIATION"]   # known from afar, like the card
+	if gh.note_said != "" or gh.note_marks.any(func(m): return not afar.any(func(w): return str(m[1]).begins_with(w))):
+		return "nobody scouted here, and the map says '%s' of %s" % [gh.note_said, gh.note_marks.map(func(m): return m[1])]
 	g.known[_me.team][sys] = 2
 	# The galaxy map: the same key, and the system you point at has the card.
 	gh.map_mode = 2
@@ -1979,7 +2215,7 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 ## the first visit, live while a ship of yours is there, and no enemy mining
 ## there after you left shows (vision, 25 Dec).
 func _ore_pointed(gh: Control, nest: Vector2, sys: int, scout: Node) -> String:
-	var ores: Array = gh.note_marks.filter(func(m): return m[1].ends_with(" FIELD") and m[0].distance_to(nest) > 40.0)
+	var ores: Array = gh.note_marks.filter(func(m): return m[1].ends_with(" FIELD") and m[1] != "METEOR FIELD" and m[0].distance_to(nest) > 40.0)
 	if ores.is_empty():
 		return "no ore field on the map to point at"
 	var rocks: Array = arena.rock_info.filter(func(r): return r.system == sys and r.kind == "rock" and r.pocket >= 0)

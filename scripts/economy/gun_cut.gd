@@ -59,7 +59,12 @@ static func works(arena: Node, s: Node, i: int, dir: Vector3) -> bool:
 static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 	var econ = arena.economy
 	var s = arena.ships.get(p.owner)
-	if econ == null or s == null or not s.alive or p.seat == "helm" or econ.mining_off.has(s.ship_id):
+	if econ == null or s == null or not s.alive:
+		return
+	if p.seat == "helm":
+		_tell_pilot(arena, s, rk)
+		return
+	if econ.mining_off.has(s.ship_id):
 		return
 	var who := _person(arena, s.ship_id, p.seat)
 	if who == 0:
@@ -76,6 +81,20 @@ static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 	econ.asteroids.chip(s, k, at, (p.vel as Vector3 - s.velocity).normalized(), SHARE * EconDefs.CUT_RATE * econ.gather_mult() * secs)
 	s.set_meta("mined_t", econ.time + float(w.charge))   # the crew line says MINING, also while the gun reloads
 	Skill.earn(arena, who, "station", Skill.PER_CUT * secs)
+
+
+## Host: a pilot who shoots at ore in a ship without a mining laser gets one quiet
+## line, once a ship: nothing else says why no ore comes (vision, 25 Dec).
+const PILOT_LINE := "PILOT GUNS DO NOT CUT ORE: a gun with a gunner does"
+static func _tell_pilot(arena: Node, s: Node, rk: Array) -> void:
+	if s.has_meta("ore_told") or s.count_alive("mining") > 0:
+		return
+	var who := _person(arena, s.ship_id, "helm")
+	var k: int = arena.rocks.find_custom(func(r): return is_same(r, rk))
+	if who == 0 or ShipSystems.in_fight(s, arena) or k < 0 or k >= arena.economy.rock_info.size() or not _ore(arena.economy, s, k):
+		return
+	s.set_meta("ore_told", true)
+	arena.economy._tell(who, PILOT_LINE)
 
 
 ## How far over (+) or under (-) the nose a bot pilot at a rock keeps it, so

@@ -535,30 +535,56 @@ const FEATURES := {
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},
 	"radiation":       {"name": "Radiation", "line": "Drains shields, then hurts crew."},
 	"antimatter":      {"name": "Antimatter trap", "line": "A derelict containment holding antihydrogen: one shot and it annihilates in a huge blast."},
-	"dark_knot":       {"name": "Dark matter lens", "line": "Hypothetical dark matter subhalo that bends the light behind it. Hold still in its middle: you see every ship in the system, and everyone sees you."},
-	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe. Cruise along it from gate to gate: 1.5x faster, and no cloud slows you. Touching it cuts through a ship."},
+	"dark_knot":       {"name": "Dark matter lens", "line": "Hypothetical dark matter subhalo that bends the light behind it. Hold still in its middle: you see every ship in the system, and everyone sees you.",
+		"note": "Hold still in its middle: you see every ship in the system, and everyone sees you."},
+	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe. Cruise along it from gate to gate: 1.5x faster, and no cloud slows you. Touching it cuts through a ship.",
+		"note": "Cruise along it from gate to gate: 1.5x faster. Touching it cuts through a ship."},
 	"derelict":        {"name": "Derelict wrecks", "line": "Salvage; some hold sleeping drones."},
-	"strangelet":      {"name": "Strangelet cloud", "line": "Thicker than the wind: shields facing your flight path drain twice as fast; parts without a shield rot, tile by tile."},
+	"strangelet":      {"name": "Strangelet cloud", "line": "Thicker than the wind: shields facing your flight path drain twice as fast; parts without a shield rot, tile by tile.",
+		"note": "Shields facing your flight path drain twice as fast; parts without a shield rot."},
 	"lagrange":        {"name": "Trojan asteroids", "line": "Rich fields gathered in a calm Lagrange point."},
 	"dyson_plates":    {"name": "Dyson swarm plates", "line": "Huge shell plates: safe cover and salvage. Builder unknown."},
 	"gas_flash":       {"name": "Accretion outbursts", "line": "The protostar flares (FU Orionis events) and heats a gas cloud until it ignites ships inside."},
-	"wandering_bh":    {"name": "Wandering black hole", "line": "A star-mass black hole drifting through on its own (real: OGLE-2011-BLG-0462): strong pull, lost within 450 m."},
+	"wandering_bh":    {"name": "Wandering black hole", "line": "A star-mass black hole drifting through on its own (real: OGLE-2011-BLG-0462): strong pull, lost within 450 m.",
+		"note": "Strong pull, lost within 450 m."},
 	"giant_asteroid":  {"name": "Giant asteroid", "line": "One rock over a kilometre long: cover from every side, too big to mine or break."},
-	"rogue_planet":    {"name": "Rogue planet", "line": "A world thrown out of its own system, crossing this one in a straight line: it pulls, and it crashes into what it meets."},
-	"primordial_bh":   {"name": "Primordial black hole", "line": "Hypothetical asteroid-mass black hole from the Big Bang, wandering through: pulls hard, kills at 150 m."},
+	"rogue_planet":    {"name": "Rogue planet", "line": "A world thrown out of its own system, crossing this one in a straight line: it pulls, and it crashes into what it meets.",
+		"note": "It pulls, and it crashes into what it meets."},
+	"primordial_bh":   {"name": "Primordial black hole", "line": "Hypothetical asteroid-mass black hole from the Big Bang, wandering through: pulls hard, kills at 150 m.",
+		"note": "Pulls hard, kills at 150 m."},
 	"companion":       {"name": "Companion star", "line": "A star being eaten: its gas streams into the compact star; rich skimming, lethal close in."},
 	"consumed":        {"name": "Doomed world", "line": "Spiralling into the hole; it will be torn apart during the match and scatter debris."},
 	"wormhole":        {"name": "Wormhole", "line": "Unstable shortcut to another system; closes and reopens."},
 	"meteor_field":    {"name": "Meteor field", "line": "Constant bombardment: light ships die here."},
 	"radiation_belt":  {"name": "Radiation belt", "line": "Around a gas giant: crew hurt, shields drain; rich ore inside."},
 	"jet_lobe":        {"name": "Jet lobe", "line": "Hot gas blown up by a microquasar's jets: drains shields, slows cruise."},
-	"boson_cloud":     {"name": "Boson cloud", "line": "A lump of a boson star's field: slows cruise, fills shields and batteries. A bosenova empties them for a minute."},
-	"mag_field":       {"name": "Magnetic field", "line": "Round a magnetar: shields, lasers and beams are off inside, cannons and rockets work, cruise is slow."},
+	"boson_cloud":     {"name": "Boson cloud", "line": "A lump of a boson star's field: slows cruise, fills shields and batteries. A bosenova empties them for a minute.",
+		"note": "Slows cruise, fills shields and batteries. A bosenova empties them for a minute."},
+	"mag_field":       {"name": "Magnetic field", "line": "Round a magnetar: shields, lasers and beams are off inside, cannons and rockets work, cruise is slow.",
+		"note": "Shields, lasers and beams are off inside, cannons and rockets work, cruise is slow."},
 	"charged_belt":    {"name": "Charged belt", "line": "Aurora round a brown dwarf: fills batteries, drains shields."},
 	"rings":           {"name": "Planet rings", "line": "Icy ring belt: Volatiles, crowded flying."},
 	"belt":            {"name": "Asteroid belt", "line": "A wide band of rock round the star: mining fields along it."},
-	"burn_ring":       {"name": "Burning disc", "line": "The hole's outer disc of hot gas: it burns and slows cruise; the infall streams are clear ways through."},
+	"burn_ring":       {"name": "Burning disc", "line": "The hole's outer disc of hot gas: it burns and slows cruise; the infall streams are clear ways through.",
+		"note": "It burns and slows cruise; the infall streams are clear ways through."},
 }
+
+## What a pilot needs of it, for the map's note: the line itself, or where that
+## is long its own "note", which says nothing the line does not (vision, 25 Dec).
+static func feature_note(kind: String) -> String:
+	var f: Dictionary = FEATURES.get(kind, {})
+	return str(f.get("note", f.get("line", "")))
+
+
+## Things on the system map that are no region: the map's note and the long card
+## both take their words from here.
+const PLACES := {
+	"derelict":  {"name": "Derelict", "line": "Salvage it for Ferrite and Volatiles."},
+	"cache":     {"name": "Cache", "line": "Goods adrift: fly through them."},
+	"half_ship": {"name": "Abandoned ship", "line": "No crew. Go aboard, take the cockpit, and it is yours."},
+	"landing":   {"name": "Landing site", "line": "Level ground: a base can stand here."},
+}
+const LONE_HOLE_LINE := "DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside."
 
 ## Planet kinds: solid ones are crashed into (catastrophic), gas ones are
 ## flown into (drag, then crushing damage).
