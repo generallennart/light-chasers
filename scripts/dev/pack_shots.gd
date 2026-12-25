@@ -10,6 +10,7 @@ var _fails := []
 var _out := "/tmp/pack"
 var _hold := {}   # ship -> its place seen from yours
 var _fire := []   # ships that fire at you
+var _dark: Node = null   # a ship held in its cloak
 
 
 func _physics_process(_d: float) -> void:
@@ -17,6 +18,9 @@ func _physics_process(_d: float) -> void:
 		if is_instance_valid(s):
 			s.global_position = ship().global_position + _hold[s]
 			s.velocity = Vector3.ZERO
+	if _dark != null:   # it has no cloak of its own, which would end this at once
+		_dark.cloak = Cloak.HIDDEN
+		_dark.cloak_t = 30.0
 	for s: Node in _fire:
 		_split().pack._firing[s.ship_id] = Defs.game_time()
 
@@ -108,6 +112,24 @@ func _run() -> void:
 	said = await _named()
 	_check(str(said.get(foes[0].ship_id, "")).begins_with("4 SHIPS, 1 Mallet · nearest"), "a pirate group's leader is not named: %s" % [said])
 	await _still("pirates")
+	# Never a leader you cannot see (vision, 25 Dec): cloaked, then in fog.
+	_dark = foes[2]
+	await wait(0.8)
+	said = await _named()
+	_check(not str(said).contains("Mallet") and str(said).contains("3 SHIPS"), "a cloaked Mallet is named: %s" % [said])
+	_dark = null
+	foes[2].cloak = 0
+	foes[2].cloak_t = 0.0
+	await wait(1.2)
+	said = await _named()
+	_check(str(said).contains("1 Mallet"), "out of its cloak the Mallet is not named: %s" % [said])
+	_hold[foes[2]] = b * Vector3(-15, 30, -720) * 40.0   # beyond what you can see
+	await wait(1.2)
+	said = await _named()
+	_check(not Clarity.in_sight(me, foes[2]), "28 km away and still in sight: the check is empty")
+	_check(not str(said).contains("Mallet"), "a Mallet out of sight is named: %s" % [said])
+	_hold[foes[2]] = b * far[2]
+	await wait(1.2)
 	for s: Node in foes:
 		s.team = 1 - int(me.team)
 	foes[2].design["name"] = "Vanguard"
