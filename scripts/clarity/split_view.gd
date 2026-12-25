@@ -1236,7 +1236,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		if head != "":
 			_fire_words(font, at + Vector2(tm + rm, 0), head, size)
 		if text != "":
-			_label(font, at + Vector2(hw, 0), text, col, size)
+			Clarity.name_dist(self, font, at + Vector2(hw, 0), text, col, size)
 		return true
 	if weak:
 		# No room for the name: the ring alone at the bracket.
@@ -1883,7 +1883,7 @@ func _simple_marks(font: Font) -> void:
 					fire_marked[id] = true
 					fire_edged[id] = pr
 					_fire_words(font, lp + Vector2(tm + rm, 0), head, fsz)
-				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
+				Clarity.name_dist(self, font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 	_last_seen(font)
@@ -2006,7 +2006,7 @@ func _simple_card(font: Font) -> void:
 		tfs -= 1
 	if tm > 0.0 and _win_a >= 1.0:
 		TeamSign.draw(self, hr.position + Vector2(18, 17), TeamSign.LEAST, s.team)
-	_label(font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
+	Clarity.name_dist(self, font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
 	if _win_a < 1.0:
 		return   # still opening or closing: frame, name and picture only
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab

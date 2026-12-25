@@ -330,8 +330,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if weak:
 			NearEnd.before(self, box.position + Vector2(sign_w, down), 12, weak, friendly)
 		sign_w += ring_w
-		draw_string_outline(font, box.position + Vector2(sign_w, down), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * col.a))
-		draw_string(font, box.position + Vector2(sign_w, down), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		Clarity.name_dist(self, font, box.position + Vector2(sign_w, down), txt, col, 12, 4, 0.8)
 		return
 	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
 	# reads on a white or orange star disc as well as on black space.
@@ -415,8 +414,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if weak:
 			NearEnd.before(self, lp, 13, weak, friendly)
 			lp.x += ring_w
-		draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8 * col.a))
-		draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		Clarity.name_dist(self, font, lp, label, col, 13, 4, 0.8)
 		break
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
