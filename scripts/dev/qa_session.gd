@@ -7239,3 +7239,76 @@ func scene_hired() -> void:
 				qa("hired_now", {"at": snappedf(at, 0.1), "now": now, "fired": arena.qa_fired.get("%d gun1 cannon" % s.ship_id, 0)})
 			last = now
 	qa("hired_end", {"now": last, "fired": arena.qa_fired, "dealt": arena.qa_dealt})
+
+
+## A cloaked enemy you never saw comes near while you fly in peace: does
+## anything on your screen give it away? Then it shows itself.
+func scene_stalked() -> void:
+	var s = ship()
+	var e = arena.economy
+	var b: Node = e.team_bases(s.team)[0]
+	s.global_position = b.global_position + (s.global_position - b.global_position).normalized() * 9000.0
+	await wait(8.0)
+	await shot("alone")
+	var foe: Node = arena.ships[arena.spawn_design(1 if s.team == 0 else 0, "Shade", s.global_position + Vector3(0, 0, -3000), 0.0, 0, {}, e.sys_of(b))]
+	for step: Array in [["3000", 3000.0, true], ["900", 900.0, true], ["320", 320.0, true], ["seen_900", 900.0, false]]:
+		var t0 := now_s()
+		while now_s() - t0 < 4.0:
+			await get_tree().physics_frame
+			foe.global_position = s.global_position - s.global_basis.z * float(step[1])
+			foe.velocity = s.velocity
+			foe.cloak = Cloak.HIDDEN if step[2] else Cloak.OFF
+			foe.cloak_t = 15.0
+			if step[2]:
+				foe.cloak_seen = 0
+		await shot("foe_" + str(step[0]))
+		qa("stalked", {"foe": step[0], "in_fight": ShipSystems.in_fight(s, arena), "hides": Cloak.hides(foe, s.team), "gap": roundi(s.global_position.distance_to(foe.global_position)), "me": snappedf(s.health_fraction(), 0.01)})
+
+
+## A fight at the edge of a cloud on Low or Medium: from the seat, from the
+## window on foot, then the ship is lost. Do the clouds look the same in every
+## picture (rims, jumps, old pictures)?
+func scene_cloudfight() -> void:
+	var s = ship()
+	var e = arena.economy
+	var b: Node = e.team_bases(s.team)[0]
+	await wait(3.0)
+	var best: Node3D = null
+	for c in get_tree().get_nodes_in_group("cloud_volumes"):
+		if best == null or c.global_position.distance_to(s.global_position) < best.global_position.distance_to(s.global_position):
+			best = c
+	if best == null:
+		qa("cloudfight", {"none": true})
+		return
+	var r: float = best.global_basis.x.length()
+	var out: Vector3 = (s.global_position - best.global_position).normalized()
+	s.global_position = best.global_position + out * (r * float(_qa_opt("edge", "0.55")) + 100.0)
+	qa("cloudfight", {"r": roundi(r), "from": roundi(s.global_position.distance_to(best.global_position)), "layers": best.layers})
+	await wait(1.0)
+	var foe: Node = arena.ships[arena.spawn_design(1 if s.team == 0 else 0, "Ranger", s.global_position - out * 260.0, 0.0, 0, {}, e.sys_of(b))]
+	s.look_at(foe.global_position, Vector3.UP)
+	await click(MOUSE_BUTTON_RIGHT)
+	for k in 4:
+		await wait(1.5)
+		await shot("seat")
+	if not "--qa-stay" in OS.get_cmdline_user_args():
+		await tap(Keybinds.key("man"))
+	await wait(1.0)
+	for k in 0 if "--qa-stay" in OS.get_cmdline_user_args() else 5:
+		await wait(1.0)
+		await shot("window")
+	qa("cloudfight", {"hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "up": is_instance_valid(s) and s.alive})
+	if is_instance_valid(s) and s.alive:
+		s.damage_module(s.types.find("helm") if s.types.has("helm") else s.types.find("cockpit_clone"), 99999.0, 0.0, arena)
+	if is_instance_valid(s) and s.alive:
+		for i in s.types.size():
+			if s.types[i] in Defs.BRAINS:
+				s.damage_module(i, 99999.0, 0.0, arena)
+	var slots := {}
+	for id in arena.ships:
+		slots["%d %s" % [id, arena.ships[id].display_name()]] = [arena.ships[id].team, arena.ships[id].get_meta("slot", -2), arena.ships[id].alive]
+	qa("cloudfight", {"home": me().get("home", -9), "last_ship": me().get("last_ship", -9), "ships": slots, "kept": ctl()._kc_frames.size(), "knob": Clarity.knob_killcam, "fighting": Clarity.fighting})
+	for k in 14:
+		await wait(0.12 if k < 6 else 0.5)
+		await shot("end%s" % ("_replay" if ctl()._kc_at >= 0.0 else ""))
+	qa("cloudfight", {"up": is_instance_valid(s) and s.alive, "dead": me().get("dead", 0.0)})
