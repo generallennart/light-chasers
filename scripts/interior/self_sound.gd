@@ -1,9 +1,11 @@
 class_name SelfSound
 extends RefCounted
-## Two things only the people they concern hear (specs/sound-silent-plan.md, group C):
+## Three things only the people they concern hear (specs/sound-silent-plan.md, group C):
 ##   - LOW AIR: the suit's own two soft notes, once when the air you breathe
 ##     runs low and once more when it starts to hurt. For you alone. A ship that
 ##     blows up in that moment covers them: then they are said again after the bang.
+##   - systems go off because nobody took the helm: the nearest of them winds
+##     down, once, in every seat (specs/sound-v021-plan.md, 1).
 ##   - a hired crew drone comes aboard: set down, then its motor. For its ship.
 
 const LOOK := 0.2
@@ -21,17 +23,51 @@ static var _bang := -INF
 static var _good := 0.0    # s of good air
 static var _ship := 0
 static var _drones := -1
+static var _off: Array = []      # parts that go off when the helm's count ends
+static var _off_ship := 0        # whose count runs, 0 = none
 
 
 static func step(arena: Node, delta: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	_next -= delta
+	_helm_off(arena, _next <= 0.0)
 	if _next > 0.0:
 		return
 	_next = LOOK
 	_air(arena)
 	_drone(arena)
+
+
+## The count is over: what went off is heard from the nearest of it. Somebody
+## back at the helm in time: nothing. `look` = time to ask anew what would go.
+static func _helm_off(arena: Node, look: bool) -> void:
+	var s = arena.ships.get(arena._aboard())
+	if s == null or not s.alive or s.helm_manned or not CrewDrones.on(s) or (_off_ship != 0 and _off_ship != s.ship_id):
+		_off_ship = 0
+		return
+	if Autopilot.off_in(s) > 0.0:
+		if look or _off_ship == 0:
+			_off_ship = s.ship_id
+			_off = Autopilot.off_next(s)
+		return
+	if _off_ship == 0:
+		return
+	_off_ship = 0
+	var gone := _off.filter(func(i): return i < s.types.size() and s.hp[i] > 0.0)
+	if gone.is_empty():
+		return
+	var ear: Vector3 = arena._ear_in(s)
+	var near: Vector3 = s.cell_pos(gone[0])
+	for i: int in gone:
+		if s.cell_pos(i).distance_to(ear) < near.distance_to(ear):
+			near = s.cell_pos(i)
+	Sfx.power_off(s.to_global(near), s, near.distance_to(ear))
+
+
+## The rooms aboard leave this one to _helm_off: they do not know which is near.
+static func says_off(s: Node) -> bool:
+	return _off_ship == s.ship_id
 
 
 ## With the words LOW AIR, or at a seat NO AIR HERE IN n s (WalkHud._air_plate).

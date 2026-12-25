@@ -2637,7 +2637,7 @@ func _process(delta: float) -> void:
 				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
-		if was_on and not on_now and detail >= 2:
+		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship):
 			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.

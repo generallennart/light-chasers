@@ -378,12 +378,16 @@ static func danger(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 ## A machine goes dark. A whole ship losing its power is one sound, not eight.
 static var _off_ms := -1000
 
-static func power_off(pos: Vector3) -> void:
+## With `ship`: through its hull, `dist` m away, for every seat.
+static func power_off(pos: Vector3, ship: Node = null, dist := 0.0) -> void:
 	var now := Time.get_ticks_msec()
 	if now - _off_ms < 500:
 		return
 	_off_ms = now
-	play("power_off", pos)
+	if ship != null:
+		through_hull("power_off", pos, dist, ship)
+	else:
+		play("power_off", pos)
 
 
 ## A teammate pinged: a double knock, at most one a second. Your own ping only

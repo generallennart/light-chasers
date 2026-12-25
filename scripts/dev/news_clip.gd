@@ -4,7 +4,8 @@ extends Node
 ## PART: ring (white_hole: thrown rock comes, carries us; then one we miss in a gap),
 ##   merge (merging_bh: beside the gas ring, in it, then the merger from the rim),
 ##   halo (boson: beside a lump, in it, the collapse), load (--test-mode --my-ship=NAME instead of --galaxy: a warhead goes in; refused shots),
-##   charges (the same: armed, let go early; armed, held, let go).
+##   charges (the same: armed, let go early; armed, held, let go),
+##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half).
 
 var arena: Node
 var part := ""
@@ -135,5 +136,55 @@ func _go() -> void:
 				Input.parse_input_event(ev)
 				_say("let go")
 				await _wait(4.0)
+		"alone":
+			_s.set_meta("crew_rule", true)
+			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
+			for seat in ([] if "--hired-only" in OS.get_cmdline_user_args() else ["", "gun1"]):
+				if seat == "":
+					_say("the pilot stands up, on foot beside the helm")
+					arena._put_on_foot(1, _s.ship_id, helm)
+				else:
+					_say("the pilot goes to %s" % seat)
+					arena._put_in_seat(1, _s.ship_id, seat)
+				arena._sync_crew.rpc(arena.crew)
+				var on0: Array = Array(_s.online)
+				await _wait(1.0)
+				_say("will go off, and works: %s" % [Autopilot.off_next(_s).map(func(i): return _s.types[i])])
+				await _wait(Defs.CP_HOLD_SECONDS + 1.0)
+				_say("went off: %s" % [range(_s.types.size()).filter(func(i): return on0[i] == 1 and _s.online[i] != 1).map(func(i): return _s.types[i])])
+				_say("back at the helm")
+				arena._put_in_seat(1, _s.ship_id, "helm")
+				arena._sync_crew.rpc(arena.crew)
+				await _wait(2.5)
+			if "--helm-only" in OS.get_cmdline_user_args():
+				print("NEWS CLIP DONE")
+				get_tree().quit()
+				return
+			arena._put_on_foot(1, _s.ship_id, helm)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(1.0)
+			_say("a crewmate is hired")
+			_s.crew_drones = 1
+			for i in _s.types.size():
+				if _s.store_max[i] > 0.0:
+					_s.store[i] = _s.store_max[i] * 0.2
+			for k in 5:
+				await _wait(1.0)
+				if k % 4 == 0 and _s.house_drones.has(-1):
+					_say("it is %.0f m from me, load %s" % [(_s.house_drones[-1].at as Vector3).distance_to(arena.avatar_pos[1][1]), BayDrones._minds(_s).get(-1, {}).get("load", {})])
+			var guns: Array = CrewDrones.guns(_s)
+			_say("told to sit at %s" % guns[0])
+			CrewDrones.give(arena, _s, 0, guns[0])
+			await _wait(12.0)
+			_say("sits: %s; it is shot at its gun" % _s.hand_seats)
+			arena.hurt_drone(_s, guns[0], 999.0)
+			await _wait(3.0)
+			_s.crew_drones = 2
+			_say("a second one is hired")
+			await _wait(3.0)
+			_say("it dies on its feet")
+			if _s.house_drones.has(-2):
+				BayDrones.hurt(arena, _s, -2, 999.0, 0)
+			await _wait(3.0)
 	print("NEWS CLIP DONE")
 	get_tree().quit()
