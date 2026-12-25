@@ -574,6 +574,13 @@ func _build_visuals() -> void:
 		part.root.scale = Vector3.ONE * CELL
 		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
+			# A big gun shows what a ship is for: it stays when small details go.
+			if types[i] in FAR_SHAPES and part.metal:
+				part.metal.visibility_range_end = 0.0
+			if part.barrel and sizes[i].x * sizes[i].z >= BIG_GUN:
+				for ch in part.barrel.get_children():
+					if ch is GeometryInstance3D and not (ch as GeometryInstance3D).material_override == Art.glow_material(team):
+						(ch as GeometryInstance3D).visibility_range_end = 0.0
 		node.add_child(part.root)
 		_parts.append(part)
 		_barrels.append(part.barrel)
@@ -652,6 +659,8 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
+const FAR_SHAPES := ["halberd", "shield", "shield_l", "ward", "tractor", "hook", "ion", "emp", "stunner", "firebomb", "breachbomb", "jump_l", "strange_seeder"]
+const BIG_GUN := 4   # cells it stands on
 const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
 
 
@@ -826,6 +835,29 @@ func dress(i: int, t: int, paint := true) -> void:
 		_paint(i)
 
 
+## The team's paint on this ship's gun plates (Art.PADS), as on its hull.
+const PAD_DEEP := 0.5
+const PAD_RICH := 1.4
+const PAD_LIT := 0.22
+var _pad_mats: Dictionary = {}
+func _pad_paint(hull: Color, t: int) -> StandardMaterial3D:
+	if not _pad_mats.has(hull):
+		# A step towards the team's light: the blue alone turns violet when it is deep.
+		var flag := hull.lerp(Clarity.glow(t), 0.4) if t >= 0 else hull
+		var c := DesignLib.paint_tint(Art.part_albedo(flag, Defs.MODULES.hull.color, true), design.get("paint", {}), Vector3i.ZERO, "")
+		# Deeper than the hull and matt: the grey gun on it stands clear.
+		var m := Art.body_material(Color.from_hsv(c.h, minf(1.0, c.s * PAD_RICH), c.v * PAD_DEEP))
+		m.roughness = 0.85
+		m.metallic = 0.0
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED   # many of these plates face down in their models
+		m.emission_enabled = true   # the flag's own colour, whatever colour the star is
+		m.emission = flag
+		m.emission_energy_multiplier = PAD_LIT
+		Art.weather(m)
+		_pad_mats[hull] = m
+	return _pad_mats[hull]
+
+
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
@@ -841,6 +873,9 @@ func _paint(i: int) -> void:
 	var frac := hp[i] / max_hp[i]
 	var node := _meshes[i]
 	node.visible = not _hides(i)
+	var pad: bool = types[i] in Art.PADS
+	if pad:
+		Art.paint_pad(_parts[i], m)   # knows every state but the sound one
 	_show_plan(i)
 	HoleEdge.mark(self, i)
 	if ghost[i]:
@@ -906,6 +941,8 @@ func _paint(i: int) -> void:
 		return
 	m.next_pass = _ink
 	m.albedo_color = DesignLib.paint_tint(Art.part_albedo(hull, base, is_system), design.get("paint", {}), cells[i], types[i]).darkened(0.55 * (1.0 - frac))
+	if pad:
+		Art.paint_pad(_parts[i], _pad_paint(hull, _worn[i]))
 	m.emission_enabled = true
 	m.emission = hull
 	# Faint self-light only: real light and shadow shape the hull; team lights
