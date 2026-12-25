@@ -259,7 +259,7 @@ const MODULES := {
 	"probe":   {"hp": 50.0,  "color": Color("ce93d8"), "weapon": "probe", "cp": 3},
 	"probe2":  {"hp": 60.0,  "color": Color("ba68c8"), "weapon": "probe2", "cp": 4, "hidden": true},
 	"ward":    {"hp": 60.0,  "color": Color("9fa8da"), "ward": true, "cp": 2},
-	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2)},
+	"drones":  {"hp": 60.0,  "color": Color("a5d6a7"), "bay": "mend", "cp": 2, "size": Vector3i(2, 1, 2), "hidden": true},
 	"drones_guard": {"hp": 60.0, "color": Color("80cbc4"), "bay": "guard", "cp": 2, "size": Vector3i(2, 1, 2),
 		"pd_range": 110.0, "pd_damage": 6.0, "pd_cooldown": 0.25},
 	"drones_fight": {"hp": 60.0, "color": Color("a1887f"), "bay": "fight", "cp": 4, "size": Vector3i(2, 1, 2)},
@@ -483,8 +483,8 @@ const HOOK_MIN_LEN := 25.0
 ## hold = HOOK_HOLD_BASE + the holder's forward thrust. A booster corvette
 ## tears off a corvette's hook in ~2-3 s; plain thrusters mostly can't.
 const HOOK_HOLD_BASE := 60.0
-## Shift rule: a fight is an enemy within FIGHT_RANGE m or a hit / shot of
-## ours in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
+## Shift rule: a fight is an enemy within FIGHT_RANGE m or a hit on us / a shot of
+## ours at a locked enemy in the last FIGHT_MEMORY s (then Shift boosts, else it cruises).
 const FIGHT_RANGE := 480.0
 const FIGHT_MEMORY := 8.0
 const FIGHT_HOLD := 25.0    # ... or this long, while a foe is within FIGHT_SIGHT

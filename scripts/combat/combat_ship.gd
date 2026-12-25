@@ -111,6 +111,7 @@ var helm_empty_for := 0.0
 var auto_state := 0
 ## ... and what ended its hold since the pilot left, synced: Autopilot.LOST.
 var auto_lost := 0
+var auto_kept := []   # host: [target, distance, set by hand] the pilot left; theirs again when they sit down
 var auto_name := ""   # ... the target it held, by name
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
@@ -918,9 +919,11 @@ func _flash_module(i: int) -> void:
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
-	m.emission = Color(1.0, 0.95, 0.8)
-	m.emission_energy_multiplier = 4.0
+	# It lights up as the hit's own flash dies, not in the same frame: four parts
+	# of a near hull and four flashes at once lit too much of the view.
 	var tw := create_tween()
+	tw.tween_property(m, "emission", Color(1.0, 0.95, 0.8), 0.13)
+	tw.parallel().tween_property(m, "emission_energy_multiplier", 2.5, 0.13).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(m, "emission_energy_multiplier", 0.35, 0.35)
 	tw.tween_callback(_paint.bind(i))
 
@@ -1329,6 +1332,11 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
 	if helm.has("pilot") and not helm.has("auto"):
+		if not auto_kept.is_empty():
+			if helm.get("lock", false) and lock_ok(arena) and target_id == auto_kept[0]:
+				hold_range = auto_kept[1]
+				hold_set = auto_kept[2]
+			auto_kept = []
 		# Autopilot (G 2026-12-09): cockpit only, two behaviours. Locked on:
 		# hold the current distance (and the pilot's pose). Otherwise: hold
 		# the current movement. Nothing else; it never shoots.
@@ -1353,6 +1361,8 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+		if Supply.helm_dry(self):
+			turn_rate *= Supply.HELM_DRY_TURN
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
@@ -1465,6 +1475,8 @@ func simulate(delta: float, arena: Node) -> void:
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
+		if seat == "control":
+			dir = ControlLinks.dir_of(self, i, int(inputs[seat].get("eye", -1)), dir, float(inputs[seat].get("reach", 0.0)))
 		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "")
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
@@ -1564,7 +1576,10 @@ var hold_set := false
 ## Vision 19 Dec (QA r14): does the lock hold let a closing enemy come in?
 ## Yes beyond our own longest reach, and whenever the pilot set no distance;
 ## inside reach a distance set by hand is held, backing off if need be.
+## Nobody at the helm: never, the autopilot holds what it has (vision, 25 Dec).
 func hold_yields(dist: float) -> bool:
+	if Autopilot.state(self) == "distance":
+		return false
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
 ## Cannot move itself: a station, or a ship with no working thruster.
 func is_stuck() -> bool:
@@ -1750,6 +1765,8 @@ func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	if ShipSystems.ram_committed(self):
 		turn_rate *= Defs.RAM_RUN_TURN
+	if Supply.helm_dry(self):
+		turn_rate *= Supply.HELM_DRY_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 
@@ -2175,7 +2192,7 @@ func lost_brain() -> int:
 func cp_needed() -> int:
 	var n := 0
 	for i in types.size():
-		if hp[i] > 0.0:
+		if hp[i] > 0.0 and not BayDrones.shelved(types[i]):
 			n += int(Defs.MODULES[types[i]].get("cp", 0))
 	return n
 
@@ -2194,7 +2211,7 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	var off := {}
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
-		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and not BayDrones.shelved(types[i]):
 			off[i] = true
 			groups[cp_group(types[i])].append(i)
 	# Defence: shields before point defence. Guns keep layout order.
@@ -2220,7 +2237,9 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
-		var idle := order.filter(func(i): return not CrewDrones.worked(self, i))
+		# `helm`: as if the pilot sat there, so the pilot's own guns count as used
+		# (else standing up for one battery cost them their charge).
+		var idle := order.filter(func(i): return not CrewDrones.worked(self, i) and not (helm and seat_of[i] == "helm"))
 		order = order.filter(func(i): return not i in idle) + idle
 		# Somebody sits in the control room: it runs before the guns it fires.
 		if "control" in manned_seats:
@@ -2346,7 +2365,7 @@ func offline_note(seat: String = "") -> String:
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"
-	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
+	var cure := "%s a pilot in the %s" % [need, Clarity.brain_word(self).to_lower()] if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
 		var gone := lost_brain()
 		if gone >= 0:

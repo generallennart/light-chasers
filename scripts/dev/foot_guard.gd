@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows]:
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -140,7 +140,7 @@ func _arrows() -> String:
 	ctl.walk_hud._i_flew = _me.ship_id   # the plate that nobody flies has its own test
 	var bad := ""
 	# [holes, fires, a boarder, what the arrow must stand for, its words]
-	for c: Array in [[{hole: 0.0}, {}, false, ["HULL BREACH", "COCKPIT"], ""], [{hole: 0.0}, {fire: 0.4}, false, ["FIRE"], ""], [{hole: 0.0}, {}, true, ["BOARDER", "HULL BREACH"], ""], [{}, {}, false, ["COCKPIT"], "TO THE "]]:
+	for c: Array in [[{hole: 0.0}, {}, false, ["HULL BREACH", "COCKPIT"], ""], [{hole: 0.0}, {fire: 0.4}, false, ["FIRE"], ""], [{hole: 0.0}, {}, true, ["BOARDER", "HULL BREACH"], ""], [{}, {}, false, ["BROKEN"], ""]]:   # who stood up mends what the fight needs first
 		_me.breaches = c[0]
 		_me.fires = c[1]
 		_raider = null
@@ -504,6 +504,94 @@ func _nobody_flies() -> String:
 	if near.size() != 4 or near[1] != [Keybinds.fmt("{man}").to_upper(), "fly the ship"]:
 		return "nobody flies, and at the helm you read %s" % [near]
 	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
+
+
+## Nobody flies in a fight: the arrow has one goal, at the helm and far from it
+## (QA r94: BROKEN there, "fly the ship" here, 26 times until the ship was dead).
+func _one_goal() -> String:
+	var hud: Control = ctl.walk_hud
+	var part := func(fams: Array) -> int: return range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) in fams and _me.hp[i] > 0.0 and over._can_reach(_me, i, {}))[0]
+	var hold: int = part.call(["cargo"])
+	var drive: int = part.call(["thruster"])
+	var was := [_me.hp[hold], _me.hp[drive]]
+	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	var spots := [ShipInterior.tile_center(_far_spot()), ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))]
+	var said := []
+	for broken: Array in [[hold], [hold, drive]]:
+		for spot: Vector3 in spots:
+			for i in broken:
+				_me.hp[i] = 0.0
+			hud._i_flew = _me.ship_id
+			hud._empty_for = 0.0
+			arena._put_on_foot(1, _me.ship_id, spot)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(0.8)
+			said.append([over.job_said.get_slice(" ", 0), over.arrows_drawn])
+		for i in broken:
+			_me.hp[i] = was[broken.find(i)]
+	_me.hp[hold] = 0.0
+	hud._i_flew = _me.ship_id
+	hud._empty_for = hud.LEFT_FOR
+	await _wait(0.4)
+	await _snap("one_goal")
+	var plate: Array = hud.air_drawn.duplicate()
+	_me.hp[hold] = was[0]
+	if said[0] != ["TO", 1] or said[1] != ["", 0] or said[2] != ["BROKEN", 1] or said[3] != ["BROKEN", 1]:
+		return "nobody flies, storage broken and then a drive too; far off and at the helm the arrow says %s" % [said]
+	return "" if not plate.is_empty() and plate[0] == hud.NOBODY else "12 s after I stood up, no reason left, and no plate: %s" % [plate]
+
+
+## No arrow points through a ceiling, a floor or a hole (vision, 25 Dec): from
+## all over a ship without its control room, with free hands, with a battery,
+## and with a part broken on every deck, it stands on your deck where you can go.
+func _true_ways() -> String:
+	var control := range(_me.types.size()).find_custom(func(i): return Defs.family(_me.types[i]) == "control")
+	_me.remove_meta("tutorial_safe")
+	_me.damage_module(control, 99999.0, 0.0, arena)
+	_me.damage_module(control, 99999.0, 0.0, arena)
+	_me.set_meta("tutorial_safe", true)
+	# Somebody flies: the free station is the gun on the other deck.
+	arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(0.5)
+	var tiles: Array = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t) and ShipInterior.can_stand(_me, ShipInterior.tile_center(t)))
+	var guns := range(_me.types.size()).filter(func(i): return Defs.MODULES[_me.types[i]].has("weapon") and not _me.part_gone(i))
+	var was := [_me.store.duplicate(), _me.hp.duplicate()]
+	var bad := ""
+	var seen := 0
+	var stairs := 0
+	for k in tiles.size():
+		if bad != "" or k % 2 == 1 and tiles[k].y == tiles[k - 1].y:
+			continue
+		for what in ["free", "battery", "broken"]:
+			ctl.walk_hud._i_flew = 0
+			arena.crew[1].carry = 1 if what == "battery" else 0
+			for i in guns:
+				_me.store[i] = 0.0 if what == "battery" else was[0][i]
+				_me.hp[i] = 0.0 if what == "broken" and i == guns[-1] else was[1][i]
+			arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(tiles[k]))
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(0.25)
+			var here: Vector3i = ShipInterior.tile_of(ctl._walk_pos)
+			if over.pointed == null:
+				continue
+			seen += 1
+			stairs += int(over.job_said.contains("deck") or what == "battery" and over.pointed_part < 0)
+			var reach := ShipInterior.reachable(_me, here)
+			var ok: bool = over._can_reach(_me, over.pointed_part, reach) if over.pointed_part >= 0 else reach.has(over.pointed)
+			if over.pointed.y != here.y or not ok:
+				bad = "from %s the arrow '%s' (%s) points at %s, where nobody can walk" % [here, over.job_said, what, over.pointed]
+	await _snap("true_ways")
+	arena.crew.erase(89)
+	arena.crew[1].carry = 0
+	for i in guns:
+		_me.store[i] = was[0][i]
+		_me.hp[i] = was[1][i]
+	if bad == "" and not _me.part_gone(control):
+		bad = "the control room is still there"
+	if bad == "" and (seen < 10 or stairs < 2):
+		bad = "only %d arrows, %d of them to a ladder" % [seen, stairs]
+	print("true ways: %d arrows, %d to a ladder" % [seen, stairs])
+	return bad
 
 
 ## A gun runs dry. Nobody sits at it: the arrow leaves it alone. Somebody does:

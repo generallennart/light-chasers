@@ -145,7 +145,7 @@ const RANGER := {
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor holds a fleeing ship so it can't jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a fleeing ship's jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,-1,1": "front", "-3,1,-4": "front", "0,1,0": "front", "2,1,-4": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [

@@ -59,7 +59,13 @@ static func lost_name(s: Node) -> String:
 static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 	if s.helm_empty_for == 0.0:
 		s.auto_lost = 0   # somebody just got up
-		s.auto_name = arena.ships[s.target_id].display_name() if s.autopilot.has("lock") and arena.ships.has(s.target_id) else ""
+		s.auto_kept = []
+		if s.autopilot.has("lock") and s.lock_ok(arena):
+			# It holds the distance of this moment, set by the pilot or not (G,
+			# answer 26: "tries to hold current distance"; vision, 25 Dec).
+			s.auto_kept = [s.target_id, s.hold_range, s.hold_set]
+			s.hold_range = s.global_position.distance_to(arena.ships[s.target_id].global_position)
+		s.auto_name = arena.ships[s.target_id].mark_name() if s.autopilot.has("lock") and arena.ships.has(s.target_id) else ""
 	var brake := {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false}
 	if arena.crew_outside(s.ship_id):
 		return _say(s, "waits", brake)
@@ -71,7 +77,9 @@ static func input(arena: Node, s: Node, delta: float) -> Dictionary:
 		# The target is gone, or nobody flew yet: the movement of this moment.
 		if hold.has("lock"):
 			var t = arena.ships.get(s.target_id)
-			s.auto_lost = 1 if t == null or not t.alive or t.wreck >= 0.0 else 2
+			# A cloak takes the lock too (cloak_lock): that ship is hidden, not dead.
+			s.auto_kept = []
+			s.auto_lost = 2 if s.cloak_lock != 0 else 1 if t == null or not t.alive or t.wreck >= 0.0 else 2
 		hold = {"auto": 1, "hold_vel": s.velocity}
 	if hold.has("hold_vel"):
 		# Cruise ends with the pilot: what is above the drive's own speed goes.

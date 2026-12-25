@@ -8,7 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$GODOT" --headless --path "$ROOT" --import >/dev/null 2>&1 || true
 "$GODOT" --headless --path "$ROOT" -- --host --name=HostBot --smoke-test > /tmp/lc_host.log 2>&1 &
 HOST=$!
-sleep 2
+# The host listens itself until its match runs: a friend who starts sooner cannot.
+for _ in $(seq 60); do grep -q '"event":"join"' /tmp/lc_host.log && break; sleep 0.5; done; sleep 1
 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --smoke-test > /tmp/lc_client.log 2>&1 || CLIENT_FAIL=1
 wait $HOST || HOST_FAIL=1
 echo "--- host";   cat /tmp/lc_host.log

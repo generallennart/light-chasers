@@ -848,6 +848,7 @@ func _rebuild() -> void:
 	_fit_bounds()
 	# Parts: only rebuild what changed (big ships have hundreds of parts).
 	var keep := {}
+	var wide := HullSkin.width_of(cells.keys()) if HullSkin.sloped else Vector2i.ZERO
 	for p in cells:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
@@ -856,7 +857,13 @@ func _rebuild() -> void:
 		var cone := ""
 		if DesignLib.has_nozzle(e[0]) and state == 0 and not e[4]:
 			cone = str(_exhaust_blocked_any(p, e))
-		var sig := "%s|%s|%s|%d|%s|%d|%d|%d|%s|%s" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern, inside, cone]
+		# Sloped edges: the hull as it flies, plating joined to its neighbours.
+		var skin := -1
+		var coat := 0
+		if HullSkin.sloped and not inside and not e[4] and sz == Vector3i.ONE:
+			skin = HullSkin.mask_at(p, _owner, func(o: Vector3i) -> String: return cells[o][0])
+			coat = HullSkin.paint_at(p, skin, wide)
+		var sig := "%s|%s|%s|%d|%s|%d|%d|%d|%s|%s|%d|%d" % [e[0], e[1], e[2], e[3], e[4], state, paint.shade, paint.pattern, inside, cone, skin, coat]
 		keep[p] = true
 		if _nodes.has(p) and _nodes[p][0] == sig:
 			continue
@@ -867,7 +874,7 @@ func _rebuild() -> void:
 		if inside:
 			node.add_child(Art.cutaway(e[0], TEAM, _part_facing(p, e), sz))
 		else:
-			var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false)
+			var part := Art.make_part(e[0], TEAM, _mat(e[0], state, e[4], p), _part_facing(p, e), Vector3i.ONE, false, skin, coat)
 			part.root.scale = Vector3(sz)
 			if part.glow and (state != 0 or e[4]):
 				part.glow.visible = state == 0
@@ -8148,6 +8155,16 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("pilot guns: volleys per battery")
 	if not DesignLib.all_parts() and DesignLib.is_later("halberd") and "Halberdier" in DesignLib.group("Offensive"):
 		fails.append("Halberdier left the group Test before its beam can be built")
+	# An old ship with a Mending drone: one line, no Command Points for it.
+	var old_bay: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
+	var had_cp: int = DesignLib.cp_of(old_bay.cells).x
+	for c in old_bay.cells:
+		if c[0] == "cargo" and c[4] != "za":
+			c[0] = "drones"
+			break
+	var told: int = DesignLib.check(old_bay).issues.filter(func(it): return it.kind == "bay_stays_off").size()
+	if not DesignLib.all_parts() and (told != 1 or DesignLib.cp_of(old_bay.cells).x != had_cp):
+		fails.append("a saved Mending drone: %d lines, Command Points %d, before %d" % [told, DesignLib.cp_of(old_bay.cells).x, had_cp])
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
 	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] != "za"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):

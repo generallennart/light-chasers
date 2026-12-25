@@ -37,7 +37,6 @@ const SHUTTLE_HULL := 7000.0
 ## drive all the same.
 const FEW_PARTS := ["Redoubt", "Anvil"]
 
-
 ## Parts a description may promise, in its words, and the families that keep it.
 const NAMES := {"point defence": ["pd"], "medbay": ["medbay"], "shield": ["shield"], "bomb ward": ["ward"], "cargo": ["cargo"],
 	"harpoon": ["hook"], "tractor": ["tractor"], "booster": ["booster"], "scanner": ["scanner"], "collector": ["collector"], "guard bay": ["drones_guard"], "fighting bay": ["drones_fight"]}

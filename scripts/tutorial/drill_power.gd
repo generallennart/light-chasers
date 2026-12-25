@@ -108,6 +108,10 @@ func _use_at(i: int, done: Callable) -> void:
 
 
 func steps() -> Array:
+	return no_seat_arrow(_steps_all())
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "POWER AND SUPPLY",
 			"text": "Guns, shields and thrusters run on batteries and magazines. Nothing refills by itself: somebody carries batteries from the reactor and shells from storage. Nothing here can hurt you."},

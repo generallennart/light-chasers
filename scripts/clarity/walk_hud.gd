@@ -271,6 +271,7 @@ func _draw_all() -> void:
 	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
 		leaving = false
+		nobody = false   # RUN has the plate, not the empty helm
 		_run_plate(vs, charge_words(ship, enemy), charge_act(ship, controller._walk_pos) if enemy else [])
 	else:
 		# Not while you are at it, the row's progress is the thing to read; but
@@ -395,8 +396,7 @@ func _draw_seated() -> void:
 	for c in chips:
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
-	# Standing up fixes fires and broken parts, not a hook: a held pilot reads
-	# the big line instead ("break that part or out-pull the line").
+	# Standing up fixes fires and broken parts, not a hook.
 	if fixable and air_drawn.is_empty():
 		var key := Keybinds.fmt("{man}").to_upper()
 		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
@@ -439,7 +439,7 @@ func _chips(ship: Node) -> Array:
 		if o == ship or not o.alive:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
-			if not controller._incoming.text.begins_with("SAW "):   # one event, one plate (vision, 24 Dec)
+			if not controller._incoming.text.begins_with("SAW ") and Engine.get_process_frames() - Clarity.hook_said > 2:   # one event, one plate (vision, 24 Dec)
 				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			tractors += 1
@@ -691,8 +691,12 @@ func _seed_row(vs: Vector2, words: String) -> void:
 	_text(seed_row.position + Vector2(12.0, 21.0), words, 18, Color.WHITE)
 
 
+## In a fight the plate keeps one height, with INCOMING's room always free above
+## it: it hopped with every volley (vision, 25 Dec).
 func _big_top() -> float:
-	return controller.INCOMING_Y + (0.0 if controller._incoming.text == "" else controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0 if "\n" in controller._incoming.text else 44.0)
+	if controller._incoming.text == "" and not Clarity.fighting:
+		return controller.INCOMING_Y
+	return controller.INCOMING_Y + (controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0)
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
@@ -829,6 +833,12 @@ var helm_drawn: Array = []   # guard: what stands there while nobody flies (Helm
 const NOBODY_AFTER := 1.5   # s: a bot that takes over at once is no news
 var _empty_for := 0.0
 var _i_flew := 0       # the ship whose helm I left myself: I know
+const LEFT_FOR := 12.0  # s: as long as the seat is held for me (Autopilot); then only a job the fight needs keeps the plate away
+
+
+## I stood up from this ship's helm to do something.
+func left_helm(s: Node) -> bool:
+	return _i_flew == s.ship_id
 
 
 ## Nobody at the helm while somebody shoots (the bot fled the cockpit): below
@@ -842,8 +852,9 @@ func _nobody_plate(vs: Vector2) -> void:
 			_i_flew = 0   # a bot had it since
 		return
 	_empty_for += get_process_delta_time()
-	if _empty_for < NOBODY_AFTER or _i_flew == s.ship_id or not over.action.is_empty():   # at work: the bar over your head has the place
+	if _empty_for < NOBODY_AFTER or left_helm(s) and (_empty_for < LEFT_FOR or over.mends_first(s)) or not over.action.is_empty():   # at work: the bar over your head has the place
 		return
+	_i_flew = 0   # told once, it stands until somebody sits
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	var act := ["", "go to the " + place]
 	var at := ShipInterior.seat_tile(s, "helm")
@@ -874,6 +885,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_small = false
 	leaving = false
 	nobody = false
+	if controller.my().get("dead", 0.0) > 0.0:
+		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:
 		_i_flew = int(controller.my().ship) if controller.my().seat == "helm" else 0
 	if Clarity.dialog_open():

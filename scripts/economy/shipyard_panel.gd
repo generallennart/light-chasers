@@ -651,13 +651,18 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	# Its own block, with the ship it goes to by name (vision, r1).
 	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if here != null and CrewDrones.on(here) and here.team == me.team and CrewDrones.room(here) > 0:
-		_t(r.position + Vector2(0, 14), "CREW DRONES", DIM, 13)
-		_draw_crew_drones(Rect2(r.position.x, y, r.size.x, 26), here)
-		_t(Vector2(r.position.x + 10, y + 39), CrewDrones.CARD, DIM, 12)
+		_t(r.position + Vector2(0, 14), "CREWMATES", DIM, 13)
+		y -= 4
+		_draw_crewmates(Rect2(r.position.x, y, r.size.x, 26), here)
+		# Short lines in this column, so that TAKE A SHIP keeps its place.
+		var card := CrewDrones.CARD.rsplit(". ", true, 1)
+		var words := [[card[0] + ".", DIM], [card[1] + " Lost with the ship, no money back.", DIM]]
 		for line: String in CrewDrones.alone(arena, here):
-			_t(Vector2(r.position.x + 10, y + 55), line, TEXT, 12)
-			y += 16
-		y += 66
+			words.append([line, TEXT])
+		for w: Array in words:
+			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
+			y += 13
+		y += 47
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	for id in ids:
 		var s = arena.ships[id]
@@ -687,26 +692,32 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
 
 
-## Crew you buy for the ship you are aboard (CrewDrones).
-func _draw_crew_drones(b: Rect2, s: Node) -> void:
+## NPC crewmates you hire for the ship you are aboard (CrewDrones).
+func _draw_crewmates(b: Rect2, s: Node) -> void:
 	draw_rect(b, Color(1, 1, 1, 0.05))
 	draw_rect(b, Color(LINE, 0.6), false, 1.0)
 	_t(b.position + Vector2(10, 18), "%s: %d of %d aboard" % [s.design.name, s.crew_drones, CrewDrones.room(s)], TEXT, 13)
 	var why := CrewDrones.refusal(s)
-	var short: bool = not econ().team_can_pay(s.team, CrewDrones.COST) if multiplayer.is_server() else CrewDrones.COST.keys().any(func(m): return float(econ().team_refined(s.team).get(m, 0.0)) < CrewDrones.COST[m])
+	var cost := CrewDrones.cost()
+	var refined: Dictionary = econ().team_refined(s.team)
+	var missing := ""   # "120 short": of the amber number
+	for m: String in cost:
+		var gap := float(cost[m]) - float(refined.get(m, 0.0))
+		if gap > 0.0 and missing == "":
+			missing = "%d short" % ceili(gap)
 	if why == "" and econ().docked_base(s) == null:
-		why = "dock at your base to buy one"
+		why = "dock at your base to hire one"
 	if why != "":
 		_t(b.position + Vector2(208, 18), why, DIM, 12)
 		return
 	var x := b.position.x + 208
-	for m: String in CrewDrones.COST:
+	for m: String in cost:
 		_icon(Vector2(x + 6, b.position.y + 13), m, 11)
-		x += 16 + _t(Vector2(x + 16, b.position.y + 18), str(CrewDrones.COST[m]), WARN if short and float(econ().team_refined(s.team).get(m, 0.0)) < CrewDrones.COST[m] else TEXT, 13) + 10
-	if short:
-		_t(Vector2(x, b.position.y + 18), "not enough", WARN, 12)
+		x += 16 + _t(Vector2(x + 16, b.position.y + 18), str(roundi(cost[m])), WARN if float(refined.get(m, 0.0)) < float(cost[m]) else TEXT, 13) + 10
+	if missing != "":
+		_t(Vector2(x, b.position.y + 18), missing, WARN, 12)
 	else:
-		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "BUY ONE", func(): econ().request_crew_drone.rpc_id(1))
+		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "HIRE ONE", func(): econ().request_crew_drone.rpc_id(1))
 
 
 func _draw_queue(r: Rect2, team: int) -> void:

@@ -130,12 +130,24 @@ static func boarded(arena: Node, s: Node) -> bool:
 static func outside_title(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
 	if on != null:
-		return ["%s · target %s" % [YOURS, called(on)], ", %s m" % Items.num(on.global_position.distance_to(s.global_position))]
+		return ["%s · target %s" % [YOURS, called(on)], ", " + Clarity.metres(gap(s, on))]
 	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else YOURS, ""]
 
 
 static func called(on: Node) -> String:
-	return on.display_name() if FieldPost.is_post(on) else str(on.design.name)
+	return on.display_name() if FieldPost.is_post(on) else on.mark_name()
+
+
+## Metres to it, for all lines of one screen the same: read four times a second
+## (vision, 25 Dec: 242 m in the line, 241 m in the picture beside it).
+static func gap(s: Node, on: Node) -> float:
+	var now := Time.get_ticks_msec()
+	if _gap[0] != s.ship_id or _gap[1] != on.ship_id or now - _gap[2] >= GAP_MS or now < _gap[2]:
+		_gap = [s.ship_id, on.ship_id, now, s.global_position.distance_to(on.global_position)]
+	return _gap[3]
+
+const GAP_MS := 250
+static var _gap := [0, 0, 0, 0.0]
 
 
 ## Seconds until the jump, -1 = none charges: one number for every place.

@@ -8,6 +8,7 @@ extends RefCounted
 
 const SOON := 60.0        # s: the time turns amber
 const FIRST := ["THRUSTER", "GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
+const OFF_BY := 0.15      # share: farther off than this, today's distance is said too
 const KINDS := 2          # so many kinds of part are named, the rest counted
 
 
@@ -25,6 +26,18 @@ static func soon(s: Node) -> bool:
 	return Autopilot.state(s) in ["distance", "course"] and Autopilot.left(s) < SOON
 
 
+## The distance it holds (that of the moment the pilot stood up), and today's
+## when it cannot keep it: a heavy ship lets a fast one in (controls, 25 Dec: a
+## Citadel held 236 m while a Ranger came to 147 m).
+static func held(s: Node, to: Node) -> String:
+	var holds := "HOLDS %s" % Clarity.metres(s.hold_range)
+	if to == null:
+		return holds
+	var dist := CrewLine.gap(s, to)
+	holds += " TO " + CrewLine.called(to).to_upper()
+	return holds if absf(dist - s.hold_range) < s.hold_range * OFF_BY else "%s, NOW %s" % [holds, Clarity.metres(dist)]
+
+
 ## [[words, amber], ...] for who walks about aboard ship s. `quiet`: another
 ## plate has an order already, so none is given here.
 static func lines(arena: Node, s: Node, quiet: bool) -> Array:
@@ -33,7 +46,7 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	match Autopilot.state(s):
 		"distance":
 			var to = arena.ships.get(s.target_id)
-			out.append(["AUTOPILOT HOLDS %d m%s: %s of energy" % [roundi(s.hold_range), " TO " + CrewLine.called(to).to_upper() if to != null else "", clock(Autopilot.left(s))], soon(s)])
+			out.append(["AUTOPILOT %s: %s of energy" % [held(s, to), clock(Autopilot.left(s))], soon(s)])
 		"course":
 			out.append(["AUTOPILOT KEEPS COURSE: %s of energy" % clock(Autopilot.left(s)), soon(s)])
 		"waits":
@@ -43,8 +56,9 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 			out.append(["NO ENERGY: the ship drifts" + ("" if quiet else ". Bring a battery to the " + place), true])
 		"":
 			return out
-	if count(s) != "":
-		out.append([count(s), false])
+	var soon_off := goes_off(s)
+	if soon_off != "":
+		out.append([soon_off, false])
 	elif Autopilot.off_in(s) <= 0.0:
 		var off := off_now(s)
 		if not off.is_empty():
@@ -52,10 +66,15 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	return out
 
 
-## "SHIELD OFF IN 9 s: nobody at the helm", "" = nothing goes off.
-static func count(s: Node) -> String:
-	var next: Array = Autopilot.off_next(s)
+## "SHIELD OFF IN 9 s: nobody at the helm"; "" = nothing goes off. For every seat.
+static func goes_off(s: Node) -> String:
+	var next: Array = Autopilot.off_next(s) if CrewDrones.on(s) else []
 	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
+
+
+## In the seat, the cockpit's battery empty (vision 25 Dec).
+static func dry(s: Node) -> String:
+	return "NO ENERGY IN THE %s: turns slowly" % Clarity.brain_word(s) if Supply.helm_dry(s) else ""
 
 
 ## Back at the helm: why the ship is not as you left it; "" = it is (vision).
@@ -70,6 +89,22 @@ static func back(s: Node) -> String:
 		"no energy":
 			return "THE SHIP DRIFTED: the %s had no energy" % SeatSwap.place(s, "helm").to_lower()
 	return ""
+
+
+## Why a part stands still with people aboard, for every place that says so
+## (vision, 25 Dec: one cause, one name): NO PILOT when somebody at the helm
+## would turn it on, TOO FEW CREW when somebody flies and it is still too few.
+static func short_of(s: Node, i: int) -> String:
+	if s.helm_manned:
+		return "TOO FEW CREW"
+	var at := [s.get_instance_id(), Engine.get_process_frames()]   # one plan a frame for all rows
+	if _manned_at != at:
+		_manned_at = at
+		_manned = s.online_plan(true)
+	return "NO PILOT" if _manned[i] == 1 else "TOO FEW CREW"
+
+static var _manned_at := []
+static var _manned := PackedByteArray()
 
 
 ## What would run with somebody at the helm and does not.

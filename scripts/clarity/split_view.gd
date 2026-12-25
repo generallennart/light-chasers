@@ -1167,7 +1167,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 	if Engine.get_process_frames() != _names_frame:
 		_names_frame = Engine.get_process_frames()
 		_names_placed.clear()
-	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if head != "" else 0.0
+	var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + FIRE_ROOM if head != "" else 0.0
 	var tm := TeamSign.ROOM if ship != null and ship.alive and TeamSign.named(ship.team) else 0.0
 	var weak: bool = ship != null and NearEnd.weak(ship)
 	var rm := NearEnd.SIGN_ROOM if weak else 0.0
@@ -1234,8 +1234,9 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		if weak:
 			NearEnd.before(self, at + Vector2(tm, 0), size, ship, ship.team == mine.team)
 		if head != "":
-			_label(font, at + Vector2(tm + rm, 0), head, _fire_white(), size)
-		_label(font, at + Vector2(hw, 0), text, col, size)
+			_fire_words(font, at + Vector2(tm + rm, 0), head, size)
+		if text != "":
+			Clarity.name_dist(self, font, at + Vector2(hw, 0), text, col, size)
 		return true
 	if weak:
 		# No room for the name: the ring alone at the bracket.
@@ -1272,9 +1273,21 @@ func names_now() -> Array:
 	return _names_placed if Engine.get_process_frames() == _names_frame else []
 
 
-## FIRING AT YOU breathes between 60 and 100 % white, 1.7 times a second.
-func _fire_white() -> Color:
-	return Color(1, 1, 1, 0.8 + 0.2 * sin(Defs.game_time() * FIRE_PULSE))
+## FIRING AT YOU: the words stand still in full white, grey is the look of what is
+## off. A short bar before them breathes, 1.7 times a second; no arrowhead, an
+## arrow means "there" (vision, 25 Dec).
+const FIRE_ROOM := 12.0   # px the bar takes before the words
+
+static func fire_white() -> Color:
+	var share := -1.0 if "--shot-fire-dim" in OS.get_cmdline_user_args() else sin(Defs.game_time() * FIRE_PULSE)   # dev still: the dimmest moment
+	return Color(1, 1, 1, 0.8 + 0.2 * share)
+
+
+## The bar at the baseline `at`, the words FIRE_ROOM px further right.
+func _fire_words(font: Font, at: Vector2, words: String, size: int) -> void:
+	draw_rect(Rect2(at.x, at.y - size * 0.85, 6.0, size * 1.0).grow(1.5), Color(0, 0, 0, 0.85))
+	draw_rect(Rect2(at.x, at.y - size * 0.85, 6.0, size * 1.0), fire_white())
+	_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)
 
 
 ## For a ship inside or at the aiming circle: level with it beside the circle, on
@@ -1453,7 +1466,7 @@ func plate_free(r: Rect2) -> bool:
 
 
 ## [arrow point, label baseline, label placed?] for an off-screen ship: the
-## arrow slides along its edge (then a little inward) until arrow and name
+## arrow slides along its edge and round the corner (then a little inward) until arrow and name
 ## are both clear; with no room the arrow stays and the name is dropped
 ## (never a pile of text).
 func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named: bool) -> Array:
@@ -1464,9 +1477,13 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 		shifts.append(k * 40.0)
 		shifts.append(-k * 40.0)
 	var bounds := _rects[0].grow(-8.0)
+	var m := 40.0 if is_t else 28.0
+	var edge := _rects[0].grow_individual(-m, -m, -m, -m - 70.0)   # as in _screen_or_edge
+	var at_edge := not edge.grow(-2.0).has_point(p)
+	var slots: Array = Clarity.edge_slots(edge, p) if at_edge else shifts.map(func(sh: float) -> Vector2: return p + side * sh)
 	for inset in [0.0, 30.0, 60.0]:
-		for sh in shifts:
-			var a: Vector2 = p - dir * inset + side * float(sh)
+		for slot: Vector2 in slots:
+			var a: Vector2 = slot - (dir if not at_edge else (slot - edge.get_center()).normalized()) * inset
 			if not bounds.has_point(a):
 				continue
 			var ar := Rect2(a - Vector2(14, 14), Vector2(28, 28))
@@ -1530,6 +1547,7 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 
 
 var pack := ShipPack.new()   # far enemies on one spot of the screen: one plate
+var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
 
 
 ## `s` = the nearest ship of the pack.
@@ -1545,7 +1563,7 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
 	var r := maxf(box.size.x, box.size.y) * 0.5
-	if _mark_label(font, box.get_center(), r, ShipPack.words(spot, spot.ids.map(func(i: int) -> String: return str(arena.ships[i].design.get("class", "")))), col, 14, true, true, ShipPack.head(spot), s):
+	if _mark_label(font, box.get_center(), r, ShipPack.plate(spot, arena.ships), col, 14, true, true, ShipPack.head(spot), s):
 		for i: int in spot.ids:
 			if shooters.has(i):
 				fire_marked[i] = true
@@ -1575,6 +1593,7 @@ func _simple_marks(font: Font) -> void:
 	var pack_marks := {}
 	var pack_far := {}
 	var pack_team := {}
+	var off_dirs := {}
 	var sides := []
 	for id in order:
 		var o = arena.ships[id]
@@ -1590,8 +1609,13 @@ func _simple_marks(font: Font) -> void:
 					pack_marks[id] = mark
 					pack_team[id] = o.team
 					pack_far[id] = o.global_position.distance_to(mine.global_position)
+			elif ShipPack.may(o, mine, locked):
+				off_dirs[id] = oe[0] - _rects[0].get_center()
+				pack_team[id] = o.team
+				pack_far[id] = o.global_position.distance_to(mine.global_position)
 	TeamSign.see(sides)
 	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
+	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
 		var s = arena.ships[id]
 		if not Clarity.here(s):
@@ -1617,6 +1641,9 @@ func _simple_marks(font: Font) -> void:
 			if in_pack.ids[0] == id:
 				_pack_mark(font, s, in_pack, shooters)
 			continue
+		var off_pack := edge_pack.of(id)
+		if off_pack and off_pack.ids[0] != id:
+			continue   # the nearest of them holds the arrow
 		var is_t: bool = s == locked
 		var dead: bool = not s.alive
 		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
@@ -1814,15 +1841,14 @@ func _simple_marks(font: Font) -> void:
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			else:
-				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing and not fire_marked.has(id):
-				var pulse := 0.5 + 0.5 * sin(Defs.game_time() * FIRE_PULSE)
 				# Placed like a name, after the names: beside the bracket it was
 				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
-				if _mark_label(font, p, r, "FIRING AT YOU", Color(1, 1, 1, 0.6 + 0.4 * pulse), 15, true, true):
+				if _mark_label(font, p, r, "", Color.WHITE, 15, true, true, "FIRING AT YOU"):
 					fire_marked[id] = true
 		elif not dead or is_t or hot != "":
 			# Off screen: an arrow on the edge pointing at it.
@@ -1830,6 +1856,8 @@ func _simple_marks(font: Font) -> void:
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
 			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
+			if off_pack:
+				txt = ShipPack.plate(off_pack, arena.ships)
 			var named := true
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it
@@ -1837,7 +1865,7 @@ func _simple_marks(font: Font) -> void:
 			var head := "FIRING AT YOU:  " if firing and named else ""
 			if firing and not is_t:
 				fsz = 15
-			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x if head != "" else 0.0
+			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + FIRE_ROOM if head != "" else 0.0
 			var tm := TeamSign.ROOM if named and s.alive and TeamSign.named(s.team) else 0.0
 			var weak: bool = named and NearEnd.weak(s)
 			var rm := NearEnd.SIGN_ROOM if weak else 0.0
@@ -1870,8 +1898,8 @@ func _simple_marks(font: Font) -> void:
 				if head != "":
 					fire_marked[id] = true
 					fire_edged[id] = pr
-					_label(font, lp + Vector2(tm + rm, 0), head, _fire_white(), fsz)
-				_label(font, lp + Vector2(hw, 0), txt, col, fsz)
+					_fire_words(font, lp + Vector2(tm + rm, 0), head, fsz)
+				Clarity.name_dist(self, font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
 				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 	_last_seen(font)
@@ -1994,7 +2022,7 @@ func _simple_card(font: Font) -> void:
 		tfs -= 1
 	if tm > 0.0 and _win_a >= 1.0:
 		TeamSign.draw(self, hr.position + Vector2(18, 17), TeamSign.LEAST, s.team)
-	_label(font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
+	Clarity.name_dist(self, font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
 	if _win_a < 1.0:
 		return   # still opening or closing: frame, name and picture only
 	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
@@ -2193,8 +2221,7 @@ func _card(c: int, font: Font) -> void:
 		draw_rect(Rect2(bx, hr.position.y + 52, w * clampf(s.shield_hp / s.shield_max, 0.0, 1.0), 6), Color(0.6, 0.5, 1.0))
 		_label(font, Vector2(bx + w + 8, hr.position.y + 60), "SHIELD" if s.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 12)
 	if firing:
-		var pulse := 0.5 + 0.5 * sin(Defs.game_time() * FIRE_PULSE)
-		_label(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", Color(1.0, 0.25, 0.15, 0.5 + 0.5 * pulse), 18)
+		_fire_words(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", 18)
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
 	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
 		var cat := Vector2(hr.position.x + 14, hr.position.y + TITLE_H + 32)
@@ -2450,7 +2477,7 @@ func _lane(c: int, r: Rect2) -> void:
 		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.0, col)
 
 
-const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second, never under 60 % bright
+const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second
 var _marks_at := []     # brackets of the ships on screen this frame
 var fire_marked := {}   # ship id -> true: says FIRING AT YOU itself (ship or edge arrow) this frame
 var fire_edged := {}    # ship id -> plate: says it on its edge arrow this frame

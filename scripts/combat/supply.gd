@@ -114,10 +114,11 @@ static func shots_left(s: Node, i: int) -> Vector2i:
 	var src := source_of(s, i)
 	if src != i:
 		return shots_left(s, src) if src >= 0 else Vector2i.ZERO
+	var rest := 0.001 if cockpit_of(s) != i else 1.0 - last_shot() + 0.001
 	var cap := capacity(s.types[i])
 	if cap <= 0.0 or i >= s.store.size():
 		return Vector2i.ZERO
-	return Vector2i(floori(s.store[i] + 0.001), roundi(cap))
+	return Vector2i(mini(floori(s.store[i] + rest), roundi(cap)), roundi(cap))
 
 
 ## The part whose store a volley of part i spends: pilot energy guns fire
@@ -245,13 +246,22 @@ static func touching(s: Node, a: int, b: int) -> bool:
 	return false
 
 
+## Flying takes a little of the cockpit's battery all the time: half a segment
+## is still a volley, or every battery would lose its last one.
+const LAST_SHOT := 0.5
+
+static func last_shot() -> float:
+	return LAST_SHOT if helm_energy else 1.0
+
+
+
 static func can_fire(s: Node, i: int) -> bool:
 	if FabGear.armed(s, i):
 		return true   # its dense shells lie beside the magazine
 	var src := source_of(s, i)
 	if src < 0:
 		return false
-	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0) - 0.001
+	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) * (last_shot() if src != i else 1.0) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0) - 0.001
 
 
 ## Segments or rounds one volley of part i spends.
@@ -360,6 +370,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	if bot and not CrewDrones.on(s):   # bought crew carries on foot (CrewDrones.work)
 		_bot_haul(s, delta)
 	_clone_drain(s, delta, arena)
+	_helm_drain(s, delta)
 	var has_storage := false
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
@@ -402,6 +413,37 @@ static func _clone_drain(s: Node, delta: float, arena: Node) -> void:
 	var i := cockpit_of(s)
 	if i >= 0 and s.store[i] > 0.0:
 		s.store[i] = maxf(0.0, s.store[i] - Respawn.drain(s) * delta)
+
+
+## Flying lives off the cockpit's battery, whoever sits there (G 9 Dec: the
+## core's energy is carried to the cockpit, "which also fuels the guns"; vision
+## 25 Dec). A ship that stands uses none; without a pilot the autopilot pays more.
+## OFF until the version after v0.20 (vision's freeze plan, 25 Dec): this turns
+## all of it on together, the use, the slow turning, its words, LAST_SHOT.
+static var helm_energy: bool = "--helm-energy" in OS.get_cmdline_user_args()
+const HELM_LASTS := 450.0   # s a full one lasts with a pilot in the seat (knob)
+const HELM_DRY_TURN := 0.5  # an empty cockpit turns this well; it always flies
+
+static func _helm_drain(s: Node, delta: float) -> void:
+	if not s.helm_manned or s.velocity.length() < Autopilot.STILL or not _helm_lives_off(s):
+		return
+	var i := cockpit_of(s)
+	if i >= 0:
+		s.store[i] = maxf(0.0, s.store[i] - s.store_max[i] / HELM_LASTS * float(s.thrift.get(i, 1.0)) * delta)
+
+
+## Not in lessons (they teach other things), and a base does not fly.
+static func _helm_lives_off(s: Node) -> bool:
+	var a = s.get("arena_node")
+	return helm_energy and not s.design.get("base", false) and (a == null or a.get("tutorial") == null or a.tutorial.free_play)
+
+
+## Somebody flies and the cockpit has no energy. True on every peer.
+static func helm_dry(s: Node) -> bool:
+	if not s.helm_manned or not _helm_lives_off(s):
+		return false
+	var i := cockpit_of(s)
+	return i >= 0 and s.store[i] <= 0.0
 
 
 ## The working battery or magazine with the smallest share left (-1 = none to
