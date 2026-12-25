@@ -6812,7 +6812,7 @@ func _shells(s: Node) -> void:
 
 ## At the big gun with nobody at the helm: aims with the mouse, leads, fires.
 ## Ends when the gun is out, dry, out of reach for long, or a job is urgent.
-func _gun_alone(foe: Node) -> Dictionary:
+func _gun_alone(foe: Node, seat := "gun1") -> Dictionary:
 	var s = ship()
 	var t0 := now_s()
 	var n := 0
@@ -6825,14 +6825,14 @@ func _gun_alone(foe: Node) -> Dictionary:
 		await tick("gun_alone")
 		if ship() == null or not s.alive or not is_instance_valid(foe) or not foe.alive:
 			break
-		var mine := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun1" and s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("weapon"))
+		var mine := range(s.types.size()).filter(func(i): return ControlLinks.gun_seat(s, i, s.control_guns) == seat and s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("weapon"))
 		if mine.is_empty() or mine.all(func(i): return not Supply.can_fire(s, i)):
 			why = "gun lost" if mine.is_empty() else "job"
 			break
-		if now_s() - t0 > 6.0 and _jobs(s).any(func(j): return j[1] == 2 and j[0] != "guns empty"):
+		if seat == "gun1" and now_s() - t0 > 6.0 and _jobs(s).any(func(j): return j[1] == 2 and j[0] != "guns empty"):
 			why = "job"
 			break
-		var turret: Vector3 = ctl()._turret_pos(s, "gun1")
+		var turret: Vector3 = ctl()._turret_pos(s, seat)
 		var speed: float = Clarity.speed(Defs.WEAPONS[Defs.MODULES[s.types[mine[0]]].weapon])
 		var m: int = foe.types.find("helm")
 		if m < 0 or foe.hp[m] <= 0.0:
@@ -6851,7 +6851,7 @@ func _gun_alone(foe: Node) -> Dictionary:
 		var e := InputEventMouseMotion.new()
 		e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0)
 		Input.parse_input_event(e)
-		if s.seat_full_charge("gun1") >= 1.0 and absf(dy) + absf(dp) < 0.03 and Engine.get_physics_frames() % 15 == 0:
+		if s.seat_full_charge(seat) >= 1.0 and absf(dy) + absf(dp) < 0.03 and Engine.get_physics_frames() % 15 == 0:
 			n += 1
 			await click(MOUSE_BUTTON_LEFT)
 	return {"why": why, "secs": snappedf(now_s() - t0, 0.1), "volleys": n, "gap": [roundi(gap0), roundi(s.global_position.distance_to(foe.global_position)) if is_instance_valid(s) and is_instance_valid(foe) else -1],
@@ -7032,3 +7032,54 @@ func shot(tag: String) -> void:
 	await super.shot(tag)
 	if dark:
 		RenderingServer.render_loop_enabled = false
+
+
+## One person in the big control room of a ship with several guns and nobody
+## else aboard: do the linked guns fire, and what does the screen say?
+## --qa-design=FILE.json (text layers), else the ship as it is.
+func scene_control() -> void:
+	var s = ship()
+	var foe = _foe_ship()
+	var path := _qa_opt("design", "")
+	if path != "":
+		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var layers := {}
+		for y in d.layers:
+			layers[int(y)] = d.layers[y]
+		d.layers = layers
+		var at: Vector3 = foe.global_position + Vector3(0, 0, 260)
+		s = arena.ships[arena.spawn_design(s.team, d.name, at, 0.0, 0, DesignLib.normalize(d))]
+		arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+		arena._sync_crew(arena.crew)
+	await wait(1.5)
+	await shot("helm")
+	qa("control", {"ship": s.display_name(), "seats": s.seats(), "guns": range(s.types.size()).filter(func(i): return Defs.MODULES[s.types[i]].has("weapon")).map(func(i): return [s.types[i], s.seat_of[i]]), "off": range(s.types.size()).filter(func(i): return not s.is_online(i)).map(func(i): return s.types[i])})
+	var seat := _qa_opt("seat", "control")
+	if not await go_sit(seat):
+		return
+	if "--qa-pilot" in OS.get_cmdline_user_args():   # somebody at the helm who does nothing
+		var pal: Dictionary = me().duplicate(true)
+		pal.seat = "helm"
+		pal.name = "Friend"
+		arena.crew[9999] = pal
+		arena._sync_crew(arena.crew)
+	await wait(1.5)
+	qa("control_seat", {"cp": [s.cp_used, s.cp_supply()], "off": range(s.types.size()).filter(func(i): return not s.is_online(i)).map(func(i): return s.types[i])})
+	await shot("seated")
+	var clicks := 0
+	var t0 := now_s()
+	var shots := 0
+	while now_s() - t0 < qa_secs and is_instance_valid(s) and s.alive and is_instance_valid(foe) and foe.alive and me().get("seat", "") == seat:
+		if target() == null:
+			await tap(KEY_T)
+		for i in s.types.size():
+			if s.hp[i] > 0.0 and "--qa-tough" in OS.get_cmdline_user_args():
+				s.hp[i] = s.max_hp[i]
+		var r: Dictionary = await _gun_alone(foe, seat)
+		clicks += int(r.volleys)
+		if shots < 6:
+			shots += 1
+			await shot("aimed")
+		qa("control_fire", {"at": snappedf(now_s() - t0, 0.1), "round": r, "cp": [s.cp_used, s.cp_supply()], "fired": arena.qa_fired, "dealt": arena.qa_dealt})
+		await wait(0.5)
+	qa("control_end", {"at": snappedf(now_s() - t0, 0.1), "clicks": clicks, "fired": arena.qa_fired, "seat": me().get("seat", ""), "me_up": is_instance_valid(s) and s.alive, "foe_up": is_instance_valid(foe) and foe.alive})
