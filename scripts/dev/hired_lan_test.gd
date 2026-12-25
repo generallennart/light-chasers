@@ -55,7 +55,7 @@ func _host() -> void:
 	if not await _until(func(): return not gun in s.hand_seats and Array(s.crew_jobs) == ["carry"], 3.0):
 		await _end("the crewmate does not make room (%s, told %s)" % [s.hand_seats, s.crew_jobs])
 		return
-	await _until(func(): return s.helm_empty_for >= Defs.CP_HOLD_SECONDS, 40.0)   # the client watches its helm for so long
+	await _until(func(): return s.helm_empty_for >= Defs.CP_HOLD_SECONDS or multiplayer.get_peers().is_empty(), 40.0)   # the client watches its helm for so long
 	await _end("")
 
 
