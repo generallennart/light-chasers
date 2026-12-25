@@ -196,13 +196,24 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 		return {"environment": env, "sun": null, "mood": mood, "mood_name": mood_name}
 	sun = DirectionalLight3D.new()
 	sun.name = "StarLight"
-	sun.light_color = mood.light
-	sun.light_energy = mood.energy
+	paint_light(sun, mood.light, mood.energy)
 	sun.shadow_enabled = false
 	parent.add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, -sun_dir, Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.BACK)
 	_fills(parent, sun_dir)
 	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
+
+
+## How much of a star's colour falls on what it lights. An orange star at full
+## colour turned bare metal mustard, too near the yellow team, and a blue one
+## would lean it to the blue team. The sky and the star itself keep theirs.
+const STAR_TINT := 0.25
+
+static func paint_light(light: DirectionalLight3D, star: Color, energy: float) -> void:
+	var pale := Color.WHITE.lerp(star, STAR_TINT)
+	light.light_color = pale
+	# as bright as before
+	light.light_energy = energy * star.srgb_to_linear().get_luminance() / pale.srgb_to_linear().get_luminance()
 
 
 ## Rim + two side fills (lighting that keeps hulls readable from any side).
