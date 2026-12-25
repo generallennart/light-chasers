@@ -611,6 +611,10 @@ func _ready() -> void:
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mend-bench=")):
+		var mb: Node = load("res://scripts/dev/mend_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
