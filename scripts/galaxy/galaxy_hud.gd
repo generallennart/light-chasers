@@ -205,6 +205,10 @@ func _draw_goals(vs: Vector2) -> void:
 			_banner_text = ""
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
+		var held: Dictionary = rules.cores_for(_my_team()).get(int(g0.core), {})
+		if str(held.get("state", "")) == "captured":
+			Clarity.core_base = int(held.get("base", 0))
+			Clarity.core_base_frame = Engine.get_process_frames()
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:
@@ -346,24 +350,36 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var dist := from.distance_to(pos)
 	# The way through a gate: the number is the gate's distance, not home's.
 	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
+		text = label + " · " + who   # your target's own words have the distance
 	var sign_w: float = 0.0 if TeamSign.points(core).is_empty() else TeamSign.SIDE + 4.0
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the
 	# key strip at the bottom.
-	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 else margin)
-	var top := maxf(view.position.y + margin, Clarity.top_reserved + margin)
+	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 and not Clarity.walking else margin)
+	var top := maxf(view.position.y + margin, 0.0 if Clarity.walking else Clarity.top_reserved + margin)
 	var area := Rect2(left, top, view.end.x - margin - left, view.end.y - margin - 70.0 - top)
 	if area.size.x < 50.0 or area.size.y < 50.0:
 		return
 	if not cam.is_position_behind(pos):
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
-		if area.has_point(p):
+		# Under a window the spot cannot be seen: then the arrow at the edge.
+		var spot := Rect2(p - Vector2(16, 16), Vector2(32, 32))
+		if area.has_point(p) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(spot)):
 			var d := 9.0
 			# The goal wins its spot (vision, Core clip): text on a plate, kept
 			# off the reticle, and claimed as a mark so world labels yield.
 			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + sign_w
 			var tp := p + Vector2(0, 30 + nudge)
 			var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+			if nudge == 0.0:
+				# Below, above, beside: where they lie neither on your own ship nor on a panel.
+				for to: Vector2 in [Vector2(0, 30), Vector2(0, -21), Vector2(tw * 0.5 + 26.0, 5), Vector2(-tw * 0.5 - 26.0, 5)]:
+					var at := Rect2(p.x + to.x - tw * 0.5 - 6.0, p.y + to.y - 15.0, tw + 12.0, 21.0)
+					if view.grow(-4.0).encloses(at) and not at.intersects(Clarity.own_ship_now()) and not Clarity.under_hud(at) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(at)):
+						tp = p + to
+						tr = at
+						break
 			# Off the pilot's stick ring (it sits on the nose, often right on
 			# the goal): drop the words under the ring, with a short leader.
 			var ring: Rect2 = Clarity.stick_ring
@@ -414,11 +430,16 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	# without an arrow). One that may wait (`quiet`) waits.
 	var found := false
 	var spots := _way_steps()   # nearest to the edge spot first
+	if Clarity.walking:
+		# On foot the middle of the picture is the room: along the edge only.
+		spots = []
+		for q: Vector2 in Clarity.edge_slots(area, e0):
+			spots.append(q)
 	for tries in spots.size() * 2 + (0 if quiet else 1):
 		var sp: Vector2 = spots[tries % spots.size()]
 		if quiet and sp.x > QUIET_IN:
 			continue   # it belongs to the edge: it waits rather than stand in the picture
-		e = e0 + step * sp.x + along * sp.y
+		e = sp if Clarity.walking else e0 + step * sp.x + along * sp.y
 		if not area.grow(1.0).has_point(e) and tries < 2 * spots.size():
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core

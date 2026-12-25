@@ -165,6 +165,8 @@ func _run() -> void:
 	await _top("they hold it", "%s HAS YOUR CORE" % red)
 	await _wait(0.6)
 	_mark("in their vault", "YOUR CORE", "in %s's vault" % red, mine)
+	if not Clarity.named_by_core(den) or Clarity.named_by_core(home):
+		_no("their Outpost and our Core in it have two labels")
 	rules.cores[mine].countdown = 59.0
 	await _top("the last minute", "YOUR CORE BREAKS IN 5")
 	await _wait(0.4)

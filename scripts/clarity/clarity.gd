@@ -335,6 +335,16 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+## The base whose vault holds the Core that the way mark names: the mark is the
+## base's label too, one place has one name (vision, 25 Dec).
+static var core_base := 0
+static var core_base_frame := -10
+
+
+static func named_by_core(s: Node) -> bool:
+	return s.ship_id == core_base and Engine.get_process_frames() - core_base_frame <= 2
+
+
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
 
