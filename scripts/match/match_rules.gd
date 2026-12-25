@@ -3453,11 +3453,11 @@ func run_cruise_test() -> void:
 	# while held; a neutral NPC miner near you is no fight.
 	ship.velocity = Vector3.ZERO
 	await run.call(0.0, 1.0, 2.0)
-	ship.set_meta("last_fire", Defs.game_time())
+	ship.set_meta("foe_hit_t", Defs.game_time())
 	await run.call(2.0, 0.0, 2.0)
 	if ship.cruise:
 		return fail.call("cruise started inside a fight")
-	ship.set_meta("last_fire", -100.0)
+	ship.set_meta("foe_hit_t", -100.0)
 	# The fight linger counts wall seconds and the test runs faster than
 	# that, so end it by hand: the next press is made in calm space.
 	ship.remove_meta("fight_until")
@@ -3478,23 +3478,23 @@ func run_cruise_test() -> void:
 			break
 	if not ship.cruise:
 		return fail.call("no cruise 5 s after pressing Shift in calm space (fight: '%s', note: '%s')" % [ShipSystems._fight_why(ship, arena), ship.jump_note])
-	ship.set_meta("last_fire", Defs.game_time())
+	ship.set_meta("foe_hit_t", Defs.game_time())
 	for k in 20:
 		await get_tree().physics_frame
 	if not ship.cruise:
 		return fail.call("a running cruise stopped when a fight began under a held key (note: '%s')" % ship.jump_note)
-	ship.set_meta("last_fire", -100.0)
+	ship.set_meta("foe_hit_t", -100.0)
 	await run.call(0.0, 1.0, 1.0)
 	# QA r14 guard: a Shift held from a fight into calm space must not stay a
 	# boost with no reason (409 reasonless boost frames, cruise never came).
 	ship.remove_meta("fight_until")
-	ship.set_meta("last_fire", Defs.game_time())
+	ship.set_meta("foe_hit_t", Defs.game_time())
 	ship.set_meta("test_helm", helm.call(true))
 	for k in 10:
 		await get_tree().physics_frame
 	if not ship.shift_boost:
 		return fail.call("Shift held in a fight did not boost")
-	ship.set_meta("last_fire", -100.0)
+	ship.set_meta("foe_hit_t", -100.0)
 	ship.remove_meta("fight_until")
 	for k in 40:
 		ship.set_meta("test_helm", helm.call(true))

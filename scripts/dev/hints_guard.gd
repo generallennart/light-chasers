@@ -1025,6 +1025,7 @@ func _cloaked() -> String:
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -500))
 	foe.types[foe.types.find("control")] = "cloak"
 	var way := [Basis.IDENTITY]
+	var gap := [420.0]   # closer than FIGHT_RANGE, farther than a cloak is seen
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
@@ -1033,14 +1034,22 @@ func _cloaked() -> String:
 		foe.velocity = Vector3.ZERO
 		foe.inputs = {}
 		foe.online.fill(1)
-		foe.global_position = at + Vector3(0, 0, -500)
+		foe.global_position = at + Vector3(0, 0, -gap[0])
 	_ctl._set_heading_from(_me)
 	await _wait(1.0)
+	_me.remove_meta("foe_hit_t")
+	var open := ShipSystems.shift_fight(_me, arena)
 	# Cloaked, but never locked by us: no word of it.
 	Cloak.start(foe, arena)
 	await _wait(Cloak.FADE + 0.6)
 	if not Cloak.hides(foe, _me.team):
 		return "the Ranger did not cloak (%s)" % Cloak.why_not(arena, foe)
+	# Nor does Shift give it away: no fight for the key, the lights or a respawn.
+	await _wait(ShipSystems.FIGHT_LINGER)
+	if not open or ShipSystems.shift_fight(_me, arena) or Clarity.fight_now or Respawn.fighting(arena, _me):
+		return "cloaked at 420 m: a fight before %s, after %s (%s), on screen %s" % [open, ShipSystems.shift_fight(_me, arena), ShipSystems._fight_why(_me, arena), Clarity.fight_now]
+	gap[0] = 500.0
+	await _wait(0.2)
 	await _right_click()
 	if _ctl._notice.text != "No enemy in sight to lock on to":
 		return "a ship never locked is given away: '%s'" % _ctl._notice.text
