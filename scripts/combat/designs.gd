@@ -493,7 +493,7 @@ const DART := {
 
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
-	"note": "Strike corvette: a gunner's rocket pods on both flanks and heavy laser on top, one laser for the pilot, a small medbay. Job: hit hard from range. Two boosters to back off or close in. Weakness: slow, no shield in front or anywhere else, and the rockets run dry. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Strike corvette: a gunner's rocket pods on both flanks and heavy laser on top, one laser for the pilot, a small medbay. Job: hit hard from range. Two boosters to back off or close in. Weakness: slow, no shield at all, and the rockets run dry. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"0,1,-1": "front"},
 	"layers": {
 		1: [
