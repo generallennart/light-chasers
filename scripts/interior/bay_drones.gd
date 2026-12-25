@@ -22,6 +22,10 @@ const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
 const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREWMATE"}
+## Bays that no longer start (vision 25 Dec, G: "using drones to automate stuff is
+## NOT what you do"): nobody's hands are replaced by a machine that mends. A saved
+## ship keeps the part, it only stands there. --all-parts and tests bring it back.
+static var SHELVED := ["mend"]
 const BOT_START := 9.0      # s a bot crew needs to start one, the first or the next: a person's time with a battery (vision, QA round 30)
 static var AIM := 1.0       # s it takes aim before the first shot: you see it first
 # The watch drone (vision 24 Dec, after QA round 35): one person who fights it
@@ -41,6 +45,11 @@ const GAP := 0.9            # m between two that stand: in one spot they read as
 
 static func kind(s: Node, i: int) -> String:
 	return str(Defs.MODULES[s.types[i]].get("bay", ""))
+
+
+## This part of type t is a bay that no longer starts.
+static func shelved(t: String) -> bool:
+	return str(Defs.MODULES[t].get("bay", "")) in SHELVED and not DesignLib.all_parts()
 
 
 static func bodies(s: Node, i: int) -> int:
@@ -80,6 +89,8 @@ static func use(s: Node, i: int, carry: int) -> Dictionary:
 	var no := func(why: String) -> Dictionary: return {"do": "", "module": -1, "bay": i, "hold": false, "text": why}
 	if s.hp[i] <= 0.0:
 		return {}
+	if shelved(s.types[i]):
+		return no.call("%s: does not start any more, hold {fix} at what is broken" % what)
 	if s.house_drones.has(i):
 		if carry > 0:
 			return {}
@@ -98,7 +109,7 @@ static func use(s: Node, i: int, carry: int) -> Dictionary:
 
 
 static func start(arena: Node, s: Node, i: int) -> bool:
-	if s.house_drones.has(i) or bodies(s, i) <= 0 or not running(s, i):
+	if s.house_drones.has(i) or bodies(s, i) <= 0 or not running(s, i) or shelved(s.types[i]):
 		return false
 	var rack: Dictionary = s.drone_rack.duplicate()
 	rack[i] = bodies(s, i) - 1
@@ -276,7 +287,8 @@ static func _taken(s: Node, me: int, p: Vector3, idle := false) -> bool:
 # --- Host, every tick ------------------------------------------------------------
 
 static func step(arena: Node, s: Node, delta: float) -> void:
-	if s.alive and arena._bots_allowed(s.team, s) and arena.crew_aboard_of(s) == 0:
+	# Crewmates never start one: on a ship of people only a person's hand does.
+	if s.alive and not CrewDrones.on(s) and arena._bots_allowed(s.team, s) and arena.crew_aboard_of(s) == 0:
 		var t: float = float(s.get_meta("drone_bots", 0.0)) - delta
 		s.set_meta("drone_bots", 1.0 if t <= 0.0 else t)
 		if t <= 0.0:
@@ -579,11 +591,11 @@ static func _post(s: Node, d: Dictionary, m: Dictionary) -> void:
 		m.path = w if w != null else []
 
 
-## A ship nobody of flesh is aboard starts its own when there is a reason.
+## A ship of bots or pirates starts its own when there is a reason.
 static func step_bots(arena: Node, s: Node) -> void:
 	for i in s.types.size():
 		var k := kind(s, i)
-		if k == "" or s.house_drones.has(i) or bodies(s, i) <= 0 or not running(s, i):
+		if k == "" or shelved(s.types[i]) or s.house_drones.has(i) or bodies(s, i) <= 0 or not running(s, i):
 			continue
 		var need: bool = OutDrones.wanted(arena, s) if OutDrones.is_out(k) else arena.boarders_aboard(s) > 0 if k == "watch" \
 			else (not s.fires.is_empty() or not s.breaches.is_empty() or range(s.types.size()).any(func(j): return _sore(s, j, 2)))
