@@ -886,6 +886,40 @@ func _npc_hands() -> void:
 
 ## No automation (G 24 Dec): with a person at the helm who does not click and nobody
 ## at the other seats, no gun of the ship fires. Point defence alone works by itself.
+## TAKE A WRECK opens the nose of its ship, so that a shot reaches the cockpit (a
+## redrawn Ranger once had armour there and the lesson no end). What it takes
+## away must be nothing the wreck needs: armour, plating, thrusters or guns.
+func _wreck_lesson() -> void:
+	var drill := load("res://scripts/tutorial/drill_wreck.gd")
+	await _clear()
+	var t := _spawn(1, drill.SHIP, Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	var gone: Array = drill.before_cockpit(t)
+	var kinds: Array = gone.map(func(i): return Defs.family(t.types[i]))
+	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
+	if not gone.is_empty():
+		_check(_before_the_cockpit(t, drill, 1.0) != [], "TAKE A WRECK: the check sees what stands before the cockpit")
+	drill.open_nose(t)
+	await _frames(2)
+	for side: float in [-1.0, 1.0]:
+		var in_way := _before_the_cockpit(t, drill, side)
+		_check(in_way.is_empty(), "TAKE A WRECK: from the %s nothing stands before the cockpit: %s" % ["left" if side < 0.0 else "right", in_way])
+	await _clear()
+
+
+## The parts on the lesson's line of fire, in the ship's own space.
+func _before_the_cockpit(t: Node, drill: GDScript, side: float) -> Array:
+	var brain: int = range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]
+	var from: Vector3 = Vector3(side * sin(drill.LEFT), 0, -cos(drill.LEFT)) * drill.FAR
+	var out := {}
+	for k in 200:
+		var c := Vector3i((from.lerp(t.cell_pos(brain), k / 200.0) / t.CELL).round())
+		for i in t.types.size():
+			if i != brain and not t.ghost[i] and t.cells_of(i).has(c):
+				out[t.types[i]] = true
+	return out.keys()
+
+
 func _nobody_sits() -> void:
 	var bots = Net.settings.bots
 	Net.settings.bots = 0
@@ -1310,7 +1344,7 @@ func _looks_guard() -> void:
 	# DRONE BAYS: the watch drone's numbers can change, its cards have to follow.
 	c = GlanceSheet.course_by_id("bays")
 	var hits := " %d hits" % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE)
-	_check(str(c.sheet.cards[4][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[5][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
+	_check(str(c.sheet.cards[3][1]).contains(" %d s to take aim" % roundi(BayDrones.AIM)) and str(c.sheet.cards[4][1]).contains(hits), "DRONE BAYS sheet: %.1f s of aim,%s" % [BayDrones.AIM, hits])
 	# The lessons' own ships: a wall ran through a drone bay where two parts lay on one cell.
 	for f in DirAccess.get_files_at("res://scripts/tutorial"):
 		if not f.trim_suffix(".remap").ends_with(".gd"):
@@ -1901,6 +1935,7 @@ func _run() -> void:
 	await _warhead_way()
 	await _probe_on_armour()
 	await _nobody_sits()
+	await _wreck_lesson()
 	await _no_crash()
 	await _npc_hands()
 	await _hull_number()
