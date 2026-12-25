@@ -16,24 +16,18 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: G, seed: 3, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 4, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 7, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 9, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 11, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 15, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: A, seed: 5, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
-          - {row: A, seed: 6, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
-          - {row: A, seed: 8, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
-          - {row: A, seed: 10, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
-          - {row: A, seed: 12, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
-          - {row: A, seed: 13, ref: 53bd13003694997d3f3d9ae22e52a0208f9f8bd8}
-          - {row: G, seed: 5, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 6, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 8, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 10, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 12, ref: f0729a365b7542c545773cb464dfbfde7395563e}
-          - {row: G, seed: 13, ref: f0729a365b7542c545773cb464dfbfde7395563e}
+          - {row: H, seed: 3, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 4, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 5, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 6, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 7, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 8, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 9, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 10, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 11, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 12, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 13, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: H, seed: 15, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +41,7 @@ jobs:
       - run: godot --headless --path . --import || true
       - run: |
           timeout 9900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=80 --soak-debug > soak.log 2>&1 || true
-          grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact)|SCRIPT ERROR|^\[soak\] |^\[match\]' soak.log | cut -c1-600
+          grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact|saves_for_raid|pirate_killed)|SCRIPT ERROR|^\[soak\] |^\[match\]' soak.log | cut -c1-600
       - uses: actions/upload-artifact@v4
         with:
           name: soak-${{ matrix.row }}-${{ matrix.seed }}
