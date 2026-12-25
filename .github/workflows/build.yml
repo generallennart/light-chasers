@@ -308,6 +308,9 @@ jobs:
 
       - name: Sloped part models fit their sources (else run tools/bake_slopes.gd)
         run: timeout 120 godot --headless --path . -s tools/bake_slopes.gd -- --check | grep "SLOPES CHECK PASS"
+      - name: Ship metal does not flicker when the star goes round it (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd -- --sloped-hulls | grep "METAL GUARD PASS"
 
       - name: Number, space, unit in every line a player can read ("43 %", "720 m")
         run: python3 tools/unit_check.py
