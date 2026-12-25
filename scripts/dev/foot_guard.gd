@@ -538,7 +538,18 @@ func _one_goal() -> String:
 	_me.hp[hold] = was[0]
 	if said[0] != ["TO", 1] or said[1] != ["", 0] or said[2] != ["BROKEN", 1] or said[3] != ["BROKEN", 1]:
 		return "nobody flies, storage broken and then a drive too; far off and at the helm the arrow says %s" % [said]
-	return "" if not plate.is_empty() and plate[0] == hud.NOBODY else "12 s after I stood up, no reason left, and no plate: %s" % [plate]
+	if plate.is_empty() or plate[0] != hud.NOBODY:
+		return "12 s after I stood up, no reason left, and no plate: %s" % [plate]
+	# I flew again and stand up a second time: the 12 s start anew (QA, long
+	# round of v0.20: from the second trip on the plate stood there at once).
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.8)
+	arena._put_on_foot(1, _me.ship_id, spots[0])
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(hud.NOBODY_AFTER + 1.0)
+	plate = hud.air_drawn.duplicate()
+	return "" if plate.is_empty() or plate[0] != hud.NOBODY else "I flew, stood up again, and the plate stands there at once: %s" % [plate]
 
 
 ## No arrow points through a ceiling, a floor or a hole (vision, 25 Dec): from
