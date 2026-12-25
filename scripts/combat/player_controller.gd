@@ -3926,19 +3926,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
-	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
 	# Taken by boarders while you waited: the news line says so, and "your
 	# other ship flies on" would be beside the point.
 	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
-	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
-		home = null
-	for id in arena.ships if home == null and taken == null else {}:
-		var hs = arena.ships[id]
-		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
-				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
-			home = hs
-			break
+	home = Clarity.my_ship(arena, me) if taken == null else null
 	var ship_lives: bool = home != null
 	# With no record and your ship alive the head says only YOU DIED: the
 	# last ship that shot at you is a guess (vision 2026-12-23).

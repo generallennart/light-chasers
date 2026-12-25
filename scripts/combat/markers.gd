@@ -117,14 +117,18 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
+		# A friend off the screen gets no arrow at a gun either, as at the helm
+		# (vision, 25 Dec), unless nearly lost; Tab shows them all.
+		if controller.my().get("seat", "") != "" and s.team == my_team and id != locked and not Clarity.informed and not NearEnd.weak(s) \
+				and _off_screen(cam, s.global_position):
+			continue
 		var off_pack := edge_pack.of(id)
 		if off_pack and off_pack.ids[0] != id:
 			continue   # the nearest of them holds the arrow
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
 			label = ShipPack.plate(off_pack, arena.ships)
-		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
-				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
+		if Engine.get_process_frames() - controller.eva_frame <= 2 and s == Clarity.my_ship(arena, controller.my()):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
 			label = "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(shown), CloakWords.plate(s)]

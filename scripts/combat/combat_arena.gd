@@ -1572,7 +1572,8 @@ func _guard_hud_audit(fails: Array) -> void:
 	# An edge arrow slides along its edge: left stays left, nearest place first.
 	var er := Rect2(28, 28, 1224, 594)
 	var slots: Array = Clarity.edge_slots(er, Vector2(28, 500))
-	if slots[0] != Vector2(28, 500) or slots.any(func(q: Vector2) -> bool: return er.grow(-1.0).has_point(q) or q.x > 900.0) or not slots.any(func(q: Vector2) -> bool: return q.y > 600.0 and q.x > 300.0):
+	if slots[0] != Vector2(28, 500) or slots.any(func(q: Vector2) -> bool: return er.grow(-1.0).has_point(q) or q.x > 900.0) or not slots.any(func(q: Vector2) -> bool: return q.y > 600.0 and q.x > 300.0) \
+			or Clarity.edge_slots(er, Vector2(28, 300)).any(func(q: Vector2) -> bool: return q.x > 30.0):
 		fails.append("an edge arrow leaves its edge")
 	# Far enemies off the screen in one direction share an arrow; the one that
 	# fires at you, one elsewhere and one near keep their own.
@@ -11411,6 +11412,21 @@ func _run_crew_test() -> void:
 		crew[777]["home"] = 0
 		if _seat_order(777)[0] != i:
 			fails.append("a respawn does not put you back into the ship you last sat in")
+	# Whose ship is mine: the one I was in; a friend's in the same slot only in
+	# a fight with a set fleet, never in a match (QA, 25 Dec).
+	var me25 := {"team": own.team, "home": 0, "last_ship": two[1]}
+	var rules25 = match_rules
+	if Clarity.my_ship(self, me25) != ships[two[1]]:
+		fails.append("the ship I was in is not mine")
+	me25.last_ship = 999999
+	match_rules = null
+	if Clarity.my_ship(self, me25) == null:
+		fails.append("the ship rebuilt in my slot is not mine")
+	match_rules = Node.new()
+	if Clarity.my_ship(self, me25) != null:
+		fails.append("in a match a friend's ship is called mine")
+	match_rules.free()
+	match_rules = rules25
 	for k in two.size():
 		ships[two[k]].team = was_two[k][0]
 		ships[two[k]].set_meta("slot", was_two[k][1])

@@ -489,7 +489,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `FIRING AT YOU` stands still in full white wherever it is said; a short bar before it breathes between 60 and 100 %, 1.7 times a second (vision, 25 Dec: grey is the look of what is off, an arrow means there). Order on a plate: team shape, broken ring, bar, words, name.
 - In a fight a print's progress (`Printing Prospector 50 % ...`) goes and is back after it; Tab shows it. That a ship is ready is always told at once.
 - Three or more far enemies (over 400 m) off the screen in one direction share one arrow and the pack's plate, `4 SHIPS, 1 frigate · nearest 667 m`; who fires at you, your target, one nearly lost and a base keep their own. Tab names all.
-- An edge arrow slides along its edge and round the corner when a panel is in its way, never toward the middle: what means left stands left.
+- An edge arrow slides along its edge and round the corner when a panel is in its way, never toward the middle: what means left stands left, and it always points off the screen. At a gun as at the helm a friend off the screen has none, unless nearly lost.
 - On every plate or label that names a ship, a base or a way mark with its distance, the name has its own colour and the distance is white (vision, 25 Dec: the number a pilot acts on, in grey team red is dim). One helper: Clarity.name_dist.
 - A ship's name and its distance (24 Dec): ` · ` between them wherever they stand side by side, `Vanguard 2 · 321 m`, `FIRING AT YOU:  Vanguard 1 · 143 m`: ships of one kind carry a number, and "Vanguard 2 321 m" read as one.
 - Tractors that hold your ship: one chip, `TRACTOR HOLDS US`, `3 TRACTORS HOLD US`. The death line says which ship it was: `killed by RED Frigate Vanguard 2`.
