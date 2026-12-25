@@ -37,6 +37,26 @@ static func metres(d: float) -> String:
 	return Items.num(roundf(d)) + " m"
 
 
+## Places for an arrow on the edge r, nearest to p first, all on p's side of the
+## middle: it slides ALONG its edge and round the corner when a panel is in its
+## way. Stepping inward, arrows that mean "left" stood on the right of the
+## screen (a raid filmed on 25 Dec).
+static func edge_slots(r: Rect2, p: Vector2, step := 20.0) -> Array:
+	var c := r.get_center()
+	var out := [p]
+	for a in 2:   # 0: top and bottom, 1: left and right
+		var n := int(r.size[a] / step)
+		for k in n + 1:
+			for side: float in [r.position[1 - a], r.end[1 - a]]:
+				var q := Vector2()
+				q[a] = r.position[a] + r.size[a] * k / n
+				q[1 - a] = side
+				if (q - c).dot(p - c) > 0.0:
+					out.append(q)
+	out.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.distance_squared_to(p) < y.distance_squared_to(p))
+	return out
+
+
 ## A plate that names a ship with its distance: the name in its team's colour,
 ## the distance in white. It is the number a pilot acts on, and in grey team red
 ## is the dimmest thing there (vision, 25 Dec).

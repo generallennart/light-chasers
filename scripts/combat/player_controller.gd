@@ -2270,7 +2270,9 @@ func _update_volley_label() -> void:
 		if seat != "helm" and ship.helm_mode == "lock" and ship.helm_manned:   # no pilot, no "PILOT LOCKED ON" (QA r10)
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
-				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
+				# Not whom: the bracket and the window say so twice, and the
+				# name pushed the half a gunner needs off the plate (25 Dec).
+				lines.append("OUR %s FACES IT" % face_name(ship.helm_face))
 				extra.append(lines[-1])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0

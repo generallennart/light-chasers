@@ -39,6 +39,7 @@ var _names_placed: Array[Rect2] = []
 var _brackets: Array[Rect2] = []
 var part_rect := Rect2()   # the words TARGET PART this frame
 var _pulls := []   # beams and cables on the screen this frame (pull_lines)
+var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
 var off_drawn := []   # guard: the off signs on the target this frame
 
 func _draw() -> void:
@@ -79,6 +80,10 @@ func _draw() -> void:
 			var rr: float = maxf(10.0, 900.0 * s.radius / maxf(dd, 1.0))
 			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 	order.sort_custom(func(a, b): return a[0] < b[0])
+	if my_ship:
+		_find_edge_packs(cam, my_ship, order)
+	else:
+		edge_pack.packs.clear()
 	for o in order:
 		var id: int = o[1]
 		var s = arena.ships[id]
@@ -112,7 +117,12 @@ func _draw() -> void:
 		# YOUR HATCH when off screen: no second arrow with its name (QA r16).
 		if controller.eva_home != null and id != locked and hatch_covers(_hatch_arrow_frame == Engine.get_process_frames(), s.global_position.distance_to(controller.eva_home), s.radius, _off_screen(cam, s.global_position)):
 			continue
+		var off_pack := edge_pack.of(id)
+		if off_pack and off_pack.ids[0] != id:
+			continue   # the nearest of them holds the arrow
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
+		if off_pack:
+			label = ShipPack.plate(off_pack, arena.ships)
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s.team == my_team and not s.design.get("base", false) \
 				and int(s.get_meta("slot", -2)) == int(controller.my().get("home", -1)):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
@@ -247,6 +257,23 @@ static func beside_arrow(arrow: Rect2, words: Rect2) -> float:
 	return arrow.position.x - words.size.x if arrow.get_center().x > words.get_center().x else arrow.end.x
 
 
+## Which far enemies share an arrow at the edge (ShipPack.find_edge).
+func _find_edge_packs(cam: Camera3D, me: Node, order: Array) -> void:
+	var dirs := {}
+	var metres := {}
+	var teams := {}
+	var locked = arena.ships.get(me.target_id)
+	for o: Array in order:
+		var s: Node = arena.ships[o[1]]
+		if not ShipPack.may(s, me, locked) or not Clarity.fog_sees(me.global_position, s) or not _off_screen(cam, s.global_position):
+			continue
+		var at: Vector3 = cam.global_transform.affine_inverse() * s.global_position
+		dirs[o[1]] = Vector2(at.x, -at.y)
+		metres[o[1]] = Clarity.range_to(s.global_position, cam)
+		teams[o[1]] = s.team
+	edge_pack.find_edge(dirs, metres, teams, {}, Defs.game_time())
+
+
 ## Tractor beams and hook cables on the screen, each as [from, to]: a beam
 ## leaves the picture just where the name of the ship that holds it stands, and
 ## its arrowheads ran through the letters (vision, 25 Dec).
@@ -317,16 +344,20 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if covered:
 			e = p
 		# An edge arrow hidden under a HUD panel points at nothing (vision
-		# r4: the locked target sat behind the ship bar): it steps in toward
-		# the middle until it is in the clear.
-		for _s in 40:
-			var eb := Rect2(e - Vector2(12, 12), Vector2(24, 24))
-			var used := false
-			for u in _edge_used:
-				used = used or u.intersects(eb)
-			if not Clarity.under_hud(eb) and not used:
+		# r4: the locked target sat behind the ship bar): it slides along its
+		# edge, or beside the panel that covers its ship, until it is clear.
+		var slots := [e] if covered else Clarity.edge_slots(rect, e)
+		var stood := false
+		for inset: float in range(0, 480 if covered else 72, 12):
+			for slot: Vector2 in slots:
+				var at := slot - (slot - center).normalized() * inset
+				var eb := Rect2(at - Vector2(12, 12), Vector2(24, 24))
+				if not Clarity.under_hud(eb) and not _edge_used.any(func(u: Rect2) -> bool: return u.intersects(eb)):
+					e = at
+					stood = true
+					break
+			if stood:
 				break
-			e -= dir * 12.0
 		var side := dir.orthogonal() * 7.0
 		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
 		if friendly:
@@ -468,7 +499,12 @@ func _on_window(r: Rect2) -> bool:
 
 ## Where a name may stand at its bracket, best place first (its baseline).
 static func name_spots(p: Vector2, r: float, reach: Vector2, lw: float, bar: bool) -> Array:
-	return [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if bar else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]
+	var out := [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if bar else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]
+	if r >= 40.0 and lw + 12.0 <= r * 2.0:
+		return out
+	# Too small to hold its name: beside it, never across it (25 Dec: a far
+	# target's name lay on its own bracket and on the sign in the middle).
+	return [out[0], out[1], out[3], p + Vector2(r + 30.0, 5.0), p + Vector2(-r - 30.0 - lw, 5.0)]
 
 
 ## INCOMING has one place all fight long: a name steps off it before the first

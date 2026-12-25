@@ -9,6 +9,7 @@ extends Node
 ##   print DESIGN TEAM (a free ship from the yard, at once)
 ##   skip SECONDS (wait without drawing, much faster)
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
+##   pirates METRES (three of them beside your ship)
 ##   wound SHARE (your ship keeps that share of every part)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
@@ -102,6 +103,13 @@ func _do(line: String) -> void:
 						s.velocity = Vector3.ZERO
 						k += 1
 				print("[drive] raid with ", k)
+		"pirates":
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
+				var me: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				var ids: Array = a.get_node("Pirates")._spawn_group(me.system, "roam", me.global_position + Vector3(n.call(1), 80, 0), 3)
+				for i in ids:
+					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
+				print("[drive] pirates ", ids)
 		"wound":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
