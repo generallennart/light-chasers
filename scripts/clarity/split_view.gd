@@ -1841,7 +1841,7 @@ func _simple_marks(font: Font) -> void:
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			else:
-				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))

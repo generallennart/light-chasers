@@ -249,12 +249,10 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
-## Where the words of an edge arrow begin: at the left and right edge its tip
-## stood on the end of the metres ("Ranger 3 · 112 m"), so they step inward.
-static func beside_arrow(arrow: Rect2, words: Rect2) -> float:
-	if not arrow.intersects(words):
-		return words.position.x
-	return arrow.position.x - words.size.x if arrow.get_center().x > words.get_center().x else arrow.end.x
+## Is this ground at the edge taken: by a panel, another arrow or its words,
+## for words also by a beam or a cable?
+func _edge_taken(r: Rect2, words: bool) -> bool:
+	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.intersects(r))
 
 
 ## Which far enemies share an arrow at the edge (ShipPack.find_edge).
@@ -346,18 +344,37 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		# An edge arrow hidden under a HUD panel points at nothing (vision
 		# r4: the locked target sat behind the ship bar): it slides along its
 		# edge, or beside the panel that covers its ship, until it is clear.
+		var txt := label.get_slice("  ", 0)
+		var w := sign_w + ring_w + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var down := 17.0 if sign_w > 0.0 else 12.0   # box top to the words' baseline
+		var high := TeamSign.SIDE if sign_w > 0.0 else 15.0
 		var slots := [e] if covered else Clarity.edge_slots(rect, e)
-		var stood := false
+		var box := Rect2()   # the words; none = no room for them near any place of the arrow
+		var spot := Vector2.INF
 		for inset: float in range(0, 480 if covered else 72, 12):
 			for slot: Vector2 in slots:
+				if spot != Vector2.INF and slot.distance_to(e) > 420.0:
+					break   # far from where it points: rather the arrow alone, near
 				var at := slot - (slot - center).normalized() * inset
 				var eb := Rect2(at - Vector2(12, 12), Vector2(24, 24))
-				if not Clarity.under_hud(eb) and not _edge_used.any(func(u: Rect2) -> bool: return u.intersects(eb)):
-					e = at
-					stood = true
+				if _edge_taken(eb, false):
+					continue
+				if spot == Vector2.INF:
+					spot = at
+				# Arrow and words find a place together: a name three rows from
+				# its arrow belonged to nobody (raid from a gun, 25 Dec).
+				for lp: Vector2 in [at + Vector2(16, -high * 0.5), at + Vector2(-16.0 - w, -high * 0.5), at + Vector2(-w * 0.5, -16.0 - high), at + Vector2(-w * 0.5, 16)]:
+					var room := Rect2(lp, Vector2(w, high))
+					if Rect2(Vector2.ZERO, size).grow(-6.0).encloses(room) and not _edge_taken(room, true):
+						box = room
+						spot = at
+						break
+				if box.has_area():
 					break
-			if stood:
+			if box.has_area():
 				break
+		if spot != Vector2.INF:
+			e = spot
 		var side := dir.orthogonal() * 7.0
 		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
 		if friendly:
@@ -369,30 +386,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var arrow := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(2.0)
 		_edge_used.append(arrow)
 		edge_arrows.append(arrow)
-		# Label kept fully on screen and stacked so edge labels never overlap.
-		var txt := label.get_slice("  ", 0)
-		var w := sign_w + ring_w + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		var lp := e - dir * 18.0 - Vector2(w * 0.5, 0)
-		lp.x = clampf(lp.x, 22.0, size.x - w - 22.0)  # clear of the arrow
-		lp.y = clampf(lp.y, 16.0, size.y - 6.0)
-		var down := 17.0 if sign_w > 0.0 else 12.0   # box top to the words' baseline
-		var box := Rect2(lp - Vector2(0, down), Vector2(w, TeamSign.SIDE if sign_w > 0.0 else 15.0))
-		box.position.x = beside_arrow(arrow, box)
-		var free := false
-		for _i in 8:
-			var hit := Clarity.under_hud(box) or on_line(_pulls, box)
-			for u in _edge_used:
-				if u.intersects(box):
-					hit = true
-					break
-			if not hit:
-				free = true
-				break
-			box.position.y += box.size.y if lp.y < size.y * 0.8 else -box.size.y
-		if not free:
+		if not box.has_area():
 			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)
 		edge_words.append([txt, box])
+		Clarity.add_mark(box.merge(arrow))   # a cloud's name lay across one (raid, 25 Dec)
 		# On a plate, as the pilot's are: shots fly through every edge.
 		draw_rect(box.grow_individual(4.0, 1.0, 1.0, 1.0), Color(0.02, 0.03, 0.06, 0.75 * col.a))
 		if sign_w > 0.0:
