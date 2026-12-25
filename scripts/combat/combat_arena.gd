@@ -7935,7 +7935,7 @@ func _crew_test_skill(fails: Array) -> void:
 	var keep: Dictionary = c.duplicate(true)
 	var at0 = avatar_pos.get(1)
 	c["skill"] = Skill.fresh(c)
-	if Skill.level(c, "fix") != 1 or not is_equal_approx(Skill.rate(c, "fix"), 1.25) or Skill.arms(c) != 5:
+	if Skill.level(c, "fix") != 1 or not is_equal_approx(Skill.rate(c, "fix"), 1.25) or Skill.arms(c) != 4:
 		fails.append("skill: a new Human starts at level 1 (%s)" % [c.skill])
 	if Skill.rate({}, "fix") != 1.0 or Skill.arms({}) != Defs.CARRY_LOADS:
 		fails.append("skill: a record without it is not today's baseline")
@@ -7973,6 +7973,18 @@ func _crew_test_skill(fails: Array) -> void:
 			fails.append("skill: FIX %d mends %.1f a second, wanted %.1f" % [l, s.hp[part] - 1.0, want])
 		if l == 1 and absf(c.skill.fix[1] - 1.5) > 0.05:
 			fails.append("skill: a second of repair gave a Human %.2f points, wanted 1.5" % c.skill.fix[1])
+	# CARRY: quick hands, every take and every load.
+	var said := []
+	for l in 5:
+		var who := {"team": s.team, "carry": 0, "item": {}, "skill": {"carry": [l, 0.0]}}
+		var src: int = range(s.types.size()).filter(func(i): return Defs.MODULES[s.types[i]].has("power_out"))[0]
+		var by := Interior.tile_center(Interior.nearest_walkable(s, s.cells[src]))
+		var ua: Dictionary = Interior.use_action(s, by, who, {}, 1)
+		if ua.get("do", "") != "take_cell" or not is_equal_approx(float(ua.time), Defs.CELL_PICKUP_TIME / (1.0 + 0.25 * l)) or Skill.arms(who) != Defs.CARRY_LOADS:
+			fails.append("skill: CARRY %d takes a battery in %s" % [l, ua])
+		said.append(Skill.words(who, "carry"))
+	if said[2] != "CARRY 2: you load 50 % faster" or said[4] != "CARRY 4: you load twice as fast":
+		fails.append("skill: CARRY says %s" % [said])
 	# Nothing broken, nothing earned.
 	c.skill.fix = [1, 0.0]
 	s.set_module_hp(part, s.max_hp[part])
@@ -9546,7 +9558,7 @@ func _crew_test_races(fails: Array) -> void:
 	var at0 = avatar_pos.get(1)
 	var c: Dictionary = crew[1]
 	var want := {   # health, walking (free, with batteries), FIX, FIGHT, arms
-		"human": [100, 1.0, 1.0, 1.25, 1.25, 5], "engi": [100, 1.0, 1.25, 2.0, 0.5, 4],
+		"human": [100, 1.0, 1.0, 1.25, 1.25, 4], "engi": [100, 1.0, 1.25, 2.0, 0.5, 4],
 		"mantis": [100, 1.25, 1.0, 0.5, 2.0, 4], "zoltan": [50, 1.0, 1.0, 1.0, 1.0, 8],
 		"slug": [100, 1.0, 1.0, 1.0, 1.0, 4], "lanius": [100, 1.0, 1.0, 1.0, 1.0, 4],
 		"rock": [175, 0.67, 0.67, 1.0, 1.0, 4], "crystal": [150, 0.67, 0.67, 1.0, 1.0, 4]}
@@ -9683,18 +9695,28 @@ func _crew_test_races(fails: Array) -> void:
 		var den := Interior.nearest_walkable(far, far.cells[0])
 		crew[9404] = {"team": far.team, "ship": 0, "seat": "", "walk": far.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 		avatar_pos[9404] = [far.ship_id, Interior.tile_center(den), 0.0, ""]
+		var bought: int = far.crew_drones
+		far.crew_drones = 0
+		far.set_meta("dev_people", Array(far.seats()))
 		for r in ["slug", "human"]:
 			c["race"] = r
 			var saw: Dictionary = Skill.sensed(self, 1).get(far.ship_id, {})
 			var room: int = Interior.tiles(far)[den][0]
 			if (int(saw.get(room, 0)) > 0) != (r == "slug"):
 				fails.append("race: with a %s aboard the sight shows %s" % [r, saw])
+			# Its bot crew too: every manned station's room, and nothing without a Slug.
+			var manned: Array = drone_seats(far)
+			var bots_seen: bool = not manned.is_empty() and manned.all(func(q): return int(saw.get(Interior.tiles(far)[Interior.seat_tile(far, q)][0], 0)) > 0)
+			if manned.is_empty() or bots_seen != (r == "slug") or r != "slug" and not saw.is_empty():
+				fails.append("race: with a %s aboard the bots at %s show as %s" % [r, manned, saw])
 			# Steps inside the room change nothing: the mark never glides with
 			# them (vision, 23 Dec). It is a room and a count, no place.
 			avatar_pos[9404][1] = Interior.tile_center(den) + Vector3(0.6, 0, -0.5)
 			if Skill.sensed(self, 1).get(far.ship_id, {}) != saw or saw.values().any(func(v): return typeof(v) != TYPE_INT):
 				fails.append("race: the Slug's sight follows a step inside the room")
 			avatar_pos[9404][1] = Interior.tile_center(den)
+		far.remove_meta("dev_people")
+		far.crew_drones = bought
 		# The same enemy aboard us, on another deck or behind walls: hidden
 		# until cameras, a Slug or one of ours has them (PeopleSeen).
 		var hide := Interior.nearest_walkable(s, s.cells[0])
@@ -12003,7 +12025,7 @@ func _run_crew_test() -> void:
 		break
 	# Every race, with the most each may carry when it is at its best.
 	for r: String in Skill.RACES:
-		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})   # the Zoltan: 8, and one more per level (G, 23 Dec: "twice as many")
+		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})   # the Zoltan: 8 (G, 23 Dec: "twice as many")
 		var seen := AABB()
 		for kind in ["", "cell", "shell", "rocket", "ore", "core"]:
 			var av: Dictionary = Art.avatar(0, r)

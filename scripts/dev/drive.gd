@@ -129,6 +129,10 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"stun":   # as from a stun EMP at the cockpit
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				ShipSystems._stun_near(s, ShipSystems._c(s, Supply.cockpit_of(s)))
 		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)
