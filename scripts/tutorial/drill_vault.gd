@@ -436,7 +436,7 @@ func _me_at(b: Node) -> Variant:
 
 ## You with the line that names what you carry (the screen's top right) above.
 func _carry_box() -> Dictionary:
-	return _shot_box(_me_world(), 75.0, 520.0).merged({"above": [842, 24, 1242, 78]})
+	return _shot_box(_me_world(), 75.0, 520.0).merged({"above": [842, 24, 1242, 110]})
 
 
 ## The big notice and the ship you wake on, under it.
