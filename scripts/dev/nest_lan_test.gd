@@ -91,7 +91,8 @@ func _client() -> void:
 	var me := multiplayer.get_unique_id()
 	var nests := func() -> Array:
 		return arena.economy.view.snap.get("nests", []) if arena.economy != null and arena.economy.view != null else []
-	if not await _until(func(): return not nests.call().is_empty(), 90.0):
+	# (the nests can be told before the crew list is here)
+	if not await _until(func(): return not nests.call().is_empty() and arena.crew.has(me), 90.0):
 		await _end("no nest in what I am told")
 		return
 	var row: Array = nests.call()[0]
