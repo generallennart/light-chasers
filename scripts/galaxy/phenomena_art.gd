@@ -440,7 +440,7 @@ static func black_hole(r: float, kill: float, heat: float, seed := 0, white := f
 	if white:
 		# Sound cues in step with the shader's two burst clocks (black_hole.gdshader outflow()).
 		var sd := float(seed % 97)
-		n.add_child(CueClock.make("sp_white_burst", kill * 8.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
+		n.add_child(CueClock.make("sp_white_burst", kill * 3.0, [[1.0 / 7.0, sd * 0.13], [1.0 / 11.0, sd * 0.13 + 0.5]]))
 	return n
 
 

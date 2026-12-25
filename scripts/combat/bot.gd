@@ -14,6 +14,7 @@ const TOUGH_SHOT := 30.0            # a homing shot with this much health flies 
 const FIRE_FLIGHT_UNGUIDED := 4.0   # unguided shots: a target dodges a long lob
 const SLOW_SHOT_SPEED := 100.0      # unguided shots slower than this are lobs...
 const FIRE_FLIGHT_LOB := 1.2        # ...thrown only from this close (s of flight)
+const FIRE_FLIGHT_EMP := 2.5        # an EMP bursts over several parts, so from twice as far
 static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_args()
 
 
@@ -45,7 +46,7 @@ static func engage_range(ship: Node, seat: String, target: Node = null) -> float
 				var wd: Dictionary = Defs.WEAPONS[w]
 				var fly: float = _homing_flight(wd) if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
 				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
-					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
+					fly = FIRE_FLIGHT_EMP if BotAim.effect(w) == "emp" else FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
 				if still and Clarity.speed(wd) >= SLOW_SHOT_SPEED:
 					fly = INF
 				r = maxf(r, minf(float(wd.get("range", 0.0)), Clarity.speed(wd) * fly))
@@ -256,6 +257,12 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
 					turn.x = -0.5 if rel2.y > 0.0 else 0.5
 					break
+		if about_to_crash(ship, target):
+			# Everybody to their own right, brakes on: two that meet part.
+			move = Vector3(1.0, 0.0, 1.0)
+			far_in = false
+			dodging = false
+			dist = minf(dist, pref)   # no boost for a long gap either
 		# Ease the sticks: no snaps, no jitter.
 		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
 		var pm: Vector3 = ship.get_meta("bot_move", move)
@@ -267,7 +274,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR, "mine": _mine_taps(ship, arena)}
+		# The nose must stand still for a bomb, not for the seat's other guns: with
+		# a fire bomb loaded a Stun Ranger never fired its stun EMP (QA round 62).
+		var on_line: bool = local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96)
+		var keep_bomb := bomb != "" and not on_line
+		if keep_bomb:
+			var gun_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(Defs.WEAPONS[BotAim.other_gun(ship, seat)]))
+			on_line = (ship.global_basis.inverse() * gun_to).normalized().z < -0.96
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and on_line and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z), not keep_bomb), "boost": boost, "hold_probe": keep_bomb or BotAim.probe_waits(ship, target), "hold_bomb": keep_bomb or dist < Defs.BOMB_NEAR, "mine": _mine_taps(ship, arena)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -408,12 +422,12 @@ static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 
 
 ## Bots fire full volleys only: they wait until every gun of the seat is charged.
-static func _volley(ship: Node, seat: String, want: bool) -> int:
+static func _volley(ship: Node, seat: String, want: bool, bombs := true) -> int:
 	var key := "bot_volley_" + seat
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
 		return n  # Moving target dummies never shoot.
-	if want and BotAim.seat_ready(ship, seat) and (not FieldPost.is_post(ship) or FieldPost.turn_of(ship, seat)):
+	if want and BotAim.seat_ready(ship, seat, bombs) and (not FieldPost.is_post(ship) or FieldPost.turn_of(ship, seat)):
 		n += 1
 		ship.set_meta(key, n)
 	return n
@@ -494,7 +508,28 @@ static func preferred_range(ship: Node, target: Node) -> float:
 		return TUTORIAL_RANGE   # Flight School: pirates keep a gentle distance
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
 	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
-	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+	pref = maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+	return minf(pref, STUN_FROM) if BotAim.stun_loaded(ship) else pref
+
+
+const CRASH_S := 3.0       # a pilot looks this far ahead, s
+const CRASH_ROOM := 14.0   # m to spare between the hulls
+const CRASH_FAST := 20.0   # m/s towards each other: slower does little
+
+## Going on like this the two hulls meet. Two Darts boosted nose on into each
+## other: both cockpits gone after 6 s, 9 fights of 12 (24 Dec).
+static func about_to_crash(ship: Node, target: Node) -> bool:
+	var at: Vector3 = target.global_position - ship.global_position
+	var v: Vector3 = target.velocity - ship.velocity
+	if at.normalized().dot(-v) < CRASH_FAST:
+		return false
+	var when := -at.dot(v) / v.length_squared()
+	return when < CRASH_S and (at + v * when).length() < ship.radius + target.radius + CRASH_ROOM
+
+
+## A loaded stun EMP brings its ship this close, m: from 230 m it was never
+## fired (QA round 63).
+const STUN_FROM := 140.0
 
 
 static func dist_to(a: Node, b: Node) -> float:

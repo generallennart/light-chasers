@@ -18,6 +18,9 @@ static var _mesh_cache := {}
 static var _mat_cache := {}
 
 
+const BOLT_GLOW := preload("res://assets/shaders/bolt_glow.gdshader")
+
+
 static func _capsule(r: float, h: float, seg := 8) -> Mesh:
 	var key := "c%.2f_%.2f_%d" % [r, h, seg]
 	if not _mesh_cache.has(key):
@@ -244,7 +247,7 @@ static func _bolt_glow(col: Color, energy: float, falloff := 1.6, radius := 0.0,
 	var key := "bolt_%s_%.1f_%.1f_%.2f_%.1f" % [col.to_html(), energy, falloff, radius, min_px]
 	if not _mat_cache.has(key):
 		var m := ShaderMaterial.new()
-		m.shader = preload("res://assets/shaders/bolt_glow.gdshader")
+		m.shader = BOLT_GLOW
 		m.set_shader_parameter("color", col)
 		m.set_shader_parameter("energy", energy)
 		m.set_shader_parameter("falloff", falloff)
@@ -264,6 +267,22 @@ static func _ball(r: float) -> Mesh:
 		m.rings = 12
 		_mesh_cache[key] = m
 	return _mesh_cache[key]
+
+
+## A stopped shot's streaks go dark: k = 1 as in flight, 0 gone. The paints are
+## shared by all shots of a kind, so this one gets its own for its last moment.
+static func dim(m: MeshInstance3D, k: float) -> void:
+	if not m.has_meta("streaks"):
+		var all: Array = []
+		for g: MeshInstance3D in [m] + m.find_children("*", "MeshInstance3D", true, false):
+			var sm := g.material_override as ShaderMaterial
+			if sm and sm.shader == BOLT_GLOW:
+				var own: ShaderMaterial = sm.duplicate()
+				g.material_override = own
+				all.append([own, float(sm.get_shader_parameter("energy"))])
+		m.set_meta("streaks", all)
+	for s: Array in m.get_meta("streaks"):
+		s[0].set_shader_parameter("energy", s[1] * k)
 
 
 ## A solid mark at least min_px across at any distance (span = its true width).

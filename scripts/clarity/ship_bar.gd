@@ -723,7 +723,7 @@ func _why_off(i: int) -> String:
 	var bots: Array = arena.drone_seats(_ship)
 	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
 	if there and _ship.lost_brain() >= 0:
-		return "NO " + Clarity.brain_word(_ship).replace("COMMAND DECK", "COMMAND")   # no crew can stand in for it
+		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
 	return "TOO FEW CREW" if there else "NO CREW"
 
 
@@ -2104,7 +2104,7 @@ func _sys_lines(g: Dictionary) -> Array:
 		var cure: String = {"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
 		var brain: int = _ship.lost_brain() if _ship.helm_manned else -1
 		if brain >= 0:
-			cure = "needs the %s: it is %s" % [Clarity.brain_word(_ship), "LOST" if _ship.part_gone(brain) else "BROKEN"]
+			cure = "the %s is %s" % [ShipInterior.module_label(_ship.types[brain]), "LOST" if _ship.part_gone(brain) else "BROKEN"]
 		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
 		if g.off_s > 0 and g.why == "HACKED":
 			out.append(["%sHACKED for %d s, again and again until the probe is off" % ["%d of %d " % [g.zap, n] if n > 1 else "", g.off_s], WARN])

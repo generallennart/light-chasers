@@ -35,6 +35,13 @@ func _still(name: String) -> void:
 	get_viewport().get_texture().get_image().save_png("%s_%s.png" % [_out, name])
 
 
+## Teams whose shape stands before a name in the main view now.
+func _shapes() -> Array:
+	if Engine.get_process_frames() - TeamSign._drawn_frame > 1:
+		return []
+	return TeamSign.drawn.filter(func(d: Array) -> bool: return d[2] == _split() and not _split()._rects[1].intersects(d[1])).map(func(d: Array) -> int: return d[0])
+
+
 ## Names on the screen now: ship id -> words.
 func _named() -> Dictionary:
 	await RenderingServer.frame_post_draw
@@ -121,6 +128,39 @@ func _run() -> void:
 	_fire = []
 	await wait(1.5)
 	_check((await _pack()) == _ids(foes) and ShipPack.head(_split().pack.packs[0]) == "", "after Tab the pack does not come back quiet")
+	# Two sides on one spot are never one pack.
+	_check(not foes[0].team in _shapes(), "with one enemy team its shape stands before names without Tab")
+	foes[3].team = 2
+	await wait(0.9)
+	await RenderingServer.frame_post_draw
+	_check(foes[0].team in _shapes() and 2 in _shapes(), "two enemy teams in sight, their shapes before the names: %s" % [_shapes()])
+	_check((await _pack()) == _ids(foes.slice(0, 3)), "a ship of another side stands in the pack")
+	# Shape, broken ring, name: always in this order.
+	var end := NearEnd.last_of(foes[3], "brain")
+	foes[3].hp[end] = foes[3].max_hp[end] * 0.2
+	await wait(0.6)
+	await RenderingServer.frame_post_draw
+	var plate_4: Rect2 = _split().names_said[foes[3].ship_id][1]
+	var shape: Array = TeamSign.drawn.filter(func(d: Array) -> bool: return d[2] == _split() and d[0] == 2 and plate_4.grow(4.0).intersects(d[1]))
+	var ring: Array = NearEnd.signs.filter(func(r: Array) -> bool: return r[0] == foes[3].ship_id and plate_4.has_point(r[4]))
+	_check(shape.size() == 1 and ring.size() == 1 and shape[0][1].end.x <= ring[0][4].x - NearEnd.SIGN_R, "a name with shape and ring does not read shape, ring, name: %s %s" % [shape, ring])
+	await _still("order")
+	foes[3].hp[end] = foes[3].max_hp[end]
+	var before: Dictionary = Net.settings.duplicate()
+	own[0].name_no = 1
+	own[0].design["name"] = "Lone"
+	Net.settings.erase("teams")   # a quick start has no such key
+	_check(own[0].mark_name() == "Lone", "two teams: the only one of its kind is %s" % own[0].mark_name())
+	Net.settings["teams"] = 4
+	_check(own[0].mark_name() == "Lone 1", "four teams: the only one of its kind is %s" % own[0].mark_name())
+	Net.settings["teams"] = before.get("teams", 2)
+	foes[3].team = foes[0].team
+	await wait(1.5)
+	await RenderingServer.frame_post_draw
+	_check(foes[0].team in _shapes(), "the shapes go at once with the second team")
+	await wait(2.5)
+	await RenderingServer.frame_post_draw
+	_check(not foes[0].team in _shapes(), "the shapes stay long after the second team is gone")
 	# Never in it: a cloaked ship, one nearly lost, one near you, one that left.
 	foes[3].cloak = Cloak.HIDDEN
 	foes[3].cloak_t = 30.0

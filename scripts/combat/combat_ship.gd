@@ -178,6 +178,7 @@ var door_bytes: PackedByteArray = []:
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_free: PackedFloat32Array = []   # host: game time from which a shot can switch it off again
 var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
@@ -357,6 +358,7 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(float(Defs.WEAPONS.halberd.charge) if types[types.size() - 1] == "halberd" else randf() * 0.3)   # no Halberd starts a fight charged (vision 23 Dec)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
+		ion_free.append(0.0)
 		ion_emp.append(0)
 		if Defs.family(c[0]) == "shield":
 			shield_max += float(Defs.MODULES[c[0]].shield_hp)
@@ -429,6 +431,8 @@ var name_no := 0
 func _no_text() -> String:
 	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
+	if name_no == 1 and int(Net.settings.get("teams", 2)) > 2 and team in [0, 1, 2, 3] and not design.get("base", false):
+		return " 1"   # each side counts from 1: "star Ranger 1", "bell Ranger 1" (vision, 24 Dec)
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
 			var o = arena_node.ships[id]
@@ -880,9 +884,11 @@ func _flash_module(i: int) -> void:
 	var m := _mats[i]
 	if hp[i] <= 0.0:
 		return
-	m.emission = Color(1.0, 0.95, 0.8)
-	m.emission_energy_multiplier = 4.0
+	# It lights up as the hit's own flash dies, not in the same frame: four parts
+	# of a near hull and four flashes at once lit too much of the view.
 	var tw := create_tween()
+	tw.tween_property(m, "emission", Color(1.0, 0.95, 0.8), 0.13)
+	tw.parallel().tween_property(m, "emission_energy_multiplier", 2.5, 0.13).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(m, "emission_energy_multiplier", 0.35, 0.35)
 	tw.tween_callback(_paint.bind(i))
 
@@ -2279,9 +2285,10 @@ func offline_note(seat: String = "") -> String:
 		if gone >= 0:
 			# A full crew was told to fetch six more people when a hit took the
 			# command deck and the cockpit was left to do its work (24 Dec).
-			cure = "%s the %s: it is %s" % [need, _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN"]
-		else:
-			cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
+			# Counted, not listed: in a list the bridge read as one more system that is off.
+			var n := offline_parts("control").size()
+			return "OFF: %d system%s, the %s is %s%s" % [n, "" if n == 1 else "s", _Interior.module_label(types[gone]), "LOST" if part_gone(gone) else "BROKEN", "   (P: what stays on)" if seat == "helm" else ""]
+		cure = "%s %d more crew aboard (Command Points)" % [need, ceili(float(short) / float(Defs.CP_PER_PLAYER))]
 	return "OFF: %s %s%s" % [off, cure, "   (P: what stays on)" if seat == "helm" else ""]
 
 

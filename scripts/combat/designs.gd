@@ -215,7 +215,7 @@ const GLEANER := {
 
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its one laser is a gunner seat: bring a second player (or a bot) to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its one laser is a gunner seat: bring a second player to fire it; a ship this big scatters pilot guns. Weakness: slow, one gun and no shield.",
 	"layers": {
 		1: [
 			". . . . . . . . . ",
@@ -867,16 +867,17 @@ const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offe
 
 const IONIZER := {
 	"name": "Ionizer", "category": "Offensive", "size": "M",
-	"note": "Shield-breaker corvette: a gunner's ion pulser and heavy laser on top, the pilot's EMP and one Laser S below. Job: take the shields down, then burn through. A small medbay. Weakness: slow to kill, and only its front is shielded. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Breaker of enemy shields: a gunner's ion pulser and Laser S on top, the pilot's EMP and one Laser S below. Job: strip enemy shields, then burn through. A small medbay. Weakness: slow to kill, and it has no shield of its own. Runs fully with two aboard: the pilot and a gunner.",
+	"facings": {"0,1,0": "front"},
 	"layers": {
 		1: [
 			". . . . . . . ",
 			". . . . . . . ",
 			". . I1. . . . ",
 			". . . . . . . ",
-			". . . w1+ . . ",
-			". . . + + . . ",
-			". . . + + . . ",
+			". . . L1. . . ",
+			". . . + . . . ",
+			". . . . . . . ",
 			". . . . . . . ",
 			". . . . . . . ",
 		],
@@ -884,9 +885,9 @@ const IONIZER := {
 			". . Lp^fEp. . ",
 			". Tb+ H h Tb. ",
 			". + h h h + . ",
-			"TrR + h Sf+ Tl",
-			"+ + + h + + + ",
-			"~ QaQah + + i ",
+			"TrR + h h h Tl",
+			"+ + + h h h + ",
+			"~ QaQah h h i ",
 			"h QaQah Bt+ m ",
 			"T . . J . . T ",
 			"+ . . . . . + ",
@@ -1191,6 +1192,7 @@ const ANVIL := {
 const HIVE := {
 	"name": "Hive", "category": "Offensive", "size": "M",
 	"note": "Drone carrier for two: two fighting bays and a guard bay at the stern, lasers for the pilot and one for the gunner. Job: stay behind a rock and send drones at a ship up to 600 m away. Weakness: point defence shoots its drones down, and little is left without them. Somebody has to bring a bay its battery. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"0,1,2": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . ",

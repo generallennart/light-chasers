@@ -3464,7 +3464,7 @@ static func weapon_effect(t: String) -> String:
 		through += " Steers a little: a sharp turn shakes it off."
 	match str(w.get("effect", "")):
 		"ion":
-			return "Strips a shield, or switches a part off for %s s. Barely scratches the hull." % _num(Defs.ION_TIME)
+			return "Strips a shield or switches a part off for %s s, not again for %s s. Barely scratches the hull." % [_num(Defs.ION_TIME), _num(Defs.ION_REST)]
 		"emp":
 			return "Drops a shield, or switches off all within %s cells for %s s%s. No damage." % [_num(Defs.EMP_RADIUS), _num(Defs.EMP_TIME),
 				" and stuns crew there" if w.get("stun", false) else ""]

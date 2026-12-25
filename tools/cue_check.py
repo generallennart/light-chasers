@@ -21,7 +21,7 @@ CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors"
         "emp_launch", "bomb_launch", "emp_hit", "stun_hit", "ion_hit", "fire_hit", "breach_hit", "ward_clap",
         "break_laser", "break_cannon", "break_rocket", "break_medbay", "break_bridge", "break_oxygen", "break_jump", "break_booster", "ship_ram",
         "ram_punch", "halberd_fire", "halberd_cut", "halberd_sizzle", "array_catch", "array_loop", "array_hot_loop", "array_off", "array_eat_loop", "array_burst",
-        "drone_turn", "charge_bang", "charge_tick", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
+        "drone_turn", "charge_bang", "charge_tick", "charge_armed", "halberd_wind", "charge_defused", "probe_launch", "probe_land", "probe_pulse", "probe_off",
         "hit_laser", "hit_missile", "hit_heavy", "hit_hull", "strange_take",
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
@@ -94,6 +94,7 @@ TOGETHER += [("spike_snap", b) for b in ("ram_punch", "ship_ram", "part_destroye
 # The strange warhead at your ship: no other warhead, no rocket, no saw, no fire, no shield being drained.
 TOGETHER += [(a, b) for a in ("strange_near", "strange_near_loop") for b in ("warhead_roar_loop", "warhead_roar_near_loop", "warhead_burn_loop", "rocket_rattle", "missile_launch_l", "missile_ignite", "blast_rise", "shield_drain_loop", "line_strain_loop", "hook_strain_loop", "saw_cut_loop", "saw_free_loop", "grinder_loop", "alert_reactor", "alert_fire", "alert_breach", "low_air", "door_pry_loop", "hatch_force_loop", "airless_loop", "array_eat_loop", "fire_loop", "breach_loop", "extinguish_loop", "repair_loop")]
 # A wooden rattle for rockets at your ship: no alarm of the ship, no tick of a count, no gun of yours, no hit.
+TOGETHER += [("charge_armed", b) for b in ("charge_tick", "charge_defused", "ui_volley_ready", "ui_lock", "beam_tick", "mine_tick", "jump_tick", "dry_click", "rocket_rattle", "alarm_hit_on_you", "low_air")]
 TOGETHER += [("rocket_rattle", b) for b in ("alert_reactor", "alert_fire", "alert_breach", "low_energy", "ui_volley_ready", "ui_lock", "ping", "missile_launch_s", "missile_launch_m", "missile_launch_l", "missile_ignite", "alarm_hit_on_you", "pd_fire", "pd_drone", "shot_intercept", "charge_tick", "mine_tick", "jump_tick", "beam_tick", "wake_tick", "echo_charge", "blast_rise", "hit_hull", "hit_shield", "hit_laser", "hit_missile", "laser_fire_s", "laser_fire_m", "cannon_fire_s", "cannon_fire_m", "door_bolt", "hand_shot", "spike_snap", "boost_ready", "man_station", "cell_ready", "warhead_doors", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield")]
 TOGETHER += [("base_blow", b) for b in ("post_blow", "hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad", "core_home_bad", "sonar_ping", "part_destroyed")]
 TOGETHER += [("post_blow", b) for b in ("hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad")]

@@ -381,6 +381,7 @@ func _ready() -> void:
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
 	_volley_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_volley_label.draw.connect(func(): _frame_caps(_volley_label))
 	_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_volley_label.set_anchors_preset(Control.PRESET_CENTER)
 	_volley_label.custom_minimum_size = Vector2(520, 0)
@@ -817,26 +818,34 @@ func _draw_notice_caps() -> void:
 		_notice.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(12, 9), m + Vector2(-12, 9)]), Clarity.AMBER)
 		_notice.draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 3.0)
 		_notice.draw_circle(m + Vector2(0, 6.2), 1.7, Color.BLACK)
-	var at := _notice.text.find(CAP_L)
+	notice_caps.append_array(_frame_caps(_notice))
+
+
+## The frames round the keys of a label whose text went through cap_text.
+static func _frame_caps(l: Label) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var k := l.get_theme_font_size("font_size") / 26.0
+	var at := l.text.find(CAP_L)
 	while at >= 0:
-		var end := _notice.text.find(CAP_R, at)
+		var end := l.text.find(CAP_R, at)
 		if end < 0:
-			return
-		var r := _notice.get_character_bounds(at + 2)
-		r = r.merge(_notice.get_character_bounds(end - 1)).grow_individual(6.0, -5.0, 6.0, -4.0)
+			break
+		var r := l.get_character_bounds(at + 2)
+		r = r.merge(l.get_character_bounds(end - 1)).grow_individual(6.0, -5.0 * k, 6.0, -4.0 * k)
 		if r.has_area():
-			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
-			notice_caps.append(r)
+			l.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
+			out.append(r)
 			# The label draws the letter: a lone I gets only its serifs here.
-			var nfs := _notice.get_theme_font_size("font_size")
-			var nf: Font = _notice.get_theme_font("font")
+			var nfs := l.get_theme_font_size("font_size")
+			var nf: Font = l.get_theme_font("font")
 			var cb := Rect2()
-			var name_at := _notice.text.find("I", at)
+			var name_at := l.text.find("I", at)
 			if name_at == at + CAP_L.length() and name_at == end - 1:
-				cb = _notice.get_character_bounds(name_at)
+				cb = l.get_character_bounds(name_at)
 				for bar: Rect2 in Clarity.key_serifs(nf, "I", nfs):
-					_notice.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
-		at = _notice.text.find(CAP_L, end)
+					l.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
+		at = l.text.find(CAP_L, end)
+	return out
 
 
 func _show_notice(text: String) -> void:
@@ -1643,7 +1652,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
 		_kc_skip = true   # skip the killcam
 	elif _is_key(event, "shells") and (_my().get("seat", "") != "" or _my().get("walk", 0) != 0):
-		_call("switch_shells")
+		if not _probe_step():
+			_call("switch_shells")
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
@@ -1719,6 +1729,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_fire_pistol()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		_volley += 1
+		RefusedShot.press(arena.ships.get(_my().get("ship", 0)), _my().seat)
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -4641,7 +4652,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 			# The row now offers the emergency jump there, so a tap far from a
 			# gate had no answer at all: say it for a few seconds.
 			if (bare or pilot_locked() or seat != "helm" or Defs.game_time() - _jump_tap_at < TAP_ANSWER) and not ship.jump_note.begins_with("LEAVING"):   # LEAVING: on the top plate
-				out.append(ship.jump_note if bare else Keybinds.label("jump").to_upper() + ": " + ship.jump_note)
+				out.append(ship.jump_note if bare else jump_answer(ship.jump_note))
 		# In a fight (hit lately), remind the pilot the way out exists, only
 		# while the travel row is not showing (it says it already; vision r5).
 		# The simple view has it as a key row (PilotHud._draw_way_out).
@@ -4706,11 +4717,33 @@ static func tool_line(ship: Node, seat: String) -> String:
 
 ## The row under the weapon bar: while the grinder bites, or a wreck at its mouth
 ## is still too hot, that comes before what a click would do (QA round 45).
+## The key "shells" at a seat with a probe launcher: what the next probe hacks.
+func _probe_step() -> bool:
+	var ship = arena.ships.get(_my().get("ship", 0))
+	var seat: String = _my().get("seat", "")
+	if ship == null or seat == "" or not BotAim.has_probe(ship, seat):
+		return false
+	var foe = arena.ships.get(ship.target_id)
+	var m: int = BotAim.hack_next(ship, foe) if foe != null and foe.alive else -1
+	if m >= 0:
+		_call("declare_tile", [ship.ship_id, foe.ship_id, m, true])
+	return true
+
+
+func _probe_words(ship: Node, seat: String) -> String:
+	var foe = arena.ships.get(ship.target_id)
+	if foe == null or not foe.alive or not BotAim.has_probe(ship, seat) or not ShipSystems.probe_out(ship, arena).is_empty():
+		return ""
+	var m: int = ship.target_module
+	return Keybinds.fmt("[{shells}] choose what the probe hacks") if m < 0 or m >= foe.types.size() else Keybinds.fmt("PROBE GOES FOR: %s   [{shells}] another" % Clarity.part_name(foe.types[m]).to_upper())
+
+
 func tool_words(ship: Node, seat: String) -> String:
 	var hooks: bool = range(ship.types.size()).any(func(i): return ship.types[i] == "hook" and ship.seat_of[i] == seat and ship.hp[i] > 0.0)
 	var meal: String = Grinder.meal_words(ship, arena) if seat == "helm" or hooks else ""
 	if meal == "":
-		return tool_line(ship, seat)
+		var line: String = tool_line(ship, seat)
+		return line if line != "" else _probe_words(ship, seat)
 	return meal + ("   [CLICK] let go of the hook" if hooks and ship.hook_on != "" else "")
 
 
@@ -5651,3 +5684,12 @@ func _brain_word(ship) -> String:
 		if b in ship.types:
 			return ShipInterior.module_label(b)
 	return "COCKPIT"
+
+
+## Why the jump key did nothing (vision 24 Dec): the reason, then the place.
+static func jump_answer(note: String) -> String:
+	const FAR := "Fly to a jump point ("
+	var k := Keybinds.label("jump").to_upper()
+	if note.begins_with(FAR):
+		return cap_text("[%s]" % k) + "  jumps only at a jump point: nearest " + note.trim_prefix(FAR).trim_suffix(")")
+	return "%s: %s" % [k, note]
