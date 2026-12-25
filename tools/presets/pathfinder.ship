@@ -2,7 +2,7 @@ name: Pathfinder
 const: PATHFINDER
 category: Scouting
 size: S
-note: Scout shuttle: a scanner, two Rapid lasers and four thrusters. Job: find and track the enemy, shoot missiles and bare parts on the way. Weakness: a light hull, it dies fast.
+note: Scout shuttle: a scanner, two Rapid lasers and four thrusters. Job: find the enemy, shoot missiles and bare parts on the way. Weakness: it dies fast, and one hit on the cockpit ends it: stay side on, or keep moving.
 deck 0:
 . Tb8p^f8pTb. 
 . Tb8pH 8pTb. 

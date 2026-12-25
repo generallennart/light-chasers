@@ -8265,7 +8265,17 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it shoots from %.1f m" % apart)
 	if BayDrones.hunts(s, 9402) != [watch] or not BayDrones.hunts(s, 1).is_empty():
 		fails.append("drones: it hunts 9402, it says %s, and me: %s" % [BayDrones.hunts(s, 9402), BayDrones.hunts(s, 1)])
-	avatar_pos[9402][1] = Interior.open_spot(s, Interior.tile_of(turn.at), turn.at)
+	# In the most open place of the deck: in a niche it only keeps an ELBOW.
+	var wide := Interior.tile_of(turn.at)
+	var most_ways := 0
+	for t: Vector3i in Interior.tiles(s):
+		var ways: int = Interior.tiles(s).keys().filter(func(q): return (q - t).length() < 3.0 and q.y == t.y and Interior.walkable(s, q) and Interior.edge_open(s, t, q)).size()
+		if t.y == 0 and Interior.walkable(s, t) and ways > most_ways:
+			most_ways = ways
+			wide = t
+	turn.at = Interior.open_spot(s, wide, Interior.tile_center(wide))
+	s.house_drones[watch] = turn
+	avatar_pos[9402][1] = turn.at
 	for k in 60:
 		BayDrones.step(self, s, dt)
 		crew[9402].hp = 100.0
@@ -8689,12 +8699,12 @@ func _crew_test_boarder(fails: Array) -> void:
 ## Boarding parties (specs/boarding-party-plan.md): one battery readies every pod
 ## of a ship; two go together, to the ship with the fewest stations, for one
 ## room that is never the reactor; a dead hand takes nobody's station.
-## A Ranger loses a pilot laser's room beside the cockpit (QA r94): a shut door
+## A Pathfinder loses a pilot laser's room beside the cockpit (QA r94): a shut door
 ## holds the air, an open or broken one is a hull breach, shut or sealed it ends.
 func _crew_test_lost_room(fails: Array) -> void:
 	var nid: int = _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": nid, "team": 0, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
+	_spawner.spawn({"id": nid, "team": 0, "design": "Pathfinder", "design_data": DesignLib.get_design("Pathfinder"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
 	var s: Node = ships[nid]
 	var helm := Interior.seat_tile(s, "helm")
 	var gun := -1
@@ -8705,7 +8715,7 @@ func _crew_test_lost_room(fails: Array) -> void:
 			gun = col[0]
 			door = Interior.door_key(helm, helm + d)
 	if gun < 0:
-		fails.append("lost room: no gun room with a door beside a Ranger's cockpit")
+		fails.append("lost room: no gun room with a door beside a Pathfinder's cockpit")
 	else:
 		s.damage_module(gun, 9999.0, 0.0, self)
 		s.hp[gun] = 0.0
