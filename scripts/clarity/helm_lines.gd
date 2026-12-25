@@ -8,6 +8,7 @@ extends RefCounted
 
 const SOON := 60.0        # s: the time turns amber
 const FIRST := ["THRUSTER", "GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
+const OFF_BY := 0.15      # share: farther off than this, today's distance is said too
 const KINDS := 2          # so many kinds of part are named, the rest counted
 
 
@@ -25,17 +26,16 @@ static func soon(s: Node) -> bool:
 	return Autopilot.state(s) in ["distance", "course"] and Autopilot.left(s) < SOON
 
 
-## What it does about the enemy it is locked on. A distance the pilot set is
-## held; else the ship lets it come closer and the metres are only today's
-## (QA, 24 Dec: "HOLDS 701 m" read 458 m half a minute later).
+## The distance it holds (that of the moment the pilot stood up), and today's
+## when it cannot keep it: a heavy ship lets a fast one in (controls, 25 Dec: a
+## Citadel held 236 m while a Ranger came to 147 m).
 static func held(s: Node, to: Node) -> String:
+	var holds := "HOLDS %s" % Clarity.metres(s.hold_range)
 	if to == null:
-		return "HOLDS %d m" % roundi(s.hold_range)
-	var name: String = (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+		return holds
 	var dist: float = s.global_position.distance_to(to.global_position)
-	if s.hold_yields(dist) and not to.is_stuck():
-		return "LOCKED ON %s, %s" % [name, Clarity.metres(dist)]
-	return "HOLDS %s TO %s" % [Clarity.metres(s.hold_range), name]
+	holds += " TO " + (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+	return holds if absf(dist - s.hold_range) < s.hold_range * OFF_BY else "%s, NOW %s" % [holds, Clarity.metres(dist)]
 
 
 ## [[words, amber], ...] for who walks about aboard ship s. `quiet`: another
