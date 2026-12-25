@@ -75,11 +75,14 @@ func _run() -> void:
 	_me = arena.ships.get(id)
 	var bad := "" if _me != null and arena.crew[1].seat == "helm" else "not at the helm"
 	var only := ""   # --hints-only=_dies,_plates: those parts alone
+	var leave: PackedStringArray = []
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--hints-only="):
 			only = a.trim_prefix("--hints-only=")
+		if a.begins_with("--hints-not="):   # all but those
+			leave = a.trim_prefix("--hints-not=").split(",")
 	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
-		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")):
+		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
@@ -148,40 +151,46 @@ func _goal() -> String:
 	return await _clear_of_marks()
 
 
-## Alone in a ship made for more: told once, with what stays silent; in a ship
-## one person runs, nothing.
+## Alone in a ship made for more: told once, with the very seats whose rows say
+## NO ONE; in a ship one person runs, nothing.
 func _by_myself() -> String:
 	_hold = Callable()
 	_ctl.goal_read = _ctl.GOAL_STAY
-	var seats: PackedStringArray = _me.seat_of.duplicate()
-	var down: PackedStringArray = _me.drones_down.duplicate()
-	var guns: Array = range(_me.types.size()).filter(func(i): return Defs.MODULES[_me.types[i]].has("weapon"))
-	var own: String = _ctl.alone_words(_me)
-	_me.drones_down = PackedStringArray(["gun1", "gun2"])
-	_me.seat_of[guns[1]] = "gun1"
-	var one: String = _ctl.alone_words(_me)
-	_me.seat_of[guns[2]] = "gun2"
-	var two: String = _ctl.alone_words(_me)
-	_ctl.alone_said.clear()
-	await _wait(8.0)
-	var stands: bool = _ctl.alone_said.has(_me.ship_id)
-	await _snap("alone_aboard")
-	# Somebody comes aboard while it stands: it goes.
+	var bar: Control = _ctl.ship_bar
+	var out := ""
+	for want: Array in [["Sawfish", ""], ["Ranger", "GUN 1 needs a second person"], ["Vanguard", "GUNS 1 TO 3 need more people"]]:
+		var was := await _board(want[0])
+		await _wait(1.0)
+		var line: String = _ctl.alone_words(_me)
+		var rows: Array = bar._sys.filter(func(g): return str(g.key).begins_with("gun") and bar._row_tag(g) == "NO ONE")
+		await _snap("alone_" + str(want[0]).to_lower())
+		if line != ("" if want[1] == "" else "ALONE ABOARD: you fly, shoot and carry. " + want[1]) or rows.map(func(g): return g.name) != bar.empty_guns:
+			out = "alone in a %s I read '%s', the rows %s" % [want[0], line, rows.map(func(g): return g.name)]
+		if out == "" and want[0] == "Vanguard":
+			out = await _alone_told()
+		await _leave(was)
+		if out != "":
+			return out
+	return ""
+
+
+func _alone_told() -> String:
 	_ctl.alone_said.clear()
 	var t := 0.0
-	while t < 12.0 and not (_ctl.alone_said.has(_me.ship_id) and _ctl._notice.modulate.a > 0.5):
+	while t < 20.0 and not (_ctl.alone_said.has(_me.ship_id) and _ctl._notice.modulate.a > 0.5):
 		await _wait(0.2)
 		t += 0.2
+	await _wait(0.4)
+	await _snap("alone_aboard")
+	if t >= 20.0:
+		return "alone aboard and never told"
+	# Somebody comes aboard while it stands: it goes.
 	arena.crew[950] = {"team": _me.team, "ship": _me.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	await _wait(0.5)
-	var stale: bool = t >= 12.0 or _ctl._notice.modulate.a > 0.1 and _ctl._notice.text.begins_with("ALONE")
+	var stale: bool = _ctl._notice.modulate.a > 0.1 and _ctl._notice.text.begins_with("ALONE")
 	arena.crew.erase(950)
-	_me.seat_of = seats
-	_me.drones_down = down
 	_ctl.alone_said[_me.ship_id] = true
-	if own != "" or one != "ALONE ABOARD: you fly, shoot and carry. GUN 1 needs a second person" or two != "ALONE ABOARD: you fly, shoot and carry. 2 guns need more people" or not stands:
-		return "alone aboard I read '%s', '%s', '%s' (said %s)" % [own, one, two, stands]
-	return "" if not stale else "a second person is aboard and ALONE ABOARD still stands (%.1f s)" % t
+	return "" if not stale else "a second person is aboard and ALONE ABOARD still stands"
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
@@ -1607,7 +1616,7 @@ func _helm_left() -> String:
 	await _snap("helm_13")
 	# Each of them says so in its row of the bar as well, never NO CREW.
 	for g: Dictionary in bar._sys:
-		if g.parts.any(func(i): return i in then) and g.word == "" or g.word == "NO CREW":
+		if g.parts.any(func(i): return i in then) and g.word == "" or g.word in ["NO CREW", "TOO FEW CREW"]:   # one cause, one name (vision, 25 Dec)
 			return "nobody at the helm, and the row %s says '%s'" % [g.name, g.word]
 	if not then.is_empty() and (not " OFF IN 1 s: nobody at the helm" in last or gone != then or _helm_says().size() < 2 or not str(_helm_says()[1]).ends_with(" OFF: nobody at the helm")):
 		return "the last word before it was '%s', named %s, gone %s, then %s" % [last, then, gone, _helm_says()]
@@ -1724,6 +1733,8 @@ func _mate_told() -> String:
 	var rows: Array = bar.menu_rows.duplicate()
 	if rows.map(func(r): return r[1]) != ["carry", "gun1", "gun2", "gun3"]:
 		return "a click on its chip offers %s" % [rows]
+	if not Clarity.travel_row_on() or rows.any(func(r): return (r[0] as Rect2).grow(5.0).intersects(Clarity.travel_row_rect)):
+		return "ITS JOB lies on the travel keys %s" % Clarity.travel_row_rect
 	await _click((rows[1][0] as Rect2).get_center())
 	_tab(false)
 	await _wait(0.5)

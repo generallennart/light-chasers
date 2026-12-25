@@ -44,6 +44,15 @@ static var _cache: Dictionary = {}       # type -> {key: Mesh}
 static var _glow_mats: Dictionary = {}   # team -> material
 
 
+## A part's model file, "" when it has none.
+static func model_path(type: String) -> String:
+	# size variants borrow their family's model
+	for n: String in [str(Defs.MODULES.get(type, {}).get("model", type))] + ([] if PartShapes.shape_of(type) != "" else [Defs.family(type)]):
+		if ResourceLoader.exists(PART_DIR + n + ".glb"):
+			return PART_DIR + n + ".glb"
+	return ""
+
+
 ## All meshes of one part type: {"body", "glow", "barrel", "barrel_glow",
 ## "wreck"}; missing keys are null.
 static func meshes(type: String) -> Dictionary:
@@ -52,14 +61,12 @@ static func meshes(type: String) -> Dictionary:
 	var out := {}
 	for k in KEYS:
 		out[k] = null
-	var path: String = PART_DIR + str(Defs.MODULES.get(type, {}).get("model", type)) + ".glb"
-	if not ResourceLoader.exists(path) and PartShapes.shape_of(type) != "":
+	var path := model_path(type)
+	if path == "" and PartShapes.shape_of(type) != "":
 		out.body = PartShapes.prism(PartShapes.shape_of(type))   # wedge / nose
 		_cache[type] = out
 		return out
-	if not ResourceLoader.exists(path):
-		path = PART_DIR + Defs.family(type) + ".glb"   # size variants borrow their family's model
-	if ResourceLoader.exists(path):
+	if path != "":
 		var scene: PackedScene = load(path)
 		var root := scene.instantiate()
 		for k in KEYS:
@@ -71,6 +78,8 @@ static func meshes(type: String) -> Dictionary:
 		var bm := BoxMesh.new()
 		bm.size = Vector3.ONE * 0.94
 		out.body = bm
+	if HullSkin.sloped:
+		PartBevel.slope(type, path.get_file().get_basename(), out)
 	_cache[type] = out
 	return out
 

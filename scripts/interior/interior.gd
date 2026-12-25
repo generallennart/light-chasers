@@ -988,7 +988,7 @@ func _ready() -> void:
 		var root := _deck(t.y)
 		if not walkable(ship, t):
 			# Armour: heavy plated block up to wall height (same plating as outside).
-			var sk := HullSkin.meshes("armor", 0, absi(t.x * 7 + t.z * 3))
+			var sk := HullSkin.meshes("armor", HullSkin.SQUARE if HullSkin.sloped else 0, absi(t.x * 7 + t.z * 3))
 			for mesh in sk:
 				var am := MeshInstance3D.new()
 				am.mesh = mesh

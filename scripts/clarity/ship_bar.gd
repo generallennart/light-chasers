@@ -661,6 +661,10 @@ func _draw_menu() -> void:
 	var k := maxf(_scale, 0.9)
 	var row := Vector2(150.0, 26.0) * k
 	var box := Rect2(Vector2(size.x + 8.0, chip.position.y * _scale), Vector2(row.x + 12.0, 26.0 * k + jobs.size() * (row.y + 4.0) + 4.0))
+	# Nothing lies on anything (vision, 25 Dec: it cut HOLD SHIFT): above the
+	# travel row when that is in its place.
+	if Clarity.travel_row_on() and Rect2(box.position + position, box.size).grow(4.0).intersects(Clarity.travel_row_rect):
+		box.position.y = Clarity.travel_row_rect.position.y - position.y - 6.0 - box.size.y
 	box.position.y = clampf(box.position.y, 8.0 - position.y, size.y - box.size.y)
 	var c := _tipc
 	c.draw_rect(box, Color(0.02, 0.03, 0.06, 1.0))
@@ -852,7 +856,7 @@ func _why_off(i: int) -> String:
 	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
 	if there and _ship.lost_brain() >= 0:
 		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
-	return "TOO FEW CREW" if there else "NO CREW"
+	return HelmLines.short_of(_ship, i) if there else "NO CREW"
 
 
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
@@ -884,7 +888,7 @@ func _trouble_word(g: Dictionary) -> String:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
-	if g.off > 0 and g.why == "TOO FEW CREW":
+	if g.off > 0 and g.why in ["TOO FEW CREW", "NO PILOT"]:
 		return g.why   # some of them: the row says how many
 	if int(g.get("probes", 0)) > 0:
 		return "PROBE"   # it works now, and goes off again until somebody tears it off
@@ -917,6 +921,9 @@ func _row_text(g: Dictionary) -> String:
 const FOLD := 4   # that many empty gun stations share one row, until Tab
 
 
+var empty_guns: Array = []   # names of the gun seats whose rows say NO ONE, one source for every line that counts them
+
+
 ## A gun nobody sits at has one cause, the one you can change: NO ONE, never TOO
 ## FEW CREW as well. Guns the control room fires carry the mark of who is in it.
 func _note_empty(groups: Dictionary) -> void:
@@ -943,6 +950,7 @@ func _note_empty(groups: Dictionary) -> void:
 				g.why = ""
 		if not linked.is_empty():
 			could.append(str(g.name).trim_prefix("GUN "))
+	empty_guns = groups.values().filter(func(g): return g.has("empty") and _row_tag(g) == "NO ONE").map(func(g): return str(g.name))
 	if room.is_empty():
 		return
 	room["runs"] = runs
@@ -1815,7 +1823,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "%d of %d LOST" % [g.gone, n]
 		elif word == "PROBE":
 			word = Keybinds.fmt("PROBE: hold {fix}")
-		elif word == "TOO FEW CREW" and g.off < n - g.broken - g.gone:
+		elif word in ["TOO FEW CREW", "NO PILOT"] and g.off > 0 and g.off < n - g.broken - g.gone:
 			word = "%d of %d OFF" % [g.off, n]
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)

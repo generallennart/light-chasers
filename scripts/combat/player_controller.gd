@@ -468,6 +468,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask)
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()
@@ -915,21 +916,15 @@ var alone_said := {}   # ship id -> true
 func alone_words(s: Node) -> String:
 	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1 or s.crew_drones > 0:   # who bought crewmates knows
 		return ""
-	var empty := []
-	var guns := 0
 	var own := false
 	for i in s.types.size():
-		if s.ghost[i] or not Defs.MODULES[s.types[i]].has("weapon"):
-			continue
-		var seat: String = s.seat_of[i]
-		own = own or seat == "helm"
-		if seat != "helm" and _volley_bar.seat_out(s, seat) == "NO ONE":
-			guns += 1
-			if not seat in empty:
-				empty.append(seat)
+		own = own or not s.ghost[i] and Defs.MODULES[s.types[i]].has("weapon") and s.seat_of[i] == "helm"
+	# Seats, not barrels, and the very ones whose rows say NO ONE (vision, 25 Dec:
+	# "4 guns need more people" beside three such rows).
+	var empty: Array = ship_bar.empty_guns if ship_bar != null and ship_bar._ship == s else []
 	if empty.is_empty():
 		return ""
-	var need := "%s needs a second person" % str(_volley_bar.SEAT_NAMES.get(empty[0], empty[0].to_upper())) if empty.size() == 1 else "%d guns need more people" % guns
+	var need := "%s needs a second person" % empty[0] if empty.size() == 1 else "GUNS %s need more people" % ship_bar.numbers(empty)
 	return "ALONE ABOARD: you fly%s. %s" % [", shoot and carry" if own else " and carry", need]
 
 
@@ -3257,7 +3252,7 @@ func _off_line(ship: Node) -> String:
 	if ship.hp[i] <= 0.0 or ship.is_online(i) or Interior.is_structure(ship.types[i]):
 		return ""
 	var why: String = ship_bar._why_off(i)
-	if why == "NO PILOT":
+	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] == "helm"):
 		return ""   # the seat's own line offers it
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
@@ -3808,7 +3803,7 @@ func _fade_from_life() -> void:
 	_death_cam.fov = _eye_fov
 	_death_cam.near = _eye.near
 	_death_cam.far = _eye.far
-	_death_cam.cull_mask = _eye.cull_mask
+	_death_cam.cull_mask = CloudHalf.other_view(_eye.cull_mask)
 	_death_cam.environment = _eye.environment
 	_death_cam.attributes = _eye.attributes
 	_death_cam.current = true
@@ -4514,7 +4509,7 @@ func _kc_record(delta: float) -> void:
 	_kc_cam.fov = cam.fov
 	_kc_cam.near = cam.near
 	_kc_cam.far = cam.far
-	_kc_cam.cull_mask = cam.cull_mask
+	_kc_cam.cull_mask = CloudHalf.other_view(cam.cull_mask)
 	_kc_cam.current = true
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_ONCE   # re-arm every tick
