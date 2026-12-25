@@ -135,25 +135,6 @@ func _spawn_world() -> void:
 			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
 
 
-## Where in this run of four groups the led one comes: by chance, so that
-## nobody can count them.
-var _led_in := []
-
-func _led() -> bool:
-	if _led_in.is_empty():
-		_led_in = range(LEADER_EVERY).map(func(k): return k == 0)
-		_led_in.shuffle()
-	return _led_in.pop_back()
-
-
-## The ships of a new group, its leader first.
-func group_ships(n: int) -> Array:
-	var out := range(n).map(func(_k): return SHIPS[randi() % SHIPS.size()])
-	if _led():
-		out[0] = LEADER
-	return out
-
-
 ## Its two storage rooms are full (vision, 25 Dec 2026; specs/nest-worth-plan.md):
 ## one of Volatiles, one of one kind of rare matter, drawn with the map. Once
 ## only. When the nest dies it drifts out like any hold (Economy.let_out).
@@ -199,6 +180,25 @@ static func nest_words(n: Array) -> String:
 			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
 	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
 		+ ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
+
+
+## Where in this run of four groups the led one comes: by chance, so that
+## nobody can count them.
+var _led_in := []
+
+func _led() -> bool:
+	if _led_in.is_empty():
+		_led_in = range(LEADER_EVERY).map(func(k): return k == 0)
+		_led_in.shuffle()
+	return _led_in.pop_back()
+
+
+## The ships of a new group, its leader first.
+func group_ships(n: int) -> Array:
+	var out := range(n).map(func(_k): return SHIPS[randi() % SHIPS.size()])
+	if _led():
+		out[0] = LEADER
+	return out
 
 
 func _spawn(sys: int, pos: Vector3, mode: String, design := "") -> int:
