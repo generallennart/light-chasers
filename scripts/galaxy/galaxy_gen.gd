@@ -446,6 +446,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		_pace_belts(s)
 		if s.features.any(func(f): return f.get("torn", false)):
 			_ore_in_debris(s)
+		for f in s.features:
+			if f.has("split"):
+				_ore_on_faces(s, f)
 		s.erase("_hold")
 	# Meteor fields (G 2026-12-10: FTL-style constant bombardment, distinct
 	# from single asteroids). Own rng per system, so the rest stays the same.
@@ -1111,6 +1114,15 @@ static func is_free(s: Dictionary, p: Vector3, clear: float) -> bool:
 ## (s._hold: spheres along it, for is_free): worlds and stations stay out.
 static func _hold_band(s: Dictionary, f: Dictionary) -> void:
 	s["_hold"] = []
+	if f.has("split"):
+		var half := float(f.width) * 0.5
+		var c: Dictionary = f.split
+		for k in range(-12, 13):
+			var t := k * 0.1 * radius_of(s)
+			s._hold.append([c.side * t + c.dir * (float(c.off) - float(c.bow) * t * t), half * 1.08 + 600.0])
+		for e: float in [-1.0, 1.0]:   # and the way in and out of the gap
+			s._hold.append([(c.at as Vector3) + c.dir * e * (half + 6000.0), 7000.0])
+		return
 	for k in 96:
 		var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0) * float(f.mid)
 		if BeltField.arc_k(f, d) > 0.0:
@@ -1237,10 +1249,12 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.type == "merging_bh":
 		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
 		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
-	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", RockRing.TYPE]
+	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", "shattered", RockRing.TYPE]
 	if band_first:
 		if s.type == "dwarf":
 			_tear_planet(s)
+		elif s.type == "shattered" and _split_planet(s):
+			pass
 		else:
 			_make_belt(s, settings, mats)
 		for f in s.features:
@@ -4461,7 +4475,7 @@ static func _stamp_belt(f: Dictionary, free: PackedByteArray, N: int, cell: floa
 			var p := Vector3((float(ix) + 0.5) * cell - o0, 0.0, (float(iz) + 0.5) * cell - o0)
 			var rho := Vector2(p.x, p.z).length() - (BeltField.arc_shift(f, p) if f.get("stand", false) else 0.0)
 			if rho > float(f.inner) - clear and rho < float(f.radius) + clear and BeltField.arc_k(f, p, clear) > 0.5:
-				free[i] = 0
+				free[i] = 0 if not (f.has("split") and _in_gorge(f, p, cell)) else 1
 
 
 const WAY_CORNER := 0.05   # what one corner of a way costs, system radii
@@ -4694,7 +4708,7 @@ static func clear_way(s: Dictionary, a: Vector3, b: Vector3, free := PackedByteA
 		if best == c:
 			return []
 		cells.append(best)
-	var pts: Array = cells.map(func(c): return Vector3((float(c % N) + 0.5) * cell - o0, 0, (float(c / N) + 0.5) * cell - o0))
+	var pts: Array = cells.map(func(c): return _on_gorge_line(s, Vector3((float(c % N) + 0.5) * cell - o0, 0, (float(c / N) + 0.5) * cell - o0), cell))
 	var out: Array = []
 	var fa := Vector3(a.x, 0, a.z)
 	if not _cell_free(free, a, cell, o0):
@@ -4735,6 +4749,32 @@ static func clear_way(s: Dictionary, a: Vector3, b: Vector3, free := PackedByteA
 	if not out.is_empty() and out[-1].distance_to(Vector3(b.x, 0, b.z)) < cell * 1.5:
 		out.pop_back()
 	out.append(Vector3(b.x, 0, b.z))
+	for f in walls:
+		if f.has("split"):
+			out = _through_gorge(f, Vector3(a.x, 0, a.z), out)
+	return out
+
+
+## A way between the halves of a broken planet goes straight down the middle,
+## from before them to behind them: cut slantwise it shaved one by 70 m.
+static func _through_gorge(f: Dictionary, a: Vector3, way: Array) -> Array:
+	var c: Dictionary = f.split
+	var deep := float(c.body) + 3000.0
+	var on := func(p: Vector3) -> float: return (p - (c.at as Vector3)).dot(c.dir)
+	var from: float = on.call(a)
+	if absf(from) < deep or from * float(on.call(way[-1])) > 0.0 or absf(on.call(way[-1])) < deep:
+		return way
+	# (Off to one side the bank bends: only what lies in the opening itself.)
+	var out: Array = []
+	var done := false
+	for p in way:
+		var x: float = on.call(p)
+		if not done and x * from < 0.0:
+			out.append(c.at + c.dir * deep * signf(from))
+			out.append(c.at - c.dir * deep * signf(from))
+			done = true
+		if absf(x) > deep + 4000.0 or BeltField.split_past(f, p) > 0.0 or p == way[-1]:
+			out.append(p)
 	return out
 
 
@@ -4854,7 +4894,7 @@ static func _cover_cells(s: Dictionary, grid: int, lo: float) -> PackedByteArray
 			for i in grid * grid:
 				if m[i] == 1:
 					var p := Vector3((i % grid + 0.5) / float(grid) * 2.0 - 1.0, 0.0, (i / grid + 0.5) / float(grid) * 2.0 - 1.0) * R
-					var d := Vector2(p.x, p.z).length()
+					var d := Vector2(p.x, p.z).length() - (BeltField.arc_shift(f, p) if f.has("split") else 0.0)
 					if d > float(f.inner) and d < float(f.radius) and BeltField.arc_k(f, p) > 0.5:
 						m[i] = 2
 		if f.has("arm"):
@@ -5910,7 +5950,7 @@ static func way_cost(s: Dictionary) -> float:
 ## limit is 3.3 on any map. There its rock lets ships through a little quicker.
 static func _pace_belts(s: Dictionary) -> void:
 	_pace_debris(s)
-	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false))
+	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false) and not f.has("split"))
 	if belts.is_empty() or not s.homes.is_empty():
 		return
 	var gates: Array = s.jumps.values()
@@ -5950,7 +5990,7 @@ const TORN_KM := 50.0                 # km of debris on the way crossed at TORN_
 static func _pace_debris(s: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	for f in s.features:
-		if f.kind != "belt" or not s.homes.is_empty() or not (f.get("torn", false) or (f.get("disc_ring", false) and s.type == "protoplanetary")):
+		if f.kind != "belt" or not s.homes.is_empty() or not (f.get("torn", false) or f.has("split") or (f.get("disc_ring", false) and s.type == "protoplanetary")):
 			continue
 		var pace := 1.0
 		for i in gates.size():
@@ -5961,11 +6001,13 @@ static func _pace_debris(s: Dictionary) -> void:
 				for k in 401:
 					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
 					var rho := Vector2(p.x, p.z).length()
+					if f.has("split"):
+						rho -= BeltField.arc_shift(f, p)
 					if rho > float(f.inner) and rho < float(f.radius):
 						rock += step * float(BeltField.arc_k(f, p) > 0.0)
 					elif rho < float(f.inner) and s.features.any(func(c): return CloudShape.is_cloud(c) and c.has("pos") and CloudShape.inside(c, p - (c.pos as Vector3))):
 						gas += step
-				pace = maxf(pace, clampf(rock / TORN_KM, 1.0, 1.6) if f.get("torn", false) else clampf(remap(gas, DISC_GAS[0], DISC_GAS[1], 1.0, DISC_GAS[2]), 1.0, DISC_GAS[2]))
+				pace = maxf(pace, clampf(rock / TORN_KM, 1.0, 1.6) if f.get("torn", false) or f.has("split") else clampf(remap(gas, DISC_GAS[0], DISC_GAS[1], 1.0, DISC_GAS[2]), 1.0, DISC_GAS[2]))
 		f["pace"] = pace
 
 
@@ -6054,6 +6096,10 @@ static func _stand_belts(s: Dictionary) -> void:
 	var R := radius_of(s)
 	for f in s.features.duplicate():
 		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false) or f.get("torn", false):
+			continue
+		if f.has("split"):
+			if not _belt_open(s):
+				_unstand(f)
 			continue
 		# Inside a star's shell a tall belt would stand in the wall and across
 		# its gaps: rock crawl and wind together held a Dart at 32 m/s for ten
@@ -6207,6 +6253,150 @@ static func _tear_planet(s: Dictionary) -> void:
 	s.features.append(f)
 
 
+## Shattered belt (vision 25 Dec, "the gorge"): a planet broke in two. Its two
+## halves still stand side by side, glowing where they broke, and what flew off
+## lies along the orbit it had, from rim to rim: there is no way round. The
+## clear way leads between the halves; through the rock costs 2 to 3 times that.
+const SPLIT_BODY := 7000.0        # m, the planet's radius
+const SPLIT_OPEN := 3000.0        # half the gap between the halves
+const SPLIT_W := [0.26, 0.24, 0.22, 0.19, 0.16]   # half the bank's width, system radii: the widest that leaves the gates free
+const SPLIT_OFF := [0.36, 0.42, 0.48, 0.5, 0.52, 0.54]  # its middle's distance from the star
+const SPLIT_BOW := 0.22           # how much nearer the star its ends lie, at one system radius
+const SPLIT_BESIDE := 0.15        # system radii from the straight ways to the gap, at least: straight must cost
+static func _split_planet(s: Dictionary) -> bool:
+	var R := radius_of(s)
+	var rng := _srng(s, "split planet")
+	var gates: Array = s.jumps.values().map(func(g): return Vector3(g.x, 0.0, g.z))
+	var from := rng.randf_range(0.0, TAU)
+	var near_star := maxf(star_reach(s) * 1.5, inner_orbit(s) * 0.5) + 3000.0
+	var best := {}
+	var best_score := -INF
+	for w: float in SPLIT_W:
+		for o: float in SPLIT_OFF:
+			if (o - w) * R < near_star:
+				continue
+			for k in 48:
+				var a := from + TAU * k / 48.0
+				var f := {"kind": "belt", "stand": true, "pos": Vector3.ZERO, "radius": R, "inner": R * (1.0 - 2.0 * w), "mid": R * (1.0 - w), "width": 2.0 * R * w,
+					"half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25,
+					"split": {"dir": Vector3(cos(a), 0.0, sin(a)), "side": Vector3(-sin(a), 0.0, cos(a)), "off": o * R, "bow": SPLIT_BOW / R, "along": 0.0, "at": Vector3.ZERO, "open": SPLIT_OPEN, "body": SPLIT_BODY}}
+				if gates.any(func(g): return absf(BeltField.split_across(f, g)) < w * R + 4000.0):
+					continue
+				# Which straight ways it cuts, and where.
+				var cut: Array = []
+				var pairs: Array = []
+				for i in gates.size():
+					for j in range(i + 1, gates.size()):
+						var u := BeltField.split_across(f, gates[i])
+						if u * BeltField.split_across(f, gates[j]) > 0.0:
+							continue
+						pairs.append([gates[i], gates[j]])
+						for q in range(1, 100):
+							var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 100.0)
+							if absf(BeltField.split_across(f, p)) < w * R:
+								cut.append(p.dot(f.split.side))
+				if pairs.is_empty() and gates.size() > 1:
+					continue
+				for q in range(-12, 13):
+					var t := q * 0.05 * R
+					if cut.any(func(c): return absf(float(c) - t) < SPLIT_BESIDE * R):
+						continue
+					var at: Vector3 = f.split.side * t + f.split.dir * (float(f.split.off) - float(f.split.bow) * t * t)
+					# Every pair it parts counts most, then rock, then a short way through.
+					var score := pairs.size() * 10.0 + w * 20.0
+					for p in pairs:
+						score -= ((p[0] as Vector3).distance_to(at) + at.distance_to(p[1])) / (p[0] as Vector3).distance_to(p[1]) * 4.0
+					if score > best_score:
+						best_score = score
+						best = f.duplicate(true)
+						best.split.along = t
+						best.split.at = at
+	if best.is_empty():
+		return false
+	var c: Dictionary = best.split
+	best["halves"] = []
+	for e: float in [-1.0, 1.0]:
+		best.halves.append_array(_half_world(rng, (c.at as Vector3) + c.side * e * SPLIT_OPEN, c.side * e, SPLIT_BODY))
+		s.keep.append([(c.at as Vector3) + c.side * e * (SPLIT_OPEN + SPLIT_BODY * 0.37), SPLIT_BODY * 1.06])
+	# What broke off floats round them, thinner farther out along the bank.
+	best["shards"] = []
+	for k in 26:
+		for t in 12:
+			var r := rng.randf_range(180.0, 1500.0) * (1.0 if k < 8 else 0.5)
+			var d := (SPLIT_OPEN + SPLIT_BODY * (rng.randf_range(1.0, 2.4) if k < 14 else rng.randf_range(2.4, 7.0))) * (1.0 if k % 2 == 0 else -1.0)
+			var tt := float(c.along) + d
+			var p: Vector3 = c.side * tt + c.dir * (float(c.off) - float(c.bow) * tt * tt + rng.randfn(0.0, 0.3) * float(best.width) * 0.5) + Vector3.UP * rng.randfn(0.0, 2600.0)
+			if p.length() < R * 0.97 and BeltField.at(best, p) and is_free(s, p, r + 800.0) and best.shards.all(func(o): return p.distance_to(o[0]) > r + float(o[1]) + 800.0):
+				best.shards.append([p, r])
+				break
+	s.features.append(best)
+	return true
+
+
+## Half a planet of radius r as solid balls, its broken face through `c`
+## looking away from `out`: [[pos, radius, which half (0/1)], ...]. The picture
+## (PhenomenaArt.half_world) is drawn round exactly these.
+static func _half_world(rng: RandomNumberGenerator, c: Vector3, out: Vector3, r: float) -> Array:
+	var balls: Array = []
+	var up := Vector3.UP
+	var on := out.cross(up).normalized()
+	# Rows of [ball radius, distance from the middle of the face, how many], in
+	# halves' radii: the big ones make the body, the small ones its broken rim.
+	for row in [[0.5, 0.0, 1], [0.43, 0.36, 7], [0.29, 0.2, 5], [0.29, 0.62, 14], [0.17, 0.78, 24], [0.1, 0.87, 34]]:
+		var turn := rng.randf() * TAU
+		for k: int in row[2]:
+			var a := turn + TAU * (k + rng.randf_range(-0.2, 0.2)) / float(row[2])
+			var br: float = r * float(row[0]) * (1.0 if row[2] == 1 else rng.randf_range(0.86, 1.0))
+			# No flat cut: the face stands out here and is broken in there, up to 5 %.
+			var deep := br + r * 0.05 * rng.randf()
+			balls.append([c + out * deep + (on * cos(a) + up * sin(a)) * r * float(row[1]), br])
+	return balls
+
+
+## The best ore lies bare on the broken faces, most of the other Ferrite in the
+## rock beside the opening.
+static func _ore_on_faces(s: Dictionary, f: Dictionary) -> void:
+	var rng := _srng(s, "ore on faces")
+	var c: Dictionary = f.split
+	var worth := {}
+	for r in s.rocks:
+		if int(r[5]) >= 0:
+			worth[int(r[5])] = float(worth.get(int(r[5]), 0.0)) + float(r[3])
+	var order: Array = range(s.pockets.size()).filter(func(n): return str(s.pockets[n].material) == "ferrite")
+	order.sort_custom(func(x, y): return float(worth.get(x, 0.0)) > float(worth.get(y, 0.0)))
+	for i in order.size():
+		var n: int = order[i]
+		for t in 60:
+			var e := 1.0 if (i + t / 30) % 2 == 0 else -1.0
+			var to: Vector3
+			if i < 8:
+				var a := rng.randf() * TAU
+				var d := float(c.body) * sqrt(rng.randf()) * 0.8
+				to = (c.at as Vector3) + c.side * e * (float(c.open) - 650.0) + c.dir * cos(a) * d + Vector3.UP * sin(a) * d * 0.75
+			elif i < order.size() * 0.75:
+				var x := rng.randf_range(-0.85, 0.85) * float(f.width) * 0.5
+				to = (c.at as Vector3) + c.dir * x + c.side * e * (float(c.open) + maxf(0.0, absf(x) - float(c.body) * 0.85) * BeltField.SPLIT_FUNNEL + rng.randf_range(500.0, 9000.0)) + Vector3.UP * rng.randfn(0.0, 900.0)
+			else:
+				break
+			var room := 1300.0 if i < 8 else 1800.0
+			if to.length() < radius_of(s) * 0.95 and range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > room) and f.halves.all(func(o): return to.distance_to(o[0]) > float(o[1]) + (500.0 if i < 8 else 900.0)) and f.shards.all(func(o): return to.distance_to(o[0]) > float(o[1]) + 900.0):
+				_move_pocket(s, n, to - (s.pockets[n].pos as Vector3))
+				break
+
+
+## The route grid's cells are 5 km and more, the opening is 6: the cells along
+## its middle are open, and count as lying on that line.
+static func _in_gorge(f: Dictionary, p: Vector3, cell: float) -> bool:
+	return absf(p.dot(f.split.side) - float(f.split.along)) < cell * 0.75 and absf((p - (f.split.at as Vector3)).dot(f.split.dir)) < float(f.width) * 0.5 + cell
+
+
+static func _on_gorge_line(s: Dictionary, p: Vector3, cell: float) -> Vector3:
+	for f in s.features:
+		if f.has("split") and _in_gorge(f, p, cell):
+			return p + (f.split.side as Vector3) * (float(f.split.along) - p.dot(f.split.side))
+	return p
+
+
 ## The metal of the torn planet lies in its debris, most of it in the head.
 static func _ore_in_debris(s: Dictionary) -> void:
 	var rng := _srng(s, "ore in debris")
@@ -6334,6 +6524,11 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 			pl.yaw -= a
 		for arc in f.get("arcs", []):
 			arc[0] = fposmod(float(arc[0]) - a, TAU)
+		if f.has("split"):
+			for k in ["dir", "side", "at"]:
+				f.split[k] = b * f.split[k]
+			for h in f.halves:
+				h[0] = b * h[0]
 		for sh in f.get("shards", []):
 			sh[0] = b * sh[0]
 	s["outpost_dir"] = b * Vector3(1, 0, 0)

@@ -37,6 +37,8 @@ static func belt_line(f: Dictionary) -> String:
 		return "ROCK RING · boulders, cruise crawls, openings are faster"
 	if f.get("torn", false):
 		return "TORN PLANET · Ferrite, cruise crawls, the open side is faster"
+	if f.has("split"):
+		return "BROKEN PLANET · Ferrite, cruise crawls, between its halves is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
 	if f.get("thrown", false):
@@ -1739,6 +1741,71 @@ static func torn_core(seed: int) -> MeshInstance3D:
 	return mi
 
 
+## One half of a planet broken in two (GalaxyGen._half_world): a skin round
+## exactly the balls it is made of, so what looks solid is solid. Old crust
+## outside, the inside of the world still glowing where it broke.
+static func half_world(f: Dictionary, half: int) -> MeshInstance3D:
+	var n: int = f.halves.size() / 2
+	var balls: Array = f.halves.slice(half * n, (half + 1) * n)
+	var c: Dictionary = f.split
+	var e := -1.0 if half == 0 else 1.0
+	var r := float(c.body)
+	var face: Vector3 = (c.at as Vector3) + c.side * e * float(c.open)   # the old planet's middle
+	var heart: Vector3 = face + c.side * e * r * 0.36
+	var rel := PackedVector3Array()
+	var sq := PackedFloat32Array()
+	for b in balls:
+		rel.append((b[0] as Vector3) - heart)
+		sq.append(rel[-1].length_squared() - float(b[1]) * float(b[1]))
+	var rows := 40 if Quality.low() else 60
+	var cols := rows * 2
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in rows + 1:
+		for j in cols + 1:
+			var th := PI * i / rows
+			var ph := TAU * (j % cols) / cols
+			var d := Vector3(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+			var far := 0.0
+			for k in rel.size():
+				var on := rel[k].dot(d)
+				var h := on * on - sq[k]
+				if h > 0.0 and on + sqrt(h) > far:
+					far = on + sqrt(h)
+			var p := heart + d * far
+			st.set_uv2(Vector2(clampf(1.0 - p.distance_to(face) / r, 0.0, 1.0), 0.0))
+			st.add_vertex((p - face) / r)
+	for i in rows:
+		for j in cols:
+			var a := i * (cols + 1) + j
+			for q in [a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1]:
+				st.add_index(q)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "HalfWorld%d" % half
+	mi.mesh = st.commit()
+	mi.position = face
+	mi.scale = Vector3.ONE * r
+	var m := ShaderMaterial.new()
+	m.shader = TORN_SHADER
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Hot crumbs between the halves of a broken planet and off their rims.
+static func _split_embers(f: Dictionary, seed: int) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 5
+	var c: Dictionary = f.split
+	var pts: Array = []
+	for k in 360:
+		var a := rng.randf() * TAU
+		var d := float(c.body) * absf(rng.randfn(0.0, 0.75))
+		pts.append((c.at as Vector3) + c.side * float(c.open) * rng.randf_range(-1.0, 1.0) + (c.dir as Vector3) * cos(a) * d + Vector3.UP * sin(a) * d)
+	return _far_points("SplitEmbers", pts, Color(1.0, 0.5, 0.2), 3.2)
+
+
 ## Hot crumbs along a torn planet's debris, thick at the head.
 static func _torn_embers(f: Dictionary, seed: int) -> MeshInstance3D:
 	var rng := RandomNumberGenerator.new()
@@ -2480,6 +2547,10 @@ static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 		n.add_child(_belt_shards(f.shards, seed, f.get("torn", false)))
 	if f.get("torn", false):
 		n.add_child(_torn_embers(f, seed))
+	if f.has("split"):
+		for h in 2:
+			n.add_child(half_world(f, h))
+		n.add_child(_split_embers(f, seed))
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.

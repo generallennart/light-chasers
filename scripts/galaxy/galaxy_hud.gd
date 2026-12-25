@@ -2292,6 +2292,15 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
+			"belt" when f.has("split"):   # a broken planet's two halves, the way between them open
+				var sp: Dictionary = f.split
+				for e: float in [-1.0, 1.0]:
+					var half := PackedVector2Array()
+					for k in 13:
+						var u := PI * k / 12.0
+						half.append(to_map.call((sp.at as Vector3) + sp.side * e * (float(sp.open) + sin(u) * float(sp.body)) + sp.dir * cos(u) * float(sp.body)))
+					draw_colored_polygon(half, Color(0.72, 0.6, 0.5))
+					draw_line(half[0], half[12], Color(1.0, 0.62, 0.3), 2.0)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)

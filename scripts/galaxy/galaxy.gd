@@ -2669,6 +2669,9 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 	for k in 360:
 		var a := TAU * float(k) / 360.0
 		var on := Vector3(cos(a) * mid, 0.0, sin(a) * mid)
+		if f.has("split"):   # a bank from rim to rim: along its middle line
+			var t := (float(k) / 180.0 - 1.0) * float(f.radius)
+			on = (f.split.side as Vector3) * t + (f.split.dir as Vector3) * (float(f.split.off) - float(f.split.bow) * t * t)
 		var g: Vector3 = par.to_global(on + Vector3(0, w * 0.15, 0))
 		var to: Vector3 = g - cam.global_position
 		var dist := to.length()
@@ -2676,6 +2679,8 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 		if cosv < 0.6:
 			continue
 		var score := dist * (1.0 if cosv > 0.88 else 3.0) * (1.0 if BeltField.arc_k(f, on) >= 0.5 else 10.0)
+		if f.has("split") and on.distance_to(f.split.at) < float(f.radius) / 180.0:
+			score = dist * 0.1   # over the two halves whenever they are in view
 		if score < best:
 			best = score
 			best_on = on

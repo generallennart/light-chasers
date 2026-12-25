@@ -32,6 +32,9 @@ uniform float edge_k = 0.1;       // what is left of it at the limit (BeltField.
 uniform int body_n = 0;           // bright bodies seen through a belt
 uniform vec4 body[6];             // centre from ring_origin, radius of the glare
 uniform vec4 arc_data[8];         // start angle, length (rad), radial shift (m), its end's share of the width (0: no taper)
+uniform float split = 0.0;        // 1 = a bank from rim to rim, no ring (BeltField.split_across)
+uniform vec4 split_way;           // the way through (x, z), offset, bow
+uniform vec4 split_gap;           // where along the bank it opens, half the gap, half the halves' depth, the opening's place on the way
 uniform float loose = 0.0;        // 0 = rock ring (faces, dust that closes the view); 1 = asteroid belt (thins out to its edges, clumps, seen through)
 uniform vec3 fill : source_color = vec3(0.0);   // starlight on the dark sides of a belt's rocks
 uniform vec3 tint : source_color = vec3(0.5, 0.46, 0.41);
@@ -76,7 +79,15 @@ float in_ring_fast(vec3 q, out float to_end) {
 	if (abs(q.y) > half_h * (loose > 0.5 ? 0.985 : 0.93)) return 0.0;
 	float k0 = 1.0;
 	float post = 0.0;   // an arc's end stands full, like a gatepost
-	if (arc_n > 0) {
+	if (split > 0.5) {
+		float t = dot(q.xz, vec2(-split_way.y, split_way.x));
+		float s = dot(q.xz, split_way.xy);
+		rho = 0.5 * (inner + outer) + s - (split_way.z - split_way.w * t * t);
+		float past = abs(t - split_gap.x) - split_gap.y - max(0.0, abs(s - split_gap.w) - split_gap.z) * 0.55;
+		k0 = smoothstep(0.0, 500.0, past);
+		post = 1.0 - smoothstep(1500.0, 6000.0, past);
+		to_end = max(past, 0.0) / 20000.0;
+	} else if (arc_n > 0) {
 		float a = atan(q.z, q.x);
 		k0 = 0.0;
 		for (int k = 0; k < 8; k++) {

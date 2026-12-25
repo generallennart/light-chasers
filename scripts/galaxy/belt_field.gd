@@ -109,7 +109,7 @@ func crawl_at(sys: int, local: Vector3) -> float:
 		var big := maxf(1.0, GalaxyGen.radius_of(galaxy.system(sys)) / RING_CRAWL_REF)
 		return clampf((float(ring.radius) - float(ring.inner)) / ((RING_CRUISE_W if str(galaxy.system(sys).type) != "binary_bh" else HOLES_CRUISE_W) * pow(big, 1.0 / 3.0)), 0.15, 3.0) / big * float(ring.get("pace", 1.0))   # GalaxyGen._pace_debris
 	var f := stand_at(sys, local)
-	if f.get("torn", false):
+	if f.get("torn", false) or f.has("split"):
 		return TORN_CRUISE * float(f.get("pace", 1.0))
 	if not f.is_empty():
 		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35) * float(f.get("pace", 1.0))   # GalaxyGen._pace_belts
@@ -156,6 +156,14 @@ func near(sys: int, local: Vector3, reach: float) -> Array:
 		for k in shards.size():
 			if (shards[k][0] as Vector3).distance_to(local) < reach + float(shards[k][1]):
 				out.append([shards[k][0], shards[k][1], fi * 1000 + k, "shard:%d:%d:%d" % [sys, fi, k], [galaxy.system(sys).offset + shards[k][0], shards[k][1]]])
+		# The two halves of a broken planet: solid only where you are beside them.
+		var halves: Array = f.get("halves", [])
+		if not halves.is_empty() and local.distance_to(f.split.at) < reach + float(f.split.open) + float(f.split.body) * 1.5:
+			for k in halves.size():
+				if (halves[k][0] as Vector3).distance_to(local) < reach + float(halves[k][1]):
+					out.append([halves[k][0], halves[k][1], fi * 1000 + 500 + k, "half:%d:%d:%d" % [sys, fi, k], [galaxy.system(sys).offset + halves[k][0], halves[k][1]]])
+		if f.has("split"):
+			rho = float(f.mid) + split_across(f, local)
 		var wide := w * 0.5   # a shattered arc may sit up to ~0.45 half-widths in or out
 		if rho < float(f.inner) - wide - reach - CELL or rho > float(f.radius) + wide + reach + CELL or absf(local.y) > half_h(f) + reach + R_MAX:
 			continue
@@ -201,6 +209,8 @@ func rocks_near(pos: Vector3, sys: int, reach := 250.0) -> Array:
 ## soft over ~3 degrees at the broken ends; belts without arcs are 1.
 ## margin (m) widens the arcs (cruise band test).
 static func arc_k(f: Dictionary, local: Vector3, margin := 0.0) -> float:
+	if f.has("split"):
+		return smoothstep(0.0, SPLIT_SOFT, split_past(f, local) + margin)
 	var arcs: Array = f.get("arcs", [])
 	if arcs.is_empty():
 		return 1.0
@@ -217,8 +227,33 @@ static func arc_k(f: Dictionary, local: Vector3, margin := 0.0) -> float:
 	return best
 
 
+## A planet broken in two (GalaxyGen._split_planet): its rock is no ring but a
+## bank from rim to rim, bent round the star like the orbit it had, open only
+## between the two halves. f.split = {dir: the way through, side: along the
+## bank, off, bow, along: where the opening is, at: its middle, open: half the
+## gap, body: a half's radius}. Everything that asks for a ring's shape works
+## on it: arc_shift makes "how far across the bank" out of "how far out".
+const SPLIT_SOFT := 500.0      # m: the bank's edge at the opening
+const SPLIT_FUNNEL := 0.55     # beyond the halves the opening widens by this much per metre
+
+
+## Metres across the bank from its middle line, along the way through it.
+static func split_across(f: Dictionary, p: Vector3) -> float:
+	var c: Dictionary = f.split
+	var t := p.dot(c.side)
+	return p.dot(c.dir) - (float(c.off) - float(c.bow) * t * t)
+
+
+## Metres into the rock from the opening's edge (below 0 = in the opening).
+static func split_past(f: Dictionary, p: Vector3) -> float:
+	var c: Dictionary = f.split
+	return absf(p.dot(c.side) - float(c.along)) - float(c.open) - maxf(0.0, absf((p - (c.at as Vector3)).dot(c.dir)) - float(c.body) * 0.85) * SPLIT_FUNNEL
+
+
 ## The arc a local angle falls on: its radial shift (m), 0 without arcs.
 static func arc_shift(f: Dictionary, local: Vector3) -> float:
+	if f.has("split"):
+		return Vector2(local.x, local.z).length() - float(f.mid) - split_across(f, local)
 	var ang := fposmod(atan2(local.z, local.x), TAU)
 	for arc in f.get("arcs", []):
 		if fposmod(ang - float(arc[0]), TAU) <= float(arc[1]) + 0.1:
@@ -258,7 +293,7 @@ static func half_h(f: Dictionary) -> float:
 ## Density 0..1 at a local point (band profile x thickness x clumps x arcs).
 static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -> float:
 	var w: float = float(f.radius) - float(f.inner)
-	var u := (Vector2(local.x, local.z).length() - (0.0 if not f.has("arcs") else arc_shift(f, local)) - float(f.inner)) / w
+	var u := (Vector2(local.x, local.z).length() - (0.0 if not (f.has("arcs") or f.has("split")) else arc_shift(f, local)) - float(f.inner)) / w
 	var prof := smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u))
 	if f.get("disc_ring", false):
 		prof = smoothstep(0.0, 0.04, u) * (1.0 - smoothstep(0.96, 1.0, u))   # a wall with faces (disc ring)
@@ -278,6 +313,8 @@ static func keep_at(f: Dictionary, local: Vector3, salt: int, on_arc := false) -
 ## 1 at the ends of a standing belt's arcs, 0 from 0.12 rad in: the ends stand
 ## full like gateposts, never ragged by a thin clump, so an opening has edges.
 static func arc_post(f: Dictionary, local: Vector3) -> float:
+	if f.has("split"):
+		return 1.0 - smoothstep(1500.0, 6000.0, split_past(f, local))
 	var ang := fposmod(atan2(local.z, local.x), TAU)
 	for arc in f.get("arcs", []):
 		var into := fposmod(ang - float(arc[0]), TAU)
@@ -305,7 +342,7 @@ func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array
 	var w: float = float(f.radius) - float(f.inner)
 	var c0 := Vector3(cx, cy, cz) * CELL
 	var mid := c0 + Vector3.ONE * CELL * 0.5
-	var rho := Vector2(mid.x, mid.z).length()
+	var rho := Vector2(mid.x, mid.z).length() if not f.has("split") else float(f.mid) + split_across(f, mid)
 	if rho > float(f.inner) - w * 0.5 - CELL and rho < float(f.radius) + w * 0.5 + CELL and absf(mid.y) < half_h(f) + CELL and arc_k(f, mid, CELL) > 0.0:
 		var salt := int(f.mid) + sys * 7919
 		var rng := RandomNumberGenerator.new()
@@ -314,7 +351,7 @@ func _cell(sys: int, fi: int, f: Dictionary, cx: int, cy: int, cz: int) -> Array
 		var n := int(density * pow(CELL / 1000.0, 3.0) + rng.randf())
 		var keep: Array = _keep.get(sys, [])
 		# Whole cell on one arc, clear of its ends: no per-rock arc test.
-		var inside := f.has("arcs") and arc_k(f, mid, -CELL) >= 1.0
+		var inside := (f.has("arcs") or f.has("split")) and arc_k(f, mid, -CELL) >= 1.0
 		for i in n:
 			var p := c0 + Vector3(rng.randf(), rng.randf(), rng.randf()) * CELL
 			var r := lerpf(R_MIN, R_MAX, pow(rng.randf(), 3.0))

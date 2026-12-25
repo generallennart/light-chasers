@@ -129,6 +129,8 @@ static func no_lay(arena: Node, p: Vector3, sys: int) -> String:
 
 ## Is this spot of the system in a gap of that belt: where everybody flies through?
 static func in_opening(f: Dictionary, local: Vector3) -> bool:
+	if f.has("split"):
+		return absf(BeltField.split_across(f, local)) < float(f.width) * 0.5 and BeltField.split_past(f, local) < 0.0 and absf(local.y) < BeltField.half_h(f)
 	var arcs: Array = f.get("arcs", [])
 	if arcs.is_empty():
 		return false

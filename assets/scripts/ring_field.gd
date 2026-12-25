@@ -53,6 +53,12 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 	m.set_shader_parameter("arc_n", mini(arcs.size(), 8))
 	m.set_shader_parameter("arc_data", av)
 	m.set_shader_parameter("shift_max", shift)
+	if f.has("split"):
+		var c: Dictionary = f.split
+		m.set_shader_parameter("split", 1.0)
+		m.set_shader_parameter("split_way", Vector4(c.dir.x, c.dir.z, float(c.off), float(c.bow)))
+		m.set_shader_parameter("split_gap", Vector4(float(c.along), float(c.open), float(c.body) * 0.85, (c.at as Vector3).dot(c.dir)))
+		m.set_shader_parameter("shift_max", float(f.radius) * 0.6)   # rock as far as anybody may fly
 	if f.get("disc_ring", false):
 		m.set_shader_parameter("glow", STAR_GLOW)
 	else:
@@ -77,7 +83,7 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 		m.set_shader_parameter("fill", BELT_FILL)
 		m.set_shader_parameter("dust_col", Color(0.44, 0.44, 0.45))
 		m.set_shader_parameter("dust_k", 0.0004)
-		if f.get("torn", false):   # a broken world: warmer and thicker than old rock
+		if f.get("torn", false) or f.has("split"):   # a broken world: warmer and thicker than old rock
 			m.set_shader_parameter("dust_col", Color(0.62, 0.43, 0.29))
 			m.set_shader_parameter("dust_k", 0.0007)
 			m.set_shader_parameter("haze_max", 0.5)
