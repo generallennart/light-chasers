@@ -421,8 +421,9 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and two cheap ones below the bow, a bridge deep inside, a big control room where one player fires every gunner's gun, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-2,-1,-4": "front", "-5,1,-1": "front", "2,-1,-4": "front", "3,1,-1": "front"},
+	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and two cheap ones below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-1,-1,-4": "front", "-5,1,-1": "front", "1,-1,-4": "front", "3,1,-1": "front"},
+	"more_doors": [[-4, 0, -2, 0], [-1, 0, -3, 0]],
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
@@ -442,25 +443,25 @@ const CITADEL := {
 		],
 		0: [
 			". . . # /f^f^f^f/r# . . . ",
-			". . Tb# # # # # # # Tb. . ",
-			". ~ + $ + + h M + h + # . ",
-			"D h h + + + h + + h h h D ",
+			". . Tb# # # # QbQb# Tb. . ",
+			". ~ + $ + + h QbQbh + # . ",
+			"D h h + + + h h h h h h D ",
 			"# h h + + + Sf+ h i h h # ",
 			"Sl+ h R + # + + h R + Sr+ ",
 			"+ + h + + # + + h + + + + ",
 			"+ + h h h h h h h h h + + ",
 			"# 5 + m Wt+ + h h h i h # ",
 			"# + + h + + + h h h h # # ",
-			"# h QaQaQaQah h h QbQbh # ",
-			"# h QaQaQaQam h h QbQbh # ",
+			"# h QaQaQaQah h h M + h # ",
+			"# h QaQaQaQam h h + + h # ",
 			"TrT T h # # # j + h T T Tl",
 			"+ + + . . . . + + . + + + ",
 		],
 		-1: [
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . c2. . . c2. . . . ",
-			". . . . + . . . + . . . . ",
+			". . . . . c2. c2. . . . . ",
+			". . . . . + . + . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . # # # # # . . . . ",
 			". . . . # # # # # . . . . ",
@@ -1047,7 +1048,7 @@ const TUG := {
 
 const BOMBER := {
 	"name": "Bomber", "category": "Boarding", "size": "S",
-	"note": "One blow. If it misses, go back to a dock. Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target and set the charges off. They tear a hole where your bow or flank touches it. Weakness: only its nose is shielded, no armour before the cockpit, a shot at a charge opens its bow, and it hardly brakes.",
+	"note": "One blow. If it misses, go back to a dock. Ram ship: three spikes at the bow, an explosive charge on each side of them and two more on the flanks behind, a front shield to get there and one small laser for the pilot. Job: ram the target and set the charges off. They tear a hole where your bow or flank touches it. Weakness: only its nose is shielded, no armour for the cockpit, a hit on a charge opens its bow, hardly brakes or sidesteps.",
 	"layers": {
 		1: [
 			". . . . . ",

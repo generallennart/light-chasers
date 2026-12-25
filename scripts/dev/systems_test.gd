@@ -640,7 +640,10 @@ func _bomber_blast() -> void:
 				a.set_meta("det_by_hand", -5)
 				_check(ShipSystems.bang_words(a, arena).begins_with("YOUR CHARGE WAS HIT"), "a charge a hit set off is not told as fired by hand")
 				_check(range(a.types.size()).filter(func(i): return a.types[i] == "charge" and not a.part_gone(i) and a.hp[i] <= 0.0).is_empty(), "a charge that went off is gone, not broken")
-			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
+			if t == "Wayfarer" and how[2] == PI:   # its bow is one narrow block of armour, that is what it is for
+				_check(b.hp[b.types.find("armor")] < was[b.types.find("armor")], "the block at a Wayfarer's bow takes the bang")
+				continue
+			_check(lost >= 2 and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 
 
 ## K held to the end arms the charges; they wait for the touch or the hand

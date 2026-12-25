@@ -16,7 +16,8 @@ part is drawn on ALL its cells with the same 2 chars (a 2x2 reactor is
 "R R " on two rows); the generator finds the block, writes the anchor and
 "+ " covers, and turns parts drawn sideways (rot 1). Facings of seated guns
 and turned parts that need the second char go to "facings"/"rots".
-Optional "facing x,y,z: dir" lines; "//" starts a comment. Run: python3 tools/presets/gen.py
+Optional "facing x,y,z: dir" lines; "door x,y,z: right|back|up" adds a door
+(up = a deck hatch) to the fewest that join all rooms, for a shorter walk; "//" starts a comment. Run: python3 tools/presets/gen.py
 """
 import glob, os, re, sys
 
@@ -34,7 +35,7 @@ FACING = {"f": "front", "b": "back", "l": "left", "r": "right", "u": "up", "d": 
 
 
 def parse(path):
-    meta, decks, cur, extra_f = {}, {}, None, {}
+    meta, decks, cur, extra_f = {"doors": []}, {}, None, {}
     for raw in open(path).read().split("\n"):
         line = raw.rstrip("\n")
         if line.startswith("//") or (not line.strip() and cur is None):
@@ -45,6 +46,9 @@ def parse(path):
         m = re.match(r"facing (-?\d+),(-?\d+),(-?\d+): (\w+)\s*$", line)
         if m:
             extra_f["%s,%s,%s" % m.groups()[:3]] = m.group(4); continue
+        m = re.match(r"door (-?\d+),(-?\d+),(-?\d+): (right|back|up)\s*$", line)
+        if m:
+            meta["doors"].append([int(v) for v in m.groups()[:3]] + [{"right": 0, "back": 1, "up": 6}[m.group(4)]]); continue
         if cur is None:
             k, _, v = line.partition(":"); meta[k.strip()] = v.strip(); continue
         if line.strip():
@@ -115,6 +119,8 @@ def emit(meta, layers, rots, facings):
         s += "\t\"facings\": {%s},\n" % ", ".join('"%s": "%s"' % kv for kv in sorted(facings.items()))
     if rots:
         s += "\t\"rots\": {%s},\n" % ", ".join('"%s": %d' % kv for kv in sorted(rots.items()))
+    if meta["doors"]:
+        s += "\t\"more_doors\": %s,\n" % sorted(meta["doors"])
     s += "\t\"layers\": {\n"
     for y, rows in layers.items():
         s += "\t\t%d: [\n" % y + "".join('\t\t\t"%s",\n' % r for r in rows) + "\t\t],\n"

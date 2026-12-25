@@ -43,16 +43,14 @@ func _init(the_econ: Node) -> void:
 ## A client goes by its host's snapshot: "on", "off", or "" before the first one.
 static var told := ""
 
-## The price is that of a Ranger, our plain corvette (G: a nuke costs about a
-## corvette; vision, 24 Dec), in whole hundreds, times the knob warhead_price:
-## 1,027 today, so 600 Ferrite, 200 Volatiles. Not the cheapest one in the
-## shipyard: every new ship that joins would move it.
-static var _corvette := 0.0
+## The price is about that of a Ranger, our plain corvette (G: a nuke costs
+## about a corvette; vision, 24 Dec), times the knob warhead_price: 600 Ferrite,
+## 200 Volatiles. A fixed number: a new drawing of the Ranger does not move it.
+const PRICE := 1000.0
+
 
 static func cost() -> Dictionary:
-	if _corvette <= 0.0:
-		_corvette = EconDefs.design_value(DesignLib.get_design("Ranger"))
-	var v := roundf(_corvette * float(EconDefs.knob("warhead_price", 1.0)) / 100.0) * 100.0
+	var v := roundf(PRICE * float(EconDefs.knob("warhead_price", 1.0)) / 100.0) * 100.0
 	return {"ferrite": v * FERRITE_SHARE / EconDefs.MATERIALS.ferrite.value, "volatiles": v * (1.0 - FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value}
 
 

@@ -255,6 +255,10 @@ static func normalize(d: Dictionary) -> Dictionary:
 			cells.append(e)
 	cells = _swap_clone_bays(cells, out)
 	out.cells = cells
+	# Our own ships: the fewest doors plus some for a shorter walk ("door" lines of a .ship).
+	if out.has("more_doors"):
+		out.doors = Doorways.to_list(Doorways.complete(cells, out.more_doors.map(func(e): return Vector4i(e[0], e[1], e[2], e[3]))))
+		out.erase("more_doors")
 	out.seats = seats_of(cells)
 	if not out.has("name") or str(out.name) == "":
 		out.name = "Unnamed"
