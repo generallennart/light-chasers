@@ -39,6 +39,15 @@ func _host() -> void:
 			elif pir._info[id].mode == "guard":
 				guards.append(arena.ships[id])
 	print("NEST ", Pir.nest_words(row))
+	# A ship of the client's team looks at the nest's system and is gone; then
+	# somebody digs there. Their map must tell what that ship saw.
+	var scout: Node = arena.ships[arena.spawn_design(arena.crew[_other()].team, "Dart", row[1] + Vector3(0, 40000, 0), 0.0, 0, {}, row[0])]
+	await _wait(1.0)
+	scout.alive = false
+	await _wait(0.5)
+	for r in arena.rock_info:
+		if r.system == row[0] and r.kind == "rock":
+			r.amount = r.max_amount * 0.5
 	await _wait(6.0)   # the client reads it
 	for g in guards:
 		_wreck(g)
@@ -53,6 +62,7 @@ func _host() -> void:
 	if out != row[2]:
 		await _end("it held %s and %s drift out" % [row[2], out])
 		return
+	await _wait(3.0)   # nobody of the client's team is there yet: their map still shows the nest
 	var pal := _other()
 	var s = arena.ships[arena.spawn_design(arena.crew[pal].team, "Wayfarer", row[1] + Vector3(0, 400, 0), 0.0, 0, {}, row[0])]
 	arena._put_in_seat(pal, s.ship_id, "helm")
@@ -89,14 +99,33 @@ func _client() -> void:
 	if not said.begins_with("Holds 160 Volatiles, ") or not said.ends_with("Two guards."):
 		await _end("it says '%s'" % said)
 		return
+	var g = arena.galaxy
+	var team: int = arena.crew[me].team
+	var share := func(ore: Dictionary) -> float:
+		return ore.values().reduce(func(a, e): return a + e[0], 0.0) / maxf(1.0, ore.values().reduce(func(a, e): return a + e[1], 0.0))
+	if not await _until(func(): return share.call(g.ore_now(row[0])) < 0.6 and g.last_seen.get(team, {}).has(row[0]), 20.0):
+		await _end("no word of the ore a ship of ours saw: %s" % [g.last_seen.get(team, {}).keys()])
+		return
+	if share.call(g.ore_known(team, row[0])) < 0.95:
+		await _end("the map tells of ore dug after our ship was gone: %.2f" % share.call(g.ore_known(team, row[0])))
+		return
 	var mine := func():   # this nest's row, [] = gone
 		var hit: Array = nests.call().filter(func(n): return n[1] == row[1] and n[0] == row[0])
 		return hit[0] if not hit.is_empty() else []
 	if not await _until(func(): return not mine.call().is_empty() and Pir.nest_words(mine.call()).ends_with("One guard."), 40.0):
 		await _end("a guard died and it says '%s'" % [mine.call()])
 		return
+	var told := func() -> String:   # the map: as the ship of ours last saw it, whoever raids it since
+		var hit: Array = g.nests_known(team, row[0]).filter(func(n): return n[1] == row[1])
+		return "gone" if hit.is_empty() else Pir.nest_words(hit[0])
+	if told.call() != said:
+		await _end("a guard died far away, and my map says '%s'" % told.call())
+		return
 	if not await _until(func(): return mine.call().is_empty(), 30.0):
 		await _end("the nest is dead and it says '%s'" % Pir.nest_words(mine.call()))
+		return
+	if told.call() != said:
+		await _end("the nest died far away, and my map says '%s'" % told.call())
 		return
 	if not await _until(func(): return arena.economy.drift.items.size() >= 6, 5.0):
 		await _end("only %d pieces adrift" % arena.economy.drift.items.size())
@@ -108,4 +137,7 @@ func _client() -> void:
 		await _end("I loaded %s" % [hold.call()])
 		return
 	print("NEST I loaded ", hold.call())
+	if told.call() != "gone":   # my ship is there now
+		await _end("I am where the nest was, and my map says '%s'" % told.call())
+		return
 	await _end("")

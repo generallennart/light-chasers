@@ -2,7 +2,7 @@ name: Beacon
 const: BEACON
 category: Behemoth
 size: L
-note: Smallest Behemoth: just over the line on size and power. Two Deck cannons on the roof, a command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Job: a small team's first giant, it holds a front. Weakness: slow, and nothing guards the stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Smallest Behemoth: just over the line on size and power. Two Deck cannons on the roof, a command deck plus a backup bridge, three reactors, four shields over the front and flanks, an open stern. Job: a small team's first giant, it holds a front. Weakness: slow, and nothing guards the stern, no armour before the bridge. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -6,1,-4: front
 facing 3,1,-4: front
 facing -8,1,1: front

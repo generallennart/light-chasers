@@ -220,8 +220,12 @@ func _draw() -> void:
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
 			var at := tp + Vector2(off, 4)
-			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(-tw * 0.5, off + 54.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4)]:
+			var bk := Clarity.bracket_now()   # its top 20 px are the name's
+			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(-tw * 0.5, off + 54.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4),
+					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 18.0), Vector2(bk.end.x + 10.0, tp.y + 4.0), Vector2(bk.position.x - tw - 10.0, tp.y + 4.0)]:
 				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
+				if on_corner(cr, bk):
+					continue   # never across the bracket's corners (vision 25 Dec)
 				# Gun view: the sight sits at screen centre; keep the name off it.
 				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(28.0).has_point(Clarity.gun_sight_at)
 				if not sight and not _on_window(cr) and not _names_placed.any(func(n: Rect2) -> bool: return n.intersects(cr)) and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
@@ -251,6 +255,19 @@ func _draw() -> void:
 		var m := size / 2.0
 		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
+
+
+## Do words at `r` cross a corner of the target's bracket (its rect as Clarity
+## keeps it, 20 px of name on top)?
+static func on_corner(r: Rect2, bracket: Rect2) -> bool:
+	if not bracket.has_area():
+		return false
+	var b := Rect2(bracket.position + Vector2(0, 20), bracket.size - Vector2(0, 20))
+	var k := b.size.x * 0.2
+	for c: Vector2 in [b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)]:
+		if Rect2(c, Vector2.ZERO).expand(c + (b.get_center() - c).sign() * k).grow(3.0).intersects(r):
+			return true
+	return false
 
 
 ## Is this ground at the edge taken: by a panel, another arrow or its words,

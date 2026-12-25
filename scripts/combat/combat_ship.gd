@@ -1475,6 +1475,8 @@ func simulate(delta: float, arena: Node) -> void:
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
+		if seat == "control":
+			dir = ControlLinks.dir_of(self, i, int(inputs[seat].get("eye", -1)), dir, float(inputs[seat].get("reach", 0.0)))
 		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "")
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
@@ -2190,7 +2192,7 @@ func lost_brain() -> int:
 func cp_needed() -> int:
 	var n := 0
 	for i in types.size():
-		if hp[i] > 0.0:
+		if hp[i] > 0.0 and not BayDrones.shelved(types[i]):
 			n += int(Defs.MODULES[types[i]].get("cp", 0))
 	return n
 
@@ -2209,7 +2211,7 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	var off := {}
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
-		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and not BayDrones.shelved(types[i]):
 			off[i] = true
 			groups[cp_group(types[i])].append(i)
 	# Defence: shields before point defence. Guns keep layout order.
@@ -2363,7 +2365,7 @@ func offline_note(seat: String = "") -> String:
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"
-	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
+	var cure := "%s a pilot in the %s" % [need, Clarity.brain_word(self).to_lower()] if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
 		var gone := lost_brain()
 		if gone >= 0:
