@@ -28,6 +28,13 @@ var busy := false
 ## An answer to a key never waits and is never dropped (vision, 24 Dec): with a
 ## danger or something worse at the top it stands at the key row. {text, until}
 var aside := {}
+## The last seconds of a Core (CoreWords.last_seconds): they run at the top as long
+## as nothing of your own or worse comes; then the line under the globe has them.
+var clock := {}
+
+
+func clock_stands() -> bool:
+	return not clock.is_empty() and now.has("clock")
 
 
 ## What answers a key of yours in capitals (the others start with a plain word).
@@ -57,9 +64,12 @@ static func rank_of(text: String) -> int:
 
 ## Which Core a line of news is about, as its reader names it ("YOUR", "RED"),
 ## "" for any other line. Goals and answers to a key are no news.
+const SEEN := "REVEALED: "
+const CORE_NEWS := [" CORE IS IN YOUR VAULT", " HAS YOUR CORE", " STOLE YOUR CORE: ", "YOU HAVE THE ", " HAS THE BLUE CORE: ", " HAS THE RED CORE: ", " HAS THE YELLOW CORE: ", " HAS THE GREY CORE: "]
+
 static func core_of(text: String) -> String:
 	var up := text.to_upper()
-	if ANSWERS.any(func(w): return text.begins_with(w)) or not (text.begins_with("CORE") or up.contains(" CORE IS IN YOUR VAULT") or up.contains(" HAS YOUR CORE")):
+	if ANSWERS.any(func(w): return text.begins_with(w)) or not (text.begins_with("CORE") or CORE_NEWS.any(func(w): return up.contains(w))):
 		return ""
 	if up.contains(" HAS ITS CORE BACK"):
 		return "YOUR"
@@ -120,6 +130,15 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 	if rank == REPLY and (blocked or hush or (fight and not _may_cut(e, t))):
 		aside = {"text": text, "until": t + ASIDE_STAY}
 		return false
+	if text.begins_with(SEEN) and core_of(now.get("text", "")) != "":   # said in the same moment as the Core's theft: the order stays
+		aside = {"text": text, "until": t + ASIDE_STAY}
+		return false
+	if clock_stands() and rank >= REPLY:   # the last seconds stay where they are
+		if rank == REPLY:
+			aside = {"text": text, "until": t + ASIDE_STAY}
+		else:
+			waiting.append(e)
+		return false
 	if blocked or (hush and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
@@ -129,7 +148,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 
 ## In a fight: taken, boarded and lost cut what is lower, or the same notice again.
 func _may_cut(e: Dictionary, t: float) -> bool:
-	if now.is_empty() or now.text == e.text:
+	if now.is_empty() or now.text == e.text or now.text.begins_with(SEEN) and core_of(e.text) != "":
 		return true
 	if now.rank == ENDS:   # it stands its 4 s in one piece; only a taker at your cockpit goes before
 		return e.rank == ENDS or e.text.begins_with(TAKING) and t - now.since >= LEAST
@@ -143,10 +162,12 @@ func _may_cut(e: Dictionary, t: float) -> bool:
 ## What it cut goes back into the line: whole if it hardly stood, a boarder's or
 ## a taker's plate with the seconds it had left.
 func _put(e: Dictionary, t: float) -> void:
-	if not now.is_empty() and now.text != e.text:
+	if not now.is_empty() and now.text != e.text and not now.has("clock"):
 		if now.rank == REPLY:
 			if t - now.since < LEAST:
 				aside = {"text": now.text, "until": t + ASIDE_STAY}
+		elif now.text.begins_with(SEEN) and core_of(e.text) != "":
+			aside = {"text": now.text, "until": t + ASIDE_STAY}
 		elif t - now.since < LEAST:
 			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank)})
 		elif now.rank <= BOARD and now.until - t > 0.5:
@@ -181,6 +202,23 @@ func holds(text: String) -> bool:
 
 ## Per frame. True when another notice stands than before (or none).
 func step(t: float, fight: bool, blocked := false) -> bool:
+	if now.has("clock"):
+		if clock.is_empty() or hush or busy or blocked:
+			now = {}
+		else:
+			now.merge({"text": clock.text, "until": t + 1.0}, true)
+	var had: bool = clock_stands()
+	var other := _step(t, fight, blocked)
+	if clock.is_empty() or hush or busy or blocked or not now.is_empty() and now.rank < REPLY:
+		return other or had and not clock_stands()
+	if not had:
+		if now.get("rank", -1) == REPLY:
+			aside = {"text": now.text, "until": t + ASIDE_STAY}
+		now = {"text": clock.text, "rank": OWN, "since": t, "until": t + 1.0, "clock": true}
+	return other or not had
+
+
+func _step(t: float, fight: bool, blocked: bool) -> bool:
 	waiting = waiting.filter(func(e): return t - e.t0 < (NEWS_WAIT if e.rank == NEWS else INF) and count_left(e.text, t) > LEAST)
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
@@ -199,9 +237,11 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 		return was != ""
 	var best := -1
 	for i in waiting.size():
+		if clock_stands() and waiting[i].rank >= REPLY:
+			continue
 		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
-	if best >= 0 and (now.is_empty() or now.rank != ENDS and t - now.since >= LEAST):
+	if best >= 0 and (now.is_empty() or now.has("clock") or now.rank != ENDS and t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
 		_put(e, t)
 	return was != now.get("text", "")
