@@ -1343,7 +1343,9 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 ## shooting or hit in the last FIGHT_HOLD s: a long-range opening is a fight
 ## for the ship shot at before the first hit lands, and a lull with the enemy
 ## still in sight does not end one (vision 23 Dec). A shot into empty space is
-## none (QA r94: one click at your own dock took cruise away). Every peer can ask.
+## none (QA r94: one click at your own dock took cruise away), and neither is a
+## cloaked ship we cannot see: Shift turning to boost would give it away (vision
+## 25 Dec). Seen, or once it hits us, it counts at once. Every peer can ask.
 static func in_fight(s: Node, arena: Node) -> bool:
 	var now := Defs.game_time()
 	var mine := now - last_action(s)
@@ -1351,7 +1353,7 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or not fight_foe(s, o):
+		if not o.alive or not fight_foe(s, o) or Cloak.hides(o, s.team):
 			continue
 		var d: float = o.global_position.distance_to(s.global_position)
 		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
@@ -2591,7 +2593,7 @@ static func _fight_why(s: Node, arena: Node) -> String:
 	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY and _aims_at_foe(s, arena): out += "last_fire "
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if o.alive and fight_foe(s, o) and not Cloak.hides(o, s.team) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
 			out += "near:%s/t%d " % [o.display_name(), o.team]
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "

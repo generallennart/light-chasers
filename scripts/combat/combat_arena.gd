@@ -10914,6 +10914,26 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 		foe.global_position = own.global_position + Vector3(900, 0, 0)
 		if not ShipSystems.in_fight(own, self):
 			fails.append("fight test: firing with an enemy in sight is no fight")
+		# Cloaked at 300 m it changes nothing, not even beside a shot of ours;
+		# seen, or once it has hit us, it counts at once.
+		var hid := [foe.cloak, foe.cloak_seen, own.get_meta("foe_hit_t", -100.0)]
+		foe.global_position = own.global_position + Vector3(300, 0, 0)
+		foe.cloak = Cloak.HIDDEN
+		foe.cloak_seen = 0
+		own.target_id = 0
+		own.set_meta("foe_hit_t", -100.0)
+		if ShipSystems.in_fight(own, self) or Respawn.fighting(self, own) or preload("res://scripts/galaxy/galaxy.gd").fight_foe(own, foe):
+			fails.append("fight test: a cloaked enemy nobody sees at 300 m is a fight")
+		foe.cloak_seen = 1 << own.team
+		if not ShipSystems.in_fight(own, self) or not Respawn.fighting(self, own) or not preload("res://scripts/galaxy/galaxy.gd").fight_foe(own, foe):
+			fails.append("fight test: a cloaked enemy we see at 300 m is no fight")
+		foe.cloak_seen = 0
+		ShipSystems.mark_foe_hit(own, foe.team)
+		if not ShipSystems.in_fight(own, self):
+			fails.append("fight test: hit by a cloaked enemy, and no fight")
+		foe.cloak = hid[0]
+		foe.cloak_seen = hid[1]
+		own.set_meta("foe_hit_t", hid[2])
 		own.target_id = aim
 		own.set_meta("last_fire", shot)
 		foe.set_meta("last_fire", was)

@@ -1850,7 +1850,7 @@ func nothing_to_shoot(ship: Node) -> bool:
 		return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) \
+		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) and not Cloak.hides(o, ship.team) \
 				and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_RANGE:
 			_quiet = false
 			break
