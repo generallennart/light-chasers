@@ -2122,16 +2122,22 @@ var _shot_at_me := [0, 0, -INF]   # [who, on which ship, when]: the last shot at
 const SHOT_STAYS := 3.0           # s a shooter is told after its last shot
 
 
-## The boarder who shoots at you on your own side's ship, "" = nobody does.
-func boarder_on_you() -> String:
+## The boarder who shoots at you on your own side's ship, 0 = nobody does.
+func shooter_on_you() -> int:
 	var s = ships.get(_shot_at_me[1])
 	var c: Dictionary = crew.get(_shot_at_me[0], {})
 	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
 	if s == null or c.is_empty() or me.is_empty() or Defs.game_time() - _shot_at_me[2] > SHOT_STAYS or not Hulk.ours(s, int(me.team)):
-		return ""
+		return 0
 	if float(c.get("dead", 0.0)) > 0.0 or int(c.get("walk", 0)) != s.ship_id or _aboard() != s.ship_id or c.team == me.team:
-		return ""
-	return "ENEMY CREW" if c.has("bot") else "BOARDER"
+		return 0
+	return _shot_at_me[0]
+
+
+## Its word: who came aboard your ship is a BOARDER, person or bot; ENEMY CREW
+## are the people aboard their own (vision, 25 Dec).
+func boarder_on_you() -> String:
+	return "BOARDER" if shooter_on_you() != 0 else ""
 
 
 func _start_capture(peer: int, s: Node) -> void:
@@ -4327,12 +4333,11 @@ func _other_race(a: Node3D, peer: int) -> bool:
 func _tag_word(peer: int) -> String:
 	var c: Dictionary = crew.get(peer, {})
 	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
-	if BotBoard.is_bot(self, peer):
-		return "CREW" if int(c.team) == mine else "ENEMY CREW"
+	var bot: bool = BotBoard.is_bot(self, peer)
 	if int(c.get("team", mine)) == mine:
-		return str(Net.players.get(peer, "Crew"))
+		return "CREW" if bot else str(Net.players.get(peer, "Crew"))
 	var s = ships.get(int(c.get("walk", 0)))
-	return "BOARDER" if s != null and Hulk.ours(s, mine) else str(Net.players.get(peer, "ENEMY"))
+	return "BOARDER" if s != null and Hulk.ours(s, mine) else "ENEMY CREW" if bot else str(Net.players.get(peer, "ENEMY"))
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
