@@ -1279,7 +1279,7 @@ static func waiting_words(snap: Dictionary, team: int) -> String:
 
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
-	return "+%d start money comes once there is room" % n
+	return "+%d start money waits: the store is full, spend some" % n
 
 
 ## The line by the keys says it while such a jump charges: once is enough.
