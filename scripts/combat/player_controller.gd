@@ -125,8 +125,8 @@ var _pilot_hud: Control
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const FACE_SENS := 0.003
 ## Pilot stance (G 18:24, Cosmoteer QOL): which side faces the target
-## (-1 = your own mouse pose, 0 = BEST side, 1.. = CombatShip.STANCE_FACES
-## index + 1), which range to hold (0 = where you are) and orbit direction.
+## (-1 = your own mouse pose, 1.. = CombatShip.STANCE_FACES index + 1; never
+## one the game picks: vision, 25 Dec), which range to hold (0 = where you are) and orbit direction.
 var stance_face := 1
 ## Preferred spot around the locked enemy (CombatShip.spot_of): yaw from its
 ## heading, elevation, distance. z = 0: not set yet (picked on lock).
@@ -135,8 +135,6 @@ var spot := Vector3.ZERO
 var spot_edit := false
 var _spot_dirty := false
 var _spot_for := 0
-var _best_face := 0
-var _best_t := 0.0
 var _manual_px := 0.0
 ## FREE ROLL (G 18:34: "needed when we want actual free movement like
 ## loopings"): U toggles. The mouse turns the ship about its own axes, no
@@ -1744,8 +1742,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		stance_face = 1
 		_manual_px = 0.0
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_H and _my().get("seat", "") == "helm":
-		# Side that faces the target: BEST -> NOSE -> LEFT -> RIGHT -> TOP -> BELLY.
-		stance_face = (maxi(stance_face, 0) + 1) % (CombatShip.STANCE_FACES.size() + 1)
+		stance_face = next_face(stance_face)
 		_manual_px = 0.0
 		_show_notice("Facing the target with: " + stance_face_name())
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and _my().get("seat", "") == "helm":
@@ -5092,7 +5089,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_face_raw.z = wrapf(_face_raw.z - yx * 1.6 * delta, -PI, PI)
 		_set_heading_from(ship)
 		if stance_face >= 0:
-			var k := _stance_index(ship)
+			var k := _stance_index()
 			var pose: Vector3 = CombatShip.STANCE_FACES[k][2]
 			_face_raw = Vector3(pose.x, pose.y, _face_raw.z)
 		var t = arena.ships.get(ship.target_id)
@@ -5134,23 +5131,19 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
 
 
-func _stance_index(ship: Node) -> int:
-	if stance_face == 0:
-		var now := Time.get_ticks_msec() / 1000.0
-		if now > _best_t:
-			_best_t = now + 0.6
-			_best_face = ship.best_face()
-		return _best_face
+## H: NOSE -> LEFT -> RIGHT -> TOP -> BELLY -> NOSE; from your own pose the nose.
+static func next_face(now: int) -> int:
+	return maxi(now, 0) % CombatShip.STANCE_FACES.size() + 1
+
+
+func _stance_index() -> int:
 	return clampi(stance_face - 1, 0, CombatShip.STANCE_FACES.size() - 1)
 
 
 func stance_face_name() -> String:
 	if stance_face < 0:
 		return "YOUR POSE (H: back to presets)"
-	if stance_face == 0:
-		var ship = arena.ships.get(_my().get("ship", 0))
-		return "BEST SIDE (%s)" % CombatShip.STANCE_FACES[_stance_index(ship)][0] if ship else "BEST SIDE"
-	return CombatShip.STANCE_FACES[stance_face - 1][0]
+	return CombatShip.STANCE_FACES[_stance_index()][0]
 
 
 ## Spot picked when locking on: where you are now, pulled in to 75% of your

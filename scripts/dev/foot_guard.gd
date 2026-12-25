@@ -644,6 +644,9 @@ func _sits_again() -> String:
 	_me.target_id = _foe.ship_id
 	await _wait(0.3)
 	ctl._lock_on = true
+	var sides := await _sides_of_h()
+	if sides != "":
+		return sides
 	ctl.stance_face = 2   # its left side
 	await _wait(6.0)
 	var left := [ctl.pilot_locked(), _me.target_id, _me.helm_face, roundf(_me.hold_range / 5.0)]
@@ -682,6 +685,27 @@ func _sits_again() -> String:
 	if not left[0] or flown != "distance" or back != left or taken != left.slice(0, 3):
 		return "up and back at the helm: [lock, target, side, distance] %s, flown by %s, then %s, taken over %s" % [left, flown, back, taken]
 	return "" if turned < 5.0 else "back at the helm in free flight the nose swings %.0f degrees" % turned
+
+
+## H goes through the sides the pilot names, never to one the game picks: BEST
+## SIDE showed the bare belly and the ship was lost (vision, 25 Dec).
+func _sides_of_h() -> String:
+	var said := PackedStringArray()
+	var was: Vector3 = _me.helm_face
+	ctl.stance_face = -1   # your own pose: the first press is the nose
+	for press in 6:
+		var e := InputEventKey.new()
+		e.keycode = KEY_H
+		e.physical_keycode = KEY_H
+		e.pressed = true
+		ctl._unhandled_input(e)
+		said.append(ctl.stance_face_name())
+		await _wait(0.2)
+		if press > 0 and was.is_equal_approx(_me.helm_face):
+			return "H at the helm: %s is named but not shown" % said[-1]
+		was = _me.helm_face
+	ctl.stance_face = -1
+	return "" if " ".join(said) == "NOSE LEFT SIDE RIGHT SIDE TOP BELLY NOSE" else "H at the helm goes through %s" % " > ".join(said)
 
 
 ## A boarder falls: two seconds of small words, on no plate and no key row.
