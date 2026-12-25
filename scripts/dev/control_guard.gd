@@ -44,6 +44,7 @@ func _ready() -> void:
 	_check(first >= 0 and me.cell_pos(first).y >= guns.map(func(i): return me.cell_pos(i).y).max(), "the view is from the highest gun")
 	_check(ctl._camera.global_position.distance_to(me.global_transform * me.cell_pos(first)) < 8.0, "the eye sits over that gun")
 	_check(ctl._volley_bar.tiles_now.size() == 4 and ctl.gun_sight.from_now.contains(ControlLinks.gun_name(me, first)), "a bar for each gun, and the view's gun is named")
+	_bars(guns, first)
 	await _snap("1_ahead")
 	# One click: every gun that bears, together.
 	arena.sim_fired.clear()
@@ -74,9 +75,21 @@ func _ready() -> void:
 	_at = Vector3(0, -70, 185)
 	await _wait(4.0)
 	_check(ctl._camera.global_position.y < (me.global_transform * me.cell_pos(ctl.eye_gun(me, "control"))).y, "under the hull the eye sits below the gun, not in our rooms")
+	_bars(guns, ctl.eye_gun(me, "control"))
 	await _snap("3_below")
 	print("CONTROL GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
 	get_tree().quit(0 if _bad == "" else 1)
+
+
+## Every bar has its gun's number and its weapon, in the same order whatever happens,
+## the eye stands on the view's one, and the target part's words cross no bracket.
+func _bars(guns: Array, eye: int) -> void:
+	var t: Dictionary = ctl._volley_bar.tiles_now
+	print("    ", t.values())
+	_check(t.keys() == guns and guns.all(func(g): return str(t[g]).begins_with("%s %s" % [str(me.seat_of[g]).to_upper().replace("GUN", "GUN "), Clarity.part_name(me.types[g]).to_upper()])
+			and str(t[g]).contains("<view>") == (g == eye)), "each bar: number, weapon, the eye on the view's gun")
+	var mk: Control = ctl._markers
+	_check(not mk.on_corner(mk.part_rect, Clarity.bracket_now()), "TARGET PART lies on no corner of the bracket")
 
 
 func _check(ok: bool, what: String) -> void:

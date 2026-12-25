@@ -137,6 +137,45 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
 
 
+## One gun of the control room's row, always in the same two lines: its number
+## and what holds it back, its weapon under them. The gun you look from has the eye.
+func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: int, field: bool, eye: bool, pale: bool) -> String:
+	var num := str(SEAT_NAMES.get(ship.seat_of[g], "GUN"))
+	var nm := Clarity.part_name(ship.types[g]).to_upper()
+	var word := ""
+	if ship.hp[g] <= 0.0:
+		word = "LOST" if ship.part_gone(g) else "BROKEN"
+	elif field:
+		word = "OFF"
+	elif off > 0:
+		word = "OFF %d s" % off
+	elif dry != "":
+		word = dry
+	elif why != "":
+		word = "NO ARC" if why == "arc" else ("TOO SLOW" if why == "slow" else "BLOCKED")
+	var ink := Color(0.04, 0.05, 0.08) if pale else Color(1, 1, 1, 0.95 if ship.hp[g] > 0.0 else 0.55)
+	var fs := 12
+	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 10.0:
+		fs -= 1
+	_tile_word(num, r.position + Vector2(5, 12), 11, ink, pale)
+	_tile_word(nm, r.position + Vector2(5, 26), fs, ink, pale)
+	if word != "":
+		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), 10, ink, pale)
+	if eye:
+		var c := r.position + Vector2(5.0 + _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 13.0, 8.0)
+		for up in [-1.0, 1.0]:
+			draw_polyline(PackedVector2Array([c + Vector2(-8, 0), c + Vector2(-3, 4.5 * up), c + Vector2(3, 4.5 * up), c + Vector2(8, 0)]), ink, 1.5, true)
+		draw_circle(c, 2.2, ink)
+	return "%s %s%s%s" % [num, nm, "" if word == "" else " " + word, " <view>" if eye else ""]
+
+
+func _tile_word(t: String, at: Vector2, fs: int, ink: Color, pale: bool) -> void:
+	if not pale:
+		draw_string_outline(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.02, 0.03, 0.06, 0.95))
+	draw_string(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+
+
 ## The signs of the materials a line names, in the gaps it leaves for them.
 func _signs(line: String, at: Vector2, fs: int) -> void:
 	for part: String in line.split(Grinder.SIGN_GAP).slice(1):
@@ -274,6 +313,9 @@ func _draw() -> void:
 			var xc := r.end - Vector2(14, r.size.y * 0.5)
 			draw_line(xc + Vector2(-6, -6), xc + Vector2(6, 6), Color.WHITE, 2.0)
 			draw_line(xc + Vector2(6, -6), xc + Vector2(-6, 6), Color.WHITE, 2.0)
+		if linked:
+			tiles_now[g] = _linked_tile(r, ship, g, why.get(g, "") if on else "", str(dry.get(g, "")), offs.get(g, 0), dead.has(g), g == eye, on and _white[g] > 0.6)
+			continue
 		if why.has(g) and alive and on:
 			# Can't bear on the target: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), Color(0.62, 0.64, 0.7))
@@ -288,8 +330,6 @@ func _draw() -> void:
 			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		# The whole array is one weapon to its gunner, not its aperture.
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
-		if linked:
-			full_nm = "%s  %s" % [str(SEAT_NAMES.get(ship.seat_of[g], "GUN")), full_nm]
 		var nm: String = full_nm
 		var tail: String = ("  " + str(dry[g])) if dry.has(g) else ("" if alive else ("  LOST" if ship.part_gone(g) else "  BROKEN"))
 		if dead.has(g):
@@ -307,7 +347,7 @@ func _draw() -> void:
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
 		if tail == "" and not why.has(g):
 			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 else Color.WHITE)
-		for cand in [full_nm + tail, (ControlLinks.gun_name(ship, g) if linked else Defs.family(ship.types[g]).to_upper()) + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, ControlLinks.gun_name(ship, g) if linked else full_nm, ControlLinks.gun_name(ship, g).get_slice(" ", 2) if linked and ControlLinks.gun_name(ship, g).count(" ") > 1 else Defs.family(ship.types[g]).to_upper()]:
+		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break

@@ -147,7 +147,8 @@ func _draw() -> void:
 				draw_line(tip, tip - d.rotated(-0.5) * 9.0, BAD, 2.5)
 	else:
 		_cross(p, SIGHT)
-		if ok < alive:
+		# Counted once: with a target, or many guns, the bar's head word has it.
+		if ok < alive and eye < 0 and not (tgt and tgt.alive):
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 
 
