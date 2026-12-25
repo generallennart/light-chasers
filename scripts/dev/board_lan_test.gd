@@ -66,6 +66,22 @@ func _host() -> void:
 	if not "gun1" in a.drones_down or float(arena.crew[pal].hp) >= Defs.CREW_HP:
 		await _end("dead, but its station is not empty (%s) or it never hit (%s)" % [a.drones_down, arena.crew[pal].hp])
 		return
+	# One battery, every pod: somebody left by the first, the friend by the second.
+	var c := _spawn(team, "Siege Barge", Vector3(0, 1800, 0))
+	var bays: Array = range(c.types.size()).filter(func(i): return c.types[i] == "pod")
+	c.cp_mode = 3   # BOARDING
+	arena.crew[1].team = team   # somebody must fly it, or its systems switch off
+	arena._put_in_seat(1, c.ship_id, "helm")
+	c.load_pods()
+	c.pod_left(bays[0], arena._time)
+	arena._put_on_foot(pal, c.ship_id, ShipInterior.tile_center(ShipInterior.tiles(c).keys().filter(func(q): return bays[1] in ShipInterior.tiles(c)[q] and ShipInterior.walkable(c, q))[0]))
+	arena._sync_crew.rpc(arena.crew)
+	if not await _until(func(): return arena.crew.get(pal, {}).has("pod"), 15.0):
+		await _end("the friend does not leave by the second pod")
+		return
+	if not c.pod_loaded or c.pod_ready(bays[1]) or not c.pod_ready(bays[2]):
+		await _end("two pods gone, and the others are not ready")
+		return
 	await _end("")
 
 
@@ -80,8 +96,8 @@ func _client() -> void:
 	if a == null or not BotBoard.away(arena, a, "gun1") or arena.bot_at(a, "gun1"):
 		await _end("its gun still looks manned to me")
 		return
-	if not await _until(func(): return arena.crew.get(id, {}).get("walk", 0) == arena.crew[me].ship and arena.avatar_pos.has(id), 15.0):
-		await _end("I do not see it aboard my ship")
+	if not await _until(func(): return arena.crew.get(id, {}).get("walk", 0) in [arena.crew[me].ship, arena.crew[me].walk] and arena.avatar_pos.has(id), 15.0):
+		await _end("I do not see it aboard my ship: %s, me %s, at %s" % [arena.crew.get(id), arena.crew[me], arena.avatar_pos])
 		return
 	print("BOARDLAN the client sees it aboard")
 	var from: Vector3 = arena.avatar_pos[id][1]
@@ -89,7 +105,7 @@ func _client() -> void:
 		await _end("I am not on my feet")
 		return
 	await _wait(1.6)
-	if arena.boarder_on_you() != "ENEMY BOT":
+	if arena.boarder_on_you() != "ENEMY CREW":
 		await _end("it shoots at me and nobody tells: %s" % [arena._shot_at_me])
 		return
 	var went: bool = not arena.avatar_pos.has(id) or (arena.avatar_pos[id][1] as Vector3).distance_to(from) > 0.0 or float(arena.crew[me].hp) < Defs.CREW_HP
@@ -104,4 +120,18 @@ func _client() -> void:
 	if not went:
 		await _end("it stood there and did nothing")
 		return
+	if not await _until(func(): return arena.ships.has(arena.crew[me].walk) and arena.ships[arena.crew[me].walk].design_name == "Siege Barge", 15.0):
+		await _end("I am not aboard the Siege Barge")
+		return
+	var s: Node = arena.ships[arena.crew[me].walk]
+	var bays: Array = range(s.types.size()).filter(func(i): return s.types[i] == "pod")
+	if not await _until(func(): return bays.map(func(i): return s.pod_ready(i)) == [false, true, true, true], 5.0):
+		await _end("one pod is gone and I see %s ready" % [bays.map(func(i): return s.pod_ready(i))])
+		return
+	await _wait(0.5)
+	arena.launch_pod.rpc_id(1, Vector3.UP)
+	if not await _until(func(): return arena.crew[me].has("pod"), 5.0):
+		await _end("my pod does not leave")
+		return
+	await _wait(1.0)
 	await _end("")

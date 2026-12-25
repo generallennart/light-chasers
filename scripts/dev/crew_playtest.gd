@@ -168,6 +168,9 @@ func _route(s: Node, a: Vector3i, b: Vector3i) -> Array:
 func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 	var pos: Vector3 = ctl._walk_pos
 	# Done?
+	if _job.has("done") and _job.done.call():
+		_end_job(true, _job.kind)
+		return
 	match _job.kind:
 		"fire":
 			if not s.fires.has(_job.tile):
@@ -211,16 +214,16 @@ func _do_job(s: Node, me: Dictionary, ctl: Node, delta: float) -> void:
 			ctl.bot_move = Vector2.ZERO
 			ctl.bot_keys = {}
 			return
-	if _job.kind in ["battery", "plug", "repair", "extinguisher"]:
+	if _job.has("do") or _job.kind in ["battery", "plug", "repair", "extinguisher"]:
 		var mi: int = _job.module
-		var want_do: String = {"battery": "take_cell", "plug": "plug", "extinguisher": "take_ext"}.get(_job.kind, "")
+		var want_do: String = {"battery": "take_cell", "plug": "plug", "extinguisher": "take_ext"}.get(_job.kind, _job.get("do", ""))
 		# Only "at the job" when the key really acts on it here (else the
 		# bot held E at a gun someone else had already filled).
 		if _job.kind == "repair":
 			at_job = Interior.work_target(s, pos, true) == mi
 		else:
 			var ua: Dictionary = Interior.use_action(s, pos, me, arena.crew, multiplayer.get_unique_id())
-			at_job = ua.get("do", "") == want_do and ua.get("module", -1) == mi
+			at_job = ua.get("do", "") == want_do and (ua.get("module", -1) == mi or _job.has("do") and Defs.family(s.types[ua.module]) != "cargo")
 	if at_job:
 		ctl.bot_move = Vector2.ZERO
 		var key: int = Keybinds.key("fix") if _job.kind in ["fire", "breach", "repair"] else Keybinds.key("use")

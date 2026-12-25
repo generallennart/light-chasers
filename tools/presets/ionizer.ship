@@ -2,7 +2,7 @@ name: Ionizer
 const: IONIZER
 category: Offensive
 size: M
-note: Breaker of enemy shields: a gunner's ion pulser and Laser S on top, the pilot's EMP and one Laser S below. Job: strip enemy shields, then burn through. A small medbay. Weakness: slow to kill, and it has no shield of its own. Runs fully with two aboard: the pilot and a gunner.
+note: Breaker of enemy shields: a gunner's ion pulser and Laser S on top, the pilot's EMP and one Laser S below. Job: strip enemy shields, then burn through. A small medbay. Weakness: slow to kill, and it has no shield of its own.
 facing 0,1,0: front
 deck 1:
 . . . . . . . 

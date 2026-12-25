@@ -107,6 +107,56 @@ static func step(s: Node, delta: float, arena: Node, air_every := 0.05) -> void:
 		s.air_dt = 0.0
 
 
+## Ways from a room to a destroyed one (vision, 24 Dec): {Doorways key: [tile on
+## this side, a whole door is shut]}. Any peer.
+static func lost_ways(s: Node) -> Dictionary:
+	var out := {}
+	for h: Vector3i in Interior.severed_tiles(s):
+		for d: Vector3i in Interior.NEIGHBOURS:
+			var t := h + d
+			if Interior.walkable(s, t) and Interior.links(s).has(Doorways.key(h, t)):
+				out[Doorways.key(h, t)] = [t, Interior.door_blocks(s, h, t)]
+	return out
+
+
+## The open door beside a hole that would hold the air if shut, [] = none.
+static func hole_door(s: Node, t: Vector3i) -> Array:
+	var ways := lost_ways(s)
+	for k: Vector4i in ways:
+		if ways[k][0] == t and not ways[k][1] and s.doors.get(k, Interior.DOOR_BROKEN) == Interior.DOOR_OPEN:
+			return [k]
+	return []
+
+
+## Host: a shut door holds the air. A way that is open, broken or has no door is
+## a hull breach of the room this side of it, until it is shut or sealed by hand.
+static func _lost_rooms(s: Node) -> void:
+	var was: Dictionary = s.get_meta("lost_ways", {})   # key -> [tile, "hole" / "shut" / "sealed"]
+	var ways := lost_ways(s) if s.alive or s.wreck >= 0.0 else {}
+	if was.is_empty() and ways.is_empty():
+		return
+	var b: Dictionary = s.breaches.duplicate()
+	var now := {}
+	for k: Vector4i in ways:
+		var t: Vector3i = ways[k][0]
+		var had: String = was[k][1] if was.has(k) else ""
+		if had == "hole" and not b.has(t):
+			had = "sealed"
+		if had != "sealed":
+			var state := "shut" if ways[k][1] else "hole"
+			if state == "hole" and had != "hole" and not b.has(t):
+				b[t] = 0.0
+			had = state
+		now[k] = [t, had]
+	var open := now.values().filter(func(w): return w[1] == "hole").map(func(w): return w[0])
+	for k: Vector4i in was:
+		if was[k][1] == "hole" and (not now.has(k) or now[k][1] == "shut") and not was[k][0] in open:
+			b.erase(was[k][0])   # the door is shut, or the room stands again
+	s.set_meta("lost_ways", now)
+	if b != s.breaches:
+		s.breaches = b
+
+
 ## Oxygen per room: life support (needs the reactor) refills every room,
 ## breaches vent theirs, and air flows between rooms through open doorways.
 static func _step_air(s: Node, delta: float) -> void:
@@ -114,14 +164,9 @@ static func _step_air(s: Node, delta: float) -> void:
 	var vents := open_hatches(s)
 	# Calm ship (air made, no fires, breaches or open hatches, air full):
 	# nothing to do. Saves a lot on big ships and bases.
-	var holes := Interior.severed_tiles(s)
-	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and holes.is_empty() and s.air_eaters.is_empty() and s.oxygen >= 99.99:
+	_lost_rooms(s)
+	if refill > 0.0 and s.fires.is_empty() and s.breaches.is_empty() and vents.is_empty() and s.air_eaters.is_empty() and s.oxygen >= 99.99:
 		return
-	# Rooms open onto a destroyed pathway vent like a breach.
-	for h: Vector3i in holes:
-		for d: Vector3i in Interior.NEIGHBOURS:
-			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
-				vents[h + d] = true
 	var air: Dictionary = s.air.duplicate()
 	var layout: Dictionary = Interior.tiles(s)
 	for t in layout:
@@ -414,10 +459,6 @@ static func air_ends(s: Node, t: Vector3i, c := {}) -> float:
 
 static func _look_ahead(s: Node, t: Vector3i) -> float:
 	var vents := open_hatches(s)
-	for h: Vector3i in Interior.severed_tiles(s):
-		for d: Vector3i in Interior.NEIGHBOURS:
-			if Interior.walkable(s, h + d) and Interior.links(s).has(Doorways.key(h, h + d)):
-				vents[h + d] = true
 	var at := {t: 0}
 	var todo: Array[Vector3i] = [t]
 	var flows := []
@@ -513,9 +554,6 @@ static func air_reason(s: Node, t: Vector3i) -> String:
 ## [air_reason's words, the tile it happens at (t itself when no air is made)].
 static func air_leak(s: Node, t: Vector3i) -> Array:
 	var vents := open_hatches(s)
-	var holes := {}
-	for h: Vector3i in Interior.severed_tiles(s):
-		holes[h] = true
 	var eaters := {}
 	if s.arena_node != null:
 		for p in s.arena_node.crew:
@@ -535,9 +573,6 @@ static func air_leak(s: Node, t: Vector3i) -> Array:
 			return ["HULL BREACH in %s is draining the air" % here, c]
 		if vents.has(c):
 			return ["OPEN HATCH in %s is venting the air" % here, c]
-		for d: Vector3i in Interior.NEIGHBOURS:
-			if holes.has(c + d) and Interior.links(s).has(Doorways.key(c, c + d)):
-				return ["HOLE IN THE HULL by %s is venting the air" % here, c]
 		if s.fires.has(c):
 			return ["FIRE in %s is burning the air" % here, c]
 		if eaters.has(c):

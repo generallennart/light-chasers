@@ -268,10 +268,10 @@ func _make_node(id: int) -> void:
 	elif not _mats.has(m):
 		var mat := StandardMaterial3D.new()
 		var col: Color = EconDefs.MATERIALS.get(m, EconDefs.MATERIALS.ferrite).color
-		mat.albedo_color = Color(0.4, 0.39, 0.37).lerp(col, 0.6)
+		mat.albedo_color = Color(0.4, 0.39, 0.37).lerp(col, 0.4) * Color(0.45, 0.45, 0.45)   # duller than ore still in the rock: that is what a gunner shoots at
 		mat.emission_enabled = true
 		mat.emission = col
-		mat.emission_energy_multiplier = 0.45
+		mat.emission_energy_multiplier = 0.15
 		mat.roughness = 0.8
 		_mats[m] = mat
 	if not scrap:
