@@ -136,7 +136,7 @@ func _steps_all() -> Array:
 			"marker": func(): return _at(first_part(my_ship(), "reactor")), "label": "REACTOR: BATTERIES",
 			"hint": "The reactor makes a new battery every few seconds and keeps a few ready.",
 			"solve": func(): await _use_at(first_part(my_ship(), "reactor"), _carrying_battery), "limit": 50.0},
-		{"id": "plug", "sheet": 1.0, "sheet_keep": ["keys"], "text": "Carry it to the **cockpit** and hold {USE} to plug it in.",
+		{"id": "plug", "sheet_out": [{"box": [440, 120, 1000, 435]}], "sheet": 1.0, "sheet_keep": ["keys"], "text": "Carry it to the **cockpit** and hold {USE} to plug it in.",
 			"sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0], [_at(_cp()), -1.0]],
 			"check": _cockpit_full,
 			"marker": func(): return _at(_cp()), "label": "COCKPIT",

@@ -809,7 +809,15 @@ func _autoplay() -> void:
 		var said := "%s/%s told to go to the cockpit" % [acts[act].id, step().get("id", "?")]
 		if lessons[0].ctl().walk_hud.nobody and not said in fails:
 			print("[tutorial] FAIL " + said)
-			fails.append(said))
+			fails.append(said)
+		# Guard: a gun you only have to sit down at is not short of a pilot.
+		var ship = lessons[0].my_ship()
+		if is_instance_valid(ship) and lessons[0].walking():
+			var off: String = lessons[0].ctl()._off_line(ship)
+			said = "%s/%s an empty station reads '%s'" % [acts[act].id, step().get("id", "?"), off]
+			if off.ends_with(": NO PILOT") and ship.seat_of[ShipInterior.tiles(ship)[ShipInterior.tile_of(lessons[0].ctl()._walk_pos)][0]] != "" and not said in fails:
+				print("[tutorial] FAIL " + said)
+				fails.append(said))
 	while not free_play:
 		if step_i < 0 or step_i >= steps.size():
 			await get_tree().process_frame

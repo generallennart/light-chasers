@@ -3262,8 +3262,8 @@ func _off_line(ship: Node) -> String:
 	if ship.hp[i] <= 0.0 or ship.is_online(i) or Interior.is_structure(ship.types[i]):
 		return ""
 	var why: String = ship_bar._why_off(i)
-	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] == "helm"):
-		return ""   # the seat's own line offers it
+	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] != ""):
+		return ""   # the seat's own line offers it: a gun runs as soon as you sit at it, pilot or not
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
 	return "%s: %s" % [Interior.place_name(ship.types[i]), why]
