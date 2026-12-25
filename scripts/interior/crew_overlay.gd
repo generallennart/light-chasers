@@ -512,13 +512,13 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# ship bar still shows all of it. With a load in your arms it leads where
 	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
-	if not _refuge_arrow(s, cam, pulse):
+	if not stunned and not _refuge_arrow(s, cam, pulse):   # who can't move is sent nowhere
 		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0) if s.team == me.get("team", -1) else 0
 		if troubles > 0:
 			pass
 		elif best >= 0:
 			_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
-		elif not carrying and holding == "" and action.is_empty() and not stunned and troubles_said.is_empty():
+		elif not carrying and holding == "" and action.is_empty() and troubles_said.is_empty():
 			_next_job(s, cam, low_any, pulse, _clear if not _clear.is_empty() else reach)
 	if not stunned:
 		_key_brackets(s, cam)
