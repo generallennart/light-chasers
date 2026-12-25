@@ -625,6 +625,9 @@ jobs:
       - name: What a pirate nest holds, told to and loaded by the second player
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/nest_lan.sh godot
+      - name: Buying an addition to the Outpost from the second player's machine
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/roof_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
@@ -637,6 +640,9 @@ jobs:
       - name: Trade test (merchants, contracts, finds; a rock keeps its size when cut and is gone when empty)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3
+      - name: Additions to the Outpost (bought, built, shot off; the same trade test with the switch on)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3 --outpost-additions
 
       - name: Greed test (farming-only team, Behemoth timing, informational)
         if: ${{ !cancelled() && matrix.part == 'econ' }}

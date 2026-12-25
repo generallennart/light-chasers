@@ -14,7 +14,7 @@ extends RefCounted
 const PLACES := 3                  # additions a team may have at a time
 ## name, line, price; mends = how many parts the dock mends at a time.
 const ADDITIONS := {
-	"mend": {"name": "Repair dock", "line": "Mends three parts at a time, not one", "price": 450.0},
+	"mend": {"name": "Repair dock", "line": "Mends three parts at once, not one", "price": 450.0},
 	"storage": {"name": "Storage", "line": "Two more storage rooms", "price": 130.0},
 }
 const MENDS := 3
@@ -59,6 +59,11 @@ static func on(design: Dictionary) -> Dictionary:
 
 static func has(b: Node) -> bool:
 	return b.design.has("roof")
+
+
+## Does this match have roofs? Read from the bases, so a player who joined knows.
+static func here(the_arena: Node) -> bool:
+	return the_arena.ships.values().any(func(s): return is_instance_valid(s) and has(s))
 
 
 static func parts_of(b: Node, what: String) -> Array:
@@ -150,13 +155,24 @@ func step(delta: float) -> void:
 			j.work = 0.0
 
 
-## For everybody: base id -> {own, parts still to build}.
+## Additions still growing: name -> seconds until it stands (while it can be paid).
+static func _left(b: Node) -> Dictionary:
+	var out := {}
+	var j: Dictionary = b.get_meta("roof", {})
+	var sum := -float(j.get("work", 0.0))
+	for i in j.get("todo", []):
+		sum += j.costs[i]
+		out[b.design.roof[i]] = ceili(sum / EconDefs.print_rate())
+	return out
+
+
+## For everybody: base id -> {own, todo: what still grows}.
 func snapshot() -> Dictionary:
 	var out := {}
 	for id in arena.ships:
 		var b = arena.ships[id]
 		if b.alive and has(b):
-			out[id] = {"own": own(b), "todo": b.get_meta("roof", {}).get("todo", []).duplicate()}
+			out[id] = {"own": own(b), "todo": _left(b)}
 	return out
 
 

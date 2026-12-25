@@ -403,7 +403,7 @@ func _lines(s: String, width: float, sz: int) -> int:
 func _draw_categories(r: Rect2) -> void:
 	var y := r.position.y
 	for cat in CATEGORY_ORDER:
-		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()) and not (cat == YOUR_BASE and Roof.switched_on()):
+		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()) and not (cat == YOUR_BASE and Roof.here(econ().arena)):
 			continue
 		var row := Rect2(r.position.x, y, r.size.x, 34)
 		var on: bool = cat == category
@@ -476,7 +476,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 		return
 	var info: Dictionary = hud.view.snap.get("roofs", {}).get(b.ship_id, {})
 	var mine: Array = info.get("own", [])
-	var todo: Array = info.get("todo", [])
+	var todo: Dictionary = info.get("todo", {})
 	_t(r.position + Vector2(0, 14), ROLE[YOUR_BASE], DIM, 13)
 	var plan := Rect2(r.position.x, r.position.y + 30, 300, 330)
 	var x := plan.end.x + 24.0
@@ -496,16 +496,14 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
 		_t(row.position + Vector2(14, 45), a.line, DIM, 13)
 		var cost := FieldPost.cost_of(float(a.price))
-		var cx := row.end.x - 270.0
+		var cx := row.end.x - 236.0
 		for m in cost:
 			_icon(Vector2(cx, row.position.y + 28), m, 12)
 			cx += 16 + _t(Vector2(cx + 11, row.position.y + 33), "%d" % int(cost[m]), WARN if not what in mine and float(have.get(m, 0.0)) + 0.5 < cost[m] else TEXT, 14) + 12
 		var button := Rect2(row.end.x - 118, row.position.y + 12, 108, 34)
-		var parts := Roof.parts_of(b, what)
-		var left := parts.filter(func(i): return i in todo).size()
 		var word := ""
-		if left > 0:
-			word = "Building, %d %%" % int(100.0 * (parts.size() - left) / parts.size()) if parts.size() > 1 else "Building"
+		if todo.has(what):
+			word = "Building, %d s" % int(todo[what])
 		elif what in mine:
 			word = "Built"
 		elif mine.size() >= Roof.PLACES:
@@ -547,10 +545,20 @@ func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
 			if not b.ghost[i]:
 				draw_rect(box.grow(-1.0), Color(Defs.MODULES[b.types[i]].color))
 			else:
-				draw_rect(box.grow(-1.0), Color(ACCENT, 0.12))
-				draw_rect(box.grow(-1.0), Color(TEXT, 0.9) if what in mine else Color(LINE, 0.9), false, 1.0)
+				draw_rect(box.grow(-1.0), Color(0.05, 0.07, 0.1))
+				draw_rect(box.grow(-1.0), Color(TEXT, 0.9) if what in mine else Color(ACCENT, 0.7), false, 1.0)
 			if what == over:
 				draw_rect(box, Color("fffbe8"), false, 2.0)
+		# Its name under it (a place at the back edge has room below the base).
+		var spots := {}
+		for i in Roof.parts_of(b, what):
+			var c: Vector3i = b.cells[i]
+			var key: String = b.zone_of[i]
+			var at := o + (Vector2(c.x, c.z) - mn) * px
+			spots[key] = at if not spots.has(key) else Vector2(minf(at.x, spots[key].x), maxf(at.y, spots[key].y))
+		for key in spots:
+			var sz := DesignLib.footprint(b.types[Roof.parts_of(b, what)[0]], 0)
+			_t(spots[key] + Vector2(0, px * sz.z + 14.0), Roof.ADDITIONS[what].name, TEXT if what in mine or what == over else DIM, 12)
 
 
 func _survey() -> DeepSurvey:

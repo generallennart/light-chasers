@@ -64,6 +64,10 @@ func _ready() -> void:
 			FabShots.strange(econ(), a.trim_prefix("--fab-strange="))
 		if a.begins_with("--fab-fight="):
 			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
+		if a.begins_with("--roof-shots="):
+			_roof_shots(a.trim_prefix("--roof-shots="))
+		if a.begins_with("--post-portrait="):
+			PostPortrait.run(econ(), a.trim_prefix("--post-portrait="))
 		if a.begins_with("--post-shots="):
 			_post_shots(a.trim_prefix("--post-shots="))
 		if a.begins_with("--dock-shots="):
@@ -293,6 +297,44 @@ func _yard_shots(prefix: String) -> void:
 		var path := "%s_%s.png" % [prefix, st]
 		get_viewport().get_texture().get_image().save_png(path)
 		print("yard shot: ", path, " ", e.quote(int(me.team), design))
+	get_tree().quit(0)
+
+
+## Dev (--outpost-additions): the yard's page Your base before, while and after
+## something is bought, and the roof from outside.
+func _roof_shots(prefix: String) -> void:
+	var snap := func(what: String, wait := 1.2):
+		await get_tree().create_timer(wait).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var g = e.arena.galaxy
+	var b: Node = e.yard_of(int(_me().team))
+	var s: Node = e.arena.ships[_me().ship]
+	var look := func(off: Vector3):
+		g.place(s, g.ship_system(b), b.global_position + b.global_basis * off)
+		s.look_at(b.global_position + Vector3.UP * 10.0)
+		s.velocity = Vector3.ZERO
+	e.set_materials(b, {"ferrite": 900.0, "volatiles": 400.0})
+	look.call(Vector3(-20, 22, -95))
+	await snap.call("1bare", 3.0)
+	_yard.category = _yard.YOUR_BASE
+	_yard._user_picked = true
+	_yard.open()
+	await snap.call("2page")
+	e.roof.buy(b, "mend")
+	e.roof.buy(b, "storage")
+	await snap.call("3building", 2.0)
+	_yard.visible = false
+	await snap.call("4frame")
+	for k in 80:
+		e.roof.step(0.5)
+	await snap.call("5stands", 2.0)
+	look.call(Vector3(70, 30, 95))
+	await snap.call("6back", 2.5)
+	_yard.open()
+	await snap.call("7built")
+	print("roof shots: ", prefix)
 	get_tree().quit(0)
 
 
@@ -635,6 +677,7 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		sb.disabled = have < 1.0
 		var k1: String = kind
 		sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
+		_like_yard(sb)
 		grid.add_child(sb)
 		var step: float = Items.per_hand(kind) * 2.0
 		var bb := Button.new()
@@ -642,6 +685,10 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		bb.disabled = bp <= 0.0 or scrip < bp
 		var k2: String = kind
 		bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
+		if bp > 0.0:
+			_like_yard(bb)
+		else:
+			bb.flat = true
 		grid.add_child(bb)
 	_list.add_child(grid)
 	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
@@ -661,6 +708,22 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var txt := "No open contracts right now. " if st[5].is_empty() else ""
 		txt += "Next contract posted in about %d:%02d." % [int(wait) / 60, int(wait) % 60] if wait > 0.5 else "A new contract is posted any moment."
 		_list.add_child(_wrap_label(txt, DIM, 13))
+
+
+## A button at the Exchange looks like one in the shipyard: filled and edged when
+## it can be pressed, an empty outline when not.
+func _like_yard(b: Button) -> void:
+	for look in [["normal", Color(0.16, 0.36, 0.5, 0.95), 1.0], ["hover", Color(0.24, 0.48, 0.64, 1.0), 1.0], ["pressed", Color(0.1, 0.26, 0.38, 1.0), 1.0], ["disabled", Color(1, 1, 1, 0.04), 0.3]]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = look[1]
+		box.border_color = Color(Color("9fd8ff"), look[2])
+		box.set_border_width_all(1)
+		box.content_margin_left = 12.0
+		box.content_margin_right = 12.0
+		box.content_margin_top = 3.0
+		box.content_margin_bottom = 3.0
+		b.add_theme_stylebox_override(look[0], box)
+	b.focus_mode = Control.FOCUS_NONE
 
 
 func _later_refresh() -> void:

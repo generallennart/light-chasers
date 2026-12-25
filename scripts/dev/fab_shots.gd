@@ -31,6 +31,8 @@ static func run(econ: Node, prefix: String) -> void:
 	await tree.create_timer(0.5).timeout
 	var i: int = s.types.find(Fabricator.PART)
 	var spot: Vector3 = ShipInterior.tile_center(ROOM[2]).lerp(ShipInterior.tile_center(ROOM[3]), 0.5)
+	if "--fab-beside" in OS.get_cmdline_user_args():   # not in front of the machine
+		spot = ShipInterior.tile_center(ROOM[2]) + Vector3(-0.7, 0, 0.6)
 	arena._put_on_foot(me, s.ship_id, spot)
 	arena._sync_crew(arena.crew)
 	await tree.create_timer(1.5).timeout

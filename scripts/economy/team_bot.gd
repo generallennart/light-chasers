@@ -113,6 +113,20 @@ static func war_category(n: int, tier: int) -> String:
 	return WAR_CATEGORIES[n % WAR_CATEGORIES.size()]
 
 
+## The Repair dock on its roof, once it has a frigate that waits long to be mended
+## (vision 25 Dec). Nothing else is bought for the roof.
+const FRIGATE_VALUE := 2000.0
+static func _mend_dock(econ: Node, t: int) -> void:
+	if econ.roof == null or not econ.team_can_pay(t, FieldPost.cost_of(float(Roof.ADDITIONS.mend.price))):
+		return
+	if not econ.arena.ships.values().any(func(s): return s.alive and s.team == t and not econ.is_base(s) and EconDefs.design_value(s.design) >= FRIGATE_VALUE):
+		return
+	for b in econ.team_bases(t):
+		if econ.roof.refusal(b, "mend") == "":
+			econ.roof.buy(b, "mend")
+			return
+
+
 static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
@@ -173,6 +187,7 @@ static func _think(econ: Node, t: int) -> void:
 	if farmers < FARMERS:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), false)
 		return
+	_mend_dock(econ, t)
 	var tier := 0
 	for wt in WAR_TIERS:
 		if minute >= wt[0]:

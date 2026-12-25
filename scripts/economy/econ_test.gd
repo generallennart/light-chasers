@@ -1262,6 +1262,18 @@ func _roof_checks() -> void:
 	on = range(s.hp.size()).filter(func(i): return s.hp[i] > s.max_hp[i] * 0.5 + 0.01).size()
 	_check(on == 1 and Roof.mends(b) == 1, "with the Repair dock shot out it mends one at a time again")
 	s.alive = false
+	# Bots: the Repair dock, with a frigate and not before.
+	b.set_meta("roof", {"own": [], "todo": [], "work": 0.0, "costs": {}})
+	for i in Roof.parts_of(b, "mend") + Roof.parts_of(b, "storage"):
+		b.ghost[i] = 1
+		b.hp[i] = 0.0
+	econ.set_materials(b, {"ferrite": 700.0, "volatiles": 300.0})
+	TeamBot._mend_dock(econ, 0)
+	var early: int = roof.own(b).size()
+	var big: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, 600, 0), 0.0, 0, {}, arena.galaxy.ship_system(b))]
+	TeamBot._mend_dock(econ, 0)
+	_check(early == 0 and roof.own(b) == ["mend"], "a bot team adds the Repair dock once it has a frigate")
+	big.alive = false
 	# Short of money it waits.
 	econ.set_materials(b, {})
 	b.set_meta("roof", {"own": [], "todo": [], "work": 0.0, "costs": {}})
