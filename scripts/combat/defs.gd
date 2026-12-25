@@ -283,6 +283,8 @@ const MODULES := {
 	# Rare matter in, plates and loads out (scripts/economy/fabricator.gd).
 	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
+	# The Outpost's Repair dock (Roof): bought at the base, not in the builder.
+	"mender":  {"hp": 300.0, "color": Color("8fa3b0"), "cp": 0, "size": Vector3i(4, 1, 2), "hidden": true, "base_only": true},
 }
 
 ## Weapons charge up, then fire a whole VOLLEY with one click (FTL and

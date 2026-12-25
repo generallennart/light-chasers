@@ -32,6 +32,7 @@ var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
 var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
+var roof: Roof = null            # what teams add to their Outpost (off by default, see roof.gd)
 var posts: FieldPosts = null     # bases a team builds itself (off by default, see field_posts.gd)
 var home: HomeMarket = null      # passive Scrip and the base's own market (off by default, see home_market.gd)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
@@ -1200,6 +1201,28 @@ func post_action(what: String, post_id := 0, addition := "") -> void:
 		posts.buy(p, addition)
 
 
+## Any crew member docked at their Outpost or in it adds to it (Roof).
+@rpc("any_peer", "call_local", "reliable")
+func add_to_base(base_id: int, what: String) -> void:
+	if not multiplayer.is_server() or roof == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	var b = arena.ships.get(base_id)
+	if c == null or b == null or not b.alive or b.team != c.team:
+		return
+	var s = arena.ships.get(c.ship)
+	if c.get("walk", 0) != base_id and (s == null or docked_base(s) != b):
+		return
+	var why := roof.refusal(b, what)
+	if why != "":
+		_tell(peer, "Your Outpost: " + why)
+		return
+	roof.buy(b, what)
+
+
 func _part_cost_full(t: String) -> Dictionary:
 	var c := EconDefs.part_cost(t)
 	if EconDefs.AMMO.has(t):
@@ -1407,6 +1430,8 @@ func _spawn_bases() -> void:
 			home = HomeMarket.new(self)
 		if FieldPost.switched_on():
 			posts = FieldPosts.new(self)
+		if Roof.switched_on():
+			roof = Roof.new(self)
 		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
@@ -2024,6 +2049,8 @@ func step(delta: float) -> void:
 	_step_prints(delta)
 	if posts:
 		posts.step(delta)
+	if roof:
+		roof.step(delta)
 	if team_bots_on:
 		TeamBot.step(self, delta)
 	if merchants:
@@ -2087,7 +2114,7 @@ func _snapshot() -> Dictionary:
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
-		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
+		"roofs": roof.snapshot() if roof else {}, "posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
 		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),

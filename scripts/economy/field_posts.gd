@@ -291,8 +291,11 @@ func buy(p: Node, what: String) -> bool:
 	return true
 
 
-## A planned part nobody bought: not for repair crews, not for the staff.
+## A planned part nobody bought, of a post or on an Outpost's roof: not for
+## repair crews, not for the staff.
 static func planned(s: Node, i: int) -> bool:
+	if Roof.has(s):
+		return Roof.planned(s, i)
 	return FieldPost.is_post(s) and s.ghost[i] == 1 and not s.part_gone(i)
 
 

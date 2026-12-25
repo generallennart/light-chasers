@@ -1212,6 +1212,68 @@ func _base_checks() -> void:
 	two.queue_free()
 
 
+## What a team adds to its Outpost (specs/outpost-additions-plan.md).
+func _roof_checks() -> void:
+	var roof: Roof = econ.roof
+	var b: Node = econ.team_bases(0)[0]
+	var bare := Outpost.hull_left(b)
+	var all := range(b.types.size()).filter(func(i): return b.design.roof[i] != "")
+	_check(all.all(func(i): return b.ghost[i] == 1 and FieldPosts.planned(b, i) and Roof.hidden(b, i) and not econ.can_rebuild(b, i)) and roof.own(b).is_empty(),
+		"nothing stands on the roof of a new Outpost and nobody can build it by hand")
+	_check(Roof.PARTS.all(func(p): return Defs.family(p[1]) in ["cargo", "mender"]), "no gun, shield or armour is sold for the roof")
+	var taken := {}
+	var clash := []
+	for i in b.design.cells.size():
+		var c: Array = b.design.cells[i]
+		for p: Vector3i in DesignLib.covered(c):
+			if taken.has(p) and b.design.roof[i] != "":   # (the Outpost's own rooms lie over its floor plates)
+				clash.append([taken[p], c[0], p])
+			taken[p] = c[0]
+	_check(clash.is_empty(), "no addition lies on a part of the Outpost %s" % [clash])
+	econ.set_materials(b, {"ferrite": 700.0, "volatiles": 400.0})
+	var had := EconDefs.value_of(econ.team_refined(0))
+	var room: float = float(Storage.current.squares_total(b))
+	_check(roof.buy(b, "mend") and roof.buy(b, "storage") and not roof.buy(b, "mend") and Roof.mends(b) == 1, "each addition is bought once, and does nothing before it stands")
+	for k in 40:
+		roof.step(0.5)
+	_check(b.count_alive("mender") == 0, "after 20 s of a print's pace the Repair dock is not done")
+	for k in 60:
+		roof.step(0.5)
+	var paid: float = had - EconDefs.value_of(econ.team_refined(0))
+	_check(b.count_alive("mender") == 1 and Roof.mends(b) == 3 and absf(paid - 580.0) < 2.0, "the Repair dock (450) and Storage (130) stand and cost %d" % roundi(paid))
+	_check(float(Storage.current.squares_total(b)) > room, "two more rooms hold more: %d, before %d" % [roundi(float(Storage.current.squares_total(b))), roundi(room)])
+	var spots := ShipInterior.stand_spots(b, ShipInterior.reachable(b, ShipInterior.seat_tile(b, "helm")))
+	_check(Roof.parts_of(b, "storage").all(func(i): return spots.any(func(p): return ShipInterior.in_reach(b, p, i))), "people can walk to the new rooms")
+	_check(absf(Outpost.hull_left(b) - bare) < 0.02, "the base's hull reads the same with a full roof")
+	# Three arms at a ship beside it.
+	var s: Node = arena.ships[arena.spawn_design(0, "Ranger", b.global_position + b.global_basis.x * (b.radius + 30.0), 0.0, 0, {}, arena.galaxy.ship_system(b))]
+	for i in s.hp.size():
+		s.hp[i] = s.max_hp[i] * 0.5
+	arena.match_rules._repair_clock = 0.0
+	arena.match_rules._step_repairs(0.1)
+	var on := range(s.hp.size()).filter(func(i): return s.hp[i] > s.max_hp[i] * 0.5 + 0.01).size()
+	_check(on == 3, "the dock mends %d parts at a time" % on)
+	var m: int = Roof.parts_of(b, "mend")[0]
+	b.damage_module(m, 99999.0, 0.0, arena)
+	arena.match_rules._repair_clock = 0.0
+	for i in s.hp.size():
+		s.hp[i] = s.max_hp[i] * 0.5
+	arena.match_rules._step_repairs(0.1)
+	on = range(s.hp.size()).filter(func(i): return s.hp[i] > s.max_hp[i] * 0.5 + 0.01).size()
+	_check(on == 1 and Roof.mends(b) == 1, "with the Repair dock shot out it mends one at a time again")
+	s.alive = false
+	# Short of money it waits.
+	econ.set_materials(b, {})
+	b.set_meta("roof", {"own": [], "todo": [], "work": 0.0, "costs": {}})
+	var st: int = Roof.parts_of(b, "storage")[0]
+	b.ghost[st] = 1
+	b.hp[st] = 0.0
+	roof.buy(b, "storage")
+	for k in 40:
+		roof.step(0.5)
+	_check(st in b.get_meta("roof").todo and econ.team_refined(0).values().all(func(v): return v >= 0.0), "without materials the building waits")
+
+
 ## FIELD POST (specs/field-post-plan.md): kit, where, unfolding, additions, loss.
 func _post_checks() -> void:
 	var posts: FieldPosts = econ.posts
@@ -1445,6 +1507,8 @@ func _trade_test() -> void:
 		_base_checks()
 		if econ.posts:
 			_post_checks()
+		if econ.roof != null:
+			_roof_checks()
 		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
 			and EconDefs.AMMO.values().all(func(a): return a.cost.keys().all(func(k): return EconDefs.MATERIALS.has(k))),
 			"a strange warhead is loaded at a dock for its own price, never from the hold as a rocket")

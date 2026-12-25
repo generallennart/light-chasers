@@ -261,7 +261,7 @@ func _spawn_teams() -> void:
 		var centre: Vector3 = galaxy.system(sys).offset
 		var inward := (centre - op).normalized()
 		var yaw := atan2(-inward.x, -inward.z)
-		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, OutpostDesign.design(), op, yaw, sys)
+		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, Roof.on(OutpostDesign.design()), op, yaw, sys)
 		arena.ships[base_id].set_meta("haul_time", float(Net.settings.get("base_staff_haul", OutpostDesign.STAFF_HAUL_TIME)))
 		cores[t].base = base_id
 		cores[t].pos = op
@@ -1548,18 +1548,26 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			# The most damaged part first (by share of its HP).
-			var worst := -1
-			var worst_f := 1.0
-			for i in s.hp.size():
-				if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i]:
-					continue
-				var f: float = s.hp[i] / s.max_hp[i]
-				if f < worst_f:
-					worst_f = f
-					worst = i
-			if worst >= 0:
-				s.heal_module(worst, rate)
+			for i in worst_parts(s, Roof.mends(b)):
+				s.heal_module(i, rate)
+
+
+## The n most damaged parts of a ship, by share of their HP, worst first.
+static func worst_parts(s: Node, n: int) -> Array:
+	var out := []
+	for k in n:
+		var worst := -1
+		var worst_f := 1.0
+		for i in s.hp.size():
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+				continue
+			var f: float = s.hp[i] / s.max_hp[i]
+			if f < worst_f:
+				worst_f = f
+				worst = i
+		if worst >= 0:
+			out.append(worst)
+	return out
 
 
 # --- Elimination and the win --------------------------------------------------------

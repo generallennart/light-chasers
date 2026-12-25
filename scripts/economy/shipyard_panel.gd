@@ -27,7 +27,8 @@ const WARN := Color("ffb000")
 var _before_survey := "Allrounder"     # the ship kind to go back to
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
 const BASE_KIT := "Base kit"           # no ship either: a base to unfold in space (field_post.gd)
-const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs"]
+const YOUR_BASE := "Your base"         # what a team adds to its Outpost (roof.gd)
+const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs", YOUR_BASE]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
 	"Allrounder": "A bit of everything: guns, shields, some cargo.",
@@ -38,6 +39,7 @@ const ROLE := {
 	"Frame": "Bare frames to fill in later at a dock.",
 	"Your designs": "Ships you saved in the builder.",
 	"Team designs": "Ships your teammates designed and printed this match.",
+	"Your base": "What your team builds onto the roof of its Outpost.",
 	"Deep survey": "Find a team that is beaten or hiding. They are told at once.",
 }
 
@@ -241,6 +243,8 @@ func _draw() -> void:
 	_draw_categories(Rect2(12, 80 + o, 160, 380))
 	if category == BASE_KIT:
 		_draw_kit(Rect2(182, 80 + o, W - 194, 380), me.team)
+	elif category == YOUR_BASE:
+		_draw_base(Rect2(182, 80 + o, W - 194, 380), me)
 	elif category == SURVEY and _survey() != null:
 		_draw_survey(Rect2(182, 80 + o, W - 194, 380), me.team)
 	else:
@@ -399,7 +403,7 @@ func _lines(s: String, width: float, sz: int) -> int:
 func _draw_categories(r: Rect2) -> void:
 	var y := r.position.y
 	for cat in CATEGORY_ORDER:
-		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()):
+		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()) and not (cat == YOUR_BASE and Roof.switched_on()):
 			continue
 		var row := Rect2(r.position.x, y, r.size.x, 34)
 		var on: bool = cat == category
@@ -458,6 +462,95 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		_t(b2.position + Vector2(14, 25), "Your team has all it may have", DIM, 14)
 	else:
 		_button(b2, "PRINT THE KIT", func(): econ().post_action.rpc_id(1, "print"))
+
+
+## The Outpost you are docked at or in, from above, and one row per addition.
+func _draw_base(r: Rect2, me: Dictionary) -> void:
+	var arena: Node = econ().arena
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	var b: Node = null
+	if here != null:
+		b = here if econ().is_base(here) else econ().docked_base(here)
+	if b == null or not Roof.has(b):
+		_t(r.position + Vector2(0, 14), "Dock at your Outpost to add to it.", DIM, 14)
+		return
+	var info: Dictionary = hud.view.snap.get("roofs", {}).get(b.ship_id, {})
+	var mine: Array = info.get("own", [])
+	var todo: Array = info.get("todo", [])
+	_t(r.position + Vector2(0, 14), ROLE[YOUR_BASE], DIM, 13)
+	var plan := Rect2(r.position.x, r.position.y + 30, 300, 330)
+	var x := plan.end.x + 24.0
+	var y := r.position.y + 44.0
+	_t(Vector2(x, y), "%d places, %d used" % [Roof.PLACES, mine.size()], TEXT, 15)
+	y += 14.0
+	var over := ""
+	var have: Dictionary = econ().team_refined(b.team)
+	for what: String in Roof.ADDITIONS:
+		var a: Dictionary = Roof.ADDITIONS[what]
+		var row := Rect2(x, y, r.end.x - x, 58)
+		if row.has_point(get_local_mouse_position()):
+			over = what
+		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
+		if what in mine:
+			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
+		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
+		_t(row.position + Vector2(14, 45), a.line, DIM, 13)
+		var cost := FieldPost.cost_of(float(a.price))
+		var cx := row.end.x - 270.0
+		for m in cost:
+			_icon(Vector2(cx, row.position.y + 28), m, 12)
+			cx += 16 + _t(Vector2(cx + 11, row.position.y + 33), "%d" % int(cost[m]), WARN if not what in mine and float(have.get(m, 0.0)) + 0.5 < cost[m] else TEXT, 14) + 12
+		var button := Rect2(row.end.x - 118, row.position.y + 12, 108, 34)
+		var parts := Roof.parts_of(b, what)
+		var left := parts.filter(func(i): return i in todo).size()
+		var word := ""
+		if left > 0:
+			word = "Building, %d %%" % int(100.0 * (parts.size() - left) / parts.size()) if parts.size() > 1 else "Building"
+		elif what in mine:
+			word = "Built"
+		elif mine.size() >= Roof.PLACES:
+			word = "No place left"
+		if word == "":
+			var id: int = b.ship_id
+			_button(button, "ADD", func(): econ().add_to_base.rpc_id(1, id, what))
+		else:
+			draw_rect(button, Color(LINE, 0.4), false, 1.0)
+			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
+		y += 64.0
+	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
+	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
+	_draw_roof(plan, b, mine, over)
+
+
+## The Outpost from above: grey, what is added in its colour, a free place as an
+## outline; the row under the mouse lights its place.
+func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
+	var mn := Vector2(1e9, 1e9)
+	var mx := -mn
+	for c: Vector3i in b.cell_owner:
+		mn = mn.min(Vector2(c.x, c.z))
+		mx = mx.max(Vector2(c.x, c.z))
+	var n := mx - mn + Vector2.ONE
+	var px := floorf(minf(r.size.x / n.x, r.size.y / n.y))
+	var o := r.position + Vector2((r.size.x - n.x * px) * 0.5, 0.0)
+	for c: Vector3i in b.cell_owner:
+		if c.y == 0 and not b.ghost[b.cell_owner[c]]:
+			draw_rect(Rect2(o + (Vector2(c.x, c.z) - mn) * px, Vector2(px - 1, px - 1)), Color(0.24, 0.29, 0.34))
+	for what in Roof.ADDITIONS:
+		for i in Roof.parts_of(b, what):
+			var cells: Array = b.cells_of(i)
+			var box := Rect2()
+			for c: Vector3i in cells:
+				var cell := Rect2(o + (Vector2(c.x, c.z) - mn) * px, Vector2(px, px))
+				box = cell if box.size == Vector2.ZERO else box.merge(cell)
+			if not b.ghost[i]:
+				draw_rect(box.grow(-1.0), Color(Defs.MODULES[b.types[i]].color))
+			else:
+				draw_rect(box.grow(-1.0), Color(ACCENT, 0.12))
+				draw_rect(box.grow(-1.0), Color(TEXT, 0.9) if what in mine else Color(LINE, 0.9), false, 1.0)
+			if what == over:
+				draw_rect(box, Color("fffbe8"), false, 2.0)
 
 
 func _survey() -> DeepSurvey:

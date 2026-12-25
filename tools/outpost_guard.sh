@@ -13,6 +13,7 @@
 #   the base       never dies of a lost reactor; shot at without a pause it
 #                  stands a minute after its vault broke on every map, and
 #                  two minutes on at least half (time to fetch the Core)
+# ROOF="--outpost-additions --roof-full" = the same with every addition on the roof.
 # Runs four at a time; about 5 min on four cores. REPLAY=dir judges old logs.
 set -u
 GODOT=${1:-godot}
@@ -22,9 +23,9 @@ OUT=${REPLAY:-$(mktemp -d)}
 cd "$(dirname "$0")/.."
 run() { # tag spec seed extra
 	timeout 900 "$GODOT" --headless --path . --fixed-fps 20 -- --offline --spectate --pirates=0 \
-		--seed="$3" --vault-bench="$2" --vault-stock --vault-full --vault-dist=1000 $4 > "$OUT/$1.log" 2>&1
+		--seed="$3" --vault-bench="$2" --vault-stock --vault-full --vault-dist=1000 $4 ${ROOF:-} > "$OUT/$1.log" 2>&1
 }
-export -f run; export GODOT OUT
+export -f run; export GODOT OUT ROOF=${ROOF:-}
 for s in $SEEDS; do
 	echo "V_$s Vanguard:1 $s '--vault-human --vault-secs=320'"
 	echo "T_$s Ranger:3 $s '--vault-secs=380'"
