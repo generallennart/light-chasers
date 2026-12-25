@@ -36,16 +36,11 @@ func _ready() -> void:
 		if (bf as Dictionary).get("disc_ring", false):
 			# Rock ring: the dust all round lights the dark sides a little
 			# (same as the far field's rocks), so a backlit rock is a rock.
-			mat = mat.duplicate()
-			mat.emission_enabled = true
-			mat.emission = Color(0.075, 0.068, 0.06)
+			mat = WorldArt.rock_material(TINT, Color(0.075, 0.068, 0.06))
 			break
 		elif bf.get("stand", false):
 			# A standing belt: starlight fill, as on the far field's rocks.
-			mat = mat.duplicate()
-			mat.emission_enabled = true
-			mat.emission = Color(0.055, 0.055, 0.056)
-			mat.albedo_color = mat.albedo_color.darkened(0.34)
+			mat = WorldArt.rock_material(TINT.darkened(0.34), Color(0.055, 0.055, 0.056))
 			break
 	for v in VARIANTS:
 		var mesh: Mesh = WorldArt._rock_meshes[v][0]

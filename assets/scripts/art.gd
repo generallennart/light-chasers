@@ -30,7 +30,8 @@ const BARE := -2      # "team" of a part whose colours went out (TakeLook): pale
 const SHEEN := 0.46     # roughness
 const METAL := 0.3
 const BARE_STEEL := Color(0.86, 0.88, 0.90)
-const GUNMETAL := Color(0.56, 0.56, 0.56)   # weathered steel, no hue: warm leans to the yellow team, cool to the blue one
+# Neutral metal goes with the sloped edges: one look, one switch (HullSkin.sloped).
+static var GUNMETAL := Color(0.56, 0.56, 0.56) if HullSkin.sloped else Color(0.52, 0.51, 0.49)   # weathered steel, no hue: warm leans to the yellow team, cool to the blue one
 ## How much of a ship wears its team colour: 0 = only the painted panels,
 ## 1 = the bare metal is painted too. Vision keeper's start value 0.35 (hull
 ## paint question is with G); change it here or call set_coverage().
@@ -146,8 +147,8 @@ static func metal_material(team: int) -> StandardMaterial3D:
 	if not _metal_mats.has(team):
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
-		m.roughness = SHEEN
-		m.metallic = METAL
+		m.roughness = SHEEN if HullSkin.sloped else 0.55
+		m.metallic = METAL if HullSkin.sloped else 0.15
 		weather(m)
 		_metal_mats[team] = m
 		_tint_metal(team)
@@ -182,8 +183,8 @@ static func body_material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.albedo_color = color
-	m.roughness = SHEEN
-	m.metallic = METAL
+	m.roughness = SHEEN if HullSkin.sloped else 0.7
+	m.metallic = METAL if HullSkin.sloped else 0.25
 	return m
 
 
@@ -267,7 +268,8 @@ static func part_albedo(hull: Color, base: Color, structure: bool) -> Color:
 		1:
 			if structure:
 				return _worn(hull)
-			return Color(0.49, 0.49, 0.49).lerp(base, 0.07).lerp(hull, 0.08)
+			var grey := 0.49 if HullSkin.sloped else 0.47
+			return Color(grey, grey, grey).lerp(base, 0.07).lerp(hull, 0.08)
 		2:
 			if structure:
 				return _worn(hull)

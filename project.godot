@@ -37,6 +37,10 @@ renderer/rendering_method.mobile="gl_compatibility"
 
 [shader_globals]
 
+lc_star={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
 lc_step_scale={
 "type": "float",
 "value": 1.0

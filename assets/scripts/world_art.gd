@@ -111,6 +111,7 @@ const PLANET_COLS := [Color(0.55, 0.48, 0.38), Color(0.42, 0.44, 0.46), Color(0.
 	Color(0.38, 0.36, 0.34), Color(0.58, 0.55, 0.5), Color(0.46, 0.4, 0.34)]
 
 static var _rock_meshes: Array = []      # [[body, crystal or null], ...]
+const ROCK_SHADER := preload("res://assets/shaders/rock.gdshader")
 static var _rock_mats: Dictionary = {}
 static var _crystal_mat: StandardMaterial3D
 
@@ -204,16 +205,26 @@ static func build(parent: Node, opts := {}) -> Dictionary:
 	return {"environment": env, "sun": sun, "mood": mood, "mood_name": mood_name}
 
 
-## How much of a star's colour falls on what it lights. An orange star at full
-## colour turned bare metal mustard, too near the yellow team, and a blue one
-## would lean it to the blue team. The sky and the star itself keep theirs.
+## How much of a star's colour falls on ships and stations. An orange star at
+## full colour turned bare metal mustard, too near the yellow team, and a blue
+## one would lean it to the blue team. The sky, the star, planets, clouds and
+## rocks keep the full colour (vision 25 Dec: it is what makes systems differ).
 const STAR_TINT := 0.25
+const PLAIN_STAR := Color("fff4e0")   # an ordinary star: with the cool rim and fills it makes grey metal grey
 
 static func paint_light(light: DirectionalLight3D, star: Color, energy: float) -> void:
-	var pale := Color.WHITE.lerp(star, STAR_TINT)
-	light.light_color = pale
-	# as bright as before
-	light.light_energy = energy * star.srgb_to_linear().get_luminance() / pale.srgb_to_linear().get_luminance()
+	light.light_color = star
+	light.light_energy = energy
+	var full := Vector3.ONE
+	if HullSkin.sloped:
+		var pale := PLAIN_STAR.lerp(star, STAR_TINT)
+		var a := star.srgb_to_linear()
+		var b := pale.srgb_to_linear()
+		var k := a.get_luminance() / b.get_luminance()   # as bright as before
+		light.light_color = pale
+		light.light_energy = energy * k
+		full = Vector3(a.r / b.r, a.g / b.g, a.b / b.b) / k
+	RenderingServer.global_shader_parameter_set("lc_star", full)
 
 
 ## Rim + two side fills (lighting that keeps hulls readable from any side).
@@ -222,6 +233,7 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	var rim := DirectionalLight3D.new()
 	rim.name = "RimLight"
 	rim.light_color = Color(0.55, 0.6, 0.7)
+	rim.light_specular = 0.95   # below the star's: starlight.gdshaderinc knows the star by it
 	rim.light_energy = 0.8   # shadow sides keep their panels at range (art review 2026-12-09)
 	parent.add_child(rim)
 	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
@@ -359,13 +371,24 @@ static func _load_rocks() -> void:
 		_rock_meshes.append(pair)
 
 
-static func rock_material(tint := Color("6f6860")) -> StandardMaterial3D:
-	var key := tint.to_html()
+## Rock, lit in its star's full colour. glow = a little light of its own;
+## shaded = the mesh carries its own shading.
+static func rock_material(tint := Color("6f6860"), glow := Color.BLACK, shaded := true) -> Material:
+	var key := [tint, glow, shaded]
+	if not _rock_mats.has(key) and HullSkin.sloped:
+		var s := ShaderMaterial.new()
+		s.shader = ROCK_SHADER
+		s.set_shader_parameter("tint", tint)
+		s.set_shader_parameter("glow", glow)
+		s.set_shader_parameter("shades", 1.0 if shaded else 0.0)
+		_rock_mats[key] = s
 	if not _rock_mats.has(key):
 		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
+		m.vertex_color_use_as_albedo = shaded
 		m.albedo_color = tint
 		m.roughness = 1.0
+		m.emission_enabled = glow != Color.BLACK
+		m.emission = glow
 		_rock_mats[key] = m
 	return _rock_mats[key]
 
