@@ -2194,7 +2194,7 @@ func lost_brain() -> int:
 func cp_needed() -> int:
 	var n := 0
 	for i in types.size():
-		if hp[i] > 0.0:
+		if hp[i] > 0.0 and not BayDrones.shelved(types[i]):
 			n += int(Defs.MODULES[types[i]].get("cp", 0))
 	return n
 
@@ -2213,7 +2213,7 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	var off := {}
 	var groups := {"guns": [], "defence": [], "pod": []}
 	for i in types.size():
-		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp"):
+		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and not BayDrones.shelved(types[i]):
 			off[i] = true
 			groups[cp_group(types[i])].append(i)
 	# Defence: shields before point defence. Guns keep layout order.

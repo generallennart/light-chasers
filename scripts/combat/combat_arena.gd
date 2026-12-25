@@ -8097,6 +8097,57 @@ func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> v
 		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
 
 
+## Who starts a bay's drone (vision 25 Dec): a crew of bots does, hired crewmates
+## never. A mending bay starts for nobody, wants no Command Points and no battery.
+func _crew_test_bay_hands(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var id: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": 0, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, -6000, 0), "yaw": 0.0})
+	var s: Node = ships[id]
+	var rooms: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "cargo" and Interior.walkable(s, s.cells[i]))
+	if rooms.size() < 2:
+		fails.append("bay hands: no two rooms to turn into bays")
+		s.queue_free()
+		ships.erase(id)
+		return
+	var points: int = s.cp_needed()
+	s.types[rooms[0]] = "drones"
+	if s.cp_needed() != points or s.control_plan(0)[1].has(rooms[0]):
+		fails.append("bay hands: a mending bay wants %d Command Points" % (s.cp_needed() - points))
+	s.types[rooms[1]] = "drones_watch"
+	s.cp_mode = 0
+	s.crew_aboard = 8
+	s._ctl_key = []
+	s.assign_control()
+	crew.clear()
+	crew[9801] = {"team": 1, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	avatar_pos[9801] = [id, Interior.tile_center(Interior.seat_tile(s, "helm")), 0.0]
+	s.fires = {s.cells[rooms[0]]: 1.0}
+	s.reactor_store = 3.0
+	for hired in [true, false]:
+		s.crew_drones = 1 if hired else -1
+		s.hand_seats = [CrewDrones.guns(s)[0]] if hired else []
+		s.team = 0 if hired else 4   # pirates
+		if not _bots_allowed(s.team, s) or boarders_aboard(s) != 1:
+			fails.append("bay hands: the scene proves nothing (hired %s, bots %s, %d boarders)" % [hired, _bots_allowed(s.team, s), boarders_aboard(s)])
+		var out := 0
+		for k in 300:
+			_time += 0.05
+			BayDrones.step(self, s, 0.05)
+			out = maxi(out, s.house_drones.size())
+		if out != (0 if hired else 1) or s.house_drones.has(rooms[0]) or s.reactor_store != (3.0 if hired else 2.0):
+			fails.append("bay hands, %s: %s out, %.0f batteries left" % ["crewmates" if hired else "pirates", s.house_drones, s.reactor_store])
+	var a := BayDrones.use(s, rooms[0], 1)
+	if a.do != "" or not a.text.contains("does not start") or BayDrones.start(self, s, rooms[0]):
+		fails.append("bay hands: a person at a mending bay reads %s" % [a])
+	crew.erase(9801)
+	avatar_pos.erase(9801)
+	ships.erase(id)
+	s.queue_free()
+	crew.merge(keep, true)
+
+
 ## Drones out of a bay (BayDrones): the start costs a battery and a body, the
 ## way is walked, work is half a person's, a watch drone is crew to be cleared.
 func _crew_test_drones(fails: Array) -> void:
@@ -12640,7 +12691,11 @@ func _run_crew_test() -> void:
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
 	_crew_test_station(fails)
+	_crew_test_bay_hands(fails)
+	var shelf: Array = BayDrones.SHELVED
+	BayDrones.SHELVED = []
 	_crew_test_drones(fails)
+	BayDrones.SHELVED = shelf
 	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")
