@@ -99,6 +99,15 @@ func _run() -> void:
 	_at = {_me: [den, far], _mate: [den, far + Vector3(1500, 0, 0)], _foe: [home, far]}
 	await _wait(1.0)
 
+	# A mark passes behind a panel, never over it.
+	Clarity.hud_blocks.append(Rect2(-5000, -5000, 100, 100))
+	var half := Clarity.behind_panels(PackedVector2Array([Vector2(-4900, -4960), Vector2(-4890, -4950), Vector2(-4900, -4940), Vector2(-4910, -4950)]))
+	if half.size() != 1 or Array(half[0]).any(func(q: Vector2) -> bool: return q.x < -4900.5):
+		_no("half behind a panel, a mark shows %s" % [half])
+	if not Clarity.behind_panels(PackedVector2Array([Vector2(-4960, -4950), Vector2(-4940, -4950)]), true).is_empty():
+		_no("a line wholly behind a panel still shows")
+	Clarity.hud_blocks.pop_back()
+
 	# I have it.
 	_read.clear()
 	await _steal(foe, _me)

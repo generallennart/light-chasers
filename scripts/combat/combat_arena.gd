@@ -345,6 +345,11 @@ func _ready() -> void:
 			hs.arena = self
 			hs.dir = a.trim_prefix("--hole-shots=")
 			add_child(hs)
+		if a.begins_with("--control-guard"):
+			var cg: Node = load("res://scripts/dev/control_guard.gd").new()
+			cg.arena = self
+			cg.dir = a.trim_prefix("--control-guard").trim_prefix("=")
+			add_child(cg)
 		if a.begins_with("--wave2-guard"):
 			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
 			w2.arena = self
@@ -604,6 +609,10 @@ func _ready() -> void:
 		add_child(mk)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mend-bench=")):
+		var mb: Node = load("res://scripts/dev/mend_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
@@ -8314,7 +8323,17 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it shoots from %.1f m" % apart)
 	if BayDrones.hunts(s, 9402) != [watch] or not BayDrones.hunts(s, 1).is_empty():
 		fails.append("drones: it hunts 9402, it says %s, and me: %s" % [BayDrones.hunts(s, 9402), BayDrones.hunts(s, 1)])
-	avatar_pos[9402][1] = Interior.open_spot(s, Interior.tile_of(turn.at), turn.at)
+	# In the most open place of the deck: in a niche it only keeps an ELBOW.
+	var wide := Interior.tile_of(turn.at)
+	var most_ways := 0
+	for t: Vector3i in Interior.tiles(s):
+		var ways: int = Interior.tiles(s).keys().filter(func(q): return (q - t).length() < 3.0 and q.y == t.y and Interior.walkable(s, q) and Interior.edge_open(s, t, q)).size()
+		if t.y == 0 and Interior.walkable(s, t) and ways > most_ways:
+			most_ways = ways
+			wide = t
+	turn.at = Interior.open_spot(s, wide, Interior.tile_center(wide))
+	s.house_drones[watch] = turn
+	avatar_pos[9402][1] = turn.at
 	for k in 60:
 		BayDrones.step(self, s, dt)
 		crew[9402].hp = 100.0
@@ -8738,12 +8757,12 @@ func _crew_test_boarder(fails: Array) -> void:
 ## Boarding parties (specs/boarding-party-plan.md): one battery readies every pod
 ## of a ship; two go together, to the ship with the fewest stations, for one
 ## room that is never the reactor; a dead hand takes nobody's station.
-## A Ranger loses a pilot laser's room beside the cockpit (QA r94): a shut door
+## A Pathfinder loses a pilot laser's room beside the cockpit (QA r94): a shut door
 ## holds the air, an open or broken one is a hull breach, shut or sealed it ends.
 func _crew_test_lost_room(fails: Array) -> void:
 	var nid: int = _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": nid, "team": 0, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
+	_spawner.spawn({"id": nid, "team": 0, "design": "Pathfinder", "design_data": DesignLib.get_design("Pathfinder"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
 	var s: Node = ships[nid]
 	var helm := Interior.seat_tile(s, "helm")
 	var gun := -1
@@ -8754,7 +8773,7 @@ func _crew_test_lost_room(fails: Array) -> void:
 			gun = col[0]
 			door = Interior.door_key(helm, helm + d)
 	if gun < 0:
-		fails.append("lost room: no gun room with a door beside a Ranger's cockpit")
+		fails.append("lost room: no gun room with a door beside a Pathfinder's cockpit")
 	else:
 		s.damage_module(gun, 9999.0, 0.0, self)
 		s.hp[gun] = 0.0
@@ -8805,6 +8824,10 @@ func _crew_test_step_out(fails: Array, s: Node, helm: Vector3i, door: Vector4i) 
 		_put_on_foot(1, s.ship_id, by_door)
 		crew[1].team = s.team
 		crew[1].erase("eva_in_at")
+		if how == "open":   # your back to it: E still shuts the door the air goes out of
+			var mid := Interior.door_mid(door) - by_door
+			if Interior.use_door(s, by_door, atan2(mid.x, mid.z)) != [door]:
+				fails.append("door: E leaves the open door to a hole and takes %s" % [Interior.use_door(s, by_door, atan2(mid.x, mid.z))])
 		var said := Hazards.space_ways(s, helm).map(func(w): return [w[0] == door, w[2]])
 		eva_step_out()
 		got.append([how, said, evas.has(1)])
@@ -8935,7 +8958,11 @@ func _crew_test_hired(fails: Array) -> void:
 	run.call(0.1)
 	_crew_test_empty_seats(fails, s)
 	_crew_test_empty_helm(fails, s, foe)
-	_crew_test_helm_energy(fails, s)
+	var rule := Supply.helm_energy
+	for on in [false, true]:   # waits behind a switch, checked both ways
+		Supply.helm_energy = on
+		_crew_test_helm_energy(fails, s)
+	Supply.helm_energy = rule
 	var guns := CrewDrones.guns(s)
 	if guns.size() < 2 or not drone_seats(s).is_empty() or _crew_aboard(s) != 1 or guns.any(func(g): return bot_at(s, g)):
 		fails.append("hired: no drone paid for, yet somebody mans %s (guns %s, %d aboard)" % [drone_seats(s), guns, _crew_aboard(s)])
@@ -9147,6 +9174,16 @@ func _crew_test_helm_energy(fails: Array, s: Node) -> void:
 			Supply._helm_drain(s, 0.1)
 		return full - s.store[cock]
 	var flown: float = uses.call(20.0)
+	if not Supply.helm_energy:
+		s.store[cock] = full
+		var fed: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+		s.store[cock] = 0.0
+		if flown != 0.0 or HelmLines.dry(s) != "" or s.turn_limits(s.turn_thrusters(), float(s.total_cells)) != fed or Supply.last_shot() != 1.0:
+			fails.append("helm energy: switched off, and it still uses %.2f or says '%s'" % [flown, HelmLines.dry(s)])
+		s.velocity = was[0]
+		s.helm_manned = was[1]
+		s.store[cock] = was[2]
+		return
 	var stands: float = uses.call(0.0)
 	if absf(flown - full * 10.0 / Supply.HELM_LASTS) > 0.01 or stands != 0.0:
 		fails.append("helm energy: 10 s flown take %.2f of %.0f, standing %.2f" % [flown, full, stands])
@@ -9897,6 +9934,8 @@ func _crew_test_outside(fails: Array) -> void:
 				var yaw := atan2(-to.x, -to.z)
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
+				if Interior.use_door(w, at, yaw) != [pick[1]]:
+					fails.append("door: E does not take the door you face (%s, %s)" % [Interior.use_door(w, at, yaw), pick[1]])
 				d[pick[1]] = Interior.DOOR_BROKEN
 				w.doors = d
 				if Interior.work_door(w, at, yaw, true) != [pick[1]]:
@@ -12538,7 +12577,7 @@ func _run_crew_test() -> void:
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
-	if eh23.owed_words(662) != "+662 start money comes once there is room":
+	if eh23.owed_words(662) != "+662 start money waits: the store is full, spend some":
 		fails.append("store plate: the start money line reads '%s'" % eh23.owed_words(662))
 	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
 		fails.append("store plate: the start money line runs past the plate")

@@ -22,6 +22,7 @@ const HOLE := 0.3   # dark metal: shows where a small neighbour (gun base) leave
 ## sixth: the ship must still read as the grid its builder drew.
 const BEVEL := 0.15
 ## OFF until G has seen the before and after: --sloped-hulls shows it.
+## The neutral grey metal and the paler star light on ships hang on it too.
 static var sloped := "--sloped-hulls" in OS.get_cmdline_user_args()
 ## The twelve edges of a cell as pairs of DIRS. Mask bit 6 + k set: a cell
 ## touches edge k from across the corner, so it stays square: a slope on both

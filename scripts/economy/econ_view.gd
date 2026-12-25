@@ -33,11 +33,8 @@ func _ready() -> void:
 	_rock_dull.albedo_color = Color("2c2a28")
 	_rock_dull.roughness = 1.0
 	for m in EconDefs.MATERIALS:
-		var mat := StandardMaterial3D.new()
 		var col: Color = EconDefs.MATERIALS[m].color
-		mat.albedo_color = Color("6d6258").lerp(col, 0.35)
-		mat.roughness = 0.95
-		_rock_mats[m] = mat
+		_rock_mats[m] = WorldArt.rock_material(Color("6d6258").lerp(col, 0.35), Color.BLACK, false)
 	_dress_rocks.call_deferred()
 
 
