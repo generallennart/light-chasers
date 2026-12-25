@@ -323,7 +323,8 @@ func _step_heartbeat(delta: float) -> void:
 	_last_frame = now
 	var q := host_quiet_secs()
 	if q >= HOST_DROP_SECS:
-		_fail(LOST_HOST)
+		# After a stand of our own that long the host let us go: it is not lost.
+		_fail(STOOD_STILL if _hung > int(FRIEND_DROP_SECS * 1000.0) and now - _last_hang < 20000 else LOST_HOST)
 		q = 0.0
 	var show := q >= HOST_QUIET_SECS
 	if show and (_quiet_label == null or not _quiet_label.visible) and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--host-leave-test=")):

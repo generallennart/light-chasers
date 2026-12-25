@@ -597,6 +597,9 @@ jobs:
       - name: Crew drones over LAN (the second player buys one, it mans a gun and makes room)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/hired_lan.sh godot
+      - name: What a pirate nest holds, told to and loaded by the second player
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/nest_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
