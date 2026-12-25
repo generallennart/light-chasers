@@ -8105,6 +8105,16 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("pilot guns: volleys per battery")
 	if not DesignLib.all_parts() and DesignLib.is_later("halberd") and "Halberdier" in DesignLib.group("Offensive"):
 		fails.append("Halberdier left the group Test before its beam can be built")
+	# An old ship with a Mending drone: one line, no Command Points for it.
+	var old_bay: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
+	var had_cp: int = DesignLib.cp_of(old_bay.cells).x
+	for c in old_bay.cells:
+		if c[0] == "cargo" and c[4] != "za":
+			c[0] = "drones"
+			break
+	var told: int = DesignLib.check(old_bay).issues.filter(func(it): return it.kind == "bay_stays_off").size()
+	if not DesignLib.all_parts() and (told != 1 or DesignLib.cp_of(old_bay.cells).x != had_cp):
+		fails.append("a saved Mending drone: %d lines, Command Points %d, before %d" % [told, DesignLib.cp_of(old_bay.cells).x, had_cp])
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
 	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] != "za"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):

@@ -664,7 +664,7 @@ static func power_command(cells: Array) -> Vector2i:
 	var free_draw := 0.0
 	var cp_draw := 0.0
 	for c in built:
-		var cp := int(Defs.MODULES[c[0]].get("cp", 0))
+		var cp := int(Defs.MODULES[c[0]].get("cp", 0)) if not BayDrones.shelved(c[0]) else 0
 		cost += cp
 		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 		if cp > 0:
@@ -800,7 +800,7 @@ static func stats(d: Dictionary) -> Dictionary:
 		if fam != c[0]:
 			count[fam] = count.get(fam, 0) + 1
 		value += part_value(c[0])
-		cp_cost += int(Defs.MODULES[c[0]].get("cp", 0))
+		cp_cost += int(Defs.MODULES[c[0]].get("cp", 0)) if not BayDrones.shelved(c[0]) else 0
 		brain_cp = maxi(brain_cp, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 		if is_weapon(c[0]):
 			guns[c[4]] = guns.get(c[4], []) + [c[0]]
@@ -1433,7 +1433,7 @@ static func check(d: Dictionary) -> Dictionary:
 					covered(spot) if spot != null else [], {"part": "medbay_s", "at": Vector3i(spot[1], spot[2], spot[3]), "rot": spot[6]} if spot != null else {})
 	# An old ship may still carry a Mending drone: it did a person's work by itself (G: no automation).
 	for c in cells:
-		if c[0] == "drones" and not c[7]:
+		if BayDrones.shelved(c[0]) and not c[7]:
 			add.call("bay_stays_off", ADVICE, "MENDING DRONE", "Its bay does not start in a match: people mend. Take it off, or put a storage room there.", covered(c))
 	# A fabricator fetches its Ferrite from the hold only through a shared wall.
 	for c in cells:
@@ -1600,7 +1600,7 @@ static func more_cp(cells: Array) -> String:
 static func _take_off(cells: Array, gap: int) -> String:
 	var n := {}
 	for c in cells:
-		if not is_ghost(c) and int(Defs.MODULES[c[0]].get("cp", 0)) > 0:
+		if not is_ghost(c) and not BayDrones.shelved(c[0]) and int(Defs.MODULES[c[0]].get("cp", 0)) > 0:
 			n[c[0]] = n.get(c[0], 0) + 1
 	var best := ""
 	var least := [INF, INF, INF]
@@ -1624,7 +1624,7 @@ static func cp_of(cells: Array) -> Vector2i:
 	for c in cells:
 		if is_ghost(c):
 			continue
-		need += int(Defs.MODULES[c[0]].get("cp", 0))
+		need += int(Defs.MODULES[c[0]].get("cp", 0)) if not BayDrones.shelved(c[0]) else 0
 		brain = maxi(brain, int(Defs.MODULES[c[0]].get("cp_supply", 0)))
 	if _clone(cells):
 		brain = roundi(brain * Defs.CLONE_CP)
