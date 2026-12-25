@@ -40,7 +40,7 @@ static func metres(d: float) -> String:
 ## A plate that names a ship with its distance: the name in its team's colour,
 ## the distance in white. It is the number a pilot acts on, and in grey team red
 ## is the dimmest thing there (vision, 25 Dec).
-static var _metres_re := RegEx.create_from_string("(nearest )?[0-9][0-9,]* m(?![a-z])")
+static var _metres_re := RegEx.create_from_string("(nearest )?[0-9][0-9,.]* k?m(?![a-z])")
 
 static func name_dist(on: CanvasItem, font: Font, at: Vector2, text: String, col: Color, fs: int, edge := 5, dark := 0.85) -> void:
 	on.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge, Color(0, 0, 0, dark * col.a))

@@ -12309,6 +12309,10 @@ func _run_crew_test() -> void:
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
 		fails.append("side line of attackers out of view: words")
+	for d18: Array in [["Ranger 1 · 138 m", "138 m"], ["4 SHIPS, 1 frigate · nearest 1,664 m", "nearest 1,664 m"], ["YOUR OUTPOST  2.0 km", "2.0 km"], ["Dart 2 · 90 m · CLOAKING", "90 m"], ["Dart 2", ""]]:
+		var found18: Array = Clarity._metres_re.search_all(d18[0])
+		if (found18[-1].get_string() if not found18.is_empty() else "") != d18[1]:
+			fails.append("name_dist: '%s' has no white '%s'" % d18)
 	if not sv18.contains("_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)"):
 		fails.append("FIRING AT YOU: the words do not stand in full white")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
