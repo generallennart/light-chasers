@@ -41,6 +41,7 @@ func _new_foe() -> Node:
 			t.set_module_hp.rpc(i, 0.0)
 		elif Defs.family(t.types[i]) == "helm":
 			t.set_module_hp.rpc(i, t.max_hp[i] * 0.5)
+	_open_nose(t)
 	if Economy.current:
 		for m in GEAR:
 			Economy.current.store().put(t, m, GEAR[m])
@@ -106,6 +107,15 @@ func tick(_delta: float) -> void:
 		var n := _new_foe()
 		if n:
 			_break_cockpit(n)
+
+
+## The Ranger wears armour before its cockpit, and tick() keeps every other part
+## whole: that armour is gone before you come, or no shot ever reached the cockpit.
+func _open_nose(t: Node) -> void:
+	var brain := first_part(t, "helm")
+	for i in t.types.size():
+		if Defs.family(t.types[i]) == "armor" and t.cells[i].x == t.cells[brain].x and t.cells[i].y == t.cells[brain].y and t.cells[i].z < t.cells[brain].z:
+			t._hurt(i, 99999.0, arena)
 
 
 func _break_cockpit(t: Node) -> void:
@@ -254,7 +264,7 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
 		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(_brain_world())],
-			"text": "{RMB} locks on to that pirate. Its **cockpit** is in its nose, facing you: hold {LMB}.",
+			"text": "{RMB} locks on to that pirate. The armour on its nose is shot away and its **cockpit** lies open, facing you: hold {LMB}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
 			"marker": func(): return _brain_world(), "label": "COCKPIT",

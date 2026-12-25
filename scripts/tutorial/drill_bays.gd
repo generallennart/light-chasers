@@ -361,7 +361,7 @@ func _steps_all() -> Array:
 			"check": func(): return _boarder_by != "",
 			"marker": func(): return _drone_world(my_ship(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _boarder_by != "", 40.0), "limit": 60.0},
-		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_out": [{"to": "bays/turn", "box": [360, 220, 980, 569]}], "sheet_post": sheet_cam_off,
+		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_out": [{"to": "bays/turn", "box": [470, 300, 1082, 644]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": func(): await _pose_drone(them(), "drones_watch", "aim", func(): return my_local(), 6.0),
 			"text": "Now **you** are the boarder and this is their ship. Its watch drone comes, sees you and turns to you: from then on you have **%d s** before it shoots." % int(BayDrones.AIM),
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
