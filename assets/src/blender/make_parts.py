@@ -870,7 +870,7 @@ def p_rocket_l(b):
     for x in (-0.36, 0.36):
         box(bm, (0.08, 0.3, 1.3), (x, 0.3, -0.25), SEAM)
     cyl(bm, 0.2, 0.2, 1.1, (0, 0.42, -0.2), "z", 10, DARK)
-    cyl(bm, 0.2, 0.0, 0.32, (0, 0.42, -0.91), "z", 10, METAL)
+    cyl(bm, 0.0, 0.2, 0.32, (0, 0.42, -0.91), "z", 10, METAL)   # the nose, tip ahead
     for a in range(4):
         rot = __import__("mathutils").Matrix.Rotation(a * math.pi / 2, 3, "Z")
         box(bm, (0.04, 0.18, 0.22), (0, 0.42, 0.25), SEAM, rot=rot)
@@ -1220,7 +1220,7 @@ def _shield_room(b, fx, fz):
     for k in range(6):   # capacitor cans around the dome
         a = k * math.pi / 3 + 0.3
         rr = r + 0.14
-        cyl(bm, 0.07, 0.07, 0.32, (math.cos(a) * rr * fx * 0.9, -0.08, zc + math.sin(a) * rr), "y", 8, METAL, cap_shade=SEAM)
+        cyl(bm, 0.07, 0.07, 0.32, (max(-fx / 2 + 0.12, min(fx / 2 - 0.12, math.cos(a) * rr)), -0.08, min(fz / 2 - 0.12, zc + math.sin(a) * rr)), "y", 8, METAL, cap_shade=SEAM)
     # emitter dish at the front end
     zf = -fz / 2 + 0.12
     cyl(bm, 0.32 * fx, 0.24 * fx, 0.16, (0, -0.15, zf), "z", 14, METAL, cap1=False)
@@ -1660,7 +1660,6 @@ def p_fabricator(b):
 
 PARTS.update({"hook": p_hook, "o2": p_o2, "extinguisher": p_extinguisher, "hatch": p_hatch, "booster_s": p_booster_s, "booster": p_booster,
               "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator})
-ORIENTED = ("hook", "o2", "extinguisher", "hatch", "booster_s", "booster", "drones_guard", "drones_fight", "drones_watch", "fabricator")
 FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2)})
 
 
@@ -1685,9 +1684,9 @@ def split_paint(bm):
 
 
 def orient(bm):
-    """Closed pieces turn their faces outward, open ones keep the side they were
-    built with. (to_object guesses again after the paint is split off, and a
-    lone flat plate may end up facing down: parts in ORIENTED skip that.)"""
+    """Closed pieces turn their faces outward. Open ones (flat plates,
+    bells, bores) keep the side they were built with. Must happen before the paint is split off: guessing again after
+    that turned lone painted plates downwards, so nobody saw them."""
     todo = set(bm.faces)
     while todo:
         piece, front = set(), [todo.pop()]
@@ -1709,9 +1708,8 @@ def build(name, fn):
     seed = zlib.crc32(name.encode())
     b = {k: new_bm() for k in ("body", "glow", "barrel", "barrel_glow")}
     fn(b)
-    sure = name in ORIENTED
-    if sure:
-        for bm in b.values():
+    for bm in b.values():
+        if bm is not None:
             orient(bm)
     obs = []
     # The wreck is made from the whole body before it is split.
@@ -1733,7 +1731,7 @@ def build(name, fn):
         if len(bm.verts) == 0:
             bm.free()
             continue
-        obs.append(to_object(bm, k, recalc=not sure))
+        obs.append(to_object(bm, k, recalc=False))
     if len(wreck_src.data.polygons):
         obs.append(make_wreck(wreck_src, "wreck", seed, fp))
     bpy.data.objects.remove(wreck_src)
