@@ -24,11 +24,11 @@ func _new_foe() -> Node:
 	var s := my_ship()
 	var f: Vector3 = -s.global_basis.z
 	f.y = 0.0
-	# A bit to your left, its nose straight at you: nothing but armour stands
-	# before its cockpit there, and your own hatch is on that side too. If the shot leaves no hole,
+	# A bit to your left, nose the other way round: you see its cockpit and its
+	# hatch, and your own hatch is on that side too. If the shot leaves no hole,
 	# the hatch must still be in reach within the 60 s.
 	var p: Vector3 = s.global_position + f.normalized().rotated(Vector3.UP, LEFT) * FAR
-	var t := spawn("them", FOE, SHIP, tut.world(Vector3.ZERO), s.rotation.y + PI + LEFT, false)
+	var t := spawn("them", FOE, SHIP, tut.world(Vector3.ZERO), s.rotation.y + PI, false)
 	if t == null:
 		return null
 	place(t, p)
@@ -41,7 +41,7 @@ func _new_foe() -> Node:
 			t.set_module_hp.rpc(i, 0.0)
 		elif Defs.family(t.types[i]) == "helm":
 			t.set_module_hp.rpc(i, t.max_hp[i] * 0.5)
-	_open_nose(t)
+	open_nose(t)
 	if Economy.current:
 		for m in GEAR:
 			Economy.current.store().put(t, m, GEAR[m])
@@ -110,18 +110,18 @@ func tick(_delta: float) -> void:
 
 
 ## The Ranger wears armour before its cockpit, and tick() keeps every other part
-## whole: that armour is gone before you come, or no shot ever reached the cockpit.
-func _open_nose(t: Node) -> void:
+## whole: no shot ever reached the cockpit. So its whole nose is gone before you
+## come, three cells wide: your shot from the side goes in, and so do you.
+static func open_nose(t: Node) -> void:
 	for i: int in before_cockpit(t):
-		if Defs.family(t.types[i]) == "armor":
-			t._hurt(i, 99999.0, arena)
+		t._destroy_part.rpc(i)
 
 
-## The parts that stand between a ship's cockpit and whoever is straight ahead.
-## Only armour may be there: the systems test asks it of the lesson's ship.
+## The parts that stand between a ship's cockpit and whoever is ahead of it, a
+## bit to the side. The systems test asks what the lesson takes from its ship.
 static func before_cockpit(t: Node) -> Array:
 	var brain: Vector3i = t.cells[range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]]
-	return range(t.types.size()).filter(func(i): return t.hp[i] > 0.0 and t.cells_of(i).any(func(c): return c.x == brain.x and c.y == brain.y and c.z < brain.z))
+	return range(t.types.size()).filter(func(i): return not t.ghost[i] and t.cells_of(i).any(func(c): return absi(c.x - brain.x) <= 1 and c.y == brain.y and c.z < brain.z))
 
 
 func _break_cockpit(t: Node) -> void:
@@ -270,7 +270,7 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
 		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(_brain_world())],
-			"text": "{RMB} locks on to that pirate. The armour on its nose is shot away and its **cockpit** lies open, facing you: hold {LMB}.",
+			"text": "{RMB} locks on to that pirate. Its nose is shot away and its **cockpit** lies open, facing you: hold {LMB}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
 			"marker": func(): return _brain_world(), "label": "COCKPIT",
