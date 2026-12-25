@@ -184,6 +184,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
 	_notice.draw.connect(_draw_notice_caps)
+	_notice.draw.connect(_draw_core_bar)
 	_notice_plate = StyleBoxFlat.new()
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
 	_notice_plate.set_content_margin_all(6.0)
@@ -1007,6 +1008,7 @@ func _step_notice(delta: float) -> void:
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	_step_no_lock()
+	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
@@ -1016,9 +1018,45 @@ func _step_notice(delta: float) -> void:
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
 	elif ceili(minf(plates.count_left(plates.now.text, _plate_t), 9999.0)) != ceili(minf(_notice_count, 9999.0)):
 		_stand_notice()
+	if plates.clock_stands():
+		if _core_said != str(plates.clock.text):
+			_core_said = plates.clock.text
+			_stand_notice()
+		_notice.queue_redraw()
+		if _notice.is_visible_in_tree() and _notice.modulate.a > 0.5:
+			CoreWords.shown = int(plates.clock.t)
+			CoreWords.shown_frame = Engine.get_process_frames()
+	elif _core_said != "":
+		_core_said = ""
+		_notice.queue_redraw()
 	_boarder_watch(delta)
 	_near_end()
 	_lay_answer()
+
+
+var _core_said := ""
+
+## The last seconds of a Core of yours or one you hold run on the big plate.
+func _core_clock() -> void:
+	var rules = arena.get("match_rules")
+	if rules == null or rules.winner != -2 or in_lesson() or _my().is_empty() or Clarity.map_open:
+		plates.clock = {}
+		return
+	var team := int(_my().get("team", -1))
+	plates.clock = {} if rules.out.has(team) else CoreWords.last_seconds(rules.cores_for(team), rules.out, team)
+
+
+## How much is left, without reading: a bar along the plate's foot that empties
+## to its middle, a pale one on a dark track.
+func _draw_core_bar() -> void:
+	if not plates.clock_stands() or _notice.text == "":
+		return
+	var part := clampf(float(plates.clock.left) / float(plates.clock.of), 0.0, 1.0)
+	var track := Rect2(0.0, _notice.size.y + 1.0, _notice.size.x, 8.0)
+	_notice.draw_rect(track, Color(0.02, 0.03, 0.06, 0.95))
+	var w := (track.size.x - 4.0) * part
+	_notice.draw_rect(Rect2(track.get_center() - Vector2(w * 0.5, 2.5), Vector2(w, 5.0)), Color.WHITE)
+	_notice.draw_rect(track, Clarity.glow(int(plates.clock.t)), false, 1.5)
 
 
 ## Your ship is near its end (NearEnd): said once at each step. What ends it

@@ -9,9 +9,6 @@ class_name Objectives
 ## has the Core (mark = where it must go), ESCORT when a teammate's has it
 ## (mark = the carrier), STOP THE THIEF when an enemy has yours.
 
-const DEFEND := Color("ff8a4a")
-
-
 ## How a match is won, in one place: said at its start and kept on Tab.
 const WIN := "Bring an enemy Core to your Outpost and hold it there until it breaks. That team is then out."
 
@@ -27,24 +24,22 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 		return out
 	var tn := func(t: int) -> String: return Clarity.TEAM_NAMES[t % 4]
 	var known: Dictionary = rules.cores_for(team)   # an enemy's own-carried Core is hidden
-	# Marks (vision 19 Dec): a goal mark takes the colour of the thing it sits
-	# on (your Outpost and a teammate's ship in your team colour, a thief or
-	# an enemy vault in theirs, a loose Core in its own), and its words name
-	# the Core ("YOUR CORE", "RED CORE"). Colour never carries the meaning
-	# alone: gold is a team colour in 3 and 4 team games.
+	# Marks: a Core's mark keeps the Core's own colour and sign wherever it is,
+	# who has it is said in words ("RED CORE · Vanguard", vision 25 Dec: "RED CORE"
+	# stood in blue letters aboard a blue ship). A base has its team's colour.
 	var ours := Clarity.glow(team)
 	# 1) Our Core.
 	var mine: Dictionary = known.get(team, {})
 	match str(mine.get("state", "home")):
 		"dropped":
-			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine), mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE"))
+			out.append(_g("core", "RETAKE YOUR CORE: it is loose in %s" % _sys(galaxy, mine), mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE", team, "loose"))
 		"carried":
 			var cs = arena.ships.get(mine.carrier)
 			if cs and mine.get("from", 0) != 0:
 				# Taken out of the vault to hide it: nothing to fetch or bring
 				# home. The Core line says where it is; teammates see the ship.
 				if cs != me and cs.ship_id != arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("own", 0):
-					out.append(_g("core", "GUARD YOUR CORE: aboard %s" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE"))
+					out.append(_g("core", "GUARD YOUR CORE: aboard %s" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE", team, cs.mark_name()))
 			elif cs and cs == me:
 				# You are the one carrying it (the line used to say "ESCORT ...
 				# (carried by <your own ship>)" with the mark on yourself). The
@@ -52,13 +47,13 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 				var hb = rules.home_base(team)
 				out.append(_g("core", "CARRY YOUR CORE home to your Outpost" if hb else "CARRY YOUR CORE home", hb.global_position if hb else null, ours, galaxy.ship_system(hb) if hb else -1, "YOUR OUTPOST"))
 			elif cs and cs.team == team:
-				out.append(_g("core", "ESCORT YOUR CORE home (carried by %s)" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE"))
+				out.append(_g("core", "ESCORT YOUR CORE home (carried by %s)" % cs.display_name(), cs.global_position, ours, galaxy.ship_system(cs), "YOUR CORE", team, cs.mark_name()))
 			else:
-				out.append(_g("core", "STOP THE THIEF: %s carries your Core" % (tn.call(cs.team) if cs else "?"), mine.pos, Clarity.glow(cs.team) if cs else DEFEND, Galaxy.core_system(galaxy, mine), "YOUR CORE"))
+				out.append(_g("core", "STOP THE THIEF: %s carries your Core" % (tn.call(cs.team) if cs else "?"), mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE", team, "with %s" % tn.call(cs.team) if cs else ""))
 		"captured":
-			out.append(_g("core", "RETAKE YOUR CORE from the %s vault: %d:%02d left" % [tn.call(int(mine.holder)), int(mine.countdown) / 60, int(mine.countdown) % 60], mine.pos, Clarity.glow(int(mine.holder)), Galaxy.core_system(galaxy, mine), "YOUR CORE"))
+			out.append(_g("core", "RETAKE YOUR CORE from the %s vault: %d:%02d left" % [tn.call(int(mine.holder)), int(mine.countdown) / 60, int(mine.countdown) % 60], mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE", team, "in %s's vault" % tn.call(int(mine.holder))))
 		"on_foot":
-			out.append(_g("core", "A BOARDER HAS YOUR CORE: stop them inside your base", mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE"))
+			out.append(_g("core", "A BOARDER HAS YOUR CORE: stop them inside your base", mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE", team, "with a boarder"))
 	# 2) Enemy Cores.
 	for t in known:
 		var c: Dictionary = known[t]
@@ -66,7 +61,7 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 			continue
 		var theirs: String = "%s CORE" % tn.call(int(t))
 		if c.state == "dropped":
-			out.append(_g("core", "GRAB THE %s CORE: loose in %s" % [tn.call(int(t)), _sys(galaxy, c)], c.pos, Clarity.glow(int(t)), Galaxy.core_system(galaxy, c), theirs))
+			out.append(_g("core", "GRAB THE %s CORE: loose in %s" % [tn.call(int(t)), _sys(galaxy, c)], c.pos, Clarity.glow(int(t)), Galaxy.core_system(galaxy, c), theirs, int(t), "loose"))
 		elif c.state == "carried":
 			var cs = arena.ships.get(c.carrier)
 			if cs and cs == me:
@@ -74,17 +69,18 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 				out.append(_g("core", "CARRY THE %s CORE to your Outpost" % tn.call(int(t)), b.global_position if b else null, ours, galaxy.ship_system(b) if b else -1, "YOUR OUTPOST"))
 			elif cs and cs.team == team:
 				# A teammate has it: you guard the carrier, the mark is on them.
-				out.append(_g("core", "ESCORT THE %s CORE to your Outpost (carried by %s)" % [tn.call(int(t)), cs.display_name()], cs.global_position, ours, galaxy.ship_system(cs), theirs))
+				out.append(_g("core", "ESCORT THE %s CORE to your Outpost (carried by %s)" % [tn.call(int(t)), cs.display_name()], cs.global_position, Clarity.glow(int(t)), galaxy.ship_system(cs), theirs, int(t), cs.mark_name()))
 		elif c.state == "captured" and int(c.get("holder", -1)) == team:
-			out.append(_g("core", "HOLD THE %s CORE in your vault: %d:%02d to win" % [tn.call(int(t)), int(c.countdown) / 60, int(c.countdown) % 60], c.pos, ours, Galaxy.core_system(galaxy, c), theirs))
+			out.append(_g("core", "HOLD THE %s CORE in your vault: %d:%02d to win" % [tn.call(int(t)), int(c.countdown) / 60, int(c.countdown) % 60], c.pos, Clarity.glow(int(t)), Galaxy.core_system(galaxy, c), theirs, int(t), "in your vault"))
 	return out
 
 
 ## sys: the system pos lies in (stacked systems share coordinates; the HUD
 ## points to the gate toward it when it is elsewhere).
 ## mark: the word on the goal's mark in space ("CORE" when empty).
-static func _g(kind: String, text: String, pos, col: Color, sys := -1, mark := "") -> Dictionary:
-	return {"kind": kind, "text": text, "pos": pos, "col": col, "sys": sys, "mark": mark if mark != "" else kind.to_upper()}
+## core: the team whose Core it is (its sign stands before the name), who: who has it.
+static func _g(kind: String, text: String, pos, col: Color, sys := -1, mark := "", core := -1, who := "") -> Dictionary:
+	return {"kind": kind, "text": text, "pos": pos, "col": col, "sys": sys, "mark": mark if mark != "" else kind.to_upper(), "core": core, "who": who}
 
 
 ## The system a Core is in: its own id (stacked systems share coordinates).

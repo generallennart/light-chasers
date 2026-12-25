@@ -180,7 +180,8 @@ func _draw_goals(vs: Vector2) -> void:
 		var main_text: String = _goals[0].text if not _goals.is_empty() else ""
 		if main_text.get_slice(":", 0) != _last_main.get_slice(":", 0):
 			_banner_until = now + BANNER_WAIT if main_text != "" else 0.0
-			_banner_text = main_text
+			# The news of it has said this already ("YOU HAVE THE RED CORE: bring it ...").
+			_banner_text = "" if ["CARRY ", "ESCORT THE ", "HOLD THE ", "STOP THE THIEF", "RETAKE YOUR CORE from"].any(func(w): return main_text.begins_with(w)) else main_text
 		_last_main = main_text
 	if _goals.is_empty():
 		return
@@ -211,9 +212,23 @@ func _draw_goals(vs: Vector2) -> void:
 			# (its position here means nothing in this system).
 			var path: Array = galaxy.route(here, there)
 			if not path.is_empty():
-				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s · gate" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s · gate" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col, 0.0, false, int(g0.core))
 		else:
-			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
+			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col, 0.0, false, int(g0.core), str(g0.who))
+
+
+## The words of a way mark on their plate. A Core's: its own sign and its name in
+## its own colour, who has it in white like the distance (vision, 25 Dec).
+func _way_text(tr: Rect2, text: String, own: String, col: Color, core: int, sign_w: float) -> void:
+	if sign_w > 0.0:
+		TeamSign.draw(self, Vector2(tr.position.x + 2.0 + TeamSign.SIDE * 0.5, tr.get_center().y), TeamSign.LEAST, core)
+	var at := Vector2(tr.position.x + 6.0 + sign_w, tr.position.y + 15.0)
+	if own == "":
+		Clarity.name_dist(self, _font, at, text, col, 14, 3, 0.7)
+		return
+	draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.7))
+	draw_string(_font, at, own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	draw_string(_font, at + Vector2(_font.get_string_size(own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 0), text.substr(own.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 
 
 ## Your own Outpost carries its name (vision, 24 Dec): small in calm flight, as
@@ -318,7 +333,7 @@ static func _way_steps() -> Array[Vector2]:
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
-func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false) -> void:
+func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false, core := -1, who := "") -> void:
 	# The world is drawn by the split view's own camera when it is on; the
 	# root viewport camera then sits unused at the origin.
 	var split: Control = arena.controller._split if arena.controller and arena.controller._split_on() else null
@@ -330,7 +345,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var from: Vector3 = s.global_position if s else cam.global_position
 	var dist := from.distance_to(pos)
 	# The way through a gate: the number is the gate's distance, not home's.
-	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var sign_w: float = 0.0 if TeamSign.points(core).is_empty() else TeamSign.SIDE + 4.0
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the
 	# key strip at the bottom.
@@ -345,7 +361,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			var d := 9.0
 			# The goal wins its spot (vision, Core clip): text on a plate, kept
 			# off the reticle, and claimed as a mark so world labels yield.
-			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + sign_w
 			var tp := p + Vector2(0, 30 + nudge)
 			var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
 			# Off the pilot's stick ring (it sits on the nose, often right on
@@ -359,7 +375,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
 			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(tp, text, 14, col, true)
+			_way_text(tr, text, label if who != "" else "", col, core, sign_w)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -377,7 +393,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
 	var e0 := c + dir * minf(tx, ty)
 	var side := dir.orthogonal()
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + sign_w
 	# The arrow and its words are ONE piece (vision, QA r15: the words had
 	# stepped above the weapon bar while the arrow stayed under its corner).
 	# Together they step inward, away from the edge, until the whole piece
@@ -409,8 +425,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
 		# Right beside the arrow in every direction: the way out of a box is its
 		# nearer side (they stood 80 px above a slanted one).
-		var gone := minf((tw * 0.5 + 6.0) / maxf(absf(dir.x), 0.001), 10.5 / maxf(absf(dir.y), 0.001))
-		tp = e - dir * (16.0 + gone) + Vector2(0, 4.5 + nudge)
+		var gone := minf((tw * 0.5 + 6.0 + 14.0) / maxf(absf(dir.x), 0.001), (10.5 + 14.0) / maxf(absf(dir.y), 0.001))   # 14: the arrow's own half
+		tp = e - dir * gone + Vector2(0, 4.5 + nudge)
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
 		# Never over the screen's edge (end of a match, 25 Dec: the thief's way
 		# home had half its letters).
@@ -436,7 +452,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
-	_text_c(tp, text, 14, col, true)
+	_way_text(tr, text, label if who != "" else "", col, core, sign_w)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	if _way_mine.size() > 24:   # a few arrows, a few frames
@@ -617,7 +633,9 @@ func _draw_status(vs: Vector2) -> void:
 						txt = "%s CORE: in its vault in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"broken":
 				txt = "%s CORE broke" % tn
-		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
+		if map_mode != 0 and c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team != int(t):
+			txt += " · on every map"
+		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0 and not CoreWords.on_plate(int(t)):
 			var clock := "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 			txt = txt.replace("\n", clock + "\n") if "\n" in txt else txt + clock
 		if txt != "":
@@ -2404,6 +2422,16 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 
 # --- End of match --------------------------------------------------------------
 
+var end_said: Array = []   # guard: the end page's words above the table
+
+static func end_title(winner: int, mine: int, is_out: bool) -> String:
+	if winner < 0:
+		return "DRAW"
+	if is_out:
+		return "YOUR TEAM IS OUT"
+	return "YOUR TEAM WINS" if winner == mine else "%s WINS" % Clarity.TEAM_NAMES[winner % 4]
+
+
 func show_end() -> void:
 	if _end:
 		return
@@ -2431,11 +2459,26 @@ func show_end() -> void:
 	_end.add_child(box)
 	var title := Label.new()
 	var w: int = rules.winner
-	title.text = "DRAW" if w < 0 else "%s WINS" % Clarity.TEAM_NAMES[w % 4]
+	var mine: int = int(_me().get("team", -1))   # -1: a watcher
+	var is_out: bool = rules.out.has(mine)
+	title.text = end_title(w, mine, is_out)
+	end_said = [title.text]
 	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color.WHITE if w < 0 else Clarity.glow(w))
+	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.glow(w))   # about you: white, the frame has the colour
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	if w >= 0:
+		# Why, and for a team that is out who won.
+		var why: Array = [CoreWords.cause(mine, str(rules.out[mine]), mine), "%s WINS" % Clarity.TEAM_NAMES[w % 4]] if is_out else rules.out.keys().map(func(t: int) -> String: return CoreWords.cause(t, str(rules.out[t]), mine))
+		for k in why.size():
+			var l := Label.new()
+			l.text = why[k]
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.add_theme_font_size_override("font_size", 28 if is_out and k == 1 else 20)
+			if is_out and k == 1:
+				l.add_theme_color_override("font_color", Clarity.glow(w))
+			box.add_child(l)
+			end_said.append(l.text)
 	var sub := Label.new()
 	sub.text = "Match time %d:%02d" % [int(rules.clock) / 60, int(rules.clock) % 60]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2450,7 +2493,7 @@ func show_end() -> void:
 		grid.add_child(l)
 	for t in rules.teams:
 		var st: Dictionary = rules.stats.get(t, {})
-		var row := [Clarity.TEAM_NAMES[t % 4] + (" (out: %s)" % rules.out[t] if rules.out.has(t) else ""),
+		var row := [Clarity.TEAM_NAMES[t % 4] + (" (out)" if rules.out.has(t) else ""),
 			st.get("ships_lost", 0), st.get("value_lost", 0), st.get("cores_taken", 0), st.get("cores_delivered", 0),
 			galaxy.survey_data.get(t, 0)]
 		for k in row.size():

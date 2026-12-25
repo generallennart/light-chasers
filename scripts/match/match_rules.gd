@@ -893,15 +893,15 @@ func _tick_countdown(t: int, delta: float) -> void:
 		return
 	var before: float = c.countdown
 	c.countdown -= delta
-	for mark in [240.0, 180.0, 120.0, 60.0, 30.0, 10.0]:
+	for mark in [240.0, 180.0, 120.0, 60.0]:   # the last seconds run on a plate (CoreWords.last_seconds)
 		if before > mark and c.countdown <= mark:
-			_announce_all("CORE", "%s Core breaks in %d s" % [Clarity.TEAM_NAMES[t % 4], int(mark)])
+			_announce_all("CORE", "%s Core breaks in %s" % [Clarity.TEAM_NAMES[t % 4], in_minutes(mark)],
+					arena.crew.keys().filter(func(p): return mark <= CoreWords.SAVE_FROM and _peer_team(p) == t))
 	if c.countdown <= 0.0:
 		c.state = "broken"
 		arena.log_event("core_broken", {"team": t})
 		_core_sound(t, "core_break")   # team out follows, match-wide
-		_announce_all("CORE BROKEN", "%s Core broke. %s is out." % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[t % 4]])
-		_eliminate(t, "Core broke")
+		_eliminate(t, CoreWords.broke(int(c.holder)))
 
 
 ## This person has a Core in their arms (any team's).
@@ -1090,7 +1090,10 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
 			else:
 				_core_sound(t, "core_handoff")
-			_announce_all("CORE STOLEN" if cr.team != t else "CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], b.display_name(), s.display_name()])
+			if cr.team != t:
+				_tell_stolen(t, s)
+			else:
+				_announce_all("CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], b.display_name(), s.display_name()])
 			return
 
 
@@ -1410,7 +1413,20 @@ func _try_pickup(t: int) -> void:
 	arena.log_event("core_taken", {"team": t, "by": best.team, "ship": best.display_name()})
 	_taker[t] = best.team
 	_core_sound(t, "core_grab", "core_taken", best.team, t)
-	_announce_all("CORE STOLEN", "%s took the %s Core. It shows on every map." % [Clarity.TEAM_NAMES[best.team % 4], Clarity.TEAM_NAMES[t % 4]])
+	_tell_stolen(t, best)
+
+
+## Each side its own order (vision, 25 Dec).
+func _tell_stolen(t: int, thief: Node) -> void:
+	told_all += 1
+	for of in teams:
+		_told_at[of] = clock
+	var seen: bool = arena.ships.values().any(func(s): return s.alive and s.team == t and Bot.sees(s, thief, arena))
+	for peer in arena.crew:
+		var say := CoreWords.stolen(arena, t, thief, peer, seen)
+		arena._tile_notice_to(peer, say[0], say[1])
+	if arena.crew.is_empty():
+		print("[match] CORE STOLEN: %s took the %s Core" % [Clarity.TEAM_NAMES[thief.team % 4], Clarity.TEAM_NAMES[t % 4]])
 
 
 func _core_home(t: int, b: Node) -> void:
@@ -1658,7 +1674,14 @@ func _eliminate(t: int, why: String) -> void:
 	out_order.append(t)
 	arena.log_event("team_out", {"team": t, "why": why})
 	_core_sound(t, "", "team_out", -1, t)
-	_announce_all("%s IS OUT" % Clarity.TEAM_NAMES[t % 4], why)
+	told_all += 1
+	for of in teams:
+		_told_at[of] = clock
+	for peer in arena.crew:
+		var team := _peer_team(peer)
+		arena._tile_notice_to(peer, "YOUR TEAM IS OUT" if team == t else "%s IS OUT" % Clarity.TEAM_NAMES[t % 4], CoreWords.cause(t, why, team))
+	if arena.crew.is_empty():
+		print("[match] %s IS OUT: %s" % [Clarity.TEAM_NAMES[t % 4], why])
 
 
 func _show_end() -> void:
