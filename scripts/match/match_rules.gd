@@ -779,6 +779,7 @@ func on_ship_destroyed(s: Node) -> void:
 		if pc >= 0:
 			_drop_core(pc, s.global_position, "its carrier was destroyed")
 		return
+	_lost_alone(s)
 	if stats.has(s.team):
 		stats[s.team].ships_lost += 1
 		stats[s.team].value_lost += int(DesignLib.stats(s.design).value)
@@ -1874,6 +1875,8 @@ func _bot_decide(s: Node) -> Dictionary:
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
 			continue
+		if scout_spares(s, e):
+			continue
 		if bot_posts and bot_posts.covered(s, e.global_position):
 			continue
 		if shy and shy.team == e.team and e.global_position.distance_to(shy.global_position) < GATHER_SHY:
@@ -1989,6 +1992,7 @@ func _theft_goal(s: Node) -> Dictionary:
 const ESCORT_BEHIND := 1500.0        # m behind it at which it hurries
 const ESCORT_AHEAD := 800.0
 const ESCORT_AHEAD_CRUISE := 6000.0
+static var _escorts_wait := "--escorts-wait" in OS.get_cmdline_user_args()   # dev: the old way
 
 func _escort_goal(s: Node, c: Node) -> Dictionary:
 	var there: int = galaxy.ship_system(c)
@@ -2018,6 +2022,8 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 	var to: Vector3 = way.dest if path.is_empty() else galaxy.jump_point(there, path[0])
 	var ahead: float = c.global_position.distance_to(to) - s.global_position.distance_to(to)
 	st["pace"] = ahead > -ESCORT_BEHIND
+	if ahead > ESCORT_AHEAD_CRUISE and int(c.cruise_state) != 2 and not _escorts_wait:
+		return st   # far ahead of one that crawls: back to it (vision 25 Dec; one waited 57 km off)
 	if ahead > (ESCORT_AHEAD_CRUISE if int(c.cruise_state) == 2 else ESCORT_AHEAD):
 		st.dest = s.global_position
 	else:
@@ -2213,6 +2219,8 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	if fleet.find(s.ship_id) < home_guard(fleet.size()):
 		return {}
 	var leg := int(clock / PATROL_LEG)
+	if saves_up(s.team) and leg % 4 != 3:
+		return {}   # only the look at the enemy's Outpost is left: it may be beaten
 	var beside := _beside(s)
 	var own: Node = bot_posts.own_post(s.team) if bot_posts and leg % 4 == 1 else null
 	if own:
@@ -2318,6 +2326,74 @@ func _is_scout(s: Node) -> bool:
 	return _armed(s) and not spares.has(s.ship_id)
 
 
+## Before patrols go out (minute 8) a bot scout away from home looks and starts
+## no fight with a team's ship: on map 6 both scouts met one gate from home and
+## one was dead at 2:40 (vision 25 Dec: whoever is new has learnt nothing by
+## then). Whoever shoots at it gets an answer.
+const SCOUT_GRUDGE := 30.0   # s
+
+func scout_spares(s: Node, e: Node) -> bool:
+	if clock >= float(Net.settings.get("bot_patrol_minute", PATROL_MINUTE)) * 60.0 or st_prev(s) != "scout" or e.team >= teams or arena._has_human(s.ship_id):
+		return false
+	var home := home_base(s.team)
+	if home and arena.same_system(e, home) and e.global_position.distance_to(home.global_position) < PATROL_BACK:
+		return false
+	return int(s.get_meta("foe_hit_team", -1)) != e.team or Defs.game_time() - float(s.get_meta("foe_hit_t", -100.0)) > SCOUT_GRUDGE
+
+
+## A bot team that is too poor for a raid stops feeding single ships to patrols
+## and buys corvettes until one is together (vision 25 Dec: on three maps of
+## twelve both teams lost shuttles one by one, saving for a frigate, till the
+## end). It starts after two ships lost alone since its last raid, or after
+## SAVE_LONG without the worth of a raid, and ends with the raid. Of its patrols
+## only every fourth trip is left, the look that tells whether an enemy is beaten.
+const SAVE_LONG := 480.0   # s
+const SAVE_LOST := 2
+var _saving: Dictionary = {}   # team -> {lost, short: clock since when it is too poor (-1 = it is not), on}
+static var _no_saving := "--no-raid-saving" in OS.get_cmdline_user_args()   # dev: the old way
+
+
+func saves_up(t: int) -> bool:
+	return _saving.get(t, {}).get("on", false)
+
+
+func _step_saving() -> void:
+	if _no_saving:
+		return
+	for t in teams:
+		var v: Dictionary = _saving.get_or_add(t, {"lost": 0, "short": -1.0, "on": false})
+		if out.has(t) or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
+			_saving.erase(t)
+			continue
+		if _raid_ready(t, "") or not _beaten(t).is_empty():
+			v.short = -1.0
+			v.on = false
+			if _raids.get(t, {}).get("go", false):
+				v.lost = 0
+			continue
+		if clock < float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0:
+			continue
+		if v.short < 0.0:
+			v.short = clock
+		if not v.on and (v.lost >= SAVE_LOST or clock - v.short > SAVE_LONG):
+			v.on = true
+			arena.log_event("saves_for_raid", {"team": t, "lost": v.lost, "poor_for": int(clock - v.short), "worth": int(_armed_value(t))})
+
+
+## A bot warship that died alone, away from home and not in a raid.
+func _lost_alone(s: Node) -> void:
+	var home := home_base(s.team)
+	if not _saving.has(s.team) or _raids.get(s.team, {}).get("go", false) or not st_prev(s) in ["patrol", "look", "hunt"] \
+			or home and arena.same_system(s, home) and s.global_position.distance_to(home.global_position) < PATROL_BACK:
+		return
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o != s and o.alive and o.team == s.team and not is_base(o) and not spares.has(id) and _armed(o) and arena.same_system(o, s) \
+				and o.global_position.distance_to(s.global_position) < OUTMATCH_NEAR:
+			return
+	_saving[s.team].lost += 1
+
+
 func _scout_dest(s: Node) -> Dictionary:
 	var here: int = galaxy.ship_system(s)
 	var best := -1
@@ -2421,6 +2497,7 @@ func _step_looks() -> void:
 		return
 	var dt := minf(clock - _looks_at, 2.0)
 	_looks_at = clock
+	_step_saving()
 	for t in teams:
 		var mine: Dictionary = _looks.get_or_add(t, {})
 		var base_seen := {}
@@ -4119,6 +4196,23 @@ func run_bots_theft_test() -> void:
 	print("bots theft: the thief's friends: ", g)
 	if g.count("escort") != ESCORTS:
 		bad.append("two escorts")
+	# One far ahead of a thief that crawls turns back; beside a cruising one it waits.
+	var ahead: Node = pals.filter(func(s): return _bot_state[s.ship_id].goal == "escort")[0]
+	var was: Vector3 = ahead.global_position
+	goals.call([thief])
+	var way: Dictionary = _bot_state[thief.ship_id]
+	var path: Array = galaxy.route(sid, int(way.sys))
+	var gate: Vector3 = way.dest if path.is_empty() else galaxy.jump_point(sid, path[0])
+	ahead.global_position = thief.global_position + (gate - thief.global_position).normalized() * 30000.0
+	var turns: Array = []
+	for state in [0, 2]:
+		thief.cruise_state = state
+		turns.append(_escort_goal(ahead, thief).dest.distance_to(thief.global_position) < 1000.0)
+	thief.cruise_state = 0
+	ahead.global_position = was
+	print("bots theft: an escort 30 km ahead turns back to a crawling thief, a cruising one: ", turns)
+	if turns != [true, false]:
+		bad.append("an escort far ahead turns back")
 	# An enemy beside the thief: its escorts turn on it. One without a gun goes
 	# home, hunts no more and gets its gun back at the dock.
 	own[1].global_position = thief.global_position + Vector3(0, 0, -500.0)
@@ -4248,6 +4342,80 @@ func run_core_handover_test() -> void:
 				bad.append("the new carrier flies home, the old one to the dock")
 		arena.crew.erase(901)
 	print("CORE HANDOVER TEST PASSED" if bad.is_empty() else "CORE HANDOVER TEST FAILED: %s" % [bad])
+	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+# --- Test: --bots-save-test: too poor for a raid, a team keeps its ships and saves -----
+# Vision 25 Dec. Also: before minute 8 a scout starts no fight, but answers one.
+# --no-raid-saving shows that it catches.
+
+func run_bots_save_test() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	await get_tree().create_timer(2.0).timeout
+	var bad := []
+	var b := home_base(0)
+	var mid: int = galaxy.route(galaxy.ship_system(b), galaxy.ship_system(home_base(1)))[0]
+	var place: Vector3 = _place_in(mid, 0)
+	var put := func(team: int, design: String, at: Vector3, sys: int) -> Node:
+		return arena.ships[arena.spawn_ship_at(team, design, with_jump_drive(DesignLib.get_design(design)), at, 0.0, sys)]
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not is_base(o) and _armed(o) and not FarmBot.wants(o, arena.economy):
+			arena.ships.erase(id)
+			o.queue_free()
+	# Two scouts meet.
+	var scout: Node = put.call(0, "Dart", place, mid)
+	var other: Node = put.call(1, "Dart", place + Vector3(600, 0, 0), mid)
+	for s in [scout, other]:
+		_bot_state[s.ship_id] = {"goal": "scout", "dest": place, "sys": mid, "at": clock}
+	var spares_it := scout_spares(scout, other)
+	ShipSystems.mark_foe_hit(scout, 1)
+	var answers := not scout_spares(scout, other)
+	print("bots save: a scout spares another: %s, answers its fire: %s" % [spares_it, answers])
+	if not spares_it or not answers:
+		bad.append("scouts")
+	# Later on: two ships lost alone on patrol.
+	arena._time = 20.0 * 60.0
+	arena.economy.time = arena._time
+	clock = arena._time
+	var home_pal: Node = put.call(0, "Dart", b.global_position + Vector3(0, 0, 500), galaxy.ship_system(b))
+	var third: Node = put.call(0, "Dart", b.global_position + Vector3(0, 0, 700), galaxy.ship_system(b))
+	_step_saving()
+	var before := saves_up(0)
+	var out_before: bool = [scout, home_pal, third].any(func(s): return not _patrol(s, b).is_empty())
+	for k in 2:
+		var s: Node = put.call(0, "Dart", place + Vector3(0, 0, 3000.0 * (k + 1)), mid)
+		_bot_state[s.ship_id] = {"goal": "patrol", "dest": place, "sys": mid, "at": clock}
+		on_ship_destroyed(s)
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+	_step_saving()
+	var after := saves_up(0)
+	var goes: bool = [scout, home_pal, third].any(func(s): return not _patrol(s, b).is_empty())
+	print("bots save: saving before the losses %s, patrols then %s; after two lost alone %s, patrols %s" % [before, out_before, after, goes])
+	if before or not out_before or not after or goes:
+		bad.append("two lost alone: it stays at home and saves")
+	# What it buys: a corvette, with the store full of what that costs.
+	arena.economy.prints.clear()
+	for k in 3:
+		put.call(0, "Gleaner", b.global_position + Vector3(400, 0, 300.0 * k), galaxy.ship_system(b))
+	var next := TeamBot.cheapest_armed(arena.economy, 0, true)
+	var price: Dictionary = arena.economy.quote(0, next).cost
+	arena.economy.set_materials(b, price)
+	TeamBot._think(arena.economy, 0)
+	var bought: Array = arena.economy.prints.filter(func(j): return j.team == 0).map(func(j): return str(j.design))
+	print("bots save: it buys %s (cheapest corvette: %s)" % [bought, next])
+	if bought != [next] or DesignLib.class_of(DesignLib.get_design(next).cells) != "Corvette":
+		bad.append("buys a corvette")
+	# With the worth of a raid it is over.
+	for k in 3:
+		put.call(0, "Ranger", b.global_position + Vector3(-400, 0, 300.0 * k), galaxy.ship_system(b))
+	_step_saving()
+	print("bots save: with three Rangers more: saving %s" % saves_up(0))
+	if saves_up(0) or not _raid_ready(0, ""):
+		bad.append("three Rangers are a raid")
+	print("BOTS SAVE TEST PASSED" if bad.is_empty() else "BOTS SAVE TEST FAILED: %s" % [bad])
 	get_tree().quit(0 if bad.is_empty() else 1)
 
 

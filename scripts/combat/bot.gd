@@ -615,6 +615,7 @@ static func _shoots_apart(ship: Node, target: Node, arena: Node) -> bool:
 
 static func _target(ship: Node, arena: Node):
 	var bot_posts := BotPosts.of(arena)
+	var rules = arena.get("match_rules")
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
@@ -629,6 +630,8 @@ static func _target(ship: Node, arena: Node):
 			if s.has_meta("lesson_target") and not arena._has_human(ship.ship_id):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
+				continue
+			if rules and rules.scout_spares(ship, s):
 				continue
 			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
 				continue   # a field post is a raid, not a chance meeting
