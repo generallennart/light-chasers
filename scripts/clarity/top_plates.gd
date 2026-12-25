@@ -5,7 +5,7 @@ extends RefCounted
 ## plain data, so it can be tested without a screen. Out of a fight a new notice
 ## replaces the old one at once, as it always did.
 
-enum {TAKE, BOARD, LOSS, OWN, REPLY, NEWS, HINT}
+enum {ENDS, TAKE, BOARD, LOSS, OWN, REPLY, NEWS, HINT}
 
 const STANDS_Y := 73.0      # top of the plate at 720 px high, and of the YOU plate
 const STANDS_END := 146.0   # INCOMING's plate begins right under it
@@ -31,21 +31,23 @@ var aside := {}
 
 
 ## What answers a key of yours in capitals (the others start with a plain word).
-const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES DETONATED", "JUMP: ", "JUMP GATE: ", "NO RETURN: ", "CRYSTAL", "NO ROOM HERE", "RACE: ",
+const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES WENT OFF", "TOUCHED. ", "YOU LEFT THE HELM. ", "STUNNED, YOU LET GO", "THE YARD PAGE TOOK K", "JUMP: ", "JUMP GATE: ", "NO RETURN: ", "CRYSTAL", "NO ROOM HERE", "RACE: ",
 	"POD: ", "DOCKING SPIKE: ", "SPIKE: ", "TELEPORTER: ", "SEEDER EMPTY", "DEEP SURVEY: ", "CORE: Taking", "CORE: The vault is empty", "CORE: No ship of yours", "TAKE STOPPED: you left"]
 
 
 static func rank_of(text: String) -> int:
 	if text.begins_with("Running slow"):
 		return HINT
+	if NearEnd.is_line(text):
+		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
-			or text.begins_with("LOW HEALTH") or (text.begins_with("YOUR ") and text.contains(" IS A WRECK")):
+			or text.begins_with("LOW HEALTH") or (text.contains(" IS A WRECK") and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
 		return TAKE
 	if text.begins_with("BOARD") or text.begins_with("ALARM"):
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
-	if ["SCOUTING: ", "FOUND in ", "CONTRACT DONE"].any(func(w): return text.begins_with(w)):
+	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE"].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" pinged: "):
 		return REPLY
@@ -53,7 +55,27 @@ static func rank_of(text: String) -> int:
 	return OWN if word == word.to_upper() or ["at your base", "your Core", "your Outpost"].any(func(w): return text.contains(w)) else REPLY
 
 
+## Which Core a line of news is about, as its reader names it ("YOUR", "RED"),
+## "" for any other line. Goals and answers to a key are no news.
+static func core_of(text: String) -> String:
+	var up := text.to_upper()
+	if ANSWERS.any(func(w): return text.begins_with(w)) or not (text.begins_with("CORE") or up.contains(" CORE IS IN YOUR VAULT") or up.contains(" HAS YOUR CORE")):
+		return ""
+	if up.contains(" HAS ITS CORE BACK"):
+		return "YOUR"
+	if up.contains(" RETOOK THEIR CORE"):
+		return up.trim_prefix("CORE: ").get_slice(" ", 0)
+	for w: String in ["YOUR"] + Clarity.TEAM_NAMES:
+		if up.contains(w + " CORE"):
+			return w
+	return ""
+
+
+## `new` makes `old` untrue: boarders in another room, or later news of the same
+## Core ("knocked loose" was read out after "stolen", 25 Dec).
 static func _moved(old: String, new: String) -> bool:
+	if old != new and core_of(new) != "" and core_of(old) == core_of(new):
+		return true
 	if not new.begins_with(ROOMS) or old == new:
 		return false
 	# They are in: a pod on its way and a hatch being forced are over too (QA round 47).
@@ -64,9 +86,32 @@ static func stay_of(rank: int) -> float:
 	return BOARD_STAY if rank == BOARD else STAY
 
 
+const BLOWS := " blows in "   # "reactor blows in 60 s": the seconds run on
+var told := {}               # such a line -> when it was said
+
+
+## Seconds a line's own count has left at time t; INF for a line without one.
+func count_left(text: String, t: float) -> float:
+	var at := text.find(BLOWS)
+	if at < 0 or not text.substr(at + BLOWS.length()).get_slice(" ", 0).is_valid_int():
+		return INF
+	return int(text.substr(at + BLOWS.length()).get_slice(" ", 0)) - (t - float(told.get(text, t)))
+
+
+## The line as it reads now: waiting in the queue, it lost seconds too.
+func running(text: String, t: float) -> String:
+	var left := count_left(text, t)
+	if left == INF:
+		return text
+	var at := text.find(BLOWS) + BLOWS.length()
+	return text.substr(0, at) + str(maxi(0, ceili(left))) + text.substr(text.find(" ", at))
+
+
 ## True when it stands at once.
 func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text and not _moved(w.text, text))
+	if text.contains(BLOWS):
+		told[text] = t
 	if _moved(now.get("text", ""), text):
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
@@ -86,6 +131,8 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 func _may_cut(e: Dictionary, t: float) -> bool:
 	if now.is_empty() or now.text == e.text:
 		return true
+	if now.rank == ENDS:   # it stands its 4 s in one piece; only a taker at your cockpit goes before
+		return e.rank == ENDS or e.text.begins_with(TAKING) and t - now.since >= LEAST
 	if e.rank == REPLY:
 		return now.rank >= REPLY
 	if e.rank <= LOSS and e.rank < now.rank:
@@ -109,6 +156,17 @@ func _put(e: Dictionary, t: float) -> void:
 
 ## What it says is no longer true: gone wherever it stands or waits. True when
 ## it stood at the top.
+## The same line with what is true now ("" takes it back), wherever it stands or
+## waits. True when it is the one at the top.
+func turn(old: String, new: String) -> bool:
+	if new == "":
+		return drop(old)
+	for e: Dictionary in [now, aside] + waiting:
+		if e.get("text", "") == old:
+			e.text = new
+	return now.get("text", "") == new
+
+
 func drop(text: String) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text)
 	if aside.get("text", "") == text:
@@ -119,13 +177,22 @@ func drop(text: String) -> bool:
 	return true
 
 
+## Every line of now and waiting that ends with `tail`: see drop.
+func drop_all(tail: String) -> bool:
+	var top := false
+	for text: String in ([now] + waiting).map(func(e: Dictionary) -> String: return e.get("text", "")):
+		if text.ends_with(tail):
+			top = drop(text) or top
+	return top
+
+
 func holds(text: String) -> bool:
 	return text in [now.get("text", ""), aside.get("text", "")] or waiting.any(func(w): return w.text == text)
 
 
 ## Per frame. True when another notice stands than before (or none).
 func step(t: float, fight: bool, blocked := false) -> bool:
-	waiting = waiting.filter(func(e): return t - e.t0 < (NEWS_WAIT if e.rank == NEWS else INF))
+	waiting = waiting.filter(func(e): return t - e.t0 < (NEWS_WAIT if e.rank == NEWS else INF) and count_left(e.text, t) > LEAST)
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")
@@ -145,7 +212,7 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 	for i in waiting.size():
 		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
-	if best >= 0 and (now.is_empty() or t - now.since >= LEAST):
+	if best >= 0 and (now.is_empty() or now.rank != ENDS and t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
 		_put(e, t)
 	return was != now.get("text", "")

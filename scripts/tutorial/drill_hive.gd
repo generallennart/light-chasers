@@ -70,7 +70,7 @@ func _put_prey(dist: float) -> void:
 	_at_helm()
 	_send_off()
 	var p := _clear_spot(dist, 0.0)
-	var d := _spawn_pirate("drone", boat("h ", "Practice corvette"), p, _face_me(p), 1.0)
+	var d := _spawn_pirate("drone", boat("h ", "Practice ship"), p, _face_me(p), 1.0)
 	if d:
 		d.set_meta("tutorial_safe", true)
 		d.set_meta("lesson_target", true)
@@ -355,10 +355,10 @@ func _steps_all() -> Array:
 			"solve": func(): await until(func(): return _stops >= STOPS, 60.0), "limit": 90.0},
 			"guard", [296, 280, 790, 626], _pose_guard),
 		_still({"id": "send", "enter": func(): _put_prey(NEAR),
-			"text": "Your gunner has started the **fighting drone**. {RMB} locks on to the corvette: that sends it. Without a lock it goes for a ship that fired at you.",
+			"text": "{RMB} locks on to the practice ship: that sends your **fighting drone**. Without a lock it goes for a ship that fired at you.",
 			"check": func(): return _hit_it and not _posing,
-			"marker": func(): return _mark("drone"), "label": "CORVETTE",
-			"hint": "The line under your weapon bar says what the drone is doing.",
+			"marker": func(): return _mark("drone"), "label": "PRACTICE SHIP",
+			"hint": "It is started already: in a match one of you does that while another flies. The line under your weapon bar says what it is doing.",
 			"solve": func():
 				await _lock_solve("drone")
 				await until(func(): return _hit_it, 60.0), "limit": 90.0},
@@ -366,7 +366,7 @@ func _steps_all() -> Array:
 		_still({"id": "far", "enter": func(): _put_prey(OutDrones.REACH + FAR),
 			"text": "This one is **over %d m** away. Lock on ({RMB}): the drone waits at your ship. Hold {W} and fly closer until it goes." % int(OutDrones.REACH),
 			"check": func(): return _went,
-			"marker": func(): return _mark("drone"), "label": "CORVETTE",
+			"marker": func(): return _mark("drone"), "label": "PRACTICE SHIP",
 			"hint": "Lock on first, then fly straight at it.",
 			"solve": func():
 				await _lock_solve("drone")
@@ -383,8 +383,11 @@ func _steps_all() -> Array:
 			"solve": func():
 				await until(func(): return _their_drone >= 0, 10.0)
 				await until(func(): return _downed or _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_out(ship_of("foe"), "drones_fight")) < 160.0, 30.0)
-				await _fire_until(func(): return _downed, _meet, 60.0), "limit": 120.0},
+				await _fire_until(func(): return _downed, _meet, 60.0)
+				my_ship().fires = {my_ship().cells[0]: 1.0},   # guard: the end puts it out
+			"limit": 120.0},
 			"beat", [420, 172, 1156, 586], _pose_beat),
-		{"id": "end", "card": true, "title": "DRONES OUTSIDE",
+		{"id": "end", "enter": func(): my_ship().fires = {},   # their drone's shots can light one
+			"card": true, "title": "DRONES OUTSIDE",
 			"text": "Stay behind a rock and send drones by locking on. A drone that is shot down stays gone: start the next one, and at a dock new ones cost material."},
 	]

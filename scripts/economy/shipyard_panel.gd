@@ -63,6 +63,7 @@ func open() -> void:
 ## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump
 ## drive) and printing it stranded the player at home. Open on the cheapest
 ## ship that can fight AND leave the system, preferring one the team can pay.
+## Never on a boarding ship: the Needle is a capsule for one trip (vision, 24 Dec).
 func _default_pick() -> void:
 	var me := _me()
 	if me.is_empty():
@@ -79,7 +80,7 @@ func _default_pick() -> void:
 	var best := ""
 	var best_key := Vector2(INF, INF)
 	for cat in CATEGORY_ORDER:
-		if cat in [BASE_KIT, "Frame", "Your designs", "Team designs"]:
+		if cat in [BASE_KIT, "Boarding", "Frame", "Your designs", "Team designs"]:
 			continue
 		for n in _designs(cat):
 			var d := DesignLib.get_design(n)
@@ -143,6 +144,14 @@ static func lacks(d: Dictionary, galaxy := true) -> Array:
 	var j := jump_note(d, galaxy)
 	if j != "":
 		out.append(j)
+	# A frame that can't fly says so first; "READY TO PRINT" alone sold one.
+	var fams: Array = d.cells.filter(func(c): return not (c.size() > 7 and c[7])).map(func(c): return Defs.family(c[0]))
+	if not "thruster" in fams:
+		out.push_front("NO THRUSTERS: can't move")
+	if not "reactor" in fams:
+		out.push_front("NO REACTOR: has no power")
+	if not fams.any(func(f): return f in Defs.BRAINS):
+		out.push_front("NO COCKPIT: nobody can fly it")
 	if not has_guns(d):
 		out.append("NO GUNS: can't fight")
 	var loose := DesignLib.loose_count(d)
@@ -329,9 +338,11 @@ func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, DIM, 13)
 
 
+const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, CHANGE THIS SHIP 32, BUY THE REST 32 and the gaps
+
 ## BUY THE REST: what the store still lacks for this ship, in one click, with
 ## the reason and the wait when not all of it can be had. Returns the block's height.
-func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
+func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: float) -> float:
 	var home := _home(team)
 	if home.is_empty() or float(home[0]) <= 0.0:
 		return 0.0
@@ -344,20 +355,28 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
 	var got: float = minf(rest.value, minf(by_market, by_scrip))
 	var whole: bool = got >= rest.value - 0.5
 	var why := ""
+	var short := ""
 	if not whole:
 		var rate: float = float(home[0]) + HomeMarket.HOME_PER_MIN * home[1].size()
 		if by_market < by_scrip:
-			why = "The market has %d of the %d value you need. It restocks the rest in %s." % [int(by_market), int(rest.value), _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)]
+			var wait := _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)
+			why = "The market has %d of the %d value you need. It restocks the rest in %s." % [int(by_market), int(rest.value), wait]
+			short = "The market has the rest in %s." % wait
 		else:
-			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)]
-	var b := Rect2(r.position.x + 12, r.end.y - 92, r.size.x - 24, 32)
+			var wait := _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)
+			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), wait]
+			short = "You earn the rest in %s." % wait
+	# Above CHANGE THIS SHIP and PRINT.
+	var b := Rect2(r.position.x + 12, r.end.y - REST_TOP, r.size.x - 24, 32)
 	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else (("BUY WHAT %s: %d SCRIP" % ["IT HAS" if by_market < by_scrip else "YOU CAN", int(got * HomeMarket.BUY_AT)]) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
 	_choice(b, label, got >= 10.0, func(): econ().request_home_trade.rpc_id(1, "", 0.0, true, design))
 	if why == "":
-		return 92.0 + 6.0
+		return REST_TOP + 6.0
+	if b.position.y - 6.0 - _lines(why, r.size.x - 24, 12) * 16.0 < top:
+		why = short
 	var lines := _lines(why, r.size.x - 24, 12)
 	_wrap(Vector2(b.position.x, b.position.y - 6 - (lines - 1) * 16), why, b.size.x, DIM, 12)
-	return 92.0 + 6.0 + lines * 16.0
+	return REST_TOP + 6.0 + lines * 16.0
 
 
 static func _wait(secs: float) -> String:
@@ -403,7 +422,7 @@ func _draw_categories(r: Rect2) -> void:
 func _draw_kit(r: Rect2, team: int) -> void:
 	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
 	var d := FieldPost.design()
-	_silhouette(Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d)
+	silhouette(self, Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d)
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
@@ -520,7 +539,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(r, Color(0.08, 0.11, 0.16, 0.95))
 	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
 	var d := DesignLib.get_design(n)
-	_silhouette(Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
+	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
 	var q: Dictionary = econ().quote(team, n)
 	var cls: String = DesignLib.class_of(d.cells)
 	if category == "Team designs":
@@ -528,7 +547,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = DesignLib.stats(d)
-	_t(r.position + Vector2(112, 62), _crew_text(st.seats.size()), DIM, 12)
+	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
 	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
@@ -557,9 +576,10 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var d := DesignLib.get_design(selected)
 	var st: Dictionary = DesignLib.stats(d)
 	var q: Dictionary = econ().quote(team, selected)
+	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
-	_t(r.position + Vector2(12, 46), "%s · %s" % [DesignLib.class_of(d.cells), _crew_text(st.seats.size())], ACCENT, 13)
-	_silhouette(Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
+	_t(r.position + Vector2(12, 46), DesignLib.class_of(d.cells) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
+	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
 	var y := r.position.y + 138
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
@@ -581,12 +601,15 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	# say so before the click, and that it is free (cold run 4).
 	if _galaxy() and jump_fit(d) != "":
 		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % jump_fit(d), r.size.x - 24, ACCENT, 12) + 4
+	if many != "":
+		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
+		y += 18
 	for m in lacks(d, _galaxy()):
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var no_ship: bool = Economy.base_design(d)
-	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost)
+	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)
 	var note: String = d.get("note", "")
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
 	y = _wrap(Vector2(r.position.x + 12, y + 8), brief(note, _font, r.size.x - 24, room), r.size.x - 24, DIM, 12)
@@ -638,13 +661,18 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	# Its own block, with the ship it goes to by name (vision, r1).
 	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if here != null and CrewDrones.on(here) and here.team == me.team and CrewDrones.room(here) > 0:
-		_t(r.position + Vector2(0, 14), "CREW DRONES", DIM, 13)
-		_draw_crew_drones(Rect2(r.position.x, y, r.size.x, 26), here)
-		_t(Vector2(r.position.x + 10, y + 39), CrewDrones.CARD, DIM, 12)
+		_t(r.position + Vector2(0, 14), "CREWMATES", DIM, 13)
+		y -= 4
+		_draw_crewmates(Rect2(r.position.x, y, r.size.x, 26), here)
+		# Short lines in this column, so that TAKE A SHIP keeps its place.
+		var card := CrewDrones.CARD.rsplit(". ", true, 1)
+		var words := [[card[0] + ".", DIM], [card[1] + " Lost with the ship, no money back.", DIM]]
 		for line: String in CrewDrones.alone(arena, here):
-			_t(Vector2(r.position.x + 10, y + 55), line, TEXT, 12)
-			y += 16
-		y += 66
+			words.append([line, TEXT])
+		for w: Array in words:
+			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
+			y += 13
+		y += 47
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	for id in ids:
 		var s = arena.ships[id]
@@ -674,26 +702,32 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
 
 
-## Crew you buy for the ship you are aboard (CrewDrones).
-func _draw_crew_drones(b: Rect2, s: Node) -> void:
+## NPC crewmates you hire for the ship you are aboard (CrewDrones).
+func _draw_crewmates(b: Rect2, s: Node) -> void:
 	draw_rect(b, Color(1, 1, 1, 0.05))
 	draw_rect(b, Color(LINE, 0.6), false, 1.0)
 	_t(b.position + Vector2(10, 18), "%s: %d of %d aboard" % [s.design.name, s.crew_drones, CrewDrones.room(s)], TEXT, 13)
 	var why := CrewDrones.refusal(s)
-	var short: bool = not econ().team_can_pay(s.team, CrewDrones.COST) if multiplayer.is_server() else CrewDrones.COST.keys().any(func(m): return float(econ().team_refined(s.team).get(m, 0.0)) < CrewDrones.COST[m])
+	var cost := CrewDrones.cost()
+	var refined: Dictionary = econ().team_refined(s.team)
+	var missing := ""   # "120 short": of the amber number
+	for m: String in cost:
+		var gap := float(cost[m]) - float(refined.get(m, 0.0))
+		if gap > 0.0 and missing == "":
+			missing = "%d short" % ceili(gap)
 	if why == "" and econ().docked_base(s) == null:
-		why = "dock at your base to buy one"
+		why = "dock at your base to hire one"
 	if why != "":
 		_t(b.position + Vector2(208, 18), why, DIM, 12)
 		return
 	var x := b.position.x + 208
-	for m: String in CrewDrones.COST:
+	for m: String in cost:
 		_icon(Vector2(x + 6, b.position.y + 13), m, 11)
-		x += 16 + _t(Vector2(x + 16, b.position.y + 18), str(CrewDrones.COST[m]), WARN if short and float(econ().team_refined(s.team).get(m, 0.0)) < CrewDrones.COST[m] else TEXT, 13) + 10
-	if short:
-		_t(Vector2(x, b.position.y + 18), "not enough", WARN, 12)
+		x += 16 + _t(Vector2(x + 16, b.position.y + 18), str(roundi(cost[m])), WARN if float(refined.get(m, 0.0)) < float(cost[m]) else TEXT, 13) + 10
+	if missing != "":
+		_t(Vector2(x, b.position.y + 18), missing, WARN, 12)
 	else:
-		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "BUY ONE", func(): econ().request_crew_drone.rpc_id(1))
+		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "HIRE ONE", func(): econ().request_crew_drone.rpc_id(1))
 
 
 func _draw_queue(r: Rect2, team: int) -> void:
@@ -719,6 +753,12 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			txt = "%s  ·  waiting for materials" % j[1]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
+			var room := row.size.x - 150.0 - 24.0
+			if econ().yard_of(team) != null and j[6]:
+				txt = "%s  ·  %d %%" % [j[1], int(done * 100.0)]
+			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+				txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var bw := 150.0
@@ -749,7 +789,7 @@ func _icon(at: Vector2, m: String, sz: float) -> void:
 
 ## Top-down view of a design: every cell coloured by its part (topmost deck
 ## wins), weapons marked with a dot, the nose at the top.
-func _silhouette(r: Rect2, d: Dictionary) -> void:
+static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary) -> void:
 	var top := {}
 	var mn := Vector2i(1 << 20, 1 << 20)
 	var mx := Vector2i(-(1 << 20), -(1 << 20))
@@ -772,11 +812,11 @@ func _silhouette(r: Rect2, d: Dictionary) -> void:
 		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1)) if px >= 3.0 else Rect2(at, Vector2(px, px))
 		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
 		if top[key][2]:
-			draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
+			on.draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
 			continue
-		draw_rect(cell, col.darkened(0.15))
+		on.draw_rect(cell, col.darkened(0.15))
 		if Defs.MODULES.get(t, {}).has("weapon"):
-			draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
+			on.draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
 
 
 func _paid_share(team: int, q: Dictionary) -> float:
@@ -788,12 +828,6 @@ func _paid_share(team: int, q: Dictionary) -> float:
 		need += q.cost[m] * v
 		got += minf(have.get(m, 0.0), q.cost[m]) * v
 	return clampf(got / maxf(need, 1.0), 0.0, 1.0)
-
-
-func _crew_text(seats: int) -> String:
-	if seats <= 1:
-		return "1 pilot"
-	return "1 pilot + %d gunner%s" % [seats - 1, "" if seats == 2 else "s"]
 
 
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:

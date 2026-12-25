@@ -108,9 +108,13 @@ func _use_at(i: int, done: Callable) -> void:
 
 
 func steps() -> Array:
+	return no_seat_arrow(_steps_all())
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "POWER AND SUPPLY",
-			"text": "Guns, shields and thrusters run on batteries and magazines. Nothing refills by itself: the crew carries batteries from the reactor and shells from storage. Nothing here can hurt you."},
+			"text": "Guns, shields and thrusters run on batteries and magazines. Nothing refills by itself: somebody carries batteries from the reactor and shells from storage. Nothing here can hurt you."},
 		{"id": "drain", "sheet_out": [{"box": [16, 512, 292, 657]}], "sheet": 1.5, "text": "Your lasers fire from the **cockpit's** battery. Lock on to the target ({RMB}) and hold {LMB} until the battery runs out.",
 			"enter": _cockpit_low,
 			"sheet_focus": func(): return [hud_rect("ship_bar")],
@@ -132,7 +136,7 @@ func steps() -> Array:
 			"marker": func(): return _at(first_part(my_ship(), "reactor")), "label": "REACTOR: BATTERIES",
 			"hint": "The reactor makes a new battery every few seconds and keeps a few ready.",
 			"solve": func(): await _use_at(first_part(my_ship(), "reactor"), _carrying_battery), "limit": 50.0},
-		{"id": "plug", "sheet": 1.0, "sheet_keep": ["keys"], "text": "Carry it to the **cockpit** and hold {USE} to plug it in.",
+		{"id": "plug", "sheet_out": [{"box": [440, 120, 1000, 435]}], "sheet": 1.0, "sheet_keep": ["keys"], "text": "Carry it to the **cockpit** and hold {USE} to plug it in.",
 			"sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0], [_at(_cp()), -1.0]],
 			"check": _cockpit_full,
 			"marker": func(): return _at(_cp()), "label": "COCKPIT",

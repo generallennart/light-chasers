@@ -13,8 +13,8 @@ class_name Supply
 ##    trickles into systems touching it, or touching a cockpit that touches it
 ##    (G's solo shuttle); a storage square with matching rounds trickles into a
 ##    gun touching it;
-##  - ships with no human aboard are resupplied by their bot crew; with one
-##    aboard, the bots in the other seats still haul, slowly (BOT_HELP_TIME).
+##  - ships of NPCs are resupplied by their crew; on a ship of people nobody
+##    carries but they themselves and the crewmates they paid for (CrewDrones).
 ##
 ## Read API (any peer, every frame): shots_left(ship, i) -> Vector2i(left, max),
 ## kind(type) -> "energy" / "ammo" / "", ammo_kind(type) -> "shell" / "rocket" / "".
@@ -32,14 +32,6 @@ const SELF_RELOAD_TIME := 0.0  # G 2026-12-09 Q22: nothing recharges or reloads 
 ## battery from the reactor, or one hand load of rounds) every BOT_HAUL_TIME
 ## seconds per seat, to whatever is emptiest. Same limits as a human crew.
 const BOT_HAUL_TIME := 9.0
-## With a player aboard the bots in the other seats go on hauling, but at a
-## slow NPC pace, rounds from the ship's own storage (vision 23 Dec, QA r18:
-## a frigate with one friend at the helm ran dry in 90 s and stalled). One
-## delivery per bot every so many seconds; a player walking a battery over
-## takes about 6 s and carries several loads, so carrying stays worth it.
-## An empty hold gives them nothing, as it gives a player nothing (vision 23
-## Dec): they then bring batteries only.
-const BOT_HELP_TIME := 14.0
 const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 ## Reactors and cores make BATTERIES (Defs "power_out" per second) and hold
 ## "power_store" of them ready; crew carry one at a time; one battery fills
@@ -47,14 +39,15 @@ const HAND_ROUNDS := {"shell": 5, "rocket": 1}
 const REACTOR_STORE := 4.0
 ## Thrusters burn this many segments per second at full thrust.
 ## 0.12 starved a Ranger at full dodge (8 thrusters ate more cells than its
-## reactor made, QA 2026-12-10): one battery now lasts a thruster ~75 s.
+## reactor made, QA 2026-12-10): one battery lasts a thruster ~110 s.
 const THRUST_DRAIN := 0.08
 ## Pilot guns fire from the cockpit's battery: segments per pilot VOLLEY,
 ## shared by all the pilot's guns (4 nose guns cost the same as 1), so a
-## 6-segment cockpit gives a solo pilot 6 volleys between refuels.
+## 9-segment cockpit gives a solo pilot 9 volleys between refuels.
 const PILOT_VOLLEY_COST := 1.0
-## Byte encoding for sync: value * SCALE.
-const SCALE := 20.0
+## Byte encoding for sync: value * SCALE. The biggest store (15, a command
+## room) must fit into 255.
+const SCALE := 16.0
 
 
 static func kind(type: String) -> String:
@@ -102,23 +95,30 @@ static func store_word(type: String) -> String:
 	return ""
 
 
+## Every battery and magazine holds this many times what Defs says, so nobody
+## has to fetch that often (G's answer 9: parts "have their own storage bits
+## that can just store lots"; G 24 Dec: no automation; vision's yes 24 Dec).
+## Lone pilots walk 28 % of a steady fight, it was 37 % (duel_sim --duel-supply).
+## Whole numbers, so a launcher of one round keeps one. The only knob for it:
+## read capacity(), never "battery" or "mag" in Defs.
+static var store_mult := 1.5   # a var only for duel_sim --store-mult
+
 ## Capacity of part type: segments or rounds (0 = no store).
 static func capacity(type: String) -> float:
 	var def: Dictionary = Defs.MODULES.get(type, {})
-	if def.has("battery"):
-		return float(def.battery)
 	var w: Dictionary = Defs.WEAPONS.get(def.get("weapon", ""), {})
-	return float(w.get("battery", w.get("mag", 0)))
+	return floorf(float(def.get("battery", w.get("battery", w.get("mag", 0)))) * store_mult)
 
 
 static func shots_left(s: Node, i: int) -> Vector2i:
 	var src := source_of(s, i)
 	if src != i:
 		return shots_left(s, src) if src >= 0 else Vector2i.ZERO
+	var rest := 0.001 if cockpit_of(s) != i else 1.0 - last_shot() + 0.001
 	var cap := capacity(s.types[i])
 	if cap <= 0.0 or i >= s.store.size():
 		return Vector2i.ZERO
-	return Vector2i(floori(s.store[i] + 0.001), roundi(cap))
+	return Vector2i(mini(floori(s.store[i] + rest), roundi(cap)), roundi(cap))
 
 
 ## The part whose store a volley of part i spends: pilot energy guns fire
@@ -246,13 +246,22 @@ static func touching(s: Node, a: int, b: int) -> bool:
 	return false
 
 
+## Flying takes a little of the cockpit's battery all the time: half a segment
+## is still a volley, or every battery would lose its last one.
+const LAST_SHOT := 0.5
+
+static func last_shot() -> float:
+	return LAST_SHOT if helm_energy else 1.0
+
+
+
 static func can_fire(s: Node, i: int) -> bool:
 	if FabGear.armed(s, i):
 		return true   # its dense shells lie beside the magazine
 	var src := source_of(s, i)
 	if src < 0:
 		return false
-	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0) - 0.001
+	return s.store_max[src] <= 0.0 or s.store[src] >= cost(s, i) * (last_shot() if src != i else 1.0) * (float(s.thrift.get(src, 1.0)) if kind(s.types[src]) == "energy" else 1.0) - 0.001
 
 
 ## Segments or rounds one volley of part i spends.
@@ -318,7 +327,7 @@ static func _enemy_near(s: Node) -> bool:
 	if a != null and "ships" in a:
 		for id in a.ships:
 			var o = a.ships[id]
-			if o.alive and o.team != s.team and not Cloak.hides(o, s.team) and a.same_system(o, s) and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
+			if o.alive and o.team != s.team and not Cloak.hides(o, s.team) and a.same_space(o, s) and o.global_position.distance_to(s.global_position) < TRAVEL_RANGE:
 				near = true
 				break
 	else:
@@ -358,13 +367,10 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			make += float(d.power_out)
 			hold += float(d.get("power_store", REACTOR_STORE))
 	s.reactor_store = minf(hold, s.reactor_store + make * delta)
-	if CrewDrones.on(s):
-		pass   # bought crew carries on foot (CrewDrones.work)
-	elif bot:
+	if bot and not CrewDrones.on(s):   # bought crew carries on foot (CrewDrones.work)
 		_bot_haul(s, delta)
-	else:
-		_bot_help(s, delta, arena)
 	_clone_drain(s, delta, arena)
+	_helm_drain(s, delta)
 	var has_storage := false
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
@@ -409,35 +415,35 @@ static func _clone_drain(s: Node, delta: float, arena: Node) -> void:
 		s.store[i] = maxf(0.0, s.store[i] - Respawn.drain(s) * delta)
 
 
-## Seats a bot sits in on a ship with players aboard.
-static func bot_hands(s: Node, arena: Node) -> int:
-	# In Flight School and the drills fetching is the player's lesson.
-	if CrewDrones.on(s) or not arena._bots_allowed(s.team, s) or (arena.tutorial and not arena.tutorial.free_play):
-		return 0
-	var n := 0
-	for seat in s.seats():
-		if not arena.seat_taken(s.ship_id, seat):
-			n += 1
-	return n
+## Flying lives off the cockpit's battery, whoever sits there (G 9 Dec: the
+## core's energy is carried to the cockpit, "which also fuels the guns"; vision
+## 25 Dec). A ship that stands uses none; without a pilot the autopilot pays more.
+## OFF until the version after v0.20 (vision's freeze plan, 25 Dec): this turns
+## all of it on together, the use, the slow turning, its words, LAST_SHOT.
+static var helm_energy: bool = "--helm-energy" in OS.get_cmdline_user_args()
+const HELM_LASTS := 450.0   # s a full one lasts with a pilot in the seat (knob)
+const HELM_DRY_TURN := 0.5  # an empty cockpit turns this well; it always flies
+
+static func _helm_drain(s: Node, delta: float) -> void:
+	if not s.helm_manned or s.velocity.length() < Autopilot.STILL or not _helm_lives_off(s):
+		return
+	var i := cockpit_of(s)
+	if i >= 0:
+		s.store[i] = maxf(0.0, s.store[i] - s.store_max[i] / HELM_LASTS * float(s.thrift.get(i, 1.0)) * delta)
 
 
-static func _bot_help(s: Node, delta: float, arena: Node) -> void:
-	var t: float = float(s.get_meta("bot_haul_t", 0.0)) + delta * bot_hands(s, arena)
-	if t < BOT_HELP_TIME or "--no-bot-help" in OS.get_cmdline_user_args():
-		s.set_meta("bot_haul_t", t)
-		return
-	var i := _emptiest(s, true)
-	if i < 0:
-		return   # nothing to fetch now: the next gap is filled at once
-	s.set_meta("bot_haul_t", 0.0)
-	if kind(s.types[i]) == "energy":
-		s.reactor_store -= 1.0
-		s.store[i] = s.store_max[i]
-		return
-	var k: String = ammo_kind(s.types[i])
-	var st := storage()
-	var got := 0 if st == null else int(st.take(s, k, mini(int(HAND_ROUNDS.get(k, 1)), ammo_room(s, i))))
-	s.store[i] += got
+## Not in lessons (they teach other things), and a base does not fly.
+static func _helm_lives_off(s: Node) -> bool:
+	var a = s.get("arena_node")
+	return helm_energy and not s.design.get("base", false) and (a == null or a.get("tutorial") == null or a.tutorial.free_play)
+
+
+## Somebody flies and the cockpit has no energy. True on every peer.
+static func helm_dry(s: Node) -> bool:
+	if not s.helm_manned or not _helm_lives_off(s):
+		return false
+	var i := cockpit_of(s)
+	return i >= 0 and s.store[i] <= 0.0
 
 
 ## The working battery or magazine with the smallest share left (-1 = none to
@@ -462,21 +468,24 @@ static func _emptiest(s: Node, from_hold := false) -> int:
 
 
 static func _bot_haul(s: Node, delta: float) -> void:
+	if s.has_meta("dev_no_haul"):
+		return   # bench: a crew that never leaves its seats (duel_sim --duel-supply)
 	var t: float = s.get_meta("bot_haul_t", 0.0) + delta * maxf(1.0, float(s.seats().size()))
 	# A ship may set its own crew speed (meta "haul_time"): an Outpost's NPC
 	# staff are slower than a bot standing in for a player (G: NPC crew are
 	# "leagues worse than a player").
-	if t < float(s.get_meta("haul_time", BOT_HAUL_TIME)):
+	if t < float(s.get_meta("haul_time", CrewDrones.CARRY_EVERY if NpcHands.on(s) else BOT_HAUL_TIME)):
 		s.set_meta("bot_haul_t", t)
 		return
 	s.set_meta("bot_haul_t", 0.0)
 	if BotBoard.wants_load(s) and s.reactor_store >= 1.0:
 		s.reactor_store -= 1.0
-		s.pod_loaded = true
+		s.load_pods()
 		return
 	var best := _emptiest(s)
 	if best < 0:
 		return
+	NpcHands.carries(s)
 	if kind(s.types[best]) == "energy":
 		s.reactor_store -= 1.0
 		s.store[best] = s.store_max[best]

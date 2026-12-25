@@ -575,6 +575,31 @@ static func work_door(s: Node, local: Vector3, yaw := NAN, ours := false) -> Arr
 	return best
 
 
+const DOOR_REACH := 2.2   # m, for E
+
+## The door E opens, shuts or bolts: the one you face, like R's (QA, 25 Dec: up
+## from the seat, eyes on the open door to a hole, and E opened the one behind).
+## An open door your air goes out of comes first, wherever you look. A broken
+## one is no door for E.
+static func use_door(s: Node, local: Vector3, yaw := NAN) -> Array:
+	var here := tile_of(local)
+	var leak: Array = Hazards.hole_door(s, Hazards.leak_now(s, here)[1])
+	var best := []
+	var best_d := INF
+	for k in door_edges(s):
+		var mid := door_mid(k)
+		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
+		if k.y != here.y or d >= DOOR_REACH or s.doors.get(k, DOOR_OPEN) == DOOR_BROKEN:
+			continue
+		if [k] == leak and s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
+			return [k]
+		d += turned(local, yaw, mid) * 4.0
+		if d < best_d:
+			best_d = d
+			best = [k]
+	return best
+
+
 ## What R does here besides fire and breach: {door} or {part} or {}. A door in
 ## reach goes first, unless you turn your back on it and face the part. Every
 ## peer asks this one function, so the prompt and the host agree.
@@ -598,6 +623,11 @@ static func door_name(s: Node, k: Vector4i, local: Vector3, locked := false) -> 
 	var on: Array = tiles(s).get(t, [])
 	var lock := "LOCKED " if locked else ""
 	return "THE %sDOOR TO THE %s" % [lock, place_name(s.types[on[0]])] if not on.is_empty() else "THIS %sDOOR" % lock
+
+
+## The same in a key row: "the door to the MEDBAY", "the hatch".
+static func door_words(s: Node, k: Vector4i, local: Vector3) -> String:
+	return door_name(s, k, local).replace("THE DOOR TO THE", "the door to the").replace("THE HATCH", "the hatch").replace("THIS DOOR", "this door")
 
 
 ## Floor point in the middle of a doorway.
@@ -757,6 +787,12 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# Taking a battery or goods stows the extinguisher back in its
 			# cabinet (playtest: holding it used to block every other job).
 		elif holding != "":
+			# Fresh out of this hold: more of it until the arms are full, and it
+			# goes back only after a step away (a held key put it back at once).
+			if econ and item.has("at") and t == "cargo":
+				if ok and econ.can_pick_up(s, i) == holding and econ.can_take_more(peer, holding):
+					return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
+				continue
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
 				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
 					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
@@ -881,17 +917,14 @@ static func part_name(type: String) -> String:
 
 
 ## The room a body stands in, by name (G: always know where you are):
-## "CORRIDOR" for hull walkways, else the part's name.
+## "CORRIDOR" for hull walkways, else its one name (alarm_room); "" outside.
 static func room_here(s: Node, local: Vector3) -> String:
-	var col: Array = tiles(s).get(tile_of(local), [])
-	if col.is_empty():
-		return ""
-	var ty: String = s.types[col[0]]
-	return place_name(ty)
+	var t := tile_of(local)
+	return "" if tiles(s).get(t, []).is_empty() else alarm_room(s, t)
 
 
-## The same for an alarm: a gun's room by its row in the ship bar ("GUN 1 ROOM",
-## not "CANNON M"), so that everybody finds it.
+## The one name of a room, everywhere: a gun's room by its row in the ship bar
+## ("GUN 1 ROOM", not "CANNON M"), so that everybody finds it.
 static func alarm_room(s: Node, tile: Vector3i) -> String:
 	var col: Array = tiles(s).get(tile, [])
 	if col.is_empty():
@@ -899,7 +932,14 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 	var seat: String = s.seat_of[col[0]]
 	if seat.begins_with("gun") and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
 		return seat.to_upper().replace("GUN", "GUN ") + " ROOM"
-	return place_name(s.types[col[0]])
+	if seat == "helm" and Defs.family(s.types[col[0]]) != "pd" and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
+		return "PILOT GUNS ROOM"   # the ship bar's name for all of them
+	var name := place_name(s.types[col[0]])
+	return name if name.get_slice(" ", name.get_slice_count(" ") - 1) in PLACES else name + " ROOM"
+
+
+## Names that are places by themselves; "BOARDERS IN THE LASER" was none (vision, 24 Dec).
+const PLACES := ["CORRIDOR", "COCKPIT", "BRIDGE", "DECK", "MEDBAY", "BAY", "ROOM", "STORAGE", "HATCH", "VAULT", "DOCK"]
 
 
 ## The room of a part as people say it; walkable hull is a corridor.
@@ -978,7 +1018,7 @@ func _ready() -> void:
 		var root := _deck(t.y)
 		if not walkable(ship, t):
 			# Armour: heavy plated block up to wall height (same plating as outside).
-			var sk := HullSkin.meshes("armor", 0, absi(t.x * 7 + t.z * 3))
+			var sk := HullSkin.meshes("armor", HullSkin.SQUARE if HullSkin.sloped else 0, absi(t.x * 7 + t.z * 3))
 			for mesh in sk:
 				var am := MeshInstance3D.new()
 				am.mesh = mesh
@@ -2590,7 +2630,7 @@ func _process(delta: float) -> void:
 		if (m.machine as Dictionary).has("tele_pad"):
 			(m.machine.tele_pad as TelePad).follow(online and frac > 0.0)
 		if (m.machine as Dictionary).has("pod_stand"):
-			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, frac > 0.0 and ship.pod_loaded, PodStand.is_away(ship),
+			(m.machine.pod_stand as PodStand).follow(online and frac > 0.0, ship.pod_ready(i), PodStand.is_away(ship, i),
 				ship.cell_sink_wants(i) and _my_battery())
 		if (m.machine as Dictionary).has("bay_rack"):
 			(m.machine.bay_rack as BayRack).follow(BayDrones.bodies(ship, i), online and frac > 0.0, ship.house_drones.has(i))
@@ -2906,7 +2946,7 @@ func _update_energy_art(mach: Dictionary, i: int, _now: float) -> void:
 		if me.get("carry", 0) > 0 and me.get("walk", 0) == ship.ship_id and me.get("team", -1) == ship.team:
 			wants = ship.cell_sink_wants(i) if ship.has_method("cell_sink_wants") else false
 		var seg: int = mach.segments
-		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_loaded else 0)
+		var filled: int = floori(ship.store[i] + 0.01) if Supply.kind(ship.types[i]) == "energy" else (1 if ship.pod_ready(i) else 0)
 		Art.socket_set(mach.socket, filled if ship.hp[i] > 0.0 else 0, seg, wants)
 
 

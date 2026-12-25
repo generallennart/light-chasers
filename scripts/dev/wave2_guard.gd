@@ -105,7 +105,7 @@ func _hold() -> void:
 	for s in [me, foe]:
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
-		s.inputs = {}
+		s.inputs = {"helm": s.inputs.helm} if s == me and s.inputs.has("helm") else {}   # your hands stay on the keys
 	for s in [me, foe]:
 		s.fuel = maxf(s.fuel, 50.0)
 		for i in s.store.size():
@@ -129,7 +129,7 @@ func _drones_left(size: Vector2i) -> String:
 	var hud: Control = ctl.walk_hud
 	var said := func() -> String:
 		for r in hud.rows_drawn:
-			if "BOT" in str(r[0]) and "LEFT" in str(r[0]):
+			if "ENEMY CREW" in str(r[0]) and "LEFT" in str(r[0]):
 				return str(r[0])
 		return ""
 	foe.drones_down = PackedStringArray()
@@ -155,7 +155,7 @@ func _drones_left(size: Vector2i) -> String:
 	await get_tree().create_timer(0.8).timeout
 	_snap("drones_left", size)
 	var row: String = said.call()
-	if not "%d BOTS LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or not over.drone_said.begins_with("BOT") or over.arrows_drawn != 1:
+	if not "%d ENEMY CREW LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or not over.drone_said.begins_with("CREW") or over.arrows_drawn != 1:
 		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
 	var clicks: Array = ctl.walk_info.get("acts", []).filter(func(q): return q[0] == "CLICK")
 	if clicks.size() != 1 or not str(clicks[0][1]).begins_with("shoot") or "crew" in str(clicks[0][1]):
@@ -167,7 +167,7 @@ func _drones_left(size: Vector2i) -> String:
 	foe.house_drones = {bay: {"kind": "watch", "hp": 90.0, "at": spots[0], "yaw": 0.0, "job": "", "foe": 0, "aim": 0.0}}
 	if BayDrones.running(foe, bay):
 		var both := DronesLeft.row(arena, foe, at)
-		if not both.contains(" BOTS and 1 WATCH DRONE LEFT, nearest bot on ") or not both.contains(": shoot them, then take the "):
+		if not both.contains(" ENEMY CREW and 1 WATCH DRONE LEFT, nearest crew on ") or not both.contains(": shoot them, then take the "):
 			return "bots and a watch drone: the row says '%s'" % both
 	else:
 		return "the watch bay does not run: %s" % BayDrones._off(foe, bay)
@@ -175,7 +175,7 @@ func _drones_left(size: Vector2i) -> String:
 	foe.types[bay] = was
 	foe.drones_down = PackedStringArray(seats.slice(1))
 	await get_tree().create_timer(0.3).timeout
-	if not "1 BOT LEFT, on " in said.call():
+	if not "1 ENEMY CREW LEFT, on " in said.call():
 		return "one drone aboard: the row says '%s'" % said.call()
 	# One person, no drones; then a person and drones.
 	arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
@@ -411,13 +411,13 @@ func _touch(size: Vector2i) -> String:
 	_snap("charge_hold", size)
 	var tile := str(ctl._volley_bar.tiles_now.get(-1, ""))
 	var n := ShipSystems.crew_in_blast(me, arena)
-	if not _head().begins_with("DETONATING   let go") or not tile.begins_with("%d CHARGES" % me.count_alive("charge")) or tile.contains("IN THE BLAST") != (n > 0):
+	if not _head().begins_with("[K] HOLD 7 s more") or not tile.begins_with("%d CHARGES" % me.count_alive("charge")) or tile.contains("IN THE BLAST") != (n > 0):
 		return "holding K reads '%s' / '%s' with %d in reach" % [_head(), tile, n]
 	if me.charge_hold < 0.5:
 		return "the hold is not synced (%.1f)" % me.charge_hold
 	_key(false)
 	await _frames(6)
-	if me.charge_hold > 0.0 or _head().begins_with("DETONATING") or _sum(me) < hp0 - 5.0:
+	if me.charge_hold > 0.0 or _head().begins_with("[K]") or _sum(me) < hp0 - 5.0:
 		return "let go, and it does not stop"
 	# --- On foot beside the charge (someone else holds K).
 	var pid := multiplayer.get_unique_id()
@@ -481,7 +481,12 @@ func _touch(size: Vector2i) -> String:
 	_key(true)
 	foe.global_position = me.global_position - me.global_basis.z * 90.0
 	await get_tree().create_timer(Defs.DETONATE_HOLD + 0.6).timeout
+	_snap("charge_armed", size)
+	var ready := _head()
+	if ctl._detonates != 0 or me.count_alive("charge") == 0 or ready != "[K] ARMED · let go: detonate" or not str(ctl._volley_bar.tiles_now.get(-1, "")).contains("AT THE TOUCH"):
+		return "K held to the end reads '%s', %d charges left" % [ready, me.count_alive("charge")]
 	_key(false)
+	await _frames(6)
 	if ctl._detonates == 0:
 		return "K held to the end, and nothing blew"
 	await get_tree().create_timer(1.0).timeout

@@ -21,6 +21,7 @@ var controller: Node
 var _seat_t := 0.0
 var _seat := ""
 var _shots_seen := 0
+var keys_now: Array = []   # the key row as last drawn, for the guard
 
 
 func _ready() -> void:
@@ -49,20 +50,20 @@ func _draw() -> void:
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or seat == "" or seat == "helm":
 		return
-	var guns: Array[int] = []
-	for i in ship.types.size():
-		if ship.seat_of[i] == seat and not ship.ghost[i] and Defs.MODULES.get(ship.types[i], {}).has("weapon"):
-			guns.append(i)
+	var guns := ControlLinks.guns_at(ship, seat)
+	var eye: int = controller.eye_gun(ship, seat)   # the control room looks from this one
 	if guns.is_empty():
 		return
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
 	var font := ThemeDB.fallback_font
 	var reach := FAR
+	# At a rock the bar below says "[CLICK] cut ore": one key, one meaning.
+	var ore: bool = controller.nothing_to_shoot(ship) and GunCut.offered(arena, ship, seat)
 	var tgt = arena.ships.get(ship.target_id)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
-	elif _seat_t < 12.0 or Clarity.informed:
+	elif not ore and (_seat_t < 12.0 or Clarity.informed) and controller.nearest_lockable() != 0:
 		# No lock: nothing stops you shooting, but a lock gives the lead ring.
 		# Said for the first seconds in the seat, then only on Tab.
 		var hp := Vector2(size.x / 2.0, size.y * 0.16)
@@ -75,6 +76,8 @@ func _draw() -> void:
 		if ship.hp[i] > 0.0:
 			g = i
 			break
+	if eye >= 0:
+		g = eye
 	var arc := Gunnery.arc_deg(ship.types[g])
 	var face: Vector3 = (ship.global_basis * Gunnery.gun_dir(ship, g)).normalized()
 	if arc < 180.0:
@@ -88,13 +91,15 @@ func _draw() -> void:
 		if ship.hp[i] <= 0.0:
 			continue
 		alive += 1
-		var b := Gunnery.can_bear(ship, i, dir)
+		var b := Gunnery.can_bear(ship, i, ControlLinks.dir_of(ship, i, eye, dir, reach))
 		if b == "":
 			ok += 1
 		elif b in ["blocked", "slow"]:
 			why = b
 	Clarity.gun_bears = ok > 0
 	Clarity.gun_bears_frame = Engine.get_process_frames()
+	if eye >= 0:
+		_from_gun(font, ship, eye)
 	_drone(cam, font, ship, from, dir, Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon]))
 	if _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
 		# Until you have fired once (or 20 s): what to do here. CLICK goes dim
@@ -102,7 +107,10 @@ func _draw() -> void:
 		# stand open: that click has been made (QA round 52).
 		var bar: Control = controller.get("_volley_bar")
 		var bar_y: float = bar.global_position.y if bar and bar.visible and bar.shows else INF
-		_caps(font, keys_at(size, bar_y), [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]], SIGHT)
+		keys_now = [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]]
+		if ore:
+			keys_now.remove_at(1)
+		_caps(font, keys_at(size, bar_y), keys_now, SIGHT)
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return
@@ -139,8 +147,19 @@ func _draw() -> void:
 				draw_line(tip, tip - d.rotated(-0.5) * 9.0, BAD, 2.5)
 	else:
 		_cross(p, SIGHT)
-		if ok < alive:
+		# Counted once: with a target, or many guns, the bar's head word has it.
+		if ok < alive and eye < 0 and not (tgt and tgt.alive):
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
+
+
+var from_now := ""   # guard: the gun the view is from, as written
+
+## The control room names the gun it looks from, over the bar's head word.
+func _from_gun(font: Font, ship: Node, eye: int) -> void:
+	from_now = "VIEW FROM %s" % ControlLinks.gun_name(ship, eye)
+	var bar: Control = controller.get("_volley_bar")
+	var y: float = bar.global_position.y - 26.0 if bar and bar.visible and bar.shows else size.y - 130.0
+	_label(font, Vector2(size.x / 2.0, y), from_now, SIGHT, 0.0)
 
 
 ## What the mark says, for the guard test ("" = no enemy drone near the sight).

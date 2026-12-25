@@ -45,6 +45,35 @@ def bands(path):
     return _cache[path]
 
 
+def power(sfx, file, at, db, cut, pitch, damp):
+    """What one playing sound gives each band at the ear, None = over."""
+    path = os.path.join(sfx, file)
+    if not os.path.exists(path):
+        return None
+    b = bands(path)
+    i = int(at / (STEP / 2))
+    if i >= len(b):
+        return None
+    # The probe looks every STEP: what began since its last look counts from its start.
+    now = b[:i + 1].max(0) if at < STEP else b[i]
+    # pitch moves the bands; the low-pass is Godot's 12 dB an octave
+    shift = np.log2(max(pitch, 0.01)) * 3
+    pw = np.interp(np.arange(len(MIDS)) - shift, np.arange(len(MIDS)), now * 10 ** (db / 10))
+    if cut < 20000:
+        pw = pw / (1 + (MIDS / cut) ** 4)
+    if damp < -0.5:
+        pw = pw * np.where(MIDS > 5000, 10 ** (damp / 10), 1.0)
+    return pw
+
+
+def covered(rest):
+    """What the rest hides in each band: its own power, and that of lower bands."""
+    mask = np.maximum(rest, 1e-12)
+    for j in range(1, len(mask)):
+        mask[j] = max(mask[j], mask[j - 1] * 10 ** (-SPREAD / 10))
+    return np.maximum(mask, 10 ** (FLOOR / 10))
+
+
 def main():
     probe, sfx = sys.argv[1], sys.argv[2]
     steps = [json.loads(l) for l in open(probe) if l.strip().endswith("}")]
@@ -53,36 +82,21 @@ def main():
         for g in sys.argv[sys.argv.index("--gain") + 1].split(","):
             gains[g.split("=")[0]] = float(g.split("=")[1])
     cues = {}       # id -> {name, t0, own: [bands per step], over: [margin per step]}
+    yours = {r[0] for st in steps for r in st["p"] if len(r) > 9 and r[9]}
     for st in steps:
         rows = []
-        for pid, file, at, db, bus, cut, pitch, dist, damp in st["p"]:
-            path = os.path.join(sfx, file)
-            if not os.path.exists(path):
-                continue
-            b = bands(path)
-            i = int(at / (STEP / 2))
-            if i >= len(b):
-                continue
+        for pid, file, at, db, bus, cut, pitch, dist, damp, *mine in st["p"]:
             name = file.split(".")[0].split("~")[0]
-            more = gains.get(name, 0.0) + gains.get(name + (" near" if dist < NEAR else " far"), 0.0)
-            pw = b[i] * 10 ** ((db + bus + more) / 10)
-            # pitch moves the bands; the low-pass is Godot's 12 dB an octave
-            shift = np.log2(max(pitch, 0.01)) * 3
-            pw = np.interp(np.arange(len(pw)) - shift, np.arange(len(pw)), pw)
-            if cut < 20000:
-                pw = pw / (1 + (MIDS / cut) ** 4)
-            if damp < -0.5:
-                pw = pw * np.where(MIDS > 5000, 10 ** (damp / 10), 1.0)
+            pw = power(sfx, file, at, db + bus + gains.get(name, 0.0) + gains.get(name + (" near" if dist < NEAR else " far"), 0.0), cut, pitch, damp)
+            if pw is None:
+                continue
             rows.append((pid, name, at, pw, dist))
         total = sum(r[3] for r in rows) if rows else 0
         for k, (pid, name, at, pw, dist) in enumerate(rows):
             # a volley of one weapon is one thing to hear, not many hiding each other
             rest = np.maximum(total - sum(r[3] for r in rows if r[1] == name), 1e-12)
-            mask = rest.copy()
-            for j in range(1, len(mask)):
-                mask[j] = max(mask[j], mask[j - 1] * 10 ** (-SPREAD / 10))
-            m = 10 * np.log10(np.maximum(pw, 1e-12) / np.maximum(mask, 10 ** (FLOOR / 10)))
-            c = cues.setdefault(pid, {"name": name, "t0": st["t"], "dist": dist, "rows": []})
+            m = 10 * np.log10(np.maximum(pw, 1e-12) / covered(rest))
+            c = cues.setdefault(pid, {"name": name + (" yours" if pid in yours else ""), "t0": st["t"], "dist": dist, "rows": []})
             j = int(np.argmax(m))
             others = [(r[3][j], r[1]) for r in rows if r[1] != name]
             top = max(others)[1] if others else "-"
@@ -126,4 +140,5 @@ def main():
         print("%-26s %6d %5d %6d%% %6.1f %6.1f  %s" % (name, n, lost, 100 * h, db, rest, ", ".join("%s %d%%" % (k, 100 * v / s) for k, v in cov.most_common(4))))
 
 
-main()
+if __name__ == "__main__":
+    main()

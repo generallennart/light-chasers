@@ -43,8 +43,12 @@ var _edge_who := ""
 ## Playing against staying home: --soak-people=4 lets only that many ships per
 ## team fly, like four people would; --soak-stay=2 keeps two of them at home in
 ## team --soak-stay-team=0 (home_market.gd pays them). The rest stand parked.
+## --soak-miners: the empty mining ships fly too, as until v0.19.
+## --soak-lone=Gleaner: one person per team in that mining ship, nobody buys anything:
+## how soon has a lone player earned a second ship?
 var _people := 0
 var _stay := 0
+var _lone := ""
 var _stay_team := 0
 var _next_crew := 0.0
 var _posts := 0
@@ -95,6 +99,9 @@ func _ready() -> void:
 			_far = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-people="):
 			_people = int(a.get_slice("=", 1))
+		elif a.begins_with("--soak-lone="):
+			_lone = a.get_slice("=", 1)
+			_people = 1
 		elif a.begins_with("--soak-stay="):
 			_stay = int(a.get_slice("=", 1))
 		elif a.begins_with("--soak-stay-team="):
@@ -107,6 +114,8 @@ func _ready() -> void:
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
+	if _lone != "":
+		econ.team_bots_on = false
 	print("[soak] started, limit %d min" % int(limit_min))
 
 
@@ -158,6 +167,7 @@ func _give_posts(n: int) -> void:
 					econ.posts.finish(q)
 					econ.team_pay(0, FieldPost.cost_of(FieldPost.KIT_VALUE))
 					print("[soak] POST in %s, %d systems from home" % [g.system(sys).name, (way.size() - 1) / 2 + 1])
+					print("[soak] POST way %s, back %s, km from the patrol stops: %s" % [way, g.route(g.home_system(1), sys), arena.match_rules.bot_places(sys).map(func(o): return snappedf(o.distance_to(by) / 1000.0, 0.1))])
 					return
 	if _far > 0:
 		for at: Vector3 in spots:
@@ -190,6 +200,8 @@ func _seat_people() -> void:
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
+				if _lone != "" and s.design.get("name", "") != _lone:
+					continue
 				(farm if FarmBot.wants(s, econ) else war).append([EconDefs.design_value(s.design), id])
 		farm.sort()
 		war.sort()
@@ -198,6 +210,9 @@ func _seat_people() -> void:
 			var from: Array = farm if (k % 2 == 0 and not farm.is_empty()) or war.is_empty() else war
 			if not from.is_empty():
 				fly[from.pop_back()[1]] = true
+		if "--soak-miners" in OS.get_cmdline_user_args():
+			for f in farm:
+				fly[f[1]] = true
 		for id in arena.ships:
 			var s = arena.ships[id]
 			if s.alive and s.team == team and not econ.is_base(s) and not _is_spare(id):
@@ -237,6 +252,33 @@ func _track_still(rules: Node, t: float) -> void:
 			print("[soak] HOMELESS T%d has no Outpost from min %.1f" % [team, t / 60.0])
 
 
+## Longest time in which neither bot team attacked, built or moved a Core
+## (vision 24 Dec: never more than ten minutes).
+const QUIET_LIMIT := 600.0
+var _quiet_from := 0.0
+var _quiet_max := 0.0
+var _quiet_was := []
+
+func _track_quiet(rules: Node, t: float) -> void:
+	var now := [_fights.size()]
+	for team in int(rules.teams):
+		now.append(econ.stats[team].get("spent", 0.0))
+		var c: Dictionary = rules.cores.get(team, {})
+		var by = arena.ships.get(int(c.get("carrier", 0))) if c.get("state", "") == "carried" else null
+		now.append([c.get("state", ""), by.system if by else -1, (by.global_position / 2000.0).round() if by else Vector3.ZERO])
+	var raid: bool = _raids.values().any(func(r): return float(r.worth) > 0.0 and t - float(r.seen) < 2.0)
+	if raid or now != _quiet_was:
+		_quiet_over(t)
+	_quiet_was = now
+
+
+func _quiet_over(t: float) -> void:
+	if t - _quiet_from >= QUIET_LIMIT * 0.5:
+		print("[soak] QUIET min %.1f to %.1f: no attack, no build, no Core on the move" % [_quiet_from / 60.0, t / 60.0])
+	_quiet_max = maxf(_quiet_max, t - _quiet_from)
+	_quiet_from = t
+
+
 func _still_over(who: String, t: float) -> void:
 	var secs: float = t - _still_from[who]
 	if secs >= 120.0:
@@ -256,7 +298,9 @@ func _physics_process(_delta: float) -> void:
 		_track_raids(rules, t)
 		_track_thefts(rules, t)
 		_stage_theft(rules, t)
+		_stage_trip(rules, t)
 		_track_still(rules, t)
+		_track_quiet(rules, t)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -289,11 +333,24 @@ func _physics_process(_delta: float) -> void:
 			var s = arena.ships[id]
 			if s.alive and s.team == 0 and FarmBot.wants(s, econ) and not s.has_meta("farm_at"):
 				s.set_meta("farm_at", _post_field)
+	if _lone != "" and t > 2.0 and not has_meta("lone_miner"):   # the start bank buys a mining shuttle first
+		set_meta("lone_miner", true)
+		for team in 2:
+			var b: Node = econ.team_bases(team)[0]
+			arena.spawn_design(team, _lone, b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, econ.sys_of(b))
+			econ.bank_owed.erase(team)   # the rest of the start bank is spent too: a full store would stop the miner
+			econ.clear_materials(b)
 	if _people > 0 and t >= _next_crew:
 		_next_crew = t + 2.0
 		_seat_people()
 	if t >= _next:
 		_next += 60.0
+		if _lone != "":
+			econ.team_bots_on = false
+			for team in 2:
+				var who: Array = arena.ships.values().filter(func(s): return s.alive and s.team == team and not econ.is_base(s) and not econ.parked.has(s.ship_id) and not _is_spare(s.ship_id))
+				print("[soak] LONE min %d T%d flies %s, mined %d, refined %d, trickle %d, store %d" % [int(t / 60.0), team, who.map(func(s): return s.design.get("name", "?")),
+					int(econ.stats[team].get("mined", 0.0)), int(econ.stats[team].get("refined", 0.0)), int(econ.stats[team].get("income", 0.0)), int(EconDefs.value_of(econ.team_refined(team)))])
 		_report(t)
 		_posts_look(rules)
 	var won: bool = rules != null and int(rules.get("winner")) != -2
@@ -305,6 +362,9 @@ func _physics_process(_delta: float) -> void:
 			_theft_over(team, t, "STILL OUT at the end")
 		_still_over("all", t)
 		_still_over("armed", t)
+		_quiet_over(t)
+		_say_rebuilt(rules, t)
+		print("[soak] QUIET longest time without an attack, a build or a moving Core: %.1f min%s" % [_quiet_max / 60.0, "  TOO LONG" if _quiet_max > QUIET_LIMIT else ""])
 		print("[soak] STILL longest time without a ship moving: %.1f min, without an armed ship moving: %.1f min%s" % [_still_max.all / 60.0, _still_max.armed / 60.0, "  STALL" if _still_max.all >= STILL_LIMIT else ""])
 		for c in _comebacks:
 			print("[soak] COMEBACK T%d down at min %.1f, back at min %.1f (%.1f min)" % [c[0], c[1], c[2], c[2] - c[1]])
@@ -324,7 +384,7 @@ func _physics_process(_delta: float) -> void:
 						break
 				print("[soak] SURVEY T%d->T%d at min %.1f (rule %s, stage %d), next fight %s" % [b[1], b[2], b[0], b[3], b[4], "%.1f min later" % nf if nf >= 0.0 else "none"])
 		for f in _fights:
-			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d" % [float(f[0]) / 60.0, f[1], f[2], f[3]])
+			print("[soak] FIGHT min %.1f T%d vs T%d in sys %d, %s" % [float(f[0]) / 60.0, f[1], f[2], f[3], f[4]])
 		for team in econ.stats.size():
 			print("[soak] STATS T%d %s" % [team, JSON.stringify(econ.stats[team])])
 		if "--posts-off-guard" in OS.get_cmdline_user_args():
@@ -404,11 +464,41 @@ func _raid_over(team: int) -> void:
 	print("[soak] RAID T%d on T%d min %.1f to %.1f: at most %d worth there (%s), Outpost hull %d -> %d %%, vault %d %%%s" % [team, on.ot,
 		on.from / 60.0, on.seen / 60.0, int(on.worth), ", ".join(on.ships), roundi(on.hull0 * 100.0), roundi(on.hull * 100.0), roundi(on.vault * 100.0),
 		", Outpost gone at min %.1f" % (on.gone / 60.0) if on.gone >= 0.0 else ""])
+	var b: Node = arena.match_rules.home_base(on.ot)
+	if b != null and on.gone < 0.0:
+		print("[soak] RUIN T%d's Outpost still works with (of): %s" % [on.ot, _parts_left(b)])
+		if BaseStaff.due(b) and not _ruins.has(on.ot):
+			_ruins[on.ot] = on.seen
+
+
+## A ruin that stood for REBUILD_BY without one part rebuilt means the staff do
+## not work (vision 24 Dec: four matches ran like that before anybody saw it).
+const REBUILD_BY := 600.0
+var _ruins := {}   # team -> when its Outpost was first left broken
+
+func _say_rebuilt(rules: Node, t: float) -> void:
+	for team in econ.stats.size():
+		var n := int(econ.stats[team].get("rebuilt", 0.0))
+		var idle: bool = n == 0 and _ruins.has(team) and t - float(_ruins[team]) > REBUILD_BY and rules.home_base(team) != null
+		print("[soak] REBUILT T%d: %d parts of its Outpost%s" % [team, n, "  REBUILD FAILED: a ruin for %.0f min and nothing done" % ((t - float(_ruins[team])) / 60.0) if idle else ""])
+
+
+## Living parts of each kind, of those it was built with: what a raid took.
+func _parts_left(b: Node) -> String:
+	var have := {}
+	for i in b.types.size():
+		var kind := Defs.family(b.types[i])
+		if not have.has(kind):
+			have[kind] = [0, 0]
+		have[kind][1] += 1
+		have[kind][0] += int(b.hp[i] > 0.0)
+	return ", ".join(have.keys().map(func(k): return "%s %d (%d)" % [k, have[k][0], have[k][1]]))
 
 
 ## What became of every stolen Core (vision 24 Dec): home in the thief's vault
 ## or won back, after how long, and whether its carrier had company.
 const ESCORT_NEAR := 3000.0   # m from the carrier another armed ship of its team keeps
+const ESCORT_CRUISE := 10000.0   # the same while it cruises: a few seconds away
 var _thefts := {}             # whose Core -> the theft that is on
 
 func _track_thefts(rules: Node, t: float) -> void:
@@ -420,7 +510,19 @@ func _track_thefts(rules: Node, t: float) -> void:
 			if on == null:
 				on = {"from": t, "by": by.team, "ship": by.display_name(), "flown": 0.0, "with": 0.0, "lost": 0, "loose": false, "seen": t}
 				_thefts[team] = on
+				if _staged and _lame():   # its engines are shot off: does a friend take the Core?
+					for i in by.types.size():
+						if Defs.family(by.types[i]) == "thruster":
+							by._destroy_part(i)
 			on.loose = false
+			if by.ship_id != int(on.get("id", by.ship_id)):
+				var old = arena.ships.get(int(on.id))
+				var over: bool = rules.handed_over > int(on.get("overs", 0))
+				print("[soak] HANDOVER of T%d's Core min %.1f: from %s (%s) to %s, %s" % [team, t / 60.0, on.ship, "engines %d %%" % roundi(rules.engines_left(old) * 100.0) if old != null and old.alive else "gone",
+					by.display_name(), "a crippled thief to a sound friend" if over else "picked up after it was lost"])
+				on.ship = by.display_name()
+			on["id"] = by.ship_id
+			on["overs"] = rules.handed_over
 			if t - float(on.get("told", -100.0)) >= 30.0:
 				on["told"] = t
 				_carrier_line(rules, team, by, t)
@@ -429,7 +531,7 @@ func _track_thefts(rules: Node, t: float) -> void:
 			for id in arena.ships:
 				var s = arena.ships[id]
 				if s != by and s.alive and s.team == by.team and rules._armed(s) and not rules.is_base(s) and not rules.spares.has(id) \
-						and arena.same_system(s, by) and s.global_position.distance_to(by.global_position) < ESCORT_NEAR:
+						and arena.same_system(s, by) and s.global_position.distance_to(by.global_position) < (ESCORT_CRUISE if int(by.cruise_state) == 2 else ESCORT_NEAR):
 					on.with += dt
 					break
 		if on == null:
@@ -462,11 +564,22 @@ func _carrier_line(rules: Node, team: int, by: Node, t: float) -> void:
 			who = "%s of T%d (%s)" % [e.display_name(), e.team, rules._bot_state.get(id, {}).get("goal", "-")]
 	print("[soak] CARRIER of T%d's Core min %.1f: %s in system %d, %s, %.0f km to %s, %.0f m/s, cruise state %d, jump %.1f, hull %d %%, nearest enemy %s%s" % [team, t / 60.0, by.display_name(), here,
 		rules._bot_state.get(by.ship_id, {}).get("goal", "-"), by.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", by.velocity.length(), by.cruise_state, by.jump_charge, roundi(_hull(by) * 100.0), who, " %.0f m off" % near if near < INF else ""])
+	for id in arena.ships:
+		var o = arena.ships[id]
+		var st: Dictionary = rules._bot_state.get(id, {})
+		if o.alive and o.team == by.team and st.get("goal", "") == "escort":
+			print("[soak]    escort %s in system %d, %.1f km from it, %.0f m/s, cruise state %d, jump %.1f, pace %s" % [o.display_name(), g.ship_system(o),
+				o.global_position.distance_to(by.global_position) / 1000.0 if arena.same_system(o, by) else -1.0, o.velocity.length(), o.cruise_state, o.jump_charge, st.get("pace", false)])
 
 
 ## --soak-theft=MIN:SHIP[,SHIP...]: at that minute team 0 stands before team 1's
-## open vault with these ships. What becomes of the Core, without a raid first.
+## open vault with these ships (":free" behind them: with no enemy ships or guns;
+## ":free:lame": and the thief loses its engines at once). What becomes of the Core, without a raid first.
 var _staged := false
+
+static func _lame() -> bool:
+	return Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--soak-theft=") and a.ends_with(":lame"))
+
 
 func _stage_theft(rules: Node, t: float) -> void:
 	if _staged:
@@ -484,7 +597,55 @@ func _stage_theft(rules: Node, t: float) -> void:
 			arena.spawn_ship_at(0, design, rules.with_jump_drive(DesignLib.get_design(design)), b.global_position + Vector3(120.0 * n, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
 			n += 1
 		b.hp[rules.vault_index(b)] = 0.0
+		if parts.size() > 2:   # ":free": nobody is there to stop them
+			econ.team_bots_on = false
+			for id in arena.ships.keys():
+				var o = arena.ships[id]
+				if o.team == 1 and not econ.is_base(o):
+					arena.ships.erase(id)
+					o.queue_free()
+			for i in b.types.size():
+				if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"]:
+					b.hp[i] = 0.0
 		print("[soak] a theft is staged with ", parts[1])
+
+
+## --board-trip=METRES: each team has a Prospector at home and a Wasp so far from
+## the enemy's base from the start, and the boarding ships go out from the start (CombatArena): prints their way.
+var _trip_t := -1.0
+
+func _stage_trip(rules: Node, t: float) -> void:
+	var home := "--board-home" in OS.get_cmdline_user_args()   # a Wasp at each team's own base instead, nothing else
+	var out := 0.0
+	for a in OS.get_cmdline_user_args():
+		out = float(a.get_slice("=", 1)) if a.begins_with("--board-trip=") else out
+	var stage := home or out > 0.0
+	if t < maxf(_trip_t, 5.0) or not (stage or "--board-why" in OS.get_cmdline_user_args()):
+		return
+	if _trip_t < 0.0 and stage:
+		for team in rules.teams:
+			var b = rules.home_base(team)
+			if home:
+				arena.spawn_ship_at(team, "Wasp", rules.with_jump_drive(DesignLib.get_design("Wasp")), b.global_position + Vector3(0, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
+			for ot in [] if home else rules.teams:
+				arena.spawn_ship_at(ot, "Prospector" if ot == team else "Wasp", rules.with_jump_drive(DesignLib.get_design("Prospector" if ot == team else "Wasp")), b.global_position + Vector3(0, 0, b.radius + (250.0 if ot == team else out)), 0.0, arena.galaxy.ship_system(b))
+	_trip_t = t + 20.0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.has_meta("board_trip"):
+			var st: Dictionary = rules._bot_state.get(id, {})
+			var on = arena.ships.get(s.target_id)
+			print("[trip] t%d %s of team %d for %d s, %d m/s, %d m to go, cruise %s, hit %d s ago, system %d goal %s in system %s, %s, hull %.2f" % [int(t), s.design_name, s.team, int(arena._time - float(s.get_meta("board_trip"))), int(s.velocity.length()), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO))), s.cruise, int(Defs.game_time() - s.last_hit), arena.galaxy.ship_system(s), st.get("goal", "-"), st.get("sys", "-"),
+				"on %s at %d m, stations %d" % [on.design_name, int(s.global_position.distance_to(on.global_position)), BotBoard.stations(arena, on)] if on != null else "no target", s.health_fraction()])
+			# What there is to board here, and how far from the guns at home.
+			var other = rules.home_base(1 - s.team)
+			if other != null and arena.same_system(other, s):
+				for e in arena.ships.values():
+					if e.alive and e.team == 1 - s.team and BotBoard.big(e.design) and not rules.is_base(e):
+						print("   there: %s, %s, seen %s, %d m from its base, %d m from us" % [e.design_name, "flies" if arena.same_system(e, s) else "elsewhere", e.ship_id in arena.galaxy.contacts.get(s.team, []), int(e.global_position.distance_to(other.global_position)), int(e.global_position.distance_to(s.global_position))])
+			if "--soak-debug" in OS.get_cmdline_user_args():
+				var b = rules.home_base(1 - s.team)
+				print("   speed %d, on speed %d, cruise %s, move %s, base %d m, helm %s, dest %s" % [int(s.velocity.length()), int(on.velocity.length()) if on else -1, s.cruise_state, s.inputs.get("helm", {}).get("move"), int(b.global_position.distance_to(s.global_position)), s.inputs.get("helm", {}), int(s.global_position.distance_to(st.get("dest", Vector3.ZERO)))])
 
 
 func _theft_over(team: int, t: float, what: String) -> void:
@@ -594,6 +755,32 @@ func _report(t: float) -> void:
 			npc[str(o.team)] = npc.get(str(o.team), 0) + 1
 	var trips: int = econ.haulers.trips.size() if econ.haulers else 0
 	print("[soak] min %d | %s | npc %s trips %d" % [int(t / 60.0), " | ".join(parts), JSON.stringify(npc), trips])
+	if BotBoard.TALLY and not BotBoard.tally.is_empty():
+		print("[soak] why no bot goes boarding: %s" % [BotBoard.tally])
+
+
+## Where in its system a fight begins: the nearest of the places ships go to.
+func _place(s: Node, sys: int) -> String:
+	var g = arena.get("galaxy")
+	if g == null or sys < 0:
+		return "somewhere"
+	var at: Vector3 = s.global_position
+	var near := {}
+	for b in arena.ships.values():
+		if b.alive and Outpost.is_base(b) and g.ship_system(b) == sys:
+			near["a field post" if FieldPost.is_post(b) else "an Outpost"] = b.global_position.distance_to(at)
+	var sy: Dictionary = g.system(sys)
+	if sy.get("merchant", false) and sy.has("station"):
+		near["the Exchange"] = g.to_world(sys, sy.station).distance_to(at)
+	for to in sy.jumps:
+		near["a gate"] = minf(near.get("a gate", INF), g.jump_point(sys, int(to)).distance_to(at))
+	for pk in sy.get("pockets", []):
+		near["ore"] = minf(near.get("ore", INF), g.to_world(sys, pk.pos).distance_to(at))
+	var best := ""
+	for k in near:
+		if best == "" or near[k] < near[best]:
+			best = k
+	return "%.1f km from %s" % [near[best] / 1000.0, best] if best != "" else "somewhere"
 
 
 func _scan_fights(t: float) -> void:
@@ -625,6 +812,6 @@ func _scan_fights(t: float) -> void:
 			continue
 		if a < 4 and b < 4:
 			var sy: int = int(sh.get("system")) if sh.get("system") != null else -1
-			_fights.append([t, mini(a, b), maxi(a, b), sy])
+			_fights.append([t, mini(a, b), maxi(a, b), sy, _place(sh, sy)])
 		elif a == 8 or b == 8:
 			_pirate_fights += 1

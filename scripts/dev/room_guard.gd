@@ -20,6 +20,7 @@ var _view: Node = preload("res://scripts/dev/guard_view.gd").new()
 
 
 func _ready() -> void:
+	BayDrones.SHELVED = []   # its row and chips stay checked
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--room-guard="):
 			_dir = a.trim_prefix("--room-guard=")
@@ -328,6 +329,9 @@ func _lost_air() -> String:
 	await _wait(0.4)
 	var hot: Array = hud.air_drawn
 	await _snap("fire_foot")
+	var below: Array = hud.rows_drawn.map(func(r): return str(r[0])).filter(func(r): return hud.is_danger_row(r))
+	if below.size() != 1 or not below[0].begins_with("FIRE: ") or not below[0].ends_with("3x faster"):
+		return "the plate has HOLD R for the fire, and the row under it says it again: %s" % [below]
 	# In the same room but out of reach the key does another job: no key then
 	# (QA r35, "THIS ROOM: FIRE, HOLD R" while R mended the gun).
 	if hot.size() != 4 or hot[1][0] == "":
@@ -370,8 +374,10 @@ func _lost_air() -> String:
 		_me.fires = {t: 0.8}
 		arena.crew[1].hp = Defs.CREW_HP * share
 		await _wait(0.4)
-		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
+		held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(str(r[0])) or "SEAL" in str(r[0]).to_upper())])
 		await _snap("fire_held_%d" % roundi(share * 100))
+		if share == 0.9 and not hud.rows_drawn.any(func(r): return str(r[0]).begins_with("FIRE: ")):
+			return "at work on the fire, and no row counts it: %s" % [hud.rows_drawn]
 	_me.fires = {}
 	_thin = 2.0
 	for q in _me.air:
@@ -382,7 +388,7 @@ func _lost_air() -> String:
 	_me.breaches = {t: 0.1}
 	arena.crew[1].hp = Defs.CREW_HP * 0.2
 	await _wait(0.6)
-	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return "PUT OUT" in str(r[0]).to_upper() or "SEAL" in str(r[0]).to_upper())])
+	held.append([str(arena.avatar_job(1).get("kind", "")), hud.air_drawn.duplicate(), hud.rows_drawn.any(func(r): return hud.is_danger_row(str(r[0])) or "SEAL" in str(r[0]).to_upper())])
 	await _snap("breach_held_20")
 	ctl.bot_keys.erase(Keybinds.key("fix"))
 	_me.breaches = {}
@@ -471,6 +477,58 @@ func _shots() -> String:
 	return ""
 
 
+## A friend on foot: TO THE FIRE only while the way to it gets shorter, the room
+## again 3 s after they turned back, AT THE FIRE while they work at it.
+func _on_the_way() -> String:
+	var c: Dictionary = arena.crew[DANA]
+	var from := ShipInterior.seat_tile(_me, "helm")
+	var far := CrewDoing.steps(_me, from)
+	var goal := from
+	for t: Vector3i in far:
+		if far[t] > far[goal]:
+			goal = t
+	var back := CrewDoing.steps(_me, goal)
+	var path: Array = [from]
+	while path[-1] != goal:
+		for d: Vector3i in ShipInterior.NEIGHBOURS:
+			if back.get(path[-1] + d, 9999) < back[path[-1]] and ShipInterior.connected(_me, path[-1], path[-1] + d):
+				path.append(path[-1] + d)
+				break
+	if path.size() < 6:
+		return "the longest way aboard has %d tiles" % path.size()
+	c.merge({"ship": 0, "seat": "", "walk": _me.ship_id}, true)
+	var at := func(k: int, job := "") -> void: arena.avatar_pos[DANA] = [_me.ship_id, ShipInterior.tile_center(path[k]), 0.0, job]
+	var says := func() -> String: return str(bar.chip_low.get(DANA, ""))
+	_me.breaches = {}
+	_me.fires = {goal: 0.6}
+	at.call(0)
+	await _wait(0.6)
+	if says.call().contains("FIRE"):
+		return "a friend who stands still reads '%s'" % says.call()
+	for k in [1, 2, 3]:
+		at.call(k)
+		await _wait(0.5)
+	if says.call() != "TO THE FIRE":
+		return "a friend three tiles nearer to the fire reads '%s'" % says.call()
+	await _snap("to_the_fire")
+	for k in [2, 1, 0]:
+		at.call(k)
+		await _wait(0.5)
+	await _wait(CrewDoing.STAYS)
+	if says.call().contains("FIRE"):
+		return "a friend who walked away still reads '%s'" % says.call()
+	at.call(path.size() - 1, "fire|FIGHTING FIRE|0.4")
+	await _wait(0.5)
+	if says.call() != "AT THE FIRE":
+		return "a friend at work on the fire reads '%s'" % says.call()
+	await _snap("at_the_fire")
+	_me.fires = {}
+	arena.avatar_pos.erase(DANA)
+	c.merge({"ship": _me.ship_id, "seat": "gun1", "walk": 0}, true)
+	await _wait(0.3)
+	return ""
+
+
 const RACE_SHOW := ["human", "engi", "mantis", "zoltan", "slug", "lanius", "rock", "crystal"]
 
 ## Drone bays and what is out of them, and the eight races beside the names
@@ -495,6 +553,8 @@ func _seats() -> String:
 			await _snap("friend_away")
 	arena.crew[DANA].erase("away")
 	arena.crew[DANA].erase("designing")
+	if bad == "":
+		bad = await _on_the_way()
 	if bad == "":
 		arena._put_in_seat(1, _me.ship_id, "helm")
 		arena.crew[1]["asked"] = {"by": DANA, "seat": "helm"}

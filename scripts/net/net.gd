@@ -30,11 +30,11 @@ var races: Dictionary = {}
 ## peer_id -> name. Kept in sync by the host.
 var players: Dictionary = {}
 ## Match settings chosen by the host. Every player always sees them.
-## bots: 0 = off, 1 = fill every empty seat, 2 = only the team with fewer players,
+## bots: 0 = off, 1 = fly every ship no player is on (a ship with players gets none), 2 = only the team with fewer players,
 ## 3 = target dummies (no bots; enemy ships sit still), 4 = moving dummies
 ## (bots fly the enemy ships but never fire; no bots on human teams)
 var settings: Dictionary = {"bots": 1}
-const BOT_MODES := ["Off", "Fill every empty seat", "Only the smaller team",
+const BOT_MODES := ["Off", "Fly every ship without a player", "Only for the smaller team",
 	"Target dummies (enemies hold still)", "Moving dummies (enemies fly, never shoot)"]
 const BOTS_DUMMIES := 3
 const BOTS_MOVING_DUMMIES := 4
@@ -79,7 +79,7 @@ func _ready() -> void:
 	# ENet only reports a disconnect here when the host closed the session
 	# (its own timeout is pushed past ours, see _on_connected_to_server); a
 	# host that went silent is dropped by _step_heartbeat with LOST_HOST.
-	multiplayer.server_disconnected.connect(func(): _fail(HOST_ENDED))
+	multiplayer.server_disconnected.connect(func(): _fail(_cut_words()))
 	multiplayer.peer_packet.connect(func(id: int, data: PackedByteArray):
 		if id == 1 and not multiplayer.is_server() and data == GOODBYE.to_ascii_buffer():
 			_fail(HOST_ENDED))
@@ -101,7 +101,7 @@ var _stalled_once := false   # guard: the faked hang is done
 
 
 ## Guard (tools/host_leave_lan.sh): host role leaves 45 s after a client is in;
-## client role passes when the menu it lands on says why (want = ended|lost).
+## client role passes when the menu it lands on says why (want = ended|lost|stood).
 func _host_leave_test(role: String) -> void:
 	var t0 := Time.get_ticks_msec()
 	if role == "host":
@@ -120,7 +120,7 @@ func _host_leave_test(role: String) -> void:
 		leave()
 		get_tree().quit(0)
 		return
-	var want := HOST_ENDED if role == "ended" else LOST_HOST
+	var want: String = {"ended": HOST_ENDED, "stood": STOOD_STILL}.get(role, LOST_HOST)
 	var was_in := false
 	# The host goes at a known moment: 45 s after the join, once a slow
 	# (xvfb) client is past its load (ended), or the
@@ -148,6 +148,12 @@ func _host_leave_test(role: String) -> void:
 			_last_frame = Time.get_ticks_msec() - hang
 			_step_heartbeat(0.13)
 			print("HOSTLEAVE after its own long hang: %s" % ("still in" if is_online() else "threw itself out"))
+		# A slow PC may hear the goodbye while it still loads: it never counted
+		# itself in, but its menu owes it the same words.
+		if last_fail != "" and not was_in:
+			was_in = true
+			_stalled_once = true
+			gone_at = Time.get_ticks_msec()
 		if was_in and players.is_empty() and sc and sc.scene_file_path.ends_with("main_menu.tscn") and sc.get("notice"):
 			await get_tree().process_frame
 			var n: Control = sc.notice
@@ -156,7 +162,7 @@ func _host_leave_test(role: String) -> void:
 			var secs := (Time.get_ticks_msec() - gone_at) / 1000.0
 			if DisplayServer.get_name() == "headless":
 				shown = n.visible   # timing run: the in-view check runs windowed (ended case)
-			var ok := got == want and shown and (role == "ended" or (quiet_at > 0 and (quiet_at - gone_at) / 1000.0 <= HOST_QUIET_SECS + 1.5 and secs <= HOST_DROP_SECS + 5.0))
+			var ok := got == want and shown and (role != "lost" or (quiet_at > 0 and (quiet_at - gone_at) / 1000.0 <= HOST_QUIET_SECS + 1.5 and secs <= HOST_DROP_SECS + 5.0))
 			if role == "lost":
 				print("HOSTLEAVE quiet line after %.1f s" % ((quiet_at - gone_at) / 1000.0 if quiet_at > 0 else -1.0))
 			print("HOSTLEAVE %s: menu notice '%s' (want '%s'), in view %s at %s, %.1f s after the host went" % ["PASS" if ok else "FAIL", got, want, shown, n.get_global_rect(), secs])
@@ -255,6 +261,7 @@ func join(ip: String, port: int = GAME_PORT) -> Error:
 ## Menu lines when a session ends from the host's side (vision, QA r16).
 const HOST_ENDED := "The host ended the game."
 const LOST_HOST := "Lost connection to the host."
+const STOOD_STILL := "Your PC stood still too long and lost the game. Join again: your place is kept."
 const HOST_QUIET_SECS := 3.0
 const HOST_DROP_SECS := 15.0
 var _last_beat := 0   # client: ticks of the host's last heartbeat
@@ -276,6 +283,16 @@ func host_quiet_secs() -> float:
 
 var _last_frame := 0   # ms, when _step_heartbeat last ran
 var _last_hang := 0    # ms, end of our own last long frame (guard)
+var _hung := 0         # ms our own long frames took, one soon after the other
+
+
+## Why the line is cut without a goodbye. A PC that stood still for so long was
+## let go by the host (FRIEND_DROP_SECS), which plays on: it did not end the
+## game. This frame's own hang is not in _hung yet: the news comes first.
+func _cut_words() -> String:
+	var now := Time.get_ticks_msec()
+	var still := (now - _last_frame if _last_frame != 0 else 0) + (_hung if now - _last_hang < 20000 else 0)
+	return STOOD_STILL if still > int(FRIEND_DROP_SECS * 500.0) else HOST_ENDED
 
 
 func _step_heartbeat(delta: float) -> void:
@@ -301,11 +318,13 @@ func _step_heartbeat(delta: float) -> void:
 	if _last_frame != 0 and now - _last_frame > 1000 and _last_beat != 0:
 		# Each frame still counts 1 s, so a PC at 1 frame/s hears of a lost host too.
 		_last_beat = mini(now, _last_beat + now - _last_frame - 1000)
+		_hung = now - _last_frame + (_hung if now - _last_hang < 20000 else 0)
 		_last_hang = now
 	_last_frame = now
 	var q := host_quiet_secs()
 	if q >= HOST_DROP_SECS:
-		_fail(LOST_HOST)
+		# After a stand of our own that long the host let us go: it is not lost.
+		_fail(STOOD_STILL if _hung > int(FRIEND_DROP_SECS * 1000.0) and now - _last_hang < 20000 else LOST_HOST)
 		q = 0.0
 	var show := q >= HOST_QUIET_SECS
 	if show and (_quiet_label == null or not _quiet_label.visible) and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--host-leave-test=")):

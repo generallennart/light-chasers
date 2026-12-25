@@ -489,11 +489,15 @@ func _step_bases(delta: float) -> void:
 		if is_base(s):
 			_refine(s, delta)
 			_mend_medbay(s, delta)
+			BaseStaff.step(self, s, delta)
 			continue
 		var b := docked_base(s)
 		if b == null:
 			s.remove_meta("dock_load")
+			s.remove_meta("dock_did")
 			continue
+		if not s.has_meta("dock_did"):
+			_dock_did(s, "came")
 		_unload(s, b, delta)
 		_unload_rare(s, b)
 		_rearm_at_dock(s)
@@ -503,8 +507,18 @@ func _step_bases(delta: float) -> void:
 
 ## The dock is unloading, arming or mending this ship right now (every screen
 ## hears it, DockSound).
-func _dock_works(s: Node) -> void:
+func _dock_works(s: Node, what := "") -> void:
 	s.set_meta("dock_works", time)
+	_dock_did(s, "last")
+	if what != "":
+		_dock_did(s, what)
+
+
+## When the dock last did what for this ship, for the crew's line (CrewLine).
+func _dock_did(s: Node, what: String, value: Variant = null) -> void:
+	var did: Dictionary = s.get_meta("dock_did", {})
+	did[what] = time if value == null else value
+	s.set_meta("dock_did", did)
 
 
 ## Base staff mend ONE medbay when a base has no working one, once the base is
@@ -582,7 +596,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 			continue
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
-		_dock_works(s)
+		_dock_works(s, "unload")
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -598,7 +612,7 @@ func _unload_rare(s: Node, b: Node) -> void:
 			continue   # never used up unasked, and an unshielded base cannot hold strange matter
 		var n: float = store().put(b, kind, store().count(s, kind))
 		if n > 0.0:
-			_dock_works(s)
+			_dock_works(s, "unload")
 		store().take(s, kind, n)
 
 
@@ -632,14 +646,16 @@ func _dock_repair(s: Node, _b: Node, delta: float) -> void:
 	for i in s.types.size():
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
-			_dock_works(s)
+			_dock_works(s, "mend")
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
 			continue
 		var cost := EconDefs.part_cost(s.types[i])
 		if not team_can_pay(s.team, cost):
+			_dock_did(s, "short", _short_of(s.team, cost))
+			_dock_did(s, "short_t")
 			return
-		_dock_works(s)
+		_dock_works(s, "mend")
 		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
@@ -784,7 +800,7 @@ func _rearm_at_dock(s: Node) -> void:
 		while s.ammo_room(i) > 0 and team_can_pay(s.team, cost):
 			if s.load_ammo(i, 1) < 1:
 				break
-			_dock_works(s)
+			_dock_works(s, "arm")
 			team_pay(s.team, cost)
 	BayDrones.refill(s, team_can_pay.bind(s.team), team_pay.bind(s.team))
 
@@ -843,7 +859,7 @@ func _load_hold(s: Node, delta: float) -> void:
 			if EconDefs.value_of(team_refined(s.team)) - EconDefs.value_of(cost) < EconDefs.DOCK_RESERVE or not team_can_pay(s.team, cost):
 				got[3] = 1
 				break
-			_dock_works(s)
+			_dock_works(s, "arm")
 			if due < 1.0:
 				break
 			due -= 1.0
@@ -1295,8 +1311,10 @@ func _next_value(j: Dictionary) -> float:
 
 func _finish(j: Dictionary) -> void:
 	var yard := yard_for(j)
-	var at: Vector3 = arena.TEAM_SPAWNS[j.team]
-	var yaw: float = arena.TEAM_YAW[j.team]
+	# The two start places are the arena's; teams 3 and 4 play only with a yard.
+	# (Without the modulo their paid ships never came out.)
+	var at: Vector3 = arena.TEAM_SPAWNS[j.team % 2]
+	var yaw: float = arena.TEAM_YAW[j.team % 2]
 	if yard:
 		yaw = yard.rotation.y
 		var d := DesignLib.flying(DesignLib.get_design(j.design))
@@ -1574,6 +1592,31 @@ func ship_lost(s: Node) -> void:
 	WarheadDock.ship_gone(s, arena)
 
 
+## ONE RULE for goods aboard when what holds them dies (vision, 25 Dec 2026):
+## what it CARRIED drifts out whole, for whoever loads it; what it was BUILT OF
+## is scrap in the wreck. So for ships, bases and pirate nests, for Ferrite
+## as for rare matter, and for a storage room that is shot away. Only a star's
+## fire and a strange warhead leave nothing. A dead ship that stays in one piece
+## (Hulk) keeps its hold until somebody takes it or it blows.
+const OUT_PIECES := 8       # a kind drifts out in at most so many pieces
+const OUT_LIFE := EconDefs.WRECK_LIFE   # s, as long as the wreck beside it
+
+func let_out(s: Node, goods: Dictionary) -> void:
+	var sys := sys_of(s)
+	for kind: String in goods.keys():
+		var n: float = goods[kind]
+		if not Items.KINDS.has(kind) or kind in ["core", "battery", WarheadDock.ITEM, FieldPost.KIT] or n <= 0.01:
+			continue   # those have rules of their own
+		var piece := maxf(Items.per_square(kind), n / OUT_PIECES)
+		while n > 0.01:
+			var out := Vector3(randf_range(-1, 1), randf_range(-0.4, 0.4), randf_range(-1, 1)).normalized()
+			var id: int = drift.spawn(kind, minf(n, piece), s.global_position + out * s.radius * randf_range(0.5, 1.1), s.velocity * 0.3 + out * 1.5, sys)
+			n -= piece
+			if id != 0:
+				drift.items[id].born = time + OUT_LIFE - EconDefs.PICKUP_LIFE
+		goods.erase(kind)
+
+
 ## Returns the wreck's id, -1 if nothing is left. draw = false: Scrap shows it.
 func on_ship_destroyed(s: Node, draw := true) -> int:
 	if s.get_meta("erased", false):
@@ -1588,7 +1631,8 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 	for k in int(store().take(s, FieldPost.KIT, 1.0)):
 		drift.spawn(FieldPost.KIT, 1.0, s.global_position, s.velocity * 0.3, sys_of(s))   # anyone may take it
 	WarheadDock.ship_gone(s, arena)   # before its hold is counted as loot
-	var pool := _materials_of(store().store(s.ship_id))
+	let_out(s, store().store(s.ship_id))
+	var pool := {}   # scrap: the rounds in its guns and what it was built of
 	for i in s.types.size():
 		if s.ghost[i] != 1 and EconDefs.AMMO.has(s.types[i]):
 			EconDefs.add_to(pool, EconDefs.AMMO[s.types[i]].cost, Supply.shots_left(s, i).x)
@@ -1596,7 +1640,6 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 	for i in s.types.size():
 		if s.ghost[i] != 1:
 			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
-	EconDefs.add_to(pool, CrewDrones.COST, float(s.get_meta("crew_bought", 0)))
 	ship_lost(s)
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
 	if Outpost.is_base(s):
@@ -1801,7 +1844,7 @@ func _materials_of(st: Dictionary) -> Dictionary:
 
 
 ## A cargo bay was shot and its squares' contents no longer fit (Storage):
-## they spill as a small wreck to salvage.
+## they drift out (let_out).
 func _on_spill(s: Node, lost: Dictionary) -> void:
 	if lost.has(WarheadDock.ITEM):
 		# Its own room is gone: it goes off (WarheadDock.watch). Another room is,
@@ -1809,16 +1852,20 @@ func _on_spill(s: Node, lost: Dictionary) -> void:
 		if s.get_meta("war_rooms", []).all(func(i): return s.hp[i] > 0.0):
 			drift.spawn(WarheadDock.ITEM, lost[WarheadDock.ITEM], s.global_position + Vector3(0, -s.radius, 0), s.velocity * 0.3, sys_of(s))
 		lost.erase(WarheadDock.ITEM)
-	var pool := _materials_of(lost)
-	if EconDefs.value_of(pool) > 0.5:
-		add_wreck(s.global_position + Vector3(0, -s.radius, 0), 3.0, pool, s.team, null, true, [], Basis.IDENTITY, sys_of(s))
+	let_out(s, lost)
 
 
 # --- Hooks for the galaxy code ---------------------------------------------------
 
 ## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
 func has_fuel(s: Node, n: float) -> bool:
-	return jumps_left.get(s.ship_id, 0) > 0 or refined(s.ship_id, "volatiles") + 0.001 >= n
+	return fuel_jumps(jumps_left.get(s.ship_id, 0), refined(s.ship_id, "volatiles"), n) > 0
+
+
+## Jumps a ship has fuel for: the free ones in its tanks, then n Volatiles each.
+## The jump and the store plate both ask here.
+static func fuel_jumps(free: int, volatiles: float, n: float) -> int:
+	return free + floori((volatiles + 0.001) / n)
 
 
 ## Starting fuel goes first, then the cargo's refined Volatiles.
@@ -1892,7 +1939,7 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
 
 
-## One crew drone (CrewDrones) for the ship this player is aboard, docked at a
+## One NPC crewmate (CrewDrones) for the ship this player is aboard, docked at a
 ## base of theirs.
 @rpc("any_peer", "call_local", "reliable")
 func request_crew_drone() -> void:
@@ -1907,20 +1954,19 @@ func request_crew_drone() -> void:
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	var why := CrewDrones.refusal(s)
 	if s == null or s.team != c.team or not CrewDrones.on(s):
-		_tell(peer, "Board your ship to buy crew drones for it")
+		_tell(peer, "Board your ship to hire crewmates for it")
 	elif docked_base(s) == null:
-		_tell(peer, "Dock at your base to buy a crew drone")
+		_tell(peer, "Dock at your base to hire a crewmate")
 	elif why != "":
 		_tell(peer, "%s: %s" % [s.display_name(), why])
-	elif not team_can_pay(s.team, CrewDrones.COST):
-		_tell(peer, "Not enough %s for a crew drone" % EconDefs.MATERIALS[_short_of(s.team, CrewDrones.COST)].name)
+	elif not team_can_pay(s.team, CrewDrones.cost()):
+		_tell(peer, "Not enough %s for a crewmate" % EconDefs.MATERIALS[_short_of(s.team, CrewDrones.cost())].name)
 	else:
-		team_pay(s.team, CrewDrones.COST)
+		team_pay(s.team, CrewDrones.cost())
 		s.crew_drones += 1
-		s.set_meta("crew_bought", int(s.get_meta("crew_bought", 0)) + 1)
 		_count(s.team, "crew_drones", 1)
-		arena.log_event("crew_drone_bought", {"ship": s.display_name(), "team": s.team, "now": s.crew_drones})
-		_tell_team(s.team, "%s has a new crew drone aboard: %d of %d" % [s.display_name(), s.crew_drones, CrewDrones.room(s)])
+		arena.log_event("crewmate_hired", {"ship": s.display_name(), "team": s.team, "now": s.crew_drones})
+		_tell_team(s.team, "%s has a new crewmate aboard: %d of %d" % [s.display_name(), s.crew_drones, CrewDrones.room(s)])
 
 
 func _tell(peer: int, text: String) -> void:
@@ -2042,6 +2088,7 @@ func _snapshot() -> Dictionary:
 		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
+		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
 		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
 		"lost_income": income_lost.duplicate(),

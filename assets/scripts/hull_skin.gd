@@ -17,17 +17,116 @@ const DARK := 0.22
 const METAL_PANEL := 0.6
 const HOLE := 0.3   # dark metal: shows where a small neighbour (gun base) leaves the face open
 
+## Outer edges are sloped (vision 24 Dec): a cell's edge between two sides that
+## both look out of the ship is cut at 45 degrees, this wide (cells). At most a
+## sixth: the ship must still read as the grid its builder drew.
+const BEVEL := 0.15
+## OFF until G has seen the before and after: --sloped-hulls shows it.
+## The neutral grey metal and the paler star light on ships hang on it too.
+static var sloped := "--sloped-hulls" in OS.get_cmdline_user_args()
+## The twelve edges of a cell as pairs of DIRS. Mask bit 6 + k set: a cell
+## touches edge k from across the corner, so it stays square: a slope on both
+## would leave a slit of space where a shot still hits.
+const EDGES := [[0, 2], [0, 3], [0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 5], [2, 4], [2, 5], [3, 4], [3, 5]]
+
+## Mask bits from here on: a machine stands on side k. Most are lower than the
+## plating, so its edge there is sloped too and the wall below it is plated: a
+## frame round the machine, not a black step.
+const LOW := 1 << 18
+
+## No edge sloped: for a block inside a room or a cut-open view.
+const SQUARE := 0xFFF << 6
+
 static var _cache: Dictionary = {}
+static var _lo := -Vector3.INF     # the face being drawn ends here: a sloped edge follows
+static var _hi := Vector3.INF
 
 
 ## Neighbour mask of module i on a ship (any part, ghosts included).
 static func mask_of(ship: Node, i: int) -> int:
-	var c: Vector3i = ship.cells[i]
+	return mask_at(ship.cells[i], ship.cell_owner, func(o: int) -> String: return ship.types[o])
+
+
+## The same for any grid (the builder's too): `owner` = cell -> whose it is,
+## `type_of` = that owner's part type.
+static func mask_at(c: Vector3i, owner: Dictionary, type_of: Callable) -> int:
 	var m := 0
 	for k in DIRS.size():
-		if ship.cell_owner.has(c + DIRS[k]):
+		if owner.has(c + DIRS[k]):
 			m |= 1 << k
+	if not sloped:
+		return m
+	for k in EDGES.size():
+		var a: int = EDGES[k][0]
+		var b: int = EDGES[k][1]
+		if not (m & (1 << a) or m & (1 << b)) and owner.has(c + DIRS[a] + DIRS[b]):
+			m |= 1 << (6 + k)
+	for k in [0, 1, 4, 5]:
+		if m & (1 << k) and not type_of.call(owner[c + DIRS[k]]) in ["hull", "armor"]:
+			m |= LOW << k
 	return m
+
+
+## Is the edge between sides a and b sloped?
+static func _sloped(mask: int, a: int, b: int) -> bool:
+	if not sloped:
+		return false
+	if (a == 2 and mask & (LOW << b)) or (b == 2 and mask & (LOW << a)):
+		return not (mask & (1 << 2))
+	if mask & (1 << a) or mask & (1 << b):
+		return false
+	return not (mask & (1 << (6 + EDGES.find([mini(a, b), maxi(a, b)]))))
+
+
+## Hold everything drawn on side k inside its sloped edges.
+static func _trim(mask: int, k: int) -> void:
+	_lo = -Vector3.INF
+	_hi = Vector3.INF
+	for j in DIRS.size():
+		if j / 2 != k / 2 and _sloped(mask, k, j):
+			var ax := j / 2
+			if j % 2 == 0:
+				_hi[ax] = 0.5 - BEVEL
+			else:
+				_lo[ax] = -0.5 + BEVEL
+
+
+## The slopes themselves, and the small triangles where three meet. `top`: how
+## high the plating goes (a machine's skirt ends below its roof).
+static func _slopes(mask: int, st_of: Callable, top := 0.5) -> void:
+	_lo = -Vector3.INF
+	_hi = Vector3.INF
+	var q := 0.5 - BEVEL
+	for e in EDGES:
+		if (top < 0.5 and e.has(2)) or not _sloped(mask, e[0], e[1]):
+			continue
+		var a := Vector3(DIRS[e[0]])
+		var b := Vector3(DIRS[e[1]])
+		var t := a.cross(b).abs()
+		var ax := t.max_axis_index()
+		# It stops where another slope begins, else it runs to the neighbour's.
+		var up: int = ax * 2
+		var hi := q if _sloped(mask, e[0], up) or _sloped(mask, e[1], up) else 0.5
+		var lo := -q if _sloped(mask, e[0], up + 1) or _sloped(mask, e[1], up + 1) else -0.5
+		if ax == 1:
+			hi = minf(hi, top) if top == 0.5 else top
+		var how: Array = st_of.call(a, b)
+		var p := a * 0.5 + b * q
+		var r := a * q + b * 0.5
+		_quad_pts(how[0], p + t * lo, p + t * hi, r + t * hi, r + t * lo, (a + b).normalized(), how[1])
+		# A corner: three slopes (or two and a square edge) leave a triangle.
+		for s in [[hi, up, 1.0], [lo, up + 1, -1.0]]:
+			if absf(s[0]) != q:
+				continue
+			var c: Vector3 = t * float(s[2])
+			var ac := _sloped(mask, e[0], s[1])
+			var bc := _sloped(mask, e[1], s[1])
+			if ac and bc:
+				if e[0] / 2 + e[1] / 2 == 1:   # once per corner
+					_tri(how[0], a * 0.5 + (b + c) * q, b * 0.5 + (a + c) * q, c * 0.5 + (a + b) * q, (a + b + c).normalized(), how[1] * 1.05)
+			else:   # one edge there is square: the two slopes meet in a line
+				var o := a * 0.5 + b * q if bc else a * q + b * 0.5
+				_tri(how[0], p + c * q, r + c * q, o + c * 0.5, (a + b).normalized(), how[1])
 
 
 ## Ship-coherent paint (v1 look pass): instead of every cell carrying its own
@@ -36,15 +135,22 @@ static func mask_of(ship: Node, i: int) -> int:
 ## every few rows, bare weathered metal with vents and hatches elsewhere.
 ## Encoded into the skin variant: level * 1000 + per-cell hash.
 static func paint_variant(ship: Node, i: int) -> int:
-	var c: Vector3i = ship.cells[i]
-	var h := absi(c.x * 7 + c.y * 13 + c.z * 3) % 25 * 4 + posmod(c.x, 2) * 2 + posmod(c.z, 2)
-	var mask := mask_of(ship, i)
+	return paint_at(ship.cells[i], mask_of(ship, i), width_of(ship.cells))
+
+
+## Leftmost and rightmost column.
+static func width_of(cells: Array) -> Vector2i:
 	var lo := 1 << 30
 	var hi := -(1 << 30)
-	for cc: Vector3i in ship.cells:
+	for cc: Vector3i in cells:
 		lo = mini(lo, cc.x)
 		hi = maxi(hi, cc.x)
-	var mid2 := lo + hi          # twice the centre column (exact for odd and even widths)
+	return Vector2i(lo, hi)
+
+
+static func paint_at(c: Vector3i, mask: int, width: Vector2i) -> int:
+	var h := absi(c.x * 7 + c.y * 13 + c.z * 3) % 25 * 4 + posmod(c.x, 2) * 2 + posmod(c.z, 2)
+	var mid2 := width.x + width.y          # twice the centre column (exact for odd and even widths)
 	var level := 0
 	var rim := not (mask & 1 and mask & 2 and mask & 16 and mask & 32)
 	if rim or absi(2 * c.x - mid2) <= 1:
@@ -68,7 +174,14 @@ static func meshes(type: String, mask: int, variant: int) -> Array:
 		var u := Vector3(DIRS[(k + 2) % 6]).abs()
 		var v := n.cross(u)
 		if mask & (1 << k):
-			_quad(metal, n * 0.5, u * 0.5, v * 0.5, n, HOLE)
+			if mask & (LOW << k) and not (mask & (1 << 2)):
+				_lo = -Vector3.INF
+				_hi = Vector3.INF
+				var side := n.cross(Vector3.UP)
+				_rect(metal, n * 0.5, side, Vector3.UP, n, -0.5, 0.5, -0.1, 0.5 - BEVEL, METAL_PANEL * 0.75)
+				_rect(metal, n * 0.5, side, Vector3.UP, n, -0.5, 0.5, -0.5, -0.1, HOLE)
+			else:
+				_quad(metal, n * 0.5, u * 0.5, v * 0.5, n, HOLE)
 			continue
 		# Which sides of this face meet another outward face (a ship edge):
 		# there the face stops short so the two meet cleanly.
@@ -76,10 +189,19 @@ static func meshes(type: String, mask: int, variant: int) -> Array:
 		for side in [u, -u, v, -v]:
 			var kk := DIRS.find(Vector3i(side))
 			open[side] = not (mask & (1 << kk))
+		_trim(mask, k)
 		if type == "armor":
 			_armor_face(paint, metal, n, u, v, open, variant + k)
 		else:
 			_hull_face(paint, metal, n, u, v, variant + k)
+	# Painted plates carry their paint over the edge; bare ones show worn metal.
+	var level := variant / 1000
+	_slopes(mask, func(a: Vector3, b: Vector3) -> Array:
+		if type == "armor":
+			return [metal, 0.62 if a.y + b.y > 0.5 else 0.5]
+		if a.y + b.y > 0.5 and level == 2:
+			return [paint, PANEL * 0.95]
+		return [metal, METAL_PANEL * (1.2 if a.y + b.y > -0.5 else 0.8)])
 	var out := [paint.commit(), metal.commit()]
 	_cache[key] = out
 	return out
@@ -249,6 +371,8 @@ static func skirt(mask: int, variant: int, top := 0.14) -> Array:
 	for k in [0, 1, 4, 5]:
 		if mask & (1 << k):
 			continue
+		_trim(mask, k)
+		_hi.y = INF
 		var n := Vector3(DIRS[k])
 		var across := Vector3(DIRS[(k + 2) % 6]).abs()
 		if absf(across.y) > 0.5:
@@ -267,7 +391,9 @@ static func skirt(mask: int, variant: int, top := 0.14) -> Array:
 		# top edge cap, so the plate has thickness
 		_rect(metal, Vector3(0, top, 0) + n * 0.47, across, n, Vector3.UP, -0.5, 0.5, -0.03, 0.03, DARK)
 	if not (mask & (1 << 3)):
+		_trim(mask, 3)
 		_rect(metal, Vector3(0, -0.5, 0), Vector3.RIGHT, Vector3.BACK, Vector3.DOWN, -0.5, 0.5, -0.5, 0.5, METAL_PANEL * 0.75)
+	_slopes(mask, func(_a: Vector3, b: Vector3) -> Array: return [metal, METAL_PANEL * (0.8 if b.y < -0.5 else 1.1)], top)
 	var out := [paint.commit(), metal.commit()]
 	_cache[key] = out
 	return out
@@ -282,6 +408,11 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3
 		var t := b
 		b = c
 		c = t
+	a = a.clamp(_lo, _hi)
+	b = b.clamp(_lo, _hi)
+	c = c.clamp(_lo, _hi)
+	if (b - a).cross(c - a).length_squared() < 1e-12:
+		return   # lies wholly on a sloped edge
 	for p in [a, b, c]:
 		st.set_normal(n)
 		st.set_color(col)

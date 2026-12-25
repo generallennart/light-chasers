@@ -14,7 +14,7 @@ const GAP := 6.0
 
 
 ## What is wrong with it now, for the target window, each thing once: "SHIELD
-## OFF 3 s   5 SYSTEMS OFF 4 s   CREW STUNNED 3 s". One system alone goes by
+## OFF 3 s   5 SYSTEMS OFF 4 s   PILOT STUNNED 3 s". One system alone goes by
 ## its name. "" when all runs.
 static func status(ship: Node) -> String:
 	var out := []
@@ -38,7 +38,7 @@ static func status(ship: Node) -> String:
 			out.append("%d SYSTEMS %s %d s" % [some.size(), word, some.map(func(e): return e[2]).max()])
 	var st := ShipSystems.stun_secs(ship)
 	if st > 0:
-		out.append("CREW STUNNED %d s" % st)
+		out.append("%s %d s" % [ShipSystems.stun_who(ship.stun.keys().filter(func(k): return ship.stun[k] > 0.0)), st])
 	if ship.array_locked:
 		out.append("BEAM ARRAY OVERHEATED")
 	return "   ".join(out)

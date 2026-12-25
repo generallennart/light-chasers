@@ -1,7 +1,7 @@
 extends Node
 ## Pirates: NPC raiders, one of the main income sources (G). Design bible,
 ## "Gathering": pirates roam neutral systems in small groups and live in
-## nests (0-2 per neutral system, a stash and guards).
+## nests (0-3 per neutral system) with their guards.
 ##
 ## No raid timers (G 2026-12-09, Q38: "make it random. truly random. A
 ## dynamic world where NPCs do stuff and this sometimes happens"). Each
@@ -23,7 +23,12 @@ const GATE_REACH := 150.0
 const ROAM_RESPAWN := 300.0
 const LEASH := 2200.0            # guards turn back this far from their nest
 const NEST_NAME := "Pirate Nest"
-const SHIPS := ["Dart", "Mosquito", "Mallet"]
+const SHIPS := ["Dart", "Mosquito"]
+## The hard group (vision 25 Dec, specs/npc-hands-plan.md): one in every four is
+## led by one Mallet, never more. Its rocket steers itself, whoever fires it, so
+## who sees the name on its label knows. Guards of a nest have none.
+const LEADER := "Mallet"
+const LEADER_EVERY := 4
 
 var arena: Node
 var galaxy: Node
@@ -85,7 +90,7 @@ static func nest_design() -> Dictionary:
 		"h L1h L2h ",
 		"D h X h D ",
 		"h G R G h ",
-		"# h S h # ",
+		"# G S G # ",   # two storage rooms of two cells: what a nest is worth
 	]
 	var codes := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 		"L": "laser", "D": "pd", "G": "cargo"}
@@ -101,8 +106,14 @@ static func nest_design() -> Dictionary:
 			var seat := ""
 			if part == "laser":
 				seat = "gun1" if code[1] == "1" else "gun2"
+			# Its guns stand on the roof, one looking each way: walled in by the
+			# hull they never bore on a ship level with the nest (25 Dec).
+			if seat != "":
+				cells.append(["hull", col - 2, 0, r - 2, "", ""])
+				cells.append([part, col - 2, 1, r - 2, seat, "front" if seat == "gun1" else "back"])
+				continue
 			cells.append([part, col - 2, 0, r - 2, seat, ""])
-	return {"name": NEST_NAME, "note": "Pirate nest: a stash and its guards.", "cells": cells, "base": true, "pirate": true}
+	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true}
 
 
 func _spawn_world() -> void:
@@ -112,7 +123,8 @@ func _spawn_world() -> void:
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
 			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
-			_info[id] = {"mode": "nest", "home": pos, "dest": pos}
+			_info[id] = {"mode": "nest", "home": pos, "dest": pos, "system": s.id}
+			_fill(arena.ships[id], int(galaxy.data.get("seed", 0)), s.id, n)
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
 				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
@@ -123,8 +135,75 @@ func _spawn_world() -> void:
 			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
 
 
-func _spawn(sys: int, pos: Vector3, mode: String) -> int:
-	var design: String = SHIPS[randi() % SHIPS.size()]
+## Its two storage rooms are full (vision, 25 Dec 2026; specs/nest-worth-plan.md):
+## one of Volatiles, one of one kind of rare matter, drawn with the map. Once
+## only. When the nest dies it drifts out like any hold (Economy.let_out).
+const NEST_VOLATILES := 160.0
+const NEST_RARE := [["heavy_metals", 20.0], ["heavy_metals", 20.0], ["neutronium", 16.0], ["exotics", 16.0]]   # value 240, 240, 320, 480
+
+func _fill(nest: Node, map_seed: int, sys: int, spot: Vector3) -> void:
+	if arena.economy == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, sys, spot.snapped(Vector3.ONE)])
+	var rare: Array = NEST_RARE[rng.randi() % NEST_RARE.size()]
+	var share := float(EconDefs.knob("nest_stash", 1.0))
+	arena.economy.store().put(nest, "volatiles", NEST_VOLATILES * share)
+	arena.economy.store().put(nest, rare[0], roundf(rare[1] * share))
+
+
+## Host, for every peer's map (econ view snap "nests"): [system, place, hold,
+## guards alive] of each nest that stands. True or absent: it changes at once
+## when a guard dies, and the nest is out of the list when it dies itself.
+func nests() -> Array:
+	var out := []
+	for id in _info:
+		var i: Dictionary = _info[id]
+		var s = arena.ships.get(id)
+		if i.mode != "nest" or s == null or not s.alive:
+			continue
+		var guards := 0
+		for g in _info:
+			var gs = arena.ships.get(g)
+			if _info[g].mode == "guard" and _info[g].home == i.home and gs != null and gs.alive:
+				guards += 1
+		out.append([i.system, i.home, arena.economy.store().store(id).duplicate(), guards])
+	return out
+
+
+## "Holds 160 Volatiles, 16 Neutronium. Two guards.", for who points at it on
+## the map and has scouted its system.
+static func nest_words(n: Array) -> String:
+	var goods := PackedStringArray()
+	for kind: String in n[2]:
+		if n[2][kind] >= 1.0:
+			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
+	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
+		+ ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
+
+
+## Where in this run of four groups the led one comes: by chance, so that
+## nobody can count them.
+var _led_in := []
+
+func _led() -> bool:
+	if _led_in.is_empty():
+		_led_in = range(LEADER_EVERY).map(func(k): return k == 0)
+		_led_in.shuffle()
+	return _led_in.pop_back()
+
+
+## The ships of a new group, its leader first.
+func group_ships(n: int) -> Array:
+	var out := range(n).map(func(_k): return SHIPS[randi() % SHIPS.size()])
+	if _led():
+		out[0] = LEADER
+	return out
+
+
+func _spawn(sys: int, pos: Vector3, mode: String, design := "") -> int:
+	if design == "":
+		design = SHIPS[randi() % SHIPS.size()]
 	# Never inside a player's reach, nor with a player inside its own (vision 12-19).
 	pos = arena.clear_spawn(PIRATE_TEAM, DesignLib.get_design(design), pos, sys)
 	var id: int = arena.spawn_ship_at(PIRATE_TEAM, design, {}, pos, randf() * TAU, sys)
@@ -141,10 +220,14 @@ func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
 	_next_group += 1
 	_groups[gid] = {"next": arena.match_rules.clock + _wander_gap(), "sys": sys, "goal": pos}
 	var ids := []
+	var ships := group_ships(n)
 	for k in n:
-		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode)
+		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode, ships[k])
 		_info[id].group = gid
 		ids.append(id)
+	if ships[0] == LEADER:
+		for id in ids:
+			_info[id].leader = ids[0]
 	return ids
 
 
@@ -271,16 +354,49 @@ func on_destroyed(s: Node) -> void:
 
 ## Called for pirate ships before flight; Bot.think already set fight inputs.
 func navigate(s: Node) -> void:
+	var goal = _navigate(s)
+	if goal != null and waits_for_leader(s, goal):
+		var helm: Dictionary = s.inputs.get("helm", {})
+		helm["move"] = Vector3.ZERO
+		helm["boost"] = false
+		helm["cruise"] = false
+		s.inputs["helm"] = helm
+
+
+## A Mallet's group arrives as one. Its shuttles are twice as fast: they were in
+## the fight before the name of the hard ship was in sight (QA, 25 Dec). One that
+## is ahead of its leader coasts, until JOINED m from the goal.
+const JOINED := 600.0
+const STRAGGLER := 4000.0        # m, a leader further behind is not waited for
+const AHEAD := 60.0
+const STUNG := 20.0              # s after a hit on any of them they all come, leader or not
+
+func waits_for_leader(s: Node, goal: Vector3) -> bool:
+	var i: Dictionary = _info.get(s.ship_id, {})
+	var led = arena.ships.get(i.get("leader", 0))
+	if led == null or led == s or not led.alive or not arena.same_system(led, s) or "--pirates-run-ahead" in OS.get_cmdline_user_args():
+		return false
+	for id in _info:   # never picked apart from afar while it waits (vision)
+		var m = arena.ships.get(id)
+		if m != null and _info[id].get("leader", 0) == i.leader and Defs.game_time() - m.last_hit < STUNG:
+			return false
+	var d: float = s.global_position.distance_to(goal)
+	return d > JOINED and d < STRAGGLER and led.global_position.distance_to(s.global_position) < STRAGGLER \
+		and led.global_position.distance_to(goal) > d + AHEAD
+
+
+## The helm's step; where the ship is bound for, or null.
+func _navigate(s: Node):
 	var i: Dictionary = _info.get(s.ship_id, {})
 	if i.is_empty() or i.mode == "nest":
-		return
+		return null
 	var t = arena.ships.get(s.target_id)
 	var fighting: bool = t != null and t.alive
 	if fighting and i.mode == "guard" and s.global_position.distance_to(i.home) > LEASH:
 		s.target_id = 0
 		fighting = false
 	if fighting:
-		return
+		return t.global_position
 	var dest: Vector3 = i.dest
 	if i.mode == "guard":
 		var a: float = float(s.ship_id) + arena.match_rules.clock * 0.05
@@ -307,8 +423,9 @@ func navigate(s: Node) -> void:
 				_hop(s, i)
 			else:
 				s.inputs["helm"] = dep[0]
-			return
+			return null
 	arena.match_rules._steer(s, dest, 60.0)
+	return dest
 
 
 # Systems weighted by their pirate_odds (default 1): pirates favour lawless

@@ -41,6 +41,7 @@ func _new_foe() -> Node:
 			t.set_module_hp.rpc(i, 0.0)
 		elif Defs.family(t.types[i]) == "helm":
 			t.set_module_hp.rpc(i, t.max_hp[i] * 0.5)
+	open_nose(t)
 	if Economy.current:
 		for m in GEAR:
 			Economy.current.store().put(t, m, GEAR[m])
@@ -106,6 +107,21 @@ func tick(_delta: float) -> void:
 		var n := _new_foe()
 		if n:
 			_break_cockpit(n)
+
+
+## The Ranger wears armour before its cockpit, and tick() keeps every other part
+## whole: no shot ever reached the cockpit. So its whole nose is gone before you
+## come, three cells wide: your shot from the side goes in, and so do you.
+static func open_nose(t: Node) -> void:
+	for i: int in before_cockpit(t):
+		t._destroy_part.rpc(i)
+
+
+## The parts that stand between a ship's cockpit and whoever is ahead of it, a
+## bit to the side. The systems test asks what the lesson takes from its ship.
+static func before_cockpit(t: Node) -> Array:
+	var brain: Vector3i = t.cells[range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]]
+	return range(t.types.size()).filter(func(i): return not t.ghost[i] and t.cells_of(i).any(func(c): return absi(c.x - brain.x) <= 1 and c.y == brain.y and c.z < brain.z))
 
 
 func _break_cockpit(t: Node) -> void:
@@ -254,7 +270,7 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
 		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(_brain_world())],
-			"text": "{RMB} locks on to that pirate. Its **cockpit** is in its nose, facing you: hold {LMB}.",
+			"text": "{RMB} locks on to that pirate. Its nose is shot away and its **cockpit** lies open, facing you: hold {LMB}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
 			"marker": func(): return _brain_world(), "label": "COCKPIT",

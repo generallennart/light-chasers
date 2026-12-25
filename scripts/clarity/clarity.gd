@@ -37,6 +37,64 @@ static func metres(d: float) -> String:
 	return Items.num(roundf(d)) + " m"
 
 
+## The one ship a person calls theirs: the one they last sat or stood in, else, in
+## a fight with a set fleet, the one rebuilt in its place. In a galaxy match
+## every ship has fleet slot 0: a dead pilot's only ship was gone and the screen
+## said "your Shuttle Mosquito flies on" of a friend's (QA, 25 Dec).
+static func my_ship(arena: Node, me: Dictionary) -> Node:
+	var ok := func(s: Node) -> bool: return s != null and s.alive and s.team == me.get("team", -1) and not s.design.get("base", false)
+	var last: Node = arena.ships.get(int(me.get("last_ship", 0)))
+	if ok.call(last):
+		return last
+	if arena.match_rules:
+		return null
+	for s: Node in arena.ships.values():
+		if ok.call(s) and int(s.get_meta("slot", -2)) == int(me.get("home", -1)):
+			return s
+	return null
+
+
+## Places for an arrow on the edge r, nearest to p first, all on p's side of the
+## middle: it slides ALONG its edge and round the corner when a panel is in its
+## way. Stepping inward, arrows that mean "left" stood on the right of the
+## screen (a raid filmed on 25 Dec).
+static func edge_slots(r: Rect2, p: Vector2, step := 20.0) -> Array:
+	var c := r.get_center()
+	var way := (p - c).normalized()
+	var out := [p]
+	for a in 2:   # 0: top and bottom, 1: left and right
+		var n := int(r.size[a] / step)
+		for k in n + 1:
+			for side: float in [r.position[1 - a], r.end[1 - a]]:
+				var q := Vector2()
+				q[a] = r.position[a] + r.size[a] * k / n
+				q[1 - a] = side
+				# Round the corner only where the arrow still points off the
+				# screen: one at the bottom that points up says nothing.
+				if (q - c).dot(p - c) > 0.0 and way[1 - a] * signf(q[1 - a] - c[1 - a]) > 0.2:
+					out.append(q)
+	out.sort_custom(func(x: Vector2, y: Vector2) -> bool: return x.distance_squared_to(p) < y.distance_squared_to(p))
+	return out
+
+
+## A plate that names a ship with its distance: the name in its team's colour,
+## the distance in white. It is the number a pilot acts on, and in grey team red
+## is the dimmest thing there (vision, 25 Dec).
+static var _metres_re := RegEx.create_from_string("(nearest )?[0-9][0-9,.]* k?m(?![a-z])")
+
+static func name_dist(on: CanvasItem, font: Font, at: Vector2, text: String, col: Color, fs: int, edge := 5, dark := 0.85) -> void:
+	on.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge, Color(0, 0, 0, dark * col.a))
+	var found := _metres_re.search_all(text)
+	if found.is_empty():
+		on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		return
+	var a := found[-1].get_start()
+	var b := found[-1].get_end()
+	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, Color(1, 1, 1, col.a)], [text.substr(b), b, col]]:
+		if run[0] != "":
+			on.draw_string(font, at + Vector2(font.get_string_size(text.left(run[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, 0), run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, run[2])
+
+
 static func far() -> float:
 	return view_far if view_far > 0.0 else Space.FAR
 
@@ -87,6 +145,9 @@ static var fog_limit := INF
 ## Names on the where-you-are plate (body_warn), e.g. "ION NEBULA": the
 ## same name's world labels hide while you are in it (vision r13).
 static var plate_names: Array = []
+## The body the distance plate at the top names just now ("" without one): its
+## own label in space stays away meanwhile (vision, 24 Dec: one name at a time).
+static var plate_body := ""
 ## Where a ship lost in the fog is lost ("LOST IN ..."), by fog_kind.
 static func lost_where() -> String:
 	match fog_kind:
@@ -277,6 +338,35 @@ static var way_home_fx := ""
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
 
+## Goal marks in the picture (a Core, home), last frame's and this one's: no
+## notice lies on them or on the aim (vision, 24 Dec).
+static var _sights: Array[Rect2] = []
+static var _sights_prev: Array[Rect2] = []
+static var _sights_frame := -10
+
+
+static func add_sight(r: Rect2) -> void:
+	var f := Engine.get_process_frames()
+	if f != _sights_frame:
+		_sights_prev = _sights if f - _sights_frame == 1 else ([] as Array[Rect2])
+		_sights = []
+		_sights_frame = f
+	_sights.append(r)
+
+
+static func sights() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var f := Engine.get_process_frames()
+	if f - _sights_frame <= 2:
+		out.append_array(_sights)
+		for r in _sights_prev:   # this frame is not all drawn yet
+			if f == _sights_frame and not r in out:
+				out.append(r)
+	if f - stick_ring_frame <= 2:
+		out.append(stick_ring)
+	return out
+
+
 
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
@@ -301,6 +391,13 @@ static func under_marks(r: Rect2, but := Rect2()) -> bool:
 		if b.intersects(r) and b != but:
 			return true
 	return false
+
+
+## The same for a mark that moves: `mine` = its own places of the last frames.
+static func on_marks(r: Rect2, mine: Array) -> bool:
+	if Engine.get_process_frames() - _marks_frame > 2:
+		return false
+	return (_marks + _marks_prev).any(func(b: Rect2) -> bool: return b.intersects(r) and not b in mine)
 
 
 ## World labels (Label3D: gates, fields, stations) get a dark outline so
@@ -354,6 +451,8 @@ static var top_card_frame := -10
 ## floating labels (markers, part labels) never draw under them.
 static var hud_blocks: Array[Rect2] = []
 ## A big panel open over the view (shipyard, trade), or empty.
+## Seconds since your ship came into the system it is in (INF: it began there).
+static var since_arrival := INF
 static var modal_rect := Rect2()
 ## Target windows of the split view (screen rects), for marks in the main view.
 static var card_windows: Array[Rect2] = []
@@ -505,9 +604,13 @@ static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
 static var target_bracket := Rect2()
 static var target_bracket_frame := -10
+## Guard (row_truth.gd): every bright key cap on screen, name -> frame.
+static var caps_seen := {}
 ## A key's name in its cap. A lone I reads as a line, so it gets its serifs
 ## (weapons, 24 Dec: the cloak's key).
 static func key_string(ci: CanvasItem, font: Font, at: Vector2, text: String, fs: int, col: Color) -> void:
+	if col.a >= 0.6 and ci.modulate.a >= 0.6:
+		caps_seen[text] = [Engine.get_process_frames(), str((ci.get_script() as Script).resource_path.get_file()) if ci.get_script() else ci.name]
 	ci.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 	for bar: Rect2 in key_serifs(font, text, fs):
 		ci.draw_rect(Rect2(at.x + bar.position.x, roundf(at.y + bar.position.y), bar.size.x, bar.size.y), col)
@@ -594,6 +697,8 @@ static var stick_ring_frame := -10
 ## in weapon range or shooting at you, held a few seconds), and whether this
 ## seat then gets the BATTLE layout.
 static var fighting := false
+## Frame in which the words at a hook's bite last said who holds your ship.
+static var hook_said := -10
 ## Marker health bars always, or only on Tab (vision default: Tab only).
 static var knob_health_always := false
 ## The locked target's "TARGET name N m" line as drawn last frame (split

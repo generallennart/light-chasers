@@ -231,18 +231,6 @@ func _build_ui() -> void:
 	bt.tooltip_text = "On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base."
 	bt.item_selected.connect(func(i): Net.settings.galaxy_bots = i == 1)
 	opts.add_child(bt)
-	var cl := Label.new()
-	cl.text = "Empty stations:"
-	opts.add_child(cl)
-	var cr := OptionButton.new()
-	for k in CrewDrones.MODE_NAMES:
-		cr.add_item(k)
-	cr.selected = maxi(0, CrewDrones.MODES.find(CrewDrones.mode()))
-	cr.fit_to_longest_item = false
-	cr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cr.tooltip_text = "Who mans a gun nobody sits at, on teams with players.\nFree bots: always somebody.\nCrew drones you buy: a starting ship has one, your shipyard sells more.\nOne crew drone: every ship has one, your shipyard sells more.\nThey shoot and carry far worse than a player and never fly.\nTeams of fewer than four: free bots still fly their empty mining ships."
-	cr.item_selected.connect(func(i): Net.settings.crew_mode = CrewDrones.MODES[i])
-	opts.add_child(cr)
 	var el := Label.new()
 	el.text = "Economy:"
 	opts.add_child(el)
@@ -281,7 +269,7 @@ func _build_ui() -> void:
 	pr_row.add_theme_constant_override("separation", 12)
 	pr.add_child(pr_row)
 	for opt in [
-			["VS BOTS", "Bots fly and shoot on both sides. A normal fight, just offline.", "test", 1],
+			["VS BOTS", "Bots fly the enemy; your own ship is yours alone. A normal fight, just offline.", "test", 1],
 			["TARGET DUMMIES", "Enemy ships hold still and never shoot. Learn aiming and the guns.", "test", Net.BOTS_DUMMIES],
 			["MOVING DUMMIES", "Enemy ships fly around but never shoot. Practise leading your shots.", "test", Net.BOTS_MOVING_DUMMIES],
 			["GALAXY ALONE", "The full galaxy match offline with bots: explore, mine, try the Core.", "galaxy", 1]]:

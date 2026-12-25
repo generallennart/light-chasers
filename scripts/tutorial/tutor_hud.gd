@@ -587,7 +587,11 @@ func _draw_marker() -> void:
 		# Triangle and word step clear of key rows and HUD blocks (clarity):
 		# each rises in 8 px steps while its rect (grown 3 px) hits a block,
 		# still pointing at the thing (a thin leader joins a lifted triangle).
-		var tri_lift := _free_lift(Rect2(tip - Vector2(12, 17), Vector2(24, 18)), skip)
+		var over := Rect2(tip - Vector2(12, 17), Vector2(24, 18))
+		# A name plate in its way: the triangle points up from below instead,
+		# its leader would cross the letters.
+		var plate_over := _plates_now().any(func(n: Array) -> bool: return (n[1] as Rect2).intersects(over))
+		var tri_lift := 0.0 if plate_over else _free_lift(over, skip)
 		if tri_lift > 0.0:
 			_marker.draw_line(tip, tip - Vector2(0, tri_lift), Color(0, 0, 0, 0.6), 4.0, true)
 			_marker.draw_line(tip, tip - Vector2(0, tri_lift), C_LOOK, 2.0, true)
@@ -600,7 +604,7 @@ func _draw_marker() -> void:
 		var on_target := tl_on and Clarity.target_at.distance_to(s) < r + 40.0
 		var tri_box := Rect2(tip - Vector2(12, 17), Vector2(24, 18))
 		var under := 0.0
-		if tl_on and Clarity.target_label_rect.intersects(tri_box):
+		if plate_over or (tl_on and Clarity.target_label_rect.intersects(tri_box)):
 			tip = s + Vector2(0, r + 8.0 + 6.0 * pulse)
 			_marker.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, 16), tip + Vector2(11, 16)]), C_LOOK)
 			under = 22.0
@@ -609,7 +613,8 @@ func _draw_marker() -> void:
 		r += under
 		# A step word ("KEEP THE NOSE ON IT") stays; the thing's own name does not.
 		var same_name := on_target and _label != "" and Clarity.target_text.to_lower().contains(_label.to_lower())
-		if _label != "" and not same_name:
+		var named := _named_there(s)
+		if _label != "" and not same_name and not named:
 			var f := get_theme_default_font()
 			var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			var lp := s + Vector2(-tw * 0.5, r + 26.0)
@@ -631,7 +636,7 @@ func _draw_marker() -> void:
 			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
 		# Same number as TARGET and HOLDING: from your ship, not the camera.
 		var dist := Clarity.range_to(p, cam)
-		if dist > 60.0 and not on_target:
+		if dist > 60.0 and not on_target and not named:
 			var dt := Clarity.metres(dist)
 			var f2 := get_theme_default_font()
 			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
@@ -666,7 +671,7 @@ func _draw_marker() -> void:
 	_marker.draw_colored_polygon(poly, Color(0, 0, 0, 0.6))
 	var poly2 := PackedVector2Array([a - dir * 3.0, at - dir * 13.0 + n * 12.0, at - dir * 13.0 - n * 12.0])
 	_marker.draw_colored_polygon(poly2, C_LOOK)
-	if _label != "":
+	if _label != "" and not _named_there(at):
 		var f := get_theme_default_font()
 		var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 		var lp := at - dir * 40.0 - Vector2(tw * 0.5, -6)
@@ -751,7 +756,7 @@ func marker_on_hud() -> bool:
 
 func _blocked(r: Rect2, skip: Rect2) -> bool:
 	var g := r.grow(3.0)
-	if _under_hud(g):
+	if _under_hud(g) or _plates_now().any(func(n: Array) -> bool: return (n[1] as Rect2).intersects(g)):
 		return true
 	# Clarity's per-frame blocks, minus the marker's own (this frame's and the
 	# last one's: it moves a little with the camera, so match by size + near).
@@ -769,6 +774,22 @@ func _blocked(r: Rect2, skip: Rect2) -> bool:
 			if br.intersects(g):
 				return true
 	return false
+
+## A ship's own name plate beside the marked spot already says the step's word
+## ("Practice hull 190 m" and HULL lay on each other, QA r84).
+func _named_there(s: Vector2) -> bool:
+	return _label != "" and _plates_now().any(func(n: Array) -> bool:
+		return (n[1] as Rect2).grow(90.0).has_point(s) and str(n[0]).to_lower().contains(_label.to_lower()))
+
+
+func _plates_now() -> Array:
+	var c = tut.arena.controller if tut and tut.arena else null
+	var split = c.get("_split") if c else null
+	if split == null:
+		return []
+	var f := Engine.get_process_frames()
+	return split.names_said.values().filter(func(n: Array) -> bool: return f - int(n[2]) <= 1)
+
 
 func _is_own(b: Rect2, own: Rect2) -> bool:
 	return own.size != Vector2.ZERO and b.size.distance_to(own.size) < 16.0 and b.position.distance_to(own.position) < 40.0

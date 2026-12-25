@@ -1,32 +1,30 @@
 extends "res://scripts/tutorial/drill_take.gd"
 ## TRAINING: DRONE BAYS (vision 24 Dec 2026, specs/training-inside-drones-plan.md).
-## The two bays that work inside a ship. A bay does nothing by itself: carry
-## it a battery and start a drone. The mending drone puts out a fire and closes
-## a hole while you keep your hands off, the watch drone shoots a boarder.
-## Last you are the boarder: you see its watch drone turn to you, then beat it.
-## The Hive's two bays join when the Hive shows. About three minutes.
+## The bay that works inside a ship. It does nothing by itself: a person carries
+## it a battery and starts a drone, a hired crewmate never does. The watch drone
+## shoots a boarder. Last you are the boarder: you see its watch drone turn to
+## you, then beat it. The mending drone is out: it did a person's work by itself
+## (G 24 Dec: no automation; vision 25 Dec). About two minutes.
 
-## A corvette with both bays on its corridor.
+## A small ship with a watch bay on its corridor.
 const TENDER := {
 	"name": "Training Tender", "category": "Training", "size": "S",
-	"note": "Training: a small corvette with a mending and a watch bay.",
+	"note": "Training: a small ship with a watch bay.",
 	"layers": {0: [
 		". Tbh h ^fh h Tb. ",
 		". + h h H h h + . ",
 		"TrSf+ h h h m h Tl",
 		"+ + + h h h QaQa+ ",
-		"~ + + d + h QaQa# ",
-		"Trh h + + h 5 + Tl",
+		"~ + + h h h QaQa# ",
+		"Trh h h h h 5 + Tl",
 		"+ h R + h h + + + ",
 		"T T + + J h T T . ",
 		"+ + . . . . + + . ",
 	]},
 }
 const SEEN_FOR := 3.5       # s its first shot waits: you see it turn, then it is real
-const MEND_FLOOR := 25.0    # air the burning room keeps
 
 var _started := 0           # drones you started
-var _mended := false
 var _boarder_by := ""       # who shot the boarder
 var _seen_t := -1.0
 var _beaten := ""           # shot, or its bay
@@ -96,13 +94,6 @@ func tick(delta: float) -> void:
 		return
 	var s := my_ship()
 	var step: String = tut.step().get("id", "")
-	if s and not s.fires.is_empty():
-		s.fire_clock = 0.0   # it waits for the drone: it never spreads
-		for t in s.fires.keys():
-			if float(s.air.get(t, 100.0)) < MEND_FLOOR:
-				var a: Dictionary = s.air.duplicate()
-				a[t] = MEND_FLOOR
-				s.air = a
 	if arena.crew.has(OWNER) and float(arena.crew[OWNER].dead) > 0.0 and _boarder_by == "":
 		_boarder_by = str(arena.crew[OWNER].get("cause", "?"))
 		print("[bays] the boarder is down: %s" % _boarder_by)
@@ -141,20 +132,6 @@ func _watch_beat(_delta: float) -> void:
 			_stand_aboard()
 
 
-## A fire in the storage room and a hole in a hull room: said beforehand.
-func _trouble() -> void:
-	_have_one("drones")
-	var s := my_ship()
-	s.fires = {Vector3i(s.cells[first_part(s, "cargo")]): 1.0}
-	for i in parts(s, "hull"):
-		var t := Vector3i(s.cells[i])
-		var there := func(p: Vector3, q: Vector3i) -> bool: return BayDrones._near(p, q, t) and (q == t or Interior.connected(s, q, t))
-		if BayDrones.way(s, _drone(s, "drones").at, there) != null:   # one the drone gets to
-			s.breaches = {t: 0.0}
-			break
-	print("[bays] fire %s, hole %s" % [s.fires.keys(), s.breaches.keys()])
-
-
 ## A step skipped with F10: its drone flies all the same.
 func _have_one(what: String) -> void:
 	var s := my_ship()
@@ -164,11 +141,6 @@ func _have_one(what: String) -> void:
 
 func _exit_tree() -> void:
 	Net.players.erase(OWNER)
-
-
-func _all_well() -> bool:
-	var s := my_ship()
-	return s != null and s.fires.is_empty() and s.breaches.values().all(func(v): return float(v) >= 1.0)
 
 
 ## A stand-in enemy at your hatch.
@@ -268,10 +240,8 @@ func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if no_paths > 0:
 		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
-	if _started < 2:
-		out.append("end/you started %d drones, not two" % _started)
-	if not _mended:
-		out.append("end/the drone did not mend")
+	if _started < 1:
+		out.append("end/you started no drone")
 	if _boarder_by == "":
 		out.append("end/the watch drone did not stop the boarder")
 	if _seen_t < 0.0:
@@ -291,24 +261,15 @@ func _cam_in(s: Node, at: Vector3, from: Vector3, dist: float) -> void:
 
 func _pose_bay() -> void:
 	var s := my_ship()
-	await _look_down(s, s.cell_pos(_bay(s, "drones")), Vector3(1.8, 3.6, 1.0))
+	await _look_down(s, s.cell_pos(_bay(s, "drones_watch")), Vector3(1.8, 3.6, 1.0))
 
 
 func _pose_start() -> void:
 	var s := my_ship()
 	await until(func(): return ctl()._hold_t > 1.0 and _has_battery(), 60.0)
-	var at: Vector3 = s.cell_pos(_bay(s, "drones"))
+	var at: Vector3 = s.cell_pos(_bay(s, "drones_watch"))
 	ctl().teleport(at + Vector3(1.5, -0.1, 0.6))   # beside its rack, not beyond the wall
 	await _cam_in(s, at, Vector3(1.0, 0, -0.4), 5.0)
-
-
-## Until s's drone does `job`, then close to it (and to `other`).
-func _pose_mend() -> void:
-	var s := my_ship()
-	await until(func(): return str(_drone(s, "drones").get("job", "")) == "fire", 60.0)
-	var a: Vector3 = _drone(s, "drones").get("at", Vector3.ZERO)
-	var b: Vector3 = Interior.tile_center(s.fires.keys()[0]) if not s.fires.is_empty() else a
-	await _look_down(s, a.lerp(b, 0.5), Vector3(2.4, 3.4, 0).rotated(Vector3.UP, TAU / 3.0))   # from the corridor
 
 
 func _pose_watch() -> void:
@@ -376,38 +337,31 @@ func _start_step(id: String, what: String, label: String, text: String) -> Dicti
 		"solve": func(): await _use_until(_bay(my_ship(), what), func(): return not _drone(my_ship(), what).is_empty()), "limit": 60.0}
 
 
-## The two first steps of the mending bay are pictures of the sheet too.
+## The two first steps are pictures of the sheet too.
 func _with_still(step: Dictionary, to: String, box: Array, pose: Callable, keep: Array) -> Dictionary:
 	step.merge({"sheet": 0.0, "sheet_out": [{"to": to, "box": box}], "sheet_pre": pose, "sheet_post": sheet_cam_off, "sheet_keep": keep})
 	return step
 
 
 func steps() -> Array:
+	return no_seat_arrow(_steps_all())
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "DRONE BAYS",
-			"text": "A drone bay holds %d drones on racks and does nothing by itself. Somebody carries it a **battery** and starts one. One drone at a time." % BayDrones.BODIES},
+			"text": "A drone bay holds %d drones on racks and does nothing by itself. A **person** carries it a battery and starts one, a hired crewmate never does. One drone at a time." % BayDrones.BODIES},
 		_with_still(_battery_step("battery", "Walk to the **reactor** and hold {USE} to take a battery."),
 			"bays/bay", [300, 60, 1100, 510], _pose_bay, []),
-		_with_still(_start_step("start", "drones", "MENDING DRONE BAY", "Carry it to the **mending bay** and hold {USE} for %d s." % int(BayDrones.START)),
+		_with_still(_start_step("start", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE} for %d s." % int(BayDrones.START)),
 			"bays/start", [296, 200, 1106, 656], _pose_start, ["keys"]),
-		{"id": "mend", "enter": _trouble, "sheet": 0.0, "sheet_out": [{"to": "bays/mend", "box": [296, 100, 1106, 556]}], "sheet_post": sheet_cam_off,
-			"sheet_pre": _pose_mend, "quiet": ["job_fire", "job_seat"],
-			"text": "A room now burns and another has a hole. **Hands off**: the drone puts out the fire, then closes the hole. Half as fast as you, but you are free to fight.",
-			"check": func():
-				if _all_well():
-					_mended = true
-				return _mended,
-			"marker": func(): return _drone_world(my_ship(), "drones"), "label": "MENDING DRONE",
-			"solve": func(): await until(_all_well, 100.0), "limit": 120.0},
-		_battery_step("battery2", "Now the other bay. It needs a battery too: back to the **reactor**, hold {USE}."),
-		_start_step("start2", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE}."),
 		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [400, 170, 896, 448]}], "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
 			"sheet_pre": _pose_watch,
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
 			"marker": func(): return _drone_world(my_ship(), "drones_watch"), "label": "WATCH DRONE",
 			"solve": func(): await until(func(): return _boarder_by != "", 40.0), "limit": 60.0},
-		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_out": [{"to": "bays/turn", "box": [360, 220, 980, 569]}], "sheet_post": sheet_cam_off,
+		{"id": "turn", "enter": _put_theirs, "sheet": 0.0, "sheet_out": [{"to": "bays/turn", "box": [470, 300, 1082, 644]}], "sheet_post": sheet_cam_off,
 			"sheet_pre": func(): await _pose_drone(them(), "drones_watch", "aim", func(): return my_local(), 6.0),
 			"text": "Now **you** are the boarder and this is their ship. Its watch drone comes, sees you and turns to you: from then on you have **%d s** before it shoots." % int(BayDrones.AIM),
 			"check": func(): return _seen_t > 0.0 and Defs.game_time() - _seen_t > SEEN_FOR,
@@ -431,5 +385,5 @@ func steps() -> Array:
 						return,
 			"limit": 90.0},
 		{"id": "end", "card": true, "title": "DRONE BAYS",
-			"text": "Start them before you need them. A drone that is destroyed stays gone: start the next one, and a dock fills the racks again."},
+			"text": "Start it before you need it. A drone that is destroyed stays gone: start the next one, and a dock fills the racks again."},
 	]

@@ -9,6 +9,32 @@ LIGHT CHASERS
 To play together: be on the same network. One of you presses SKIRMISH or
 GALAXY MATCH; when the others press either button, they join that game.
 
+NEW IN v0.20 (nobody works by themselves)
+Everybody in a match needs this same version.
+- NO AUTOMATION: an empty station on your ship stays empty. You fly, shoot,
+  carry and mend yourselves. Alone in a ship for two? Stand up, do it, sit down.
+- LEAVE THE HELM and the ship holds its course or its distance to the target
+  while the cockpit has energy. What the pilot runs goes off after 12 seconds.
+- CREWMATES: you may hire one, but it is dear and worse than a friend. It
+  carries, or sits at the gun you give it. It never flies or mends.
+- THE BIG CONTROL ROOM is a gunner's seat now: one click fires every gun linked
+  to it that can reach your aim.
+- NEW PARTS: ion and EMP guns that switch systems off, a hacking probe (Hacker),
+  a grinder for ore and wrecks (Thresher), and the antimatter warhead, sold at
+  your base's yard: it kills a big ship, and everybody sees it coming.
+- BATTERIES AND SHELLS last half as long again.
+- A NEW RANGER with armour in front of its cockpit.
+- A DOOR ONTO A HOLE says so. You can step out through it and come in elsewhere.
+- E OPENS THE DOOR YOU FACE, not the nearest one.
+- THE MAP: hold TAB and point at a mark. Ore, pirate nests and what they hold
+  are shown as your team last saw them.
+- PIRATE NESTS have two full storage rooms. Pirates shoot worse than you.
+- A LOST SHIP lets its whole cargo drift out.
+- CLEARER FIGHTS: names in team colours, one arrow for far ships that stand
+  together, hits glow on the hull.
+- BOT TEAMS bring most matches to an end.
+- THREE OR FOUR TEAMS: teams 3 and 4 now get the ships they pay for.
+
 NEW IN v0.19 (big dangers, new tricks, bots that board)
 - NEW PARTS, all in the ship builder: the ram and explosive charges (Bomber),
   mines (Minelayer), the cloak (Shade), spike plates that hurt whoever rams you
@@ -41,8 +67,9 @@ NEW IN v0.18 (new weapons, races, taken ships)
   inside, and it is yours.
 - You come back at a medbay or at a clone tank in the cockpit. Doors can be
   locked, and you can mend a ship from outside.
-- CREW: ask a friend for a seat, buy crew drones that man a gun (setting "Empty
-  stations"), and build drone bays: one mends your ship, one hunts boarders.
+- CREW: ask a friend for a seat. Nobody mans an empty station for you; your base
+  hires out NPC crewmates, but they are dear and worse than a friend.
+- DRONE BAY: a watch drone hunts boarders, once somebody starts it.
 - FIVE NEW DRILLS under Training: TAKE A SHIP, TAKE A WRECK, THE VAULT, BEAMS
   and BOMBS.
 - GALAXIES: roll a galaxy, change it, open a star system and move things by
@@ -116,8 +143,8 @@ THE GALAXY MATCH
 
 PLAYING ALONE
   TEST LAB in the menu: bots, targets that hold still or fly without shooting,
-  or the whole galaxy with bots. The host chooses under "Empty stations" and
-  with the bot setting (B in a match) where bots play.
+  or the whole galaxy with bots. On your own ship nobody works but you, so a
+  small ship is the best start: the ship list says how many people each needs.
 
 BUILDING
   BUILDER in the menu teaches itself the first time (Build School). It marks

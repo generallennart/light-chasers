@@ -233,7 +233,7 @@ func _scan_pose() -> void:
 func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "GUNNERY",
-			"text": "You man the cannon on top of a Ranger. The pilot flies; you aim and fire. A practice drone waits ahead. Nothing here can hurt you."},
+			"text": "You sit at the cannon on top of a Ranger. In a match a friend flies it; here it holds still. You aim and fire at a practice drone ahead. Nothing here can hurt you."},
 		# QA r18: AIM tight on the X and its words, so they read big.
 		{"id": "aim", "sheet_out": [{"box": [505, 350, 775, 422]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
 			"sheet_post": func():
@@ -313,6 +313,9 @@ func _steps_all() -> Array:
 			"enter": _scan_pose,
 			"check": func(): return _scan_ready and tut._t_step > 36.0,
 			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 36.0, 48.0), "limit": 50.0},
+		# QA 24 Dec: a Ranger flown alone won 0 of 6 from the helm, 3 of 6 like this.
+		{"id": "alone", "card": true, "title": "ALONE IN A SHIP FOR TWO?",
+			"text": "In the cockpit, lock on to the enemy ({RMB}), then stand up ({MAN}). The **autopilot** holds the distance while you sit here and fire the big gun yourself."},
 	]
 
 

@@ -52,6 +52,7 @@ static func merchant(sign_text := "EXCHANGE") -> StationArt:
 			l.outline_size = 0
 			l.shaded = false
 			l.double_sided = false
+			l.set_meta("painted", true)   # else the name layout lifts it off as a second name
 			l.position = Vector3(sx * 18, 5.5, sz * 0.38)
 			l.rotation.y = 0.0 if sz > 0 else PI
 			st.add_child(l)

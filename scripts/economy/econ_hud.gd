@@ -255,7 +255,7 @@ func _yard_shots(prefix: String) -> void:
 		push_warning("yard shots: no yard")
 		get_tree().quit(1)
 		return
-	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--crew-mode=")):   # the crew drone row needs a ship with guns
+	if "--yard-crew" in OS.get_cmdline_user_args():   # the crewmate row needs a ship with guns
 		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
 		e.arena._put_in_seat(1, id, "helm")
 		await get_tree().create_timer(1.0).timeout
@@ -301,6 +301,8 @@ func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
 		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
 			return   # only the maps while it is attacked
+		if "--post-shots-near" in OS.get_cmdline_user_args() and not "near" in what:
+			return   # only the picture of it
 		await get_tree().create_timer(wait).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
 		print("post shot: ", what, "  ", _kit_line())
@@ -357,6 +359,16 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	if "--post-shots-near" in OS.get_cmdline_user_args():   # broadside, lit by the star
+		var sun: Vector3 = (g.star_pos(sys) - p.global_position).normalized() if g.has_method("star_pos") else p.global_basis.x
+		for k in 4:
+			var out: Vector3 = (p.global_basis.x * (1.0 if sun.dot(p.global_basis.x) >= 0.0 else -1.0)).rotated(Vector3.UP, (k - 1.5) * 0.45)
+			g.place(s, sys, p.global_position + out * 75.0 - Vector3.UP * 16.0)
+			s.look_at(p.global_position - Vector3.UP * 16.0)
+			s.velocity = Vector3.ZERO
+			await snap.call("near%d" % k, 2.5)
+		get_tree().quit(0)
+		return
 	# It is hit: the line, and the mark on both maps.
 	ShipSystems.mark_foe_hit(p, 1)
 	await snap.call("10hit", 2.0)
@@ -419,8 +431,10 @@ func _home_shots(prefix: String) -> void:
 	_yard.visible = false
 	var me: int = multiplayer.get_unique_id()
 	e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
-	e.arena.crew[me].ship = 0
-	e.arena.crew[me].seat = ""
+	var mine: Node = e.arena.ships[e.arena.crew[me].ship]
+	e.arena.galaxy.place(mine, e.arena.galaxy.ship_system(yard), yard.global_position + yard.global_basis.x * (yard.radius + 20.0))
+	mine.velocity = Vector3.ZERO
+	await get_tree().create_timer(1.0).timeout
 	e.arena.request_seat.rpc_id(1, yard.ship_id, "crew")
 	var with := []
 	for n in ["", "Mara", "Kim", "Tom"]:
@@ -433,6 +447,14 @@ func _home_shots(prefix: String) -> void:
 		e.home.home_for[me] = 99.0
 		await get_tree().create_timer(0.8).timeout
 		get_viewport().get_texture().get_image().save_png("%s_plate%d.png" % [prefix, with.size()])
+		if with.size() == 2:   # the yard with three at home, not all of it paid yet
+			e.set_materials(yard, {"ferrite": cost.ferrite * 0.85, "volatiles": cost.volatiles * 0.85})
+			e.merchants.scrip[team] = 640.0
+			_yard.open()
+			await get_tree().create_timer(0.8).timeout
+			get_viewport().get_texture().get_image().save_png("%s_three.png" % prefix)
+			_yard.visible = false
+			e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
 	print("home shots: ", prefix)
 	get_tree().quit(0)
 
@@ -449,6 +471,12 @@ func notice(text: String) -> void:
 	var t = econ().arena.get("tutorial")
 	if t != null and is_instance_valid(t) and t.holds_back(text):
 		return
+	var ctl = econ().arena.controller
+	if ctl == null or not ctl.arrival.holds(text, ctl._plate_t, _say):
+		_say(text)
+
+
+func _say(text: String) -> void:
 	for n in _notices:
 		if n[0] == text:   # the same words never stand twice: one line, which counts finds
 			n[1] = _clock + 4.0
@@ -521,6 +549,11 @@ func _draw_kit_line(line: Array) -> void:
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
 	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
 	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
+	# Right under the big notice while one stands there.
+	var said := Clarity.notice_now()
+	if said.intersects(box):
+		at.y += said.end.y + 6.0 - box.position.y
+		box.position.y = said.end.y + 6.0
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
 	if _kit_held > 0.0:
 		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
@@ -795,6 +828,8 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 
 
 ## The merchant station a ship is docked at (snapshot entry), or [].
+var shop_shown := false   # guard: [Y] trade stands in the plate
+
 func _docked_station(s) -> Array:
 	if s == null:
 		return []
@@ -818,9 +853,11 @@ func _view_cam() -> Camera3D:
 const ROCK_NAME_RANGE := 600.0
 var _aim_rock := -1          # the ore rock the nose points at
 var _aim_rock_t := 0.0
+var _aim_giant := INF        # m to the giant asteroid's ground under a miner's nose
 
 ## What the rock ahead is made of, beside the aim: "FERRITE ROCK", or
-## "RARE · Neutronium" (the spikes say rare from afar, this says which).
+## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
+## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
 	if s.target_id != 0:
 		return   # a fight: the target's own labels stand there
@@ -846,19 +883,29 @@ func _draw_rock_name(s: Node3D) -> void:
 			if (to - nose * along).length() < float(e.arena.rocks[i][1]) + along * 0.02:
 				best = along
 				_aim_rock = i
-	if _aim_rock < 0 or _aim_rock >= e.rock_info.size():
-		return
-	var m := str(e.rock_info[_aim_rock].material)
-	var rare := Items.is_rare(m)
-	if not rare and not EconDefs.MATERIALS.has(m):
-		return
-	var at: Vector3 = e.arena.rocks[_aim_rock][0]
-	var d := maxf(from.distance_to(at) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+		_aim_giant = INF
+		if g != null and "mining" in s.types:      # a miner's nose on the giant asteroid
+			var sys: Dictionary = g.system(here)
+			_aim_giant = GiantAsteroid.ahead(sys, from - (sys.get("offset", Vector3.ZERO) as Vector3), nose, ROCK_NAME_RANGE)
+	var words := ""
+	var at := from + nose * minf(_aim_giant, ROCK_NAME_RANGE)
+	var d := _aim_giant
+	if _aim_rock >= 0 and _aim_rock < e.rock_info.size():
+		var m := str(e.rock_info[_aim_rock].material)
+		var rare := Items.is_rare(m)
+		var to: Vector3 = e.arena.rocks[_aim_rock][0]
+		var off := maxf(from.distance_to(to) - float(e.arena.rocks[_aim_rock][1]), 0.0)
+		if off < d and (rare or EconDefs.MATERIALS.has(m)):   # a rock before it is what you mine
+			at = to
+			d = off
+			words = ("RARE · %s" if rare else "%s rock") % Items.label(m) + "  " + Clarity.metres(d)
+	if words == "":
+		if _aim_giant == INF:
+			return
+		words = "TOO BIG TO MINE"      # how far it is stands on its own plate
 	var cam := _view_cam()
 	if cam == null or cam.is_position_behind(at):
 		return
-	var words := ("RARE · %s" if rare else "%s rock") % Items.label(m)
-	words += "  " + Clarity.metres(d)
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the aim, on a side where no star or world lies behind the name
 	# (clarity: a plain name must not lie on another body). It stays there as
@@ -1041,6 +1088,9 @@ func _draw() -> void:
 	var armed: bool = docked != null and Array(docked.types).any(func(t): return Supply.ammo_kind(t) != "")
 	if armed and rows == 3:
 		rows = 4
+	var shop: bool = docked != null and not _docked_station(docked).is_empty()   # at an Exchange
+	if shop:
+		rows += 1
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
@@ -1061,7 +1111,7 @@ func _draw() -> void:
 	var income: Array = snap.get("home", {}).get(team, [])
 	var my_id := multiplayer.get_unique_id()
 	var at_home: bool = not income.is_empty() and my_id in income[1]
-	var full: bool = is_docked or _panel.visible or map_open or Clarity.informed or at_home
+	var full: bool = is_docked or shop or _panel.visible or map_open or Clarity.informed or at_home
 	# The yard has its own store line and print queue: this block would only
 	# show half cut behind it (vision 2026-12-23).
 	if _yard.visible or _post.visible:
@@ -1077,9 +1127,24 @@ func _draw() -> void:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
 		return
+	var waits := waiting_words(snap, team)
+	# In a fight at your base only the first line, and what is wrong (vision,
+	# 24 Dec): the rest with Tab, and back when the fight is over.
+	brief = (Clarity.fight_now or docked != null and ShipSystems.in_fight(docked, econ().arena)) and not (Clarity.informed or map_open or _panel.visible)
+	if brief:
+		income = []
+		war = []
+		war_card = []
+		is_docked = false
+		shop = false
+		if not snap.get("lost_income", {}).has(team):
+			waits = ""
+		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "" and not _slow_jump(docked):
+			waits = fuel_words(0, 0)
+		mine_e = []
+		rows = 1
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
-	var waits := waiting_words(snap, team)
 	if waits != "":
 		rows += 1
 	if Clarity.modal_rect.intersects(Rect2(x - 12, 4, STORE_W, 8 + rows * 19)):
@@ -1099,7 +1164,8 @@ func _draw() -> void:
 	Clarity.top_reserved = 12.0 + rows * 19.0
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
-	xe += _text(Vector2(xe, y), "%d/%d sq" % [sq_used, int(cap)], WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
+	var fill := "%d of %d %sfull" % [sq_used, int(cap), "squares " if Clarity.informed and xe < x + 260.0 else ""]
+	xe += _text(Vector2(xe, y), fill, WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
 	xe = maxf(xe, x + 336.0)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if not income.is_empty():
@@ -1151,12 +1217,17 @@ func _draw() -> void:
 			y += 19
 			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
-			# Jump fuel: free jumps left in the tanks, then refined Volatiles.
-			xs += _text(Vector2(xs, y), "FUEL %d free jump%s" % [e[9], "" if e[9] == 1 else "s"] if e[9] > 0 else "FUEL from Volatiles", DIM, 13) + 14
+			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
+			if jumps > 0 or not _slow_jump(s):
+				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
+		shop_shown = shop
+		if shop:
+			_caps(Vector2(x, y + 19), "[Y] trade", DIM, 13)
+			y += 19
 		if is_docked:
-			_caps(Vector2(x, y + 19), "DOCKED: unloading, rearming, repairing   [Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
+			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
@@ -1184,6 +1255,7 @@ func _draw() -> void:
 	_draw_jobs_and_notices(snap, team)
 
 
+var brief := false   # the plate is down to its first line (guard)
 const PRINT_SIZE := 15
 ## The store plate: its widest row is the cargo boxes (8 of 13 px from x + 335,
 ## then "+N"), 12 px margin on both sides (audit 23 Dec: they stuck out).
@@ -1207,7 +1279,19 @@ static func waiting_words(snap: Dictionary, team: int) -> String:
 
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
-	return "+%d start money: follows as you spend" % n
+	return "+%d start money waits: the store is full, spend some" % n
+
+
+## The line by the keys says it while such a jump charges: once is enough.
+static func _slow_jump(s: Node) -> bool:
+	return s != null and s.jump_charge > 0.0 and str(s.jump_note).contains("no jump fuel")
+
+
+## How many jumps the ship has fuel for; without any it still jumps, slowly.
+static func fuel_words(jumps: int, free: int) -> String:
+	if jumps <= 0:
+		return "JUMP FUEL: none, a jump takes %d s: take Volatiles aboard" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
+	return "JUMP FUEL: %d %sjump%s" % [jumps, "free " if jumps == free else "", "" if jumps == 1 else "s"]
 
 
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
@@ -1231,18 +1315,29 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 	return "%s Scrip" % Items.num(scrip) if tab else Items.num(scrip)
 
 
+## In a fight a print's progress goes: it lay across the locked target (a raid
+## filmed on 25 Dec). It is back when the fight is over, and with Tab.
+static func print_hushed(yard_open: bool) -> bool:
+	return Clarity.fight_now and not (Clarity.informed or yard_open)
+
+
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
 	var jobs: Array = snap.jobs
 	if "--shot-print" in OS.get_cmdline_user_args():   # dev still: one print under way
 		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
+	if print_hushed(Clarity.map_open or _panel.visible):
+		jobs = []
 	for j in jobs:
 		if j[0] != team:
 			continue
 		var label: String
 		if j[3]:
 			continue
+		elif j[6] and str(j[10] if j.size() > 10 else "") != "":
+			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
+			label = "Printing %s  %d %%: waiting for %s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.label(j[10])]
 		elif j[6]:
 			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:

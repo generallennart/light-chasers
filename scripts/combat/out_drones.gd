@@ -139,7 +139,7 @@ static func foes(arena: Node, s: Node) -> Array:
 	var out := []
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.team == s.team or o.house_drones.is_empty() or not arena.same_system(o, s):
+		if o.team == s.team or o.house_drones.is_empty() or not arena.same_space(o, s):
 			continue
 		for i: int in o.house_drones:
 			if is_out(o.house_drones[i].kind):
@@ -218,9 +218,8 @@ static func _grudges(s: Node) -> Dictionary:
 ## (vision 23 Dec: a lock too far away does not leave the drone idle).
 ## Traders and ships that belong to nobody only by lock.
 static func prey(arena: Node, s: Node) -> Node:
-	var t = arena.ships.get(s.target_id)
-	if t != null and _in_reach(arena, s, t):
-		return t
+	if locked(arena, s):
+		return arena.ships[s.target_id]
 	var best: Node = null
 	var far := INF
 	var old := _grudges(s)
@@ -235,8 +234,14 @@ static func prey(arena: Node, s: Node) -> Node:
 	return best
 
 
+## The pilot has a lock on an enemy that is near enough.
+static func locked(arena: Node, s: Node) -> bool:
+	var t = arena.ships.get(s.target_id)
+	return t != null and _in_reach(arena, s, t)
+
+
 static func _in_reach(arena: Node, s: Node, o: Node) -> bool:
-	return o.alive and not o.stowed and o.team != s.team and arena.same_system(o, s) and not Cloak.hides(o, s.team) \
+	return o.alive and not o.stowed and o.team != s.team and arena.same_space(o, s) and not Cloak.hides(o, s.team) \
 		and o.global_position.distance_to(s.global_position) - o.radius < REACH
 
 
@@ -247,7 +252,7 @@ static func fight(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: flo
 		var p := prey(arena, s)
 		m["foe"] = p.ship_id if p != null else 0
 	var foe = arena.ships.get(int(m.get("foe", 0)))
-	if foe != null and not foe.alive:
+	if foe != null and (not foe.alive or not arena.same_space(foe, s)):
 		foe = null
 	d["foe"] = foe.ship_id if foe != null else 0
 	if not d.get("free", false):
@@ -285,12 +290,19 @@ static func fight(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: flo
 	_volley(arena, s, foe, d, m, delta)
 
 
+## Its ship went through a throat of tangled space without it.
+static func _left_behind(s: Node, at: Vector3) -> bool:
+	var g = s.arena_node.get("galaxy") if s.arena_node != null else null
+	return g != null and not g.same_hollow(int(s.system), at, s.global_position)
+
+
 ## Free, and home: to the ring, then it rides along in the ship's frame again.
 ## True once it does. A ship that jumped away has taken it along.
 static func back(s: Node, d: Dictionary, m: Dictionary, delta: float) -> bool:
 	var at: Vector3 = d.at
 	var off: Vector3 = at - s.global_position
-	if int(m.get("sys", s.system)) != int(s.system) or off.length() > REACH * 4.0:
+	if int(m.get("sys", s.system)) != int(s.system) or off.length() > REACH * 4.0 \
+			or _left_behind(s, at):
 		off = s.global_transform.basis.z * ring(s)
 		d.at = s.global_position + off
 	else:
@@ -313,7 +325,7 @@ static func _steer(arena: Node, s: Node, d: Dictionary, m: Dictionary, to: Vecto
 			push += _away(at, rk[0], float(rk[1]) + 6.0)
 		for id in arena.ships:
 			var o = arena.ships[id]
-			if (o != s or own) and o.alive and not o.stowed and arena.same_system(o, s):
+			if (o != s or own) and o.alive and not o.stowed and arena.same_space(o, s):
 				push += _away(at, o.global_position, o.radius + 4.0)
 	want = (want + push * FIGHT_SPEED * 2.0).limit_length(FIGHT_SPEED)
 	var vel: Vector3 = (m.get("vel", Vector3.ZERO) as Vector3).move_toward(want, FIGHT_TURN * delta * (1.0 + push.length() * 3.0))
@@ -388,7 +400,7 @@ static func _volley(arena: Node, s: Node, foe: Node, d: Dictionary, m: Dictionar
 			return
 		for id in arena.ships:
 			var o = arena.ships[id]
-			if o.team == s.team and o.alive and not o.stowed and arena.same_system(o, s) \
+			if o.team == s.team and o.alive and not o.stowed and arena.same_space(o, s) \
 					and Geometry3D.get_closest_point_to_segment(o.global_position, at, spot).distance_to(o.global_position) < o.radius + 3.0:
 				return   # a friend stands in the line
 		m["left"] = int(w.burst)
@@ -456,7 +468,7 @@ static func shot_meets(arena: Node, p: Dictionary, from: Vector3, to: Vector3) -
 static func wanted(arena: Node, s: Node) -> bool:
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and o.team != s.team and not o.stowed and arena.same_system(o, s) and o.global_position.distance_to(s.global_position) < 1000.0:
+		if o.alive and o.team != s.team and not o.stowed and arena.same_space(o, s) and o.global_position.distance_to(s.global_position) < 1000.0:
 			return true
 	return false
 

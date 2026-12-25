@@ -51,10 +51,46 @@ static func add(g: Dictionary) -> void:
 	_best(g)
 
 
+## Every site of a system: those on worlds (s.sites) and the one on its giant
+## asteroid (s.rock_site; world is -1, for it stands on no world).
+static func all(s: Dictionary) -> Array:
+	return s.get("sites", []) + ([s.rock_site] if s.has("rock_site") else [])
+
+
+## The middle of what a site lies on: its world, or the giant asteroid.
+static func centre(s: Dictionary, si: Dictionary) -> Vector3:
+	return s.planets[si.world][0] if int(si.world) >= 0 else GiantAsteroid.of(s).pos
+
+
+## The giant asteroid's level ground under open sky, on its day side, where it lies as many
+## jumps from every home. One a system: it takes the place of the site on a
+## world there and its rich ore, but never of one a player chose.
+static func on_rock(g: Dictionary) -> void:
+	for s in g.systems:
+		var f := GiantAsteroid.of(s)
+		if f.is_empty() or not f.get("fair", false) or nobody_holds(s) or by_hand(s) != "" or s.sites.any(func(si): return si.team >= 0):
+			continue
+		var to_star := -(f.pos as Vector3).normalized()
+		var best := {}
+		var flats := GiantAsteroid.flats(f)
+		for k in flats.size():
+			var p: Dictionary = flats[k]
+			if [300.0, SKY_LEAST].any(func(h): return in_cloud(s, (p.pos as Vector3) + (p.up as Vector3) * h)):
+				continue
+			if best.is_empty() or (p.up as Vector3).dot(to_star) > (best.up as Vector3).dot(to_star):
+				best = {"pos": p.pos, "up": p.up, "k": k}
+		if best.is_empty():
+			continue
+		s["rock_site"] = {"pos": best.pos, "up": best.up, "world": -1, "giant": best.k, "team": -1, "best": s.sites.any(func(si): return si.best)}
+		s.sites.clear()
+		if s.rock_site.best:
+			_bring_ore(s, s.rock_site)
+
+
 static func nearest(s: Dictionary, local: Vector3, reach: float) -> Dictionary:
 	var best := {}
 	var near := reach
-	for si in s.get("sites", []):
+	for si in all(s):
 		var d: float = local.distance_to(si.pos)
 		if d <= near:
 			near = d
@@ -62,10 +98,10 @@ static func nearest(s: Dictionary, local: Vector3, reach: float) -> Dictionary:
 	return best
 
 
-## Above a landing site of the world at `centre`, on the way down or standing there?
-static func over(s: Dictionary, local: Vector3, centre: Vector3) -> bool:
-	for si in s.get("sites", []):
-		if (s.planets[si.world][0] as Vector3).distance_to(centre) > 1.0:
+## Above a landing site of the body at `middle`, on the way down or standing there?
+static func over(s: Dictionary, local: Vector3, middle: Vector3) -> bool:
+	for si in all(s):
+		if centre(s, si).distance_to(middle) > 1.0:
 			continue
 		var off: Vector3 = local - (si.pos as Vector3)
 		var h := off.dot(si.up)
@@ -362,24 +398,28 @@ static func in_cloud(s: Dictionary, p: Vector3) -> bool:
 static func _best(g: Dictionary) -> void:
 	var top := {}
 	var near := INF
-	var field := -1
 	for s in Gen._even_systems(g):
 		for si in s.sites:
 			var r := _rich_from(s, si.pos)
 			if top.is_empty() or float(r[0]) < near:
 				top = {"s": s, "si": si}
 				near = r[0]
-				field = r[1]
 	if top.is_empty():
 		return
 	top.si.best = true
-	if field < 0 or near <= ORE_NEAR or top.s.has("places"):
+	_bring_ore(top.s, top.si)
+
+
+## A rich field stands near the best site; the nearest one moves there if none does.
+static func _bring_ore(s: Dictionary, si: Dictionary) -> void:
+	var rich := _rich_from(s, si.pos)
+	var field: int = rich[1]
+	if field < 0 or float(rich[0]) <= ORE_NEAR or s.has("places"):
 		return
-	var s: Dictionary = top.s
-	var up: Vector3 = top.si.up
+	var up: Vector3 = si.up
 	var flat := Vector3(up.x, 0, up.z).normalized()
 	for k in 12:
-		var to: Vector3 = (top.si.pos as Vector3) + flat.rotated(Vector3.UP, deg_to_rad(15.0) * float((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)) * ORE_PUT
+		var to: Vector3 = (si.pos as Vector3) + flat.rotated(Vector3.UP, deg_to_rad(15.0) * float((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)) * ORE_PUT
 		if to.length() < Gen.radius_of(s) * 0.97 and Gen.is_free(s, to, 700.0) and not in_cloud(s, to) \
 				and s.jumps.values().all(func(j): return to.distance_to(j) > 3000.0) \
 				and range(s.pockets.size()).all(func(n): return n == field or to.distance_to(s.pockets[n].pos) > 1500.0):

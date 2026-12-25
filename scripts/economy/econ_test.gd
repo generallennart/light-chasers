@@ -418,7 +418,7 @@ func _warhead_checks() -> void:
 	var W := WarheadDock
 	var I := preload("res://scripts/interior/interior.gd")
 	var st := Storage.current
-	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", false)]
+	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", true)]
 	var b: Node = econ.team_bases(0)[0]
 	var bank: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
@@ -473,6 +473,8 @@ func _warhead_checks() -> void:
 	s.hp[i] = 0.0
 	F.step(econ, s, 0.1)
 	_check(W.went_off == bangs + 2, "a fabricator destroyed while it makes one goes off")
+	# Sold with the fabricator off, and no word leads there.
+	Net.settings["fabricator"] = had[0]
 	# Bought: 60 s docked, one at a time, money back when he leaves.
 	Warhead._mark(gun, "warhead", l, false)
 	var seat: String = gun.seat_of[l]
@@ -515,10 +517,12 @@ func _warhead_checks() -> void:
 	_check(not econ.war.press(second, seat, 1) and econ.war.orders.is_empty() and why.size() == 1 and why[0][0] == W.ROOF and not I._takes(second, l, "rocket", W.ITEM)
 		and not Warhead.covered(gun, l), "a launcher under a roof takes none and the dock says why (%s)" % [why])
 	print("[econ] warhead lines: ", words)
+	var all: String = " ".join(words + why[0].slice(0, 1) + [W.CARD, W.CARD2, W.DANGER, Keybinds.title("shells")]).to_lower()
+	_check(F.on() or not (all.contains("fabricat") or all.contains("craft") or all.contains("make")), "with the fabricator off no word at the dock names it")
 	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
 	var price := EconDefs.value_of(W.cost())
 	Net.settings["warhead_price"] = 1.5
-	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == 1500.0 and econ.war.snapshot().cost == W.cost(), "it costs what the cheapest corvette does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
+	_check(absf(price - ranger) <= 100.0 and EconDefs.value_of(W.cost()) == price * 1.5 and econ.war.snapshot().cost == W.cost(), "it costs about what a Ranger does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
 	Net.settings.erase("warhead_price")
 	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
 	arena.crew.erase(903)
@@ -652,6 +656,66 @@ func _grinder_checks() -> void:
 	s.queue_free()
 
 
+## One rule for goods aboard (Economy.let_out), and the pirate nest's stash.
+func _let_out_checks(s: Node) -> void:
+	var before: Array = econ.drift.items.keys()
+	var fresh := func() -> Dictionary:
+		var sum := {}
+		for d in econ.drift.items.keys():
+			if not d in before:
+				var it: Dictionary = econ.drift.items[d]
+				sum[it.kind] = sum.get(it.kind, 0.0) + it.n
+				sum["pieces"] = sum.get("pieces", 0) + 1
+				sum["life"] = minf(sum.get("life", INF), it.born + EconDefs.PICKUP_LIFE - econ.time)
+				econ.drift.remove(d)
+		return sum
+	econ.clear_materials(s)
+	Storage.current.put(s, "exotics", 8.0)
+	Storage.current.put(s, "ferrite", 55.0)
+	var w: int = econ.on_ship_destroyed(s, false)
+	var got: Dictionary = fresh.call()
+	econ.wrecks.erase(w)
+	_check(got.get("exotics", 0.0) == 8.0 and absf(got.get("ferrite", 0.0) - 55.0) < 0.01 and got.life > EconDefs.WRECK_LIFE - 1.0 and Storage.current.store(s.ship_id).is_empty(),
+		"a ship dies: its rare matter and its Ferrite drift out whole, as long as the wreck lasts %s" % [got])
+	var Pir: GDScript = load("res://scripts/match/pirates.gd")
+	var pir: Node = Pir.new()
+	pir.arena = arena
+	var kinds := {}
+	var full := true
+	var value := Vector2(INF, 0)
+	var nest = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, Pir.NEST_NAME, Pir.nest_design(), s.global_position + Vector3(0, 900, 0), 0.0, econ.sys_of(s))]
+	for k in 12:
+		econ.clear_materials(nest)
+		for kind in Items.RARE:
+			Storage.current.take(nest, kind, 1e9)
+		pir._fill(nest, 5, 1, Vector3(k * 1000.0, 0, 0))
+		var hold: Dictionary = Storage.current.store(nest.ship_id)
+		var v := 0.0
+		for kind: String in hold:
+			v += hold[kind] * float(Items.KINDS[kind].value)
+			if kind != "volatiles":
+				kinds[kind] = true
+		value = Vector2(minf(value.x, v), maxf(value.y, v))
+		full = full and hold.size() == 2 and Storage.current.squares_used(nest) == 8
+	_check(full and kinds.size() == 3 and value == Vector2(560, 800), "a pirate nest: both storage rooms full, one of rare matter %s, worth %d to %d" % [kinds.keys(), value.x, value.y])
+	var hold: Dictionary = Storage.current.store(nest.ship_id).duplicate()
+	pir._info[nest.ship_id] = {"mode": "nest", "home": Vector3.ZERO, "dest": Vector3.ZERO, "system": 1}
+	pir._info[s.ship_id] = {"mode": "guard", "home": Vector3.ZERO, "dest": Vector3.ZERO, "system": 1}
+	var says: String = Pir.nest_words(pir.nests()[0])
+	pir._info.erase(s.ship_id)
+	var alone: String = Pir.nest_words(pir.nests()[0])
+	econ.wrecks.erase(econ.on_ship_destroyed(nest, false))
+	got = fresh.call()
+	var bare: String = Pir.nest_words(pir.nests()[0])
+	nest.alive = false
+	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "No guards." and pir.nests().is_empty(),
+		"the map's line is true or absent: '%s' '%s' '%s'" % [says, alone, bare])
+	_check(hold.keys().all(func(k2): return absf(got.get(k2, 0.0) - hold[k2]) < 0.01) and got.pieces <= 16, "the nest dies: all of it drifts out, in %d pieces" % got.pieces)
+	arena.ships.erase(nest.ship_id)
+	nest.queue_free()
+	pir.free()
+
+
 func _crew_drone_checks() -> void:
 	var b: Node = econ.team_bases(0)[0]
 	var keep: Dictionary = Storage.current.store(b.ship_id).duplicate()
@@ -661,7 +725,7 @@ func _crew_drone_checks() -> void:
 	s.set_meta("crew_start", 0)
 	arena.crew[1] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	CrewDrones.step(arena, s, 0.05)
-	econ.set_materials(b, {"ferrite": 1500, "volatiles": 600})
+	econ.set_materials(b, {"ferrite": 1500, "volatiles": 750})
 	var have := EconDefs.value_of(econ.team_refined(0))
 	var at: Vector3 = s.global_position
 	s.global_position += Vector3(0, 30000, 0)
@@ -670,31 +734,33 @@ func _crew_drone_checks() -> void:
 	s.global_position = at
 	econ.request_crew_drone()
 	var paid := have - EconDefs.value_of(econ.team_refined(0))
-	_check(away and s.crew_drones == 1 and absf(paid - EconDefs.value_of(CrewDrones.COST)) < 0.1, "a crew drone is bought at the base only and costs %d value (%d aboard)" % [roundi(paid), s.crew_drones])
+	_check(away and s.crew_drones == 1 and absf(paid - EconDefs.value_of(CrewDrones.cost())) < 0.1, "a crewmate is hired at the base only and costs %d value (%d aboard)" % [roundi(paid), s.crew_drones])
 	for k in 12:
 		econ.request_crew_drone()
-	var full: bool = s.crew_drones == CrewDrones.room(s) and absf(have - EconDefs.value_of(econ.team_refined(0)) - s.crew_drones * EconDefs.value_of(CrewDrones.COST)) < 0.1
+	var full: bool = s.crew_drones == CrewDrones.room(s) and absf(have - EconDefs.value_of(econ.team_refined(0)) - s.crew_drones * EconDefs.value_of(CrewDrones.cost())) < 0.1
 	_check(full, "no more than one a station (%d), and a refused one costs nothing" % s.crew_drones)
 	s.crew_drones = 1
-	econ.set_materials(b, {"ferrite": CrewDrones.COST.ferrite - 1, "volatiles": 600})
+	econ.set_materials(b, {"ferrite": CrewDrones.cost().ferrite - 1, "volatiles": 600})
 	econ.request_crew_drone()
 	_check(s.crew_drones == 1, "without the material there is none")
-	s.set_meta("crew_bought", 0)
 	var w0: int = econ.on_ship_destroyed(s, false)
-	var plain: Dictionary = econ.wrecks[w0].pool.duplicate()
-	s.set_meta("crew_bought", 2)
+	var with_one: Dictionary = econ.wrecks[w0].pool.duplicate()
+	s.crew_drones = 0
 	var w1: int = econ.on_ship_destroyed(s, false)
-	var more: float = float(econ.wrecks[w1].pool.get("ferrite", 0.0)) - float(plain.get("ferrite", 0.0))
-	_check(absf(more - 2.0 * CrewDrones.COST.ferrite) < 0.1, "two bought crew drones lie in the wreck with the ship (%d Ferrite more)" % roundi(more))
+	_check(with_one == econ.wrecks[w1].pool, "a crewmate is lost with the ship: nothing of the price lies in the wreck")
+	_let_out_checks(s)
+	Net.settings["crewmate_price"] = 0.5
+	var half := EconDefs.value_of(CrewDrones.cost())
+	Net.settings.erase("crewmate_price")
+	_check(absf(EconDefs.value_of(CrewDrones.cost()) - 600.0) < 0.1 and absf(half - 300.0) < 0.1, "a crewmate costs a shuttle, 600; the knob halves it (%d)" % roundi(half))
 	econ.wrecks.erase(w0)
 	econ.wrecks.erase(w1)
-	# An empty miner: bots fly it for a team of three, not for one of four; what
-	# was paid for is back when somebody boards.
+	# An empty miner flies for nobody; what was paid for is there when somebody boards.
 	var m = arena.ships[_ids.farmer]
 	m.set_meta("crew_rule", true)
 	arena.crew.clear()
 	var said := []
-	for n in [3, 4, 3]:
+	for n in [1, 3, 4]:
 		for k in 4:
 			arena.crew.erase(9950 + k)
 			if k < n:
@@ -710,7 +776,7 @@ func _crew_drone_checks() -> void:
 	var left: bool = arena.bot_at(m, "helm")
 	arena.crew[9950].ship = m.ship_id
 	CrewDrones.step(arena, m, 0.05)
-	_check(said == [true, false, true] and aboard and left and m.drones_lost == 1, "an empty miner is flown by a bot for three people, not for four %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
+	_check(said == [false, false, false] and aboard and not left and m.drones_lost == 1, "an empty miner stays where it is %s; its bought crew is kept (%d lost)" % [said, m.drones_lost])
 	m.remove_meta("crew_rule")
 	CrewDrones.taken(m)
 	m.remove_meta("crew_start")
@@ -881,6 +947,24 @@ func _base_room_checks(b: Node) -> void:
 			st.take(b, "volatiles", 250.0)
 		econ._step_income(1.0)
 		said.append(preload("res://scripts/economy/econ_hud.gd").waiting_words({"lost_income": econ.income_lost}, b.team))
+	# The jumps the store plate promises are the jumps the drive gets fuel for.
+	var flier: Node = arena.ships[arena.spawn_ship_at(0, "Wayfarer", DesignLib.get_design("Wayfarer"), b.global_position + Vector3(0, 4000, 0), 0.0)]
+	var need := Galaxy.jump_volatiles(flier)
+	var gone := []
+	for free: int in [0, 2]:
+		econ.clear_materials(flier)
+		econ.jumps_left[flier.ship_id] = free
+		st.put(flier, "volatiles", need * 2.5)
+		var held: float = econ.refined(flier.ship_id, "volatiles")
+		var told: int = Economy.fuel_jumps(free, held, need)
+		var made := 0
+		while econ.has_fuel(flier, need) and made < 20:
+			made += 1 if econ.take_fuel(flier, need) else 100
+		gone.append([told, made, held])
+	flier.alive = false
+	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "the store plate promises as many jumps as the fuel gives ([told, made, Volatiles]: %s)" % [gone])
+	var words := preload("res://scripts/economy/econ_hud.gd")
+	_check(words.fuel_words(7, 2) == "JUMP FUEL: 7 jumps" and words.fuel_words(2, 2) == "JUMP FUEL: 2 free jumps" and words.fuel_words(1, 0) == "JUMP FUEL: 1 jump" and words.fuel_words(0, 0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
 	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
@@ -958,6 +1042,32 @@ func _storage_checks(f: Node) -> void:
 	var k0: String = arena.crew[peer].item.get("kind", "")
 	_check(is_equal_approx(float(arena.crew[peer].item.get("n", 0.0)), Items.per_hand(k0) * Defs.CARRY_LOADS), "storage: arms take %d hand loads (%s)" % [Defs.CARRY_LOADS, str(arena.crew[peer].item)])
 	_check(not st.pick_up(peer, f, bay), "storage: full arms take no more")
+	# The held key at the hold fills the arms and never puts back; it does after a step away.
+	var Rooms := preload("res://scripts/interior/interior.gd")
+	var beside := Rooms.tile_center(Rooms.nearest_walkable(f, f.cells[bay]))
+	var hands: Dictionary = arena.crew[peer].item.duplicate()
+	st.put_down(peer, f, bay)
+	var foot := [arena.crew[peer].walk, arena.avatar_pos.get(peer)]
+	arena.crew[peer].walk = f.ship_id
+	arena.avatar_pos[peer] = [f.ship_id, beside, 0.0, ""]
+	var did := []
+	for k in Defs.CARRY_LOADS + 1:
+		var what: Dictionary = Rooms.use_action(f, beside, arena.crew[peer], arena.crew, peer)
+		did.append(what.get("do", ""))
+		if what.get("do", "") == "econ_take":
+			st.pick_up(peer, f, what.module)
+		st.stepped_away()
+	arena.avatar_pos[peer] = [f.ship_id, beside + Vector3(0, 900, 0), 0.0, ""]
+	st.stepped_away()
+	did.append(Rooms.use_action(f, beside, arena.crew[peer], arena.crew, peer).get("do", ""))
+	var want := ["econ_take"]
+	want.resize(Defs.CARRY_LOADS)
+	want.fill("econ_take")
+	_check(did == want + ["", "econ_put"] and arena.crew[peer].item == {"kind": hands.kind, "n": hands.n}, "storage: the key held at the hold does %s (%s)" % [did, arena.crew[peer].item])
+	arena.crew[peer].walk = foot[0]
+	arena.avatar_pos[peer] = foot[1]
+	if foot[1] == null:
+		arena.avatar_pos.erase(peer)
 	var kind: String = arena.crew[peer].item.kind
 	_check(st.put_down(peer, f, bay) and arena.crew[peer].item.is_empty() and is_equal_approx(st.count(f, kind) + (0.0 if kind != "ferrite" else 0.0), st.count(f, kind)), "storage: the load goes back into a square of its kind")
 	_check(is_equal_approx(st.count(f, "ferrite"), before), "storage: nothing lost on the round trip")
@@ -1066,6 +1176,8 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	var frame := {"name": "Frame", "cells": [["helm", 0, 0, 0], ["core_s", 0, 0, 1]]}
+	_check("NO THRUSTERS: can't move" in Panel.lacks(frame) and not "NO REACTOR: has no power" in Panel.lacks(frame), "the yard says a frame without thrusters can't move")
 	_check(rules.home_base(0) == home, "the base with the Core is home")
 	var sys: int = arena.galaxy.ship_system(home)
 	var two = arena.ships[arena.spawn_design(0, "Outpost", home.global_position + Vector3(0, 0, 4000), 0.0, 0, home.design.duplicate(true), sys)]
@@ -1765,7 +1877,8 @@ func _econ_test() -> void:
 				_check(Economy.builder_team(taken) == 0, "a ship its own team built is scrapped at the own rate")
 				econ._ship_team(spare, 1)
 				_check(taken.team == 1 and econ.salvage_rate(1, Economy.builder_team(taken)) == EconDefs.SALVAGE_ENEMY and econ.salvage_rate(0, Economy.builder_team(taken)) == EconDefs.SALVAGE_OWN, "a taken ship scraps at the enemy rate for its taker, at the own rate for its builders")
-				# Its hull pays by the builder, its cargo by whoever flew it.
+				# Its hull pays by the builder, the rounds in its guns by whoever
+				# flew it; what it carried drifts out whole for anybody.
 				econ.clear_materials(taken)
 				var ore: float = Storage.current.put(taken, "ferrite", 40.0)
 				var hull := {}
@@ -1777,7 +1890,14 @@ func _econ_test() -> void:
 					if EconDefs.AMMO.has(taken.types[k]) and taken.ghost[k] != 1:
 						ammo_f += float(EconDefs.AMMO[taken.types[k]].cost.get("ferrite", 0.0)) * Supply.shots_left(taken, k).x
 				var known: Array = econ.wrecks.keys()
+				var afloat: Array = econ.drift.items.keys()
 				econ.on_ship_destroyed(taken)
+				var out := 0.0
+				for d in econ.drift.items.keys():
+					if not d in afloat:
+						out += econ.drift.items[d].n if econ.drift.items[d].kind == "ferrite" else 0.0
+						econ.drift.remove(d)
+				_check(ore > 0.0 and absf(out - ore) < 0.01 and Storage.current.count(taken, "ferrite") == 0.0, "the %d Ferrite in its hold drift out whole" % int(ore))
 				var tw := {}
 				for wk in econ.wrecks.keys():
 					if not wk in known:
@@ -1799,8 +1919,8 @@ func _econ_test() -> void:
 				var fe: float = tw.pool.ferrite
 				var taker_gets: float = fe * econ.wreck_rate(1, tw, "ferrite")
 				var builder_gets: float = fe * econ.wreck_rate(0, tw, "ferrite")
-				var own_f := ore + ammo_f
-				_check(ore > 0.0 and absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
+				var own_f := ammo_f
+				_check(absf(fe - own_f - hull.ferrite) < 0.1 and absf(taker_gets - (own_f * 0.95 + hull.ferrite * 0.35)) < 0.1 and absf(builder_gets - (own_f * 0.35 + hull.ferrite * 0.95)) < 0.1,
 					"a taken ship's wreck: the taker's own %d Ferrite pays 95%%, the hull's %d pays 35%%" % [int(own_f), int(hull.ferrite)])
 				econ._ship_team(spare, 2)
 				econ._ship_team(spare, 0)

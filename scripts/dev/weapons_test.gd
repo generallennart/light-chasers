@@ -124,7 +124,7 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 7 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "7 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 3 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "3 later parts hidden (tractor back in), prototype parts shown")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
@@ -228,7 +228,7 @@ func _run() -> void:
 	arena._projectiles.clear()
 	_check(pd_cd > 0.0, "flak keeps firing while missiles are in range")
 
-	# --- Energy (Supply): a laser holds 3 volleys, then waits for a battery.
+	# --- Energy (Supply): a laser holds 4 volleys, then waits for a battery.
 	await _clear()
 	arena._projectiles.clear()
 	a = _spawn_w(0, "LaserTest", Vector3(0, 400, 0))
@@ -236,20 +236,20 @@ func _run() -> void:
 	_occupy(a, "gun1")
 	_occupy(a, "helm")
 	g = _find(a, "laser")
-	_check(ShipSystems.shots_left(a, g) == Vector2i(3, 3) and ShipSystems.supply_kind(a, g) == "energy", "laser starts with 3 of 3 shots")
+	_check(ShipSystems.shots_left(a, g) == Vector2i(4, 4) and ShipSystems.supply_kind(a, g) == "energy", "laser starts with 4 of 4 shots")
 	var id0: int = arena._next_proj_id
-	for k in 4:
+	for k in 5:
 		a.cooldown[g] = 0.0
 		a.inputs["gun1"] = {"aim": -a.global_basis.z, "volley": 10 + k}
 		await _frames(30)
 	var fired: int = arena._next_proj_id - id0
-	_check(ShipSystems.shots_left(a, g).x == 0 and fired == 9, "3 volleys empty the battery, the 4th holds fire (%d bolts)" % fired)
+	_check(ShipSystems.shots_left(a, g).x == 0 and fired == 12, "4 volleys empty the battery, the 5th holds fire (%d bolts)" % fired)
 	var r: int = _find(a, "reactor")
 	a.reactor_store = 1.0
 	_check(a.cell_source_ready(r) and a.cell_source_take(r) and not a.cell_source_ready(r), "the reactor hands over one ready battery")
 	_check(a.cell_sink_wants(g), "an empty laser wants a battery")
 	a.cell_sink_add(g)
-	_check(ShipSystems.shots_left(a, g).x == 3, "one battery refills the laser completely")
+	_check(ShipSystems.shots_left(a, g).x == 4, "one battery refills the laser completely")
 	await _frames(60)
 	_check(a.reactor_store > 0.05, "the reactor makes the next battery over time (%.2f)" % a.reactor_store)
 	# Thrusters burn battery and give no thrust when empty.
@@ -310,15 +310,16 @@ func _run() -> void:
 			await _frames(25)
 			if arena._next_proj_id > id1:
 				n += 1
-		_check(n >= 4 and n <= 6, "%s: %d pilot volleys per cockpit battery (want 4-6)" % [sname, n])
+		_check(n >= 6 and n <= 9, "%s: %d pilot volleys per cockpit battery (want 6-9)" % [sname, n])
 
 	# --- Ammo: built-in magazine, loaded by hand.
 	pr = await _two("ArcTest", "Wall", 1)
 	a = pr[0]
 	g = _find(a, "cannon")
-	_check(ShipSystems.shots_left(a, g) == Vector2i(6, 6) and Supply.ammo_kind("cannon") == "shell", "cannon magazine holds 6 shells")
+	_check(ShipSystems.shots_left(a, g) == Vector2i(9, 9) and Supply.ammo_kind("cannon") == "shell", "cannon magazine holds 9 shells")
+	_stores()
 	a.store[g] = 2.0
-	_check(a.ammo_room(g) == 4 and a.load_ammo(g, 10) == 4 and ShipSystems.shots_left(a, g).x == 6, "load_ammo takes only what fits")
+	_check(a.ammo_room(g) == 7 and a.load_ammo(g, 10) == 7 and ShipSystems.shots_left(a, g).x == 9, "load_ammo takes only what fits")
 
 	# --- Fragile parts: a thruster pops and hurts its neighbours.
 	await _clear()
@@ -503,6 +504,29 @@ func _run() -> void:
 	for i in bombs:
 		fs.charges[i] = 0.2
 	_check(BotAim.loaded_bomb(fs, "helm") == "" and BotAim.seat_ready(fs, "helm"), "no bomb loaded: it aims and fires the laser, which waits for no bomb")
+
+	# With the nose 9 degrees off the line it keeps the fire bomb and still fires
+	# the stun EMP, from 150 m too (it never fired one: QA round 62).
+	await _clear()
+	var st_id: int = arena._next_ship_id
+	arena._next_ship_id += 2
+	arena._spawner.spawn({"id": st_id, "team": 0, "design": "Stun Ranger", "design_data": DesignLib.get_design("Stun Ranger"), "slot": 0, "pos": Vector3(0, 400, 0), "yaw": 0.0})
+	arena._spawner.spawn({"id": st_id + 1, "team": 1, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": 0, "pos": Vector3(0, 400, -150).rotated(Vector3.UP, deg_to_rad(9.0)), "yaw": 0.0})
+	await get_tree().physics_frame
+	var stn = arena.ships[st_id]
+	stn.target_id = st_id + 1
+	for i in stn.types.size():
+		stn.charges[i] = 1.0
+	var clicks: int = stn.get_meta("bot_volley_helm", 0)
+	var told: Dictionary = BotBrain.think(stn, "helm", arena)
+	_check(BotAim.loaded_bomb(stn, "helm") == "firebomb" and int(told.get("volley", 0)) == clicks + 1 and told.get("hold_bomb", false), "nose 9 degrees off: the stun EMP leaves, the fire bomb waits (%s)" % [told])
+	_check(ShipSystems.stun_who(["helm"]) == "PILOT STUNNED" and ShipSystems.stun_who(["gun1", "helm"]) == "2 STUNNED", "who is stunned goes by name")
+	var gun: int = range(stn.types.size()).filter(func(i): return stn.seat_of[i] == "gun1" and Defs.MODULES[stn.types[i]].has("weapon"))[0]
+	ShipSystems.ion_shot(stn, gun, Defs.ION_TIME)
+	var bar: GDScript = load("res://scripts/clarity/volley_bar.gd")
+	var whole: String = bar.meanwhile(stn, "gun1")
+	stn.hp[gun] = stn.max_hp[gun] * 0.5
+	_check(whole == "" and bar.meanwhile(stn, "gun1").contains("repair it meanwhile"), "a hurt gun that is off: its gunner reads that it can be repaired meanwhile")
 
 	# The Outpost: wherever a frigate stands, level or above, both roof guns
 	# reach it. With one it sat in front of the base unhurt (1 raid in 5).
@@ -808,6 +832,10 @@ static func arc_report(arena_node: Node) -> void:
 			n += 1
 			var cov := arc_clear(s, i)
 			cover_sum += cov.y
+			# A gunner's gun behind the middle faces the stern unless the drawing says
+			# otherwise: the Ionizer's Laser M did, NO ARC all fight (QA round 62).
+			if s.seat_of[i] != "helm" and Gunnery.arc_deg(s.types[i]) < 180.0 and (i >= s.facing_of.size() or s.facing_of[i] == "") and Gunnery.gun_dir(s, i) == Gunnery.DIRS.back:
+				problems.append("%s@%s faces the stern and its drawing does not say so (facing line)" % [s.types[i], str(s.cells[i])])
 			if cov.x > 0.5:
 				problems.append("%s@%s centre line blocked by own part" % [s.types[i], str(s.cells[i])])
 			elif cov.y < ARC_MIN_CLEAR:
@@ -1337,8 +1365,25 @@ class RockField extends Node:
 	var person := false
 	func same_system(_a: Node, _b: Node) -> bool:
 		return true
+	func same_space(_a: Node, _b: Node) -> bool:
+		return true
 	func seat_taken(_id: int, _seat: String) -> bool:
 		return person
 	var rocks: Array = []
 	func rocks_near(_pos: Vector3, _sys := -1) -> Array:
 		return rocks
+
+
+## Batteries and magazines hold 1.5 times Defs' number (G 24 Dec: no
+## automation), one of one stays one, and a friend's PC gets the same number.
+func _stores() -> void:
+	var off := []
+	for t: String in Defs.MODULES:
+		var cap := Supply.capacity(t)
+		var def: Dictionary = Defs.MODULES[t]
+		var w: Dictionary = Defs.WEAPONS.get(def.get("weapon", ""), {})
+		var plain := float(def.get("battery", w.get("battery", w.get("mag", 0))))
+		if cap != floorf(plain * 1.5) or cap * Supply.SCALE > 255.0:
+			off.append(t)
+	_check(off.is_empty() and Supply.capacity("helm") == 9.0 and Supply.capacity("rocket_l") == 1.0, "every battery and magazine holds 1.5 times as much and fits its sync byte %s" % [off])
+	_check(DesignLib.pilot_volleys(DesignLib.get_design("Sparrow").cells) == int(Supply.capacity("helm")), "the builder counts the pilot's volleys from the same number")

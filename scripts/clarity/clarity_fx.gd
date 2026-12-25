@@ -361,6 +361,8 @@ func _update_trails() -> void:
 		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
 		# Your own shots: dimmer (the bolt itself is bright and near).
 		var amax: float = 0.6 if int(m.get_meta("rel", 0)) == 0 else 0.8
+		if m.get_meta("stopped", false):   # goes dark with its shot, never in one frame
+			amax *= clampf(float(m.get_meta("tip", 0.0)) / maxf(float(m.get_meta("tip0", 1.0)), 0.01), 0.0, 1.0)
 		if cam:
 			w = maxf(w, px_m * cam.global_position.distance_to(m.global_position) * 2.4)
 		# Enemy trails are DASHED (fixed in space): a shape cue on top of
@@ -418,7 +420,7 @@ func _track_misses(live: Dictionary) -> void:
 	for id in live:
 		var m: MeshInstance3D = live[id]
 		if m.get_meta("stopped", false):
-			if _close.has(id):
+			if _close.has(id) and not m.get_meta("spent", false):
 				_close.erase(id)   # it struck something: not a miss
 			continue
 		var ours: bool = int(m.get_meta("rel", 3)) <= 1
@@ -480,7 +482,8 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	mat.render_priority = 4
 	# Hits on your own ship: dimmer (the hull damage itself shows them).
 	var own: bool = controller != null and ship.ship_id == controller.my().get("ship", -1)
-	mat.albedo_color = Color(col, 0.45 if own else 0.9)
+	var full := 0.45 if own else 0.9
+	mat.albedo_color = Color(col, 0.0)
 	# Fade out near the lens: from the close crew camera a pin on your own
 	# hull was a giant ring across the screen (QA r2). Gone under 6 m,
 	# full from 18 m (pilot and gunner views sit further out).
@@ -493,6 +496,8 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 	root.scale = Vector3.ONE * (1.3 if broke else 0.9) * Clarity.FX * Unit.CELL / 3.0
 	var tw := root.create_tween()
 	tw.tween_property(root, "scale", root.scale * 0.6, 0.25).from(root.scale * 2.2)
+	# It brightens as it draws in: four at once at full light were a flash.
+	tw.parallel().tween_property(mat, "albedo_color:a", full, 0.25)
 	tw.tween_interval(PIN_TIME * 0.6)
 	tw.tween_property(mat, "albedo_color:a", 0.0, PIN_TIME * 0.4)
 	tw.tween_callback(root.queue_free)
@@ -633,8 +638,11 @@ static func miss_joins(batch: Dictionary, now: float, weapon: String) -> bool:
 func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, weapon := "") -> void:
 	var now := Defs.game_time()   # shots fly in game time (a slow frame must not split a volley)
 	var late_miss: bool = kind == arena.IMPACT_MISS and miss_joins(_batch, now, weapon)
-	if _batch.is_empty() or (now - _batch.last > 1.0 and not late_miss):
+	# What a ram broke is never told as the work of the last volley.
+	var ram: bool = weapon in ["ram", "crash"]
+	if _batch.is_empty() or (now - _batch.last > 1.0 and not late_miss) or ram != _batch.get("ram", false):
 		_batch = {"start": now, "last": now, "hits": 0, "shots": 0, "notes": []}
+	_batch["ram"] = ram
 	_batch.last = now
 	_batch.shots += 1
 	match kind:
@@ -657,11 +665,16 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, we
 func volley_text() -> String:
 	if _batch.is_empty() or Defs.game_time() - _batch.last > 3.5:
 		return ""
+	return volley_line(_batch, Clarity.informed)
+
+
+## The words of one volley (or ram); `informed` = Tab is held, with numbers.
+static func volley_line(batch: Dictionary, informed: bool) -> String:
 	# Merge repeats: damage per part summed, events counted ("ROCK x3").
 	var dmg := {}
 	var events := {}
 	var order := []
-	for n in _batch.notes:
+	for n in batch.notes:
 		var t: String = n
 		if t.begins_with("-") and " " in t:
 			var part := t.substr(t.find(" ") + 1)
@@ -676,12 +689,20 @@ func volley_text() -> String:
 	for k in order:
 		if events.has(k):
 			out.append(k if events[k] == 1 else "%s x%d" % [k, events[k]])
-		elif dmg.has(k) and Clarity.informed:
+		elif dmg.has(k) and informed:
 			# Vision r5: damage numbers only on Tab; the tiles show damage.
 			out.append("-%d %s" % [dmg[k], k])
+	# "1/1 HIT" twenty times over, and nothing came through: say what held.
+	if not informed and dmg.keys() == ["SHIELD"] and events.is_empty():
+		out.append("THEIR SHIELD HELD")
 	# Big news first.
 	out.sort_custom(func(a, b): return (" LOST" in a or " BROKEN" in a or "DOWN" in a) and not (" LOST" in b or " BROKEN" in b or "DOWN" in b))
-	return ("LAST VOLLEY  %d/%d HIT   %s" % [_batch.hits, _batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
+	if batch.get("ram", false):
+		# Whose part it was stands with it: beside YOUR RAM SPIKE BROKE a bare
+		# LOST reads as your own loss (vision, 25 Dec).
+		var theirs := out.slice(0, 5).map(func(o): return "their " + o.replace(" LOST", " lost").replace(" BROKEN", " broken").replace(" DOWN", " down"))
+		return "YOUR RAM HIT" + ("" if theirs.is_empty() else " · " + "   ".join(theirs))
+	return ("LAST VOLLEY  %d/%d HIT   %s" % [batch.hits, batch.shots, "   ".join(out.slice(0, 5))]).strip_edges()
 
 
 # --- Incoming volley warning --------------------------------------------------------------
@@ -707,12 +728,17 @@ func _update_incoming() -> void:
 		if m.get_meta("weapon") == Warhead.WEAPON:
 			continue   # it has a line and an arrow of its own (WarheadWarn)
 		var t: float = rel.dot(rv) / (sp * sp)
+		var strange: bool = str(m.get_meta("weapon")) == "strange_warhead"
+		var homes: bool = strange and int(m.get_meta("target", 0)) == mine.ship_id
+		if homes:   # it leaves slowly and still turns: count with the speed it flies at. It is heard all the way, so it is named all the way
+			var closing: float = float(Defs.WEAPONS.strange_warhead.speed) - mine.velocity.dot(rel.normalized())
+			t = minf(30.0, maxf(0.0, rel.length() - mine.radius) / maxf(closing, 1.0))
 		# A bomb is named from the throw: slow, so its first seconds are the ones
-		# that help (vision, 24 Dec).
-		if t < 0.0 or t > (30.0 if dodge_rank(str(m.get_meta("weapon"))) == 1 else 4.0):
+		# that help (vision, 24 Dec). A strange warhead too: it is heard from the start.
+		if t < 0.0 or t > (30.0 if strange or dodge_rank(str(m.get_meta("weapon"))) == 1 else 4.0):
 			continue
 		var miss: float = (m.position + rv * t - mine.global_position).length()
-		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket":
+		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket" and not homes:
 			continue
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		shooters[m.get_meta("owner", 0)] = true
@@ -771,9 +797,9 @@ func _announce(m: Node, left: float) -> void:
 	Sfx.ui("rocket_rattle", -3.0)
 
 
-## A probe is no rocket, and the antimatter warhead brings its own sounds.
+## A probe is no rocket, and the two warheads that end a ship bring their own sounds.
 static func rattles(weapon: String) -> bool:
-	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and weapon != "antimatter_warhead"
+	return dodge_rank(weapon) == 2 and not weapon.contains("probe") and not weapon.ends_with("_warhead")
 
 
 var _can_shield := false   # one of our shields still stands: the answer to a Halberd
@@ -796,6 +822,9 @@ static func shot_word(part: String, n: int) -> String:
 	var words := part.split(" ", false)
 	var noun := words.size() - 1
 	if noun > 0 and words[noun] in ["S", "M", "L", "XL"]:
+		noun -= 1
+	if noun > 0 and words[noun].to_lower() in ["rack", "racks", "launcher"] and words[noun - 1].to_lower() == "missile":
+		words.remove_at(noun)   # what flies is a missile: "7 missiles M"
 		noun -= 1
 	for k in words.size():
 		if words[k].length() > 2 and words[k] != words[k].to_upper() or k == noun and words[k] != words[k].to_upper():
@@ -840,4 +869,4 @@ static func incoming_words(list: Array, can_shield: bool, dodge := "") -> String
 
 
 func incoming_text(dodge := "") -> String:
-	return incoming_words(incoming, _can_shield, dodge)
+	return incoming_words(incoming, _can_shield and not NearEnd.ordering, dodge)

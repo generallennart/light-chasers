@@ -44,6 +44,9 @@ func _put_raft() -> void:
 	var d := _spawn_pirate("drone", RAFT, p, _face_me(p), 1.0)
 	if d:
 		d.set_meta("lesson_target", true)
+		# The click that throws the hook fires the lasers too: its cockpit and
+		# reactor hold, or nothing is left to saw. Every other room comes out.
+		d.set_meta("mercy", range(d.types.size()).filter(func(i): return d.types[i] in Defs.BRAINS or Defs.family(d.types[i]) == "reactor"))
 		_rooms = range(d.types.size()).filter(func(i): return not d.ghost[i] and d.hp[i] > 0.0)
 
 
@@ -184,6 +187,10 @@ func _pose_onyou() -> void:
 
 func _hook_solve() -> void:
 	await until(func(): aim_step(_drone_at()); return nose_off(_drone_at()) < 0.02, 14.0)
+	var d := ship_of("drone")
+	for i in d.types.size():   # guard: a lucky volley into its cockpit and reactor does not end the lesson
+		if d.types[i] in Defs.BRAINS or Defs.family(d.types[i]) == "reactor":
+			d._hurt(i, 999.0, arena)
 	for k in 10:
 		if _hooked:
 			return

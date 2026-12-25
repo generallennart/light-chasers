@@ -52,6 +52,19 @@ static func stays(arena: Node, s: Node) -> bool:
 	return s.count_alive("reactor") > 0
 
 
+## Close enough to a wreck to be aboard before its reactor blows.
+const REACH := 1000.0
+
+static func can_reach(arena: Node, p: int, s: Node) -> bool:
+	var c: Dictionary = arena.crew.get(p, {})
+	if c.is_empty() or float(c.get("dead", 0.0)) > 0.0:
+		return false
+	if c.get("eva", false) and arena.evas.has(p):
+		return Eva._in_sys(arena, s, int(arena.evas[p].get("sys", -1))) and s.global_position.distance_to(arena.evas[p].pos) < REACH
+	var on = arena.ships.get(int(c.get("ship", 0)) if int(c.get("ship", 0)) != 0 else int(c.get("walk", 0)))
+	return on != null and not on.design.get("base", false) and arena.same_system(on, s) and s.global_position.distance_to(on.global_position) < REACH + on.radius
+
+
 static func start(arena: Node, s: Node) -> void:
 	var post := FieldPost.is_post(s)
 	s.wreck = 0.0 if post else MELT   # a post's reactor is what died: nothing left to blow
@@ -84,8 +97,12 @@ static func start(arena: Node, s: Node) -> void:
 	var blows := "%s blows in %d s. Shut it down aboard " % [source(s).to_lower(), roundi(MELT)]
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
-		arena._warn_team(by, "%s IS A WRECK" % s.display_name(), blows + "to take it")   # by its name: you may stand aboard another ship
-	arena._warn_team(s.team, "YOUR %s IS A WRECK" % s.display_name(), blows + "or lose it")
+		arena._warn_team(by, "%s IS A WRECK" % s.mark_title(), blows + "to take it")   # by its name: you may stand aboard another ship
+	# Only to who can get there in time. Who died aboard reads DESTROYED, no
+	# second story about the same ship (vision, 24 Dec).
+	for p: int in arena.crew:
+		if arena.crew[p].team == s.team and can_reach(arena, p, s):
+			arena._warn_team(s.team, "%s IS A WRECK" % whose(s, p), blows + OURS, func(q: int) -> bool: return q == p)
 	# One too many: the oldest one nobody is aboard of breaks up.
 	var all: Array = arena.ships.values().filter(func(o): return o != s and is_wreck(o))
 	all.sort_custom(func(a, b): return float(a.get_meta("wreck_born", 0.0)) < float(b.get_meta("wreck_born", 0.0)))
@@ -95,6 +112,20 @@ static func start(arena: Node, s: Node) -> void:
 		if aboard(arena, o).is_empty():
 			scrap(arena, o)
 			break
+
+
+const OURS := "or lose it"   # how the news of your own team's wreck ends (TopPlates)
+
+
+## A lost ship of your team, as `peer` reads it: YOUR ... only for the one who
+## flew it last, else by that person's name, TEAM ... when nobody of flesh flew.
+static func whose(s: Node, peer: int) -> String:
+	var by := int(s.get_meta("flew", 0))
+	if by == peer:
+		return "YOUR " + s.mark_title()
+	if by == 0 or not Net.players.has(by):
+		return "TEAM " + s.mark_title()
+	return "%s's %s" % [Net.players[by], s.mark_title()]
 
 
 static func aboard(arena: Node, s: Node) -> Array:

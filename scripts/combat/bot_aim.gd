@@ -45,6 +45,10 @@ static func part_for(ship: Node, seat: String, weapon: String, target: Node, are
 	var e := effect(weapon)
 	if not e in WORTH:
 		return -1
+	if str(ship.get_meta("dev_aim", "")) != "":   # bench (duel_sim): always this kind of part
+		var fams: Array = {"helm": HELM, "gun": GUNS, "shield": ["shield"]}[ship.get_meta("dev_aim")]
+		var at := range(target.types.size()).filter(func(i): return target.hp[i] > 0.0 and Defs.family(target.types[i]) in fams)
+		return at[0] if not at.is_empty() else -1
 	var now := Defs.game_time()
 	var key := "bot_aim_" + seat
 	var had: Array = ship.get_meta(key, [])   # [target id, part, until]
@@ -56,7 +60,7 @@ static func part_for(ship: Node, seat: String, weapon: String, target: Node, are
 
 
 static func _good(t: Node, m: int, e: String) -> bool:
-	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and t.ion_t[m] > 1.0) \
+	return m >= 0 and m < t.types.size() and t.hp[m] > 0.0 and not (e in ["ion", "emp"] and m < t.ion_t.size() and (t.ion_t[m] > 1.0 or ShipSystems.holds_out(t, m) > 1)) \
 			and not (e == "hack" and t.hacks.has(m))
 
 
@@ -115,6 +119,32 @@ static func _nearest(ship: Node, t: Node, fams: Array, e: String) -> int:
 	return best
 
 
+## A person's probe: the key steps through these, one part each (QA round 63: the
+## card promises "the system you choose", and only the chase view let you).
+static func hack_choices(ship: Node, t: Node) -> Array:
+	return [HELM, ["reactor"], GUNS, ENGINES, ["shield"]].map(func(f): return _best_gun(t) if f == GUNS else _nearest(ship, t, f, "hack")).filter(func(m): return m >= 0)
+
+
+## The one after what the ship aims at now, or -1.
+static func hack_next(ship: Node, t: Node) -> int:
+	var all := hack_choices(ship, t)
+	if all.is_empty():
+		return -1
+	var now: int = ship.target_module
+	var kind := func(m: int) -> String: return "gun" if Defs.MODULES[t.types[m]].has("weapon") else ("helm" if t.types[m] in Defs.BRAINS else Defs.family(t.types[m]))
+	var at := -1
+	if now >= 0 and now < t.types.size():
+		for k in all.size():
+			if kind.call(all[k]) == kind.call(now):
+				at = k
+	return all[(at + 1) % all.size()]
+
+
+## Has this seat a probe launcher that works?
+static func has_probe(ship: Node, seat: String) -> bool:
+	return range(ship.types.size()).any(func(i): return ship.hp[i] > 0.0 and effect(str(Defs.MODULES[ship.types[i]].get("weapon", ""))) == "hack" and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat)
+
+
 ## The gun that hurts most and has no probe on it.
 static func _best_gun(t: Node) -> int:
 	var best := -1
@@ -152,11 +182,24 @@ static func probe_waits(ship: Node, target: Node) -> bool:
 const BOMB_NOSE := 0.996
 
 
+static func stun_loaded(ship: Node) -> bool:
+	return range(ship.types.size()).any(func(i): return Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).get("stun", false) and ship.hp[i] > 0.0 and ship.is_online(i) and i < ship.charges.size() and ship.charges[i] >= 0.8)
+
+
 static func has_bombs(ship: Node) -> bool:
 	for i in ship.types.size():
 		if ship.hp[i] > 0.0 and Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).has("turns"):
 			return true
 	return false
+
+
+## The seat's first working gun that is no bomb and no probe.
+static func other_gun(ship: Node, seat: String) -> String:
+	for i in ship.types.size():
+		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
+		if w != "" and ship.hp[i] > 0.0 and not Defs.WEAPONS[w].has("turns") and effect(w) != "hack" and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat:
+			return w
+	return "laser"
 
 
 ## The bomb this seat has loaded, or "".
@@ -172,7 +215,8 @@ static func loaded_bomb(ship: Node, seat: String) -> String:
 ## Seconds-to-ready does not matter for a probe or a bomb (13 s): the seat's other guns never
 ## wait for it. A seat with nothing but probes switches on (or throws) when
 ## the ship's other guns are loaded, so the part goes dark as their volley lands.
-static func seat_ready(ship: Node, seat: String) -> bool:
+## bombs = false: they stay loaded this time, the seat's other guns decide.
+static func seat_ready(ship: Node, seat: String, bombs := true) -> bool:
 	var probe := 0.0
 	var bomb := -1.0
 	var own := -1.0
@@ -192,6 +236,8 @@ static func seat_ready(ship: Node, seat: String) -> bool:
 			own = c if own < 0.0 else minf(own, c)
 		elif float(Defs.WEAPONS[w].damage) > 0.0:
 			others = maxf(others, c)
+	if not bombs:
+		return own >= 1.0
 	if own >= 0.0 or bomb >= 0.0:
 		return own >= 1.0 or bomb >= 1.0
 	return probe >= 1.0 and (others < 0.0 or others >= 0.95)
@@ -219,8 +265,12 @@ static func boarding(ship: Node, target: Node, arena: Node) -> bool:
 	return false
 
 
-## Keep the shot for later? Only the stun EMP of a ship that boards.
+## Keep the shot for later? The stun EMP of a ship that boards, and everything
+## that hurts while bots of its team are aboard that enemy: they would die with
+## it (soak 24 Dec: two did, 7 s after they landed).
 static func holds(ship: Node, weapon: String, target: Node, arena: Node) -> bool:
+	if BotBoard.aboard_of(arena, ship.team, target) and not effect(weapon) in ["hook", "tractor"]:
+		return true
 	return Defs.WEAPONS.get(weapon, {}).get("stun", false) and can_board(ship) and not boarding(ship, target, arena)
 
 
@@ -242,7 +292,7 @@ static func breaks_nothing(ship: Node) -> bool:
 static func has_friend(ship: Node, arena: Node) -> bool:
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s != ship and s.team == ship.team and s.alive and not s.stowed and arena.same_system(s, ship) \
+		if s != ship and s.team == ship.team and s.alive and not s.stowed and arena.same_space(s, ship) \
 				and s.global_position.distance_to(ship.global_position) < FRIEND_RANGE \
 				and not breaks_nothing(s) and BotBrain.firepower(s) > 0.0:
 			return true

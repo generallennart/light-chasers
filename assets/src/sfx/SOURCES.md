@@ -167,6 +167,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2018 | Airborne Sound - Kitchen | Microwave,Panasonic,The Genius,Keypad,Press,Beeps,Various.wav |
 | GDC 2019 | Airborne Sound - Airy Whooshes | Whoosh,Sound Design,Airy,Full,Soft,Shudder,Very Slow,Aftershock.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_far_distant_02.wav |
+| GDC 2018 | Alexander Kopeikin - The Dry Ice Library | dry ice shriek - block of dry ice on thin metal plate 002.wav |
+| GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Dry_Ice_Spoon_14.wav |
 | GDC 2024 | Pole Position - The Warfare 2 Library | Tank Mine - EXPLOSION - Mounted on Metal Beam - DISTANT - AMBEO BLD.wav |
 | GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_015.wav, Bluezone_BC0297_stone_impact_041.wav |
 | GDC 2018 | Soundrangers - Foley Elements Rocks, Dirt And Stone | boulder_impact_on_stones_14.wav |
@@ -208,9 +210,17 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Scree Rock_RBD 06.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Debris Brick_RBD 02.wav |
 | GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Hit Rock Debris_RBD 02.wav |
+| GDC 2015 | Mechanical Wave - Rock Brick and Dirt | Drop Rock On Rock Debris_RBD 03.wav |
+| GDC 2017 | Mechanical Wave - Rock,Brick and Dirt - Part 02 | Rock Hit and Bounce Dirt_RBDII 06.wav |
+| GDC 2020 | PMSFX - Shattering Bricks | PM_SB_SOURCE_16 Impact brick rock dirt gravel single hit.wav, PM_SB_SOURCE_61 Impact brick rock dirt gravel single hit.wav |
+| GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_hammer_015.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
+| GDC 2023 | BluezoneCorp - Steampunk Mechanical Sounds | Bluezone_BC0282_steampunk_mechanical_gear_chain_element_start_stop_014.wav, Bluezone_BC0282_steampunk_mechanical_mechanism_metal_039_03.wav |
+| GDC 2023 | InspectorJ - Essentials 03 Fireworks | FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav |
+| GDC 2015 | TheLibrarybyEmptySea - Gateway Part1 | bearproof_trashcan_metal_open_close_10.wav |
+| GDC 2019 | Sound Spark LLC - Metal Hits, Scrapes and Squeaks | Metal_Large_Sheet_Oscillating_19.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -336,7 +346,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [386094](https://freesound.org/s/386094/) | ldezem | Angle grinder - Hilti 230mm - Cutting steel | halberd cut, beam array eating the hull |
 | [256915](https://freesound.org/s/256915/) | squashy555 | Arc Welding.wav | halberd, beam array |
 | [384701](https://freesound.org/s/384701/) | bassmosphere | Relay and loud click | hacking probe |
-| [112844](https://freesound.org/s/112844/) | xdrav | rotary_swich_relay.wav | hacking probe |
+| [112844](https://freesound.org/s/112844/) | xdrav | rotary_swich_relay.wav | hacking probe, charges ticking and armed |
 | [181635](https://freesound.org/s/181635/) | CapsLok | Tools Screw Clamp.wav | hacking probe |
 | [786899](https://freesound.org/s/786899/) | xkeril | Squeaking metal clamp | hacking probe |
 | [362975](https://freesound.org/s/362975/) | follytowers | Big Tesla coil sound cut.wav | halberd, beam array |

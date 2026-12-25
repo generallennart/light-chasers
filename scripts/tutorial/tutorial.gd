@@ -132,10 +132,10 @@ const COURSES := [
 			"cards": [
 				["FORCE THE HATCH", "Press {use} at an enemy's hatch: 10 s, and you can't shoot meanwhile. A hole in the hull lets you in at once.", "force"],
 				["DOORS", "Hold {fix} to break one: 3 s, a LOCKED one 10 s. You leave the hatch open, so its room loses its air.", "doors"],
-				["BOT CREW", "A bot sits at a station and shoots at you. Click it, 2 hits. Shots stop at walls and shut doors.", "drones"],
+				["THEIR CREW", "They sit at the stations and shoot at you. Click one, 2 hits. Shots stop at walls and shut doors.", "drones"],
 				["THE COCKPIT", "Nobody of theirs left alive aboard: press {man} in the cockpit and hold it 20 s.", "sit"],
 				["THEIR MEDBAY", "While it works, their dead wake in it, one every 30 s, and stop you. Hold {fix} to break it.", "medbay"],
-				["YOURS", "It comes with its cargo, its ammo and its damage. Its bots stay dead: bring crew.", "fly"],
+				["YOURS", "It comes with its cargo, its ammo and its damage. Nobody comes with it: its guns need people.", "fly"],
 			]}},
 	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
 		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
@@ -144,7 +144,7 @@ const COURSES := [
 		"length": "3 min",
 		"sheet": {"sub": "a dead ship with a live reactor can be yours",
 			"cards": [
-				["AIM FOR THE COCKPIT", "Without its cockpit a ship is dead. Spare its reactor: no reactor left means scrap only.", "kill"],
+				["AIM FOR THE COCKPIT", "Without its cockpit a ship is dead. Armour before it has to go first. Spare its reactor: no reactor left means scrap only.", "kill"],
 				["60 SECONDS", "Nobody controls the reactor now, so it blows in 60 s. The light shows a way in.", "hot"],
 				["SHUT IT DOWN", "Hold {use} at the reactor for 5 s. Then the wreck is safe and there is no hurry.", "down"],
 				["WHAT IS MISSING", "One line names the next part: hold {fix} at it. Material comes from its hold, then from your ships and base within 100 m.", "mend"],
@@ -158,7 +158,7 @@ const COURSES := [
 		"sheet": {"sub": "where things are, near and far",
 			"cards": [
 				["THE GLOBE", "Top left: you're the white dart. Ahead is the far side, behind the near side. Spiky = enemy, ball = friend.", "globe"],
-				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you, in this system.", "sysmap"],
+				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you. Hold {TAB} and point at a mark: what it is and what your team last saw there.", "note"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
 				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
 				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage.", "scanners"],
@@ -186,11 +186,11 @@ const COURSES := [
 		"sheet": {"sub": "what you play for",
 			"cards": [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
-				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard; it slows the ship carrying it.", "loose"],
-				["BRING IT HOME", "Fly it to your Outpost: it goes back in the vault.", "home"],
+				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard and fly it to your Outpost. It slows the ship carrying it.", "loose"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
 				["HOW IT ENDS", "A team is out when an enemy holds its Core at home for 5 minutes, or after 5 minutes with no ship and no powered Outpost. Last team standing wins.", "end"],
+				["WHO DOES WHAT", "One flies. Others man the guns: one seat can fire several. Somebody carries batteries and shells and mends. Alone in a ship for two? Lock on, stand up: the autopilot holds the distance while you fire the big gun yourself.", "who"],
 			]}},
 	{"id": "vault", "title": "THE VAULT", "prefix": 4,
 		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
@@ -257,9 +257,9 @@ const COURSES := [
 				["RAM", "At the very front of the ship. Hold {W} and {cruise} straight at them: over %d m/s it hurts them, not you." % int(Defs.RAM_MIN_SPEED), "ram"],
 				["BREAK SIDEWAYS", "INCOMING RAM shows about 5 s ahead. Locked on, hold {A} or {D}: a ship on its run can hardly turn.", "dodge"],
 				["TWO ROOMS DEEP", "A ram breaks the first two rooms it meets, no more. Keep the cockpit and the reactor out of there.[?spikes Spike plates in front give half of the blow back to the one who rams.]", "deep"],
-				["CHARGES", "Hold {K} for %d s: they tear a hole in the ship you touch and take your own bow. Let go and it stops." % int(Defs.DETONATE_HOLD), "hold"],
+				["CHARGES", "Hold {K} for %d s on the way in to arm them; let go before that and it stops. Armed, they go off at the touch, or the moment you let go: a hole in their ship, and your own bow gone." % int(Defs.DETONATE_HOLD), "blow"],
 				["STOP IT", "Aboard, hold {fix} at one charge for %d s and the whole blast is off. Their doors stand open while they hold {K}." % int(Defs.DEFUSE_TIME), "stop"],
-				["THE BOMBER", "It carries both: ram them, stay against them, hold {K}. A shot at one of its charges sets it off early.", "blow"],
+				["THE BOMBER", "It carries both: arm the charges on the way in, then hit them with the bow. A shot at one of its charges sets it off early.", "gone"],
 			]}},
 	{"id": "mines", "title": "MINES", "prefix": 4, "needs": ["mines"], "whole": true,
 		"blurb": "Lay mines, see one work, then get past three of theirs.",
@@ -295,21 +295,20 @@ const COURSES := [
 				["HULL BREACH", "A breach lets the air out. Hold {fix} at the hole to seal it.", "breach"],
 				["LADDERS", "{ladder_up} climbs to the deck above, {ladder_down} climbs down.", "ladder"],
 				["PEEK", "Hold {peek_deck} or {peek_up} to see the deck below or above without climbing.", "peek"],
-				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up.", "man"],
+				["MAN A STATION", "{man} mans the station you stand at; {man} again stands you up. An empty gun does not fire. Ask a friend for a seat; your base also hires out crewmates, dear and worse than a friend.", "man"],
 			]}},
-	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones", "drones_watch"], "whole": true,
-		"blurb": "Carry a battery to a bay, let a mending drone fix your ship and a watch drone meet a boarder, then beat an enemy one.",
+	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones_watch"], "whole": true,
+		"blurb": "Carry a battery to the bay, start a watch drone, let it meet a boarder, then beat an enemy one.",
 		"done": "You know how to start a drone, what it does for you and how to beat one. Next: DRONES OUTSIDE.",
 		"acts": [{"id": "drill_bays", "title": "DRONE BAYS", "script": "res://scripts/tutorial/drill_bays.gd"}],
-		"length": "4 min",
-		"sheet": {"sub": "machines that work while you fight",
+		"length": "3 min",
+		"sheet": {"sub": "a drone that hunts boarders, once you have started it",
 			"cards": [
 				["THE BAY", "Holds %d drones on racks, one works at a time. A destroyed one stays gone; a dock fills the racks again." % BayDrones.BODIES, "bay"],
-				["START IT", "Carry a battery to the bay and hold {use} for %d s. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
-				["MENDING DRONE", "Puts out fires, then closes holes, then mends parts, half as fast as a person.", "mend"],
+				["START IT", "Carry a battery to the bay and hold {use} for %d s. A person does this, a hired crewmate never. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
 				["WATCH DRONE", "Walks to boarders and shoots them. Guards your ship while it stands.", "watch"],
 				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
-				["BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
+				["WHAT BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
 			]}},
 	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
 		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
@@ -323,7 +322,7 @@ const COURSES := [
 				["GUARD DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
 				["FIGHTING DRONE", "Goes for the ship your pilot locks on to. Without a lock: the nearest enemy that fired at you, never a neutral.", "fight"],
 				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
-				["BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
+				["WHAT BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
 			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
@@ -338,10 +337,20 @@ const COURSES := [
 		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
 		"sheet": {"sub": "guns that don't break a ship but stop it from working",
 			"cards": [
-				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Barely scratches the hull.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
+				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Then that part holds out for 8 s: aim at another.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
 				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
 				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
 			]}},
+	{"id": "hacker", "title": "HACKER", "needs": ["probe"], "whole": true,
+		"blurb": "A probe that sticks to an enemy ship and switches one of its parts off, and how to get rid of one.",
+		"sheet": {"sub": "a probe that switches off the part you choose",
+			"cards": [
+				["CHOOSE", "At the launcher's seat, lock on ({RMB}), then {shells} chooses what the probe goes for: cockpit, reactor, best gun, thrusters or shield.", "choose"],
+				["IT STICKS", "The part goes off for 10 s when the probe lands. Click again: 10 s more each time, 20 s apart, 3 times in all. Then it drops off.", "sticks"],
+				["WHAT STOPS IT", "A standing shield throws it off. Point defence shoots it down.", "shield"],
+				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
+			],
+			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).
@@ -792,6 +801,22 @@ func _finish() -> void:
 func _autoplay() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var fails := []
+	# Guard: no plate sends you to the cockpit while the lesson keeps you on foot.
+	get_tree().process_frame.connect(func():
+		if step_i < 0 or step_i >= steps.size() or not "job_seat" in step().get("quiet", []) or lessons.is_empty() or lessons[0].ctl() == null:
+			return
+		var said := "%s/%s told to go to the cockpit" % [acts[act].id, step().get("id", "?")]
+		if lessons[0].ctl().walk_hud.nobody and not said in fails:
+			print("[tutorial] FAIL " + said)
+			fails.append(said)
+		# Guard: a gun you only have to sit down at is not short of a pilot.
+		var ship = lessons[0].my_ship()
+		if is_instance_valid(ship) and lessons[0].walking():
+			var off: String = lessons[0].ctl()._off_line(ship)
+			said = "%s/%s an empty station reads '%s'" % [acts[act].id, step().get("id", "?"), off]
+			if off.ends_with(": NO PILOT") and ship.seat_of[ShipInterior.tiles(ship)[ShipInterior.tile_of(lessons[0].ctl()._walk_pos)][0]] != "" and not said in fails:
+				print("[tutorial] FAIL " + said)
+				fails.append(said))
 	while not free_play:
 		if step_i < 0 or step_i >= steps.size():
 			await get_tree().process_frame
@@ -1094,5 +1119,6 @@ func _screen_px(p: Variant) -> Variant:
 func _shot(tag: String) -> void:
 	if shots == "" or DisplayServer.get_name() == "headless":
 		return
-	await RenderingServer.frame_post_draw
+	for k in 3:   # the names step aside for a new marker one frame later
+		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s_%s.png" % [shots, tag])

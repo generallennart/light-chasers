@@ -14,6 +14,7 @@ const TOUGH_SHOT := 30.0            # a homing shot with this much health flies 
 const FIRE_FLIGHT_UNGUIDED := 4.0   # unguided shots: a target dodges a long lob
 const SLOW_SHOT_SPEED := 100.0      # unguided shots slower than this are lobs...
 const FIRE_FLIGHT_LOB := 1.2        # ...thrown only from this close (s of flight)
+const FIRE_FLIGHT_EMP := 2.5        # an EMP bursts over several parts, so from twice as far
 static var fire_at_reach: bool = not "--bot-engage-480" in OS.get_cmdline_user_args()
 
 
@@ -45,7 +46,7 @@ static func engage_range(ship: Node, seat: String, target: Node = null) -> float
 				var wd: Dictionary = Defs.WEAPONS[w]
 				var fly: float = _homing_flight(wd) if wd.has("homing") else FIRE_FLIGHT_UNGUIDED
 				if not wd.has("homing") and Clarity.speed(wd) < SLOW_SHOT_SPEED:
-					fly = FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
+					fly = FIRE_FLIGHT_EMP if BotAim.effect(w) == "emp" else FIRE_FLIGHT_LOB   # bombs: thrown from close, where they cannot be dodged
 				if still and Clarity.speed(wd) >= SLOW_SHOT_SPEED:
 					fly = INF
 				r = maxf(r, minf(float(wd.get("range", 0.0)), Clarity.speed(wd) * fly))
@@ -105,8 +106,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return _crew_drone(ship, seat, arena)
 	if arena.economy and FarmBot.wants(ship, arena.economy):
 		return FarmBot.think(ship, seat, arena, arena.economy)
+	if NpcHands.busy(ship):
+		return {}   # its one person carries: the ship drifts and is silent
 	var target = arena.ships.get(ship.target_id)
-	if target != null and not arena.same_system(ship, target):
+	if target != null and not arena.same_space(ship, target):
 		target = null
 	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
 	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
@@ -121,6 +124,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if not hunt.is_empty():
 			return hunt
 		return {} if seat == "helm" else _at_drone(ship, seat, arena)
+	if seat != "helm" and NpcHands.on(ship):
+		return _crew_drone(ship, seat, arena, target)
 	FabGear.bot_choice(ship, seat, target)
 	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
@@ -130,7 +135,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
 	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
-		if ship.design.get("base", false) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
+		if (ship.design.get("base", false) or looks_again(target)) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
 				ship.target_module = -1
@@ -140,7 +145,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
 			# on its bridge (vision 23 Dec).
-			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) else _pick_tile(target)
+			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) \
+				else (_open_part(ship, target, TILES) if looks_again(target) else _pick_tile(target))
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	# A chaser declares thrusters (or the jump drive) on a fleeing target.
@@ -181,6 +187,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			bomb = ""   # it sits already: the click only switches it on
 		var pw: Dictionary = Defs.WEAPONS[bomb if bomb != "" else _weapon_for(ship, seat)]
 		var aim_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(pw))
+		if NpcHands.on(ship):
+			aim_to = NpcHands.off_aim(ship, aim_to)
 		var local: Vector3 = (ship.global_basis.inverse() * aim_to).normalized()
 		# Turn the side with the most firepower to the target (broadside
 		# frigates show their gun deck, pilot-gun ships their nose), like the
@@ -256,6 +264,12 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
 					turn.x = -0.5 if rel2.y > 0.0 else 0.5
 					break
+		if about_to_crash(ship, target):
+			# Everybody to their own right, brakes on: two that meet part.
+			move = Vector3(1.0, 0.0, 1.0)
+			far_in = false
+			dodging = false
+			dist = minf(dist, pref)   # no boost for a long gap either
 		# Ease the sticks: no snaps, no jitter.
 		var k := 1.0 - exp(-STICK_EASE / float(Engine.physics_ticks_per_second))
 		var pm: Vector3 = ship.get_meta("bot_move", move)
@@ -267,7 +281,14 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		# Boost (v0.15): close a long gap, or jink harder after a volley when
 		# boosters are fitted. Never a speed setting: only in those moments.
 		var boost := far_in or dist > pref * BOOST_GAP or (dodging and _has_boosters(ship))
-		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96) and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z)), "boost": boost, "hold_probe": BotAim.probe_waits(ship, target), "hold_bomb": dist < Defs.BOMB_NEAR, "mine": _mine_taps(ship, arena)}
+		# The nose must stand still for a bomb, not for the seat's other guns: with
+		# a fire bomb loaded a Stun Ranger never fired its stun EMP (QA round 62).
+		var on_line: bool = local.z < -(BotAim.BOMB_NOSE if bomb != "" else 0.96)
+		var keep_bomb := bomb != "" and not on_line
+		if keep_bomb:
+			var gun_to: Vector3 = to + (target.velocity - ship.velocity) * (dist / Clarity.speed(Defs.WEAPONS[BotAim.other_gun(ship, seat)]))
+			on_line = (ship.global_basis.inverse() * gun_to).normalized().z < -0.96
+		return {"move": move, "turn": turn, "volley": _volley(ship, seat, not BotAim.holds(ship, _weapon_for(ship, seat), target, arena) and on_line and dist < engage_range(ship, seat, target) and _clear_shot(ship, seat, -ship.global_basis.z), not keep_bomb), "boost": boost, "hold_probe": keep_bomb or BotAim.probe_waits(ship, target), "hold_bomb": keep_bomb or dist < Defs.BOMB_NEAR, "mine": _mine_taps(ship, arena)}
 	# Gunner: lead the target a little, with some error.
 	var w: Dictionary = Defs.WEAPONS[_weapon_for(ship, seat)]
 	var point: Vector3 = target.global_position
@@ -302,11 +323,10 @@ static func _gun_at(ship: Node, seat: String) -> Vector3:
 	return ship.global_position
 
 
-## A bought crew drone at a gun (CrewDrones): the pilot's lock, else the nearest
-## ship that fired on us, like the fighting drone. It aims worse than a bot and
-## lets a full gun wait.
-static func _crew_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
-	var target = arena.ships.get(ship.hand_foe)
+## A bought crewmate at a gun (CrewDrones): the pilot's lock, nobody else. It aims worse than a bot and
+## lets a full gun wait. A gunner the world sends (NpcHands) works the same at the ship it is given.
+static func _crew_drone(ship: Node, seat: String, arena: Node, at: Node = null) -> Dictionary:
+	var target = at if at != null else arena.ships.get(ship.hand_foe)
 	if target == null or not target.alive or not seat.begins_with("gun"):
 		return {}
 	var weapon := _weapon_for(ship, seat)
@@ -356,7 +376,7 @@ static func _at_drone(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if d >= far:
 			continue
 		var to: Vector3 = OutDrones.meet(e[0], e[1], ship, gun, Clarity.speed(w)) - gun
-		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * AIM_ERROR).normalized()
+		var aim := (to.normalized() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * (CrewDrones.AIM_ERROR if NpcHands.on(ship) else AIM_ERROR)).normalized()
 		if _clear_shot(ship, seat, aim):
 			far = d
 			best = {"aim": aim}
@@ -408,12 +428,14 @@ static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 
 
 ## Bots fire full volleys only: they wait until every gun of the seat is charged.
-static func _volley(ship: Node, seat: String, want: bool) -> int:
+static func _volley(ship: Node, seat: String, want: bool, bombs := true) -> int:
+	if seat == "helm" and NpcHands.on(ship):
+		want = NpcHands.waited(ship, BotAim.seat_ready(ship, seat, bombs), float(Defs.WEAPONS[_weapon_for(ship, seat)].charge)) and want
 	var key := "bot_volley_" + seat
 	var n: int = ship.get_meta(key, 0)
 	if Net.settings.get("bots", 1) == Net.BOTS_MOVING_DUMMIES:
 		return n  # Moving target dummies never shoot.
-	if want and BotAim.seat_ready(ship, seat) and (not FieldPost.is_post(ship) or FieldPost.turn_of(ship, seat)):
+	if want and BotAim.seat_ready(ship, seat, bombs) and (not FieldPost.is_post(ship) or FieldPost.turn_of(ship, seat)):
 		n += 1
 		ship.set_meta(key, n)
 	return n
@@ -494,14 +516,37 @@ static func preferred_range(ship: Node, target: Node) -> float:
 		return TUTORIAL_RANGE   # Flight School: pirates keep a gentle distance
 	var length: float = 2.0 * maxf(ship.radius, target.radius if target else 0.0)
 	var pref := clampf(length * PREFERRED_LENGTHS, PREFERRED_MIN, PREFERRED_MAX)
-	return maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+	pref = maxf(pref, Defs.BOMB_KEEP) if BotAim.has_bombs(ship) else pref
+	return minf(pref, STUN_FROM) if BotAim.stun_loaded(ship) else pref
+
+
+const CRASH_S := 3.0       # a pilot looks this far ahead, s
+const CRASH_ROOM := 14.0   # m to spare between the hulls
+const CRASH_FAST := 20.0   # m/s towards each other: slower does little
+
+## Going on like this the two hulls meet. Two Darts boosted nose on into each
+## other: both cockpits gone after 6 s, 9 fights of 12 (24 Dec).
+static func about_to_crash(ship: Node, target: Node) -> bool:
+	var at: Vector3 = target.global_position - ship.global_position
+	var v: Vector3 = target.velocity - ship.velocity
+	if at.normalized().dot(-v) < CRASH_FAST:
+		return false
+	var when := -at.dot(v) / v.length_squared()
+	return when < CRASH_S and (at + v * when).length() < ship.radius + target.radius + CRASH_ROOM
+
+
+## A loaded stun EMP brings its ship this close, m: from 230 m it was never
+## fired (QA round 63).
+const STUN_FROM := 140.0
 
 
 static func dist_to(a: Node, b: Node) -> float:
 	return a.global_position.distance_to(b.global_position)
 
 
-static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
+const TILES := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]
+
+static func _pick_tile(target: Node, families := TILES) -> int:
 	var options := []
 	for i in target.types.size():
 		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in families:
@@ -521,6 +566,15 @@ static func _staff_part(base: Node, target: Node) -> int:
 		return _open_part(base, target, Outpost.STAFF_AIM)
 	var part := _open_part(base, target, FieldPost.STAFF_AIM)
 	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
+
+
+## A post stands still and so does who fights it: a gun on its far side stayed
+## out of reach for minutes (GitHub, 25 Dec). --raid-any-part = the old way;
+## --raid-look = against an Outpost too.
+static func looks_again(target: Node) -> bool:
+	if FieldPost.is_post(target):
+		return not "--raid-any-part" in OS.get_cmdline_user_args()
+	return target.design.get("base", false) and "--raid-look" in OS.get_cmdline_user_args()
 
 
 static func _open_part(base: Node, target: Node, want: Array) -> int:
@@ -550,7 +604,7 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	var g = arena.get("galaxy")
 	if g == null:
 		return true
-	if not arena.same_system(ship, s):
+	if not arena.same_space(ship, s):
 		return false
 	var c = g.contacts.get(ship.team)
 	if c != null:
@@ -580,11 +634,12 @@ static func _shoots_apart(ship: Node, target: Node, arena: Node) -> bool:
 
 static func _target(ship: Node, arena: Node):
 	var bot_posts := BotPosts.of(arena)
+	var rules = arena.get("match_rules")
 	var best = null
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and not s.stowed and arena.same_system(s, ship):
+		if s.team != ship.team and s.alive and not s.stowed and arena.same_space(s, ship):
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
@@ -595,6 +650,10 @@ static func _target(ship: Node, arena: Node):
 				continue   # a lesson's ship is the player's: friends leave it whole
 			if not sees(ship, s, arena):
 				continue
+			if rules and rules.scout_spares(ship, s):
+				continue
+			if ship.has_meta("board_trip") and not BotBoard.trip_fights(arena, ship, s):
+				continue   # out to board a miner: neither the Outpost nor a chase after a shuttle
 			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
 				continue   # a field post is a raid, not a chance meeting
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
@@ -694,7 +753,7 @@ static func _flee(ship: Node, target: Node, to: Vector3) -> Dictionary:
 		var best_d := 2000.0
 		for id in arena.ships:
 			var a = arena.ships[id]
-			if a == ship or not a.alive or a.team != ship.team or not arena.same_system(a, ship):
+			if a == ship or not a.alive or a.team != ship.team or not arena.same_space(a, ship):
 				continue
 			var rel: Vector3 = a.global_position - ship.global_position
 			if rel.length() < best_d and rel.normalized().dot(to.normalized()) < 0.3:

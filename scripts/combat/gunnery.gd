@@ -160,7 +160,7 @@ static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
 		return -s.global_basis.z
 	var a := arena
 	var t = a.ships.get(s.target_id) if a else null
-	if t != null and t.alive and a.same_system(s, t):
+	if t != null and t.alive and a.same_space(s, t):
 		var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
 		return (t.global_position - muzzle).normalized()
 	return s.global_basis * gun_dir(s, i)
@@ -217,7 +217,7 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 					out.point = muzzle + dir * hit3
 	for sid in a.ships:
 		var t = a.ships[sid]
-		if t == s or not t.alive or not a.same_system(s, t):
+		if t == s or not t.alive or not a.same_space(s, t):
 			continue
 		var enter := _ray_sphere(muzzle, dir, t.global_position, t.shield_radius())
 		if enter < 0.0 or enter >= best:
@@ -276,6 +276,9 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 	var seen := {}
 	var local_dir: Vector3 = (s.global_basis.inverse() * vel_dir).normalized()
 	var p: Vector3 = s.cell_pos(first) / CELL
+	# A silent post counts the shot as fired, not what its plates let through:
+	# behind armour the same guns took 32 or 138 s (24 Dec).
+	FieldPost.count_shot(s, float(w.damage))
 	while m >= 0:
 		seen[m] = true
 		var soak: float = Defs.MODULES[s.types[m]].get("soak", 0.0)
@@ -327,5 +330,6 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 				var raw: float = w.damage * 0.5 * (1.0 - d / (splash + 0.01))
 				var soak2: float = Defs.MODULES[s.types[j]].get("soak", 0.0)
 				s._hurt(j, maxf(raw - soak2, raw * Defs.MIN_DAMAGE_SHARE), a)
+	FieldPost.count_done()
 	s._check_destroyed(a)
 	return hits

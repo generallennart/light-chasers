@@ -119,12 +119,13 @@ static func row_low(parts: Array) -> int:
 
 ## Where batteries come from on this ship: "CORE" on shuttles (core_s),
 ## "REACTOR" otherwise.
-## Vision r5: a supply that stops the ship flying (cockpit, thrusters) going
-## empty is as loud as a broken station: a big notice, again every
-## CRIT_REPEAT s while it stays empty.
-const CRIT_REPEAT := 15.0
+## Dry thrusters are as loud as a broken station: a big notice, once (vision,
+## 25 Dec); the same words not again within CRIT_AGAIN s.
+const CRIT_AGAIN := 60.0
 var _crit_was := ""
+var _crit_told := ""
 var _crit_up := false
+var _crit_line := ""   # as it stands at the top now
 
 ## Flight School hush: before its first step, and in steps whose quiet list
 ## has "supply_alert" (notice and panel line both).
@@ -137,17 +138,24 @@ func hushed() -> bool:
 var _crit_t := 0.0
 
 func _critical_alert(ship: Node, delta: float) -> void:
-	var empty := []
-	for r in _rows:
-		var n := String(r[0]).to_upper()
-		if (n == Clarity.brain_word(ship) or "THRUST" in n) and row_low(r[2]) == 2:
-			empty.append(n)
-	var key := ",".join(empty)
+	var what := empty_line(ship, _rows)
+	var key := RegEx.create_from_string("[0-9]+").sub(what, "", true)   # one more dry thruster is no news
 	_crit_t -= delta
+	# The line stands for seconds: its counts run on, like the row's at the ship
+	# (vision, 25 Dec: "4 ready" over "a battery is being made").
+	var fresh := what + ". " + where_from(ship) if what != "" else ""
+	if _crit_line != "" and fresh != _crit_line:
+		if controller.plates.turn(_crit_line, fresh):
+			if fresh != "":
+				controller._stand_notice()
+			else:
+				controller._notice.text = ""
+				controller._notice.modulate.a = 0.0
+		_crit_line = fresh
 	# Flight School can hush it while a step teaches something else; before
 	# its first step it is hushed too, and a notice already up is taken down.
 	if hushed():
-		_crit_was = key
+		_crit_was = ""   # told once the lesson is through with it
 		if _crit_up and controller._notice and controller._notice.text.contains("Fetch a battery"):
 			controller._notice.modulate.a = 0.0
 		_crit_up = false
@@ -157,14 +165,41 @@ func _critical_alert(ship: Node, delta: float) -> void:
 	var seat: String = controller.my().get("seat", "")
 	var mine: bool = controller.my().get("ship", 0) == ship.ship_id
 	var flying: bool = seat == "helm" and mine
-	if key != "" and (flying or (Clarity.fighting and seat != "" and mine)) and (key != _crit_was or _crit_t <= 0.0):
-		_crit_up = true
-		var ready = ship.get("reactor_store")
-		var what := " AND ".join(empty) + (" EMPTY: the ship can't fly" if Clarity.brain_word(ship) in key else " EMPTY: the ship can't steer")
-		controller._show_notice("%s. Fetch a battery at the %s%s" % [what, source_name(ship),
-			("  (%d ready)" % int(ready)) if ready != null else ""])
-		_crit_t = CRIT_REPEAT
-	_crit_was = key
+	if key != "" and (flying or (Clarity.fighting and seat != "" and mine)) and key != _crit_was:
+		if key != _crit_told or _crit_t <= 0.0:
+			_crit_up = true
+			_crit_line = fresh
+			controller._show_notice(fresh)
+			_crit_told = key
+			_crit_t = CRIT_AGAIN
+		_crit_was = key
+	elif key == "":
+		_crit_was = ""
+
+
+## The order, or why there is none: nobody is sent for what is not there.
+static func where_from(ship: Node) -> String:
+	var ready = ship.get("reactor_store")
+	if ready != null and float(ready) < 1.0:
+		return "No battery ready yet: the %s is making one" % source_name(ship)
+	return "Fetch a battery at the %s%s" % [source_name(ship), ("  (%d ready)" % int(ready)) if ready != null else ""]
+
+
+## Thrusters without a battery, "" when all have some. Each has its own; only
+## when all that push it ahead are dry the ship is left with Defs.DRIFT_ACCEL. That the guns are
+## empty stands over the guns (VolleyBar.dry_head), nowhere else.
+static func empty_line(ship: Node, rows: Array) -> String:
+	var out := 0
+	var all := 0
+	for r in rows:
+		if String(r[0]).to_upper() == "THRUSTERS":
+			for p in r[2]:
+				if p[0] >= 0 and p[1] > 0:   # a destroyed one is another line's matter
+					all += 1
+					out += 1 if p[0] == 0 else 0
+	if ship.forward_dry():   # what the row at the ship asks too
+		return "THRUSTERS EMPTY: the ship hardly moves"
+	return "%d of %d THRUSTERS EMPTY: the ship is slower" % [out, all] if out > 0 else ""
 
 
 static func source_name(ship: Node) -> String:

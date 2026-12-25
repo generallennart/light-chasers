@@ -14,22 +14,22 @@ const PATH := "user://keybinds.cfg"
 
 ## Order = order in the settings list.
 const ACTIONS := [
-	["use", "Use / pick up / plug in / put back / open a door", KEY_E],
-	["fix", "Repair, fight fire, patch breach (hold)", KEY_R],
+	["use", "Use, pick up, plug in, put back, open a door", KEY_E],
+	["fix", "Hold: repair, fight fire, patch a breach (enemy ship: break)", KEY_R],
 	["man", "Man or leave the station you stand at", KEY_F],
-	["ladder_up", "Climb ladder up (outside: fly up)", KEY_SPACE],
-	["ladder_down", "Climb ladder down", KEY_C],
-	["cruise", "Helm: cruise (hold) - fast travel inside a system", KEY_SHIFT],
-	["jump", "Helm: tap = jump at a jump point, hold = emergency jump anywhere (again: cancel)", KEY_SPACE],
-	["mine", "Helm: lay a mine behind you", KEY_C],
-	["cloak", "Helm: cloak on, again: off", KEY_I],
-	["saw", "Helm: turn the saw arm (hold)", KEY_G],
-	["peek_deck", "Hold: see the plan of the deck below (look before you climb)", KEY_G],
-	["peek_up", "Hold: see the plan of the deck above", KEY_H],
-	["race", "Crystal: close the room you stand in, nobody gets in for 8 s", KEY_X],
-	["shells", "Switch what a gun or the fabricator uses", KEY_J],
-	["kit", "Helm: load a base kit (tap), unfold it (hold)", KEY_O],
-	["lockdown", "Control room seat: lock down / open all doors", KEY_L],
+	["ladder_up", "Climb a ladder up (outside: fly up)", KEY_SPACE],
+	["ladder_down", "Climb a ladder down (outside: fly down)", KEY_C],
+	["cruise", "Hold: cruise, fast travel inside a system", KEY_SHIFT],
+	["jump", "Jump at a jump point (hold: emergency jump)", KEY_SPACE],
+	["mine", "Lay a mine behind you", KEY_C],
+	["cloak", "Cloak on, off", KEY_I],
+	["saw", "Hold: turn the saw arm", KEY_G],
+	["peek_deck", "Hold: plan of the deck below", KEY_G],
+	["peek_up", "Hold: plan of the deck above", KEY_H],
+	["race", "Crystal: close your room for 8 s", KEY_X],
+	["shells", "Buy an antimatter warhead at a dock, switch what your gun fires", KEY_J],
+	["kit", "Load a base kit (hold: unfold it)", KEY_O],
+	["lockdown", "Control room: lock down, open all doors", KEY_L],
 ]
 
 ## Where an action listens. Two actions may share a key when no place has both
@@ -43,23 +43,59 @@ const PLACES := {
 }
 const EVERYWHERE := ["foot", "helm", "seat"]
 
-## Keys the game keeps for itself, and what they do there. No action can go on
-## one (K is the charges: a jump on it would arm them).
-const TAKEN := {
-	"foot": {KEY_W: "walk", KEY_A: "walk", KEY_S: "walk", KEY_D: "walk"},
-	"helm": {KEY_W: "steer", KEY_A: "steer", KEY_S: "steer", KEY_D: "steer", KEY_Q: "steer", KEY_E: "steer",
-		KEY_X: "roll", KEY_R: "point the nose at the target", KEY_H: "choose the side that faces the target",
-		KEY_U: "free roll", KEY_K: "set off the charges", KEY_P: "share out Command Points", KEY_N: "mining"},
-	"seat": {KEY_Q: "tractor and hook", KEY_E: "tractor and hook", KEY_Z: "gun view"},
-}
-const TAKEN_EVERYWHERE := {KEY_TAB: "show more", KEY_M: "map", KEY_V: "ping", KEY_Y: "trade", KEY_T: "lock on",
-	KEY_B: "bots", KEY_ALT: "free the mouse", KEY_ENTER: "start", KEY_KP_ENTER: "start", KEY_ESCAPE: "menu"}
+## Keys the game keeps for itself: the settings list them grey, and no action can
+## go on one (K is the charges: a jump on it would arm them). [where, what the
+## settings print, keys, what they do]. SPOTS go by the place on the keyboard
+## and print in your layout; LETTERS by the letter on the key (Y and Z trade
+## places on a German keyboard). MOUSE is never taken.
+const SPOT := 0
+const LETTER := 1
+const MOUSE := 2
+const FIXED := [
+	["", LETTER, [KEY_TAB], "Hold: more about your ship, point at the ship bar"],
+	["", LETTER, [KEY_T], "Lock on to the next enemy"],
+	["", LETTER, [KEY_M], "Map (hold CTRL there: more about a system)"],
+	["", LETTER, [KEY_Y], "Trade, shipyard, base"],
+	["", LETTER, [KEY_V], "Ping what you point at (or middle click)"],
+	["", LETTER, [KEY_ALT], "Free the mouse"],
+	["", LETTER, [KEY_B], "Bots on ships without a player (host)"],
+	["", LETTER, [KEY_F1], "Help, then ENTER: the one-page sheet"],
+	["", LETTER, [KEY_F2, KEY_F9], "What the view shows (named in the F1 help)"],
+	["", LETTER, [KEY_ESCAPE], "Menu"],
+	["foot", SPOT, [KEY_W, KEY_A, KEY_S, KEY_D], "Walk"],
+	["foot", MOUSE, "MOUSE", "Look"],
+	["foot", MOUSE, "LEFT CLICK", "Hand gun"],
+	["helm", MOUSE, "MOUSE", "Steer"],
+	["helm", SPOT, [KEY_W, KEY_S], "Faster, slower"],
+	["helm", SPOT, [KEY_A, KEY_D], "Turn (locked on: circle it)"],
+	["helm", SPOT, [KEY_Q, KEY_E], "Climb, dive (locked on: over it, under it)"],
+	["helm", SPOT, [KEY_Z, KEY_X], "Slide sideways (locked on: roll)"],
+	["helm", MOUSE, "LEFT CLICK", "Fire the pilot's guns (hold: every volley)"],
+	["helm", MOUSE, "RIGHT CLICK", "Lock on, let go"],
+	["helm", LETTER, [KEY_R], "Locked on: nose back at it"],
+	["helm", LETTER, [KEY_H], "Locked on: which side faces it"],
+	["helm", LETTER, [KEY_U], "Free roll: loops and rolls"],
+	["helm", LETTER, [KEY_P], "Choose what stays on"],
+	["helm", LETTER, [KEY_N], "Mining lasers on, off"],
+	["helm", SPOT, [KEY_K], "Hold 8 s: arm the charges. Let go: set them off", "charge"],
+	["seat", MOUSE, "MOUSE", "Aim"],
+	["seat", MOUSE, "LEFT CLICK", "Fire (hold: every volley)"],
+	["seat", MOUSE, "RIGHT CLICK", "Zoom (target window: mark that part)"],
+	["seat", LETTER, [KEY_Z], "Gun view or target window"],
+	["seat", SPOT, [KEY_Q, KEY_E], "Tractor: push. Hook: line out, line in"],
+	["dead", SPOT, [KEY_Q, KEY_E], "Watch another ship"],
+	["dead", LETTER, [KEY_R], "Choose where you come back"],
+]
+const AT := {"foot": " on foot", "helm": " at the helm", "seat": " at a gun"}
 ## Where an action goes that is new to a player whose saved keys sit on its own.
 const SPARE := [KEY_COMMA, KEY_PERIOD, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_SLASH]
 
 ## The part an action works. The settings never name what the game does not show
 ## yet (vision, 24 Dec): the row comes when its part does.
-const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak", "shells": "fabricator"}
+const PARTS := {"mine": "mines", "saw": "saw", "cloak": "cloak"}
+
+const MOVED := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0,
+	KEY_COMMA, KEY_PERIOD, KEY_SLASH, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_MINUS]
 
 static var _map: Dictionary = {}
 static var _loaded := false
@@ -88,6 +124,10 @@ static func _ensure() -> void:
 				if not _clashes(a[0], k):
 					_map[a[0]] = k
 					break
+	# Dev: every key moved, none of them where it was. No line may name an old one.
+	if "--moved-keys" in OS.get_cmdline_user_args():
+		for i in ACTIONS.size():
+			_map[ACTIONS[i][0]] = MOVED[i]
 	# The emergency jump moved from J to holding the jump key (one key for
 	# every jump); an old saved "emergency_jump" entry is simply ignored.
 
@@ -107,8 +147,9 @@ static func label(action: String) -> String:
 static func key_name(k: int) -> String:
 	if k <= 0:
 		return "?"
-	var shown := DisplayServer.keyboard_get_keycode_from_physical(k) if DisplayServer.get_name() != "headless" else k
-	var s := OS.get_keycode_string(shown)
+	var s := OS.get_keycode_string(_letter(k))
+	if s == "AsciiCircum":   # the key beside 1 on a German keyboard
+		return "^"
 	return s if s != "" else OS.get_keycode_string(k)
 
 
@@ -121,9 +162,23 @@ static func action_of(k: int) -> String:
 	return ""
 
 
+## What the settings call an action. A fabricator is named only where there are some.
+static func title(action: String) -> String:
+	if action == "shells" and Fabricator.on():
+		return "Switch what a gun or the fabricator uses"
+	if action == "shells" and _part_shown("probe"):
+		return "Buy a warhead at a dock, switch a gun's load or a probe's aim"
+	for a in ACTIONS:
+		if a[0] == action:
+			return a[1]
+	return ""
+
+
 static func shown(action: String) -> bool:
 	if action == "kit":
 		return FieldPost.switched_on()
+	if action == "shells":
+		return WarheadDock.on() or Fabricator.on() or _part_shown("probe")
 	return not PARTS.has(action) or _part_shown(PARTS[action])
 
 
@@ -139,18 +194,45 @@ static func _clashes(action: String, k: int) -> bool:
 	return _map.keys().any(func(b): return b != action and int(_map[b]) == k and meet(action, b))
 
 
+## What the settings print on a fixed key: "W S", "F2 - F9", "RIGHT CLICK".
+static func fixed_label(row: Array) -> String:
+	if row[1] == MOUSE:
+		return row[2]
+	var names: Array = row[2].map(func(k): return (key_name(k) if row[1] == SPOT else OS.get_keycode_string(k)).to_upper())
+	return (" - " if row[2][0] == KEY_F2 else " ").join(names).replace("ESCAPE", "ESC")
+
+
+static func fixed_shown(row: Array) -> bool:
+	return row.size() < 5 or _part_shown(row[4])
+
+
+## The letter the keyboard prints on this spot (a German Z spot says Y).
+static var layout := {}   # a guard's own keyboard: spot -> letter
+static func _letter(k: int) -> int:
+	if layout.has(k):
+		return layout[k]
+	return DisplayServer.keyboard_get_keycode_from_physical(k as Key) if DisplayServer.get_name() != "headless" else k
+
+
+## The fixed key an action would meet on this spot, [] when none.
+static func fixed_at(action: String, k: int) -> Array:
+	for row in FIXED:
+		if row[1] == MOUSE or row[0] == "dead" or not (row[0] == "" or row[0] in PLACES.get(action, EVERYWHERE)):
+			continue
+		var at: int = k if row[1] == SPOT else _letter(k)
+		if at in row[2] or (row[2][0] == KEY_F2 and at > KEY_F2 and at < KEY_F9) or (row[2][0] == KEY_F1 and at in [KEY_ENTER, KEY_KP_ENTER]):
+			return row
+	return []
+
+
 ## Why this key cannot be used for the action, "" when it can.
 static func why_not(action: String, k: int) -> String:
-	var what: String = TAKEN_EVERYWHERE.get(k, "")
-	var where := ""
-	if what == "":
-		for p in PLACES.get(action, EVERYWHERE):
-			if TAKEN[p].has(k):
-				what = TAKEN[p][k]
-				where = {"foot": " on foot", "helm": " at the helm", "seat": " at a gun"}[p]
-	if k == KEY_K and what != "" and not _part_shown("charge"):
-		return "%s cannot be used at the helm. Pick another key." % key_name(k)
-	return "" if what == "" else "%s stays \"%s\"%s. Pick another key." % [key_name(k), what, where]
+	var row := fixed_at(action, k)
+	if row.is_empty():
+		return ""
+	if not fixed_shown(row):   # never name what the game does not show yet
+		return "%s cannot be used%s. Pick another key." % [key_name(k), AT[row[0]]]
+	return "%s stays \"%s\"%s. Pick another key." % [key_name(k), row[3], AT.get(row[0], "")]
 
 
 ## Rebind and save; returns why not, or "". Actions that would meet on the new

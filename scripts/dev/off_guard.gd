@@ -35,8 +35,11 @@ func _ready() -> void:
 				for s in [me, foe]:
 					for i in s.types.size():
 						s.ion_t[i] = 0.0
+						s.ion_free[i] = 0.0   # else it holds out against the next EMP (Defs.ION_REST)
 						if s.hp[i] > 0.0:
 							s.hp[i] = s.max_hp[i]
+						elif not s.ghost[i]:
+							s.set_module_hp(i, s.max_hp[i])   # a stray shot broke it: no guns, no words about them
 					s.stun = {}
 				me.target_module = _part_of(foe, "gun1") if gap < 200.0 else -1
 				await _frames(3)
@@ -97,10 +100,11 @@ func _ready() -> void:
 	var mid: float = ctl._incoming.position.x + ctl._incoming.size.x / 2.0
 	if absf(mid - ctl._incoming_rect.get_center().x) > 2.0:
 		return _end("INCOMING stands %d px beside its place" % (mid - ctl._incoming_rect.get_center().x))
-	# A pilot flies, a gun has a gunner: NO PILOT is only for the pilot's seat.
+	# NO PILOT is the pilot's seat and guns, and what somebody at the helm would turn on.
+	var flown: PackedByteArray = me.online_plan(true)
 	me.helm_manned = false
 	for i in me.types.size():
-		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS):
+		if me.hp[i] > 0.0 and ShipSystems.off_secs(me, i) == 0 and (ctl.ship_bar._why_off(i) == "NO PILOT") != (me.types[i] in Defs.BRAINS or me.seat_of[i] == "helm" and CrewDrones.on(me) or flown[i] == 1 and (arena.crew_aboard_of(me) > 0 or not arena.drone_seats(me).is_empty())):
 			return _end("%s without a pilot reads %s" % [me.types[i], ctl.ship_bar._why_off(i)])
 	# NO CREW only where nobody is.
 	var down: PackedStringArray = me.drones_down
@@ -110,12 +114,62 @@ func _ready() -> void:
 			var st: String = me.seat_of[i]
 			if me.hp[i] <= 0.0 or ShipSystems.off_secs(me, i) > 0 or st == "" or me.types[i] in Defs.BRAINS:
 				continue
-			var there: bool = arena.seat_taken(me.ship_id, st) or st in arena.drone_seats(me)
-			if ctl.ship_bar._why_off(i) != ("TOO FEW CREW" if there else "NO CREW"):
+			if st == "helm" and CrewDrones.on(me):
+				continue   # NO PILOT
+			var there: bool = arena.crew_aboard_of(me) > 0 or not arena.drone_seats(me).is_empty()
+			if ctl.ship_bar._why_off(i) != (("NO PILOT" if flown[i] == 1 else "TOO FEW CREW") if there else "NO CREW"):
 				return _end("%s at %s, somebody there %s, reads %s" % [me.types[i], st, there, ctl.ship_bar._why_off(i)])
 	me.drones_down = down
+	# A lost bridge is the cause then, not the crew: told by its name.
+	var brains: Array = range(me.types.size()).filter(func(i): return int(Defs.MODULES[me.types[i]].get("cp_supply", 0)) > 0)
+	if me.lost_brain() != -1:
+		return _end("a ship with its bridge misses one")
+	var hp0: PackedFloat32Array = PackedFloat32Array(me.hp)
+	var types0: Array = Array(me.types)
+	var spare: int = range(me.types.size()).filter(func(i): return me.hp[i] > 0.0 and not i in brains)[0]
+	me.helm_manned = true
+	me.types[spare] = "helm"   # a second, lesser cockpit flies on
+	me.hp[brains[0]] = 0.0
+	var on0: PackedByteArray = me.online.duplicate()
+	for i in me.types.size():
+		if Defs.MODULES[me.types[i]].has("cp") and me.hp[i] > 0.0:
+			me.online[i] = 0
+	var told: String = me.offline_note("helm")
+	var got: int = me.lost_brain()
+	var lost0: PackedByteArray = me.lost.duplicate()
+	var ghost0: PackedByteArray = me.ghost.duplicate()
+	if me.lost.size() < me.types.size():
+		me.lost.resize(me.types.size())
+	me.lost[brains[0]] = 1
+	me.ghost[brains[0]] = 1
+	var told_lost: String = me.offline_note("helm")
+	me.lost = lost0
+	me.ghost = ghost0
+	me.online = on0
+	me.types[spare] = types0[spare]
+	me.hp[brains[0]] = hp0[brains[0]]
+	if got != brains[0] or not told.contains(", the BRIDGE is BROKEN"):
+		return _end("a lost bridge reads '%s' (%d)" % [told, got])
+	if not told_lost.contains(", the BRIDGE is LOST"):
+		return _end("a bridge that broke off reads '%s'" % told_lost)
+	# No rounds in the stores: nobody is sent there for more.
+	var bar: Node = ctl._volley_bar
+	if Storage.current == null:
+		return _end("no stores to run dry")
+	for what: String in ["missiles", "shells"]:
+		var kind := "shell" if what == "shells" else "rocket"
+		var had: float = Storage.current.count(me, kind)
+		Storage.current.store(me.ship_id)[kind] = 4.0
+		var full: String = bar._carry(what)
+		Storage.current.take(me, kind, 4.0)
+		var dry: String = bar._carry(what)
+		if had > 0.0:
+			Storage.current.store(me.ship_id)[kind] = had
+		if full != "carry %s from a storage room" % what or dry != "none aboard":
+			return _end("out of %s reads '%s' with rounds in the stores and '%s' without" % [what, full, dry])
 	if _n.sign == 0 or _n.name == 0 or _n.big == 0 or _n.plate == 0:
 		return _end("saw %s" % _n)
+	print("  lost bridge: " + told)
 	print("OFF GUARD PASS (%d signs, %d names in the target windows, %d signs in the big view, %d plates)" % [_n.sign, _n.name, _n.big, _n.plate])
 	get_tree().quit(0)
 
