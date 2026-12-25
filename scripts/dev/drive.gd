@@ -176,6 +176,15 @@ func _do(line: String) -> void:
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				ShipSystems._stun_near(s, ShipSystems._c(s, Supply.cockpit_of(s)))
+		"die":   # die [fight] [weak]: I die, my ship is under fire, its last cockpit all but gone
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				if "fight" in w:
+					s.set_meta("foe_hit_t", Defs.game_time() + 60.0)
+				if "weak" in w:
+					var at := NearEnd.last_of(s, "brain")
+					s.hp[at] = s.max_hp[at] * 0.15
+				a._kill(1, "shot")
 		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)
