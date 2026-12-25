@@ -189,7 +189,7 @@ const COURSES := [
 				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard and fly it to your Outpost. It slows the ship carrying it.", "loose"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
-				["HOW IT ENDS", "A team is out when an enemy holds its Core at home for 5 minutes, or after 5 minutes with no ship and no powered Outpost. Last team standing wins.", "end"],
+				["HOW IT ENDS", "A team is out when an enemy holds its Core at home for 5 minutes, or after 5 minutes with no ship and no Outpost with a working yard. Last team standing wins.", "end"],
 				["WHO DOES WHAT", "One flies. Others man the guns: one seat can fire several. Somebody carries batteries and shells and mends. Alone in a ship for two? Lock on, stand up: the autopilot holds the distance while you fire the big gun yourself.", "who"],
 			]}},
 	{"id": "vault", "title": "THE VAULT", "prefix": 4,

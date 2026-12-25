@@ -623,7 +623,7 @@ static func _target(ship: Node, arena: Node):
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
 				continue
-			if s.team == Finds.TEAM:
+			if s.team == Finds.TEAM or arena.team_out(s.team):
 				continue   # abandoned ships: nobody is aboard to fight
 			if s.has_meta("lesson_target") and not arena._has_human(ship.ship_id):
 				continue   # a lesson's ship is the player's: friends leave it whole

@@ -481,7 +481,7 @@ func _step_bases(delta: float) -> void:
 	war.step(delta)
 	for id in _sorted_ids():
 		var s = arena.ships[id]
-		if not s.alive:
+		if not s.alive or arena.team_out(s.team):
 			continue
 		Fabricator.step(self, s, delta)
 		FabGear.step(s)
@@ -1251,6 +1251,9 @@ func _step_prints(delta: float) -> void:
 	for id in yards_at:
 		yards_at[id][0] = false
 	for j in prints.duplicate():
+		if arena.team_out(j.team):
+			prints.erase(j)
+			continue
 		if j.free:
 			j.left -= delta
 			if j.left <= 0.0:
@@ -1983,6 +1986,8 @@ func _step_income(delta: float) -> void:
 	if home:
 		home.step(delta)
 		for t in players_seen.size():
+			if arena.team_out(t):
+				continue
 			var b := home.base_of(t)
 			if b != null:
 				_pay_bank(b)
@@ -1994,6 +1999,8 @@ func _step_income(delta: float) -> void:
 	var v: float = per_s * (1.0 - EconDefs.START_FERRITE_SHARE) / EconDefs.MATERIALS.volatiles.value
 	for t in players_seen.size():
 		income_lost.erase(t)
+		if arena.team_out(t):
+			continue
 		for b in team_bases(t):
 			if b.count_alive("dock") > 0:
 				var fe := store().put(b, "ferrite", f)

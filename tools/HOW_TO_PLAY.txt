@@ -113,7 +113,7 @@ THE GALAXY MATCH
   ships from it, find things, and take the other team's Core: break their vault,
   or board and carry it out by hand. Bring a lost Core back to your Outpost.
   A team is out when an enemy has held its Core at home for 5 minutes, or after
-  5 minutes with no ship and no powered Outpost. The last team wins.
+  5 minutes with no ship and no Outpost with a working yard. The last team wins.
 
 PLAYING ALONE
   TEST LAB in the menu: bots, targets that hold still or fly without shooting,

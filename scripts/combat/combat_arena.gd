@@ -423,6 +423,8 @@ func _ready() -> void:
 		match_rules.run_bots_vault_test()
 	if "--bots-gather-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_gather_test()
+	if "--team-out-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_team_out_test()
 	if "--team-dark-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_team_dark_test()
 	if "--bots-frigate-test" in OS.get_cmdline_user_args() and match_rules:
@@ -1225,7 +1227,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--team-out-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1730,6 +1732,31 @@ func _wreck_fx(ship_id: int) -> void:
 
 
 # --- Crew and seats -------------------------------------------------------------
+
+## A team that is out (vision, 25 Dec; G 7 Dec: "eliminated players get to
+## spectate"): its people watch, its ships stand crewless, its bases are silent.
+## The host's rule decides; everything that acts for a team asks here.
+func team_out(team: int) -> bool:
+	return match_rules != null and match_rules.out.has(team)
+
+
+## The team whose eyes this person sees with: their own, or once that is out
+## the one they watch (-1: nobody is left to watch).
+func eyes(peer: int) -> int:
+	var c: Dictionary = crew.get(peer, {})
+	var own := int(c.get("team", -1))
+	return int(c.get("eyes", -1)) if team_out(own) else own
+
+
+## A watcher's view goes to a ship of this team (from the watching client).
+@rpc("any_peer", "call_local", "reliable")
+func watch_team(team: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if crew.has(peer) and match_rules and match_rules.watch(peer, team):
+		_sync_crew.rpc(crew)
+
 
 func team_count() -> int:
 	return match_rules.teams if match_rules else 2
@@ -4984,6 +5011,8 @@ func _team_has_humans(team: int) -> bool:
 
 
 func _bots_allowed(team: int, ship: Node = null) -> bool:
+	if team_out(team):
+		return false
 	if ship != null and CrewDrones.on(ship):
 		return not ship.hand_seats.is_empty() or ship.has_meta("dev_people")   # bot_at says which
 	if ship != null and ship.has_meta("bots_gone"):

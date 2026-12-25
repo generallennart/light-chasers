@@ -129,7 +129,7 @@ func tick(_delta: float) -> void:
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "THE MATCH",
-			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If an enemy keeps your Core at home for 5 minutes, or you have no ship and no powered Outpost for 5 minutes, your team is out. The last team standing wins."},
+			"text": "Every team has an **Outpost**, and in its vault the team's **Core**. If an enemy keeps your Core at home for 5 minutes, or you have no ship and no Outpost with a working yard for 5 minutes, your team is out. The last team standing wins."},
 		{"id": "outpost", "sheet": 2.5, "text": "Turn to your **Outpost**: it repairs ships close by, keeps spare ships, and holds your Core.",
 			"sheet_focus": func(): return [[_outpost_pos(), 90.0]],
 			"marker": _outpost_pos, "label": "YOUR OUTPOST",
