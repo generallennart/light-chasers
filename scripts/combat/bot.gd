@@ -131,7 +131,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
 	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
-		if ship.design.get("base", false) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
+		if (ship.design.get("base", false) or looks_again(target)) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			if not _open_to(ship, target, ship.target_module):
 				ship.target_module = -1
@@ -141,7 +141,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			# Base staff shoot to disable: they strip guns, engines and
 			# shields, so a raider leaves hurt instead of dying to one hit
 			# on its bridge (vision 23 Dec).
-			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) else _pick_tile(target)
+			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) \
+				else (_open_part(ship, target, TILES) if looks_again(target) else _pick_tile(target))
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	# A chaser declares thrusters (or the jump drive) on a fleeing target.
@@ -535,7 +536,9 @@ static func dist_to(a: Node, b: Node) -> float:
 	return a.global_position.distance_to(b.global_position)
 
 
-static func _pick_tile(target: Node, families := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]) -> int:
+const TILES := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]
+
+static func _pick_tile(target: Node, families := TILES) -> int:
 	var options := []
 	for i in target.types.size():
 		if target.hp[i] > 0.0 and Defs.family(target.types[i]) in families:
@@ -555,6 +558,15 @@ static func _staff_part(base: Node, target: Node) -> int:
 		return _open_part(base, target, Outpost.STAFF_AIM)
 	var part := _open_part(base, target, FieldPost.STAFF_AIM)
 	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
+
+
+## A post stands still and so does who fights it: a gun on its far side stayed
+## out of reach for minutes (GitHub, 25 Dec). --raid-any-part = the old way;
+## --raid-look = against an Outpost too.
+static func looks_again(target: Node) -> bool:
+	if FieldPost.is_post(target):
+		return not "--raid-any-part" in OS.get_cmdline_user_args()
+	return target.design.get("base", false) and "--raid-look" in OS.get_cmdline_user_args()
 
 
 static func _open_part(base: Node, target: Node, want: Array) -> int:
