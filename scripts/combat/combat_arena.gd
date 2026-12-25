@@ -1572,6 +1572,9 @@ func _guard_hud_audit(fails: Array) -> void:
 	var tip := Rect2(1246, 330, 16, 18)   # an edge arrow and its words, right and left
 	if Marks.beside_arrow(tip, Rect2(1160, 330, 98, 15)) != 1148.0 or Marks.beside_arrow(Rect2(18, 330, 16, 18), Rect2(22, 330, 98, 15)) != 34.0 or Marks.beside_arrow(tip, Rect2(900, 330, 98, 15)) != 900.0:
 		fails.append("an edge arrow stands on the end of its own name")
+	var beam := [[Vector2(200, 337), Vector2(1300, 339)]]
+	if not Marks.on_line(beam, Rect2(1148, 330, 98, 15)) or not Marks.on_line(beam, Rect2(1148, 340, 98, 15)) or Marks.on_line(beam, Rect2(1148, 345, 98, 15)):
+		fails.append("an edge arrow's name lies on a tractor beam")
 	if Marks.name_reach(Vector2(640, 360), 12.0, Vector2(640, 364)) != Vector2(22, 30) or Marks.name_reach(Vector2(640, 360), 80.0, Vector2(640, 360)) != Vector2(80, 80):
 		fails.append("gun view: the target's name lies on the sight")
 	# A target close and high: its name steps off the INCOMING line.
@@ -12355,6 +12358,10 @@ func _run_crew_test() -> void:
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
 		fails.append("side line of attackers out of view: words")
+	for d18: Array in [["Ranger 1 · 138 m", "138 m"], ["4 SHIPS, 1 frigate · nearest 1,664 m", "nearest 1,664 m"], ["YOUR OUTPOST  2.0 km", "2.0 km"], ["Dart 2 · 90 m · CLOAKING", "90 m"], ["Dart 2", ""]]:
+		var found18: Array = Clarity._metres_re.search_all(d18[0])
+		if (found18[-1].get_string() if not found18.is_empty() else "") != d18[1]:
+			fails.append("name_dist: '%s' has no white '%s'" % d18)
 	if not sv18.contains("_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)"):
 		fails.append("FIRING AT YOU: the words do not stand in full white")
 	if not sv18.contains("Clarity.add_block(Rect2(global_position + plate.position"):
