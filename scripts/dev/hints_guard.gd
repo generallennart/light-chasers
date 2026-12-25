@@ -1018,6 +1018,43 @@ func _dry() -> String:
 			return "dry %s: the notice reads '%s'" % [c[1], said]
 		if flies != c[2]:
 			return "'%s', and its push forward is %.1f" % [c[1], push]
+	# The pilot holds SHIFT and the ship crawls: the row says why and what to do
+	# (QA, 25 Dec: CRUISING at 2 m/s for minutes), and is itself again with a battery.
+	_ctl.goal_read = 99.0   # how to win has been read: it would follow this line at the top
+	_ctl.plates.waiting.clear()
+	_ctl.plates.drop(Objectives.WIN)
+	var ph: Control = _ctl._pilot_hud
+	for c: Array in [[4.0, "stand up, bring a battery (4 ready)"], [0.0, "a battery is being made"], [-1.0, ""]]:
+		_hold = func() -> void:
+			_me.store = full.duplicate()
+			if c[0] >= 0.0:
+				for i: int in drives:
+					_me.store[i] = 0.0
+				_me.reactor_store = c[0]
+		if c[0] == 4.0:
+			_ctl.supply_bars._crit_told = ""
+			_ctl.supply_bars._crit_was = ""
+		_shift(true)
+		for i in 5:   # a picture taken holds the clock: a wait alone may pass in one frame
+			await get_tree().process_frame
+		await _wait(0.6)
+		if c[0] >= 0.0 and not _ctl.plates.now.is_empty():
+			_ctl.plates.now.until += 4.0   # the pictures take its time
+		var top: String = _ctl._notice.text if _ctl._notice.modulate.a > 0.1 else ""
+		await _snap("dry_row_%d" % int(c[0]))
+		var row: String = ph.shift_words + " | " + ph.row_words
+		# The line at the top tells the same, also when it began with other counts.
+		var says: String = {4.0: "(4\u00a0ready)", 0.0: "No battery ready yet"}.get(c[0], "")
+		if c[0] < 0.0 and "THRUSTERS" in top or says != "" and not (top.begins_with("THRUSTERS EMPTY") and says in top):
+			_hold = Callable()
+			return "dry_row_%d: the row says '%s' and the top '%s'" % [int(c[0]), row, top]
+		_shift(false)
+		await _wait(0.4)
+		if ("THRUSTERS EMPTY" in ph.shift_words) != (c[0] >= 0.0) or c[1] != "" and not c[1] in row or c[0] >= 0.0 and "CRUISING" in row:
+			_hold = Callable()
+			return "SHIFT held, thrusters dry %s, %d ready: the row says '%s'" % [c[0] >= 0.0, int(c[0]), row]
+	_hold = Callable()
+	_me.store = full.duplicate()
 	var bad := await _no_battery(full, brain[0])
 	return bad if bad != "" else await _nearly_dry(full, brain[0])
 
