@@ -21,9 +21,9 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "mines": Vector3i(1, 1, 2), "halbe
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
 	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "cloak": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
 	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2), "strange_seeder": Vector3i(2, 1, 2), "strange_launcher": Vector3i(2, 1, 3),
-	"booster": Vector3i(1, 1, 2), "drones_guard": Vector3i(2, 1, 2), "drones_fight": Vector3i(2, 1, 2), "drones_watch": Vector3i(2, 1, 2), "fabricator": Vector3i(2, 1, 2)}
+	"hook": Vector3i(1, 1, 2), "booster": Vector3i(1, 1, 2), "drones_guard": Vector3i(2, 1, 2), "drones_fight": Vector3i(2, 1, 2), "drones_watch": Vector3i(2, 1, 2), "fabricator": Vector3i(2, 1, 2)}
 ## Open machines on a low plate: their edges are never cut (PartBevel).
-const OPEN := ["o2", "extinguisher", "hatch", "booster", "booster_s", "drones_guard", "drones_fight", "drones_watch", "fabricator"]
+const OPEN := ["hook", "o2", "extinguisher", "hatch", "booster", "booster_s", "drones_guard", "drones_fight", "drones_watch", "fabricator"]
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]

@@ -1489,59 +1489,86 @@ def p_extinguisher(b):
 
 
 def p_hatch(b):
-    """Outer hatch: a round lock lying on its side, its door with a spoked wheel
-    at -Z, two grab rails over the top."""
+    """Outer hatch: a wide lit ring on four posts over a round well, seen from
+    above and from afar; its door with a wheel at -Z, where people come out."""
     bm, g = b["body"], b["glow"]
     base(bm, -0.3)
-    cyl(bm, 0.38, 0.38, 0.7, (0, 0.04, 0.1), "z", 12, STEEL)
-    for z in (0.42, -0.22):
-        cyl(bm, 0.45, 0.45, 0.09, (0, 0.02, z), "z", 12, SEAM)
-    cyl(bm, 0.32, 0.27, 0.07, (0, 0.02, -0.3), "z", 12, DARK)                # the door, proud of its frame
-    torus(bm, 0.19, 0.035, (0, 0.02, -0.4), "z", 10, 4, STEEL)               # wheel
-    for k in range(3):
-        box(bm, (0.38, 0.04, 0.03), (0, 0.02, -0.4), STEEL, rot=Matrix.Rotation(k * math.pi / 3, 3, "Z"))
-    torus(g, 0.4, 0.028, (0, 0.02, -0.275), "z", 12, 3, 1.0)
-    for x in (-0.24, 0.24):
-        pipe(bm, [(x, 0.3, -0.12), (x, 0.62, -0.12), (x, 0.62, 0.32), (x, 0.3, 0.32)], 0.04)
+    cyl(bm, 0.4, 0.3, 0.42, (0, -0.1, 0.02), "y", 12, STEEL, cap_shade=BLACK)      # the well, dark inside
+    torus(bm, 0.4, 0.055, (0, 0.55, 0), "y", 16, 4, STEEL)
+    torus(g, 0.4, 0.045, (0, 0.6, 0), "y", 16, 4, 1.0)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        x, z = math.cos(a) * 0.4, math.sin(a) * 0.4
+        cyl(bm, 0.04, 0.04, 0.85, (x, 0.13, z), "y", 5, STEEL)
+    cyl(bm, 0.2, 0.2, 0.08, (0, -0.02, -0.4), "z", 10, DARK)                 # the door and its wheel
+    torus(bm, 0.14, 0.03, (0, -0.02, -0.455), "z", 8, 4, STEEL)
 
 
-BOOST_Y = 0.12   # how high the rockets lie; Art.make_part puts the flame there
+BOOST_Y = 0.12   # how high the bells lie; Art.make_part puts the flame there
 
 
-def _rocket(bm, g, x, y, z0, z1, r, segs=10):
-    """A strapped-on rocket: pointed at -Z, open bell at +Z."""
-    nose, bell = r * 2.0, r * 0.9
-    body = (z1 - bell) - (z0 + nose)
-    cyl(bm, 0.02, r, nose, (x, y, z0 + nose / 2), "z", segs, DARK)
-    cyl(bm, r, r, body, (x, y, z0 + nose + body / 2), "z", segs, STEEL)
-    cyl(bm, r * 0.55, r * 0.98, bell, (x, y, z1 - bell / 2), "z", segs, SEAM, cap1=False, cap2=False)
-    v = cyl(bm, r * 0.45, r * 0.86, bell * 0.98, (x, y, z1 - bell / 2), "z", segs, BLACK, cap1=False, cap2=False)
+def _bell(bm, g, z0, z1, r0, r1, segs=14):
+    """A wide bell, open to +Z, lit deep inside."""
+    y, d, m = BOOST_Y, z1 - z0, (z0 + z1) / 2
+    cyl(bm, r0, r1, d, (0, y, m), "z", segs, STEEL, cap1=False, cap2=False)
+    v = cyl(bm, r0 * 0.85, r1 * 0.93, d * 0.98, (0, y, m), "z", segs, BLACK, cap1=False, cap2=False)
     bmesh.ops.reverse_faces(bm, faces=list({f for q in v for f in q.link_faces}))
-    cyl(g, r * 0.6, r * 0.6, 0.02, (x, y, z1 - bell * 0.75), "z", segs, 1.0)
+    ring(bm, r1, r1 * 0.93, (0, y, z1), (0, 0, 1), segs, SEAM)
+    cyl(g, r0 * 0.9, r0 * 0.9, 0.02, (0, y, z0 + 0.03), "z", segs, 1.0)
 
 
 def p_booster_s(b):
-    """Small booster: one fat rocket strapped on a block, three fins astern."""
+    """Small booster: a stubby drum with a flat cap and a bell far wider than
+    itself, hanging free astern. Blunt ahead: no missile."""
     bm, g = b["body"], b["glow"]
-    base(bm, -0.14)
-    _rocket(bm, g, 0, BOOST_Y, -0.49, 0.49, 0.26)
-    for a in (0.0, 1.25, -1.25):
-        rot = Matrix.Rotation(a, 3, "Z")
-        box(bm, (0.05, 0.22, 0.28), Vector((0, BOOST_Y, 0.26)) + rot @ Vector((0, 0.34, 0)), PANEL, rot=rot)
-    for z in (-0.06, 0.1):
-        cyl(bm, 0.29, 0.29, 0.05, (0, BOOST_Y, z), "z", 10, DARK)
+    box(bm, (0.94, 0.3, 0.46), (0, -0.32, -0.24), PANEL, bevel=0.035, inset=0.06)
+    cyl(bm, 0.24, 0.24, 0.4, (0, BOOST_Y, -0.24), "z", 10, STEEL)
+    cyl(bm, 0.2, 0.2, 0.05, (0, BOOST_Y, -0.45), "z", 10, DARK)
+    for z in (-0.36, -0.14):
+        cyl(bm, 0.28, 0.28, 0.06, (0, BOOST_Y, z), "z", 10, DARK)
+    _bell(bm, g, -0.04, 0.49, 0.13, 0.46)
 
 
 def p_booster(b):
-    """Booster, 1x1x2: two long rockets side by side, strapped, with tall fins."""
+    """Booster, 1x1x2: two fat drums with flat caps feed one huge bell astern."""
     bm, g = b["body"], b["glow"]
-    saddle(bm, 1, 2, -0.14)
-    for x in (-0.24, 0.24):
-        _rocket(bm, g, x, BOOST_Y, -0.98, 0.98, 0.23)
-        box(bm, (0.05, 0.3, 0.46), (x, BOOST_Y + 0.34, 0.6), PANEL)
-    for z in (-0.35, 0.2):
-        box(bm, (0.94, 0.14, 0.09), (0, BOOST_Y, z), DARK)
-        box(bm, (0.6, 0.06, 0.09), (0, BOOST_Y + 0.24, z), DARK)
+    box(bm, (0.94, 0.3, 1.2), (0, -0.32, -0.37), PANEL, bevel=0.035, inset=0.06)
+    for x in (-0.235, 0.235):
+        cyl(bm, 0.225, 0.225, 0.86, (x, BOOST_Y, -0.5), "z", 10, STEEL)
+        cyl(bm, 0.17, 0.17, 0.05, (x, BOOST_Y, -0.95), "z", 10, DARK)
+        cyl(bm, 0.225, 0.1, 0.16, (x * 0.9, BOOST_Y, 0.0), "z", 10, SEAM)
+    for z in (-0.78, -0.24):
+        box(bm, (0.94, 0.5, 0.09), (0, BOOST_Y, z), DARK, bevel=0.1)
+    cyl(bm, 0.2, 0.2, 0.2, (0, BOOST_Y, 0.12), "z", 10, DARK)
+    _bell(bm, g, 0.2, 0.99, 0.17, 0.485)
+
+
+def p_hook(b):
+    """Harpoon, 1x1x2: a wide anchor out ahead, two arms swept back with barbs
+    and a third one up, on its line from a winch drum astern. A hook, no
+    barrel: anchor and line turn to aim. The pad stops short, so the anchor
+    stands free."""
+    bm = b["body"]
+    box(bm, (0.94, 0.3, 0.7), (0, -0.32, 0.62), PANEL, bevel=0.035, inset=0.06)
+    for x in (-0.36, 0.36):                              # the winch
+        box(bm, (0.08, 0.4, 0.4), (x, -0.02, 0.7), STEEL)
+        cyl(bm, 0.27, 0.27, 0.05, (x * 0.8, 0.14, 0.7), "x", 12, SEAM)
+    cyl(bm, 0.17, 0.17, 0.6, (0, 0.14, 0.7), "x", 10, DARK)
+    box(bm, (0.14, 0.5, 0.14), (0, 0.0, 0.36), STEEL)      # the post it rests on
+    k, g = b["barrel"], b["barrel_glow"]
+    y = 0.3
+    cyl(k, 0.06, 0.06, 1.7, (0, y, -0.25), "z", 6, STEEL)                     # line and shaft
+    sphere(k, 0.13, (0, y, -1.08), 1, STEEL)
+    for a in (math.pi / 2, -math.pi / 2, 0.0):
+        r = Matrix.Rotation(a, 3, "Z")
+        q = [(0.0, 0.0, -1.1), (0.0, 0.27, -1.0), (0.0, 0.43, -0.74), (0.0, 0.47, -0.36)]
+        if a == 0.0:
+            q = [(0.0, v[1] * 0.8, v[2]) for v in q]
+        q = [Vector((0, y, 0)) + r @ Vector(v) for v in q]
+        for u, v in zip(q[:3], q[1:3]):
+            cyl(k, 0.075, 0.07, (v - u).length + 0.05, (u + v) / 2, tuple(v - u), 6, STEEL)
+        cyl(k, 0.13, 0.01, (q[3] - q[2]).length, (q[2] + q[3]) / 2, tuple(q[3] - q[2]), 4, STEEL)     # the barb
+    torus(g, 0.11, 0.03, (0, y, -0.75), "z", 10, 3, 1.0)
 
 
 def _drone(bm, g, at, r):
@@ -1631,10 +1658,10 @@ def p_fabricator(b):
         box(bm, (0.7, 0.05, 0.22), (0, -0.1 + k * 0.055, -0.82), STEEL)      # finished plates
 
 
-PARTS.update({"o2": p_o2, "extinguisher": p_extinguisher, "hatch": p_hatch, "booster_s": p_booster_s, "booster": p_booster,
+PARTS.update({"hook": p_hook, "o2": p_o2, "extinguisher": p_extinguisher, "hatch": p_hatch, "booster_s": p_booster_s, "booster": p_booster,
               "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator})
-ORIENTED = ("o2", "extinguisher", "hatch", "booster_s", "booster", "drones_guard", "drones_fight", "drones_watch", "fabricator")
-FOOTPRINT.update({"booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2)})
+ORIENTED = ("hook", "o2", "extinguisher", "hatch", "booster_s", "booster", "drones_guard", "drones_fight", "drones_watch", "fabricator")
+FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2)})
 
 
 def split_paint(bm):
