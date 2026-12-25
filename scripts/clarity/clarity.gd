@@ -37,6 +37,24 @@ static func metres(d: float) -> String:
 	return Items.num(roundf(d)) + " m"
 
 
+## A plate that names a ship with its distance: the name in its team's colour,
+## the distance in white. It is the number a pilot acts on, and in grey team red
+## is the dimmest thing there (vision, 25 Dec).
+static var _metres_re := RegEx.create_from_string("(nearest )?[0-9][0-9,.]* k?m(?![a-z])")
+
+static func name_dist(on: CanvasItem, font: Font, at: Vector2, text: String, col: Color, fs: int, edge := 5, dark := 0.85) -> void:
+	on.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge, Color(0, 0, 0, dark * col.a))
+	var found := _metres_re.search_all(text)
+	if found.is_empty():
+		on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		return
+	var a := found[-1].get_start()
+	var b := found[-1].get_end()
+	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, Color(1, 1, 1, col.a)], [text.substr(b), b, col]]:
+		if run[0] != "":
+			on.draw_string(font, at + Vector2(font.get_string_size(text.left(run[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, 0), run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, run[2])
+
+
 static func far() -> float:
 	return view_far if view_far > 0.0 else Space.FAR
 

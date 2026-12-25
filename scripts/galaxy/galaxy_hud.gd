@@ -283,7 +283,7 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
 		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
-			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9))
+			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
 			Clarity.add_mark(r)
 			_own_last[b.ship_id] = r
 			return r
@@ -359,7 +359,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
 			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
 			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(tp, text, 14, col)
+			_text_c(tp, text, 14, col, true)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -427,7 +427,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
-	_text_c(tp, text, 14, col)
+	_text_c(tp, text, 14, col, true)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	if _way_mine.size() > 24:   # a few arrows, a few frames
@@ -934,8 +934,12 @@ func _draw_dark(vs: Vector2, y: float) -> void:
 	Clarity.add_block(Rect2(global_position + box.position, box.size))
 
 
-func _text_c(p: Vector2, t: String, size: int, col: Color) -> void:
+## Centred on p. `way`: a place with its distance, which stands in white.
+func _text_c(p: Vector2, t: String, size: int, col: Color, way := false) -> void:
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if way:
+		Clarity.name_dist(self, _font, p - Vector2(w * 0.5, 0), t, col, size, 3, 0.7)
+		return
 	draw_string(_font, p + Vector2(-w * 0.5 + 1, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.7))
 	draw_string(_font, p - Vector2(w * 0.5, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 

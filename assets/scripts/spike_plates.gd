@@ -11,6 +11,7 @@ static var _steel: StandardMaterial3D
 
 
 static func points(mask: int) -> ArrayMesh:
+	mask &= 63   # only which sides are open
 	if _cache.has(mask):
 		return _cache[mask]
 	var st := SurfaceTool.new()

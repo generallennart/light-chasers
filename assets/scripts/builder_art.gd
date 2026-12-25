@@ -29,7 +29,7 @@ static func cutaway(type: String, team: int, facing := Vector3.ZERO, footprint :
 	var f := Defs.family(type)
 	if f in ["hull", "armor"]:
 		# Structure: a solid block, cut at hip height (armour = heavy plates).
-		var sk := HullSkin.meshes("armor" if f == "armor" else "hull", 0, 0)
+		var sk := HullSkin.meshes("armor" if f == "armor" else "hull", HullSkin.SQUARE if HullSkin.sloped else 0, 0)
 		for k in 2:
 			var mi := MeshInstance3D.new()
 			mi.mesh = sk[k]

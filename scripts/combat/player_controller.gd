@@ -468,6 +468,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask)
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()
@@ -3806,7 +3807,7 @@ func _fade_from_life() -> void:
 	_death_cam.fov = _eye_fov
 	_death_cam.near = _eye.near
 	_death_cam.far = _eye.far
-	_death_cam.cull_mask = _eye.cull_mask
+	_death_cam.cull_mask = CloudHalf.other_view(_eye.cull_mask)
 	_death_cam.environment = _eye.environment
 	_death_cam.attributes = _eye.attributes
 	_death_cam.current = true
@@ -4520,7 +4521,7 @@ func _kc_record(delta: float) -> void:
 	_kc_cam.fov = cam.fov
 	_kc_cam.near = cam.near
 	_kc_cam.far = cam.far
-	_kc_cam.cull_mask = cam.cull_mask
+	_kc_cam.cull_mask = CloudHalf.other_view(cam.cull_mask)
 	_kc_cam.current = true
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_ONCE   # re-arm every tick
