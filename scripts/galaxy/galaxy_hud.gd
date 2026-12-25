@@ -954,6 +954,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_band.clear()
 	_ml_beam_at.clear()
 	_you_at = Vector2.INF
+	nest_marks.clear()
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
 	if area.size.x > 0.0:
@@ -1086,10 +1087,13 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		var low := _draw_pockets(sys, to_map)
 		if low != "":
 			_text_c(centre + Vector2(0, size * 0.5 + 14.0), low, 14, Color("e8c070"))
-		for n in sys.get("nests", []):
-			skull(self, to_map.call(n), 9.0)
-			_ml_used.append(Rect2(to_map.call(n) - Vector2(10, 10), Vector2(20, 20)))
-			_ml(to_map.call(n), 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
+		for n: Array in standing_nests(sys_id):
+			var np: Vector2 = to_map.call(galaxy.to_local(sys_id, n[1]))
+			skull(self, np, 9.0)
+			_ml_used.append(Rect2(np - Vector2(10, 10), Vector2(20, 20)))
+			_ml(np, 9, "PIRATE NEST", 12, Clarity.NPC_GLOW)
+			if n.size() > 2:
+				nest_marks.append([np, n])
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
@@ -1137,6 +1141,56 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_you_mark(_you_at, 11.0, true)
 	_draw_wrecks(sys_id, team, to_map)
 	_ml_flush()
+	if map_mode == 1:
+		_nest_plate(frame)
+
+
+# --- What a pirate nest holds (economy's plan, passed by vision 25 Dec) -----------------
+# Only for who points at its skull, only in a system the team has scouted. No
+# list and no other mark: nothing tells people where to go.
+
+const NEST_REACH := 16.0    # px round the skull that count as pointing at it
+var nest_marks: Array = []  # [[place on the screen, row of the snapshot], ...]: skulls you can point at
+var nest_said := ""         # guard: the words on the plate, "" = none
+var nest_box := Rect2()     # guard: where it stands
+
+
+## The nests that still stand in a system: rows of the snapshot (pirates.gd,
+## nests()), or [system, place] from the map's plan until the first one is here.
+func standing_nests(sys_id: int) -> Array:
+	var snap: Dictionary = arena.economy.view.snap if arena.get("economy") != null and arena.economy.get("view") != null else {}
+	if snap.has("nests"):
+		return snap.nests.filter(func(n): return int(n[0]) == sys_id)
+	return galaxy.system(sys_id).get("nests", []).map(func(n): return [sys_id, galaxy.to_world(sys_id, n)])
+
+
+func _nest_plate(frame: Rect2) -> void:
+	nest_said = ""
+	nest_box = Rect2()
+	var at := pointer()
+	var best: Array = []
+	for m: Array in nest_marks:
+		if at.distance_to(m[0]) <= NEST_REACH and (best.is_empty() or at.distance_to(m[0]) < at.distance_to(best[0])):
+			best = m
+	if best.is_empty():
+		return
+	nest_said = Pirates.nest_words(best[1])
+	draw_arc(best[0], 14.0, 0, TAU, 32, Color.WHITE, 1.5, true)
+	var lines: Array = [["PIRATE NEST", Clarity.NPC_GLOW]]
+	for l: String in wrap_words(_font, nest_said, 14, 260.0):
+		lines.append([l, Color.WHITE])
+	var w := 0.0
+	for l: Array in lines:
+		w = maxf(w, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
+	# Beside the skull, on the side with room, and all of it on the map.
+	nest_box = Rect2(best[0] + Vector2(20.0, -16.0), Vector2(w + 20.0, lines.size() * 19.0 + 12.0))
+	if nest_box.end.x > frame.end.x - 4.0:
+		nest_box.position.x = best[0].x - 20.0 - nest_box.size.x
+	nest_box.position.y = clampf(nest_box.position.y, frame.position.y + 4.0, frame.end.y - nest_box.size.y - 4.0)
+	draw_rect(nest_box, Color(0.02, 0.03, 0.06))
+	draw_rect(nest_box, Color(1, 1, 1, 0.7), false, 1.0)
+	for k in lines.size():
+		draw_string(_font, nest_box.position + Vector2(10.0, 20.0 + 19.0 * k), lines[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, lines[k][1])
 
 
 ## CLEAR WAY on your system's map (vision 23 Dec, HUD's rules): a warm
@@ -2223,8 +2277,18 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Point at a system for its notes (hold CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: merchant."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: merchant."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
+
+
+## Where you point on an open map; far away while the mouse still steers.
+func pointer() -> Vector2:
+	return get_viewport().get_mouse_position() if map_mode != 0 and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED else Vector2(-1e6, -1e6)
+
+
+## Where the freed pointer starts: between the marks, on none of them.
+func map_middle() -> Vector2:
+	return get_viewport_rect().size * 0.5 + Vector2(0, 20)
 
 
 ## [map side, height under it for the footer]: the panel holds every footer line
@@ -2291,7 +2355,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_line(a, b, Color(0.6, 0.8, 1.0, 0.5), 2.0)
 		_text_c((a + b) * 0.5 + Vector2(0, -4), "%.1f ly" % l[2], 12, Color(0.6, 0.8, 1.0, 0.8))
 	var contacts: Array = galaxy.contacts.get(team, [])
-	var mouse := get_viewport().get_mouse_position()
+	var mouse := pointer()
 	var card_sys: int = galaxy.view_system
 	for s in galaxy.data.systems:
 		if mouse.distance_to(pos.call(s)) < 30.0:
@@ -2333,7 +2397,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			for h in s.homes:
 				TeamSign.draw(self, p + Vector2(-52, -14 - 29 * s.homes.find(h)), TeamSign.LEAST, h)
 		if known:
-			if not s.get("nests", []).is_empty():
+			if not standing_nests(s.id).is_empty():
 				skull(self, p + Vector2(-52, -14 - 29 * s.homes.size()), 9.0)   # where homes stand; no home has one
 			if s.get("merchant", false):
 				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))
