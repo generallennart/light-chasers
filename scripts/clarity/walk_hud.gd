@@ -271,6 +271,7 @@ func _draw_all() -> void:
 	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
 		leaving = false
+		nobody = false   # RUN has the plate, not the empty helm
 		_run_plate(vs, charge_words(ship, enemy), charge_act(ship, controller._walk_pos) if enemy else [])
 	else:
 		# Not while you are at it, the row's progress is the thing to read; but
