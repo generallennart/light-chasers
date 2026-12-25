@@ -247,6 +247,40 @@ static func price(s: Node, arena: Node) -> int:
 	return -1 if on.is_empty() else int(on[0])
 
 
+## Every peer: the teeth of that saw only scrape part k of ship s. They do not
+## hold it, so backing off frees the ship and costs nothing (QA round 96).
+static func scrapes(s: Node, k: int, by: Node) -> bool:
+	for i in arms(by):
+		if ShipSystems.part_gap(s, k, _at(s, by, i)) < BITE:
+			return false
+	return true
+
+
+## Every peer: with part k gone, that saw is in this part, which ship s cannot
+## live without; -1 = something else is in its way.
+static func ends_next(s: Node, k: int, by: Node) -> int:
+	if vital(s, k):
+		return -1
+	var on: Vector3 = (s.global_basis.inverse() * -by.global_basis.z).normalized()
+	for i in arms(by):
+		var last := -1
+		for deep in [0.0, 1.0, 2.0]:
+			for n in s.types.size():
+				if n == k or s.hp[n] <= 0.0 or s.ghost[n] or ShipSystems.part_gap(s, n, _at(s, by, i) + on * deep) >= TOUCH:
+					continue
+				if not vital(s, n):
+					return -1   # that one goes first
+				last = n
+			if last >= 0:
+				return last
+	return -1
+
+
+## The disc's middle in the cells of ship s.
+static func _at(s: Node, by: Node, arm: int) -> Vector3:
+	return (s.global_transform.affine_inverse() * (by.global_transform * disc(by, arm))) / s.CELL
+
+
 ## Every peer: the second part it loses then, -1 = none.
 static func price_behind(s: Node, arena: Node) -> int:
 	var on := on_us(s, arena)

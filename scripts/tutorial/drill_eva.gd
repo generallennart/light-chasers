@@ -117,6 +117,10 @@ func before_simulate(s: Node) -> void:
 
 
 func steps() -> Array:
+	return no_seat_arrow(_steps_all())
+
+
+func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "BOARDING AND EVA",
 			"text": "Crew can go outside in a suit: to gather scrap, cross to another ship, or board an enemy. Suits are slow, carry 90 s of air, and one shot kills."},

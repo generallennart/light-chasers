@@ -31,6 +31,7 @@ const WARHEAD_STORE := 0.8
 const WARHEAD_TRIP := 360.0   # so long it keeps the money while the ship flies to the dock and it trades
 const LAUNCH_AFTER := 75.0       # seconds without a new part before a stalled print launches with ghosts
 const STORE_FULL := 0.8          # of what the store can hold of a material: enough to start a ship that costs more
+const BOARD_PATIENCE := 600.0   # the same for a boarding ship: there is no smaller one that boards
 const MIN_WARSHIPS := 2
 const SAVE_PATIENCE := 180.0    # seconds saving for one ship before buying smaller         # below this, buy a smaller ship rather than bank
 
@@ -65,6 +66,13 @@ static func _note(econ: Node, t: int, text: String) -> void:
 	econ.set_meta("team_bot_note", n)
 
 
+## Warships each team has bought by plan.
+static func _bought(econ: Node) -> Dictionary:
+	if not econ.has_meta("team_bot_bought"):
+		econ.set_meta("team_bot_bought", {})
+	return econ.get_meta("team_bot_bought")
+
+
 ## Teams that once had MIN_WARSHIPS armed ships.
 static func _had(econ: Node) -> Dictionary:
 	if not econ.has_meta("team_bot_had"):
@@ -92,14 +100,19 @@ static func cheapest_armed(econ: Node, t: int, corvette := false) -> String:
 
 
 ## The kind of warship a team buys as its nth, at this size (0 S, 1 M, 2 L).
+## n counts what it has bought, never what is alive: with that every ship lost
+## or built changed the plan, and no boarding ship was ever finished (two whole
+## matches of 24 Dec).
+const BOARDS_AS := 3   # the boarding ship's place in each round of six
 static func war_category(n: int, tier: int) -> String:
 	var boards: Array = Designs.CATEGORIES["Boarding"]
 	if BOARDING and boards[mini(tier, boards.size() - 1)] in BotBoard.SHIPS:
 		if "--bots-buy-boarders=first" in OS.get_cmdline_user_args():
 			return "Boarding" if n % 2 == 0 else WAR_CATEGORIES[(n / 2) % WAR_CATEGORIES.size()]
 		n %= WAR_CATEGORIES.size() + 1
-		if n == WAR_CATEGORIES.size():
+		if n == BOARDS_AS:
 			return "Boarding"
+		n -= int(n > BOARDS_AS)
 	return WAR_CATEGORIES[n % WAR_CATEGORIES.size()]
 
 
@@ -178,7 +191,8 @@ static func _think(econ: Node, t: int) -> void:
 			tier = wt[1]
 	# Bank for the tier's ship; only a team with almost no warships settles
 	# for a smaller one. A rich team with a full fleet adds a farmer.
-	var cat := war_category(war + t, tier)
+	var bought := _bought(econ)
+	var cat := war_category(int(bought.get(t, 0)) + t, tier)
 	var list: Array = Designs.CATEGORIES.get(cat, [])
 	if _warheads_now(econ) and tier == 2 and war >= MIN_WARSHIPS and (war + t) % 2 == 0 and launcher_ship(econ, t) == null:
 		list = Designs.CATEGORIES["Scouting"]   # one ship that can carry a warhead (Watchtower)
@@ -188,6 +202,7 @@ static func _think(econ: Node, t: int) -> void:
 	_note(econ, t, "saving for " + str(list[top]) + " (" + str(int(econ.quote(t, list[top]).value)) + ")")
 	var price: Dictionary = econ.quote(t, list[top]).cost
 	if _try(econ, t, list[top], not _store_full(econ, t, price)):
+		bought[t] = int(bought.get(t, 0)) + 1
 		return
 	_balance_stock(econ, t, price)
 	# Saving too long (the material mix is wrong or income is thin): settle
@@ -196,10 +211,14 @@ static func _think(econ: Node, t: int) -> void:
 	if str(since.get(t, [""])[0]) != list[top]:
 		since[t] = [list[top], econ.time]
 		econ.set_meta("team_bot_saving", since)
-	var stalled: bool = econ.time - float(since[t][1]) > SAVE_PATIENCE
+	var stalled: bool = econ.time - float(since[t][1]) > (BOARD_PATIENCE if cat == "Boarding" else SAVE_PATIENCE)
 	if war < MIN_WARSHIPS or stalled:
+		if cat == "Boarding":
+			list = Designs.CATEGORIES["Allrounder"]   # a smaller boarding ship boards nobody
 		for k in range(top - 1, -1, -1):
 			if _try(econ, t, list[k], true):
+				if stalled:   # its turn is over; a ship bought because the fleet is gone does not end it
+					bought[t] = int(bought.get(t, 0)) + 1
 				return
 	elif farmers < FARMERS_RICH and war >= MIN_WARSHIPS + 2:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)

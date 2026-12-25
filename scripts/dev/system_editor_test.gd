@@ -4,6 +4,7 @@ extends "res://scripts/dev/galaxies_test.gd"
 ## system broken on purpose shows the mark, Fix takes it away, Ctrl+Z brings
 ## it back. Prints SYSTEM EDITOR PASS/FAIL.
 
+const HAND_WORLDS := [[0.5, 0.3, 1.0, "rock"], [-0.55, 0.3, 1.0, "rock"]]
 var _e: SystemEditor
 
 
@@ -326,12 +327,50 @@ func _tray() -> void:
 	_ok("Ctrl+Z: as it was", var_to_str(_p.recipe) == before)
 
 
+## A rolled galaxy and which of its systems has a site on a world, one world
+## that can't have it and another that could: the first such on the map, there,
+## a little further round, and for worlds put in by hand (HAND_WORLDS). Looked
+## for: every change to the maps moves them.
+func _site_map() -> Array:
+	for sd in range(65, 95):   # few maps have it all; on 65 it did on 25 Dec 2026, a look takes 0.5 s
+		var r := GalaxyLib.fresh(sd, 4, 2)
+		for i in 4:
+			if SystemEdit.is_home(r, i):
+				continue
+			var seen := SystemEdit.look(r, i)
+			var s: Dictionary = seen.s
+			if s.sites.is_empty() or not seen.bases.values().any(func(b): return int(b[0]) < 0):
+				continue
+			var can: Array = seen.bases.keys().filter(func(w): return int(seen.bases[w][0]) >= 0 and int(seen.bases[w][0]) != int(s.sites[0].world))
+			if can.is_empty() or int(seen.bases[can[0]][0]) != int(can[0]):
+				continue
+			var at: Vector3 = s.planets[can[0]][0] / GalaxyGen.radius_of(s)
+			var on := SystemEdit.with_place(r, i, "site", "", str(s.world_ids[can[0]]))
+			on = SystemEdit.with_world_at(on, i, s, can[0], Vector2(at.x, at.z).rotated(-0.12))
+			if not _site_on(on, i, can[0]):
+				continue
+			var more := SystemEdit.with_place(r, i, "more_worlds", "", HAND_WORLDS)
+			if _site_on(SystemEdit.with_place(more, i, "site", "", "+1"), i, s.world_ids.size() + 1):
+				print("GALAXIES sites on seed %d, system %d" % [sd, i])
+				return [r, i]
+	return []
+
+
+func _site_on(r: Dictionary, i: int, w: int) -> bool:
+	var s: Dictionary = SystemEdit.look(r, i).s
+	return s.sites.size() == 1 and int(s.sites[0].world) == w
+
+
 ## Landing sites: chosen, carried along, lost, taken away, given back.
 func _sites() -> void:
-	_p.open(GalaxyLib.fresh(11, 4, 2))   # its last system: two worlds that can carry a base, one under clouds
+	var map := _site_map()
+	_ok("a galaxy with a system to choose in", not map.is_empty())
+	if map.is_empty():
+		return
+	_p.open(map[0])
 	await _frames(3)
-	var before := var_to_str(_p.recipe)
-	await _open(3)
+	await _open(map[1])
+	var before := var_to_str(_p.recipe)   # with what the pictures have written into it
 	var on := func() -> Array: return _e.s.sites.map(func(si): return int(si.world))
 	var fit: Array = _e.pieces().filter(func(p): return not _e.base_words(p).is_empty() and _e.base_words(p)[1])
 	var not_fit: Array = _e.pieces().filter(func(p): return not _e.base_words(p).is_empty() and str(_e.base_words(p)[0]).begins_with("No base"))
@@ -353,7 +392,7 @@ func _sites() -> void:
 	_ok("the button moves the site here", on.call() != was and on.call().size() == 1 and _e._site_world(0) == fit[0] and not _e.base_words(fit[0])[1])
 	await _still("sites_4_moved")
 	var code := GalaxyLib.from_code(GalaxyLib.to_code(_p.recipe))
-	_ok("the choice travels in the code", code[1] == "" and code[0].systems[3].places.site == str(fit[0][1]))
+	_ok("the choice travels in the code", code[1] == "" and code[0].systems[map[1]].places.site == str(fit[0][1]))
 	var from := _e.spot(fit[0])
 	await _drag(_at(from), _at(from.rotated(-0.12)))
 	await _wait()
@@ -403,8 +442,8 @@ func _sites() -> void:
 	await _key(KEY_ESCAPE)
 	await _frames(3)
 	# A choice goes with a world added by hand, also when another one before it goes.
-	await _open(3)
-	_e.places["more_worlds"] = [[0.5, 0.3, 1.0, "rock"], [-0.55, 0.3, 1.0, "rock"]]
+	await _open(map[1])
+	_e.places["more_worlds"] = HAND_WORLDS.duplicate(true)
 	_e._change(_e._with_places(false), "")
 	await _wait()
 	_e.held = ["more_world", 1]

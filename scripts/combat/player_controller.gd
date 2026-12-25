@@ -119,6 +119,7 @@ static var STICK_LEAD := 0.35      # rad the steer point may run ahead of the no
 var _head_pitch := 0.0
 var _face_raw := Vector3.ZERO
 var _pilot_ship := 0
+var _pilot_away := false   # out of the helm since the last tick at it
 var _pilot_xform := Transform3D.IDENTITY
 var _pilot_hud: Control
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
@@ -467,6 +468,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask)
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()
@@ -904,6 +906,45 @@ func _step_goal() -> void:
 	if plates.now.get("text", "") == Objectives.WIN:
 		plates.now.until = _plate_t + GOAL_STAY - goal_read
 
+## Alone at the helm of a ship made for more: said once a ship, after the line on
+## how to win (specs/no-automation-screen-plan.md, vision 24 Dec). A state, no step.
+const ALONE_STAY := 6.0
+var alone_said := {}   # ship id -> true
+
+
+## "" = nothing to explain: somebody else is aboard, or one person runs it all.
+func alone_words(s: Node) -> String:
+	if s == null or not s.alive or s.design.get("base", false) or arena.crew_aboard_of(s) != 1 or s.crew_drones > 0:   # who bought crewmates knows
+		return ""
+	var own := false
+	for i in s.types.size():
+		own = own or not s.ghost[i] and Defs.MODULES[s.types[i]].has("weapon") and s.seat_of[i] == "helm"
+	# Seats, not barrels, and the very ones whose rows say NO ONE (vision, 25 Dec:
+	# "4 guns need more people" beside three such rows).
+	var empty: Array = ship_bar.empty_guns if ship_bar != null and ship_bar._ship == s else []
+	if empty.is_empty():
+		return ""
+	var need := "%s needs a second person" % empty[0] if empty.size() == 1 else "GUNS %s need more people" % ship_bar.numbers(empty)
+	return "ALONE ABOARD: you fly%s. %s" % [", shoot and carry" if own else " and carry", need]
+
+
+func _step_alone() -> void:
+	var s: Node = arena.ships.get(int(_my().get("ship", 0)))
+	if str(plates.now.get("text", "")).begins_with("ALONE ABOARD") and plates.now.text != alone_words(s):
+		_notice.modulate.a = 0.0   # somebody came, or it is another ship: the line goes with its reason
+	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
+		return
+	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
+			or Clarity.fight_now or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+		return
+	var line := alone_words(s)
+	if line == "":
+		return
+	_show_notice(line)
+	if plates.now.get("text", "") == line:
+		plates.now.until = _plate_t + ALONE_STAY
+		alone_said[s.ship_id] = true
+
 var _notice_count := INF   # seconds its text shows, when the plate counts down
 
 
@@ -1107,6 +1148,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
@@ -1149,17 +1191,28 @@ func _boarder_watch(delta: float) -> void:
 		known[1] = room
 		# Half a second in it: running through a doorway is no news. A corridor
 		# leads somewhere, the room it leads to is said.
-		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR":
+		if known[0] != room and known[2] >= 0.5 and room != "CORRIDOR" and p != arena.shooter_on_you():
 			known[0] = room
 			var words := "BOARDERS IN THE %s" % room
 			if not breaks and not (plates.now.get("rank", -1) == TopPlates.BOARD and str(plates.now.text).contains(room)):
 				_show_notice(words)
 	# The plate names the room where they are, as the ship bar's chip does: one
-	# that ran on takes the plate along, with the seconds it has left.
+	# that ran on takes the plate along, with the seconds it has left. The one who
+	# shoots at you has a line of its own: this one names where the others are, and
+	# goes if there are none (vision, 25 Dec).
+	var shooter: int = arena.shooter_on_you()
+	if shooter == 0 and _shot_cut != 0:
+		if _board_rooms.has(_shot_cut):
+			_board_rooms[_shot_cut][0] = ""   # it lives and shoots no more: its room is told again
+		_shot_cut = 0
 	if str(plates.now.get("text", "")).begins_with(TopPlates.ROOMS):
-		var live: Array = _board_rooms.keys().map(func(p): return boarder_room(s, p))
+		var others: Array = _board_rooms.keys().filter(func(p): return p != shooter)
+		if shooter != 0 and others.is_empty():
+			plates.now = {}
+			_shot_cut = shooter
+		var live: Array = others.map(func(p): return boarder_room(s, p))
 		live.erase("")
-		if not live.is_empty() and not _plate_room() in live:
+		if not plates.now.is_empty() and not live.is_empty() and not _plate_room() in live:
 			plates.now.text = TopPlates.ROOMS + live[0]
 			_stand_notice()
 
@@ -1179,7 +1232,16 @@ func _fight_tail() -> String:
 	var s = arena.ships.get(int(_my().get("ship", 0)))
 	if s == null or str(_my().get("seat", "")) != "helm" or not Defs.CP_HOLD_WHEN_HELM_EMPTY or not alone_aboard(s):
 		return ""
-	return "\n[{man}] stand up and fight: " + ("a bot flies on" if arena.bot_at(s, "helm") else "the ship runs on for %d s" % roundi(Defs.CP_HOLD_SECONDS))
+	return "\n[{man}] stand up and fight: " + _flies_on(s)
+
+
+## What the empty seat costs: named only if something really goes off.
+static func _flies_on(s: Node) -> String:
+	var off := HelmLines.off_then(s)
+	if off.is_empty():
+		return "the autopilot flies on"
+	var words := HelmLines.parts(s, off).to_lower()
+	return "%s stay%s on for %d s" % [words, "s" if off.size() == 1 else "", roundi(Defs.CP_HOLD_SECONDS)]
 
 
 ## No crew, no gun bot and no watch drone here that could meet a boarder.
@@ -1456,7 +1518,7 @@ static func helm_row(ship: Node) -> String:
 	return ("{man}: MAN the %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
 
 
-const NO_PILOT_GUN_LINE := "NO PILOT GUN: bots or crewmates fire these guns"
+const NO_PILOT_GUN_LINE := "NO PILOT GUN: guns here need a person at their seat"
 const NO_GUN_REPEAT := 8.0
 var _fire_was := false
 var _no_gun_said := -100.0
@@ -1630,7 +1692,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_carry_miss("hatch")
 		_call("eva_exit")
 	elif _is_key(event, "use"):
-		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_loaded:
+		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()):
 			# Fire the pod where you look; you then steer it with the mouse.
 			var aim := -_camera.global_basis.z if _camera else Vector3.ZERO
 			_aim_yaw = atan2(-aim.x, -aim.z)
@@ -1795,7 +1857,7 @@ func nothing_to_shoot(ship: Node) -> bool:
 		return false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) \
+		if o != ship and o.alive and o.team != ship.team and arena.same_space(ship, o) and not Cloak.hides(o, ship.team) \
 				and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_RANGE:
 			_quiet = false
 			break
@@ -1847,7 +1909,7 @@ func _gun_turn(delta: float) -> void:
 
 
 ## Notices that belong to a seat: gone the moment you stand up.
-const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP"]
+const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP", "LOCK LOST:", "THE SHIP DRIFTED:"]
 
 
 ## Who mans what, when it breaks: one loud line for the whole crew.
@@ -1980,7 +2042,7 @@ func _process(delta: float) -> void:
 			_eye_xf = _eye.global_transform
 			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
-	if seat_snd != _seat_sound and _notice and _notice.text != "":
+	if seat_snd != _seat_sound and seat_snd != "helm" and _notice and _notice.text != "":   # what was said on sitting down stays
 		for pre in SEAT_NOTICES:
 			if _notice.text.begins_with(pre):
 				_notice.text = ""
@@ -1996,6 +2058,7 @@ func _process(delta: float) -> void:
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	_step_arrival()
 	_step_goal()
+	_step_alone()
 	_step_notice(delta)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
@@ -2192,8 +2255,8 @@ func _update_volley_label() -> void:
 			lines.append(_control_line(ship, seat))
 		elif ship.offline_summary() != "":
 			lines.append(ship.offline_note(seat))
-		elif seat != "helm" and not ship.helm_manned:
-			lines.append("%s EMPTY: systems switch off soon" % Clarity.brain_word(ship))
+		elif HelmLines.goes_off(ship) != "":
+			lines.append(HelmLines.goes_off(ship))
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
@@ -2202,7 +2265,9 @@ func _update_volley_label() -> void:
 		if seat != "helm" and ship.helm_mode == "lock" and ship.helm_manned:   # no pilot, no "PILOT LOCKED ON" (QA r10)
 			var lt = arena.ships.get(ship.target_id)
 			if lt:
-				lines.append("PILOT LOCKED ON %s, showing it our %s" % [lt.display_name(), face_name(ship.helm_face)])
+				# Not whom: the bracket and the window say so twice, and the
+				# name pushed the half a gunner needs off the plate (25 Dec).
+				lines.append("OUR %s FACES IT" % face_name(ship.helm_face))
 				extra.append(lines[-1])
 		_cross.modulate = Color(0.4, 1.0, 0.5) if full >= 1.0 else Color(1, 1, 1, 0.7)
 	var now := Time.get_ticks_msec() / 1000.0
@@ -2293,6 +2358,7 @@ func _physics_process(delta: float) -> void:
 		dead_watch = null
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
+		_pilot_away = true
 		_det_hold = 0.0
 	if me.get("walk", 0) != 0 and arena.ships.has(me.walk):
 		_walk(arena.ships[me.walk], delta)
@@ -2506,6 +2572,7 @@ func _walk(ship: Node, delta: float) -> void:
 			if Interior.can_stand(ship, out):
 				_walk_pos = out   # (never stuck: if out is off the deck, walk through)
 		_walk_pos = _through_lock(ship, was_at, _walk_pos, delta)
+		_step_out(ship, move, delta)
 	_walk_pos.y = Interior.tile_center(Interior.tile_of(_walk_pos)).y
 	# Standing on a cell that was just destroyed: the host decides (you fly
 	# out or die), so do not slide to safety here.
@@ -2638,6 +2705,30 @@ func _carry_miss(branch: String) -> void:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws:
 		arena.carry_miss(ws, _walk_pos, branch, Interior.use_action(ws, _walk_pos, _my(), arena.crew, multiplayer.get_unique_id()))
+
+
+func _shut_to_space(ship: Node, k: Vector4i) -> bool:
+	return Hazards.space_ways(ship, Interior.tile_of(_walk_pos)).any(func(w): return w[0] == k and w[2])
+
+
+## Walking on against the open doorway of a lost room takes you outside. It takes
+## a moment, so nobody falls out who only passes by.
+const OUT_AFTER := 0.5   # s
+var _out_for := 0.0
+
+func _step_out(ship: Node, move: Vector3, delta: float) -> void:
+	var way := [] if ship.breaches.is_empty() or move.length() < 0.5 or not Hulk.ours(ship, int(_my().get("team", -1))) else Hazards.way_out(ship, _walk_pos)
+	if not way.is_empty():
+		var on := Interior.tile_center(way[1]) - _walk_pos
+		if move.normalized().dot(Vector3(on.x, 0, on.z).normalized()) < 0.7:
+			way = []
+	_out_for = 0.0 if way.is_empty() else _out_for + delta
+	if _out_for >= OUT_AFTER:
+		_out_for = -1.0   # asked once a second and a half
+		if multiplayer.is_server():
+			arena.eva_step_out()
+		else:
+			arena.eva_step_out.rpc_id(1)
 
 
 func _on_own_hatch() -> bool:
@@ -3053,13 +3144,18 @@ func _on_boarding_spot() -> bool:
 
 
 func _on_pod_bay() -> bool:
+	return _pod_bay() >= 0
+
+
+## The pod bay under your feet aboard your own ship, -1 = none.
+func _pod_bay() -> int:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws == null or ws.team != _my().get("team", -1):
-		return false
+		return -1
 	for i in Interior.tiles(ws).get(Interior.tile_of(_walk_pos), []):
 		if ws.types[i] == "pod" and ws.hp[i] > 0.0:
-			return true
-	return false
+			return i
+	return -1
 
 
 ## How well a hand shot along `fwd` from `eye` is on a body (its middle at
@@ -3156,7 +3252,7 @@ func _off_line(ship: Node) -> String:
 	if ship.hp[i] <= 0.0 or ship.is_online(i) or Interior.is_structure(ship.types[i]):
 		return ""
 	var why: String = ship_bar._why_off(i)
-	if why == "NO PILOT":
+	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] == "helm"):
 		return ""   # the seat's own line offers it
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
@@ -3364,7 +3460,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("Hold {door}: UNLOCK")
 		elif brief:
 			if not door.is_empty():
-				lines.append("{door}: %s this door%s" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else "open this door" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close this door", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 		else:
 			if not door.is_empty():
 				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
@@ -3395,7 +3491,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
 			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
-				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [CrewDrones.word(ship), Clarity.brain_word(ship)])
+				lines.append("ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(ship)), Clarity.brain_word(ship)])
 			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
 				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(ship), Clarity.brain_word(ship)])
 			else:
@@ -3707,7 +3803,7 @@ func _fade_from_life() -> void:
 	_death_cam.fov = _eye_fov
 	_death_cam.near = _eye.near
 	_death_cam.far = _eye.far
-	_death_cam.cull_mask = _eye.cull_mask
+	_death_cam.cull_mask = CloudHalf.other_view(_eye.cull_mask)
 	_death_cam.environment = _eye.environment
 	_death_cam.attributes = _eye.attributes
 	_death_cam.current = true
@@ -3825,19 +3921,11 @@ func _update_dead_view(me: Dictionary) -> void:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
 	# say so, and say you go back to it (QA r5).
-	# "home" is your fleet slot: your ship is the live one in that slot.
 	var home: Node = arena.ships.get(int(me.get("last_ship", 0)))
 	# Taken by boarders while you waited: the news line says so, and "your
 	# other ship flies on" would be beside the point.
 	var taken: Node = home if home != null and home.alive and home.team != me.get("team", -1) else null
-	if home != null and (not home.alive or home.team != me.get("team", -1) or home.design.get("base", false)):
-		home = null
-	for id in arena.ships if home == null and taken == null else {}:
-		var hs = arena.ships[id]
-		if hs.alive and hs.team == me.get("team", -1) and not hs.design.get("base", false) \
-				and int(hs.get_meta("slot", -2)) == int(me.get("home", -1)):
-			home = hs
-			break
+	home = Clarity.my_ship(arena, me) if taken == null else null
 	var ship_lives: bool = home != null
 	# With no record and your ship alive the head says only YOU DIED: the
 	# last ship that shot at you is a guess (vision 2026-12-23).
@@ -3958,7 +4046,7 @@ func _death_cause(me: Dictionary) -> String:
 func _shooter_name(cause: String, me: Dictionary) -> String:
 	var peer := int(cause.get_slice(":", 1))
 	if cause.begins_with("shot:") and peer >= BotBoard.FIRST_ID and arena.crew.get(peer, {}).has("bot"):
-		return "%s BOT" % Clarity.TEAM_NAMES[int(arena.crew[peer].team) % 4]
+		return "%s CREW" % Clarity.TEAM_NAMES[int(arena.crew[peer].team) % 4]
 	if not cause.begins_with("shot:") or not Net.players.has(peer) or not arena.crew.has(peer):
 		return ""
 	var t := int(arena.crew[peer].get("team", 0))
@@ -4072,24 +4160,32 @@ func _saw_text(ship: Node) -> String:
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
 	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
-		# Torn free, the ship loses it too and is gone (QA round 95): no such order.
-		# Only a shot-off arm saves it, and that is said only while it can be done.
-		var left: float = ship.hp[lost] / Saws.EAT
-		var title := "SAW IN YOUR %s\n" % Clarity.part_name(ship.types[lost]).to_upper()
-		if pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * left > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
+		# No count and no "lost": too late to act on, and untrue once (QA round
+		# 96, vision). The arm shot off saves it for sure; else the way out, which
+		# costs nothing while the teeth only scrape.
+		var scrapes := Saws.scrapes(ship, lost, on[1])
+		var title := "SAW %s YOUR %s\n" % ["AT" if scrapes else "IN", Clarity.part_name(ship.types[lost]).to_upper()]
+		if not scrapes and pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * ship.hp[lost] / Saws.EAT > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
 			return title + "shoot the saw arm"
-		return title + "the ship is lost in %d s" % ceili(left)
+		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
+		if not pilot:
+			return title + "pilot: " + free
+		var k0 := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
+		return title + ("[%s] + [HOLD %s]  " % [k0, Keybinds.label("cruise").to_upper()] if boosts else "[HOLD %s]  " % k0) + free
 	if lost >= 0 and lost < ship.types.size():
 		# The key away from the arm: a boost with the bow to it goes into the
 		# disc (QA round 50). Without a boost to give, that key alone, held longer.
 		# It costs the part the disc is in and the one behind it, if any may go.
-		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 else ""
-		var way := "pilot: tear free, you lose it" + both   # one colon a line
+		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 and after < 0 else ""
+		var costs := ": you lose it" + both if after < 0 else " now: you lose only it"   # never as if it cost the cockpit (QA round 97)
+		var way := "pilot: tear free" + costs.replace(":", ",")   # one colon a line
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
-			way += "tear free: you lose it" + both
-		return "SAW IN YOUR %s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), way]
+			way += "tear free" + costs
+		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
+		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
 	var out := "shoot its hook launcher"
@@ -4413,7 +4509,7 @@ func _kc_record(delta: float) -> void:
 	_kc_cam.fov = cam.fov
 	_kc_cam.near = cam.near
 	_kc_cam.far = cam.far
-	_kc_cam.cull_mask = cam.cull_mask
+	_kc_cam.cull_mask = CloudHalf.other_view(cam.cull_mask)
 	_kc_cam.current = true
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_kc_vp.render_target_update_mode = SubViewport.UPDATE_ONCE   # re-arm every tick
@@ -4577,11 +4673,13 @@ func _hud_text(ship: Node, seat: String) -> String:
 
 
 func _pod_hint(ship: Node) -> String:
-	var bay: int = ship.types.find("pod")
+	var bay := _pod_bay()
 	if bay >= 0 and not ship.is_online(bay):
 		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
 	if not ship.pod_loaded:
 		return "BOARDING POD is empty: bring a battery from the %s ({use}) to load it" % supply_bars.source_name(ship).to_lower()
+	if bay >= 0 and not ship.pod_ready(bay):
+		return "THIS POD HAS LEFT: another pod bay still has one, or bring a battery ({use})"
 	var t = arena.ships.get(ship.target_id)
 	if t == null or not t.alive:
 		return "BOARDING POD loaded: look at an enemy and press {use} to fire it, then steer"
@@ -4752,7 +4850,7 @@ func _control_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
-		line += "   NO PILOT: systems switch off soon unless someone sits"
+		line += "   NO PILOT   " + HelmLines.goes_off(ship)
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   " + ship.offline_note()
@@ -4861,16 +4959,29 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	if _pilot_ship != ship.ship_id:
 		_pilot_ship = ship.ship_id
 		_set_heading_from(ship)
-		_lock_on = false
-		_forget_target = true   # a target a bot chose at this helm is not yours
-		_face_raw = Vector3.ZERO
+		# The autopilot holds a friend's distance to an enemy: you take over that,
+		# target and side shown (vision, 24 Dec).
+		_lock_on = CrewDrones.on(ship) and ship.helm_mode == "lock" and ship.lock_ok(arena)
+		_forget_target = not _lock_on   # a target a bot chose at this helm is not yours
+		_face_raw = ship.helm_face if _lock_on else Vector3.ZERO
+		if _lock_on:
+			stance_face = -1
+	var back := ""
+	if _pilot_away:
+		_pilot_away = false
+		back = HelmLines.back(ship)
+		if back != "":
+			_show_notice(back)
+		if not _lock_on:
+			_set_heading_from(ship)   # where the nose is now, not where it was
+			_acro_q = ship.global_basis.get_rotation_quaternion()
 	if _lock_on and not ship.lock_ok(arena):
 		_lock_on = false
 		_note_held_keys()
 		_set_heading_from(ship)
 		var gone = arena.ships.get(ship.target_id if ship.target_id != 0 else _lock_was)
-		if gone != null and gone.wreck >= 0.0:
-			pass   # the news line names the wreck and its chance
+		if back != "" or gone != null and gone.wreck >= 0.0:
+			pass   # said just now, or the news line names the wreck and its chance
 		elif gone == null or not gone.alive:
 			_show_notice("WRECK BLEW UP: scrap only" if gone != null and gone._hulk != null else "TARGET DESTROYED   (right click: lock the next one)")
 		else:

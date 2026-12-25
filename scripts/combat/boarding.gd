@@ -56,7 +56,7 @@ static func covering_arcs(t: Node, world: Vector3, to = null) -> Array:
 ## Why a boarding part is switched off, in the ship bar's words. Whoever asks
 ## stands at it, so it is never "NO CREW".
 static func off_why(s: Node, i: int) -> String:
-	return ShipSystems.off_word(s, i) if ShipSystems.disabled(s, i) else "TOO FEW CREW"
+	return ShipSystems.off_word(s, i) if ShipSystems.disabled(s, i) else HelmLines.short_of(s, i)
 
 
 ## "" if part i on ship s may beam into t now, else why not.
