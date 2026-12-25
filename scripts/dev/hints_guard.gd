@@ -1646,6 +1646,10 @@ func _helm_left() -> String:
 		foe.velocity = Vector3.ZERO
 		await _wait(0.3)
 		var near: float = s.global_position.distance_to(foe.global_position)
+		var now_words: String = _helm_says()[0]
+		await _snap("helm_near_" + why.get_slice(" ", 0))
+		if not now_words.begins_with(said + ", NOW ") or absf(now_words.get_slice("NOW ", 1).to_float() - near) > 12.0:
+			return "it cannot hold %.0f m yet, the enemy is at %.0f: '%s'" % [kept, near, now_words]
 		var secs := 0.3
 		while secs < 45.0 and absf(s.global_position.distance_to(foe.global_position) - kept) > 8.0:
 			await _wait(0.5)
