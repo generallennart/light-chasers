@@ -119,6 +119,33 @@ static func lost_ways(s: Node) -> Dictionary:
 	return out
 
 
+## Room at `local`: the ways on this deck that end in open space, [[key, hole
+## tile, a door holds it shut], ...]. A sealed one is none. Any peer.
+static func space_ways(s: Node, t: Vector3i) -> Array:
+	var out := []
+	for h: Vector3i in Interior.severed_tiles(s):
+		if h.y != t.y:
+			continue
+		for d: Vector3i in Interior.FLAT:
+			var a := h + d
+			if Interior.walkable(s, a) and Interior.links(s).has(Doorways.key(h, a)) and same_room(s, t, a):
+				var shut: bool = Interior.door_blocks(s, h, a)
+				if shut or s.breaches.has(a):
+					out.append([Interior.door_key(h, a), h, shut])
+	return out
+
+
+## The open way to space you stand in front of, [key, hole tile] or [] (vision
+## 25 Dec: a hole is a way, a bad one).
+const STEP_OUT := 1.4   # m from the doorway
+static func way_out(s: Node, local: Vector3, reach := STEP_OUT) -> Array:
+	for w: Array in space_ways(s, Interior.tile_of(local)):
+		var mid := Interior.door_mid(w[0])
+		if not w[2] and Vector2(mid.x - local.x, mid.z - local.z).length() <= reach:
+			return [w[0], w[1]]
+	return []
+
+
 ## The open door beside a hole that would hold the air if shut, [] = none.
 static func hole_door(s: Node, t: Vector3i) -> Array:
 	var ways := lost_ways(s)
