@@ -112,7 +112,8 @@ func _spawn_world() -> void:
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
 			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
-			_info[id] = {"mode": "nest", "home": pos, "dest": pos}
+			_info[id] = {"mode": "nest", "home": pos, "dest": pos, "system": s.id}
+			_fill(arena.ships[id], s.id, n)
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
 				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
@@ -121,6 +122,53 @@ func _spawn_world() -> void:
 		# 1 = one group, 2+ = that many groups.
 		for k in int(round(float(s.get("pirate_odds", 1.0)))):
 			_spawn_group(s.id, "roam", galaxy.to_world(s.id, GalaxyGen._disc_point(_rng(), GalaxyGen.radius_of(galaxy.system(s.id)) * 0.25, GalaxyGen.radius_of(galaxy.system(s.id)) * 0.83)))
+
+
+## Its two storage rooms are full (vision, 25 Dec 2026; specs/nest-worth-plan.md):
+## one of Volatiles, one of one kind of rare matter, drawn with the map. Once
+## only. When the nest dies it drifts out like any hold (Economy.let_out).
+const NEST_VOLATILES := 160.0
+const NEST_RARE := [["heavy_metals", 20.0], ["heavy_metals", 20.0], ["neutronium", 16.0], ["exotics", 16.0]]   # value 240, 240, 320, 480
+
+func _fill(nest: Node, sys: int, spot: Vector3) -> void:
+	if arena.economy == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([int(galaxy.data.get("seed", 0)), sys, spot.snapped(Vector3.ONE)])
+	var rare: Array = NEST_RARE[rng.randi() % NEST_RARE.size()]
+	var share := float(EconDefs.knob("nest_stash", 1.0))
+	arena.economy.store().put(nest, "volatiles", NEST_VOLATILES * share)
+	arena.economy.store().put(nest, rare[0], roundf(rare[1] * share))
+
+
+## Host, for every peer's map (econ view snap "nests"): [system, place, hold,
+## guards alive] of each nest that stands. True or absent: it changes at once
+## when a guard dies, and the nest is out of the list when it dies itself.
+func nests() -> Array:
+	var out := []
+	for id in _info:
+		var i: Dictionary = _info[id]
+		var s = arena.ships.get(id)
+		if i.mode != "nest" or s == null or not s.alive:
+			continue
+		var guards := 0
+		for g in _info:
+			var gs = arena.ships.get(g)
+			if _info[g].mode == "guard" and _info[g].home == i.home and gs != null and gs.alive:
+				guards += 1
+		out.append([i.system, i.home, arena.economy.store().store(id).duplicate(), guards])
+	return out
+
+
+## "Holds 160 Volatiles, 16 Neutronium. Two guards.", for who points at it on
+## the map and has scouted its system.
+static func nest_words(n: Array) -> String:
+	var goods := PackedStringArray()
+	for kind: String in n[2]:
+		if n[2][kind] >= 1.0:
+			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
+	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
+		+ ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
 
 
 func _spawn(sys: int, pos: Vector3, mode: String) -> int:
