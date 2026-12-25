@@ -85,7 +85,7 @@ static func nest_design() -> Dictionary:
 		"h L1h L2h ",
 		"D h X h D ",
 		"h G R G h ",
-		"# h S h # ",
+		"# G S G # ",   # two storage rooms of two cells: what a nest is worth
 	]
 	var codes := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 		"L": "laser", "D": "pd", "G": "cargo"}
@@ -113,7 +113,7 @@ func _spawn_world() -> void:
 			var pos: Vector3 = galaxy.to_world(s.id, n)
 			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
 			_info[id] = {"mode": "nest", "home": pos, "dest": pos, "system": s.id}
-			_fill(arena.ships[id], s.id, n)
+			_fill(arena.ships[id], int(galaxy.data.get("seed", 0)), s.id, n)
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
 				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
@@ -130,11 +130,11 @@ func _spawn_world() -> void:
 const NEST_VOLATILES := 160.0
 const NEST_RARE := [["heavy_metals", 20.0], ["heavy_metals", 20.0], ["neutronium", 16.0], ["exotics", 16.0]]   # value 240, 240, 320, 480
 
-func _fill(nest: Node, sys: int, spot: Vector3) -> void:
+func _fill(nest: Node, map_seed: int, sys: int, spot: Vector3) -> void:
 	if arena.economy == null:
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([int(galaxy.data.get("seed", 0)), sys, spot.snapped(Vector3.ONE)])
+	rng.seed = hash([map_seed, sys, spot.snapped(Vector3.ONE)])
 	var rare: Array = NEST_RARE[rng.randi() % NEST_RARE.size()]
 	var share := float(EconDefs.knob("nest_stash", 1.0))
 	arena.economy.store().put(nest, "volatiles", NEST_VOLATILES * share)
