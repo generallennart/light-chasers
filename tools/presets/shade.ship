@@ -2,7 +2,7 @@ name: Shade
 const: SHADE
 category: Scouting
 size: M
-note: Scout corvette for two that can hide: a cloak on the roof with five lamped blades, a scanner, a jump drive, the pilot's lasers and a gunner's cannon on top. Job: look at them, cloak, and jump away while hidden. Cloak before they shoot, about 1000 m from a frigate: under fire it rarely closes. Weakness: no shield, and a hit on the hull stops the cloak. Runs fully with two aboard: the pilot and a gunner. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Scout corvette for two that can hide: a cloak on the roof with five lamped blades, a scanner, a jump drive, the pilot's lasers and a gunner's cannon on top. Job: look at them, cloak, and jump away while hidden. Cloak before they shoot, about 1000 m from a frigate: under fire it rarely closes. Weakness: no shield, and a hit on the hull stops the cloak. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing 0,1,-1: front
 deck 1:
 . . . . . . . 

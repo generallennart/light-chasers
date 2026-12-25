@@ -382,6 +382,7 @@ func _ready() -> void:
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
 	_volley_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_volley_label.draw.connect(func(): _frame_caps(_volley_label))
 	_volley_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_volley_label.set_anchors_preset(Control.PRESET_CENTER)
 	_volley_label.custom_minimum_size = Vector2(520, 0)
@@ -817,26 +818,34 @@ func _draw_notice_caps() -> void:
 		_notice.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(12, 9), m + Vector2(-12, 9)]), Clarity.AMBER)
 		_notice.draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 3.0)
 		_notice.draw_circle(m + Vector2(0, 6.2), 1.7, Color.BLACK)
-	var at := _notice.text.find(CAP_L)
+	notice_caps.append_array(_frame_caps(_notice))
+
+
+## The frames round the keys of a label whose text went through cap_text.
+static func _frame_caps(l: Label) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var k := l.get_theme_font_size("font_size") / 26.0
+	var at := l.text.find(CAP_L)
 	while at >= 0:
-		var end := _notice.text.find(CAP_R, at)
+		var end := l.text.find(CAP_R, at)
 		if end < 0:
-			return
-		var r := _notice.get_character_bounds(at + 2)
-		r = r.merge(_notice.get_character_bounds(end - 1)).grow_individual(6.0, -5.0, 6.0, -4.0)
+			break
+		var r := l.get_character_bounds(at + 2)
+		r = r.merge(l.get_character_bounds(end - 1)).grow_individual(6.0, -5.0 * k, 6.0, -4.0 * k)
 		if r.has_area():
-			_notice.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
-			notice_caps.append(r)
+			l.draw_rect(r, Color(1, 1, 1, 0.9), false, 1.5)
+			out.append(r)
 			# The label draws the letter: a lone I gets only its serifs here.
-			var nfs := _notice.get_theme_font_size("font_size")
-			var nf: Font = _notice.get_theme_font("font")
+			var nfs := l.get_theme_font_size("font_size")
+			var nf: Font = l.get_theme_font("font")
 			var cb := Rect2()
-			var name_at := _notice.text.find("I", at)
+			var name_at := l.text.find("I", at)
 			if name_at == at + CAP_L.length() and name_at == end - 1:
-				cb = _notice.get_character_bounds(name_at)
+				cb = l.get_character_bounds(name_at)
 				for bar: Rect2 in Clarity.key_serifs(nf, "I", nfs):
-					_notice.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
-		at = _notice.text.find(CAP_L, end)
+					l.draw_rect(Rect2(cb.position.x + bar.position.x, roundf(cb.position.y + nf.get_ascent(nfs) + bar.position.y), bar.size.x, bar.size.y), Color.WHITE)
+		at = l.text.find(CAP_L, end)
+	return out
 
 
 func _show_notice(text: String) -> void:
@@ -926,6 +935,8 @@ func alone_words(s: Node) -> String:
 
 func _step_alone() -> void:
 	var s: Node = arena.ships.get(int(_my().get("ship", 0)))
+	if str(plates.now.get("text", "")).begins_with("ALONE ABOARD") and plates.now.text != alone_words(s):
+		_notice.modulate.a = 0.0   # somebody came, or it is another ship: the line goes with its reason
 	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
 		return
 	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
@@ -1695,7 +1706,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _kc_at >= 0.0:
 		_kc_skip = true   # skip the killcam
 	elif _is_key(event, "shells") and (_my().get("seat", "") != "" or _my().get("walk", 0) != 0):
-		_call("switch_shells")
+		if not _probe_step():
+			_call("switch_shells")
 	elif _is_key(event, "lockdown") and _my().get("seat", "") == "control":
 		# Doors from anywhere only from a manned control room (G answer 28).
 		_call("lockdown", [_my().get("ship", 0)])
@@ -1890,7 +1902,7 @@ func _gun_turn(delta: float) -> void:
 
 
 ## Notices that belong to a seat: gone the moment you stand up.
-const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP"]
+const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP", "LOCK LOST:", "THE SHIP DRIFTED:"]
 
 
 ## Who mans what, when it breaks: one loud line for the whole crew.
@@ -2023,7 +2035,7 @@ func _process(delta: float) -> void:
 			_eye_xf = _eye.global_transform
 			_eye_fov = _eye.fov
 	var seat_snd: String = _my().get("seat", "")
-	if seat_snd != _seat_sound and _notice and _notice.text != "":
+	if seat_snd != _seat_sound and seat_snd != "helm" and _notice and _notice.text != "":   # what was said on sitting down stays
 		for pre in SEAT_NOTICES:
 			if _notice.text.begins_with(pre):
 				_notice.text = ""
@@ -2236,8 +2248,8 @@ func _update_volley_label() -> void:
 			lines.append(_control_line(ship, seat))
 		elif ship.offline_summary() != "":
 			lines.append(ship.offline_note(seat))
-		elif seat != "helm" and not ship.helm_manned:
-			lines.append("%s EMPTY: systems switch off soon" % Clarity.brain_word(ship))
+		elif HelmLines.goes_off(ship) != "":
+			lines.append(HelmLines.goes_off(ship))
 		var sys_line := _systems_line(ship, seat)
 		if sys_line != "":
 			lines.append(sys_line)
@@ -4138,13 +4150,14 @@ func _saw_text(ship: Node) -> String:
 		# The key away from the arm: a boost with the bow to it goes into the
 		# disc (QA round 50). Without a boost to give, that key alone, held longer.
 		# It costs the part the disc is in and the one behind it, if any may go.
-		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 else ""
-		var way := "pilot: tear free, you lose it" + both   # one colon a line
+		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 and after < 0 else ""
+		var costs := ": you lose it" + both if after < 0 else " now: you lose only it"   # never as if it cost the cockpit (QA round 97)
+		var way := "pilot: tear free" + costs.replace(":", ",")   # one colon a line
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
-			way += "tear free: you lose it" + both
-		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
+			way += "tear free" + costs
 		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
 		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
 	if Saws.reeled_by(ship, arena) == null:
@@ -4775,11 +4788,33 @@ static func tool_line(ship: Node, seat: String) -> String:
 
 ## The row under the weapon bar: while the grinder bites, or a wreck at its mouth
 ## is still too hot, that comes before what a click would do (QA round 45).
+## The key "shells" at a seat with a probe launcher: what the next probe hacks.
+func _probe_step() -> bool:
+	var ship = arena.ships.get(_my().get("ship", 0))
+	var seat: String = _my().get("seat", "")
+	if ship == null or seat == "" or not BotAim.has_probe(ship, seat):
+		return false
+	var foe = arena.ships.get(ship.target_id)
+	var m: int = BotAim.hack_next(ship, foe) if foe != null and foe.alive else -1
+	if m >= 0:
+		_call("declare_tile", [ship.ship_id, foe.ship_id, m, true])
+	return true
+
+
+func _probe_words(ship: Node, seat: String) -> String:
+	var foe = arena.ships.get(ship.target_id)
+	if foe == null or not foe.alive or not BotAim.has_probe(ship, seat) or not ShipSystems.probe_out(ship, arena).is_empty():
+		return ""
+	var m: int = ship.target_module
+	return Keybinds.fmt("[{shells}] choose what the probe hacks") if m < 0 or m >= foe.types.size() else Keybinds.fmt("PROBE GOES FOR: %s   [{shells}] another" % Clarity.part_name(foe.types[m]).to_upper())
+
+
 func tool_words(ship: Node, seat: String) -> String:
 	var hooks: bool = range(ship.types.size()).any(func(i): return ship.types[i] == "hook" and ship.seat_of[i] == seat and ship.hp[i] > 0.0)
 	var meal: String = Grinder.meal_words(ship, arena) if seat == "helm" or hooks else ""
 	if meal == "":
-		return tool_line(ship, seat)
+		var line: String = tool_line(ship, seat)
+		return line if line != "" else _probe_words(ship, seat)
 	return meal + ("   [CLICK] let go of the hook" if hooks and ship.hook_on != "" else "")
 
 
@@ -4789,7 +4824,7 @@ func _control_line(ship: Node, seat: String) -> String:
 	if seat == "helm":
 		line += " (P to change)"
 	elif not ship.helm_manned:
-		line += "   NO PILOT: systems switch off soon unless someone sits"
+		line += "   NO PILOT   " + HelmLines.goes_off(ship)
 	var off: String = ship.offline_summary()
 	if off != "":
 		line += "   " + ship.offline_note()
@@ -4905,8 +4940,12 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_face_raw = ship.helm_face if _lock_on else Vector3.ZERO
 		if _lock_on:
 			stance_face = -1
+	var back := ""
 	if _pilot_away:
 		_pilot_away = false
+		back = HelmLines.back(ship)
+		if back != "":
+			_show_notice(back)
 		if not _lock_on:
 			_set_heading_from(ship)   # where the nose is now, not where it was
 			_acro_q = ship.global_basis.get_rotation_quaternion()
@@ -4915,8 +4954,8 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_note_held_keys()
 		_set_heading_from(ship)
 		var gone = arena.ships.get(ship.target_id if ship.target_id != 0 else _lock_was)
-		if gone != null and gone.wreck >= 0.0:
-			pass   # the news line names the wreck and its chance
+		if back != "" or gone != null and gone.wreck >= 0.0:
+			pass   # said just now, or the news line names the wreck and its chance
 		elif gone == null or not gone.alive:
 			_show_notice("WRECK BLEW UP: scrap only" if gone != null and gone._hulk != null else "TARGET DESTROYED   (right click: lock the next one)")
 		else:
@@ -5736,5 +5775,5 @@ static func jump_answer(note: String) -> String:
 	const FAR := "Fly to a jump point ("
 	var k := Keybinds.label("jump").to_upper()
 	if note.begins_with(FAR):
-		return "[%s] jumps only at a jump point: nearest %s" % [k, note.trim_prefix(FAR).trim_suffix(")")]
+		return cap_text("[%s]" % k) + "  jumps only at a jump point: nearest " + note.trim_prefix(FAR).trim_suffix(")")
 	return "%s: %s" % [k, note]

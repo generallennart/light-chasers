@@ -302,6 +302,10 @@ func _ready() -> void:
 		var cb: Node = load("res://scripts/dev/cool_bench.gd").new()
 		cb.rules = match_rules
 		add_child(cb)
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x == "--system-cost" or x.begins_with("--system-cost=")) and match_rules:
+		var sc: Node = load("res://scripts/dev/system_cost.gd").new()
+		sc.rules = match_rules
+		add_child(sc)
 	if "--site-guard" in OS.get_cmdline_user_args() and match_rules:
 		var sg: Node = load("res://scripts/dev/site_guard.gd").new()
 		sg.rules = match_rules
@@ -313,10 +317,10 @@ func _ready() -> void:
 	if "--dust-guard" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_dust_guard()
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--disrupt-shots="):
-			var ds: Node = load("res://scripts/dev/disrupt_shots.gd").new()
+		if a.begins_with("--disrupt-shots=") or a.begins_with("--hacker-shots="):   # pictures of a sheet without a drill
+			var ds: Node = load("res://scripts/dev/%s.gd" % a.get_slice("=", 0).trim_prefix("--").replace("-", "_")).new()
 			ds.arena = self
-			ds.dir = a.trim_prefix("--disrupt-shots=")
+			ds.dir = a.get_slice("=", 1)
 			add_child(ds)
 		if a.begins_with("--off-guard"):
 			var og: Node = load("res://scripts/dev/off_guard.gd").new()
@@ -411,10 +415,16 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
+		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
+		bw.arena = self
+		add_child(bw)
 	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_theft_test()
+	if "--core-handover-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_core_handover_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
@@ -1193,7 +1203,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -2387,7 +2397,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		if back > 0:
 			notify_peer(peer, "%d %s back in the %s" % [back, "battery" if back == 1 else "batteries", preload("res://scripts/clarity/supply_bars.gd").source_name(stood).to_lower()])
 		if held - back > 0:
-			notify_peer(peer, "%s full: you still hold %d %s" % [preload("res://scripts/clarity/supply_bars.gd").source_name(stood).capitalize(), held - back, "battery" if held - back == 1 else "batteries"])
+			notify_peer(peer, "You still hold %d %s" % [held - back, "battery" if held - back == 1 else "batteries"])
 		log_event("battery_return", {"peer": peer, "n": back, "kept": held - back})
 	if ships.has(ship_id):
 		ships[ship_id].stun.erase(seat)   # whoever was stunned here has gone; you are not
@@ -4368,7 +4378,7 @@ func lock_target(ship_id: int, target_id: int) -> void:
 ## Cosmoteer style: every gun of the ship then aims at it, and the tile is
 ## highlighted for the whole crew. module -1 clears the tile but keeps the lock.
 @rpc("any_peer", "reliable")
-func declare_tile(ship_id: int, target_id: int, module: int) -> void:
+func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := _actor()
@@ -4386,6 +4396,8 @@ func declare_tile(ship_id: int, target_id: int, module: int) -> void:
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
 	for p in crew:
+		if stepping and p == peer:
+			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
 				_tile_notice(who, label)
@@ -9028,11 +9040,14 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	s.inputs["helm"] = {"pilot": 1, "move": Vector3(0, 0, -1)}
 	fly.call(0.2)
 	var v: Vector3 = s.velocity
+	var sat: PackedByteArray = s.online.duplicate()
 	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
 	fly.call(DT)
 	var says: Array = Autopilot.off_next(s)
 	var secs: float = Autopilot.off_in(s)
 	var was: PackedByteArray = s.online.duplicate()
+	if was != sat:
+		fails.append("empty helm: standing up alone switches something: %s" % [range(s.types.size()).filter(func(i): return was[i] != sat[i]).map(func(i): return s.types[i])])
 	if says.is_empty() or absf(secs - Defs.CP_HOLD_SECONDS) > 0.2 or Autopilot.state(s) != "course":
 		fails.append("empty helm: %s, %s go off in %.1f s" % [Autopilot.state(s), says, secs])
 	# Its own clock runs with the engine's: count the ticks it needs.
@@ -9068,6 +9083,47 @@ func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	fly.call(1.0)
 	if [one, Autopilot.state(s), Autopilot.why_changed(s)] != ["distance", "course", "target lost"]:
 		fails.append("empty helm: locked it holds the %s, with the enemy gone the %s (%s)" % [one, Autopilot.state(s), Autopilot.why_changed(s)])
+	# Up from a lock with no distance set, beyond the guns' reach, the enemy
+	# closing in: it holds the distance of that moment, not the pilot's number.
+	_put_in_seat(1, s.ship_id, "helm")
+	s.global_position = at + Vector3(0, 0, 4000)
+	s.velocity = Vector3.ZERO
+	var far: float = s.weapon_reach() + 60.0
+	foe.global_position = s.global_position + Vector3(0, 0, -far)
+	s.target_id = foe.ship_id
+	s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	fly.call(0.2)
+	s.hold_range = far + 240.0
+	s.hold_set = false
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
+	var held: float = s.hold_range
+	for k in 100:
+		foe.velocity = Vector3(0, 0, 3)
+		foe.global_position.z += 3.0 * DT
+		fly.call(DT)
+	var gap: float = s.global_position.distance_to(foe.global_position)
+	if absf(held - far) > 10.0 or s.hold_range != held or absf(gap - held) > 12.0:
+		fails.append("empty helm: up at %.0f m, it holds %.0f, then %.0f, and stands at %.0f" % [far, held, s.hold_range, gap])
+	_put_in_seat(1, s.ship_id, "helm")
+	s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, 0)}
+	foe.velocity = Vector3.ZERO
+	fly.call(DT)
+	if s.hold_range != far + 240.0 or s.hold_set:
+		fails.append("empty helm: the pilot left %.0f m unset and finds %.0f, set %s" % [far + 240.0, s.hold_range, s.hold_set])
+	_put_on_foot(1, s.ship_id, Interior.tile_center(Interior.seat_tile(s, "helm")))
+	fly.call(DT)
+	# It only cloaked: hidden, not destroyed.
+	s.target_id = foe.ship_id
+	s.autopilot = {"pilot": 1, "lock": true, "auto": 1, "face": Vector3.ZERO, "move": Vector3.ZERO}
+	s.hold_range = 300.0
+	fly.call(DT)
+	s.cloak_lock = foe.ship_id
+	s.target_id = 0
+	fly.call(DT)
+	if Autopilot.why_changed(s) != "target hidden":
+		fails.append("empty helm: the enemy cloaked and the pilot reads '%s'" % Autopilot.why_changed(s))
+	s.cloak_lock = 0
 	# Nobody aboard: it stops.
 	crew[1].walk = 0
 	fly.call(20.0)
@@ -11881,6 +11937,12 @@ func _run_crew_test() -> void:
 		fails.append("LAST VOLLEY: a miss reported after its volley's hits must join that volley's line")
 	if lw19 != "" and fx19.miss_joins({"start": 0.4, "last": 0.5}, fly19 + 4.0, lw19):
 		fails.append("LAST VOLLEY: a miss from a later volley must not join an old line")
+	for c in [[{"hits": 1, "shots": 1, "notes": ["-90 SHIELD"]}, "LAST VOLLEY  1/1 HIT   THEIR SHIELD HELD"],
+			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "SHIELD DOWN"]}, "LAST VOLLEY  2/2 HIT   SHIELD DOWN"],
+			[{"hits": 2, "shots": 2, "notes": ["-90 SHIELD", "-40 LASER S"]}, "LAST VOLLEY  2/2 HIT"],
+			[{"hits": 1, "shots": 1, "notes": ["SPIKE PLATES LOST"], "ram": true}, "YOUR RAM HIT · their SPIKE PLATES lost"]]:
+		if fx19.volley_line(c[0], false) != c[1]:
+			fails.append("volley line: '%s' instead of '%s'" % [fx19.volley_line(c[0], false), c[1]])
 	# Guard (HUD thread, QA r15 + builder cold run 3).
 	var gs15: String = FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd")
 	var gx15: String = FileAccess.get_file_as_string("res://scripts/galaxy/galaxy.gd")
@@ -12916,10 +12978,10 @@ func _take_screenshots(prefix: String) -> void:
 								if Supply.kind(sh.types[k]) != "" and k < sh.store.size() and k % 2 == 0:
 									sh.store[k] = sh.store_max[k] * 0.3
 							Supply.pack(sh)
-						if arg.begins_with("--crew-playtest="):
-							var pt: Node = preload("res://scripts/dev/crew_playtest.gd").new()
+						if arg.begins_with("--crew-playtest=") or arg.begins_with("--feed-walk="):
+							var pt: Node = load("res://scripts/dev/%s.gd" % arg.get_slice("=", 0).trim_prefix("--").replace("-", "_")).new()
 							pt.arena = self
-							pt.seconds = float(arg.trim_prefix("--crew-playtest="))
+							pt.seconds = float(arg.get_slice("=", 1))
 							for a2 in OS.get_cmdline_user_args():
 								if a2.begins_with("--crew-playtest-out="):
 									pt.out_dir = a2.trim_prefix("--crew-playtest-out=")

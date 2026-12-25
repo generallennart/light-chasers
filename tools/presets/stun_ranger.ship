@@ -2,7 +2,7 @@ name: Stun Ranger
 const: STUN_RANGER
 category: Allrounder
 size: M
-note: Ranger with a stun EMP and fire bombs for the pilot, a cannon turret for the gunner. Job: switch a ship off, then burn it. Weakness: no shield, and point defence stops both special weapons. Runs fully with two aboard: the pilot and a gunner.
+note: Ranger with a stun EMP and fire bombs for the pilot, a cannon turret for the gunner. Job: switch a ship off, then burn it. Weakness: no shield, and point defence stops both special weapons.
 facing 0,1,-1: front
 deck 1:
 . . . . . . . 

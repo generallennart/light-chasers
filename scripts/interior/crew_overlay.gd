@@ -512,13 +512,13 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# ship bar still shows all of it. With a load in your arms it leads where
 	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
-	if not _refuge_arrow(s, cam, pulse):
+	if not stunned and not _refuge_arrow(s, cam, pulse):   # who can't move is sent nowhere
 		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0) if s.team == me.get("team", -1) else 0
 		if troubles > 0:
 			pass
 		elif best >= 0:
 			_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
-		elif not carrying and holding == "" and action.is_empty() and not stunned and troubles_said.is_empty():
+		elif not carrying and holding == "" and action.is_empty() and troubles_said.is_empty():
 			_next_job(s, cam, low_any, pulse, _clear if not _clear.is_empty() else reach)
 	if not stunned:
 		_key_brackets(s, cam)
@@ -579,6 +579,18 @@ var _job_at := []           # [part, kind, since]
 func _cockpit_empty(s: Node) -> bool:
 	return not s.design.get("base", false) and s.has_family("thruster") and not arena.seat_taken(s.ship_id, "helm") \
 		and (not "helm" in arena.drone_seats(s) or s.bot_out.has("helm")) and ShipSystems.in_fight(s, arena)
+
+
+## Something is broken that a pilot stands up for in a fight: a gun, a drive,
+## the reactor, air, a shield. Cargo, scanner and jump drive wait.
+func mends_first(s: Node) -> bool:
+	return range(s.types.size()).any(func(i): return _for_the_fight(s, i) and s.hp[i] <= 0.0 and not s.ghost[i] \
+		and not s.part_gone(i) and not _breaking(s, i) and _can_reach(s, i, _reach) and not _kills(s, s.cells[i]) and not _no_air(s, s.cells[i]))
+
+
+func _for_the_fight(s: Node, i: int) -> bool:
+	var f := Defs.family(s.types[i])
+	return WORTH_PART.has(f) or f == "shield" or Defs.MODULES[s.types[i]].has("weapon")
 
 
 ## What ends the bad air at tile t, if a hand can: [kind, part, tile] or [].
@@ -825,7 +837,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		found[-int(p)][3] = at
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
-			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and int(keys.get("man", -1)) != i and _can_reach(s, i, reach) and not found.has(i):
+			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not found.has(i):
 				add.call(i, s.cells[i], "COCKPIT")
 				break
 	if not "job_broken" in quiet:
@@ -836,6 +848,14 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
+	# One goal until it is done, wherever you stand: a pilot who stood up mends
+	# what the fight needs and then flies again; everybody else flies first (QA
+	# r94: "BROKEN" at the helm, "fly the ship" at the door, 26 times).
+	var fly := found.values().any(func(f): return f[1] == "COCKPIT")
+	var last := "COCKPIT" if controller.walk_hud != null and controller.walk_hud.left_helm(s) and mends_first(s) else "BROKEN"
+	for i in found:
+		if fly and found[i][1] == last or fly and last == "COCKPIT" and found[i][1] == "BROKEN" and not _for_the_fight(s, i):
+			found[i][0] += 1000.0
 	var order: Array = found.keys()
 	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
 	if loaded:   # only what is in your own room
@@ -863,6 +883,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		troubles_said.append(found[q][1])
 	job_part = pick
 	var kind: String = found[pick][1]
+	if kind == "COCKPIT" and int(keys.get("man", -1)) == pick:
+		job_said = ""
+		return 1   # you stand at it: the key says the rest
 	var deck: int = found[pick][2]
 	var goal := pick
 	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT"] else null
@@ -1100,7 +1123,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					pick = i
 					word = Keybinds.fmt("TAKE %s: hold {use}") % dry if Interior.in_reach(s, here, i) else "TO THE STORAGE: take %s" % dry
 	# 4. A free station.
-	if pick < 0 and not "job_seat" in quiet and not _foe_near:
+	if pick < 0 and not "job_seat" in quiet and not _foe_near and not Clarity.sheet_no_marks:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
 			if st == "" or s.hp[i] <= 0.0 or i != Interior.seat_part(s, st) or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):

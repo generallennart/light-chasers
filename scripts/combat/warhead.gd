@@ -212,6 +212,8 @@ static func bot_wants(s: Node, foe: Node, arena: Node, slack := 0.0) -> bool:
 		return false
 	if base and foe.shield_arc_for(s.global_position) >= 0:
 		return false
+	if not base and arena.get("galaxy") != null and not (can_answer(foe) and has_mates(foe, arena)):
+		return false
 	if foe.boosting and foe.velocity.dot(foe.global_position - s.global_position) > 0.0:
 		return false
 	for id in arena.ships:
@@ -219,6 +221,17 @@ static func bot_wants(s: Node, foe: Node, arena: Node, slack := 0.0) -> bool:
 		if o != s and o.team == s.team and o.alive and arena.same_space(o, foe) and o.global_position.distance_to(foe.global_position) - o.radius < FRIEND:
 			return false
 	return true
+
+
+## In a match a bot fires one only at a ship that can stop it, with a shield or
+## with point defence, and never at the last one its team flies (vision 24 Dec:
+## nobody is erased who had no answer).
+static func can_answer(s: Node) -> bool:
+	return s.shield_hp > 1.0 or range(s.types.size()).any(func(i): return Defs.family(s.types[i]) == "pd" and s.is_online(i) and s.hp[i] > 0.0)
+
+
+static func has_mates(s: Node, arena: Node) -> bool:
+	return arena.ships.values().any(func(o): return o != s and o.alive and o.team == s.team and not o.design.get("base", false))
 
 
 # --- Out of it ----------------------------------------------------------------------
@@ -271,7 +284,8 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	arena._projectiles[id]["bow_id"] = id
 	arena.warhead_bow.rpc(id, s.doors_bow)
 	s.set_meta("war_away", Defs.game_time())
-	arena.log_event("warhead_away", {"ship": s.display_name()})
+	var foe = arena.ships.get(s.target_id)
+	arena.log_event("warhead_away", {"ship": s.display_name(), "team": s.team, "at": foe.display_name() if foe != null else ""})
 
 
 # --- Its way ------------------------------------------------------------------------
@@ -564,7 +578,7 @@ static func blast(arena: Node, at: Vector3, sys: int, reach := REACH, p := {}) -
 		if h.alive and int(p.get("struck", 0)) != id and h.global_position.distance_to(at) <= h.radius + reach and h.shield_arc_for(at) >= 0:
 			held.append(id)
 	arena.sys_fx.rpc(ShipSystems.Fx.ANTIMATTER, [at, reach, sys, held, int(p.get("struck", 0)) != 0])
-	arena.log_event("antimatter_blast", {"reach": reach})
+	var flew: Array = arena.ships.values().filter(func(o): return o.alive)
 	for id in arena.ships.keys():
 		var s = arena.ships.get(id)
 		if s == null or s.stowed or not (s.alive or s.wreck >= 0.0) or sys >= 0 and int(s.system) >= 0 and int(s.system) != sys:
@@ -572,6 +586,8 @@ static func blast(arena: Node, at: Vector3, sys: int, reach := REACH, p := {}) -
 		if s.global_position.distance_to(at) > s.radius + reach:
 			continue
 		_on_ship(arena, s, at, reach, p, int(p.get("struck", 0)) == s.ship_id)
+	arena.log_event("antimatter_blast", {"reach": reach, "shields": held.map(func(id): return arena.ships[id].display_name()),
+		"killed": flew.filter(func(o): return not o.alive).map(func(o): return o.display_name())})
 	for peer in arena.evas.keys():
 		var e: Dictionary = arena.evas[peer]
 		if sys >= 0 and int(e.get("sys", -1)) >= 0 and int(e.sys) != sys:

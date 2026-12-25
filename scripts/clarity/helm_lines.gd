@@ -7,6 +7,8 @@ extends RefCounted
 ## battery at the end.
 
 const SOON := 60.0        # s: the time turns amber
+const FIRST := ["THRUSTER", "GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
+const OFF_BY := 0.15      # share: farther off than this, today's distance is said too
 const KINDS := 2          # so many kinds of part are named, the rest counted
 
 
@@ -24,6 +26,18 @@ static func soon(s: Node) -> bool:
 	return Autopilot.state(s) in ["distance", "course"] and Autopilot.left(s) < SOON
 
 
+## The distance it holds (that of the moment the pilot stood up), and today's
+## when it cannot keep it: a heavy ship lets a fast one in (controls, 25 Dec: a
+## Citadel held 236 m while a Ranger came to 147 m).
+static func held(s: Node, to: Node) -> String:
+	var holds := "HOLDS %s" % Clarity.metres(s.hold_range)
+	if to == null:
+		return holds
+	var dist: float = s.global_position.distance_to(to.global_position)
+	holds += " TO " + (CrewLine.called(to) if FieldPost.is_post(to) else to.mark_name()).to_upper()
+	return holds if absf(dist - s.hold_range) < s.hold_range * OFF_BY else "%s, NOW %s" % [holds, Clarity.metres(dist)]
+
+
 ## [[words, amber], ...] for who walks about aboard ship s. `quiet`: another
 ## plate has an order already, so none is given here.
 static func lines(arena: Node, s: Node, quiet: bool) -> Array:
@@ -32,7 +46,7 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	match Autopilot.state(s):
 		"distance":
 			var to = arena.ships.get(s.target_id)
-			out.append(["AUTOPILOT HOLDS %d m%s: %s of energy" % [roundi(s.hold_range), " TO " + CrewLine.called(to).to_upper() if to != null else "", clock(Autopilot.left(s))], soon(s)])
+			out.append(["AUTOPILOT %s: %s of energy" % [held(s, to), clock(Autopilot.left(s))], soon(s)])
 		"course":
 			out.append(["AUTOPILOT KEEPS COURSE: %s of energy" % clock(Autopilot.left(s)), soon(s)])
 		"waits":
@@ -42,14 +56,34 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 			out.append(["NO ENERGY: the ship drifts" + ("" if quiet else ". Bring a battery to the " + place), true])
 		"":
 			return out
-	var next: Array = Autopilot.off_next(s)
-	if not next.is_empty():
-		out.append(["%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))], false])
+	var soon_off := goes_off(s)
+	if soon_off != "":
+		out.append([soon_off, false])
 	elif Autopilot.off_in(s) <= 0.0:
 		var off := off_now(s)
 		if not off.is_empty():
 			out.append([parts(s, off) + " OFF: nobody at the helm", false])
 	return out
+
+
+## "SHIELD OFF IN 9 s: nobody at the helm"; "" = nothing goes off. For every seat.
+static func goes_off(s: Node) -> String:
+	var next: Array = Autopilot.off_next(s) if CrewDrones.on(s) else []
+	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
+
+
+## Back at the helm: why the ship is not as you left it; "" = it is (vision).
+static func back(s: Node) -> String:
+	var name := Autopilot.lost_name(s)
+	name = name if name != "" else "your target"
+	match Autopilot.why_changed(s):
+		"target lost":
+			return "LOCK LOST: %s destroyed" % name
+		"target hidden":
+			return "LOCK LOST: %s out of sight" % name
+		"no energy":
+			return "THE SHIP DRIFTED: the %s had no energy" % SeatSwap.place(s, "helm").to_lower()
+	return ""
 
 
 ## What would run with somebody at the helm and does not.
@@ -74,6 +108,7 @@ static func parts(s: Node, which: Array) -> String:
 		var one: String = {"shield": "SHIELD", "pd": "POINT DEFENCE", "thruster": "THRUSTER", "medbay": "MEDBAY"}.get(f, "GUN" if Defs.MODULES[s.types[i]].has("weapon") else ShipInterior.part_name(s.types[i]))
 		n[one] = int(n.get(one, 0)) + 1
 	var said := n.keys()
+	said.sort_custom(func(a, b): return FIRST.find(a) > FIRST.find(b))   # what saves you first
 	if said.size() == 1 and n[said[0]] == 1:
 		return said[0]
 	var bits: Array = said.slice(0, KINDS).map(func(k): return "%d %s%s" % [n[k], k, "" if n[k] == 1 or k == "POINT DEFENCE" or k.ends_with("S") else "S"])

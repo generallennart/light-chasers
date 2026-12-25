@@ -111,6 +111,7 @@ var helm_empty_for := 0.0
 var auto_state := 0
 ## ... and what ended its hold since the pilot left, synced: Autopilot.LOST.
 var auto_lost := 0
+var auto_kept := []   # host: [target, distance, set by hand] the pilot left; theirs again when they sit down
 var auto_name := ""   # ... the target it held, by name
 var cp_used := 0
 ## Weapon charge per module (host). Clients get it as charge_bytes, one
@@ -185,6 +186,7 @@ var door_bytes: PackedByteArray = []:
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
 var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
+var ion_free: PackedFloat32Array = []   # host: game time from which a shot can switch it off again
 var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
 var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 	set(v):
@@ -364,6 +366,7 @@ func setup(data: Dictionary) -> void:
 		cooldown.append(float(Defs.WEAPONS.halberd.charge) if types[types.size() - 1] == "halberd" else randf() * 0.3)   # no Halberd starts a fight charged (vision 23 Dec)
 		hit_time.append(-10.0)
 		ion_t.append(0.0)
+		ion_free.append(0.0)
 		ion_emp.append(0)
 		if Defs.family(c[0]) == "shield":
 			shield_max += float(Defs.MODULES[c[0]].shield_hp)
@@ -463,6 +466,8 @@ var name_no := 0
 func _no_text() -> String:
 	if name_no > 1 or FieldPost.is_post(self):
 		return " %d" % name_no
+	if name_no == 1 and int(Net.settings.get("teams", 2)) > 2 and team in [0, 1, 2, 3] and not design.get("base", false):
+		return " 1"   # each side counts from 1: "star Ranger 1", "bell Ranger 1" (vision, 24 Dec)
 	if name_no == 1 and is_instance_valid(arena_node):
 		for id in arena_node.ships:
 			var o = arena_node.ships[id]
@@ -1325,6 +1330,11 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity = Vector3.ZERO
 		ang_velocity = Vector3.ZERO
 	if helm.has("pilot") and not helm.has("auto"):
+		if not auto_kept.is_empty():
+			if helm.get("lock", false) and lock_ok(arena) and target_id == auto_kept[0]:
+				hold_range = auto_kept[1]
+				hold_set = auto_kept[2]
+			auto_kept = []
 		# Autopilot (G 2026-12-09): cockpit only, two behaviours. Locked on:
 		# hold the current distance (and the pilot's pose). Otherwise: hold
 		# the current movement. Nothing else; it never shoots.
@@ -1560,7 +1570,10 @@ var hold_set := false
 ## Vision 19 Dec (QA r14): does the lock hold let a closing enemy come in?
 ## Yes beyond our own longest reach, and whenever the pilot set no distance;
 ## inside reach a distance set by hand is held, backing off if need be.
+## Nobody at the helm: never, the autopilot holds what it has (vision, 25 Dec).
 func hold_yields(dist: float) -> bool:
+	if Autopilot.state(self) == "distance":
+		return false
 	return Defs.LOCK_HOLD_YIELDS and (not hold_set or dist > weapon_reach())
 ## Cannot move itself: a station, or a ship with no working thruster.
 func is_stuck() -> bool:
@@ -2216,7 +2229,9 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
-		var idle := order.filter(func(i): return not CrewDrones.worked(self, i))
+		# `helm`: as if the pilot sat there, so the pilot's own guns count as used
+		# (else standing up for one battery cost them their charge).
+		var idle := order.filter(func(i): return not CrewDrones.worked(self, i) and not (helm and seat_of[i] == "helm"))
 		order = order.filter(func(i): return not i in idle) + idle
 		# Somebody sits in the control room: it runs before the guns it fires.
 		if "control" in manned_seats:

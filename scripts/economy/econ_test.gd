@@ -522,7 +522,7 @@ func _warhead_checks() -> void:
 	var ranger := EconDefs.design_value(DesignLib.get_design("Ranger"))
 	var price := EconDefs.value_of(W.cost())
 	Net.settings["warhead_price"] = 1.5
-	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == 1500.0 and econ.war.snapshot().cost == W.cost(), "it costs what the cheapest corvette does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
+	_check(absf(price - ranger) <= 50.0 and EconDefs.value_of(W.cost()) == roundf(ranger * 0.015) * 100.0 and econ.war.snapshot().cost == W.cost(), "it costs what a Ranger does, and the knob moves it (%d, a Ranger %d)" % [price, ranger])
 	Net.settings.erase("warhead_price")
 	_check(words[0] == "ANTIMATTER WARHEAD: 200 short" and words[1].ends_with("ANTIMATTER WARHEAD") and words[2].begins_with("ANTIMATTER WARHEAD in 40 s") and words[3].contains("your team has one"), "the dock says price, time and why not")
 	arena.crew.erase(903)
@@ -665,7 +665,7 @@ func _crew_drone_checks() -> void:
 	s.set_meta("crew_start", 0)
 	arena.crew[1] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	CrewDrones.step(arena, s, 0.05)
-	econ.set_materials(b, {"ferrite": 1500, "volatiles": 600})
+	econ.set_materials(b, {"ferrite": 1500, "volatiles": 750})
 	var have := EconDefs.value_of(econ.team_refined(0))
 	var at: Vector3 = s.global_position
 	s.global_position += Vector3(0, 30000, 0)
@@ -674,22 +674,24 @@ func _crew_drone_checks() -> void:
 	s.global_position = at
 	econ.request_crew_drone()
 	var paid := have - EconDefs.value_of(econ.team_refined(0))
-	_check(away and s.crew_drones == 1 and absf(paid - EconDefs.value_of(CrewDrones.COST)) < 0.1, "a crew drone is bought at the base only and costs %d value (%d aboard)" % [roundi(paid), s.crew_drones])
+	_check(away and s.crew_drones == 1 and absf(paid - EconDefs.value_of(CrewDrones.cost())) < 0.1, "a crewmate is hired at the base only and costs %d value (%d aboard)" % [roundi(paid), s.crew_drones])
 	for k in 12:
 		econ.request_crew_drone()
-	var full: bool = s.crew_drones == CrewDrones.room(s) and absf(have - EconDefs.value_of(econ.team_refined(0)) - s.crew_drones * EconDefs.value_of(CrewDrones.COST)) < 0.1
+	var full: bool = s.crew_drones == CrewDrones.room(s) and absf(have - EconDefs.value_of(econ.team_refined(0)) - s.crew_drones * EconDefs.value_of(CrewDrones.cost())) < 0.1
 	_check(full, "no more than one a station (%d), and a refused one costs nothing" % s.crew_drones)
 	s.crew_drones = 1
-	econ.set_materials(b, {"ferrite": CrewDrones.COST.ferrite - 1, "volatiles": 600})
+	econ.set_materials(b, {"ferrite": CrewDrones.cost().ferrite - 1, "volatiles": 600})
 	econ.request_crew_drone()
 	_check(s.crew_drones == 1, "without the material there is none")
-	s.set_meta("crew_bought", 0)
 	var w0: int = econ.on_ship_destroyed(s, false)
-	var plain: Dictionary = econ.wrecks[w0].pool.duplicate()
-	s.set_meta("crew_bought", 2)
+	var with_one: Dictionary = econ.wrecks[w0].pool.duplicate()
+	s.crew_drones = 0
 	var w1: int = econ.on_ship_destroyed(s, false)
-	var more: float = float(econ.wrecks[w1].pool.get("ferrite", 0.0)) - float(plain.get("ferrite", 0.0))
-	_check(absf(more - 2.0 * CrewDrones.COST.ferrite) < 0.1, "two bought crew drones lie in the wreck with the ship (%d Ferrite more)" % roundi(more))
+	_check(with_one == econ.wrecks[w1].pool, "a crewmate is lost with the ship: nothing of the price lies in the wreck")
+	Net.settings["crewmate_price"] = 0.5
+	var half := EconDefs.value_of(CrewDrones.cost())
+	Net.settings.erase("crewmate_price")
+	_check(absf(EconDefs.value_of(CrewDrones.cost()) - 600.0) < 0.1 and absf(half - 300.0) < 0.1, "a crewmate costs a shuttle, 600; the knob halves it (%d)" % roundi(half))
 	econ.wrecks.erase(w0)
 	econ.wrecks.erase(w1)
 	# An empty miner flies for nobody; what was paid for is there when somebody boards.
