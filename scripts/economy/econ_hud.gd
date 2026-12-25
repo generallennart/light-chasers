@@ -301,6 +301,8 @@ func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
 		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
 			return   # only the maps while it is attacked
+		if "--post-shots-near" in OS.get_cmdline_user_args() and not "near" in what:
+			return   # only the picture of it
 		await get_tree().create_timer(wait).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
 		print("post shot: ", what, "  ", _kit_line())
@@ -357,6 +359,16 @@ func _post_shots(prefix: String) -> void:
 	_post.visible = false
 	g.place(s, sys, p.global_position + s.global_basis.z * 130.0 - s.global_basis.y * 25.0)
 	await snap.call("10grown", 2.0)
+	if "--post-shots-near" in OS.get_cmdline_user_args():   # broadside, lit by the star
+		var sun: Vector3 = (g.star_pos(sys) - p.global_position).normalized() if g.has_method("star_pos") else p.global_basis.x
+		for k in 4:
+			var out: Vector3 = (p.global_basis.x * (1.0 if sun.dot(p.global_basis.x) >= 0.0 else -1.0)).rotated(Vector3.UP, (k - 1.5) * 0.45)
+			g.place(s, sys, p.global_position + out * 75.0 - Vector3.UP * 16.0)
+			s.look_at(p.global_position - Vector3.UP * 16.0)
+			s.velocity = Vector3.ZERO
+			await snap.call("near%d" % k, 2.5)
+		get_tree().quit(0)
+		return
 	# It is hit: the line, and the mark on both maps.
 	ShipSystems.mark_foe_hit(p, 1)
 	await snap.call("10hit", 2.0)
@@ -419,8 +431,10 @@ func _home_shots(prefix: String) -> void:
 	_yard.visible = false
 	var me: int = multiplayer.get_unique_id()
 	e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
-	e.arena.crew[me].ship = 0
-	e.arena.crew[me].seat = ""
+	var mine: Node = e.arena.ships[e.arena.crew[me].ship]
+	e.arena.galaxy.place(mine, e.arena.galaxy.ship_system(yard), yard.global_position + yard.global_basis.x * (yard.radius + 20.0))
+	mine.velocity = Vector3.ZERO
+	await get_tree().create_timer(1.0).timeout
 	e.arena.request_seat.rpc_id(1, yard.ship_id, "crew")
 	var with := []
 	for n in ["", "Mara", "Kim", "Tom"]:
@@ -433,6 +447,14 @@ func _home_shots(prefix: String) -> void:
 		e.home.home_for[me] = 99.0
 		await get_tree().create_timer(0.8).timeout
 		get_viewport().get_texture().get_image().save_png("%s_plate%d.png" % [prefix, with.size()])
+		if with.size() == 2:   # the yard with three at home, not all of it paid yet
+			e.set_materials(yard, {"ferrite": cost.ferrite * 0.85, "volatiles": cost.volatiles * 0.85})
+			e.merchants.scrip[team] = 640.0
+			_yard.open()
+			await get_tree().create_timer(0.8).timeout
+			get_viewport().get_texture().get_image().save_png("%s_three.png" % prefix)
+			_yard.visible = false
+			e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
 	print("home shots: ", prefix)
 	get_tree().quit(0)
 
@@ -527,6 +549,11 @@ func _draw_kit_line(line: Array) -> void:
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
 	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
 	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
+	# Right under the big notice while one stands there.
+	var said := Clarity.notice_now()
+	if said.intersects(box):
+		at.y += said.end.y + 6.0 - box.position.y
+		box.position.y = said.end.y + 6.0
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
 	if _kit_held > 0.0:
 		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
@@ -1252,7 +1279,7 @@ static func waiting_words(snap: Dictionary, team: int) -> String:
 
 ## Start money the full store could not take yet.
 static func owed_words(n: int) -> String:
-	return "+%d start money comes once there is room" % n
+	return "+%d start money waits: the store is full, spend some" % n
 
 
 ## The line by the keys says it while such a jump charges: once is enough.
@@ -1288,12 +1315,20 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 	return "%s Scrip" % Items.num(scrip) if tab else Items.num(scrip)
 
 
+## In a fight a print's progress goes: it lay across the locked target (a raid
+## filmed on 25 Dec). It is back when the fight is over, and with Tab.
+static func print_hushed(yard_open: bool) -> bool:
+	return Clarity.fight_now and not (Clarity.informed or yard_open)
+
+
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
 	var jobs: Array = snap.jobs
 	if "--shot-print" in OS.get_cmdline_user_args():   # dev still: one print under way
 		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
+	if print_hushed(Clarity.map_open or _panel.visible):
+		jobs = []
 	for j in jobs:
 		if j[0] != team:
 			continue

@@ -18,7 +18,7 @@ const SupplyBars := preload("res://scripts/clarity/supply_bars.gd")
 const W_MAX := 460.0
 ## Width this frame: shrinks to fit your ship's pane on small screens.
 var W := 460.0
-const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4"}
+const SEAT_NAMES := {"helm": "PILOT", "gun1": "GUN 1", "gun2": "GUN 2", "gun3": "GUN 3", "gun4": "GUN 4", "control": "CONTROL"}
 const FILL := Color("8ccbff")
 const READY := Color("fffbe8")
 const READY_FADE := 0.2
@@ -74,7 +74,7 @@ func _process(delta: float) -> void:
 	W = W_MAX
 	# Gun view: a narrower bar keeps the lower middle clear for the target.
 	if Clarity.gun_pov and Clarity.at_gun:
-		W = 320.0
+		W = 320.0 if me.seat != "control" else 560.0   # a tile for every linked gun
 	var cx := vs.x / 2.0
 	var sv = controller._split
 	if Clarity.eff() != Clarity.View.SIMPLE and sv and sv.visible:
@@ -137,6 +137,55 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 			_signs(r[0], Vector2(x, y), fs)
 		x += tw + (8.0 if r[1] else 0.0)
 	Clarity.add_block(Rect2(global_position + note_rect.position, note_rect.size))
+
+
+## One gun of the control room's row, always in the same two lines: its number
+## and what holds it back, its weapon under them. The gun you look from has the eye.
+func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: int, field: bool, eye: bool, pale: bool) -> String:
+	var num := str(SEAT_NAMES.get(ship.seat_of[g], "GUN"))
+	var nm := Clarity.part_name(ship.types[g]).to_upper()
+	var word := ""
+	if ship.hp[g] <= 0.0:
+		word = "LOST" if ship.part_gone(g) else "BROKEN"
+	elif field:
+		word = "OFF"
+	elif off > 0:
+		word = "OFF %d s" % off
+	elif dry != "":
+		word = dry
+	elif not ship.is_online(g):
+		word = "OFF"
+	elif why != "":
+		word = "NO ARC" if why == "arc" else ("TOO SLOW" if why == "slow" else "BLOCKED")
+	var ink := Color(0.04, 0.05, 0.08) if pale else Color(1, 1, 1, 0.95 if ship.hp[g] > 0.0 else 0.55)
+	var fs := 12
+	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 10.0:
+		fs -= 1
+	_tile_word(num, r.position + Vector2(5, 12), 11, ink, pale)
+	_tile_word(nm, r.position + Vector2(5, 26), fs, ink, pale)
+	if word != "":
+		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), 10, ink, pale)
+	if eye:
+		var c := r.position + Vector2(5.0 + _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 13.0, 8.0)
+		for up in [-1.0, 1.0]:
+			draw_polyline(PackedVector2Array([c + Vector2(-8, 0), c + Vector2(-3, 4.5 * up), c + Vector2(3, 4.5 * up), c + Vector2(8, 0)]), ink, 1.5, true)
+		draw_circle(c, 2.2, ink)
+	return "%s %s%s%s" % [num, nm, "" if word == "" else " " + word, " <view>" if eye else ""]
+
+
+## The first of these that lacks crew, else the control room itself.
+static func _first_off(ship: Node, guns: Array) -> int:
+	for g in guns:
+		if ship.hp[g] > 0.0 and not ship.is_online(g):
+			return g
+	return range(ship.types.size()).filter(func(i): return Defs.family(ship.types[i]) == "control")[0]
+
+
+func _tile_word(t: String, at: Vector2, fs: int, ink: Color, pale: bool) -> void:
+	if not pale:
+		draw_string_outline(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.02, 0.03, 0.06, 0.95))
+	draw_string(_font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
 ## Nothing left for the guns of your seat: the one order, with its key. No order
@@ -214,11 +263,10 @@ func _draw() -> void:
 	if ship == null:
 		return
 	var seat: String = controller.my().get("seat", "")
-	var guns := []
-	for i in ship.types.size():
-		# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
-		if ship.seat_of[i] == seat and Defs.MODULES.get(ship.types[i], {}).has("weapon") and not ship.ghost[i]:
-			guns.append(i)
+	# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
+	var guns: Array = ControlLinks.guns_at(ship, seat)
+	var linked := seat == "control"
+	var eye: int = controller.eye_gun(ship, seat)
 	var dazed: float = ship.stun.get(seat, 0.0)
 	if seat == "helm" and controller._det_hold > 0.0 and dazed <= 0.0:
 		_detonate_plate(ship, controller._det_hold)
@@ -226,23 +274,30 @@ func _draw() -> void:
 	if guns.is_empty() and dazed > 0.0:
 		_stunned_plate(dazed)
 		return
+	if guns.is_empty() and seat == "helm" and HelmLines.dry(ship) != "":
+		shows = true
+		head_now = HelmLines.dry(ship)
+		_tool_row(head_now, 29.0, READY)
+		return
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
 	shows = true
-	var full: float = ship.seat_full_charge(seat)
+	var full: float = controller.seat_charge(ship, seat)
 	# Which guns can actually fire at the target right now (weapons thread:
 	# firing arcs, own parts in the way).
 	var t = arena.ships.get(ship.target_id)
 	var why := {}
-	if t != null and t.alive:
+	if t != null and t.alive or linked:
 		for g in guns:
 			var m: Vector3 = ship.global_transform * ship.cell_pos(g)
-			var d: Vector3 = (t.global_position - m).normalized()
+			var d: Vector3 = (t.global_position - m).normalized() if t != null else Vector3.ZERO
 			if seat == "helm":
 				d = Gunnery.fire_dir(ship, g, d)
 			elif Clarity.gun_pov and Clarity.at_gun:
 				# Gun view aims by hand: the bar says what the sight says.
 				d = controller._aim_dir(ship)
+				if linked:
+					d = ControlLinks.dir_of(ship, g, eye, d, controller.eye_reach(ship, controller._turret_pos(ship, seat)))
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
@@ -318,11 +373,11 @@ func _draw() -> void:
 			c = 0.0   # empty: a dark tile, its word beside the name
 		# Turns pale, and dark again when it fires, over READY_FADE, not in
 		# one frame (flash check: 3.1 % of the screen jumped).
-		var full_on: bool = on and c >= 1.0
+		var full_on: bool = on and c >= 1.0 and not (linked and why.has(g))   # one of many that cannot bear stays dark
 		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if linked and why.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 		elif alive and (not hot.has(g) or ship.array_locked):
 			# Off (no Command Points) or shut down: hatched.
@@ -334,6 +389,9 @@ func _draw() -> void:
 			var xc := r.end - Vector2(14, r.size.y * 0.5)
 			draw_line(xc + Vector2(-6, -6), xc + Vector2(6, 6), Color.WHITE, 2.0)
 			draw_line(xc + Vector2(6, -6), xc + Vector2(-6, 6), Color.WHITE, 2.0)
+		if linked:
+			tiles_now[g] = _linked_tile(r, ship, g, why.get(g, "") if on else "", str(dry.get(g, "")), offs.get(g, 0), dead.has(g), g == eye, on and _white[g] > 0.6)
+			continue
 		if why.has(g) and alive and on:
 			# Can't bear on the target: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), Color(0.62, 0.64, 0.7))
@@ -399,6 +457,9 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	var no_cp: bool = linked and guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
+	if linked and (no_cp or not ship.control_guns):
+		head = "%s OFF: %s" % ["GUNS" if ship.control_guns else "CONTROL ROOM", HelmLines.short_of(ship, _first_off(ship, guns))]   # the ship bar's words; the line below has the cure
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
@@ -434,8 +495,9 @@ func _draw() -> void:
 		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
-	if not why.is_empty() and not far and dazed <= 0.0 and not shoots.is_empty():
-		head += "    %d/%d GUNS CAN HIT IT" % [guns.size() - why.size(), guns.size()]
+	var hit: int = shoots.filter(func(gi): return not why.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
+	if (not why.is_empty() or linked and hit < guns.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp:
+		head += "    %d/%d GUNS CAN HIT IT" % [hit, guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
 		# was held. The held button fires each volley the moment it is
@@ -553,6 +615,8 @@ func _draw() -> void:
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
 		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
+	elif seat == "helm" and HelmLines.dry(ship) != "":
+		note = HelmLines.dry(ship)
 	elif note == "" and _new_foe(ship):
 		note = CrewDrones.line(arena, ship)   # said when it changes, also over a lasting OFF line
 		ink = Color(0.86, 0.92, 1.0, 0.9)

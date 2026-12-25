@@ -55,7 +55,27 @@ static func rank_of(text: String) -> int:
 	return OWN if word == word.to_upper() or ["at your base", "your Core", "your Outpost"].any(func(w): return text.contains(w)) else REPLY
 
 
+## Which Core a line of news is about, as its reader names it ("YOUR", "RED"),
+## "" for any other line. Goals and answers to a key are no news.
+static func core_of(text: String) -> String:
+	var up := text.to_upper()
+	if ANSWERS.any(func(w): return text.begins_with(w)) or not (text.begins_with("CORE") or up.contains(" CORE IS IN YOUR VAULT") or up.contains(" HAS YOUR CORE")):
+		return ""
+	if up.contains(" HAS ITS CORE BACK"):
+		return "YOUR"
+	if up.contains(" RETOOK THEIR CORE"):
+		return up.trim_prefix("CORE: ").get_slice(" ", 0)
+	for w: String in ["YOUR"] + Clarity.TEAM_NAMES:
+		if up.contains(w + " CORE"):
+			return w
+	return ""
+
+
+## `new` makes `old` untrue: boarders in another room, or later news of the same
+## Core ("knocked loose" was read out after "stolen", 25 Dec).
 static func _moved(old: String, new: String) -> bool:
+	if old != new and core_of(new) != "" and core_of(old) == core_of(new):
+		return true
 	if not new.begins_with(ROOMS) or old == new:
 		return false
 	# They are in: a pod on its way and a hatch being forced are over too (QA round 47).

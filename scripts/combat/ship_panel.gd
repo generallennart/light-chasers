@@ -204,11 +204,11 @@ func _draw() -> void:
 			# use that team's glow instead, which every team has bright.
 			tc = Clarity.glow(_ship.team)
 		draw_rect(Rect2(Vector2.ZERO, Vector2(_base.x, 5)), tc)
-		var tw: float = font.get_string_size(("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var tw: float = font.get_string_size(("ABANDONED SHIP  " if find else "ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		draw_rect(Rect2(4, 7, tw + 12.0, 19), Color(0, 0, 0, 0.75))
 		for k in int(_base.x / 14.0):
 			draw_line(Vector2(k * 14.0, 5), Vector2(k * 14.0 + 5.0, 0), Color(0, 0, 0, 0.8), 2.0)
-		title = ("ABANDONED SHIP  " if find else "ENEMY SHIP  ") + _ship.display_name()
+		title = ("ABANDONED SHIP  " if find else "ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.display_name()
 		title_col = tc.lightened(0.35)
 		if title_col.get_luminance() < 0.55:
 			title_col = title_col.lightened(0.5)

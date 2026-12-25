@@ -98,7 +98,7 @@ jobs:
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --room-guard | tee /tmp/room.log
           grep -q "ROOM GUARD PASS" /tmp/room.log || { echo "MISSING: ROOM GUARD PASS (/tmp/room.log)"; bad=1; }
           for z in 1280 1920; do   # side by side: one took nearly four minutes
-            (timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard --foot-size=$z > /tmp/foot$z.log 2>&1) &
+            (timeout 480 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --my-ship=Ranger --enemy-ship=Vanguard --foot-guard --foot-size=$z > /tmp/foot$z.log 2>&1) &
           done
           wait
           cat /tmp/foot1280.log /tmp/foot1920.log
@@ -327,6 +327,9 @@ jobs:
 
       - name: Sloped part models fit their sources (else run tools/bake_slopes.gd)
         run: timeout 120 godot --headless --path . -s tools/bake_slopes.gd -- --check | grep "SLOPES CHECK PASS"
+      - name: Ship metal does not flicker when the star goes round it (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd -- --sloped-hulls | grep "METAL GUARD PASS"
 
       - name: Number, space, unit in every line a player can read ("43 %", "720 m")
         run: python3 tools/unit_check.py
@@ -381,7 +384,7 @@ jobs:
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
+        run: timeout 300 godot --headless --path . -- --offline --spectate --systems-test
 
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         if: ${{ !cancelled() && matrix.part == 'fight' }}
@@ -534,6 +537,10 @@ jobs:
       - name: Bot teams chase the thief of their Core, and a thief's friends fly with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-theft-test --seed=3 | tee /tmp/btt.log; grep -q "BOTS THEFT TEST PASSED" /tmp/btt.log && ! grep -q "SCRIPT ERROR" /tmp/btt.log
+
+      - name: A bot team too poor for a raid keeps its ships and saves up, early scouts start no fight
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 120 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-save-test --seed=3 | tee /tmp/bsv.log; grep -q "BOTS SAVE TEST PASSED" /tmp/bsv.log && ! grep -q "SCRIPT ERROR" /tmp/bsv.log
 
       - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
         if: ${{ !cancelled() && matrix.part == 'core' }}

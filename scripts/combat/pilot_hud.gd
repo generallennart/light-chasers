@@ -547,6 +547,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
 			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
 				_row_last = []
+		# Under the weapon bar, before it would lie on your own ship (vision,
+		# 25 Dec: the way out lay across the stern in a raid).
+		if guns != null and guns.visible and guns.shows and not _row_bar.has_area():
+			offs.append(guns.get_global_rect().end.y + 6.0 - back.position.y)
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
@@ -1136,8 +1140,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			if controller.lesson_blocks_ejump():
 				# Flight School: no emergency jumps; SPACE only says what it is for.
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
-			elif not fighting and now - _space_flash >= 4.0 and arena.economy and arena.economy.docked_base(ship) != null:
-				pass   # at your own dock nobody flees (vision, 24 Dec); the key itself still answers
+			elif not fighting and now - _space_flash >= 4.0 and arena.economy and (arena.economy.docked_base(ship) != null or arena.crew_line.size() > 1 and arena.crew_line[1][0] == "shop"):
+				pass   # at your own dock nobody flees, nor at an Exchange (vision, 24 Dec); the key itself still answers
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)

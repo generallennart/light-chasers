@@ -347,6 +347,11 @@ func _ready() -> void:
 			hs.arena = self
 			hs.dir = a.trim_prefix("--hole-shots=")
 			add_child(hs)
+		if a.begins_with("--control-guard"):
+			var cg: Node = load("res://scripts/dev/control_guard.gd").new()
+			cg.arena = self
+			cg.dir = a.trim_prefix("--control-guard").trim_prefix("=")
+			add_child(cg)
 		if a.begins_with("--wave2-guard"):
 			var w2: Node = load("res://scripts/dev/wave2_guard.gd").new()
 			w2.arena = self
@@ -438,12 +443,19 @@ func _ready() -> void:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_theft_test()
+	if "--bots-save-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_save_test()
 	if "--core-handover-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_handover_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--led-group-test" in OS.get_cmdline_user_args() and match_rules:
+		get_tree().create_timer(6.0).timeout.connect(func():
+			var why: String = await match_rules._led_group_check(true)
+			print("LED GROUP TEST " + ("PASS" if why == "" else "FAIL: " + why))
+			get_tree().quit(0 if why == "" else 1))
 	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
 		var tt: Node = load("res://scripts/match/throat_test.gd").new()
 		match_rules.add_child(tt)
@@ -606,6 +618,10 @@ func _ready() -> void:
 		add_child(mk)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mend-bench=")):
+		var mb: Node = load("res://scripts/dev/mend_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
@@ -1218,7 +1234,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-save-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1579,9 +1595,32 @@ func _guard_hud_audit(fails: Array) -> void:
 	_guard_globe_letters(fails)
 	# A name stays clear of the gun sight's arms.
 	var Marks := preload("res://scripts/combat/markers.gd")
-	var tip := Rect2(1246, 330, 16, 18)   # an edge arrow and its words, right and left
-	if Marks.beside_arrow(tip, Rect2(1160, 330, 98, 15)) != 1148.0 or Marks.beside_arrow(Rect2(18, 330, 16, 18), Rect2(22, 330, 98, 15)) != 34.0 or Marks.beside_arrow(tip, Rect2(900, 330, 98, 15)) != 900.0:
-		fails.append("an edge arrow stands on the end of its own name")
+	# An edge arrow slides along its edge: left stays left, nearest place first.
+	var er := Rect2(28, 28, 1224, 594)
+	var slots: Array = Clarity.edge_slots(er, Vector2(28, 500))
+	if slots[0] != Vector2(28, 500) or slots.any(func(q: Vector2) -> bool: return er.grow(-1.0).has_point(q) or q.x > 900.0) or not slots.any(func(q: Vector2) -> bool: return q.y > 600.0 and q.x > 300.0) \
+			or Clarity.edge_slots(er, Vector2(28, 300)).any(func(q: Vector2) -> bool: return q.x > 30.0):
+		fails.append("an edge arrow leaves its edge")
+	# Far enemies off the screen in one direction share an arrow; the one that
+	# fires at you, one elsewhere and one near keep their own.
+	var ep := ShipPack.new()
+	var left := {1: Vector2(-9, 1), 2: Vector2(-9, 2), 3: Vector2(-9, 0), 4: Vector2(-9, 1), 5: Vector2(9, 0), 6: Vector2(-9, 1)}
+	var far6 := {1: 600.0, 2: 700.0, 3: 800.0, 4: 900.0, 5: 700.0, 6: 300.0}
+	var foes6 := {1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1}
+	for k in 12:
+		ep.find_edge(left, far6, foes6, {}, 50.0 + k * 0.1)
+	if ep.packs.size() != 1 or ep.packs[0].ids != [1, 2, 3, 4]:
+		fails.append("edge pack: %s" % [ep.packs])
+	ep.find_edge(left, far6, foes6, {2: true}, 51.3)
+	if ep.packs.size() != 1 or ep.packs[0].ids != [1, 3, 4]:
+		fails.append("edge pack: the one that fires at you has no arrow of its own: %s" % [ep.packs])
+	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
+		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
+			fails.append("gun view: a small target's name lies on its bracket")
+	Clarity.fight_now = true
+	if not preload("res://scripts/economy/econ_hud.gd").print_hushed(false) or preload("res://scripts/economy/econ_hud.gd").print_hushed(true):
+		fails.append("a print's progress stays in a fight, or goes from the open yard")
+	Clarity.fight_now = false
 	var beam := [[Vector2(200, 337), Vector2(1300, 339)]]
 	if not Marks.on_line(beam, Rect2(1148, 330, 98, 15)) or not Marks.on_line(beam, Rect2(1148, 340, 98, 15)) or Marks.on_line(beam, Rect2(1148, 345, 98, 15)):
 		fails.append("an edge arrow's name lies on a tractor beam")
@@ -3454,6 +3493,24 @@ func eva_exit() -> void:
 	eva_start(peer, Eva.hatch_outside(s, k), s.velocity, s)
 
 
+## Walking on through an open door to a lost room of your own ship: outside, as
+## from a hatch, only nothing holds the air behind you (vision, 25 Dec).
+@rpc("any_peer", "reliable")
+func eva_step_out() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := _actor()
+	var c = crew.get(peer)
+	if c == null or c.get("dead", 0.0) > 0.0 or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer) or person_stun(peer) > 0.0:
+		return
+	var s = ships[c.walk]
+	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], Hazards.STEP_OUT + 0.6)   # the walker's own screen is a step ahead
+	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+		return
+	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
+	eva_start(peer, s.global_transform * (s.interior.transform * at) if s.interior else s.global_transform * at, s.velocity, s)
+
+
 @rpc("any_peer", "unreliable_ordered")
 func eva_steer(dir: Vector3) -> void:
 	var e = evas.get(_sender())
@@ -5107,7 +5164,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
-		"sys": ship.system, "dense": dense}
+		"sys": ship.system, "dense": dense, "poor_hand": NpcHands.at_gun(ship, seat)}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module, int(ship.system), dense)
 
 
@@ -5524,6 +5581,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
 		p.target = 0   # it went through a throat: the missile flies on straight
 		tgt = null
+	if tgt != null and p.get("poor_hand", false) and w.has("homing") and p.age > NpcHands.GUIDE:
+		p.target = 0
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5775,6 +5835,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("rel", rel)
 	m.set_meta("col", col)
 	m.set_meta("dense", dense)
+	m.set_meta("poor_hand", NpcHands.at_gun(ships.get(owner), seat))
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
@@ -5842,6 +5903,9 @@ func _step_projectile_visuals(delta: float) -> void:
 					vt = null   # its target is in another system: fly on
 				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
 					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
+				if vt != null and m.get_meta("poor_hand", false) and w.has("homing") and age > NpcHands.GUIDE:
+					m.set_meta("target", 0)
 					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
@@ -8277,7 +8341,17 @@ func _crew_test_drones(fails: Array) -> void:
 		fails.append("drones: it shoots from %.1f m" % apart)
 	if BayDrones.hunts(s, 9402) != [watch] or not BayDrones.hunts(s, 1).is_empty():
 		fails.append("drones: it hunts 9402, it says %s, and me: %s" % [BayDrones.hunts(s, 9402), BayDrones.hunts(s, 1)])
-	avatar_pos[9402][1] = Interior.open_spot(s, Interior.tile_of(turn.at), turn.at)
+	# In the most open place of the deck: in a niche it only keeps an ELBOW.
+	var wide := Interior.tile_of(turn.at)
+	var most_ways := 0
+	for t: Vector3i in Interior.tiles(s):
+		var ways: int = Interior.tiles(s).keys().filter(func(q): return (q - t).length() < 3.0 and q.y == t.y and Interior.walkable(s, q) and Interior.edge_open(s, t, q)).size()
+		if t.y == 0 and Interior.walkable(s, t) and ways > most_ways:
+			most_ways = ways
+			wide = t
+	turn.at = Interior.open_spot(s, wide, Interior.tile_center(wide))
+	s.house_drones[watch] = turn
+	avatar_pos[9402][1] = turn.at
 	for k in 60:
 		BayDrones.step(self, s, dt)
 		crew[9402].hp = 100.0
@@ -8701,12 +8775,12 @@ func _crew_test_boarder(fails: Array) -> void:
 ## Boarding parties (specs/boarding-party-plan.md): one battery readies every pod
 ## of a ship; two go together, to the ship with the fewest stations, for one
 ## room that is never the reactor; a dead hand takes nobody's station.
-## A Ranger loses a pilot laser's room beside the cockpit (QA r94): a shut door
+## A Pathfinder loses a pilot laser's room beside the cockpit (QA r94): a shut door
 ## holds the air, an open or broken one is a hull breach, shut or sealed it ends.
 func _crew_test_lost_room(fails: Array) -> void:
 	var nid: int = _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": nid, "team": 0, "design": "Ranger", "design_data": DesignLib.get_design("Ranger"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
+	_spawner.spawn({"id": nid, "team": 0, "design": "Pathfinder", "design_data": DesignLib.get_design("Pathfinder"), "slot": -1, "pos": Vector3(6000, 0, 6000), "yaw": 0.0})
 	var s: Node = ships[nid]
 	var helm := Interior.seat_tile(s, "helm")
 	var gun := -1
@@ -8717,7 +8791,7 @@ func _crew_test_lost_room(fails: Array) -> void:
 			gun = col[0]
 			door = Interior.door_key(helm, helm + d)
 	if gun < 0:
-		fails.append("lost room: no gun room with a door beside a Ranger's cockpit")
+		fails.append("lost room: no gun room with a door beside a Pathfinder's cockpit")
 	else:
 		s.damage_module(gun, 9999.0, 0.0, self)
 		s.hp[gun] = 0.0
@@ -8741,8 +8815,54 @@ func _crew_test_lost_room(fails: Array) -> void:
 			fails.append("lost room: the gun's room still stands")
 		elif got != [["shut", false, true, 0], ["open", true, false, 1], ["shut again", false, true, 0], ["broken", true, false, 0], ["sealed", false, true, 0]]:
 			fails.append("lost room beside the cockpit: [door, breach, air, a door to shut] = %s" % [got])
+		else:
+			_crew_test_step_out(fails, s, helm, door)
 	ships.erase(nid)
 	s.queue_free()
+
+
+## Out through that door and home round the hull (vision, 25 Dec).
+func _crew_test_step_out(fails: Array, s: Node, helm: Vector3i, door: Vector4i) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var at0: Dictionary = avatar_pos.duplicate(true)
+	var hole: Vector3i = Interior.door_tiles(door)[1] if Interior.door_tiles(door)[0] == helm else Interior.door_tiles(door)[0]
+	var by_door := Interior.tile_center(helm).lerp(Interior.door_mid(door), 0.5)
+	var out := {}
+	var got := []
+	s.remove_meta("lost_ways")   # it was sealed by hand a moment ago
+	for how in ["shut", "open", "sealed"]:
+		evas.erase(1)
+		var dd: Dictionary = s.doors.duplicate()
+		dd[door] = {"sealed": Interior.DOOR_BROKEN, "shut": Interior.DOOR_CLOSED, "open": Interior.DOOR_OPEN}[how]
+		s.doors = dd
+		Hazards._step_air(s, 0.05)
+		if how == "sealed":
+			s.breaches = {}
+			Hazards._step_air(s, 0.05)
+		_put_on_foot(1, s.ship_id, by_door)
+		crew[1].team = s.team
+		crew[1].erase("eva_in_at")
+		if how == "open":   # your back to it: E still shuts the door the air goes out of
+			var mid := Interior.door_mid(door) - by_door
+			if Interior.use_door(s, by_door, atan2(mid.x, mid.z)) != [door]:
+				fails.append("door: E leaves the open door to a hole and takes %s" % [Interior.use_door(s, by_door, atan2(mid.x, mid.z))])
+		var said := Hazards.space_ways(s, helm).map(func(w): return [w[0] == door, w[2]])
+		eva_step_out()
+		got.append([how, said, evas.has(1)])
+		if how == "open" and evas.has(1):
+			out = evas[1].duplicate()
+	if got != [["shut", [[true, true]], false], ["open", [[true, false]], true], ["sealed", [], false]]:
+		fails.append("step out: [door, the ways it names, outside] = %s" % [got])
+	elif Eva.entries(self, s.team, out.pos, Eva.ENTER_DIST).filter(func(w): return w.ship == s and not w.hatch).is_empty():
+		fails.append("step out: no way back in at the hole %s" % hole)
+	else:
+		evas[1] = out
+		eva_enter_as(1)
+		if evas.has(1) or int(crew[1].walk) != s.ship_id or not Interior.can_stand(s, avatar_pos[1][1]):
+			fails.append("step out: not home again: %s" % [crew[1]])
+	evas.erase(1)
+	crew = keep
+	avatar_pos = at0
 
 
 func _crew_test_party(fails: Array) -> void:
@@ -8856,6 +8976,11 @@ func _crew_test_hired(fails: Array) -> void:
 	run.call(0.1)
 	_crew_test_empty_seats(fails, s)
 	_crew_test_empty_helm(fails, s, foe)
+	var rule := Supply.helm_energy
+	for on in [false, true]:   # waits behind a switch, checked both ways
+		Supply.helm_energy = on
+		_crew_test_helm_energy(fails, s)
+	Supply.helm_energy = rule
 	var guns := CrewDrones.guns(s)
 	if guns.size() < 2 or not drone_seats(s).is_empty() or _crew_aboard(s) != 1 or guns.any(func(g): return bot_at(s, g)):
 		fails.append("hired: no drone paid for, yet somebody mans %s (guns %s, %d aboard)" % [drone_seats(s), guns, _crew_aboard(s)])
@@ -9054,6 +9179,52 @@ func _crew_test_empty_seats(fails: Array, s: Node) -> void:
 
 ## The pilot stands up: the ship keeps its movement for as long as the cockpit
 ## has energy, then drifts; the parts the screen names go off when it says so.
+## Flying lives off the cockpit's battery (vision, 25 Dec).
+func _crew_test_helm_energy(fails: Array, s: Node) -> void:
+	var cock := Supply.cockpit_of(s)
+	var full: float = s.store_max[cock]
+	var was := [s.velocity, s.helm_manned, s.store[cock]]
+	s.helm_manned = true
+	var uses := func(speed: float) -> float:
+		s.store[cock] = full
+		s.velocity = Vector3(0, 0, -speed)
+		for k in 100:
+			Supply._helm_drain(s, 0.1)
+		return full - s.store[cock]
+	var flown: float = uses.call(20.0)
+	if not Supply.helm_energy:
+		s.store[cock] = full
+		var fed: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+		s.store[cock] = 0.0
+		if flown != 0.0 or HelmLines.dry(s) != "" or s.turn_limits(s.turn_thrusters(), float(s.total_cells)) != fed or Supply.last_shot() != 1.0:
+			fails.append("helm energy: switched off, and it still uses %.2f or says '%s'" % [flown, HelmLines.dry(s)])
+		s.velocity = was[0]
+		s.helm_manned = was[1]
+		s.store[cock] = was[2]
+		return
+	var stands: float = uses.call(0.0)
+	if absf(flown - full * 10.0 / Supply.HELM_LASTS) > 0.01 or stands != 0.0:
+		fails.append("helm energy: 10 s flown take %.2f of %.0f, standing %.2f" % [flown, full, stands])
+	if Supply.HELM_LASTS <= Autopilot.LASTS:
+		fails.append("helm energy: the autopilot must need more than a pilot")
+	var quick: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+	if Supply.helm_dry(s) or HelmLines.dry(s) != "":
+		fails.append("helm energy: full and it reads '%s'" % HelmLines.dry(s))
+	s.store[cock] = 0.0
+	var slow: Vector2 = s.turn_limits(s.turn_thrusters(), float(s.total_cells))
+	if not slow.is_equal_approx(quick * Supply.HELM_DRY_TURN) or not HelmLines.dry(s).begins_with("NO ENERGY IN THE "):
+		fails.append("helm energy: dry it turns %s of %s and reads '%s'" % [slow, quick, HelmLines.dry(s)])
+	s.helm_manned = false
+	s.store[cock] = full
+	s.velocity = Vector3(0, 0, -20)
+	Supply._helm_drain(s, 10.0)
+	if s.store[cock] != full or Supply.helm_dry(s):
+		fails.append("helm energy: nobody at the helm, and the pilot's share is taken too")
+	s.velocity = was[0]
+	s.helm_manned = was[1]
+	s.store[cock] = was[2]
+
+
 func _crew_test_empty_helm(fails: Array, s: Node, foe: Node) -> void:
 	const DT := 0.05
 	var cock := Supply.cockpit_of(s)
@@ -9781,6 +9952,8 @@ func _crew_test_outside(fails: Array) -> void:
 				var yaw := atan2(-to.x, -to.z)
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
+				if Interior.use_door(w, at, yaw) != [pick[1]]:
+					fails.append("door: E does not take the door you face (%s, %s)" % [Interior.use_door(w, at, yaw), pick[1]])
 				d[pick[1]] = Interior.DOOR_BROKEN
 				w.doors = d
 				if Interior.work_door(w, at, yaw, true) != [pick[1]]:
@@ -11308,6 +11481,21 @@ func _run_crew_test() -> void:
 		crew[777]["home"] = 0
 		if _seat_order(777)[0] != i:
 			fails.append("a respawn does not put you back into the ship you last sat in")
+	# Whose ship is mine: the one I was in; a friend's in the same slot only in
+	# a fight with a set fleet, never in a match (QA, 25 Dec).
+	var me25 := {"team": own.team, "home": 0, "last_ship": two[1]}
+	var rules25 = match_rules
+	if Clarity.my_ship(self, me25) != ships[two[1]]:
+		fails.append("the ship I was in is not mine")
+	me25.last_ship = 999999
+	match_rules = null
+	if Clarity.my_ship(self, me25) == null:
+		fails.append("the ship rebuilt in my slot is not mine")
+	match_rules = Node.new()
+	if Clarity.my_ship(self, me25) != null:
+		fails.append("in a match a friend's ship is called mine")
+	match_rules.free()
+	match_rules = rules25
 	for k in two.size():
 		ships[two[k]].team = was_two[k][0]
 		ships[two[k]].set_meta("slot", was_two[k][1])
@@ -12156,6 +12344,17 @@ func _run_crew_test() -> void:
 	tp.say("BOARDERS IN THE MEDBAY", TopPlates.BOARD, 3.6, true)
 	if tp.now.text != "BOARDERS IN THE MEDBAY" or not tp.waiting.is_empty():
 		fails.append("boarders: the plate names a room they have left")
+	# Later news of a Core takes out the older; the other Core's news stays (25 Dec).
+	tp = TopPlates.new()
+	for core25: Array in [["CORE: Your Core breaks in 60 s", 0.0], ["CORE: RED Core knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED Core. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
+		tp.say(core25[0], TopPlates.rank_of(core25[0]), core25[1], true)
+	var of25: Array = ([tp.now] + tp.waiting).map(func(e: Dictionary) -> String: return str(e.get("text", "")).left(12))
+	of25.sort()
+	if of25 != ["CORE: Your C", "THE RED CORE"]:
+		fails.append("old news of a Core still waits: %s" % [of25])
+	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
+		if TopPlates.core_of(core26[0]) != core26[1]:
+			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
 	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).
 	var te := TopPlates.new()
 	te.say("GUN 1 BROKEN", TopPlates.LOSS, 0.0, true)
@@ -12393,7 +12592,7 @@ func _run_crew_test() -> void:
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
-	if eh23.owed_words(662) != "+662 start money comes once there is room":
+	if eh23.owed_words(662) != "+662 start money waits: the store is full, spend some":
 		fails.append("store plate: the start money line reads '%s'" % eh23.owed_words(662))
 	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
 		fails.append("store plate: the start money line runs past the plate")

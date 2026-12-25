@@ -3,6 +3,7 @@ shader_type spatial;
 // outside, and where it broke, its glowing inside. The mesh carries how deep
 // each point lies below the old surface (UV2.x, 0..1 of the radius).
 render_mode diffuse_burley, specular_disabled;
+#include "res://assets/shaders/starlight.gdshaderinc"
 
 uniform vec3 crust : source_color = vec3(0.30, 0.26, 0.23);
 uniform vec3 mantle : source_color = vec3(0.95, 0.30, 0.07);
@@ -34,4 +35,9 @@ void fragment() {
 	ALBEDO = crust * (0.55 + 0.7 * n);
 	ROUGHNESS = 1.0;
 	EMISSION = mix(mantle, heart, smoothstep(0.25, 0.6, deep) * n * 1.4) * hot * glow;
+}
+
+void light() {
+	vec3 gloss;
+	DIFFUSE_LIGHT += starlit(NORMAL, LIGHT, VIEW, ATTENUATION, LIGHT_COLOR, SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, gloss);
 }

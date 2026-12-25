@@ -68,6 +68,9 @@ func _matchup(a: Array, b: Array) -> void:
 				var s := _spawn(t, gear[0], pos, yaw)
 				sides[t].append(s)
 				_gear(s, gear)
+				for arg: String in OS.get_cmdline_user_args():
+					if arg.begins_with("--npc-guide="):
+						NpcHands.GUIDE = float(arg.get_slice("=", 1))
 				if t == 1 and "--npc-hands" in OS.get_cmdline_user_args():
 					s.set_meta("npc_hands", true)
 				if t == 1 and "--duel-human" in OS.get_cmdline_user_args():

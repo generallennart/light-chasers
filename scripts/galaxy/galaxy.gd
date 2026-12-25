@@ -62,6 +62,11 @@ var recipe: Dictionary = {}   # this map as it started, to keep it after the mat
 var built := false
 ## Host and clients (synced): team -> PackedByteArray, 1 = type known.
 var known: Dictionary = {}
+## team -> {system: {"ore": ore_now(), "nests": nests_now()}}: what the team's
+## last ship there saw. The map never tells more (vision, 25 Dec: a live number
+## would betray who mines or raids far away).
+var last_seen: Dictionary = {}
+var _was_at: Dictionary = {}   # host: team -> {system: true}, the step before
 ## Host: team -> PackedFloat32Array survey seconds per system.
 var surveyed: Dictionary = {}
 ## Synced: team -> Survey Data (the research counter).
@@ -188,7 +193,7 @@ class LabelPass extends Node:
 func _request_data() -> void:
 	if multiplayer.is_server() and built:
 		_receive_data.rpc_id(multiplayer.get_remote_sender_id(), data.seed, data.settings, data.players)
-		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data)
+		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data, last_seen)
 
 
 @rpc("authority", "reliable")
@@ -750,6 +755,7 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				# The declutter moves it each frame to the band where you look,
 				# on an arc (never a gap), with a leader down to the rocks.
 				bl.set_meta("ring_f", f)
+				bl.set_meta("region_f", f)
 				if NAMESAKE.get(str(s.type), "") == "belt":
 					bl.set_meta("namesake", true)
 				root.add_child(bl)
@@ -760,8 +766,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 			# where you look, on an arc, never over an infall stream.
 			var rl := PhenomenaArt.label(PhenomenaArt.belt_line(f), Vector3(float(f.get("mid", f.radius)), float(f.get("width", 0.0)) * 0.15, 0), Color(1.0, 0.72, 0.5))
 			rl.set_meta("ring_f", f)
+			rl.set_meta("region_f", f)
 			root.add_child(rl)
 		var fnode := PhenomenaArt.feature(f, s.id)
+		if _in_region(f, Vector3.INF) != null:
+			for ch in fnode.get_children():
+				if ch is Label3D:
+					ch.set_meta("region_f", f)
 		if f.kind in ["wandering_bh", "primordial_bh"] and s.features.any(func(q): return q.has("arm") or PhenomenaArt.REGION_NAME.has(str(q.kind))):
 			PhenomenaArt.lens_among_gas(fnode)
 		if str(f.kind) == "dust" and str(s.type) == "wolf_rayet" and f.get("shell", false):
@@ -1005,8 +1016,7 @@ func _apply_mood(sys: int) -> void:
 		var ma := sky_mood_args(sys)
 		WorldArt.set_mood(arena if arena else get_parent(), ma[0], ma[1], Vector3.ZERO, ma[2])
 	var t: Dictionary = Gen.TYPES[s.type]
-	_sun.light_color = t.star
-	_sun.light_energy = float(t.get("light", 1.1))
+	WorldArt.paint_light(_sun, t.star, float(t.get("light", 1.1)))
 	for r in _roots.size():
 		_roots[r].visible = r == sys
 		_rock_roots[r].visible = r == sys
@@ -1243,8 +1253,14 @@ func step(delta: float) -> void:
 					survey_data[team] += SURVEY_FULL
 					changed = true
 					_announce_team(team, "Survey of %s complete (+%d Survey Data)" % [system(sys).name, SURVEY_FULL])
+	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
+		for sys in _was_at[team]:
+			if not present.get(team, {}).has(sys):
+				last_seen.get_or_add(team, {})[sys] = {"ore": ore_now(sys), "nests": nests_now(sys)}
+				changed = true
+	_was_at = present
 	if changed:
-		_sync_state.rpc(known, survey_data)
+		_sync_state.rpc(known, survey_data, last_seen)
 	_contact_clock -= delta
 	if _contact_clock <= 0.0:
 		_contact_clock = 0.5
@@ -1265,9 +1281,64 @@ func surveyed_count(team: int) -> int:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_state(k: Dictionary, sd: Dictionary) -> void:
+func _sync_state(k: Dictionary, sd: Dictionary, seen: Dictionary) -> void:
 	known = k
 	survey_data = sd
+	last_seen = seen
+
+
+## Ore in each field of a system this moment: pocket -> [left, total].
+func ore_now(sys: int) -> Dictionary:
+	var out := {}
+	for info in arena.rock_info:
+		if info.system != sys or info.kind != "rock" or info.pocket < 0:
+			continue
+		var e: Array = out.get(info.pocket, [0.0, 0.0])
+		e[0] += float(info.amount)
+		e[1] += float(info.max_amount)
+		out[info.pocket] = e
+	return out
+
+
+## The pirate nests that stand in a system this moment: rows of the snapshot
+## (pirates.gd, nests()), or [system, place] from the map's plan before it is here.
+func nests_now(sys: int) -> Array:
+	if arena.has_node("Pirates") and multiplayer.is_server():
+		return arena.get_node("Pirates").nests().filter(func(n): return int(n[0]) == sys)
+	var view = arena.economy.get("view") if arena.get("economy") != null else null
+	if view != null and view.snap.has("nests"):
+		return view.snap.nests.filter(func(n): return int(n[0]) == sys)
+	return _nests_planned(sys)
+
+
+func _nests_planned(sys: int) -> Array:
+	return system(sys).get("nests", []).map(func(n): return [sys, to_world(sys, n)])
+
+
+## A ship of `team` is in the system: what the map tells of it is live.
+func watched(team: int, sys: int) -> bool:
+	return arena.ships.values().any(func(s): return s.alive and s.team == team and ship_system(s) == sys)
+
+
+## The ore as `team` knows it: live while watched, else as last seen;
+## [-1, total] for a field nobody of theirs has seen.
+func ore_known(team: int, sys: int) -> Dictionary:
+	var out := ore_now(sys)
+	if watched(team, sys):
+		return out
+	var seen: Dictionary = last_seen.get(team, {}).get(sys, {}).get("ore", {})
+	for pocket in out:
+		out[pocket] = seen.get(pocket, [-1.0, out[pocket][1]])
+	return out
+
+
+## The nests as `team` knows them, by the same rule; before the first visit the
+## places your home's scouts told of, with nothing about hold or guards.
+func nests_known(team: int, sys: int) -> Array:
+	if watched(team, sys):
+		return nests_now(sys)
+	var seen: Dictionary = last_seen.get(team, {}).get(sys, {})
+	return seen.nests if seen.has("nests") else _nests_planned(sys)
 
 
 func _announce_team(team: int, text: String) -> void:
@@ -2776,6 +2847,65 @@ func _star_soon(l: Label3D) -> bool:
 	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
 
 
+## Is a place (from the region's own middle) inside this cloud, belt or field?
+## null = the thing is no region. The same tests the game itself uses.
+static func _in_region(f: Dictionary, rel: Vector3) -> Variant:
+	var kind := str(f.kind)
+	if f.has("arm") or kind == "ion_storm" or CloudShape.is_cloud(f) and kind != "radiation_belt":
+		return rel != Vector3.INF and CloudShape.inside(f, rel)
+	if kind in ["belt", "burn_ring"]:
+		return rel != Vector3.INF and BeltField.at(f, rel) and absf(rel.y) < BeltField.half_h(f)
+	if kind in ["radiation_belt", "charged_belt"]:
+		return rel != Vector3.INF and CloudShape.belt_inside(f, rel)
+	if kind in ["mag_field", "strangelet", "radiation"]:
+		return rel != Vector3.INF and rel.length() < float(f.radius)
+	return null
+
+
+## In a fight a region's name waits like a star's: it shows only in it, or where
+## full boost brings your ship into it within 10 s (vision, 25 Dec).
+func _region_soon(l: Label3D) -> bool:
+	var ship = Clarity.me_ship
+	if not is_instance_valid(ship):
+		return true
+	# Any piece of that kind counts: a bank is many clouds under one name, and the
+	# piece in your way need not be the one whose name is in the picture.
+	var kind: String = str(l.get_meta("region_f").kind)
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - float(_soon.get(kind, [-9.0])[0]) > 0.4:
+		_soon[kind] = [now, region_ahead(system(view_system), kind, ship, phenomena.clock() if phenomena else 0.0)]
+	return _soon[kind][1]
+
+
+var _soon := {}   # region kind -> [when asked, answer]
+static func region_ahead(s: Dictionary, kind: String, ship: Node3D, t: float) -> bool:
+	var reach: float = ship.boost_speed() * STAR_SOON
+	for f: Dictionary in s.features + ([WindArm.of(s)] if not WindArm.of(s).is_empty() else []):
+		if str(f.kind) != kind or _in_region(f, Vector3.INF) == null:
+			continue
+		var mid: Vector3 = Vector3.ZERO if kind in ["belt", "burn_ring"] or f.has("arm") else Gen.feature_pos(f, t)
+		var rel: Vector3 = ship.global_position - (s.offset as Vector3) - mid
+		if rel.length() < float(f.radius) * 2.0 + reach and region_within(f, rel, ship.velocity, reach):
+			return true
+	return false
+
+
+## Looked at from `rel`: is any of it within `reach` metres?
+static func region_within(f: Dictionary, rel: Vector3, vel: Vector3, reach: float) -> bool:
+	if _in_region(f, rel):
+		return true
+	var ways: Array[Vector3] = [-rel.normalized()]
+	if vel.length() > 1.0:
+		ways.append(vel.normalized())
+	for k in 8:
+		ways.append(Vector3(cos(TAU * k / 8.0), 0.0, sin(TAU * k / 8.0)))
+	for w in ways:
+		for step in range(1, 7):
+			if _in_region(f, rel + w * (reach * step / 6.0)):
+				return true
+	return false
+
+
 ## The first seconds in a system: one danger has its name, the one your ship reaches
 ## first as it flies, else the nearest that kills, else the nearest; of the others only
 ## the dot stands (vision and HUD, 24 Dec, specs/arrival-plan.md C: it was seven lines).
@@ -3030,6 +3160,10 @@ func _declutter_labels() -> void:
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
+		if Clarity.fight_now and it[1].has_meta("region_f") and not _region_soon(it[1]):
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		var kind := str(it[1].text).get_slice(" · ", 0) if " · " in str(it[1].text) else ""
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you

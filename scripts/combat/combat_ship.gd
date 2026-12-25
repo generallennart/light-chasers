@@ -454,6 +454,8 @@ func display_name() -> String:
 		return FieldPost.NAME
 	if str(design.name).begins_with("Practice "):
 		return design.name   # a lesson's target: "Pod Practice ship" named two sizes (QA r84)
+	if design["class"] == "Base":
+		return design.name   # "Outpost", never "Base Outpost"
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -1361,6 +1363,8 @@ func simulate(delta: float, arena: Node) -> void:
 		velocity += global_basis * move.limit_length(1.0) * accel * delta
 		var turn: Vector3 = helm.get("turn", Vector3.ZERO) * (Defs.RAM_RUN_TURN if ram_run else 1.0)
 		var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
+		if Supply.helm_dry(self):
+			turn_rate *= Supply.HELM_DRY_TURN
 		ang_velocity += turn.limit_length(1.0) * turn_rate * 4.0 * delta
 	# Thrusters burn battery in proportion to how hard the helm pushed them.
 	if accel > 0.0 and delta > 0.0:
@@ -1473,6 +1477,8 @@ func simulate(delta: float, arena: Node) -> void:
 		var w: Dictionary = Defs.WEAPONS[def.weapon]
 		var muzzle_local := cell_pos(i)
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
+		if seat == "control":
+			dir = ControlLinks.dir_of(self, i, int(inputs[seat].get("eye", -1)), dir, float(inputs[seat].get("reach", 0.0)))
 		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "")
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
@@ -1761,6 +1767,8 @@ func turn_limits(thrusters: float, mass: float) -> Vector2:
 	var turn_rate := Defs.BASE_TURN * clampf(float(thrusters) / 3.0, 0.2, 1.0) * (12.0 / maxf(mass, 12.0)) ** 0.5
 	if ShipSystems.ram_committed(self):
 		turn_rate *= Defs.RAM_RUN_TURN
+	if Supply.helm_dry(self):
+		turn_rate *= Supply.HELM_DRY_TURN
 	return Vector2(turn_rate * 1.3, turn_rate * 4.0)
 
 
@@ -2359,7 +2367,7 @@ func offline_note(seat: String = "") -> String:
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"
-	var cure := "%s a pilot in the cockpit" % need if not helm_manned else "%s more Command Points" % need
+	var cure := "%s a pilot in the %s" % [need, Clarity.brain_word(self).to_lower()] if not helm_manned else "%s more Command Points" % need
 	if helm_manned and short > 0:
 		var gone := lost_brain()
 		if gone >= 0:

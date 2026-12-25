@@ -641,7 +641,10 @@ func _bomber_blast() -> void:
 				a.set_meta("det_by_hand", -5)
 				_check(ShipSystems.bang_words(a, arena).begins_with("YOUR CHARGE WAS HIT"), "a charge a hit set off is not told as fired by hand")
 				_check(range(a.types.size()).filter(func(i): return a.types[i] == "charge" and not a.part_gone(i) and a.hp[i] <= 0.0).is_empty(), "a charge that went off is gone, not broken")
-			_check(lost >= (1 if t == "Wayfarer" and how[2] == PI else 2) and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
+			if t == "Wayfarer" and how[2] == PI:   # its bow is one narrow block of armour, that is what it is for
+				_check(b.hp[b.types.find("armor")] < was[b.types.find("armor")], "the block at a Wayfarer's bow takes the bang")
+				continue
+			_check(lost >= 2 and lost <= Defs.CHARGE_ROOMS, "a Bomber %s a %s blows two or three rooms off it (%d)" % [how[0], t, lost])
 
 
 ## K held to the end arms the charges; they wait for the touch or the hand
@@ -834,6 +837,40 @@ func _npc_hands() -> void:
 		_check(not NpcHands.on(a), "a pirate's ship you took is yours, hands and all")
 	_check(spread[8] > spread[1] + 0.04, "a pirate's aim jumps with every volley (%.3f, a bot team's %.3f)" % [spread[8], spread[1]])
 	_check(volleys[8] > 0 and volleys[8] < volleys[1], "a pirate lets full guns wait: %d volleys in 25 s, a bot team %d" % [volleys[8], volleys[1]])
+	# Its missile is let go: a ship that crosses at 25 m/s 500 m off is missed. A bot
+	# team's finds it.
+	for t in [Pirates.PIRATE_TEAM, 1]:
+		await _clear()
+		var m := _spawn(t, "Mallet", Vector3(0, 400, 0), 0.0)
+		var run := _spawn(0, "Sparrow", Vector3(-60, 400, -500), 0.0)
+		for s in [m, run]:
+			s.set_meta("bots_gone", true)
+		m.target_id = run.ship_id
+		await _frames(2)
+		var had: float = Array(run.hp).reduce(func(a, b): return a + b, 0.0)
+		arena.fire(m, "rocket", m.global_position - m.global_basis.z * 20.0, (run.global_position - m.global_position).normalized() * 110.0)
+		for k in 480:
+			if not is_instance_valid(run) or not run.alive:
+				break
+			run.global_position = Vector3(-60.0 + 25.0 * k / 60.0, 400, -500)
+			run.velocity = Vector3(25, 0, 0)
+			await _frames(1)
+		var hurt: bool = not is_instance_valid(run) or not run.alive or Array(run.hp).reduce(func(a, b): return a + b, 0.0) < had - 1.0
+		_check(hurt == (t == 1), "a Mallet's rocket at a crossing Sparrow, team %d: %s" % [t, "hits" if hurt else "misses"])
+	# A hired crewmate steers no longer than a pirate, a person at the same gun does.
+	await _clear()
+	var own := _spawn(0, "Beacon", Vector3(0, 400, 0), 0.0)
+	var aim_at := _spawn(1, "Vanguard", Vector3(0, 400, -800), 0.0)
+	own.target_id = aim_at.ship_id
+	var poor := []
+	for who in [[], ["gun1"]]:
+		own.crew_drones = who.size()
+		own.hand_seats = PackedStringArray(who)
+		arena.fire(own, "rocket", own.global_position + Vector3(0, 30, -30), Vector3(0, 0, -110), "gun1")
+		var shot: int = arena._next_proj_id - 1
+		poor.append(arena._projectiles[shot].poor_hand)
+		poor.append(arena._proj_nodes[shot].get_meta("poor_hand") if arena._proj_nodes.has(shot) else poor[-1])
+	_check(poor == [false, false, true, true], "whose missile is let go early [person host, peer, crewmate host, peer]: %s" % [poor])
 	# The nest's gunners: they find a target with nobody at a helm, and wait too.
 	await _clear()
 	var prey := _spawn(0, "Vanguard", Vector3(0, 400, 0), 0.0)
@@ -877,7 +914,7 @@ func _nobody_sits() -> void:
 
 ## A probe that lands on armour of any shape goes on to the nearest system.
 func _probe_on_armour() -> void:
-	var pr: Array = await _pair("Hacker", "Lancer", 120.0)
+	var pr: Array = await _pair("Hacker", "Siege Barge", 120.0)
 	var b: Node = pr[1]
 	var seen := {}
 	for i in b.types.size():
@@ -1043,7 +1080,7 @@ func _shield_near_rules() -> void:
 
 func _tear_rules() -> void:
 	for ahead in [true, false]:
-		var pr: Array = await _pair("Sawfish", "Ranger", 120.0)
+		var pr: Array = await _pair("Sawfish", "Pathfinder" if ahead else "Ranger", 120.0)   # a cockpit with no reactor beside it
 		var a: Node = pr[0]
 		var b: Node = pr[1]
 		a.online.fill(1)

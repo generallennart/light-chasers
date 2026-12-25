@@ -85,6 +85,7 @@ func _draw() -> void:
 	job_said = ""
 	drone_said = ""
 	arrows_drawn = 0
+	pointed = null
 	_door_top = INF
 	if s.wreck >= 0.0:   # nobody's ship: no stores, no stations, one thing to do
 		if not me.has("capture"):
@@ -114,6 +115,7 @@ func _draw() -> void:
 		_label(cam.unproject_position(hw) - Vector2(0, 74.0 + 26.0 * SkillSigns.rise()), up, 18, Color.WHITE, 9)
 	_action_bar(s, cam)
 	_door_rings(s, cam)
+	_space_doors(s, cam)
 	_seal_rings(s, cam)
 	_air_warnings(s, cam)
 	_danger(s, cam, me)
@@ -150,6 +152,34 @@ func _turned_on_you(p: Vector2, left: float, cam: Camera3D, col: Color) -> void:
 	var dir := (q - p).normalized()
 	for w in [[6.0, Color(0, 0, 0, 0.7)], [3.0, col]]:
 		draw_dashed_line(p + dir * 34.0, q - dir * 26.0, w[1], w[0], 14.0)
+
+
+## A door to a lost room says it before you open it (vision, 25 Dec): space
+## behind it, the air goes, and it is a way out. Open: how you go.
+const SPACE_WORDS := {true: "SPACE BEHIND THIS DOOR: this room's air goes, you can get out here", false: "SPACE AHEAD: walk on and you are outside"}
+var space_said := []   # guard: [[key, words, place], ...]
+
+func _space_doors(s: Node, cam: Camera3D) -> void:
+	space_said.clear()
+	if s.interior == null or not Hulk.ours(s, int(controller.my().get("team", -1))):
+		return
+	var here: Vector3 = controller._walk_pos
+	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)):
+		var mid := Interior.door_mid(w[0])
+		if mid.distance_to(here) > 4.5:
+			continue
+		var at: Vector3 = s.interior.global_transform * (mid + Vector3(0, FIRE_SPREAD_UP, 0))
+		if cam.is_position_behind(at):
+			continue
+		var p := cam.unproject_position(at)
+		# It stands on the side of the hole, clear of you and what is in your room.
+		var over: Vector3 = s.interior.global_transform * (Interior.tile_center(w[1]) + Vector3(0, FIRE_SPREAD_UP, 0))
+		if not cam.is_position_behind(over):
+			var to := cam.unproject_position(over) - p
+			if absf(to.x) > absf(to.y):
+				p.x += signf(to.x) * (_cap_width(SPACE_WORDS[w[2]], 17) / 2.0 + 12.0)
+		_label(p, SPACE_WORDS[w[2]], 17, WANT, 4, false, Callable(), true, true)
+		space_said.append([w[0], SPACE_WORDS[w[2]], p])
 
 
 ## Fire can jump through this open door (crew lift 1; wording clarity's):
@@ -517,7 +547,8 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		if troubles > 0:
 			pass
 		elif best >= 0:
-			_arrow_to(s, cam, best, "PLUG IN HERE" if carrying else "LOAD HERE", pulse)
+			var bd: int = s.cells[best].y
+			_arrow_to(s, cam, best, ("PLUG IN HERE" if carrying else "LOAD HERE") if bd == Interior.tile_of(here).y else "TO " + (SeatSwap.place(s, s.seat_of[best]) if s.seat_of[best] != "" else "THE " + Interior.place_name(s.types[best])) + _stairs(s, bd), pulse, _ladder_to(s, bd), true)
 		elif not carrying and holding == "" and action.is_empty() and troubles_said.is_empty():
 			_next_job(s, cam, low_any, pulse, _clear if not _clear.is_empty() else reach)
 	if not stunned:
@@ -920,8 +951,15 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 
 
 var _foe_near := false   # an enemy in your view: no word on where to sit (and none over their name)
+var pointed = null   # guard: the tile the last arrow points at, on your deck
+var pointed_part := -1   # guard: the part it points at, -1 for a tile
 var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
+
+
+## ": deck 2, up"
+func _stairs(s: Node, deck: int) -> String:
+	return ": deck %d, %s" % [deck - Interior.deck_range(s).x + 1, "up" if deck > Interior.tile_of(controller._walk_pos).y else "down"]
 
 
 ## The nearest ladder on your deck that leads toward `deck`, null on it.
@@ -933,7 +971,8 @@ func _ladder_to(s: Node, deck: int) -> Variant:
 	var via = null
 	var best_d := INF
 	for t: Vector3i in Interior.tiles(s):
-		if t.y == my_deck and Interior.has_ladder(s, t, 1 if deck > my_deck else -1):
+		var up := 1 if deck > my_deck else -1
+		if t.y == my_deck and Interior.has_ladder(s, t, up) and (_reach.is_empty() or _reach.has(t) and _reach.has(t + Vector3i(0, up, 0))):
 			var ld: float = Interior.tile_center(t).distance_to(here)
 			if ld < best_d:
 				best_d = ld
@@ -994,7 +1033,7 @@ func _charge_arrow(s: Node, cam: Camera3D) -> void:
 			pick = i
 	if pick >= 0 and Interior.work_target(s, here, false) != pick:
 		job_said = "CHARGE: go to it"
-		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0))
+		_arrow_to(s, cam, pick, job_said, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 200.0), _ladder_to(s, s.cells[pick].y), true)
 
 
 ## R works from one step away: farther off the arrow asks for that step and
@@ -1144,9 +1183,13 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 	if pick >= 0 and word.begins_with("TO ") and int(keys.get("man", -1)) == pick:
 		pick = -1
 	if pick >= 0:
+		# On another deck the way there is the ladder, not a place behind the ceiling.
+		var deck: int = pick_spot.y if pick_spot != null else s.cells[pick].y
+		if deck != Interior.tile_of(here).y:
+			word = word.get_slice(":", 0) + _stairs(s, deck)
 		job_said = word
 		job_part = pick
-		_arrow_to(s, cam, pick, word, pulse, null, false, pick_spot)
+		_arrow_to(s, cam, pick, word, pulse, _ladder_to(s, deck), deck != Interior.tile_of(here).y, pick_spot)
 
 
 ## A job the tutorial's current step keeps quiet (one instruction at a time).
@@ -1410,7 +1453,12 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 	arrow_goal = [Engine.get_process_frames(), i, via, spot]
 	var p = _anchor(s, cam, maxi(i, 0), 2.6)
 	var wpos: Vector3 = s.global_transform * s.cell_pos(maxi(i, 0))   # a boarder is no part: `spot` says where
-	var way_deck: int = spot.y if spot is Vector3i else s.cells[maxi(i, 0)].y
+	var way_deck: int = spot.y if spot is Vector3i else (Interior.tile_of(spot).y if spot is Vector3 else s.cells[maxi(i, 0)].y)
+	# Never through a ceiling or a floor (vision, 25 Dec): no ladder, no arrow.
+	if via == null and way_deck != Interior.tile_of(controller._walk_pos).y:
+		return
+	pointed = via if via != null else (spot if spot is Vector3i else (Interior.tile_of(spot) if spot is Vector3 else s.cells[maxi(i, 0)]))
+	pointed_part = maxi(i, 0) if via == null and spot == null else -1
 	if spot != null:
 		# Standing on it: your HOLD R row and head tag say it already; an
 		# arrow here would land on your own body (vision: one thing, once).
@@ -1866,14 +1914,14 @@ func _cross(c: Vector2, r: float) -> void:
 
 ## `art`: the mark this label belongs to, drawn only if the label finds a
 ## place (never a mark without its words).
-func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable(), off_body := false) -> void:
+func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable(), off_body := false, framed := false) -> void:
 	if fixed:   # text inside a box drawn already (key caps): exactly here
 		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		_text_at(Vector2(c.x - w / 2.0, c.y), txt, sz, col)
 		if art.is_valid():
 			art.call()
 		return
-	_q.append([prio, _q.size(), c, txt, sz, col, art, off_body])
+	_q.append([prio, _q.size(), c, txt, sz, col, art, off_body, framed])
 
 
 ## "FIRE: hold R" is drawn as FIRE [HOLD R]: a key only ever stands in a cap
@@ -1928,8 +1976,13 @@ func _flush() -> void:
 		if e[7] and Clarity.head_frame == Engine.get_process_frames():
 			body = Clarity.head_rect
 			body.size.y += BODY_BELOW_HEAD
+			if e[8]:
+				var walk = arena.ships.get(controller.my().get("walk", 0))
+				body = body.merge(_own_figure(walk, get_viewport().get_camera_3d()))
 		var tries := label_steps(w, sz)
-		if body.has_area():
+		if e[8]:   # it speaks of one door: up or down from its place, never on the other side
+			tries = [0, 1, -1, 2, -2, 3, 4, 5, 6].map(func(k): return Vector2(0.0, k * (sz + 9.0)))
+		elif body.has_area():
 			# Just clear of your figure: door side, below, then the far side.
 			var lx: float = e[2].x - w / 2.0
 			tries.append(Vector2(body.end.x + 8.0 - lx, 0.0))
@@ -1943,7 +1996,10 @@ func _flush() -> void:
 			var plate := label_rect(at, w, sz).grow(3.0)
 			_placed.append(plate)
 			# Dark backing: pale prompts over pale FTL floors (vision).
-			draw_rect(plate, Color(0, 0, 0, 0.55))
+			# Framed: over a torn dark room the backing alone does not show.
+			draw_rect(plate.grow(3.0) if e[8] else plate, Color(0, 0, 0, 0.85 if e[8] else 0.55))
+			if e[8]:
+				draw_rect(plate.grow(3.0), Color(1, 1, 1, 0.8), false, 1.5)
 			_cap_text(at, e[3], sz, e[5])
 			if (e[6] as Callable).is_valid():
 				(e[6] as Callable).call()

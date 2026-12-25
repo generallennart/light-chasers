@@ -5,6 +5,7 @@ shader_type spatial;
 // size drift past. Visual only, like the far specks (the belt is scenery and
 // mining ground; the mining pockets' rocks are the galaxy's real ones).
 render_mode world_vertex_coords, cull_back;
+#include "res://assets/shaders/starlight.gdshaderinc"
 
 uniform vec3 centre;              // star (belt centre), world
 uniform float inner = 20000.0;
@@ -42,4 +43,10 @@ void fragment() {
 	// Dim, soft gravel: reads as grit drifting past, never as a solid rock.
 	ALBEDO = COLOR.rgb * tint * 0.6;
 	ROUGHNESS = 1.0;
+}
+
+void light() {
+	vec3 gloss;
+	DIFFUSE_LIGHT += starlit(NORMAL, LIGHT, VIEW, ATTENUATION, LIGHT_COLOR, SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, gloss);
+	SPECULAR_LIGHT += gloss;
 }
