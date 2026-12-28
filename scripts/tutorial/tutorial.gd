@@ -160,7 +160,7 @@ const COURSES := [
 				["THE GLOBE", "Top left: you're the white dart. Ahead is the far side, behind the near side. Spiky = enemy, ball = friend.", "globe"],
 				["SYSTEM MAP", "{M}: the star, worlds, stations, hazards and you. Hold {TAB} and point at a mark: what it is and what your team last saw there.", "note"],
 				["GALAXY MAP", "{M} again: every system and the gates between them. {M} once more closes it.", "galmap"],
-				["NEBULAE", "Inside one you see only a little way, and ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
+				["NEBULAE", "Nobody sees far in one, you neither: ships fade out. Scanners don't reach in. A good place to hide.", "nebula"],
 				["SCANNERS", "A scanner part shows the inside of ships close by: rooms, crew, damage.", "scanners"],
 				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too.", "core"],
 			]}},

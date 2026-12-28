@@ -345,6 +345,11 @@ func _ready() -> void:
 			hs.arena = self
 			hs.dir = a.trim_prefix("--hole-shots=")
 			add_child(hs)
+		if a.begins_with("--nest-shots="):
+			var ns: Node = load("res://scripts/dev/nest_shots.gd").new()
+			ns.arena = self
+			ns.dir = a.trim_prefix("--nest-shots=")
+			add_child(ns)
 		if a.begins_with("--control-guard"):
 			var cg: Node = load("res://scripts/dev/control_guard.gd").new()
 			cg.arena = self
@@ -710,6 +715,10 @@ func _ready() -> void:
 		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
 		sg.arena = self
 		add_child(sg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--seen-guard")):
+		var eg: Node = load("res://scripts/dev/seen_guard.gd").new()
+		eg.arena = self
+		add_child(eg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
@@ -12637,7 +12646,7 @@ func _run_crew_test() -> void:
 	var gx24 := preload("res://scripts/galaxy/galaxy.gd")
 	var star24 := ["STAR · kills on touch", Vector3(0, 0, -90000)]
 	var belt24 := ["METEOR FIELD · light ships die here", Vector3(0, 0, -9000)]
-	var neb24 := ["GLOWING NEBULA · hides ships past 600 m", Vector3(0, 0, -300)]
+	var neb24 := ["GLOWING NEBULA · nobody sees past 600 m", Vector3(0, 0, -300)]
 	var ion24 := ["ION STORM · switches parts off", Vector3(2000, 0, 0)]
 	for c24: Array in [[[star24, belt24, neb24, ion24], Vector3(0, 0, -1000), belt24[0]], [[star24, neb24, ion24], Vector3.ZERO, star24[0]], [[neb24, ion24], Vector3.ZERO, ion24[0]], [[neb24], Vector3.ZERO, ""]]:
 		if gx24.first_danger(c24[0], Vector3.ZERO, c24[1]) != c24[2]:

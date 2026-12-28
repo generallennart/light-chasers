@@ -414,6 +414,11 @@ func _draw_miner(cx: float, y: float) -> void:
 		_draw_full(cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0, y, true)
 
 
+const FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"
+var full_said := ""       # guard: what it says to who points at it
+var full_tip := Rect2()   # guard: where
+
+
 ## HOLD FULL, small, over the key row until there is room: joined to N where the
 ## ship has a mining laser, else over the row's right end.
 func _draw_full(x: float, y: float, joined: bool) -> void:
@@ -430,6 +435,21 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
 	Clarity.add_mark(r)
 	full_plate = r
+	full_said = ""
+	# Where to empty it, for who points at it (vision, 28 Dec).
+	if Clarity.informed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and r.grow(4.0).has_point(get_viewport().get_mouse_position()):
+		full_said = FULL_NEXT
+		var tw := _font.get_string_size(FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
+		var tip := Rect2(minf(r.position.x, get_viewport_rect().size.x - 8.0 - tw), r.position.y - 32.0, tw, 26.0)
+		var bar: Rect2 = controller._volley_bar.get_global_rect()
+		for b: Rect2 in [_row_back, Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
+			if tip.intersects(b):
+				tip.position.y = b.position.y - 30.0
+		full_tip = tip
+		draw_rect(tip, Color(0.02, 0.03, 0.06, 0.95))
+		draw_rect(tip, Color.WHITE, false, 1.5)
+		draw_string(_font, tip.position + Vector2(10.0, 18.0), FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+		Clarity.add_block(tip)
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
@@ -534,23 +554,16 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			forms.append(bare)
 		var left_end := _left_end()
 		var vw := get_viewport_rect().size.x
-		var top_off := 0.0
-		if Clarity.own_ship_rect.size.x > 0.0:
-			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
-		var offs := [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]
-		# A saw works right in front of the bow: neither over the disc nor on
-		# the ship it eats, so its row stands under the weapon bar.
+		var offs := [0.0, 30.0, 60.0, -30.0, -60.0]
+		# One low place in every ship, under the weapon bar, never over what you fly
+		# to: it stood across the rock, the Exchange and the gate (vision, 28 Dec).
 		var guns: Control = controller._volley_bar
 		_row_bar = Rect2()
-		if ship != null and "saw" in ship.types and guns != null and guns.visible and guns.shows and not guns.strip:
+		if ship != null and guns != null and guns.visible and not guns.strip:   # (a ship without guns, too)
 			_row_bar = guns.get_global_rect()
 			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
 			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
 				_row_last = []
-		# Under the weapon bar, before it would lie on your own ship (vision,
-		# 25 Dec: the way out lay across the stern in a raid).
-		if guns != null and guns.visible and guns.shows and not _row_bar.has_area():
-			offs.append(guns.get_global_rect().end.y + 6.0 - back.position.y)
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words

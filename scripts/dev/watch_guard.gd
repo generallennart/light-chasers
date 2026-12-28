@@ -224,7 +224,7 @@ func _run() -> void:
 		_no("Q does not go back: %s after %s" % [ctl.watched(), seen])
 	await _pic("7_Q")
 	# What is said about its place is about that ship, without an order.
-	for w: Array in [["DARK NEBULA · you see only 300 m", "DARK NEBULA · it sees only 300 m"], ["FLARE · here in 59 s · no shade near: jump out", "FLARE · here in 59 s · no shade near"],
+	for w: Array in [["TANGLED SPACE · you see only 600 m", "TANGLED SPACE · it sees only 600 m"], ["FLARE · here in 59 s · no shade near: jump out", "FLARE · here in 59 s · no shade near"],
 			["BLACK HOLE · pulls you in, cruise past it to be slung", "BLACK HOLE · pulls it in"], ["COMET TAIL · others see you only within 400 m", "COMET TAIL · others see it only within 400 m"],
 			["PLANET · Kera · surface 2 km   TURN AWAY", "PLANET · Kera · surface 2 km"], ["DARK MATTER LENS · you see every ship here no cloud hides, and every team sees you", "DARK MATTER LENS · it sees every ship here no cloud hides, and every team sees it"]]:
 		if ctl._body_warn.told(w[0]) != w[1]:
@@ -280,7 +280,7 @@ func _run() -> void:
 	else:
 		_at[r2] = [null, dark.at, dark.sys]
 		await _game(2.5)
-		if ctl._body_warn.fog_said.filter(func(t: String) -> bool: return t.begins_with("DARK NEBULA · it sees only ")).is_empty():
+		if ctl._body_warn.fog_said.filter(func(t: String) -> bool: return t.begins_with("DARK NEBULA · nobody sees past ")).is_empty():
 			_no("in a dark nebula a watcher reads %s" % [ctl._body_warn.fog_said])
 		await _pic("a_nebula")
 		_at[r2] = [red, Vector3(200, 100, 1200)]
