@@ -261,6 +261,18 @@ func _yard_shots(prefix: String) -> void:
 		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
 		e.arena._put_in_seat(1, id, "helm")
 		await get_tree().create_timer(1.0).timeout
+	if "--yard-ships" in OS.get_cmdline_user_args():   # more ships than TAKE A SHIP has rows for
+		for kind: String in ["Dart", "Mosquito", "Gleaner", "Dart", "Mosquito", "Ranger", "Pathfinder", "Vanguard"]:
+			var sid: int = e.arena.spawn_design(int(me.team), kind, yard.global_position + Vector3(randf_range(-300, 300), yard.radius + 200.0, 0), 0.0, 0, {}, e.sys_of(yard))
+			if kind in ["Dart", "Mosquito"]:
+				e.parked[sid] = true
+			if kind == "Vanguard":
+				Net.players[77] = "Mara"
+				e.arena.crew[77] = e.arena.crew[1].duplicate(true)
+				e.arena.crew[77].ship = sid
+				e.arena.crew[77].seat = "helm"
+				e.arena.crew[77].walk = 0
+		await get_tree().create_timer(1.0).timeout
 	var design := "Wayfarer"
 	_yard.open()
 	_yard.category = "Allrounder"
