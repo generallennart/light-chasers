@@ -93,30 +93,47 @@ static func reaches(s: Node, seat: String, on: Array, foe: Node, what := "") -> 
 	return now - float(_reached.get(seat + what, -INF)) < STAYS
 
 
-## "Shoot this": a white ring on black, so it reads in grey. The arrow into it is the
-## pod's own; a saw arm wears the bare ring.
-static func sign_at(ci: CanvasItem, at: Vector2, h: float, pod := true) -> void:
+## The pod's sign beside the request: a white ring with an arrow into it, on black, so
+## it reads in grey.
+static func sign_at(ci: CanvasItem, at: Vector2, h: float) -> void:
 	ci.draw_circle(at, h + 3.0, Color.BLACK)
 	ci.draw_arc(at, h, 0.0, TAU, 24, Color.WHITE, 2.0, true)
-	if not pod:
-		return
 	var a := at + Vector2(-h * 0.45, -h * 0.45)
 	var b := at + Vector2(h * 0.4, h * 0.4)
 	ci.draw_line(a, b, Color.WHITE, 2.0)
 	ci.draw_colored_polygon(PackedVector2Array([b, b + Vector2(-h * 0.75, 0), b + Vector2(0, -h * 0.75)]), Color.WHITE)
 
 
+## px a wedge is long: with the part, so it stands out close by too.
+static func wedge(h: float) -> float:
+	return clampf(h * 0.75, 8.0, 15.0)
+
+## "Shoot this", on a part: four white wedges that point at it from outside, edged in
+## black. No ring (a turning saw draws one), no diamond (cockpits and reactors wear
+## it), no corners (the target's bracket). The part itself stays free to see.
+static func shoot_at(ci: CanvasItem, at: Vector2, h: float) -> void:
+	var long := wedge(h)
+	for k in 4:
+		var d := Vector2.from_angle(k * PI * 0.5 + PI * 0.25)
+		var side := d.orthogonal()
+		for e: Array in [[2.5, Color.BLACK], [0.0, Color.WHITE]]:
+			var g: float = e[0]
+			var tip: Vector2 = at + d * (h - g * 1.6)
+			var back: Vector2 = at + d * (h + long + g)
+			ci.draw_colored_polygon(PackedVector2Array([tip, back + side * (long * 0.56 + g), back - side * (long * 0.56 + g)]), e[1])
+
+
 ## Draws the sign on each part `on` of a ship's picture; the part you aim at keeps its
 ## own mark. Returns what it took.
-static func draw(ci: CanvasItem, on: Array, at: Callable, area: Rect2, h: float, aim := -1, pod := true) -> Array:
+static func draw(ci: CanvasItem, on: Array, at: Callable, area: Rect2, h: float, aim := -1) -> Array:
 	var out := []
 	for m: int in on:
 		var p = at.call(m) if m != aim else null
 		if p == null:
 			continue
-		var r := Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0).grow(3.0)
+		var r := Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0).grow(wedge(h))
 		if area.encloses(r) and not out.any(func(q): return q.intersects(r)):
-			sign_at(ci, p, h, pod)
+			shoot_at(ci, p, h)
 			out.append(r)
 	return out
 
@@ -124,4 +141,4 @@ static func draw(ci: CanvasItem, on: Array, at: Callable, area: Rect2, h: float,
 ## Everything of `foe` that person `me` at `seat` of ship s is told to shoot off: for a
 ## boarder of theirs, or a saw's arm (SawOrder).
 static func draw_told(ci: CanvasItem, arena: Node, s: Node, seat: String, me: int, foe: Node, at: Callable, area: Rect2, h: float, aim := -1) -> Array:
-	return draw(ci, marked(arena, s, seat, me, foe), at, area, h, aim) + draw(ci, SawOrder.marked(arena, s, seat, foe), at, area, h, aim, false)
+	return draw(ci, marked(arena, s, seat, me, foe), at, area, h, aim) + draw(ci, SawOrder.marked(arena, s, seat, foe), at, area, h, aim)

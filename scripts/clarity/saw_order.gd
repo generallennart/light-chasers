@@ -2,7 +2,7 @@ class_name SawOrder
 ## A saw in our hull, or its line on it: what the person at `seat` can shoot off to end
 ## it. Each seat reads the one order it can carry out, never the pilot's at a gun, and
 ## it stands only while that gun reaches the part (specs/saw-screen-plan.md, vision
-## 28 Dec). The part wears the sign of "shoot this" (BoarderNeeds.sign_at) as long.
+## 28 Dec). The part wears the sign of "shoot this" (BoarderNeeds.shoot_at) as long.
 
 const ARM := "shoot the saw arm"
 const LAUNCHER := "shoot its hook launcher"
@@ -48,7 +48,9 @@ static func draw(ci: CanvasItem, arena: Node, s: Node, seat: String, cam: Camera
 	if o.is_empty():
 		return []
 	var foe: Node = o[0]
+	var mid := cam.unproject_position(foe.global_position)
+	var tile: float = mid.distance_to(cam.unproject_position(foe.global_position + cam.global_basis.x * foe.CELL))
 	var at := func(m: int) -> Variant:
 		var w: Vector3 = foe.global_transform * foe.cell_pos(m)
 		return null if cam.is_position_behind(w) else cam.unproject_position(w)
-	return BoarderNeeds.draw(ci, [o[1]], at, area, 12.0, s.target_module if foe.ship_id == s.target_id else -1, false)
+	return BoarderNeeds.draw(ci, [o[1]], at, area, clampf(tile * 0.45, 8.0, 20.0), s.target_module if foe.ship_id == s.target_id else -1)

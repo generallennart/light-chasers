@@ -580,7 +580,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		_row_last_t = now_r
 		if _row_last.size() == 3:
 			var lcx: float = float(_row_last[1])
-			for fi in forms.size():
+			for fi in mini(forms.size(), 3):   # (never held in the barest form: the words come back as soon as they fit)
 				var lp: Array = _row_parts(forms[fi], fs)
 				var lsx: float = lcx + _tail(forms[fi], fs, forms[0].size()) - float(lp[1]) / 2.0
 				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 2.0, back.size.y)
