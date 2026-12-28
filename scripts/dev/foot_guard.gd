@@ -1090,8 +1090,10 @@ func _ladders() -> String:
 				await _wait(0.5 if tried.is_empty() else 0.25)
 				if over.drone_said == "":
 					continue   # one is in sight through the ladder's hole
-				tried[up] = int(tried.get(up, 0)) + 1
 				await _snap("below_%s_%d_%d" % ["up" if up else "down", int(off * 10), k])
+				if DronesLeft.places(arena, _foe).any(func(p: Array) -> bool: return ShipInterior.tile_of(p[0]).y == deck):
+					continue   # one has climbed over to my deck: not the case meant here
+				tried[up] = int(tried.get(up, 0)) + 1
 				if not over.drone_said.ends_with("up" if up else "down"):
 					return "a bot %s: the arrow says '%s'" % ["above" if up else "below", over.drone_said]
 				# It stands at the ladder, not somewhere beyond it.
