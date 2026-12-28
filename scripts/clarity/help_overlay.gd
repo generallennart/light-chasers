@@ -103,7 +103,7 @@ func _entries_base(role: String) -> Array:
 				[Keybinds.label("use"), "USE: take / plug in a battery, take an extinguisher", "pod"],
 				["HOLD " + Keybinds.label("fix").to_upper(), "FIX: fire, then breach, then broken part", "repair"],
 				[Keybinds.label("use"), "at a door: open / close it", "door"],
-				[Keybinds.label("use"), "in the pod room: launch the boarding pod", "pod"],
+				[Keybinds.label("use"), "in the pod room: fire the boarding pod where you look", "pod"],
 				["LMB", "pistol", "fire"],
 			]]
 		"board":

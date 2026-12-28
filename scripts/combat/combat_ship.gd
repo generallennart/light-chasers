@@ -2279,6 +2279,12 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and not BayDrones.shelved(types[i]):
 			off[i] = true
 			groups[cp_group(types[i])].append(i)
+	# Bots stand in at the empty seats (Test lab, training): the guns of the
+	# seats people sit at run first, or a lone pilot's own stay dark for good
+	# to feed a bot's (28 Dec, the new Vanguard).
+	if not CrewDrones.on(self) and not manned_seats.is_empty():
+		var mine: Array = groups.guns.filter(func(i): return seat_of[i] in manned_seats)
+		groups.guns = mine + groups.guns.filter(func(i): return not i in mine)
 	# Defence: shields before point defence. Guns keep layout order.
 	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
 	var order := []
