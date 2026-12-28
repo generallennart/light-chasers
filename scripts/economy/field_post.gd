@@ -30,14 +30,14 @@ const WALLS := 40.0
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
 ## Marks since 28 Dec (vision): three Rangers in 2 to 4 minutes with at most one
-## lost, a full Vanguard at least 100 s from any side. Bots who call the reactor
-## (--post-mark): 133 to 222 s and 139 to 146 s, one or two Rangers lost (nobody
-## mends their cockpits in the bench).
+## lost, a full Vanguard at least 100 s from any side. Set by QA's raids flown by
+## hand; bots who call the reactor (--post-mark) take half to two thirds of the
+## time.
 const SYSTEMS_HP := 3.2
 ## The reactor's own number. Plates before it did the opposite of the marks: the
 ## Vanguard's few heavy shells went through them (82 s by hand), the Rangers' many
 ## small bolts did not (over 6 minutes). Lobby "post_reactor".
-const REACTOR_HP := 10.0
+const REACTOR_HP := 4.8
 const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
