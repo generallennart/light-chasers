@@ -22,4 +22,14 @@ func _ready() -> void:
 						n += 1
 				row.append(n)
 			print("BASE ARCS %s %+d up: %s" % [kind if kind != "" else "all", el, row])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--base-arcs-still="):   # what it looks like, from ahead and a little below
+			var cam := Camera3D.new()
+			add_child(cam)
+			cam.far = 100000.0
+			cam.global_position = b.to_global(Vector3(45, 28, -75))
+			cam.look_at(b.global_position)
+			cam.make_current()
+			await get_tree().create_timer(1.0).timeout
+			get_viewport().get_texture().get_image().save_png(a.get_slice("=", 1))
 	get_tree().quit()
