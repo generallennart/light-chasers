@@ -213,7 +213,7 @@ func request(on: int) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null:
+	if c == null or arena.team_out(int(c.team)):
 		return
 	var why := buy(int(c.team), on)
 	if why != "":

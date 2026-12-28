@@ -2639,7 +2639,7 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if peer == 0:
 		peer = 1
-	if not crew.has(peer) or crew[peer].dead > 0.0 or person_stun(peer) > 0.0:
+	if not crew.has(peer) or crew[peer].dead > 0.0 or person_stun(peer) > 0.0 or team_out(int(crew[peer].team)):
 		return
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
