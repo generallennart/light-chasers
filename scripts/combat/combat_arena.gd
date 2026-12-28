@@ -10164,9 +10164,10 @@ func _crew_test_outside(fails: Array) -> void:
 	# Two shut doors in reach: the one you face, never just the nearest; the host
 	# breaks that one and the prompt names it (vision 24 Dec, QA r24).
 	var pairs := 0
+	var through := 0
 	for k: Vector4i in Interior.door_edges(w):
 		for o: Vector4i in Interior.door_edges(w):
-			if o == k or o.y != k.y or pairs >= 6:
+			if o == k or o.y != k.y or pairs >= 6 and through > 0 or pairs >= 40:
 				continue
 			var a := Interior.door_mid(k)
 			var b := Interior.door_mid(o)
@@ -10183,6 +10184,11 @@ func _crew_test_outside(fails: Array) -> void:
 			for pick in [[a, k], [b, o]]:
 				var to: Vector3 = pick[0] - at
 				var yaw := atan2(-to.x, -to.z)
+				if not Interior.at_hand(w, Interior.tile_of(at), pick[1]):   # behind a wall or the other shut door
+					if Interior.work_door(w, at, yaw) == [pick[1]] or Interior.use_door(w, at, yaw) == [pick[1]]:
+						fails.append("door: R or E takes a door in another room (%s from %s)" % [pick[1], at])
+					through += 1
+					continue
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
 				if Interior.use_door(w, at, yaw) != [pick[1]]:
@@ -10193,7 +10199,7 @@ func _crew_test_outside(fails: Array) -> void:
 					fails.append("door: the crew does not mend the broken door they face")
 				d[pick[1]] = Interior.DOOR_CLOSED
 				w.doors = d
-	if pairs == 0:
+	if pairs == 0 or through == 0:
 		fails.append("door: no two doors in reach of one spot to test")
 	w.doors = was
 	# Two fires, two holes: the one you face.
