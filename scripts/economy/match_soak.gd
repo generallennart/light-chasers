@@ -506,7 +506,7 @@ func _track_thefts(rules: Node, t: float) -> void:
 		var c: Dictionary = rules.cores[team]
 		var by = arena.ships.get(int(c.get("carrier", 0))) if c.state == "carried" else null
 		var on = _thefts.get(team)
-		if by != null and by.team != team:
+		if by != null and by.team != team and not rules.out.has(team):   # of a team that is out nobody steals
 			if on == null:
 				on = {"from": t, "by": by.team, "ship": by.display_name(), "flown": 0.0, "with": 0.0, "lost": 0, "loose": false, "seen": t}
 				_thefts[team] = on
