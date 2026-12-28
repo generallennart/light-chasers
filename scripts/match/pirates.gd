@@ -170,7 +170,7 @@ func nests() -> Array:
 	return out
 
 
-## "Holds 160 Volatiles, 16 Neutronium. Two guards.", for who points at it on
+## "Holds 160 Volatiles, 16 Neutronium. Heavy guns to the front. Two guards.", for who points at it on
 ## the map and has scouted its system.
 static func nest_words(n: Array) -> String:
 	var goods := PackedStringArray()
@@ -178,7 +178,7 @@ static func nest_words(n: Array) -> String:
 		if n[2][kind] >= 1.0:
 			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
 	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
-		+ ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
+		+ "Heavy guns to the front. " + ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
 
 
 ## Where in this run of four groups the led one comes: by chance, so that
