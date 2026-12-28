@@ -9095,3 +9095,153 @@ func scene_shiplook() -> void:
 		await wait(0.6)
 		await shot("room_%s" % ty)
 	qa("shiplook", {"rooms": done.keys(), "no_way": missed, "seats": s.seats()})
+
+
+# --- A field post raided by people (28 Dec) -------------------------------------
+# --qa-scene=postraid --qa-ship=Ranger --qa-crew=N --qa-carry=N|-1
+# --qa-wing=Ranger:2 --qa-adds=guns,shield [--qa-away=SECS]: I fly with real
+# keys and mouse, bots play the other people of my team one seat each (helpers
+# from the controls thread's Outpost raid), a seat without a person stays empty.
+var _raid := {}
+
+func _raid_people(s: Node, helm_by_bot: bool, crew: int, carry: float) -> void:
+	s.set_meta("crew_rule", true)
+	s.set_meta("crew_start", 0)
+	var who: Array = CrewDrones.guns(s).slice(0, crew)
+	if helm_by_bot:
+		who = ["helm"] + who
+	s.set_meta("dev_people", who)
+	s._ctl_key = []
+	if carry < 0.0:   # nobody to spare: the last gunner stands up and fetches when a gun runs low
+		s.set_meta("haul_time", 5.0 * s.seats().size())
+		_raid.fetch.append([s, who.duplicate(), false])
+	elif carry > 0.0:
+		s.set_meta("haul_time", 5.0 * s.seats().size() / carry)
+		_raid.haul.append(s)
+
+
+func _raid_haul() -> void:   # physics tick
+	for f in _raid.fetch:
+		var fs = f[0]
+		if not is_instance_valid(fs) or not fs.alive or f[1].is_empty():
+			continue
+		var low := 1.0
+		for k in fs.types.size():
+			if fs.hp[k] > 0.0 and fs.store_max[k] > 0.0 and Defs.MODULES[fs.types[k]].has("weapon"):
+				low = minf(low, fs.store[k] / fs.store_max[k])
+		if not f[2] and low < 0.2 or f[2] and low > 0.8:
+			f[2] = not f[2]
+			fs.set_meta("dev_people", f[1].slice(0, -1) if f[2] else f[1].duplicate())
+			fs._ctl_key = []
+			_raid.away = int(_raid.get("away", 0)) + (1 if f[2] else 0)
+		if f[2]:
+			Supply._bot_haul(fs, get_physics_process_delta_time())
+	for s in _raid.haul:
+		if is_instance_valid(s) and s.alive:
+			Supply._bot_haul(s, get_physics_process_delta_time())
+
+
+func _raid_note() -> Dictionary:
+	var out := []
+	for s in _raid.ships:
+		if not is_instance_valid(s) or not s.alive:
+			out.append("lost")
+			continue
+		var guns := []
+		var gone := {}
+		for k in s.types.size():
+			if Defs.MODULES[s.types[k]].has("weapon"):
+				guns.append("%.0f/%.0f%s" % [s.store[k], s.store_max[k], "" if s.hp[k] > 0.0 else "X"])
+			if s.hp[k] <= 0.0 and not s.ghost[k]:
+				var f: String = Defs.family(s.types[k])
+				if f in ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command", "tractor", "battery", "missile"]:
+					gone[f] = gone.get(f, 0) + 1
+		out.append({"n": s.display_name(), "hp": _hp_frac(s), "guns": " ".join(guns), "gone": gone, "pow": snappedf(s.reactor_store, 0.1)})
+	return {"ships": out}
+
+
+func scene_postraid() -> void:
+	var gx = arena.galaxy
+	var mr = arena.match_rules
+	_raid = {"haul": [], "ships": [], "fetch": []}
+	var team: int = me().team
+	var sys: Dictionary = gx.data.systems.filter(func(x): return x.homes.is_empty() and x.type in ["common", "binary", "red_dwarf"])[0]
+	var at: Vector3 = gx.to_world(sys.id, Vector3(0, 5000, 0))
+	for k in 60:   # open space, no world and no gate near
+		at = gx.to_world(sys.id, Vector3(cos(k * 1.7), 0.15 * (k % 5), sin(k * 1.7)) * (5000.0 + 350.0 * k))
+		if arena.economy.posts.refusal(1 - team, at, int(sys.id)) == "":
+			break
+	var p = arena.economy.posts.raise(1 - team, at, 0.0, int(sys.id))
+	arena.economy.posts.finish(p)
+	Net.settings.econ_bank = 1000000
+	for what in Array(_qa_opt("adds", "").split(",", false)):
+		if arena.economy.posts.buy(p, what):
+			arena.economy.posts.finish(p)
+	Storage.current.stock_default(p)
+	var n := _qa_opt("ship", "Ranger")
+	var out := Vector3(1, 0.1, 0.3).normalized()
+	var id: int = arena.spawn_design(team, n, at + out * float(_qa_opt("from", "1100")), atan2(out.x, out.z), 0, DesignLib.get_design(n), int(sys.id))
+	await wait(1.0)
+	var s = arena.ships[id]
+	stock_ship(s)
+	arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_raid.ships.append(s)
+	_raid_people(s, false, int(_qa_opt("crew", "9")), float(_qa_opt("carry", "0")))
+	var wing := _qa_opt("wing", "")
+	for k in int(wing.get_slice(":", 1)) if wing != "" else 0:
+		var wn := wing.get_slice(":", 0)
+		var wid: int = arena.spawn_design(team, wn, s.global_position + s.global_basis.x * 90.0 * (k + 1), s.global_rotation.y, 0, DesignLib.get_design(wn), int(sys.id))
+		await wait(0.3)
+		var w = arena.ships[wid]
+		stock_ship(w)
+		_raid_people(w, true, 9, float(_qa_opt("carry", "0")))
+		mr._bot_state[wid] = {"goal": "raid", "dest": at, "base": p.ship_id, "sys": int(sys.id), "at": 1e9}
+		_raid.ships.append(w)
+	get_tree().physics_frame.connect(_raid_haul)
+	await wait(1.0)
+	qa("postraid", {"ship": n, "people": s.get_meta("dev_people"), "wing": wing, "adds": _qa_opt("adds", ""), "parts": p.types.size(), "sys": sys.type, "m": roundi(s.global_position.distance_to(at))})
+	_postraid_watch(p, s)
+	_first_foes = [p.ship_id]
+	await scene_alone()
+	qa("postraid_end", _postraid_note(p))
+
+
+var _pr := {"t0": -1.0, "silent": -1.0}
+
+func _postraid_note(p) -> Dictionary:
+	var note := _raid_note()
+	note["t"] = roundi(now_s() - _pr.t0) if _pr.t0 >= 0.0 else -1
+	note["silent_at"] = _pr.silent
+	note["me"] = "dead" if not alive_on_ship() else str(me().get("seat", ""))
+	if is_instance_valid(p) and p.alive:
+		note["post"] = snappedf(p.health_fraction(), 0.01)
+		note["reactor"] = snappedf(p.hp[p.types.find("reactor")] / p.max_hp[p.types.find("reactor")], 0.01)
+		note["post_guns"] = range(p.types.size()).filter(func(i): return Defs.MODULES[p.types[i]].has("weapon") and p.hp[i] > 0.0 and not p.ghost[i]).size()
+		note["m"] = roundi(ship().global_position.distance_to(p.global_position)) if ship() != null else -1
+	else:
+		note["post"] = "gone"
+	return note
+
+
+func _postraid_watch(p, mine) -> void:
+	var n := 0
+	while is_instance_valid(p):
+		await wait(1.0)
+		if not is_instance_valid(p) or not p.alive:
+			break
+		n += 1
+		if _pr.t0 < 0.0 and p.health_fraction() < 0.999:
+			_pr.t0 = now_s()
+			qa("postraid_first_hit", _postraid_note(p))
+		if _pr.silent < 0.0 and Hulk.is_wreck(p):
+			_pr.silent = roundi(now_s() - _pr.t0)
+			qa("postraid_silent", _postraid_note(p))
+			await shot("silent")
+			await wait(12.0)
+			await shot("silent_12")
+			qa_secs = 0.0   # scene_alone stops here
+			return
+		if n % 15 == 0:
+			qa("pr", _postraid_note(p))
+
