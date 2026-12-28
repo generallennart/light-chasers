@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -355,6 +355,37 @@ func _docked() -> String:
 	if out == "" and not ph.space_words.ends_with("can be stopped)"):
 		out = "in a fight the row says '%s'" % ph.space_words
 	_me.set_meta("foe_hit_t", -100.0)
+	_hold = Callable()
+	return out
+
+
+## On foot at your own dock with TAB the store bar is seven rows high: the ship's
+## card stands under the title and the two bars, not in them (28 Dec).
+func _foot_tab() -> String:
+	var spot: Vector3 = _me.global_position
+	var base: Node = arena.match_rules.home_base(int(_me.team))
+	var place := [base.global_position + Vector3(0, base.radius + 60.0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, ShipInterior.seat_tile(_me, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	_tab(true)
+	await _wait(1.5)
+	await _snap("foot_tab")
+	var card: Rect2 = _ctl.own_panel.get_global_rect()
+	var title: Rect2 = Clarity.top_plate
+	var out := ""
+	if not _ctl.own_panel.is_visible_in_tree() or not title.has_area():
+		out = "on foot with TAB no ship's card (%s) or no title (%s)" % [card, title]
+	elif card.intersects(title):
+		out = "on foot with TAB the ship's card %s lies in the title and its bars %s" % [card, title]
+	_tab(false)
+	place[0] = spot
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
 	_hold = Callable()
 	return out
 

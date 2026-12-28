@@ -164,6 +164,13 @@ func _trip(s: Node) -> void:
 	var home: int = g.home_system(team)
 	s.set_meta("tutorial_safe", true)
 	var base: Node = rules.home_base(team)
+	if "--newcomer-from=end" in OS.get_cmdline_user_args():   # the last minute alone
+		var whose: int = team if "--newcomer-lose" in OS.get_cmdline_user_args() else 1 - team
+		rules.cores[whose].merge({"state": "captured", "base": rules.home_base(1 - whose).ship_id, "carrier": 0, "holder": 1 - whose, "countdown": 70.0}, true)
+		rules._sync_all()
+		_by(s, home, base.global_position, base.radius + 400.0)
+		await _last_minute(s, rules, whose)
+		return
 	if not "--newcomer-from=core" in OS.get_cmdline_user_args():   # the second half alone
 		await _trade(s, home, base)
 	# 5 Their Outpost, their vault, their Core.

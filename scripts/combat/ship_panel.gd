@@ -89,6 +89,8 @@ func _process(_delta: float) -> void:
 	if not show_target and Clarity.bar_h > 0.0:
 		# Seated the globe stands above it; on foot only the two top lines.
 		var above := 70.0 if Clarity.walking else 190.0
+		if Clarity.walking and Engine.get_process_frames() - Clarity.top_plate_frame <= 2:   # where those lines really end (the store bar pushes them down)
+			above = Clarity.top_plate.end.y + 6.0
 		if not Clarity.walking and controller and controller.get("_globe") != null and controller._globe.visible:
 			# Under the globe AND its caption line (the caption showed
 			# through behind the card: one thing in one place).

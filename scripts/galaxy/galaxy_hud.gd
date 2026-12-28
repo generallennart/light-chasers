@@ -555,6 +555,8 @@ func _draw_compass(vs: Vector2) -> void:
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return
+	if Clarity.walking and Engine.get_process_frames() - Clarity.tab_info_frame <= 2:   # a plate as under the lines below: a lit room swallowed both bare lines
+		draw_rect(Rect2(hp.x - 6.0, hp.y - 36.0, Clarity.tab_info_rect.size.x + 4.0, 43.0), Color(0.02, 0.03, 0.06, 0.82))
 	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
 	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
