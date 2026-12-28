@@ -134,9 +134,12 @@ func _setup(r: String) -> void:
 						hatch = ShipInterior.tile_center(t)
 				arena._put_on_foot(1, _me.ship_id, hatch)
 				arena._sync_crew.rpc(arena.crew)
-				await _wait(1.3)
-				arena.eva_exit()
-				await _wait(1.0)
+				for k in 12:   # the hatch takes nobody back within a second of game time
+					await _wait(0.5)
+					arena.eva_exit()
+					if arena.evas.has(1):
+						break
+				await _wait(0.6)
 		"pod":
 			var i: int = Array(_me.types).find("pod")
 			if i < 0:
@@ -314,7 +317,7 @@ func _at_wreck() -> void:
 	var at: Vector3 = _me.global_position + Vector3(0, _me.radius + 90.0, 0)
 	arena.evas[1].pos = at
 	arena.evas[1].vel = Vector3.ZERO
-	arena.economy.wrecks[9901] = {"pos": at + Vector3(0, 4, 0), "radius": 3.0, "team": 1, "pool": {"ferrite": 60.0}, "born": arena.economy.time, "value0": 60.0, "sys": int(arena.evas[1].get("sys", -1))}
+	arena.economy.wrecks[9901] = {"pos": at + Vector3(0, 7, 0), "radius": 3.0, "team": 1, "pool": {"ferrite": 60.0}, "born": arena.economy.time, "value0": 60.0, "sys": int(arena.evas[1].get("sys", -1))}
 
 
 ## Every plate of the hull is hurt, so the one in reach is too.
@@ -410,5 +413,5 @@ func _try(r: String, cap: String, words: String) -> void:
 			if did:
 				break
 		if not did:
-			print("[help] left as it was: %s, view %s, suit %s, wrecks %s" % [t[0].call(), arena._eva_view.get(1), arena.evas.get(1), arena.economy.wrecks.get(9901)])
+			print("[help] left as it was: %s, me %s, the suit %s" % [t[0].call(), arena.crew[1], arena.evas.get(1)])
 			_no("%s: [%s] %s, pressed %s: nothing of it happened" % [r, cap, words, e])

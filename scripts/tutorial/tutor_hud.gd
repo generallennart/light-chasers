@@ -323,6 +323,8 @@ const CAPS := {"CLICK": "CLICK", "RIGHT CLICK": "RIGHT CLICK", "MIDDLE CLICK": "
 static func cap_text(k: String) -> String:
 	if CAPS.has(k):
 		return CAPS[k]
+	if k == "SLIDE":   # two keys by their place on the keyboard
+		return "%s %s" % [Keybinds.key_name(KEY_Z), Keybinds.key_name(KEY_X)]
 	# The game's job keys, wherever they are bound (G: rebindable).
 	var job: String = {"UP": "ladder_up", "DOWN": "ladder_down", "PEEK": "peek_deck"}.get(k, k.to_lower())
 	if Keybinds.ACTIONS.any(func(a): return a[0] == job):

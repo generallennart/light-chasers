@@ -119,13 +119,13 @@ static func lines(r: String, ctl: Node) -> Array:
 			var st: Dictionary = ctl.respawn_picker.state if ctl.respawn_picker != null else {}
 			left = [["", back_words(st), "walk"]]
 			if int(st.get("places", 0)) > 1:
-				right.append(["R", "pick another place", "next"])
+				right.append(["R", "pick another place", "place"])
 			if ctl.watch_count > 1:
 				right.append([_caps("Q E"), "other ally", "turnview"])
 		"watch":
 			left = [["", "You are out. Your view goes along with the ships still in the match", "turnview"]]
 			if ctl.watching.around().size() > 1:
-				right.append(["E", "next ship", "next"])
+				right.append(["E", "next ship", "turnview"])
 				if ctl.watching.before() != null:
 					right.append(["Q", "back", "turnview"])
 	if ctl.arena.get("galaxy") != null and r not in ["none", "pod", "dead"]:

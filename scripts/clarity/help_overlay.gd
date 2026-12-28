@@ -321,6 +321,10 @@ func _pictogram(kind: String, c: Vector2) -> void:
 		"jump":
 			draw_arc(c, 11, 0, TAU, 24, col, 2.0)
 			_arrow(c + Vector2(-1, 0), Vector2(1, 0), ACCENT)
+		"place":   # a pin on a map
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-7, 0), c + Vector2(7, 0), c + Vector2(0, 13)]), col)
+			draw_circle(c + Vector2(0, -4), 8.0, col)
+			draw_circle(c + Vector2(0, -4), 3.0, Color(PANEL, 1.0))
 		"map":
 			var at := [Vector2(-10, 6), Vector2(-2, -8), Vector2(9, 2)]
 			for k in 2:

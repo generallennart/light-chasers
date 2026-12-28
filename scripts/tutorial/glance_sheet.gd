@@ -134,7 +134,7 @@ static func when_built(t: String) -> String:
 
 ## {cruise} -> SHIFT, {W} -> W, both as caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
-	t = when_built(t).replace("{SLIDE}", "{%s %s}" % [Keybinds.key_name(KEY_Z), Keybinds.key_name(KEY_X)])   # the slide goes by the place of the keys
+	t = when_built(t).replace("{SLIDE}", "{%s}" % preload("res://scripts/tutorial/tutor_hud.gd").cap_text("SLIDE"))
 	for a in Keybinds.ACTIONS:
 		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
 	var re := RegEx.new()
