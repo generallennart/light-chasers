@@ -110,7 +110,7 @@ func _fights(ship: String, people: int) -> void:
 		print("  %-10s idle %3d%% | flies %d shoots %d, no shot %d, gun off %d | carries %d, fires %d, holes %d, mends machines %d, plating %d %% | a minute: %.1f trips, %.0f health mended%s" % [who,
 			part.call("idle") + part.call("wait") + part.call("off"), part.call("fly"), part.call("shoot"), part.call("wait"), part.call("off"), part.call("carry"), part.call("fire"), part.call("hole"),
 			part.call("mend"), part.call("plate"), float(m.get("trips", 0.0)) / maxf(all, 0.1) * 60.0, float(m.get("health", 0.0)) / maxf(all, 0.1) * 60.0,
-			" | no shot but work on foot: %d%%, got up %.1f times a minute, walks back %d%%" % [part.call("could"), float(m.get("rises", 0.0)) / maxf(all, 0.1) * 60.0, part.call("back")] if who.begins_with("gunner") else ""])
+			" | no shot but work on foot: %d%%, got up %.1f times a minute, walks back %d%%" % [part.call("could"), float(m.get("rises", 0.0)) / maxf(all, 0.1) * 60.0, part.call("back")] + " | no shot because: " + ", ".join(m.keys().filter(func(w): return w.begins_with("why ")).map(func(w): return "%s %d%%" % [w.trim_prefix("why "), part.call(w)])) if who.begins_with("gunner") else ""])
 
 
 ## Who sits is played by a bot with a person's hands, who is up is counted aboard.
@@ -137,6 +137,12 @@ func _live(s: Node, c: Dictionary, crew: Array, dt: float) -> void:
 					c.shot = maxf(c.shot, arena._time + maxf(0.0, s.cooldown[i] - LATELY + 1.0))
 				c.cool[i] = s.cooldown[i]
 			did = "shoot" if arena._time - c.shot < LATELY else "off" if mine.is_empty() or mine.all(func(i): return not s.is_online(i)) else "wait"
+			if did == "wait":   # why not: past the arc, nothing loaded, or slow and far
+				var b := IdleGun.bears(arena, s, c.seat)
+				var foe = arena.ships.get(s.target_id)
+				var why := "past" if b == 0 else "empty" if mine.all(func(i): return not s.is_online(i) or not Supply.can_fire(s, i)) else "no enemy" if b < 0 else \
+					"bears, %d00 m" % (int(foe.global_position.distance_to(s.global_position)) / 100)
+				c.sum["why " + why] = float(c.sum.get("why " + why, 0.0)) + dt
 			if did in ["wait", "off"]:   # would there be work on foot meanwhile?
 				c.t -= dt
 				if c.t <= 0.0:
