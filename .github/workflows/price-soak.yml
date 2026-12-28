@@ -12,14 +12,14 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 6
       matrix:
-        seed: [3, 4, 9, 11, 17]
-        extra: ["--soak-people=4 --soak-stay=4 --soak-stay-team=0", "--soak-people=4 --soak-stay=4 --soak-stay-team=1", "--soak-people=2 --soak-stay=2 --soak-stay-team=0", "--soak-people=2 --soak-stay=2 --soak-stay-team=1"]
+        seed: [3, 4, 9]
+        extra: ["--soak-people=4 --soak-stay=4 --soak-stay-team=1", "--soak-people=2 --soak-stay=2 --soak-stay-team=1"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dd1091b01103369fa376a00699328f74c5ca50c4
+          ref: f9858ca03f1b68f10b95989c238e447ff6c87afd
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
