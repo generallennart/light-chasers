@@ -36,7 +36,7 @@ const PARTS := [
 var econ: Node
 var arena: Node
 ## Dev: --roof-full = everything stands from the start, --roof-full=lookout only that.
-var _full := OS.get_cmdline_user_args().any(func(a): return a.begins_with("--roof-full"))
+var _full: bool = Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--roof-full"))
 
 
 func _init(the_econ: Node) -> void:
