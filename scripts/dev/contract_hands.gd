@@ -126,6 +126,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 	if ctl().pilot_locked():
 		await click(MOUSE_BUTTON_RIGHT)
 	key(KEY_W, true)
+	_ahead = true
 	var ok := false
 	var said := now_s()
 	while now_s() < qa_secs and alive_on_ship():
@@ -147,6 +148,8 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 				break
 			_shift(false)
 			key(KEY_W, false)
+			key(KEY_S, false)
+			_ahead = true
 			await wait(0.3)
 			await tap(KEY_SPACE)
 			var t0 := now_s()
@@ -164,12 +167,23 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		var off: float = (-ship().global_basis.z).angle_to(way - ship().global_position)
 		Engine.max_physics_steps_per_frame = 60 if off < 0.05 and ship().global_position.distance_to(way) > 8000.0 else 8
 		var left: float = ship().global_position.distance_to(way) - (reach if way == goal else 0.0)
-		_shift(left > maxf(300.0, ship().velocity.length() * 1.6))
+		# Past the goal a person turns first and speeds up again when the nose is on it;
+		# this hand kept Shift down in the turn and circled an Exchange for 12 minutes.
+		_shift(left > maxf(300.0, ship().velocity.length() * 1.6) and off < 0.2)
+		var on: bool = off < 0.5 or d > 8000.0
+		if on != _ahead:
+			_ahead = on
+			key(KEY_W, on)
+			key(KEY_S, not on)
 		await get_tree().physics_frame
 	Engine.max_physics_steps_per_frame = 20
 	key(KEY_W, false)
+	key(KEY_S, false)
 	_shift(false)
 	return ok
+
+
+var _ahead := true
 
 
 func _shift(on: bool) -> void:
