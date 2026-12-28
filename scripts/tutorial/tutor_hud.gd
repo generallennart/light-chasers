@@ -594,7 +594,7 @@ func _to_side(vp: Vector2, under: float) -> void:
 	if _side_over > 4:
 		_side_over = 0
 		if _hint.visible and _side_hint > HINT_MIN:   # the hint first, the card's main words last (vision, 29 Dec)
-			_side_hint = maxi(HINT_MIN, _side_hint - 2)
+			_side_hint = HINT_MIN
 		else:
 			_side_k = clampf(_side_k * sqrt(room / (hgt * _side_k)) - 0.01, 0.72, 1.0)
 	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
