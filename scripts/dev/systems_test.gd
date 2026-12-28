@@ -1368,13 +1368,13 @@ func _first_break() -> void:
 	# What does not count, in a fight and with every one of them gone.
 	fb.step(a, true, t[0])
 	for i in a.types.size():
-		if Defs.family(a.types[i]) in ["armor", "hull", "wedge", "nose", "hatch", "corridor", "cargo", "storage_l", "storage"] or a.types[i].begins_with("storage"):
+		if Defs.family(a.types[i]) in ["armor", "hull", "wedge", "nose", "hatch", "corridor", "cargo", "storage_l", "storage", "pd"] or a.types[i].begins_with("storage"):
 			brk.call(i)
 	var loud := 0
 	for k in 40:
 		t[0] += 0.05
 		loud += int(not fb.step(a, true, t[0]).is_empty())
-	_check(loud == 0 and not fb.key_bright(a, arena, t[0]), "first break: hull, armour and storage say nothing")
+	_check(loud == 0 and not fb.key_bright(a, arena, t[0]), "first break: hull, armour, storage and point defence say nothing")
 	mend.call()
 	# No fight, no line: a rock or a dock.
 	fb = FirstBreak.new()
@@ -1432,6 +1432,32 @@ func _first_break() -> void:
 		brk.call(i)
 	went.call(0.5, true)
 	_check(said.size() == 2 and said[1].say == "PILOT GUN BROKEN, 1 of 2", "first break: a new fight says it again (%s)" % [said.slice(1).map(func(r): return r.say)])
+	# Whatever breaks first and whatever goes with it, the line names something that
+	# counts, and a thing that does not count never uses it up.
+	var counts := ["REACTOR", "SHIELD", "CONTROL", "O2", "JUMP DRIVE", "MEDBAY", "GUN", "THRUSTER", Clarity.brain_word(a)]
+	var bad: Array = []
+	for i in a.types.size():
+		if a.ghost[i]:
+			continue
+		mend.call()
+		var one := FirstBreak.new()
+		one.step(a, true, 0.0)
+		brk.call(i)
+		var first: Dictionary = {}
+		for k in range(1, 30):
+			var r: Dictionary = one.step(a, true, k * 0.05)
+			first = r if first.is_empty() else first
+		var key1 := FirstBreak.key_of(a, i)
+		if key1 == "":
+			brk.call(th[0])   # later in the same fight
+			for k in range(40, 50):
+				var r: Dictionary = one.step(a, true, k * 0.05)
+				first = r if first.is_empty() else first
+			if not str(first.get("say", "")).begins_with("THRUSTER"):
+				bad.append([a.types[i], first])
+		elif not key1 in FirstBreak.OWN_LINE and not counts.any(func(w): return w in str(first.get("say", ""))):
+			bad.append([a.types[i], first])
+	_check(bad.is_empty(), "first break: the one line always names a thing that counts %s" % [bad.slice(0, 4)])
 	# Every single part of every kind: named, and never as storage or a raw word.
 	mend.call()
 	var odd: Array = []

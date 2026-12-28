@@ -14,8 +14,9 @@ const WAITS := 3.0     # s it may wait behind a graver line, then it is dropped
 const CALM := 8.0      # s without a fight until the next break is a first one again
 const MOST := 3        # kinds named in one line
 
-## What counts, gravest first: [key, all of them, one of them]. Never storage,
-## corridors, hull or armour. Gun stations stand between medbay and thrusters.
+## What counts, gravest first: [key, all of them, one of them]. The measure (vision):
+## losing it changes how the pilot can fly, shoot, shield or stay alive. So never
+## storage, corridors, hull or armour, nor point defence, the outermost of all. Gun stations stand between medbay and thrusters.
 const KINDS := [["brain", "", ""], ["reactor", "REACTORS", "REACTOR"], ["shield", "SHIELDS", "SHIELD"], ["control", "CONTROL", "CONTROL"],
 	["o2", "O2 GENERATORS", "O2 GENERATOR"], ["jump", "JUMP DRIVES", "JUMP DRIVE"], ["medbay", "MEDBAYS", "MEDBAY"], ["gun", "", ""], ["thruster", "THRUSTERS", "THRUSTER"]]
 const OWN_LINE := ["o2", "jump"]   # with none left these have a line that says what to do
@@ -41,7 +42,7 @@ static func key_of(s: Node, i: int) -> String:
 		return "jump"
 	if fam in ["reactor", "shield", "control", "o2", "medbay", "thruster"]:
 		return fam
-	if Defs.MODULES[type].has("weapon") or fam == "pd":
+	if Defs.MODULES[type].has("weapon"):
 		var seat: String = s.seat_of[i] if i < s.seat_of.size() else ""
 		return "gun:" + seat
 	return ""
@@ -78,7 +79,7 @@ static func name_of(s: Node, key: String, n: int, all: bool) -> String:
 		return "PILOT GUNS" if all and n > 1 else "PILOT GUN"
 	if key.begins_with("gun:"):
 		var seat := key.trim_prefix("gun:")
-		return "POINT DEFENCE" if seat == "" else str(DesignLib.SEAT_NAMES.get(seat, seat)).replace("GUNNER ", "GUN ")
+		return "GUN" if seat == "" else str(DesignLib.SEAT_NAMES.get(seat, seat)).replace("GUNNER ", "GUN ")
 	var k: Array = KINDS[rank(key) / 10]
 	return k[1] if all and (n > 1 or key == "shield") else k[2]
 
