@@ -27,6 +27,7 @@ var raids := {}     # team -> {"base", "since", "go", "went", "first"}
 var rest := {}      # team -> {post id: clock}
 var hits := {}      # post id -> clock of the last hit
 var _hit_seen := {} # post id -> number of hits counted so far
+var _nests := {}    # system -> places of the pirate nests that stand
 var _next := 0.0
 
 
@@ -45,6 +46,13 @@ func step() -> void:
 	if rules.clock < _next:
 		return
 	_next = rules.clock + 1.0
+	# Pirate nests: a bot team would only lose ships to three heavy guns (vision,
+	# 28 Dec). Every home's scouts tell where they are, so all teams know.
+	_nests.clear()
+	for id in arena.ships:
+		var n = arena.ships[id]
+		if n.alive and is_nest(n):
+			_nests.get_or_add(rules.galaxy.ship_system(n), []).append(n.global_position)
 	for t in rules.teams:
 		_learn(t)
 		_step_raid(t)
@@ -227,7 +235,7 @@ func _step_raid(t: int) -> void:
 		raids.erase(t)
 
 
-## Whether a bot ship may pick this post as its target by itself.
+## Whether a bot ship may pick this post or pirate nest as its target by itself.
 func may_shoot(s: Node, p: Node) -> bool:
 	if s.team >= rules.teams or s.design.get("base", false) or arena._has_human(s.ship_id):
 		return true
@@ -236,7 +244,7 @@ func may_shoot(s: Node, p: Node) -> bool:
 
 # --- Keep out -------------------------------------------------------------------
 
-## Known enemy posts that still shoot, in this ship's system, but not the one it raids.
+## Known enemy posts that still shoot, and pirate nests, in this ship's system, but not the one it raids.
 func _guns_near(s: Node) -> Array:
 	var out := []
 	if s.team >= rules.teams:
@@ -246,7 +254,12 @@ func _guns_near(s: Node) -> Array:
 		var at: Dictionary = known[s.team][id]
 		if int(at.sys) == sys and _standing(id) and not (int(rules.bot_goal_of(s).get("base", 0)) == id and rules.st_prev(s) in ["raid", "strike"]):
 			out.append(at.pos)
+	out.append_array(_nests.get(sys, []))
 	return out
+
+
+static func is_nest(s: Node) -> bool:
+	return s.team == MatchRules.PIRATE_TEAM and s.design.get("base", false)
 
 
 func covered(s: Node, at: Vector3) -> bool:
