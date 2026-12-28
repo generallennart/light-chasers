@@ -2866,16 +2866,25 @@ func _calm() -> String:
 		foe = await _foe("Sawfish", _me.global_position + Vector3(0, -3000, 0))
 	foe.inputs = {}
 	var spot: Vector3 = _me.global_position + Vector3(0, 900, 0)
-	var id: int = arena.spawn_ship_at(int(_me.team), "Citadel", DesignLib.get_design("Citadel"), spot, 0.0, int(_me.system))
-	await _wait(0.5)
-	arena._put_in_seat(1, id, "helm")
-	arena._sync_crew.rpc(arena.crew)
+	var id := 0
+	for name: String in ["Citadel", "Siege Barge", "Vanguard", "Redoubt", "Ravager"]:   # one where two people leave something off
+		id = arena.spawn_ship_at(int(_me.team), name, DesignLib.get_design(name), spot, 0.0, int(_me.system))
+		await _wait(0.5)
+		arena._put_in_seat(1, id, "helm")
+		# Somebody at a gun, so that the crew's volleys show, and all guns are theirs:
+		# more than two people have Command Points for.
+		var tried: Node = arena.ships.get(id)
+		for i in tried.types.size():
+			if str(tried.seat_of[i]).begins_with("gun"):
+				tried.seat_of[i] = "gun1"
+		arena.crew[950] = {"team": tried.team, "ship": id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+		print("[hints] %s with two people: off %s" % [name, tried.offline_parts("control").map(func(i): return tried.types[i])])
+		if not tried.offline_parts("control").is_empty():
+			break
+		spot += Vector3(0, 600, 0)
 	_me = arena.ships.get(id)
-	# Somebody at a gun, so that the crew's volleys show, and all guns are theirs:
-	# more than two people have Command Points for.
-	for i in _me.types.size():
-		if str(_me.seat_of[i]).begins_with("gun"):
-			_me.seat_of[i] = "gun1"
 	arena.crew[950] = {"team": _me.team, "ship": id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
