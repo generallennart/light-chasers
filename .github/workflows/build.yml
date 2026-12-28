@@ -463,7 +463,7 @@ jobs:
 
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 2400 tools/dust_guard.sh godot 8 0
+        run: timeout 2400 tools/dust_guard.sh godot 8 1   # from 1: seed 0 draws a random map
 
       - name: No bot flies into a rock at the start (galaxy 57 had one at 166 m/s)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
