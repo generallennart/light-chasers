@@ -9602,3 +9602,35 @@ func _foe_people(foe: Node, me_ship: Node) -> void:
 	_raid_people(foe, true, 9, 1.0)
 	arena.match_rules._bot_state[foe.ship_id] = {"goal": "raid", "dest": me_ship.global_position, "base": me_ship.ship_id, "sys": me_ship.system, "at": 1e9}
 	get_tree().physics_frame.connect(_raid_haul)
+
+
+## What the yard page costs: ms a picture closed and open, and how often it is drawn.
+func scene_yardcost() -> void:
+	await wait(3.0)
+	var one := func(tag: String) -> void:
+		var f0 := Time.get_ticks_usec()
+		var pr := 0.0
+		for k in 40:
+			await get_tree().process_frame
+			pr += Performance.get_monitor(Performance.TIME_PROCESS)
+		qa("yardcost", {"what": tag, "ms_a_picture": snappedf((Time.get_ticks_usec() - f0) / 40000.0, 0.1), "process_ms": snappedf(pr * 25.0, 0.1), "draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)})
+	await one.call("closed")
+	await tap(KEY_Y)
+	await wait(1.5)
+	var p := _yard_panel()
+	if p == null:
+		qa("yardcost", {"none": true})
+		return
+	await one.call("open")
+	var n := [0]
+	p.draw.connect(func(): n[0] += 1)
+	for k in 40:
+		await get_tree().process_frame
+	qa("yardcost", {"drawn_in_40_frames": n[0]})
+	for cat in p.CATEGORY_ORDER:
+		p.category = cat
+		await wait(0.4)
+		await one.call("page %s (%d cards)" % [cat, p._designs(cat).size()])
+	p.set_process(false)
+	await one.call("open, its _process stopped")
+	await shot("yard")
