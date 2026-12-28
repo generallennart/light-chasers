@@ -1,8 +1,8 @@
 class_name LandingSites
 ## Landing sites: marked places on solid worlds where a FIELD POST can stand
 ## (specs/base-sites-plan.md, vision 24 Dec). A post in open space has a bare
-## end; on the ground nobody comes from below. Off unless settings.landing_sites
-## (or --landing-sites), like the FIELD POST itself.
+## end; on the ground nobody comes from below. There while there are FIELD POSTS;
+## settings.landing_sites = false or --off=landing_sites takes them away alone.
 ##
 ## s.sites = [{pos: the spot on the ground, up, world: index into s.planets,
 ## team: whose home site it is (-1 outside), best: the one two teams want}].
@@ -24,6 +24,8 @@ const HOME_AT := [9000.0, 11000.0, 13000.0, 15000.0, 18000.0, 22000.0, 7500.0]  
 const SKY := 3000.0              # clear of clouds and belts this far
 const SKY_LEAST := 1200.0        # where no spot has that much
 const FROM_GATE := 6000.0
+const FROM_MOUTH := 3500.0       # a wormhole's mouth
+const TIGHT := 0.6               # a small home's moon may stand this share of the innermost orbit from its star
 const FROM_WAY := 1500.0         # a home moon never stands in the way to a gate
 const ORE_NEAR := 5000.0         # a rich field this near makes the best site
 const ORE_PUT := 4000.0
@@ -34,7 +36,7 @@ const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh", "strange"
 
 
 static func wanted(settings: Dictionary) -> bool:
-	return bool(settings.get("landing_sites", false)) or "--landing-sites" in OS.get_cmdline_user_args()
+	return bool(settings.get("landing_sites", settings.get("field_posts", true)))
 
 
 static func add(g: Dictionary) -> void:
@@ -42,12 +44,17 @@ static func add(g: Dictionary) -> void:
 		s["sites"] = []
 		if not s.has("world_ids"):
 			s["world_ids"] = range(s.planets.size())   # the designer's hands: our own moons are none of the rolled
+	for w in g.get("wormholes", []):
+		for end in [["a", "pos_a"], ["b", "pos_b"]]:
+			g.systems[int(w[end[0]])].get_or_add("_mouths", []).append(w[end[1]])
 	_homes(g)
 	for s in g.systems:
 		if s.homes.is_empty():
 			_outside(s)
 	if g.systems.all(func(s): return not s.homes.is_empty() or (s.sites.is_empty() and by_hand(s) != NONE)):
 		_dwarf(g)
+	for s in g.systems:
+		s.erase("_mouths")
 	_best(g)
 
 
@@ -174,11 +181,14 @@ static func _home_spot(s: Dictionary, op: Vector3, d: float, ways: Array, put: A
 
 
 static func _room(s: Dictionary, at: Vector3, r: float, ways: Array, tight: bool) -> bool:
-	var inner := maxf(Gen.star_reach(s) + 3000.0, Gen.inner_orbit(s) * (0.6 if tight else 1.0))
-	if at.length() + r > Gen.radius_of(s) * 0.97 or at.length() < inner or not Gen.is_free(s, at, r * 1.25 + 600.0):
+	var inner := maxf(Gen.star_reach(s) + 3000.0, Gen.inner_orbit(s) * (TIGHT if tight else 1.0))
+	if at.length() + r > Gen.radius_of(s) * 0.97 or at.length() - r < inner or not Gen.is_free(s, at, r * 1.25 + 600.0):
 		return false
 	for to in s.jumps:
 		if at.distance_to(s.jumps[to]) < FROM_GATE:
+			return false
+	for m in s.get("_mouths", []):
+		if at.distance_to(m) < r + FROM_MOUTH:
 			return false
 	for p in s.pockets:
 		if at.distance_to(p.pos) < r + 1500.0:

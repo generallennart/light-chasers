@@ -1,7 +1,7 @@
 extends Node
 ## LAN guard for passive Scrip (home_market.gd): a player who joined another
 ## computer's match stands in the base, earns, sees it, and trades there.
-##   host:   --host --galaxy --passive-money --home-test=host
+##   host:   --host --galaxy --home-test=host
 ##   client: --play --home-test=client      (needs no switch of its own)
 ## tools/home_lan.sh runs both; the client judges what it sees and prints
 ## "HOME CLIENT PASS" or "HOME CLIENT FAIL".

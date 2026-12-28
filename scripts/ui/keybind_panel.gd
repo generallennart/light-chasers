@@ -8,10 +8,10 @@ extends PanelContainer
 
 ## [heading, place, column]. "" = the actions and keys that work everywhere.
 const BLOCKS := [["AT THE HELM", "helm", 0], ["ANYWHERE", "", 1], ["ON FOOT", "foot", 1],
-	["AT A GUN OR IN THE CONTROL ROOM", "seat", 0], ["WHILE YOU ARE DEAD", "dead", 1]]
+	["AT A GUN OR IN THE CONTROL ROOM", "seat", 0], ["WHILE YOU ARE DEAD", "dead", 0]]
 const COL_W := 590.0
 const CAP_W := 128.0
-const ROW_H := 21.0
+const ROW_H := 20.0
 const GREY := Color("aab4c2")
 
 var _buttons := {}
@@ -45,7 +45,7 @@ func _ready() -> void:
 	for i in 2:
 		var c := VBoxContainer.new()
 		c.custom_minimum_size.x = COL_W
-		c.add_theme_constant_override("separation", 2)
+		c.add_theme_constant_override("separation", 1)   # the helm's column fills a 720-line screen
 		cols.add_child(c)
 		col.append(c)
 	for b in BLOCKS:
@@ -103,6 +103,8 @@ func _button(action: String) -> Button:
 		box.border_color = Color("dfe8f5")
 		box.set_border_width_all(1)
 		box.set_corner_radius_all(3)
+		box.content_margin_top = 0.0   # as high as a grey row
+		box.content_margin_bottom = 0.0
 		b.add_theme_stylebox_override(st, box)
 	b.pressed.connect(func(): _wait_for(action))
 	return b

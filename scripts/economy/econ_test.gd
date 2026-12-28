@@ -318,6 +318,14 @@ func _fabricator_checks() -> void:
 	run.call(s, 0.1)
 	_check(F.state(s, i).is_empty() and F.ready(s, i) == "", "a destroyed fabricator loses all in it")
 	arena.crew.erase(901)
+	# Out there a miner holds ore and no Ferrite.
+	var raw = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 2100, 0), 0.0, 0, FabShots.design())]
+	st.store(raw.ship_id).clear()
+	st.put(raw, "ferrite_ore", 30)
+	F.bring(raw, i, "neutronium", 2)
+	for k in 310:
+		F.step(econ, raw, 0.1)
+	_check(int(F.state(raw, i).out) == 1 and st.count(raw, "ferrite_ore") == 10.0, "with no Ferrite aboard the press takes Ferrite ore")
 	# On a base: from the store and back into it, by itself.
 	var home = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 1500, 0), 0.0, 0, FabShots.design(true))]
 	st.store(home.ship_id).clear()
@@ -325,7 +333,7 @@ func _fabricator_checks() -> void:
 	st.put(home, "ferrite", 40)
 	run.call(home, 32.0)
 	_check(econ.is_base(home) and st.count(home, "plate") == 1.0 and st.count(home, "ferrite") == 20.0 and st.count(home, "neutronium") == 0.0, "a base's fabricator works from its own store")
-	for g in [s, home]:
+	for g in [s, raw, home]:
 		st.store(g.ship_id).clear()
 		g.alive = false
 		arena.ships.erase(g.ship_id)
@@ -359,6 +367,27 @@ func _fab_gear_checks() -> void:
 	var on: bool = st.put_down(901, s, i)
 	_check(on and not reach.is_empty() and s.max_hp[i] == hp0 * 2.0 and s.hp[i] == hp0 * 2.0 and not FabGear.takes(s, i, "plate"), "a plate is bolted on from inside and doubles the block (%s)" % words)
 	var sent: Array = FabGear.pack(s)
+	# Four plates to a ship: the fifth is refused in words and stays in the hands,
+	# until one breaks.
+	var more: Array = armour.filter(func(k): return k != i)
+	for k in more:
+		FabGear.fit(s, k)
+	var full: int = FabGear.plates(s)
+	c.item = {"kind": "plate", "n": 1}
+	var no: Dictionary = I.use_action(s, I.tile_center(I.tiles(s).keys().filter(func(t: Vector3i): return I.walkable(s, t))[0]), c, arena.crew, 901)
+	var kept: bool = not st.put_down(901, s, more[-1]) and not st.item_of(901).is_empty()
+	var worn: int = s.get_meta("plates").keys()[-1]
+	var worn_hp: float = s.hp[worn]
+	s.hp[worn] = 0.0
+	FabGear.step(s)
+	_check(full == FabGear.MAX_PLATES and no.get("do", "-") == "" and str(no.text).contains("has its 4") and kept and FabGear.plates(s) == full - 1 and FabGear.takes(s, more[-1], "plate"),
+		"the fifth plate is refused and kept ('%s'), a broken one makes room" % no.get("text", ""))
+	s.hp[worn] = minf(worn_hp, s.max_hp[worn])
+	for k in s.get_meta("plates").keys():
+		if k != i:
+			FabGear._set_plate(s, k, false)
+			s.hp[k] = minf(s.hp[k], s.max_hp[k])
+	c.item = {}
 	# Dense shells: 4 into a full magazine, the shells they push out go to the hold.
 	var g: int = range(s.types.size()).filter(func(k): return Supply.ammo_kind(s.types[k]) == "shell")[0]
 	var cap := int(Supply.capacity(s.types[g]))
@@ -442,15 +471,16 @@ func _warhead_checks() -> void:
 	var W := WarheadDock
 	var I := preload("res://scripts/interior/interior.gd")
 	var st := Storage.current
-	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", true)]
+	var had := [Net.settings.get("fabricator", true), Net.settings.get("warhead", true)]
 	var b: Node = econ.team_bases(0)[0]
 	var bank: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
 	var i: int = s.types.find(F.PART)
 	Net.settings["warhead"] = false
 	_check(F.room(s, i, W.MATTER) == 0 and F.line(s, i, W.MATTER) == "Antimatter: sell it at an Exchange", "without its switch nobody hears of the warhead (%s)" % F.line(s, i, W.MATTER))
-	Net.settings["fabricator"] = true
 	Net.settings["warhead"] = true
+	_check(F.room(s, i, W.MATTER) == 0, "the fabricator makes no antimatter warheads by itself, a dock sells them")
+	Net.settings["fabricator_warhead"] = true
 	# Made: 2 antimatter, 40 Ferrite, 30 s.
 	st.store(s.ship_id).clear()
 	st.put(s, "ferrite", 40)
@@ -559,6 +589,7 @@ func _warhead_checks() -> void:
 		g.queue_free()
 	Net.settings["fabricator"] = had[0]
 	Net.settings["warhead"] = had[1]
+	Net.settings.erase("fabricator_warhead")
 
 
 ## Strange matter in the fabricator: warned first, one switch, one load at a

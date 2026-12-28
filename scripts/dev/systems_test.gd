@@ -1379,6 +1379,40 @@ func _looks_guard() -> void:
 			[3, " %d s:" % int(Defs.HACK_TIME)]]:
 		_check(hc[k[0]].contains(k[1]), "HACKER sheet, card %d:%s" % [k[0] + 1, k[1]])
 	_check(str(GlanceSheet.course_by_id("hacker").sheet.foot).contains(" %d s " % int(Defs.HACK_ON_TIME)), "HACKER sheet, the line at its foot")
+	# The FIELD POST sheet: the kit's price, its seconds and metres, and that it hides with the posts.
+	var pc := GlanceSheet.course_by_id("post")
+	var ps: Array = pc.sheet.cards.map(func(k): return str(k[1]))
+	var kit := FieldPost.cost_of(FieldPost.KIT_VALUE)
+	for k in [[0, " %d Ferrite" % int(kit.ferrite)], [0, " %d Volatiles" % int(kit.volatiles)],
+			[1, "%s for each team" % ["", "One", "Two", "Three"][FieldPost.MAX_POSTS]],
+			[2, " for %d s, then" % int(preload("res://scripts/economy/econ_hud.gd").KIT_HOLD)], [2, " %d m for %d s." % [int(FieldPost.UNFOLD_RANGE), int(FieldPost.UNFOLD_TIME)]],
+			[5, "stay %d s." % int(Defs.CAPTURE_HOLD)]]:
+		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
+	var post = arena.ships[arena.spawn_design(1, FieldPost.NAME, Vector3(0, 90000, 0), 0.0, 0, FieldPost.design())]
+	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS)
+	_check(ps[5].contains("alone a minute and a half") and absf(alone - 90.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes a minute and a half (%d s)" % int(alone))
+	arena.ships.erase(post.ship_id)
+	post.queue_free()
+	var earn := GlanceSheet.done_words(GlanceSheet.course_by_id("mining"))
+	var had: bool = FieldPost.switched_on()
+	for on in [true, false]:
+		Net.settings["field_posts"] = on
+		_check(GlanceSheet.listed(pc) == on and GlanceSheet.when_built(earn).contains("FIELD POST") == on, "field posts %s: the sheet and MINING's line about it %s" % [["off", "on"][int(on)], ["hide", "show"][int(on)]])
+	Net.settings["field_posts"] = had
+	had = Fabricator.on()
+	for on in [true, false]:
+		Net.settings["fabricator"] = on
+		_check(GlanceSheet.listed(GlanceSheet.course_by_id("fabricator")) == on, "fabricator %s: its sheet %s" % [["off", "on"][int(on)], ["hides", "shows"][int(on)]])
+	Net.settings["fabricator"] = had
+	# MINING AND TRADE says what a team earns at home, while it does.
+	var trade: Dictionary = GlanceSheet.course_by_id("mining").sheet
+	var pays := func(): return GlanceSheet.cards_of(trade).filter(func(k): return k[0] == "MONEY AT HOME").map(func(k): return str(k[1]))
+	had = HomeMarket.switched_on()
+	Net.settings["passive_money"] = true
+	_check(pays.call().size() == 1 and pays.call()[0].contains(" %d a minute, and %d more " % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)]), "MINING AND TRADE says what a home earns: %d and %d" % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)])
+	Net.settings["passive_money"] = false
+	_check(pays.call().is_empty(), "the card MONEY AT HOME hides without team income")
+	Net.settings["passive_money"] = had
 	var tc := GlanceSheet.course_by_id("thresher")
 	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
 	_check(tc.get("needs", []) == ["grinder"] and GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")
@@ -1413,8 +1447,10 @@ func _looks_guard() -> void:
 	var raw := []   # a key's name in a lesson's text that no key answers to
 	for f in DirAccess.get_files_at("res://scripts/tutorial"):
 		if f.ends_with(".gd"):
-			for m in RegEx.create_from_string("\\{([A-Z_]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
+			for m in RegEx.create_from_string("\\{([A-Z_ ]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
 				var k := m.get_string(1)
+				if k == "SLIDE" and f in ["glance_sheet.gd", "tutorial.gd"]:
+					continue   # the sheets write the two keys in themselves
 				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
 					raw.append("%s in %s" % [k, f])
 	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])

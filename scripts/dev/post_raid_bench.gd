@@ -2,7 +2,7 @@ extends Node
 ## Dev: does the ground help a base? (vision 24 Dec, specs/base-sites-plan.md)
 ## Runs differ a lot from one to the next (rockets, scatter): judge over several.
 ## One field post, raided by bots, on top of a world or in open space.
-##   --offline --galaxy --spectate --economy --field-posts --pirates=0 --seed=S \
+##   --offline --galaxy --spectate --economy --pirates=0 --seed=S \
 ## A person instead of bots (no --spectate): --post-person seats you in the
 ## raider at its helm, 600 m out, and leaves the rest to you. --post-apart: once the post
 ## is silent the raiders shoot on, counted until it breaks up.
@@ -69,7 +69,7 @@ func _ready() -> void:
 				body = p
 				sy = x
 	var up := Vector3.UP
-	if "--post-site" in OS.get_cmdline_user_args():   # on my home's landing site (with --landing-sites)
+	if "--post-site" in OS.get_cmdline_user_args():   # on my home's landing site
 		sy = g.system(g.home_system(0))
 		var si: Dictionary = sy.sites.filter(func(q): return q.team == 0)[0]
 		body = sy.planets[si.world]
