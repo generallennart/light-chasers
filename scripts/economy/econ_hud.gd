@@ -868,8 +868,8 @@ var _aim_giant := INF        # m to the giant asteroid's ground under a miner's 
 ## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
 ## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
-	if s.target_id != 0:
-		return   # a fight: the target's own labels stand there
+	if s.target_id != 0 or _point_rock >= 0:
+		return   # a fight: the target's own labels stand there; or the pointer says what a rock is
 	var e := econ()
 	var from: Vector3 = s.global_position
 	var nose: Vector3 = -s.global_basis.z
@@ -1383,7 +1383,60 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	_draw_notices()
 
 
+## What a rock is, for who points at it with TAB (vision, 28 Dec): a fact, no order.
+## Nothing stands there until then (G: information only on pointing).
+var rock_said := ""        # guard
+var _point_rock := -1
+const CUT_BY := "cut by a mining laser or a gunner's gun"
+const ROCK_SEEN := 3000.0  # m: as far as a ship sees others
+func _draw_rock_word() -> void:
+	rock_said = ""
+	_point_rock = -1
+	var arena: Node = econ().arena
+	var ship: Node = arena.ships.get(int(_me().get("ship", 0)))
+	var at := get_viewport().get_mouse_position()
+	if ship == null or not Clarity.informed or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Clarity.map_open or Clarity.dialog_open() or Clarity.under_hud(Rect2(at - Vector2(2, 2), Vector2(4, 4))):
+		return
+	var split: Control = arena.controller._split
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var local := at
+	if arena.controller._split_on():
+		cam = split._cams[0]
+		local = (at - split._rects[0].position) * (Vector2(split._subs[0].size) / split._rects[0].size)
+	if cam == null:
+		return
+	var from := cam.project_ray_origin(local)
+	var to := from + cam.project_ray_normal(local) * (ROCK_SEEN + 200.0)
+	var best := -1
+	var near := INF
+	for i in mini(econ().rock_info.size(), arena.rocks.size()):
+		var r: Array = arena.rocks[i]
+		var d := from.distance_to(r[0])
+		if d < near and ship.global_position.distance_to(r[0]) - float(r[1]) < ROCK_SEEN and Geometry3D.segment_intersects_sphere(from, to, r[0], r[1]).size() > 0:
+			best = i
+			near = d
+	if best < 0:
+		return
+	_point_rock = best
+	if GunCut._ore(econ(), ship, best):
+		var m := str(econ().rock_info[best].material)
+		rock_said = ("RARE · " if Items.is_rare(m) else "") + "%s ORE · %s" % [str(EconDefs.ore_info(m).name).to_upper(), CUT_BY]
+	else:
+		rock_said = "ROCK · no ore in it"
+	var w := _font.get_string_size(rock_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
+	var box := Rect2(at + Vector2(20.0, -34.0), Vector2(w, 26.0))
+	box.position.x = minf(box.position.x, get_viewport_rect().size.x - w - 8.0)
+	for _k in 8:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.95))
+	draw_rect(Rect2(box.position - global_position, box.size), Color.WHITE, false, 1.5)
+	_text(box.position - global_position + Vector2(10.0, 18.0), rock_said, Color.WHITE, 15)
+
+
 func _draw_notices() -> void:
+	_draw_rock_word()
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
 	if Clarity.map_open:

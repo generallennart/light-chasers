@@ -154,10 +154,12 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'hints' }}
         run: |
           bad=0   # all of them run, the ones that fail are named at the end
-          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm | tee /tmp/hints.log
+          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm,_key_row | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place | tee /tmp/hints_trade.log
+          timeout 420 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place,_rock_word | tee /tmp/hints_trade.log
           grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_key_row | tee /tmp/hints_row.log
+          grep -q "HINTS GUARD PASS" /tmp/hints_row.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_row.log)"; bad=1; }
           exit $bad
 
       - name: The empty helm and what the screen says of it (xvfb)
