@@ -536,19 +536,44 @@ func _draw_cards(r: Rect2, team: int) -> void:
 		_card(Rect2(at, CARD), list[k], team)
 
 
+var _facts := {}    # design name -> [mark of the design, facts]
+var _quotes := {}   # design name -> [ms, team, quote, mark]
+const QUOTE_MS := 250
+
+## What stays the same while you look: worked out once per design, not for
+## every card and frame (QA 28 Dec: an open yard cost three times a frame's work).
+func _facts_of(n: String) -> Dictionary:
+	var mark := hash([DesignLib._saved.get(n), DesignLib._remote.get(n), econ().team_designs.get(n), _galaxy()])
+	if not _facts.has(n) or _facts[n][0] != mark:
+		var d := DesignLib.get_design(n)
+		_facts[n] = [mark, {"d": d, "stats": DesignLib.stats(d), "class": DesignLib.class_of(d.cells), "lacks": lacks(d, _galaxy()),
+			"fit": jump_fit(d) if _galaxy() else "", "base": Economy.base_design(d), "top": seen_from_top(d), "bill": econ().bill_of(d)}]
+	return _facts[n][1]
+
+
+## What the store pays of it, asked four times a second.
+func _quote_of(team: int, n: String) -> Dictionary:
+	var q: Array = _quotes.get(n, [])
+	if q.is_empty() or q[1] != team or q[3] != _facts[n][0] or Time.get_ticks_msec() - q[0] >= QUOTE_MS + hash(n) % 100:   # not all in one frame
+		q = [Time.get_ticks_msec(), team, econ().quote_bill(team, _facts[n][1].bill), _facts[n][0]]
+		_quotes[n] = q
+	return q[2]
+
+
 func _card(r: Rect2, n: String, team: int) -> void:
 	var on: bool = n == selected
 	draw_rect(r, Color(0.08, 0.11, 0.16, 0.95))
 	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
-	var d := DesignLib.get_design(n)
-	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
-	var q: Dictionary = econ().quote(team, n)
-	var cls: String = DesignLib.class_of(d.cells)
+	var f := _facts_of(n)
+	var d: Dictionary = f.d
+	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d, f.top)
+	var q := _quote_of(team, n)
+	var cls: String = f["class"]
 	if category == "Team designs":
 		cls += "  by " + str(econ().team_designs.get(n, "?"))
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
-	var st: Dictionary = DesignLib.stats(d)
+	var st: Dictionary = f.stats
 	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
 	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
@@ -558,7 +583,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
-	var miss := lacks(d, _galaxy())
+	var miss: Array = f.lacks
 	if not miss.is_empty():
 		var short := []
 		for m in miss:
@@ -575,13 +600,14 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if selected == "" or not DesignLib.has(selected):
 		_t(r.position + Vector2(12, 24), "Pick a ship", DIM, 14)
 		return
-	var d := DesignLib.get_design(selected)
-	var st: Dictionary = DesignLib.stats(d)
-	var q: Dictionary = econ().quote(team, selected)
+	var f := _facts_of(selected)
+	var d: Dictionary = f.d
+	var st: Dictionary = f.stats
+	var q := _quote_of(team, selected)
 	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
-	_t(r.position + Vector2(12, 46), DesignLib.class_of(d.cells) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
-	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
+	_t(r.position + Vector2(12, 46), str(f["class"]) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
+	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d, f.top)
 	var y := r.position.y + 138
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
@@ -601,16 +627,16 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	y += 22
 	# The yard fits a jump drive to a design without one (galaxy matches):
 	# say so before the click, and that it is free (cold run 4).
-	if _galaxy() and jump_fit(d) != "":
-		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % jump_fit(d), r.size.x - 24, ACCENT, 12) + 4
+	if f.fit != "":
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % f.fit, r.size.x - 24, ACCENT, 12) + 4
 	if many != "":
 		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
 		y += 18
-	for m in lacks(d, _galaxy()):
+	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.
-	var no_ship: bool = Economy.base_design(d)
+	var no_ship: bool = f.base
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)
 	var note: String = d.get("note", "")
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
@@ -796,42 +822,97 @@ func _draw_queue(r: Rect2, team: int) -> void:
 	_t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
 	var jobs: Array = hud.view.snap.get("jobs", [])
 	var y := r.position.y + 24
-	var any := false
+	var shown := 0
+	var hidden := 0
+	var before := ""   # the first frame that lacks something: what is bought goes there
 	for k in jobs.size():
 		var j: Array = jobs[k]
 		if j[0] != team or j[3]:
 			continue
-		if y + 34 > r.end.y:
-			break
-		any = true
+		# A frame the store cannot finish gets a second line: what it lacks, and
+		# there the button that buys it (QA 28 Dec: a Ranger stood still for 20
+		# minutes with 3,000 Scrip in the purse).
+		var lack: Dictionary = j[12] if j.size() > 12 and not j[8] and econ().yard_of(team) != null else {}
+		var high := 30.0 if lack.is_empty() else 54.0
+		if hidden > 0 or y + high > r.end.y + 2.0:
+			hidden += 1
+			continue
+		shown += 1
 		var done := 1.0 - float(j[4]) / maxf(float(j[5]), 0.01)
-		var row := Rect2(r.position.x, y, r.size.x, 30)
+		var row := Rect2(r.position.x, y, r.size.x, high)
 		draw_rect(row, Color(1, 1, 1, 0.04))
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
 		if econ().yard_of(team) == null:
 			txt = "%s  ·  waits for a working yard" % j[1]
 		elif not j[6]:
-			txt = "%s  ·  waiting for materials" % j[1]
+			txt = "%s  ·  waiting for materials" % j[1] if lack.is_empty() else "%s  ·  not begun" % j[1]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
-			var room := row.size.x - 150.0 - 24.0
+			var room := row.size.x - QUEUE_BUTTON - 24.0
 			if econ().yard_of(team) != null and j[6]:
 				txt = "%s  ·  %d %%" % [j[1], int(done * 100.0)]
 			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 				txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
-		var bw := 150.0
-		var b := Rect2(row.end.x - bw - 4, row.position.y + 3, bw, row.size.y - 6)
+		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
 		if not j[6]:
 			_button(b, "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
 		elif j[9] and not j[8]:
 			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
-		y += 34
-	if not any:
+		if not lack.is_empty():
+			_draw_lack(Rect2(row.position.x, row.position.y + 27, row.size.x, 27), team, idx, str(j[1]), lack, str(j[10]), before)
+			before = before if before != "" else str(j[1])
+		y += high + 4.0
+	if shown == 0:
 		_t(Vector2(r.position.x, y + 16), "Nothing printing. Pick a ship and press PRINT.", DIM, 13)
+	if hidden > 0:
+		var more := "%d more" % hidden
+		_t(Vector2(r.end.x - _font.get_string_size(more, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, r.position.y + 14), more, TEXT, 12)
+
+
+const QUEUE_BUTTON := 150.0
+
+## "waits for 180 Volatiles" (it stands still) or "lacks" (it will), with the
+## button for as much of it as purse, market and store allow, else why not.
+func _draw_lack(r: Rect2, team: int, idx: int, design: String, lack: Dictionary, short: String, before: String) -> void:
+	var home := _home(team)
+	var bases: Array = econ().team_bases(team)
+	var market: bool = not home.is_empty() and float(home[0]) > 0.0 and not bases.is_empty()
+	# What stands at the end of the line: the button, or why there is none.
+	var can := {}
+	var label := ""
+	var wide := 0.0
+	if before != "":
+		can = {"units": {}, "why": "%s comes first" % before}
+	elif market:
+		var st := Storage.current
+		can = HomeMarket.to_be_had(lack, short, _scrip(team), float(home[2]), func(m): return st.room_for(bases[0], m))
+		if not can.units.is_empty():
+			var first: String = can.units.keys()[0]
+			var what: String = "%s %s" % [Items.num(can.units[first]), Items.label(first)] if can.units.size() == 1 else "BOTH" if can.units.keys().all(func(m): return can.units[m] >= lack[m]) else "SOME"
+			label = "BUY %s: %s Scrip" % [what, Items.num(ceilf(can.scrip))]
+			wide = maxf(QUEUE_BUTTON, _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0)
+	var why: String = can.get("why", "")
+	if why != "":
+		wide = _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
+	# Amber only while something can be done about it right here (vision 28 Dec).
+	var col := WARN if short != "" and market else TEXT
+	var x := r.position.x + 10 + _t(r.position + Vector2(10, 17), "waits for" if short != "" else "lacks", col, 13) + 8
+	for m: String in lack:
+		_icon(Vector2(x + 6, r.position.y + 12), m, 11)
+		var words := Items.num(lack[m])
+		var named := words + " " + Items.label(m)
+		# The name beside the icon where the line has room for it: the button says it too.
+		if lack.size() == 1 and x + 26.0 + _font.get_string_size(named, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x < r.end.x - wide:
+			words = named
+		x += 16 + _t(Vector2(x + 16, r.position.y + 17), words, col, 13) + 10
+	if label != "":
+		_button(Rect2(r.end.x - wide - 4, r.position.y + 1, wide, 23), label, func(): econ().request_frame_rest.rpc_id(1, idx, design))
+	elif why != "":
+		_t(Vector2(r.end.x - wide - 4, r.position.y + 17), why, DIM, 12)
 
 
 func _button(b: Rect2, label: String, f: Callable) -> void:
@@ -851,17 +932,12 @@ func _icon(at: Vector2, m: String, sz: float) -> void:
 
 ## Top-down view of a design: every cell coloured by its part (topmost deck
 ## wins), weapons marked with a dot, the nose at the top.
-static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary) -> void:
-	var top := {}
-	var mn := Vector2i(1 << 20, 1 << 20)
-	var mx := Vector2i(-(1 << 20), -(1 << 20))
-	for e in d.cells:
-		for p in DesignLib.covered(e):
-			var key := Vector2i(p.x, p.z)
-			if not top.has(key) or p.y >= top[key][1]:
-				top[key] = [e[0], p.y, e.size() > 7 and e[7]]
-			mn = Vector2i(mini(mn.x, key.x), mini(mn.y, key.y))
-			mx = Vector2i(maxi(mx.x, key.x), maxi(mx.y, key.y))
+static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := []) -> void:
+	if from_top.is_empty():
+		from_top = seen_from_top(d)
+	var top: Dictionary = from_top[0]
+	var mn: Vector2i = from_top[1]
+	var mx: Vector2i = from_top[2]
 	if top.is_empty():
 		return
 	var cells := Vector2(mx - mn + Vector2i.ONE)
@@ -879,6 +955,21 @@ static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary) -> void:
 		on.draw_rect(cell, col.darkened(0.15))
 		if Defs.MODULES.get(t, {}).has("weapon"):
 			on.draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
+
+
+## The topmost part of every column: [{column: [type, height, planned]}, least, most].
+static func seen_from_top(d: Dictionary) -> Array:
+	var top := {}
+	var mn := Vector2i(1 << 20, 1 << 20)
+	var mx := Vector2i(-(1 << 20), -(1 << 20))
+	for e in d.cells:
+		for p in DesignLib.covered(e):
+			var key := Vector2i(p.x, p.z)
+			if not top.has(key) or p.y >= top[key][1]:
+				top[key] = [e[0], p.y, e.size() > 7 and e[7]]
+			mn = Vector2i(mini(mn.x, key.x), mini(mn.y, key.y))
+			mx = Vector2i(maxi(mx.x, key.x), maxi(mx.y, key.y))
+	return [top, mn, mx]
 
 
 func _paid_share(team: int, q: Dictionary) -> float:
