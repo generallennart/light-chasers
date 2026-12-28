@@ -6384,16 +6384,22 @@ func _reactor_sfx(pos: Vector3) -> void:
 
 
 ## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
-## rate-limits): a reactor below 30 % hp, and low energy (the reactor is
-## gone, or systems newly dropped offline for lack of power).
-var _alert_state := {"reactor": false, "offline": 0, "ship": -1}
+## rate-limits): a new fire, a new hole, a reactor below 30 % hp, and low
+## energy (the reactor is gone, or systems newly dropped offline for lack of
+## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
+## as long as they rang the first two, a pilot never heard their ship burn.
+var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
 
 func _ship_alerts() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
 		return
-	var sid: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)
+	var mine: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	var sid: int = mine.get("ship", -1)
+	var seated := ships.has(sid)
+	if not seated:   # on foot aboard: whoever mends must hear the reactor go too
+		sid = _aboard()
 	var me = ships.get(sid)
-	if me == null or not is_instance_valid(me):
+	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
 	var offline := 0
@@ -6404,12 +6410,20 @@ func _ship_alerts() -> void:
 			crit = true
 		if not me.is_online(i):
 			offline += 1
+	var fires: Array = me.fires.keys()
+	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
-		_alert_state = {"reactor": crit, "offline": offline, "ship": sid}   # new ship: no alerts for old news
+		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
 		return
+	if fires.any(func(t): return not _alert_state.fires.has(t)):
+		Sfx.alert("alert_fire")
+	if holes.any(func(t): return not _alert_state.holes.has(t)):
+		Sfx.alert("alert_breach")
+	_alert_state.fires = fires
+	_alert_state.holes = holes
 	if crit and not _alert_state.reactor:
 		Sfx.alert("alert_reactor")
-	if offline > _alert_state.offline:
+	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
