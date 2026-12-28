@@ -97,6 +97,11 @@ static func _by_pilot(cells: Array, part: Array) -> bool:
 	return cells.any(func(c): return c[0] in Defs.BRAINS and _mid(c).distance_to(_mid(part)) <= ControlLinks.HELM_MINING_LINK)
 
 
+## Neither the pilot nor a control room reaches this mining laser.
+static func nobody_mines(cells: Array, part: Array) -> bool:
+	return not _by_pilot(cells, part) and not _linked(cells, part, "mining")
+
+
 ## "CREW NEEDED: 3", "" for a base.
 static func head(need: Dictionary) -> String:
 	return "CREW NEEDED: %d" % need.n if need.n > 0 else ""

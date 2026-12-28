@@ -996,7 +996,7 @@ func _nobody_sits() -> void:
 
 ## A probe that lands on armour of any shape goes on to the nearest system.
 func _probe_on_armour() -> void:
-	var pr: Array = await _pair("Hacker", "Siege Barge", 120.0)
+	var pr: Array = await _pair("Hacker", "Citadel", 120.0)
 	var b: Node = pr[1]
 	var seen := {}
 	for i in b.types.size():
