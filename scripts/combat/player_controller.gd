@@ -865,6 +865,8 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
@@ -1007,6 +1009,45 @@ func _run_seed_line() -> void:
 		_notice.text = line
 
 
+## A warning about your base or your Core stands only while it is true and
+## something can still be done (vision, 28 Dec).
+var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not known here
+
+func _step_alarms() -> void:
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	if lines.is_empty():
+		_alarm_of.clear()
+		return
+	var rules = arena.get("match_rules")
+	var team := int(_my().get("team", -1))
+	var core: String = "" if rules == null else str(rules.cores_for(team).get(team, {}).get("state", ""))
+	for e: Dictionary in lines:
+		var text: String = e.text
+		var over := false
+		if text.begins_with("YOUR "):
+			var id := int(_alarm_of.get(text, 0))
+			var hit: Node = arena.ships.get(id)
+			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+		elif core != "" and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
+		if over and plates.drop(text):
+			_notice.modulate.a = 0.0
+
+const ALARM_GRACE := 1.5   # s: the news may come before the state it tells of
+
+
+func _hit_one(text: String) -> int:
+	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0)
+	var team := int(_my().get("team", -1))
+	if name == "OUTPOST":
+		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
+		return base.ship_id if base != null else 0
+	for s: Node in arena.ships.values():
+		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+			return s.ship_id
+	return 0
+
+
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
@@ -1024,6 +1065,7 @@ func _step_notice(delta: float) -> void:
 		if stood and plates.now.is_empty():
 			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
+	_step_alarms()
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
@@ -1414,7 +1456,6 @@ func _lay_stands() -> bool:
 	var lo := clampf((vs.x - w) * 0.5, span.x, span.y - w)
 	_notice.visible = not Clarity.map_open
 	_notice.add_theme_font_size_override("font_size", fs)
-	_ink_notice()
 	_notice.add_theme_stylebox_override("normal", _notice_none if words == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
@@ -1432,10 +1473,12 @@ func _lay_stands() -> bool:
 
 var _notice_board_was := false
 
-## Is the notice a boarders' one: the amber plate, its words right of the sign?
+## Is the notice a warning (boarders, a nearly lost ship, your base or Core): the
+## amber plate, its words in white right of the sign, so that it is the stronger
+## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 
@@ -1620,19 +1663,11 @@ func _lay_notice() -> void:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
-	_ink_notice()
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
 	_notice.add_theme_stylebox_override("normal", _notice_none if not plate or _notice.text == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
 	_notice.offset_right = hi - nvs.x
-
-
-## A base or post of ours under fire is a warning, as its mark is; all else is
-## white. In a fight the plate kept the colour of the one before it (28 Dec: the
-## attack stood in white, CONTRACT DONE in amber).
-func _ink_notice() -> void:
-	_notice.add_theme_color_override("font_color", Clarity.AMBER if "UNDER ATTACK" in _notice.text else Color.WHITE)
 
 
 ## The big notice as the player reads it now ("" = none, or fading out).

@@ -103,6 +103,14 @@ static func stay_of(rank: int, text := "") -> float:
 	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else BOARD_STAY if rank == BOARD else STAY
 
 
+## Something of yours is hit or taken and can still be saved: these lines have the
+## boarders' plate (vision, 28 Dec). Kept to these four, so that it stays rare.
+const CORE_HELD := " HAS YOUR CORE"
+
+static func is_alarm(text: String) -> bool:
+	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD)
+
+
 const WRECK := " IS A WRECK"
 
 

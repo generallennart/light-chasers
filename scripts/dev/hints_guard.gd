@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -3665,38 +3665,92 @@ func _outpost() -> String:
 	if Sfx.news_last != "base_blow":
 		return "our Outpost is hit, and the last news sound is '%s'" % Sfx.news_last
 	await _wait(0.1)
-	if _ctl._notice.get_theme_color("font_color") != Clarity.AMBER:
-		return "our Outpost is hit, and the plate is not amber"
+	if _ctl._notice.get_theme_stylebox("normal") != _ctl._notice_board:
+		return "our Outpost is hit, and it is not on the warning plate"
 	await _snap("outpost")
 	await _wait(8.0)   # the first plate goes
 	if await heard.call(own, 3.0):
 		return "the Outpost calls again within a minute"
 	if CrewLine.mending(1.0) != -1 or CrewLine.mending(0.99) != 95 or CrewLine.mending(0.61) != 60:
 		return "repairing: whole %d, nearly whole %d, 61 %% reads %d" % [CrewLine.mending(1.0), CrewLine.mending(0.99), CrewLine.mending(0.61)]
-	return await _fight_ink()
+	return ""
 
 
-## In a fight too: the attack in amber, what follows it in white (28 Dec: the
-## plate there kept the colour of the news before it, so the two were swapped).
-func _fight_ink() -> String:
+## In a fight: an attack on your base or post and your Core in enemy hands stand
+## on the warning plate in white, good news never does; and only while it is true
+## (vision, 28 Dec).
+func _alarms() -> String:
+	_hold = Callable()
+	var rules: Node = arena.match_rules
+	var mine := int(_me.team)
+	var red: String = Clarity.TEAM_NAMES[1 - mine]
+	var home: Node = rules.home_base(mine)
+	var den: Node = rules.home_base(1 - mine)
+	var post: Node = arena.economy.posts.raise(mine, _me.global_position + Vector3(500, 0, 0), 0.0, int(_me.system))
 	var foe: Node = await _foe("Bomber", _me.global_position + Vector3(0, 0, -200))
 	foe.set_meta("bots_gone", true)
 	await _wait(1.0)
 	if not Clarity.fight_now:
 		return "a foe at 200 m, and it is no fight"
-	for e: Array in [["CONTRACT DONE: 40 Ferrite", Color.WHITE], ["YOUR OUTPOST UNDER ATTACK: in Kera", Clarity.AMBER], ["CONTRACT DONE: 41 Ferrite", Color.WHITE]]:
-		var to: float = Defs.game_time() + 15.0
-		while not _ctl.notice_idle() and Defs.game_time() < to:   # good news does not wait behind an attack
-			await get_tree().process_frame
-		_ctl._show_notice(e[0])
-		while _ctl.notice_now() != e[0] and Defs.game_time() < to:
-			await get_tree().process_frame
-		if _ctl.notice_now() != e[0]:
-			return "in a fight '%s' never stands, but '%s'" % [e[0], _ctl.notice_now()]
-		await _wait(0.1)
-		if _ctl._notice.get_theme_color("font_color") != e[1]:
-			return "in a fight '%s' stands in the wrong colour" % e[0]
+	var bad: String = await _alarm("CONTRACT DONE: 40 Ferrite", func() -> void: _ctl._show_notice("CONTRACT DONE: 40 Ferrite"), false, "good")
+	if bad != "":
+		return bad
+	bad = await _alarm("YOUR OUTPOST UNDER ATTACK: here, ", func() -> void: arena._warn_base(home, "YOUR OUTPOST UNDER ATTACK", "in Kera"), true, "outpost")
+	if bad != "":
+		return bad
+	var called := "YOUR %s UNDER ATTACK" % post.mark_name().to_upper()
+	var hit := func() -> void: arena._warn_base(post, called, "in Kera, marked on the map")
+	bad = await _alarm(called + ": here, ", hit, true, "post")
+	if bad != "":
+		return bad
+	bad = await _alarm(called + ": here, ", hit, true, "")
+	post.alive = false   # shot down: nothing is left to save
+	await _wait(0.4)
+	if bad == "" and called in _ctl.notice_now():
+		bad = "the post is gone, and the plate still reads '%s'" % _ctl.notice_now()
+	post.alive = true
+	if bad != "":
+		return bad
+	# Our Core: stolen, in their vault, back.
+	bad = await _alarm("%s STOLE YOUR CORE: " % red, func() -> void:
+		rules._drop_core(mine, foe.global_position + Vector3(0, 20, 0), "its vault was breached")
+		rules.cores[mine].sys = int(foe.system), true, "stolen")
+	if bad != "":
+		return bad
+	await _wait(4.5)
+	var near: Node = await _foe("Bomber", _me.global_position + Vector3(0, 60, -200))   # the fight goes on
+	near.set_meta("bots_gone", true)
+	bad = await _alarm("%s HAS YOUR CORE: " % red, func() -> void:
+		foe.system = int(den.system)
+		foe.global_position = den.global_position + Vector3(0, 60, 60), true, "held")
+	if bad != "":
+		return bad
+	rules.cores[mine].merge({"state": "home", "base": home.ship_id, "holder": -1, "carrier": 0}, true)
+	_ctl.plates.now.until += 10.0
+	await _wait(2.0)
+	if "HAS YOUR CORE" in _ctl.notice_now():
+		return "our Core is home, and the plate still reads '%s'" % _ctl.notice_now()
 	return ""
+
+
+## What `cause` makes the plate say in a fight, and on which plate it stands.
+func _alarm(words: String, cause: Callable, warning: bool, still: String) -> String:
+	_ctl.plates.now = {}
+	_ctl.plates.waiting = []
+	_ctl._notice.modulate.a = 0.0
+	await _wait(0.1)
+	cause.call()
+	var to: float = Defs.game_time() + 12.0
+	while not _ctl.notice_now().begins_with(words) and Defs.game_time() < to:
+		await get_tree().process_frame
+	if not _ctl.notice_now().begins_with(words):
+		return "in a fight '%s' never stands, but '%s'" % [words, _ctl.notice_now()]
+	await _wait(0.1)
+	var on: bool = _ctl._notice.get_theme_stylebox("normal") == _ctl._notice_board
+	var ink: Color = _ctl._notice.get_theme_color("font_color")
+	if still != "":
+		await _snap("alarm_" + still)
+	return "" if on == warning and ink == Color.WHITE else "in a fight '%s' stands on the %s plate, its words %s" % [words, "warning" if on else "plain", ink]
 
 
 ## Your ship dies: what you saw last fades into the view of the breakup, no
