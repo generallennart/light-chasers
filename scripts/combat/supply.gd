@@ -474,7 +474,7 @@ static func _bot_haul(s: Node, delta: float) -> void:
 	# A ship may set its own crew speed (meta "haul_time"): an Outpost's NPC
 	# staff are slower than a bot standing in for a player (G: NPC crew are
 	# "leagues worse than a player").
-	if t < float(s.get_meta("haul_time", BOT_HAUL_TIME)):
+	if t < float(s.get_meta("haul_time", CrewDrones.CARRY_EVERY if NpcHands.on(s) else BOT_HAUL_TIME)):
 		s.set_meta("bot_haul_t", t)
 		return
 	s.set_meta("bot_haul_t", 0.0)
@@ -485,6 +485,7 @@ static func _bot_haul(s: Node, delta: float) -> void:
 	var best := _emptiest(s)
 	if best < 0:
 		return
+	NpcHands.carries(s)
 	if kind(s.types[best]) == "energy":
 		s.reactor_store -= 1.0
 		s.store[best] = s.store_max[best]

@@ -46,6 +46,33 @@ func _press_map_until(mode: int) -> void:
 	await wait(3.0)
 
 
+var _note_t := -1.0   # when the note first stood
+
+## A note stood long enough to be read.
+func _noted() -> bool:
+	if _maps() != 1 or str(_hud.get("note_said")) == "":
+		_note_t = -1.0
+	elif _note_t < 0.0:
+		_note_t = tut._t_step
+	return _note_t >= 0.0 and tut._t_step - _note_t > 1.5
+
+
+## Autoplay: the ore mark nearest the middle of the map, so its note has room.
+func _point_at_ore() -> void:
+	key(KEY_TAB, true)
+	await wait(0.6)
+	var mid: Vector2 = _hud.map_middle()
+	var ores: Array = _hud.note_marks.filter(func(m): return m[1].ends_with(" FIELD"))
+	ores.sort_custom(func(a, b): return mid.distance_to(a[0]) < mid.distance_to(b[0]))
+	if ores.is_empty():
+		push_error("FINDING THINGS: no ore on the map to point at")
+	else:
+		get_viewport().warp_mouse(ores[0][0])
+		await until(_noted, 8.0)
+	await wait(2.5)
+	key(KEY_TAB, false)
+
+
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FINDING THINGS",
@@ -57,9 +84,15 @@ func steps() -> Array:
 			"hint": "Ahead is the far side of the globe, behind is the near side. Spiky orange = enemy, ball = friend.",
 			"solve": func(): await until(func(): aim_step(_mark("drone")); return _nose_to(_mark("drone")) < 0.2, 30.0),
 			"limit": 60.0},
-		{"id": "sysmap", "sheet_out": [{"box": [370, 250, 865, 605]}], "sheet": 1.5, "text": "Press {M}: the **system map**. The star, worlds, stations, hazards, and you.",
+		{"id": "sysmap", "text": "Press {M}: the **system map**. The star, worlds, stations, hazards, and you.",
 			"check": func(): return _maps() == 1 and tut._t_step > 2.5,
 			"solve": func(): await _press_map_until(1)},
+		{"id": "note", "sheet_out": [{"box": [370, 250, 865, 605]}], "sheet": 0.5, "sheet_pre": func(): await until(func(): return str(_hud.note_said) != "", 8.0),
+			"text": "Hold {TAB} and point at one of the **small squares**: a note says what it is and what your team last saw there.",
+			"check": _noted,
+			"hint": "Keep {TAB} held: the pointer comes out. Lay it on a square. Any mark with a note will do.",
+			"solve": _point_at_ore,
+			"limit": 60.0},
 		{"id": "galmap", "sheet_out": [{"box": [358, 310, 916, 560]}], "sheet": 1.5, "text": "{M} again: the **galaxy map**. Every system, and the gates between them.",
 			"check": func(): return _maps() == 2 and tut._t_step > 2.5,
 			"solve": func(): await _press_map_until(2)},
