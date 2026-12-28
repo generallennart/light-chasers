@@ -30,7 +30,7 @@ const SYSTEMS_HP := 2.5
 ## with a full crew opens an undefended vault in 2 to 3 min and leaves hurt, two
 ## in no less than 1, three corvettes in about 2, a lone corvette never. The
 ## frigates drawn on 28 Dec had it open after 50 s at 4.5. Goes with the base's
-## bolts (Defs laser_base, laser_heavy): they decide how long a raider keeps its
+## bolts (Defs laser_base, laser_roof): they decide how long a raider keeps its
 ## guns. Guard: tools/outpost_guard.sh.
 const VAULT_HP := 8.0
 
@@ -64,7 +64,7 @@ static func hull_left(base: Node) -> float:
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_base", "C": "laser_heavy", "D": "pd", "M": "medbay",
+	"L": "laser_base", "C": "laser_roof", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 ## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
 ## they fire at other ships than the side guns do (Defs "tracks"). They turn

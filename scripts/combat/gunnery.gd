@@ -108,7 +108,7 @@ static func roof_gun_words(target: Node, mine: Node) -> String:
 	if target == null or mine == null or not target.alive:   # a silent post shoots at nobody
 		return ""
 	for i in target.types.size():
-		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:
+		if target.types[i] in ["laser_heavy", "laser_roof"] and target.hp[i] > 0.0:
 			return "ROOF LASERS: too slow to hit a ship this small" if too_slow_for(target, i, mine) else "ROOF LASERS: can hit a ship your size"
 	return ""
 
