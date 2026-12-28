@@ -7881,7 +7881,7 @@ var _m_since := 0.0
 var _m_next := 0.0
 var _m_first := {}
 var _m_bought := -99.0
-var _m_buy_x := {}
+var _m_buy_x := {"ferrite": 256.0, "volatiles": 594.0}   # where the page draws its two BUY buttons
 
 
 func _m_do(what: String) -> void:
@@ -8320,9 +8320,6 @@ func _m_market(kind: String) -> void:
 	var before: float = p._scrip(me().team) if p != null else 0.0
 	while p != null and n < 6:
 		var bs: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.x, 146.0) and is_equal_approx(h[0].size.y, 24.0))
-		bs.sort_custom(func(a, b): return a[0].position.x < b[0].position.x)
-		if bs.size() == 4:
-			_m_buy_x = {"ferrite": bs[0][0].position.x, "volatiles": bs[2][0].position.x}
 		var hit: Array = bs.filter(func(h): return _m_buy_x.has(kind) and absf(h[0].position.x - _m_buy_x[kind]) < 5.0)
 		if hit.is_empty():   # dim: sold out, or not enough money
 			break
