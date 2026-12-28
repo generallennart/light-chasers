@@ -352,6 +352,9 @@ static func _way_steps() -> Array[Vector2]:
 	return _steps
 
 
+const LOOSE_NEAR := 500.0   # m
+var core_said := ""         # guard: the words on a Core's mark
+
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
 func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false, core := -1, who := "") -> void:
 	# The world is drawn by the split view's own camera when it is on; the
@@ -368,6 +371,12 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
 	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
 		text = label + " · " + who   # your target's own words have the distance
+	# How it is taken, where you could do it now (vision, 28 Dec: a pilot hovered
+	# beside a loose Core and nothing told him).
+	if who == "loose" and dist < LOOSE_NEAR and s != null and s.alive and not Clarity.walking:
+		text += " · fly into it"
+	if core >= 0:
+		core_said = text
 	var sign_w: float = 0.0 if TeamSign.points(core).is_empty() else TeamSign.SIDE + 4.0
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the

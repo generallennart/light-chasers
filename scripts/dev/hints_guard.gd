@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _key_row, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _key_row, _foe_in_sight, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1606,6 +1606,60 @@ func _mouse(down: bool) -> void:
 	e.position = get_viewport().get_visible_rect().size * 0.5
 	e.pressed = down
 	Input.parse_input_event(e)
+
+
+## Cruise is refused with a foe in sight already: the row says that, and speaks
+## of a fight only when the rest of the screen does (vision, 28 Dec).
+func _foe_in_sight() -> String:
+	var at: Vector3 = _me.global_position + Vector3(0, 2500, 0)
+	var gap := [900.0]
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -900))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = at
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = at + Vector3(0, 0, -gap[0])
+		_me.set_meta("last_fire", -100.0)
+	_me.set_meta("foe_hit_t", -100.0)
+	var out := ""
+	for row: Array in [[900.0, "boost (no cruise: enemy near)", false], [300.0, "boost (no cruise in a fight)", true], [9000.0, "boost (cruise is back in a moment)", false]]:
+		gap[0] = row[0]
+		await _wait(1.5)
+		await _snap("sight_%d" % row[0])
+		print("[hints] foe at %d m: '%s', fight %s" % [row[0], _ctl._pilot_hud.shift_words, Clarity.fight_now])
+		if out == "" and (_ctl._pilot_hud.shift_words != row[1] or Clarity.fight_now != row[2]):
+			out = "a foe at %d m, fight %s, and SHIFT reads '%s'" % [row[0], Clarity.fight_now, _ctl._pilot_hud.shift_words]
+	_hold = Callable()
+	foe.queue_free()
+	await _wait(0.5)
+	return out
+
+
+## A loose Core says how it is taken, near it and not from afar.
+func _loose() -> String:
+	var rules: Node = arena.match_rules
+	var gh: Control = rules._hud
+	var out := ""
+	var at: Vector3 = _me.global_position + Vector3(0, 2500, 0)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = at
+	for t: int in [1 - int(_me.team), int(_me.team)]:
+		var was: Dictionary = rules.cores[t].duplicate(true)
+		for far: float in [1500.0, 220.0]:
+			rules.cores[t].merge({"state": "dropped", "pos": at + Vector3(0, 0, -far), "sys": int(_me.system), "carrier": 0}, true)
+			gh.core_said = ""
+			await _wait(1.2)
+			var said: String = gh.core_said
+			await _snap("loose_%d_%d" % [t, far])
+			print("[hints] a loose Core at %d m: '%s'" % [far, said])
+			if out == "" and (not " CORE · loose" in said or said.ends_with(" · fly into it") != (far < 500.0)):
+				out = "a loose Core %d m away reads '%s'" % [far, said]
+		rules.cores[t].merge(was, true)
+	_hold = Callable()
+	return out
 
 
 ## With TAB a rock says what it is to who points at it, and only then.
