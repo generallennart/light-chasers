@@ -6640,18 +6640,22 @@ const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent":
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
-	if snd == "sonar_ping":   # "they see you" comes with a theft too: after the news of it
+	if snd == "sonar_ping":
+		# "They see you" comes with a theft too: after the news of it. The gunfire steps
+		# back for each ping: who does not hear that they are seen was not told (vision, 28 Dec).
 		await get_tree().process_frame
 		while Sfx.news_wait() > 0.0:
-			await get_tree().create_timer(Sfx.news_wait() + 0.1).timeout
+			await get_tree().create_timer(Sfx.news_wait() + 0.6).timeout   # its end rings on
+		for k in times:
+			Sfx.dip_gunfire(-9.0, 0.5, 0.3)
+			Sfx.news_beat(snd, 4.0 + 2.0 * k)
+			await get_tree().create_timer(0.9).timeout
+		return
 	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
 	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
 	if fight:
 		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
 		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
-	if times > 1:
-		await get_tree().create_timer(0.9).timeout
-		Sfx.news_beat(snd, 3.0)
 
 
 ## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire

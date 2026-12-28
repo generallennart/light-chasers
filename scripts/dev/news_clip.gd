@@ -7,7 +7,7 @@ extends Node
 ##   charges (the same: armed, let go early; armed, held, let go),
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
-##   core-60, theirs-60 (the same: a Core is taken with 75 s left, ours or theirs),
+##   core-60, theirs-60 (the same: a Core is taken with 75 s left, ours or theirs; --no-shots: without the guns),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
 ##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), knock (as load: a friend asks for our station), beam (as load: a tractor takes us again and again),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
@@ -583,6 +583,10 @@ func _fab() -> void:
 
 ## A fight goes on somewhere near, so that one hears it sink away.
 func _shots() -> void:
+	if "--no-shots" in OS.get_cmdline_user_args():
+		return
+	var dice := RandomNumberGenerator.new()   # the same guns in every take
+	dice.seed = 7
 	while is_inside_tree():
-		Sfx.play(["cannon_fire_m", "laser_fire_m", "hit_hull"].pick_random(), _s.global_position + Vector3(120, 0, 0))
+		Sfx.play(["cannon_fire_m", "laser_fire_m", "hit_hull"][dice.randi() % 3], _s.global_position + Vector3(120, 0, 0))
 		await _wait(0.6)
