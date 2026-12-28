@@ -64,6 +64,10 @@ static func _box_of(s: Node, i: int) -> Transform3D:
 		ab = ab.merge(part.metal.mesh.get_aabb())
 	var lo := ab.position.max(-half)
 	var hi := ab.end.min(half)
+	if s.types[i] in Art.OPEN:
+		# An open machine on a low plate: half as high as it stands. A box as
+		# low as its plate left the machine out, and space showed through there.
+		top = lerpf(top, hi.y, 0.5) + TOP_GAP
 	hi.y = maxf(minf(hi.y, top - TOP_GAP), lo.y + 0.1)
 	# Edge to edge, so neighbours leave no line of space between them.
 	for a in [0, 2]:
