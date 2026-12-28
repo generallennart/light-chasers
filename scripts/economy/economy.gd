@@ -1305,6 +1305,46 @@ func _short_of(team: int, c: Dictionary) -> String:
 	return worst
 
 
+## What the store does not hold of the rest of each print: [{kind: units}], as
+## `prints`. A print takes from the store what the ones before it leave.
+func print_lacks() -> Array:
+	var have := {}   # team -> what is left of its store
+	var out := []
+	for j in prints:
+		var lack := {}
+		if j.has("costs"):
+			if j.get("rest_at", -1) != j.next:   # summed once per part built
+				j["rest_at"] = j.next
+				j["rest"] = {}
+				for c in j.costs.slice(j.next):
+					EconDefs.add_to(j.rest, c)
+			var store_has: Dictionary = have.get_or_add(j.team, team_refined(j.team).duplicate())
+			for m in j.rest:
+				var n := float(j.rest[m]) - float(store_has.get(m, 0.0))
+				store_has[m] = maxf(0.0, -n)
+				if n > 0.01:
+					lack[m] = ceilf(n - 0.001)
+		out.append(lack)
+	return out
+
+
+## The button at a frame that lacks something: buys it at the base's market.
+## `design` = the name on the row, in case the queue moved on.
+@rpc("any_peer", "call_local", "reliable")
+func request_frame_rest(index: int, design: String) -> void:
+	if not multiplayer.is_server() or home == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null or index < 0 or index >= prints.size() or prints[index].team != c.team or prints[index].design != design:
+		return
+	var got: Dictionary = home.buy_lack(c.team, print_lacks()[index], str(prints[index].get("short", "")))
+	_tell(peer, "Bought %s for the %s" % [", ".join(got.keys().map(func(m): return "%s %s" % [Items.num(got[m]), Items.label(m)])), design] if not got.is_empty()
+		else "Not enough Scrip or storage room")
+
+
 func _next_value(j: Dictionary) -> float:
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
@@ -2077,10 +2117,11 @@ func _snapshot() -> Dictionary:
 		if not gd.is_empty():
 			gear[id] = gd
 	var jobs := []
+	var lacks := print_lacks()
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
-			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate()])
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()]])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
