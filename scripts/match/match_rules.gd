@@ -5060,6 +5060,7 @@ func run_team_out_test() -> void:
 		mine.append(put.call(1, b.global_position + Vector3(900 + 250 * k, 400, 0), sys))
 	var foe = put.call(0, b.global_position + Vector3(0, 700, 900), sys)
 	foe.set_meta("lab_crew", "empty")
+	foe.set_meta("tutorial_safe", true)   # shot at, not down before the test has looked at it
 	arena.crew[779] = {"team": 0, "ship": 0, "seat": "", "walk": home_base(0).ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	cores[3].state = "carried"
 	cores[3].carrier = mine[1].ship_id
