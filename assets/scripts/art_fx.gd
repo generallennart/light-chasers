@@ -370,7 +370,7 @@ static func char_material(team := -1) -> StandardMaterial3D:
 ## A blast of the given radius (metres). Small ones are a pop of fire and
 ## sparks; big ones add smoke, chunks, a light pulse and a shockwave.
 ## `swell`: seconds in which the fire grows to its size (0 = it is there at once).
-static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO, swell := 0.0) -> void:
+static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, drift := Vector3.ZERO, swell := 0.0, light_rise := 0.05) -> void:
 	if _headless() or parent == null:
 		return
 	radius *= U
@@ -397,7 +397,7 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 			field.add(pos + dir * radius * 0.4, radius * randf_range(1.2, 1.9), randf_range(7.0, 12.0) * (0.6 + 0.4 * q),
 				dir * randf_range(1.0, 3.0) + drift * 0.3, randf_range(0.55, 0.8), randf_range(0.2, 0.6), delay + life * randf_range(0.25, 0.5))
 	if radius > 3.0:
-		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay, maxf(0.05, swell * 0.4))
+		light_pulse(parent, pos, radius * 5.0, clampf(radius * 0.4, 1.0, 6.0), life * 0.4, delay, maxf(light_rise, swell * 0.4))
 
 
 ## One rendered fireball: a camera-facing flipbook that plays once over
@@ -738,11 +738,14 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false, 
 	last_chain_time = chain
 	# Next to you the fire of a big ship swells over some frames instead of being there at once.
 	var swell := 0.0 if own else clampf(big * 0.055, 0.1, 1.1)
-	explosion(parent, heart, big, chain, Vector3.ZERO, swell)
+	# Your own hull fills the view: the light on it grows over a third of a second,
+	# or 4 % of the screen jumps in one frame.
+	var rise := 0.35 if own else maxf(0.05, swell * 0.4)
+	explosion(parent, heart, big, chain, Vector3.ZERO, swell, rise)
 	flip(parent, heart, big * 0.85, 0.5 + 0.2 * stakes + swell, chain + 0.02, 3.0, Vector3.ZERO, swell)   # the white-hot heart: small + short (a huge, long one showed its stepped frame edge)
 	blast_wave(parent, heart, big * 3.2, 0.55 + 0.25 * stakes, chain, clampf(0.6 + stakes * 0.5, 0.6, 1.4))
 	if stakes > 0.6:
-		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain, maxf(0.05, swell * 0.4))
+		light_pulse(parent, heart, radius * 20.0, 8.0, 1.6 + stakes, chain, rise)
 	# The breakup is a huge deal (G): an energy wave tears out through the
 	# ship's plane, bigger and longer for bigger ships.
 	energy_wave(parent, heart, xf.basis.y, maxf(radius * (3.0 + 2.0 * stakes), 25.0), 0.9 + 0.5 * stakes, chain, 1.0, not own)

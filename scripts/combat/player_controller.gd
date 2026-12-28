@@ -4219,6 +4219,8 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	dead_watch = watch
 	watch_count = team_ships.size()
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
+	if _dead_hold and _kc_at >= 0.0 and now < _kc_at + REPLAY_FADE:
+		_dead_cam_at[0] = "hold"   # the replay still fades in over your own wreck
 	if not Smooth.on:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
@@ -4762,7 +4764,10 @@ func _dead_camera_place() -> void:
 		var at := _last_ship_pos if b.is_empty() else ArtFx.blast_place(b)   # it drifts as it burns
 		if from.length() < 1.0:
 			from = Vector3(0, 0.4, 1)
-		_camera.global_position = at + from.normalized() * (_last_ship_r * 1.5 + 6.0)
+		# It steps back while the fire runs through the ship: the great blast
+		# then has room, and lights less of the screen at once.
+		var back := 1.0 if b.is_empty() else 1.0 + BLAST_BACK * smoothstep(0.0, ArtFx.burn_secs(b), Defs.game_time() - b.since)
+		_camera.global_position = at + from.normalized() * (_last_ship_r * 1.5 + 6.0) * back
 		_camera.look_at(at, _last_view_xf.basis.y)
 		_camera.fov = _last_view_fov
 	elif kind == "stay":
@@ -4868,6 +4873,7 @@ func _kc_record(delta: float) -> void:
 ## clock that brings you back runs all the while.
 const BREAKUP_HOLD := 3.0
 const BLAST_LOOK_OWN := 2.0
+const BLAST_BACK := 0.15
 
 func _breakup_secs() -> float:
 	var b := ArtFx.blast_of(_last_ship_id)
@@ -4893,6 +4899,11 @@ func _kc_start(now: float) -> void:
 	_kc_skip = false
 	_kc_at = now if not _kc_frames.is_empty() else -1.0
 
+
+## The replay fades in and out: a hard cut from the lit smoke of your ship to
+## dark space changed the light on up to 14 % of the screen in one frame.
+const REPLAY_FADE := 0.5
+var _kc_out: Tween
 
 ## Shows the replay frame for now; false once it is over (or skipped).
 func _kc_play(now: float) -> bool:
@@ -4947,6 +4958,10 @@ func _kc_play(now: float) -> bool:
 		_kc_tex.set_image(_kc_frames[k])
 	_kc_rect.texture = _kc_tex
 	_kc_rect.visible = true
+	if _kc_out:
+		_kc_out.kill()
+		_kc_out = null
+	_kc_rect.modulate.a = clampf((now - _kc_at) / REPLAY_FADE, 0.0, 1.0)
 	_kc_ring.queue_redraw()
 	Clarity.replay_on = true
 	return true
@@ -4954,8 +4969,12 @@ func _kc_play(now: float) -> bool:
 
 func _kc_hide() -> void:
 	Clarity.replay_on = false
-	if _kc_rect:
-		_kc_rect.visible = false
+	if _kc_rect and _kc_rect.visible and _kc_out == null:
+		_kc_out = create_tween()
+		_kc_out.tween_property(_kc_rect, "modulate:a", 0.0, REPLAY_FADE)
+		_kc_out.tween_callback(func():
+			_kc_rect.visible = false
+			_kc_out = null)
 
 
 func _hud_text(ship: Node, seat: String) -> String:

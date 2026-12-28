@@ -140,6 +140,7 @@ static func _place(arena: Node, p: Dictionary) -> void:
 		var edge := p.node.get_node_or_null("StarEdge") as Node3D
 		if edge:
 			edge.visible = p.t >= IN_FIRE
+		_cool(p)
 
 
 ## The bodies near a point, as arena.rocks_near lists rocks: [centre, radius].
@@ -220,6 +221,26 @@ static func _balls(s: Node, g: PackedInt32Array, mid: Vector3) -> Array:
 	return out
 
 
+## Out of the blast the pieces come as dark and hot as the hull burned, and pale
+## as they cool: turning pale at once was a flash and looked like a new ship.
+static func _cool(p: Dictionary) -> void:
+	if not p.has("hot"):
+		return
+	var k := smoothstep(0.0, IN_FIRE, p.t)
+	for h in p.hot:
+		var m: StandardMaterial3D = h[1]
+		m.albedo_color = Color(BURNT.lerp(h[2].albedo_color, k), h[2].albedo_color.a)
+		m.emission = EMBER.lerp(h[2].emission, k)
+		if k >= 1.0 and is_instance_valid(h[0]):
+			h[0].material_override = h[2]
+	if k >= 1.0:
+		p.erase("hot")
+
+
+const BURNT := Color(0.07, 0.06, 0.055)
+const EMBER := Color(0.1, 0.035, 0.01)
+
+
 static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p: Dictionary, named: bool) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Scrap"
@@ -231,6 +252,13 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 		root.add_child(c)
 		HulkLook.char_all(c)
 	_melt(root)
+	if p.t < IN_FIRE:
+		p["hot"] = []
+		for c in root.get_children():
+			if c is MeshInstance3D and c.material_override is StandardMaterial3D:
+				var own: StandardMaterial3D = c.material_override.duplicate()
+				p.hot.append([c, own, c.material_override])
+				c.material_override = own
 	root.add_child(FarHull.piece(s, g, mid, p.r))
 	root.add_child(FarHull.edge(s, g, mid, true))
 	if named:
