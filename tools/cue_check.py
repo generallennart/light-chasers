@@ -26,7 +26,8 @@ CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors"
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
         "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
-        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop"]
+        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop",
+        "match_win", "match_lost", "core_crack", "step_out", "step_in", "view_moves", "mate_step", "spill_knock"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
@@ -91,6 +92,13 @@ TOGETHER += [("crystal_close", b) for b in ("hatch_force_loop", "door_pry_loop",
 TOGETHER += [("airless_loop", b) for b in ("breach_loop", "shield_drain_loop", "extinguish_loop", "fire_loop", "line_strain_loop", "interior_hum_loop", "charge_loop", "door_pry_loop", "hatch_force_loop", "repair_loop")]
 # Once in a while: the snapping spike is no broken part, a far blow no hit on you, a drone set down no boarder, the sling no jump.
 TOGETHER += [("spike_snap", b) for b in ("ram_punch", "ship_ram", "part_destroyed", "break_armor", "break_hull", "hit_hull", "spike_hit", "hook_tear", "break_machine", "crystal_open")]
+# v0.21: a crack of the Core is no charge and no part breaking; a crewmate's step is no person's; the view's click is no seat, no lock.
+TOGETHER += [("core_crack", b) for b in ("charge_tick", "charge_armed", "mine_tick", "beam_tick", "break_hull", "break_armor", "hit_hull", "part_destroyed", "ui_lock", "core_break", "rocket_rattle", "wake_tick")]
+TOGETHER += [("mate_step", b) for b in ("footstep_metal", "ui_volley_ready", "mine_tick", "charge_tick", "door_bolt", "hand_shot")]
+TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
+TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
+TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
+TOGETHER += [("match_win", "match_lost"), ("match_win", "team_out_good"), ("match_win", "sp_warn_rise"), ("match_lost", "power_off"), ("match_lost", "team_out_bad"), ("match_lost", "break_machine")]
 # The strange warhead at your ship: no other warhead, no rocket, no saw, no fire, no shield being drained.
 TOGETHER += [(a, b) for a in ("strange_near", "strange_near_loop") for b in ("warhead_roar_loop", "warhead_roar_near_loop", "warhead_burn_loop", "rocket_rattle", "missile_launch_l", "missile_ignite", "blast_rise", "shield_drain_loop", "line_strain_loop", "hook_strain_loop", "saw_cut_loop", "saw_free_loop", "grinder_loop", "alert_reactor", "alert_fire", "alert_breach", "low_air", "door_pry_loop", "hatch_force_loop", "airless_loop", "array_eat_loop", "fire_loop", "breach_loop", "extinguish_loop", "repair_loop")]
 # A wooden rattle for rockets at your ship: no alarm of the ship, no tick of a count, no gun of yours, no hit.
