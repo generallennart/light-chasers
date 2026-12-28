@@ -233,11 +233,15 @@ func _ready() -> void:
 	_markers.arena = arena
 	_markers.controller = self
 	layer.add_child(_markers)
+	for marks: CanvasItem in [bw, hit_words, _markers]:
+		PaneMask.put_on(marks)
+	RenderingServer.frame_pre_draw.connect(_lay_mask)
 	layer.move_child(_markers, 0)
 	_split = preload("res://scripts/clarity/split_view.gd").new()
 	_split.arena = arena
 	_split.controller = self
 	layer.add_child(_split)
+	PaneMask.put_on(_split, false)
 	layer.move_child(_split, 0)
 	var rh := preload("res://scripts/clarity/range_hud.gd").new()
 	rh.arena = arena
@@ -5878,6 +5882,12 @@ func _publish_hud_blocks() -> void:
 	# (tutorial ring) keep out of them; their own part labels still draw.
 	# (_split writes them again once it has laid them out for this frame).
 	Clarity.card_windows = _split.windows() if _split != null else ([] as Array[Rect2])
+
+
+## What the marks in the world pass behind, as the panels stand in this very frame.
+func _lay_mask() -> void:
+	if is_inside_tree():
+		PaneMask.lay(Clarity.hud_blocks, Clarity.card_windows, _globe.get_global_rect() if _globe != null and _globe.is_visible_in_tree() else Rect2())
 
 
 ## Mouse motion on the free-flight stick. The mouse moves a virtual point
