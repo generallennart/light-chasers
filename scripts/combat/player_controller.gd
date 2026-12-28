@@ -3398,7 +3398,7 @@ func _fire_pistol() -> void:
 				continue
 			var fig = m.get("drone")
 			if fig != null and fig.visible and m.get("drone_live", false):
-				var d2 := aim_on(_camera.global_position, fwd, fig.global_position + Vector3(0, 0.8, 0), ws.interior.global_basis.y.normalized(), 0.5)
+				var d2 := aim_on(_camera.global_position, fwd, Interior.place_of(fig) + Vector3(0, 0.8, 0), ws.interior.global_basis.y.normalized(), 0.5)
 				var seat_at := Interior.tile_center(Interior.seat_tile(ws, str(m.get("seat", ""))))
 				if d2 > best_dot and Interior.line_of_sight(ws, _walk_pos, seat_at):
 					best_dot = d2
