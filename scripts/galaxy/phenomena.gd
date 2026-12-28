@@ -919,7 +919,18 @@ const BURN_CRUISE := 1.25   # times plain cruise inside the burning disc: straig
 
 
 ## Thrust multiplier from the environment (cold, dust, slow time).
+## Asked twice a step for a ship in one place: worked out once.
 func thrust_mult(ship: Node) -> float:
+	var key := [clock(), WindArm.clock, ship.global_position, galaxy.ship_system(ship)]
+	var had: Array = ship.get_meta("thrust_memo", [])
+	if had.size() == 2 and had[0] == key:
+		return had[1]
+	var m := _thrust_mult(ship)
+	ship.set_meta("thrust_memo", [key, m])
+	return m
+
+
+func _thrust_mult(ship: Node) -> float:
 	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
 	var local: Vector3 = ship.global_position - s.offset
 	var m := 1.0

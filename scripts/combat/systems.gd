@@ -1356,9 +1356,11 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		return true
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or not fight_foe(s, o) or Cloak.hides(o, s.team):
+		if not o.alive or o.team == s.team:
 			continue
 		var d: float = o.global_position.distance_to(s.global_position)
+		if d >= maxf(Defs.FIGHT_RANGE, Defs.FIGHT_SIGHT) or not fight_foe(s, o) or Cloak.hides(o, s.team):
+			continue   # the cheap question first: most ships are far off
 		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
 			return true
 	return false
