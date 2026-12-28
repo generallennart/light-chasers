@@ -248,11 +248,13 @@ func _halberd(size: Vector2i) -> String:
 			foe._arc_delay[k] = 99.0
 		me.cooldown[g] = 0.0
 		await _frames(12)
+		# Beside another gun of the seat the Halberd's own tile says it.
+		var line: String = str(ctl._volley_bar.tiles_now.get(g, "")) if ctl._volley_bar.tiles_now.size() > 1 else _head()
 		# The shield may cover only a part of the 12 m: then the line and the plate say that.
 		var part: String = str(e[1]).trim_suffix("IT") + "A PART"
-		var partly: bool = e[1] != "" and _head().contains(part)
-		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not partly and not _head().contains(e[1])):
-			return "%d shield in the way, the line reads '%s'" % [e[0], _head()]
+		var partly: bool = e[1] != "" and line.contains(part)
+		if line.contains("SHIELD") != (e[1] != "") or (e[1] != "" and not partly and not line.contains(e[1])):
+			return "%d shield in the way, the line reads '%s'" % [e[0], line]
 		if ctl._cut_line.drawn.is_empty():
 			return "no cut line over the target"
 		var cl: Array = ctl._cut_line.drawn[0]
