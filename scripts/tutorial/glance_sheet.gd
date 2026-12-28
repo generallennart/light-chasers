@@ -55,7 +55,14 @@ static func courses() -> Array:
 static func buildable(part: String) -> bool:
 	if part == "field_post":   # no part: a kit from the yard
 		return FieldPost.switched_on()
+	if part == "passive_money":   # a match setting
+		return HomeMarket.switched_on()
 	return not Defs.MODULES[part].get("hidden", false)
+
+
+## A sheet's cards; one that ends in {"needs": x} waits for x.
+static func cards_of(sheet: Dictionary) -> Array:
+	return sheet.get("cards", []).filter(func(k): return not k[-1] is Dictionary or buildable(k[-1].needs))
 
 
 ## A course about parts nobody can build yet stays off the lists.
@@ -179,7 +186,7 @@ func _ready() -> void:
 	sub.modulate = Color(1, 1, 1, 0.6)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sub)
-	var cards: Array = sh.get("cards", [])
+	var cards := cards_of(sh)
 	if course.has("needs") and not course.get("whole", false):
 		_parts = shown_parts(course, func(t): return t in only_parts) if only_parts else shown_parts(course)
 		cards = _parts.map(func(t): return sh.cards[course.needs.find(t)])

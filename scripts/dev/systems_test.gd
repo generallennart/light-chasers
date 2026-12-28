@@ -1346,6 +1346,15 @@ func _looks_guard() -> void:
 		Net.settings["field_posts"] = on
 		_check(GlanceSheet.listed(pc) == on and GlanceSheet.when_built(earn).contains("FIELD POST") == on, "field posts %s: the sheet and MINING's line about it %s" % [["off", "on"][int(on)], ["hide", "show"][int(on)]])
 	Net.settings["field_posts"] = had
+	# MINING AND TRADE says what a team earns at home, while it does.
+	var trade: Dictionary = GlanceSheet.course_by_id("mining").sheet
+	var pays := func(): return GlanceSheet.cards_of(trade).filter(func(k): return k[0] == "MONEY AT HOME").map(func(k): return str(k[1]))
+	had = HomeMarket.switched_on()
+	Net.settings["passive_money"] = true
+	_check(pays.call().size() == 1 and pays.call()[0].contains(" %d a minute, and %d more " % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)]), "MINING AND TRADE says what a home earns: %d and %d" % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)])
+	Net.settings["passive_money"] = false
+	_check(pays.call().is_empty(), "the card MONEY AT HOME hides without team income")
+	Net.settings["passive_money"] = had
 	var tc := GlanceSheet.course_by_id("thresher")
 	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
 	_check(tc.get("needs", []) == ["grinder"] and GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")

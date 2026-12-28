@@ -41,3 +41,6 @@ stack(cut("s_frame_close", (320, 150, 960, 500)), cut("s_frame", (488, 51, 792, 
 cut("kit_9plate_grown", (545, 180, 1055, 510)).save(f"{out}/use.png")
 cut("s_stands1_close", (120, 230, 1160, 700)).save(f"{out}/site.png")
 cut("kit_12rebuild", (440, 270, 940, 650)).save(f"{out}/take.png")
+
+# MINING AND TRADE, the card MONEY AT HOME: the yard's market row, its three parts under each other.
+stack(cut("kit_1yard", (136, 84, 330, 130)), cut("kit_1yard", (350, 82, 682, 111)), cut("kit_1yard", (690, 82, 1022, 111)), gap=8, back=(11, 15, 23)).save(f"{out}/../mining/home.png")

@@ -177,6 +177,7 @@ const COURSES := [
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
 				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],
+				["MONEY AT HOME", "Your base earns Scrip by itself, %d a minute, and %d more for each of you who is at home. {Y} there also buys and sells materials, always at a worse price than an Exchange." % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)], "home", {"needs": "passive_money"}],
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
 		"blurb": "Your Outpost, the Core in its vault, and how a team goes out. Carry your own Core home.",
