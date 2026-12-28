@@ -824,6 +824,8 @@ const DYING_OUT := "you are dying: follow the arrow"
 var leaving := false   # the plate sends you out: the one arrow leads to a room with air
 var nobody := false    # the plate says that nobody flies
 
+var nearer := 0        # the friend on foot who is led to the empty helm instead of you, 0 = you are
+
 const NOBODY := "NOBODY FLIES"
 const HELM_FS := 13
 const HELM_H := 18.0
@@ -871,6 +873,12 @@ func _nobody_plate(vs: Vector2) -> void:
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	nobody = true
+	nearer = over.share.whose(ShipInterior.seat_part(s, "helm"))
+	if nearer != 0 and arena.nearest_free_seat(s, controller._walk_pos) != "helm" and over.share.has_job(multiplayer.get_unique_id()):
+		act = ["", "%s is nearer to the %s" % [SeatSwap.who(nearer), place]]   # the arrow has another job for you
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	nearer = 0
 	if over.way_shut(s, ShipInterior.seat_part(s, "helm")):
 		act = ["", ("no air" if not s.air_low.is_empty() else "fire") + " on the way to the " + place]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
@@ -885,6 +893,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_small = false
 	leaving = false
 	nobody = false
+	nearer = 0
 	if controller.my().get("dead", 0.0) > 0.0:
 		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:

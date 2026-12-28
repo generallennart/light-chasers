@@ -63,6 +63,8 @@ var _was_shown := false
 
 func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
+	var aboard: int = int(me.get("ship", 0))
+	idle.step(arena, controller, arena.ships.get(aboard if aboard != 0 else int(me.get("walk", 0))), delta)
 	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if not visible:
 		_was_shown = false
@@ -99,6 +101,7 @@ var shows := false
 var strip := false   # the crew's volleys stand under the tiles
 const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where a saw ship's key row stands, under the tiles
+var idle := IdleGun.new()   # a gunner without a shot
 var head_now := ""   # guard: the line over the bar
 var head_rect := Rect2()   # guard: a title with a key, in the bar's own places
 var signs_now := 0         # guard: tiles that show an empty battery
@@ -583,6 +586,8 @@ func _draw() -> void:
 		_quiet_since = Defs.game_time()
 	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
 		head = ""
+	if idle.line != "" and not far and dazed <= 0.0:
+		head = idle.line
 	head_now = head
 	if head.contains("["):
 		_order_head(head)

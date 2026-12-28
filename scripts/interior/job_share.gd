@@ -1,0 +1,84 @@
+class_name JobShare
+extends RefCounted
+## Two people on foot, two jobs (vision, 28 Dec, specs/idle-gunner-plan.md): the
+## nearer one gets the nearer job, and nobody is led to a job somebody else is
+## led to while another one is open. Every screen works it out from the same
+## places, so all agree without a word over the network.
+
+const LOOK := 0.25       # s between two looks
+const SEATED := 1000.0   # who sits gets only what nobody on foot is led to
+const TAKEN := 10000.0   # a job a friend is led to comes after all others
+
+var given := {}          # job -> the friend who is led to it (never you)
+var _had := {}           # person -> job, also you: a step does not swap two people
+var _at := -1.0
+
+
+## Friends on foot aboard ship s with their hands free, not me.
+static func hands(arena: Node, s: Node, me: int) -> Array:
+	var out := []
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if p == me or c.team != s.team or int(c.get("walk", 0)) != s.ship_id or c.get("seat", "") != "" or c.get("dead", 0.0) > 0.0 \
+				or c.get("away", false) or c.get("designing", false) or int(c.get("carry", 0)) > 0 or not c.get("item", {}).get("kind", "") in ["", "extinguisher"] \
+				or not arena.avatar_pos.has(p) or arena.person_stun(p) > 0.0 or float(c.get("hp", Defs.CREW_HP)) < 0.4 * Defs.CREW_HP:
+			continue
+		out.append(p)
+	return out
+
+
+## found: job -> [cost for me, kind, deck, tile or exact place] as the arrow has
+## it. Fills `given`. deck_way: metres a ladder trip counts.
+## seated: gunners without a shot, who come after everybody on foot (IdleGun).
+func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: float, deck_way: float, stick: float, seated: Array = []) -> void:
+	if now - _at < LOOK and now >= _at:
+		return
+	_at = now
+	var mates := hands(arena, s, me)
+	given = {}
+	if seated.is_empty() and (mates.is_empty() or found.size() < 2):
+		_had = {}
+		return
+	var way := func(from: Vector3, to: Variant) -> float:
+		var c: Vector3 = to if to is Vector3 else ShipInterior.tile_center(to)
+		return c.distance_to(from) + absf(ShipInterior.tile_of(c).y - ShipInterior.tile_of(from).y) * deck_way
+	var cut: bool = not ShipInterior.severed_tiles(s).is_empty()
+	var pairs := []   # [cost, person, job]
+	var all := [me] + mates
+	for p in seated:
+		if not p in all:
+			all.append(p)
+	for p in all:
+		var at: Vector3 = here if p == me else ShipInterior.tile_center(ShipInterior.seat_tile(s, arena.crew[p].seat)) if p in seated else arena.avatar_pos[p][1]
+		var reach: Dictionary = ShipInterior.reachable(s, ShipInterior.tile_of(at)) if cut and p != me else {}
+		for job in found:
+			var f: Array = found[job]
+			var t: Vector3i = f[3] if f[3] is Vector3i else ShipInterior.tile_of(f[3])
+			if not reach.is_empty() and not reach.has(t):
+				continue
+			# What the job is worth is the same for all, only the way differs.
+			var cost: float = f[0] - way.call(here, f[3]) + way.call(at, f[3]) + (SEATED if p in seated else 0.0)
+			pairs.append([cost - (stick if _had.get(p, null) == job else 0.0), p, job])
+	pairs.sort_custom(func(a, b): return a[0] < b[0] if absf(a[0] - b[0]) > 0.01 else a[1] < b[1] if a[1] != b[1] else a[2] < b[2])
+	_had = {}
+	var gone := {}
+	for q: Array in pairs:
+		if _had.has(q[1]) or gone.has(q[2]):
+			continue
+		_had[q[1]] = q[2]
+		gone[q[2]] = true
+		if q[1] != me:
+			given[q[2]] = q[1]
+
+
+## Who is led to that job, 0 = nobody but maybe you.
+func whose(job: int) -> int:
+	return int(given.get(job, 0))
+
+
+func has_job(p: int) -> bool:
+	return _had.has(p)
+
+
+func job_of(p: int) -> int:
+	return int(_had.get(p, 0))
