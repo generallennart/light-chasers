@@ -494,6 +494,7 @@ func _step_bases(delta: float) -> void:
 		var b := docked_base(s)
 		if b == null:
 			s.remove_meta("dock_load")
+			s.remove_meta("dock_made")
 			s.remove_meta("dock_did")
 			continue
 		if not s.has_meta("dock_did"):
@@ -501,6 +502,7 @@ func _step_bases(delta: float) -> void:
 		_unload(s, b, delta)
 		_unload_rare(s, b)
 		_rearm_at_dock(s)
+		_load_made(s, b)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
 
@@ -614,6 +616,18 @@ func _unload_rare(s: Node, b: Node) -> void:
 		if n > 0.0:
 			_dock_works(s, "unload")
 		store().take(s, kind, n)
+
+
+## Meta "dock_made": {kind: n} that came out of the base's store on this visit.
+func _load_made(s: Node, b: Node) -> void:
+	var came := FabGear.at_dock(s, b, arena._has_human(s.ship_id))
+	if came.is_empty():
+		return
+	var all: Dictionary = s.get_meta("dock_made", {}).duplicate()
+	for kind in came:
+		all[kind] = int(all.get(kind, 0)) + int(came[kind])
+	s.set_meta("dock_made", all)
+	_dock_works(s, "arm")
 
 
 func _refine(b: Node, delta: float) -> void:
@@ -2112,7 +2126,8 @@ func _snapshot() -> Dictionary:
 		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
-			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5]
+			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5,
+			s.get_meta("dock_made", {})]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):

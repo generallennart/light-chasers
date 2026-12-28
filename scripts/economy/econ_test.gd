@@ -902,6 +902,24 @@ func _dock_load_checks(miner: Node) -> void:
 	_check(left >= EconDefs.DOCK_RESERVE and left < EconDefs.DOCK_RESERVE + 30.0 and Economy.load_words(s.get_meta("dock_load"))[2], "a poor store keeps its reserve (%d left)" % int(left))
 	econ._load_hold(miner, 5.0)
 	_check(st.count(miner, "shell") == 0.0, "a miner's hold stays free for ore")
+	# A plate pressed aboard one ship reaches the hull of another through the base.
+	st.store(s.ship_id).clear()
+	st.store(b.ship_id).clear()
+	var forge = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 600, 0), 0.0, 0, FabShots.design())]
+	st.store(forge.ship_id).clear()
+	st.put(forge, FabGear.PLATE, 6.0)
+	FabGear.at_dock(forge, b, true)
+	var stored: float = st.count(b, FabGear.PLATE)
+	var none := FabGear.at_dock(s, b, false)
+	var came := FabGear.at_dock(s, b, true)
+	_check(stored == 6.0 and st.count(forge, FabGear.PLATE) == 0.0 and none.is_empty() and came == {FabGear.PLATE: FabGear.MAX_PLATES}
+		and st.count(s, FabGear.PLATE) == 4.0 and st.count(b, FabGear.PLATE) == 2.0 and FabGear.at_dock(s, b, true).is_empty(),
+		"plates go from the ship that made them through the base's store to one that can wear them, four and no more (%s, %d left)" % [FabGear.dock_words(came), int(st.count(b, FabGear.PLATE))])
+	st.take(s, FabGear.PLATE, 1.0)
+	_check(FabGear.fit(s, Array(s.types).find("armor")) == 1 and FabGear.at_dock(s, b, true).is_empty(), "a plate bolted on counts as one of the four")
+	st.store(b.ship_id).clear()
+	forge.alive = false
+	forge.destroyed.emit(forge)
 	st.store(s.ship_id).clear()
 	st.store(b.ship_id).clear()
 	st.store(b.ship_id).merge(keep)

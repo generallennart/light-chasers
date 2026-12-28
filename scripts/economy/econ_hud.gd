@@ -179,6 +179,8 @@ func _dock_shots(prefix: String) -> void:
 		for shot in ["rich", "poor"] + (["full"] if ship == "Dart" else []):
 			Storage.current.store(id).clear()
 			s.remove_meta("dock_load")
+			if shot == "rich" and ship == "Vanguard":
+				s.set_meta("dock_made", {"plate": 4, "dense_shell": 12})
 			e.set_materials(b, {"ferrite": 1500, "volatiles": 600} if shot == "rich" else {"ferrite": 99999, "volatiles": 99999} if shot == "full" else {"ferrite": 400, "volatiles": 90})
 			for k in 60:
 				e._load_hold(s, 1.0)
@@ -1269,6 +1271,8 @@ func _draw() -> void:
 		rows += 1
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
+	var made: String = FabGear.dock_words(mine_e[16]) if is_docked and mine_e.size() > 16 else ""
+	rows += 0 if made == "" else 1
 	var war: Array = WarheadDock.lines(docked, str(me.get("seat", "")), snap.get("war", {}), ref) if is_docked else []
 	rows += war.size()
 	var war_card: Array = WarheadDock.card(docked, str(me.get("seat", "")), snap.get("war", {})) if is_docked else []
@@ -1422,6 +1426,9 @@ func _draw() -> void:
 				for m in words[1]:
 					_icon(Vector2(xl, y + 33), m, 10.0)
 					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
+				y += 19
+			if made != "":
+				_text(Vector2(x, y + 38), made, TEXT, 13)
 				y += 19
 			for l in war:
 				var xw := x + _caps(Vector2(x, y + 38), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12
