@@ -387,8 +387,6 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var area := Rect2(left, top, view.end.x - margin - left, view.end.y - margin - 70.0 - top)
 	if area.size.x < 50.0 or area.size.y < 50.0:
 		return
-	# Stands named with its distance: a lesson's marker says neither again.
-	Clarity.name_said(label + (" · JUMP GATE" if label.ends_with(" · gate") else ""), pos)
 	if not cam.is_position_behind(pos):
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
 		# Under a window the spot cannot be seen: then the arrow at the edge.
@@ -428,6 +426,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			if not Clarity.under_hud(tr):
 				draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 				_way_text(tr, text, label if who != "" else "", col, core, sign_w)
+				_way_named(label, pos)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -510,6 +509,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_way_text(tr, text, label if who != "" else "", col, core, sign_w)
+	_way_named(label, pos)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	if _way_mine.size() > 24:   # a few arrows, a few frames
@@ -521,6 +521,11 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 # --- Compass and status --------------------------------------------------------
 
 var compass_box := Rect2()   # guard
+
+## Drawn now, name and distance: a lesson's marker there says neither again.
+func _way_named(label: String, pos: Vector3) -> void:
+	Clarity.name_said(label + (" · JUMP GATE" if label.ends_with(" · gate") else ""), pos)
+
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()

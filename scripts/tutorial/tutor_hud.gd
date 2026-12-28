@@ -573,11 +573,15 @@ func _draw_marker() -> void:
 	if held.size != Vector2.ZERO:
 		_word_by(held)
 		return
-	var on_screen := not behind and inner.size.y > 0.0 and inner.has_point(s)
+	# The HUD's own goal mark stands on it, with ring, name and distance: only
+	# the triangle joins it, and no block pushes its words away. That sign is
+	# never under the card, so close under the card counts as in view too.
+	var goal_here := not behind and Engine.get_process_frames() - Clarity.goal_rect_frame <= 2 and goal_at(Clarity.goal_rect, s)
+	var on_screen := goal_here or not behind and inner.size.y > 0.0 and inner.has_point(s)
 	# A thing hidden behind a HUD window (the target window, top right) gets
 	# its ring just outside that window, with a pointer towards it.
 	var hidden_at := Vector2.INF
-	if on_screen:
+	if on_screen and not goal_here:
 		for w in _hud_windows():
 			var wr := (w as Rect2).grow(8.0)
 			if wr.has_point(s):
@@ -593,7 +597,9 @@ func _draw_marker() -> void:
 			var dv := (hidden_at - s).normalized()
 			var b := s + dv * (r + 6.0)
 			_marker.draw_colored_polygon(PackedVector2Array([b + dv * 16.0, b + dv.orthogonal() * 9.0, b - dv.orthogonal() * 9.0]), C_LOOK)
-		if _ring_marker:
+		if goal_here:
+			r = 16.0
+		elif _ring_marker:
 			_marker.draw_arc(s, r + 2.0, 0, TAU, 40, Color(0, 0, 0, 0.6), 6.0, true)
 			_marker.draw_arc(s, r, 0, TAU, 40, C_LOOK, 3.5, true)
 		else:
@@ -601,6 +607,8 @@ func _draw_marker() -> void:
 		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
 		# Ship labels from the HUD keep clear of the ring and its words.
 		var own := Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0))
+		if goal_here:
+			own = Rect2(s - Vector2(70, r + 34.0), Vector2(140, 34))
 		Clarity.add_block(own)
 		var skip := own
 		# Triangle and word step clear of key rows and HUD blocks (clarity):
@@ -882,6 +890,11 @@ func _named_there(s: Vector2) -> bool:
 		return true
 	return _label != "" and _plates_now().any(func(n: Array) -> bool:
 		return (n[1] as Rect2).grow(90.0).has_point(s) and str(n[0]).to_lower().contains(_label.to_lower()))
+
+
+## The HUD's goal mark is its 32 px sign merged with its words: is that sign at `s`?
+static func goal_at(mark: Rect2, s: Vector2) -> bool:
+	return mark.grow(1.0).encloses(Rect2(s - Vector2(14, 14), Vector2(28, 28)))
 
 
 static func one_spot(a: Vector3, b: Vector3, eye: Vector3) -> bool:
