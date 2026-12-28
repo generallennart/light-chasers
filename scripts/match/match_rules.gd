@@ -1572,7 +1572,7 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			for i in worst_parts(s, Roof.mends(b)):
+			for i in worst_parts(s, 1):
 				s.heal_module(i, rate)
 
 

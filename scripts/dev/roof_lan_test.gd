@@ -30,7 +30,7 @@ func _base() -> Node:
 
 
 func _stands(b: Node) -> bool:
-	return b.count_alive("mender") > 0
+	return b.count_alive("lookout") > 0
 
 
 func _host() -> void:
@@ -57,12 +57,12 @@ func _host() -> void:
 		return
 	var paid := had - EconDefs.value_of(econ.team_refined(b.team))
 	await _wait(5.0)
-	if econ.roof.own(b) != ["mend"] or Roof.mends(b) != 3 or paid > 455.0:
-		await _end("own %s, mends %d, paid %d" % [econ.roof.own(b), Roof.mends(b), paid])
+	if econ.roof.own(b) != ["lookout"] or paid > 355.0:
+		await _end("own %s, paid %d" % [econ.roof.own(b), paid])
 		return
-	b.damage_module(Roof.parts_of(b, "mend")[0], 1.0e5, 0.0, arena)
+	b.damage_module(Roof.parts_of(b, "lookout")[0], 1.0e5, 0.0, arena)
 	await _wait(6.0)
-	await _end("" if Roof.mends(b) == 1 else "shot off and it still mends")
+	await _end("" if not "lookout" in econ.roof.own(b) else "shot off and still owned")
 
 
 func _client() -> void:
@@ -70,10 +70,10 @@ func _client() -> void:
 		await _end("no roof on my Outpost")
 		return
 	var b := _base()
-	var i: int = Roof.parts_of(b, "mend")[0]
-	var ask := func(): arena.economy.add_to_base.rpc_id(1, b.ship_id, "mend")
+	var i: int = Roof.parts_of(b, "lookout")[0]
+	var ask := func(): arena.economy.add_to_base.rpc_id(1, b.ship_id, "lookout")
 	if not b._hides(i):
-		await _end("I see a Repair dock nobody bought")
+		await _end("I see a Lookout nobody bought")
 		return
 	# The shuttle one starts with may be a Dart too: the test's own stands 3 km off.
 	var mine := func() -> Node: return arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0), b)
@@ -93,7 +93,7 @@ func _client() -> void:
 	await _wait(2.0)
 	ask.call()
 	ask.call()
-	if not await _until(func(): return b.get_meta("roof_own", []) == ["mend"] and not b._hides(i), 6.0):
+	if not await _until(func(): return b.get_meta("roof_own", []) == ["lookout"] and not b._hides(i), 6.0):
 		await _end("bought, and I see no frame of it")
 		return
 	if not await _until(func(): return _stands(b), 45.0):

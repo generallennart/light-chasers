@@ -1429,7 +1429,7 @@ func _roof_checks() -> void:
 	var all := range(b.types.size()).filter(func(i): return b.design.roof[i] != "")
 	_check(all.all(func(i): return b.ghost[i] == 1 and FieldPosts.planned(b, i) and Roof.hidden(b, i) and not econ.can_rebuild(b, i)) and roof.own(b).is_empty(),
 		"nothing stands on the roof of a new Outpost and nobody can build it by hand")
-	_check(Roof.PARTS.all(func(p): return Defs.family(p[1]) in ["cargo", "mender"]), "no gun, shield or armour is sold for the roof")
+	_check(Roof.PARTS.all(func(p): return Defs.family(p[1]) in ["cargo", "lookout"]), "no gun, shield or armour is sold for the roof")
 	var taken := {}
 	var clash := []
 	for i in b.design.cells.size():
@@ -1442,47 +1442,68 @@ func _roof_checks() -> void:
 	econ.set_materials(b, {"ferrite": 700.0, "volatiles": 400.0})
 	var had := EconDefs.value_of(econ.team_refined(0))
 	var room: float = float(Storage.current.squares_total(b))
-	_check(roof.buy(b, "mend") and roof.buy(b, "storage") and not roof.buy(b, "mend") and Roof.mends(b) == 1, "each addition is bought once, and does nothing before it stands")
-	for k in 40:
+	_check(roof.buy(b, "lookout") and roof.buy(b, "storage") and not roof.buy(b, "lookout") and b.count_alive("lookout") == 0, "each addition is bought once, and does nothing before it stands")
+	for k in 30:
 		roof.step(0.5)
-	_check(b.count_alive("mender") == 0, "after 20 s of a print's pace the Repair dock is not done")
+	_check(b.count_alive("lookout") == 0, "after 15 s of a print's pace the Lookout is not done")
 	for k in 60:
 		roof.step(0.5)
 	var paid: float = had - EconDefs.value_of(econ.team_refined(0))
-	_check(b.count_alive("mender") == 1 and Roof.mends(b) == 3 and absf(paid - 580.0) < 2.0, "the Repair dock (450) and Storage (130) stand and cost %d" % roundi(paid))
+	_check(b.count_alive("lookout") == 1 and absf(paid - 480.0) < 2.0, "the Lookout (350) and Storage (130) stand and cost %d" % roundi(paid))
 	_check(float(Storage.current.squares_total(b)) > room, "two more rooms hold more: %d, before %d" % [roundi(float(Storage.current.squares_total(b))), roundi(room)])
 	var spots := ShipInterior.stand_spots(b, ShipInterior.reachable(b, ShipInterior.seat_tile(b, "helm")))
 	_check(Roof.parts_of(b, "storage").all(func(i): return spots.any(func(p): return ShipInterior.in_reach(b, p, i))), "people can walk to the new rooms")
 	_check(absf(Outpost.hull_left(b) - bare) < 0.02, "the base's hull reads the same with a full roof")
-	# Three arms at a ship beside it.
-	var s: Node = arena.ships[arena.spawn_design(0, "Ranger", b.global_position + b.global_basis.x * (b.radius + 30.0), 0.0, 0, {}, arena.galaxy.ship_system(b))]
-	for i in s.hp.size():
-		s.hp[i] = s.max_hp[i] * 0.5
-	arena.match_rules._repair_clock = 0.0
-	arena.match_rules._step_repairs(0.1)
-	var on := range(s.hp.size()).filter(func(i): return s.hp[i] > s.max_hp[i] * 0.5 + 0.01).size()
-	_check(on == 3, "the dock mends %d parts at a time" % on)
-	var m: int = Roof.parts_of(b, "mend")[0]
-	b.damage_module(m, 99999.0, 0.0, arena)
-	arena.match_rules._repair_clock = 0.0
-	for i in s.hp.size():
-		s.hp[i] = s.max_hp[i] * 0.5
-	arena.match_rules._step_repairs(0.1)
-	on = range(s.hp.size()).filter(func(i): return s.hp[i] > s.max_hp[i] * 0.5 + 0.01).size()
-	_check(on == 1 and Roof.mends(b) == 1, "with the Repair dock shot out it mends one at a time again")
-	s.alive = false
-	# Bots: the Repair dock, with a frigate and not before.
-	b.set_meta("roof", {"own": [], "todo": [], "work": 0.0, "costs": {}})
-	for i in Roof.parts_of(b, "mend") + Roof.parts_of(b, "storage"):
-		b.ghost[i] = 1
-		b.hp[i] = 0.0
-	econ.set_materials(b, {"ferrite": 700.0, "volatiles": 300.0})
-	TeamBot._mend_dock(econ, 0)
-	var early: int = roof.own(b).size()
-	var big: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, 600, 0), 0.0, 0, {}, arena.galaxy.ship_system(b))]
-	TeamBot._mend_dock(econ, 0)
-	_check(early == 0 and roof.own(b) == ["mend"], "a bot team adds the Repair dock once it has a frigate")
-	big.alive = false
+	# The Lookout: once a raid, how many and through which gate; nothing about friends,
+	# pirates, the cloaked or whoever was there before it stood.
+	var g = arena.galaxy
+	var home: int = g.ship_system(b)
+	var to: int = g.system(home).links[0]
+	var gate: Vector3 = g.jump_point(home, to)
+	var said := []
+	var clock: float = econ.time
+	econ.dev_said = said
+	var come := func(team: int, off: float) -> Node:
+		return arena.ships[arena.spawn_design(team, "Dart", gate + Vector3(0, off, 0), 0.0, 0, {}, home)]
+	var watch := func(secs: float) -> void:
+		for k in int(secs * 2.0):
+			econ.time += 0.5
+			roof._look(0.5)
+	var made := []
+	roof._raids.clear()
+	watch.call(61.0)
+	made.append(come.call(0, 0.0))
+	made.append(come.call(8, 100.0))
+	var dark: Node = come.call(1, 200.0)
+	made.append(dark)
+	dark.cloak = Cloak.HIDDEN
+	watch.call(5.0)
+	var quiet := said.size()
+	made.append(come.call(1, 300.0))
+	watch.call(1.0)
+	made.append(come.call(1, 400.0))
+	watch.call(20.0)
+	var want: String = "RAIDERS AT HOME: 2 ships at the %s gate" % g.system(to).name
+	_check(quiet == 0 and said.size() == 1 and said[0] == [0, want], "the Lookout tells of a raid once, friends, pirates and cloaked ships never %s" % [said])
+	made.append(come.call(1, 500.0))
+	watch.call(5.0)
+	_check(said.size() == 1, "a late third ship is the same raid")
+	for e in made:
+		e.alive = false
+	watch.call(62.0)
+	made.append(come.call(1, 0.0))
+	watch.call(5.0)
+	_check(said.size() == 2 and str(said[-1][1]).contains(": 1 ship at"), "a minute after the last raider it tells of the next raid %s" % [said])
+	made[-1].alive = false
+	b.damage_module(Roof.parts_of(b, "lookout")[0], 99999.0, 0.0, arena)
+	watch.call(62.0)
+	made.append(come.call(1, 0.0))
+	watch.call(5.0)
+	_check(said.size() == 2 and not "lookout" in roof.own(b), "shot off it is silent, and its place is free again")
+	made[-1].alive = false
+	econ.dev_said = null
+	econ.time = clock
+	roof._raids.clear()
 	# Short of money it waits.
 	econ.set_materials(b, {})
 	b.set_meta("roof", {"own": [], "todo": [], "work": 0.0, "costs": {}})

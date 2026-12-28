@@ -12,17 +12,21 @@ extends RefCounted
 ## without it has none of these parts at all.
 
 const PLACES := 3                  # additions a team may have at a time
-## name, line, price; mends = how many parts the dock mends at a time.
+## name, line, price. The Lookout is thin on purpose: the first shuttle can shoot it
+## off, and then the team is told nothing (vision, 28 Dec, outpost-first-addition-plan.md).
 const ADDITIONS := {
-	"mend": {"name": "Repair dock", "line": "Mends three parts at once, not one", "price": 450.0},
+	"lookout": {"name": "Lookout", "line": "Tells you when raiders come into this system", "price": 350.0},
 	"storage": {"name": "Storage", "line": "Two more storage rooms", "price": 130.0},
 }
-const MENDS := 3
+const LOOK_EVERY := 0.5      # s between two looks
+const LOOK_COUNTS := 3.0     # s it goes on counting after the first raider came in
+const RAID_OVER := 60.0      # s without any of them in the system: the next one is a new raid
+const AT_GATE := 5000.0      # m from a gate that still count as coming through it
 ## [addition, part, x, y, z, storage room]. On deck 1, clear of what the Outpost
-## has there: the dock's arms over the front edge, the rooms at the back edge
+## has there: the Lookout at the front edge, the rooms at the back edge
 ## between its two corner lasers.
 const PARTS := [
-	["mend", "mender", -1, 1, -4, ""],
+	["lookout", "lookout", 0, 1, -4, ""],
 	["storage", "cargo", 2, 1, 4, "zra"], ["storage", "cargo", 3, 1, 4, "zra"],
 	["storage", "cargo", 2, 1, 5, "zra"], ["storage", "cargo", 3, 1, 5, "zra"],
 	["storage", "cargo", -3, 1, 4, "zrb"], ["storage", "cargo", -2, 1, 4, "zrb"],
@@ -80,11 +84,6 @@ static func hidden(b: Node, i: int) -> bool:
 	return b.design.roof[i] != "" and not b.design.roof[i] in b.get_meta("roof_own", [])
 
 
-## How many parts this base's dock mends at a time.
-static func mends(b: Node) -> int:
-	return MENDS if has(b) and b.count_alive("mender") > 0 else 1
-
-
 ## Host: additions bought and not shot away completely.
 func own(b: Node) -> Array:
 	var j: Dictionary = b.get_meta("roof", {})
@@ -131,6 +130,7 @@ func step(delta: float) -> void:
 						b.set_module_hp.rpc(i, b.max_hp[i])
 			b.get_meta("roof").todo = []
 			print("ROOF full: ", own(b))
+	_look(delta)
 	for id in arena.ships.keys():
 		var b = arena.ships[id]
 		if not b.alive or not b.has_meta("roof"):
@@ -154,6 +154,79 @@ func step(delta: float) -> void:
 				econ._tell_team(b.team, "%s ready at your Outpost: %s" % [str(ADDITIONS[what].name).to_upper(), str(ADDITIONS[what].line).to_lower()])
 		if j.todo.is_empty():
 			j.work = 0.0
+
+
+var _look_t := 0.0
+var _raids := {}   # base id -> {known: ids seen in the system, first, last, came: ids, gate, told}
+
+
+## Host: the Lookout. Its team hears once a raid how many ships of another team came
+## into the home system, and through which gate. No types, no team, no mark. Not told:
+## pirates and traders, who is cloaked, who sits in dust or cloud that hides from every
+## sensor (when it comes out it counts), and who was there before the Lookout stood.
+func _look(delta: float) -> void:
+	_look_t += delta
+	if _look_t < LOOK_EVERY:
+		return
+	_look_t = 0.0
+	var now: float = econ.time
+	for id in arena.ships:
+		var b = arena.ships[id]
+		if not b.alive or not has(b):
+			continue
+		if b.count_alive("lookout") <= 0:
+			_raids.erase(id)
+			continue
+		var here := raiders(b)
+		if not _raids.has(id):
+			_raids[id] = {"known": here, "first": -1.0, "last": now, "came": [], "gate": "", "told": not here.is_empty()}
+		var w: Dictionary = _raids[id]
+		if here.is_empty():
+			if now - w.last > RAID_OVER:
+				w.merge({"known": [], "first": -1.0, "came": [], "gate": "", "told": false}, true)
+		else:
+			w.last = now
+		for e in here:
+			if e in w.known:
+				continue
+			w.known.append(e)
+			if w.told:
+				continue
+			w.came.append(e)
+			if w.first < 0.0:
+				w.first = now
+				w.gate = _gate(b, arena.ships[e])
+		if w.first >= 0.0 and not w.told and now - w.first >= LOOK_COUNTS:
+			w.told = true
+			econ._tell_team(b.team, raid_words(w.came.size(), w.gate))
+			arena.news_to(b.team, "base_blow")
+			arena.log_event("lookout", {"team": b.team, "ships": w.came.size(), "gate": w.gate})
+
+
+## Ids of other teams' ships that this base's Lookout can see in its system.
+func raiders(b: Node) -> Array:
+	var g = arena.galaxy
+	var out := []
+	for e in arena.ships.values():
+		if not e.alive or e.stowed or e.team == b.team or e.team < 0 or e.team > 3 or econ.is_base(e) or arena.team_out(e.team) \
+				or g.ship_system(e) != g.ship_system(b) or Cloak.hides(e, b.team):
+			continue
+		if g.phenomena != null and g.phenomena.sight_limit(e.global_position, g.ship_system(e)) < INF:
+			continue
+		out.append(e.ship_id)
+	return out
+
+
+## The name of the system whose gate this ship came through, "" = by no gate.
+func _gate(b: Node, e: Node) -> String:
+	var g = arena.galaxy
+	var near: Array = g.nearest_jump(e.global_position, g.ship_system(b))
+	return str(g.system(near[0]).name) if int(near[0]) >= 0 and float(near[1]) < AT_GATE else ""
+
+
+const RAIDERS := "RAIDERS AT HOME: "
+static func raid_words(n: int, gate: String) -> String:
+	return RAIDERS + ("1 ship" if n == 1 else "%d ships" % n) + ("" if gate == "" else " at the %s gate" % gate)
 
 
 ## Additions still growing: name -> seconds until it stands (while it can be paid).

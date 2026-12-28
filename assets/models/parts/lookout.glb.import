@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://07hyyrp8dcc4"
-path="res://.godot/imported/mender.glb-ef4b0cabcc2bf4ae66f1697d713901dc.scn"
+uid="uid://b71a8aqu4scl8"
+path="res://.godot/imported/lookout.glb-31a8bc91c069db54902f2bc46d9231f0.scn"
 
 [deps]
 
-source_file="res://assets/models/parts/mender.glb"
-dest_files=["res://.godot/imported/mender.glb-ef4b0cabcc2bf4ae66f1697d713901dc.scn"]
+source_file="res://assets/models/parts/lookout.glb"
+dest_files=["res://.godot/imported/lookout.glb-31a8bc91c069db54902f2bc46d9231f0.scn"]
 
 [params]
 
