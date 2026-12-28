@@ -3,8 +3,8 @@ extends RefCounted
 ## The fabricator room (rare matter, step 2; specs/fabricator-room-plan.md,
 ## passed by vision 23 Dec 2026). One rule: what you bring decides what it
 ## makes. No menu.
-##   In by hand: rare matter and Ferrite (Ferrite also comes by itself from the
-##   hold if a storage room touches the machine). JOB_TIME later the result lies in
+##   In by hand: rare matter and Ferrite (Ferrite, or ore where there is none, also
+##   comes by itself from the hold if a storage room touches the machine). JOB_TIME later the result lies in
 ##   the OUT tray, to be carried away. A base works from its own store and puts
 ##   the result back there.
 ##   A hit on the room loses what is in the IN tray and in the press. What lies
@@ -264,7 +264,9 @@ static func _feed(s: Node, i: int, j: Dictionary, base: bool) -> void:
 		return
 	var short: int = int(_recipe(j).ferrite) - int(j.ferrite)
 	if short > 0 and (base or next_door(s, i)):
-		j.ferrite += int(st.take(s, "ferrite", mini(short, int(st.count(s, "ferrite")))))
+		# A miner out there holds ore and no Ferrite: the press takes either.
+		for kind in ["ferrite", Items.ore("ferrite")]:
+			j.ferrite += int(st.take(s, kind, mini(int(_recipe(j).ferrite) - int(j.ferrite), int(st.count(s, kind)))))
 
 
 ## A storage room shares a wall with the machine. Any one will do: players do
