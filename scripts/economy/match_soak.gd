@@ -297,6 +297,7 @@ func _physics_process(_delta: float) -> void:
 		_track_comebacks(rules, t)
 		_track_raids(rules, t)
 		_track_thefts(rules, t)
+		_track_nests(t)
 		_stage_theft(rules, t)
 		_stage_trip(rules, t)
 		_track_still(rules, t)
@@ -500,6 +501,37 @@ func _parts_left(b: Node) -> String:
 const ESCORT_NEAR := 3000.0   # m from the carrier another armed ship of its team keeps
 const ESCORT_CRUISE := 10000.0   # the same while it cruises: a few seconds away
 var _thefts := {}             # whose Core -> the theft that is on
+
+## Ships of a team that die within the guns of a pirate nest, and nests that
+## die: bot teams must not feed it (vision, 28 Dec).
+const NEST_GUNS := 900.0
+var _nest_near := {}   # ship id -> [name, team, m to the nearest nest], as of the last look
+var _nest_all := {}    # nest id -> system
+
+func _track_nests(t: float) -> void:
+	for id in _nest_near.keys():
+		var s = arena.ships.get(id)
+		if s == null or not is_instance_valid(s) or not s.alive:
+			print("[soak] NEST ATE min %.1f: %s of T%d, %.0f m from it" % [t / 60.0, _nest_near[id][0], _nest_near[id][1], _nest_near[id][2]])
+			_nest_near.erase(id)
+	for id in _nest_all.keys():
+		var n = arena.ships.get(id)
+		if n == null or not is_instance_valid(n) or not n.alive:
+			print("[soak] NEST DEAD min %.1f in system %d" % [t / 60.0, _nest_all[id]])
+			_nest_all.erase(id)
+	_nest_near.clear()
+	for id in arena.ships:
+		var n = arena.ships[id]
+		if not n.alive or not BotPosts.is_nest(n):
+			continue
+		_nest_all[id] = arena.galaxy.ship_system(n)
+		for o in arena.ships:
+			var s = arena.ships[o]
+			if s.alive and s.team < 4 and arena.same_system(s, n):
+				var d: float = s.global_position.distance_to(n.global_position)
+				if d < NEST_GUNS and d < float(_nest_near.get(o, [0, 0, INF])[2]):
+					_nest_near[o] = [s.display_name(), s.team, d]
+
 
 func _track_thefts(rules: Node, t: float) -> void:
 	for team in rules.cores:
