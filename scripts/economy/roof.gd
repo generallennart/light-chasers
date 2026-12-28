@@ -35,7 +35,8 @@ const PARTS := [
 
 var econ: Node
 var arena: Node
-var _full := "--roof-full" in OS.get_cmdline_user_args()   # dev: everything stands from the start
+## Dev: --roof-full = everything stands from the start, --roof-full=lookout only that.
+var _full := OS.get_cmdline_user_args().any(func(a): return a.begins_with("--roof-full"))
 
 
 func _init(the_econ: Node) -> void:
@@ -56,7 +57,8 @@ static func on(design: Dictionary) -> Dictionary:
 	for c in design.cells:
 		roof.append("")
 	for p in PARTS:
-		design.cells.append([p[1], p[2], p[3], p[4], p[5], "", 0, true])
+		var side: int = 4 if p[0] == "lookout" and "--roof-side" in OS.get_cmdline_user_args() else 0
+		design.cells.append([p[1], p[2] + side, p[3], p[4], p[5], "", 0, true])
 		roof.append(p[0])
 	design["roof"] = roof
 	return design
@@ -125,10 +127,11 @@ func step(delta: float) -> void:
 		_full = false
 		for b in arena.ships.values().filter(func(v): return has(v)):
 			for what in ADDITIONS:
-				if buy(b, what):
+				if "--roof-full" in OS.get_cmdline_user_args() or "--roof-full=" + what in OS.get_cmdline_user_args():
+					buy(b, what)
 					for i in parts_of(b, what):
 						b.set_module_hp.rpc(i, b.max_hp[i])
-			b.get_meta("roof").todo = []
+			b.get_meta("roof", {}).todo = []
 			print("ROOF full: ", own(b))
 	_look(delta)
 	for id in arena.ships.keys():
