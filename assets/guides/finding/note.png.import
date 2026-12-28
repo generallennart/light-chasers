@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xei4il1soclk"
-path="res://.godot/imported/mend.png-a21e82f27f1e0b82c7822a55bd655f67.ctex"
+uid="uid://dduugswqkd3fg"
+path="res://.godot/imported/note.png-974623cfe40936dc782adc655e77703c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/guides/bays/mend.png"
-dest_files=["res://.godot/imported/mend.png-a21e82f27f1e0b82c7822a55bd655f67.ctex"]
+source_file="res://assets/guides/finding/note.png"
+dest_files=["res://.godot/imported/note.png-974623cfe40936dc782adc655e77703c.ctex"]
 
 [params]
 

@@ -76,7 +76,7 @@ func _entries_base(role: String) -> Array:
 				["MOUSE", "turn your ship freely", "mouse"],
 				[sx, "roll", "roll"],
 			], [
-				["H", "which SIDE faces it (best, nose, sides, top, belly)", "side"],
+				["H", "which SIDE faces it (nose, sides, top, belly)", "side"],
 				["R", "nose back at it", "side"],
 				["LMB", "fire the pilot's guns", "fire"],
 				["RMB", "let go of the lock", "lock"],

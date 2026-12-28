@@ -46,9 +46,11 @@ const SYLLABLES := ["ka", "ve", "lo", "ri", "sen", "tal", "mor", "ae", "qu", "dr
 ## settings: Net.settings. players: humans at match start (bots don't count).
 static func system_count(settings: Dictionary, players: int) -> int:
 	var n := int(settings.get("systems", 0))
-	if n <= 0:
-		n = ceili(maxi(players, 1) / 2.0)
 	var teams := team_count(settings)
+	if n <= 0:
+		# One system more than teams, as with two: where every system is a home
+		# there is no Exchange and nothing to meet over.
+		n = maxi(ceili(maxi(players, 1) / 2.0), teams + 1)
 	return clampi(maxi(n, teams), 3, 5)
 
 
@@ -6693,7 +6695,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		hazards.append(["Event horizon", "Lost for good within %.1f km." % (st.kill / 1000.0)])
 		hazards.append(["Accretion disc", "Burns in the plane out to %.1f km; skimmers get ore." % (st.heat / 1000.0)])
 	elif st.kind == "white_hole":
-		hazards.append(["Core", "Instant death within %.1f km." % (st.kill / 1000.0)])
+		hazards.append(["Centre", "Instant death within %.1f km." % (st.kill / 1000.0)])
 	var base_hazards := hazards.size()   # star-level ones, shown before a system is scouted
 	for e: String in t.effects:
 		var k := "radiation_zone" if e == "radiation" and GIANT_RAD.has(str(s.type)) else e
