@@ -26,7 +26,7 @@ const AT_GATE := 5000.0      # m from a gate that still count as coming through 
 ## has there: the Lookout at the front edge, the rooms at the back edge
 ## between its two corner lasers.
 const PARTS := [
-	["lookout", "lookout", 0, 1, -4, ""],
+	["lookout", "lookout", 4, 1, -4, ""],
 	["storage", "cargo", 2, 1, 4, "zra"], ["storage", "cargo", 3, 1, 4, "zra"],
 	["storage", "cargo", 2, 1, 5, "zra"], ["storage", "cargo", 3, 1, 5, "zra"],
 	["storage", "cargo", -3, 1, 4, "zrb"], ["storage", "cargo", -2, 1, 4, "zrb"],
@@ -57,8 +57,7 @@ static func on(design: Dictionary) -> Dictionary:
 	for c in design.cells:
 		roof.append("")
 	for p in PARTS:
-		var side: int = 4 if p[0] == "lookout" and "--roof-side" in OS.get_cmdline_user_args() else 0
-		design.cells.append([p[1], p[2] + side, p[3], p[4], p[5], "", 0, true])
+		design.cells.append([p[1], p[2], p[3], p[4], p[5], "", 0, true])
 		roof.append(p[0])
 	design["roof"] = roof
 	return design
@@ -208,7 +207,7 @@ func _look(delta: float) -> void:
 			w.words = raid_words(w.came.size(), w.gate)
 			w.hits = int(b.get_meta("foe_hit_n", 0))
 			econ._tell_team(b.team, w.words)
-			arena.news_to(b.team, "base_blow")
+			arena.news_to(b.team, "gate_seen")   # softer than the first shot at the Outpost, and no dip of the gunfire
 			arena.log_event("lookout", {"team": b.team, "ships": w.came.size(), "gate": w.gate})
 
 
