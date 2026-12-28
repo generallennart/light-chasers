@@ -46,7 +46,6 @@ const RECIPES := {
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"laser_base": {"ferrite": 42, "lumen": 32},
 	"laser_heavy": {"ferrite": 60, "lumen": 40},
-	"laser_roof": {"ferrite": 60, "lumen": 40},
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
 	"cannon_m": {"ferrite": 74, "lumen": 10},
 	"cannon_l": {"ferrite": 182, "lumen": 22},

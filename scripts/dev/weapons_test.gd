@@ -542,7 +542,7 @@ func _run() -> void:
 	var blind := []
 	var roofs := []
 	for i in op.types.size():
-		if op.types[i] != "laser_roof":
+		if op.types[i] != "laser_heavy":
 			continue
 		roofs.append(str(op.cells[i]))
 		for az in range(0, 360, 15):
