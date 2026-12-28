@@ -1411,6 +1411,7 @@ func _ram_view() -> String:
 	var worst := 0.0
 	var widest := 0.0
 	var gone := 0
+	var under := 0   # ... with the target window on it
 	var seen := 0
 	var secs := 0.0
 	while secs < 14.0 and out == "":
@@ -1432,12 +1433,18 @@ func _ram_view() -> String:
 			if gone == 1:
 				await _snap("ram_gone")
 		worst = maxf(worst, minf(off, 99.0))
+		if _ctl._split._holders[1].visible and _ctl._split._rects[1].intersects(Clarity.own_ship_rect):
+			under += 1
+			if under == 1:
+				await _snap("ram_under")
 		widest = maxf(widest, float(_me.radius) / (maxf(z, 0.1) * tn))
 		if int(secs) != int(secs - dt):
 			await _snap("ram_%04.1f" % secs)
-	print("[hints] ram: own ship farthest out %.2f of the half picture, biggest %.2f of its height, off it in %d of %d pictures" % [worst, widest, gone, seen])
+	print("[hints] ram: own ship farthest out %.2f of the half picture, biggest %.2f of its height, off it in %d of %d pictures, under the target window in %d" % [worst, widest, gone, seen, under])
 	if out == "" and gone > 0:
 		out = "your own ship is off the picture in %d of %d frames as the enemy passes you" % [gone, seen]
+	if out == "" and under > 0:
+		out = "the target window lies on your own ship in %d of %d frames" % [under, seen]
 	if _ctl.pilot_locked():
 		await _right_click()
 	_hold = Callable()

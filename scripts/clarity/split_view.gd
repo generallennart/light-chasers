@@ -163,6 +163,7 @@ func half_rect(i: int) -> Rect2:
 
 
 var _card_last := Rect2()
+var _card_short := 0.0   # px: its height while your own ship stands under it, 0 = its own
 
 ## Screen rectangles: view 0 is your ship, views 1.. are the cards.
 func _layout(n_cards: int) -> void:
@@ -202,12 +203,20 @@ func _layout(n_cards: int) -> void:
 			# into the top of your own Ranger): it shrinks, in steps, to end
 			# above it.
 			var own: Rect2 = Clarity.own_ship_rect
-			if full and not aiming_window and own.size.x > 0.0 and own.end.x > vs.x - cw - 12.0 and own.position.y < 12.0 + ch + 10.0:
+			# The small one too (28 Dec: a Lighthouse 75 m from its enemy).
+			if not aiming_window and own.size.x > 0.0 and own.end.x > vs.x - cw - 12.0 and own.position.y < 12.0 + ch + (24.0 if _card_short > 0.0 else 10.0):
 				var step := vs.y * 0.04
 				var ch2 := floorf((own.position.y - 22.0) / step) * step
-				if ch2 >= vs.y * 0.26:
+				# Short at once, taller again only with half a step to spare: it
+				# does not breathe while your ship drifts at the edge.
+				if _card_short > 0.0 and ch2 > _card_short:
+					ch2 = maxf(_card_short, floorf((own.position.y - 22.0 - step * 0.5) / step) * step)
+				_card_short = minf(ch2, ch)
+				if ch2 >= vs.y * 0.26 and ch2 < ch:
 					cw = floorf(cw * ch2 / ch)
 					ch = floorf(ch2)
+			else:
+				_card_short = 0.0
 			var top := Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 			if tp != null:
 				if top.grow(40.0).has_point(tp):
@@ -216,7 +225,13 @@ func _layout(n_cards: int) -> void:
 					_card_low = false
 			else:
 				_card_low = false
-			_rects[1] = Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch) if _card_low else top
+			var low := Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch)
+			# Lower right, it must not lie on your own ship (a ram, 28 Dec). With
+			# both ships there the upper place wins: the window shows the target
+			# anyway, your own ship stands nowhere else.
+			if _card_low and not aiming_window and own.size.x > 0.0 and low.intersects(own) and not top.intersects(own):
+				_card_low = false
+			_rects[1] = low if _card_low else top
 		# It comes and goes softly (_fade_window). With its ship out of this
 		# system it is only a picture: the last one, frozen.
 		if n_cards > 0:
