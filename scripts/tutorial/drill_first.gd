@@ -17,8 +17,7 @@ const Mine := preload("res://scripts/tutorial/act_mine.gd")
 const Fight := preload("res://scripts/tutorial/act_fight.gd")
 
 var _worth0 := 0.0             # what your team had built when goal 3 began
-var _guns0 := 0                # guns on the ship you flew then, and which it was
-var _ship0 := 0
+var _ship0 := 0                # the ship you flew then
 var _silent := false
 var _lost := 0                 # ships of yours lost on the way
 var _mine_id := 0
@@ -207,14 +206,10 @@ func _worth() -> float:
 	return w
 
 
-func _guns() -> int:
-	var s := my_ship()
-	return 0 if s == null else range(s.types.size()).filter(func(i): return not s.ghost[i] and s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("weapon")).size()
-
-
-## Paid for, and with you: one more gun on your ship, or you in another one.
+## Paid for, and you fly it. A yard only prints whole ships, it adds no
+## gun to the one you have, and a lesson has no builder (MatchBuilder.refusal).
 func _armed() -> bool:
-	return _worth() > _worth0 + 1.0 and my_ship() != null and (_guns() > _guns0 or my_ship().ship_id != _ship0)
+	return _worth() > _worth0 + 1.0 and my_ship() != null and my_ship().ship_id != _ship0
 
 
 func _in_their_sys() -> bool:
@@ -263,6 +258,7 @@ func _dist(p: Vector3) -> float:
 func _fly_to(p: Vector3, near: float, limit := 400.0) -> void:
 	var cruise := Keybinds.key("cruise")
 	var said := [0.0]
+	var was := [false]
 	await until(func():
 		if my_ship() == null or not seated("helm"):
 			return true
@@ -271,7 +267,12 @@ func _fly_to(p: Vector3, near: float, limit := 400.0) -> void:
 			aim_step(my_ship().global_position + my_ship().global_basis.x * 200.0)
 		else:
 			aim_step(p)
-		key(cruise, not ShipSystems.shift_fight(my_ship(), arena) and nose_off(p) < 0.25 and _dist(p) > maxf(near + 300.0, v * 1.6))
+		# Shift boosts near an enemy and cruises elsewhere; which of the two is
+		# settled when it goes down, so let go once when that changes.
+		var fight: bool = ShipSystems.shift_fight(my_ship(), arena)
+		var far: float = near + 120.0 if fight else maxf(near + 300.0, v * 1.6)
+		key(cruise, fight == was[0] and nose_off(p) < 0.25 and _dist(p) > far)
+		was[0] = fight
 		key(KEY_W, nose_off(p) < 0.6 and _dist(p) > near + v * v / 60.0)
 		key(KEY_S, _dist(p) < near + v * v / 60.0 and v > 6.0)
 		said[0] += get_physics_process_delta_time()
@@ -462,8 +463,8 @@ func steps() -> Array:
 			"check": _unloaded,
 			"marker": func(): return _own_base().global_position, "label": "YOUR OUTPOST",
 			"solve": _solve_unload, "limit": 60.0},
-		{"id": "print", "glance": "building", "enter": func(): _worth0 = _worth(); _guns0 = _guns(); _ship0 = my_ship().ship_id if my_ship() != null else 0,
-			"text": "**3  Spend it at your yard.** A gun for this ship, or a fighter: a %s takes %d s to print. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
+		{"id": "print", "glance": "building", "enter": func(): _worth0 = _worth(); _ship0 = my_ship().ship_id if my_ship() != null else 0,
+			"text": "**3  Spend it at your yard.** It prints fighters: a %s takes %d s. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
 			"check": _armed,
 			"solve": _solve_print, "limit": 60.0},
 		{"id": "gate", "glance": "travel", "text": "**4  Fly to their system.** Their Core is there.",
