@@ -2,9 +2,9 @@ class_name LoneTarget
 extends RefCounted
 ## A target window shows its ship alone (vision, 28 Dec: a second ship peeked out
 ## under the title, cut in half). Every other ship near it goes to the layer only
-## the main view draws. Your own stays: what your saw, hook or ram does to the
-## target belongs in the picture. Cloaking ships are left alone, they change
-## their layers themselves.
+## the main view draws, your own too: vision wants it whole there or not at all,
+## and even a small ship that touches a frigate does not fit beside it. Cloaking
+## ships are left alone, they change their layers themselves.
 
 const NEAR := 400.0    # m: the window draws no farther behind its ship
 const AGAIN := 0.5     # s: parts built since then follow
@@ -14,12 +14,12 @@ var _next := 0.0
 
 
 ## shown: the ships in windows now, [] = no window is open.
-func step(arena: Node, shown: Array, mine: Node, t: float) -> void:
+func step(arena: Node, shown: Array, t: float) -> void:
 	var want := {}
 	if not shown.is_empty():
 		for id in arena.ships:
 			var o = arena.ships[id]
-			if o == mine or o in shown or not (o.alive or o.wreck >= 0.0) or int(o.cloak) != 0:
+			if o in shown or not (o.alive or o.wreck >= 0.0) or int(o.cloak) != 0:
 				continue
 			if shown.any(func(s: Node) -> bool: return Clarity.here(o) and o.global_position.distance_to(s.global_position) < NEAR + o.radius + s.radius * 6.0):
 				want[id] = o

@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1917,8 +1917,11 @@ func _gate_named() -> String:
 func _lone() -> String:
 	var at: Vector3 = _me.global_position + _me.global_basis * Vector3(-60, 40, -420)
 	var foe: Node = await _foe("Ranger", at)
-	var near: Array = [await _foe("Mosquito", at + Vector3(0, 21, 0)), await _foe("Vanguard", at + Vector3(60, -20, -90))]
-	var spots := {foe: foe.global_position, near[0]: near[0].global_position, near[1]: near[1].global_position, _me: _me.global_position}
+	var ally: int = arena.spawn_ship_at(int(_me.team), "Dart", DesignLib.get_design("Dart"), at + Vector3(-25, 5, 8), 0.0, int(_me.system))
+	var near: Array = [await _foe("Mosquito", at + Vector3(0, 21, 0)), await _foe("Vanguard", at + Vector3(60, -20, -90)), arena.ships[ally]]
+	var spots := {foe: foe.global_position, _me: _me.global_position}
+	for f in near:
+		spots[f] = f.global_position
 	for f in spots:
 		f.set_meta("tutorial_safe", true)
 	_hold = func() -> void:
@@ -1929,11 +1932,6 @@ func _lone() -> String:
 	await _wait(1.5)
 	_me.target_id = 0
 	await _wait(0.5)
-	var seen := func(n: Node, mask: int, me: Callable) -> int:
-		var c := int(n is VisualInstance3D and not n is Light3D and n.is_visible_in_tree() and n.layers & mask != 0)
-		for k in n.get_children():
-			c += me.call(k, mask, me)
-		return c
 	var out := ""
 	var split: Control = _ctl._split
 	_me.target_id = foe.ship_id
@@ -1948,11 +1946,11 @@ func _lone() -> String:
 		var card: int = split._cams[1].cull_mask
 		var view: int = split._cams[0].cull_mask
 		for o in near:
-			if out == "" and seen.call(o, card, seen) > 0:
-				out = "%d pieces of %s stand in the window of %s" % [seen.call(o, card, seen), o.design.name, foe.design.name]
-			if out == "" and seen.call(o, view, seen) < 1:
+			if out == "" and _pieces(o, card) > 0:
+				out = "%d pieces of %s stand in the window of %s" % [_pieces(o, card), o.design.name, foe.design.name]
+			if out == "" and _pieces(o, view) < 1:
 				out = "%s is gone from the main view" % o.design.name
-		if out == "" and seen.call(foe, card, seen) < 1:
+		if out == "" and _pieces(foe, card) < 1:
 			out = "the target is not in its own window"
 	_tab(false)
 	_me.target_id = 0
@@ -1971,6 +1969,56 @@ func _lone() -> String:
 		f.queue_free()
 	await _wait(0.5)
 	return out
+
+
+## Your own ship beside the target is not in its window either: it would be cut.
+func _lone_own() -> String:
+	var at: Vector3 = _me.global_position + _me.global_basis * Vector3(0, 60, -500)
+	var was: Vector3 = _me.global_position
+	var foe: Node = await _foe("Citadel", at)
+	foe.set_meta("tutorial_safe", true)
+	_me.set_meta("tutorial_safe", true)
+	var place := [at]
+	_hold = func() -> void:
+		for p in [[foe, at], [_me, place[0]]]:
+			p[0].velocity = Vector3.ZERO
+			p[0].ang_velocity = Vector3.ZERO
+			p[0].global_position = p[1]
+	var split: Control = _ctl._split
+	var out := ""
+	var looked := 0
+	for k in 7:
+		place[0] = at + Vector3(0, 0, 1).rotated(Vector3.UP, k * 0.9) * (foe.radius * 0.6 + _me.radius + [2.0, 12.0, 30.0, 60.0, 95.0, 5.0, 20.0][k])
+		_me.target_id = foe.ship_id
+		await _wait(0.7)
+		if not _ctl._split_on() or split.cards.is_empty() or split.cards[0] != foe:
+			continue
+		looked += 1
+		await _snap("lone_own")
+		var cut := _pieces(_me, split._cams[1].cull_mask)
+		if out == "" and cut > 0:
+			out = "%d pieces of your own ship stand in the target's window (place %d)" % [cut, k]
+		if out == "" and _pieces(_me, split._cams[0].cull_mask) < 1:
+			out = "your own ship is gone from the main view (place %d)" % k
+	if out == "" and looked < 4:
+		out = "the target's window was open in %d of 7 places only" % looked
+	_me.target_id = 0
+	_hold = Callable()
+	_me.global_position = was
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _wait(0.8)
+	if out == "" and split.cards.is_empty() and _ctl.lone.moved.has(_me.ship_id):
+		out = "the window is closed and your ship is still on another layer"
+	return out
+
+
+## Drawn things of a ship that a camera with this mask sees.
+func _pieces(n: Node, mask: int) -> int:
+	var c := int(n is VisualInstance3D and not n is Light3D and n.is_visible_in_tree() and n.layers & mask != 0)
+	for k in n.get_children():
+		c += _pieces(k, mask)
+	return c
 
 
 func _gun_tab() -> String:
