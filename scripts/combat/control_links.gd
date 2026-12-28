@@ -70,10 +70,9 @@ static func gun_num(s: Node, i: int) -> String:
 	return out
 
 
-## The same with its weapon where the gunner has several, for one line of words.
+## The same with its weapon, for one line of words.
 static func gun_name(s: Node, i: int) -> String:
-	var out := gun_num(s, i)
-	return out if guns_at(s, s.seat_of[i]).size() < 2 else out + " " + Clarity.part_name(s.types[i]).to_upper()
+	return gun_num(s, i) + " " + Clarity.part_name(s.types[i]).to_upper()
 
 
 ## A gun under the hull: its own ship is above it and nothing below, so the eye

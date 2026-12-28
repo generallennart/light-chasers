@@ -108,6 +108,7 @@ var note_now := ""   # guard: what it says
 var seats_now := {}   # guard: seat -> its words in the crew strip
 
 
+var places_now := {}   # guard: gun -> [place as written, its and its state's width, the tile's width]
 var tool_now := ""   # guard: the hook's or tractor's line in that place
 
 
@@ -164,14 +165,23 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 	var fs := 12
 	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - (32.0 if eye else 10.0):
 		fs -= 1
-	var ns := 11   # "GUN 2 RIGHT" and "NO BATTERY" share a line
-	while ns > 9 and _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, mini(ns, 10)).x > r.size.x - 16.0:
-		ns -= 1
+	# The place and the state share a line. Where both do not fit, the place gives
+	# way, never the state (vision, 28 Dec): smaller, then without the number.
+	var ns := 11
+	var state_w := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x if word != "" else 0.0
+	for cand: String in [said, num.trim_prefix(str(SEAT_NAMES.get(ship.seat_of[g], "GUN"))).strip_edges(), ""]:
+		said = cand
+		ns = 11
+		while ns > 9 and _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x + state_w > r.size.x - 18.0:
+			ns -= 1
+		if _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x + state_w <= r.size.x - 18.0:
+			break
+	places_now[g] = [said, _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x + state_w, r.size.x]
 	_tile_word(said, r.position + Vector2(5, 12), ns, ink, pale)
 	_tile_word(nm, r.position + Vector2(5, 26), fs, ink, pale)
 	if word != "":
-		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, mini(ns, 10)).x
-		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), mini(ns, 10), ink, pale)
+		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), 10, ink, pale)
 	if eye:
 		var c := r.end - Vector2(13.0, 8.0)
 		for up in [-1.0, 1.0]:
@@ -342,6 +352,12 @@ func _draw() -> void:
 		if ShipSystems.mag_dead(ship, g):
 			dead[g] = true
 	var can_fire := guns.filter(func(gi): return ship.hp[gi] > 0.0 and not dry.has(gi) and not offs.has(gi) and not dead.has(gi) and not (ship.array_locked and ship.types[gi] == "aperture"))
+	# A hook or a tractor beam shoots nothing: beside guns it makes no volley ready,
+	# and is not counted among what can hit (vision, 28 Dec).
+	var real := guns.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
+	var shoots := can_fire.filter(func(gi): return gi in real)
+	if not real.is_empty():
+		can_fire = shoots
 	# The locked target beyond every gun's reach: nothing here is "ready to
 	# fire" (QA r14: "VOLLEY READY - CLICK TO FIRE" at 996 m). Distance from
 	# the one range source, reach = the longest gun that can fire.
@@ -365,9 +381,7 @@ func _draw() -> void:
 	# front of a bright star (vision, 23 Dec).
 	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
 	# Every gun that still stands waits for a battery: the title says it once, each
-	# tile only shows an empty battery (vision, 25 Dec). A hook or a tractor beam
-	# shoots nothing: they do not make the guns ready.
-	var shoots := can_fire.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
+	# tile only shows an empty battery (vision, 25 Dec).
 	var out_of_battery: bool = shoots.is_empty() and dead.is_empty() and offs.is_empty() and not dry.is_empty() and dry.values().all(func(w): return w == "NO BATTERY")
 	var n := maxi(guns.size(), 1)
 	var gap := 4.0
@@ -512,8 +526,8 @@ func _draw() -> void:
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	var hit: int = shoots.filter(func(gi): return not why.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or linked and hit < guns.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp:
-		head += "    %d/%d GUNS CAN HIT IT" % [hit, guns.size()]
+	if (not why.is_empty() or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp:
+		head += "    %d/%d GUNS CAN HIT IT" % [hit, real.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
 		# was held. The held button fires each volley the moment it is
