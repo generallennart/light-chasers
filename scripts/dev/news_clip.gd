@@ -8,7 +8,7 @@ extends Node
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
-##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), beam (as load: a tractor takes us again and again),
+##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), knock (as load: a friend asks for our station), beam (as load: a tractor takes us again and again),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
 ##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won),
@@ -321,6 +321,21 @@ func _go() -> void:
 					await _wait(0.33)
 				foe.tractor_on = ""
 				await _wait(1.0)
+		"knock":   # at a gun: a friend asks, takes it back, asks again; then two seconds after a volley beside us
+			arena._put_in_seat(1, _s.ship_id, "gun1")
+			for k in 3:
+				if k == 2:
+					for q in 3:
+						Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * q))
+				_say("a friend asks for our station")
+				arena.crew[1]["asked"] = {"by": 2, "seat": "gun1"}
+				arena.seat_asks[[2, 1]] = arena._time
+				var t0 := _s.get_tree().get_frame()
+				while _s.get_tree().get_frame() - t0 < 60:   # SeatSwap takes a question back whose asker is not there
+					arena.crew[1]["asked"] = {"by": 2, "seat": "gun1"}
+					await _s.get_tree().process_frame
+				arena.crew[1].erase("asked")
+				await _wait(2.0)
 		"dry":   # our guns run empty at the helm, are filled, run empty again; then at a gun
 			var full: Array = Array(_s.store)
 			for seat: String in ["helm", "gun1"]:
