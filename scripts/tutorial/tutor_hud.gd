@@ -286,7 +286,10 @@ func show_drill_done(c: Dictionary) -> void:
 	_done_text.text = _plain(GlanceSheet.done_words(c))
 	_done_builder.visible = false
 	_done_again.visible = true
-	_done_next.grab_focus.call_deferred()
+	# FIRST MATCH ends with the match: nothing is left to play on in.
+	var over: bool = tut.arena.match_rules != null and tut.arena.match_rules.winner != -2
+	_done_next.visible = not over
+	(_done_again if over else _done_next).grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 

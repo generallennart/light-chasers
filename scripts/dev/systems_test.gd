@@ -1061,7 +1061,7 @@ func _first_match() -> void:
 	var ids := RegEx.create_from_string('"glance": "(\\w+)"').search_all(code).map(func(m): return m.get_string(1))
 	_check(ids.size() == 9 - 1 and ids.all(func(id): return not GlanceSheet.course_by_id(id).is_empty()), "FIRST MATCH: every goal has its sheet %s" % [ids])
 	await _clear()
-	var base := _spawn_design(1, "Outpost", DesignLib.get_design("Outpost"), Vector3(0, 400, 0), 0.0)
+	var base := _spawn_design(1, "Outpost", load("res://scripts/galaxy/outpost.gd").design(), Vector3(0, 400, 0), 0.0)
 	await _frames(2)
 	for i in base.types.size():
 		if Vector3i(base.cells[i]) == drill.HOLE:
@@ -1076,9 +1076,26 @@ func _first_match() -> void:
 	for near: bool in [false, true]:
 		arena.evas.erase(1)
 		arena.crew[1].walk = base.ship_id
-		arena.avatar_pos[1] = [base.ship_id, by_hole if near else Interior.tile_center(inside) - (Interior.tile_center(hole) - Interior.tile_center(inside)) * 0.3]
+		arena.avatar_pos[1] = [base.ship_id, by_hole if near else Interior.tile_center(inside + (inside - hole))]
 		arena.eva_step_out()
 		_check(arena.evas.has(1) == near, "a boarder %s the hole %s out" % ["at" if near else "away from", "climbs" if near else "does not get"])
+	# Not when stunned, and not with their Core in your arms.
+	var rules = arena.match_rules
+	for why: String in ["stunned", "carrying their Core"]:
+		arena.evas.erase(1)
+		arena.crew[1].walk = base.ship_id
+		arena.crew[1]["stun"] = 3.0 if why == "stunned" else 0.0
+		arena.avatar_pos[1] = [base.ship_id, by_hole]
+		if why != "stunned":
+			var held := GDScript.new()
+			held.source_code = "extends Node\nfunc core_on(_peer: int) -> int:\n\treturn 1\n"
+			held.reload()
+			arena.match_rules = held.new()
+		arena.eva_step_out()
+		_check(not arena.evas.has(1), "a boarder %s does not climb out" % why)
+	if arena.match_rules != rules:
+		arena.match_rules.free()
+		arena.match_rules = rules
 	arena.evas.erase(1)
 	arena.avatar_pos.erase(1)
 	arena.crew = keep

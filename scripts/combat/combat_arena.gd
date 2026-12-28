@@ -3638,6 +3638,8 @@ func eva_step_out() -> void:
 	if c == null or c.get("dead", 0.0) > 0.0 or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer) or person_stun(peer) > 0.0:
 		return
 	var s = ships[c.walk]
+	if not Hulk.ours(s, c.team) and match_rules and match_rules.core_on(peer) >= 0:
+		return   # their Core in your arms: it goes to your ship from the hole, not out with you (crew, 28 Dec)
 	var near := Hazards.STEP_OUT + 0.6   # the walker's own screen is a step ahead
 	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], near) if Hulk.ours(s, c.team) else Eva.climb_out(s, avatar_pos[peer][1], near)
 	if way.is_empty() or _time - float(c.get("eva_in_at", -99.0)) < 1.0:

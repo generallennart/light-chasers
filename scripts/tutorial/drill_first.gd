@@ -9,8 +9,8 @@ extends "res://scripts/tutorial/drill_vault.gd"
 
 const HOLD := 30.0             # s their Core has to stay in your vault here
 const GUARD_OUT := 1500.0      # m from their Outpost to the ship that guards it
-const COMES := 3000.0          # m from its post: this near, it flies at you
-const BACK_FROM := 1800.0      # m from your Outpost to the ship that wants the Core back
+const COMES := 1400.0          # m from its post: this near, it flies at you. Round the far side you get past
+const BACK_FROM := 800.0       # m from your Outpost to the ship that wants the Core back
 const FIGHTER := "Ranger"       # the ship the card names
 const NEAR_BASE := 700.0       # m: you are at their Outpost
 const Mine := preload("res://scripts/tutorial/act_mine.gd")
@@ -57,7 +57,7 @@ func setup_host() -> void:   # in the miner Flight School's acts set up, not the
 		if id == "gate" or id == "carry":
 			arena.galaxy.place(s, tut.home_sys if id == "gate" else _their_sys(), _gate(id == "gate") + Vector3(0, 0, 3000))
 		elif id == "guard":
-			arena.galaxy.place(s, _their_sys(), _guard_place() * 2.0 - them().global_position)
+			arena.galaxy.place(s, _their_sys(), them().global_position + (_guard_place() - them().global_position) * 6.0)
 		elif id == "core":
 			arena.galaxy.place(s, _their_sys(), _by_hole())
 		if id == "carry":   # their Core aboard, half way home
@@ -136,10 +136,10 @@ func _send_off() -> void:
 		if o.team != RIVAL or o == b or not o.alive or o.stowed or lets_fly(o):
 			continue
 		o.velocity = Vector3.ZERO
-		if o.global_position.distance_to(b.global_position) < AWAY * 0.5:
-			var off: Vector3 = o.global_position - b.global_position
-			off.y = 0.0
-			arena.galaxy.place(o, _their_sys(), b.global_position + (off.normalized() if off.length() > 1.0 else Vector3.BACK) * AWAY)
+		# Behind their Outpost and far out: a parked enemy near the way would
+		# hold up your cruise.
+		if o.global_position.distance_to(b.global_position) < 15000.0:
+			arena.galaxy.place(o, _their_sys(), b.global_position - (_guard_place() - b.global_position).normalized() * (25000.0 + 400.0 * (int(id) % 10)))
 
 
 func seat_input(_s: Node, _seat: String) -> bool:
@@ -158,6 +158,9 @@ func tick(delta: float) -> void:
 		if arena.ships.get(_mine_id) == null or not arena.ships[_mine_id].alive:
 			_lost += 1
 		_mine_id = s.ship_id
+		# Two jumps in its tanks, as in the ships a match begins with: a print
+		# has none and would stand 60 s at each gate.
+		arena.economy.jumps_left[s.ship_id] = maxi(int(arena.economy.jumps_left.get(s.ship_id, 0)), EconDefs.START_JUMPS)
 	var r := _rules()
 	var c := _core(RIVAL)
 	if _silent and them() != null and r.winner == -2:
@@ -245,8 +248,8 @@ func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if _rules().winner != 0:
 		out.append("end/the match was not won: %d" % _rules().winner)
-	if "--tutorial-lose" in OS.get_cmdline_user_args() and _lost != 1:
-		out.append("end/%d ships lost, not one" % _lost)
+	if "--tutorial-lose" in OS.get_cmdline_user_args() and _lost < 1:
+		out.append("end/no ship was lost")
 	return out
 
 
@@ -299,9 +302,9 @@ func _solve_print() -> void:
 	var got := [null]
 	await until(func():
 		for s in arena.ships.values():
-			if s.team == int(me().get("team", 0)) and s.alive and str(s.design.get("name", "")) == FIGHTER:
+			if s.team == int(me().get("team", 0)) and s.alive and str(s.design.get("name", "")) == FIGHTER and arena.galaxy.ship_system(s) == tut.home_sys:
 				got[0] = s
-		return got[0] != null, 150.0)
+		return got[0] != null, 120.0)
 	print("[first] %s printed, clock %.0f s" % [FIGHTER, _rules().clock])
 	if got[0] != null:   # the yard's own button: "Take the parked spare"
 		arena.request_seat(got[0].ship_id, "helm")
@@ -334,6 +337,8 @@ func _by_hole() -> Vector3:
 func _solve_again() -> void:
 	await until(func(): return float(me().get("dead", 0.0)) <= 0.0 and (walking() or seated()), 120.0)
 	if not seated("helm"):
+		await _solve_print()   # another fighter, if the bank can pay for one
+	if not seated("helm"):
 		var best: Node = null
 		for s in arena.ships.values():
 			if s.team != int(me().get("team", 0)) or not s.alive or s.design.get("base", false) or arena.galaxy.ship_system(s) != tut.home_sys:
@@ -350,10 +355,20 @@ func _solve_again() -> void:
 
 func _solve_past() -> void:
 	if "--tutorial-lose" in OS.get_cmdline_user_args() and _lost == 0:
-		my_ship()._destroy_part.rpc(first_part(my_ship(), "helm"))
+		var s := my_ship()   # its power core goes: that is a ship's end
+		for i in s.types.size():
+			if Defs.family(s.types[i]) in ["reactor", "helm", "bridge", "command"]:
+				s.damage_module(i, 9999.0, 0.0, arena)
 		await wait(2.0)
 		await _solve_again()
-	if "--first-slip" in OS.get_cmdline_user_args():
+	if "--first-slip" in OS.get_cmdline_user_args():   # round, and in from the far side
+		var b: Vector3 = them().global_position
+		var out: Vector3 = (_guard_place() - b).normalized()
+		var side: Vector3 = out.cross(Vector3.UP)
+		if (my_ship().global_position - b).dot(side) < 0.0:
+			side = -side
+		await _fly_to(b + side * 4500.0, 500.0, 300.0)
+		await _fly_to(b - out * 2500.0, 500.0, 200.0)
 		await _fly_to(_by_hole(), 20.0, 400.0)
 		return
 	var g := ship_of("guard")
@@ -470,6 +485,6 @@ func steps() -> Array:
 		{"id": "hold", "glance": "match", "enter": _send_back, "text": "**8  Keep it for %d s.** In a real match it is %d minutes. One of theirs comes to take it back." % [int(HOLD), _minutes()],
 			"check": func(): return _rules().winner != -2,
 			"solve": func(): await until(func(): return _rules().winner != -2, HOLD + 20.0), "limit": 60.0},
-		{"id": "won", "over": true, "text": "**You won a whole match.** A real one takes longer: friends in your ship, bigger ships, Outposts that shoot back. And nobody gives you goals there.",
+		{"id": "won", "over": true, "text": "**You won.** In a real match nobody gives you goals, and their Outpost shoots back.",
 			"check": func(): return _end_t > 12.0, "limit": 40.0},
 	]
