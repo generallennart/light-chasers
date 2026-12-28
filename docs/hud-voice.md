@@ -132,6 +132,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | emission | `GLOWING NEBULA · nobody sees past {N} m` (plate the same) | GLOWING NEBULA | Phenomena.EMISSION_SIGHT |
 | dark | `DARK NEBULA · nobody sees past {N} m` (plate the same) | DARK NEBULA | Phenomena.DARK_SIGHT |
 | soot (carbon star) | `SOOT · slow, nobody sees past 450 m` (plate: `SOOT · slow, nobody sees past {N} m`) | SOOT | Phenomena.SOOT_SIGHT |
+| gas discs (wide binary) | `GAS DISC · slows you, nobody sees past 600 m` (plate: `GAS DISC · slow, nobody sees past {N} m`; lost ship: `LOST IN THE GAS`); the smaller star is SECOND SUN | GAS DISC (arms round the first sun, broken rings round the second) | PhenomenaArt.TWIN_LINE |
 | dust | `DUST CLOUD · slows you, grit hurts` (plate: `... grit hurts above {N} m/s`) | DUST CLOUD | Phenomena.GRIT_SPEED |
 | wind shell (Wolf-Rayet dust shell) | `STELLAR WIND · pushes you outward, slows you`; plate inside: `STELLAR WIND · pushes you outward, you see only 600 m` (one line for push + sight wall); on your ship while it pushes: three chevrons pointing the push way + `WIND` plate (end-on: `WIND · pushing you out` under the hull) | STELLAR WIND | Phenomena.in_shell_wind, WIND_SIGHT (no push number shown: m/s² reads as jargon) |
 | protoplanetary disc | `DUST DISC · slows you, rocks hit` | DUST DISC | not built |

@@ -32,6 +32,7 @@ uniform vec3 cold : source_color = vec3(0.70, 0.42, 0.26);
 uniform float thick = 0.00042;   // optical depth per metre of full dust
 uniform int steps = 44;
 uniform float stride = 1.0;       // longer steps: half the price on Low (WindPair)
+uniform vec3 close = vec3(0.0, 1.0, 1.0);   // the gas from near by: from here, to here (m from its middle), this dark (ships show before it)
 uniform float full = 0.97;        // this thick, what lies behind no longer shows
 uniform int fine = 1;
 uniform float inside_k = 0.0;    // NebulaFog: the camera is inside the dust
@@ -281,6 +282,7 @@ void fragment() {
 	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * max(first, near_from), 1.0);
 	DEPTH = cp.z / cp.w * 0.5 + 0.5;
 	ALBEDO = alb;
+	if (close.x > 0.0) ALBEDO *= mix(close.z, 1.0, smoothstep(close.x, close.y, length(CAMERA_POSITION_WORLD.xz - origin.xz)));
 	// (over full: a ray that stopped early ends as solid as its neighbour, or the
 	// early stop draws contour lines all over the bank)
 	ALPHA = min(acc / full, 1.0) * 0.97 * through * mix(1.0, inside_alpha, inside_k);

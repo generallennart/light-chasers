@@ -9,6 +9,7 @@ render_mode unshaded, cull_front, depth_draw_never, blend_mix, fog_disabled;
 
 uniform vec2 span = vec2(15000.0, 42000.0);   // inner and outer radius, m
 uniform vec3 up = vec3(0.0, 1.0, 0.0);        // the sheet's normal
+uniform vec3 close = vec3(0.0, 1.0, 1.0);   // the gas from near by: from here, to here (m from its middle), this dark (ships show before it)
 uniform float ringed = 0.0;                   // 0: two arms, 1: broken rings
 uniform vec3 hot : source_color = vec3(1.0, 0.8, 0.55);
 uniform vec3 cold : source_color = vec3(0.75, 0.38, 0.26);
@@ -72,6 +73,7 @@ void fragment() {
 	// Seen nearly along its face the sheet is not thicker than anywhere else.
 	if (al < 0.004) discard;
 	ALBEDO = mix(hot, cold, sqrt(u)) * clump;
+	if (close.x > 0.0) ALBEDO *= mix(close.z, 1.0, smoothstep(close.x, close.y, length(CAMERA_POSITION_WORLD.xz - origin.xz)));
 	ALPHA = al;
 	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * t, 1.0);
 	DEPTH = clamp(cp.z / cp.w * 0.5 + 0.5, 0.0, 1.0);

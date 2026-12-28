@@ -105,6 +105,10 @@ const SHEET := preload("res://assets/shaders/twin_sheet.gdshader")
 const TWIN_HOT := [Color(1.0, 0.76, 0.5), Color(0.74, 0.92, 1.0)]
 const TWIN_COLD := [Color(0.7, 0.36, 0.26), Color(0.26, 0.5, 0.68)]
 const TWIN_TILT := 0.5       # rad
+## Before gas this near and bright an enemy's red bracket was gone, in grey too:
+## from the street it is this dark, and as bright as from the gates from here on (m).
+const TWIN_CLOSE := 0.36
+const TWIN_CLOSE_M := Vector2(12000.0, 38000.0)   # past the disc's edge
 func _twin(am: ShaderMaterial) -> void:
 	var a: Dictionary = WindArm.of(sys).arm
 	_second = _arm.duplicate()
@@ -139,6 +143,8 @@ func _twin(am: ShaderMaterial) -> void:
 		sm.set_shader_parameter("span", span * Vector2(1.0, 0.98))
 		sm.set_shader_parameter("up", _leaning(sheet.position))
 		sm.set_shader_parameter("ringed", float(k))
+		for q in [m, sm]:
+			q.set_shader_parameter("close", Vector3(span.y + TWIN_CLOSE_M.x, span.y + TWIN_CLOSE_M.y, TWIN_CLOSE))
 		sm.set_shader_parameter("hot", TWIN_HOT[k])
 		sm.set_shader_parameter("cold", (TWIN_COLD[k] as Color).lightened(0.15))
 		sm.set_shader_parameter("seed", fmod(float(sys.get("id", 0)) * 0.37 + k * 0.21, 1.0))
