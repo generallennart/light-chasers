@@ -3384,7 +3384,7 @@ static func _group_ore(s: Dictionary) -> int:
 ## discs, as near as may be to the middle between the two gates farthest apart,
 ## and well clear of every gate. The long arm closes the far side.
 const TWIN_TLDR := "Two suns in gas discs, an open street between"
-const TWIN_DESC := "Two suns far apart, each in a wide disc of gas, and an open street between them. The gas slows your cruise and hides ships past 600 m, but harms nothing: go straight and it takes two to three times as long as the street. The first sun's disc winds in two long arms and holds the Ferrite; the second one's lies in broken rings and holds the Volatiles. An Exchange, if there is one, stands in the street."
+const TWIN_DESC := "Two suns far apart, each in a wide disc of gas, and an open street between them. The gas slows your cruise and lets nobody see past 600 m, but harms nothing: go straight and it takes two to three times as long as the street. The first sun's disc winds in two long arms and holds the Ferrite; the second one's lies in broken rings and holds the Volatiles. An Exchange, if there is one, stands in the street."
 const TWIN_SUN := 2600.0       # m, its radius: a third of the first
 const TWIN_CLEAR := 0.05       # system radii between a gate and gas
 static func _make_twin(s: Dictionary) -> void:
