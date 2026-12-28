@@ -64,6 +64,10 @@ func _ready() -> void:
 			FabShots.strange(econ(), a.trim_prefix("--fab-strange="))
 		if a.begins_with("--fab-fight="):
 			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
+		if a.begins_with("--roof-shots="):
+			_roof_shots(a.trim_prefix("--roof-shots="))
+		if a.begins_with("--post-portrait="):
+			PostPortrait.run(econ(), a.trim_prefix("--post-portrait="))
 		if a.begins_with("--post-shots="):
 			_post_shots(a.trim_prefix("--post-shots="))
 		if a.begins_with("--post-site-shots="):
@@ -327,7 +331,45 @@ func _yard_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev: the kit from the yard to a grown post, one picture each.
+## Dev (--outpost-additions): the yard's page Your base before, while and after
+## something is bought, and the roof from outside.
+func _roof_shots(prefix: String) -> void:
+	var snap := func(what: String, wait := 1.2):
+		await get_tree().create_timer(wait).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
+	await get_tree().create_timer(5.0).timeout
+	var e = econ()
+	var g = e.arena.galaxy
+	var b: Node = e.yard_of(int(_me().team))
+	var s: Node = e.arena.ships[_me().ship]
+	var look := func(off: Vector3):
+		g.place(s, g.ship_system(b), b.global_position + b.global_basis * off)
+		s.look_at(b.global_position + Vector3.UP * 10.0)
+		s.velocity = Vector3.ZERO
+	e.set_materials(b, {"ferrite": 900.0, "volatiles": 400.0})
+	look.call(Vector3(-20, 22, -95))
+	await snap.call("1bare", 3.0)
+	_yard.category = _yard.YOUR_BASE
+	_yard._user_picked = true
+	_yard.open()
+	await snap.call("2page")
+	e.roof.buy(b, "mend")
+	e.roof.buy(b, "storage")
+	await snap.call("3building", 2.0)
+	_yard.visible = false
+	await snap.call("4frame")
+	for k in 80:
+		e.roof.step(0.5)
+	await snap.call("5stands", 2.0)
+	look.call(Vector3(70, 30, 95))
+	await snap.call("6back", 2.5)
+	_yard.open()
+	await snap.call("7built")
+	print("roof shots: ", prefix)
+	get_tree().quit(0)
+
+
+## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
 func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
 		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
@@ -657,6 +699,9 @@ func _say(text: String) -> void:
 		if n[0] == text:   # the same words never stand twice: one line, which counts finds
 			n[1] = _clock + 4.0
 			n[2] += int(text.begins_with("FOUND in"))
+			return
+		if n[0].contains(READY) and text.contains(READY) and n[1] > _clock:   # good news comes one at a time (vision 28 Dec)
+			get_tree().create_timer(n[1] - _clock + 0.1).timeout.connect(_say.bind(text))
 			return
 	_notices.append([text, _clock + 4.0, 1])
 
@@ -1521,9 +1566,11 @@ const PRINT_SIZE := 15
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
+const READY := " ready at your "   # an addition or a kit is done
+
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) or t.contains(" ready at your ") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) or t.contains(READY) else WARN
 
 
 ## The one line about what finds no room: income that is lost stands before
