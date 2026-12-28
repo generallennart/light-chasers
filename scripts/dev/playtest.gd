@@ -814,9 +814,12 @@ func ring() -> void:
 	report("ring", out)
 
 
+const AT_BASE := 999.0   # ring_clip: the nose goes after the base itself
+
 ## Clip of the same ring: --ring-at=planet (a climb beside it) | base (a dive onto the
 ## Outpost, then out again). The mouse goes after a set nose angle. With --galaxy.
 func ring_clip() -> void:
+	var over: Node3D = null
 	var s = ship()
 	var g = arena.galaxy
 	var sys: int = g.system_of(s.global_position)
@@ -841,10 +844,11 @@ func ring_clip() -> void:
 			var b: Node = arena.ships[id]
 			if b.design.get("base", false) and arena.same_space(b, s) and (base == null or b.global_position.distance_to(s.global_position) < base.global_position.distance_to(s.global_position)):
 				base = b
+		over = base
 		print("[playtest] over ", base.display_name(), " r ", base.radius, " at ", roundi(base.global_position.distance_to(s.global_position)))
-		s.global_position = base.global_position + Vector3(0, 1000, 900)
+		s.global_position = base.global_position + Vector3(0, 800, 800)
 		s.global_basis = Basis.looking_at(Vector3(0, 0, -1))
-		plan = [[1.0, 0.0], [9.0, -58.0], [12.0, 0.0], [13.0, 0.0]]
+		plan = [[1.0, 0.0], [10.0, AT_BASE], [12.0, 0.0], [13.0, 0.0]]
 	s.velocity = -s.global_basis.z * 30.0
 	ctl()._set_heading_from(s)
 	ctl()._chase_snap = true
@@ -856,8 +860,11 @@ func ring_clip() -> void:
 			await get_tree().process_frame
 			t += get_process_delta_time()
 			var nose := rad_to_deg(asin(clampf(-s.global_basis.z.y, -1.0, 1.0)))
+			var want: float = leg[1]
+			if want == AT_BASE:
+				want = rad_to_deg(asin(s.global_position.direction_to(over.global_position).y))
 			var e := InputEventMouseMotion.new()
-			var pull := clampf((leg[1] - nose) * 0.03 - rad_to_deg(s.ang_velocity.dot(s.global_basis.x)) * 0.012, -0.7, 0.7)
+			var pull := clampf((want - nose) * 0.03 - rad_to_deg(s.ang_velocity.dot(s.global_basis.x)) * 0.012, -0.7, 0.7)
 			e.relative = Vector2(0, clampf((-pull - ctl().stick.y) * ctl().STICK_PX, -12.0, 12.0))
 			Input.parse_input_event(e)
 			ctl().stick.x = 0.0
