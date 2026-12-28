@@ -352,7 +352,7 @@ const WEAPONS := {
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# What it fires at battle stations (BattleStations), while its shells last.
-	"laser_shell": {"type": Dmg.LASER, "damage": 44.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+	"laser_shell": {"type": Dmg.LASER, "damage": 36.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.5, 10.0], "color": Color("ffb74d"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},

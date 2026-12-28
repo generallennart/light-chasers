@@ -10,8 +10,8 @@ class_name BattleStations
 
 const GUN := "laser_heavy"        # the part; its "tracks" are the classes that count, its "range" the reach
 const SHELL := "laser_shell"      # what it fires at battle stations
-const SHELLS := 18                # volleys ready in each gun: 90 s
-const SLOW := 4.0                 # charges per volley once they are gone
+const SHELLS := 16                # volleys ready in each gun: 80 s
+const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
 const OPEN_HP := 4.5              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
