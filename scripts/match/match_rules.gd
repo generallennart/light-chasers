@@ -3052,6 +3052,13 @@ func run_vault_bench(spec: String) -> void:
 			arena.ships[id].set_meta("crew_start", 0)
 			arena.ships[id].set_meta("haul_time", LOAD_SECS * 2.0 * arena.ships[id].seats().size())
 			arena.ships[id].set_meta("dev_people", ["helm"] + CrewDrones.guns(arena.ships[id]).slice(0, 1))
+	# --vault-hover=DIST:UP: every raider stands that far off, UP degrees above the
+	# base's stern, and never moves (is there a place no gun reaches?).
+	var hover := Vector3.ZERO
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-hover="):
+			var hv := a.trim_prefix("--vault-hover=").split_floats(":")
+			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
@@ -3069,6 +3076,13 @@ func run_vault_bench(spec: String) -> void:
 				var aim_at = arena.ships.get(b0.target_id)
 				if aim_at and is_instance_valid(aim_at) and b0.target_module < aim_at.types.size():
 					aimed[Defs.family(aim_at.types[b0.target_module])] = true
+			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault
+				for id in ids:
+					var h = arena.ships.get(id)
+					if h != null and is_instance_valid(h) and h.alive and is_instance_valid(b0):
+						h.global_position = b0.global_transform * hover
+						h.velocity = Vector3.ZERO
+						h.look_at(b0.global_transform * b0.cell_pos(vi))
 			if human and is_instance_valid(human) and human.alive:
 				human.set_meta("test_helm", Bot.think(human, "helm", arena))
 				if carriers > 0:

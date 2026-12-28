@@ -71,13 +71,14 @@ const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": 
 ## all round and stand a deck above everything else, left and right, so only
 ## exactly beside the base does one hide the other.
 const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
-## The four heavy lasers stand outside the hull at the corners: in front one on
-## the roof and one under the belly, at the back both under the belly (the roof
-## there is for additions). About two bear from wherever a raider comes, and
-## nobody hides below. With all four bearing at once no frigate and no three
-## corvettes came through (bench, 28 Dec 2026). Until then there were two, walled
+## The five heavy lasers stand outside the hull at the corners: in front one on
+## the roof and one under the belly, at the back one on each edge of the roof (its
+## middle is for additions) and one under the belly. From behind and above one
+## alone did not do: a lone corvette held there and broke the reactor (bench, 28
+## Dec 2026). No more than two bear on a raider in front: with four at once no
+## frigate and no three corvettes came through. Until then there were two, walled
 ## in on the crew deck, and level with the base neither bore on anybody.
-const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"]}
+const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"], "5": ["gun2", "back"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -91,7 +92,7 @@ const LAYERS := {
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
-		"L3. . . . . . . . . . . L4. ",
+		". . . . . . . . . . . . L4. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
@@ -115,7 +116,7 @@ const LAYERS := {
 		"# . G G . . . . . G G . . # ",
 		". Sl. . . . . . . . . . Sr. ",
 		". . G G . . . . . G G . . . ",
-		". . . . . . Sb. . . . . . . ",
+		"L3. . . . . Sb. . . . . L5. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
