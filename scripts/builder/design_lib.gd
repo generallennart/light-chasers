@@ -96,7 +96,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "[": "cloak", "}": "grinder", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
 	# Drone bays: mending, watch, guard, fighting.
 	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
-	"f": "refinery", "o": "dock", "y": "yard",
+	"f": "refinery", "_": "fabricator", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
 	# Life inside (crew thread): O2 generator, extinguisher cabinet, outer hatch.

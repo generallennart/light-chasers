@@ -219,7 +219,7 @@ const PART_HELP := {
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
-	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
+	"fabricator": "Cuts rare matter and makes plates and shells of it aboard: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",
 }

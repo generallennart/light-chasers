@@ -857,7 +857,7 @@ const CATEGORIES := {
 ## them once every part of theirs can be built.
 ## A group's fourth ship and up stand here too: the three above are the sizes
 ## S, M and L the bot teams buy by.
-const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer", "Hacker"], "Scouting": ["Shade"], "Farming": ["Thresher"], "Boarding": ["Bomber", "Sawfish"]}
+const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer", "Hacker"], "Scouting": ["Shade"], "Farming": ["Forge", "Thresher"], "Boarding": ["Bomber", "Sawfish"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------
@@ -1322,6 +1322,40 @@ const THRESHER := {
 	},
 }
 
+const FORGE := {
+	"name": "Forge", "category": "Farming", "size": "M",
+	"note": "Mining corvette with a workshop: two mining lasers, a collector, three storage rooms and a fabricator between two of them. Cuts rare matter and makes plates and shells of it aboard. Two lasers for the pilot, a gunner's heavy laser on top. Job: mine far out and mend your own armour there. Weakness: slow, no shield, and a hit on the fabricator loses what is in it.",
+	"facings": {"0,1,1": "front"},
+	"layers": {
+		1: [
+			". . . . . . . . . . . ",
+			". . . . . . . . . . . ",
+			". . . . . . . . . . . ",
+			". . . . . . . . . . . ",
+			". . . . . . . . . . . ",
+			". . . . . . . . . . . ",
+			". . . . . w1+ . . . . ",
+			". . . . . + + . . . . ",
+			". . . . . + + . . . . ",
+			". . . . . . . . . . . ",
+			". . . . . . . . . . . ",
+		],
+		0: [
+			"N + LpTb# # # TbLpN + ",
+			"+ + + + # # # + + + + ",
+			"+ + h h m H i h h + + ",
+			". # h h h h h h h ~ . ",
+			". . TrQaQah R + Tl. . ",
+			". . + QaQah + + + . . ",
+			". . # _ + h h h # . . ",
+			". . # + + h Bt+ # . . ",
+			". . h QbQbh QcQch . . ",
+			". . T QbQbh QcQcT . . ",
+			". . + . & J . . + . . ",
+		],
+	},
+}
+
 const SAWFISH := {
 	"name": "Sawfish", "category": "Boarding", "size": "M",
 	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship and saw through it. Hold the saw key to reel it in, the disc eats shield and armour and all. Weakness: only its bow is shielded, and the saw reaches 6 m, so a ship that boosts away has won.",
@@ -1360,7 +1394,7 @@ const SAWFISH := {
 ## Loadable by name for our tests, in no list a player sees.
 const NOT_LISTED := ["Anvil"]
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
-	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
+	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Forge", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
 const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
-	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Outpost": OUTPOST, "Anvil": ANVIL}
+	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Forge": FORGE, "Outpost": OUTPOST, "Anvil": ANVIL}
