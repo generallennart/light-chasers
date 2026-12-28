@@ -140,6 +140,8 @@ THE GALAXY MATCH
   or board and carry it out by hand. Bring a lost Core back to your Outpost.
   A team is out when an enemy has held its Core at home for 5 minutes, or after
   5 minutes with no ship and no powered Outpost. The last team wins.
+  Your team earns Scrip by itself, and more for everyone who is at home. With it
+  you buy ore at your own shipyard, dearer than at an Exchange.
 
 PLAYING ALONE
   TEST LAB in the menu: bots, targets that hold still or fly without shooting,
