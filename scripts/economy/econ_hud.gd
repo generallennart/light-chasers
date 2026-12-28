@@ -98,15 +98,24 @@ func _trade_panel_shot(path: String) -> void:
 		return
 	var s = e.arena.ships.get(me.get("ship", 0))
 	if s:
-		s.global_position = e.merchants.stations[0].pos + Vector3(120, 0, 0)
-		s.velocity = Vector3.ZERO
+		var st: Dictionary = e.merchants.stations[0]
+		s = e.arena.ships[e.arena.spawn_design(s.team, "Prospector", st.pos + Vector3(120, 30, 0), 0.0, 0, {}, int(st.get("sys", 0)))]
+		e.arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+		e.arena._sync_crew(e.arena.crew)
 		Storage.current.put(s, "ferrite_ore", 30)
 	await get_tree().create_timer(1.5).timeout
 	_panel.visible = true
-	_refresh_panel()
-	await get_tree().create_timer(1.5).timeout
-	get_viewport().get_texture().get_image().save_png(path)
-	print("trade panel shot: ", path)
+	# Something to sell and no Scrip, then money and an empty hold, then a full one.
+	for n in 3:
+		if s and n > 0:
+			e.merchants.add_scrip(s.team, 60.0 if n == 1 else 500.0)
+			Storage.current.store(s.ship_id).clear()
+		if s and n == 2:
+			Storage.current.put(s, "ferrite_ore", 1e6)
+		_refresh_panel()
+		await get_tree().create_timer(1.5).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [path.trim_suffix(".png"), n + 1])
+	print("trade panel shots: ", path)
 	get_tree().quit(0)
 
 
@@ -579,7 +588,7 @@ func _process(delta: float) -> void:
 	Clarity.modal_rect = modal
 	if _panel.visible:
 		_panel_clock += delta
-		if _panel_clock > 0.5:
+		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
 			_panel_clock = 0.0
 			_refresh_panel()
 
@@ -630,19 +639,16 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			c.custom_minimum_size = Vector2(70, 0)
 			grid.add_child(c)
-		var sb := Button.new()
-		sb.text = "Sell all"
-		sb.disabled = have < 1.0
 		var k1: String = kind
-		sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
-		grid.add_child(sb)
-		var step: float = Items.per_hand(kind) * 2.0
-		var bb := Button.new()
-		bb.text = ("Buy %d" % int(step)) if bp > 0.0 else "  -  "
-		bb.disabled = bp <= 0.0 or scrip < bp
-		var k2: String = kind
-		bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
-		grid.add_child(bb)
+		grid.add_child(_deal("Sell all", "" if have >= 1.0 else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
+		if bp <= 0.0:
+			grid.add_child(Control.new())   # "not sold" stands in the column before
+			continue
+		# As much as one press really brings: what the Scrip pays and the hold takes.
+		var room: float = Storage.current.room_for(s, kind, held) if Storage.current else 0.0
+		var step: float = minf(Items.per_hand(kind) * 2.0, minf(floorf(scrip / bp + 0.0001), floorf(room)))
+		grid.add_child(_deal("Buy %d" % int(step), "" if step >= 1.0 else "too little Scrip" if scrip < bp else "no room aboard",
+			func(): econ().request_trade.rpc_id(1, k1, step, true); _later_refresh()))
 	_list.add_child(grid)
 	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
 	var now: float = view.snap.get("t", 0.0)
@@ -661,6 +667,37 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var txt := "No open contracts right now. " if st[5].is_empty() else ""
 		txt += "Next contract posted in about %d:%02d." % [int(wait) / 60, int(wait) % 60] if wait > 0.5 else "A new contract is posted any moment."
 		_list.add_child(_wrap_label(txt, DIM, 13))
+
+
+## One deal at the Exchange. A frame means that it works now: then it is a button
+## like the shipyard's, brighter under the pointer. Else `why` not, in bare words
+## (specs/newcomer-screen-plan5.md, 3).
+func _deal(words: String, why: String, press: Callable) -> Control:
+	if why != "":
+		var l := Label.new()
+		l.text = why
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = DEAL
+		l.add_theme_color_override("font_color", DIM)
+		l.add_theme_font_size_override("font_size", 13)
+		return l
+	var b := Button.new()
+	b.text = words
+	b.custom_minimum_size = DEAL
+	b.focus_mode = Control.FOCUS_NONE
+	for look in [["normal", Color(0.16, 0.36, 0.5, 0.95)], ["hover", Color(0.24, 0.48, 0.64, 1.0)], ["pressed", Color(0.1, 0.26, 0.38, 1.0)]]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = look[1]
+		box.border_color = Color("9fd8ff")
+		box.set_border_width_all(1)
+		box.set_content_margin_all(3.0)
+		b.add_theme_stylebox_override(look[0], box)
+	b.pressed.connect(press)
+	return b
+
+
+const DEAL := Vector2(112, 29)   # words and button alike, or the rows would jump under the pointer
 
 
 func _later_refresh() -> void:
