@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1730,6 +1730,20 @@ func _second_alone(s: Node, _spot: Array, _bar: Control) -> String:
 	await _snap("second_nobody_flies")
 	if not hud.nobody or hud.air_drawn[0] != hud.NOBODY or hud.air_drawn[1][1] != "stand up, go to the bridge":
 		return "the pilot is dead, I sit at a gun and read %s" % [hud.air_drawn]
+	# A pilot dies because the ship is being shot: both plates stand at once, INCOMING
+	# on its own height, whole, in one line or two, and the order under it (vision).
+	var alone: float = hud.air_drawn[2].position.y
+	_ctl._shot_incoming = true
+	await _wait(0.6)
+	await _snap("second_nobody_and_incoming")
+	var shot: Rect2 = _ctl._incoming_rect
+	var plate: Rect2 = hud.air_drawn[2] if hud.nobody else Rect2()
+	_ctl._shot_incoming = false
+	print("[hints] INCOMING %s, NOBODY FLIES %s (alone at %d)" % [shot, plate, int(alone)])
+	if not shot.has_area() or not plate.has_area():
+		return "a volley comes in while nobody flies, and only one of the two plates stands: %s, %s" % [shot, plate]
+	if shot.grow(2.0).intersects(plate) or absf(shot.position.y + 2.0 - _ctl.INCOMING_Y) > 1.0 or not Rect2(Vector2.ZERO, hud.size).encloses(shot) or not is_equal_approx(plate.position.y, alone):
+		return "INCOMING %s and NOBODY FLIES %s do not stand clear of each other at their own heights" % [shot, plate]
 	# Somebody else is on foot already: that one goes, and I read who.
 	const EVE := 9701
 	arena.crew[EVE] = {"team": int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
@@ -1939,12 +1953,44 @@ func _side_shown() -> String:
 			out = "%s, side on, the bar still lights up as ready" % what
 		elif bar.tiles_now != names:
 			out = "%s, after %s the guns %s are called %s" % [what, key, names.values(), bar.tiles_now.values()]
+		elif _ctl._split.window_ring != (row[0] == KEY_R):
+			out = "%s, after %s the ring of the nose guns in the target window is %s" % [what, key, _ctl._split.window_ring]
 		elif hook and (bar.tool_now.contains("fire the hook") or bar.tool_now.contains("fires the hook")) != (row[0] == KEY_R):
 			out = "%s, after %s the row under the bar reads '%s'" % [what, key, bar.tool_now]
 		elif crew and (row[0] == KEY_H) != bar.capped.keys().any(func(q: String) -> bool: return q != "helm"):
 			out = "%s, after %s the capped gun seats are %s" % [what, key, bar.capped.keys()]
 	if _ctl.pilot_locked():
 		await _right_click()
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _wait(0.5)
+	return out
+
+
+## The pilot's ring stands in the target window only while the nose guns reach the
+## target: below an Outpost it stood in empty space (vision, 28 Dec).
+func _ring() -> String:
+	var at: Vector3 = _me.global_position
+	var foe: Node = await _foe("Outpost", at + Vector3(0, 0, -300))
+	foe.set_meta("tutorial_safe", true)
+	var deep := [0.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		_me.target_id = foe.ship_id
+		foe.velocity = Vector3.ZERO
+		foe.global_transform = Transform3D(Basis(Vector3.UP, 0.6), at + Vector3(0, deep[0], -300))
+	_ctl._set_heading_from(_me)
+	var out := ""
+	for row: Array in [["on", 0.0, true], ["above", 60.0, false], ["below", -60.0, false], ["again", 0.0, true]]:
+		deep[0] = row[1]
+		await _wait(2.0)
+		await _snap("ring_%s" % row[0])
+		if out == "" and _ctl._split.window_ring != row[2]:
+			out = "an Outpost 300 m ahead, %d m up: the ring in its window is %s" % [int(row[1]), "missing" if row[2] else "beside it"]
 	_hold = Callable()
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
@@ -2248,9 +2294,14 @@ func _empty_seats() -> String:
 	var bar: Control = _ctl.ship_bar
 	var guns := func() -> Array: return bar._sys.filter(func(g): return str(g.key).begins_with("gun"))
 	var out := ""
-	for name: String in ["Wayfarer", "Ranger", "Vanguard", "Lighthouse"]:
+	for name: String in ["Wayfarer", "Ranger", "Vanguard", "Gunroom"]:
 		var spot: Vector3 = _me.global_position + Vector3(0, 1200, 0)
-		var id: int = arena.spawn_ship_at(int(_me.team), name, DesignLib.get_design(name), spot, 0.0, int(_me.system))
+		# No ship of ours carries the big control room since v0.21: a Vanguard with one on its roof.
+		var d: Dictionary = DesignLib.get_design("Vanguard" if name == "Gunroom" else name).duplicate(true)
+		if name == "Gunroom":
+			var gun: Array = d.cells.filter(func(c): return c[4] == "gun1")[0]
+			d.cells.append(["control_l", gun[1], gun[2], gun[3] + 7, "", ""])
+		var id: int = arena.spawn_ship_at(int(_me.team), name, d, spot, 0.0, int(_me.system))
 		await _wait(0.5)
 		arena._put_in_seat(1, id, "helm")
 		arena._sync_crew.rpc(arena.crew)
@@ -2263,7 +2314,7 @@ func _empty_seats() -> String:
 		await _wait(1.5)
 		var rows: Array = guns.call()
 		await _snap("empty_" + name.to_lower())
-		if rows.is_empty() and name in ["Vanguard", "Lighthouse"] or rows.any(func(g): return bar._row_tag(g) != "NO ONE" or g.word != ""):
+		if rows.is_empty() and name in ["Vanguard", "Gunroom"] or rows.any(func(g): return bar._row_tag(g) != "NO ONE" or g.word != ""):
 			out = "%s alone: %s" % [name, rows.map(func(g): return [g.name, bar._row_tag(g), g.word])]
 		elif _ctl._volley_bar.seats_now.values().any(func(w): return "NO ONE" in w) and _ctl._volley_bar.strip:
 			out = "the pilot's weapon bar shows a gun nobody can fire: %s" % _ctl._volley_bar.seats_now
@@ -2292,7 +2343,7 @@ func _empty_seats() -> String:
 			_me.design.seats.erase("gun4")
 			if rows.size() != 1 or rows[0].name != "GUNS 1 TO 4" or bar._row_tag(rows[0]) != "NO ONE" or open != 4:
 				out = "four empty guns: %s, with Tab %d rows" % [rows.map(func(g): return g.name), open]
-		elif name == "Lighthouse" and out == "":
+		elif name == "Gunroom" and out == "":
 			arena.crew[950] = {"team": _me.team, "ship": id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 			await _wait(1.0)
 			var room: Array = bar._sys.filter(func(g): return g.key == "control")
