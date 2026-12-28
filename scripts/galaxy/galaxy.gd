@@ -1429,7 +1429,19 @@ func _announce_team(team: int, text: String) -> void:
 			arena._tile_notice_to(peer, "SCOUTING", text)
 
 
+## The same moment and place gives the same answer: worked out once per ship and
+## step, however many bots and maps ask.
 func sensor_range(s: Node) -> float:
+	var key := [arena._time, phenomena.clock() if phenomena else 0.0, WindArm.clock, s.global_position, ship_system(s)]
+	var had: Array = s.get_meta("sensor_memo", [])
+	if had.size() == 2 and had[0] == key:
+		return had[1]
+	var r := _sensor_range(s)
+	s.set_meta("sensor_memo", [key, r])
+	return r
+
+
+func _sensor_range(s: Node) -> float:
 	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
 	# Scanner parts see further (scan_tier 1 scanner, 2 deep scanner; weapons,
 	# vision 2026-12-17: bots and players notice by the same sensors).
