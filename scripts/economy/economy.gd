@@ -38,6 +38,7 @@ var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges
 var war: WarheadDock = null      # antimatter warheads bought at the dock (off by default, see warhead_dock.gd)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
 const READY_LINE := " IS READY at your base: [Y] and FLY IT"
+const READY_BARE := " IS READY at your base"   # while you cannot change to it: a framed key works now
 var ready_for: Dictionary = {}   # ship_id -> peer whose order it is, until somebody sits at its helm
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off

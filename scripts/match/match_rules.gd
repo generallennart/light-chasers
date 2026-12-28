@@ -3052,13 +3052,15 @@ func run_vault_bench(spec: String) -> void:
 			arena.ships[id].set_meta("crew_start", 0)
 			arena.ships[id].set_meta("haul_time", LOAD_SECS * 2.0 * arena.ships[id].seats().size())
 			arena.ships[id].set_meta("dev_people", ["helm"] + CrewDrones.guns(arena.ships[id]).slice(0, 1))
-	# --vault-hover=DIST:UP: every raider stands that far off, UP degrees above the
+	# --vault-hover=DIST:UP or X:Y:Z: every raider stands that far off, UP degrees above the
 	# base's stern, and never moves (is there a place no gun reaches?).
 	var hover := Vector3.ZERO
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-hover="):
 			var hv := a.trim_prefix("--vault-hover=").split_floats(":")
 			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
+			if hv.size() == 3:   # X:Y:Z, metres in the base's own directions (right, up, behind)
+				hover = Vector3(hv[0], hv[1], hv[2])
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target

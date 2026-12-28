@@ -216,6 +216,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		var nw: float = _row_parts([_miner_wide()], 14)[1]
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
 		cx -= nw / 2.0   # N is the row's last key
+	bright_key = ""
 	row_in = travel_row_in(controller.pilot_locked(), get_process_delta_time())
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
@@ -1011,8 +1012,10 @@ static var way_out_frame := -10   # guard, and the text line waits while it stan
 ## alone comes back in the row's own place and form (vision, 24 Dec: every key
 ## stands in a cap; it was a sentence, "HOLD SPACE: emergency jump").
 func _draw_way_out(ship: Node, cx: float, y: float) -> void:
-	if ship.jump_charge > 0.0 or arena.get("galaxy") == null or Defs.game_time() - float(ship.last_hit) >= 10.0 \
-			or controller.lesson_blocks_ejump() or arena.galaxy.emergency_allowed(ship) != "" or ShipSystems.can_jump_size(ship) != "":
+	var g = arena.get("galaxy")
+	var bright: bool = controller.first_break.key_bright(ship, arena, controller._plate_t)   # it asks for all that refuses the jump
+	if ship.jump_charge > 0.0 or controller.lesson_blocks_ejump() \
+			or not bright and (g == null or Defs.game_time() - float(ship.last_hit) >= 10.0 or g.emergency_allowed(ship) != "" or ShipSystems.can_jump_size(ship) != ""):
 		return
 	way_out_frame = Engine.get_process_frames()
 	for i in 6:
@@ -1022,6 +1025,8 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	var sr := Clarity.own_ship_rect
 	if sr.size.x > 0.0:
 		y = minf(y, maxf(sr.end.y + 33.0, sr.get_center().y))
+	if bright:
+		bright_key = "HOLD " + Keybinds.label("jump").to_upper()
 	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
 
 
@@ -1119,7 +1124,6 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()
-	bright_key = ""
 	plates_drawn.clear()
 	if out_there != "":
 		for w in whites:

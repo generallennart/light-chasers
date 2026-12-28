@@ -8,6 +8,7 @@ extends Node
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
+##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), beam (as load: a tractor takes us again and again),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
 ##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won),
@@ -301,6 +302,43 @@ func _go() -> void:
 					else:
 						Sfx.ui(snd[0], Sfx.level(snd[0]) + 4.0)
 					await _wait(4.0)
+		"horns":   # the last warning beside the winners' horn and the other alarms aboard
+			for snd in ["alert_end", "alert_breach", "alert_end", "alert_fire", "alert_end", "alert_reactor", "alert_end", "match_win"]:
+				_say(snd)
+				Sfx._alert_ms.clear()
+				if snd == "match_win":
+					Sfx.ui(snd, Sfx.level(snd) + 4.0)
+				else:
+					Sfx.alert(snd)
+				await _wait(3.0)
+			await _wait(9.0)
+		"beam":   # their beam slips and takes us again every 6 s: told at 0 and at 24 s
+			var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team and o.alive)[0]
+			for k in 6:
+				_say("the beam takes hold")
+				for f in 15:   # 5 s of it
+					foe.tractor_on = "ship:%d" % _s.ship_id
+					await _wait(0.33)
+				foe.tractor_on = ""
+				await _wait(1.0)
+		"dry":   # our guns run empty at the helm, are filled, run empty again; then at a gun
+			var full: Array = Array(_s.store)
+			for seat: String in ["helm", "gun1"]:
+				if not seat in _s.seats():
+					continue
+				arena._put_in_seat(1, _s.ship_id, seat)
+				arena._sync_crew.rpc(arena.crew)
+				for k in 2:
+					for i in full.size():
+						_s.store[i] = full[i]
+					await _wait(2.0)
+					_say("%s: every gun runs empty" % seat)
+					for i in full.size():
+						if Defs.MODULES[_s.types[i]].has("weapon") or i == preload("res://scripts/combat/supply.gd").cockpit_of(_s):
+							_s.store[i] = 0.0
+					await _wait(1.0)
+					_say("the station says '%s', of %d guns" % [preload("res://scripts/clarity/volley_bar.gd").seat_out(_s, seat), range(_s.types.size()).filter(func(i): return ControlLinks.gun_seat(_s, i, _s.control_guns) == seat and Defs.MODULES[_s.types[i]].has("weapon")).size()])
+					await _wait(2.0)
 		"bears":
 			if "--fight" in OS.get_cmdline_user_args():
 				_shots()
@@ -357,6 +395,14 @@ func _go() -> void:
 					_say("the reactor falls to a quarter")
 					_s.set_module_hp(i, _s.max_hp[i] * 0.25)
 			await _wait(5.0)
+			for i in _s.types.size():   # a second one would keep the plate away
+				if Defs.family(_s.types[i]) == "reactor":
+					_s.set_module_hp(i, _s.max_hp[i])
+			var brain := NearEnd.last_of(_s, "brain")
+			for f: float in [0.5, 0.25]:
+				_say("the last bridge falls to %d %%" % roundi(100.0 * f))
+				_s.set_module_hp(brain, _s.max_hp[brain] * f)
+				await _wait(7.0)
 			_say("low energy")
 			Sfx.alert("low_energy")
 			await _wait(5.0)

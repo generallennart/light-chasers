@@ -1846,7 +1846,12 @@ func _refresh_panel() -> void:
 		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
-		b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
+		var why := Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
+		if why == "":
+			b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
+		else:   # not now: words without a frame
+			b.text += "  ·  " + why
+			b.flat = true
 		_list.add_child(b)
 	var paid_title := Label.new()
 	paid_title.text = "\nPRINT  (value · time · cost · storage now)  Parts are paid as the frame grows."

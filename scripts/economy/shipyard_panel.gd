@@ -714,8 +714,19 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	for row: Dictionary in rows.slice(_take_scroll, _take_scroll + fit):
 		var b := Rect2(r.position.x, y, r.size.x, 26)
 		draw_rect(b, Color(1, 1, 1, 0.05))
-		draw_rect(b, Color(LINE, 0.6), false, 1.0)
+		var sid: int = row.ids[0]
+		var free: Array = row.ids.filter(func(id: int) -> bool: return not_yet(id) == "")   # of several alike one that may be had
+		if not free.is_empty():
+			sid = free[0]
+		var why := not_yet(sid)
+		if why == "":
+			draw_rect(b, Color(LINE, 0.6), false, 1.0)
+		fly_said[sid] = why
 		var end := b.end.x - 10.0
+		if why != "":
+			end -= _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			_t(Vector2(end, b.position.y + 18), why, TEXT, 13)
+			end -= 14.0
 		if row.ids.size() > 1:
 			var many := "%d there" % row.ids.size()
 			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
@@ -724,9 +735,8 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
 			txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
-		var sid: int = row.ids[0]
-		var seat_to: String = row.seat
-		_hits.append([b, _fly.bind(sid, seat_to)])
+		if why == "":
+			_hits.append([b, _fly.bind(sid, str(row.seat))])
 		y += TAKE_STEP
 	var above := _take_scroll
 	var below := rows.size() - fit - _take_scroll
@@ -741,10 +751,23 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 
 
 ## Into a ship from the page, and the page goes: you see your new ship.
+## Not out of a fight, not into one, 10 s between two changes: then the page stays
+## and says why where the button stood (Respawn.change, vision 28 Dec).
 func _fly(sid: int, seat: String) -> void:
+	if not_yet(sid) != "":
+		return
 	hud.close_panels()
 	econ().arena.request_seat.rpc_id(1, sid, seat)
 
+
+## Why you cannot change to that ship now, "" = you can. Asked every frame: it counts.
+func not_yet(sid: int) -> String:
+	var arena: Node = econ().arena
+	var s = arena.ships.get(sid)
+	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
+
+
+var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
 
@@ -855,7 +878,12 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		draw_rect(row, Color(ACCENT, 0.18))
 		var fly := Rect2(row.end.x - QUEUE_BUTTON - 4, y + 3, QUEUE_BUTTON, 24)
 		_t(row.position + Vector2(10, 20), _cut(ready_words(econ().arena.ships[id].design.name), fly.position.x - row.position.x - 18.0), TEXT, 13)
-		_button(fly, "FLY IT", _fly.bind(id, "helm"))
+		var why := not_yet(id)
+		fly_said[id] = "FLY IT" if why == "" else why
+		if why == "":
+			_button(fly, "FLY IT", _fly.bind(id, "helm"))
+		else:   # what cannot be pressed is bare words, never a dim frame
+			_t(Vector2(fly.end.x - 8.0 - _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, row.position.y + 20), why, TEXT, 13)
 		y += 34.0
 	for k in jobs.size():
 		var j: Array = jobs[k]

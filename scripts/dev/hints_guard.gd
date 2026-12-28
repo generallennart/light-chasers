@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2601,6 +2601,7 @@ func _ship_ready() -> String:
 			await _snap("ready_aboard")
 			if out == "" and (_ctl.plates.holds(line) or _ctl._notice.modulate.a > 0.05 and "IS READY" in _ctl._notice.text):
 				out = "aboard the Gleaner the line still says to board it"
+			arena.crew[me]["hold"] = 0.0   # (10 s between two changes: _change_page looks at that)
 			arena.request_seat.rpc_id(1, old, "helm")
 			await _wait(1.0)
 	econ.prints.clear()
@@ -4755,6 +4756,9 @@ func _fight_ink() -> String:
 		await _wait(0.1)
 		if _ctl._notice.get_theme_color("font_color") != e[1]:
 			return "in a fight '%s' stands in the wrong colour" % e[0]
+	arena.crew.erase(900 + foe.ship_id)   # the parts after this one fly in peace
+	foe.global_position += Vector3(0, 0, -20000)
+	await _wait(4.5)
 	return ""
 
 
@@ -5048,7 +5052,8 @@ func _bright_key() -> String:
 	var ph: Control = _ctl._pilot_hud
 	var fb: FirstBreak = _ctl.first_break
 	var out := ""
-	for refused in [false, true]:
+	for way in ["free", "locked", "refused", "refused_locked"]:
+		var refused: bool = way.begins_with("refused")
 		var was: int = await _board("Vanguard")
 		var s: Node = _me
 		var at: Vector3 = s.global_position
@@ -5065,8 +5070,15 @@ func _bright_key() -> String:
 			for i in s.types.size():
 				if refused and Defs.MODULES[s.types[i]].has("jump"):
 					s.hp[i] = 0.0
-		arena.lock_target(s.ship_id, foe.ship_id)
+		if way.ends_with("locked"):
+			_ctl._set_heading_from(s)
+			await _wait(0.5)
+			await _right_click()
+		else:
+			arena.lock_target(s.ship_id, foe.ship_id)
 		await _wait(3.0)
+		if out == "" and _ctl.pilot_locked() != way.ends_with("locked"):
+			out = "%s: locked on is %s" % [way, _ctl.pilot_locked()]
 		if ph.bright_key != "":
 			out = "the jump key is bright before anything broke"
 		for i in s.types.size():
@@ -5079,14 +5091,14 @@ func _bright_key() -> String:
 			if ph.bright_key != "":
 				lit += 0.2
 				if said == "" and lit > 1.0:
-					said = PilotHud.space_words
-					await _snap("bright_key")
+					said = ph.bright_key
+					await _snap("bright_key_" + way)
 			elif refused and _k == 5:
-				await _snap("bright_key_refused")
-		print("[hints] jump refused %s: key bright %.1f s, '%s', line '%s', can leave %s" % [refused, lit, PilotHud.space_words, fb.line, FirstBreak.can_leave(s, arena)])
+				await _snap("bright_key_" + way)
+		print("[hints] %s: key bright %.1f s, '%s', line '%s', can leave %s" % [way, lit, said, fb.line, FirstBreak.can_leave(s, arena)])
 		if out == "" and refused and lit > 0.0:
 			out = "the jump is refused and its key was bright for %.1f s" % lit
-		elif out == "" and not refused and (lit < 3.0 or lit > 5.0 or not said.begins_with("emergency jump")):
+		elif out == "" and not refused and (lit < 3.0 or lit > 5.0 or not said.begins_with("HOLD ")):
 			out = "the shield broke and the jump key was bright for %.1f s: '%s'" % [lit, said]
 		if not refused:
 			var bar: Control = _ctl._volley_bar
@@ -5105,4 +5117,93 @@ func _bright_key() -> String:
 			arena.ships.erase(foe.ship_id)
 			foe.queue_free()
 		await _leave(was)
+	return out
+
+
+## Changing ships: where FLY IT stood the page says why not yet and counts, it does
+## not close, and the line in flight has its key only when that helps (vision, 28 Dec).
+func _change_page() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return "nothing to print in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var me: int = multiplayer.get_unique_id()
+	var team := int(_me.team)
+	var yard = econ.yard_of(team)
+	var page: Control = econ.view.hud._yard
+	var was: int = await _board("Ranger")
+	var mate: int = arena.spawn_ship_at(team, "Dart", DesignLib.get_design("Dart"), _me.global_position + Vector3(0, 4000, 0), 0.0, int(_me.system))
+	econ.prints.clear()
+	econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
+	econ.order_print(team, "Gleaner", me)
+	for _i in 90:
+		if not econ.ready_for.is_empty():
+			break
+		econ._step_prints(1.0)
+	if econ.ready_for.is_empty():
+		return "the Gleaner is never ready"
+	var id: int = econ.ready_for.keys()[0]
+	var out := ""
+	var click := func(sid: int) -> void:   # where that ship is flown from the page, as a click does it
+		page._fly(sid, "helm")
+	var foe: Node = null
+	_ctl.goal_read = 99.0   # how the match is won has been read: lines take turns, here only this one counts
+	_ctl.alone_said[_me.ship_id] = true
+	_ctl.plates.waiting.clear()
+	_ctl.plates.drop(Objectives.WIN)
+	for row: Array in [["cool", "IN "], ["you_fight", "YOU ARE IN A FIGHT"], ["ready", "FLY IT"]]:
+		var st: String = row[0]
+		if foe != null:
+			arena.ships.erase(foe.ship_id)
+			foe.queue_free()
+			foe = null
+		if st == "you_fight":
+			foe = await _foe("Ranger", _me.global_position + Vector3(0, 0, -400))
+			foe.set_meta("tutorial_safe", true)
+			await _wait(1.5)
+		_ctl.plates.now = {"text": "GLEANER" + Economy.READY_LINE, "rank": TopPlates.OWN, "since": _ctl._plate_t, "until": _ctl._plate_t + 60.0}
+		_ctl._ready_told.clear()
+		if st != "you_fight":
+			arena.crew[me]["hold"] = 9.0 if st == "cool" else 0.0
+			if st == "ready":
+				await _wait(1.5)
+				arena.crew[me]["hold"] = 0.0
+				arena.crew[me]["fights"] = []
+		await _wait(0.4)
+		var line: String = _ctl.plates.now.get("text", "")
+		var want: String = "GLEANER" + (Economy.READY_BARE if st == "you_fight" else Economy.READY_LINE)
+		await _snap("change_line_" + st)
+		if out == "" and line != want:
+			out = "%s: in flight the line reads '%s'" % [st, line]
+		page.fly_said.clear()
+		page.open()
+		await _wait(0.8)
+		await _snap("change_page_" + st)
+		var said: String = page.fly_said.get(id, "")
+		var others: Array = page.fly_said.keys().filter(func(k: int) -> bool: return k != id)
+		var row_said: String = "?" if others.is_empty() else page.fly_said[others[0]]
+		print("[hints] %s: line '%s', button '%s', another ship's row '%s'" % [st, line, said, row_said])
+		if out == "" and not said.begins_with(row[1]):
+			out = "%s: where FLY IT stands the page says '%s'" % [st, said]
+		if out == "" and (row_said == "") != (st == "ready"):
+			out = "%s: another ship's row says '%s'" % [st, row_said]
+		if st == "cool":
+			await _wait(2.0)
+			if out == "" and page.fly_said.get(id, "") == said:
+				out = "the seconds do not count: '%s'" % said
+		click.call(id)
+		await _wait(0.6)
+		if out == "" and page.visible != (st != "ready"):
+			out = "%s: pressed, and the page is %s" % [st, "open" if page.visible else "closed"]
+		if out == "" and (int(arena.crew[me].ship) == id) != (st == "ready"):
+			out = "%s: pressed, and I sit in ship %d" % [st, arena.crew[me].ship]
+		page.visible = false
+		await _wait(0.3)
+	econ.prints.clear()
+	arena.crew[me]["hold"] = 0.0
+	arena.crew[me]["fights"] = []
+	arena.ships[mate].queue_free()
+	arena.ships.erase(mate)
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
 	return out

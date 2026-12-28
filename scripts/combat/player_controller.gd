@@ -882,20 +882,28 @@ var _ready_told := {}   # the line of a finished ship -> the latest moment it ma
 ## page has said it (vision, 28 Dec: it came to a pilot who flew the ship already).
 func _ready_lines() -> void:
 	var view = arena.economy.view if arena.economy != null else null
-	var lines: Array = ([plates.now] + plates.waiting).map(func(e): return str(e.get("text", ""))).filter(func(t): return t.ends_with(Economy.READY_LINE))
+	var lines: Array = ([plates.now] + plates.waiting).map(func(e): return str(e.get("text", ""))).filter(func(t): return t.ends_with(Economy.READY_LINE) or t.ends_with(Economy.READY_BARE))
 	if view == null or lines.is_empty():
 		_ready_told.clear()
 		return
-	var mine: Array = YardPage.ready_ships(arena, view.snap.get("ready", {}), multiplayer.get_unique_id()).map(func(id): return str(arena.ships[id].design.name).to_upper() + Economy.READY_LINE)
+	var me := multiplayer.get_unique_id()
+	var mine := {}   # name -> the ship of that name I would sit in first
+	for id in YardPage.ready_ships(arena, view.snap.get("ready", {}), me):
+		mine.get_or_add(str(arena.ships[id].design.name).to_upper(), arena.ships[id])
 	for t: String in lines:
-		if not _ready_told.has(t):
-			_ready_told[t] = _plate_t + 1.5   # it may be here before the news of the ship
-		var there: bool = t in mine
+		var ship_name := t.trim_suffix(Economy.READY_LINE).trim_suffix(Economy.READY_BARE)
+		if not _ready_told.has(ship_name):
+			_ready_told[ship_name] = _plate_t + 1.5   # it may be here before the news of the ship
+		var there: bool = mine.has(ship_name)
 		if there:
-			_ready_told[t] = _plate_t
-		if there and view.hud._yard.visible or not there and _plate_t > _ready_told[t]:
+			_ready_told[ship_name] = _plate_t
+		if there and view.hud._yard.visible or not there and _plate_t > _ready_told[ship_name]:
 			if plates.drop(t):
 				_notice.modulate.a = 0.0
+		elif there:   # the key only while it helps: ready, or in a few seconds (vision, 28 Dec)
+			var says: String = ship_name + (Economy.READY_LINE if Respawn.change(arena, me, mine[ship_name]).st in ["ready", "cool"] else Economy.READY_BARE)
+			if says != t and plates.turn(t, says):
+				_stand_notice()
 
 
 var lone := LoneTarget.new()
@@ -1100,6 +1108,7 @@ func _step_notice(delta: float) -> void:
 		_notice.queue_redraw()
 	_boarder_watch(delta)
 	_near_end()
+	RefusedShot.watch(arena.ships.get(int(_my().get("ship", 0))), str(_my().get("seat", "")))
 	_lay_answer()
 
 
@@ -1244,6 +1253,8 @@ func _near_end() -> void:
 	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
 	if line != "":
 		_show_notice(line)
+		if NearEnd.of(s).kind != "heart" or not NearEnd.red(NearEnd.of(s)):   # a reactor that far down rings by itself (arena._ship_alerts)
+			Sfx.alert("alert_end")
 
 
 ## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
