@@ -11,7 +11,7 @@ func _ready() -> void:
 	for i in b.types.size():
 		if Defs.MODULES[b.types[i]].has("weapon") or b.types[i] in ["shield", "command", "reactor"]:
 			print("BASE PART %s at %s size %s seat '%s'" % [b.types[i], b.cells[i], b.sizes[i], b.seat_of[i]])
-	for kind in ["laser_base", "laser_roof", ""]:
+	for kind in ["laser_base", "laser_heavy", ""]:
 		for el in [0, 30, 60, -30]:
 			var row := []
 			for az in range(0, 360, 15):

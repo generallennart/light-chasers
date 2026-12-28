@@ -170,7 +170,6 @@ const MODULES := {
 	# Roof guns of a field post and of the Outpost (vision 23 Dec): big barrels that
 	# turn too slowly for anything under frigate size. Base only, not in the builder.
 	"laser_heavy": {"hp": 120.0, "color": Color("c62828"), "weapon": "laser_heavy", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 4), "model": "laser_l", "hidden": true, "base_only": true},
-	"laser_roof": {"hp": 120.0, "color": Color("c62828"), "weapon": "laser_roof", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 4), "model": "laser_l", "hidden": true, "base_only": true},
 	"cannon":  {"size": Vector3i(2, 1, 2), "hp": 70.0,  "color": Color("bdbdbd"), "weapon": "cannon", "cp": 4},
 	"cannon_lite": {"size": Vector3i(1, 1, 2), "hp": 50.0, "color": Color("a0a0a0"), "weapon": "cannon_lite", "family": "cannon", "cp": 3},
 	"cannon_m": {"hp": 170.0, "color": Color("cfcfcf"), "weapon": "cannon_m", "family": "cannon", "cp": 6, "size": Vector3i(3, 1, 3)},
@@ -350,13 +349,6 @@ const WEAPONS := {
 	# every lone frigate, at 20 they broke its guns before the vault opened.
 	"laser_heavy": {"type": Dmg.LASER, "damage": 9.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
-		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
-		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
-	# The same on the Outpost, where they hit harder: a frigate that opens the vault
-	# leaves hurt (vision, 28 Dec; at 9 a bolt it left with 95 % of its
-	# hull, at 54 a Vanguard in the bench with 34 %).
-	"laser_roof": {"type": Dmg.LASER, "damage": 44.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.35, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
