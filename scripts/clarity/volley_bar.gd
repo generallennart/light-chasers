@@ -596,7 +596,7 @@ func _draw() -> void:
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
-		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach)]   # named: it may not be the ship you look at
+		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach * EDGE)]   # named: it may not be the ship you look at; the reach at which this line goes away, so it never reads "555 m, reach 560 m"
 	elif nose_off:
 		head = nose_line(controller.pilot_face())
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
