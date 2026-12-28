@@ -237,9 +237,33 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	if roll < SURVEY_SHARE / 0.4 and target >= 0:
 		return {"id": id, "kind": "survey", "sys": target, "n": SURVEY_TIME, "done": {}, "reward": SURVEY_REWARD, "until": now + QUEST_LIFE,
 			"text": "Survey %s: keep a ship there for %d s (%d s without a scanner)" % [econ.arena.galaxy.system(target).name, int(SURVEY_TIME), int(SURVEY_TIME / SURVEY_NO_SCANNER)]}
+	var pir = econ.arena.get_node_or_null("Pirates")
+	if not _lone_done and pir != null and pir.spawn_lone(int(st.sys), _lone_spot(st)):
+		_lone_done = true
+		return {"id": id, "kind": "bounty", "n": 1.0, "done": {}, "reward": BOUNTY_PER_PIRATE, "until": now + QUEST_LIFE,
+			"text": "Destroy 1 pirate ship in %s" % econ.arena.galaxy.system(st.sys).name}
 	var count := _rng.randi_range(2, 3)
 	return {"id": id, "kind": "bounty", "n": float(count), "done": {}, "reward": BOUNTY_PER_PIRATE * count, "until": now + QUEST_LIFE,
 		"text": "Destroy %d pirate ships in %s" % [count, econ.arena.galaxy.system(st.sys).name]}
+
+
+var _lone_done := false   # the match's first bounty has been posted
+const LONE_OFF := 5000.0   # m from the Exchange, on the side away from the gates
+
+
+func _lone_spot(st: Dictionary) -> Vector3:
+	var g = econ.arena.galaxy
+	var gates := Vector3.ZERO
+	for to in g.system(st.sys).get("links", []):
+		gates += (g.jump_point(int(st.sys), int(to)) - st.pos).normalized()
+	var away := Vector3(-gates.x, 0, -gates.z)
+	return st.pos + (away.normalized() if away.length() > 0.1 else Vector3.RIGHT) * LONE_OFF
+
+
+## What a contract asks, short enough for the shipyard's board: the first words
+## of the Exchange's own sentence.
+static func short_words(text: String) -> String:
+	return text.get_slice(":", 0).trim_suffix(" here").get_slice(" in ", 0)
 
 
 ## A system other than the station's own that a ship can come back from.
@@ -292,8 +316,21 @@ func _step_surveys(delta: float) -> void:
 					break
 
 
+func quest(id: int) -> Dictionary:
+	for st in stations:
+		for q in st.quests:
+			if q.id == id:
+				return q
+	return {}
+
+
 func step(delta: float, now: float) -> void:
 	_step_surveys(delta)
+	# Goods taken along for a contract that is over are plain cargo again.
+	for id in econ.arena.ships:
+		var s = econ.arena.ships[id]
+		if s.has_meta("take_along") and quest(int(s.get_meta("take_along_for", -1))).is_empty():
+			s.remove_meta("take_along")
 	for k in stations.size():
 		var st: Dictionary = stations[k]
 		for g in st.demand:
@@ -312,7 +349,8 @@ func _turn_in(ship: Node) -> void:
 	for q in stations[k].quests.duplicate():
 		if q.kind == "deliver" and econ.store().count(ship, q.item) + 0.001 >= q.n:
 			econ.store().take(ship, q.item, q.n)
-			ship.remove_meta("take_along")
+			if int(ship.get_meta("take_along_for", -1)) == int(q.id):
+				ship.remove_meta("take_along")
 			add_scrip(ship.team, q.reward)
 			econ._count(ship.team, "contracts", 1)
 			stations[k].quests.erase(q)
@@ -367,6 +405,6 @@ func snapshot() -> Dictionary:
 			prices[g] = [snappedf(buy_price(k, g), 0.01), snappedf(sell_price(k, g), 0.01)]
 		var qs := []
 		for q in st.quests:
-			qs.append([q.id, q.kind, q.text, q.reward, q.until, q.get("done", {})])
+			qs.append([q.id, q.kind, q.text, q.reward, q.until, q.get("done", {}), q.get("item", ""), q.n])
 		out.append([st.name, st.pos, st.want, st.cheap, prices, qs, st.sys, st.next_quest if st.quests.size() < MAX_QUESTS else -1.0])
 	return {"stations": out, "scrip": scrip.duplicate()}

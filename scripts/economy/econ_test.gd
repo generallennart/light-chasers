@@ -128,6 +128,38 @@ func _rock_near(team: int) -> Vector3:
 
 
 ## Passive Scrip, who counts as home, and the base's market (home_market.gd).
+## The shipyard's board of contracts: goods go aboard at the dock, stay there,
+## are not burnt as jump fuel, and are plain cargo again when the contract is over.
+func _board_checks(st: Dictionary, m) -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var s: Node = arena.ships[arena.spawn_design(0, "Wayfarer", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+	econ.clear_materials(s)
+	econ.set_materials(b, {"ferrite": 500.0, "volatiles": 300.0})
+	var q := {"id": 996, "kind": "deliver", "item": "volatiles", "n": 90.0, "reward": 396.0, "until": econ.time + 300.0, "text": "Deliver 90 Volatiles here"}
+	st.quests.append(q)
+	var can: String = econ.load_why(s, "volatiles", 90.0)
+	var got: float = econ.load_along(s, "volatiles", 90.0)
+	s.set_meta("take_along_for", 996)
+	econ._unload(s, b, 100.0)
+	econ.jumps_left[s.ship_id] = 0
+	var fuel: bool = econ.has_fuel(s, 3.0) or econ.take_fuel(s, 3.0)
+	_check(can == "" and got == 90.0 and Storage.current.count(s, "volatiles") == 90.0 and not fuel and econ.refined(b.ship_id, "volatiles") == 210.0,
+		"a contract's goods go from the base into the hold and stay there: not unloaded, not burnt (%s, %.0f)" % [can, got])
+	econ._fuel_at_dock(s)
+	econ._fuel_at_dock(s)
+	econ._fuel_at_dock(s)
+	_check(econ.jumps_left[s.ship_id] == EconDefs.START_JUMPS, "the dock fills the jump tank for %d jumps and no more" % econ.jumps_left[s.ship_id])
+	st.quests.erase(q)
+	m.step(0.0, econ.time)
+	econ._unload(s, b, 100.0)
+	_check(Storage.current.count(s, "volatiles") == 0.0 and econ.load_why(s, "volatiles", 9000.0) != "", "a contract that is over leaves plain cargo: the dock takes it back")
+	_check(Merchants.short_words("Deliver 90 Ferrite here") == "Deliver 90 Ferrite" and Merchants.short_words("Survey Nyil: keep a ship there for 20 s") == "Survey Nyil"
+		and Merchants.short_words("Destroy 1 pirate ship in Nyil") == "Destroy 1 pirate ship", "the board uses the Exchange's own first words")
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 func _home_checks() -> void:
 	var h: HomeMarket = econ.home
 	var m: Merchants = econ.merchants
@@ -1614,7 +1646,7 @@ func _trade_test() -> void:
 		_check(bought > 0.0 and Storage.current.count(s, other) == bought, "buying %s puts %d into the ship's storage" % [other, int(bought)])
 		var vw: float = EconDefs.MATERIALS[want].value
 		var vo: float = EconDefs.MATERIALS[other].value
-		_check(m.buy_price(0, want) / vw > m.buy_price(0, other) / vo and m.sell_price(0, want) / vw > m.sell_price(0, other) / vo, "the station pays and charges more (per value) for the material it wants")
+		_check(m.buy_price(0, want) == 0.0 and m.buy(s, want, 10) == 0.0 and m.sell_price(0, want) / vw > m.sell_price(0, other) / vo, "the station pays more (per value) for the material it wants and has none to sell")
 		var before := m.team_scrip(0)
 		m.add_scrip(0, -before)
 		_check(m.buy(s, other, 10) == 0.0, "no Scrip, no purchase")
@@ -1648,6 +1680,7 @@ func _trade_test() -> void:
 		Storage.current.put(s, want, 20)
 		m.auto_turn_in()
 		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")
+		_board_checks(st, m)
 		# Survey contract: a scanner ship sitting in the target system earns it.
 		var g = arena.galaxy
 		var scout = null
@@ -1656,6 +1689,13 @@ func _trade_test() -> void:
 			if o.alive and o.team < 8 and not econ.is_base(o):
 				scout = o
 				break
+		if scout != null and g.home_system(scout.team) == g.ship_system(scout):
+			var own := {"id": 997, "kind": "survey", "sys": g.ship_system(scout), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
+			st.quests.append(own)
+			m._step_surveys(100.0)
+			_check(st.quests.has(own), "nobody is paid for surveying his own home")
+			st.quests.erase(own)
+			g.place(scout, int(st.sys), st.pos + Vector3(0, 900, 0))
 		if scout == null:
 			_check(false, "a survey contract pays a ship in the system (no team ship in this match)")
 		else:

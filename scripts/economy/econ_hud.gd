@@ -564,7 +564,7 @@ func _home_shots(prefix: String) -> void:
 	e.order_print(team, "Wayfarer", multiplayer.get_unique_id())
 	for i in 15:
 		e._step_prints(1.0)   # the clock is slow on a machine without a graphics card
-	for q in [["frame", 3000.0], ["frame_some", 90.0], ["frame_poor", 0.0]]:
+	for q in [] if "--home-board" in OS.get_cmdline_user_args() else [["frame", 3000.0], ["frame_some", 90.0], ["frame_poor", 0.0]]:
 		e.set_materials(yard, {"ferrite": 3000.0, "volatiles": 0.0})
 		for i in 200:
 			e._step_prints(1.0)
@@ -591,6 +591,26 @@ func _home_shots(prefix: String) -> void:
 	e.arena.galaxy.place(mine, e.arena.galaxy.ship_system(yard), yard.global_position + yard.global_basis.x * (yard.radius + 20.0))
 	mine.velocity = Vector3.ZERO
 	await get_tree().create_timer(1.0).timeout
+	# The board of contracts: a delivery to load, then loaded.
+	if not e.merchants.stations.is_empty() and e.arena.ships.size() > 0:
+		var st: Dictionary = e.merchants.stations[0]
+		var till: float = e.time + 400.0
+		e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
+		st.quests = [{"id": 901, "kind": "deliver", "item": "volatiles", "n": 90.0, "reward": 396.0, "until": till, "text": "Deliver 90 Volatiles here"},
+			{"id": 902, "kind": "bounty", "n": 1.0, "done": {}, "reward": 120.0, "until": till, "text": "Destroy 1 pirate ship in %s" % e.arena.galaxy.system(st.sys).name}]
+		var ferry: Node = e.arena.ships[e.arena.spawn_design(team, "Wayfarer", yard.global_position + Vector3(0, yard.radius + 30.0, 0), 0.0, 0, {}, e.arena.galaxy.ship_system(yard))]
+		e.arena.request_seat.rpc_id(1, ferry.ship_id, "helm")
+		await get_tree().create_timer(1.5).timeout
+		_yard.open()
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png("%s_board.png" % prefix)
+		e.request_contract_load.rpc_id(1, 901)
+		await get_tree().create_timer(1.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_aboard.png" % prefix)
+		_yard.visible = false
+	if "--home-board" in OS.get_cmdline_user_args():
+		get_tree().quit(0)
+		return
 	e.arena.request_seat.rpc_id(1, yard.ship_id, "crew")
 	var with := []
 	for n in ["", "Mara", "Kim", "Tom"]:

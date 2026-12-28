@@ -220,7 +220,7 @@ func _spawn(sys: int, pos: Vector3, mode: String, design := "") -> int:
 	return id
 
 
-func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
+func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1, only := "") -> Array:
 	if galaxy.no_entry(sys):
 		return []   # a lone black hole (maybe devoured mid-match): nobody spawns there
 	if n < 0:
@@ -229,7 +229,7 @@ func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
 	_next_group += 1
 	_groups[gid] = {"next": arena.match_rules.clock + _wander_gap(), "sys": sys, "goal": pos}
 	var ids := []
-	var ships := group_ships(n)
+	var ships := group_ships(n) if only == "" else [only]
 	for k in n:
 		var id := _spawn(sys, pos + Vector3(k * 40.0, 0, randf_range(-20, 20)), mode, ships[k])
 		_info[id].group = gid
@@ -238,6 +238,18 @@ func _spawn_group(sys: int, mode: String, pos: Vector3, n := -1) -> Array:
 		for id in ids:
 			_info[id].leader = ids[0]
 	return ids
+
+
+## One pirate by itself that stays about pos: the first bounty of a match is a
+## fight one person can win (vision 28 Dec). All others come in twos and threes.
+func spawn_lone(sys: int, pos: Vector3) -> bool:
+	if level() == 0 or galaxy.no_entry(sys):
+		return false
+	var ids := _spawn_group(sys, "roam", pos, 1, "Dart")
+	if ids.is_empty():
+		return false
+	_groups[_info[ids[0]].group].next = INF
+	return true
 
 
 func _pick_roam_dests() -> void:

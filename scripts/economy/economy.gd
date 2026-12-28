@@ -637,6 +637,41 @@ func load_along(s: Node, kind: String, n: float) -> float:
 	return got
 
 
+## LOAD on the shipyard's board of contracts: the goods of a delivery go into
+## the ship you are in, while it lies at the dock.
+@rpc("any_peer", "call_local", "reliable")
+func request_contract_load(quest_id: int) -> void:
+	if not multiplayer.is_server() or merchants == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	var q: Dictionary = merchants.quest(quest_id)
+	if c == null or q.get("kind", "") != "deliver":
+		return
+	var s = arena.ships.get(c.ship)
+	var why := load_why(s, q.item, q.n)
+	if why == "":
+		load_along(s, q.item, q.n)
+		s.set_meta("take_along_for", quest_id)
+	_tell(peer, "%d %s aboard for the contract" % [int(q.n), Items.label(q.item)] if why == "" else "Not loaded: %s" % why)
+
+
+## Why a delivery's goods cannot go aboard right now, "" = they can. Every peer.
+func load_why(s: Node, item: String, n: float) -> String:
+	if s == null or is_base(s):
+		return "be in a ship at the dock"
+	var b := docked_base(s)
+	if b == null:
+		return "your ship is not at the dock"
+	if store().count(b, item) + store().count(s, item) + 0.001 < n:
+		return "the base has %d" % int(store().count(b, item))
+	if store().room_for(s, item) + store().count(s, item) + 0.001 < n:
+		return "no room aboard"
+	return ""
+
+
 ## A base with a working fabricator takes the rare matter it can use, so a
 ## pilot who only docks still gets plates. Without one it stays aboard.
 func _unload_rare(s: Node, b: Node) -> void:
@@ -2208,7 +2243,7 @@ func _snapshot() -> Dictionary:
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
 			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5,
-			s.get_meta("dock_made", {}), s.get_meta("dock_waits", {})]
+			s.get_meta("dock_made", {}), s.get_meta("dock_waits", {}), int(s.get_meta("take_along_for", -1)) if s.has_meta("take_along") else -1]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):

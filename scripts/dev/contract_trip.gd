@@ -166,7 +166,7 @@ func _helm(delta: float) -> Dictionary:
 		_say("takes: %s (%s)" % [job.q.text, job.do])
 	var q: Dictionary = job.q
 	if not _alive_q(q):
-		if job.get("near", false) or q.kind == "survey" and q.done.get(team, 0.0) >= q.n - 0.2:
+		if job.do == "deliver" and econ.store().count(s, q.item) < q.n - 0.5 or q.kind == "survey" and q.done.get(team, 0.0) >= q.n - 0.2:
 			_won(q)
 		else:
 			_say("gone: %s" % q.text)
@@ -181,6 +181,7 @@ func _helm(delta: float) -> Dictionary:
 		if g.ship_system(s) == home_sys and s.global_position.distance_to(b.global_position) < b.radius + 100.0:
 			var need: float = q.n - econ.store().count(s, q.item)
 			var put: float = econ.load_along(s, q.item, need)
+			s.set_meta("take_along_for", int(q.id))
 			paid += put * 1.5 * float(EconDefs.MATERIALS[q.item].value)
 			job.do = "deliver"
 			busy = HANDS
@@ -190,7 +191,6 @@ func _helm(delta: float) -> Dictionary:
 			return _hold()
 		return _to(home_sys, b.global_position + Vector3(0, b.radius + 60.0, 0), 20.0)
 	var st: Dictionary = econ.merchants.stations[job.k]
-	job["near"] = g.ship_system(s) == int(st.sys) and s.global_position.distance_to(st.pos) < 320.0
 	return _to(int(st.sys), st.pos + Vector3(0, 190, 0), 20.0)   # over it: haulers stand level with it
 
 
