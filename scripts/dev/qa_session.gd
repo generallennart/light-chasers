@@ -9587,6 +9587,14 @@ func scene_tails() -> void:
 		return
 	var s = await scene_ship(_qa_opt("ship", "Ranger"), int(sy.id), a * 0.985, b)
 	stock_ship(s)
+	var hunter = null
+	if _qa_opt("chased", "") != "":   # RED comes through the same gate and is after me
+		var hn := _qa_opt("chased", "")
+		var out := (a - b).normalized()
+		hunter = arena.ships[arena.spawn_design(1 - int(me().team), hn, gx.to_world(int(sy.id), a * 0.985 + out * 900.0), atan2(out.x, out.z), 2, DesignLib.get_design(hn), int(sy.id))]
+		stock_ship(hunter)
+		_foe_people(hunter, s)
+		_hunt_log(hunter, s, sy)
 	var t0 := now_s()
 	var left := tails.duplicate()
 	var top := 0.0
@@ -9875,3 +9883,221 @@ func scene_tickwho() -> void:
 	out.sort_custom(func(a, b): return a[0] > b[0])
 	qa("tickwho", {"saves": out.slice(0, 18), "base_again": snappedf(await cost.call(60), 0.1)})
 	qa_secs = 0.0
+
+
+func _hunt_log(foe, s, sy: Dictionary) -> void:
+	while is_instance_valid(foe) and foe.alive and is_instance_valid(s) and s.alive:
+		arena.match_rules._bot_state[foe.ship_id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": int(sy.id), "at": 1e9}
+		qa("hunter", {"gap_km": snappedf(foe.global_position.distance_to(s.global_position) / 1000.0, 0.1), "v": roundi(foe.velocity.length()), "mine": roundi(s.velocity.length()),
+			"slung": (foe.get_meta("chain_run", {}) as Dictionary).get("been", []).size(), "me_hp": snappedf(s.health_fraction(), 0.01)})
+		await wait(5.0)
+	qa("hunter_end", {"foe": is_instance_valid(foe) and foe.alive, "me": is_instance_valid(s) and s.alive})
+
+
+## --system-types=common,colliding_wind,common (a wide binary): a RED Ranger and
+## me in the opening between the two suns. --qa-gas: he starts inside the gas.
+func scene_twinfight() -> void:
+	var gx = arena.galaxy
+	var two: Array = gx.data.systems.filter(func(x): return x.has("twin"))
+	if two.is_empty():
+		qa("twin", {"none": true, "types": gx.data.systems.map(func(x): return x.type)})
+		return
+	var sy: Dictionary = two[0]
+	var c: Vector3 = sy.twin
+	var k := (load("res://scripts/galaxy/wind_arm.gd") as Script).get_script_constant_map()
+	var rad: float = GalaxyGen.radius_of(sy)
+	var on: Vector3 = c.normalized() * rad * (float(k.TWIN_OUT) + float(k.TWIN_AT) - float(k.TWIN_2[1])) * 0.5
+	var along := c.normalized().cross(Vector3.UP).normalized()
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), int(sy.id), on, on + along * 500.0)
+	stock_ship(s)
+	var fp: Vector3 = on + along * float(_qa_opt("far", "700"))
+	if "--qa-gas" in OS.get_cmdline_user_args():
+		fp = c.normalized() * rad * float(k.TWIN_OUT) * 0.97
+	var foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", gx.to_world(int(sy.id), fp), atan2(along.x, along.z), 2, DesignLib.get_design("Ranger"), int(sy.id))]
+	stock_ship(foe)
+	_foe_people(foe, s)
+	qa("twin", {"wide_m": roundi(rad * (float(k.TWIN_AT) - float(k.TWIN_2[1]) - float(k.TWIN_OUT))), "gap": roundi(s.global_position.distance_to(foe.global_position))})
+	await wait(1.0)
+	await shot("twin_start")
+	_first_foes = [foe.ship_id]
+	_shots_every(5.0, "twin", 26)
+	await scene_alone()
+	qa("twin_end", {"me": alive_on_ship(), "foe": is_instance_valid(foe) and foe.alive})
+
+
+## FIRST MATCH (course 14) with a clock, by keys and mouse, as somebody who knows
+## only what the cards and the sheets say: reads each card and its sheet (F1,
+## Enter) at 2.5 words a second, --qa-no-sheets leaves the sheets out.
+var _fm_note := ""
+
+
+func scene_firstmatch() -> void:
+	var tut: Node = arena.tutorial
+	while tut.lesson == null or tut.step_i < 0 or not tut.step().get("card", false):
+		await get_tree().physics_frame
+	var les: Node = tut.lesson
+	var sheets: bool = not "--qa-no-sheets" in OS.get_cmdline_user_args()
+	if DisplayServer.get_name().begins_with("head"):
+		get_window().size = Vector2i(1280, 720)
+	var t0 := now_s()
+	_fm_watch(tut)
+	var last := -1
+	var table := []
+	while now_s() - t0 < 3600.0 and tut.step_i < tut.steps.size() and not tut.free_play:
+		if tut.step_i < 0 or tut.step_i == last:
+			await get_tree().physics_frame
+			continue
+		last = tut.step_i
+		var st: Dictionary = tut.step()
+		var id: String = str(st.id)
+		var g0 := now_s()
+		cruise_off()
+		for k in [KEY_W, KEY_S, KEY_A, KEY_D]:
+			key(k, false)
+		_fm_note = "reading the card"
+		await wait(maxf(3.0, (str(st.get("title", "")) + " " + str(st.text)).split(" ", false).size() / 2.5))
+		await shot("fm_%d_%s_card" % [last, id])
+		var read := now_s() - g0
+		if st.get("card", false):
+			await tap(KEY_ENTER)
+		elif sheets and st.has("glance"):
+			_fm_note = "reading the sheet"
+			var before := _screen_words()
+			await tap(KEY_F1)
+			await wait(1.5)
+			await shot("fm_%d_%s_f1" % [last, id])
+			await tap(KEY_ENTER)
+			await wait(1.0)
+			var got := _screen_words().filter(func(w): return not w in before)
+			var n := 0
+			for w in got:
+				n += w.split(" ", false).size()
+			await shot("fm_%d_%s_sheet" % [last, id])
+			qa("fm_sheet", {"goal": id, "words": n, "head": got.slice(0, 3)})
+			await wait(minf(75.0, n / 2.5))
+			await tap(KEY_ESCAPE)
+			await wait(0.5)
+			read = now_s() - g0
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		var a0 := now_s()
+		var tries := 0
+		while tut.step_i == last and tut._done_t < 0.0 and now_s() - a0 < 600.0:
+			tries += 1
+			if tries > 1 and not st.get("card", false):
+				qa("fm_again", {"goal": id, "try": tries, "seat": me().get("seat", ""), "eva": me().get("eva", false), "dead": me().get("dead", 0.0)})
+			await _fm_play(id, les)
+			await wait(0.5)
+		table.append([id, roundi(now_s() - g0), roundi(read)])
+		qa("fm_goal", {"goal": id, "secs": roundi(now_s() - g0), "read": roundi(read), "total_min": snappedf((now_s() - t0) / 60.0, 0.1), "ok": tut._done_t >= 0.0 or tut.step_i != last,
+			"hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else -1.0})
+		await shot("fm_%d_%s_done" % [last, id])
+		if tut.step_i == last and tut._done_t < 0.0:
+			issue("FIRST MATCH: goal %s not reached in 10 minutes" % id)
+			break
+		if id == "won":
+			break
+	qa("fm_end", {"min": snappedf((now_s() - t0) / 60.0, 0.1), "goals_secs_read": table, "winner": arena.match_rules.winner, "lost": les._lost})
+	await wait(3.0)
+	await shot("fm_end")
+
+
+func _fm_play(id: String, les: Node) -> void:
+	if float(me().get("dead", 0.0)) > 0.0 or not alive_on_ship() and not me().get("eva", false):
+		_fm_note = "dead"
+		await wait_respawn(200.0)
+		return
+	if id in ["ore", "home", "gate", "guard"] and me().get("seat", "") != "helm":
+		_fm_note = "to the cockpit"
+		await go_sit("helm")
+	match id:
+		"ore":
+			_fm_note = "mining"
+			await _m_mine(420.0)
+			if _jobs(ship()).size() > 0 and les._full() < 1.0:
+				await phase_crew(20.0)
+				await go_sit("helm")
+		"home":
+			_fm_note = "way home"
+			await _m_dock()
+		"print":
+			_fm_note = "yard"
+			var there: Array = arena.ships.values().filter(func(o): return o.alive and o.team == me().team and str(o.design.get("name", "")) == "Ranger" and not arena.seat_taken(o.ship_id, "helm") and arena.economy.parked.has(o.ship_id))
+			if not there.is_empty():
+				await _m_take(there[0].ship_id)
+				return
+			if not _m_printing(me().team):
+				if not await _m_yard("Ranger"):
+					await wait(4.0)
+				return
+			_fm_note = "waiting for the print"
+			await wait(1.0)
+		"gate":
+			_fm_note = "way to the gate"
+			goal_override = les._their_sys()
+			travel_only = true
+			await phase_travel(300.0)
+			travel_only = false
+			goal_override = -1
+		"guard":
+			var g = les.ship_of("guard")
+			if g != null and g.alive and ship() != null and ship().global_position.distance_to(g.global_position) > 1300.0:
+				_fm_note = "way to their Outpost"
+				await _m_go(les.them().global_position, les.them().radius + 400.0, 300.0)
+			elif g != null and g.alive:
+				_fm_note = "fight"
+				await _m_fight(200.0)
+			else:
+				await _m_go(les._by_hole(), 40.0, 300.0)
+		"core":
+			if me().get("seat", "") == "helm" and ship().global_position.distance_to(les._by_hole()) > 70.0:
+				_fm_note = "beside the hole"
+				await _m_go(les._by_hole(), 40.0, 300.0)
+				return
+			_fm_note = "their vault on foot"
+			await les._solve_theirs()
+			qa("fm_core", {"state": les._theirs()})
+			_fm_note = "back out with the Core"
+			await les._solve_carry()
+		"carry":
+			_fm_note = "back to my cockpit"
+			if me().get("seat", "") != "helm":
+				await les._solve_back()
+			if me().get("seat", "") != "helm":
+				return
+			_fm_note = "way home with the Core"
+			if arena.galaxy.ship_system(ship()) != les.tut.home_sys:
+				goal_override = les.tut.home_sys
+				travel_only = true
+				await phase_travel(300.0)
+				travel_only = false
+				goal_override = -1
+			else:
+				var b = les._own_base()
+				await _m_go(b.global_position, b.radius + 60.0, 300.0)
+		"hold", "won":
+			var o = les.ship_of("last")
+			if o != null and o.alive and ship() != null and _m_armed(ship()) and ship().global_position.distance_to(o.global_position) < 1500.0:
+				_fm_note = "fight at home"
+				await _m_fight(30.0)
+			else:
+				_fm_note = "holding"
+				await wait(1.0)
+		_:
+			await wait(1.0)
+
+
+func _fm_watch(tut: Node) -> void:
+	var said := {}
+	while is_instance_valid(tut):
+		await wait(5.0)
+		var s = ship()
+		var st: Dictionary = tut.step() if tut.step_i < tut.steps.size() and tut.step_i >= 0 else {}
+		var mk = st.marker.call() if st.has("marker") else null
+		var fresh := []
+		for w in _screen_words():
+			if not said.has(w) and w.length() > 8:
+				said[w] = true
+				fresh.append(w.left(70))
+		qa("fm_5s", {"goal": st.get("id", ""), "do": _fm_note, "seat": me().get("seat", ""), "eva": me().get("eva", false), "v": roundi(s.velocity.length()) if s != null else -1,
+			"to_mark": roundi((s.global_position if s != null else ctl().global_position).distance_to(mk)) if mk is Vector3 and s != null else -1,
+			"hold": snappedf(tut.lesson._full(), 0.01), "hull": snappedf(s.health_fraction(), 0.01) if s != null else -1.0, "new_words": fresh.slice(0, 6)})
