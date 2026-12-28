@@ -3,7 +3,7 @@ class_name Outpost
 ## ship without thrusters, built from the same parts with the same inside,
 ## so it can be shot, boarded, sabotaged and repaired like any ship.
 ##
-## Home advantage is modest on purpose (G): it shoots a bit (2 side lasers, 2
+## Home advantage is modest on purpose (G): it shoots a bit (4 heavy lasers, 2
 ## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS docked friendly ships.
 ## Economy parts (cargo, refinery, dock, yard) come from the economy branch;
 ## where a part type does not exist yet it is built as hull, so the shape and
@@ -26,12 +26,21 @@ const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min o
 ## Multiplier on everything else (reactor, command rooms, guns, shield
 ## generators): lobby "outpost_systems".
 const SYSTEMS_HP := 2.5
-## The vault's own multiplier: lobby "outpost_vault". Vision 24 Dec: one frigate
-## opens an undefended vault 3 to 4 min after its first shot and leaves with
-## systems lost, three corvettes in 2 to 3 min, a lone corvette cannot. At 3.6
-## it was open after 100 s, above 5 the frigate runs dry or loses its cannon
-## first. Goes with the roof guns' 9 a bolt. Guard: tools/outpost_guard.sh.
-const VAULT_HP := 4.5
+## The vault's own multiplier: lobby "outpost_vault". Vision 28 Dec: one frigate
+## with a full crew opens an undefended vault in 2 to 3 min and leaves hurt, two
+## in no less than 1, three corvettes in about 2, a lone corvette never. The
+## frigates drawn on 28 Dec had it open after 50 s at 4.5. Goes with the base's
+## bolts (Defs laser_base, laser_heavy): they decide how long a raider keeps its
+## guns. Guard: tools/outpost_guard.sh.
+const VAULT_HP := 8.0
+
+## Dev (--vault-hp=X): the vault bench with another multiplier.
+static func _bench_vault() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-hp="):
+			return float(a.trim_prefix("--vault-hp="))
+	return VAULT_HP
+
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
 ## 0.35): a raid that only came for the vault must not end the whole base
@@ -55,35 +64,53 @@ static func hull_left(base: Node) -> float:
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_m", "C": "laser_heavy", "D": "pd", "M": "medbay",
+	"L": "laser_base", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
-const SEATS := {"1": "gun1", "2": "gun2"}
 ## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
 ## they fire at other ships than the side guns do (Defs "tracks"). They turn
 ## all round and stand a deck above everything else, left and right, so only
 ## exactly beside the base does one hide the other.
 const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
+## The four heavy lasers stand outside the hull at the corners: in front one on
+## the roof and one under the belly, at the back both under the belly (the roof
+## there is for additions). About two bear from wherever a raider comes, and
+## nobody hides below. With all four bearing at once no frigate and no three
+## corvettes came through (bench, 28 Dec 2026). Until then there were two, walled
+## in on the crew deck, and level with the base neither bore on anybody.
+const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
 ## doors and the command room, so a raid has to dig in (FTL home turf).
 const LAYERS := {
+	-1: [
+		". . . . . . . . . . . . L2. ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		"L3. . . . . . . . . . . L4. ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+	],
 	0: [
 		"# # # # k h h h h h k # # # # ",
 		"# D h h h h h h h h h h D # ",
 		"# h M M h F F h M M h h h # ",
 		"k h h h h h h h h h h h h k ",
 		"# h G G h # V # h G G h h # ",
-		"# L1h h h X R X h h h L2h # ",
+		"# h h h h X R X h h h h h # ",
 		"# h G G h # h # h G G h h # ",
 		"# h h h h h h h h h h h h # ",
 		"# h M M h Y Y Y h G G G h # ",
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
+		"L1. . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . G G . . . . G G . G G . ",
+		". . G G . G G . G G . . . . ",
 		". . . . . . Sf. . . . . . . ",
 		"# . G G . . . . . G G . . # ",
 		". Sl. . . . . . . . . . Sr. ",
@@ -132,8 +159,9 @@ static func design() -> Dictionary:
 				if code[0] == "C":
 					seat = GUN_SIDES[code[1]][0]
 					facing = GUN_SIDES[code[1]][1]
-				elif Defs.family(part) in ["laser", "cannon", "rocket"]:
-					seat = SEATS.get(code[1], "gun1")
+				elif code[0] == "L":
+					seat = HEAVY[code[1]][0]
+					facing = HEAVY[code[1]][1]
 				elif part == "shield":
 					facing = FACINGS.get(code[1], "")
 					# Lobby "outpost_shields": 4 (all sides), 2 (front and
@@ -145,7 +173,7 @@ static func design() -> Dictionary:
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
 	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
-		"vault_hp": float(Net.settings.get("outpost_vault", VAULT_HP)), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+		"vault_hp": float(Net.settings.get("outpost_vault", _bench_vault())), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per
@@ -174,8 +202,9 @@ static func _zone_cargo(cells: Array) -> void:
 					todo.append(c + d)
 
 
-## What bot staff aim at on a raider.
-const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
+## What bot staff aim at on a raider: never its guns. When they did, a raider
+## had none left 20 to 40 s after its shield fell (controls and vision, 28 Dec).
+const STAFF_AIM := ["hull", "armor", "thruster", "shield"]
 
 
 ## The one test for "is this a base" (specs/bases-plan.md): how it was made,

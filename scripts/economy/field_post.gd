@@ -29,8 +29,9 @@ const WALLS := 40.0
 ## In a fight a post is a small Outpost (vision 24 Dec; --post-raid): one
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
-## 28 Dec, a full Vanguard from the sides: 82 to 99 s at 2.3, 131 to 173 s at
-## 3.2 with the plates around the reactor.
+## 28 Dec, a full Vanguard that shoots at the reactor from the first shot on, as
+## people do (--post-mark): 114 to 148 s from the sides, 155 s from the front,
+## home with 90 to 98 % of its hull. Three Rangers 184 to 300 s.
 const SYSTEMS_HP := 3.2
 const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
@@ -41,6 +42,10 @@ const STAFF_AIM := ["laser", "cannon", "rocket", "shield"]
 ## With nothing of that left they shoot at plating: at its middle a corvette
 ## broke in two within 25 s.
 const STAFF_AIM_LAST := ["armor"]
+## What they shoot at on frigates and bigger, as the Outpost's staff do: never
+## the guns. When they did, one raider lost them all and died there, the
+## next left unhurt.
+const STAFF_AIM_BIG := ["hull", "armor", "thruster", "shield"]
 const KIT_GUNS := 2                 # lasers that come with the kit
 const OWN_CP := 40                # it has no command room: the frame runs its own guns and shields
 
@@ -88,6 +93,10 @@ static func _parts() -> Array:
 	# A second row beside the reactor, and plates over and under it: a Vanguard
 	# shot it out from either side in 49 to 81 s, unhurt (QA by hand, 28 Dec).
 	for c in [[4, 0, -1], [4, 0, 0], [-2, 0, -1], [1, 1, -1], [2, 1, -1], [1, -1, -1], [2, -1, -1], [1, -1, 0], [2, -1, 0]]:
+		out.append(["", "armor", c[0], c[1], c[2], "", "", 0])
+	# A third one, and lips over and under the second: with a person at the helm
+	# it was still gone after 80 and 93 s (QA, 28 Dec).
+	for c in [[5, 0, -1], [5, 0, 0], [-3, 0, -1], [3, 1, -1], [3, 1, 0], [3, -1, -1], [3, -1, 0], [-1, 1, -1], [-1, 1, 0], [-1, -1, -1], [-1, -1, 0]]:
 		out.append(["", "armor", c[0], c[1], c[2], "", "", 0])
 	# Additions.
 	room.call("storage", 1, -4, "ze")
