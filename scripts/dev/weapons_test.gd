@@ -29,6 +29,10 @@ const W_DESIGNS := {
 }
 
 
+## Degrees up and metres from its middle where a ship may sit at an Outpost.
+const HOLE_SPOTS: Array[Vector2i] = [Vector2i(-90, 60), Vector2i(-90, 100), Vector2i(-75, 60), Vector2i(-75, 100), Vector2i(-60, 60), Vector2i(-60, 100),
+	Vector2i(-30, 100), Vector2i(-30, 300), Vector2i(15, 300), Vector2i(30, 300), Vector2i(45, 300), Vector2i(60, 100), Vector2i(60, 300), Vector2i(75, 100), Vector2i(90, 100)]
+
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES
 	await _frames(3)
@@ -559,13 +563,15 @@ func _run() -> void:
 		if bear.size() < 2:
 			few.append([az, bear.size()])
 	# And at least one on whoever sits above or below it (one place had none: a lone
-	# Ranger opened the vault from there unhurt).
+	# Ranger opened the vault from there unhurt), nor right under its belly, where
+	# every one of them looked past it until 28 Dec.
 	var holes := []
 	for az in range(0, 360, 15):
-		for el in [-30, 15, 30, 45, 60]:
-			var way := Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 300.0
+		for spot: Vector2i in HOLE_SPOTS:
+			var el := spot.x
+			var way := Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * float(spot.y)
 			if not range(op.types.size()).any(func(i): return op.types[i] == "laser_base" and Gunnery.can_bear(op, i, (op.global_basis * (way - op.cell_pos(i))).normalized()) == ""):
-				holes.append([az, el])
+				holes.append([az, spot])
 	_check(holes.is_empty(), "no place above or below the Outpost is out of its lasers' reach (%s)" % [holes])
 	_check(few.is_empty(), "two of the Outpost's lasers bear on a ship level with it, from every side (fewer at %s)" % [few])
 	# Exactly beside the base, level, one hides the other: nowhere else.

@@ -7515,13 +7515,17 @@ func _run_smoke_test() -> void:
 	var deadline := Time.get_ticks_msec() + int(SMOKE_TIMEOUT * 1000)
 	var destroyed_modules := 0
 	var stood_up := false
+	var big := 0             # host: the very big ship and when it was moved
+	var big_moved := 0
+	var big_from = null      # client: where it stood first
+	var big_flies := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-		if multiplayer.multiplayer_peer == null:
+		if not is_inside_tree() or multiplayer.multiplayer_peer == null:
 			# The host passed and quit first (the client lost its peer): end
 			# instead of hanging on a null peer.
-			print("SMOKE FAIL: lost the connection before passing")
-			get_tree().quit(1)
+			print("SMOKE FAIL: lost the connection before passing%s" % ("" if big_flies or big_from == null else ", and the big ship stood still (its state is too big to be sent: Net.make_room_for)"))
+			(Engine.get_main_loop() as SceneTree).quit(1)
 			return
 		var me := multiplayer.get_unique_id()
 		if multiplayer.is_server():
@@ -7531,7 +7535,12 @@ func _run_smoke_test() -> void:
 					if v <= 0.0:
 						destroyed_modules += 1
 			_smoke_max_crew = maxi(_smoke_max_crew, crew.size())
-			if _smoke_max_crew >= 2 and _smoke_hits >= 10 and destroyed_modules >= 1:
+			if _smoke_max_crew >= 2 and big == 0:
+				big = spawn_design(0, "Big", Vector3(0, 5000, 0), 0.0, 0, _smoke_big(420))
+				big_moved = Time.get_ticks_msec() + 4000
+			elif big > 0 and ships.has(big) and Time.get_ticks_msec() > big_moved:
+				ships[big].position = Vector3(400, 5000, 0)
+			if _smoke_max_crew >= 2 and _smoke_hits >= 10 and destroyed_modules >= 1 and Time.get_ticks_msec() > big_moved + 4000:
 				print("SMOKE PASS host: crew=%d hits=%d broken_modules=%d" % [_smoke_max_crew, _smoke_hits, destroyed_modules])
 				await get_tree().create_timer(1.0).timeout
 				get_tree().quit(0)
@@ -7540,12 +7549,39 @@ func _run_smoke_test() -> void:
 			print("SMOKE client: seated %s on ship %d, standing up" % [crew[me].seat, crew[me].ship])
 			request_stand.rpc_id(1)
 			stood_up = true
+		elif stood_up and not big_flies:
+			for s in ships.values():
+				if s.types.size() > 400:
+					big_from = s.net_p if big_from == null else big_from
+					big_flies = s.net_p.distance_to(big_from) > 200.0
+			if big_flies:
+				print("SMOKE client: a ship of 420 parts flies here too")
 		elif stood_up and crew.has(me) and crew[me].walk != 0 and avatar_pos.has(me):
 			print("SMOKE PASS client: walking on ship %d at %s" % [crew[me].walk, avatar_pos[me][1]])
 			get_tree().quit(0)
 			return
-	print("SMOKE FAIL: hits=%d broken_modules=%d crew=%d" % [_smoke_hits, destroyed_modules, _smoke_max_crew])
+	print("SMOKE FAIL: hits=%d broken_modules=%d crew=%d, client: the big ship %s" % [_smoke_hits, destroyed_modules, _smoke_max_crew,
+		"flies" if big_flies else "was never seen" if big_from == null else "stands still (its state is too big to be sent: Net.make_room_for)"])
 	get_tree().quit(1)
+
+
+## A Vanguard grown to so many parts: more than one packet's worth of state.
+func _smoke_big(parts: int) -> Dictionary:
+	var d: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)
+	d.name = "Big"
+	var used := {}
+	for c in d.cells:
+		for p in DesignLib.covered(c):
+			used[p] = true
+	var edge: Array = used.keys()
+	while d.cells.size() < parts:
+		var p: Vector3i = edge.pop_front()
+		for q: Vector3i in [Vector3i.RIGHT, Vector3i.LEFT, Vector3i.UP, Vector3i.DOWN]:
+			if d.cells.size() < parts and not used.has(p + q):
+				used[p + q] = true
+				edge.append(p + q)
+				d.cells.append(["hull", p.x + q.x, p.y + q.y, p.z + q.z, "", ""])
+	return d
 
 
 ## CI check for crew on foot: repair, refuel, hook boarding and sabotage.

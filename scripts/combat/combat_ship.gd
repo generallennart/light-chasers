@@ -1055,6 +1055,7 @@ func _build_sync() -> void:
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
 	add_child(sync)
+	Net.make_room_for(types.size())
 
 
 var _prev_pos := Vector3.ZERO

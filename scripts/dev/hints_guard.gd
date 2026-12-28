@@ -3928,6 +3928,9 @@ func _fight_ink() -> String:
 		await _wait(0.1)
 		if _ctl._notice.get_theme_color("font_color") != e[1]:
 			return "in a fight '%s' stands in the wrong colour" % e[0]
+	arena.crew.erase(900 + foe.ship_id)   # the parts after this one fly in peace
+	foe.global_position += Vector3(0, 0, -20000)
+	await _wait(4.5)
 	return ""
 
 
