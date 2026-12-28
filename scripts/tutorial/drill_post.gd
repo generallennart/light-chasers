@@ -29,6 +29,7 @@ func mine() -> Node:
 
 func setup_host() -> void:
 	_base_setup()
+	_posts().unfold_time = SHORT
 	var s := my_ship()
 	var store: Node = Economy.current.store()
 	Economy.current.clear_materials(s)
@@ -96,16 +97,12 @@ func before_simulate(s: Node) -> void:
 		s.cruise = false
 
 
-func tick(delta: float) -> void:
+func tick(_delta: float) -> void:
 	if tut.free_play or tut.lesson != self:
 		return
 	if mine() == null:
 		for p in _posts().posts_of(int(me().get("team", 0))):
 			ids["post"] = p.ship_id
-	elif _growing():
-		var j: Dictionary = mine().get_meta("post")
-		if not j.stopped:
-			j.work += FieldPosts._total(j.costs) * (1.0 / SHORT - 1.0 / FieldPost.UNFOLD_TIME) * delta
 	var t := them()
 	if t != null and not _taken and t.alive and t.team == int(me().get("team", -1)):
 		_taken = true
@@ -235,7 +232,7 @@ func steps() -> Array:
 			"progress": func(): return FieldPosts._done(mine().get_meta("post")) if _growing() else 1.0,
 			"marker": func(): return mine().global_position if mine() else null, "label": "YOUR POST",
 			"solve": func(): await until(func(): return not _growing(), 40.0), "limit": 50.0},
-		{"id": "dock", "text": "It stands. **Close to it you are docked**: your ore runs into its storage by itself.",
+		{"id": "dock", "enter": func(): _posts().unfold_time = FieldPost.UNFOLD_TIME, "text": "It stands. **Close to it you are docked**: your ore runs into its storage by itself.",
 			"min_time": 5.0,
 			"check": _unloaded,
 			"skip": func(): Economy.current.store().take(my_ship(), ORE, 1e6),
