@@ -2,6 +2,9 @@ extends Node
 ## What one step of the host costs, with this many ships alive.
 ##   godot --headless --fixed-fps 60 --path . -- --offline --galaxy --economy --no-loading
 ##     --bot-teams --bots=2 --quality=0 --seed=21 --step-bench=16 [--step-secs=10] [--step-warm=6]
+##     [--step-scene=raid]  the fighters of both teams meet at team 1's Outpost, nothing is mended
+##     [--step-scene=brawl] the same fight without mending, ships die
+##     [--step-scene=as-is]  nothing staged: the match, or a duel without --galaxy (--sim=999)
 ## The match starts as it does; ships are added or taken out until SHIPS are
 ## alive: three in eight fight around your ship, the rest are where the match has
 ## them or in other systems. Damage is
@@ -15,6 +18,7 @@ const REST := ["Reclaimer", "Gleaner", "Pathfinder", "Vanguard", "Ranger", "Pros
 var arena: Node
 var want := 16
 var secs := 10.0
+var scene := "fight"
 var warm := 6.0
 var _t := {}
 var _near: Array = []
@@ -53,6 +57,8 @@ func _ready() -> void:
 			secs = float(a.get_slice("=", 1))
 		elif a.begins_with("--step-warm="):
 			warm = float(a.get_slice("=", 1))
+		elif a.begins_with("--step-scene="):
+			scene = a.get_slice("=", 1)
 	for l in [false, true]:
 		var m := Mark.new()
 		m.bench = self
@@ -65,14 +71,19 @@ func _ready() -> void:
 
 
 func note() -> void:
-	if _near.is_empty():
+	if _near.is_empty() and scene != "as-is":
 		return
 	_n += 1
-	var all: Array = [_hash]
+	var all: Array = [_hash, randi()]   # one die thrown more or fewer shows too
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if is_instance_valid(s):
-			all.append_array([id, s.alive, s.system, s.transform, s.velocity, s.ang_velocity, s.hp, s.charges, s.cooldown, s.store, s.shield_arc_hp, s.target_id, s.target_module])
+			all.append_array([id, s.alive, s.system, s.transform, s.velocity, s.ang_velocity, s.hp, s.charges, s.cooldown, s.store, s.shield_arc_hp, s.target_id, s.target_module,
+				s.ion_t, s.stun, s.online_bits, s.fires, s.breaches, s.shield_hp, s.autopilot, s.crew_aboard])
+	if arena.economy and arena.economy.get("drift"):
+		var it: Dictionary = arena.economy.drift.items
+		for k in it:
+			all.append_array([k, it[k].pos, it[k].vel, it[k].by])
 	for k in arena._projectiles:
 		var p: Dictionary = arena._projectiles[k]
 		all.append_array([k, p.get("pos"), p.get("vel")])
@@ -92,12 +103,39 @@ func _alive() -> Array:
 func _run() -> void:
 	seed(7)
 	await get_tree().create_timer(2.0).timeout
+	if scene != "as-is":
+		_stage()
+	var mend := Timer.new()
+	add_child(mend)
+	mend.timeout.connect(_mend)
+	if scene == "fight":
+		mend.start(1.0)
+	await get_tree().create_timer(warm).timeout
+	_t.clear()
+	var n0 := Engine.get_physics_frames()
+	var w0 := Time.get_ticks_usec()
+	print("[step] start")
+	await get_tree().create_timer(secs).timeout
+	var n: int = Engine.get_physics_frames() - n0
+	print("[step] stop")
+	var up := _alive()
+	print("[step] ships %d (%d in the fight), parts %d, shots %d, steps %d, fires %s" % [up.size(), _near.filter(func(o): return is_instance_valid(o) and o.alive).size(), up.reduce(func(c, s): return c + s.types.size(), 0), arena._projectiles.size(), n, str(_near.map(func(s): return s._last_volley.size() if is_instance_valid(s) else -1))])
+	print("[step] parts broken %d, ships lost %d, shots in all %d" % [up.reduce(func(c, s): return c + Array(s.hp).count(0.0), 0), _near.filter(func(o): return not is_instance_valid(o) or not o.alive or o.wreck >= 0.0).size(), arena._next_proj_id])
+	print("[step] a step and its frame %.1f ms; steps %s; frames %s" % [(Time.get_ticks_usec() - w0) / 1000.0 / n, _say(_t.get("phys", [])), _say(_t.get("proc", []))])
+	get_tree().quit()
+
+
+func _stage() -> void:
 	var g = arena.galaxy
 	var me: Dictionary = arena.crew.get(1, {})
 	var own = arena.ships.get(int(me.get("ship", 0)))
 	var home: int = own.system
 	var there: int = g.system(home).links[0]
 	var at: Vector3 = g.to_world(there, (g.system(there).jumps.values()[0] as Vector3) * 0.85)
+	if scene == "raid":
+		var b: Node = _alive().filter(func(s): return s.design.get("base", false) and s.team == 1)[0]
+		there = b.system
+		at = b.global_position + Vector3(0, 0, -420)
 	g.place(own, there, at + Vector3(0, 60, 0))
 	own.velocity = Vector3.ZERO
 	var fight: int = want * 3 / 8
@@ -122,22 +160,6 @@ func _run() -> void:
 		s.set_meta("dev_people", Array(s.seats()))
 		s.target_id = 0
 		arena.match_rules._bot_state[s.ship_id] = {"goal": "raid", "dest": at, "base": s.ship_id, "sys": there, "at": 1e9}
-	var mend := Timer.new()
-	add_child(mend)
-	mend.timeout.connect(_mend)
-	mend.start(1.0)
-	await get_tree().create_timer(warm).timeout
-	_t.clear()
-	var n0 := Engine.get_physics_frames()
-	var w0 := Time.get_ticks_usec()
-	print("[step] start")
-	await get_tree().create_timer(secs).timeout
-	var n: int = Engine.get_physics_frames() - n0
-	print("[step] stop")
-	var up := _alive()
-	print("[step] ships %d (%d in the fight), parts %d, shots %d, steps %d, fires %s" % [up.size(), _near.filter(func(o): return is_instance_valid(o) and o.alive).size(), up.reduce(func(c, s): return c + s.types.size(), 0), arena._projectiles.size(), n, str(_near.map(func(s): return s._last_volley.size() if is_instance_valid(s) else -1))])
-	print("[step] a step and its frame %.1f ms; steps %s; frames %s" % [(Time.get_ticks_usec() - w0) / 1000.0 / n, _say(_t.get("phys", [])), _say(_t.get("proc", []))])
-	get_tree().quit()
 
 
 func _say(a: Array) -> String:
