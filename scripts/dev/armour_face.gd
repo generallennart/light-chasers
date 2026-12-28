@@ -8,10 +8,11 @@ extends "res://scripts/dev/whole_fight.gd"
 ##      its strength and another is stronger, a mouse drag to that one
 ##   E  nose on until the bridge is down to 60 % (the screen says so), then the
 ##      side with most before the bridge, to live on
-##   T  nose on as A, until the ARMOUR tile says that side is open: then S and
+##   T  nose on as A, until a fifth of what stands before the bridge is gone (the best
+##      sign a tile could give; the plates alone never came in time): then S and
 ##      SHIFT until the shields are back up (20 s at most), again whenever they
 ##      are down
-##   L  as T, but leaves for good at the first FRONT OPEN
+##   L  as T, but leaves for good at that sign
 ##   F  the attacker: nose on as A, but circles one way without end to get
 ##      round to another side of the enemy (their_side in the report)
 ## Counted from the first hit: what the damage lands on, when the first system
@@ -23,6 +24,7 @@ const WORN := 0.5        # share of a side's first strength at which C turns
 const LAST_STAND := 0.6  # share of the bridge at which E turns
 const HAND := 0.6        # s a drag takes
 const ArmourSides := preload("res://scripts/clarity/armour_sides.gd")
+const WARNED := 0.8      # share of what stood before the bridge at which T and L go
 const SEEN := 0.7        # s until a person has read the tile
 const LOOK := 1.0        # s between C's looks at the ship
 
@@ -43,6 +45,9 @@ var _guns := 0
 var _shown := {}         # samples per side shown to the enemy
 var _seen := {}          # samples per side of the enemy the pilot has before it
 var _turned: Array = []
+var _log: Array = []     # [s, front lines covered, their armour, cover of the bridge, armour before it, bridge, shield, cover without the shield]
+var _plates0 := 0.0
+var _arcs0 := 0.0
 var _open_at := -1.0     # when the tile first said OPEN
 var _off_at := -1.0      # when the pilot last began to back off
 var _offs: Array = []    # [began, ended, metres then]
@@ -104,6 +109,15 @@ static func cover(s: Node, d: Vector3) -> float:
 	return sum / maxf(n, 1.0) + arcs
 
 
+## The shield's part of cover().
+static func _arcs(s: Node) -> float:
+	var sum := 0.0
+	for a in mini(s.shield_mods.size(), s.shield_arc_hp.size()):
+		if s.arc_dir(a).dot(Vector3.FORWARD) >= cos(deg_to_rad(Defs.SHIELD_ARC_DEG)):
+			sum += s.shield_arc_hp[a]
+	return sum
+
+
 static func bridge_left(s: Node) -> float:
 	var best := 0.0
 	for i in s.types.size():
@@ -125,6 +139,8 @@ static func kind(type: String) -> String:
 func _each(at: float, t: Node) -> void:
 	var s = pt.ship()
 	if _hp.is_empty():
+		_arcs0 = _arcs(s)
+		_plates0 = _bridge_plates(s)
 		_hp = Array(s.hp)
 		_shield = s.shield_hp
 		_side0 = strengths(s)
@@ -158,6 +174,8 @@ func _each(at: float, t: Node) -> void:
 		_hits[k] += lost[k]
 	if at >= _next:
 		_next = at + 0.5
+		var sl: Array = ArmourSides.left(s)[0]
+		_log.append([snappedf(at, 0.1), snappedf(sl[0], 0.01), snappedf(sl[1], 0.01), snappedf(cover(s, Vector3.FORWARD) / maxf(_side0[0], 1.0), 0.01), snappedf(_bridge_plates(s) / maxf(_plates0, 1.0), 0.01), snappedf(bridge_left(s), 0.01), roundi(s.shield_hp), snappedf((cover(s, Vector3.FORWARD) - _arcs(s)) / maxf(_side0[0] - _arcs0, 1.0), 0.01)])
 		var b := _bearing(s, t)
 		_bear.append(float(b[0]) / maxf(b[1], 1.0))
 		_whole.append(float(b[1]) / maxf(_guns, 1.0))
@@ -215,7 +233,7 @@ func _drag(k: int, at: float) -> void:
 func _away(at: float, t: Node) -> bool:
 	var s = pt.ship()
 	var k := ArmourSides.side_to(s, t.global_position)
-	if _open_at < 0.0 and ArmourSides.is_open(ArmourSides.left(s)[k]):
+	if _open_at < 0.0 and k == 0 and not _side0.is_empty() and cover(s, Vector3.FORWARD) - _arcs(s) < WARNED * (_side0[0] - _arcs0):
 		_open_at = at
 	if not who in ["T", "L"] or _open_at < 0.0 or at < _open_at + SEEN:
 		return false
@@ -231,6 +249,24 @@ func _away(at: float, t: Node) -> bool:
 	return _off_at >= 0.0
 
 
+## Armour on the straight lines from the bow to the bridge, one cell wider all round.
+func _bridge_plates(s: Node) -> float:
+	var met := {}
+	for c: Vector3i in s.cell_owner:
+		if not s.types[s.cell_owner[c]] in Defs.BRAINS:
+			continue
+		for x in [-1, 0, 1]:
+			for y in [-1, 0, 1]:
+				for k in range(1, 24):
+					var i: int = s.cell_owner.get(c + Vector3i(x, y, -k), -1)
+					if i >= 0 and not s.ghost[i] and Defs.family(s.types[i]) == "armor":
+						met[i] = maxf(s.hp[i], 0.0)
+	var sum := 0.0
+	for i in met:
+		sum += met[i]
+	return sum
+
+
 func _extra() -> Dictionary:
 	var sum: float = _hits.values().reduce(func(a, b): return a + b, 0.0)
 	var share := {}
@@ -242,7 +278,7 @@ func _extra() -> Dictionary:
 	return {"parts": _parts, "bridge_hits": _brain_hits.slice(0, 12), "pilot": who, "first_hit_s": snappedf(_began, 0.1), "damage": roundi(sum), "damage_on": share, "first_system": _broke.slice(0, 4),
 		"systems_lost": _broke.size(), "guns": _guns, "guns_bear": mean.call(_bear), "guns_whole": mean.call(_whole),
 		"cover0": _side0.map(func(v): return roundi(v)), "shown": _shown, "their_side": _seen,
-		"turned": _turned, "open_s": snappedf(_open_at, 0.1), "backed": _offs}
+		"turned": _turned, "open_s": snappedf(_open_at, 0.1), "backed": _offs, "log": _log}
 
 
 ## How long the ship takes for a quarter and a half turn: free with the mouse
