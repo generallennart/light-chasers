@@ -102,8 +102,10 @@ func _trade_panel_shot(path: String) -> void:
 		return
 	var s = e.arena.ships.get(me.get("ship", 0))
 	if s:
-		s.global_position = e.merchants.stations[0].pos + Vector3(120, 0, 0)
-		s.velocity = Vector3.ZERO
+		var st: Dictionary = e.merchants.stations[0]
+		s = e.arena.ships[e.arena.spawn_design(s.team, "Prospector", st.pos + Vector3(120, 30, 0), 0.0, 0, {}, int(st.get("sys", 0)))]
+		e.arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+		e.arena._sync_crew(e.arena.crew)
 		Storage.current.put(s, "ferrite_ore", 30)
 	await get_tree().create_timer(1.5).timeout
 	_panel.visible = true
@@ -1327,7 +1329,7 @@ const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.contains(" ready at your ") else WARN
 
 
 ## The one line about what finds no room: income that is lost stands before
