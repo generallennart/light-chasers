@@ -171,6 +171,24 @@ func _case(n: String, dist: float, up: bool, off: Vector2, head: String, happens
 		_check(str(c.get("cause", "")) == happens, "%s: it said %s and the end was '%s'" % [n, said, c.get("cause", "")])
 
 
+## No word goes before it could be read: only what breaks the pod comes at once.
+var _word := ""
+var _word_at := 0.0
+var _hops := 0
+func _process(_d: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var w: String = PodSight.said[0]
+	if w == "":
+		_word = ""
+	if w == _word:
+		return
+	if _word != "" and not w in PodSight.AT_ONCE and now - _word_at < PodSight.STEADY - 0.02:
+		_hops += 1
+		print("[pod] '%s' gave way to '%s' after %.2f s" % [_word, w, now - _word_at])
+	_word = w
+	_word_at = now
+
+
 func _go() -> void:
 	while not arena.crew.has(1) or arena.ships.size() < 2:
 		await _wait(0.2)
@@ -233,6 +251,7 @@ func _go() -> void:
 	await _case("rock", 200.0, false, Vector2(0.9, 0.1), "ROCK IN THE WAY", "pod_rock")
 	await _case("misses", 200.0, false, Vector2(-0.9, 0.6), "MISSES", "pod_missed")
 	await _case("far", 700.0, false, Vector2.ZERO, "TOO FAR", "pod_missed")
+	_check(_hops == 0, "%d words went before they could be read" % _hops)
 	print("POD GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)
 

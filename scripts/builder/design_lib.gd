@@ -62,7 +62,7 @@ const BIBLE := {
 	"laser": {"value": 60, "cp": 3}, "cannon": {"value": 45, "cp": 4}, "rocket": {"value": 45, "cp": 5},
 	"pd": {"value": 30, "cp": 1}, "pd_l": {"value": 85, "cp": 3},
 	"laser_lite": {"value": 45, "cp": 2}, "laser_rapid": {"value": 75, "cp": 3},
-	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_heavy": {"value": 180, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
+	"teleporter": {"value": 150, "cp": 3}, "teleporter_l": {"value": 320, "cp": 5}, "dock_spike": {"value": 90, "cp": 2}, "laser_m": {"value": 138, "cp": 5}, "laser_heavy": {"value": 180, "cp": 5}, "laser_base": {"value": 138, "cp": 5}, "laser_l": {"value": 330, "cp": 8},
 	"cannon_lite": {"value": 32, "cp": 3}, "cannon_m": {"value": 104, "cp": 6}, "cannon_l": {"value": 248, "cp": 10},
 	"rocket_lite": {"value": 32, "cp": 3}, "rocket_m": {"value": 104, "cp": 6}, "rocket_l": {"value": 248, "cp": 10},
 	"pod": {"value": 55, "cp": 2},
@@ -96,7 +96,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "[": "cloak", "}": "grinder", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
 	# Drone bays: mending, watch, guard, fighting.
 	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
-	"f": "refinery", "o": "dock", "y": "yard",
+	"f": "refinery", "_": "fabricator", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
 	# Life inside (crew thread): O2 generator, extinguisher cabinet, outer hatch.
@@ -1521,6 +1521,14 @@ static func check(d: Dictionary) -> Dictionary:
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
 		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# A mining laser without anybody to run it stays dark, and nothing in the
+	# match says why (QA in the Forge, 28 Dec).
+	var idle := [] if d.get("base", false) else cells.filter(func(c): return Defs.family(c[0]) == "mining" and not (c.size() > 7 and c[7]) and CrewNeed.nobody_mines(cells, c))
+	if not idle.is_empty():
+		var all_idle: bool = idle.size() == cells.filter(func(c): return Defs.family(c[0]) == "mining").size()
+		add.call("no_miner", ADVICE, "NOBODY CAN MINE" if all_idle else "NOBODY RUNS THIS MINING LASER",
+			"Put a mining laser in reach of the cockpit (%d cells, middle to middle)." % ControlLinks.HELM_MINING_LINK if all_idle else "Move it in reach of the cockpit (%d cells, middle to middle)." % ControlLinks.HELM_MINING_LINK,
+			idle.reduce(func(acc, c): return acc + covered(c), []))
 	# One person can sit at everything and still not feed it (vision 24 Dec). A
 	# ship that simply needs two gets no tip: CREW NEEDED says that.
 	var need := CrewNeed.of(cells)
@@ -2009,7 +2017,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Sp
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Mending drone", "drones_watch": "Watch drone", "drones_guard": "Guard drone", "drones_fight": "Fighting drone",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_base": "Outpost laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard"}
 

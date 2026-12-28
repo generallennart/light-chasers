@@ -65,7 +65,6 @@ var _tile_mat: StandardMaterial3D
 var _split: Control
 var _fx: Node
 var _target_view: Control
-var _help: Label
 var _cap_hud: Control
 var take_words: TakeWords
 var own_panel: Control
@@ -184,7 +183,7 @@ func _ready() -> void:
 	_notice.draw.connect(_draw_notice_caps)
 	_notice.draw.connect(_draw_core_bar)
 	_notice_plate = StyleBoxFlat.new()
-	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
+	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.9)   # holds over a white moon
 	_notice_plate.set_content_margin_all(6.0)
 	_notice_plate.set_corner_radius_all(4)
 	_notice_board = _notice_plate.duplicate()   # boarders: the amber plate of what hurts you
@@ -351,13 +350,6 @@ func _ready() -> void:
 			tgt.position = Vector2(vs.x - tgt.size.x - 16, view.position.y + view.size.y + 12)
 	_place_panels.call()
 	get_viewport().size_changed.connect(_place_panels)
-	_help = Label.new()
-	_help.add_theme_font_size_override("font_size", 17)
-	_help.add_theme_constant_override("outline_size", 6)
-	_help.add_theme_color_override("font_outline_color", Color.BLACK)
-	_help.position = Vector2(480, 180)
-	_help.visible = false
-	layer.add_child(_help)
 	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
@@ -502,8 +494,8 @@ func _name_window(ship: Node) -> void:
 	if PodSight.on:
 		_window_said = []
 		_window_title.text = "%s\n%s" % [PodSight.said[0], PodSight.said[1]]
-		_window_title.add_theme_color_override("font_color", PodSight.BAD if PodSight.deadly() else Color.WHITE)
-		_window_style.border_color = PodSight.BAD if PodSight.deadly() else Color.WHITE
+		_window_title.add_theme_color_override("font_color", Color.WHITE if PodSight.lands else PodSight.BAD)
+		_window_style.border_color = Color.WHITE if PodSight.lands else PodSight.BAD
 		return
 	var t: Array = CrewLine.outside_title(arena, ship) if ship.team == _my().get("team", -1) else ["OUTSIDE", ""]
 	var now := Time.get_ticks_msec() / 1000.0
@@ -1039,7 +1031,7 @@ func _step_notice(delta: float) -> void:
 		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
-		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
+		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():
 		if _core_said != str(plates.clock.text):
 			_core_said = plates.clock.text
@@ -1053,9 +1045,13 @@ func _step_notice(delta: float) -> void:
 		_notice.queue_redraw()
 	_boarder_watch(delta)
 	_near_end()
+	RefusedShot.watch(arena.ships.get(int(_my().get("ship", 0))), str(_my().get("seat", "")))
 	_lay_answer()
 
 
+## s in which news goes. Over a second it was a pale line on a pale moon that
+## nobody could read (vision, 28 Dec).
+const NEWS_LEAVES := 0.2
 var _core_said := ""
 
 ## A Core you know of is out of its vault.
@@ -1194,6 +1190,8 @@ func _near_end() -> void:
 	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
 	if line != "":
 		_show_notice(line)
+		if NearEnd.of(s).kind != "heart" or not NearEnd.red(NearEnd.of(s)):   # a reactor that far down rings by itself (arena._ship_alerts)
+			Sfx.alert("alert_end")
 
 
 ## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
@@ -1419,6 +1417,7 @@ func _lay_stands() -> bool:
 	var lo := clampf((vs.x - w) * 0.5, span.x, span.y - w)
 	_notice.visible = not Clarity.map_open
 	_notice.add_theme_font_size_override("font_size", fs)
+	_ink_notice()
 	_notice.add_theme_stylebox_override("normal", _notice_none if words == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
@@ -1624,13 +1623,19 @@ func _lay_notice() -> void:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
-	# A base or post of ours under fire is a warning, as its mark is.
-	_notice.add_theme_color_override("font_color", Clarity.AMBER if "UNDER ATTACK" in _notice.text else Color.WHITE)
+	_ink_notice()
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
 	_notice.add_theme_stylebox_override("normal", _notice_none if not plate or _notice.text == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_notice.offset_left = lo
 	_notice.offset_right = hi - nvs.x
+
+
+## A base or post of ours under fire is a warning, as its mark is; all else is
+## white. In a fight the plate kept the colour of the one before it (28 Dec: the
+## attack stood in white, CONTRACT DONE in amber).
+func _ink_notice() -> void:
+	_notice.add_theme_color_override("font_color", Clarity.AMBER if "UNDER ATTACK" in _notice.text else Color.WHITE)
 
 
 ## The big notice as the player reads it now ("" = none, or fading out).
@@ -1827,6 +1832,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			PodSight.at_pod(arena, self, arena.ships[_my().walk], _pod_bay())
 			if PodSight.deadly():
 				_pod_hold = 0.0   # it would kill you: only for who means it (_step_pod_sight)
+				_pod_tap = PodSight.STEADY if PodSight.lands else 0.0
 			else:
 				_fire_pod()
 		elif _on_boarding_spot():
@@ -2245,7 +2251,6 @@ func _process(delta: float) -> void:
 		_freed_once = true
 	if seat_now == "helm" or seat_now == "":
 		_freed_once = false
-	_help.visible = false   # the visual overlay replaced the text help
 	_place_panels.call()
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
@@ -2325,8 +2330,6 @@ func _process(delta: float) -> void:
 	# lines beside it start right of it (audit 23 Dec: "Power Core O|Heading").
 	if own_panel != null and own_panel.over_globe() > 0.0:
 		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size))
-	if _show_help:
-		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
 	_update_volley_label()
 	_place_volley_label()
@@ -2549,6 +2552,10 @@ func _physics_process(delta: float) -> void:
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
+		# "HOLD SHIFT cruise": that alone flies you there. It stood still under the word
+		# CRUISING until you found W (28 Dec). Any key of the hand's own wins.
+		if input.cruise and ship.cruise_state in [1, 2] and not ship.shift_boost and not pilot_locked() and (input.get("move", Vector3.ONE) as Vector3).is_zero_approx():
+			input["move"] = Vector3(0, 0, -1)
 		var k_down: bool = Input.is_physical_key_pressed(KEY_K)
 		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
 			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
@@ -3304,12 +3311,14 @@ func _on_pod_bay() -> bool:
 	return _pod_bay() >= 0
 
 
+var _pod_tap := 0.0      # s a tap waits for the pod to land again
 var _pod_hold := -1.0   # s the key is held at a pod that would kill you, -1 = not
 
 
 ## Fire the pod where you look; you then steer it with the mouse.
 func _fire_pod() -> void:
 	_pod_hold = -1.0
+	_pod_tap = 0.0
 	var aim := PodSight.aim(self, arena.ships[_my().walk])
 	_aim_yaw = atan2(-aim.x, -aim.z)
 	_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
@@ -3320,6 +3329,11 @@ func _fire_pod() -> void:
 func _step_pod_sight(delta: float) -> void:
 	var bay := _pod_bay() if int(_my().get("carry", 0)) == 0 else -1
 	PodSight.at_pod(arena, self, arena.ships.get(_my().get("walk", 0)), bay)
+	if _pod_tap > 0.0:   # it says that it lands and just this moment it would not: it leaves the moment it does
+		_pod_tap -= delta
+		if PodSight.on and not PodSight.deadly():
+			_fire_pod()
+			return
 	if _pod_hold < 0.0:
 		return
 	_pod_hold = _pod_hold + delta if PodSight.on and key_down(Keybinds.key("use")) else -1.0
@@ -3712,25 +3726,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append(["", ln])
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
-			acts.append(["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
+			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
+			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
-
-
-## Strafe uses the two keys right of left Shift: Y/X on German keyboards,
-## Z/X on US ones. Show whatever this keyboard has printed on them.
-func _controls_text() -> String:
-	return Keybinds.fmt("\n".join([
-		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
-		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
-		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
-		"Gunner in the split view: point at an enemy tile, click fires there, right click makes it the TARGET PART for the crew",
-		"Chase view: Alt frees the mouse, click a part on the target panel: it is the TARGET PART",
-		"{man}  leave the seat: walk inside, {use} use / carry power, hold {fix} fix, {man} at another station mans it",
-		"V or middle mouse ping   Wheel zoom",
-	]))
 
 
 ## Small screens: if globe + status lines + supply strip do not fit above
@@ -5016,7 +5017,7 @@ func _pod_hint(ship: Node) -> String:
 		return "POD EMPTY · bring a battery from the %s ({use})" % supply_bars.source_name(ship).to_lower()
 	if bay >= 0 and not ship.pod_ready(bay):
 		return "THIS POD HAS LEFT · another bay still has one, or bring a battery ({use})"
-	if PodSight.deadly():
+	if not PodSight.lands:
 		return "Hold {use}: fire the pod anyway"
 	return "{use}: fire the pod, you ride in it"
 
@@ -6025,7 +6026,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe, _target_view]:   # globe: notices kept off it; the target window of a gun: HEAT BAND ran into it
 		# A panel faded out to nothing blocks nothing (the hidden target card
 		# in the gun seat swallowed the target's name and bracket corners).
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:

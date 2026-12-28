@@ -398,7 +398,7 @@ func _physics_process(_delta: float) -> void:
 		get_tree().quit(0)
 
 
-## --posts-off-guard: with field posts switched off a match holds nothing of
+## --off=field_posts --posts-off-guard: with field posts switched off a match holds nothing of
 ## them: no post, no kit in the yard, no key, no rule of the bots.
 var _posts_seen := {}
 

@@ -8,9 +8,13 @@ extends Node
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
+##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), beam (as load: a tractor takes us again and again),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
 ##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
-##   end-out (the same with --teams=4: your team is out first, then the others until one has won), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
+##   end-out (the same with --teams=4: your team is out first, then the others until one has won),
+##   post (--galaxy --economy: a field post's kit, unfolding, an addition, seen from outside, its two pieces of news),
+##     post --fight: it unfolds, a fight begins, both pieces of news come with a volley beside you,
+##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
@@ -298,6 +302,43 @@ func _go() -> void:
 					else:
 						Sfx.ui(snd[0], Sfx.level(snd[0]) + 4.0)
 					await _wait(4.0)
+		"horns":   # the last warning beside the winners' horn and the other alarms aboard
+			for snd in ["alert_end", "alert_breach", "alert_end", "alert_fire", "alert_end", "alert_reactor", "alert_end", "match_win"]:
+				_say(snd)
+				Sfx._alert_ms.clear()
+				if snd == "match_win":
+					Sfx.ui(snd, Sfx.level(snd) + 4.0)
+				else:
+					Sfx.alert(snd)
+				await _wait(3.0)
+			await _wait(9.0)
+		"beam":   # their beam slips and takes us again every 6 s: told at 0 and at 24 s
+			var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team and o.alive)[0]
+			for k in 6:
+				_say("the beam takes hold")
+				for f in 15:   # 5 s of it
+					foe.tractor_on = "ship:%d" % _s.ship_id
+					await _wait(0.33)
+				foe.tractor_on = ""
+				await _wait(1.0)
+		"dry":   # our guns run empty at the helm, are filled, run empty again; then at a gun
+			var full: Array = Array(_s.store)
+			for seat: String in ["helm", "gun1"]:
+				if not seat in _s.seats():
+					continue
+				arena._put_in_seat(1, _s.ship_id, seat)
+				arena._sync_crew.rpc(arena.crew)
+				for k in 2:
+					for i in full.size():
+						_s.store[i] = full[i]
+					await _wait(2.0)
+					_say("%s: every gun runs empty" % seat)
+					for i in full.size():
+						if Defs.MODULES[_s.types[i]].has("weapon") or i == preload("res://scripts/combat/supply.gd").cockpit_of(_s):
+							_s.store[i] = 0.0
+					await _wait(1.0)
+					_say("the station says '%s', of %d guns" % [preload("res://scripts/clarity/volley_bar.gd").seat_out(_s, seat), range(_s.types.size()).filter(func(i): return ControlLinks.gun_seat(_s, i, _s.control_guns) == seat and Defs.MODULES[_s.types[i]].has("weapon")).size()])
+					await _wait(2.0)
 		"bears":
 			if "--fight" in OS.get_cmdline_user_args():
 				_shots()
@@ -354,6 +395,14 @@ func _go() -> void:
 					_say("the reactor falls to a quarter")
 					_s.set_module_hp(i, _s.max_hp[i] * 0.25)
 			await _wait(5.0)
+			for i in _s.types.size():   # a second one would keep the plate away
+				if Defs.family(_s.types[i]) == "reactor":
+					_s.set_module_hp(i, _s.max_hp[i])
+			var brain := NearEnd.last_of(_s, "brain")
+			for f: float in [0.5, 0.25]:
+				_say("the last bridge falls to %d %%" % roundi(100.0 * f))
+				_s.set_module_hp(brain, _s.max_hp[brain] * f)
+				await _wait(7.0)
 			_say("low energy")
 			Sfx.alert("low_energy")
 			await _wait(5.0)
@@ -365,6 +414,10 @@ func _go() -> void:
 			foe.fires = {theirs[-1]: 0.6}
 			foe.breaches = {theirs[0]: 0.0}
 			await _wait(4.0)
+		"post":
+			await _post()
+		"fab":
+			await _fab()
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)
@@ -394,6 +447,114 @@ func _go() -> void:
 			await _wait(4.0)
 	print("NEWS CLIP DONE")
 	get_tree().quit()
+
+
+func _post() -> void:
+	var e = arena.economy
+	var posts: FieldPosts = e.posts
+	var g = arena.galaxy
+	var home: Node = e.yard_of(int(_s.team))
+	var sys: int = g.ship_system(home)
+	e.set_materials(home, {"ferrite": 900.0, "volatiles": 500.0})
+	e.clear_materials(_s)
+	posts.kits[home.ship_id] = 1
+	_at = home.global_position + home.global_basis.x * (home.radius + 30.0)
+	g.place(_s, sys, _at)
+	await _wait(3.0)
+	_say("the kit comes aboard: '%s'" % posts.load_kit(_s))
+	await _wait(3.0)
+	for k in 400:
+		var at: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
+		if posts.refusal(_s.team, at, sys) == "":
+			_at = at
+			break
+	g.place(_s, sys, _at)
+	await _wait(2.0)
+	var p := posts.unfold(_s)
+	if "--foe" in OS.get_cmdline_user_args():   # as an enemy 80 m off its hull hears it
+		var them: int = arena.spawn_design(_s.team, "Dart", _at + Vector3(0, 40, 0), 0.0, 0, DesignLib.get_design("Dart"), sys)
+		p.get_meta("post").carrier = them
+		_s.team = 1 - _s.team
+		_at = p.global_position + Vector3(0, p.radius + 80.0, 0)
+		_say("an enemy sees it unfold, %.0f m from its hull" % 80.0)
+		await _wait(20.0)
+		return
+	_say("it unfolds")
+	if "--fight" in OS.get_cmdline_user_args():
+		await _wait(8.0)
+		_say("a fight begins 120 m off")
+		_shots()
+		await _wait(10.0)
+		for snd in ["post_blow", "post_silent", "", "base_blow"]:
+			_say("three guns beside us, news: '%s'" % snd)
+			for k in 3:
+				Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
+			if snd != "":
+				arena.news_to(_s.team, snd)
+			await _wait(0.15)
+			_say("rockets on their way to us")
+			Sfx.ui("rocket_rattle", -3.0)
+			await _wait(4.85)
+		return
+	await _wait(12.0)
+	_say("we fly off")
+	_at += Vector3(0, 0, 330)
+	await _wait(5.0)
+	_say("and come back")
+	_at -= Vector3(0, 0, 330)
+	while p.get_meta("post").kit:
+		await _wait(0.1)
+	_say("it stands")
+	await _wait(4.0)
+	e.set_materials(p, {"ferrite": 900.0, "volatiles": 500.0})
+	_say("an addition: %s" % posts.buy(p, "storage"))
+	while not p.get_meta("post").todo.is_empty():
+		await _wait(0.1)
+	_say("it is built")
+	await _wait(4.0)
+	_say("news: under attack")
+	arena.news_to(_s.team, "post_blow")
+	await _wait(4.0)
+	_say("news: silent")
+	arena.news_to(_s.team, "post_silent")
+	await _wait(4.0)
+
+
+func _fab() -> void:
+	var s: Node = arena.ships[arena.spawn_design(_s.team, "Fabricator test", _s.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design(), int(_s.system))]
+	await _wait(0.5)
+	var i: int = s.types.find(Fabricator.PART)
+	var beside: Vector3 = ShipInterior.tile_center(FabShots.ROOM[2]).lerp(ShipInterior.tile_center(FabShots.ROOM[3]), 0.5)
+	arena._put_on_foot(1, s.ship_id, beside)
+	arena._sync_crew(arena.crew)
+	arena.controller._walk_pos = beside
+	await _wait(2.0)
+	Storage.current.put(s, "ferrite", 200)
+	Fabricator.bring(s, i, "neutronium", 2)
+	_say("the fabricator works, we stand beside it")
+	await _wait(10.0)
+	arena._put_in_seat(1, s.ship_id, "helm")
+	arena._sync_crew(arena.crew)
+	_say("we sit at the helm, %.0f m away" % s.cell_pos(i).distance_to(arena._ear_in(s)))
+	while int(Fabricator.state(s, i).out) == 0:
+		await _wait(0.1)
+	_say("it is ready")
+	await _wait(3.0)
+	arena._put_on_foot(1, s.ship_id, beside)
+	arena._sync_crew(arena.crew)
+	await _wait(1.0)
+	Fabricator.fetch(s, i, "plate", 1)
+	_say("the switch at the machine: %s" % Fabricator.switch(s, i))
+	arena._shells_switched.rpc(s.ship_id, FabGear.pack(s), 1)
+	await _wait(2.0)
+	for k in s.types.size():
+		if FabGear.takes(s, k, FabGear.PLATE):
+			_say("a plate is bolted on: %d" % FabGear.fit(s, k))
+			break
+	await _wait(3.0)
+	_say("a strange warhead goes into its launcher")
+	arena.board_heard("warhead_load", s.ship_id, s.cell_pos(i), 0, 0.0)
+	await _wait(3.0)
 
 
 ## A fight goes on somewhere near, so that one hears it sink away.

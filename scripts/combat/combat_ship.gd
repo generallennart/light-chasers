@@ -359,6 +359,8 @@ func setup(data: Dictionary) -> void:
 			m *= float(design.structure_hp)
 		elif c[0] == "vault" and design.has("vault_hp"):
 			m *= float(design.vault_hp)
+		elif design.has("reactor_hp") and Defs.family(c[0]) == "reactor":
+			m *= float(design.reactor_hp)
 		elif design.has("systems_hp"):
 			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
@@ -1281,6 +1283,7 @@ func heal_module(i: int, amount: float, by_team := -1) -> void:
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
 	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i, by_team):
 		return
+	amount *= FieldPost.mend_worth(self, i)
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] <= 0.0 and ruin.size() == types.size():
 		ruin[i] = 0.0

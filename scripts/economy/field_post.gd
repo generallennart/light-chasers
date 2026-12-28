@@ -9,7 +9,8 @@ extends RefCounted
 ## hand and no addition can block another. This file holds the design and the
 ## rules that need no match; field_posts.gd runs them.
 ##
-## Off unless Net.settings.field_posts or --field-posts.
+## On since v0.21 (G 28 Dec 2026), and the landing sites with them;
+## Net.settings.field_posts = false or --off=field_posts switches both off.
 
 const NAME := "Field post"
 const KIT := "post_kit"            # Items.KINDS
@@ -28,16 +29,30 @@ const WALLS := 40.0
 ## In a fight a post is a small Outpost (vision 24 Dec; --post-raid): one
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
-const SYSTEMS_HP := 2.3
+## Marks since 28 Dec (vision): three Rangers in 2 to 4 minutes with at most one
+## lost, a full Vanguard at least 100 s from any side. Set by QA's raids flown by
+## hand; bots who call the reactor (--post-mark) take half to two thirds of the
+## time.
+const SYSTEMS_HP := 3.2
+## The reactor's own number. Plates before it did the opposite of the marks: the
+## Vanguard's few heavy shells went through them (82 s by hand), the Rangers' many
+## small bolts did not (over 6 minutes). Lobby "post_reactor".
+const REACTOR_HP := 5.0
 const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
 ## turns away in time gets away hurt (vision 24 Dec). Ships its slow roof guns
 ## can follow, and raiders of an Outpost, lose engines too.
-const STAFF_AIM := ["laser", "cannon", "rocket", "shield"]
-## With nothing of that left they shoot at plating: at its middle a corvette
-## broke in two within 25 s.
-const STAFF_AIM_LAST := ["armor"]
+## What they shoot at on frigates and bigger, as the Outpost's staff do: never
+## the guns. When they did, one raider lost them all and died there, the next
+## left unhurt.
+const STAFF_AIM_BIG := ["hull", "armor", "thruster", "shield"]
+## Corvettes and smaller: no engines (above) and no guns either, three Rangers
+## without one circled a whole post for ten minutes.
+const STAFF_AIM := ["hull", "armor", "shield"]
+const STAFF_SPARES := 9.0           # m from cockpit and reactor (staff_part)
+const STAFF_SHARE := 10.0           # s on one raider, then on the next in reach
+const KIT_GUNS := 2                 # lasers that come with the kit
 const OWN_CP := 40                # it has no command room: the frame runs its own guns and shields
 
 ## What a player can add: name, line, price (0 = the sum of its parts), places it may take.
@@ -51,7 +66,7 @@ const ADDITIONS := {
 
 
 static func switched_on() -> bool:
-	return bool(Net.settings.get("field_posts", false)) or "--field-posts" in OS.get_cmdline_user_args()
+	return bool(Net.settings.get("field_posts", true))
 
 
 ## Seats: a ship knows four gunners (gun1 to gun4), a gun on a fifth never fires.
@@ -79,8 +94,11 @@ static func _parts() -> Array:
 	out.append(["", "laser", 0, 1, 8, "gun2", "back", 0])
 	out.append(["", "pd", 0, 1, -6, "", "", 0])
 	out.append(["", "pd", 0, 1, 4, "", "", 0])
-	for c in [[1, -8], [-1, -8], [1, 1], [2, 1], [1, -2], [2, -2], [3, -1], [3, 0], [-1, 1], [1, 9], [-1, 9]]:
+	for c in [[1, -8], [-1, -8], [1, 9], [-1, 9]]:
 		out.append(["", "armor", c[0], 0, c[1], "", "", 0])
+	# Round the reactor plain hull (see REACTOR_HP).
+	for c in [[1, 1], [2, 1], [1, -2], [2, -2], [3, -1], [3, 0], [-1, 1]]:
+		out.append(["", "hull", c[0], 0, c[1], "", "", 0])
 	# Additions.
 	room.call("storage", 1, -4, "ze")
 	room.call("storage", -2, -4, "zf")
@@ -111,7 +129,56 @@ static func design(built := true) -> Dictionary:
 		places.append(p[0])
 	return {"name": NAME, "note": "A base your team built: dock, storage, two lasers.", "cells": cells,
 		"base": true, "places": places, "own_cp": OWN_CP,
-		"systems_hp": float(Net.settings.get("post_systems", SYSTEMS_HP))}
+		"systems_hp": float(Net.settings.get("post_systems", SYSTEMS_HP)),
+		"reactor_hp": float(Net.settings.get("post_reactor", REACTOR_HP))}
+
+
+## How much faster part i of a silent post is rebuilt: its reactor stands many
+## times more than other machinery, but whoever takes the post still needs the
+## same two minutes for it.
+static func mend_worth(s: Node, i: int) -> float:
+	if not s.design.has("reactor_hp") or Defs.family(s.types[i]) != "reactor" or not Hulk.is_wreck(s):
+		return 1.0
+	return maxf(1.0, float(s.design.reactor_hp) / float(s.design.systems_hp))
+
+
+## The part of a corvette or a smaller ship they shoot at: one its hull does not
+## cover, and an outer one. Near the cockpit a Ranger with 99 % of its hull was
+## gone after 22 s, before it could turn away.
+static func staff_part(p: Node, foe: Node) -> int:
+	var hearts := range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and (foe.types[i] in Defs.BRAINS or Defs.family(foe.types[i]) == "reactor"))
+	var outer := []
+	var best := -1
+	var far := -1.0
+	for i in foe.types.size():
+		if foe.hp[i] <= 0.0 or not Defs.family(foe.types[i]) in STAFF_AIM or not BotBrain._open_to(p, foe, i):
+			continue
+		var d := INF
+		for h in hearts:
+			d = minf(d, foe.cell_pos(i).distance_to(foe.cell_pos(h)))
+		if d >= STAFF_SPARES:
+			outer.append(i)
+		if d > far:
+			far = d
+			best = i
+	return outer.pick_random() if not outer.is_empty() else best if best >= 0 else BotBrain._open_part(p, foe, STAFF_AIM)
+
+
+## Whom its gunners shoot at: with several raiders in reach each in turn.
+static func shares_fire(p: Node, nearest: Node, arena: Node) -> Node:
+	var near := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team != p.team and arena.same_space(p, s) and BotBrain.dist_to(p, s) < Defs.WEAPONS.laser.range and BotBrain.sees(p, s, arena):
+			near.append(id)
+	if near.size() < 2:
+		return nearest
+	near.sort()
+	var id: int = near[int(Engine.get_physics_frames() / (STAFF_SHARE * Engine.physics_ticks_per_second)) % near.size()]
+	if id != int(p.get_meta("staff_foe", 0)):
+		p.set_meta("staff_foe", id)
+		p.target_module = -1   # a part of the last one
+	return arena.ships[id]
 
 
 ## Its gunners fire in turn, not all at once: a shield under steady fire never
@@ -170,10 +237,13 @@ static func silent_words(p: Node) -> String:
 static func built_to(b: Node) -> String:
 	if not b.alive or not Outpost.is_base(b):
 		return ""
+	var guns := 0
 	for i in b.types.size():
 		if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"] and b.hp[i] > 0.0 and not b.ghost[i]:
-			return "takes a frigate or three corvettes"
-	return "no guns left"
+			guns += 1
+	# The two small lasers of a bare kit are no such thing: measured was a post
+	# that bought guns (QA raided it by hand, 28 Dec).
+	return "no guns left" if guns == 0 else "" if guns <= KIT_GUNS else "takes a frigate or three corvettes"
 
 
 static var _shot := false   # a shot is on its way through a silent post: counted already

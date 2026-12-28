@@ -160,9 +160,11 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 			if r.way and OS.has_environment("CROSS_TRACE"):
 				print("CROSS WAY in %s at %.1f s %s v %.0f" % [w, t, (loc / 1000.0).snapped(Vector3.ONE * 0.1), v])
 			r.zone[w] = float(r.zone.get(w, 0.0)) + 0.5
-	# (Past the gate close by counts: a pilot lets go of SHIFT in time to stop.)
+	# (Out of a gorge past the gate close by counts: a pilot lets go of SHIFT in
+	# time to stop. Only there: every other type's price was set and judged with
+	# the turn back to the gate in its clear way.)
 	var left := loc.distance_to(b)
-	r.done = left < 3000.0 or (left < 8000.0 and left > float(r.get("left", INF)))
+	r.done = left < 3000.0 or (s.features.any(func(f): return f.has("split")) and left < 8000.0 and left > float(r.get("left", INF)))
 	r["left"] = left
 	if r.done or fmod(t, 30.0) < dt:   # a flight that hangs shows where
 		printerr("CROSS at %.0f s: %s %s %s, %.0f km to go, %.0f m/s" % [t, s.type, "clear way" if r.way else "straight", "there" if r.done else "under way", loc.distance_to(b) / 1000.0, v])
