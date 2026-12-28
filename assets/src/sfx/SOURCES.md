@@ -231,6 +231,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | SoundHolder -  Metal Contact | contact small metal box lid subtle hits with finger resonate mono.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
+| GDC 2020 | Sound Sower - Electric Field | Electric, Switch ON OFF, power, turn-on, medium frequency, motor, pulse, hum.wav |
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
@@ -428,3 +429,4 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [267895](https://freesound.org/s/267895/) | rammbostein | Mosin Nagant Bolt (fast).wav | what a gun or the fabricator takes is switched |
 | [349398](https://freesound.org/s/349398/) | sevenbsb | Air Impact Wrench | a Neutronium plate is bolted on |
 | [661640](https://freesound.org/s/661640/) | bruno.auzet | knocking on metalic door.wav | a friend wants your station |
+| [353233](https://freesound.org/s/353233/) | Sojan | Ship Bell Single Ring | a ship of your team is lost |

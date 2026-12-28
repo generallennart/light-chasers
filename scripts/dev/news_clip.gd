@@ -16,6 +16,8 @@ extends Node
 ##   post (--galaxy --economy: a field post's kit, unfolding, an addition, seen from outside, its two pieces of news),
 ##     post --fight: it unfolds, a fight begins, both pieces of news come with a volley beside you,
 ##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
+##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
+##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -445,6 +447,14 @@ func _go() -> void:
 			await _fab()
 		"deals":
 			await _deals()
+		"lost":
+			await _lost()
+		"wreck":
+			await _wreck()
+		"yours":
+			await _yours()
+		"sides":
+			await _sides()
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)
@@ -636,3 +646,121 @@ func _deals() -> void:
 		mb._hurt_t = mb._clock
 		await _wait(0.1)
 	await _wait(3.0)
+
+
+func _spawn(team: int, at: Vector3) -> Node:
+	var id: int = arena.spawn_design(team, "Ranger", at, 0.0, 0, {}, int(_s.system))
+	var s: Node = arena.ships[id]
+	s.set_meta("lab_crew", "empty")
+	return s
+
+
+func _gone(s: Node) -> void:
+	s.alive = false
+	s.destroyed.emit(s)
+	await _wait(0.1)
+	if is_instance_valid(s) and s.wreck >= 0.0:   # it would have stayed as a wreck
+		arena._ship_blows(s)
+
+
+func _lost() -> void:
+	var c: Vector3 = _s.global_position
+	var f: Vector3 = -_s.global_basis.z
+	var r: Vector3 = _s.global_basis.x
+	var team := int(_s.team)
+	var ally := _spawn(team, c + f * 350.0 + r * 120.0)
+	var foe := _spawn(1 - team, c + f * 350.0 - r * 120.0)
+	var two := [_spawn(team, c + f * 500.0 + r * 200.0), _spawn(team, c + f * 500.0 - r * 200.0)]
+	await _wait(3.0)
+	for row in [["a friend's", ally, 1 - team], ["an enemy's", foe, team]]:
+		for part in ["cannon", "laser"]:
+			var i: int = row[1].types.find(part)
+			_say("%s %s breaks" % [row[0], part])
+			arena._impact(row[1].to_global(row[1].cell_pos(i)), arena.IMPACT_HULL, 9999, row[2], "", row[1].ship_id, i, 100.0, true, "cannon_s")
+			await _wait(1.5)
+		_say("%s shield goes down" % row[0])
+		arena._impact(row[1].global_position, arena.IMPACT_SHIELD, 9999, row[2], "", row[1].ship_id, -1, 100.0, true, "cannon_s")
+		await _wait(2.0)
+	_say("an ENEMY is lost")
+	_gone(foe)
+	await _wait(9.0)
+	_say("a FRIEND is lost")
+	_gone(ally)
+	await _wait(9.0)
+	_say("two FRIENDS are lost, half a second apart")
+	_gone(two[0])
+	await _wait(0.5)
+	_gone(two[1])
+	await _wait(11.0)
+
+
+## Most ships stay as a wreck and blow a minute later: one stroke for a friend's,
+## at its loss and not at the blast; none for an enemy's; none for your own.
+func _wreck() -> void:
+	var c: Vector3 = _s.global_position
+	var f: Vector3 = -_s.global_basis.z
+	var r: Vector3 = _s.global_basis.x
+	var ally := _spawn(int(_s.team), c + f * 350.0 + r * 120.0)
+	var foe := _spawn(1 - int(_s.team), c + f * 350.0 - r * 120.0)
+	await _wait(3.0)
+	for row in [["an ENEMY", foe], ["a FRIEND", ally], ["YOUR OWN ship", _s]]:
+		_say("%s loses the bridge" % row[0])
+		_no_bridge(row[1])
+		await _wait(6.0)
+		if is_instance_valid(row[1]) and row[1].wreck > 0.0:
+			_say("the wreck of %s blows" % row[0])
+			row[1].wreck = 0.1
+		else:
+			_say("no wreck of %s" % row[0])
+		await _wait(8.0)
+
+
+## Your own volley lands, near and far, on the hull and on the shield.
+func _yours() -> void:
+	var foe := _spawn(1 - int(_s.team), _s.global_position - _s.global_basis.z * 500.0)
+	var i: int = foe.types.find("hull")
+	await _wait(2.0)
+	for far: float in [500.0, 300.0, 120.0]:
+		foe.velocity = Vector3.ZERO
+		foe.global_position = _s.global_position - _s.global_basis.z * far
+		await _wait(0.3)
+		for row in [["laser", "laser_s", arena.IMPACT_HULL], ["cannon", "cannon_s", arena.IMPACT_HULL], ["shield", "laser_s", arena.IMPACT_SHIELD]]:
+			_say("your volley of three lands at %d m: %s" % [far, row[0]])
+			for k in 3:
+				arena._impact(foe.to_global(foe.cell_pos(i)), row[2], _s.ship_id, _s.team, "helm", foe.ship_id, i, 25.0, false, row[1])
+				await _wait(0.08)
+			await _wait(1.4)
+	await _wait(1.0)
+
+
+func _no_bridge(s: Node) -> void:
+	s.set_meta("lab_crew", null)   # a ship of the test lab leaves no wreck
+	for i in s.types.size():
+		if Defs.family(s.types[i]) in Defs.BRAINS:
+			s.damage_module(i, s.max_hp[i] * 2.0, 0.0, arena)
+
+
+func _sides() -> void:
+	var cam: Transform3D = Ear.node.global_transform
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team and o.alive)[0]
+	var i: int = _s.types.find("hull")
+	for row in [["ahead", -cam.basis.z], ["the right", cam.basis.x], ["behind, a little left", cam.basis.z - 0.4 * cam.basis.x], ["the left", -cam.basis.x]]:
+		foe.velocity = Vector3.ZERO
+		foe.global_position = _s.global_position + (row[1] as Vector3).normalized() * 400.0
+		await _wait(0.3)
+		_say("a shell hits us from %s" % row[0])
+		arena._impact(_s.to_global(_s.cell_pos(i)), arena.IMPACT_HULL, foe.ship_id, foe.team, "helm", _s.ship_id, i, 60.0, false, "cannon_s")
+		await _wait(2.2)
+	_say("our shield goes down")
+	arena._impact(_s.global_position, arena.IMPACT_SHIELD, foe.ship_id, foe.team, "helm", _s.ship_id, -1, 100.0, true, "cannon_s")
+	for k in 240:
+		for a in _s.shield_arc_hp.size():
+			_s.shield_arc_hp[a] = 0.0
+		_s.shield_hp = 0.0
+		await get_tree().physics_frame
+	var t := 4.0
+	while t < 40.0 and not _s.shield_up():
+		await _wait(0.1)
+		t += 0.1
+	_say("our shield is back after %.1f s" % t)
+	await _wait(4.0)

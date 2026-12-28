@@ -90,6 +90,9 @@ var _freed_once := false
 var _tgt_panel: Control
 var _globe: Control
 var _was_ready := false
+var _tick_due := true        # no "volley ready" tick yet for this charge
+var _tick_at := -100.0
+const TICK_AGAIN := 5.0      # s: a target that dances on the edge of the reach does not tick each time
 var _incoming: Label
 var _incoming_back: Control   # its dark plate and its two lines
 var _notice_plate: StyleBoxFlat
@@ -2458,9 +2461,17 @@ func _update_volley_label() -> void:
 		_incoming.text = _incoming.text.get_slice("\n", 0)
 	_place_incoming()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
-	if ready and not _was_ready and not designing:   # nobody fires from the builder
+	if not ready:
+		_tick_due = true   # fired, or charging
+	# The tick means "a click hits something" (vision, 28 Dec: it rang at 690 m with a
+	# reach of 549 m, and not when the reach was there). The bar knows; nobody fires from the builder.
+	var hits: bool = ready and not designing and (_volley_bar.click_hits if _volley_bar != null and _volley_bar.visible and _volley_bar.shows else true)
+	var tick_now := Defs.game_time()
+	if hits and not _was_ready and (_tick_due or tick_now - _tick_at > TICK_AGAIN):
 		Clarity.sound("ui_volley_ready")
-	_was_ready = ready
+		_tick_due = false
+		_tick_at = tick_now
+	_was_ready = hits
 	_volley_label.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.75)   # never blue on an orange star
 
 
