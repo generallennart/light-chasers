@@ -125,6 +125,7 @@ func _hand_cut_test() -> void:
 	var at: Array = HandCut.under(arena, s, eye, look)
 	_check(at.size() == 2 and at[0] == rk and HandCut.under(arena, s, eye, -look).is_empty(), "the piece under the crosshair, none beside the rock (%s)" % [at])
 	if at.size() == 2:
+		_check(m.left < m.pts.size() or m.ore[at[1]] == 1, "a rock nobody has cut starts at a bright piece")
 		s.inputs["control"]["cut"] = at
 		var was: float = m.hp[at[1]]
 		econ._step_mining(0.05)
@@ -137,6 +138,13 @@ func _hand_cut_test() -> void:
 		s.inputs["control"]["cut"] = [rk, 99999]
 		econ._step_mining(0.05)
 		_check(beams.call().is_empty(), "a piece that does not exist is refused")
+	var w: int = econ._next_wreck if "_next_wreck" in econ else 987654
+	econ.wrecks[w] = {"pos": home + Vector3(60, 0, 0), "radius": 8.0, "pool": {"ferrite": 200.0}, "team": 1, "born": econ.time, "sys": econ.rock_sys(rk)}
+	var line: Array = HandCut.under(arena, s, eye, (econ.wrecks[w].pos - eye).normalized())
+	s.inputs["control"]["cut"] = line
+	econ._step_mining(0.05)
+	_check(line == ["wreck", w] and beams.call().size() == 2 and econ.wrecks[w].pool.ferrite < 200.0, "a wreck under the crosshair is cut the same way (%s)" % [line])
+	econ.wrecks.erase(w)
 	arena.crew.erase(991)
 	s.alive = false
 	arena.ships.erase(s.ship_id)

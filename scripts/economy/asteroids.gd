@@ -235,6 +235,24 @@ func cut(ship: Node, module: int, i: int, from: Vector3, amount: float, skip := 
 	return at
 
 
+## The piece a person's laser starts with at `at` on a rock nobody has cut yet,
+## -1 = it has been cut. A whole rock is drawn as one stone with studs that say
+## nothing of where its pieces lie (HUD, 29 Dec): the open bright piece nearest
+## to that point, so nobody aims at a stud and cuts grey.
+func first_cut(i: int, at: Vector3) -> int:
+	var m := model(i)
+	if m.left < m.pts.size():
+		return -1
+	var local: Vector3 = at - arena.rocks[i][0]
+	var pick := -1
+	var least := INF
+	for j in m.pts.size():
+		if m.ore[j] == 1 and _exposed(m, j) and m.pts[j].distance_squared_to(local) < least:
+			least = m.pts[j].distance_squared_to(local)
+			pick = j
+	return pick
+
+
 ## Whether piece j of rock i is still there and open to a laser.
 func open(i: int, j: int) -> bool:
 	var m := model(i)
