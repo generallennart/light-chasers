@@ -12,7 +12,7 @@ Both lists are for a person to judge; most lines are right to be silent.
 import collections, json, re, sys
 
 BEFORE, AFTER, RINGS, FIRST = 0.6, 0.9, 6, 1.0
-COMMON = re.compile(r"^(sp_|ambient|ship_hum|interior_hum|flight_|thruster|hulk_hum|.*_loop|.*_fire|.*_fire_.*|hit_|explosion|break_|footstep|mine_piece|shield_hit|impact|pd_|missile_launch|missile_ignite|shot_intercept)")
+COMMON = re.compile(r"^(?!alert_)(sp_|ambient|ship_hum|interior_hum|flight_|thruster|hulk_hum|.*_loop|.*_fire|.*_fire_.*|hit_|explosion|break_|footstep|mine_piece|shield_hit|impact|pd_|missile_launch|missile_ignite|shot_intercept)")
 
 
 def cue(f):

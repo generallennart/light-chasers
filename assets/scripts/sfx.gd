@@ -853,10 +853,19 @@ static func inside_rumble(volume_db := 0.0) -> void:
 
 ## A ship-state alert (alert_fire, alert_breach, alert_reactor, low_energy):
 ## short, flat, once per change; the same alert at most every 6 s.
+## [dB for the first of its kind after CALM s without one, dB for what follows]: the
+## first says look, the rest only count (vision 28 Dec: dangers aboard over -19).
+const ALERT_DB := {"alert_fire": [4.0, 0.0], "alert_breach": [5.0, 0.0], "alert_reactor": [4.0, 4.0], "low_energy": [6.0, 6.0]}
+const CALM := 30000   # ms
+static var _alert_seen := {}   # alert -> when it was last called for, rung or not
+
 static func alert(name: String, volume_db := 0.0) -> void:
 	if not _ok():
 		return
 	var now := Time.get_ticks_msec()
+	var first := now - int(_alert_seen.get(name, -100000)) >= CALM
+	_alert_seen[name] = now
+	volume_db += float(ALERT_DB.get(name, [0.0, 0.0])[0 if first else 1])
 	if now - int(_alert_ms.get(name, -100000)) < 6000:
 		return
 	_alert_ms[name] = now

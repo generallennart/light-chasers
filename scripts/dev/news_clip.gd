@@ -9,6 +9,7 @@ extends Node
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
+##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -331,6 +332,39 @@ func _go() -> void:
 				_say(snd)
 				Sfx.play(snd, get_viewport().get_camera_3d().global_position, -4.0) if snd == "footstep_metal" else Sfx.ui(snd, Sfx.level(snd) + 4.0)
 				await _wait(2.5)
+		"alarms":
+			var fight := "--fight" in OS.get_cmdline_user_args()
+			if fight:
+				_shots()
+			var mine: Array = ShipInterior.tiles(_s).keys().filter(func(t): return ShipInterior.walkable(_s, t))
+			var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team and o.alive)[0]
+			for step: Array in [["a fire", "fires", mine[0], 7.0], ["the fire is in a second room", "fires", mine[-1], 4.0], ["a hole", "breaches", mine[mine.size() / 2], 8.0], ["a second hole", "breaches", mine[mine.size() / 3], 5.0]]:
+				_say(step[0])
+				if fight:
+					for k in 3:
+						Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
+				var d: Dictionary = _s.get(step[1]).duplicate()
+				d[step[2]] = 0.6 if step[1] == "fires" else 0.0
+				_s.set(step[1], d)
+				await _wait(step[3])
+			_s.fires = {}
+			_s.breaches = {}
+			for i in _s.types.size():
+				if Defs.family(_s.types[i]) == "reactor":
+					_say("the reactor falls to a quarter")
+					_s.set_module_hp(i, _s.max_hp[i] * 0.25)
+			await _wait(5.0)
+			_say("low energy")
+			Sfx.alert("low_energy")
+			await _wait(5.0)
+			_say("aboard their ship, a fire and a hole there: nothing may ring")
+			arena._put_on_foot(1, foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(foe, "helm")))
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(2.0)
+			var theirs: Array = ShipInterior.tiles(foe).keys().filter(func(t): return ShipInterior.walkable(foe, t))
+			foe.fires = {theirs[-1]: 0.6}
+			foe.breaches = {theirs[0]: 0.0}
+			await _wait(4.0)
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)
