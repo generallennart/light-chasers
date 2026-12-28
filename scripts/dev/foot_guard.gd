@@ -65,7 +65,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -184,6 +184,47 @@ func _arrows() -> String:
 	for k in broken.size():
 		_me.hp[broken[k]] = was[k]
 	return bad
+
+
+## A hole beside the reactor's battery sign, seen from around it: the arrow's words
+## stand over the arrow, never beside it in another room, never on your figure
+## (vision, 28 Dec: they lay over the pilot's head in the cockpit).
+func _over_tip() -> String:
+	var hole: Vector3i = ShipInterior.nearest_walkable(_me, _me.cells[_me.types.find("reactor")])
+	var there := ShipInterior.tile_center(hole)
+	var bad := ""
+	var seen := 0
+	var gone := 0
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var d := ShipInterior.tile_center(t).distance_to(there)
+		if t.y != hole.y or d < 1.5 or d > 8.0 or not ShipInterior.walkable(_me, t):
+			continue
+		for yaw: float in [0.0, PI * 0.5, PI, PI * 1.5]:
+			ctl._walk_yaw = yaw
+			arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+			_me.breaches = {hole: 0.0}
+			await _wait(0.2)
+			if over.arrow_words.is_empty() or not str(over.arrow_words[0]).begins_with("HULL BREACH"):
+				continue
+			seen += 1
+			var r: Rect2 = over.arrow_words[1]
+			var tip: Vector2 = over.arrow_words[2]
+			var you: Rect2 = over.arrow_words[3]
+			if not r.has_area():
+				gone += 1
+			elif tip.x < r.position.x or tip.x > r.end.x or absf(r.get_center().y - tip.y) > 190.0:
+				bad = "from %s, %d: the words stand at %s, their arrow at %s" % [t, roundi(rad_to_deg(yaw)), r, tip]
+			elif you.intersects(r):
+				bad = "from %s, %d: the words lie on your own figure" % [t, roundi(rad_to_deg(yaw))]
+			if bad != "" or seen in [1, 5, 9]:
+				await _snap("over_tip_%d" % seen)
+			if bad != "":
+				break
+		if bad != "":
+			break
+	_me.breaches = {}
+	print("[foot] a hole at the reactor: %d views with the arrow, %d without room for its words" % [seen, gone])
+	return bad if bad != "" else "" if seen >= 4 and gone == 0 else "the arrow showed in %d views, in %d without room" % [seen, gone]
 
 
 ## No air in the room: the plate names no key, the one arrow leads to a room

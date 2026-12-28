@@ -226,6 +226,17 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship
+			var s := _who(_arena(), "me")
+			var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
+			var at: Vector3i = ShipSystems._room_of(s, these[int(n.call(2)) if w.size() > 2 else 0])
+			if w[0] == "fire":
+				Hazards._set_fire(s, at, 1.0)
+			else:
+				var b: Dictionary = s.breaches.duplicate()
+				b[at] = 0.0
+				s.breaches = b
+			print("[drive] ", w, " at ", at)
 		"stun":   # as from a stun EMP at the cockpit
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
