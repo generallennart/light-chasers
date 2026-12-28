@@ -3043,6 +3043,15 @@ func run_vault_bench(spec: String) -> void:
 		print("VAULT BENCH crew: %d at guns %s, %d carrying" % [human.get_meta("dev_people").size() - 1, CrewDrones.guns(human), carriers])
 		var stc := Supply.storage()
 		print("VAULT BENCH human aboard: %s, hold %s" % [str(arena._has_human(human.ship_id)), str(stc.store(human.ship_id)) if stc else "-"])
+	# --vault-two: two people in every raider, a pilot and a gunner who also fetches,
+	# reckoned as a gun that never rests and loads that come at half the speed.
+	var two := "--vault-two" in OS.get_cmdline_user_args()
+	if two:
+		for id in ids:
+			arena.ships[id].set_meta("crew_rule", true)
+			arena.ships[id].set_meta("crew_start", 0)
+			arena.ships[id].set_meta("haul_time", LOAD_SECS * 2.0 * arena.ships[id].seats().size())
+			arena.ships[id].set_meta("dev_people", ["helm"] + CrewDrones.guns(arena.ships[id]).slice(0, 1))
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
