@@ -338,7 +338,7 @@ const COURSES := [
 			]}},
 	{"id": "hacker", "title": "HACKER", "prefix": 4, "needs": ["probe"], "whole": true,
 		"blurb": "Switch off the enemy gun you choose with a probe, then tear one off your own reactor.",
-		"done": "You can choose what a probe goes for, land it, and tear one off your own ship. Next: BUILDING.",
+		"done": "You can choose what a probe goes for, land it, and tear one off your own ship. Next: FIELD POST.",
 		"acts": [{"id": "drill_hacker", "title": "HACKER", "script": "res://scripts/tutorial/drill_hacker.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "a probe that switches off the part you choose",
@@ -349,6 +349,32 @@ const COURSES := [
 				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
 			],
 			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
+	{"id": "post", "title": "FIELD POST", "needs": ["field_post"], "whole": true, "prefix": 4,
+		"blurb": "A small base you build yourself: unfold the kit, add a storage, then take a silent one from an enemy.",
+		"done": "You can put up a field post, add to it and take an enemy one. Next: THRESHER.",
+		"acts": [{"id": "drill_post", "title": "FIELD POST", "script": "res://scripts/tutorial/drill_post.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "a small base you build yourself",
+			"cards": [
+				["BUY THE KIT", "At your yard ({Y}), for 576 Ferrite and 192 Volatiles. It fills one storage room: docked, tap {kit} to load it. If your ship dies, the kit floats free and anyone can take it.", "buy"],
+				["PICK A PLACE", "Beside ore that lies far from home. Not near a gate or an enemy base: the line at the top says how far. Two for each team.", "place"],
+				["UNFOLD IT", "Slow down, hold {kit} for 1 s, then stay within 100 m for 60 s. Until then it can't shoot back.", "unfold"],
+				["USE IT", "Dock to unload, rearm and mend. {Y} there adds guns, a shield, storage or a medbay.", "use"],
+				["LANDING SITE", "Marked ground on a moon or world. Unfold on it as anywhere. The ground covers one end of the post, so nobody can attack from below.", "site"],
+				["TAKE ONE", "It has guns of its own; a frigate breaks it. Once it is silent, go aboard, rebuild its reactor and stay 20 s, or shoot it apart. A lost post pays nothing back.", "take"],
+			]}},
+	{"id": "thresher", "title": "THRESHER", "needs": ["grinder"], "whole": true, "prefix": 4,
+		"blurb": "A ship that eats wrecks: how to feed it, what it cannot do, and how to get off its hook.",
+		"done": "You know what a Thresher eats, what it can't, and how to cut its line. Next: BUILDING.",
+		"acts": [{"id": "drill_thresher", "title": "THRESHER", "script": "res://scripts/tutorial/drill_thresher.gd"}],
+		"length": "2 min",
+		"sheet": {"sub": "a ship that eats wrecks, and people who float outside",
+			"cards": [
+				["GRIND A WRECK", "After a fight, hold the bow against a wreck: its scrap runs into your hold. Loose pieces near the mouth go in too.", "grind"],
+				["WHAT IT CANNOT DO", "It does nothing to a ship that is whole. A wreck whose reactor is about to blow is TOO HOT: wait.", "hot"],
+				["CATCH SOMEBODY", "A harpoon that passes close to an enemy in a suit takes hold and pulls them in. A lucky catch, no plan.", "catch"],
+				["ON THE HOOK", "If it is you on the line: the rollers kill at a touch. Hold {fix} for 1 s to cut it.", "hooked"],
+			]}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
 	{"id": "building", "title": "BUILDING", "builder": "school",
@@ -358,15 +384,6 @@ const COURSES := [
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
 	# A sheet without a drill; not listed while its parts are hidden ("needs").
-	{"id": "thresher", "title": "THRESHER", "needs": ["grinder"], "whole": true,
-		"blurb": "A ship that eats wrecks: how to feed it, what it cannot do, and how to get off its hook.",
-		"sheet": {"sub": "a ship that eats wrecks, and people who float outside",
-			"cards": [
-				["GRIND A WRECK", "After a fight, hold the bow against a wreck: its scrap runs into your hold. Loose pieces near the mouth go in too.", "grind"],
-				["WHAT IT CANNOT DO", "It does nothing to a ship that is whole. A wreck whose reactor is about to blow is TOO HOT: wait.", "hot"],
-				["CATCH SOMEBODY", "A harpoon that passes close to an enemy in a suit takes hold and pulls them in. A lucky catch, no plan.", "catch"],
-				["ON THE HOOK", "If it is you on the line: the rollers kill at a touch. Hold {fix} for 1 s to cut it.", "hooked"],
-			]}},
 	{"id": "fabricator", "title": "FABRICATOR", "needs": ["fabricator"], "whole": true,
 		"blurb": "A room that turns rare matter into armour plates, dense shells and warheads.",
 		"sheet": {"sub": "a room that makes gear out of rare matter",
@@ -375,17 +392,6 @@ const COURSES := [
 				["FEED IT", "Carry the rare matter to it and hold {use}. Ferrite comes by itself when a storage room touches the machine.", "feed"],
 				["TAKE IT OUT", "%d s later it lies in the tray: take it with {use}. Shells go to a cannon, a plate to an armour block, a warhead to its launcher." % int(Fabricator.JOB_TIME), "ready"],
 				["A HIT HURTS", "A hit on the room loses what is in the machine. What lies finished stays. Strange matter needs a raised shield around it.", "hit"],
-			]}},
-	{"id": "post", "title": "FIELD POST", "needs": ["field_post"], "whole": true,
-		"blurb": "A small base you build yourself: buy the kit, unfold it by far ore or on a world, and take one from an enemy.",
-		"sheet": {"sub": "a small base you build yourself",
-			"cards": [
-				["BUY THE KIT", "At your yard ({Y}), for 576 Ferrite and 192 Volatiles. It fills one storage room: docked, tap {kit} to load it. If your ship dies, the kit floats free and anyone can take it.", "buy"],
-				["PICK A PLACE", "Beside ore that lies far from home. Not near a gate or an enemy base: the line at the top says how far. Two for each team.", "place"],
-				["UNFOLD IT", "Slow down, hold {kit} for 1 s, then stay within 100 m for 60 s. Until then it can't shoot back.", "unfold"],
-				["USE IT", "Dock to unload, rearm and mend. {Y} there adds guns, a shield, storage or a medbay.", "use"],
-				["LANDING SITE", "Marked ground on a moon or world. Unfold on it as anywhere. The ground covers one end of the post, so nobody can attack from below.", "site"],
-				["TAKE ONE", "It has guns of its own; a frigate breaks it. Once it is silent, go aboard, rebuild its reactor and stay 20 s, or shoot it apart. A lost post pays nothing back.", "take"],
 			]}},
 ]
 
@@ -872,6 +878,13 @@ func _autoplay() -> void:
 			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
 			if str(course.get("id", "")) in ["crew", "eva"]:
 				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
+		# Guard: the instruction card covers nothing. (Looked at twice: on the
+		# frame it moves, the HUD still knows its old place.)
+		if hud and hud.card_fault() != "":
+			await get_tree().create_timer(0.3).timeout
+			if hud.card_fault() != "":
+				print("[tutorial] card %s at %s %s" % [hud.card_fault(), acts[a].id, st.get("id", "?")])
+				fails.append("%s/%s card covers" % [acts[a].id, st.get("id", "?")])
 		# Guard (vision 23 Dec): the way out is the CLEAR WAY arrow.
 		# (Up to 3 s: a drill opened at this step is still behind the cover.)
 		if st.has("way") and step_i == i and not await lessons[0].until(func(): return ClearWay.plate() == "CLEAR WAY · " + str(st.way[0]), 3.0):

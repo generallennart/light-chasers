@@ -651,7 +651,8 @@ func _draw_kit_line(line: Array) -> void:
 	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
 	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
 	# Right under the big notice and the YOU plate while they stand there.
-	var over := [Clarity.notice_now(), Clarity.you_now()]
+	# A lesson's card stands there too, and the FIELD POST lesson is about this line.
+	var over := [Clarity.card_rect(), Clarity.notice_now(), Clarity.you_now()]
 	over.sort_custom(func(a, b): return a.position.y < b.position.y)
 	for said: Rect2 in over:
 		if said.intersects(box):

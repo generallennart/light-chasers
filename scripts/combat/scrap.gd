@@ -22,7 +22,7 @@ const SHOVE := 8.0         # m/s, how hard a piece pushes what it overlaps
 static func falls_apart(arena: Node, s: Node) -> bool:
 	if s.design.get("base", false) or s.has_meta("lab_crew") or s.has_meta("tutorial_ship") or s.get_meta("erased", false):
 		return false
-	if arena.tutorial and not arena.tutorial.free_play:
+	if arena.tutorial and not arena.tutorial.free_play and not s.has_meta("lesson_scrap"):   # THRESHER is about the pieces
 		return false
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < Economy.BURN_WINDOW:
 		return false   # burned up in a star

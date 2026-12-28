@@ -884,6 +884,59 @@ func _npc_hands() -> void:
 	await _clear()
 
 
+## The lessons' cards at 1280 x 720, hint open: no word is wider than the
+## narrowest card, and the wide card ends above the crosshair.
+func _lesson_cards() -> void:
+	var hud: Control = preload("res://scripts/tutorial/tutor_hud.gd").new()
+	add_child(hud)
+	hud.set_process(false)
+	hud._why.visible = true
+	hud._card.visible = true
+	var wide := []
+	var deep := []
+	var seen := 0
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if not f.ends_with(".gd"):
+			continue
+		var steps := FileAccess.get_file_as_string("res://scripts/tutorial/" + f).split("{\"id\": \"")
+		for step in steps.slice(1):
+			var words := _written(step, "text")
+			if words == "":
+				continue
+			seen += 1
+			var name := "%s/%s" % [f, step.get_slice("\"", 0)]
+			if step.contains("\"card\": true"):
+				hud._why_title.text = _written(step, "title")
+				hud._why_text.text = hud._plain(words)
+				for i in 2:
+					await get_tree().process_frame
+					hud._why.reset_size()
+				if hud._why.size.x > 900.0 or hud._why.size.y > 500.0:
+					deep.append("%s %s" % [name, hud._why.size])
+				continue
+			hud._fill_line(words)
+			hud._hint.text = hud._plain(_written(step, "hint"))
+			hud._hint.visible = hud._hint.text != ""
+			for w: float in [360.0, hud.CARD_W]:
+				for i in 3:
+					await get_tree().process_frame
+					hud._card.size = Vector2(w, 0)
+				if hud._card.size.x > w + 1.0:
+					wide.append("%s %d" % [name, hud._card.size.x])
+				elif w == hud.CARD_W and hud._card.size.y > 330.0:
+					deep.append("%s %d" % [name, hud._card.size.y])
+	_check(seen > 150, "the lessons' cards are measured (%d)" % seen)
+	_check(wide.is_empty(), "no word on a lesson's card is wider than the card: %s" % [wide])
+	_check(deep.is_empty(), "a lesson's card ends above the crosshair, its hint open: %s" % [deep])
+	hud.free()
+
+
+## The words a lesson's step has under this key, as its script has them.
+func _written(step: String, key: String) -> String:
+	var m := RegEx.create_from_string("\"%s\": \"((?:[^\"\\\\]|\\\\.)*)\"" % key).search(step)
+	return "" if m == null else m.get_string(1).c_unescape().replace("%d", "30").replace("%s", "station")
+
+
 ## No automation (G 24 Dec): with a person at the helm who does not click and nobody
 ## at the other seats, no gun of the ship fires. Point defence alone works by itself.
 ## TAKE A WRECK opens the nose of its ship, so that a shot reaches the cockpit (a
@@ -1977,6 +2030,7 @@ func _run() -> void:
 	await _probe_on_armour()
 	await _nobody_sits()
 	await _wreck_lesson()
+	await _lesson_cards()
 	await _no_crash()
 	await _npc_hands()
 	await _hull_number()

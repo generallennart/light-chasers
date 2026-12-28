@@ -357,6 +357,14 @@ func _fill_line(t: String) -> void:
 		if tok in [".", ",", ":", "!", "?", ";"] and last is Label:
 			(last as Label).text += tok   # punctuation sticks to the word before
 			continue
+		if tok.left(1) in [".", ",", ":", "!", "?", ";", ")"] and last is PanelContainer:
+			var pair := HBoxContainer.new()   # and to the key before
+			pair.add_theme_constant_override("separation", 2)
+			_line.remove_child(last)
+			pair.add_child(last)
+			pair.add_child(_word(tok, Color.WHITE))
+			_line.add_child(pair)
+			continue
 		if tok.begins_with("{"):
 			_line.add_child(_cap(tok.substr(1, tok.length() - 2)))
 		elif tok.begins_with("**"):
@@ -832,6 +840,24 @@ func _hud_rects() -> Array:
 		if not (b as Rect2).is_equal_approx(mine) and not mine.encloses(b as Rect2):
 			out.append(b)
 	return out
+
+
+## Where the instruction card lies wrong on this screen: past its edge, over
+## the crosshair while seated, or on another HUD block. Empty: all is well.
+func card_fault() -> String:
+	if not _card.visible:
+		return ""
+	var r := Rect2(_card.global_position, _card.size * _card.scale)
+	var vp := get_viewport_rect()
+	if not vp.grow(1.0).encloses(r):
+		return "past the screen's edge %s" % r
+	if r.grow(12.0).has_point(vp.get_center()):
+		return "over the crosshair %s" % r
+	for b in _hud_rects():
+		var over: Rect2 = (b as Rect2).intersection(r)
+		if over.size.x > 6.0 and over.size.y > 6.0:
+			return "on a HUD block %s: %s" % [b, r]
+	return ""
 
 
 func _under_hud(r: Rect2) -> bool:
