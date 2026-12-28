@@ -213,7 +213,16 @@ func _draw() -> void:
 	# it launches the ship that stops it (the HUD's plate is behind the yard).
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
-	if dark.is_empty():
+	Clarity.page_head_frame = Engine.get_process_frames()
+	head_warn = str(Clarity.page_warn[0]) if dark.is_empty() and Engine.get_process_frames() - Clarity.page_warn_frame <= 2 else ""
+	if head_warn != "":   # what hurts you while you read: the YOU plate has no room above this page
+		var fs := 15
+		while fs > 11 and _font.get_string_size(head_warn, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > W - 282.0 - 206.0:
+			fs -= 1
+		draw_rect(Rect2(150, 16, 34, 19), Color("fffbe8"))
+		_t(Vector2(154, 30), "YOU", Color.BLACK, 13)
+		_t(Vector2(194, 31), head_warn, Clarity.page_warn[1], fs)
+	elif dark.is_empty():
 		_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
 	else:
 		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
@@ -222,7 +231,7 @@ func _draw() -> void:
 	var wait := MatchBuilder.of(econ().arena).refusal()
 	_design_button(Rect2(W - 282, 12, 186, 28), "DESIGN A SHIP", wait == "", "")
 	if wait != "":
-		_wrap(Vector2(W - 282, 58), wait, 270.0, WARN, 12)
+		_wrap(Vector2(W - 282, 58), wait, 270.0, TEXT, 12)   # amber is for what you can mend here
 	var have: Dictionary = econ().team_refined(me.team)
 	var hx := 18.0
 	_icon(Vector2(hx + 7, 52), "ferrite", 13)
@@ -700,7 +709,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		for w: Array in words:
 			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
 			y += 13
-		y += 47
+		y += 55
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []))
 	if rows.is_empty():
@@ -767,6 +776,7 @@ func not_yet(sid: int) -> String:
 	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
 
 
+var head_warn := ""   # guard: what the page's head says about you
 var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame

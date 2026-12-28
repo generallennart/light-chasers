@@ -475,6 +475,11 @@ static var hud_blocks: Array[Rect2] = []
 ## Seconds since your ship came into the system it is in (INF: it began there).
 static var since_arrival := INF
 static var modal_rect := Rect2()
+## A page as high as the window leaves no room above it: what hurts you then stands
+## in the page's own head, which says so with page_head_frame.
+static var page_head_frame := -10
+static var page_warn := []          # [words, ink] of the YOU plate
+static var page_warn_frame := -10
 ## Target windows of the split view (screen rects), for marks in the main view.
 static var card_windows: Array[Rect2] = []
 

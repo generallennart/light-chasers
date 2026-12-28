@@ -1146,6 +1146,12 @@ func _draw_fog() -> void:
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
 	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
 		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)
+		if Clarity.modal_rect.intersects(box) and not other and Engine.get_process_frames() - Clarity.page_head_frame <= 2:
+			Clarity.page_warn = [lines[0], line_ink(lines[0])]
+			Clarity.page_warn_frame = Engine.get_process_frames()
+			fog_said = lines
+			fog_frame = Clarity.page_warn_frame
+			return
 	_fog_last = box
 	Clarity.you_rect = box
 	Clarity.you_frame = Engine.get_process_frames()
@@ -1164,8 +1170,12 @@ func _draw_fog() -> void:
 	fog_frame = Engine.get_process_frames()
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
+		var col := line_ink(t)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func line_ink(t: String) -> Color:
+	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 
 
 func _seen_ship() -> Node:

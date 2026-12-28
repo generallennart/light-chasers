@@ -5154,7 +5154,7 @@ func _change_page() -> String:
 	_ctl.alone_said[_me.ship_id] = true
 	_ctl.plates.waiting.clear()
 	_ctl.plates.drop(Objectives.WIN)
-	for row: Array in [["cool", "IN "], ["you_fight", "YOU ARE IN A FIGHT"], ["ready", "FLY IT"]]:
+	for row: Array in [["cool", "IN "], ["you_fight", "YOU ARE IN A FIGHT"], ["it_fights", "IT IS IN A FIGHT"], ["ready", "FLY IT"]]:
 		var st: String = row[0]
 		if foe != null:
 			arena.ships.erase(foe.ship_id)
@@ -5164,9 +5164,18 @@ func _change_page() -> String:
 			foe = await _foe("Ranger", _me.global_position + Vector3(0, 0, -400))
 			foe.set_meta("tutorial_safe", true)
 			await _wait(1.5)
+		if st == "it_fights":   # the new ship is under fire at the base, and I am far off in peace
+			_me.global_position += Vector3(0, 9000, 0)
+			foe = await _foe("Ranger", arena.ships[id].global_position + Vector3(0, 0, -250))
+			foe.set_meta("tutorial_safe", true)
+			arena.ships[id].set_meta("tutorial_safe", true)
+			for _k in 90:
+				if Respawn.change(arena, me, arena.ships[id]).st == "it_fights":
+					break
+				await _wait(0.5)
 		_ctl.plates.now = {"text": "GLEANER" + Economy.READY_LINE, "rank": TopPlates.OWN, "since": _ctl._plate_t, "until": _ctl._plate_t + 60.0}
 		_ctl._ready_told.clear()
-		if st != "you_fight":
+		if not st.ends_with("fight") and not st.ends_with("fights"):
 			arena.crew[me]["hold"] = 9.0 if st == "cool" else 0.0
 			if st == "ready":
 				await _wait(1.5)
@@ -5174,7 +5183,7 @@ func _change_page() -> String:
 				arena.crew[me]["fights"] = []
 		await _wait(0.4)
 		var line: String = _ctl.plates.now.get("text", "")
-		var want: String = "GLEANER" + (Economy.READY_BARE if st == "you_fight" else Economy.READY_LINE)
+		var want: String = "GLEANER" + (Economy.READY_BARE if "fight" in st else Economy.READY_LINE)
 		await _snap("change_line_" + st)
 		if out == "" and line != want:
 			out = "%s: in flight the line reads '%s'" % [st, line]
@@ -5188,8 +5197,12 @@ func _change_page() -> String:
 		print("[hints] %s: line '%s', button '%s', another ship's row '%s'" % [st, line, said, row_said])
 		if out == "" and not said.begins_with(row[1]):
 			out = "%s: where FLY IT stands the page says '%s'" % [st, said]
-		if out == "" and (row_said == "") != (st == "ready"):
+		if out == "" and (row_said == "") != (st == "ready") and st != "it_fights":   # (that row's ship may lie at the base, too)
 			out = "%s: another ship's row says '%s'" % [st, row_said]
+		if st == "it_fights":   # 9 km above the plane: the YOU plate has no room over the page
+			print("[hints] the page's head: '%s'" % page.head_warn)
+			if out == "" and get_viewport().get_visible_rect().size.y <= 720.0 and not page.head_warn.begins_with("LEAVING THE PLANE"):
+				out = "I leave the plane behind the page, and its head says '%s'" % page.head_warn
 		if st == "cool":
 			await _wait(2.0)
 			if out == "" and page.fly_said.get(id, "") == said:
