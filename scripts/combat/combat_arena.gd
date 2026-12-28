@@ -743,6 +743,10 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
+	if "--base-arcs" in OS.get_cmdline_user_args():
+		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
+		ba.arena = self
+		add_child(ba)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
 		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
 		pf.arena = self
