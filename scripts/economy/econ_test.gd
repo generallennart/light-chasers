@@ -119,6 +119,7 @@ func _hand_cut_test() -> void:
 	s.inputs["control"] = {"aim": Vector3.FORWARD, "volley": 0}
 	econ._step_mining(0.05)
 	_check(beams.call().is_empty(), "nobody holds the button: they rest")
+	_check(mine.all(func(i): return ControlLinks.mining_manned(s, i, arena)), "they count as manned")
 	var m: Dictionary = econ.asteroids.model(rk)
 	var eye: Vector3 = home + Vector3(0, 8, 0)
 	var look: Vector3 = (econ.asteroids.world_of(rk, econ.asteroids.pick_chunk(rk, home)) - eye).normalized()

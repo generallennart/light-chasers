@@ -13,7 +13,7 @@ extends RefCounted
 
 ## Whether mining laser i of ship s is worked by a person's hand now. Host.
 static func by_hand(s: Node, i: int, arena: Node) -> bool:
-	return person(s, arena) != 0 and ControlLinks.in_link(s, i, "mining") and not ControlLinks.helm_mines(s, i, arena)
+	return person(s, arena) != 0 and ControlLinks.in_link(s, i, "mining") and not ControlLinks.near_helm(s, i)
 
 
 ## The person at the control room, 0 = nobody or a bot.
