@@ -56,7 +56,7 @@ func step(me: Dictionary, delta: float) -> bool:
 		ship = null
 	if _id != 0 and _gone < 0.0 and (ship == null or not ship.alive or ship.team != _team or arena.team_out(_team)):
 		# What became of it stands where it was, then the next one of its team.
-		_name = "%s %s" % [_name, "is destroyed" if ship == null or not ship.alive else "is out" if arena.team_out(_team) else "was taken"]
+		_name = "%s %s" % [_name, "is destroyed" if ship == null or not ship.alive else "is out" if arena.team_out(_team) else "was taken by " + str(Clarity.TEAM_NAMES[int(ship.team) % 4])]
 		_gone = 0.0
 	if _gone >= 0.0:
 		_gone += delta
@@ -171,7 +171,7 @@ func _draw() -> void:
 		return
 	if _dark > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, _dark))
-	if reading() or _team < 0 or Clarity.map_open:
+	if reading() or _team < 0:
 		return
 	var font := ThemeDB.fallback_font
 	if is_instance_valid(ship):   # everything else keeps off it, as off your own
@@ -198,7 +198,7 @@ func _draw() -> void:
 	draw_string(font, at + Vector2(wa, 0), b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Clarity.glow(_team))
 	draw_string(font, at + Vector2(wa + wb, 0), _name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	Clarity.add_block(plate)
-	if around().size() > 1:
+	if around().size() > 1 and not Clarity.map_open:
 		_keys(font)
 
 

@@ -1534,6 +1534,8 @@ func _lay_notice() -> void:
 			tw = maxf(tw - extra, 0.0) * 0.58 + extra
 		if tw < hi - lo:
 			var c := (lo + hi) * 0.5
+			if watching.on():   # under the line that says whose eyes, not beside it (QA, 28 Dec)
+				c = clampf(nvs.x * 0.5, lo + tw * 0.5, hi - tw * 0.5)
 			lo = c - tw * 0.5
 			hi = c + tw * 0.5
 		plate = true

@@ -41,7 +41,7 @@ func _lan_host() -> void:
 	await _wait(1.0)
 	rules.cores[_me.team].state = "carried"
 	rules.cores[_me.team].carrier = _me.ship_id
-	rules._eliminate(t, "Core broke in RED's vault")
+	rules._eliminate(t, "CORE broke in RED's vault")
 	print("[watch lan] team %d is out, its player %d watches; the Core of %d is hidden" % [t, peer, _me.team])
 	await _wait(60.0)
 	get_tree().quit()
@@ -137,7 +137,7 @@ func _run() -> void:
 	await _until(func() -> bool: return ctl.watching.on(), 3.0)
 	# Six seconds to read why, over your own last picture.
 	await _game(1.0)
-	if not ctl.watching.reading() or ctl.watched() != null or ctl.watching.said != "" or not ctl._notice.text.begins_with("YOUR TEAM IS OUT: Your Core broke in RED's vault"):
+	if not ctl.watching.reading() or ctl.watched() != null or ctl.watching.said != "" or not ctl._notice.text.begins_with("YOUR TEAM IS OUT: YOUR CORE broke in RED's vault"):
 		_no("the first seconds: reading %s, watched %s, the plate says '%s'" % [ctl.watching.reading(), ctl.watched(), ctl._notice.text])
 	await _pic("1_out")
 	await _game(3.5)
@@ -186,7 +186,7 @@ func _run() -> void:
 	rules.cores[1].countdown = 40.0
 	await _until(func() -> bool: return ctl.plates.clock_stands(), 6.0)
 	await _game(0.4)
-	if not ctl._notice.text.begins_with("RED's CORE BREAKS IN ") or Clarity.notice_now().intersects(ctl.watching.plate):
+	if not ctl._notice.text.begins_with("RED CORE BREAKS IN ") or Clarity.notice_now().intersects(ctl.watching.plate):
 		_no("the countdown says '%s' at %s, whose eyes at %s" % [ctl._notice.text, Clarity.notice_now(), ctl.watching.plate])
 	await _pic("8_clock")
 	rules._core_home(1, red)
@@ -203,9 +203,50 @@ func _run() -> void:
 	await _until(func() -> bool: return ctl.watched() != null and ctl.watched() != r1, 6.0)
 	if ctl.watched() == null or ctl.watched() == r1 or ctl.watched().team != 1:
 		_no("after it %s" % ctl.watched())
+	# The ship you watch jumps: the view goes along.
+	ctl.watching._go(r2, true)
+	await _until(func() -> bool: return ctl.watched() == r2 and ctl.watching._dark <= 0.0, 4.0)
+	_at[r2] = [red, Vector3(200, 100, 1200)]
+	await _game(1.5)
+	_view("after a jump", r2, "WATCHING RED: Ranger 1")
+	if arena.galaxy.view_system != arena.galaxy.ship_system(r2):
+		_no("after a jump the view shows system %d, the ship is in %d" % [arena.galaxy.view_system, arena.galaxy.ship_system(r2)])
+	await _pic("a_jumped")
+	# The map as that team has it.
+	for m: int in [1, 2]:
+		hud.map_mode = m
+		await _game(1.0)
+		await _pic("b_map%d" % m)
+	hud.map_mode = 0
+	await _game(0.5)
+	# Your team has no yard any more: its key opens nothing (QA, 28 Dec).
+	var eco: Node = arena.economy
+	if eco != null and eco.view != null:
+		_tap(KEY_Y)
+		await _game(0.3)
+		if eco.view.hud.panel_open():
+			_no("Y opens the yard of a team that is out")
+	else:
+		_no("no economy here: Y is not tried")
+	# It is taken: its last moment stays with the old team's eyes, then the next one.
+	arena._ship_team(r2.ship_id, 2)
+	await _game(0.6)
+	if ctl.watching.said != "WATCHING RED: Ranger 1 was taken by YELLOW" or arena.eyes(1) != 1:
+		_no("the ship is taken: '%s' with the eyes of %d" % [ctl.watching.said, arena.eyes(1)])
+	await _pic("c_taken")
+	await _until(func() -> bool: return ctl.watched() != r2, 6.0)
+	if ctl.watched() == null or ctl.watched().team != 1:
+		_no("after a ship that was taken comes %s" % ctl.watched())
 	# Left behind: grey, and by whose it was.
 	if _me.mark_name() != "Abandoned BLUE Dart 1" or Clarity.ship_glow(_me) != Clarity.glow(-1):
 		_no("a ship left behind is '%s'" % _me.mark_name())
+	# The end, told to somebody who was out long before.
+	rules._eliminate(2, "CORE broke in RED's vault")
+	await _until(func() -> bool: return rules.winner == 1, 3.0)
+	await _game(2.0)
+	if hud.end_said.is_empty() or hud.end_said[0] != "YOUR TEAM IS OUT" or not "RED WINS" in str(hud.end_said):
+		_no("the end page says %s" % [hud.end_said])
+	await _pic("d_end")
 	print("WATCH GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)
 
@@ -229,6 +270,13 @@ func _view(what: String, s: Node, words: String) -> void:
 		_no("%s: the news stands beside the line that says the same" % what)
 	if ctl._hud.text != "":
 		_no("%s: top left still says '%s'" % [what, ctl._hud.text])
+	# The pilot (a bot) may have changed its lock since the window was picked:
+	# picked anew it must be right; hidden, it shows nothing.
+	if ctl._split.visible:
+		ctl._split._pick_cards()
+	for c: Node in ctl._split.cards if not Clarity.card_windows.is_empty() else []:
+		if c.ship_id != s.target_id:
+			_no("%s: the window shows %s, which the pilot has not locked" % [what, c.display_name()])
 	if TeamSign.drawn.size() < 2 and not Clarity.card_windows.is_empty():
 		_no("%s: no team sign beside the names" % what)
 

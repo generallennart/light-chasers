@@ -2645,7 +2645,7 @@ func _outpost() -> String:
 		return false
 	if await heard.call(theirs, 3.0):
 		return "the enemy's Outpost is hit, and we read '%s'" % _ctl._notice.text
-	rules._tell_own(int(_me.team), "CORE", "Your Core is back in its vault")
+	rules._tell_own(int(_me.team), "CORE", "YOUR CORE is back in its vault")
 	if await heard.call(own, 1.0):
 		return "the Outpost's call comes in the same breath as news of the Core"
 	if not await heard.call(null, 3.0):

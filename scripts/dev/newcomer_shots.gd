@@ -219,7 +219,7 @@ func _trip(s: Node) -> void:
 	mine.base = 0
 	mine.holder = 1 - team
 	mine.countdown = 296.0
-	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
+	rules._announce_all("CORE STOLEN", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
 	rules._sync_all()
 	await _wait(3.0)
 	await _still("44_ours_stolen")
