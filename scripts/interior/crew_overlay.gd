@@ -902,7 +902,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	# left. Fire, holes, boarders and an empty helm go first (vision, 28 Dec).
 	var gun: String = controller._volley_bar.idle.back if controller.get("_volley_bar") != null else ""
 	var seat_at := Interior.seat_part(s, gun) if gun != "" else -1
-	if seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]):
+	if seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]) and not _breaking(s, seat_at):
 		for i in found:
 			if found[i][1] == "BROKEN" and not Interior.in_reach(s, here, i):
 				found[i][0] += 2.0 * SEAT_AT
@@ -1919,8 +1919,10 @@ func _bolt(c: Vector2, r: float, col: Color) -> void:
 
 
 func _shell(c: Vector2, col: Color) -> void:
+	if not c.is_finite():
+		return
 	draw_rect(Rect2(c.x - 2.5, c.y - 2.0, 5.0, 7.0), col)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-2.5, -2.0), c + Vector2(0, -7.0), c + Vector2(2.5, -2.0)]), col)
+	draw_primitive(PackedVector2Array([c + Vector2(-2.5, -2.0), c + Vector2(0, -7.0), c + Vector2(2.5, -2.0)]), PackedColorArray([col, col, col]), PackedVector2Array())   # as in _bolt: no triangulation
 
 
 func _cross(c: Vector2, r: float) -> void:
