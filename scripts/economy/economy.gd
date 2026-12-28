@@ -398,6 +398,7 @@ func _step_mining(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive or mining_off.has(id) or not s.has_power():
 			continue
+		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
 				continue
@@ -406,13 +407,20 @@ func _step_mining(delta: float) -> void:
 			if not ControlLinks.mining_manned(s, i, arena):
 				continue
 			var from: Vector3 = s.global_transform * s.cell_pos(i)
+			if HandCut.by_hand(s, i, arena):
+				if not hand.is_empty():
+					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
+					if hit != null:
+						beams.append([id, i, "rock", hand[0], hit])
+						Skill.earn(arena, HandCut.person(s, arena), "station", Skill.PER_CUT * delta / maxf(1.0, HandCut.lasers(s).size()))
+				continue
 			var t := _mine_target(from, s)
 			if t.is_empty():
 				continue
 			if t[0] == "rock":
 				# Cosmoteer: the laser breaks chunks; ore floats free and a
 				# collector (or the hull) brings it aboard.
-				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
+				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] == t[1] else -1)
 				if at != null:
 					beams.append([id, i, "rock", t[1], at])
 			elif on_mined(s, t[0], t[1], rate):

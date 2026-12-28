@@ -2670,6 +2670,8 @@ func _physics_process(delta: float) -> void:
 		if seat == "control":
 			input["eye"] = eye_gun(ship, seat)
 			input["reach"] = eye_reach(ship, _turret_pos(ship, seat))
+			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not designing:
+				input["cut"] = HandCut.under(arena, ship, _camera.global_position, _aim_dir(ship))   # a mining laser by hand
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 		# Grapple hook line: Q pays out, E reels in, otherwise it holds.
@@ -4083,6 +4085,10 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 func _turret_part(ship: Node, seat: String) -> int:
 	if eye_gun(ship, seat) >= 0:
 		return _room_eye
+	if seat == "control":   # no gun of its own: it looks from the mining laser it works by hand
+		var cut := HandCut.lasers(ship)
+		if not cut.is_empty():
+			return cut[0]
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat:
 			return i

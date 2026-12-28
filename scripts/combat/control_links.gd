@@ -103,10 +103,18 @@ static func mining_manned(s: Node, i: int, arena: Node) -> bool:
 		return true   # bot crews and test ships run their own lasers
 	if s.control_manned("mining") and in_link(s, i, "mining"):
 		return true
-	# A bot pilot counts as well: with one person at the gun and a bot at the
-	# helm the miner dug nothing (24 Dec).
-	if "helm" in s.manned_seats or arena.bot_at(s, "helm") and not s.bot_out.has("helm"):
-		for h in s.types.size():
-			if s.types[h] in Defs.BRAINS and s.hp[h] > 0.0 and (s.cell_pos(i) - s.cell_pos(h)).length() / s.CELL <= HELM_MINING_LINK:
-				return true
+	return helm_mines(s, i, arena)
+
+
+## Host: whether whoever flies runs mining laser i. A bot pilot counts as well:
+## with one person at the gun and a bot at the helm the miner dug nothing (24 Dec).
+static func helm_mines(s: Node, i: int, arena: Node) -> bool:
+	return ("helm" in s.manned_seats or arena.bot_at(s, "helm") and not s.bot_out.has("helm")) and near_helm(s, i)
+
+
+## Whether part i lies within a pilot's reach for mining lasers.
+static func near_helm(s: Node, i: int) -> bool:
+	for h in s.types.size():
+		if s.types[h] in Defs.BRAINS and s.hp[h] > 0.0 and (s.cell_pos(i) - s.cell_pos(h)).length() / s.CELL <= HELM_MINING_LINK:
+			return true
 	return false

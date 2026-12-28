@@ -178,7 +178,8 @@ func _exposed(m: Dictionary, j: int) -> bool:
 
 ## The chunk a laser at `from` should cut next on rock i: the exposed chunk
 ## that digs toward the nearest ore. -1 when no ore is left.
-func pick_chunk(i: int, from: Vector3) -> int:
+## `skip` = the piece somebody cuts by hand (HandCut): leave it to them.
+func pick_chunk(i: int, from: Vector3, skip := -1) -> int:
 	var m := model(i)
 	if m.ore_left <= 0:
 		return -1
@@ -187,7 +188,7 @@ func pick_chunk(i: int, from: Vector3) -> int:
 	var ore_j := -1
 	var best := INF
 	for j in m.pts.size():
-		if m.alive[j] == 1 and m.ore[j] == 1:
+		if m.alive[j] == 1 and m.ore[j] == 1 and j != skip:
 			var d: float = m.pts[j].distance_squared_to(local)
 			if d < best:
 				best = d
@@ -200,7 +201,7 @@ func pick_chunk(i: int, from: Vector3) -> int:
 	var pick := -1
 	best = INF
 	for j in m.pts.size():
-		if m.alive[j] == 1 and _exposed(m, j):
+		if m.alive[j] == 1 and j != skip and _exposed(m, j):
 			var sc: float = m.pts[j].distance_to(goal) + 0.5 * m.pts[j].distance_to(local)
 			if sc < best:
 				best = sc
@@ -210,15 +211,15 @@ func pick_chunk(i: int, from: Vector3) -> int:
 
 ## Host: a laser on `ship` (module) cuts rock i for `amount` toughness.
 ## Returns the world point it cuts (for the beam) or null when it can't.
-func cut(ship: Node, module: int, i: int, from: Vector3, amount: float):
+func cut(ship: Node, module: int, i: int, from: Vector3, amount: float, skip := -1):
 	var key := Vector2i(ship.ship_id, module)
 	var m := model(i)
 	var t: Array = _targets.get(key, [])
 	var j := -1
-	if t.size() == 2 and t[0] == i and m.alive[t[1]] == 1:
+	if t.size() == 2 and t[0] == i and m.alive[t[1]] == 1 and t[1] != skip:
 		j = t[1]
 	else:
-		j = pick_chunk(i, from)
+		j = pick_chunk(i, from, skip)
 		if j < 0:
 			_targets.erase(key)
 			return null
@@ -234,9 +235,32 @@ func cut(ship: Node, module: int, i: int, from: Vector3, amount: float):
 	return at
 
 
+## Whether piece j of rock i is still there and open to a laser.
+func open(i: int, j: int) -> bool:
+	var m := model(i)
+	return j >= 0 and j < m.pts.size() and m.alive[j] == 1 and _exposed(m, j)
+
+
+## Host: a laser at `from` cuts piece j of rock i, the one a person looks at
+## (HandCut). Where the beam ends, null = out of its reach.
+func cut_piece(ship: Node, i: int, j: int, from: Vector3, amount: float):
+	if not open(i, j):
+		return null   # the laser beside it just broke it
+	var at := world_of(i, j)
+	if from.distance_to(at) > EconDefs.MINING_RANGE:
+		return null
+	var m := model(i)
+	m.hp[j] -= amount
+	if m.hp[j] <= 0.0:
+		_break(i, j, ship)
+		_broken.rpc(i, j)
+	return at
+
+
 ## The first piece of rock i that a bolt flying along dir through `at` meets,
 ## else the outer one nearest to `at`. -1 = nothing is left.
-func struck(i: int, at: Vector3, dir: Vector3) -> int:
+## `strict`: only one the line itself meets.
+func struck(i: int, at: Vector3, dir: Vector3, strict := false) -> int:
 	var m := model(i)
 	var local: Vector3 = at - arena.rocks[i][0]
 	var pick := -1
@@ -254,7 +278,7 @@ func struck(i: int, at: Vector3, dir: Vector3) -> int:
 		if to.length_squared() < least:
 			least = to.length_squared()
 			near = j
-	return pick if pick >= 0 else near
+	return pick if pick >= 0 or strict else near
 
 
 ## Host: a gunner's bolt that met rock i takes `amount` off the piece it hit
