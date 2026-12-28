@@ -1357,7 +1357,8 @@ func _side_shown() -> String:
 			t += get_process_delta_time()
 			if bar.head_now != last:
 				last = bar.head_now
-				seen.append(last)
+				if not last.contains("GUNS CAN HIT IT"):   # true for a moment: one gun is round before the other
+					seen.append(last)
 			lit = lit or bar.nose_off and (bar._was_ready or crew and not bar.capped.has("helm"))
 		await _snap("side_on_%s_%s" % [what, "side" if row[0] == KEY_H else "back"])
 		print("[hints] %s, %s: %s, capped %s, tiles %s" % [what, key, seen, bar.capped.keys(), bar.tiles_now.values()])
