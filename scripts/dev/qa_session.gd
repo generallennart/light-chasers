@@ -8968,3 +8968,48 @@ func _watch_esc(w) -> void:
 	await wait(1.5)
 	qa("watch_esc", {"clicked": out, "scene": str(get_tree().current_scene.name) if get_tree().current_scene != null else "none", "buttons": _button_texts().slice(0, 8)})
 	await shot("left")
+
+
+## Who gives itself away in a dark nebula? (--galaxy --home-type=rogue): a ship
+## of the other team stands there at four distances, with power and without.
+func scene_fogsign() -> void:
+	var gx = arena.galaxy
+	var at := Vector3.INF
+	var sys := -1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for k in gx.system_count():
+		for t in 6000:
+			var p := Vector3(rng.randf_range(-90000, 90000), 0, rng.randf_range(-90000, 90000))
+			var w: Vector3 = gx.to_world(k, p)
+			if gx.phenomena.nebula_at(w, k) == "nebula_dark" and [Vector3(700, 0, 0), Vector3(-700, 0, 0), Vector3(0, 0, 700), Vector3(0, 0, -700)].all(func(d): return gx.phenomena.nebula_at(w + d, k) == "nebula_dark"):
+				at = p
+				sys = k
+				break
+		if sys >= 0:
+			break
+	if sys < 0:
+		qa("fogsign", {"none": true})
+		return
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), sys, at, at + Vector3(0, 0, -100))
+	var foe_team: int = (me().team + 1) % arena.team_count()
+	var foe_id: int = arena.spawn_design(foe_team, _qa_opt("foe", "Dart"), gx.to_world(sys, at + Vector3(0, 0, -280)), 0.9, 0, DesignLib.get_design(_qa_opt("foe", "Dart")), sys)
+	await wait(2.0)
+	var foe = arena.ships[foe_id]
+	var side := [Vector3(60, 22, 0), Vector3(-45, -14, 0), Vector3(35, -20, 0), Vector3(-25, 12, 0)]
+	for power in [true, false]:
+		if not power:
+			for i in foe.types.size():
+				if foe.types[i].begins_with("core") or foe.types[i].begins_with("reactor") or foe.types[i] == "battery":
+					foe.damage_module(i, 99999.0, 0.0, arena)
+		for k in 4:
+			var d: float = [280.0, 220.0, 160.0, 100.0][k]
+			s.velocity = Vector3.ZERO
+			s.global_position = gx.to_world(sys, at)
+			s.look_at(s.global_position + Vector3(0, 0, -100), Vector3.UP)
+			foe.global_position = s.global_position + Vector3(0, 0, -d) + side[k] * d / 280.0
+			foe.velocity = Vector3.ZERO
+			await wait(1.5)
+			var on: Vector2 = get_viewport().get_camera_3d().unproject_position(foe.global_position)
+			qa("fogsign", {"d": roundi(d), "power": foe.has_power(), "alive": foe.alive, "fog": Clarity.fog_kind, "limit": roundi(Clarity.fog_limit), "at": [roundi(on.x), roundi(on.y)], "seen": arena.seen_by(foe, me().team) if arena.has_method("seen_by") else "?"})
+			await shot("fog_%d_%s" % [int(d), "on" if power else "off"])
