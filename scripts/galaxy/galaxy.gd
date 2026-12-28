@@ -2810,6 +2810,8 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 ## What stands in the middle of a system, for the way back: a starless void
 ## has no star to turn back to (label sweep, 23 Dec).
 func middle_word(sid: int) -> String:
+	if not system(sid).has("type"):
+		return "middle"   # a guest's map has not arrived yet
 	return {"star": "star", "gas": "brown dwarf", "hole": "black hole", "white_hole": "white hole"}.get(str(Gen.star_of(system(sid)).kind), "middle")
 
 
