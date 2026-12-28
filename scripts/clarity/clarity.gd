@@ -45,6 +45,19 @@ static func way_off(d: float) -> String:
 	return "%.1f km" % (d / 1000.0) if d < 9950.0 else Items.num(roundf(d / 1000.0)) + " km"
 
 
+## Places and ships that stand named in the picture: [words, where, frame]. A
+## lesson's marker on the same thing says neither name nor distance again.
+static var named := {}
+
+static func name_said(words: String, where: Vector3) -> void:
+	named[words] = [where, Engine.get_process_frames()]
+
+
+static func is_named(words: String, where: Vector3, near := 150.0) -> bool:
+	return words != "" and named.keys().any(func(k: String) -> bool:   # "DRONE" is said by "Practice drone"
+		return k.to_upper().contains(words.to_upper()) and Engine.get_process_frames() - int(named[k][1]) <= 2 and (named[k][0] as Vector3).distance_to(where) < near)
+
+
 ## The one ship a person calls theirs: the one they last sat or stood in, else, in
 ## a fight with a set fleet, the one rebuilt in its place. In a galaxy match
 ## every ship has fleet slot 0: a dead pilot's only ship was gone and the screen

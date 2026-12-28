@@ -867,6 +867,8 @@ func _named_there(s: Vector2) -> bool:
 	# The rock before a miner's nose stands named with its distance (econ_hud).
 	if Engine.get_process_frames() - int(EconHud.rock_named[1]) <= 2 and _where is Vector3 and (EconHud.rock_named[0] as Vector3).distance_to(_where) < 5.0:
 		return true
+	if _where is Vector3 and Clarity.is_named(_label, _where):
+		return true
 	return _label != "" and _plates_now().any(func(n: Array) -> bool:
 		return (n[1] as Rect2).grow(90.0).has_point(s) and str(n[0]).to_lower().contains(_label.to_lower()))
 
