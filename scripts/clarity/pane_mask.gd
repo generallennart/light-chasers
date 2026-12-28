@@ -27,6 +27,8 @@ void fragment() {
 }
 """
 
+static var _now: Array[Rect2] = []   # all panels and windows of the last frame
+static var _ball := Rect2()
 static var _mats: Array[ShaderMaterial] = [null, null]   # behind panels; behind panels and target windows
 
 
@@ -46,6 +48,8 @@ static func put_on(ctl: CanvasItem, windows := true) -> void:
 static func lay(panels: Array[Rect2], windows: Array[Rect2], globe: Rect2) -> void:
 	if _mats[0] == null:
 		return
+	_now = (panels + windows).filter(func(b: Rect2) -> bool: return b != globe and b.has_area())
+	_ball = globe
 	var c := globe.get_center()
 	for k in 2:
 		var out := PackedVector4Array()
@@ -63,3 +67,20 @@ static func lay(panels: Array[Rect2], windows: Array[Rect2], globe: Rect2) -> vo
 		own.resize(4)
 		_mats[k].set_shader_parameter("keep", own)
 		_mats[k].set_shader_parameter("ball", Vector3(c.x, c.y, minf(globe.size.x, globe.size.y) * 0.5) if globe.has_area() else Vector3.ZERO)
+
+
+## Nothing of this piece would be seen: who tells a danger with it must then
+## tell it another way (vision, 28 Dec).
+static func hides(r: Rect2) -> bool:
+	if _now.any(func(b: Rect2) -> bool: return b.encloses(r)):
+		return true
+	var c := _ball.get_center()
+	var far := minf(_ball.size.x, _ball.size.y) * 0.5
+	return _ball.has_area() and [r.position, r.end, Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y)].all(func(q: Vector2) -> bool: return q.distance_to(c) < far)
+
+
+## Some of this piece is cut off.
+static func cuts(r: Rect2) -> bool:
+	var c := _ball.get_center()
+	return _now.any(func(b: Rect2) -> bool: return b.intersects(r)) \
+		or _ball.has_area() and c.distance_to(c.clamp(r.position, r.end)) < minf(_ball.size.x, _ball.size.y) * 0.5

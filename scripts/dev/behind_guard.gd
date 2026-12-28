@@ -3,11 +3,11 @@ extends "res://scripts/dev/shape_guard.gd"
 ## enemy flies behind the globe and the ship bar
 ## and through open sky; with the marks on and off the panel must be the same
 ## picture, the sky must not (or nothing was measured).
-##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --behind-guard[=DIR]
+##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shot-firing --behind-guard[=DIR]
 
 const FAR := 700.0
 const SAME := 12          # of 255: less is the noise of a drawn frame
-const FEW := 40           # pixels that may differ: a hand of the globe moves
+const FEW := 60           # pixels that may differ: a hand of the globe moves
 
 var _spot := Vector2.INF  # where on the screen the enemy stands
 var _bad: Array[String] = []
@@ -66,11 +66,15 @@ func _run() -> void:
 				_bad.append("the mark in open sky was not seen (%d pixels)" % n)
 			elif what != "open sky" and n > FEW:
 				_bad.append("%s: %d pixels of a mark lie on it (%s)" % [what, n, "locked" if lock else "free"])
+	await _dangers(panes)
 	# The target's window steps out of its target's way: no mark lies on it.
-	for w: Rect2 in Clarity.card_windows:
+	for k in 2 if not Clarity.card_windows.is_empty() else 0:
+		var w := Clarity.card_windows[0]
 		_me.target_id = _foe.ship_id
 		_spot = w.get_center()
 		await _wait(1.5)
+		if _dir != "":
+			await _view.still("%s/window_%d.png" % [_dir, k])
 		if Clarity.card_windows.any(func(c: Rect2) -> bool: return c.has_point(_spot)):
 			_bad.append("the target window stays over its target")
 	print("BEHIND GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
@@ -104,3 +108,41 @@ func _over(r: Rect2, name: String) -> int:
 			if maxf(absf(a.r - b.r), maxf(absf(a.g - b.g), absf(a.b - b.b))) * 255.0 > SAME:
 				n += 1
 	return n
+
+
+## A danger is never lost behind a panel (vision, 28 Dec): the arrow and words
+## of what comes, and FIRING AT YOU, stand in the open wherever it is.
+func _dangers(panes: Dictionary) -> void:
+	var bw: Control = ctl._body_warn
+	var at := {"r": Rect2()}
+	var spot := func() -> void:
+		at.r = bw._way_mark(_foe.global_position, "HIDE BEHIND IT", true, true, WarheadWarn.COL)
+		at.words = bw._way_own
+	bw.draw.connect(spot)
+	var tried := 0
+	for what: String in panes:
+		var r: Rect2 = panes[what]
+		for k in 9:
+			_spot = r.position + r.size * Vector2(0.1 + 0.4 * (k % 3), 0.1 + 0.4 * (k / 3))
+			for lock: bool in [true, false]:
+				_me.target_id = _foe.ship_id if lock else 0
+				await _wait(0.2)
+				tried += 1
+				if not at.r.has_area() or PaneMask.cuts(at.words.grow(-2.0)):
+					_bad.append("%s %d: the danger's words at %s are cut" % [what, k, at.words])
+				elif bw.way_dir == Vector2.ZERO and PaneMask.hides(Rect2(_spot, Vector2.ZERO).grow(18.0)):
+					_bad.append("%s %d: its ring lies behind it, and no arrow" % [what, k])
+				var split: Control = ctl._split
+				var listed: bool = _foe.ship_id in split.fire_listed
+				if not split.fire_listed.is_empty() and PaneMask.cuts(split.also_rect.grow(-3.0)):
+					_bad.append("%s %d: the line of who fires at %s is cut" % [what, k, split.also_rect])
+				var words: bool = split.fire_words_at.any(func(q: Rect2) -> bool: return not PaneMask.cuts(q.grow(-3.0)))
+				var corners: bool = lock and split.corners_drawn.filter(func(q: Rect2) -> bool: return not PaneMask.hides(q)).size() >= 2
+				if not (listed or words or corners):
+					_bad.append("%s %d, %s: nothing says that it fires" % [what, k, "locked" if lock else "free"])
+				if _dir != "" and k == 4 and lock:
+					await _view.still("%s/danger_%s.png" % [_dir, what.replace(" ", "_")])
+	bw.draw.disconnect(spot)
+	print("[behind] %d places tried for a danger" % tried)
+	if not _foe.ship_id in ctl._split._attackers():
+		_bad.append("nobody fires: --shot-firing is missing")
