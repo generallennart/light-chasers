@@ -1331,6 +1331,9 @@ func _looks_guard() -> void:
 			[3, " %d s:" % int(Defs.HACK_TIME)]]:
 		_check(hc[k[0]].contains(k[1]), "HACKER sheet, card %d:%s" % [k[0] + 1, k[1]])
 	_check(str(GlanceSheet.course_by_id("hacker").sheet.foot).contains(" %d s " % int(Defs.HACK_ON_TIME)), "HACKER sheet, the line at its foot")
+	var tc := GlanceSheet.course_by_id("thresher")
+	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
+	_check(tc.get("needs", []) == ["grinder"] and GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")
 	var bc := GlanceSheet.course_by_id("bombs")
 	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
@@ -1358,6 +1361,15 @@ func _looks_guard() -> void:
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
 	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
 	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	var tutor_hud := preload("res://scripts/tutorial/tutor_hud.gd")
+	var raw := []   # a key's name in a lesson's text that no key answers to
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if f.ends_with(".gd"):
+			for m in RegEx.create_from_string("\\{([A-Z_]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
+				var k := m.get_string(1)
+				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
+					raw.append("%s in %s" % [k, f])
+	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])
 	for les in GlanceSheet.courses():
 		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
 		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)

@@ -423,6 +423,8 @@ func _ready() -> void:
 		match_rules.run_bots_vault_test()
 	if "--bots-gather-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_gather_test()
+	if "--team-out-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_team_out_test()
 	if "--team-dark-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_team_dark_test()
 	if "--bots-frigate-test" in OS.get_cmdline_user_args() and match_rules:
@@ -708,6 +710,10 @@ func _ready() -> void:
 		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
 		sg.arena = self
 		add_child(sg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
+		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
+		ow.arena = self
+		add_child(ow)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self
@@ -1248,7 +1254,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--four-teams-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-save-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--four-teams-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-save-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--team-out-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -1754,6 +1760,31 @@ func _wreck_fx(ship_id: int) -> void:
 
 # --- Crew and seats -------------------------------------------------------------
 
+## A team that is out (vision, 25 Dec; G 7 Dec: "eliminated players get to
+## spectate"): its people watch, its ships stand crewless, its bases are silent.
+## The host's rule decides; everything that acts for a team asks here.
+func team_out(team: int) -> bool:
+	return match_rules != null and match_rules.out.has(team)
+
+
+## The team whose eyes this person sees with: their own, or once that is out
+## the one they watch (-1: nobody is left to watch).
+func eyes(peer: int) -> int:
+	var c: Dictionary = crew.get(peer, {})
+	var own := int(c.get("team", -1))
+	return int(c.get("eyes", -1)) if team_out(own) else own
+
+
+## A watcher's view goes to a ship of this team (from the watching client).
+@rpc("any_peer", "call_local", "reliable")
+func watch_team(team: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if crew.has(peer) and match_rules and match_rules.watch(peer, team):
+		_sync_crew.rpc(crew)
+
+
 func team_count() -> int:
 	return match_rules.teams if match_rules else 2
 
@@ -1922,6 +1953,8 @@ func drone_down(s: Node, seat: String, by := 0) -> void:
 ## ship and on one whose crew was wiped but which was not taken.
 func _step_drone_returns(s: Node, delta: float) -> void:
 	var bought: bool = CrewDrones.on(s)
+	if team_out(s.team):
+		return
 	if (s.drones_lost <= 0) if bought else (s.drones_down.is_empty() and not s.has_meta("bots_gone")):
 		return
 	if not s.alive or Respawn.is_base(s) or Respawn.fighting(self, s) or Respawn.station(s).why != "" \
@@ -2458,6 +2491,8 @@ func _home_rebuild_wait(peer: int) -> float:
 
 
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
+	if team_out(int(crew[peer].team)):
+		return   # they watch: no way back into a body
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
@@ -2493,6 +2528,8 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 
 
 func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
+	if team_out(int(crew[peer].team)):
+		return
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = ship_id
@@ -2502,6 +2539,42 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 		ships[ship_id].set_meta("boarded_at", Interior.tile_of(local))   # the room the ALARM names (BotFix)
 	avatar_pos[peer] = [ship_id, local, 0.0]
 	_place_avatar.rpc(peer, ship_id, local)
+
+
+## Host: everybody of a team that is out leaves the body where it is, seated, on
+## foot, outside, in a pod or aboard an enemy (specs/team-out-plan.md). What they
+## carried is lost as after a death. `out` = done; last_ship stays for the view.
+func _leave_bodies() -> void:
+	if match_rules == null or match_rules.out.is_empty():
+		return
+	var gone := false
+	for peer: int in crew.keys():
+		var c: Dictionary = crew[peer]
+		if c.get("out", false) or not team_out(int(c.team)):
+			continue
+		gone = true
+		if _pods.has(peer):
+			var p: Dictionary = _pods[peer]
+			_pods.erase(peer)
+			_pod_visual.rpc(peer, p.pos, p.team, false, int(p.get("sys", -1)))
+		if BotBoard.is_bot(self, peer):
+			if float(c.dead) <= 0.0:
+				BotBoard.died(self, peer)
+			c["out"] = true
+			continue
+		_stop_capture(peer, "", "the enemy in your %s is gone. It is still yours")
+		if storage:
+			storage.drop_hands(peer)
+		if float(c.dead) <= 0.0:
+			Respawn.died(self, peer)   # notes the ship they were with
+		Respawn._clear(c)
+		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "designing"]:
+			c.erase(k)
+		c.merge({"ship": 0, "walk": 0, "seat": "", "carry": 0, "item": {}, "dead": 0.0, "out": true}, true)
+		evas.erase(peer)
+		avatar_pos.erase(peer)
+	if gone:
+		_sync_crew.rpc(crew)
 
 
 ## `cause`: why a crew member died on their own (not with their ship), as a
@@ -3879,6 +3952,8 @@ func steer_pod(dir: Vector3) -> void:
 
 
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
+	if team_out(team):
+		return   # its people watch: nothing is theirs to do
 	for q in crew:
 		if crew[q].team == team and (not whom.is_valid() or whom.call(q)):
 			if q == multiplayer.get_unique_id():
@@ -4668,12 +4743,18 @@ func _physics_process(delta: float) -> void:
 			Hulk.step(self, s, delta)
 			continue
 		CrewDrones.step(self, s, delta)
-		if not _has_human(id) and not CrewDrones.on(s) and lab_crew(s) != "empty" and not s.has_meta("bots_gone") and not (_bots_allowed(s.team, s) and drone_seats(s).is_empty()):
+		if not _has_human(id) and not CrewDrones.on(s) and lab_crew(s) != "empty" and not s.has_meta("bots_gone") and not team_out(s.team) and not (_bots_allowed(s.team, s) and drone_seats(s).is_empty()):
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
 				if tutorial and tutorial.seat_input(s, seat):
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif team_out(s.team):
+					# Nobody is left: it brakes to a standstill, no more.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false} if seat == "helm" else {}
+					if seat == "helm":
+						s.autopilot = {}
+						_no_jump_without(s)
 				elif seat == "helm" and CrewDrones.on(s) and not s.has_meta("dev_people"):
 					var held := crew_outside(id)
 					s.inputs[seat] = Autopilot.input(self, s, delta)
@@ -4720,8 +4801,12 @@ func _physics_process(delta: float) -> void:
 		if match_rules:
 			match_rules.after_simulate(s, delta)
 		Hazards.step(s, sd, self)
-		BotBoard.plan(self, s, sd)
-		BotFix.step(self, s, sd)
+		if team_out(s.team):
+			if not s.bot_out.is_empty():
+				s.bot_out = {}
+		else:
+			BotBoard.plan(self, s, sd)
+			BotFix.step(self, s, sd)
 		ShipSystems.step(s, sd, self)
 		Supply.step(s, sd, self)
 		Supply.pack(s)
@@ -4752,6 +4837,7 @@ func _physics_process(delta: float) -> void:
 	_step_projectiles(delta)
 	_step_pods(delta)
 	_broadcast_avatars(delta)
+	_leave_bodies()
 	_step_respawns(delta)
 	if galaxy:
 		galaxy.step(delta)
@@ -5008,6 +5094,8 @@ func _team_has_humans(team: int) -> bool:
 
 
 func _bots_allowed(team: int, ship: Node = null) -> bool:
+	if team_out(team):
+		return false
 	if ship != null and CrewDrones.on(ship):
 		return not ship.hand_seats.is_empty() or ship.has_meta("dev_people")   # bot_at says which
 	if ship != null and ship.has_meta("bots_gone"):
@@ -6503,6 +6591,8 @@ func spike_snapped(at: Vector3, a_id: int, b_id: int) -> void:
 ## Host: a sound that goes with words the team gets at the same moment. times:
 ## struck once or twice, the second one nearer.
 func news_to(team: int, snd: String, times := 1) -> void:
+	if team_out(team):
+		return
 	for q in crew:
 		if crew[q].team == team:
 			if q == multiplayer.get_unique_id():
@@ -12517,11 +12607,11 @@ func _run_crew_test() -> void:
 		fails.append("boarders: the plate names a room they have left")
 	# Later news of a Core takes out the older; the other Core's news stays (25 Dec).
 	tp = TopPlates.new()
-	for core25: Array in [["CORE: Your Core breaks in 60 s", 0.0], ["CORE: RED Core knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED Core. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
+	for core25: Array in [["CORE: YOUR CORE breaks in 60 s", 0.0], ["CORE: RED CORE knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED CORE. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
 		tp.say(core25[0], TopPlates.rank_of(core25[0]), core25[1], true)
 	var of25: Array = ([tp.now] + tp.waiting).map(func(e: Dictionary) -> String: return str(e.get("text", "")).left(12))
 	of25.sort()
-	if of25 != ["CORE: Your C", "THE RED CORE"]:
+	if of25 != ["CORE: YOUR C", "THE RED CORE"]:
 		fails.append("old news of a Core still waits: %s" % [of25])
 	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
 	if TopPlates.core_of(tp.now.get("text", "")) == "":
@@ -12731,7 +12821,7 @@ func _run_crew_test() -> void:
 	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
 		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
-	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, \"FIRING AT YOU\")"):
+	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, _at_you())"):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	# Two attackers left and right of the aiming circle, and one inside it: the
 	# warning stands beside the circle whenever a place there is on offer.

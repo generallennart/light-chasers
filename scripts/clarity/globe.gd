@@ -413,7 +413,7 @@ func _place(rel: Vector3) -> Vector3:
 
 func _process(_delta: float) -> void:
 	var me: Dictionary = controller.my()
-	_mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	_mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0), controller.watched()))
 	visible = _mine != null and me.get("walk", 0) == 0 and not (Clarity.simple() and off_in_simple) \
 		and not (Clarity.modal_rect.size.x > 0.0 and Clarity.modal_rect.intersects(get_global_rect()))   # whole or not at all beside the yard
 	if not visible:
@@ -470,13 +470,13 @@ func _update_scene() -> void:
 				gh.scale = Vector3.ONE * (0.06 + clampf(s.radius, 3.0, 40.0) * 0.002)
 				gh.rotation.y = t * 1.2
 				var gm: StandardMaterial3D = gh.material_override
-				gm.albedo_color = Clarity.glow(s.team)
-				gm.emission = Clarity.glow(s.team)
+				gm.albedo_color = Clarity.ship_glow(s)
+				gm.emission = Clarity.ship_glow(s)
 		var p := _place(rel)
 		var rim := rel.length() > RANGE
 		pos_of[s.ship_id] = p
 		var friend: bool = s.team == my_team
-		var col := Clarity.glow(s.team)
+		var col := Clarity.ship_glow(s)
 		var node: Node3D = c.node
 		node.position = p
 		var sz: float = 0.06 + clampf(s.radius, 3.0, 40.0) * 0.002
@@ -577,7 +577,7 @@ func _update_scene() -> void:
 		var mine_line: bool = s == _mine
 		if not big and not at_me and not mine_line:
 			continue
-		var col := LOCK if mine_line else (WARN if at_me else Clarity.glow(s.team))
+		var col := LOCK if mine_line else (WARN if at_me else Clarity.ship_glow(s))
 		var a: Vector3 = pos_of[s.ship_id]
 		var b: Vector3 = pos_of[tid]
 		var len := a.distance_to(b)

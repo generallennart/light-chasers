@@ -189,16 +189,16 @@ func _run() -> void:
 	rules.cores[mine].countdown = 2.0
 	await _wait(5.0)
 	var end: Array = hud.end_said
-	if end != ["YOUR TEAM IS OUT", "Your Core broke in %s's vault" % red, "%s WINS" % red]:
+	if end != ["YOUR TEAM IS OUT", "YOUR CORE broke in %s's vault" % red, "%s WINS" % red]:
 		_no("the end page says %s" % [end])
-	if CoreWords.out_line(3, {mine: ""}, true) != "YOUR TEAM IS OUT: you can fly on, %s or YELLOW will win" % red and mine == 0:
-		_no("out with three teams: '%s'" % CoreWords.out_line(3, {mine: ""}, true))
-	if not "YOUR TEAM IS OUT: Your Core broke in %s's vault" % red in _read:
+	if CoreWords.out_line(3, {mine: ""}) != "YOUR TEAM IS OUT: you watch from here, %s or YELLOW will win" % red and mine == 0:
+		_no("out with three teams: '%s'" % CoreWords.out_line(3, {mine: ""}))
+	if not "YOUR TEAM IS OUT: YOUR CORE broke in %s's vault" % red in _read:
 		_no("nothing at the top says that we are out: %s" % [_read.slice(-4)])
 	for e: Array in [[foe, foe, false, "YOUR TEAM WINS"], [foe, -1, false, "%s WINS" % red], [-1, foe, true, "DRAW"]]:
 		if hud.end_title(e[0], e[1], e[2]) != e[3]:
 			_no("%s: the end page's title is '%s'" % [e, hud.end_title(e[0], e[1], e[2])])
-	if CoreWords.cause(foe, CoreWords.broke(mine), mine) != "%s's Core broke in your vault" % red:
+	if CoreWords.cause(foe, CoreWords.broke(mine), mine) != "%s CORE broke in your vault" % red:
 		_no("the winners read '%s'" % CoreWords.cause(foe, CoreWords.broke(mine), mine))
 	print("[core guard] read: ", _read)
 	print("CORE GUARD %s" % ("PASS" if _bad.is_empty() else "FAIL: " + "; ".join(_bad)))
