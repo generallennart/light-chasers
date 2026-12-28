@@ -218,6 +218,8 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 
 
 func _tell_own(t: int, title: String, text: String) -> void:
+	if out.has(t):
+		return   # its people watch: nothing is theirs to do
 	_told_at[t] = clock
 	for peer in arena.crew:
 		if arena.crew[peer].team == t:
@@ -1770,8 +1772,8 @@ func _announce_all(title: String, text: String, but := []) -> void:
 		if peer in but:
 			continue
 		var t := int(arena.crew[peer].get("team", -1))
-		if out.has(t):
-			t = -1   # a watcher reads every team by its name
+		if out.has(t) and not title.ends_with(" IS OUT"):
+			t = -1   # a watcher belongs to nobody any more: the plain news
 		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
 	if arena.crew.is_empty():
 		print("[match] %s: %s" % [title, text])

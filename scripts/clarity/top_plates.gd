@@ -133,6 +133,10 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		return false
 	if text.contains(" IS OUT: "):   # what it counted has come
 		clock = {}
+	if text.begins_with("YOUR TEAM IS OUT"):   # nothing said before it matters any more
+		now = {}
+		waiting = []
+		aside = {}
 	if clock.is_empty() and now.has("clock"):
 		now = {}
 	if text.begins_with(SEEN) and core_of(now.get("text", "")) != "":   # said in the same moment as the Core's theft: the order stays

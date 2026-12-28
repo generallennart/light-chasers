@@ -2186,7 +2186,7 @@ func _process(delta: float) -> void:
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
-	_cross.visible = _dead_since < 0.0 and not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
+	_cross.visible = _dead_since < 0.0 and not watching.on() and not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -3995,6 +3995,13 @@ var watching: Watching        # the view of a team that is out
 ## The ship you look from without being aboard: a watcher's, else null.
 func watched() -> Node:
 	return watching.ship if watching != null and is_instance_valid(watching.ship) else null
+
+
+## A line that has been read goes, before its time is up.
+func news_read(starts: String) -> void:
+	if _notice != null and _notice.text.begins_with(starts):
+		plates.drop(_notice.text)
+		_notice.modulate.a = 0.0
 
 
 ## The team you see with: your own, or the one a watcher looks at.

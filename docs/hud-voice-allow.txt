@@ -24,3 +24,6 @@ your ship is too far: 340 m, must be within 150 m	the words are cut at the ship'
 YOUR CORE · in RED's vault 2.5 km
 RED IS OUT: RED's Core broke in your vault
 YOUR TEAM IS OUT: Your Core broke in RED's vault
+WATCHING RED: Dana's Vanguard 1
+RED's CORE BREAKS IN 27
+FREE TO TAKE: BLUE's ships stand without crew

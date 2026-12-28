@@ -612,7 +612,7 @@ static func _target(arena: Node, s: Node, on: Node) -> bool:
 
 ## A ship of people with none of them aboard, standing somewhere: no prey.
 static func _nobody(arena: Node, o: Node) -> bool:
-	return CrewDrones.on(o) and arena.crew_aboard_of(o) == 0 and CrewDrones.alive(o) == 0
+	return arena.team_out(o.team) or CrewDrones.on(o) and arena.crew_aboard_of(o) == 0 and CrewDrones.alive(o) == 0
 
 
 ## The pod bay its gunner goes to: one with a pod, else any that works and has

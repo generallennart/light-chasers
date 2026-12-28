@@ -49,15 +49,18 @@ func step(me: Dictionary, delta: float) -> bool:
 	if reading():
 		queue_redraw()
 		return true
+	if _id == 0 and _to == 0:   # the line under the globe says it from here on
+		controller.news_read("YOUR TEAM IS OUT")
 	var eyes: int = arena.eyes(multiplayer.get_unique_id())
-	if ship != null and (not is_instance_valid(ship) or not ship.alive or ship.team != _team or arena.team_out(_team)):
-		# What became of it stands where it was, then the next one of its team.
-		_name = "%s %s" % [_name, "is destroyed" if not is_instance_valid(ship) or not ship.alive else "is out" if arena.team_out(_team) else "was taken"]
+	if not is_instance_valid(ship):
 		ship = null
+	if _id != 0 and _gone < 0.0 and (ship == null or not ship.alive or ship.team != _team or arena.team_out(_team)):
+		# What became of it stands where it was, then the next one of its team.
+		_name = "%s %s" % [_name, "is destroyed" if ship == null or not ship.alive else "is out" if arena.team_out(_team) else "was taken"]
 		_gone = 0.0
 	if _gone >= 0.0:
 		_gone += delta
-	if _to == 0 and ship == null and (_gone < 0.0 or _gone >= GONE):
+	if _to == 0 and (_id == 0 or _gone >= GONE):
 		var next := _first(eyes)
 		if next != null:
 			_go(next, _team != int(next.team))
@@ -171,7 +174,12 @@ func _draw() -> void:
 	if reading() or _team < 0 or Clarity.map_open:
 		return
 	var font := ThemeDB.fallback_font
-	if ship != null:
+	if is_instance_valid(ship):   # everything else keeps off it, as off your own
+		var at_ship = controller._pilot_hud._ship_rect(ship, controller._pilot_hud._view())
+		if at_ship != null:
+			Clarity.own_ship_rect = at_ship
+			Clarity.own_ship_frame = Engine.get_process_frames()
+	if ship != null and _gone < 0.0:
 		var who := CoreWords.who_flies(arena, ship)
 		_name = ship.mark_name() if who == ship.mark_name() else "%s's %s" % [who, ship.mark_name()]
 	var fs := 20

@@ -18,7 +18,66 @@ func _ready() -> void:
 		if a.begins_with("--watch-guard="):
 			_dir = a.trim_prefix("--watch-guard=")
 			DirAccess.make_dir_recursive_absolute(_dir)
+	if "--watch-guard-lan" in OS.get_cmdline_user_args():
+		(_lan_host if multiplayer.is_server() else _lan_client).call_deferred()
+		return
 	_run.call_deferred()
+
+
+## Two games (tools/watch_lan.sh): the host puts the joined player's team out and
+## hides its own Core aboard a ship; the joined one looks round with E. Only while
+## it looks at the host's team may its own data hold that Core.
+func _lan_host() -> void:
+	rules = arena.match_rules
+	while arena.crew.keys().filter(func(p: int) -> bool: return p > 1 and p in multiplayer.get_peers()).is_empty():
+		await _wait(0.5)
+	await _wait(8.0)
+	var peer: int = arena.crew.keys().filter(func(p: int) -> bool: return p in multiplayer.get_peers())[0]
+	var t := int(arena.crew[peer].team)
+	_me = arena.ships.get(int(arena.crew[1].ship))
+	if _me == null:
+		_me = rules.home_base(int(arena.crew[1].team))
+	rules.cores[_me.team].state = "carried"
+	rules.cores[_me.team].carrier = _me.ship_id
+	rules._eliminate(t, "Core broke in RED's vault")
+	print("[watch lan] team %d is out, its player %d watches; the Core of %d is hidden" % [t, peer, _me.team])
+	await _wait(60.0)
+	get_tree().quit()
+
+
+func _lan_client() -> void:
+	await _until_real(func() -> bool: return arena.controller != null and arena.match_rules != null, 30.0)
+	ctl = arena.controller
+	rules = arena.match_rules
+	await _until_real(func() -> bool: return ctl.watching.on(), 90.0)
+	if not ctl.watching.reading():
+		_no("it never came to watch")
+	await _until_real(func() -> bool: return ctl.watched() != null, 20.0)
+	var teams := {}
+	for k in 12:
+		var s: Node = ctl.watched()
+		if s == null:
+			break
+		await _wait(0.8)
+		var told: String = str(rules.cores[0].state)
+		teams[int(s.team)] = told
+		if arena.eyes(multiplayer.get_unique_id()) != s.team or (told == "hidden") == (s.team == 0):
+			_no("watching %d with the eyes of %d its data has the hidden Core as %s" % [s.team, arena.eyes(multiplayer.get_unique_id()), told])
+		await _pic("lan_%d" % k)
+		_tap(KEY_E)
+		await _wait(0.1)
+		await _until_real(func() -> bool: return ctl.watched() != null and ctl.watching._to == 0 and ctl.watching._dark <= 0.0, 8.0)
+	if teams.size() != 2:
+		_no("it saw the teams %s" % teams)
+	print("[watch lan] saw ", teams)
+	print("WATCH LAN ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
+	get_tree().quit(0 if _bad.is_empty() else 1)
+
+
+func _until_real(what: Callable, secs: float) -> void:
+	while secs > 0.0 and not what.call():
+		await _wait(0.2)
+		secs -= 0.2
 
 
 func _physics_process(_d: float) -> void:
@@ -73,8 +132,7 @@ func _run() -> void:
 	rules.cores[0].holder = 1
 	rules.cores[0].base = red.ship_id
 	rules.cores[0].countdown = 0.1
-	await _game(1.0)
-	_no_body()
+	await _until(func() -> bool: return ctl.watching.on(), 3.0)
 	# Six seconds to read why, over your own last picture.
 	await _game(1.0)
 	if not ctl.watching.reading() or ctl.watched() != null or ctl.watching.said != "" or not ctl._notice.text.begins_with("YOUR TEAM IS OUT: Your Core broke in RED's vault"):
@@ -131,32 +189,23 @@ func _run() -> void:
 	await _pic("8_clock")
 	rules._core_home(1, red)
 	# It is destroyed: its last place stays, then the next one of its team.
-	r1.destroy()
+	r1.remove_meta("tutorial_safe")
+	for m in r1.types.size():
+		if Defs.family(r1.types[m]) == "reactor" or r1.types[m] in Defs.BRAINS:
+			r1.hp[m] = 0.0
+	r1._check_destroyed(arena)
 	await _game(1.0)
-	if ctl.watched() != null or ctl.watching.said != "WATCHING RED: Vanguard 1 is destroyed":
+	if ctl.watching.said != "WATCHING RED: Vanguard 1 is destroyed":
 		_no("the ship is gone: '%s'" % ctl.watching.said)
 	await _pic("9_gone")
-	await _until(func() -> bool: return ctl.watched() != null, 6.0)
-	if ctl.watched() == null or ctl.watched().team != 1:
+	await _until(func() -> bool: return ctl.watched() != null and ctl.watched() != r1, 6.0)
+	if ctl.watched() == null or ctl.watched() == r1 or ctl.watched().team != 1:
 		_no("after it %s" % ctl.watched())
 	# Left behind: grey, and by whose it was.
 	if _me.mark_name() != "Abandoned BLUE Dart 1" or Clarity.ship_glow(_me) != Clarity.glow(-1):
 		_no("a ship left behind is '%s'" % _me.mark_name())
 	print("WATCH GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)
-
-
-## Crew's part of the rule: the body is left where it was.
-func _no_body() -> void:
-	var c: Dictionary = arena.crew[1]
-	if int(c.get("ship", 0)) == 0 and int(c.get("walk", 0)) == 0:
-		return
-	c["last_ship"] = int(c.ship) if int(c.ship) != 0 else int(c.walk)
-	c["ship"] = 0
-	c["walk"] = 0
-	c["seat"] = ""
-	c["dead"] = 0.0
-	arena._sync_crew.rpc(arena.crew)
 
 
 func _until(what: Callable, secs: float) -> void:
@@ -174,6 +223,8 @@ func _view(what: String, s: Node, words: String) -> void:
 	for r: Rect2 in others:
 		if r.has_area() and r.intersects(w.plate) or not get_viewport().get_visible_rect().encloses(w.plate):
 			_no("%s: the plate at %s lies on %s" % [what, w.plate, r])
+	if ctl._notice.text.begins_with("YOUR TEAM IS OUT") and ctl._notice.modulate.a > 0.0:
+		_no("%s: the news stands beside the line that says the same" % what)
 	if ctl._hud.text != "":
 		_no("%s: top left still says '%s'" % [what, ctl._hud.text])
 	if TeamSign.drawn.size() < 2 and not Clarity.card_windows.is_empty():

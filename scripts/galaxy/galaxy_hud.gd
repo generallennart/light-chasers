@@ -90,7 +90,8 @@ func _draw() -> void:
 		# Behind the open yard or trade panel these lines would show as
 		# half words round its edge; they come back when it closes.
 		if Clarity.modal_rect.size.x <= 0.0:
-			_draw_compass(vs)
+			if not _watching() or arena.controller.watched() != null:
+				_draw_compass(vs)
 			_draw_status(vs)
 			_draw_goals(vs)
 			_draw_home(vs)
@@ -645,7 +646,7 @@ func _draw_status(vs: Vector2) -> void:
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
 	var own := int(_me().get("team", -1))
-	if rules.out.has(own) and rules.winner == -2 and not (watch and arena.controller.watching.reading()):
+	if rules.out.has(own) and rules.winner == -2 and not (watch and arena.controller.watched() == null):
 		core_drawn.append(CoreWords.out_line(rules.teams, rules.out))
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), core_drawn[-1], Clarity.glow(own), true, own)
 	for t in known_cores:

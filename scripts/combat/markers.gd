@@ -54,6 +54,8 @@ func _draw() -> void:
 	mouth_said = Rect2()
 	_pulls = pull_lines(cam)
 	var me: Dictionary = controller.my()
+	if controller.watching != null and controller.watching.on() and controller.watched() == null:
+		return   # your last picture, bare: only why your team is out
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
 	if Engine.get_process_frames() - controller.eva_frame <= 2:
