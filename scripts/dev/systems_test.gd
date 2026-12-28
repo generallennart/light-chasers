@@ -13,7 +13,10 @@ var fails: Array = []
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
-	await _run()
+	if "--first-break" in OS.get_cmdline_user_args():   # that part alone
+		await _first_break()
+	else:
+		await _run()
 	print("SYSTEMS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -1347,6 +1350,104 @@ func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
 
+## The pilot's line for the first broken system (vision, 28 Dec): once per fight,
+## only for what counts, right in its words, and SPACE never bright while the jump
+## is refused.
+func _first_break() -> void:
+	var pr: Array = await _pair("Vanguard", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var fb := FirstBreak.new()
+	var t := [100.0]   # a closure changes what is in it, not a plain number
+	var all := func(fam: String) -> Array: return range(a.types.size()).filter(func(i): return FirstBreak.key_of(a, i) == fam and not a.ghost[i])
+	var brk := func(i: int): a.hp[i] = 0.0
+	var mend := func():
+		for i in a.types.size():
+			if not a.ghost[i]:
+				a.hp[i] = a.max_hp[i]
+	# What does not count, in a fight and with every one of them gone.
+	fb.step(a, true, t[0])
+	for i in a.types.size():
+		if Defs.family(a.types[i]) in ["armor", "hull", "wedge", "nose", "hatch", "corridor", "cargo", "storage_l", "storage"] or a.types[i].begins_with("storage"):
+			brk.call(i)
+	var loud := 0
+	for k in 40:
+		t[0] += 0.05
+		loud += int(not fb.step(a, true, t[0]).is_empty())
+	_check(loud == 0 and not fb.key_bright(a, arena, t[0]), "first break: hull, armour and storage say nothing")
+	mend.call()
+	# No fight, no line: a rock or a dock.
+	fb = FirstBreak.new()
+	fb.step(a, false, t[0])
+	brk.call(all.call("shield")[0])
+	for k in 60:
+		t[0] += 0.05
+		loud += int(not fb.step(a, false, t[0]).is_empty())
+	_check(loud == 0, "first break: nothing outside a fight")
+	mend.call()
+	# One thruster, then three systems of one blow, then more later: one line.
+	fb = FirstBreak.new()
+	fb.step(a, true, t[0])
+	var th: Array = all.call("thruster")
+	var said: Array = []
+	var turned: Array = []
+	var went := func(secs: float, fight: bool):
+		for k in roundi(secs / 0.05):
+			t[0] += 0.05
+			var r: Dictionary = fb.step(a, fight, t[0])
+			if r.has("say"):
+				said.append(r)
+			if r.has("turn"):
+				turned.append(r.turn[1])
+	brk.call(th[0])
+	went.call(0.3, true)
+	_check(said.size() == 1 and said[0].say == "THRUSTER BROKEN, 1 of %d" % th.size() and TopPlates.rank_of(said[0].say) == TopPlates.LOSS, "first break: one thruster within 0.3 s, and how many (%s)" % [said])
+	_check(fb.key_bright(a, arena, t[0]), "first break: SPACE is bright with it")
+	b.tractor_on = "ship:%d" % a.ship_id
+	_check(not fb.key_bright(a, arena, t[0]), "first break: not bright while a tractor holds the ship")
+	b.tractor_on = ""
+	var drives: Array = range(a.types.size()).filter(func(i): return int(Defs.MODULES[a.types[i]].get("jump", 0)) > 0)
+	for i in drives:
+		brk.call(i)
+	_check(not drives.is_empty() and not fb.key_bright(a, arena, t[0]), "first break: not bright without a jump drive")
+	mend.call()
+	brk.call(th[0])
+	a.jump_charge = 0.5
+	_check(not fb.key_bright(a, arena, t[0]), "first break: not bright while a jump charges")
+	a.jump_charge = 0.0
+	for i in all.call("shield") + all.call("control"):
+		brk.call(i)
+	went.call(0.2, true)
+	_check(said.size() == 1 and turned == ["SHIELDS AND CONTROL BROKEN · THRUSTER BROKEN, 1 of %d" % th.size()], "first break: more within a second joins the line, gravest first (%s)" % [turned])
+	went.call(4.0, true)
+	_check(not fb.key_bright(a, arena, t[0]), "first break: SPACE is plain again after 4 s")
+	for i in all.call("reactor") + all.call("medbay"):
+		brk.call(i)
+	went.call(20.0, true)
+	_check(said.size() == 1 and turned.size() == 1, "first break: once per fight, whatever breaks later (%d lines)" % said.size())
+	# The next fight has its own.
+	mend.call()
+	went.call(FirstBreak.CALM + 1.0, false)
+	for i in all.call("gun:helm").slice(0, 1):
+		brk.call(i)
+	went.call(0.5, true)
+	_check(said.size() == 2 and said[1].say == "PILOT GUN BROKEN, 1 of 2", "first break: a new fight says it again (%s)" % [said.slice(1).map(func(r): return r.say)])
+	# Every single part of every kind: named, and never as storage or a raw word.
+	mend.call()
+	var odd: Array = []
+	for i in a.types.size():
+		var key := FirstBreak.key_of(a, i)
+		if key == "" or a.ghost[i]:
+			continue
+		brk.call(i)
+		var w := FirstBreak.words(a, [key])
+		if w == "" and not key in FirstBreak.OWN_LINE or w != w.replace("1 of", "1 OF").to_upper().replace("1 OF", "1 of") or "_" in w or w != "" and not FirstBreak.is_line(w):
+			odd.append([a.types[i], w])
+		a.hp[i] = a.max_hp[i]
+	_check(odd.is_empty(), "first break: every part that counts has its words %s" % [odd])
+	_check(not FirstBreak.is_line("SHIP LOST: Ranger") and not FirstBreak.is_line("LOCK LOST: too far"), "first break: other LOST lines keep their place")
+
+
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		fails.append(what)
@@ -1849,6 +1950,7 @@ func _run() -> void:
 		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
+	await _first_break()
 	await _pilot_scatter()
 	_lead_tie()
 

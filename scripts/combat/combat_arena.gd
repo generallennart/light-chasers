@@ -6703,6 +6703,15 @@ func part_broke(s: Node, i: int) -> void:
 		Sfx.part_break(s.types[i], s.to_global(s.cell_pos(i)))
 
 
+## The pilot's first broken system in a fight: as loud as the news above, whatever
+## part it is. Those are heard already.
+func first_break_heard(s: Node, type: String) -> void:
+	if DisplayServer.get_name() == "headless" or _is_news(type):
+		return
+	Sfx.duck(-6.0, 0.8, 0.5, [Sfx.BUS_OUT])
+	Sfx.through_hull(Sfx.break_sound(type), s.global_position, 0.0, null)
+
+
 ## Plays the waiting news one after the other, the most urgent first.
 func _step_break_news(dt: float) -> void:
 	_break_free = maxf(0.0, _break_free - dt)

@@ -2112,9 +2112,12 @@ func _station_alerts() -> void:
 		for st in sh.seats():
 			_broken_seen[st] = Clarity.station_broken(sh, st)
 		return
+	_first_break(sh)
 	for st in sh.seats():
 		var b: bool = Clarity.station_broken(sh, st)
-		if b and not _broken_seen.get(st, false):
+		if b and not _broken_seen.get(st, false) and _my().get("seat", "") == "helm" and st != "helm" and first_break.covers(st, _plate_t):
+			pass   # the line of the first break has it
+		elif b and not _broken_seen.get(st, false):
 			var who: String = Clarity.seat_player(arena, on, st)
 			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
 			# The broken thing is the station, not the person: "GUN 1", and the
@@ -2127,6 +2130,30 @@ func _station_alerts() -> void:
 					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
+
+
+var first_break := FirstBreak.new()
+var _first_wait := -1.0   # since when its line waits behind a graver one
+
+## The first system that breaks in a fight, for the pilot alone.
+func _first_break(sh: Node) -> void:
+	if _my().get("seat", "") != "helm":
+		first_break.ship_id = 0
+		return
+	if first_break.line != "" and _first_wait >= 0.0:
+		if plates.now.get("text", "") == first_break.line:
+			_first_wait = -1.0
+		elif _plate_t - _first_wait > FirstBreak.WAITS:
+			plates.drop(first_break.line)
+			_first_wait = -1.0
+	var said := first_break.step(sh, ShipSystems.in_fight(sh, arena), _plate_t)
+	if said.has("turn") and plates.turn(said.turn[0], said.turn[1]):
+		_stand_notice()
+	if said.has("sound"):
+		arena.first_break_heard(sh, said.sound)
+	if said.get("say", "") != "":
+		_first_wait = _plate_t
+		_show_notice(said.say)
 
 
 ## What you have lost that changes what you do next, said once in the line for
