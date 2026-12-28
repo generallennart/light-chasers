@@ -3712,7 +3712,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append(["", ln])
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
-			acts.append(["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
+			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
+			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}

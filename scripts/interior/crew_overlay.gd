@@ -470,7 +470,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = false
 		if want:
 			wants[i] = true
-			var d: float = Interior.tile_center(s.cells[i]).distance_to(here) + (0.0 if _used(s, i) else 1000.0)
+			var d: float = Interior.tile_center(s.cells[i]).distance_to(here) + (0.0 if _used(s, i) else 1000.0) + (BatteryRun.pull(s, i) if carrying else 0.0)
 			if d < best_d and not way_shut(s, i):
 				best_d = d
 				best = i
@@ -1124,6 +1124,12 @@ func _dry_gun(s: Node) -> String:
 	return {"": "", "shell": "SHELLS", "rocket": "MISSILES"}.get(kind, "")
 
 
+## Your own Outpost with nothing burning, open, broken or fought over.
+func calm_base(s: Node) -> bool:
+	return s.design.get("base", false) and arena.get("economy") != null and s.fires.is_empty() and s.breaches.is_empty() \
+		and not BatteryRun.broken(s) and not BatteryRun.boarded(arena, s) and not ShipSystems.in_fight(s, arena)
+
+
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
@@ -1156,6 +1162,10 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				best_d = d
 				pick = i
 				word = hazard_word(s, here, "LOST" if s.part_gone(i) else "BROKEN", fix, i)   # one word per state (vision rebuild ruling)
+	# Your own Outpost with nothing wrong: its crew sits and carries. You woke
+	# here to take a ship, the first row says how (vision, 28 Dec).
+	if pick < 0 and calm_base(s):
+		return
 	# 3. Systems running low: fetch a battery at the reactor.
 	if pick < 0 and low_any and not "job_battery" in quiet:
 		for i in s.types.size():
