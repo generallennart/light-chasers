@@ -2568,6 +2568,7 @@ func _flat_layer() -> void:
 	_flat_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_flat_ctl)
 	_flat_ctl.draw.connect(_draw_flat_labels)
+	PaneMask.put_on(_flat_ctl)
 
 
 var _tied: Array = []   # guard: the labels with a line or a tick to their thing
