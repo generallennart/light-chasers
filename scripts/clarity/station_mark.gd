@@ -14,7 +14,7 @@ static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
 		if s.wreck > 0.0 and wreck(s) == "open":   # the clock stands behind its name (vision: one clock)
 			return "WAY IN AT THE LIGHT"
 		return WRECK.get(wreck(s), "")
-	if arena == null or Respawn.is_base(s):
+	if arena == null or Respawn.is_base(s) or s.has_method("left_behind") and s.left_behind():
 		return ""
 	var st: Dictionary = Respawn.station_state(arena, s)
 	var word := Respawn.station_word(s)

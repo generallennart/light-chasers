@@ -2450,8 +2450,8 @@ func lock_lost_words(ship: Node, t: Node) -> String:
 	if not its.is_empty() and now - float(its[1]) < THROAT_TOLD:
 		var far: float = (its[0] as Vector3).distance_to(ship.global_position)
 		if far <= Clarity.SIGHT_RADIUS and far <= phenomena.sight_limit(its[0], int(ship.system)):
-			return "LOCK LOST: %s went through a throat" % t.mark_name()
-	return "LOCK LOST: %s is out of sight" % t.mark_name()
+			return "LOCK LOST: %s went through a throat" % Sides.named(t)
+	return "LOCK LOST: %s is out of sight" % Sides.named(t)
 
 
 const THROAT_TOLD := 3.0   # s
@@ -3109,6 +3109,8 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
+		if arena != null and arena.controller != null:
+			arena.controller._body_warn.tell_place(l, arena.controller.watching.on())
 		# A strange warhead's zone: silent before its dust, named from 2 km.
 		if l.has_meta("label_zone") and (l.text == "" or cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_zone"))):
 			l.visible = false

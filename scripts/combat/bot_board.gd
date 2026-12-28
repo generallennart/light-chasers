@@ -328,7 +328,7 @@ static func _at_helm(arena: Node, id: int, c: Dictionary, s: Node, d: Dictionary
 		return
 	if arena._captures.values().any(func(k): return int(k.ship) == s.ship_id):
 		return   # the other one takes it: this one watches the door
-	if arena.capture_block(s, c.team) == "":
+	if arena.capture_block(s, c.team) == "" and not arena.team_out(s.team):
 		arena._start_capture(id, s)
 		m.begun = arena._captures.has(id)
 		return
@@ -612,7 +612,7 @@ static func _target(arena: Node, s: Node, on: Node) -> bool:
 
 ## A ship of people with none of them aboard, standing somewhere: no prey.
 static func _nobody(arena: Node, o: Node) -> bool:
-	return CrewDrones.on(o) and arena.crew_aboard_of(o) == 0 and CrewDrones.alive(o) == 0
+	return arena.team_out(o.team) or CrewDrones.on(o) and arena.crew_aboard_of(o) == 0 and CrewDrones.alive(o) == 0
 
 
 ## The pod bay its gunner goes to: one with a pod, else any that works and has
