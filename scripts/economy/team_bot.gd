@@ -84,11 +84,14 @@ static func _shoots(types: Array) -> bool:
 	return types.any(func(ty): return Defs.family(ty) in ["laser", "cannon", "rocket"])
 
 
-static func cheapest_armed(econ: Node, t: int) -> String:
+## corvette: no shuttles, which count half in a raid.
+static func cheapest_armed(econ: Node, t: int, corvette := false) -> String:
 	var best := ""
 	var least := INF
 	for cat in WAR_CATEGORIES:
 		for n in Designs.CATEGORIES.get(cat, []):
+			if corvette and DesignLib.class_of(DesignLib.get_design(n).cells) in ["Shuttle", DesignLib.CLASS_BELOW]:
+				continue
 			var v: float = econ.quote(t, n).value
 			if v < least and _shoots(DesignLib.get_design(n).cells.map(func(c): return c[0])):
 				least = v
@@ -156,6 +159,15 @@ static func _think(econ: Node, t: int) -> void:
 	# cheapest armed ship comes before every other plan, and the store is
 	# traded for that one (a team sat on 1,500 for 8 minutes, saving for a
 	# big ship, until its Outpost fell; vision 23 Dec).
+	var rules = econ.arena.get("match_rules")
+	if armed > 0 and farmers > 0 and rules != null and rules.saves_up(t):
+		# Too poor for a raid: corvettes, one after the other, until it is one.
+		var next := cheapest_armed(econ, t, true)
+		var price: Dictionary = econ.quote(t, next).cost
+		_note(econ, t, "saving up for a raid: " + next)
+		if not _try(econ, t, next, not _store_full(econ, t, price)):
+			_balance_stock(econ, t, price)
+		return
 	if armed >= MIN_WARSHIPS:
 		_had(econ)[t] = true
 	elif _had(econ).has(t) and farmers > 0:

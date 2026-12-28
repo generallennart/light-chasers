@@ -46,9 +46,11 @@ const SYLLABLES := ["ka", "ve", "lo", "ri", "sen", "tal", "mor", "ae", "qu", "dr
 ## settings: Net.settings. players: humans at match start (bots don't count).
 static func system_count(settings: Dictionary, players: int) -> int:
 	var n := int(settings.get("systems", 0))
-	if n <= 0:
-		n = ceili(maxi(players, 1) / 2.0)
 	var teams := team_count(settings)
+	if n <= 0:
+		# One system more than teams, as with two: where every system is a home
+		# there is no Exchange and nothing to meet over.
+		n = maxi(ceili(maxi(players, 1) / 2.0), teams + 1)
 	return clampi(maxi(n, teams), 3, 5)
 
 

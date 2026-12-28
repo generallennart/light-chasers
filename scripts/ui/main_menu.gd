@@ -269,7 +269,7 @@ func _build_ui() -> void:
 	pr_row.add_theme_constant_override("separation", 12)
 	pr.add_child(pr_row)
 	for opt in [
-			["VS BOTS", "Bots fly and shoot on both sides. A normal fight, just offline.", "test", 1],
+			["VS BOTS", "Bots fly the enemy; your own ship is yours alone. A normal fight, just offline.", "test", 1],
 			["TARGET DUMMIES", "Enemy ships hold still and never shoot. Learn aiming and the guns.", "test", Net.BOTS_DUMMIES],
 			["MOVING DUMMIES", "Enemy ships fly around but never shoot. Practise leading your shots.", "test", Net.BOTS_MOVING_DUMMIES],
 			["GALAXY ALONE", "The full galaxy match offline with bots: explore, mine, try the Core.", "galaxy", 1]]:
