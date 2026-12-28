@@ -694,9 +694,14 @@ func _seed_row(vs: Vector2, words: String) -> void:
 ## In a fight the plate keeps one height, with INCOMING's room always free above
 ## it: it hopped with every volley (vision, 25 Dec).
 func _big_top() -> float:
-	if controller._incoming.text == "" and not Clarity.fighting:
-		return controller.INCOMING_Y
-	return controller.INCOMING_Y + (controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0)
+	var top: float = controller.INCOMING_Y
+	if controller._incoming.text != "" or Clarity.fighting:
+		top += controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0
+	# Taking a ship: both are read, how long it takes and what the air does (QA, 28 Dec).
+	var cap: Rect2 = controller._cap_hud.plates if controller._cap_hud != null else Rect2()
+	if cap.has_area() and absf(cap.get_center().x - size.x * 0.5) < 60.0 and cap.position.y < top + 100.0:
+		top = maxf(top, cap.end.y + 8.0)
+	return top
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =

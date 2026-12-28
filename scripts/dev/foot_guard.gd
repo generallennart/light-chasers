@@ -213,6 +213,15 @@ func _way_out() -> String:
 		await _wait(0.05)
 	var said: Array = [hud.air_drawn, over.job_said, over.arrows_drawn]
 	await _snap("way_out")
+	# The same while you take a ship: both plates can be read (QA, 28 Dec).
+	arena.crew[1].capture = {"ship": _me.ship_id, "need": Defs.CAPTURE_HOLD}
+	for k in 6:
+		stand.call()
+		await _wait(0.05)
+	var both: Array = [ctl._cap_hud.plates, hud.air_drawn[2] if hud.air_drawn.size() > 2 else Rect2()]
+	await _snap("way_out_taking")
+	arena.crew[1].erase("capture")
+	ctl._cap_hud._seen.clear()
 	arena.crew[1].hp = Defs.CREW_HP
 	var to = Hazards.refuge(_me, ShipInterior.tile_center(t))
 	_me.breaches = {}
@@ -222,6 +231,8 @@ func _way_out() -> String:
 		return "no neighbour room to test with"
 	if fit[0].size() != 4 or fit[0][1] != ["", hud.MEND_HOLE] or not str(fit[1]).begins_with("HULL BREACH"):
 		return "a hole next door and you are fit: %s %s %s %s %s" % [fit, hud._health(), over.cure(_me, t), over._reach.size(), Hazards.breath(_me, t, arena.crew[1])]
+	if not both[0].has_area() or not both[1].has_area() or both[0].intersects(both[1]):
+		return "taking a ship in a room without air: the plates at %s" % [both]
 	if said[0].size() != 4 or not str(said[0][0]).begins_with("THIS ROOM: ") or said[0][1] != ["", hud.LEAVE]:
 		return "a room without air says %s" % [said[0]]
 	if not str(said[1]).begins_with("AIR") or said[2] != 1 or to == null:

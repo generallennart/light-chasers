@@ -158,8 +158,14 @@ func _run() -> void:
 	# A person flies one: it leads its team, with their name.
 	arena.crew[77] = {"team": 1, "ship": r2.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	Net.names[77] = "Dana"
+	# Those in a fight come first: RED's and YELLOW's Vanguard beside RED's Outpost.
+	if not ctl.watching.fights(r1) or not ctl.watching.fights(y1) or ctl.watching.fights(r2):
+		_no("the stage: in a fight are %s" % [ctl.watching.around().filter(ctl.watching.fights).map(func(s: Node) -> String: return s.mark_name())])
+	if ctl.watching.keys_said != "[E] next ship · in a fight":
+		_no("the keys say '%s'" % ctl.watching.keys_said)
+	var in_fight := []
 	var seen := []
-	for k in ctl.watching.around().size():
+	for k in ctl.watching.around().size() - 1:
 		_tap(KEY_E)
 		await _until(func() -> bool: return ctl.watched() != null and ctl.watching._to == 0 and ctl.watching._dark <= 0.0, 3.0)
 		await _game(0.5)
@@ -168,13 +174,29 @@ func _run() -> void:
 			_no("E number %d shows nothing" % (k + 1))
 			continue
 		seen.append([s.team, s.ship_id])
+		in_fight.append(ctl.watching.fights(s))
 		_view("E number %d" % (k + 1), s, "WATCHING %s: %s" % [Clarity.TEAM_NAMES[s.team], "Dana's Ranger 1" if s == r2 else s.mark_name()])
 		if k < 5:
 			await _pic("%d_E" % (3 + k))
 	var ids := seen.map(func(w: Array) -> int: return w[1])
 	var teams := seen.map(func(w: Array) -> int: return w[0])
-	if seen.size() != ctl.watching.around().size() or ids.any(func(i: int) -> bool: return ids.count(i) > 1) or 0 in teams or not 2 in teams:
+	if seen.size() != ctl.watching.around().size() - 1 or r1.ship_id in ids or ids.any(func(i: int) -> bool: return ids.count(i) > 1) or 0 in teams or not 2 in teams:
 		_no("round with E: %s" % [seen])
+	if in_fight.rfind(true) > in_fight.count(true) - 1 or not in_fight[0]:
+		_no("ships in a fight do not come first: %s" % [in_fight])
+	# Q goes back to the one before.
+	_tap(KEY_Q)
+	await _until(func() -> bool: return ctl.watched() != null and ctl.watching._to == 0 and ctl.watching._dark <= 0.0, 3.0)
+	await _game(0.3)
+	if ctl.watched() == null or ctl.watched().ship_id != seen[-2][1]:
+		_no("Q does not go back: %s after %s" % [ctl.watched(), seen])
+	await _pic("7_Q")
+	# What is said about its place is about that ship, without an order.
+	for w: Array in [["DARK NEBULA · you see only 300 m", "DARK NEBULA · it sees only 300 m"], ["FLARE · here in 59 s · no shade near: jump out", "FLARE · here in 59 s · no shade near"],
+			["BLACK HOLE · pulls you in, cruise past it to be slung", "BLACK HOLE · pulls it in"], ["COMET TAIL · others see you only within 400 m", "COMET TAIL · others see it only within 400 m"],
+			["PLANET · Kera · surface 2 km   TURN AWAY", "PLANET · Kera · surface 2 km"], ["DARK MATTER LENS · you see every ship here no cloud hides, and every team sees you", "DARK MATTER LENS · it sees every ship here no cloud hides, and every team sees it"]]:
+		if ctl._body_warn.told(w[0]) != w[1]:
+			_no("a watcher reads '%s'" % ctl._body_warn.told(w[0]))
 	arena.crew.erase(77)
 	Net.names.erase(77)
 	# The last seconds of a Core: one line under whose eyes, by its name.
@@ -260,6 +282,9 @@ func _until(what: Callable, secs: float) -> void:
 ## This ship's view: the plate says it, and lies on nothing.
 func _view(what: String, s: Node, words: String) -> void:
 	var w: Watching = ctl.watching
+	words += w.FIGHTS if w.said.ends_with(w.FIGHTS) else ""
+	if w.said.ends_with(w.FIGHTS) != w.fights(s):
+		_no("%s: '%s', in a fight: %s" % [what, w.said, w.fights(s)])
 	if ctl.watched() != s or w.said != words or arena.eyes(1) != s.team or not w.keys_shown:
 		_no("%s: %s with the eyes of %d, the plate '%s', not '%s'" % [what, ctl.watched(), arena.eyes(1), w.said, words])
 	var others: Array = Clarity.card_windows + [ctl._globe.get_global_rect(), Clarity.own_ship_now()]

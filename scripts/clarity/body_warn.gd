@@ -1098,6 +1098,9 @@ func _draw_fog() -> void:
 	Clarity.plate_names = names
 	if lines.is_empty():
 		return
+	var other := _watches()
+	if other:
+		lines = lines.map(func(t): return told(str(t)))
 	if Clarity.stands_now().has_area():
 		_fog_name(names)
 		return
@@ -1120,7 +1123,7 @@ func _draw_fog() -> void:
 	# YOU chip on the left, solid warm-white rules, lines left-aligned, a
 	# fixed spot top centre. World labels never carry the chip.
 	var cw: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
-	var pad := cw + 18.0
+	var pad := 12.0 if other else cw + 18.0
 	var bw := w + pad + 12.0
 	var keep: Array = Clarity.card_windows.duplicate()
 	if Clarity.target_label_on() and not Clarity.fight_now:   # in a fight the name steps off it
@@ -1135,12 +1138,33 @@ func _draw_fog() -> void:
 	draw_rect(Rect2(box.position - Vector2(0, rule - 2.0), Vector2(box.size.x, rule)), you)
 	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, rule)), you)
 	var chip := Rect2(box.position + Vector2(8.0, (box.size.y - 17.0) * 0.5), Vector2(cw, 17.0))
-	draw_rect(chip, you)
-	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+	if not other:
+		draw_rect(chip, you)
+		draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+	fog_said = lines
 	for i in lines.size():
 		var t: String = lines[i]
 		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+var fog_said: Array = []   # guard: the lines last drawn
+
+func _watches() -> bool:
+	return controller.watching != null and controller.watching.on()
+
+
+## The line for somebody who only watches that ship: about the ship, whose name
+## stands at the top, and without the order to its pilot (QA, 28 Dec).
+static func told(line: String) -> String:
+	for w: String in ORDERS:
+		if w in line:
+			line = line.left(line.find(w))
+	for w: Array in [["YOU ARE IN IT", "RIGHT IN IT"], ["you see ", "it sees "], ["see you ", "see it "], ["sees you", "sees it"], [" you ", " it "]]:
+		line = line.replace(w[0], w[1])
+	return line.trim_suffix(" you") + (" it" if line.ends_with(" you") else "")
+
+const ORDERS := ["   SLOW DOWN", "   TURN AWAY", " · nothing out here", ", cruise past", " · get behind", " · safe here", ": jump out"]
 
 
 ## While a notice has STANDS, where you are is only a name beside it: it comes
@@ -1148,7 +1172,8 @@ func _draw_fog() -> void:
 func _fog_name(names: Array) -> void:
 	var f := ThemeDB.fallback_font
 	var words := " · ".join(names.slice(0, 2))
-	var cw := f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
+	var other := _watches()
+	var cw := -9.0 if other else f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
 	var at := Clarity.stands_rect
 	var sz := Vector2(cw + f.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 26.0, 30.0)
 	var span: Vector2 = controller.stands_span(size, controller._stands_blocks())
@@ -1164,9 +1189,10 @@ func _fog_name(names: Array) -> void:
 	draw_rect(Rect2(box.position, Vector2(sz.x, 2.0)), you)
 	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(sz.x, 2.0)), you)
 	var chip := Rect2(box.position + Vector2(7.0, 6.5), Vector2(cw, 17.0))
-	draw_rect(chip, you)
-	draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
-	draw_string(f, Vector2(chip.end.x + 9.0, box.position.y + 20.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.94, 1.0))
+	if not other:
+		draw_rect(chip, you)
+		draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+	draw_string(f, Vector2(chip.position.x + cw + 9.0, box.position.y + 20.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.94, 1.0))
 
 
 var name_rect := Rect2()    # guard: that plate this frame
@@ -1260,6 +1286,8 @@ func _draw() -> void:
 			text = "%s · %s" % [_w.kind, "YOU ARE IN IT" if d <= 0.0 else _dist(d)]
 	if lvl == 2 and d >= 0.0:
 		text += "   SLOW DOWN" if _w.get("land", false) else "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
+	if _watches():
+		text = told(text)
 	var fs := 16 if lvl > 0 else 14
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := size.y * 0.13
