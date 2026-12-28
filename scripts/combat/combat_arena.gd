@@ -710,6 +710,10 @@ func _ready() -> void:
 		var bg: Node = load("res://scripts/dev/behind_guard.gd").new()
 		bg.arena = self
 		add_child(bg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--sides-guard")):
+		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
+		sg.arena = self
+		add_child(sg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
@@ -5288,7 +5292,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos)
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id
@@ -12579,7 +12583,7 @@ func _run_crew_test() -> void:
 		fails.append("a wreck's seconds stand still on the plate")
 	tp = TopPlates.new()
 	tp.hush = true
-	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
+	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")

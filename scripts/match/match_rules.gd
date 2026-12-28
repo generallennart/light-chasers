@@ -1101,7 +1101,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
-				_announce_all("CORE", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), s.display_name()])
+				_announce_all("CORE", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), Sides.named(s, s.display_name())])
 			return
 
 
@@ -1200,7 +1200,7 @@ func _step_handover(t: int, c: Dictionary, s: Node, delta: float) -> void:
 	_sync_all()   # at once on every screen, not with the next round
 	arena.log_event("core_handoff", {"team": t, "to": o.display_name(), "from": s.display_name()})
 	_core_sound(t, "core_handoff")
-	_announce_all("CORE", "The %s CORE went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], s.display_name(), o.display_name()])
+	_announce_all("CORE", "The %s CORE went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], Sides.named(s, s.display_name()), Sides.named(o, o.display_name())])
 
 
 ## Handovers so far (match soak).
@@ -1508,7 +1508,7 @@ func _step_reveals() -> void:
 		if clock >= _next_reveal.get(t, 0.0):
 			_next_reveal[t] = clock + REVEAL_EVERY
 			revealed_until[t] = clock + REVEAL_FOR
-			_announce_all("REVEALED", "%s ships are revealed for %d s" % [Clarity.TEAM_NAMES[t % 4], int(REVEAL_FOR)])
+			_announce_all("%s SHIPS REVEALED for %d s" % [Clarity.TEAM_NAMES[t % 4], int(REVEAL_FOR)], "")
 		if clock < revealed_until.get(t, 0.0):
 			var list := []
 			for id in arena.ships:
@@ -1793,6 +1793,7 @@ static func own_words(text: String, team: int) -> String:
 	for r: Array in [["THE %s CORE", "YOUR CORE"], ["The %s CORE", "YOUR CORE"], ["the %s CORE", "YOUR CORE"], ["%s CORE", "YOUR CORE"], ["A %s boarder", "Your boarder"], ["The %s ", "Your "], ["the %s ", "your "], ["%s's ", "your "], ["aboard %s ", "aboard your "],
 			["%s IS ", "YOUR TEAM IS "], ["%s is out", "Your team is out"], ["%s took", "Your team took"], ["%s has ", "Your team has "]]:
 		text = text.replace(r[0] % n, r[1])
+	text = text.replace("%s SHIPS " % n, "YOUR SHIPS ")
 	return text.replace("%s " % n, "Your ")
 
 
@@ -5060,6 +5061,7 @@ func run_team_out_test() -> void:
 		mine.append(put.call(1, b.global_position + Vector3(900 + 250 * k, 400, 0), sys))
 	var foe = put.call(0, b.global_position + Vector3(0, 700, 900), sys)
 	foe.set_meta("lab_crew", "empty")
+	foe.set_meta("tutorial_safe", true)   # shot at, not down before the test has looked at it
 	arena.crew[779] = {"team": 0, "ship": 0, "seat": "", "walk": home_base(0).ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	cores[3].state = "carried"
 	cores[3].carrier = mine[1].ship_id

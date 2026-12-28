@@ -86,6 +86,7 @@ func _draw() -> void:
 		_find_edge_packs(cam, my_ship, order)
 	else:
 		edge_pack.packs.clear()
+	var aimed := Sides.aimed_trader(cam.global_position, -cam.global_basis.z, order.map(func(q: Array) -> Node: return arena.ships[q[1]]))
 	for o in order:
 		var id: int = o[1]
 		var s = arena.ships[id]
@@ -127,6 +128,8 @@ func _draw() -> void:
 		var off_pack := edge_pack.of(id)
 		if off_pack and off_pack.ids[0] != id:
 			continue   # the nearest of them holds the arrow
+		if Sides.steps_back(s, locked, aimed):
+			continue
 		if id != locked and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
@@ -135,7 +138,7 @@ func _draw() -> void:
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s == Clarity.my_ship(arena, controller.my()):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(shown), CloakWords.plate(s)]
+			label = "%s  %s  %s%s" % [Clarity.target_word(s), Sides.titled(s), Clarity.metres(shown), CloakWords.plate(s)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
@@ -276,8 +279,10 @@ static func on_corner(r: Rect2, bracket: Rect2) -> bool:
 
 ## Is this ground at the edge taken: by a panel, another arrow or its words,
 ## for words also by a beam or a cable?
+const EDGE_APART := 14.0   # px between two arrows with their names, or nobody knows whose is whose (vision, 28 Dec)
+
 func _edge_taken(r: Rect2, words: bool) -> bool:
-	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.intersects(r))
+	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(r))
 
 
 ## Which far enemies share an arrow at the edge (ShipPack.find_edge).
@@ -388,7 +393,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 					spot = at
 				# Arrow and words find a place together: a name three rows from
 				# its arrow belonged to nobody (raid from a gun, 25 Dec).
-				for lp: Vector2 in [at + Vector2(16, -high * 0.5), at + Vector2(-16.0 - w, -high * 0.5), at + Vector2(-w * 0.5, -16.0 - high), at + Vector2(-w * 0.5, 16)]:
+				# First behind its arrow, toward the middle: there it can be no other's.
+				var places := [at + Vector2(16, -high * 0.5), at + Vector2(-16.0 - w, -high * 0.5), at + Vector2(-w * 0.5, -16.0 - high), at + Vector2(-w * 0.5, 16)]
+				var first: int = (1 if dir.x > 0.0 else 0) if absf(dir.x) > absf(dir.y) else (2 if dir.y > 0.0 else 3)
+				places.push_front(places.pop_at(first))
+				for lp: Vector2 in places:
 					var room := Rect2(lp, Vector2(w, high))
 					if Rect2(Vector2.ZERO, size).grow(-6.0).encloses(room) and not _edge_taken(room, true):
 						box = room
@@ -439,6 +448,8 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
 		draw_polyline(dia, col, 2.0)
+	elif team == Sides.TRADER and not locked:
+		pass   # no threat, no corners
 	elif friendly and not locked:
 		# Rounded corners, same footprint as the square brackets.
 		var k := r * 0.4

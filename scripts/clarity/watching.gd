@@ -2,7 +2,8 @@ class_name Watching
 extends Control
 ## A team that is out watches the ones still in (specs/team-out-plan.md, vision
 ## 25 Dec). First your last picture with the cause, then the view of one ship of
-## a living team, from its helm: Q and E go to the next ship, over all teams. The
+## a living team, from its helm: E goes to the next ship, over all teams, those in
+## a fight first, Q back. The
 ## plate at the top says whose eyes. The host sends only what that team knows, so
 ## a view of another team waits in the dark until its answer is there.
 
@@ -17,12 +18,17 @@ var since := -1.0          # s your team is out; -1 = it plays
 var plate := Rect2()
 var said := ""             # guard: the plate's words this frame
 var keys_shown := false    # guard
+var keys_said := ""
 var _id := 0               # the ship last watched, also after it is gone
 var _team := -1            # the team it flew for
 var _to := 0               # the ship that comes next, after the dark
 var _dark := 0.0
 var _gone := -1.0          # s since it is gone; -1 = it is there
 var _name := ""
+var _seen := {}            # ship -> [when you left it, whether it was in a fight then]
+var _trail: Array = []     # the ships before this one, for Q
+
+const FRESH := 20.0        # s a ship you have just seen is not shown again while there are others
 
 
 func _ready() -> void:
@@ -87,25 +93,73 @@ func stop() -> void:
 		_to = 0
 		_dark = 0.0
 		_gone = -1.0
+		_seen = {}
+		_trail = []
 		plate = Rect2()
 		said = ""
 		queue_redraw()
 
 
-## Q (-1) or E (1).
+## E (1): the next ship, those in a fight first. Q (-1): back to the one before.
 func turn(by: int) -> void:
 	if not on() or reading():
 		return
-	var all := around()
-	if all.is_empty():
+	var s := next() if by > 0 else before()
+	if s == null:
 		return
+	var here := _to if _to != 0 else _id
+	var left: Node = arena.ships.get(here)
+	if left != null:
+		_seen[here] = [since, fights(left)]
+	if by > 0:
+		_trail.append(here)
+		if _trail.size() > 40:
+			_trail.pop_front()
+	else:
+		_trail = _trail.slice(0, _trail.rfind(s.ship_id))
+	_go(s, s.team != _team)
+
+
+func fights(s: Node) -> bool:
+	return s != null and is_instance_valid(s) and s.alive and ShipSystems.in_fight(s, arena)
+
+
+## The ship E goes to: one in a fight you have not just seen, else the next one
+## in the round you have not just seen, else the next one.
+func next() -> Node:
+	var here := _to if _to != 0 else _id
+	var all := around()
 	var ids := all.map(func(s: Node) -> int: return s.ship_id)
-	var at := ids.find(_to if _to != 0 else _id)
+	var at := ids.find(here)
 	if at < 0:   # it is gone: from the first of its team
-		at = maxi(0, all.map(func(s: Node) -> int: return s.team).find(_team)) - (1 if by > 0 else 0)
-	var s: Node = all[posmod(at + by, all.size())]
-	if s != ship or _to != 0:
-		_go(s, s.team != _team)
+		at = maxi(0, all.map(func(s: Node) -> int: return s.team).find(_team)) - 1
+	var round := range(1, all.size() + 1).map(func(k: int) -> Node: return all[posmod(at + k, all.size())]).filter(func(s: Node) -> bool: return s.ship_id != here)
+	if round.is_empty():
+		return null
+	var calm: Node = null
+	for s: Node in round:
+		var was: Array = _seen.get(s.ship_id, [-INF, false])
+		if fights(s) and (since - was[0] > FRESH or not was[1]):
+			return s
+		if calm == null and since - was[0] > FRESH:
+			calm = s
+	if calm != null:
+		return calm
+	_seen = {}   # once round: the fights come first again
+	for s: Node in round:
+		if fights(s):
+			return s
+	return round[0]
+
+
+## The ship Q goes back to; null = there is none.
+func before() -> Node:
+	var all := around()
+	for k in range(_trail.size() - 1, -1, -1):
+		for s: Node in all:
+			if s.ship_id == _trail[k] and s.ship_id != (_to if _to != 0 else _id):
+				return s
+	return null
 
 
 func _go(s: Node, dark: bool) -> void:
@@ -185,10 +239,11 @@ func _draw() -> void:
 	var fs := 20
 	var a := "WATCHING "
 	var b: String = Clarity.TEAM_NAMES[_team] + ": "
-	said = a + b + _name
+	var c := FIGHTS if ship != null and _gone < 0.0 and fights(ship) else ""
+	said = a + b + _name + c
 	var wa := font.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var wb := font.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var w := TeamSign.ROOM + wa + wb + font.get_string_size(_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 24.0
+	var w := TeamSign.ROOM + wa + wb + font.get_string_size(_name + c, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 24.0
 	plate = Rect2(roundf((size.x - w) * 0.5), 10.0, w, 34.0)
 	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 	var at := plate.position + Vector2(12, 24)
@@ -196,25 +251,33 @@ func _draw() -> void:
 	at.x += TeamSign.ROOM
 	draw_string(font, at, a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	draw_string(font, at + Vector2(wa, 0), b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Clarity.glow(_team))
-	draw_string(font, at + Vector2(wa + wb, 0), _name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	draw_string(font, at + Vector2(wa + wb, 0), _name + c, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	Clarity.add_block(plate)
 	if around().size() > 1 and not Clarity.map_open:
 		_keys(font)
 
 
+const FIGHTS := " · in a fight"
+
 func _keys(font: Font) -> void:
 	keys_shown = true
-	var words := "next ship"
 	var fs := 14
-	var w := 24.0 * 2.0 + 6.0 + 8.0 + font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var row := [["E", "next ship" + (FIGHTS if fights(next()) else "")]]
+	if before() != null:
+		row.push_front(["Q", "back"])
+	keys_said = " ".join(row.map(func(k: Array) -> String: return "[%s] %s" % k))
+	var w := -18.0
+	for k: Array in row:
+		w += 32.0 + font.get_string_size(k[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0
 	var box := Rect2(roundf((size.x - w) * 0.5) - 10.0, size.y - 46.0, w + 20.0, 32.0)
 	draw_rect(box, Color(0, 0, 0, 0.7))
 	var x := box.position.x + 10.0
-	for k: String in ["Q", "E"]:
+	for e: Array in row:
+		var k: String = e[0]
 		var cap := Rect2(x, box.position.y + 5.0, 24.0, 22.0)
 		draw_rect(cap, Color(0.02, 0.03, 0.06, 0.9))
 		draw_rect(cap, Color.WHITE, false, 1.5)
 		Clarity.key_string(self, font, Vector2(x + 12.0 - font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * 0.5, box.position.y + 21.0), k, fs, Color.WHITE)
-		x += 30.0
-	draw_string(font, Vector2(x + 2.0, box.position.y + 21.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		draw_string(font, Vector2(x + 32.0, box.position.y + 21.0), e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		x += 32.0 + font.get_string_size(e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0
 	Clarity.add_block(box)

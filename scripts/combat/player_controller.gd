@@ -740,7 +740,7 @@ func _lock_target() -> void:
 			var s = arena.ships[id]
 			if Hulk.boardable(s, me.team) and s.visible and arena.same_space(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
-		list.sort()
+		Sides.foes_first(list, arena.ships)
 		if list.is_empty():
 			return
 		var cur: int = arena.ships[on_ship].target_id
@@ -757,6 +757,8 @@ func _lock_target() -> void:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
+			if Sides.is_trader(s):
+				d = minf(d, 0.94 + (d - 0.94) * 0.01)   # only with no foe near the cross
 			if d > best_dot:
 				best_dot = d
 				best = id
@@ -777,7 +779,7 @@ func nearest_lockable() -> int:
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
-			var d: float = s.global_position.distance_squared_to(from.global_position)
+			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.is_trader(s) else 0.0)
 			if d < best_d:
 				best_d = d
 				best = id
@@ -1011,6 +1013,7 @@ func _step_notice(delta: float) -> void:
 		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
+	plates.core_out = _core_out()
 	plates.busy = _incoming != null and _incoming.text != ""
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
@@ -1043,6 +1046,14 @@ func _step_notice(delta: float) -> void:
 
 
 var _core_said := ""
+
+## A Core you know of is out of its vault.
+func _core_out() -> bool:
+	var rules = arena.get("match_rules")
+	if rules == null or rules.winner != -2 or in_lesson() or _my().is_empty():
+		return false
+	return rules.cores_for(int(_my().get("team", -1))).values().any(func(c): return str(c.state) in ["dropped", "carried", "captured", "on_foot"])
+
 
 ## The last seconds of a Core of yours or one you hold run on the big plate.
 func _core_clock() -> void:
@@ -1566,6 +1577,16 @@ func _lay_notice() -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# A window that opens leaves it whole above itself, or it waits: never half
+	# (vision, 28 Dec: the Exchange cut the line on how to win).
+	var shut_out := false
+	if _notice.text != "" and Clarity.modal_rect.has_area():
+		var over := notice_over(Clarity.modal_rect, Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
+		shut_out = not over.has_area()
+		if not shut_out:
+			_notice.offset_top = over.position.y
+			lo = over.position.x
+			hi = over.end.x
 	# Under an open map a notice shows through as ghost words: it waits.
 	_notice.visible = not Clarity.map_open
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
@@ -1574,7 +1595,7 @@ func _lay_notice() -> void:
 	if _notice.text != "" and _notice.visible:
 		var words := _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - extra), nfs)
 		var plate_rect := Rect2(lo, _notice.offset_top, hi - lo, words.y + 12.0)
-		_notice_waits = sights.any(func(b: Rect2) -> bool: return b.intersects(plate_rect))
+		_notice_waits = shut_out or sights.any(func(b: Rect2) -> bool: return b.intersects(plate_rect))
 		_notice.visible = not _notice_waits
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		# As tall as its lines really are: the YOU plate stood on the second
@@ -3006,10 +3027,10 @@ func near_hull(at: Vector3, only: Node = null) -> bool:
 func _side_name(ship: Node, me: Dictionary) -> String:
 	if ship == null:
 		return ""
-	var side := "pirate" if int(ship.team) >= 4 else str(Clarity.TEAM_NAMES[int(ship.team) % 4])
+	var side := Sides.word(int(ship.team))
 	if int(ship.team) == int(me.get("team", -1)):
 		side = "ally"
-	return "%s %s" % [side, ship.mark_title()]   # four Vanguards: say which
+	return ("%s %s" % [side, ship.mark_title()]).strip_edges()   # four Vanguards: say which
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -4306,6 +4327,29 @@ static func notice_span(top: float, line_h: float, words_w: float, view_w: float
 	return span
 
 
+## Where a notice stands whole while a window is open: where it was, or in the
+## strip above the window beside the store bar. No area = nowhere, it waits.
+static func notice_over(window: Rect2, was: Rect2, font: Font, fs: int, text: String, extra: float, blocks: Array[Rect2], view_w: float) -> Rect2:
+	var tall := func(w: float) -> float:
+		return font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, w - extra), fs).y + 22.0
+	was.size.y = tall.call(was.size.x)
+	if not was.intersects(window):
+		return was
+	var words: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	for w: float in [words + extra, words * 0.58 + extra]:   # one line, or two of about the same length
+		var h: float = tall.call(w)
+		if 14.0 + h > window.position.y:
+			continue
+		var x := 16.0
+		for b in blocks:
+			if b.position.y < 14.0 + h and b.get_center().x < view_w * 0.5:
+				x = maxf(x, b.end.x + 16.0)
+		var box := Rect2(maxf(x, minf(window.get_center().x - w * 0.5, view_w - 16.0 - w)), 14.0, w, h)
+		if box.end.x <= view_w - 16.0 and not blocks.any(func(b: Rect2) -> bool: return b.intersects(box)):
+			return box
+	return Rect2()
+
+
 ## The notice's top, moved below `block` when it would touch it.
 static func notice_below(top: float, x: float, w: float, h: float, block: Rect2) -> float:
 	if block.size.x > 0.0 and block.grow(6.0).intersects(Rect2(x, top, w, h)):
@@ -4683,7 +4727,7 @@ func _kc_draw_ring() -> void:
 	_kc_ring.draw_arc(p, r, 0.0, TAU, 48, Color(0, 0, 0, 0.9), 7.0, true)
 	_kc_ring.draw_arc(p, r, 0.0, TAU, 48, Clarity.ACT, 3.0, true)
 	var f := ThemeDB.fallback_font
-	var t := "KILLED YOU: " + str(arena.ships[id].mark_name())
+	var t := "KILLED YOU: " + Sides.named(arena.ships[id])
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	var at := Vector2(clampf(p.x - w * 0.5, 12.0, vs.x - w - 12.0), p.y + r + 24.0 if p.y + r + 40.0 < vs.y - 150.0 else p.y - r - 12.0)
 	_kc_ring.draw_rect(Rect2(at + Vector2(-6, -17), Vector2(w + 12.0, 24.0)), Color(0.02, 0.03, 0.06, 0.86))
@@ -5349,7 +5393,7 @@ func _pilot_next_target() -> void:
 		var s = arena.ships[id]
 		if s.team != ship.team and s.alive and s.visible and arena.same_space(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
-	list.sort()
+	Sides.foes_first(list, arena.ships)
 	if list.is_empty():
 		return
 	var idx := 0
@@ -5393,6 +5437,8 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		var score: float = -ang - to.length() / 100.0
 		if not s.alive:
 			score -= WRECK_PICK   # a wreck never takes the lock from a living enemy nearby
+		elif Sides.is_trader(s):
+			score -= Sides.TRADER_PICK   # nor does a trader
 		if score > best_score:
 			best_score = score
 			best = id
