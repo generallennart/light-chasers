@@ -59,9 +59,9 @@ static func words(arena: Node, s: Node, seat: String, me: int) -> String:
 		"far":
 			return "fly nearer" if pilot else ""
 		"shield":
-			return "get round the shield" if pilot else "shoot the shield down" if _reaches(s, seat, [-1], a.foe) else ""
+			return "get round the shield" if pilot else "shoot the shield down" if reaches(s, seat, [-1], a.foe) else ""
 	var on := parts(a.foe)
-	return "shoot off point defence" if not on.is_empty() and (pilot or _reaches(s, seat, on, a.foe)) else ""
+	return "shoot off point defence" if not on.is_empty() and (pilot or reaches(s, seat, on, a.foe)) else ""
 
 
 ## The parts to shoot off: every unbroken point defence, as anybody sees it on the hull.
@@ -79,7 +79,7 @@ static func marked(arena: Node, s: Node, seat: String, me: int, foe: Node) -> Ar
 
 
 ## Can a gun of this seat fire at one of these parts now (-1 = the ship)?
-static func _reaches(s: Node, seat: String, on: Array, foe: Node) -> bool:
+static func reaches(s: Node, seat: String, on: Array, foe: Node, what := "") -> bool:
 	var now := Defs.game_time()
 	for i in s.types.size():
 		if s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon") or ControlLinks.gun_seat(s, i, s.get("control_guns") == true) != seat:
@@ -88,15 +88,18 @@ static func _reaches(s: Node, seat: String, on: Array, foe: Node) -> bool:
 		for m: int in on:
 			var to: Vector3 = (foe.global_position if m < 0 else foe.global_transform * foe.cell_pos(m)) - from
 			if to.length() <= Defs.part_reach(s.types[i]) and Gunnery.can_bear(s, i, to.normalized()) == "":
-				_reached[seat] = now
+				_reached[seat + what] = now
 				return true
-	return now - float(_reached.get(seat, -INF)) < STAYS
+	return now - float(_reached.get(seat + what, -INF)) < STAYS
 
 
-## The pod's sign: a white ring with an arrow into it, on black, so it reads in grey.
-static func sign_at(ci: CanvasItem, at: Vector2, h: float) -> void:
+## "Shoot this": a white ring on black, so it reads in grey. The arrow into it is the
+## pod's own; a saw arm wears the bare ring.
+static func sign_at(ci: CanvasItem, at: Vector2, h: float, pod := true) -> void:
 	ci.draw_circle(at, h + 3.0, Color.BLACK)
 	ci.draw_arc(at, h, 0.0, TAU, 24, Color.WHITE, 2.0, true)
+	if not pod:
+		return
 	var a := at + Vector2(-h * 0.45, -h * 0.45)
 	var b := at + Vector2(h * 0.4, h * 0.4)
 	ci.draw_line(a, b, Color.WHITE, 2.0)
@@ -105,7 +108,7 @@ static func sign_at(ci: CanvasItem, at: Vector2, h: float) -> void:
 
 ## Draws the sign on each part `on` of a ship's picture; the part you aim at keeps its
 ## own mark. Returns what it took.
-static func draw(ci: CanvasItem, on: Array, at: Callable, area: Rect2, h: float, aim := -1) -> Array:
+static func draw(ci: CanvasItem, on: Array, at: Callable, area: Rect2, h: float, aim := -1, pod := true) -> Array:
 	var out := []
 	for m: int in on:
 		var p = at.call(m) if m != aim else null
@@ -113,6 +116,12 @@ static func draw(ci: CanvasItem, on: Array, at: Callable, area: Rect2, h: float,
 			continue
 		var r := Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0).grow(3.0)
 		if area.encloses(r) and not out.any(func(q): return q.intersects(r)):
-			sign_at(ci, p, h)
+			sign_at(ci, p, h, pod)
 			out.append(r)
 	return out
+
+
+## Everything of `foe` that person `me` at `seat` of ship s is told to shoot off: for a
+## boarder of theirs, or a saw's arm (SawOrder).
+static func draw_told(ci: CanvasItem, arena: Node, s: Node, seat: String, me: int, foe: Node, at: Callable, area: Rect2, h: float, aim := -1) -> Array:
+	return draw(ci, marked(arena, s, seat, me, foe), at, area, h, aim) + draw(ci, SawOrder.marked(arena, s, seat, foe), at, area, h, aim, false)

@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_keys, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2379,6 +2379,176 @@ func _reeled() -> String:
 		return "with our hook in them the saw's key reads %s, the plate '%s'" % [mine, _ctl._incoming.text]
 	await _wait(0.3)
 	return "" if not true in Saws.words(_me, arena) else "without a hook the saw's key still reads %s" % [Saws.words(_me, arena)]
+
+
+## An enemy's disc lies inside its bracket from every side, and no name on it
+## (vision, 28 Dec); with the arm off the bracket is the hull's again.
+func _disc_clear() -> String:
+	var was: int = await _board("Ranger")
+	var foe: Node = await _foe("Sawfish", _me.global_position + Vector3(0, 0, -120))
+	foe.set_meta("tutorial_safe", true)
+	var arm: int = Saws.arms(foe)[0]
+	var at: Vector3 = _me.global_position
+	var set_by := [120.0, Basis.IDENTITY]
+	_hold = func() -> void:
+		for s in [_me, foe]:
+			s.velocity = Vector3.ZERO
+			s.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.global_transform = Transform3D(set_by[1], at + Vector3(0, 0, -set_by[0]))
+	var sv: Control = _ctl._split
+	var out := ""
+	var seen := 0
+	for locked: bool in [false, true]:
+		_me.target_id = foe.ship_id if locked else 0
+		for far: float in [60.0, 120.0, 300.0]:
+			for turn: Array in [[0.0, 0.0], [90.0, 0.0], [180.0, 0.0], [-90.0, 0.0], [90.0, 35.0], [0.0, 80.0]]:
+				set_by[0] = far
+				set_by[1] = Basis(Vector3.UP, deg_to_rad(turn[0])) * Basis(Vector3.RIGHT, deg_to_rad(turn[1]))
+				await _wait(0.35)
+				var cam: Camera3D = sv._cams[0]
+				var mid: Vector3 = foe.global_transform * Saws.disc(foe, arm)
+				var disc := Rect2(cam.unproject_position(mid), Vector2.ZERO)
+				for d: Vector3 in [cam.global_basis.x, -cam.global_basis.x, cam.global_basis.y, -cam.global_basis.y]:
+					disc = disc.expand(cam.unproject_position(mid + d * SawArt.R))
+				var here: Array = sv._marks_at.filter(func(r: Rect2) -> bool: return r.has_point(cam.unproject_position(foe.global_position)))
+				if here.is_empty():
+					continue
+				seen += 1
+				if turn[0] == 90.0 and turn[1] == 0.0 and far == 120.0:
+					await _snap("disc_%s" % ("target" if locked else "seen"))
+				if out == "" and not (here[0] as Rect2).grow(3.0).encloses(disc):
+					out = "at %d m, turned %s, the disc %s sticks out of the bracket %s" % [int(far), turn, disc, here[0]]
+				for n: Rect2 in sv._names_placed:
+					if out == "" and n.intersects(disc):
+						out = "at %d m, turned %s, a name %s lies on the disc %s" % [int(far), turn, n, disc]
+	foe.hp[arm] = 0.0
+	if out == "" and not is_equal_approx(Saws.frame(foe), foe.radius):
+		out = "the arm is off, and the bracket still counts it"
+	print("[hints] the disc looked at %d times" % seen)
+	_me.target_id = 0
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out if out != "" or seen > 24 else "the enemy's bracket seen only %d times" % seen
+
+
+## Sawn on with somebody at a gun: "shoot the saw arm" only while that gun reaches
+## it, with the sign on the arm; else the title alone, never the pilot's order.
+func _saw_seats() -> String:
+	var was: int = await _board("Vanguard")
+	arena.crew[DANA] = {"team": int(_me.team), "ship": _me.ship_id, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena._put_in_seat(1, _me.ship_id, "gun1")
+	arena._put_in_seat(DANA, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	var foe: Node = await _foe("Sawfish", _me.global_position + Vector3(0, 0, -200))
+	var arm: int = Saws.arms(foe)[0]
+	var at: Vector3 = _me.global_position
+	var side := [Vector3(0, 0, -1)]
+	_hold = func() -> void:
+		_me.online.fill(1)
+		foe.online.fill(1)
+		foe.inputs["helm"] = {"saw": true}
+		for s in [_me, foe]:
+			s.velocity = Vector3.ZERO
+			s.ang_velocity = Vector3.ZERO
+			s.hp = s.max_hp.duplicate()
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.global_basis = Basis.looking_at(-side[0], Vector3.UP if absf(side[0].y) < 0.5 else Vector3.RIGHT)
+		var k := 0
+		for i in _me.types.size():
+			if _me.cell_pos(i).dot(side[0]) > _me.cell_pos(k).dot(side[0]):
+				k = i
+		foe.global_position += _me.global_transform * _me.cell_pos(k) - foe.global_transform * Saws.disc(foe, arm)
+	_me.target_id = foe.ship_id
+	var out := ""
+	var told := {true: 0, false: 0}
+	for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+		side[0] = d
+		await _wait(1.8)
+		var text: String = _ctl._incoming.text
+		var can: bool = BoarderNeeds.reaches(_me, "gun1", [arm], foe, "test")
+		BoarderNeeds._reached.erase("gun1test")
+		if Saws.on_us(_me, arena).is_empty():
+			continue
+		told[can] += 1
+		await _snap("gun_sawn_%s_%d" % ["order" if can else "none", told[can]])
+		var signs: int = _marks_on_arm()
+		if can and out == "":   # whoever saws need not be the target
+			_me.target_id = 0
+			await _wait(0.4)
+			if _ctl._markers.pod_marks.is_empty():
+				out = "not our target, and its arm wears no sign"
+			_me.target_id = foe.ship_id
+		print("[hints] gun 1, saw from %s, reaches %s: '%s', signs %d" % [d, can, text.replace("\n", " / "), signs])
+		if out == "" and (not text.begins_with("SAW IN YOUR ") or text.contains(SawOrder.ARM) != can or "pilot" in text or "SHIFT" in text or (not can and text.contains("\n"))):
+			out = "saw from %s, gun 1 reaches the arm: %s, and it reads '%s'" % [d, can, text.replace("\n", " / ")]
+		elif out == "" and (signs > 0) != can:
+			out = "saw from %s, the order stands: %s, and the arm wears %d signs" % [d, can, signs]
+	arena._put_in_seat(DANA, 0, "")
+	arena.crew.erase(DANA)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me.target_id = 0
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out if out != "" or told[true] > 0 and told[false] > 0 else "both cases wanted, seen %s" % told
+
+
+func _marks_on_arm() -> int:
+	var out := 0
+	for c: Node in [_ctl._split, _ctl._target_view, _ctl._markers if "_markers" in _ctl else null]:
+		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
+			out += c.pod_marks.size()
+	return out
+
+
+## Our own saw bites: SHIFT and SPACE keep their places in the key row.
+func _saw_keys() -> String:
+	var was: int = await _board("Sawfish")
+	var foe: Node = await _foe("Vanguard", _me.global_position + Vector3(0, 0, -300))
+	foe.set_meta("tutorial_safe", true)
+	var arm: int = Saws.arms(_me)[0]
+	var at: Vector3 = _me.global_position
+	var on := [false]
+	_hold = func() -> void:
+		for s in [_me, foe]:
+			s.velocity = Vector3.ZERO
+			s.ang_velocity = Vector3.ZERO
+			s.hp = s.max_hp.duplicate()
+			s.online.fill(1)
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.global_basis = Basis.IDENTITY
+		var k := 0
+		for i in foe.types.size():
+			if foe.cells[i].z > foe.cells[k].z:
+				k = i
+		foe.global_position += _me.global_transform * Saws.disc(_me, arm) - foe.global_transform * foe.cell_pos(k)
+		if not on[0]:
+			foe.global_position.z -= 60.0
+	_me.target_id = foe.ship_id
+	ShipSystems.mark_foe_hit(_me, int(foe.team))
+	var ph: Control = _ctl._pilot_hud
+	await _wait(2.5)
+	var before: Rect2 = Clarity.travel_row_rect
+	var said: String = ph.row_words
+	await _snap("saw_keys_before")
+	on[0] = true
+	await _wait(1.2)
+	var now: Rect2 = Clarity.travel_row_rect
+	await _snap("saw_keys_bite")
+	print("[hints] key row '%s' at %s, with the saw '%s' at %s" % [said, before, ph.row_words, now])
+	var out := ""
+	if not ph.row_words.begins_with(said.get_slice(", saw", 0)) or not ph.row_words.ends_with("saw"):
+		out = "the row reads '%s' before and '%s' at the bite" % [said, ph.row_words]
+	elif absf(now.position.x - before.position.x) > 1.0 or absf(now.position.y - before.position.y) > 1.0:
+		out = "the keys moved: %s before, %s at the bite" % [before, now]
+	_me.target_id = 0
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out
 
 
 ## A bot of theirs shoots at us in our seat, the room on fire: the shooter is

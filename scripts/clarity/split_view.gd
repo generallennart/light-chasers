@@ -842,12 +842,14 @@ func _draw() -> void:
 		return
 	fire_marked.clear()
 	off_drawn.clear()
+	pod_marks = []
 	fire_edged.clear()
 	fire_words_at.clear()
 	if Clarity.simple():
 		_ship_parts(0, mine, font)
 		if not Clarity.map_open:   # a name stuck out from under the map's notes
 			_simple_marks(font)
+			pod_marks = SawOrder.draw(self, arena, mine, str(controller.my().get("seat", "")), _cams[0], _rects[0].grow(-24.0))
 		if not cards.is_empty() and _rects[1].size.x > 0.0:
 			_simple_card(font)
 		elif _gone_ship() != null and _win_a > 0.0:
@@ -1077,7 +1079,7 @@ func _other_hulls(t: Node) -> Array[Rect2]:
 		if r >= 14.0:
 			out.append(Rect2(at - Vector2(r, r * 0.7), Vector2(r * 2.0, r * 1.4)))
 		if Clarity.informed and o.alive and o.team != mine.team:   # its bracket and the health bar under it (Tab)
-			var b := maxf(14.0, _tile_px(0, o) * o.radius * 0.8)
+			var b := maxf(14.0, _tile_px(0, o) * Saws.frame(o) * 0.8)
 			out.append(Rect2(at - Vector2(b, b), Vector2(b * 2.0, b * 2.0 + 16.0)))
 	return out
 
@@ -1184,7 +1186,7 @@ func _off_card(ship: Node, font: Font) -> void:
 	var at := func(m: int): return _project(1, ship.global_transform * ship.cell_pos(m))
 	for d in OffMarks.draw(self, font, ship, at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 6.0, 10.0), taken, true, aim):
 		off_drawn.append([1, d[0], d[1]])
-	pod_marks = BoarderNeeds.draw(self, BoarderNeeds.marked(arena, mine, str(controller.my().get("seat", "")), multiplayer.get_unique_id(), ship), at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 8.0, 11.0), mine.target_module if ship.ship_id == mine.target_id else -1)
+	pod_marks += BoarderNeeds.draw_told(self, arena, mine, str(controller.my().get("seat", "")), multiplayer.get_unique_id(), ship, at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 8.0, 11.0), mine.target_module if ship.ship_id == mine.target_id else -1)
 
 
 ## The target in the big view.
@@ -1476,7 +1478,7 @@ func _brackets(font: Font) -> void:
 		var col := Clarity.ship_glow(s)
 		if s == locked:
 			col = Clarity.TARGET
-		var r := maxf(12.0, _tile_px(0, s) * s.radius * 0.8)
+		var r := maxf(12.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 		var kk := r * 0.4
 		for cx in [-1, 1]:
 			for cy in [-1, 1]:
@@ -1612,7 +1614,7 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 	var p: Vector2 = se[0]
 	var col: Color = Clarity.ship_glow(s)
 	col.a = a
-	var r := maxf(14.0, _tile_px(0, s) * s.radius * 0.8)
+	var r := maxf(14.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 	var kk := r * 0.45
 	for cx in [-1, 1]:
 		for cy in [-1, 1]:
@@ -1702,7 +1704,7 @@ func _simple_marks(font: Font) -> void:
 			others_here.append(o)
 			var oe := _screen_or_edge(o.global_position, 28.0)
 			if oe[1]:
-				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * o.radius * 0.8)
+				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * Saws.frame(o) * 0.8)
 				var mark := Rect2(oe[0] - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
 				_marks_at.append(mark)
 				if ShipPack.may(o, mine, locked) and not (_holders[1].visible and _rects[1].grow(16.0).has_point(oe[0])):
@@ -1765,7 +1767,7 @@ func _simple_marks(font: Font) -> void:
 			continue
 		if friend and se[1] and not hid:
 			# The round corners of free flight tie the name to its ship.
-			var fr := maxf(14.0, _tile_px(0, s) * s.radius * 0.8)
+			var fr := maxf(14.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 			for k in 4:
 				var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
 				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
@@ -1773,7 +1775,7 @@ func _simple_marks(font: Font) -> void:
 			_mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			continue
 		if se[1] and not hid:
-			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * s.radius * 0.8)
+			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 			var kk := r * 0.45
 			var w := 4.0 if is_t else 2.0
 			# It fires at you: your own target says it with its corners, thick and

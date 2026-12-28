@@ -156,4 +156,4 @@ func _draw_marks() -> void:
 	off_drawn = OffMarks.draw(_marks, ThemeDB.fallback_font, _shown, at, Rect2(Vector2.ZERO, _marks.size).grow(-3.0), h, [])
 	var me: Dictionary = arena.controller.my()
 	var mine: Node = arena.ships.get(int(me.get("ship", 0)))
-	pod_marks = BoarderNeeds.draw(_marks, BoarderNeeds.marked(arena, mine, str(me.get("seat", "")), multiplayer.get_unique_id(), _shown), at, Rect2(Vector2.ZERO, _marks.size).grow(-3.0), maxf(h, 8.0), mine.target_module if mine != null else -1)
+	pod_marks = BoarderNeeds.draw_told(_marks, arena, mine, str(me.get("seat", "")), multiplayer.get_unique_id(), _shown, at, Rect2(Vector2.ZERO, _marks.size).grow(-3.0), maxf(h, 8.0), mine.target_module if mine != null else -1)

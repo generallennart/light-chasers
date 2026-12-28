@@ -4468,6 +4468,10 @@ func _saw_text(ship: Node) -> String:
 		return ""
 	var on := Saws.on_us(ship, arena)
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	# At a gun: that gun's own order while it reaches the part, else the title alone,
+	# never the pilot's (vision, 28 Dec).
+	var shoot := SawOrder.of(arena, ship, "" if int(_my().get("walk", 0)) != 0 else str(_my().get("seat", "")))
+	var mine: String = "" if shoot.is_empty() else shoot[2]
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
 	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
@@ -4476,11 +4480,11 @@ func _saw_text(ship: Node) -> String:
 		# costs nothing while the teeth only scrape.
 		var scrapes := Saws.scrapes(ship, lost, on[1])
 		var title := "SAW %s YOUR %s\n" % ["AT" if scrapes else "IN", Clarity.part_name(ship.types[lost]).to_upper()]
-		if not scrapes and pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * ship.hp[lost] / Saws.EAT > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
-			return title + "shoot the saw arm"
-		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
+		if mine != "":
+			return title + mine
 		if not pilot:
-			return title + "pilot: " + free
+			return title.strip_edges()
+		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
 		var k0 := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 		return title + ("[%s] + [HOLD %s]  " % [k0, Keybinds.label("cruise").to_upper()] if boosts else "[HOLD %s]  " % k0) + free
 	if lost >= 0 and lost < ship.types.size():
@@ -4490,19 +4494,19 @@ func _saw_text(ship: Node) -> String:
 		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
 		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 and after < 0 else ""
 		var costs := ": you lose it" + both if after < 0 else " now: you lose only it"   # never as if it cost the cockpit (QA round 97)
-		var way := "pilot: tear free" + costs.replace(":", ",")   # one colon a line
+		var way := mine
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
 			way += "tear free" + costs
 		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
-		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
+		return ("SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]).strip_edges()
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
-	var out := "shoot its hook launcher"
-	if boosts:
-		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper() if pilot else "pilot: boost, it tears the line"
-	return "SAW PULLS YOU IN\n" + out
+	var out := mine
+	if boosts and pilot:
+		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper()
+	return ("SAW PULLS YOU IN\n" + out).strip_edges()
 
 
 ## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
