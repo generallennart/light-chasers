@@ -265,7 +265,7 @@ const STOOD_STILL := "Your PC stood still too long and lost the game. Join again
 const HOST_QUIET_SECS := 3.0
 const HOST_DROP_SECS := 15.0
 var _last_beat := 0   # client: ticks of the host's last heartbeat
-var _beat_left := 0.0
+var _beat_at := 0     # ticks of our own last sign of life
 var _quiet_label: Label
 
 
@@ -296,11 +296,12 @@ func _cut_words() -> String:
 
 
 func _step_heartbeat(delta: float) -> void:
-	if is_online() and multiplayer.is_server() and players.size() > 1:
-		_beat_left -= delta
-		if _beat_left <= 0.0:
-			_beat_left = 0.5
-			_beat.rpc()
+	# By the clock: Godot cuts `delta` to 8 physics steps, so a host at one long
+	# frame every 1.7 s told of itself every 6.8 s, and a slower one lost its friends.
+	var due := Time.get_ticks_msec() - _beat_at >= 500
+	if due and is_online() and multiplayer.is_server() and players.size() > 1:
+		_beat_at = Time.get_ticks_msec()
+		_beat.rpc()
 	if is_online() and multiplayer.is_server():
 		# By the frame's own delta, never the clock: a host that hung for
 		# seconds must not call everyone silent.
@@ -308,9 +309,8 @@ func _step_heartbeat(delta: float) -> void:
 			if id != 1:
 				_silent[id] = float(_silent.get(id, 0.0)) + delta
 	elif is_online() and _last_beat != 0:
-		_beat_left -= delta
-		if _beat_left <= 0.0:
-			_beat_left = 0.5
+		if due:
+			_beat_at = Time.get_ticks_msec()
 			_alive.rpc_id(1)
 	# Our own frame stalled: no verdict on the host. By the clock, because
 	# Godot cuts `delta` to 8 physics steps (0.13 s) however long a frame took.
