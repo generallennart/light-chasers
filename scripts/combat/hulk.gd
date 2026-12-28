@@ -97,7 +97,7 @@ static func start(arena: Node, s: Node) -> void:
 	var blows := "%s blows in %d s. Shut it down aboard " % [source(s).to_lower(), roundi(MELT)]
 	var by := int(s.get_meta("foe_hit_team", -1))
 	if by != s.team:
-		arena._warn_team(by, "%s IS A WRECK" % s.mark_title(), blows + "to take it")   # by its name: you may stand aboard another ship
+		arena._warn_team(by, "%s IS A WRECK" % Sides.named(s, s.mark_title()), blows + "to take it")   # by its name: you may stand aboard another ship
 	# Only to who can get there in time. Who died aboard reads DESTROYED, no
 	# second story about the same ship (vision, 24 Dec).
 	for p: int in arena.crew:

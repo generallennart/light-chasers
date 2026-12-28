@@ -818,13 +818,14 @@ func _left_end() -> float:
 	return out
 
 
+const WINDOW_GAP := 10.0   # px a key row keeps from the target's window (vision, 28 Dec: they touched)
 func _row_free(r: Rect2) -> bool:
 	if _row_bar.has_area() and is_equal_approx(r.position.y, _row_bar.position.y + controller._volley_bar.ROW_Y):
 		return r.position.x > _left_end()   # its own free line in the weapon bar
 	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.grow(WINDOW_GAP).intersects(r):
 			return false
 	var sr: Rect2 = Clarity.own_ship_rect
 	if sr.size.x <= 0.0:
@@ -840,6 +841,11 @@ func _no_jump_words(why: String) -> String:
 	if w == "No working jump drive":
 		# One line on the row (vision 23 Dec).
 		var me: Node = arena.ships.get(controller.my().get("ship", 0))
+		# It stands and is switched off: that passes by itself, "broken" sent a hand to it.
+		for i in me.types.size() if me else 0:
+			if me.hp[i] > 0.0 and Defs.MODULES[me.types[i]].has("jump"):
+				var by: String = MagField.CAUSE if ShipSystems.mag_dead(me, i) else ShipSystems.off_cause(me, i)
+				return "drive hacked" if by == "HACK" else "drive off by " + by
 		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
 		return "drive broken" if has else "no drive aboard"
 	if w.begins_with("Jump drive S moves "):
@@ -1108,7 +1114,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			whites.append([space, "jump clear of the fight (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # vision r14: says what the key is for
+			whites.append([space, "emergency jump (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # one wording for one key (vision, 28 Dec)
 		elif now - _space_flash < 4.0:
 			# This ship cannot jump at all (no drive, or too big for it): no
 			# line about a thing the player does not have (vision 19 Dec, a

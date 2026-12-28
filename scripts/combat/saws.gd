@@ -160,7 +160,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			var due: float = float(s.get_meta("saw_due_%d" % i, 0.0)) + delta
 			if due >= BEAT:
 				due -= BEAT
-				o.set_meta("last_harm", "sawn open by " + s.display_name())
+				o.set_meta("last_harm", "sawn open by " + Sides.named(s, s.display_name()))
 				var whole: float = o.hp[k]
 				var eats := EAT * BEAT * (1.0 if hit[2] < BITE else SCRAPE)
 				if Defs.MODULES[o.types[k]].get("spiked", false):   # spike plates wear the disc down
@@ -229,7 +229,7 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 		gone.append(behind(o, k, s))
 	var names := " and ".join(gone.map(func(n): return Clarity.part_name(o.types[n])))
 	arena.log_event("saw_torn", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k], "behind": o.types[gone[1]] if gone.size() > 1 else ""})
-	o.set_meta("last_harm", "sawn open by " + s.display_name())
+	o.set_meta("last_harm", "sawn open by " + Sides.named(s, s.display_name()))
 	ShipSystems._label_to_crew(arena, o, "TORN FREE: %s lost" % names)
 	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % names)
 	for n in gone:

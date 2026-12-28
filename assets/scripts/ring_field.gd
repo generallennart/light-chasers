@@ -96,7 +96,9 @@ func _process(_dt: float) -> void:
 		return
 	var par := get_parent() as Node3D
 	var lc := par.to_local(cam.global_position)
-	var near := Vector2(lc.x, lc.z).length() < float(ring.radius) + 70000.0 and absf(lc.y) < BeltField.half_h(ring) + 70000.0
+	# A rock ring is seen from as far out as a ship may go (Galaxy.EDGE_STOP).
+	var reach := maxf(float(ring.radius) + 70000.0, float(ring.radius) * 3.0) if ring.get("disc_ring", false) else float(ring.radius) + 70000.0
+	var near := Vector2(lc.x, lc.z).length() < reach and absf(lc.y) < BeltField.half_h(ring) + 70000.0
 	visible = near
 	if not near:
 		return

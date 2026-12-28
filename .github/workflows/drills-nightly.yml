@@ -21,7 +21,7 @@ jobs:
       matrix:
         part: [1, 2, 3]
     env:
-      LESSONS: 21
+      LESSONS: 23
       PART: ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -100,7 +100,7 @@ jobs:
         run: godot --headless --path . --import || true
 
       - name: Dust guard, 50 seeds
-        run: timeout 6600 tools/dust_guard.sh godot 50 0
+        run: timeout 6600 tools/dust_guard.sh godot 50 1
 
   regions:
     # Generator rules on 200 seeds (every gate reaches every place, belts have
