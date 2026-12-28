@@ -1164,6 +1164,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 		for i in s.types.size():
 			if s.hp[i] > 0.0 or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) == "hull" or not _can_reach(s, i, reach):
 				continue
+			if s.ghost[i] and not s.part_gone(i):
+				continue   # only planned: the yard builds it, nothing broke
 			if s.part_gone(i) and s.battle_left > 0.0 or _shut(s, s.cells[i]) or _breaking(s, i):
 				continue
 			var d := Interior.tile_center(s.cells[i]).distance_to(here)
