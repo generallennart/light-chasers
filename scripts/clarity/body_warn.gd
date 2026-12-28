@@ -335,6 +335,8 @@ func _fog() -> void:
 		_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
 		if _void_line == "":
 			_void_line = RockRing.line(g, ms)
+		if _void_line == "":
+			_void_line = SeenWords.line(g, ms)
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -1058,10 +1060,10 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN"):
+		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN BY ALL"):
 			lines.append("SOOT · slow, you see only %s" % Clarity.metres(Clarity.fog_limit))   # the ring of light is on you
 		else:
-			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
+			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · nobody sees past %s" if Clarity.fog_kind.ends_with("NEBULA") else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -1075,7 +1077,7 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_arm:
 			rl = PhenomenaArt.RING_LINE if _region_dust_ring else PhenomenaArt.ARM_LINE
 		lines.append(rl)
-	if _void_line != "":
+	if SeenWords.stands(_void_line, Clarity.fight_now):
 		lines.push_front(_void_line)   # the void's state: first, always there
 	if ShadeWay.line() != "" and not (Clarity.fight_now and not ShadeWay.safe and ShadeWay.due < NOW_S):
 		lines.push_front(ShadeWay.line())
@@ -1153,6 +1155,7 @@ func _draw_fog() -> void:
 		draw_rect(chip, you)
 		draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	fog_said = lines
+	fog_frame = Engine.get_process_frames()
 	for i in lines.size():
 		var t: String = lines[i]
 		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
@@ -1160,6 +1163,7 @@ func _draw_fog() -> void:
 
 
 var fog_said: Array = []   # guard: the lines last drawn
+var fog_frame := -10       # and when
 var body_said := ""
 
 func _watches() -> bool:
