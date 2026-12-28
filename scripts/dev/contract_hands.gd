@@ -106,6 +106,7 @@ func _yard() -> Node:
 
 
 func _press(at: Vector2) -> void:
+	at = get_viewport().get_final_transform() * at   # a small window shows the whole picture scaled down
 	Input.warp_mouse(at)
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_LEFT

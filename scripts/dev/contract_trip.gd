@@ -68,6 +68,8 @@ func _base() -> Node:
 
 func _end(why: String) -> void:
 	var got: float = done.get("won", 0.0)
+	for id in bag:   # still aboard: the dock takes it back
+		paid -= bag[id].n * 1.5 * float(EconDefs.MATERIALS[bag[id].item].value)
 	print("CONTRACT END seed %d: %s | %.1f min, won %d, goods cost %d, net %.1f a min (%.1f with the goods at their value) | %s | offers %s | jumps %d" % [int(g.data.seed), why, t / 60.0,
 		roundi(got), roundi(paid), (got - paid) / maxf(1.0, t / 60.0), (got - paid / 1.5) / maxf(1.0, t / 60.0), done, seen.values().reduce(func(a, x): a[x] = a.get(x, 0) + 1; return a, {}), done.get("jumps", 0)])
 	set_physics_process(false)
