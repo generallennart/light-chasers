@@ -118,7 +118,7 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["core_crack", "match_win", "match_lost", "low_air", "post_blow", "post_silent", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
+const ALERTS := ["core_crack", "match_win", "match_lost", "low_air", "post_blow", "post_silent", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "alert_end", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
@@ -863,12 +863,12 @@ static func inside_rumble(volume_db := 0.0) -> void:
 	_track("ui:inside_rumble", p)
 
 
-## A ship-state alert (alert_fire, alert_breach, alert_reactor, low_energy):
+## A ship-state alert (alert_fire, alert_breach, alert_reactor, alert_end, low_energy):
 ## short, flat, once per change; the same alert at most every 6 s, a fire or
 ## a hole every 15 s (the ship bar shows each; the first after CALM always rings).
 ## [dB for the first of its kind after CALM s without one, dB for what follows]: the
 ## first says look, the rest only count (vision 28 Dec: dangers aboard over -19).
-const ALERT_DB := {"alert_fire": [4.0, 0.0], "alert_breach": [5.0, 0.0], "alert_reactor": [4.0, 4.0], "low_energy": [6.0, 6.0]}
+const ALERT_DB := {"alert_fire": [4.0, 0.0], "alert_breach": [5.0, 0.0], "alert_reactor": [4.0, 4.0], "alert_end": [-4.0, -4.0], "low_energy": [6.0, 6.0]}
 const CALM := 30000   # ms
 static var _alert_seen := {}   # alert -> when it was last called for, rung or not
 
