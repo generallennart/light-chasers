@@ -1,6 +1,6 @@
 class_name FabShots
 ## Dev: a small miner with a fabricator, for the economy test and for stills:
-##   --offline --galaxy --seed=3 --fabricator --fab-shots=PREFIX
+##   --offline --galaxy --seed=3 --fab-shots=PREFIX
 
 const BASE := "Prospector"
 const ROOM := [Vector3i(-1, 0, 0), Vector3i(0, 0, 0), Vector3i(-1, 0, 1), Vector3i(0, 0, 1)]   # corridor in the Prospector, beside its second store
@@ -54,7 +54,7 @@ static func run(econ: Node, prefix: String) -> void:
 	tree.quit(0)
 
 
-## Stills for the weapon side: --offline --galaxy --seed=3 --fabricator --fab-fight=PREFIX
+## Stills for the weapon side: --offline --galaxy --seed=3 --fab-fight=PREFIX
 ## The enemy frigate carries plates on the left half of its front only, so one
 ## picture compares plated and bare armour. I sit at the helm with dense shells.
 static func fight(econ: Node, prefix: String) -> void:
@@ -152,7 +152,7 @@ static func _through(arena: Node, s: Node, foe: Node, seat: String) -> void:
 			break
 
 
-## Stills of the strange loads: --offline --galaxy --seed=3 --fabricator --fab-strange=PREFIX
+## Stills of the strange loads: --offline --galaxy --seed=3 --fab-strange=PREFIX
 static func strange(econ: Node, prefix: String) -> void:
 	var tree := econ.get_tree()
 	await tree.create_timer(5.0).timeout

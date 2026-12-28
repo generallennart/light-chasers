@@ -405,6 +405,10 @@ func _ready() -> void:
 		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
 		pr.rules = match_rules
 		add_child(pr)
+	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
+		var ft := preload("res://scripts/dev/fab_trip.gd").new()
+		ft.rules = match_rules
+		add_child(ft)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--bots-last-test" in OS.get_cmdline_user_args() and match_rules:
