@@ -62,19 +62,20 @@ const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": 
 ## all round and stand a deck above everything else, left and right, so only
 ## exactly beside the base does one hide the other.
 const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
-## The four heavy lasers stand outside the hull: two on the roof at the front
-## corners, two under the belly at the back. Each sees its whole half of the
-## sky and just past level, so four bear on a raider that comes level and two on
-## one from above or below. Until 28 Dec 2026 there were two, walled in on the
-## crew deck, and level with the base neither bore on anybody.
-const HEAVY := {"1": ["gun1", "up"], "2": ["gun2", "up"], "3": ["gun1", "down"], "4": ["gun2", "down"]}
+## The four heavy lasers stand outside the hull at the corners: in front one on
+## the roof and one under the belly, at the back both under the belly (the roof
+## there is for additions). About two bear from wherever a raider comes, and
+## nobody hides below. With all four bearing at once no frigate and no three
+## corvettes came through (bench, 28 Dec 2026). Until then there were two, walled
+## in on the crew deck, and level with the base neither bore on anybody.
+const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
 ## doors and the command room, so a raid has to dig in (FTL home turf).
 const LAYERS := {
 	-1: [
-		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . L2. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
@@ -98,7 +99,7 @@ const LAYERS := {
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
-		"L1. . . . . . . . . . . L2. ",
+		"L1. . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . G G . G G . G G . . . . ",
 		". . . . . . Sf. . . . . . . ",
