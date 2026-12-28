@@ -26,6 +26,10 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cut-bench="):
 			minutes = float(a.get_slice("=", 1))
+		elif a.begins_with("--cut-gather="):   # trial: 90 = every mining laser counts for two
+			Net.settings["econ_gather"] = float(a.get_slice("=", 1))
+		elif a.begins_with("--cut-share="):   # trial: what a gunner's seat cuts, in mining lasers
+			GunCut.SHARE = float(a.get_slice("=", 1))
 		elif a.begins_with("--cut-ship="):
 			design = a.get_slice("=", 1)
 		elif a.begins_with("--cut-who="):
