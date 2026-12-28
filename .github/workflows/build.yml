@@ -635,6 +635,9 @@ jobs:
       - name: LAN, a player at home earns Scrip and trades at the base
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 280 bash tools/home_lan.sh godot
+      - name: LAN, a player buys a field post kit, unfolds it and adds to it
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 280 bash tools/post_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
