@@ -221,6 +221,14 @@ func _ready() -> void:
 			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
 			bl.arena = self
 			add_child(bl)
+		if a.begins_with("--pod-guard"):
+			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
+			pg.arena = self
+			add_child(pg)
+		if a == "--pod-bench":
+			var pb: Node = load("res://scripts/dev/pod_bench.gd").new()
+			pb.arena = self
+			add_child(pb)
 		if a.begins_with("--board-shots="):
 			var bs: Node = load("res://scripts/dev/board_shots.gd").new()
 			bs.arena = self
@@ -3982,10 +3990,9 @@ func _warn_team(team: int, who: String, text: String, whom := Callable()) -> voi
 
 func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> void:
 	home.pod_left(bay, _time)
-	var start: Vector3 = home.global_transform * home.cell_pos(bay) + dir * home.radius
-	_pods[peer] = {"pos": start, "vel": dir * Defs.POD_SPEED + home.velocity, "want": dir, "hp": Defs.POD_HP,
-		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME,
-		"sys": galaxy.ship_system(home) if galaxy else -1}
+	_pods[peer] = PodFlight.start(self, home, bay, dir)
+	_pods[peer].merge({"hp": Defs.POD_HP, "team": c.team, "life": Defs.POD_FUEL_TIME}, true)
+	var start: Vector3 = _pods[peer].pos
 	c.walk = 0
 	c.ship = 0
 	c.seat = ""
@@ -4015,63 +4022,20 @@ func _step_pods(delta: float) -> void:
 		if c == null or p.hp <= 0.0 or p.life <= 0.0:
 			_pod_dies(peer, p, "shot_down" if p.hp <= 0.0 else "missed")
 			continue
-		var speed: float = p.vel.length()
-		var heading: Vector3 = p.vel / maxf(speed, 0.01)
-		var want: Vector3 = p.want
-		# Homing: the nearest enemy hull inside a cone ahead pulls the nose.
-		var best := INF
-		for id in ships:
-			var s = ships[id]
-			if not Hulk.boardable(s, p.team) or not _shot_in(p, s):
-				continue
-			var to: Vector3 = s.global_position - p.pos
-			var d := to.length()
-			if d < Defs.POD_HOMING_RANGE and d < best and heading.angle_to(to) < deg_to_rad(Defs.POD_HOMING_CONE):
-				best = d
-				want = want.slerp(to.normalized(), Defs.POD_HOMING).normalized()
-		var ang := heading.angle_to(want)
-		if ang > 0.001:
-			var step := minf(1.0, deg_to_rad(Defs.POD_TURN) * delta / ang)
-			heading = heading.slerp(want, step).normalized()
-		p.vel = heading * Defs.POD_SPEED
-		var from: Vector3 = p.pos
-		var to_pos: Vector3 = from + p.vel * delta
-		p.pos = to_pos
-		var done := false
-		for rk in rocks_near(from, int(p.get("sys", -1))):
-			if Geometry3D.get_closest_point_to_segment(rk[0], from, to_pos).distance_to(rk[0]) <= rk[1]:
+		var met := PodFlight.step(self, p, delta)
+		match str(met.get("end", "")):
+			"":
+				_pod_pos.rpc(peer, p.pos)
+			"rock":
 				_pod_dies(peer, p, "rock")
-				done = true
-				break
-		if done:
-			continue
-		for id in ships:
-			var t = ships[id]
-			if not Hulk.boardable(t, p.team) or id == p.home or not _shot_in(p, t):
-				continue
-			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
-			if closest.distance_to(t.global_position) > t.shield_radius():
-				continue
-			# Same 2 m look-ahead as the hull check below, so a shield in front
-			# of the hull always meets the pod first.
-			var psb: Array = t.shield_blocks(from, to_pos + p.vel.normalized() * 2.0, Defs.POD_SHIELD_PASS)
-			if not psb.is_empty():
-				closest = psb[0].point
-				# A healthy shield faces the pod: it breaks up, the boarder dies.
-				log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
-				_impact.rpc(closest, IMPACT_SHIELD, 0, p.team, "", t.ship_id, -1, 0.0, false)
+			"shield":   # a healthy shield faces the pod: it breaks up, the boarder dies
+				log_event("pod_bounced", {"peer": peer, "on": met.ship.display_name()})
+				_impact.rpc(met.at, IMPACT_SHIELD, 0, p.team, "", met.ship.ship_id, -1, 0.0, false)
 				_pod_dies(peer, p, "shield")
-				done = true
-				break
-			var m: int = t.raycast_module(from, to_pos + p.vel.normalized() * 2.0)
-			if m >= 0:
-				p["struck"] = m
-				p["cell"] = t.last_ray_cell
-				_land_pod(peer, p, t)
-				done = true
-				break
-		if not done:
-			_pod_pos.rpc(peer, p.pos)
+			"hull":
+				p["struck"] = met.part
+				p["cell"] = met.cell
+				_land_pod(peer, p, met.ship)
 
 
 func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
@@ -4134,7 +4098,11 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool, sys: int = -1)
 	m.set_meta("sys", sys)
 	m.visible = in_view_system(sys)
 	if peer == multiplayer.get_unique_id():
-		_fx_root.add_child(m)   # your own pod: no name tag over your course
+		# Your own pod: no name tag over your course, and you see the way through it.
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color.a = 0.3
+		mat.emission_energy_multiplier = 0.35
+		_fx_root.add_child(m)
 		_pod_nodes[peer] = m
 		return
 	var tag := Label3D.new()

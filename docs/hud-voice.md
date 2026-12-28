@@ -568,3 +568,12 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Slow in a starless void, nobody in sight: `SLOW AND DARK · seen only within 300 m`. Never UNSEEN: the game cannot promise it.
 - In a fight neither of the two stands. What brings others does: `SEEN BY ALL · you fired, 4 s`, `SEEN BY ALL · too fast`, `SEEN BY ALL · cruising`, `SEEN BY ALL · you carry a Core`, white, off the place of INCOMING.
 - Guards: `--seen-guard` (drawn, a pirate locked at 211 m), `--void-guard` (the rule).
+
+## The boarding pod (specs/pod-aim-plan.md, vision 28 Dec; clarity/pod_sight.gd, combat/pod_flight.gd)
+- At a loaded pod the window is its sight: from the pod's nose along your look, larger, a ring where you look, the dotted way, a square where it lands, a cross where it ends. Two rows: what comes of it, then what that means or what to do. White = it lands, amber = you die.
+- Lines: `LANDS ABOARD` `RED Ranger`, with your scanner on that ship `LANDS IN THE MEDBAY`; `SHIELD THERE` `the pod breaks on it, you die`; `ROCK IN THE WAY` `the pod breaks on it, you die`; `POINT DEFENCE THERE` `it shoots the pod, you die`; `TOO FAR` `664 m, the pod flies 480 m`; `MISSES` `look at RED Ranger` with an arrow, or `no enemy in sight`.
+- It is no scanner: no room without your scanner, no hidden ship, never who is in there.
+- Key row: `[E] fire the pod, you ride in it`. When it would kill you `[Hold E] fire the pod anyway`, 1 s, a ring fills round the aim. A tap then does nothing. Before all that: `POD EMPTY · bring a battery from the ...`, and a pod bay that is off says why.
+- In flight the line stands at the top on one plate and a warning carries its order: `MISSES  ·  look at RED Ranger`, `SHIELD THERE  ·  steer along the arrow, round it` (the arrow shows a turn that was reckoned to land), or plainly, in grey, `SHIELD THERE  ·  no way aboard any more`. At the bottom `[MOUSE] steer: it turns slowly toward where you look`.
+- While you stand at a loaded pod the arrow TO THE COCKPIT steps back.
+- One reckoning (PodFlight) flies the pod and says the line. Guard: `--pod-guard` fires in every state and checks that it comes true.
