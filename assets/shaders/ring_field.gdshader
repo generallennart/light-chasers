@@ -144,7 +144,10 @@ void fragment() {
 	}
 	vec2 sp = ring_span(o, d);
 	float t0 = max(sp.x, start);
-	float t1 = min(sp.y, start + 60000.0);
+	// 60 km of a rock ring, counted from where the ray meets it: counted from
+	// the camera, a ring seen from outside was cut to a square patch. A belt's
+	// thin haze ends 60 km from the camera, so it fades out with distance.
+	float t1 = min(sp.y, (loose > 0.5 ? start : t0) + 60000.0);
 	if (t1 <= t0) discard;
 	// Dust along the ray (only where the ray is inside the ring): with a
 	// clumped density, so the far wall reads as rubble lit unevenly.
