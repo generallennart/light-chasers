@@ -27,11 +27,11 @@ const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where
 ## disc and a wind only slow a ship that is already inside).
 const ROUND := {"dust": "around the dust", "soot": "around the soot"}
 const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
-	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt",
+	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt", "split": "out of the planet's rock",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula", "gas_ring": "out of the glowing nebula"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
 const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
-	"shards": "shattered belt", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula", "gas_ring": "glowing nebula"}
+	"shards": "shattered belt", "split": "rock of a broken planet", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula", "gas_ring": "glowing nebula"}
 
 static var active := false
 static var kind := ""              # dust / soot / ring / belt / shards / disc / wind
@@ -140,7 +140,7 @@ static func _still_following(ship: Node, now: float) -> bool:
 
 
 static func _stand_kind(f: Dictionary) -> String:
-	return "torn" if f.get("torn", false) else ("shards" if f.has("shards") else "belt")
+	return "split" if f.has("split") else "torn" if f.get("torn", false) else ("shards" if f.has("shards") else "belt")
 
 
 static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: float) -> bool:
@@ -151,7 +151,7 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return Phenomena.soot_in(sy, local, t)
 		"ring":
 			return g.get("belts") != null and g.belts.in_disc_ring(sid, local)
-		"belt", "shards", "torn":
+		"belt", "shards", "torn", "split":
 			return g.get("belts") != null and not g.belts.stand_at(sid, local).is_empty() and _stand_kind(g.belts.stand_at(sid, local)) == k
 		"disc":
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
@@ -466,7 +466,7 @@ static func share_blocked(g) -> float:
 		for k in n:
 			var q: Vector3 = a.lerp(b, (k + 0.5) / n) - sy.offset
 			all += 1.0
-			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "disc", "wind", "arm", "field", "tail", "gas_ring"]:
+			for kd in ["dust", "soot", "ring", "belt", "torn", "shards", "split", "disc", "wind", "arm", "field", "tail", "gas_ring"]:
 				if blocked(g, kd, sy, sys_id, q, g.phenomena.clock()):
 					bad += 1.0
 					break
