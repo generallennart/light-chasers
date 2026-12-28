@@ -758,6 +758,8 @@ func _process(delta: float) -> void:
 		if c != null and c.is_visible_in_tree():
 			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
 	Clarity.modal_rect = modal
+	if modal.has_area() and not _yard.visible:   # the yard names the place in its head itself
+		PageWarn.page(modal)
 	if _panel.visible:
 		_panel_clock += delta
 		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
@@ -1693,7 +1695,7 @@ func _draw_notices() -> void:
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
 	# Over an open panel there is less room: from the top of the screen, and what
 	# would run behind the panel waits until it is closed (vision, 24 Dec).
-	var modal := Clarity.modal_rect
+	var modal := PageWarn.over(Clarity.modal_rect)
 	if modal.has_area():
 		ny = 25.0
 	var rects: Array = []

@@ -243,9 +243,10 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
 		hold_shown = Clarity.informed or now - _hold_at < HOLD_SAID
-		if hold_shown:
+		if _way_out_stands(ship):   # in the state line's place, for its seconds
+			_draw_way_out(ship, tcx, y - 34.0)
+		elif hold_shown:
 			_keycaps(cx, y - 34.0, state, act)
-		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [LOCK_ROW[0], LOCK_ROW[1] + [mark], LOCK_ROW[2] + [mark], _updown(LOCK_ROW, ship, mark), LOCK_ROW[4] + [mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
@@ -547,7 +548,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	# confusing part of v0.15).
 	# total ends with the 22 px gap after the last words: 10 px stay on both sides.
 	var back := Rect2(x - 10.0, y - fs - 8.0, total - 2.0, fs + 18.0)
-	if big:
+	if big and not _way_fixed:
 		# Its real width now known: never over the seat line, another panel,
 		# a target window or your own ship (vision r5; 1280x720 laptops).
 		# Forms, in order: full words; a short form (no brackets); the short
@@ -1008,26 +1009,32 @@ var _ejump_why := ""
 
 static var way_out_frame := -10   # guard, and the text line waits while it stands
 
-## Locked on in a fight the travel row is away: hit lately, its SPACE entry
-## alone comes back in the row's own place and form (vision, 24 Dec: every key
-## stands in a cap; it was a sentence, "HOLD SPACE: emergency jump").
-func _draw_way_out(ship: Node, cx: float, y: float) -> void:
+## Locked on in a fight the travel row is away: hit lately, or when the first
+## system broke (bright), its SPACE entry alone comes back in the row's form
+## (vision, 24 Dec: every key stands in a cap). Never over your own ship, not for
+## these seconds either (vision, 28 Dec): between its stern and the weapon bar a
+## corvette leaves no room, so it has one place, under the bar.
+func _way_out_stands(ship: Node) -> bool:
 	var g = arena.get("galaxy")
-	var bright: bool = controller.first_break.key_bright(ship, arena, controller._plate_t)   # it asks for all that refuses the jump
-	if ship.jump_charge > 0.0 or controller.lesson_blocks_ejump() \
-			or not bright and (g == null or Defs.game_time() - float(ship.last_hit) >= 10.0 or g.emergency_allowed(ship) != "" or ShipSystems.can_jump_size(ship) != ""):
-		return
+	_way_bright = controller.first_break.key_bright(ship, arena, controller._plate_t)   # it asks for all that refuses the jump
+	if ship.jump_charge > 0.0 or controller.lesson_blocks_ejump():
+		return false
+	return _way_bright or g != null and Defs.game_time() - float(ship.last_hit) < 10.0 and g.emergency_allowed(ship) == "" and ShipSystems.can_jump_size(ship) == ""
+
+
+var _way_bright := false
+var _way_fixed := false  # the row keeps the place it was given
+var way_out_rect := Rect2()   # guard
+
+func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	way_out_frame = Engine.get_process_frames()
-	for i in 6:
-		if not Clarity.under_hud_row(Rect2(cx - 220.0, y - 30.0, 440.0, 46.0), _row_back):
-			break
-		y -= 30.0
-	var sr := Clarity.own_ship_rect
-	if sr.size.x > 0.0:
-		y = minf(y, maxf(sr.end.y + 33.0, sr.get_center().y))
-	if bright:
+	if _way_bright:
 		bright_key = "HOLD " + Keybinds.label("jump").to_upper()
+	_way_fixed = true
 	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
+	_way_fixed = false
+	way_out_rect = _row_back
+	Clarity.travel_row_rect = _row_back
 
 
 ## A fight or not, never both on one screen (vision, 28 Dec): cruise is refused
