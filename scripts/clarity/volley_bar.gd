@@ -601,6 +601,8 @@ func _draw() -> void:
 		var short := ""   # a narrow tile: the target window names the part
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
+		elif cuts.has(g) and guns.size() > 1:
+			short = ShipSystems.halberd_word(cuts[g])   # the cut line shows which gun it is
 		if alive and not dry.has(g) and not dead.has(g) and not offs.has(g):
 			room -= _low_sign(r, ship, g, _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0 if why.has(g) and on else 0.0)
 		else:

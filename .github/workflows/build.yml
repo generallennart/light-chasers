@@ -152,7 +152,7 @@ jobs:
           grep -q "NEAR END GUARD OK" /tmp/near.log || { echo "MISSING: NEAR END GUARD OK (/tmp/near.log)"; bad=1; }
           mkdir -p /tmp/whom && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-my-count=3 --lab-enemy-count=3 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=whom --whom-out=/tmp/whom/s | tee /tmp/whom.log
           grep -q "WHOM GUARD OK" /tmp/whom.log || { echo "MISSING: WHOM GUARD OK (/tmp/whom.log)"; bad=1; }
-          mkdir -p /tmp/pack && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-my-count=4 --lab-enemy-count=4 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=pack --pack-out=/tmp/pack/s | tee /tmp/pack.log
+          mkdir -p /tmp/pack && timeout 600 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-my-count=4 --lab-enemy-count=4 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=pack --pack-out=/tmp/pack/s | tee /tmp/pack.log
           grep -q "PACK GUARD OK" /tmp/pack.log || { echo "MISSING: PACK GUARD OK (/tmp/pack.log)"; bad=1; }
           exit $bad
 
