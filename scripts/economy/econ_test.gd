@@ -1955,6 +1955,15 @@ func _econ_test() -> void:
 						if DesignLib.has(n) and pick.jump_note(DesignLib.get_design(n)) != "":
 							bad.append(n)
 				_check(bad.is_empty(), "every preset can jump once the yard fits its drive (%s)" % ", ".join(bad.map(func(n): return n + ": " + pick.jump_note(DesignLib.get_design(n)))))
+				# A miner's lasers all hang on a person: its pilot, or a control room
+				# (QA 28 Dec: the Forge's stood 4.6 cells from the cockpit and stayed dark).
+				var dark := []
+				for n in Designs.CATEGORIES["Farming"] + DesignLib.group("Farming"):
+					if DesignLib.has(n) and not n in dark:
+						var cells: Array = DesignLib.get_design(n).cells
+						if cells.any(func(c): return Defs.family(c[0]) == "mining") and not cells.any(func(c): return Defs.family(c[0]) == "mining" and (CrewNeed._by_pilot(cells, c) or CrewNeed._linked(cells, c, "mining"))):
+							dark.append(n)
+				_check(dark.is_empty(), "somebody can run the lasers of every miner (%s)" % ", ".join(dark))
 				_check(not pick.lacks(gl).is_empty() and pick.lacks(DesignLib.get_design("Wayfarer")).is_empty(), "the yard warns the Gleaner can't fight (%s)" % " / ".join(pick.lacks(gl)))
 				if had:
 					arena.crew[1] = keep
