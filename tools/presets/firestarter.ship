@@ -4,30 +4,20 @@ category: Offensive
 size: M
 note: Throws from close. Thin skin. Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields. The laser finishes the burning ship. Weakness: only its nose is shielded, point defence and bomb wards stop its slow bombs, and it brakes slowly.
 deck 1:
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . Lp. . 
-. . Lp. . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . Lp. . . . 
+. . . . Lp. . . . 
+. . . . . . . . . 
+. . . . . . . . . 
 deck 0:
-. FpbpFp. 
-# h h h # 
-TrR R h Tl
-TrR R h Tl
-# SfSfh ~ 
-# SfSfh # 
-# SfSfh # 
-# B B h # 
-# h H h # 
-# QaQah # 
-= QaQaJ = 
-. T . T . 
-. T . T . 
+. Fp. # # . . Fp. 
+# h # SfSf# bph # 
+# h h SfSf# h h # 
+Trh h SfSfH h h Tl
+Trh R R h B B h Tl
+= h R R h QaQah = 
+. T ~ h J QaQaT . 
+. T . . . . . T . 

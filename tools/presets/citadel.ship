@@ -2,11 +2,10 @@ name: Citadel
 const: CITADEL
 category: Defensive
 size: L
-note: Fortress: two reactors, three shields, heavy armour, cannons on top and two cheap ones below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Fortress: two reactors, three shields, heavy armour, cannons on top and a heavy laser below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -5,1,-1: front
 facing 3,1,-1: front
 facing -1,-1,-4: front
-facing 1,-1,-4: front
 door -1,0,-3: right
 door -4,0,-2: right
 deck 1:
@@ -42,9 +41,9 @@ TrT T . . . . j j . T T Tl
 deck -1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
-. . . . . c2. c2. . . . . 
-. . . . . c2. c2. . . . . 
-. . . . . . . . . . . . . 
+. . . . . w2w2. . . . . . 
+. . . . . w2w2. . . . . . 
+. . . . . w2w2. . . . . . 
 . . . . # # # # # . . . . 
 . . . . # # # # # . . . . 
 . . . . # # # # # . . . . 
