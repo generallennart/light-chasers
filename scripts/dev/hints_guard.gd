@@ -567,7 +567,7 @@ func _own_place() -> String:
 	var ph: Control = _ctl._pilot_hud
 	var base: Node = arena.match_rules.home_base(int(_me.team))
 	var spot: Vector3 = _me.global_position
-	var full := [false]
+	var full := [false, 0.0]
 	var to := [base.global_position + Vector3(0, 0, base.radius + 700.0), base.global_position]
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
@@ -3243,11 +3243,15 @@ func _bare_ship() -> String:
 	comet.add_child(l)
 	_me.set_meta("tutorial_safe", true)
 	var spot: Vector3 = _me.global_position
+	var full := [false, 0.0]
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = spot
 		ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+		if full[0]:   # a full screen: one strip is left, 24 px wider than the words need
+			Clarity.add_mark(Rect2(0, 0, 310, 720))
+			Clarity.add_mark(Rect2(310.0 + full[1] + 24.0, 0, 1280, 720))
 		# Marks close on every side of it, as in a crowded fight: a name fits in only across the ship.
 		var own := Clarity.own_ship_now()
 		for m: Rect2 in [Rect2(own.position - Vector2(330, 160), Vector2(own.size.x + 660, 156)), Rect2(own.position - Vector2(330, 0), Vector2(170, own.size.y)), Rect2(own.end - Vector2(-160, own.size.y), Vector2(170, own.size.y))]:
@@ -3255,7 +3259,15 @@ func _bare_ship() -> String:
 	await _wait(2.5)
 	var out := ""
 	var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
-	for off: Vector2 in [Vector2(0, 0), Vector2(0.6, 0), Vector2(-0.6, 0.3), Vector2(0, -0.6), Vector2(0.9, 0.9), Vector2(0, 0.9)]:
+	const OFFS := [Vector2(0, 0), Vector2(0.6, 0), Vector2(-0.6, 0.3), Vector2(0, -0.6), Vector2(0.9, 0.9), Vector2(0, 0.9)]
+	var round_2 := 0
+	for off: Vector2 in OFFS + OFFS:
+		round_2 += 1
+		if round_2 == OFFS.size() + 1 and out == "":
+			for it: Array in g._flat_labels:
+				if str(it[0]) == l.text:
+					full[1] = ThemeDB.fallback_font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x + 26.0
+					full[0] = true
 		var own := Clarity.own_ship_now()
 		comet.global_position = cam.project_position(own.get_center() + off * own.size * 0.5, 4000.0)
 		await _wait(0.5)
@@ -3267,9 +3279,9 @@ func _bare_ship() -> String:
 			if not here.is_empty():
 				break
 			await _wait(0.1)
-		await _snap("bare_ship_%d_%d" % [off.x * 10, off.y * 10])
+		await _snap("bare_ship_%s%d_%d" % ["full_" if full[0] else "", off.x * 10, off.y * 10])
 		if here.is_empty():
-			out = "a deadly thing behind my ship (%s) has lost its name" % off
+			out = "a deadly thing behind my ship (%s%s) has lost its name" % [off, ", full screen" if full[0] else ""]
 			continue
 		if not l.text in g._tied:
 			out = "nothing says where the thing behind my ship (%s) is: no line, no tick" % off
