@@ -204,7 +204,7 @@ func _build(p: Node, i: int) -> void:
 func step(delta: float) -> void:
 	for id in arena.ships.keys():
 		var p = arena.ships[id]
-		if p.alive and p.has_meta("post"):
+		if p.alive and p.has_meta("post") and not arena.team_out(p.team):
 			_step_post(p, p.get_meta("post"), delta)
 
 
