@@ -142,7 +142,8 @@ func _draw() -> void:
 		if why == "slow":
 			_label(font, p, "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
 			return
-		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + ((": " + aim_word) if aim_word != "" else "") + "   or the pilot " + turn, BAD)
+		_label(font, p, blocked_words(clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \
+			else "OUT OF ARC" + ((": " + aim_word) if aim_word != "" else "") + "   or the pilot " + turn, BAD)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)
@@ -223,6 +224,25 @@ func _turn_word(ship: Node, g: int, dir: Vector3) -> String:
 		# +y cross = counter-clockwise from above = a left turn in Godot.
 		return "TURN LEFT" if fh.cross(ah).y > 0.0 else "TURN RIGHT"
 	return "NOSE UP" if a.y > f.y else "NOSE DOWN"
+
+
+## The hull is in the way: one sentence, and only advice that helps (vision, 29 Dec).
+static func blocked_words(order: String) -> String:
+	return "BLOCKED BY OUR HULL" + ("" if order == "" else ": the pilot must " + order)
+
+
+## What the pilot does so that gun g fires along dir past our own hull, the
+## shortest way first: "nose down", "nose up", "turn left", "turn right", "" =
+## none of them within MOST degrees.
+const MOST := 60
+static func clears(ship: Node, g: int, dir: Vector3) -> String:
+	var b: Basis = ship.global_basis.orthonormalized()
+	for deg in range(10, MOST + 1, 10):
+		for way: Array in [["nose down", b.x, 1.0], ["nose up", b.x, -1.0], ["turn left", b.y, -1.0], ["turn right", b.y, 1.0]]:
+			# The ship turns one way: seen from it the shot turns the other.
+			if Gunnery.can_bear(ship, g, dir.rotated(way[1], deg_to_rad(deg) * way[2])) == "":
+				return way[0]
+	return ""
 
 
 func _cross(p: Vector2, c: Color) -> void:

@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5166,6 +5166,75 @@ func _way_out_bad(way: String, shot: Rect2) -> String:
 
 ## Changing ships: where FLY IT stood the page says why not yet and counts, it does
 ## not close, and the line in flight has its key only when that helps (vision, 28 Dec).
+## BLOCKED BY OUR HULL: the pilot does what it says, and the gun is free.
+func _blocked() -> String:
+	var turns := {"nose down": [Vector3.RIGHT, -1.0], "nose up": [Vector3.RIGHT, 1.0], "turn left": [Vector3.UP, 1.0], "turn right": [Vector3.UP, -1.0]}
+	var out := ""
+	var seen := {}
+	for nm: String in ["Ranger", "Vanguard", "Citadel"]:
+		var s: Node = arena.ships[arena.spawn_ship_at(int(_me.team), nm, DesignLib.get_design(nm), _me.global_position + Vector3(0, 3000, 0), 0.0, int(_me.system))]
+		s.global_basis = Basis.from_euler(Vector3(0.3, 1.1, 0.2))
+		var was: Basis = s.global_basis
+		for i in s.types.size():
+			if s.ghost[i] or not Defs.MODULES[s.types[i]].has("weapon") or Gunnery.arc_deg(s.types[i]) < 60.0:
+				continue
+			for k in 24:
+				var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * (k % 8) / 8.0).rotated(Vector3.RIGHT, [-0.5, 0.0, 0.5][k / 8])
+				if Gunnery.can_bear(s, i, dir) != "blocked":
+					continue
+				var order: String = preload("res://scripts/clarity/gun_sight.gd").clears(s, i, dir)
+				seen[order] = int(seen.get(order, 0)) + 1
+				if order == "":
+					continue
+				var free := false
+				for deg in range(10, 61, 10):
+					s.global_basis = was * Basis(turns[order][0], deg_to_rad(deg) * turns[order][1])
+					free = free or Gunnery.can_bear(s, i, dir) == ""
+				s.global_basis = was
+				if not free:
+					out = "%s, gun %d: '%s' does not free it" % [nm, i, order]
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+	print("[hints] blocked guns and what frees them: %s" % [seen])
+	return out if out != "" or seen.size() > 1 else "no gun is blocked: %s" % [seen]
+
+
+## Where a hit came from: the chevrons lie on no window and no bar, whichever
+## side it comes from, and still point that way.
+func _hit_marks() -> String:
+	var foe: Node = await _foe("Vanguard", _me.global_position + Vector3(0, 0, -240))
+	foe.set_meta("tutorial_safe", true)
+	_me.set_meta("tutorial_safe", true)
+	_me.target_id = foe.ship_id
+	await _wait(1.5)
+	var hud: Control = _ctl.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return n.get_script() != null and str(n.get_script().resource_path).ends_with("range_hud.gd"))[0]
+	var out := "" if not Clarity.card_windows.is_empty() else "no target window"
+	var cam: Camera3D = _ctl._range.main_cam()
+	for k in 16:
+		if out != "":
+			break
+		var way := Vector2.from_angle(TAU * k / 16.0)
+		Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
+		Clarity.got_hit = 0.45
+		await _wait(0.12)
+		if k == 14:
+			await _snap("hit_marks")
+		var r: Rect2 = hud.hit_at
+		var on: Array = Clarity.card_windows.filter(func(b: Rect2) -> bool: return b.intersects(r))
+		var from: Vector2 = r.get_center() - get_viewport().get_visible_rect().size * 0.5
+		if Engine.get_process_frames() - hud.hit_frame > 5:
+			out = "way %d: no chevrons" % k
+		elif not on.is_empty():
+			out = "way %d: the chevrons at %s lie on the target window %s" % [k, r, on[0]]
+		elif absf(from.angle_to(way)) > 0.35:
+			out = "way %d: they stand at %s, off that side" % [k, r]
+		print("[hints] hit from %s: chevrons at %s" % [way, r.get_center()])
+	Clarity.got_hit = 0.0
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	return out
+
+
 ## What is about to hurt you is read over every page that covers the view
 ## (vision, 29 Dec), and INCOMING before what only hurts.
 func _every_page() -> String:
