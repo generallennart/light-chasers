@@ -156,7 +156,7 @@ func _draw_all() -> void:
 	# --- Status, top left -------------------------------------------------------
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
-	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  %s " % (Sides.word(ship.team) if int(ship.team) >= 4 else "enemy"))) + ship.display_name()
+	var title: String = (("ABOARD THE SILENT  " if FieldPost.is_post(ship) else "ABOARD THE WRECK  ") if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  %s " % (Sides.word(ship.team) if int(ship.team) >= 4 else "enemy"))) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
 	room_drawn = room
@@ -197,6 +197,7 @@ func _draw_all() -> void:
 	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0 + helm_drawn.size() * HELM_H)
 	draw_style_box(_plate_box(), plate)
 	_plate_end = plate.end.y
+	title_plate = plate
 	Clarity.add_block(plate)
 	Clarity.top_plate = plate
 	Clarity.top_plate_frame = Engine.get_process_frames()
@@ -288,7 +289,7 @@ func _draw_all() -> void:
 			var key: String = str(seed_drawn[1][0]).trim_prefix("HOLD ")   # on the plate, no second time below
 			acts = acts.filter(func(a): return key == "" or str(a[0]).to_upper().trim_prefix("HOLD ") != key)
 	if _seat_harms(ship):
-		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship") and not str(a[1]).begins_with("MAN the "))
+		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship") and not str(a[1]).begins_with("MAN "))
 	if nobody and air_drawn[1][0] != "":
 		acts = acts.filter(func(a): return not str(a[1]).begins_with("fly the ship"))   # the plate has the key
 	if _shooter() != "" and arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
@@ -893,6 +894,39 @@ func _nobody_plate(vs: Vector2) -> void:
 
 var air_small := false   # the plate is only its words and seconds: the cockpit's plate has the order
 
+## The same at a gun (vision, 28 Dec): with two people aboard the gunner shot on
+## while the ship drifted, and read nothing. Who left the helm for a job and is
+## alive has the seconds the seat is held for them.
+var _pilot := 0        # who flew last
+func _nobody_flies(vs: Vector2) -> void:
+	var s: Node = arena.ships.get(controller.my().ship)
+	var over: Control = controller._crew_overlay
+	if s == null or over == null:
+		return
+	for p: int in arena.crew:
+		if arena.crew[p].get("ship", 0) == s.ship_id and arena.crew[p].get("seat", "") == "helm":
+			_pilot = p
+	if not over._cockpit_empty(s):
+		_empty_for = 0.0
+		return
+	_empty_for += get_process_delta_time()
+	var was: Dictionary = arena.crew.get(_pilot, {})
+	var at_work: bool = was.get("walk", 0) == s.ship_id and float(was.get("dead", 0.0)) <= 0.0
+	if _empty_for < (LEFT_FOR if at_work else NOBODY_AFTER):
+		return
+	nobody = true
+	var place: String = SeatSwap.place(s, "helm").to_lower()
+	var act := []
+	var who := JobShare.who_flies(arena, s, over)   # one goes, not every gunner
+	if over._no_air(s, ShipInterior.seat_tile(s, "helm")):
+		act = ["", "no air in the " + place]
+	elif who == multiplayer.get_unique_id():
+		act = [Keybinds.fmt("{man}").to_upper(), "stand up, go to the " + place]
+	elif arena.crew.get(who, {}).get("walk", 0) == s.ship_id and not (who == _pilot and over.mends_first(s)):   # the arrow leads them there
+		act = ["", "%s goes to the %s" % [SeatSwap.who(who), place]]
+	air_drawn = [NOBODY, act if not act.is_empty() else ["", ""], _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+
+
 func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
 	air_small = false
@@ -951,6 +985,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		if not seated:
 			if seed_drawn.is_empty():
 				_nobody_plate(vs)
+		elif controller.my().seat != "helm":
+			_nobody_flies(vs)
 		return
 	# A boarder can mend nothing here: {fix} breaks things on an enemy ship.
 	var foe: bool = not seated and arena.ships.has(controller.my().walk) and not Hulk.ours(arena.ships[controller.my().walk], int(controller.my().team))
@@ -1158,6 +1194,7 @@ func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
 
 var _plate_sb: StyleBoxFlat
 var _plate_end := 0.0
+var title_plate := Rect2()   # where you are, with health and air: the F1 help stays off it
 func _plate_box() -> StyleBoxFlat:
 	if _plate_sb == null:
 		_plate_sb = StyleBoxFlat.new()

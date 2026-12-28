@@ -270,7 +270,7 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "TAKE A WRECK",
 			"text": "Break a ship's cockpit and it is dead. If its reactor still lives, the wreck can be rebuilt, by anyone. So: hit the cockpit, spare the reactor."},
 		{"id": "kill", "sheet": 0.0, "sheet_pre": func(): await until(func(): return _locked_on("them"), 40.0); await wait(1.0), "sheet_out": func(): return [_ringed(_brain_world())],
-			"text": "{RMB} locks on to that pirate. Its nose is shot away and its **cockpit** lies open, facing you: hold {LMB}.",
+			"text": "{RIGHT CLICK} locks on to that pirate. Its nose is shot away and its **cockpit** lies open, facing you: hold {CLICK}.",
 			"check": func(): return _wrecked() or _shut,
 			"skip": func(): _break_cockpit(them()),
 			"marker": func(): return _brain_world(), "label": "COCKPIT",

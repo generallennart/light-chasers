@@ -72,6 +72,9 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--race=") and Skill.RACES.has(a.trim_prefix("--race=")):
 			race = a.trim_prefix("--race=")
+		if a.begins_with("--off="):   # dev: a match without these (passive_money,...); the host's word reaches every client
+			for k in a.trim_prefix("--off=").split(",", false):
+				settings[k] = false
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -265,7 +268,7 @@ const STOOD_STILL := "Your PC stood still too long and lost the game. Join again
 const HOST_QUIET_SECS := 3.0
 const HOST_DROP_SECS := 15.0
 var _last_beat := 0   # client: ticks of the host's last heartbeat
-var _beat_left := 0.0
+var _beat_at := 0     # ticks of our own last sign of life
 var _quiet_label: Label
 
 
@@ -296,11 +299,12 @@ func _cut_words() -> String:
 
 
 func _step_heartbeat(delta: float) -> void:
-	if is_online() and multiplayer.is_server() and players.size() > 1:
-		_beat_left -= delta
-		if _beat_left <= 0.0:
-			_beat_left = 0.5
-			_beat.rpc()
+	# By the clock: Godot cuts `delta` to 8 physics steps, so a host at one long
+	# frame every 1.7 s told of itself every 6.8 s, and a slower one lost its friends.
+	var due := Time.get_ticks_msec() - _beat_at >= 500
+	if due and is_online() and multiplayer.is_server() and players.size() > 1:
+		_beat_at = Time.get_ticks_msec()
+		_beat.rpc()
 	if is_online() and multiplayer.is_server():
 		# By the frame's own delta, never the clock: a host that hung for
 		# seconds must not call everyone silent.
@@ -308,9 +312,8 @@ func _step_heartbeat(delta: float) -> void:
 			if id != 1:
 				_silent[id] = float(_silent.get(id, 0.0)) + delta
 	elif is_online() and _last_beat != 0:
-		_beat_left -= delta
-		if _beat_left <= 0.0:
-			_beat_left = 0.5
+		if due:
+			_beat_at = Time.get_ticks_msec()
 			_alive.rpc_id(1)
 	# Our own frame stalled: no verdict on the host. By the clock, because
 	# Godot cuts `delta` to 8 physics steps (0.13 s) however long a frame took.
@@ -500,7 +503,7 @@ func _register(name: String, picked := "human") -> void:
 	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
 	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
-	_sync_settings.rpc_id(id, settings, "Match settings: bots %s" % BOT_MODES[settings.bots])
+	_sync_settings.rpc_id(id, settings, "ALL PLAYERS TOGETHER: bots fly the other teams" if settings.get("together", false) and settings.get("mode", "galaxy") == "galaxy" else "Match settings: bots %s" % BOT_MODES[settings.bots])
 	names[id] = players[id]
 	friend_in.emit(id)
 	players_changed.emit()

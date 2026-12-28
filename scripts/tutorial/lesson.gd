@@ -2,7 +2,7 @@ extends Node
 ## Base for one Flight School chapter (scripts/tutorial/ch_*.gd).
 ## A chapter spawns its ships (setup_host), then hands the director a list of
 ## steps. A step is a Dictionary:
-##   text      one short line; {W}, {LMB}, {F} ... become key caps
+##   text      one short line; {W}, {CLICK}, {F} ... become key caps
 ##   check     Callable -> bool: the game noticed you did it
 ##   progress  Callable -> float 0..1 (optional): ring on the card
 ##   marker    Callable -> Variant: a world point (Vector3) to point at, or null

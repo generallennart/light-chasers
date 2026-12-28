@@ -285,7 +285,7 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "DISRUPT",
 			"text": "Three guns that don't break a ship but **stop it from working**. You sit at the ion pulser first. Nothing here can kill you."},
 		{"id": "layer", "enter": func(): _put_prey(ION_AT); _shell = true,
-			"text": "Aim at the ship's **cockpit** and click {LMB}. The first of its two shots takes the shield's layer, the second **switches a part off**.",
+			"text": "Aim at the ship's **cockpit** and {CLICK}. The first of its two shots takes the shield's layer, the second **switches a part off**.",
 			"check": func(): return _saw("layer", _off(ship_of("drone")).any(func(i): return Defs.family(ship_of("drone").types[i]) != "shield")),
 			"marker": func(): return _part_at(_part("helm")), "label": "COCKPIT",
 			"hint": "Wait until the bar at the bottom is full: one click is two shots.",
@@ -315,7 +315,7 @@ func _steps_all() -> Array:
 				await wait(0.5)
 				_put_prey(EMP_AT)
 				_shoots = true,
-			"text": "The **EMP**, from the cockpit. {RMB} locks on, {LMB} fires. It is slow, but **everything in its ring** goes dark for %d s: close in, or get away." % int(Defs.EMP_TIME),
+			"text": "The **EMP**, from the cockpit. {RIGHT CLICK} locks on, {CLICK} fires. It is slow, but **everything in its ring** goes dark for %d s: close in, or get away." % int(Defs.EMP_TIME),
 			"check": func(): return _saw("ring", _ring_dark()),
 			"marker": func(): return _mark("drone"), "label": "PRACTICE SHIP",
 			"solve": func(): await _emp_solve(func(): return _seen.has("ring")), "limit": 90.0},

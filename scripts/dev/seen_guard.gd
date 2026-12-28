@@ -47,6 +47,14 @@ func _said() -> Array:
 	return ctl._body_warn.fog_said.duplicate() if ctl._body_warn.fog_frame >= Engine.get_process_frames() - 2 else []
 
 
+func _tab(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_TAB
+	e.physical_keycode = KEY_TAB
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func _no(what: String) -> void:
 	print("[seen guard] ", what)
 	_bad.append(what)
@@ -100,6 +108,13 @@ func _run() -> void:
 	_at[_me] = [spot, sys]
 	off.call(9000.0)
 	await _look("alone", func(t: Array) -> bool: return "SLOW AND DARK · seen only within 300 m" in t)
+	await _wait(SeenWords.NEWS)
+	await _look("rests", func(t: Array) -> bool: return not t.any(SeenWords.is_dark) and str(ctl.crew_line().text).ends_with(" · slow and dark"))
+	_tab(true)
+	await _look("tab", func(t: Array) -> bool: return not t.any(SeenWords.is_dark) and SeenWords.is_dark(SeenWords.tab_row(_me)))
+	_tab(false)
+	if SeenWords.news(SeenWords.DARK, _me, true) != "" or SeenWords.rests(_me) != "":
+		_no("docked at home it still says SLOW AND DARK")
 	# The filmed fault: a pirate locked at 211 m, and the top said UNSEEN.
 	off.call(211.0)
 	await _wait(1.0)

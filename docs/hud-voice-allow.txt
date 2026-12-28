@@ -27,3 +27,4 @@ YOUR TEAM IS OUT: YOUR CORE broke in RED's vault
 WATCHING RED: Dana's Vanguard 1
 FREE TO TAKE: BLUE's ships stand without crew
 DUST CLOUD · slows ships, grit hurts	the watcher's words are put in by the code (body_warn.told_place)
+HOOK HOLDS, 80 m line   [E] reel in   [Q] pay out   [CLICK] let go	player_controller.gd, written in two halves; the check lays the words out over other lines and is left with one

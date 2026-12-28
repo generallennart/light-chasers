@@ -149,7 +149,7 @@ pics.append(p)
 # 1600x850 with no enemies so no target window or brackets cross the ship). The
 # crop keeps the ship, the SHIFT/SPACE row, the volley bar and the key row; the
 # TEST FLIGHT inset and its words sit in one row on the empty sky above the ship.
-p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (440, 402, 1283, 850))
+p = cover(Image.open(os.path.join(os.path.dirname(__file__), "src", "fly.png")).convert("RGB"), (379, 402, 1222, 850))
 d = ImageDraw.Draw(p)
 btn = shot("lancer.png").crop((1378, 856, 1522, 895))
 bw, bh = inset(p, btn, 14, 10, 1.1)

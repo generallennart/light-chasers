@@ -498,6 +498,7 @@ func _run() -> void:
 	for i in fs.types.size():
 		if Defs.MODULES[fs.types[i]].has("weapon"):
 			fs.charges[i] = 1.0
+			fs.seat_of[i] = "helm"   # the laser too: a gunner has it on this ship
 			if Defs.WEAPONS[Defs.MODULES[fs.types[i]].weapon].has("turns"):
 				bombs.append(i)
 	_check(bombs.size() == 3 and BotAim.loaded_bomb(fs, "helm") in ["firebomb", "breachbomb"], "a bot pilot with a bomb loaded aims the bomb")
@@ -557,6 +558,15 @@ func _run() -> void:
 		var bear := range(op.types.size()).filter(func(i): return op.types[i] == "laser_base" and Gunnery.can_bear(op, i, (op.global_basis * (way - op.cell_pos(i))).normalized()) == "")
 		if bear.size() < 2:
 			few.append([az, bear.size()])
+	# And at least one on whoever sits above or below it (one place had none: a lone
+	# Ranger opened the vault from there unhurt).
+	var holes := []
+	for az in range(0, 360, 15):
+		for el in [-30, 15, 30, 45, 60]:
+			var way := Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 300.0
+			if not range(op.types.size()).any(func(i): return op.types[i] == "laser_base" and Gunnery.can_bear(op, i, (op.global_basis * (way - op.cell_pos(i))).normalized()) == ""):
+				holes.append([az, el])
+	_check(holes.is_empty(), "no place above or below the Outpost is out of its lasers' reach (%s)" % [holes])
 	_check(few.is_empty(), "two of the Outpost's lasers bear on a ship level with it, from every side (fewer at %s)" % [few])
 	# Exactly beside the base, level, one hides the other: nowhere else.
 	var bad := blind.filter(func(b): return b.z != 0 or absi(b.y % 180 - 90) > 15)

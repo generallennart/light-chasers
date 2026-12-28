@@ -239,6 +239,9 @@ func _array(size: Vector2i) -> String:
 
 func _halberd(size: Vector2i) -> String:
 	var g: int = me.types.find("halberd")
+	# Without a pilot it is off, and nothing is promised.
+	arena.crew[9001] = {"team": me.team, "ship": me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _frames(12)
 	for e in [[0.0, "", ""], [90.0, "SHIELD HALVES IT", "HALVED"], [250.0, "SHIELD STOPS IT", "STOPPED"]]:
 		for i in foe.types.size():
 			foe.hp[i] = foe.max_hp[i]
@@ -250,9 +253,10 @@ func _halberd(size: Vector2i) -> String:
 		await _frames(12)
 		# The shield may cover only a part of the 12 m: then the line and the plate say that.
 		var part: String = str(e[1]).trim_suffix("IT") + "A PART"
-		var partly: bool = e[1] != "" and _head().contains(part)
-		if _head().contains("SHIELD") != (e[1] != "") or (e[1] != "" and not partly and not _head().contains(e[1])):
-			return "%d shield in the way, the line reads '%s'" % [e[0], _head()]
+		var line: String = _head()
+		var partly: bool = e[1] != "" and line.contains(part)
+		if line.contains("SHIELD") != (e[1] != "") or (e[1] != "" and not partly and not line.contains(e[1])):
+			return "%d shield in the way, the line reads '%s'" % [e[0], line]
 		if ctl._cut_line.drawn.is_empty():
 			return "no cut line over the target"
 		var cl: Array = ctl._cut_line.drawn[0]
@@ -261,7 +265,9 @@ func _halberd(size: Vector2i) -> String:
 		_snap("halberd_%d" % e[0], size)
 		var hp0: float = Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
 		ctl.hit_words._rows.clear()
-		ShipSystems.fire_special(me, g, ctl._aim_dir(me), arena)
+		# With the aim help a click gets: the line reckons with it too.
+		var dir: Vector3 = me._assist(Gunnery.fire_dir(me, g, ctl._aim_dir(me)), me.global_transform * me.cell_pos(g), Defs.WEAPONS.halberd, Defs.AIM_ASSIST, arena)
+		ShipSystems.fire_special(me, g, dir, arena)
 		await _frames(3)
 		var lost: float = hp0 - Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
 		if (lost > 5.0) == (e[1] == "SHIELD STOPS IT" and not partly):
