@@ -140,7 +140,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		var d: float = ship().global_position.distance_to(goal)
 		if now_s() - said > 30.0:
 			said = now_s()
-			hand("   %.1f km to go, %d m/s" % [d / 1000.0, roundi(ship().velocity.length())])
+			hand("   %.1f km to go, %d m/s, %d drawn frames" % [d / 1000.0, roundi(ship().velocity.length()), Engine.get_process_frames()])
 		if d < reach:
 			if next < 0:
 				ok = true
@@ -159,9 +159,14 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		way = g.safe_detour(ship().global_position, way, 400.0, here)
 		way = arena.match_rules.round_base(ship(), way)
 		steer_to(way)
+		# Straight ahead and far out nothing needs a quick hand: a slow machine may
+		# catch up. Turning, the hand has to see what it does.
+		var off: float = (-ship().global_basis.z).angle_to(way - ship().global_position)
+		Engine.max_physics_steps_per_frame = 60 if off < 0.05 and ship().global_position.distance_to(way) > 8000.0 else 8
 		var left: float = ship().global_position.distance_to(way) - (reach if way == goal else 0.0)
 		_shift(left > maxf(300.0, ship().velocity.length() * 1.6))
 		await get_tree().physics_frame
+	Engine.max_physics_steps_per_frame = 20
 	key(KEY_W, false)
 	_shift(false)
 	return ok
