@@ -188,6 +188,11 @@ func _dock_shots(prefix: String) -> void:
 			await get_tree().create_timer(1.5).timeout
 			get_viewport().get_texture().get_image().save_png("%s_%s_%s.png" % [prefix, ship.to_lower(), shot])
 			print("dock shot: ", ship, " ", shot, " ", s.get_meta("dock_load", []))
+		if ship == "Dart":   # the same line docked and 1 km out: only the first is home
+			for far in [0.0, 1000.0]:
+				s.global_position = at + (at - b.global_position).normalized() * far
+				await get_tree().create_timer(4.0).timeout
+				get_viewport().get_texture().get_image().save_png("%s_home_%d.png" % [prefix, int(far)])
 		s.global_position += Vector3(0, 1800, 0)
 	get_tree().quit(0)
 
