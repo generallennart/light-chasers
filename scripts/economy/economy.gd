@@ -502,6 +502,7 @@ func _step_bases(delta: float) -> void:
 			_dock_did(s, "came")
 		_unload(s, b, delta)
 		_unload_rare(s, b)
+		_fuel_at_dock(s)
 		_rearm_at_dock(s)
 		_load_made(s, b)
 		_load_hold(s, delta)
@@ -585,7 +586,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
 			continue
-		var give: float = minf(st[k], budget)
+		var give: float = minf(st[k] - float(s.get_meta("take_along", {}).get(k, 0.0)), budget)
 		if Items.is_ore(k) and b.count_alive("refinery") > 0:
 			# Keep a few squares free for the refinery's output, or a base
 			# packed with ore stalls: no square left for what it refines.
@@ -603,6 +604,36 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+
+
+## The dock fills the jump tank, paid in Volatiles. Before, a ship had fuel for
+## its first two jumps and never again: the dock takes all Volatiles out of the
+## hold, so nobody could "take Volatiles aboard" at home, and every later jump
+## charged for a minute.
+func _fuel_at_dock(s: Node) -> void:
+	if arena.galaxy == null or int(jumps_left.get(s.ship_id, 0)) >= EconDefs.START_JUMPS:
+		return
+	var cost := {"volatiles": float(arena.galaxy.jump_volatiles(s))}
+	if team_can_pay(s.team, cost):
+		team_pay(s.team, cost)
+		jumps_left[s.ship_id] = int(jumps_left.get(s.ship_id, 0)) + 1
+		_dock_works(s, "fuel")
+
+
+## Goods from the base that a docked ship is to carry away (a delivery contract):
+## the dock would else take them out of the hold again. Returns units loaded.
+func load_along(s: Node, kind: String, n: float) -> float:
+	var b := docked_base(s)
+	if b == null or not Items.KINDS.has(kind):
+		return 0.0
+	n = minf(n - store().count(s, kind), minf(store().room_for(s, kind), store().count(b, kind)))
+	if n <= 0.0:
+		return 0.0
+	var got: float = store().put(s, kind, store().take(b, kind, n))
+	var along: Dictionary = s.get_meta("take_along", {}).duplicate()
+	along[kind] = store().count(s, kind)
+	s.set_meta("take_along", along)
+	return got
 
 
 ## A base with a working fabricator takes the rare matter it can use, so a

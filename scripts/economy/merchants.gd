@@ -125,8 +125,9 @@ func buy_price(k: int, kind: String) -> float:
 	if Items.is_ore(kind) or Items.is_rare(kind):
 		return 0.0   # no ore and no rare matter for sale: you find it
 	var st: Dictionary = stations[k]
+	if Items.material(kind) == st.want:
+		return 0.0   # it is short of it. Sold here, a delivery contract was money for two clicks: buy, hand in
 	var f := _factor(st, kind)
-	# Its wanted material is scarce there: it sells it dear, the cheap one cheap.
 	var p: float = _base_value(kind) * f * BUY_MARKUP * (2.0 - st.demand.get(kind, 1.0))
 	return minf(p, _base_value(kind) * HomeMarket.EXCHANGE_MAX) if econ.home and kind in MATERIALS else p
 
@@ -203,6 +204,8 @@ func bot_trade(base: Node, sell_kind: String, n: float, buy_kind: String) -> flo
 		add_scrip(base.team, pay)
 		return pay
 	var price := buy_price(k, buy_kind)
+	if price <= 0.0:   # the Exchange is short of it: the home market's dearer price
+		price = HomeMarket.price(buy_kind, true) if buy_kind in MATERIALS else 1e9
 	var can: float = minf(floorf(pay / price), econ.store().room_for(base, buy_kind))
 	var bought: float = econ.store().put(base, buy_kind, can) if can > 0.0 else 0.0
 	add_scrip(base.team, pay - bought * price)
@@ -276,6 +279,8 @@ func _step_surveys(delta: float) -> void:
 			if q.kind != "survey" or not there.has(q.sys):
 				continue
 			for t in there[q.sys]:
+				if g.has_method("home_system") and g.home_system(t) == int(q.sys):
+					continue   # nobody is paid for looking at his own home
 				q.done[t] = q.done.get(t, 0.0) + delta * there[q.sys][t]
 				if q.done[t] >= q.n:
 					add_scrip(t, q.reward)
@@ -306,6 +311,7 @@ func _turn_in(ship: Node) -> void:
 	for q in stations[k].quests.duplicate():
 		if q.kind == "deliver" and econ.store().count(ship, q.item) + 0.001 >= q.n:
 			econ.store().take(ship, q.item, q.n)
+			ship.remove_meta("take_along")
 			add_scrip(ship.team, q.reward)
 			econ._count(ship.team, "contracts", 1)
 			stations[k].quests.erase(q)
