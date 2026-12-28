@@ -230,6 +230,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Setting Down Metal Tackle Box From Metal Bucket, 03.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
+| GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -413,3 +414,15 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [870838](https://freesound.org/s/870838/) | CHallSmith | Large Wooden Ratchet | rockets on their way to your ship |
 | [352374](https://freesound.org/s/352374/) | Kinoton | Cruise Ship Horn, 3x | your team wins the match |
 | [169940](https://freesound.org/s/169940/) | JeffWojo | Generator StartUp, Run, Shutdown.wav | your team is out |
+| [849019](https://freesound.org/s/849019/) | nicotep | Hail_car_indoor | small stones on your hull in a belt |
+| [500638](https://freesound.org/s/500638/) | betchkal | 20120808_064004 Cathedral Mountain rock slide, slow blocky chunks.wav | the broken planet grinds |
+| [381645](https://freesound.org/s/381645/) | AlanCat | RockFall1b.wav | the broken planet cracks |
+| [389303](https://freesound.org/s/389303/) | AlanCat | rockfall2a.wav | the broken planet cracks |
+| [509464](https://freesound.org/s/509464/) | C-V | File cabinet open and close.wav | a field post kit comes aboard |
+| [784981](https://freesound.org/s/784981/) | SoundsofTheMachine | Motors_Hydraulic_Handycap_Ramp | a field post unfolds |
+| [637811](https://freesound.org/s/637811/) | kyles | scissor lifts machines up down hydraulic movements2.flac | a part of a field post stands |
+| [877385](https://freesound.org/s/877385/) | Nox_Sound | Machine_Electric_Stacker_Forks_Raising_Sequence_Stereo | a field post stands |
+| [866648](https://freesound.org/s/866648/) | Andriejus | Hydraulic press working and shut down | the fabricator's press; your field post falls silent |
+| [217173](https://freesound.org/s/217173/) | lolamadeus | Metal Till Cash Drawer Slide In And Out.wav | the fabricator is ready |
+| [267895](https://freesound.org/s/267895/) | rammbostein | Mosin Nagant Bolt (fast).wav | what a gun or the fabricator takes is switched |
+| [349398](https://freesound.org/s/349398/) | sevenbsb | Air Impact Wrench | a Neutronium plate is bolted on |

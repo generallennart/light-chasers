@@ -57,12 +57,15 @@ func _ship() -> Node:
 
 
 const SLIDE := 120.0   # px per second
+const GUN_LIFT := 28.0   # at a gun: room for its key row below the crew's volleys
 var _lift := 0.0
 var _was_shown := false
 
 
 func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
+	var aboard: int = int(me.get("ship", 0))
+	idle.step(arena, controller, arena.ships.get(aboard if aboard != 0 else int(me.get("walk", 0))), delta)
 	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if not visible:
 		_was_shown = false
@@ -70,7 +73,7 @@ func _process(delta: float) -> void:
 	_pulse_t += delta
 	_leave_plate(delta)
 	var vs := get_viewport_rect().size
-	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else 16.0)
+	var lift: float = 100.0 if (controller.pilot_locked() or controller.acro) else (64.0 if me.seat == "helm" else GUN_LIFT)
 	W = W_MAX
 	# Gun view: a narrower bar keeps the lower middle clear for the target.
 	if Clarity.gun_pov and Clarity.at_gun:
@@ -99,6 +102,7 @@ var shows := false
 var strip := false   # the crew's volleys stand under the tiles
 const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where the pilot's key row stands, under the tiles
+var idle := IdleGun.new()   # a gunner without a shot
 var head_now := ""   # guard: the line over the bar
 var head_rect := Rect2()   # guard: a title with a key, in the bar's own places
 var signs_now := 0         # guard: tiles that show an empty battery
@@ -217,6 +221,7 @@ const OFF_AFTER := 0.3    # s the nose is off before the bar says so
 const OFF_SLACK := 2.0    # deg past the target's edge that still count as on it
 const OFF_KEEP := 3.0     # deg less once it is said, so that it never flickers
 var _off_s := 0.0
+var no_shot := false      # the line says NO SHOT: tiles and the click key say it too
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
 
 
@@ -250,6 +255,22 @@ static func why_word(why: String) -> String:
 
 
 ## Can no gun of that seat fire at your target from here? Yours as your tiles say.
+## The lower edge of all this bar says (px in it): the gunner's keys go below.
+func under_tiles() -> float:
+	return maxf(maxf(40.0, 77.0 if strip else 0.0), note_rect.end.y)
+
+
+## At a gun: the crosshair is far off the locked target, so a click hits nothing
+## (vision, 28 Dec: the bar promised a volley at a ship behind the gunner). Wider
+## than any lead a slow shot needs.
+const OFF_AIM := 25.0   # degrees
+func _off_aim(ship: Node, seat: String, t: Node) -> bool:
+	if t == null or not t.alive or seat == "helm" or t.system != ship.system:
+		return false
+	var to: Vector3 = t.global_position - controller._turret_pos(ship, seat)
+	return rad_to_deg(controller._aim_dir(ship).angle_to(to)) > OFF_AIM + rad_to_deg(atan2(t.radius, maxf(to.length(), 1.0)))
+
+
 func _seat_passes(ship: Node, st: String, t: Node) -> bool:
 	if t == null or not t.alive:
 		return false
@@ -263,6 +284,13 @@ func _seat_passes(ship: Node, st: String, t: Node) -> bool:
 ## there, R would be an empty press.
 static func nose_line(face: Vector3) -> String:
 	return "YOUR NOSE IS OFF IT" + (" · [R] nose to it" if (Basis.from_euler(face) * Vector3.FORWARD).angle_to(Vector3.FORWARD) > 0.05 else "")   # keys: fixed
+
+
+## A control room that runs no guns: what this seat does, whichever the key will
+## do now (combat_arena.lockdown).
+static func doors_line(ship: Node) -> String:
+	var left: bool = ship.doors.keys().any(func(k): return ship.doors[k] != ShipInterior.DOOR_BROKEN and not ship.door_locked(k) and not ShipInterior.is_hatch(k))
+	return "[%s] %s all doors" % [Keybinds.label("lockdown").to_upper(), "lock" if left else "open"]
 
 
 ## The first of these that lacks crew, else the control room itself.
@@ -343,6 +371,7 @@ func _signs(line: String, at: Vector2, fs: int) -> void:
 func _draw() -> void:
 	var was_off := nose_off
 	nose_off = false
+	no_shot = false
 	shows = false
 	strip = false
 	head_now = ""
@@ -383,6 +412,11 @@ func _draw() -> void:
 		head_now = HelmLines.dry(ship)
 		_tool_row(head_now, 29.0, READY)
 		return
+	if guns.is_empty() and seat == "control" and ship.control_manned("doors"):
+		shows = true
+		head_now = doors_line(ship)
+		_tool_row(head_now, 29.0, READY)
+		return
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
 	shows = true
@@ -412,6 +446,12 @@ func _draw() -> void:
 	nose_off = _off_s > OFF_AFTER
 	if nose_off:
 		for g in off_it:
+			why[g] = "arc"
+	# Where the target stands no gun of this seat reaches: NO ARC, wherever you look.
+	var off_aim := _off_aim(ship, seat, t)
+	var no_side := off_aim and not linked and _seat_passes(ship, seat, t)
+	if no_side:
+		for g in guns:
 			why[g] = "arc"
 	# A probe of yours sits on an enemy: the launcher's click now switches that
 	# part off instead of throwing another one.
@@ -464,7 +504,12 @@ func _draw() -> void:
 			short.erase(g)
 	var far: bool = reach > 0.0 and can_fire.all(func(gi): return short.has(gi) or Defs.part_reach(ship.types[gi]) <= 0.0)
 	nose_off = nose_off and not far and not shoots.is_empty() and shoots.all(func(gi): return why.has(gi))
-	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
+	no_shot = idle.line != "" and not far and dazed <= 0.0 and not controller.walk_hud.nobody   # one order at a time
+	if no_shot:   # wherever the sight points: no gun here reaches an enemy
+		for g in shoots:
+			var w := IdleGun.why(ship, g, t) if t != null and t.alive else ""
+			why[g] = w if w != "" else "arc"
+	var ready := not no_shot and full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
@@ -503,11 +548,11 @@ func _draw() -> void:
 		# one frame (flash check: 3.1 % of the screen jumped).
 		if k == 0:
 			_step_calm(ship, t)
-		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
+		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off or no_side or no_shot) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
 		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off) and why.has(g) or short.has(g) else 0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off or no_side or no_shot) and why.has(g) or short.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 			if _calm_a > 0.0 and full_on:   # loaded, and nobody about: its name in a pale edge
 				draw_rect(r, Color(0.05, 0.07, 0.11, _calm_a))
@@ -529,14 +574,14 @@ func _draw() -> void:
 			# Can't bear on the target or reach it: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), CAP)
 			caps_now[g] = true
-			var rs: String = why_word(why.get(g, "" if far else "far"))
+			var rs: String = "" if dry.has(g) and out_of_battery else why_word(why.get(g, "" if far else "far"))   # the empty battery stands there, it comes first
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
 		# Name fitted to the room left by the X / NO ARC marks: long form,
 		# then the plain name, then the family ("LASER"), never cut mid-word.
 		var room := r.size.x - 12.0 - (28.0 if not alive else 0.0)
-		if (why.has(g) or short.has(g) and not far) and alive and on:
+		if (why.has(g) or short.has(g) and not far) and alive and on and not (dry.has(g) and out_of_battery):
 			room -= _font.get_string_size("TOO FAR" if not why.has(g) else "NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		# The whole array is one weapon to its gunner, not its aperture.
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
@@ -553,8 +598,6 @@ func _draw() -> void:
 			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
 		elif probe.size() > 0 and Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon].get("effect", "") == "hack" and alive:
 			tail = "  " + probe_words(probe, on and c >= 1.0)
-		elif cuts.has(g) and guns.size() > 1:
-			tail = "  " + ShipSystems.halberd_word(cuts[g])
 		var short := ""   # a narrow tile: the target window names the part
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
@@ -595,14 +638,18 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
-	var no_cp: bool = linked and guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
+	var no_cp: bool = guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
 	if linked and (no_cp or not ship.control_guns):
 		head = "%s OFF: %s" % ["GUNS" if ship.control_guns else "CONTROL ROOM", HelmLines.short_of(ship, _first_off(ship, guns))]   # the ship bar's words; the line below has the cure
+	elif no_cp and offs.is_empty() and dead.is_empty() and guns.any(func(gi): return ship.hp[gi] > 0.0):
+		# Any seat: switched off for want of crew is no charge to wait for (28 Dec:
+		# a lone pilot read CHARGING 0 % for good).
+		head = "%s OFF: %s" % ["GUN" if guns.size() == 1 else "GUNS", HelmLines.short_of(ship, _first_off(ship, guns))]
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
-		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else "ALL GUNS AT THIS SEAT BROKEN"
+		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else ""   # broken: the tiles say it
 	elif out_of_battery:
 		head = dry_head(ship)
 	elif can_fire.is_empty() and not dead.is_empty():
@@ -621,7 +668,7 @@ func _draw() -> void:
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
-		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach)]   # named: it may not be the ship you look at
+		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach * EDGE)]   # named: it may not be the ship you look at; the reach at which this line goes away, so it never reads "555 m, reach 560 m"
 	elif nose_off:
 		head = nose_line(controller.pilot_face())
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
@@ -631,12 +678,20 @@ func _draw() -> void:
 			head = ah
 	elif cuts.size() == guns.size() and why.is_empty() and not far and ShipSystems.halberd_word(cuts[guns[0]]) != "" and (ready or head.begins_with("CHARGING")):
 		head = ("READY   " if ready else head + "   ") + ShipSystems.halberd_word(cuts[guns[0]])
+	elif cuts.size() < guns.size() and not far and (ready or head.begins_with("CHARGING")):
+		# Beside another gun its tile is too narrow for that: the line names it.
+		for g: int in cuts:
+			if ShipSystems.halberd_word(cuts[g]) != "" and not why.has(g) and g in can_fire and ship.is_online(g):
+				head += "    HALBERD: " + ShipSystems.halberd_word(cuts[g])
+				break
+	if off_aim and ready and head == "VOLLEY READY - CLICK TO FIRE":
+		head = "NO ARC TO THE TARGET" if no_side else "GUNS READY - AIM AT THE TARGET"
 	if ship.wind.size() > 5 and int(ship.wind[5]) in guns:
 		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	var hit: int = shoots.filter(func(gi): return not why.has(gi) and not short.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off:
+	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim:
 		head += "    %d/%d GUNS CAN HIT IT" % [hit, real.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
@@ -645,7 +700,7 @@ func _draw() -> void:
 		# (out of range, nothing loaded, lost) get no promise added.
 		if head.begins_with("CHARGING"):
 			head += "    FIRES WHEN CHARGED"
-		elif ready and arrays.is_empty() and not Clarity.gun_blocked() and not head.contains("["):
+		elif ready and arrays.is_empty() and not Clarity.gun_blocked() and not head.contains("[") and not off_aim:
 			head += "    FIRING"
 	if ready and Cloak.on(ship):   # the first click only asks (Cloak.hold_fire)
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"
@@ -657,6 +712,8 @@ func _draw() -> void:
 		_quiet_since = Defs.game_time()
 	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
 		head = ""
+	if no_shot:
+		head = idle.line
 	_calm = quiet and head == ""
 	head_now = head
 	if head.contains("["):
@@ -694,7 +751,7 @@ func _draw() -> void:
 	var note_dy := 0.0
 	# Without a target nobody calls a volley, and the pilot's key row has that place
 	# (with a gunner aboard it lay on the hull).
-	strip = seats.size() > 1 and others and (seat != "helm" or t != null and t.alive)
+	strip = seats.size() > 1 and others and t != null and t.alive
 	if not strip and seat == "helm":
 		note_dy = ROW_LIFT   # the pilot's key row stands between tiles and note
 	if strip:
@@ -735,7 +792,7 @@ func _draw() -> void:
 				draw_rect(r, Color.BLACK)
 				draw_line(r.position, r.end, Color.WHITE, 1.5)
 				draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), Color.WHITE, 1.5)
-				lab = nm + " BROKEN"
+				lab = nm if st == seat else nm + " BROKEN"   # your own tiles say it
 			elif out == "NO ONE":   # always one line: the note below keeps its place
 				lab = nm + " " + out
 				while ls > 9 and _font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x > cw + 2.0:
@@ -763,7 +820,7 @@ func _draw() -> void:
 	if "--shot-volley-wrap" in OS.get_cmdline_user_args():   # dev still: a line too long for the bar
 		note = "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST"
 	if Clarity.station_broken(ship, seat):
-		note = Keybinds.fmt("YOUR STATION IS BROKEN: stand up ({man}), walk to it, hold {fix} (or man another seat)")
+		note = ""   # the big line has it, and the ship bar the key
 	elif seat == "helm" and HelmLines.dry(ship) != "":
 		note = HelmLines.dry(ship)
 	elif note == "" and _new_foe(ship):

@@ -53,13 +53,13 @@ static func rank_of(text: String) -> int:
 	if NearEnd.is_line(text):
 		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
-			or text.begins_with("LOW HEALTH") or (text.contains(" IS A WRECK") and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
+			or text.begins_with("LOW HEALTH") or (text.contains(WRECK) and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
 		return TAKE
 	if text.begins_with("BOARD") or text.begins_with("ALARM"):
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
-	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE"].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
+	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: "].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" pinged: "):
 		return REPLY
@@ -103,32 +103,27 @@ static func stay_of(rank: int, text := "") -> float:
 	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else BOARD_STAY if rank == BOARD else STAY
 
 
-const BLOWS := " blows in "   # "reactor blows in 60 s": the seconds run on
-var told := {}               # such a line -> when it was said
+const WRECK := " IS A WRECK"
 
 
-## Seconds a line's own count has left at time t; INF for a line without one.
-func count_left(text: String, t: float) -> float:
-	var at := text.find(BLOWS)
-	if at < 0 or not text.substr(at + BLOWS.length()).get_slice(" ", 0).is_valid_int():
-		return INF
-	return int(text.substr(at + BLOWS.length()).get_slice(" ", 0)) - (t - float(told.get(text, t)))
+## A wreck's news that waited until it is too late to go aboard: never said.
+static func _too_late(e: Dictionary, t: float) -> bool:
+	return str(e.text).contains(WRECK) and t - float(e.t0) > Hulk.MELT - WreckWarn.AHEAD
 
 
-## The line as it reads now: waiting in the queue, it lost seconds too.
-func running(text: String, t: float) -> String:
-	var left := count_left(text, t)
-	if left == INF:
-		return text
-	var at := text.find(BLOWS) + BLOWS.length()
-	return text.substr(0, at) + str(maxi(0, ceili(left))) + text.substr(text.find(" ", at))
+## "Go aboard" never stands beside "back off" (vision, 28 Dec): the news of this wreck goes.
+func unsay_wreck(title: String) -> void:
+	var its := func(e: Dictionary) -> bool: return str(e.get("text", "")).contains(title + WRECK)
+	waiting = waiting.filter(func(e): return not its.call(e))
+	if its.call(aside):
+		aside = {}
+	if its.call(now):
+		now = {}
 
 
 ## True when it stands at once.
 func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text and not _moved(w.text, text))
-	if text.contains(BLOWS):
-		told[text] = t
 	if _moved(now.get("text", ""), text):
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
@@ -251,7 +246,7 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 
 
 func _step(t: float, fight: bool, blocked: bool) -> bool:
-	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out else NEWS_WAIT) if e.rank == NEWS else INF) and count_left(e.text, t) > LEAST)
+	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")

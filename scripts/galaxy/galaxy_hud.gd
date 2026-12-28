@@ -352,6 +352,9 @@ static func _way_steps() -> Array[Vector2]:
 	return _steps
 
 
+const LOOSE_NEAR := 500.0   # m
+var core_said := ""         # guard: the words on a Core's mark
+
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
 func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false, core := -1, who := "") -> void:
 	# The world is drawn by the split view's own camera when it is on; the
@@ -368,6 +371,12 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
 	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
 		text = label + " · " + who   # your target's own words have the distance
+	# How it is taken, where you could do it now (vision, 28 Dec: a pilot hovered
+	# beside a loose Core and nothing told him).
+	if who == "loose" and dist < LOOSE_NEAR and s != null and s.alive and not Clarity.walking:
+		text += " · fly into it"
+	if core >= 0:
+		core_said = text
 	var sign_w: float = 0.0 if TeamSign.points(core).is_empty() else TeamSign.SIDE + 4.0
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the
@@ -508,6 +517,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 
 # --- Compass and status --------------------------------------------------------
 
+var compass_box := Rect2()   # guard
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
@@ -531,10 +541,24 @@ func _draw_compass(vs: Vector2) -> void:
 		if hr.position.y < y0 + 26.0 and hr.end.x + 12.0 > x0:
 			x0 = hr.end.x + 12.0
 			cx = x0 + w * 0.5
+	# Nor under the title on foot: "BOARDING enemy Shuttle Mosquito - SMALL
+	# THRUSTER ROOM" reached under the letters (crew, 28 Dec).
+	if Clarity.walking and Clarity.top_plate_frame >= Engine.get_process_frames() - 1 and Clarity.top_plate.position.y < y0 + 26.0 and Clarity.top_plate.end.x + 12.0 > x0:
+		x0 = Clarity.top_plate.end.x + 12.0
+		cx = x0 + w * 0.5
+	# Beside a target window, never under its edge (with TAB it is wide).
+	for win: Rect2 in Clarity.card_windows:
+		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
+			w = win.position.x - 8.0 - x0
+			cx = x0 + w * 0.5
+	compass_box = Rect2(x0, y0, w, 26)
 	if split:
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.
 		w = 0.0
+	if w < 120.0:   # too little left between them: north is on the globe, too
+		w = 0.0
+		compass_box = Rect2()
 	if w > 0.0:
 		draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
 		# World labels (nebula, hazards) step clear of the strip.
@@ -647,6 +671,7 @@ func _draw_status(vs: Vector2) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	goal_drawn = []
 	core_drawn = []
+	chips_now = []
 	var watch := _watching()
 	var goal: bool = not watch and Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
 	if goal:   # the notice with the same words goes meanwhile (_step_goal)
@@ -1006,59 +1031,71 @@ static func map_left_edge(vs: Vector2) -> float:
 	return vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
 
 
-## Too long for the room: the line breaks at a word.
-## `team`: its shape stands at the left in place of the stripe.
 var next_drawn := ""         # guard: the NEXT line of this frame
 var core_drawn: Array = []   # guard: the Core lines of this frame
 var goal_drawn: Array = []   # guard: the goal and the Core lines Tab showed last
+var chips_now: Array[String] = []   # guard: the plates under the globe in this frame
 
+
+## A long line stands on two or three, all of it or none: split first and asked
+## line by line, "is then out." stood alone beside INCOMING (controls, 28 Dec).
+## `team`: its shape stands at the left in place of the stripe.
 func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> float:
 	var tm := TeamSign.SIDE if not TeamSign.points(team).is_empty() else 0.0
-	var room := _under_globe_room() - 12.0 - tm
 	var fs := 16 if loud else 14
-	if _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
-		var a := ""
-		var rest := ""
-		# At its colon if that does it: no last word alone on a line.
-		var at := t.find(": ") + 1
-		if at > 0 and [t.left(at), t.substr(at + 1)].all(func(w): return _font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room):
-			var up := _core_chip(p, t.left(at), col, loud, team) - 4.0
-			return up + _core_chip(p + Vector2(0, up), t.substr(at + 1), col, loud)
-		for w in t.split(" "):
-			var trial: String = (a + " " + w).strip_edges()
-			if rest != "" or (a != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room):
-				rest += (" " if rest != "" else "") + w
-			else:
-				a = trial
-		if rest != "":
-			var used := _core_chip(p, a, col, loud, team) - 4.0
-			return used + _core_chip(p + Vector2(0, used), rest, col, loud)
-	var size := 16 if loud else 14
-	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var h := maxf(float(size) + 10.0, tm)
-	var top := p.y - float(size) - 2.0
+	var rows: Array[Rect2] = []   # the plates, in my own places
+	var lines := _chip_lines(t, _under_globe_room() - 12.0, tm, fs)
+	var top := p.y - float(fs) - 2.0
+	var y := top
+	for k in lines.size():
+		var side := tm if k == 0 else 0.0   # the team's sign stands on the first
+		var h := maxf(float(fs) + 10.0, side)
+		rows.append(Rect2(p.x - 6.0, y, _font.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0 + side, h))
+		y += h
 	var under := 0.0
-	if _on_incoming(Rect2(p.x - 6.0, top, w + 18.0 + tm, h)):
+	if rows.any(_on_incoming):
 		if not loud:
 			return 0.0
 		under = maxf(Clarity.incoming_keep.end.y, Clarity.incoming_now.end.y) + 8.0 - global_position.y - top
-		p.y += under
-		top += under
-	draw_rect(Rect2(p.x - 6.0, top, w + 18.0 + tm, h), Color(0.02, 0.03, 0.06, 0.78))
-	if tm > 0.0:
-		TeamSign.draw(self, Vector2(p.x - 6.0, top) + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
-	else:
-		draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
-	# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
-	# touched "BLUE CORE is loose").
-	var block := Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0 + tm, h))
-	Clarity.add_block(block)
-	var now := Engine.get_process_frames()
-	Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
-	Clarity.core_line_frame = now
-	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
-	_text_l(Vector2(p.x + 4.0 + tm, p.y + 2.0), t, size, txt_col)
-	return under + h + 4.0
+	for k in rows.size():
+		var r := Rect2(rows[k].position + Vector2(0, under), rows[k].size)
+		var side := tm if k == 0 else 0.0
+		draw_rect(r, Color(0.02, 0.03, 0.06, 0.78))
+		if side > 0.0:
+			TeamSign.draw(self, r.position + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
+		else:
+			draw_rect(Rect2(r.position, Vector2(4.0, r.size.y)), col)
+		# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
+		# touched "BLUE CORE is loose").
+		var block := Rect2(global_position + r.position, r.size)
+		Clarity.add_block(block)
+		var now := Engine.get_process_frames()
+		Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
+		Clarity.core_line_frame = now
+		_text_l(Vector2(p.x + 4.0 + side, r.position.y + float(fs) + 4.0), lines[k], fs, col.lerp(Color.WHITE, 0.45) if loud else col)
+		chips_now.append(lines[k])
+	return under + y - top + 4.0
+
+
+## The line as it stands in `room` px, `first` px less on the first one. At its
+## colon if that does it: no last word alone on a line.
+func _chip_lines(t: String, room: float, first: float, fs: int) -> Array[String]:
+	var wide := func(w: String) -> float: return _font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var out: Array[String] = []
+	var left := room - first
+	while wide.call(t) > left:
+		var cut := t.find(": ") + 1
+		if cut <= 0 or wide.call(t.left(cut)) > left or wide.call(t.substr(cut + 1)) > left:
+			cut = t.find(" ")
+			while cut > 0 and t.find(" ", cut + 1) > 0 and wide.call(t.left(t.find(" ", cut + 1))) <= left:
+				cut = t.find(" ", cut + 1)
+		if cut <= 0:
+			break   # one long word
+		out.append(t.left(cut))
+		t = t.substr(cut + 1)
+		left = room
+	out.append(t)
+	return out
 
 
 ## The clock of a team with no ship and no power, centre top. The dead crew
@@ -1602,6 +1639,8 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 ## ground, on every map from the start, like the worlds themselves.
 func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
 	for si in LandingSites.all(sys):
+		if not galaxy.site_known(_my_team(), sys.id, si):
+			continue
 		var p: Vector2 = to_map.call(si.pos)
 		LandingSites.draw_sign(self, p)
 		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
@@ -1953,7 +1992,7 @@ static func wreck_halves(p: Vector2, r: float) -> Array:
 ## The word (a shape alone says nothing to who never saw it, vision 23 Dec) and
 ## its reactor's clock while hot.
 static func wreck_words(w: Node) -> String:
-	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else "WRECK"
+	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else Hulk.word(w)
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
@@ -2099,7 +2138,8 @@ func place_lines(sys_id: int, team: int) -> Array:
 		for f in finds_for(galaxy.known.get(team, []), sys_id, galaxy.finds_known(team, sys_id)):
 			rows.append([SystemTypes.PLACES[f[0]].name, SystemTypes.PLACES[f[0]].line, old])
 	for si in LandingSites.all(sys):
-		rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
+		if galaxy.site_known(team, sys_id, si):
+			rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
 	var out: Array = []
 	for r: Array in rows:
 		if not out.any(func(o): return o == r):
@@ -2675,6 +2715,27 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
+			"belt" when f.has("split"):   # a broken planet's two halves, the way between them open
+				var sp: Dictionary = f.split
+				for e: float in [-1.0, 1.0]:
+					var half := PackedVector2Array()
+					for k in 13:
+						var u := PI * k / 12.0
+						half.append(to_map.call((sp.at as Vector3) + sp.side * e * (float(sp.open) + sin(u) * float(sp.body)) + sp.dir * cos(u) * float(sp.body)))
+					draw_colored_polygon(half, Color(0.72, 0.6, 0.5))
+					draw_line(half[0], half[12], Color(1.0, 0.62, 0.3), 2.0)
+				# The way through: a dashed line across the rock with an arrow at both ends.
+				var far: float = float(f.width) * 0.5 + 9000.0
+				var from: Vector2 = to_map.call((sp.at as Vector3) - sp.dir * far)
+				var to: Vector2 = to_map.call((sp.at as Vector3) + sp.dir * far)
+				var along := (to - from).normalized()
+				draw_dashed_line(from, to, Color(0.95, 0.98, 1.0), 2.0, 6.0)
+				for tip: Array in [[from, -along], [to, along]]:
+					var d: Vector2 = tip[1]
+					draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
+				# Its name comes only to who points at it, like a dust ring's openings (not at its tips: a gate may lie there).
+				for k: float in [0.2, 0.5, 0.8]:
+					_note(from.lerp(to, k), "OPENING", "%d km wide" % roundi(float(sp.open) * 2.0 / 1000.0), Color("9fd8ff"))
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)
@@ -2688,6 +2749,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		if known:
 			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
 		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
+		if f.has("split"):   # by its two halves, not round the star
+			c = to_map.call(f.split.at)
+			rr = 12.0
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)

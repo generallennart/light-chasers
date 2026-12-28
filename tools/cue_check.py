@@ -27,7 +27,8 @@ CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors"
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
         "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
         "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop",
-        "match_win", "match_lost", "core_crack", "step_out", "step_in", "view_moves", "mate_step", "spill_knock"]
+        "match_win", "match_lost", "core_crack", "step_out", "step_in", "view_moves", "mate_step", "spill_knock",
+        "gun_mount", "sp_hull_stone", "sp_broken_loop", "sp_broken_crack"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
 HITS = ["hit_laser", "hit_missile", "hit_heavy", "strange_take"]
 HIT_OTHERS = ["hit_hull", "hit_shield", "shield_down", "ion_hit", "emp_hit", "stun_hit", "fire_hit", "breach_hit", "halberd_cut", "array_catch", "array_burst",
@@ -95,6 +96,9 @@ TOGETHER += [("spike_snap", b) for b in ("ram_punch", "ship_ram", "part_destroye
 # v0.21: a crack of the Core is no charge and no part breaking; a crewmate's step is no person's; the view's click is no seat, no lock.
 TOGETHER += [("core_crack", b) for b in ("charge_tick", "charge_armed", "mine_tick", "beam_tick", "break_hull", "break_armor", "hit_hull", "part_destroyed", "ui_lock", "core_break", "rocket_rattle", "wake_tick")]
 TOGETHER += [("mate_step", b) for b in ("footstep_metal", "ui_volley_ready", "mine_tick", "charge_tick", "door_bolt", "hand_shot")]
+TOGETHER += [("gun_mount", b) for b in ("door", "man_station", "view_moves", "dry_click", "ui_volley_ready", "ui_lock", "low_air", "alarm_hit_on_you", "door_bolt", "pickup")]
+TOGETHER += [("sp_hull_stone", b) for b in ("hit_hull", "hull_wave", "alarm_hit_on_you", "rocket_rattle", "rock_hit", "rock_crash", "hit_laser", "mine_tick", "beam_tick")]
+TOGETHER += [("sp_broken_crack", b) for b in ("core_crack", "base_blow", "hit_hull", "cloak_go", "cloak_back")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
@@ -114,6 +118,19 @@ TOGETHER += [("sonar_ping", b) for b in ("low_air", "post_blow", "ping", "probe_
 # The dock's arm is nobody boarding you; the conveyor and the yard's press are no grinder and no door being forced.
 TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]
 TOGETHER += [(a, b) for a in ("dock_work_loop", "yard_loop") for b in ("grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop", "mine_rock_loop", "mine_metal_loop", "fire_loop")]
+POSTS = ["kit_aboard", "post_unfold_loop", "post_part", "post_stands", "post_silent", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
+CUES += POSTS
+DANGER_LOOPS = ["grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop"]
+TOGETHER += [("post_unfold_loop", b) for b in DANGER_LOOPS + ["mine_rock_loop", "mine_metal_loop", "yard_loop", "dock_work_loop", "fire_loop"]]
+TOGETHER += [("post_part", b) for b in ("hit_hull", "door_bolt", "rock_hit", "bin_metal", "post_stands", "pod_land", "spike_hit")]
+TOGETHER += [("post_stands", b) for b in ("hit_hull", "hit_heavy", "yard_done", "explosion_small", "pod_land", "rock_hit")]
+TOGETHER += [("kit_aboard", b) for b in ("pod_land", "spike_hit", "bin_metal", "bin_stone", "hit_hull", "dock_out", "dock_in", "hold_full", "put_down", "crew_fall")]
+TOGETHER += [("post_silent", b) for b in ("post_blow", "base_blow", "team_out_bad", "power_off", "core_taken_bad", "match_lost")]
+TOGETHER += [(a, b) for a in ("post_blow", "post_silent", "base_blow") for b in ("rocket_rattle", "shield_down", "alarm_hit_on_you", "alert_breach", "alert_reactor")]
+TOGETHER += [("fab_press", b) for b in DANGER_LOOPS + ["yard_loop", "door_bolt", "door_close", "hit_hull", "footstep_metal", "fab_ready"]]
+TOGETHER += [("fab_ready", b) for b in ("dock_out", "dock_in", "door", "door_close", "door_bolt", "spike_hit", "put_down")]
+TOGETHER += [("load_switch", b) for b in ("dry_click", "ui_lock", "man_station", "view_moves", "beam_tick", "charge_armed")]
+TOGETHER += [("plate_bolt", b) for b in ("hand_shot", "hand_shot_drone", "saw_cut_loop", "door_pry_loop", "hatch_force_loop", "repair_loop", "put_down", "grinder_loop")]
 TOGETHER += [("dock_work_loop", "yard_loop"), ("yard_done", "hit_heavy"), ("yard_done", "hit_hull"), ("yard_done", "spike_hit"), ("yard_done", "explosion_small")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.

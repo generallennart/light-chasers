@@ -219,7 +219,7 @@ const PART_HELP := {
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
-	"fabricator": "Turns rare matter into gear: neutronium into armour plates, heavy metals into dense shells. A hit loses what is inside.",
+	"fabricator": "Cuts rare matter and makes plates and shells of it aboard. Heavy metals become dense shells, Neutronium a plate that makes an armour block twice as strong. Plates count on armour, not on thin skin: at the front, where you get hit first, four to a ship. A hit loses what is inside.",
 	"dock": "Ships nearby unload, rearm and repair here. A ship with a dock and no thrusters is a base.",
 	"yard": "Prints ships.",
 }
@@ -1110,7 +1110,7 @@ func _place_signs() -> void:
 		_sign.queue_free()
 		_sign = null
 	_sign_at = []
-	if not HullSign.small(_design()):
+	if not HullSign.wears(_design()):
 		return
 	var at := HullSign.places(_owner, func(o: Vector3i) -> String: return cells[o][0])
 	_sign_at = at.filter(func(p): return not cells[_owner[p[0]]][4] and (show_all or _paint_peek or p[0].y <= layer))
@@ -8164,6 +8164,14 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# A mining laser the pilot cannot reach: said, and not on a ship that can mine.
+	for far in [0, 9]:
+		var miner := DesignLib.get_design("Prospector").duplicate(true)
+		for c in miner.cells:
+			if Defs.family(c[0]) == "mining":
+				c[1] += far * signi(c[1])
+		if ("NOBODY CAN MINE" in DesignLib.check(miner).issues.map(func(it): return it.tag)) != (far > 0):
+			fails.append("NOBODY CAN MINE with the mining lasers %d cells off" % far)
 	# No room for spare rounds: said from corvette up, gone with a 2nd room,
 	# and on none of our own ships.
 	for n in DesignLib.names():
