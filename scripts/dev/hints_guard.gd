@@ -5255,6 +5255,20 @@ func _cut_words() -> String:
 	var out := ""
 	var name_is: String = str(EconDefs.ore_info(str(econ.rock_info[rk].material)).name).to_upper()
 	var m: Dictionary = econ.asteroids.model(rk)
+	# A rock nobody has cut stands in one piece and has one word; held, it opens.
+	look.call(c)
+	await _wait(1.5)
+	await _snap("cut_seat_whole")
+	if sight.cut_now.get("word", "") != name_is:
+		out = "a whole %s rock reads %s" % [name_is, sight.cut_now]
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		Input.parse_input_event(e)
+		await _wait(3.0)
+	if out == "" and not econ.asteroids._views.has(rk):
+		out = "held for 3 s and the rock is still whole"
 	for want in [1, 0]:   # a bright piece, then a grey one
 		var got := -1
 		for j in m.ore.size():
@@ -5266,7 +5280,7 @@ func _cut_words() -> String:
 				got = j
 				break
 		if got < 0:
-			out = "no %s piece in sight" % ["grey", "bright"][want]
+			out = out if out != "" else "no %s piece in sight" % ["grey", "bright"][want]
 			break
 		for _k in 12:   # the view swings there, and the eye with it
 			look.call(econ.asteroids.world_of(rk, got))
