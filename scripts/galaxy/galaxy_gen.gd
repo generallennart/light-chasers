@@ -6507,7 +6507,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		hazards.append([ST.EFFECTS[k].name, ST.EFFECTS[k].line])
 	if s.has("devour_at"):
 		hazards.append(["Devoured", "Everything here falls in within about %d min; then the pull reaches across the whole system (lone black hole)." % int(float(s.devour_at) / 60.0)])
-	if not s.planets.is_empty() or st.g > 0.0:
+	if (not s.planets.is_empty() or st.g > 0.0) and not "pull" in t.effects:   # one hazard, one name, once (vision, 28 Dec)
 		hazards.append([ST.EFFECTS.gravity.name, ST.EFFECTS.gravity.line])
 	var feats: Array = []
 	var seen := {}

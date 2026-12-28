@@ -324,11 +324,9 @@ static func cap_text(k: String) -> String:
 	if CAPS.has(k):
 		return CAPS[k]
 	# The game's job keys, wherever they are bound (G: rebindable).
-	var job := {"MAN": "man", "USE": "use", "FIX": "fix", "UP": "ladder_up", "DOWN": "ladder_down", "DOOR": "door",
-		"CRUISE": "cruise", "JUMP": "jump", "PEEK": "peek_deck", "PEEK_UP": "peek_up",
-		"MINE": "mine", "SAW": "saw"}
-	if job.has(k):
-		return Keybinds.label(job[k])
+	var job: String = {"UP": "ladder_up", "DOWN": "ladder_down", "PEEK": "peek_deck"}.get(k, k.to_lower())
+	if Keybinds.ACTIONS.any(func(a): return a[0] == job):
+		return Keybinds.label(job)
 	if k.length() == 1:
 		var phys := OS.find_keycode_from_string(k)
 		if phys != KEY_NONE and DisplayServer.get_name() != "headless":
@@ -747,8 +745,19 @@ func _mark_at(r: Rect2, skip: Rect2, arrow := true) -> void:
 ## True when the marker drew its own arrow although a HUD arrow already
 ## points at the same thing (two arrows for one thing).
 func marker_doubled() -> bool:
-	return Engine.get_process_frames() - _mark_frame <= 2 and _mark_arrow and _where is Vector3 \
-		and Clarity.pointer_at(_where).size != Vector2.ZERO
+	return Engine.get_process_frames() - _mark_frame <= 2 and _where is Vector3 \
+		and (on_locked_ship(_where) or _mark_arrow and Clarity.pointer_at(_where).size != Vector2.ZERO)
+
+
+## The ship I fly by lock already wears the TARGET bracket: a lesson's pointer
+## on the same ship would lie on it (vision 28 Dec).
+func on_locked_ship(where: Variant) -> bool:
+	if not where is Vector3 or not tut.arena.controller.pilot_locked():
+		return false
+	var me: Node = tut.arena.ships.get(tut.arena.controller._my().get("ship", 0))
+	var foe: Node = tut.arena.ships.get(me.target_id) if me else null
+	return foe != null and foe.global_position.distance_to(where) < 5.0
+
 
 ## True when the marker drawn this frame sits on a key row / HUD block.
 func marker_on_hud() -> bool:

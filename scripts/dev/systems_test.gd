@@ -1240,7 +1240,7 @@ func _ram_rules() -> void:
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
-	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
+	for who in ["Vanguard", "Citadel", "Mallet", "Ranger"]:
 		for gap in [75.0, 150.0]:
 			var pr := await _pair(who, "Ranger", gap)
 			var a: Node = pr[0]
@@ -1278,9 +1278,9 @@ func _pilot_scatter() -> void:
 			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
-	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
+	_check(minf(share["Vanguard 75"], share["Citadel 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
 	# 1280 bolts each leave about 1.4 % of chance; big and small are pooled too.
-	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
+	var big: float = (share["Vanguard 150"] + share["Citadel 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
 		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
@@ -1331,6 +1331,9 @@ func _looks_guard() -> void:
 			[3, " %d s:" % int(Defs.HACK_TIME)]]:
 		_check(hc[k[0]].contains(k[1]), "HACKER sheet, card %d:%s" % [k[0] + 1, k[1]])
 	_check(str(GlanceSheet.course_by_id("hacker").sheet.foot).contains(" %d s " % int(Defs.HACK_ON_TIME)), "HACKER sheet, the line at its foot")
+	var tc := GlanceSheet.course_by_id("thresher")
+	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
+	_check(tc.get("needs", []) == ["grinder"] and GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")
 	var bc := GlanceSheet.course_by_id("bombs")
 	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
@@ -1358,6 +1361,15 @@ func _looks_guard() -> void:
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
 	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
 	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	var tutor_hud := preload("res://scripts/tutorial/tutor_hud.gd")
+	var raw := []   # a key's name in a lesson's text that no key answers to
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if f.ends_with(".gd"):
+			for m in RegEx.create_from_string("\\{([A-Z_]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
+				var k := m.get_string(1)
+				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
+					raw.append("%s in %s" % [k, f])
+	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])
 	for les in GlanceSheet.courses():
 		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
 		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)
@@ -1728,7 +1740,7 @@ func _run() -> void:
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
 	# The shield covers a part of the stroke: that part stops there, the rest cuts
 	# (QA round 21: one point in the middle decided for all 12 m).
-	pr = await _pair("Halberdier", "Lancer", 80.0)
+	pr = await _pair("Halberdier", "Frame M", 80.0)
 	a = pr[0]
 	b = pr[1]
 	var some := {}
@@ -1739,7 +1751,7 @@ func _run() -> void:
 		some = ShipSystems.halberd_plan(a, y, dir, arena)
 		if some.layers == 3:
 			break
-	_check(some.layers == 3, "a Lancer can be turned so that its shield covers a part of the cut")
+	_check(some.layers == 3, "a Frame M can be turned so that its shield covers a part of the cut")
 	var open_ := {}
 	var shut := {}
 	for e: Dictionary in some.steps:

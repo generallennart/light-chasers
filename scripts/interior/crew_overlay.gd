@@ -1731,7 +1731,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		elif said.begins_with("LOW HEALTH") and said != words:   # the boarder is dead, the room burns: the cure has changed
 			controller.plates.now.text = words
 			controller._stand_notice()
-	if not fire and not thin and not boarding and hp >= 0.999:
+	if not fire and not thin and hp >= 0.999:   # also aboard theirs: the bar at the top left says it is full (vision, 28 Dec)
 		return
 	var w: Vector3 = s.interior.global_transform * (here + Vector3(0, 1.25, 0))
 	if cam.is_position_behind(w):
