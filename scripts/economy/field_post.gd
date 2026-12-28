@@ -9,7 +9,8 @@ extends RefCounted
 ## hand and no addition can block another. This file holds the design and the
 ## rules that need no match; field_posts.gd runs them.
 ##
-## Off unless Net.settings.field_posts or --field-posts.
+## On since v0.21 (G 28 Dec 2026), and the landing sites with them;
+## Net.settings.field_posts = false or --off=field_posts switches both off.
 
 const NAME := "Field post"
 const KIT := "post_kit"            # Items.KINDS
@@ -51,7 +52,7 @@ const ADDITIONS := {
 
 
 static func switched_on() -> bool:
-	return bool(Net.settings.get("field_posts", false)) or "--field-posts" in OS.get_cmdline_user_args()
+	return bool(Net.settings.get("field_posts", true))
 
 
 ## Seats: a ship knows four gunners (gun1 to gun4), a gun on a fifth never fires.

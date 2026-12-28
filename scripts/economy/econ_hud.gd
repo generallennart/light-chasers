@@ -296,7 +296,7 @@ func _yard_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
+## Dev: the kit from the yard to a grown post, one picture each.
 func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
 		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
@@ -406,7 +406,7 @@ func _post_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev: the yard with the base's market (--passive-money) in the states of
+## Dev: the yard with the base's market in the states of
 ## BUY THE REST, and the store plate on foot in the base: PREFIX_rest.png ...
 func _home_shots(prefix: String) -> void:
 	await get_tree().create_timer(5.0).timeout
@@ -414,7 +414,7 @@ func _home_shots(prefix: String) -> void:
 	var team: int = _me().team
 	var yard = e.yard_of(team)
 	if yard == null or e.home == null:
-		push_warning("home shots: no yard, or no --passive-money")
+		push_warning("home shots: no yard, or passive money is off")
 		get_tree().quit(1)
 		return
 	var cost: Dictionary = e.quote(team, "Wayfarer").cost
@@ -1264,7 +1264,7 @@ const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.contains(" ready at your ") else WARN
 
 
 ## The one line about what finds no room: income that is lost stands before

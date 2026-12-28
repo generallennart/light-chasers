@@ -86,7 +86,7 @@ func run(menu: Control, dir: String) -> void:
 	_p = menu._open_galaxies()
 	_p.open(GalaxyLib.fresh(9, 4, 2))
 	await _frames(3)
-	if "--part=sites" in OS.get_cmdline_user_args():   # with --landing-sites
+	if "--part=sites" in OS.get_cmdline_user_args():
 		await _sites()
 		printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 		_tree.quit(0 if _fails == 0 else 1)
