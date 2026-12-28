@@ -142,6 +142,8 @@ THE GALAXY MATCH
   5 minutes with no ship and no powered Outpost. The last team wins.
   Your team earns Scrip by itself, and more for everyone who is at home. With it
   you buy ore at your own shipyard, dearer than at an Exchange.
+  Ore far from home? Buy a FIELD POST kit at your shipyard and unfold it there:
+  a small base with a dock, for you to add guns and storage to.
 
 PLAYING ALONE
   TEST LAB in the menu: bots, targets that hold still or fly without shooting,
