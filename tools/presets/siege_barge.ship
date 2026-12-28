@@ -2,7 +2,7 @@ name: Siege Barge
 const: SIEGE_BARGE
 category: Boarding
 size: L
-note: Boarding carrier: four pod bays, a Big teleporter, side shields, two medbays, a heavy laser on top. Job: puts a whole team aboard the enemy. Weakness: nose and stern have no shield, slow, with weak guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Boarding carrier: four pod bays, a Big teleporter, side shields, two medbays, a heavy laser on top. Job: puts a whole team aboard the enemy. Weakness: nose and stern have no shield, slow, few guns for its size. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -5,1,-2: left
 facing 4,1,-2: right
 facing -1,1,0: front

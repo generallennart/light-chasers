@@ -255,16 +255,16 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge: mining lasers, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles and two Big thrusters. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Salvage barge: two mining lasers over the bridge, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles and two Big thrusters. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . g1+ + . . . . w2+ . . ",
-			". . + + + . . . . + + . . ",
-			". . + + + . . . . + + . . ",
+			". . g1+ + N + N + w2+ . . ",
+			". . + + + + + + + + + . . ",
+			". . + + + + + + + + + . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . a . . . . . . . a . . ",
@@ -275,9 +275,9 @@ const RECLAIMER := {
 			". . . . . . . . . . . . . ",
 		],
 		0: [
-			"N + . . Tb^f^f^fTb. . N + ",
-			"+ + # h + # # # + h # + + ",
-			"+ + h h h # # # h h h + + ",
+			"# # . . Tb^f^f^fTb. . # # ",
+			"# # # h + # # # + h # # # ",
+			"h h h h h # # # h h h h h ",
 			"~ h h h h m h i h h h h # ",
 			"Sl+ h R + h h h @ + h Sr+ ",
 			"+ + h + + Wt+ + + + h + + ",
@@ -647,7 +647,7 @@ const WASP := {
 
 const SIEGE_BARGE := {
 	"name": "Siege Barge", "category": "Boarding", "size": "L",
-	"note": "Boarding carrier: four pod bays, a Big teleporter, side shields, two medbays, a heavy laser on top. Job: puts a whole team aboard the enemy. Weakness: nose and stern have no shield, slow, with weak guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Boarding carrier: four pod bays, a Big teleporter, side shields, two medbays, a heavy laser on top. Job: puts a whole team aboard the enemy. Weakness: nose and stern have no shield, slow, few guns for its size. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,0": "front", "-5,1,-2": "left", "4,1,-2": "right"},
 	"layers": {
 		1: [
