@@ -44,12 +44,12 @@ const RESPAWN_LINE := "Shot down? You respawn in a medbay, a clone cockpit or at
 ## QA r15: the list must not promise less than a drill takes).
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
-		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire, boost, and strike when a lone pirate leaves its helm.",
-		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL.",
+		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire, boost, strike when a lone pirate leaves its helm, and leave a fight you are losing.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost, fire, and leave in time. Next: TRAVEL.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
-			"foot": "Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
+			"foot": "Losing? Leave when your first system breaks: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],

@@ -1059,6 +1059,8 @@ func _first_match() -> void:
 	_check(tut.COURSES.any(func(c): return str(c.id) == "first"), "FIRST MATCH is in the list of lessons")
 	var code := FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd")
 	var ids := RegEx.create_from_string('"glance": "(\\w+)"').search_all(code).map(func(m): return m.get_string(1))
+	var foot := str(GlanceSheet.course_by_id("flying").sheet.foot)
+	_check("Inside %d m their tractor" % int(Defs.WEAPONS.tractor.range) in foot, "FLYING AND FIGHTING: the sheet names the tractor's true reach")
 	var says := [495.0, 999.7, 5631.0, 9960.0, 172456.0].map(func(d): return Clarity.way_off(d))
 	_check(says == ["495 m", "1.0 km", "5.6 km", "10 km", "172 km"], "a far place reads in km: %s" % [says])
 	var hud_code := load("res://scripts/tutorial/tutor_hud.gd")
