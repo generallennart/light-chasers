@@ -4125,6 +4125,7 @@ func run_core_carry_test() -> void:
 		var next := 0.0
 		var was: Vector3 = s.global_position
 		var spent := [0.0, 0.0, 0.0]
+		var shot := 0.0   # by the robbed Outpost, within 3 km of it
 		var lost := 0.0   # hit points: it is alone, so what it loses it flew into (or a star's flare: map 15)
 		var starts := 0
 		var ran := false
@@ -4133,8 +4134,14 @@ func run_core_carry_test() -> void:
 			if (int(s.cruise_state) == 2) != ran:
 				ran = not ran
 				starts += int(ran)
+			# The robbed Outpost shoots after it (since 28 Dec its guns bear to all sides).
+			var near: bool = galaxy.ship_system(s) == sid and s.global_position.distance_to(b.global_position) < 3000.0
 			for i in s.hp.size():
-				lost += maxf(0.0, s.max_hp[i] - s.hp[i])
+				var hurt := maxf(0.0, s.max_hp[i] - s.hp[i])
+				if near:
+					shot += hurt
+				else:
+					lost += hurt
 				s.hp[i] = s.max_hp[i]   # it is about the way home, not who wins
 			spent[1 if s.jump_charge > 0.0 else (0 if s.cruise_state >= 2 else 2)] += 1.0 / Engine.physics_ticks_per_second
 			if clock - t0 >= next:
@@ -4146,7 +4153,7 @@ func run_core_carry_test() -> void:
 				print("  %s %3.0f s: %s in system %d, %.1f km to %s, %.0f m/s, cruise %s (state %d), jump %.1f" % [design, clock - t0, st_prev(s), here, s.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", s.global_position.distance_to(was) / 20.0, h.get("cruise", false), s.cruise_state, s.jump_charge])
 				was = s.global_position
 		if cores[0].state == "captured":
-			print("core carry: %s home after %.0f s (%.0f s in cruise, %.0f s charging jumps, %.0f s by hand), %d cruises, %.0f hit points lost on the way" % [design, clock - t0, spent[0], spent[1], spent[2], starts, lost])
+			print("core carry: %s home after %.0f s (%.0f s in cruise, %.0f s charging jumps, %.0f s by hand), %d cruises, %.0f hit points lost to the Outpost, %.0f on the way" % [design, clock - t0, spent[0], spent[1], spent[2], starts, shot, lost])
 			if starts > CARRY_CRUISES:
 				bad.append("%s let go of its cruise %d times" % [design, starts])
 			if lost > 60.0:
@@ -4346,7 +4353,8 @@ func run_bots_ruin_test() -> void:
 	# dock, which waits for the miner's load.
 	# A gun may be on the way to another part.
 	var want := ["dock", "refinery", "yard", "vault"] if all else ["dock", "vault"]
-	if order.filter(func(f): return not f in ["cargo", "laser"]) != want or order.size() < (6 if all else 3) or order.find("cargo") > 1:
+	# The refinery carries a storage room since 28 Dec: rebuilt as what stands between.
+	if order.filter(func(f): return not f in (["cargo", "laser"] if all else ["cargo", "laser", "refinery"])) != want or order.size() < (6 if all else 3) or order.find("cargo") > 1:
 		bad.append("back in this order: %s; the miner %d m from the base with %d in its hold" % [", ".join(order), int(m.global_position.distance_to(b.global_position) - b.radius), int(econ.used(m.ship_id))])
 	if float(econ.stats[1].get("spent", 0.0)) < (1000.0 if all else 300.0):
 		bad.append("only %d paid" % int(econ.stats[1].get("spent", 0.0)))
