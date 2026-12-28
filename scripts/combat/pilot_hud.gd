@@ -818,13 +818,14 @@ func _left_end() -> float:
 	return out
 
 
+const WINDOW_GAP := 10.0   # px a key row keeps from the target's window (vision, 28 Dec: they touched)
 func _row_free(r: Rect2) -> bool:
 	if _row_bar.has_area() and is_equal_approx(r.position.y, _row_bar.position.y + controller._volley_bar.ROW_Y):
 		return r.position.x > _left_end()   # its own free line in the weapon bar
 	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.grow(WINDOW_GAP).intersects(r):
 			return false
 	var sr: Rect2 = Clarity.own_ship_rect
 	if sr.size.x <= 0.0:

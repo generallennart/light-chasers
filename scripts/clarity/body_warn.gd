@@ -663,7 +663,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 		txt = ahead
 		tw = aw
 		tp = _beside
-	elif not behind and area.has_point(p) and not Clarity.under_hud(spot.grow(-14.0) if col == WarheadWarn.COL else spot):   # it moves: a ring half on a plate beats an arrow
+	elif not behind and area.has_point(p) and not _covered(spot.grow(-14.0) if col == WarheadWarn.COL else spot):   # it moves: a ring half on a plate beats an arrow
 		if edge_only:
 			return Rect2()
 		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
@@ -724,7 +724,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 			for way: Vector2 in ([Vector2.UP, Vector2.DOWN] if p.y > hides.get_center().y else [Vector2.DOWN, Vector2.UP]):
 				var cand := Vector2(p.x, hides.end.y + 18.0 if way == Vector2.UP else hides.position.y - 18.0)
 				var two := _arrow_rects(cand, way, tw)
-				if not two.any(func(q): return Clarity.under_hud(q) or q.intersects(own) or Clarity.under_marks(q, _way_own)):
+				if not two.any(func(q): return _covered(q) or q.intersects(own) or Clarity.under_marks(q, _way_own)):
 					over = cand
 					dir = way
 					way_dir = way
@@ -735,7 +735,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 			var two := _arrow_rects(cand, dir, tw)
 			var lr: Rect2 = two[0]
 			var ar: Rect2 = two[1]
-			if not Rect2(Vector2.ZERO, size).grow(-8.0).encloses(lr) or Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
+			if not Rect2(Vector2.ZERO, size).grow(-8.0).encloses(lr) or _covered(lr) or _covered(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
 				return false
 			if off_marks and (Clarity.under_marks(lr, _way_own) or Clarity.under_marks(ar, _way_own)):
 				return false
@@ -823,7 +823,7 @@ func _beside_ship(p: Vector2, own: Rect2, tw: float, off_marks: bool) -> bool:
 	var above := Vector2(own.get_center().x - tw * 0.5, keep.position.y - 14.0)
 	for c: Vector2 in ([left, right, above] if p.x < own.get_center().x else [right, left, above]):
 		var r := Rect2(c + Vector2(-6, -16), Vector2(tw + 12.0, 22.0))
-		if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not Clarity.under_hud(r) and not (off_marks and Clarity.under_marks(r, _way_own)):
+		if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not _covered(r) and not (off_marks and Clarity.under_marks(r, _way_own)):
 			_beside = c
 			return true
 	return false
@@ -840,10 +840,15 @@ func _words_clear(tp: Vector2, tw: float, p: Vector2, off_marks := false) -> Vec
 			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
 			if off_marks and Clarity.target_label_on() and Clarity.target_label_rect.grow_individual(48.0, 0.0, 48.0, 0.0).intersects(r):
 				continue   # beside the target's name it reads as one line with it (vision, 24 Dec)
-			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect) \
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not _covered(r) and not r.intersects(Clarity.own_ship_rect) \
 					and not (ring.has_area() and ring.intersects(r)):
 				return q
 	return tp
+
+
+## A way mark tells of a danger: neither a panel nor the target window may cut it.
+static func _covered(r: Rect2) -> bool:
+	return Clarity.under_hud(r) or Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(r))
 
 
 ## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell

@@ -1525,7 +1525,8 @@ func _side_shown() -> String:
 			t += get_process_delta_time()
 			if bar.head_now != last:
 				last = bar.head_now
-				seen.append(last)
+				if not last.contains("GUNS CAN HIT IT"):   # true for a moment: one gun is round before the other
+					seen.append(last)
 			lit = lit or bar.nose_off and (bar._was_ready or crew and not bar.capped.has("helm"))
 		await _snap("side_on_%s_%s" % [what, "side" if row[0] == KEY_H else "back"])
 		print("[hints] %s, %s: %s, capped %s, tiles %s" % [what, key, seen, bar.capped.keys(), bar.tiles_now.values()])
@@ -1537,7 +1538,7 @@ func _side_shown() -> String:
 			out = "%s, side on, the bar still lights up as ready" % what
 		elif bar.tiles_now != names:
 			out = "%s, after %s the guns %s are called %s" % [what, key, names.values(), bar.tiles_now.values()]
-		elif hook and bar.tool_now.contains(" the hook") != (row[0] == KEY_R):
+		elif hook and (bar.tool_now.contains("fire the hook") or bar.tool_now.contains("fires the hook")) != (row[0] == KEY_R):
 			out = "%s, after %s the row under the bar reads '%s'" % [what, key, bar.tool_now]
 		elif crew and (row[0] == KEY_H) != bar.capped.keys().any(func(q: String) -> bool: return q != "helm"):
 			out = "%s, after %s the capped gun seats are %s" % [what, key, bar.capped.keys()]
@@ -2444,7 +2445,8 @@ func _emptied(gh: Control, spot: int, team: int) -> String:
 	var board := func() -> String: return "" if shop.is_empty() else gh.shop_words(g.shop_known(team, int(shop.sys)))
 	var said: String = board.call()
 	if not shop.is_empty():
-		shop.quests = shop.quests.slice(1) if not shop.quests.is_empty() else [{"id": 9001, "kind": "deliver", "item": "ferrite", "n": 1.0, "reward": 1.0, "until": 1.0e9, "text": "x"}]
+		# (Fewer than two would be filled up again at once.)
+		shop.quests = shop.quests.slice(1) if shop.quests.size() > 2 else shop.quests + [{"id": 9001, "kind": "deliver", "item": "ferrite", "n": 1.0, "reward": 1.0, "until": 1.0e9, "text": "x"}]
 		await _wait(0.5)
 		if board.call() != said:
 			return "a contract is gone while nobody of ours was there, and the board says '%s'" % board.call()

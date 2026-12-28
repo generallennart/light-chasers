@@ -2741,6 +2741,7 @@ static func inside_x(x: float, w: float, ends: Vector2) -> float:
 func _text_map(p: Vector2, text: String, size: int, col: Color) -> void:
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := Vector2(inside_x(p.x, w, _map_x), p.y)
+	draw_rect(Rect2(at.x - w * 0.5 - 3.0, at.y - size, w + 6.0, size + 4.0), Color(0.02, 0.03, 0.06))   # a lane's line stops at words
 	_text_c(at, text, size, col)
 	_gm_words.append(Rect2(at.x - w * 0.5, at.y - size, w, size + 3.0))
 
