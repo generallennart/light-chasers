@@ -8063,6 +8063,9 @@ func _m_mine(secs: float) -> void:
 		if now_s() - last_gain > 60.0:
 			qa("match_mine", {"stuck": true, "gap": roundi(s.global_position.distance_to(rp) - arena.rocks[pick][1]), "nose": roundi(nose_error_to(rp)), "off": _m_laser_off(s), "words": _key_words()})
 			issue("mining: no ore for 60 s in front of a rock")
+			for mi in s.types.size():
+				if s.types[mi] == "mining":
+					qa("mining_why", {"i": mi, "hp": s.hp[mi], "online": s.is_online(mi), "power": s.has_power(), "manned": ControlLinks.mining_manned(s, mi, arena), "store": snappedf(s.store[mi], 0.1), "target": str(ec._mine_target(s.global_transform * s.cell_pos(mi), s)), "minable": ec.asteroids.minable(pick), "to_rock": roundi((s.global_transform * s.cell_pos(mi)).distance_to(rp) - arena.rocks[pick][1]), "drift": ec.drift.items.size()})
 			break
 		# keep the nose on it and creep up to what is left of it and to the chunks
 		var goal := rp
@@ -9390,6 +9393,10 @@ func scene_fabmatch() -> void:
 		var nx: int = gx.route(home, 1 if home != 1 else 0)[0]
 		await scene_ship("Forge", nx, gx.system(nx).jumps.values()[0] * 0.97, Vector3.ZERO)
 		stock_ship(ship())
+		await wait(1.0)
+		for mi in ship().types.size():
+			if ship().types[mi] == "mining":
+				qa("mining_why", {"i": mi, "cell": str(ship().cells[mi]), "online": ship().is_online(mi), "manned": ControlLinks.mining_manned(ship(), mi, arena), "brains": range(ship().types.size()).filter(func(h): return ship().types[h] in Defs.BRAINS).map(func(h): return "%s %.2f cells" % [ship().types[h], (ship().cell_pos(mi) - ship().cell_pos(h)).length() / ship().CELL])})
 	# 1. the ship
 	while now_s() < 900.0:
 		var mine: Array = arena.ships.values().filter(func(o): return o.alive and o.team == team and o.types.has(Fabricator.PART) and not MatchRules.is_base(o))
