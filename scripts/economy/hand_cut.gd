@@ -95,3 +95,9 @@ static func piece(arena: Node, s: Node) -> Array:
 	if cut[0] < 0 or cut[0] >= mini(econ.rock_info.size(), arena.rocks.size()) or not GunCut._ore(econ, s, cut[0]):
 		return []
 	return cut if econ.asteroids.open(cut[0], cut[1]) else []
+
+
+## The nearest rock with ore a laser worked by hand reaches: [rock], [] = none.
+static func rock(arena: Node, s: Node) -> Array:
+	var k := GunCut.rock_near(arena, s)
+	return [] if k < 0 else [k]
