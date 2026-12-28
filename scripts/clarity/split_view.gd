@@ -226,7 +226,7 @@ func _layout(n_cards: int) -> void:
 					_card_low = false
 			else:
 				_card_low = false
-			var low := Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch)
+			var low := Rect2(vs.x - cw - 12.0, vs.y - ch - 130.0, cw, ch)   # over the key row, whose one place is under the weapon bar
 			# Lower right, it must not lie on your own ship (a ram, 28 Dec). With
 			# both ships there the upper place wins: the window shows the target
 			# anyway, your own ship stands nowhere else.
