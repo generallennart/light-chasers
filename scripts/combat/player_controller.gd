@@ -65,7 +65,6 @@ var _tile_mat: StandardMaterial3D
 var _split: Control
 var _fx: Node
 var _target_view: Control
-var _help: Label
 var _cap_hud: Control
 var take_words: TakeWords
 var own_panel: Control
@@ -351,13 +350,6 @@ func _ready() -> void:
 			tgt.position = Vector2(vs.x - tgt.size.x - 16, view.position.y + view.size.y + 12)
 	_place_panels.call()
 	get_viewport().size_changed.connect(_place_panels)
-	_help = Label.new()
-	_help.add_theme_font_size_override("font_size", 17)
-	_help.add_theme_constant_override("outline_size", 6)
-	_help.add_theme_color_override("font_outline_color", Color.BLACK)
-	_help.position = Vector2(480, 180)
-	_help.visible = false
-	layer.add_child(_help)
 	_help_overlay = preload("res://scripts/clarity/help_overlay.gd").new()
 	_help_overlay.controller = self
 	_help_overlay.arena = arena
@@ -2226,7 +2218,6 @@ func _process(delta: float) -> void:
 		_freed_once = true
 	if seat_now == "helm" or seat_now == "":
 		_freed_once = false
-	_help.visible = false   # the visual overlay replaced the text help
 	_place_panels.call()
 	# Sensor globe: top left in the split views; in the chase view next to
 	# your ship panel.
@@ -2306,8 +2297,6 @@ func _process(delta: float) -> void:
 	# lines beside it start right of it (audit 23 Dec: "Power Core O|Heading").
 	if own_panel != null and own_panel.over_globe() > 0.0:
 		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size))
-	if _show_help:
-		_help.text = "CLARITY OPTIONS (compare them)\n" + Clarity.describe() + "\n\nCONTROLS\n" + _controls_text()
 	_update_tile_box()
 	_update_volley_label()
 	_place_volley_label()
@@ -3658,20 +3647,6 @@ func _walk_hud(ship: Node, target: int) -> String:
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
-
-
-## Strafe uses the two keys right of left Shift: Y/X on German keyboards,
-## Z/X on US ones. Show whatever this keyboard has printed on them.
-func _controls_text() -> String:
-	return Keybinds.fmt("\n".join([
-		"Pilot, free flight: mouse steers  A/D turn  W/S speed  Q/E up/down  %s sideways" % _strafe_keys(),
-		"Pilot, RIGHT CLICK locks on: A/D circle it  Q/E over/under  W/S range  mouse turns your ship  %s roll  R nose  T next enemy  right click lets go" % _strafe_keys(),
-		"Click fires a VOLLEY (every charged gun)   hold click: fire when ready   T lock / next enemy",
-		"Gunner in the split view: point at an enemy tile, click fires there, right click makes it the TARGET PART for the crew",
-		"Chase view: Alt frees the mouse, click a part on the target panel: it is the TARGET PART",
-		"{man}  leave the seat: walk inside, {use} use / carry power, hold {fix} fix, {man} at another station mans it",
-		"V or middle mouse ping   Wheel zoom",
-	]))
 
 
 ## Small screens: if globe + status lines + supply strip do not fit above

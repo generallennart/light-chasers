@@ -858,18 +858,6 @@ static func panel_scale() -> float:
 	return [0.8, 1.15, 1.5][panel_size] * clampf(h / 900.0, 0.8, 1.0)
 
 
-static func describe() -> String:
-	return "\n".join([
-		"F2  View: %s" % VIEW_NAMES[view],
-		"F3  Damage smoke and fire on parts: %s" % _on(damage_fx),
-		"F4  Shot trails and hit pins: %s" % _on(trails),
-		"F5  Incoming volley warning: %s" % _on(incoming),
-		"F6  Panel size: %s" % PANEL_NAMES[panel_size],
-		"F8  Sensor globe (SIMPLE: off, small, big)   F9  globe north-up / heading-up",
-		"F7  Shot speed (host, for everyone): %s" % SPEED_NAMES[maxi(0, SPEEDS.find(float(Net.settings.get("shot_speed", 1.0))))],
-	])
-
-
 static func _on(b: bool) -> String:
 	return "ON" if b else "OFF"
 

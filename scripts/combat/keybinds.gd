@@ -60,26 +60,29 @@ const FIXED := [
 	["", LETTER, [KEY_ALT], "Free the mouse"],
 	["", LETTER, [KEY_B], "Bots on ships without a player (host)"],
 	["", LETTER, [KEY_F1], "Help, then ENTER: the one-page sheet"],
-	["", LETTER, [KEY_F2, KEY_F9], "What the view shows (named in the F1 help)"],
+	["", LETTER, [KEY_F2], "View: battle, duel, chase, simple"],
+	["", LETTER, [KEY_F3, KEY_F4, KEY_F5], "On, off: damage smoke. Shot trails. Incoming volleys"],
+	["", LETTER, [KEY_F6, KEY_F7], "Size of the panels. Shot speed (host)"],
+	["", LETTER, [KEY_F8, KEY_F9], "Sensor globe: size. North up"],
 	["", LETTER, [KEY_ESCAPE], "Menu"],
 	["foot", SPOT, [KEY_W, KEY_A, KEY_S, KEY_D], "Walk"],
 	["foot", MOUSE, "MOUSE", "Look"],
-	["foot", MOUSE, "LEFT CLICK", "Hand gun"],
-	["helm", MOUSE, "MOUSE", "Steer"],
-	["helm", SPOT, [KEY_W, KEY_S], "Faster, slower"],
-	["helm", SPOT, [KEY_A, KEY_D], "Turn (locked on: circle it)"],
-	["helm", SPOT, [KEY_Q, KEY_E], "Climb, dive (locked on: over it, under it)"],
+	["foot", MOUSE, "CLICK", "Hand gun"],
+	["helm", MOUSE, "MOUSE", "Drag to turn"],
+	["helm", SPOT, [KEY_W, KEY_S], "Speed (locked on: closer, farther)"],
+	["helm", SPOT, [KEY_A, KEY_D], "Turn (locked on: around it)"],
+	["helm", SPOT, [KEY_Q, KEY_E], "Up, down (locked on: over, under)"],
 	["helm", SPOT, [KEY_Z, KEY_X], "Slide sideways (locked on: roll)"],
-	["helm", MOUSE, "LEFT CLICK", "Fire the pilot's guns (hold: every volley)"],
+	["helm", MOUSE, "CLICK", "Fire the pilot's guns (hold: every volley)"],
 	["helm", MOUSE, "RIGHT CLICK", "Lock on, let go"],
-	["helm", LETTER, [KEY_R], "Locked on: nose back at it"],
+	["helm", LETTER, [KEY_R], "Locked on: nose to it"],
 	["helm", LETTER, [KEY_H], "Locked on: which side faces it"],
 	["helm", LETTER, [KEY_U], "Free roll: loops and rolls"],
 	["helm", LETTER, [KEY_P], "Choose what stays on"],
 	["helm", LETTER, [KEY_N], "Mining lasers on, off"],
 	["helm", SPOT, [KEY_K], "Hold 8 s: arm the charges. Let go: set them off", "charge"],
 	["seat", MOUSE, "MOUSE", "Aim"],
-	["seat", MOUSE, "LEFT CLICK", "Fire (hold: every volley)"],
+	["seat", MOUSE, "CLICK", "Fire (hold: every volley)"],
 	["seat", MOUSE, "RIGHT CLICK", "Zoom (target window: mark that part)"],
 	["seat", LETTER, [KEY_Z], "Gun view or target window"],
 	["seat", SPOT, [KEY_Q, KEY_E], "Tractor: push. Hook: line out, line in"],
@@ -199,7 +202,7 @@ static func fixed_label(row: Array) -> String:
 	if row[1] == MOUSE:
 		return row[2]
 	var names: Array = row[2].map(func(k): return (key_name(k) if row[1] == SPOT else OS.get_keycode_string(k)).to_upper())
-	return (" - " if row[2][0] == KEY_F2 else " ").join(names).replace("ESCAPE", "ESC")
+	return " ".join(names).replace("ESCAPE", "ESC")
 
 
 static func fixed_shown(row: Array) -> bool:
@@ -220,7 +223,7 @@ static func fixed_at(action: String, k: int) -> Array:
 		if row[1] == MOUSE or row[0] == "dead" or not (row[0] == "" or row[0] in PLACES.get(action, EVERYWHERE)):
 			continue
 		var at: int = k if row[1] == SPOT else _letter(k)
-		if at in row[2] or (row[2][0] == KEY_F2 and at > KEY_F2 and at < KEY_F9) or (row[2][0] == KEY_F1 and at in [KEY_ENTER, KEY_KP_ENTER]):
+		if at in row[2] or (row[2][0] == KEY_F1 and at in [KEY_ENTER, KEY_KP_ENTER]):
 			return row
 	return []
 

@@ -165,8 +165,8 @@ func _diff(a: Dictionary, b: Dictionary) -> Array:
 ## The input events of a cap: "HOLD R", "W S", "CLICK", "MOUSE".
 func _events(cap: String) -> Array:
 	var out := []
-	for w in cap.to_upper().replace("HOLD ", "").replace("/", " ").split(" ", false):
-		if w in ["CLICK", "LMB", "RMB", "MOUSE"]:
+	for w in cap.to_upper().replace("HOLD ", "").replace("RIGHT CLICK", "RIGHT_CLICK").replace("/", " ").split(" ", false):
+		if w in ["CLICK", "RIGHT_CLICK", "MOUSE"]:
 			out.append(w)
 			continue
 		var k := OS.find_keycode_from_string(w.capitalize())
@@ -193,7 +193,7 @@ func _send(e, down: bool) -> void:
 				await get_tree().process_frame
 		return
 	var mb := InputEventMouseButton.new()
-	mb.button_index = MOUSE_BUTTON_RIGHT if e == "RMB" else MOUSE_BUTTON_LEFT
+	mb.button_index = MOUSE_BUTTON_RIGHT if e == "RIGHT_CLICK" else MOUSE_BUTTON_LEFT
 	mb.position = get_viewport().get_visible_rect().size / 2.0
 	mb.pressed = down
 	Input.parse_input_event(mb)
