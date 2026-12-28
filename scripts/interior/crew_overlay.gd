@@ -1331,6 +1331,8 @@ func _rack(c: Vector2, s: Node, i: int, call_out: bool, pulse: float) -> void:
 	var w := n * pw + (n - 1) * gap
 	var x0 := c.x - w / 2.0
 	var box := Rect2(x0 - 7.0, c.y - ph / 2.0 - 6.0, w + 14.0, ph + 12.0)
+	_placed.append(box)   # no way there lies under it
+	_scene_arrows.append(box)
 	draw_rect(box, DIM)
 	draw_rect(box, Color(WANT, pulse) if call_out else EDGE, false, 3.0 if call_out else 1.5)
 	for k in n:

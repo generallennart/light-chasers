@@ -1620,7 +1620,7 @@ func notice_now() -> String:
 
 ## The key row at a free pilot's seat. A base does not fly.
 static func helm_row(ship: Node) -> String:
-	return ("{man}: MAN the %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
+	return ("{man}: MAN %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
 
 
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: guns here need a person at their seat"
@@ -3459,7 +3459,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly and not hulk and not out:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN the %s station" % DesignLib.SEAT_NAMES.get(st, st))
+			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN %s" % SeatSwap.place(ship, st))
 		else:
 			var ask_row := SeatSwap.row(arena, multiplayer.get_unique_id(), ship, _walk_pos)
 			if ask_row != "":
@@ -4912,7 +4912,7 @@ func _hud_text(ship: Node, seat: String) -> String:
 		if Clarity.modal_rect.size.x > 0.0 or (Clarity.supply_in_bar and ship_bar and (ship_bar.visible or Clarity.map_open)):
 			return ""
 		# One line; trouble aboard shows as icon chips (walk_hud.gd).
-		return Keybinds.fmt("%s   %s   {man} leave seat   %sTab info   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   "),
+		return Keybinds.fmt("%s   %s   {man} stand up   %sTab info   F1 help%s" % [ship.display_name(), DesignLib.SEAT_NAMES.get(seat, seat), "" if seat == "helm" else ("Z window   " if Clarity.gun_pov else "Z gun view   "),
 			("\n{lockdown} lock down / open all doors" if seat == "control" and ship.control_manned("doors") else "")])
 	if _split_on():
 		# Seat name, any alert from inside, and the help key; nothing else.

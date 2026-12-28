@@ -517,6 +517,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 
 # --- Compass and status --------------------------------------------------------
 
+var compass_box := Rect2()   # guard
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
@@ -540,6 +541,12 @@ func _draw_compass(vs: Vector2) -> void:
 		if hr.position.y < y0 + 26.0 and hr.end.x + 12.0 > x0:
 			x0 = hr.end.x + 12.0
 			cx = x0 + w * 0.5
+	# Beside a target window, never under its edge (with TAB it is wide).
+	for win: Rect2 in Clarity.card_windows:
+		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
+			w = win.position.x - 8.0 - x0
+			cx = x0 + w * 0.5
+	compass_box = Rect2(x0, y0, w, 26)
 	if split:
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.

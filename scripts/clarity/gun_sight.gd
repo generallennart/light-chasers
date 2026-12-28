@@ -101,24 +101,32 @@ func _draw() -> void:
 	if eye >= 0:
 		_from_gun(font, ship, eye)
 	_drone(cam, font, ship, from, dir, Clarity.speed(Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon]))
+	keys_now = []
+	keys_box = Rect2()
 	if _seat_t < 20.0 or int(controller._volley) == _shots_seen or Clarity.informed:
 		# Until you have fired once (or 20 s): what to do here. CLICK goes dim
 		# while no gun of yours can fire where it points, or a warhead's doors
 		# stand open: that click has been made (QA round 52).
 		var bar: Control = controller.get("_volley_bar")
-		var bar_y: float = bar.global_position.y if bar and bar.visible and bar.shows else INF
+		var shown: bool = bar != null and bar.visible and bar.shows
+		var row := keys_at(size, bar.global_position.y if shown else size.y - 90.0, bar.under_tiles() if shown else 0.0)
 		keys_now = [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]]
 		if ore:
 			keys_now.remove_at(1)
-		_caps(font, keys_at(size, bar_y), keys_now, SIGHT)
+		if row.y + 9.0 <= size.y:
+			_caps(font, row, keys_now, SIGHT)
+			keys_box = _caps_box
+		else:   # what the bar says of your guns comes first
+			keys_now = []
 	var aim_w := from + dir * reach
 	if cam.is_position_behind(aim_w):
 		return
 	var p := cam.unproject_position(aim_w)
 	Clarity.gun_sight_at = p
+	# No region's name lies across what you aim at.
+	Clarity.add_mark(to_global_rect(Rect2(p - Vector2(24, 24), Vector2(48, 48))))
 	if alive == 0:
-		_x(p, BAD)
-		_label(font, p, "GUNS BROKEN", BAD)
+		_x(p, BAD)   # the big line and the tiles have the word (vision, 28 Dec: said seven times)
 	elif ok == 0:
 		_x(p, BAD)
 		# Said from the gunner's seat first: which way to move the sight (the
@@ -233,9 +241,14 @@ func _x(p: Vector2, c: Color) -> void:
 
 
 ## The gunner's key row has one place (vision 23 Dec: it jumped around with the
-## sight): over the weapon bar, its head word and two lines of notes.
-static func keys_at(vs: Vector2, bar_y: float) -> Vector2:
-	return Vector2(vs.x / 2.0, minf(vs.y - 110.0, bar_y - 30.0 - 52.0) - 20.0)
+## sight): under the weapon bar and all it says, as the pilot's. Over it, it lay
+## on the first enemy (28 Dec).
+static func keys_at(vs: Vector2, bar_y: float, under := 40.0) -> Vector2:
+	return Vector2(vs.x / 2.0, bar_y + under + 27.0)
+
+
+var keys_box := Rect2()   # guard: where the row stands
+var _caps_box := Rect2()
 
 
 ## A key-cap row in the HUD's one voice ("[MOUSE] aim  [CLICK] fire"),
@@ -254,6 +267,7 @@ func _caps(font: Font, p: Vector2, items: Array, c: Color) -> void:
 	total -= 18.0
 	var x := p.x - total / 2.0
 	var back := Rect2(x - 8.0, p.y - fs - 7.0, total + 16.0, fs + 16.0)
+	_caps_box = to_global_rect(back)
 	draw_rect(back, Color(0, 0, 0, 0.7))
 	# A HUD block like every key row: world labels keep off it (QA r15: the
 	# compass "W" was printed over "zoom").

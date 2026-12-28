@@ -29,13 +29,13 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
   - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s)`, in a fight `(25 s, can be stopped)` (without fuel it takes 60 s, and the row says so); docked at your own base the row leaves it out until the key is pressed (vision, 24 Dec)
   - Grey: `[SPACE] no jump: reason`
   - Flight School: grey `[SPACE] jump at a gate` (one line, never wrapped)
-- Seat line (text form, top left): `Ship  PILOT  F leave seat  Tab info  F1 help`
+- Seat line (text form, top left): `Ship  PILOT  F stand up  Tab info  F1 help`
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
 ## Gun seat (gun_sight, volley_bar)
 - Until the first shot: `[MOUSE] aim  [CLICK] fire  [HOLD RMB] zoom`
 - `T: lock the nearest enemy (shows where to lead)`
-- Seat line: `Ship  GUNNER 1  F leave seat  Z window (or Z gun view)  Tab info  F1 help`
+- Seat line: `Ship  GUNNER 1  F stand up  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
 - One word one meaning: WRECK = can be taken, SCRAP = only its material (tag `SCRAP  Corvette Ranger`, cause of death `hit scrap at 20 m/s`).
 - A locked wreck is no target: its title starts `WRECK  Corvette Ranger   400 m` (Clarity.target_word), the target window's line says what can be done with it: `TAKEABLE · way in at the light`, `CUT A WAY IN · no opening yet`, `NOT TAKEABLE · reactor gone` under the title `SCRAP`; no weak-point marks on it.
@@ -50,10 +50,10 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - A line that is not true right now is not shown (vision, QA r10): seat notices vanish when you stand up, a notice from before your death is cleared, the gunner's `OUR LEFT SIDE FACES IT` needs a pilot in the seat who is locked on. It names the side only: the target's name stands at its bracket and in the window (25 Dec).
 - An unmanned pilot seat and the pilot's own guns are `NO PILOT`, an empty gun is `NO ONE`, a part that stands still in a ship with nobody aboard is `NO CREW`. With somebody aboard it is `NO PILOT` when somebody at the helm would turn it on, `TOO FEW CREW` only when somebody flies and the hands still do not suffice (vision, 25 Dec: one cause, one name; `HelmLines.short_of`), `2 of 3 OFF` when only some of a row do (Command Points are missing; QA r30); `EMPTY` is only ever a supply that ran out.
 - Jump charge, in a match: the crew line says `JUMP TO X IN 8 s` to everybody aboard, the pilot's key row the same seconds: `[SPACE] cancel the jump · 8 s`; the reason it goes slower on its own line in the middle. Without bases: `JUMP CHARGING 37 %  ·  38 s left`.
-- Seated with fire, breach or a broken system aboard: the ship bar's top line reads `[F] stand up and fix` instead of `[F] leave seat`: one F (clutter plan, 24 Dec). A gunner's row then has no `F1 help`.
+- Seated with fire, breach or a broken system aboard: the ship bar's top line reads `[F] stand up and fix` instead of `[F] stand up`: one F (clutter plan, 24 Dec). A gunner's row then has no `F1 help`.
 
 ## On foot (walk_hud, crew_overlay, interior)
-- `[F] fly the ship (COCKPIT)`, at a base `[F] MAN the COMMAND DECK`, `[F] MAN the GUNNER 1 station`, `[E] open the door to the MEDBAY`
+- `[F] fly the ship (COCKPIT)`, at a base `[F] MAN COMMAND DECK`, `[F] MAN GUN 1` (the place exactly as the ship bar writes it; vision, 28 Dec), `[E] open the door to the MEDBAY`
 - At a ladder: `[SPACE] up to DECK 3   [C] down to DECK 1` (only the ways that exist). 3D marks: `LADDER UP: SPACE`, `HATCH DOWN: C`.
 - Deck peek: hold G for the deck below, hold H for the deck above. The peek card reads `DECK 3 of 3 (above you)`, and the in-world label reads `DECK 3: ... above`.
 - Deck stack (left, under the ship card): `DECKS` list, `DECK 2  YOU`, trouble icon per deck.
@@ -166,7 +166,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 - No battery for the guns of your seat (vision, 25 Dec): said once, over them: `NO BATTERY: [F] stand up, fetch one at the REACTOR (4 ready)`, with none ready `NO BATTERY: the REACTOR is making one`, while a lesson teaches something else only `NO BATTERY`. The dark tiles show an empty battery and no words. The top plate speaks only for thrusters, and once.
 - A hook in your ship (vision, 25 Dec): `HOOKED BY WASP: pull away` beside the hull with a line to the bite, whole on the screen, near tearing `HOOK TEARING: keep pulling`; at a gun without the order. The chip `HOOKED BY RED CORVETTE WASP` stands only where those words find no place, and on foot. Nothing else says it.
 - In a fight the big plate (`NOBODY FLIES`, `NO AIR`) keeps one height, INCOMING's place above it stays free (vision, 25 Dec).
-- Key caps on the bar's top line, always these and in this order (the seat line is gone; the bar's chips and rows say ship, seat and room): `F leave seat`, `Z window` / `Z gun view` (gunners), `L doors` (control room), `HOLD TAB point`, `F1 help`. On foot only the last two.
+- Key caps on the bar's top line, always these and in this order (the seat line is gone; the bar's chips and rows say ship, seat and room): `F stand up`, `Z window` / `Z gun view` (gunners), `L doors` (control room), `HOLD TAB point`, `F1 help`. On foot only the last two.
 - Plate when pointing: title, then plain lines: `You are at this station`, `NO ONE here: walk to it, F to man it`, `FIRE: go there, hold R`, `2 of 4 BROKEN: go there, hold R`, `Switched off: not enough crew aboard (Command Points)`, `Batteries: 3 of 6 shots`, `NO BATTERY: fetch a battery at the REACTOR`, `NO MISSILES: carry missiles from a storage room`, `NO BATTERY in 1 of 6 (15 shots left): fetch a battery at the REACTOR`, `LOST: hold R to rebuild after the fight (costs parts), or dock at your base` (vision's one rebuild line; `LOST: rebuild after the fight (calm in 12 s)` while the fight still counts, `LOST: not enough parts to rebuild` when Economy.can_rebuild says no), `Its bot has no station until it is rebuilt` on a lost station (never "a bot is at this station"), `Health 40 %: the MEDBAY heals`.
 - Volley bar seat strip: seat names only, the same at every size: `PILOT  GUN 1  GUN 2  CONTROL`.
 - World labels on a crowded arrival: one label per kind of hazard in view, the nearest; a label whose dot and leader are hidden by the HUD carries a small tick toward its thing.
@@ -215,7 +215,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 
 - The chip and its pointing plate always say the same word for the same trouble (QA r12: chip EMPTY beside a plate reading "4 of 6 shots"). The plate is drawn above every panel on a solid ground and steps up beside the bar to the first spot free of other panels; it is never cut and never under the weapon bar.
 - YOUR SHIP plan: always in the left column. It stands on the ship bar when the column has room; seated on a ship whose bar leaves none, it takes the globe's place while Tab or pointing is held and the globe returns on release. It never stands out in the view over the fight.
-- Weapon bar: a gun at zero health reads `LASER S BROKEN` (a hand can fix it) or `LASER S LOST` (it broke off); head `ALL GUNS AT THIS SEAT BROKEN` / `... LOST`. DESTROYED is only ever a whole ship.
+- Weapon bar: a gun at zero health reads `LASER S BROKEN` (a hand can fix it) or `LASER S LOST` (it broke off); broken: the tiles say it, no head line; `ALL GUNS AT THIS SEAT LOST` when they are gone. DESTROYED is only ever a whole ship.
 - `LOW` on a row carries its noun like the empty word: `LOW MISSILES`, `LOW SHELLS`, `LOW BATTERY`. The pointing plate's spot, in order: never cut and never under a panel; never over the target's bracket or its TARGET line; then, if possible, not over your own ship (when both cannot be had it covers your own ship, not the target). The TARGET line keeps to the bracket's far side from your own ship and is never drawn across it: above or below the bracket first, then beside it.
 ## Parts and deaths (one word, one meaning)
 - A part at zero health is `BROKEN` (crew fix it by hand); a part blown off is `LOST`; `DESTROYED` is only ever a whole ship (`YOUR SHIP WAS DESTROYED`, `TARGET DESTROYED`).
