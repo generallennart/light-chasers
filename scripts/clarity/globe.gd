@@ -353,7 +353,7 @@ func _draw_lost() -> void:
 			var ring := MeshInstance3D.new()
 			var tor := TorusMesh.new()
 			tor.inner_radius = 0.8
-			tor.outer_radius = 1.0
+			tor.outer_radius = 0.75
 			ring.mesh = tor
 			ring.material_override = _mat(CloakWords.INK, 0.9)
 			_root.add_child(ring)
@@ -481,10 +481,13 @@ func _update_scene() -> void:
 		node.position = p
 		var sz: float = 0.06 + clampf(s.radius, 3.0, 40.0) * 0.002
 		var body: MeshInstance3D = c.body
-		body.mesh = _ball if friend else _oct
+		var trader := Sides.is_trader(s)   # unarmed: a hollow dot
+		body.mesh = _ball if friend else _hollow() if trader else _oct
 		body.material_override = c.mat   # a rebuilt wreck is a ship again
 		body.scale = Vector3.ONE * sz
-		body.rotation.y = 0.0 if friend else t * 1.2
+		body.rotation = Vector3(0.0, 0.0 if friend else t * 1.2, 0.0)
+		if trader:
+			body.global_basis = _up_to((_cam.global_position - node.global_position).normalized()).scaled(Vector3.ONE * sz)
 		var mat: StandardMaterial3D = c.mat
 		mat.albedo_color = Color(col, 0.45 if rim else 1.0)
 		mat.emission = col
@@ -510,7 +513,7 @@ func _update_scene() -> void:
 		var n_card := cards.find(s)
 		var tag := str(n_card + 1) if n_card >= 0 else ""
 		if big:
-			tag = ("%s %s · %s" % [tag, s.mark_name(), Clarity.metres(rel.length())]).strip_edges()
+			tag = ("%s %s · %s" % [tag, Sides.named(s), Clarity.metres(rel.length())]).strip_edges()
 		if shooters.has(s.ship_id):
 			tag = "! " + tag
 		if s == locked:
@@ -669,7 +672,7 @@ func _draw_zones() -> void:
 		var m := MeshInstance3D.new()
 		var tor := TorusMesh.new()
 		tor.inner_radius = 0.84
-		tor.outer_radius = 1.0
+		tor.outer_radius = 0.75
 		m.mesh = tor
 		m.material_override = _mat(ArtFx.STRANGE_TINT, 1.0)
 		_root.add_child(m)
@@ -691,6 +694,17 @@ func _draw_zones() -> void:
 ## Its own eyes see it, at its true place: an echo tells nobody how a ship fares.
 static func cracked(mine: Node, s: Node, echoes: Variant) -> bool:
 	return echoes == null and NearEnd.weak(s) and Clarity.in_sight(mine, s)
+
+
+var _ring_dot: TorusMesh
+func _hollow() -> TorusMesh:
+	if _ring_dot == null:
+		_ring_dot = TorusMesh.new()
+		_ring_dot.inner_radius = 0.42
+		_ring_dot.outer_radius = 0.75
+		_ring_dot.rings = 20
+		_ring_dot.ring_segments = 8
+	return _ring_dot
 
 
 const CRACK_WIDE := 1.4   # times the ship's sign (vision, 24 Dec: rings three times as wide made one white knot)
@@ -733,7 +747,7 @@ func _contact(s: Node) -> Dictionary:
 	var ring := MeshInstance3D.new()
 	var tor := TorusMesh.new()
 	tor.inner_radius = 0.86
-	tor.outer_radius = 1.0
+	tor.outer_radius = 0.75
 	ring.mesh = tor
 	ring.material_override = _mat(LOCK, 1.2)
 	node.add_child(ring)
