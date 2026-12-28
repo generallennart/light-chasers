@@ -288,6 +288,8 @@ var _preview_root: Node3D
 var _preview_sig := ""
 var _decal_l: Label3D
 var _decal_r: Label3D
+var _sign: HullSign = null
+var _sign_at := []   # [[cell, side], ...] of the signs it shows
 var _hover := Vector3i(0, 0, 0)
 var _hover_ok := false
 var _right_down := false
@@ -894,6 +896,7 @@ func _rebuild() -> void:
 			_nodes.erase(p)
 	_draw_deck()
 	_draw_arcs()
+	_place_signs()
 	_place_decals()
 	_refresh_info()
 	_refresh_decks()
@@ -1101,6 +1104,20 @@ func _draw_arcs() -> void:
 	_arcs.mesh = im
 
 
+## The team's shape where the finished ship will wear it (HullSign: the same rule).
+func _place_signs() -> void:
+	if _sign:
+		_sign.queue_free()
+		_sign = null
+	_sign_at = []
+	if show_inside or not HullSign.small(_design()):
+		return
+	var at := HullSign.places(_owner, func(o: Vector3i) -> String: return cells[o][0])
+	_sign_at = at.filter(func(p): return not cells[_owner[p[0]]][4] and (show_all or _paint_peek or p[0].y <= layer))
+	_sign = HullSign.preview(_sign_at, TEAM)
+	_ship_root.add_child(_sign)
+
+
 ## The ship's name on both flanks of the main deck, in the paint.
 func _place_decals() -> void:
 	var lo := Vector3i(1 << 20, 0, 1 << 20)
@@ -1117,10 +1134,15 @@ func _place_decals() -> void:
 	var mid := (lo.z + hi.z) * 0.5
 	var len := float(hi.z - lo.z + 1)
 	var fs := clampi(int(len * 9.0), 28, 96)
-	_decal_l.font_size = fs
-	_decal_r.font_size = fs
-	_decal_l.position = Vector3(lo.x - 0.53, 0.0, mid)
-	_decal_r.position = Vector3(hi.x + 0.53, 0.0, mid)
+	for d in [_decal_l, _decal_r]:
+		var side := -1 if d == _decal_l else 1
+		var room := Vector2(lo.z - 0.5, hi.z + 0.5)
+		for p in _sign_at:   # beside the team's shape, on the longer half
+			if p[1].x == side and p[0].y == 0:
+				var z: float = p[0].z + p[3].z
+				room = Vector2(room.x, z - p[2] - 0.1) if z > mid else Vector2(z + p[2] + 0.1, room.y)
+		d.font_size = mini(fs, maxi(16, int((room.y - room.x) * 100.0 / (0.7 * maxf(d.text.length(), 1.0)))))
+		d.position = Vector3(lo.x - 0.53 if side < 0 else hi.x + 0.53, 0.0, (room.x + room.y) * 0.5)
 
 
 func _fit_bounds() -> void:

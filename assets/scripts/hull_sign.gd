@@ -1,0 +1,215 @@
+class_name HullSign
+extends MeshInstance3D
+## The team's shape (TeamSign: moon, star, bell, tower) on the hull itself, one
+## on each side of a small ship, so an eye that sees no hue tells a friend's
+## ship by the ship (vision 28 Dec 2026, specs/team-signs-on-hulls-plan.md).
+##
+## THE RULE for where, the same for our ships, players' own designs and the
+## builder's preview (places): a cell from RANKS whose side looks straight out,
+## nearest the middle of that side. No such cell: no sign there.
+## It goes with its cell: broken, cut off or lost, the sign is gone too.
+## One mesh and one draw call for a ship.
+
+const CLASSES := ["Pod", "Shuttle", "Corvette"]   # larger ships later (vision)
+const SIDES := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+## What may carry one, best first: plating, then machines in a closed box, then
+## the hatch. The smallest ships have no plating at all. Never guns or engines.
+const RANKS := {"hull": 0, "armor": 0, "cargo": 1, "core_s": 1, "reactor": 1, "jump": 1, "hatch": 1.8}
+const INSET := 90.0     # a cell further in costs nearly as much as a worse kind: it is hidden from ahead
+const LARGE := 0.72      # half the plate, cells: a quarter of a cell over the deck and under it, so the
+                         # shape is 13 px high from the seat at 120 m (1080 lines); one cell gave 9
+const TIGHT := 0.47      # how far it reaches from the cell's middle towards a gun, an engine or an open machine,
+const EDGE := 0.72       # towards a closed box or the ship's end,
+const OVER := 0.97       # and over plating and what else may carry a sign
+const BOXES := ["hull", "armor", "cargo", "core_s", "core_m", "core_l", "reactor", "reactor_m", "jump", "corridor", "quarters",
+	"battery", "magazine", "cabin", "medbay", "sensor", "shield"]
+const SHAPE := 0.915     # the shape, share of the plate
+const PROUD := 0.52      # its face, from the cell's middle: just outside the armour
+const DEEP := 0.34       # its back, inside the sloped edges, so no gap stands open
+const CLEAR := 3         # cells before it that must be empty
+const FAR := 450.0       # m: past that no screen shows it
+const UNLIT := 0.25      # its light on a ship without power: who hides in the dark is not given away
+const TILE := 64         # px a shape on the shared picture
+
+var ship: Node
+var _at: Array = []      # [cell, side, part]
+static var _paint_all: ShaderMaterial
+
+
+## [[cell, side, half its plate, how far it is moved], ...] in cells: `owner` = cell -> whose it is, `type_of` = that owner's
+## part type (as HullSkin.mask_at).
+static func places(owner: Dictionary, type_of: Callable) -> Array:
+	var out := []
+	if owner.is_empty():
+		return out
+	var mid := Vector3.ZERO
+	for c: Vector3i in owner:
+		mid += Vector3(c)
+	mid /= owner.size()
+	for d: Vector3i in SIDES:
+		var best := Vector3i.ZERO
+		var least := INF
+		var along := Vector3i(absi(d.z), 0, absi(d.x))
+		var rim := -INF
+		var half := TIGHT
+		var move := Vector3.ZERO
+		for c: Vector3i in owner:
+			rim = maxf(rim, Vector3(c).dot(Vector3(d)))
+		for c: Vector3i in owner:
+			var type: String = type_of.call(owner[c])
+			if not type in RANKS:
+				continue
+			var from := Vector3(c) - mid
+			var score: float = absf(from.dot(Vector3(along))) + absf(from.y) * 0.7 + (rim - Vector3(c).dot(Vector3(d))) * INSET + RANKS[type] * 100.0
+			for k in range(1, CLEAR + 1):
+				if owner.has(c + d * k):
+					score = INF
+				for s in [along, -along]:   # a neighbour that stands out hides it from there
+					if owner.has(c + d * k + s):
+						score += 0.8 / k
+			var r := _reach(owner, type_of, c, d, along)
+			var l := _reach(owner, type_of, c, d, -along)
+			var u := _reach(owner, type_of, c, d, Vector3i.UP)
+			var b := _reach(owner, type_of, c, d, Vector3i.DOWN)
+			var wide := minf(LARGE, minf(r + l, u + b) * 0.5)
+			score += (LARGE - wide) * 280.0
+			# Ties go the same way on every machine.
+			if score < least - 0.001 or (absf(score - least) <= 0.001 and c < best):
+				least = score
+				best = c
+				half = wide
+				move = Vector3(along) * _shift(wide, r, l) + Vector3.UP * _shift(wide, u, b)
+		if least < INF:
+			out.append([best, d, half, move])
+	return out
+
+
+## How far a plate on side d of cell c may reach towards s, cells from the middle of c.
+static func _reach(owner: Dictionary, type_of: Callable, c: Vector3i, d: Vector3i, s: Vector3i) -> float:
+	if owner.has(c + s + d):
+		return TIGHT
+	if not owner.has(c + s):
+		return EDGE
+	var type: String = type_of.call(owner[c + s])
+	return OVER if type in RANKS and s.y == 0 else EDGE if type in BOXES or type in RANKS else TIGHT
+
+
+## As little as it takes to keep a plate of that size within a on one side and b on the other.
+static func _shift(half: float, a: float, b: float) -> float:
+	return clampf(0.0, half - b, a - half)
+
+
+static func small(design: Dictionary) -> bool:
+	return not design.get("base", false) and DesignLib.class_of(design.cells) in CLASSES
+
+
+## null for a ship that wears none.
+static func make(s: Node) -> HullSign:
+	if "--no-hull-signs" in OS.get_cmdline_user_args() or not small(s.design):   # the flag: to compare
+		return null
+	var at := places(s.cell_owner, func(i: int) -> String: return s.types[i])
+	if at.is_empty():
+		return null
+	var h := HullSign.new()
+	h.name = "HullSign"
+	h.ship = s
+	for p in at:
+		h._at.append([p[0], p[1], s.cell_owner[p[0]], p[2], p[3]])
+	h._ready_look()
+	h.scale = Vector3.ONE * s.CELL
+	h.redraw()
+	return h
+
+
+## The same signs on a design in the builder, in cells.
+static func preview(at: Array, team: int) -> HullSign:
+	var h := HullSign.new()
+	h._ready_look()
+	h.mesh = _mesh_of(at.map(func(p): return [p[0], p[1], team, p[2], p[3]]))
+	return h
+
+
+func _ready_look() -> void:
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visibility_range_end = FAR
+	material_override = _material()
+
+
+## Is there a sign on this face (also once it is broken)?
+static func stands(s: Node, c: Vector3i, side: Vector3i) -> bool:
+	var h: HullSign = s.get("_sign")
+	return h != null and h._at.any(func(p): return p[0] == c and p[1] == side)
+
+
+## Part i changed (CombatShip._paint).
+func mark(i: int) -> void:
+	for p in _at:
+		if p[2] == i:
+			redraw()
+			return
+
+
+func redraw() -> void:
+	var now := []
+	for p in _at:
+		var i: int = p[2]
+		if ship.hp[i] > 0.0 and not ship.ghost[i] and ship.wreck < 0.0 and ship.is_online(i):
+			now.append([p[0], p[1], ship._worn[i], p[3], p[4]])
+	mesh = _mesh_of(now, 1.0 if ship.has_power() else UNLIT)
+
+
+static func _material() -> ShaderMaterial:
+	if _paint_all == null:
+		_paint_all = ShaderMaterial.new()
+		_paint_all.shader = preload("res://assets/shaders/hull_sign.gdshader")
+		var img := Image.create(TILE * 4, TILE, false, Image.FORMAT_RGBA8)
+		for team in 4:
+			var pts := TeamSign.points(team)
+			for y in TILE:
+				for x in TILE:
+					var hit := 0
+					for k in 16:
+						var q := (Vector2(x + (k % 4 + 0.5) / 4.0, y + (k / 4 + 0.5) / 4.0) / TILE * 2.0 - Vector2.ONE) / SHAPE
+						hit += int(Geometry2D.is_point_in_polygon(q, pts))
+					img.set_pixel(team * TILE + x, y, _plate(team).lerp(TeamSign.PALE, hit / 16.0))
+		img.generate_mipmaps()
+		_paint_all.set_shader_parameter("shapes", ImageTexture.create_from_image(img))
+	return _paint_all
+
+
+## The plate: the team's paint, so deep that the pale shape stands clear in grey.
+static func _plate(team: int) -> Color:
+	return Clarity.hull(team).lerp(TeamSign.DARK, 0.72)
+
+
+static func _mesh_of(signs: Array, light := 1.0) -> ArrayMesh:
+	signs = signs.filter(func(p): return p[2] >= 0 and p[2] < 4)   # pirates and a ship without colours have none
+	if signs.is_empty():
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in signs:
+		var n := Vector3(p[1])
+		var right := Vector3.UP.cross(n)
+		var c: Vector3 = Vector3(p[0]) + p[4]
+		st.set_color(Color(_plate(p[2]), light))
+		var half: float = p[3]
+		st.set_uv2(Vector2(half * 2.0 * SHAPE, 0.0))
+		_quad(st, c + n * PROUD, right * half, Vector3.UP * half, Rect2(p[2] / 4.0, 0.0, 0.25, 1.0))
+		var edge := Rect2((p[2] + 0.01) / 4.0, 0.01, 0.0, 0.0)   # the plate's own colour
+		var back := n * (PROUD - DEEP) * 0.5
+		var m := c + n * (PROUD + DEEP) * 0.5
+		_quad(st, m + right * half, -back, Vector3.UP * half, edge)
+		_quad(st, m - right * half, back, Vector3.UP * half, edge)
+		_quad(st, m + Vector3.UP * half, right * half, -back, edge)
+		_quad(st, m - Vector3.UP * half, right * half, back, edge)
+		_quad(st, c + n * DEEP, -right * half, Vector3.UP * half, edge)   # its back, over the deck
+	st.index()
+	return st.commit()
+
+
+## Seen from the side where `u` points right and `v` up.
+static func _quad(st: SurfaceTool, c: Vector3, u: Vector3, v: Vector3, uv: Rect2) -> void:
+	for k in [[-1, 1], [1, 1], [1, -1], [-1, 1], [1, -1], [-1, -1]]:
+		st.set_uv(uv.position + uv.size * Vector2(k[0] + 1, 1 - k[1]) * 0.5)
+		st.add_vertex(c + u * k[0] + v * k[1])
