@@ -455,6 +455,8 @@ func _go() -> void:
 			await _yours()
 		"aboard":
 			await _on_foot()
+		"hands":
+			await _hands()
 		"sides":
 			await _sides()
 		"people":
@@ -755,6 +757,55 @@ func _on_foot() -> void:
 			_s._break_away.rpc(PackedInt32Array([i]), -1, Vector3.UP * 3.0, Vector3.ZERO)
 		_say("%s %s: gone %s" % [Clarity.part_name(_s.types[i]), row[0], _s.part_gone(i)])
 		await _wait(3.0)
+
+
+## Other people's hands: a friend who mends, a boarder who breaks, near, behind a wall,
+## far, and the same boarder while we sit at the helm.
+func _hands() -> void:
+	# where the longest free view inside is
+	var floor_tiles: Array = _s.cells.filter(func(t): return ShipInterior.walkable(_s, t))
+	var stand: Vector3i = floor_tiles[0]
+	var most := -1
+	for f: Vector3i in floor_tiles:
+		var n: int = floor_tiles.filter(func(t): return ShipInterior.line_of_sight(_s, ShipInterior.tile_center(f), ShipInterior.tile_center(t))).size()
+		if n > most:
+			most = n
+			stand = f
+	arena._put_on_foot(1, _s.ship_id, ShipInterior.tile_center(stand))
+	arena.crew[901] = {"team": _s.team, "ship": _s.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	var ear: Vector3 = arena._ear_in(_s)
+	var at := func(t: Vector3i) -> Vector3: return ShipInterior.tile_center(t)
+	var rooms: Array = _s.cells.filter(func(t): return ShipInterior.walkable(_s, t) and ear.distance_to(at.call(t)) > 2.0)
+	rooms.sort_custom(func(a, b): return ear.distance_to(at.call(a)) < ear.distance_to(at.call(b)))
+	var sees := func(t: Vector3i) -> bool: return ShipInterior.line_of_sight(_s, ear, at.call(t))
+	var open: Array = rooms.filter(sees)
+	var shut: Array = rooms.filter(func(t): return not sees.call(t))
+	var spots: Array = ([open[0], open[-1]] if not open.is_empty() else []) + [shut[0], shut[-1]]
+	for who in [[902, int(_s.team), "repair|REPAIRING THE %s|0.3"], [903, 1 - int(_s.team), "sabotage|BREAKING THE %s|0.3"]]:
+		for t: Vector3i in spots:
+			await _works(who, t, ear, "")
+	arena._put_in_seat(1, _s.ship_id, "helm")
+	await _wait(1.0)
+	await _works([903, 1 - int(_s.team), "sabotage|BREAKING THE %s|0.3"], spots[0], ear, ", we sit at the helm")
+
+
+func _works(who: Array, t: Vector3i, ear: Vector3, where: String) -> void:
+	var at: Vector3 = ShipInterior.tile_center(t)
+	var job: String = who[2] % Clarity.part_name(_s.types[_s.cells.find(t)]).to_upper()
+	arena.crew[who[0]] = {"team": who[1], "ship": 0, "seat": "", "walk": _s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	for k in 60:
+		arena.avatar_pos[who[0]] = [_s.ship_id, at, 0.0, job]
+		await _wait(0.05)
+		if k == 20:
+			var a = arena._avatars.get(who[0])
+			var lp = a.get_node_or_null("WorkLoop") if a != null and is_instance_valid(a) else null
+			_say("%s %s, %.0f m, %s%s: rings %s" % ["a friend" if who[1] == _s.team else "a boarder", job.get_slice("|", 1), ear.distance_to(at),
+				"in sight" if ShipInterior.line_of_sight(_s, ear, at) else "behind a wall", where, lp.get_meta("name") if lp != null else "nothing"])
+	arena.crew.erase(who[0])
+	arena.avatar_pos.erase(who[0])
+	await _wait(1.0)
 
 
 ## Your own volley lands, near and far, on the hull and on the shield.

@@ -4295,24 +4295,9 @@ func _update_avatars() -> void:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
-		# Hands-on sounds: hiss at a fire, power tool on parts and breaches.
-		var loop_name := ""
-		if fixing:
-			var tf := Interior.tile_of(target)
-			var at_fire: bool = s.fires.has(tf)
-			for d in Interior.FLAT:
-				at_fire = at_fire or s.fires.has(tf + d)
-			loop_name = "extinguish_loop" if at_fire else "repair_loop"
-		var tool: AudioStreamPlayer3D = a.get_node_or_null("WorkLoop")
-		if tool != null and (loop_name == "" or str(tool.get_meta("name", "")) != loop_name):
-			tool.name = "WorkLoopOld"
-			tool.queue_free()
-			tool = null
-		if loop_name != "" and tool == null:
-			tool = Sfx.loop(loop_name, a)
-			if tool:
-				tool.name = "WorkLoop"
-				tool.set_meta("name", loop_name)
+		var hands: Dictionary = controller._crew_overlay.action if peer == multiplayer.get_unique_id() and controller and controller._crew_overlay else avatar_job(peer)
+		HandSound.step(self, s, peer, a, Interior.tile_of(target), hands,
+			fixing or peer != multiplayer.get_unique_id() and hands.get("kind", "") in ["repair", "fire", "breach", "sabotage"])
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		if c.has("bot"):   # a drone's body: nothing in its hands
 			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
