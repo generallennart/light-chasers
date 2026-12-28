@@ -29,7 +29,7 @@ const FADE := 0.35            # share of the way to the new level per tick
 const BEDS := {
 	"sp_star_loop": -14.0, "sp_hole_loop": -11.0, "sp_white_loop": -15.0, "sp_jet_loop": -13.0,
 	"sp_nebula_loop": -20.0, "sp_storm_loop": -8.0, "sp_strange_loop": -7.0, "sp_tangle_loop": -8.0,
-	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0, "sp_dust_loop": -12.0,
+	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0, "sp_dust_loop": -12.0, "sp_broken_loop": -19.0,
 }
 const GRIT_LOUD := 700.0      # m/s through dust at which the grit on the hull is at its loudest
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
@@ -37,13 +37,17 @@ const DUCK_COMBAT := -7.0     # dB while shots, hits or blasts sound (held 2 s)
 const DUCK_ALERT := -10.0     # dB under a ship alert (held 2.5 s)
 const RING_LEAD := 3.0         # s before thrown rock reaches you that you hear it
 const HURT := 0.6              # an event that hurts your ship is heard at least at this level, however far off it is
+const HALF_KNOWN := 8.0       # s beside a half of the broken planet, then its grinding sinks ...
+const HALF_LOW := 0.3         # ... to this: whoever waits there must hear a cloak or a warhead's doors (vision)
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
+static var beds_off: Array = []   # dev (news clip): the same moment without this bed
 static var _inst: SpaceSound = null
 
 var galaxy: Node
 var _players: Dictionary = {}     # bed -> AudioStreamPlayer3D
 var _level: Dictionary = {}       # bed -> current 0..1
+var _half_t := 0.0
 var _duck := 0.0                  # dB, smoothed
 var _dirs: Dictionary = {}        # bed -> unit direction from the listener
 var _next_pulse := 0.0
@@ -221,6 +225,12 @@ func _measure(L: Vector3) -> Dictionary:
 	for f in s.get("storms", []):
 		var d := local.distance_to(f.pos)
 		take.call("sp_field_loop", near(d, float(f.radius) * 0.7, float(f.radius) + 300.0), s.offset + f.pos, 1.0)
+	# The broken planet: rock grinds in the nearer half.
+	var half := RockSound.half_at(s, local)
+	_half_t = _half_t + TICK if float(half[1]) > 0.3 else maxf(0.0, _half_t - TICK)
+	take.call("sp_broken_loop", float(half[1]) * lerpf(1.0, HALF_LOW, smoothstep(HALF_KNOWN, HALF_KNOWN + 3.0, _half_t)), s.offset + half[0], 1.0)
+	for bed in beds_off:
+		out.erase(bed)
 	return out
 
 
@@ -323,6 +333,17 @@ func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0
 func _ride(p: AudioStreamPlayer3D, dir: Vector3) -> void:
 	p.attenuation_filter_db = 0.0
 	_riders.append([p, dir])
+
+
+## A one-shot at your ears from that side, with the place's step back under a fight.
+static func near_you(sound: String, from: Vector3, volume_db: float, pitch := 1.0) -> void:
+	var L = ear()
+	if L != null:
+		_inst._at(sound, L, (L as Vector3) + from.normalized() * 100.0, volume_db + _inst._duck * 0.5, pitch)
+
+
+static func ear() -> Variant:
+	return null if _inst == null or DisplayServer.get_name() == "headless" else _inst._listener()
 
 
 ## A one-shot from far away: full within `reach` / 3, fading to silence at reach.

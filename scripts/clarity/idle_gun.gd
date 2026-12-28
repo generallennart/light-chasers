@@ -123,5 +123,6 @@ func step(arena: Node, controller: Node, s: Node, dt: float) -> void:
 		if not _told:
 			_told = true
 			arena._notice("%s BEARS AGAIN" % SeatSwap.place(s, back))
+			Sfx.ui("gun_mount", Sfx.level("gun_mount") + 4.0)   # ui() takes 4 off; once, it leads and does not pull (vision)
 	elif _good <= -LOST:
 		back = ""

@@ -1039,3 +1039,14 @@ out("mate_step", [[L(LID, start=t, dur=0.12, pitch=p, hp=350, fout=0.08, sat=6, 
 BOX = lambda k: S("Metal Tackle Box " + k)
 out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),
     L(BOX("From Metal Bucket, 01"), start=0.3, at=0.46, dur=0.4, pitch=0.75, hp=180, lp=3500, gain=4, fout=0.2, snap=True), L(BOX("From Metal Bucket, 03"), at=0.83, dur=0.4, pitch=0.6, hp=180, lp=2500, gain=-6, fout=0.25, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# ==== v0.21: places and a gun that bears again (28 Dec) =============================================
+# Your gun bears again while you are up: a tank's turret from inside its hull, a short run and the stop.
+out("gun_mount", [[L(S("WR_INT_Turret Movements_Short_Troop Area POV_Mono"), start=16.25, dur=0.8, pitch=0.9, hp=220, fin=0.02, fout=0.2)]], tilt=(0.5, 0.5), peak=-3.0)
+# Small stones on the hull in a belt: hail on a car's roof, from inside, each stone alone and lower.
+HAIL = F("v22", 849019)
+out("sp_hull_stone", [[L(HAIL, start=t - 0.03, dur=0.2, pitch=p, hp=260, lp=7000, fin=0.003, fout=0.14)] for t, p in ((8.32, 0.7), (109.21, 0.65), (43.74, 0.7), (115.40, 0.6), (49.49, 0.7), (25.86, 0.6), (16.35, 0.65), (66.07, 0.6))], tilt=(0.4, 0.5), peak=-6.0)
+# The broken planet: a rock slide on a mountain, slow and low, and big falls dull with distance.
+SLIDE = F("v22", 500638)
+out("sp_broken_loop", [[L(SLIDE, start=3.0, dur=24.0, pitch=0.5, hp=170, lp=2500, sat=16, fin=0.1, fout=0.1), L(SLIDE, start=5.0, dur=24.0, pitch=0.38, hp=170, lp=2500, sat=18, gain=-1, fin=0.1, fout=0.1)]], loop=True, tilt=(0.4, 0.4), peak=-4.0)
+FALL = F("v22", 381645); FALL2 = F("v22", 389303)
+out("sp_broken_crack", [[L(x, start=t, dur=2.8, pitch=p, hp=170, lp=900, fin=0.06, fout=1.6)] for x, t, p in ((FALL, 20.08, 0.5), (FALL, 28.02, 0.5), (FALL2, 0.22, 0.45), (FALL2, 6.8, 0.45))], tilt=(0.5, 0.4), peak=-3.0)

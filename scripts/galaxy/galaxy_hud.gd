@@ -2569,9 +2569,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			name = PhenomenaArt.belt_name(f)
 		if known:
 			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
-			if f.has("split"):   # by its two halves, not round the star
-				c = to_map.call(f.split.at)
-				rr = 12.0
+		if f.has("split"):   # by its two halves, not round the star
+			c = to_map.call(f.split.at)
+			rr = 12.0
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)

@@ -545,6 +545,7 @@ func _build() -> void:
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
 		add_child(DangerSound.new(self))   # ... and of what they are about to do to you
+		add_child(RockSound.new(self))   # ... and of the rock on your way
 	for s in data.systems:
 		var root := Node3D.new()
 		root.name = "System%d" % s.id
