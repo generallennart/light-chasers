@@ -15,10 +15,16 @@ Number, space, unit: `43 %`, `720 m`, `4 s` (tools/unit_check.py). A name in the
 
 Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "pilot" is only the person. A ship's energy source is the REACTOR, or the POWER CORE on shuttles (SupplyBars.source_name).
 
+## F1 help (help_overlay, key_words)
+- One table for the key rows and the help: `scripts/clarity/key_words.gd`. A mouse button has one name everywhere: CLICK, RIGHT CLICK, MIDDLE CLICK (vision, 28 Dec 2026).
+- One list per place, nothing this ship lacks: `YOU FLY THE SHIP`, `YOU FLY THE SHIP: LOCKED ON`, `YOU RUN THE GUNS`, `YOU RUN THE GUNS: TARGET WINDOW`, `YOU SIT IN THE CONTROL ROOM`, `YOU ARE INSIDE YOUR SHIP`, `YOU ARE ABOARD AN ENEMY SHIP`, `YOU ARE OUTSIDE, IN YOUR SUIT`, `YOU RIDE A BOARDING POD`, `YOU ARE DEAD`, `YOUR TEAM IS OUT: YOU WATCH`.
+- The dead page says when and where you come back in the respawn plate's own words, never a second count.
+- A new line needs its test in dev/help_guard.gd: it presses every key the page names.
+
 ## Cockpit, flying (pilot_hud)
-- `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RMB] lock on`
+- `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
 - `[Q E] drifts` in grey where no thruster pushes up or down (vision, 24 Dec); with one of the two, `up / drifts`.
-- Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RMB] let go`
+- Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RIGHT CLICK] let go`
   - Hold line on the locked row (CombatShip.hold_yields): `LOCKED ON · keeping 640 m · lets it come closer` (no distance set, or beyond your reach: a closing enemy may come nearer) / `... backs off if it comes closer` (you set it with W/S inside your reach: the ship keeps it) / `... it cannot move` (a station, a wreck, or a ship with no working thruster: PilotHud.hold_words)
 - A key still held from circling when the target dies or the lock breaks does nothing until you let go; its place in the row says `[A D] let go of D to steer` in the pale colour with a heavy frame round the key, gone the moment you release.
 - Travel row (one line, just under your ship):
@@ -33,7 +39,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
 ## Gun seat (gun_sight, volley_bar)
-- Until the first shot: `[MOUSE] aim  [CLICK] fire  [HOLD RMB] zoom`
+- Until the first shot: `[MOUSE] aim  [CLICK] fire  [HOLD RIGHT CLICK] zoom`
 - `T: lock the nearest enemy (shows where to lead)`
 - Seat line: `Ship  GUNNER 1  F stand up  Z window (or Z gun view)  Tab info  F1 help`
 - Sight: `OUT OF ARC   PILOT: TURN LEFT`, `BLOCKED BY OUR HULL   PILOT: NOSE UP`, `2 OF 3 GUNS BEAR`, `GUNS BROKEN`
@@ -246,7 +252,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Builder tips (builder-run3): "NO PILOT GUN: The pilot has no gun: alone, this ship can't shoot. Give one gun to P."; "SLOW: 6 m/s. One thruster for a ship this size: add thrusters at the back." (threshold Defs.SLOW_TIP_SPEED).
 - Edge offer: "SHIP PAST THE EDGE     click or HOME: fit the view" (the grid never refits by itself while building).
 - Side view fold: "SIDE VIEW   one deck so far  ·  E: build on the deck above  ·  click to open" while the ship has one deck; opens on a click, a deck visit or a part on a 2nd deck, folds again only on New/Load.
-- A first test flight (vision 19 Dec): while the fire button is held the weapon bar reads `CHARGING 53 %    FIRES WHEN CHARGED` (short: `WILL FIRE`), then `FIRING`; never `HOLDING FIRE` (it read as not firing). Heads that say why nothing fires (OUT OF RANGE, NO x, LOST) get nothing added. Skirmish / Test Lab: a ship that cannot jump shows no SPACE line; pressing SPACE shows `SPACE  no jump: no working jump drive` for 4 s. Locked on: the bottom row keeps its five keys in place (`MOUSE  W S  A D  Q E  RMB`), the changed words in yellow (`closer / farther`, `around it`, `over / under`, `let go`); one state line above, `LOCKED ON: HOLDING 729 m, BACKS OFF IF IT CLOSES`; `H  SIDE` and `R  nose to it` show on Tab and in F1 help.
+- A first test flight (vision 19 Dec): while the fire button is held the weapon bar reads `CHARGING 53 %    FIRES WHEN CHARGED` (short: `WILL FIRE`), then `FIRING`; never `HOLDING FIRE` (it read as not firing). Heads that say why nothing fires (OUT OF RANGE, NO x, LOST) get nothing added. Skirmish / Test Lab: a ship that cannot jump shows no SPACE line; pressing SPACE shows `SPACE  no jump: no working jump drive` for 4 s. Locked on: the bottom row keeps its five keys in place (`MOUSE  W S  A D  Q E  RIGHT CLICK`), the changed words in yellow (`closer / farther`, `around it`, `over / under`, `let go`); one state line above, `LOCKED ON: HOLDING 729 m, BACKS OFF IF IT CLOSES`; `H  SIDE` and `R  nose to it` show on Tab and in F1 help.
 - Placement (vision 19 Dec): the pilot's bottom key row is centred on the free width right of the ship bar, never under it. The travel row (SHIFT / SPACE) is placed first; the helm status line then takes a free place clear of the row, your hull, the TARGET name line and its bracket (Clarity.status_block, under_hud_row).
 - A seat without guns has no weapon bar; its action line (`HOLD K 8 s: arm 3 charges`) sits where the bar is on other ships, bottom centre just above the key rows (vision 19 Dec: the eye goes to the same place on every ship).
 - `LAST VOLLEY  4/6 HIT`: one volley, one line (vision 19 Dec). Misses are reported a full flight after firing; they join the line their volley's hits opened and the count updates in place. A line of late misses alone (`0/2 HIT` after `4/4 HIT`) never appears.
@@ -265,7 +271,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - Skirmish offer: player `You offered Hornet. You crew the team's ship until the host picks it.`; host `Dana offers Hornet for their team. Esc menu: Use Hornet.`; host menu button `Use Hornet: Dana flies it for their team`. Opt-in box: `Bring my own ship (network game)`.
 - A host never drops a ship silently. Refusals: `The yard can't print this ship. NO COCKPIT: ...` (the builder's own STOP line) / `The yard can't print Hornet: the host does not have that ship.`
 - Yard: opens on Your designs with the last saved ship. Galaxy detail line `+ Jump drive S fitted by the yard, free: it can leave the system.` After printing: `Hornet printed at your base: you fly it now.` or `Hornet printed at your base. Board it: Y, then Join Hornet as PILOT.`
-- Lasting yard places: F1 row `Y  SHIPYARD: print your saved ships, join a ship`. Once per player in a galaxy match with own ships: `Your saved ships print at the shipyard: Y (also in F1).`
+- Lasting yard places: F1 row `Y  shipyard: print your ships`. Once per player in a galaxy match with own ships: `Your saved ships print at the shipyard: Y (also in F1).`
 - Core carry goals are written for the reader (vision 19 Dec): your ship carries your Core `CARRY YOUR CORE home to your Outpost`; your ship carries an enemy's `CARRY THE RED CORE to your Outpost` (both: the mark is `YOUR OUTPOST`, never on yourself); a teammate carries `ESCORT YOUR CORE home (carried by X)` / `ESCORT THE RED CORE to your Outpost (carried by X)` (mark on the carrier); an enemy carries yours `STOP THE THIEF: RED carries your Core`. Marks name the Core (`YOUR CORE 4.0 km`, `RED CORE 4.0 km`); their colour is the Core's own (25 Dec, below).
 - QA r16: the first seat of a match greets you with `YOU ARE: PILOT of Shuttle Dart`; `BACK IN THE FIGHT: PILOT of X` only after a death. The team's print line (`Printing Carrier  58 %  about 16 s of work left, 19 parts to go`) sits on a plate with the team stripe, like the Core chip. `LAST VOLLEY` wraps between items only; a name is never cut in two.
 - Doors mode (QA r16): every wall that takes a door is lit as a yellow bar (ladder-hatch cells as a yellow ladder), the rest of the deck dimmed. One status line on opening and on each deck: `DOORS: 21 walls lit yellow take a door, 3 cells a ladder hatch. Right-click removes.` / `DOORS: none on this deck. Deck 1 has 4: Deck up (E).` / `DOORS: none needed: every room already opens into the next.` / `DOORS: none fit: no two rooms or corridors touch. Join them with corridor.`
@@ -572,7 +578,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## The boarding pod (specs/pod-aim-plan.md, vision 28 Dec; clarity/pod_sight.gd, combat/pod_flight.gd)
 - At a loaded pod the window is its sight: from the pod's nose along your look, larger, a ring where you look, the dotted way, a square where it lands, a cross where it ends. Two rows: what comes of it, then what that means or what to do. White = it lands, amber = you die.
 - Lines: `LANDS ABOARD` `RED Ranger`, with your scanner on that ship `LANDS IN THE MEDBAY`; `SHIELD THERE` `the pod breaks on it, you die`; `ROCK IN THE WAY` `the pod breaks on it, you die`; `POINT DEFENCE THERE` `it shoots the pod, you die`; `TOO FAR` `664 m, the pod flies 480 m`; `MISSES` `look at RED Ranger` with an arrow, or `no enemy in sight`.
-- The enemy's flight is reckoned in: `MISSES` `look ahead of RED Ranger` while it flies across, the arrow shows how far ahead; `TOO FAR` `RED Ranger flies away` when the pod cannot catch it up.
+- The enemy's flight is reckoned in: `MISSES` `look ahead of RED Ranger` while it flies across, the arrow shows how far ahead; `TOO FAR` `RED Ranger flies away` when the pod cannot catch it up. A new word stands only after 0.3 s of the same answer; shield, point defence and rock at once.
 - It is no scanner: no room without your scanner, no hidden ship, never who is in there.
 - Key row: `[E] fire the pod, you ride in it`. When it would kill you `[Hold E] fire the pod anyway`, 1 s, a ring fills round the aim. A tap then does nothing. Before all that: `POD EMPTY · bring a battery from the ...`, and a pod bay that is off says why.
 - In flight the line stands at the top on one plate and a warning carries its order: `MISSES  ·  look at RED Ranger`, `SHIELD THERE  ·  steer along the arrow, round it` (the arrow shows a turn that was reckoned to land), or plainly, in grey, `SHIELD THERE  ·  no way aboard any more`, `TOO FAR  ·  585 m, the pod flies 392 m`. At the bottom `[MOUSE] steer: it turns slowly toward where you look`.
