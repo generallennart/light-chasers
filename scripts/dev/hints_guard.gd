@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _cut_words, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5210,4 +5210,95 @@ func _change_page() -> String:
 	arena._put_in_seat(1, was, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
+	return out
+
+
+## The seat of a mining laser worked by hand: the sight names the piece you look
+## at, HOLD CLICK stands only beside ore, the tiles say TOO FAR, a full hold says so.
+func _cut_words() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return "nothing to cut in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var was: int = _me.ship_id
+	var rk := -1
+	for k in econ.rock_info.size():
+		if econ.asteroids.minable(k) and econ.rock_sys(k) == int(_me.system) and econ.asteroids.model(k).ore_left > 3:
+			rk = k
+			break
+	if rk < 0:
+		return "no ore at home"
+	var d := DesignLib.normalize({"name": "HandCut", "layers": {0: ["h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}})
+	d.cells.append(["control_l", 0, 1, 0, "control", "", 0])
+	d.cells.append(["mining", -2, 1, -5, "", "", 0])
+	d.cells.append(["mining", 1, 1, -5, "", "", 0])
+	var c: Vector3 = arena.rocks[rk][0]
+	var spot := [c + Vector3(0, 0, float(arena.rocks[rk][1]) + 45.0)]
+	var s: Node = arena.ships[arena.spawn_design(int(_me.team), "HandCut", spot[0], 0.0, 0, d, int(_me.system))]
+	arena.crew[DANA] = {"team": int(_me.team), "ship": s.ship_id, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[DANA] = "Dana"
+	arena._put_in_seat(DANA, s.ship_id, "helm")
+	arena._put_in_seat(1, s.ship_id, "control")
+	arena._sync_crew.rpc(arena.crew)
+	_me = s
+	s.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.global_position = spot[0]
+		s.global_basis = Basis.IDENTITY
+	await _wait(1.5)
+	var sight: Control = _ctl.find_child("GunSight", true, false)
+	var look := func(at: Vector3) -> void:
+		var v: Vector3 = (at - get_viewport().get_camera_3d().global_position).normalized()
+		_ctl._aim_yaw = atan2(-v.x, -v.z)
+		_ctl._aim_pitch = asin(clampf(v.y, -1.0, 1.0))
+	var out := ""
+	var name_is: String = str(EconDefs.ore_info(str(econ.rock_info[rk].material)).name).to_upper()
+	var m: Dictionary = econ.asteroids.model(rk)
+	for want in [1, 0]:   # a bright piece, then a grey one
+		var got := -1
+		for j in m.ore.size():
+			if m.alive[j] == 0 or m.ore[j] != want:
+				continue
+			var eye: Vector3 = get_viewport().get_camera_3d().global_position
+			var hit: Array = HandCut.under(arena, s, eye, (econ.asteroids.world_of(rk, j) - eye).normalized())
+			if hit.size() == 2 and hit[0] == rk and m.ore[hit[1]] == want:
+				got = j
+				break
+		if got < 0:
+			out = "no %s piece in sight" % ["grey", "bright"][want]
+			break
+		for _k in 12:   # the view swings there, and the eye with it
+			look.call(econ.asteroids.world_of(rk, got))
+			await _wait(0.1)
+		await _wait(0.4)
+		await _snap("cut_seat_" + ["grey", "bright"][want])
+		print("[hints] %s piece: %s, keys %s" % [["grey", "bright"][want], sight.cut_now, sight.keys_now.map(func(k: Array) -> String: return "%s %s" % [k[0], k[1]])])
+		if sight.cut_now.get("word", "") != [ "no ore", name_is][want] or not sight.cut_now.ready:
+			out = "a %s piece under the sight reads %s" % [["grey", "bright"][want], sight.cut_now]
+		elif not sight.keys_now.any(func(k: Array) -> bool: return k[0] == "HOLD CLICK"):
+			out = "beside ore the key row has no HOLD CLICK: %s" % [sight.keys_now]
+		if out != "":
+			break
+	for row: Array in [["beside the rock", 45.0, 1.0, "", true], ["400 m away", 400.0, 0.0, "TOO FAR", false]]:
+		if out != "":
+			break
+		spot[0] = c + Vector3(0, 0, float(arena.rocks[rk][1]) + row[1])
+		await _wait(0.6)
+		look.call(c if row[2] == 0.0 else c + Vector3(0, 4000, 0))
+		await _wait(0.8)
+		await _snap("cut_seat_" + str(row[0]).replace(" ", "_"))
+		var key: bool = sight.keys_now.any(func(k: Array) -> bool: return k[0] == "HOLD CLICK")
+		print("[hints] %s: %s, HOLD CLICK %s" % [row[0], sight.cut_now, key])
+		if sight.cut_now.word != "" or sight.cut_now.tile != row[3] or key != row[4]:
+			out = "%s the seat reads %s, HOLD CLICK %s" % [row[0], sight.cut_now, key]
+	_hold = Callable()
+	arena.crew.erase(DANA)
+	Net.players.erase(DANA)
+	_me = arena.ships.get(was)
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
 	return out
