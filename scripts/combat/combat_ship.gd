@@ -454,6 +454,8 @@ func display_name() -> String:
 		return FieldPost.NAME
 	if str(design.name).begins_with("Practice "):
 		return design.name   # a lesson's target: "Pod Practice ship" named two sizes (QA r84)
+	if design["class"] == "Base":
+		return design.name   # "Outpost", never "Base Outpost"
 	return "%s %s" % [design["class"], design.name]
 
 

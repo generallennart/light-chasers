@@ -855,6 +855,7 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
+	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
 
@@ -1047,6 +1048,40 @@ func _core_clock() -> void:
 	plates.clock = {} if rules.out.has(team) else CoreWords.last_seconds(rules.cores_for(team), rules.out, team)
 
 
+## One place for it, seated or on foot, in a fight or at your base: top centre
+## (vision, 25 Dec). False when a panel stands there: then where notices find room.
+func _lay_core_clock() -> bool:
+	var vs := get_viewport().get_visible_rect().size
+	var font := _notice.get_theme_font("font")
+	var fs := 28 if vs.y >= 800.0 else 22   # on foot it ends before the lines at the right
+	var words := str(plates.clock.text)
+	var w: float = ceilf(font.get_string_size(words.left(words.rfind(" ")) + " 60", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) + 24.0   # one width: it does not twitch
+	var top := 40.0   # beside the store bar, not under it
+	var box := Rect2((vs.x - w) * 0.5, top, w, font.get_height(fs) + 21.0)
+	var blocks: Array = _stands_blocks() + ([Clarity.top_plate] if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 else [])
+	for b: Rect2 in blocks:   # a store bar a little too long pushes it a hand's breadth
+		if b.intersects(box) and b.position.x < box.position.x and b.end.x + 8.0 - (vs.x - w) * 0.5 < 48.0:
+			box.position.x = maxf(box.position.x, b.end.x + 8.0)
+	if blocks.any(func(b: Rect2) -> bool: return b.has_area() and b.intersects(box)):
+		return false
+	_notice.visible = not Clarity.map_open
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.add_theme_font_size_override("font_size", fs)
+	_notice.add_theme_color_override("font_color", Color.WHITE)
+	_notice.add_theme_stylebox_override("normal", _notice_plate)
+	_notice.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_notice.offset_left = box.position.x
+	_notice.offset_right = box.end.x - vs.x
+	_notice.offset_top = top
+	_notice.offset_bottom = top
+	if _notice.visible:
+		Clarity.notice_rect = box
+		Clarity.notice_frame = Engine.get_process_frames()
+		Clarity.stands_rect = box
+		Clarity.stands_frame = Clarity.notice_frame
+	return true
+
+
 ## How much is left, without reading: a bar along the plate's foot that empties
 ## to its middle, a pale one on a dark track.
 func _draw_core_bar() -> void:
@@ -1160,7 +1195,7 @@ func _lay_answer() -> void:
 	var sz := Vector2(cap_line_w(_notice.get_theme_font("font"), Keybinds.fmt(plates.aside.text), 17) + 24.0, 30.0)
 	# Near the key row in the middle, then beside it at the right, then higher.
 	var mid := (vs.x - sz.x) * 0.5
-	for way: Array in [[mid, 0.82], [vs.x - 16.0 - sz.x, 0.74], [mid, 0.45]]:
+	for way: Array in [[mid, 0.82], [vs.x - 16.0 - sz.x, 0.74], [mid, 0.45], [vs.x - 16.0 - sz.x, 0.35]]:
 		var y := vs.y - 44.0 - sz.y
 		while y > vs.y * float(way[1]) and not answer_rect.has_area():
 			var r := Rect2(Vector2(way[0], y), sz)
@@ -1409,6 +1444,8 @@ static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STAN
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
 	_notice_waits = false
+	if plates.clock_stands() and _lay_core_clock():
+		return
 	if Clarity.fight_now and _lay_stands():
 		return
 	# Clear of the store bar, and of a card in the top band. A card that was
@@ -1745,7 +1782,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# (G 20:07: Q mans stations now).
 			_carry_miss("door")
 			# Tap: open or close (on letting go). Held: lock or unlock.
-			_door_key = Interior.nearest_door(arena.ships[_my().walk], _walk_pos, 2.2)[0]
+			_door_key = Interior.use_door(arena.ships[_my().walk], _walk_pos, _face_yaw)[0]
 			_door_held = 0.0
 		else:
 			_use_first = true
@@ -2972,7 +3009,7 @@ func _use_hits_door() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws == null or not Hulk.ours(ws, int(_my().get("team", -1))):
 		return false
-	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
+	if Interior.use_door(ws, _walk_pos, _face_yaw).is_empty():
 		return false
 	if arena.match_rules and arena.match_rules.vault_prompt(ws, _walk_pos, _my().get("team", -1)) != "":
 		return false   # at your vault USE is for the Core; own crew pass doors anyway
@@ -3501,17 +3538,17 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
+		var door: Array = Interior.use_door(ship, _walk_pos, _face_yaw) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKED · you pass in %d s, boarders need %d s" % [roundi(Defs.LOCK_PASS), roundi(Defs.LOCK_BREAK)])
 			lines.append("Hold {door}: UNLOCK")
 		elif brief:
 			if not door.is_empty():
-				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else "open this door" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close this door", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else ("open " if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close ") + Interior.door_words(ship, door[0], _walk_pos), ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 		else:
 			if not door.is_empty():
-				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s %s%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", Interior.door_words(ship, door[0], _walk_pos), ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: break the")

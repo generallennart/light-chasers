@@ -28,8 +28,9 @@ var busy := false
 ## An answer to a key never waits and is never dropped (vision, 24 Dec): with a
 ## danger or something worse at the top it stands at the key row. {text, until}
 var aside := {}
-## The last seconds of a Core (CoreWords.last_seconds): they run at the top as long
-## as nothing of your own or worse comes; then the line under the globe has them.
+## The last seconds of a Core (CoreWords.last_seconds) run at the top; only what
+## saves your life goes before them (vision, 25 Dec). Then the line under the globe
+## has them. Other news of yours stands at the key row meanwhile.
 var clock := {}
 
 
@@ -130,16 +131,20 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 	if rank == REPLY and (blocked or hush or (fight and not _may_cut(e, t))):
 		aside = {"text": text, "until": t + ASIDE_STAY}
 		return false
+	if text.contains(" IS OUT: "):   # what it counted has come
+		clock = {}
+	if clock.is_empty() and now.has("clock"):
+		now = {}
 	if text.begins_with(SEEN) and core_of(now.get("text", "")) != "":   # said in the same moment as the Core's theft: the order stays
 		aside = {"text": text, "until": t + ASIDE_STAY}
 		return false
-	if clock_stands() and rank >= REPLY:   # the last seconds stay where they are
-		if rank == REPLY:
+	if clock_stands() and rank > BOARD:   # the last seconds stay where they are
+		if rank != NEWS and rank != HINT:
 			aside = {"text": text, "until": t + ASIDE_STAY}
 		else:
 			waiting.append(e)
 		return false
-	if blocked or (hush and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
+	if blocked or (rank == NEWS and core_of(now.get("text", "")) != "") or (hush and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -209,10 +214,11 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 			now.merge({"text": clock.text, "until": t + 1.0}, true)
 	var had: bool = clock_stands()
 	var other := _step(t, fight, blocked)
-	if clock.is_empty() or hush or busy or blocked or not now.is_empty() and now.rank < REPLY:
+	if clock.is_empty() or hush or busy or blocked or not now.is_empty() and now.rank <= BOARD:
 		return other or had and not clock_stands()
 	if not had:
-		if now.get("rank", -1) == REPLY:
+		waiting = waiting.filter(func(w): return w.rank <= BOARD or core_of(w.text) == "")   # old by the time it is over
+		if not now.is_empty() and now.rank != NEWS and now.rank != HINT and t - now.since < LEAST:
 			aside = {"text": now.text, "until": t + ASIDE_STAY}
 		now = {"text": clock.text, "rank": OWN, "since": t, "until": t + 1.0, "clock": true}
 	return other or not had
@@ -237,7 +243,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 		return was != ""
 	var best := -1
 	for i in waiting.size():
-		if clock_stands() and waiting[i].rank >= REPLY:
+		if clock_stands() and waiting[i].rank > BOARD:
 			continue
 		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not (hush and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i

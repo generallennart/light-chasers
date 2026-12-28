@@ -42,12 +42,11 @@ func _no(what: String) -> void:
 
 ## The plate comes to say this (a waiting line may stand before it).
 func _top(what: String, words: String, secs := 9.0) -> void:
-	var t := 0.0
-	while t < secs:
+	var till: float = arena._time + secs   # its own clock: a busy machine runs slow
+	while arena._time < till:
 		if ctl._notice.text.begins_with(words) and ctl._notice.modulate.a > 0.5:
 			return
 		await _wait(0.1)
-		t += 0.1
 	_no("%s: the plate says %s, not '%s'" % [what, _read.slice(-4), words])
 
 
@@ -100,6 +99,15 @@ func _run() -> void:
 	_at = {_me: [den, far], _mate: [den, far + Vector3(1500, 0, 0)], _foe: [home, far]}
 	await _wait(1.0)
 
+	# A mark passes behind a panel, never over it.
+	Clarity.hud_blocks.append(Rect2(-5000, -5000, 100, 100))
+	var half := Clarity.behind_panels(PackedVector2Array([Vector2(-4900, -4960), Vector2(-4890, -4950), Vector2(-4900, -4940), Vector2(-4910, -4950)]))
+	if half.size() != 1 or Array(half[0]).any(func(q: Vector2) -> bool: return q.x < -4900.5):
+		_no("half behind a panel, a mark shows %s" % [half])
+	if not Clarity.behind_panels(PackedVector2Array([Vector2(-4960, -4950), Vector2(-4940, -4950)]), true).is_empty():
+		_no("a line wholly behind a panel still shows")
+	Clarity.hud_blocks.pop_back()
+
 	# I have it.
 	_read.clear()
 	await _steal(foe, _me)
@@ -139,6 +147,9 @@ func _run() -> void:
 	ctl._show_notice("View: near")
 	await _wait(0.4)
 	_one_clock("an answer to a key", foe, true)
+	var place: Rect2 = Clarity.notice_now()
+	if absf(place.get_center().x - get_viewport().get_visible_rect().size.x * 0.5) > 1.0:
+		_no("at the base the plate stands at %s" % place)
 	ctl._show_notice("BOARDERS IN THE BRIDGE")
 	await _wait(0.4)
 	_one_clock("boarders", foe, false)
@@ -163,15 +174,27 @@ func _run() -> void:
 	await _top("they hold it", "%s HAS YOUR CORE" % red)
 	await _wait(0.6)
 	_mark("in their vault", "YOUR CORE", "in %s's vault" % red, mine)
+	if not Clarity.named_by_core(den) or Clarity.named_by_core(home):
+		_no("their Outpost and our Core in it have two labels")
 	rules.cores[mine].countdown = 59.0
 	await _top("the last minute", "YOUR CORE BREAKS IN 5")
 	await _wait(0.4)
 	_one_clock("the last minute", mine, true)
+	if absf(Clarity.notice_now().get_center().x - place.get_center().x) > 1.0 or absf(Clarity.notice_now().position.y - place.position.y) > 1.0:
+		_no("the plate has two places, %s and %s" % [place, Clarity.notice_now()])
+	ctl._show_notice("VANGUARD HAS THE %s CORE: keep that ship alive until your Outpost" % red)
+	ctl._show_notice("YOUR FIELD POST 1 UNDER ATTACK: in Kera")
+	await _wait(0.5)
+	_one_clock("other news in the last minute", mine, true)
 	rules.cores[mine].countdown = 2.0
 	await _wait(5.0)
 	var end: Array = hud.end_said
 	if end != ["YOUR TEAM IS OUT", "Your Core broke in %s's vault" % red, "%s WINS" % red]:
 		_no("the end page says %s" % [end])
+	if CoreWords.out_line(3, {mine: ""}, true) != "YOUR TEAM IS OUT: you can fly on, %s or YELLOW will win" % red and mine == 0:
+		_no("out with three teams: '%s'" % CoreWords.out_line(3, {mine: ""}, true))
+	if not "YOUR TEAM IS OUT: Your Core broke in %s's vault" % red in _read:
+		_no("nothing at the top says that we are out: %s" % [_read.slice(-4)])
 	for e: Array in [[foe, foe, false, "YOUR TEAM WINS"], [foe, -1, false, "%s WINS" % red], [-1, foe, true, "DRAW"]]:
 		if hud.end_title(e[0], e[1], e[2]) != e[3]:
 			_no("%s: the end page's title is '%s'" % [e, hud.end_title(e[0], e[1], e[2])])

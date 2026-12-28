@@ -165,7 +165,9 @@ func _shot_rules() -> ShotRules:
 	return sr
 
 
+var way_said := ""   # guard: the goal marked in space this frame, "" = none
 func _draw_goals(vs: Vector2) -> void:
+	way_said = ""
 	if not _shot_core_read:
 		_shot_core_read = true
 		for a in OS.get_cmdline_user_args():
@@ -205,6 +207,11 @@ func _draw_goals(vs: Vector2) -> void:
 			_banner_text = ""
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
+		way_said = str(g0.get("mark", ""))
+		var held: Dictionary = rules.cores_for(_my_team()).get(int(g0.core), {})
+		if str(held.get("state", "")) == "captured":
+			Clarity.core_base = int(held.get("base", 0))
+			Clarity.core_base_frame = Engine.get_process_frames()
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:
@@ -346,24 +353,36 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var dist := from.distance_to(pos)
 	# The way through a gate: the number is the gate's distance, not home's.
 	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
+		text = label + " · " + who   # your target's own words have the distance
 	var sign_w: float = 0.0 if TeamSign.points(core).is_empty() else TeamSign.SIDE + 4.0
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the
 	# key strip at the bottom.
-	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 else margin)
-	var top := maxf(view.position.y + margin, Clarity.top_reserved + margin)
+	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 and not Clarity.walking else margin)
+	var top := maxf(view.position.y + margin, 0.0 if Clarity.walking else Clarity.top_reserved + margin)
 	var area := Rect2(left, top, view.end.x - margin - left, view.end.y - margin - 70.0 - top)
 	if area.size.x < 50.0 or area.size.y < 50.0:
 		return
 	if not cam.is_position_behind(pos):
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
-		if area.has_point(p):
+		# Under a window the spot cannot be seen: then the arrow at the edge.
+		var spot := Rect2(p - Vector2(16, 16), Vector2(32, 32))
+		if area.has_point(p) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(spot)):
 			var d := 9.0
 			# The goal wins its spot (vision, Core clip): text on a plate, kept
 			# off the reticle, and claimed as a mark so world labels yield.
 			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + sign_w
 			var tp := p + Vector2(0, 30 + nudge)
 			var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+			if nudge == 0.0:
+				# Below, above, beside: where they lie neither on your own ship nor on a panel.
+				for to: Vector2 in [Vector2(0, 30), Vector2(0, -21), Vector2(tw * 0.5 + 26.0, 5), Vector2(-tw * 0.5 - 26.0, 5)]:
+					var at := Rect2(p.x + to.x - tw * 0.5 - 6.0, p.y + to.y - 15.0, tw + 12.0, 21.0)
+					if view.grow(-4.0).encloses(at) and not at.intersects(Clarity.own_ship_now()) and not Clarity.under_hud(at) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(at)):
+						tp = p + to
+						tr = at
+						break
 			# Off the pilot's stick ring (it sits on the nose, often right on
 			# the goal): drop the words under the ring, with a short leader.
 			var ring: Rect2 = Clarity.stick_ring
@@ -371,11 +390,19 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 				tp.y = ring.end.y + 24.0
 				tr.position.y = tp.y - 15.0
 				draw_line(p + Vector2(0, 14), Vector2(p.x, tr.position.y), Color(col, 0.6), 1.2)
-			draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
-			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
-			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
-			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_way_text(tr, text, label if who != "" else "", col, core, sign_w)
+			for piece in Clarity.behind_panels(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)])):
+				draw_colored_polygon(piece, Color(col, 0.85))
+			var ring_pts := PackedVector2Array()
+			for i in 25:
+				ring_pts.append(p + Vector2.from_angle(TAU * i / 24.0) * 14.0)
+			var arcs := Clarity.behind_panels(ring_pts, true)
+			for arc in arcs:
+				draw_polyline(arc, Color(0, 0, 0, 0.8), 3.5)
+			for arc in arcs:
+				draw_polyline(arc, col, 1.5)
+			if not Clarity.under_hud(tr):
+				draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
+				_way_text(tr, text, label if who != "" else "", col, core, sign_w)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -414,11 +441,16 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	# without an arrow). One that may wait (`quiet`) waits.
 	var found := false
 	var spots := _way_steps()   # nearest to the edge spot first
+	if Clarity.walking:
+		# On foot the middle of the picture is the room: along the edge only.
+		spots = []
+		for q: Vector2 in Clarity.edge_slots(area, e0):
+			spots.append(q)
 	for tries in spots.size() * 2 + (0 if quiet else 1):
 		var sp: Vector2 = spots[tries % spots.size()]
 		if quiet and sp.x > QUIET_IN:
 			continue   # it belongs to the edge: it waits rather than stand in the picture
-		e = e0 + step * sp.x + along * sp.y
+		e = sp if Clarity.walking else e0 + step * sp.x + along * sp.y
 		if not area.grow(1.0).has_point(e) and tries < 2 * spots.size():
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
@@ -604,6 +636,10 @@ func _draw_status(vs: Vector2) -> void:
 	if goal:   # the notice with the same words goes meanwhile (_step_goal)
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
+	if rules.out.has(team) and rules.winner == -2:
+		var ship := _my_ship()
+		core_drawn.append(CoreWords.out_line(rules.teams, rules.out, ship != null and ship.alive))
+		y += _core_chip(Vector2(Clarity.under_globe_x, y), core_drawn[-1], Clarity.glow(team), true, team)
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team else "YOUR"
@@ -632,7 +668,7 @@ func _draw_status(vs: Vector2) -> void:
 					if c.state == "vault" and rules.get("survey") and rules.survey.sees_core(team, int(t)):
 						txt = "%s CORE: in its vault in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"broken":
-				txt = "%s CORE broke" % tn
+				txt = "" if int(t) == team else "%s CORE broke" % tn   # your own: the line above says what it means
 		if map_mode != 0 and c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team != int(t):
 			txt += " · on every map"
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0 and not CoreWords.on_plate(int(t)):
@@ -680,8 +716,6 @@ func _draw_status(vs: Vector2) -> void:
 		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
-	if rules.out.has(team) and rules.winner == -2:
-		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
 	_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
@@ -1398,9 +1432,8 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		_height_tick(p, pk.pos.y, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
 			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
-		# How much is left, so a team sees its field running dry (vision).
-		if frac < 0.95:   # untouched fields stay unlabelled (less clutter)
-			draw_string(_font, p + Vector2(8, 4), "%d %%" % roundi(frac * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.9))
+		# How much is left is in the note, for who points at it; no number stands
+		# beside the field (vision, 25 Dec; G, 9 Dec: information on pointing).
 	# Home running low: point at the richest field this team knows of.
 	if sum_total > 0.0 and sum_left / sum_total < 0.4 and _my_team() in sys.get("homes", []):
 		var best := -1
@@ -2670,6 +2703,8 @@ func _next_step(team: int) -> String:
 			return ""   # the Core's own line has the clock (vision, 24 Dec: 4:56 stood twice)
 		if c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team == team:
 			return "" if c.get("from", 0) != 0 else "bring your Core home to its vault"
+		if c.state == "carried":
+			return ""   # its line, its mark and the notice say who has it
 		return "your Core is out of its vault: get it back"
 	return ""
 

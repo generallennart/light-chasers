@@ -611,6 +611,10 @@ func _ready() -> void:
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mend-bench=")):
+		var mb: Node = load("res://scripts/dev/mend_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
 		var mb: Node = load("res://scripts/dev/mine_bench.gd").new()
 		mb.arena = self
@@ -8822,6 +8826,10 @@ func _crew_test_step_out(fails: Array, s: Node, helm: Vector3i, door: Vector4i) 
 		_put_on_foot(1, s.ship_id, by_door)
 		crew[1].team = s.team
 		crew[1].erase("eva_in_at")
+		if how == "open":   # your back to it: E still shuts the door the air goes out of
+			var mid := Interior.door_mid(door) - by_door
+			if Interior.use_door(s, by_door, atan2(mid.x, mid.z)) != [door]:
+				fails.append("door: E leaves the open door to a hole and takes %s" % [Interior.use_door(s, by_door, atan2(mid.x, mid.z))])
 		var said := Hazards.space_ways(s, helm).map(func(w): return [w[0] == door, w[2]])
 		eva_step_out()
 		got.append([how, said, evas.has(1)])
@@ -9928,6 +9936,8 @@ func _crew_test_outside(fails: Array) -> void:
 				var yaw := atan2(-to.x, -to.z)
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
+				if Interior.use_door(w, at, yaw) != [pick[1]]:
+					fails.append("door: E does not take the door you face (%s, %s)" % [Interior.use_door(w, at, yaw), pick[1]])
 				d[pick[1]] = Interior.DOOR_BROKEN
 				w.doors = d
 				if Interior.work_door(w, at, yaw, true) != [pick[1]]:
@@ -12326,6 +12336,9 @@ func _run_crew_test() -> void:
 	of25.sort()
 	if of25 != ["CORE: Your C", "THE RED CORE"]:
 		fails.append("old news of a Core still waits: %s" % [of25])
+	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
+	if TopPlates.core_of(tp.now.get("text", "")) == "":
+		fails.append("the name of a place pushes the Core's order away")
 	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
 		if TopPlates.core_of(core26[0]) != core26[1]:
 			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
@@ -12566,7 +12579,7 @@ func _run_crew_test() -> void:
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
-	if eh23.owed_words(662) != "+662 start money comes once there is room":
+	if eh23.owed_words(662) != "+662 start money waits: the store is full, spend some":
 		fails.append("store plate: the start money line reads '%s'" % eh23.owed_words(662))
 	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
 		fails.append("store plate: the start money line runs past the plate")

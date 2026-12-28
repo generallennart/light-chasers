@@ -812,7 +812,7 @@ func _door_order() -> String:
 	var at: Vector3 = controller._walk_pos
 	var hole: Vector3i = Hazards.leak_now(s, ShipInterior.tile_of(at))[1]
 	var door: Array = Hazards.hole_door(s, hole)
-	if door.is_empty() or ShipInterior.nearest_door(s, at, 2.2) != door:
+	if door.is_empty() or ShipInterior.use_door(s, at, controller._face_yaw) != door:
 		return ""
 	var mid := ShipInterior.door_mid(door[0])
 	var tile := ShipInterior.tile_center(hole)
