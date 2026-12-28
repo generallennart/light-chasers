@@ -333,6 +333,20 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"pods":   # pods N: a Wasp of team 1 before my ship, my shield down, N of its crew on the way to me
+			var a := _arena()
+			var s := _who(a, "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == "shield":
+					s.damage_module(i, s.hp[i], 0.0, a)
+			var wid: int = a.spawn_ship_at(1, "Wasp", DesignLib.get_design("Wasp"), s.global_position - s.global_basis.z * 150.0, 0.0, int(s.system))
+			var foe: Node = a.ships[wid]
+			var bays := range(foe.types.size()).filter(func(i): return foe.types[i] == "pod")
+			for k in int(n.call(1)):
+				var id := BotBoard.make(a, foe, ["gun1", "helm"][k % 2])
+				a.bot_minds[id]["on"] = s.ship_id
+				a._launch(id, a.crew[id], foe, bays[k % bays.size()], (s.global_position - foe.global_position).normalized())
+				await _wait(1.0)
 		"foe_at":   # foe_at X Y METRES: the nearest enemy stands there in the picture (1280 x 720)
 			var a := _arena()
 			var s := _who(a, "me")

@@ -1296,6 +1296,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _broke_at := -INF     # when one last did
 var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
@@ -1314,6 +1315,8 @@ func _boarder_watch(delta: float) -> void:
 	var up: String = plates.now.get("text", "")
 	if _board_rooms.is_empty() and _plate_t - float(plates.now.get("since", 0.0)) > 1.0 and (up.begins_with(TopPlates.ROOMS) or up.begins_with("BOARDER BREAKING")):
 		plates.now = {}   # the last one is dead or gone
+	elif up.begins_with("BOARDER BREAKING") and _plate_t - maxf(_broke_at, float(plates.now.get("since", 0.0))) > 1.0:
+		plates.now = {}   # he has left off: the cockpit is not being broken any more
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0 or not arena.avatar_pos.has(p):
@@ -1327,6 +1330,7 @@ func _boarder_watch(delta: float) -> void:
 				_show_notice("BOARDER BREAKING THE %s" % room)
 			plates.hold(_plate_t)
 		if breaks:
+			_broke_at = _plate_t
 			_board_breaks[p] = true
 		else:
 			_board_breaks.erase(p)

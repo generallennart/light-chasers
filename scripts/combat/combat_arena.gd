@@ -2283,7 +2283,9 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	add_child(m)
 	m.global_position = (a + b) / 2.0
 	if len > 0.01:
-		m.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+		# From the shot itself, not from two places: far out in a system a shot at
+		# arm's length is shorter than what look_at can tell apart.
+		m.global_basis = Basis.looking_at((xf.basis * (to_l - from_l)).normalized(), Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
 	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
 	ArtFx.sparks(self, b, 8, 3.0, 0.3)
 	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
@@ -4235,6 +4237,23 @@ static func tag_slide(r: Rect2, cards: Array) -> float:
 	return 0.0
 
 
+static func same_deck(a: Node3D, b: Node3D) -> bool:
+	return a.get_parent() == b.get_parent() and absf(a.position.y - b.position.y) < 1.5
+
+
+## px a friend's name moves up off a boarder's, who is hand to hand with him:
+## the two names lay on each other and neither could be read (28 Dec).
+func _tag_over_foe(a: Node3D, r: Rect2) -> float:
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	if int(a.get_meta("team", -1)) != mine:
+		return 0.0
+	var top := INF
+	for b: Node3D in _avatars.values():
+		if is_instance_valid(b) and b != a and int(b.get_meta("team", -1)) != mine and b.has_meta("tag_at") and same_deck(a, b) and (b.get_meta("tag_at") as Rect2).intersects(r):
+			top = minf(top, b.get_meta("tag_at").position.y)
+	return 0.0 if top == INF else top - 2.0 - r.end.y
+
+
 ## px a name moves where it would stand on your own figure and read as yours
 ## (QA round 45, face to face at one step): under its figure's feet if that
 ## stands nearer to the camera, else over your head.
@@ -4244,8 +4263,8 @@ func _tag_aside(a: Node3D, cam: Camera3D, r: Rect2) -> float:
 		return 0.0
 	var me: Node3D = _avatars.get(multiplayer.get_unique_id())
 	var own: Rect2 = controller._crew_overlay._own_figure(on, cam)
-	if not is_instance_valid(me) or me == a or not own.intersects(r):
-		return 0.0
+	if not is_instance_valid(me) or me == a or not own.intersects(r) or not same_deck(a, me):
+		return 0.0   # one under your floor stays hidden by it: his name stood in your room
 	var feet := cam.unproject_position(a.global_position).y
 	if feet < cam.unproject_position(me.global_position).y:
 		return own.position.y - 4.0 - r.end.y
@@ -4265,9 +4284,10 @@ func _place_name_tag(a: Node3D) -> void:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
 	var move := _tag_aside(a, cam, Rect2(at - size / 2.0, size))
+	tag.no_depth_test = move != 0.0
+	move += _tag_over_foe(a, Rect2(at - size / 2.0 + Vector2(0, move), size))
 	at.y += move
 	tag.offset.y = -move / per_px
-	tag.no_depth_test = move != 0.0
 	a.set_meta("tag_at", Rect2(at - size / 2.0, size))   # guard
 	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
 	tag.offset.x = 0.0 if d == INF else d / per_px

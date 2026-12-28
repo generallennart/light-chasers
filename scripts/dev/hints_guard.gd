@@ -2436,6 +2436,32 @@ func _titles() -> String:
 	var tag: Label3D = arena._avatars[961].get_node("NameTag")
 	if tag.text != "BOARDER":
 		return "an enemy on foot in our ship is called '%s'" % tag.text
+	# Hand to hand with one of ours: two names, both free.
+	arena.crew[962] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[962] = [_me.ship_id, here + Vector3(0.1, 0, -1.3), 0.0]
+	await _wait(0.6)
+	await _snap("names_hand_to_hand")
+	var names := [961, 962].map(func(p): return arena._avatars[p].get_meta("tag_at"))
+	arena.crew.erase(962)
+	arena.avatar_pos.erase(962)
+	# The plate goes when he leaves off, not when its six seconds are up.
+	_ctl.plates.now = {}
+	_ctl._show_notice("BOARDER BREAKING THE COCKPIT")
+	var broke_first: String = _ctl.plates.now.get("text", "")
+	await _wait(1.8)
+	var broke_then: String = _ctl.plates.now.get("text", "")
+	if not broke_first.begins_with("BOARDER BREAKING") or broke_then == broke_first:
+		arena.crew.erase(961)
+		arena.avatar_pos.erase(961)
+		return "nobody breaks the cockpit, the plate reads '%s', later '%s'" % [broke_first, broke_then]
+	# One deck under your feet: the floor hides his name as it hides him.
+	arena.avatar_pos[961] = [_me.ship_id, here + Vector3(0, -3, 0.2), 0.0]
+	await _wait(0.6)
+	var through: bool = tag.no_depth_test
+	if names[0].intersects(names[1]) or through:
+		arena.crew.erase(961)
+		arena.avatar_pos.erase(961)
+		return "a friend's name lies on the boarder's: %s" % [names] if not through else "the name of a boarder one deck below stands in your room"
 	_me.fires.clear()
 	arena.crew.erase(961)
 	arena.avatar_pos.erase(961)
