@@ -10,6 +10,7 @@ const EMPTY_FIRST := 40.0  # m of way a dry system is worth more than a full one
 
 var _at := -1.0
 var _said := ""
+var who := 0               # the friend the line names, 0 = nobody
 
 
 ## How much a battery is wanted at system i, in metres of way: a dry one before
@@ -18,19 +19,34 @@ static func pull(s: Node, i: int) -> float:
 	return EMPTY_FIRST * clampf(s.store[i] / maxf(s.store_max[i], 0.001), 0.0, 1.0)
 
 
-## Where the arrow leads whoever carries a battery at `from`, -1 = nowhere.
+## The part the arrow leads whoever carries a battery at `from` to, -1 = none.
+## The arrow itself asks here too, so the plate never says another thing.
 static func goal(s: Node, from: Vector3, over: Control) -> int:
-	var reach := ShipInterior.reachable(s, ShipInterior.tile_of(from))
+	var at := ShipInterior.tile_of(from)
+	var reach := ShipInterior.reachable(s, at) if not ShipInterior.severed_tiles(s).is_empty() else {}
+	var clear: Dictionary = over.clear_from(s, at)
 	var best := -1
 	var best_d := INF
 	for i in s.types.size():
-		if i >= s.store_max.size() or s.store_max[i] <= 0.0 or not Supply.wants_battery(s, i) or not over._can_reach(s, i, reach):
+		var d: float = ShipInterior.tile_center(s.cells[i]).distance_to(from)
+		if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_ready(i):
+			pass   # its launch charge
+		elif Supply.kind(s.types[i]) == "energy" and i < s.store_max.size() and s.store_max[i] > 0.0 and Supply.wants_battery(s, i):
+			d += pull(s, i) + (0.0 if over._used(s, i) else 1000.0)
+		else:
 			continue
-		var d: float = ShipInterior.tile_center(s.cells[i]).distance_to(from) + pull(s, i) + (0.0 if over._used(s, i) else 1000.0)
-		if d < best_d:
+		if d < best_d and over._can_reach(s, i, reach) and over._can_reach(s, i, clear):
 			best_d = d
 			best = i
 	return best
+
+
+## A fire or a boarder in the room at `from`: it goes before what is carried.
+static func _held_up(arena: Node, s: Node, from: Vector3) -> bool:
+	var at := ShipInterior.tile_of(from)
+	return s.fires.keys().any(func(t: Vector3i) -> bool: return Hazards.same_room(s, at, t)) \
+		or arena.crew.keys().any(func(p: int) -> bool: return arena.crew[p].team != s.team and int(arena.crew[p].get("walk", 0)) == s.ship_id \
+			and arena.crew[p].get("dead", 0.0) <= 0.0 and arena.avatar_pos.has(p) and Hazards.same_room(s, at, ShipInterior.tile_of(arena.avatar_pos[p][1])))
 
 
 ## "NO BATTERY: Ben brings one", "NO BATTERY: Ben goes for one · [F] go
@@ -43,13 +59,15 @@ func line(arena: Node, s: Node, me: int, mine: Array, over: Control) -> String:
 	return _said
 
 
-static func _look(arena: Node, s: Node, me: int, mine: Array, over: Control) -> String:
+func _look(arena: Node, s: Node, me: int, mine: Array, over: Control) -> String:
+	who = 0
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if p == me or c.team != s.team or int(c.get("walk", 0)) != s.ship_id or c.get("seat", "") != "" or c.get("dead", 0.0) > 0.0 \
 				or c.get("away", false) or int(c.get("carry", 0)) <= 0 or not arena.avatar_pos.has(p) or arena.person_stun(p) > 0.0:
 			continue
-		if goal(s, arena.avatar_pos[p][1], over) in mine:
+		if not _held_up(arena, s, arena.avatar_pos[p][1]) and goal(s, arena.avatar_pos[p][1], over) in mine:
+			who = p
 			return "NO BATTERY: %s brings one" % _name(p)
 	for d in s.house_drones.values():
 		if d.kind == "crew" and int(d.get("has", 0)) == 1 and Supply._emptiest(s) in mine:
@@ -67,7 +85,8 @@ static func _look(arena: Node, s: Node, me: int, mine: Array, over: Control) -> 
 	share.look(arena, s, free[0], at, found, 0.0, over.DECK_WAY, 0.0)
 	for p in free:
 		if found.is_empty() or found.size() < free.size() and not share.has_job(p):
-			if goal(s, arena.avatar_pos[p][1], over) in mine:
+			if goal(s, _reactor(s, arena.avatar_pos[p][1]), over) in mine:   # with the battery in hand
+				who = p
 				return Keybinds.fmt("NO BATTERY: %s goes for one · [{man}] go yourself" % _name(p))
 	return ""
 
@@ -76,6 +95,18 @@ static func _look(arena: Node, s: Node, me: int, mine: Array, over: Control) -> 
 static func broken(s: Node) -> bool:
 	return range(s.types.size()).any(func(i): return s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i) \
 		and not ShipInterior.is_structure(s.types[i]) and not Defs.family(s.types[i]) in ["hull", "armor"])
+
+
+static func _reactor(s: Node, from: Vector3) -> Vector3:
+	var best := from
+	var best_d := INF
+	for i in s.types.size():
+		if Defs.family(s.types[i]) == "reactor" and s.hp[i] > 0.0:
+			var at := ShipInterior.tile_center(ShipInterior.nearest_walkable(s, s.cells[i]))
+			if at.distance_to(from) < best_d:
+				best_d = at.distance_to(from)
+				best = at
+	return best
 
 
 static func _name(p: int) -> String:

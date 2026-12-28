@@ -1392,33 +1392,45 @@ func _no_battery(full: PackedFloat32Array, cockpit: int) -> String:
 	return out
 
 
-## A friend with a battery, or on the way to one, is named; sat down, struck
-## down or without it the old order is back at once.
+## A friend with a battery, or on the way to one, is named, and the chip says
+## the same; sat down, struck down, or led to another dry machine with it, the
+## old order is back at once.
 func _friend_brings(full: PackedFloat32Array, cockpit: int) -> String:
 	var bar: Control = _ctl._volley_bar
 	var a: Node = _ctl.arena
-	var src: String = _ctl.supply_bars.source_name(_me)
-	var order := "NO BATTERY: [F] stand up, fetch one at the %s (4 ready)" % src
-	var gun: String = _me.seats().filter(func(q): return q != "helm")[0] if _me.seats().size() > 1 else ""
-	var stand: Vector3i = ShipInterior.nearest_walkable(_me, _me.cells[cockpit])
+	var over: Control = _ctl._crew_overlay
+	var order := "NO BATTERY: [F] stand up, fetch one at the %s (4 ready)" % _ctl.supply_bars.source_name(_me)
+	var brings := "NO BATTERY: Ben brings one"
+	var goes := "NO BATTERY: Ben goes for one · [F] go yourself"
+	var gun: String = (_me.seats().filter(func(q): return q != "helm") + ["gun1"])[0]
+	var cab: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, _me.cells[cockpit]))
+	# The machine farthest from the cockpit that is in use and eats batteries.
+	var fed: Array = range(_me.types.size()).filter(func(i): return i != cockpit and _me.store_max[i] > 0.0 and Supply.kind(_me.types[i]) == "energy" and over._used(_me, i))
+	fed.sort_custom(func(i, k): return ShipInterior.tile_center(_me.cells[i]).distance_to(cab) > ShipInterior.tile_center(_me.cells[k]).distance_to(cab))
+	var other: int = fed[0]
+	var aft: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, _me.cells[other]))
+	var left := [1.0]   # what is left in the other machine
 	Net.players[89] = "Ben"
 	_hold = func() -> void:
 		_me.store = full.duplicate()
 		_me.store[cockpit] = 0.0
+		_me.store[other] = full[other] * left[0]
 		_me.reactor_store = 4.0
 	var out := ""
-	for c: Array in [["carries", 1, "", 0.0, "NO BATTERY: Ben brings one"], ["free", 0, "", 0.0, "NO BATTERY: Ben goes for one · [F] go yourself"],
-			["carries again", 1, "", 0.0, "NO BATTERY: Ben brings one"], ["dead", 1, "", 5.0, order], ["free again", 0, "", 0.0, "NO BATTERY: Ben goes for one · [F] go yourself"], ["sits", 0, "gun", 0.0, order]]:
-		if c[2] != "" and gun == "":
-			continue
-		var sits: String = gun if c[2] != "" else ""
-		a.crew[89] = {"team": _me.team, "ship": _me.ship_id if sits != "" else 0, "seat": sits, "walk": 0 if sits != "" else _me.ship_id, "hp": Defs.CREW_HP, "dead": c[3], "carry": c[1], "item": {}}
-		a.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(stand), 0.0]
+	# what, batteries, sits, dead, where, the other machine's share, the line, the chip
+	for c: Array in [["carries", 1, false, 0.0, cab, 1.0, brings, "HAS A BATTERY"], ["free", 0, false, 0.0, cab, 1.0, goes, "on foot"],
+			["beside a machine half full", 1, false, 0.0, aft, 0.5, brings, "HAS A BATTERY"], ["beside a dry machine", 1, false, 0.0, aft, 0.0, order, "HAS A BATTERY"],
+			["dead", 1, false, 5.0, cab, 1.0, order, ""], ["free again", 0, false, 0.0, cab, 1.0, goes, "on foot"], ["sits", 0, true, 0.0, cab, 1.0, order, "GUN"]]:
+		left[0] = c[5]
+		a.crew[89] = {"team": _me.team, "ship": _me.ship_id if c[2] else 0, "seat": gun if c[2] else "", "walk": 0 if c[2] else _me.ship_id, "hp": Defs.CREW_HP, "dead": c[3], "carry": c[1], "item": {}}
+		a.avatar_pos[89] = [_me.ship_id, c[4], 0.0]
 		await _wait(0.6)
 		if c[0] in ["carries", "free"]:
 			await _snap("friend_" + c[0])
-		if bar.head_now != c[4]:
-			out = "a friend %s: the guns' title reads '%s'" % [c[0], bar.head_now]
+		var chip: String = _ctl.ship_bar.chip_low.get(89, "")
+		print("[hints] a friend %s: '%s', the chip '%s'" % [c[0], bar.head_now, chip])
+		if bar.head_now != c[6] or c[7] != "" and not c[7] in chip or c[2] and "on foot" in chip:
+			out = "a friend %s: the guns' title reads '%s' and the chip '%s'" % [c[0], bar.head_now, chip]
 			break
 	a.crew.erase(89)
 	a.avatar_pos.erase(89)
@@ -3682,12 +3694,27 @@ func _calm_base() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.5)
 	var out := ""
-	for what: String in ["calm", "fire", "calm again", "broken", "mended", "attacked"]:
+	for what: String in ["calm", "fire", "calm again", "broken", "mended", "hole", "sealed", "boarder", "boarder gone", "attacked"]:
 		match what:
 			"fire": b.fires[here] = 0.5
 			"calm again": b.fires.clear()
 			"broken": b.hp[i] = 0.0
 			"mended": b.hp[i] = full
+			"hole": b.breaches[here] = 0.5
+			"sealed": b.breaches.clear()
+			"boarder":   # rooms away, where a friend sees them
+				var there := here
+				for t: Vector3i in ShipInterior.reachable(b, here):
+					if (t - here).length_squared() > (there - here).length_squared() and ShipInterior.walkable(b, t):
+						there = t
+				arena.crew[88] = {"team": int(b.team), "ship": 0, "seat": "", "walk": b.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 1, "item": {}}
+				arena.avatar_pos[88] = [b.ship_id, ShipInterior.tile_center(there), 0.0]
+				arena.crew[89] = {"team": 1 - int(b.team), "ship": 0, "seat": "", "walk": b.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+				arena.avatar_pos[89] = [b.ship_id, ShipInterior.tile_center(there), 0.0]
+			"boarder gone":
+				for p in [88, 89]:
+					arena.crew.erase(p)
+					arena.avatar_pos.erase(p)
 			"attacked":
 				ShipSystems.mark_foe_hit(b, 1 - int(b.team))
 				b.set_meta("last_action", Defs.game_time())
@@ -3695,12 +3722,16 @@ func _calm_base() -> String:
 		await _snap("base_" + what.replace(" ", "_"))
 		var acts: Array = _ctl.walk_info.get("acts", [])
 		var first: bool = not acts.is_empty() and acts[0][0] == "Y"
-		var calm: bool = what in ["calm", "calm again", "mended"]
+		var calm: bool = what in ["calm", "calm again", "mended", "sealed", "boarder gone"]
 		print("[hints] Outpost %s: arrow '%s', troubles %s, rows %s" % [what, over.job_said, over.troubles_said, acts])
 		if calm != first or calm != (over.job_said == "" and over.troubles_said.is_empty()):
 			out = "in the Outpost, %s: the arrow says '%s' %s, the rows are %s" % [what, over.job_said, over.troubles_said, acts]
 			break
 	b.fires.clear()
+	b.breaches.clear()
+	for p in [88, 89]:
+		arena.crew.erase(p)
+		arena.avatar_pos.erase(p)
 	b.hp[i] = full
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)

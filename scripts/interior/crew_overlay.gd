@@ -470,7 +470,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			want = false
 		if want:
 			wants[i] = true
-			var d: float = Interior.tile_center(s.cells[i]).distance_to(here) + (0.0 if _used(s, i) else 1000.0) + (BatteryRun.pull(s, i) if carrying else 0.0)
+			var d: float = Interior.tile_center(s.cells[i]).distance_to(here) + (0.0 if _used(s, i) else 1000.0)
 			if d < best_d and not way_shut(s, i):
 				best_d = d
 				best = i
@@ -479,10 +479,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		for i in s.types.size():
 			if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_ready(i):
 				wants[i] = true
-				var d: float = Interior.tile_center(s.cells[i]).distance_to(here)
-				if d < best_d:
-					best_d = d
-					best = i
+		best = BatteryRun.goal(s, here, self)   # the pilot's plate names who comes by the same rule
 	if s.array_locked:
 		for i in s.types.size():
 			var ap = _anchor(s, cam, i, 1.95) if s.types[i] == "aperture" and s.hp[i] > 0.0 else null
@@ -688,24 +685,31 @@ var _way_cures: Array = []   # [kind, part] that ends the bad air of a room I wo
 
 ## The goal has good air, the way there has none: every step into it and the
 ## plate sent you back, every step out of it and the arrow sent you on (QA r76).
-func _look_ways(s: Node, from: Vector3i, reach: Dictionary) -> void:
-	_clear = {}
+func _look_ways(s: Node, from: Vector3i, _reach_now: Dictionary) -> void:
 	_way_cures = []
-	if s.fires.is_empty() and s.air_low.is_empty():
+	_clear = clear_from(s, from)
+	if _clear.is_empty():
 		return
+	for t: Vector3i in Interior.tiles(s):
+		if _shut(s, t) and not Hazards.same_room(s, from, t) and _clear.has(t) and _no_air(s, t) and _fit_for(s, t):
+			var c := cure(s, t)
+			if not c.is_empty() and not c.slice(0, 2) in _way_cures:
+				_way_cures.append(c.slice(0, 2))
+
+
+## The tiles somebody at `from` gets to without walking on through a room that
+## burns or has no air, {} = no such room stands in the way.
+func clear_from(s: Node, from: Vector3i) -> Dictionary:
+	if s.fires.is_empty() and s.air_low.is_empty():
+		return {}
 	var bad := {}
 	for t: Vector3i in Interior.tiles(s):
 		if _shut(s, t) and not Hazards.same_room(s, from, t):
 			bad[t] = true
 	if bad.is_empty():
-		return
+		return {}
 	# You may look into a bad room, not walk on through it into the next.
-	_clear = Interior.reachable(s, from, func(a: Vector3i, b: Vector3i) -> bool: return not bad.has(a) or Hazards.same_room(s, a, b))
-	for t: Vector3i in bad:
-		if _clear.has(t) and _no_air(s, t) and _fit_for(s, t):
-			var c := cure(s, t)
-			if not c.is_empty() and not c.slice(0, 2) in _way_cures:
-				_way_cures.append(c.slice(0, 2))
+	return Interior.reachable(s, from, func(a: Vector3i, b: Vector3i) -> bool: return not bad.has(a) or Hazards.same_room(s, a, b))
 
 
 ## No way to part i but through a room that burns or has no air.

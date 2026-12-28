@@ -517,6 +517,7 @@ func _collect() -> void:
 			# A friend on the way to a fire says so: two got up for one fire,
 			# or neither did (film, 25 Dec).
 			if job.is_empty() and p != me_id and not foe and not foreign and local != null and BotBoard.person(c):
+				e["foot"] = e.carry > 0 or s.seats().any(func(q: String) -> bool: return short_room(_seat_room(q)) == short_room(e.where))
 				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time())
 		var robot: bool = not BotBoard.person(c)
 		if robot:
@@ -2054,7 +2055,8 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.foe:
 		lc = Color.WHITE
-	if e.job != "" and e.seat == "":
+	var loaded: bool = e.get("foot", false) and e.carry > 0 and e.kind == ""
+	if e.job != "" and e.seat == "" and not loaded:
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
 		low = "%s · %s" % [where, word]
@@ -2066,6 +2068,11 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if e.kind == "fire" and not e.foe:
 			low = word   # the fire stands in its own row: the job alone
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	# On foot in a room with a seat a friend read like the one who sits there.
+	elif e.get("foot", false):
+		low = "HAS A BATTERY" if loaded else "%s · on foot" % where
+		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
+			low = "on foot"
 	if e.get("way", "") != "":
 		low = e.way
 		lc = Color.WHITE
