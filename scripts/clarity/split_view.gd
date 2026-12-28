@@ -848,6 +848,19 @@ func _project(i: int, world: Vector3) -> Variant:
 	return hr.position + cam.unproject_position(world) * (hr.size / _subs[i].get_visible_rect().size)
 
 
+## Marks of the world never lie on the target window (vision, 28 Dec: a corner of
+## the target's bracket stood inside its frame): its picture once more over all
+## that was drawn so far, then come its own words and marks.
+func _cover_marks() -> void:
+	if _holders[1].visible and _win_a > 0.0 and _holders[1].size.x > 0.0:
+		draw_texture_rect(_subs[1].get_texture(), Rect2(_holders[1].position, _holders[1].size), false, Color(1, 1, 1, _win_a))
+
+
+## Is this place of the big view under a window?
+func _under_window(p: Vector2) -> bool:
+	return range(1, VIEWS).any(func(k: int) -> bool: return _rects[k].size.x > 0.0 and _rects[k].has_point(p))
+
+
 func _draw() -> void:
 	if not visible:
 		return
@@ -866,6 +879,8 @@ func _draw() -> void:
 		if not Clarity.map_open:   # a name stuck out from under the map's notes
 			_simple_marks(font)
 			pod_marks = SawOrder.draw(self, arena, mine, str(controller.my().get("seat", "")), _cams[0], _rects[0].grow(-24.0))
+			Outside.signs(self, func(w): return _project(0, w), _rects[0], arena, mine)
+		_cover_marks()
 		if not cards.is_empty() and _rects[1].size.x > 0.0:
 			_simple_card(font)
 		elif _gone_ship() != null and _win_a > 0.0:
@@ -885,7 +900,8 @@ func _draw() -> void:
 	_sensed()
 	_shooters(font)
 	fire_drawn += 1
-	Outside.signs(self, func(w): return _project(0, w), _rects[0], arena, mine)
+	if not Clarity.simple():
+		Outside.signs(self, func(w): return _project(0, w), _rects[0], arena, mine)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
 		var c := idle_rect.get_center()
 		draw_rect(idle_rect, Color(0.02, 0.03, 0.06, 0.6))
@@ -940,7 +956,7 @@ func _draw() -> void:
 			var np = _project(i, nose)
 			# The big view's ring never lies on a window: side on it stood in the
 			# target's picture, where it pointed at nothing (vision, 28 Dec).
-			if i == 0 and np != null and range(1, VIEWS).any(func(k): return _rects[k].size.x > 0.0 and _rects[k].has_point(np)):
+			if i == 0 and np != null and _under_window(np):
 				continue
 			if np != null and _rects[i].has_point(np):
 				# As wide as the bolts scatter there, so what it covers is where they
@@ -975,7 +991,7 @@ func _draw() -> void:
 	if aim_point != null and controller.my().get("seat", "") != "helm":
 		for i in [0, _aim_view]:
 			var ap = _project(i, aim_point)
-			if ap != null and _rects[i].has_point(ap):
+			if ap != null and _rects[i].has_point(ap) and not (i == 0 and _under_window(ap)):
 				draw_arc(ap, 7.0, 0, TAU, 16, Color(0, 0, 0, 0.7), 4.0)
 				draw_arc(ap, 7.0, 0, TAU, 16, Clarity.TARGET, 2.0)
 	# Aiming at a friendly ship: say so at the cursor (friendly fire is real).
@@ -1021,6 +1037,8 @@ func _sensed() -> void:
 			if outline.is_empty():
 				continue
 			var mid := DoorMark.box_of(outline).get_center()
+			if i == 0 and _under_window(mid):
+				continue
 			# Far away two rooms lie on top of each other: one figure, both counts.
 			var joined := false
 			for m in marks:
@@ -2233,9 +2251,8 @@ func _simple_card(font: Font) -> void:
 		base_rect = _label_box(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), sl, sfs)
 		_label(font, base_rect.position + Vector2(0, base_rect.size.y - 4.0), sl, Color(1, 1, 1, 0.9), sfs)
 	_ship_parts(1, s, font)
-	_you_marker(1, s, font)
+	_from_you(1, s, font)
 	_off_card(s, font)
-	_aim_lines(1, s, font)
 
 
 func _own_header(font: Font) -> void:
@@ -2390,19 +2407,18 @@ func _card(c: int, font: Font) -> void:
 		_label(font, cat + Vector2(24, 17), "YOUR CREW ABOARD: " + TakeWords.WARN, TakeWords.INK, 14)
 	_ship_parts(i, s, font)
 	_facing(i, s)
-	_you_marker(i, s, font)
-	_aim_lines(i, s, font)
+	_from_you(i, s, font)
 	if c == 0 and more > 0:
 		_label(font, Vector2(hr.position.x + 14, hr.end.y - 10), "+%d more enemies nearby (radar)" % more, Color(1, 1, 1, 0.6), 13)
 
 
-## Where YOU are seen from this card: an arrow on the card's edge pointing
-## back at your ship, with a faint line of fire onto the target, so it is
-## clear which side of the target faces your guns.
 ## Aim lines (G 18:34): from each of your guns to where its shot would land,
 ## drawn in the target window, so you see where you shoot from and what is
 ## in the way. An ally in the line turns it into a warning.
+## Every line starts from the YOU arrow (vision, 28 Dec: bare lines came from
+## nowhere) and ends where the shot does. A shot that passes the target by has none.
 func _aim_lines(i: int, s: Node, font: Font) -> void:
+	aim_drawn.clear()
 	var seat: String = controller.my().get("seat", "")
 	if seat == "" or mine == null:
 		return
@@ -2415,6 +2431,8 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		want = s.global_transform * s.cell_pos(mine.target_module)
 	var ally_hit: Node = null
 	var n := 0
+	if _you_line.is_empty():
+		return
 	for g in mine.types.size():
 		if n >= 6:
 			break
@@ -2431,51 +2449,51 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		var hit_at: Vector3 = ph.point
 		var hit_ship: Node = arena.ships.get(int(ph.ship_id)) if int(ph.ship_id) != 0 and not ph.own_block else null
 		var bears: bool = ph.in_arc and not ph.own_block
-		var a = _project(i, m)
-		if a == null:
-			# Your gun is behind the card camera: start the line where it
-			# comes into view (just in front of the camera).
-			var inv := _cams[i].global_transform.affine_inverse()
-			var za: float = (inv * m).z
-			var zb: float = (inv * hit_at).z
-			var front := -_cams[i].near * 4.0
-			if zb < front and za > front:
-				a = _project(i, m.lerp(hit_at, (front - za) / (zb - za)))
 		# Near a black hole the line bends exactly as the shot will (vision:
 		# what you see is what the shot does), sampled from the same function.
 		var bent: PackedVector3Array = _bent_path(m, dir, m.distance_to(hit_at))
+		var meets := func(q: Vector3) -> bool: return q.distance_to(s.global_position) < s.radius * 1.2
 		if not bent.is_empty():
+			if not range(1, bent.size()).any(func(k: int) -> bool: return meets.call(Geometry3D.get_closest_point_to_segment(s.global_position, bent[k - 1], bent[k]))):
+				continue
 			var colb := Color(Color("fffbe8"), 0.6)
 			var prev = _project(i, bent[0])
+			var entered := false
 			for k in range(1, bent.size()):
 				var q = _project(i, bent[k])
 				if prev != null and q != null:
 					var sg := _clip(prev, q, area)
 					if not sg.is_empty():
+						if not entered:
+							entered = true
+							draw_line(_you_line[0], sg[0], colb, 1.5)
 						draw_line(sg[0], sg[1], colb, 1.5)
 				prev = q
-			if prev != null and area.has_point(prev):
+			if entered and prev != null and area.has_point(prev):
 				draw_arc(prev, 5.0, 0, TAU, 12, colb, 2.0)
 			continue
-		var b = _project(i, hit_at)
-		if a == null or b == null:
+		var past: Vector3 = Geometry3D.get_closest_point_to_segment(s.global_position, m, m + dir * maxf(m.distance_to(hit_at), m.distance_to(s.global_position)))
+		if not meets.call(past):
 			continue
-		var seg := _clip(a, b, area)
-		if seg.is_empty():
-			continue
+		# A near miss ends beside the target, not far behind it.
+		var lands: bool = m.distance_to(hit_at) <= m.distance_to(past) + s.radius * 1.2
 		var friendly: bool = bool(ph.ally) and bears
 		if friendly:
-			ally_hit = hit_ship
+			ally_hit = hit_ship   # said also when it stands outside this picture
+		var b = _project(i, hit_at if lands else past)
+		if b == null or not area.has_point(b):
+			continue
+		aim_drawn.append([_you_line[0], b])
 		var col := Color(1, 1, 1, 0.95) if friendly else Color(Color("fffbe8"), 0.55)
 		if not bears:
 			# Can't fire that way (outside its arc, or your own hull in the way).
 			col = Color(0.6, 0.62, 0.68, 0.5)
-			_dash_line(seg[0], seg[1], col, 1.0)
+			_dash_line(_you_line[0], b, col, 1.0)
 		elif friendly:
-			_dash_line(seg[0], seg[1], col, 3.0)
+			_dash_line(_you_line[0], b, col, 3.0)
 		else:
-			draw_line(seg[0], seg[1], col, 1.5)
-		if area.has_point(b):
+			draw_line(_you_line[0], b, col, 1.5)
+		if lands:
 			draw_arc(b, 5.0, 0, TAU, 12, col, 2.0)
 	if ally_hit:
 		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 110.0)
@@ -2542,28 +2560,40 @@ static func _clip(a: Vector2, b: Vector2, r: Rect2) -> Array:
 	return [a + d * t0, a + d * t1]
 
 
+var _you_line := []      # the YOU arrow's inner end and the target's middle in this window
+var aim_drawn := []      # guard: [start, end] of every aim line drawn
+
+
+func _from_you(i: int, s: Node, font: Font) -> void:
+	_you_marker(i, s, font)
+	_aim_lines(i, s, font)
+
+
+## Where YOU are seen from this card: an arrow on the card's edge pointing
+## back at your ship, with a faint line of fire onto the target, so it is
+## clear which side of the target faces your guns.
 func _you_marker(i: int, s: Node, font: Font) -> void:
 	_you_at.clear()
+	_you_line = []
 	var hr := _rects[i]
 	var area := Rect2(hr.position + Vector2(10, TITLE_H + 30), hr.size - Vector2(20, TITLE_H + 40))
 	var tc = _project(i, s.global_position)
 	if tc == null:
 		return
-	# Direction on screen from the target toward your ship.
-	var toward: Vector3 = s.global_position + (mine.global_position - s.global_position).normalized() * s.radius * 3.0
-	var tp = _project(i, toward)
-	if tp == null:
+	# Direction on screen from the target toward your ship, also when it is so
+	# close that it stands beside the camera.
+	var off: Vector3 = _cams[i].global_basis.inverse() * (mine.global_position - s.global_position)
+	var dir := Vector2(off.x, -off.y)
+	if dir.length() < off.length() * 0.1:
 		return
-	var dir: Vector2 = (tp - tc).normalized()
-	if dir.length() < 0.1:
-		return
+	dir = dir.normalized()
 	# Walk from the target to the card's edge.
 	var t := INF
 	for a in 2:
 		if absf(dir[a]) > 1e-4:
 			var lim: float = (area.end[a] if dir[a] > 0.0 else area.position[a])
 			t = minf(t, (lim - tc[a]) / dir[a])
-	var edge: Vector2 = tc + dir * t
+	var edge: Vector2 = (tc + dir * t).clamp(area.position, area.end)
 	var col := Clarity.glow(mine.team)
 	# Line of fire: a soft wedge from the edge onto the target.
 	var side := dir.orthogonal() * maxf(10.0, _tile_px(i, s) * s.radius * 0.45)
@@ -2574,13 +2604,13 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	draw_colored_polygon(PackedVector2Array([tip, back + dir.orthogonal() * 10.0, back - dir.orthogonal() * 10.0]), col)
 	var label: String = "YOU" if controller.watched() == null else mine.mark_name()   # how far stands in the title over it
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	# Beside the arrow, never on it: on the inner side, just above.
-	var lp := tip - dir * 30.0 + Vector2(0.0, -14.0) - Vector2(lw / 2.0, 0.0)
+	# Beside the arrow, never on it, on the side the lines do not go to.
+	var lp := Vector2(tip.x + 18.0 if dir.x > 0.0 else tip.x - 18.0 - lw, tip.y + (5.0 if dir.y > 0.0 else 15.0))
 	if absf(dir.x) > 0.5:
 		lp.x = (tip.x + 22.0) if dir.x < 0.0 else (tip.x - 22.0 - lw)
-		lp.y = tip.y - 14.0
+		lp.y = tip.y + (28.0 if dir.y > 0.05 else -14.0)
 	lp.x = clampf(lp.x, area.position.x, area.end.x - lw)
-	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y)
+	lp.y = clampf(lp.y, area.position.y + 12.0, area.end.y + 6.0)
 	# The dashes start past the label (one showed inside it: "YOU .800 m").
 	var lr := Rect2(lp + Vector2(-4.0, -15.0), Vector2(lw + 8.0, 21.0))
 	var from := edge
@@ -2591,6 +2621,7 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 			from = edge.lerp(to, (k + 1) / 40.0)
 	_dash_line(from, to, Color(col, 0.55), 1.5)
 	_label(font, lp, label, col, 15)
+	_you_line = [back, tc]
 	_you_at = [lr, Rect2(back - Vector2(10, 10), Vector2(20, 20)).expand(tip)]
 
 

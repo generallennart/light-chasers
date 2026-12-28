@@ -1987,6 +1987,8 @@ func _lone_own() -> String:
 	var split: Control = _ctl._split
 	var out := ""
 	var looked := 0
+	var lines := 0
+	var over := 0
 	for k in 7:
 		place[0] = at + Vector3(0, 0, 1).rotated(Vector3.UP, k * 0.9) * (foe.radius * 0.6 + _me.radius + [2.0, 12.0, 30.0, 60.0, 95.0, 5.0, 20.0][k])
 		_me.target_id = foe.ship_id
@@ -1994,12 +1996,20 @@ func _lone_own() -> String:
 		if not _ctl._split_on() or split.cards.is_empty() or split.cards[0] != foe:
 			continue
 		looked += 1
-		await _snap("lone_own")
+		await _snap("lone_own_%d" % k)
+		if out == "":
+			out = await _window_true(split)
+			lines += split.aim_drawn.size()
+			over += int(split.corners_drawn.any(func(q: Rect2) -> bool: return q.intersects(split._rects[1])))
+			out += "" if out == "" else " (place %d)" % k
 		var cut := _pieces(_me, split._cams[1].cull_mask)
 		if out == "" and cut > 0:
 			out = "%d pieces of your own ship stand in the target's window (place %d)" % [cut, k]
 		if out == "" and _pieces(_me, split._cams[0].cull_mask) < 1:
 			out = "your own ship is gone from the main view (place %d)" % k
+	print("[hints] own ship beside the target: %d aim lines, the bracket reached under the window %d times" % [lines, over])
+	if out == "" and (lines == 0 or over == 0):
+		out = "%d aim lines and %d brackets under the window: both must happen here" % [lines, over]
 	if out == "" and looked < 4:
 		out = "the target's window was open in %d of 7 places only" % looked
 	_me.target_id = 0
@@ -2011,6 +2021,39 @@ func _lone_own() -> String:
 	if out == "" and split.cards.is_empty() and _ctl.lone.moved.has(_me.ship_id):
 		out = "the window is closed and your ship is still on another layer"
 	return out
+
+
+## Every aim line starts at the YOU arrow, clear of the word; nothing of the
+## target's bracket lies on the window's picture.
+func _window_true(split: Control) -> String:
+	var img: Image = get_viewport().get_texture().get_image()
+	var pic: Image = split._subs[1].get_texture().get_image()
+	var win: Rect2 = split._rects[1]
+	if split._you_at.is_empty() or split._you_line.is_empty():
+		return "no YOU arrow in the target's window"
+	if not win.encloses(split._you_at[1]) or not win.encloses(split._you_at[0]):
+		return "the YOU arrow %s is cut by the window %s" % [split._you_at, win]
+	for l: Array in split.aim_drawn:
+		if (l[0] as Vector2).distance_to(split._you_line[0]) > 1.0 or not split._you_at[1].grow(2.0).has_point(l[0]):
+			return "an aim line starts at %s, the YOU arrow stands at %s" % [l[0], split._you_at[1]]
+		if (l[1] as Vector2).distance_to(split._you_line[1]) > split._tile_px(1, split.cards[0]) * split.cards[0].radius * 1.5:
+			return "an aim line ends at %s, far from the target at %s" % [l[1], split._you_line[1]]
+		for q in 40:
+			if split._you_at[0].grow(-3.0).has_point((l[0] as Vector2).lerp(l[1], q / 39.0)):
+				return "an aim line runs through the word YOU"
+	var scale := Vector2(img.get_size()) / split.size
+	var inside := Rect2(win.position + Vector2(5, 40), win.size - Vector2(10, 45))
+	for c: Rect2 in split.corners_drawn:
+		var part := c.grow(3.0).intersection(inside)
+		var n := 0
+		for y in range(int(part.position.y), int(part.end.y)):
+			for x in range(int(part.position.x), int(part.end.x)):
+				var here := img.get_pixelv(Vector2i(Vector2(x, y) * scale))
+				var own := pic.get_pixelv(Vector2i((Vector2(x, y) - win.position) * Vector2(pic.get_size()) / win.size))
+				n += int(here.get_luminance() > 0.8 and own.get_luminance() < 0.5)
+		if n > 12:
+			return "the target's bracket lies on its window (%d px at %s)" % [n, part]
+	return ""
 
 
 ## Drawn things of a ship that a camera with this mask sees.
