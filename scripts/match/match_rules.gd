@@ -1867,7 +1867,7 @@ func _raid_base(s: Node, st: Dictionary) -> Node:
 ## small gun: three Rangers shot at one docked behind the Outpost and left the
 ## vault at 99 % (siege bench 24 Dec). Nor a parked spare or a ship dead in space.
 func _fights(e: Node) -> bool:
-	return _armed(e) and not is_base(e) and not spares.has(e.ship_id) and not e.stowed and not _adrift(e) \
+	return _armed(e) and not is_base(e) and not spares.has(e.ship_id) and not e.stowed and not _adrift(e) and not out.has(e.team) \
 			and not (arena.economy and FarmBot.wants(e, arena.economy))
 
 
@@ -1974,6 +1974,8 @@ func _bot_decide(s: Node) -> Dictionary:
 		var e = arena.ships.get(id)
 		if e == null or not e.alive or is_base(e) or galaxy.ship_system(e) != here_sys:
 			continue
+		if out.has(e.team):
+			continue   # nobody can fight it: a fleet hunted three empty ships for 36 minutes and raided nobody (28 Dec)
 		if raided and not _fights(e):
 			continue
 		if e.team == Haulers.TRADER_TEAM or e.team == Finds.TEAM or (raid_mode and e.team >= 4):
@@ -1995,7 +1997,7 @@ func _bot_decide(s: Node) -> Dictionary:
 		for id in galaxy.void_marks:
 			var m: Array = galaxy.void_marks[id]
 			var e = arena.ships.get(id)
-			if e and e.alive and int(m[4]) == here_sys and int(m[3]) != t and int(m[3]) < 4 and s.global_position.distance_to(m[0]) < VOID_HUNT and not _outmatched(s, e):
+			if e and e.alive and int(m[4]) == here_sys and int(m[3]) != t and int(m[3]) < 4 and not out.has(e.team) and s.global_position.distance_to(m[0]) < VOID_HUNT and not _outmatched(s, e):
 				return {"goal": "hunt", "dest": m[0], "sys": here_sys}
 	if prey and _armed(s) and not _outmatched(s, prey):
 		return {"goal": "hunt", "dest": prey.global_position, "sys": galaxy.ship_system(prey)}
@@ -2154,7 +2156,7 @@ static var _pest_free := "--escorts-pestered" in OS.get_cmdline_user_args()   # 
 func _under_guns(s: Node) -> bool:
 	return galaxy.contacts.get(s.team, []).any(func(id):
 		var e = arena.ships.get(id)
-		return e != null and e.alive and is_base(e) and e.team != s.team and arena.same_system(e, s) and e.global_position.distance_to(s.global_position) < Galaxy.CRUISE_BLOCK_RANGE)
+		return e != null and e.alive and is_base(e) and e.team != s.team and not out.has(e.team) and arena.same_system(e, s) and e.global_position.distance_to(s.global_position) < Galaxy.CRUISE_BLOCK_RANGE)
 
 
 ## The nearest enemy ship so close to this one (a Core carrier, an escort) that it cannot cruise.
@@ -2343,7 +2345,7 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		return {}
 	for id in galaxy.contacts.get(s.team, []):
 		var e = arena.ships.get(id)
-		if e and e.alive and e.team < teams and e.team != s.team and arena.same_system(e, home) \
+		if e and e.alive and e.team < teams and e.team != s.team and not out.has(e.team) and arena.same_system(e, home) \
 				and e.global_position.distance_to(home.global_position) < PATROL_BACK:
 			return {}
 	var fleet := bot_fleet(s.team)
@@ -5079,6 +5081,94 @@ func run_team_dark_test() -> void:
 	get_tree().quit(0)
 
 
+## No order of a bot team points at a team that is out (28 Dec: a fleet hunted
+## three empty ships for 36 minutes and raided nobody). Each order is asked for
+## twice: were team 1 still in, it would point there; now it must not.
+func _left_in_peace(mine: Array, b: Node) -> String:
+	if mine.is_empty():
+		return "none of its ships lives to be hunted"
+	var it = mine[0]
+	var sys: int = galaxy.ship_system(it)
+	var fleet := []
+	for k in 4:
+		fleet.append(arena.ships[arena.spawn_ship_at(2, "Ranger", DesignLib.get_design("Ranger"), it.global_position + Vector3(150 * k - 300, 260, 0), 0.0, sys)])
+	var me = fleet[3]
+	var was := Net.settings.duplicate()
+	Net.settings["bot_raid_minute"] = 0.0
+	Net.settings["bot_patrol_minute"] = 0.0
+	Net.settings["bot_raid_value"] = 1.0
+	await get_tree().physics_frame
+	var knows: Array = mine.map(func(s): return s.ship_id)
+	var asks := {
+		"hunt": func() -> bool:
+			galaxy.contacts[2] = knows
+			var g := _bot_decide(me)
+			return g.goal == "hunt" and mine.any(func(s): return s.global_position.distance_to(g.dest) < 1.0),
+		"raid": func() -> bool:
+			galaxy.contacts[2] = []
+			return int(_bot_decide(me).get("base", 0)) == b.ship_id,
+		"fight beside a raid": func() -> bool: return _fights(it),
+		"escort's fight": func() -> bool:
+			galaxy.contacts[2] = knows
+			return _blocks(me) != null,
+		"escort under its guns": func() -> bool:
+			galaxy.contacts[2] = [b.ship_id]
+			return _under_guns(me),
+		"stay home from patrol": func() -> bool:
+			galaxy.contacts[2] = knows
+			return _patrol(me, b).is_empty(),
+		"answer to a call": func() -> bool:
+			galaxy.contacts[2] = knows
+			bot_posts.hits[fleet[0].ship_id] = clock
+			var g: Dictionary = bot_posts._help(me)
+			bot_posts.hits.erase(fleet[0].ship_id)
+			return not g.is_empty(),
+		"target": func() -> bool:
+			galaxy.contacts[2] = knows
+			me.target_id = it.ship_id
+			Bot.think(me, "helm", arena)
+			return me.target_id in knows,
+		"search after a survey": func() -> bool:
+			survey.leads[2] = {"on": 1, "until": clock + 60.0, "areas": [{"sys": sys, "c": Vector3.ZERO, "r": 10.0, "core": false, "n": 1}]}
+			survey.step(100.0)
+			var on: bool = survey.leads.has(2)
+			survey.leads.erase(2)
+			return on,
+		"raid on its field post": func() -> bool:
+			bot_posts.known.get_or_add(2, {})[b.ship_id] = {"pos": b.global_position, "sys": sys}
+			bot_posts.raids[2] = {"base": b.ship_id, "since": -1.0, "go": true, "went": clock, "first": false}
+			var g: Dictionary = bot_posts._join(2, me, false, [])
+			bot_posts.raids.erase(2)
+			bot_posts.known[2].erase(b.ship_id)
+			return int(g.get("base", 0)) == b.ship_id,
+	}
+	var bad := ""
+	var cause: String = out[1]
+	var loose: Array = cores.keys().filter(func(t): return cores[t].state == "dropped")
+	for t in loose:
+		cores[t].state = "home"   # a loose Core comes before every other order
+	for what in asks:
+		out.erase(1)
+		_bot_state.erase(me.ship_id)
+		var before: bool = asks[what].call()
+		out[1] = cause
+		_bot_state.erase(me.ship_id)
+		var now: bool = asks[what].call()
+		if not before or now:
+			bad += "; %s: while it was in %s, now it is out %s, goal %s" % [what, before, now, _bot_decide(me).goal]
+	for t in loose:
+		cores[t].state = "dropped"
+	Net.settings.assign(was)
+	galaxy.contacts[2] = []
+	for s in fleet:
+		s.queue_free()
+		arena.ships.erase(s.ship_id)
+	if bad != "":
+		return "orders that point at a team that is out (wanted true, then false)" + bad
+	print("team out: %d orders of a bot team leave it alone" % asks.size())
+	return ""
+
+
 # --- Test: --team-out-test --teams=4: a team that is out watches, nothing of its acts --
 
 func run_team_out_test() -> void:
@@ -5223,6 +5313,10 @@ func run_team_out_test() -> void:
 			fail.call("%s still drifts at %.0f m/s after a minute" % [s.display_name(), s.velocity.length()])
 			return
 	print("team out: by its Core, silent for a minute, %d ships stand" % (living.size() - 1))
+	why = await _left_in_peace(mine, b)
+	if why != "":
+		fail.call(why)
+		return
 	why = "none of its ships lives to be taken" if mine.is_empty() else await _take_free(mine[0])
 	if why != "":
 		fail.call(why)
