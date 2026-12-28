@@ -30,7 +30,6 @@ var _told_edit := false
 var dev_hold := false             # dev stills: the count stands
 const EDIT_FOR := 30.0            # "really editing": a change in the last 30 s
 var _save_t := 0.0
-var _base_was := false
 var _strip: Control
 var _news: Array[String] = []
 var _news_t := 0.0
@@ -134,7 +133,6 @@ func open(change := "") -> String:
 	_keep = false
 	_news.clear()
 	_hp = -1.0
-	_base_was = false
 	arena.controller.designing = true
 	if not arena.controller.said.is_connected(_on_said):
 		arena.controller.said.connect(_on_said)
@@ -203,7 +201,7 @@ func _process(_delta: float) -> void:
 	_duck_t -= delta
 	if _duck_t <= 0.0 and left < 0.0:
 		_duck_t = 0.5
-		Sfx.duck(-9.0, 0.7, 0.5)   # the match goes on, quieter
+		Sfx.dip_gunfire(-9.0, 0.7, 0.5)   # the fight outside steps back; hits, alarms and crew aboard stay as loud as at a seat
 	# The host pays only for real work (economy): told when it changes.
 	var editing: bool = Time.get_ticks_msec() - builder.edited_ms < EDIT_FOR * 1000.0
 	if editing != _told_edit:
@@ -254,20 +252,12 @@ func _watch(delta: float) -> void:
 			if left < 0.0:
 				left = CLOSE_AFTER
 				_word = bad
-				_alarm()
-			var was := ceili(left)
+				_call_back()
 			if not dev_hold:
 				left -= delta
-			if ceili(left) != was and left > 0.0:
-				_alarm()
 			if left <= 0.0:
 				close(("%s %s" % [s.display_name(), _word] if s != null else bad).to_upper())
 				return
-	var b := _home()
-	var hit: bool = b != null and b != s and Respawn.fighting(arena, b)
-	if hit and not _base_was:
-		_alarm()
-	_base_was = hit
 
 
 # --- Your prints --------------------------------------------------------------------
@@ -319,8 +309,10 @@ func print_line() -> String:
 	return "%s READY: F10, then take it in the shipyard (Y)" % _done
 
 
-func _alarm() -> void:
-	Sfx.ui("alarm_hit_on_you", 0.0)
+## Your ship needs you: the knock at a station, once. Never the thud of a hit,
+## which means damage and nothing else; the count on the strip says how long.
+func _call_back() -> void:
+	Sfx.ui("seat_knock", Sfx.level("seat_knock") + 4.0)
 
 
 func keep_designing() -> void:
