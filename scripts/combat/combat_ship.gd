@@ -639,7 +639,7 @@ func _build_visuals() -> void:
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
 	_tag.font_size = 64
-	_tag.modulate = team_color
+	_tag.modulate = Clarity.ink(team_color)
 	add_child(_tag)
 
 	# Glowing outline around every block; its colour says friend or foe.
@@ -769,7 +769,7 @@ func set_view_team(my_team: int) -> void:
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
-	_tag.modulate = glow
+	_tag.modulate = Clarity.ink(glow)
 	for i in _mats.size():
 		_paint(i)
 

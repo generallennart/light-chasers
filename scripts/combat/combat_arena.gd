@@ -1682,6 +1682,33 @@ func _guard_hud_audit(fails: Array) -> void:
 	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
 		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
 			fails.append("gun view: a small target's name lies on its bracket")
+	# Without colour a ship's name is no weaker than its metres, and with it each
+	# still reads as its own team (vision, 28 Dec).
+	for t_ink in [0, 1, 2, 3, 8, Sides.TRADER]:
+		var full_ink: Color = Clarity.glow(t_ink)
+		var its_ink: Color = Clarity.ink(full_ink)
+		if Clarity.grey_of(its_ink) < Clarity.grey_of(Clarity.number_ink(full_ink)) or Clarity.grey_of(its_ink) < Clarity.INK_GREY - 0.005:
+			fails.append("team %d: in grey its name is %.2f, its metres %.2f" % [t_ink, Clarity.grey_of(its_ink), Clarity.grey_of(Clarity.number_ink(full_ink))])
+		if absf(angle_difference(its_ink.h * TAU, full_ink.h * TAU)) > deg_to_rad(6.0) or its_ink.s < full_ink.s * 0.5:
+			fails.append("team %d: its name's colour drifts from %s to %s" % [t_ink, full_ink, its_ink])
+	# Red letters stand beside the amber of a place's plate (HEAT BAND) and beside
+	# team yellow: far enough from both, so never lighter than they are now.
+	var red_ink: Color = Clarity.ink(Clarity.TEAM_GLOW[1])
+	for warm: Color in [Clarity.AMBER, Color("ffbf73"), Clarity.TEAM_GLOW[2]]:
+		var turn := rad_to_deg(absf(angle_difference(red_ink.h * TAU, warm.h * TAU)))
+		if turn < 18.0:
+			fails.append("red letters are %.0f degrees of hue from %s" % [turn, warm])
+	if Clarity.grey_of(red_ink) > 0.67:
+		fails.append("red letters are lighter (%.2f) than vision allows" % Clarity.grey_of(red_ink))
+	if Clarity.ink(Clarity.AMBER) != Clarity.AMBER or Clarity.number_ink(Clarity.TARGET) != Color.WHITE:
+		fails.append("letters: a colour that is no team's was changed")
+	# Low in the picture at a gun: ship bar, weapon bar and key row round it (28 Dec).
+	var low := [Rect2(16, 408, 276, 312), Rect2(472, 584, 334, 56), Rect2(439, 642, 402, 30)]
+	for at_low: Array in [[Vector2(407, 693), 20.0], [Vector2(369, 672), 40.0]]:
+		if Marks.name_spots(at_low[0], at_low[1], Vector2(at_low[1], at_low[1]), 137.0, true).all(func(q: Vector2) -> bool:
+				var nr := Rect2(q + Vector2(0, -18), Vector2(137, 26))
+				return nr.end.y > 716.0 or low.any(func(b: Rect2) -> bool: return b.intersects(nr))):
+			fails.append("gun view: a foe low at %s has no room for its name" % at_low[0])
 	Clarity.fight_now = true
 	if not preload("res://scripts/economy/econ_hud.gd").print_hushed(false) or preload("res://scripts/economy/econ_hud.gd").print_hushed(true):
 		fails.append("a print's progress stays in a fight, or goes from the open yard")
@@ -2260,7 +2287,9 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	add_child(m)
 	m.global_position = (a + b) / 2.0
 	if len > 0.01:
-		m.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+		# From the shot itself, not from two places: far out in a system a shot at
+		# arm's length is shorter than what look_at can tell apart.
+		m.global_basis = Basis.looking_at((xf.basis * (to_l - from_l)).normalized(), Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
 	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
 	ArtFx.sparks(self, b, 8, 3.0, 0.3)
 	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
@@ -4002,6 +4031,19 @@ func steer_pod(dir: Vector3) -> void:
 
 
 
+## A base or post of a team is hit: each of its people reads where. In the same
+## system "here, 180 m" (vision, 28 Dec: "in Senniri" stood there while you were
+## in Senniri), no side, for the words stand still while the ship turns.
+func _warn_base(b: Node, who: String, away: String) -> void:
+	for q in crew:
+		var c: Dictionary = crew[q]
+		if c.team != b.team:
+			continue
+		var s: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var near: bool = s != null and s != b and same_system(s, b)
+		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else away, func(p): return p == q)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do
@@ -4199,6 +4241,23 @@ static func tag_slide(r: Rect2, cards: Array) -> float:
 	return 0.0
 
 
+static func same_deck(a: Node3D, b: Node3D) -> bool:
+	return a.get_parent() == b.get_parent() and absf(a.position.y - b.position.y) < 1.5
+
+
+## px a friend's name moves up off a boarder's, who is hand to hand with him:
+## the two names lay on each other and neither could be read (28 Dec).
+func _tag_over_foe(a: Node3D, r: Rect2) -> float:
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	if int(a.get_meta("team", -1)) != mine:
+		return 0.0
+	var top := INF
+	for b: Node3D in _avatars.values():
+		if is_instance_valid(b) and b != a and int(b.get_meta("team", -1)) != mine and b.has_meta("tag_at") and same_deck(a, b) and (b.get_meta("tag_at") as Rect2).intersects(r):
+			top = minf(top, b.get_meta("tag_at").position.y)
+	return 0.0 if top == INF else top - 2.0 - r.end.y
+
+
 ## px a name moves where it would stand on your own figure and read as yours
 ## (QA round 45, face to face at one step): under its figure's feet if that
 ## stands nearer to the camera, else over your head.
@@ -4208,8 +4267,8 @@ func _tag_aside(a: Node3D, cam: Camera3D, r: Rect2) -> float:
 		return 0.0
 	var me: Node3D = _avatars.get(multiplayer.get_unique_id())
 	var own: Rect2 = controller._crew_overlay._own_figure(on, cam)
-	if not is_instance_valid(me) or me == a or not own.intersects(r):
-		return 0.0
+	if not is_instance_valid(me) or me == a or not own.intersects(r) or not same_deck(a, me):
+		return 0.0   # one under your floor stays hidden by it: his name stood in your room
 	var feet := cam.unproject_position(a.global_position).y
 	if feet < cam.unproject_position(me.global_position).y:
 		return own.position.y - 4.0 - r.end.y
@@ -4229,9 +4288,10 @@ func _place_name_tag(a: Node3D) -> void:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
 	var move := _tag_aside(a, cam, Rect2(at - size / 2.0, size))
+	tag.no_depth_test = move != 0.0
+	move += _tag_over_foe(a, Rect2(at - size / 2.0 + Vector2(0, move), size))
 	at.y += move
 	tag.offset.y = -move / per_px
-	tag.no_depth_test = move != 0.0
 	a.set_meta("tag_at", Rect2(at - size / 2.0, size))   # guard
 	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
 	tag.offset.x = 0.0 if d == INF else d / per_px
@@ -4527,7 +4587,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	tag.font_size = 32
 	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
 	if team != int(crew.get(multiplayer.get_unique_id(), {}).get("team", team)):
-		tag.modulate = Clarity.glow(team)   # an enemy's name in its own colour
+		tag.modulate = Clarity.ink(Clarity.glow(team))   # an enemy's name in its own colour
 	tag.name = "NameTag"
 	a.add_child(tag)
 	return a
@@ -12932,6 +12992,18 @@ func _run_crew_test() -> void:
 		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
 		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
 			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	# Four teams in one place, as filmed on 28 Dec: the name of the ship at the
+	# circle's left edge went to its right side, onto the next ship's bracket.
+	var at_edge := Rect2(566, 220, 44, 44)
+	var near18 := [Rect2(460, 197, 50, 50), at_edge, Rect2(730, 217, 42, 42)]
+	var p18 := at_edge.get_center()
+	var spots18: Array = SV.beside_ring(p18, 152.0, 14, Rect2(586, 231, 108, 108)) + [p18 + Vector2(-22, -28), p18 + Vector2(-22, 54), p18 + Vector2(130, 54), p18 + Vector2(-182, 6)]
+	var got18: Vector2 = SV.clear_of_ring_first(spots18, 152.0, 14, Rect2(586, 231, 108, 108), near18, at_edge, near18)[0]
+	var plate18 := Rect2(got18 + Vector2(-4, -15), Vector2(160, 21))
+	if SV.at_another(at_edge, plate18, near18) or SV.across_ring(at_edge, plate18, Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: a name stands at another ship (%s)" % plate18)
+	if not SV.at_another(at_edge, Rect2(706, 260, 154, 21), near18) or not SV.across_ring(at_edge, Rect2(706, 260, 154, 21), Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: the place as filmed is not known as wrong")
 	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":

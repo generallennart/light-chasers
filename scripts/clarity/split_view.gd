@@ -1160,6 +1160,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				var pl := Clarity.part_name(ship.types[m]).to_upper()
 				if Clarity.informed:
 					pl += " %d %%" % roundi(frac * 100)
+				if i == 0:
+					pl += _own_trouble(ship, m)
 				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12, i == 0)
 			if frac >= NEAR_BREAK:
 				continue
@@ -1170,7 +1172,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor" and ship.types[m] != "spikes":
-				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13, i == 0)
+				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper() + (_own_trouble(ship, m) if i == 0 else ""), c, 13, i == 0)
 		else:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
@@ -1272,7 +1274,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		var ring := Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
 		if step_out and ring.grow(30.0).has_point(p):
 			tries = beside_ring(p, w, size, ring) + tries
-		tries = clear_of_ring_first(tries, w, size, ring, _marks_at)
+		tries = clear_of_ring_first(tries, w, size, ring, _marks_at, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), _marks_at + _quiet_marks)
 	# Off your target's bracket and bar altogether, else at least off its corners.
 	if ship != null and _target_box.has_area():
 		var off := func(at: Vector2) -> bool: return not _target_box.intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13)))
@@ -1395,16 +1397,49 @@ static func beside_ring(p: Vector2, w: float, size: int, ring: Rect2) -> Array:
 
 
 ## The same places, those whose plate stays clear of the aiming circle and of
-## every ship's bracket first.
-static func clear_of_ring_first(tries: Array, w: float, size: int, ring: Rect2, brackets: Array = []) -> Array:
+## every ship's bracket first; of these the ones that read as `own`'s before any
+## that need a line to it, and last those at another ship or across the circle (four teams in one fight, 28
+## Dec: GREY's name hung on YELLOW's bracket, its line ran through the aim).
+static func clear_of_ring_first(tries: Array, w: float, size: int, ring: Rect2, brackets: Array = [], own := Rect2(), ships: Array = []) -> Array:
 	var c := ring.get_center()
 	var clear := []
+	var far := []
+	var strange := []
 	var on := []
 	for at: Vector2 in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		var off: bool = not ring.has_area() or c.distance_to(c.clamp(plate.position, plate.end)) > ring.size.x * 0.5 + 4.0
-		(clear if off and not brackets.any(func(b): return b.intersects(plate)) else on).append(at)
-	return clear + on
+		if not off or brackets.any(func(b): return b.intersects(plate)):
+			on.append(at)
+		elif own.has_area() and (at_another(own, plate, ships) or across_ring(own, plate, ring)):
+			strange.append(at)
+		elif own.has_area() and not tie_line(own, plate).is_empty():
+			far.append(at)
+		else:
+			clear.append(at)
+	return clear + far + strange + on
+
+
+## A plate that stands right at another ship's bracket and nearer to it than to its own.
+const AT_IT := 16.0   # px
+static func at_another(own: Rect2, plate: Rect2, ships: Array) -> bool:
+	var gap := func(b: Rect2) -> float:
+		var to := b.get_center().clamp(plate.position, plate.end)
+		return to.distance_to(to.clamp(b.position, b.end))
+	var mine_far: float = gap.call(own)
+	return ships.any(func(b: Rect2) -> bool:
+		return b.get_center().distance_to(own.get_center()) > 2.0 and gap.call(b) < minf(AT_IT, mine_far + 0.01))
+
+
+## The line from a bracket to its plate would run through the aiming circle. A ship
+## in the circle has no other way out.
+static func across_ring(own: Rect2, plate: Rect2, ring: Rect2) -> bool:
+	var c := ring.get_center()
+	var far := ring.size.x * 0.5
+	if not ring.has_area() or c.distance_to(own.get_center()) < far:
+		return false
+	var l := tie_line(own, plate)
+	return not l.is_empty() and Geometry2D.get_closest_point_to_segment(c, l[0], l[1]).distance_to(c) < far - 2.0
 
 
 ## Your crew went for its medbay: the tile is declared, or one of yours is
@@ -1429,6 +1464,13 @@ var own_labels := {}   # guard: words beside your own ship this frame -> rect
 
 
 ## A part label that is skipped when it would overlap one already drawn.
+## " · FIRE" behind the name of a part of your own ship, in the ship bar's word.
+func _own_trouble(ship: Node, m: int) -> String:
+	var bar = controller.get("ship_bar") if controller != null else null
+	var word: String = bar.part_word(ship, m) if bar != null else ""
+	return " · " + word if word != "" else ""
+
+
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int, beside := false) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var own := Clarity.own_ship_now()
@@ -1698,6 +1740,7 @@ func _simple_marks(font: Font) -> void:
 		var db: float = -1.0 if sb == locked else sb.global_position.distance_squared_to(mine.global_position)
 		return da < db)
 	_marks_at.clear()
+	_quiet_marks.clear()
 	_target_box = Rect2()
 	_target_corners = []
 	lock_line = []
@@ -1709,6 +1752,11 @@ func _simple_marks(font: Font) -> void:
 	var others_here := []
 	for id in order:
 		var o = arena.ships[id]
+		if not o.alive and o.get("_hulk") != null and Clarity.here(o):
+			var qe := _screen_or_edge(o.global_position, 28.0)
+			if qe[1]:
+				var qr := maxf(14.0, _tile_px(0, o) * o.radius * 0.8)
+				_quiet_marks.append(Rect2(qe[0] - Vector2(qr, qr), Vector2(qr, qr) * 2.0))
 		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
 			if (o.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(o.team)) and not o.team in sides:
 				sides.append(o.team)
@@ -1783,6 +1831,7 @@ func _simple_marks(font: Font) -> void:
 				var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
 				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
 				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
+			Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
 			_mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			continue
 		if se[1] and not hid:
@@ -2631,6 +2680,7 @@ func _at_you() -> String:
 
 const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second
 var _marks_at := []     # brackets of the ships on screen this frame
+var _quiet_marks := []  # and of wrecks: no other ship's name goes there first
 var fire_marked := {}   # ship id -> true: says FIRING AT YOU itself (ship or edge arrow) this frame
 var fire_edged := {}    # ship id -> plate: says it on its edge arrow this frame
 var fire_listed := []   # ship ids on the side line this frame
@@ -2764,4 +2814,4 @@ func _radar(font: Font) -> void:
 
 func _label(font: Font, pos: Vector2, text: String, col: Color, fs: int) -> void:
 	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85 * col.a))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Clarity.ink(col))

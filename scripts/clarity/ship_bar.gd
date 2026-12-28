@@ -862,6 +862,23 @@ func _why_off(i: int) -> String:
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"
 
 
+## What is wrong at part m of the ship shown here, one word, the first in the
+## row's own order: for its name beside your ship (vision, 28 Dec: POWER CORE
+## stood there while it burned). "" = only damaged.
+func part_word(ship: Node, m: int) -> String:
+	if ship != _ship:
+		return ""
+	for g: Dictionary in _sys:
+		if m in g.parts:
+			match int(g.state):
+				4:
+					return "FIRE"
+				3:
+					return "BREACH"
+			break
+	return "BROKEN" if not ship.ghost[m] and ship.hp[m] <= 0.0 else ""
+
+
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
 ## "BREACH: CORRIDORS", "BROKEN: GUN 2", "EMPTY: THRUSTERS", "NO CREW: GUN 4".
 func _trouble_word(g: Dictionary) -> String:
@@ -1407,7 +1424,7 @@ func _ramp(f: float) -> Color:
 func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
 	var f := ThemeDB.fallback_font
 	draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 3, Color(0, 0, 0, 0.9))
-	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, Clarity.ink(col))
 
 
 ## The room a name needs at least: twelve letters of it (vision). Marks beside

@@ -254,8 +254,8 @@ func _way_text(tr: Rect2, text: String, own: String, col: Color, core: int, sign
 		Clarity.name_dist(self, _font, at, text, col, 14, 3, 0.7)
 		return
 	draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.7))
-	draw_string(_font, at, own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
-	draw_string(_font, at + Vector2(_font.get_string_size(own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 0), text.substr(own.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	draw_string(_font, at, own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
+	draw_string(_font, at + Vector2(_font.get_string_size(own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 0), text.substr(own.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.number_ink(col))
 
 
 ## Your own Outpost carries its name (vision, 24 Dec): small in calm flight, as
@@ -1780,7 +1780,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				continue
 			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_rect(Rect2(p + Vector2(20 + tm, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
-			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 			_ml_used.append(Rect2(p.x + 21.0 + tm, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
 			_ml_names.append(_ml_used[-1])
 			if not mine and s.count_alive("vault") > 0:
@@ -1788,7 +1788,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
 				var vw: float = _font.get_string_size(vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 				draw_rect(Rect2(p + Vector2(20 + tm, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 				_ml_used.append(Rect2(p.x + 21.0 + tm, p.y + 2.0, vw + 4.0, 15.0))
 				_ml_names.append(_ml_used[-1])
 			continue
@@ -1852,7 +1852,7 @@ func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
 	while _ml_used.any(func(b): return b.intersects(box)):
 		box.position.y -= 16.0
 	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
-	draw_string(_font, box.position + Vector2(3, 12), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+	draw_string(_font, box.position + Vector2(3, 12), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 	if hit:
 		draw_arc(p, 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
 		draw_string(_font, box.position + Vector2(11 + w, 12), "UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.AMBER)
@@ -2039,13 +2039,13 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 			var box := Rect2(p + spot, Vector2(ww, TeamSign.SIDE))
 			draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
 			TeamSign.draw(self, box.position + Vector2.ONE * TeamSign.SIDE * 0.5, TeamSign.LEAST, int(t))
-			draw_string(_font, box.position + Vector2(TeamSign.ROOM, 18), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+			draw_string(_font, box.position + Vector2(TeamSign.ROOM, 18), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(Clarity.glow(int(t))))
 			_ml_used.append(box)
 			continue
 		var x := TeamSign.ROOM + 23.0
 		var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		draw_rect(Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(Clarity.glow(int(t))))
 		_ml_used.append(Rect2(p.x + x - 2.0, p.y + 2.0, cw + 4.0, 15.0))
 
 
@@ -2979,7 +2979,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				seen[st] = int(seen.get(st, 0)) + 1
 		var y := -4.0
 		if mine > 0:
-			draw_string(_font, p + Vector2(-4, y + 9), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
+			draw_string(_font, p + Vector2(-4, y + 9), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(Clarity.glow(team)))
 		# Others by their shape, not in red: with four teams that says nothing.
 		var row := 0
 		for st: int in seen:
@@ -3065,7 +3065,7 @@ func show_end() -> void:
 	title.text = end_title(w, mine, is_out)
 	end_said = [title.text]
 	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.glow(w))   # about you: white, the frame has the colour
+	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.ink(Clarity.glow(w)))   # about you: white, the frame has the colour
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	if w >= 0:
@@ -3077,7 +3077,7 @@ func show_end() -> void:
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			l.add_theme_font_size_override("font_size", 28 if is_out and k == 1 else 20)
 			if is_out and k == 1:
-				l.add_theme_color_override("font_color", Clarity.glow(w))
+				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(w)))
 			box.add_child(l)
 			end_said.append(l.text)
 	var sub := Label.new()
@@ -3101,7 +3101,7 @@ func show_end() -> void:
 			var l := Label.new()
 			l.text = str(row[k])
 			if k == 0:
-				l.add_theme_color_override("font_color", Clarity.glow(t))
+				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(t)))
 			grid.add_child(l)
 	box.add_child(_keep_row())
 	var leave := Button.new()

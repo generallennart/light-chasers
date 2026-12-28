@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2700,6 +2700,32 @@ func _titles() -> String:
 	var tag: Label3D = arena._avatars[961].get_node("NameTag")
 	if tag.text != "BOARDER":
 		return "an enemy on foot in our ship is called '%s'" % tag.text
+	# Hand to hand with one of ours: two names, both free.
+	arena.crew[962] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[962] = [_me.ship_id, here + Vector3(0.1, 0, -1.3), 0.0]
+	await _wait(0.6)
+	await _snap("names_hand_to_hand")
+	var names := [961, 962].map(func(p): return arena._avatars[p].get_meta("tag_at"))
+	arena.crew.erase(962)
+	arena.avatar_pos.erase(962)
+	# The plate goes when he leaves off, not when its six seconds are up.
+	_ctl.plates.now = {}
+	_ctl._show_notice("BOARDER BREAKING THE COCKPIT")
+	var broke_first: String = _ctl.plates.now.get("text", "")
+	await _wait(1.8)
+	var broke_then: String = _ctl.plates.now.get("text", "")
+	if not broke_first.begins_with("BOARDER BREAKING") or broke_then == broke_first:
+		arena.crew.erase(961)
+		arena.avatar_pos.erase(961)
+		return "nobody breaks the cockpit, the plate reads '%s', later '%s'" % [broke_first, broke_then]
+	# One deck under your feet: the floor hides his name as it hides him.
+	arena.avatar_pos[961] = [_me.ship_id, here + Vector3(0, -3, 0.2), 0.0]
+	await _wait(0.6)
+	var through: bool = tag.no_depth_test
+	if names[0].intersects(names[1]) or through:
+		arena.crew.erase(961)
+		arena.avatar_pos.erase(961)
+		return "a friend's name lies on the boarder's: %s" % [names] if not through else "the name of a boarder one deck below stands in your room"
 	_me.fires.clear()
 	arena.crew.erase(961)
 	arena.avatar_pos.erase(961)
@@ -3864,6 +3890,46 @@ func _plates() -> String:
 	return ""
 
 
+## A hurt part's name beside your own ship says what is wrong there, one word,
+## the ship bar's own and its first (vision, 28 Dec).
+func _hurt_word() -> String:
+	_hold = Callable()
+	var was: Node = _me
+	# A shuttle: on a bigger ship the parts are too small for names.
+	var id: int = arena.spawn_ship_at(int(_me.team), "Dart", DesignLib.get_design("Dart"), _me.global_position + Vector3(0, 900, 0), 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	_me.set_meta("tutorial_safe", true)
+	var foe: Node = await _foe("Bomber", _me.global_position + Vector3(0, 0, -200))
+	foe.set_meta("bots_gone", true)
+	var core: int = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]
+	var other: int = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "thruster")[0]
+	var at: Vector3i = _me.cells[core]
+	var bad := ""
+	for e: Array in [["damaged", false, false, ""], ["burning", true, false, " · FIRE"], ["holed", false, true, " · BREACH"], ["both", true, true, " · FIRE"], ["shot", false, false, " · BROKEN"]]:
+		var part: int = other if e[0] == "shot" else core
+		_hold = func() -> void:
+			_me.fires = {at: 1.0} if e[1] else {}
+			_me.breaches = {at: 0.0} if e[2] else {}
+			_me.hp[core] = _me.max_hp[core] * (0.6 if part == core else 1.0)
+			_me.hp[other] = 0.0 if part == other else _me.max_hp[other]
+		await _wait(1.0)
+		var want: String = Clarity.part_name(_me.types[part]).to_upper() + str(e[3])
+		var there: Array = _ctl._split.own_labels.keys()
+		await _snap("hurt_" + str(e[0]))
+		if bad == "" and not want in there:
+			bad = "%s, and beside the ship stands %s, not '%s'" % [e[0], there, want]
+	_hold = Callable()
+	_me = was
+	arena._put_in_seat(1, was.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	arena.ships[id].set_meta("bots_gone", true)
+	await _wait(0.5)
+	return bad
+
+
 ## An Outpost under fire tells its own team, once, and not in the same breath as
 ## news of the Core. Nobody else hears of it.
 func _outpost() -> String:
@@ -3892,46 +3958,131 @@ func _outpost() -> String:
 	if not await heard.call(null, 3.0):
 		return "our Outpost is hit, and nobody says so"
 	var words: String = _ctl._notice.text
-	if words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
+	var far: float = _me.global_position.distance_to(own.global_position)
+	if arena.same_system(_me, own):
+		if not words.begins_with("YOUR OUTPOST UNDER ATTACK: here, ") or absf(float(words.get_slice("here, ", 1).replace(",", "")) - far) > 30.0:
+			return "our Outpost is hit, %d m from us, and the plate reads '%s'" % [far, words]
+	elif words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
 		return "our Outpost is hit, and the plate reads '%s'" % words
 	if Sfx.news_last != "base_blow":
 		return "our Outpost is hit, and the last news sound is '%s'" % Sfx.news_last
 	await _wait(0.1)
-	if _ctl._notice.get_theme_color("font_color") != Clarity.AMBER:
-		return "our Outpost is hit, and the plate is not amber"
+	if _ctl._notice.get_theme_stylebox("normal") != _ctl._notice_board:
+		return "our Outpost is hit, and it is not on the warning plate"
 	await _snap("outpost")
 	await _wait(8.0)   # the first plate goes
 	if await heard.call(own, 3.0):
 		return "the Outpost calls again within a minute"
 	if CrewLine.mending(1.0) != -1 or CrewLine.mending(0.99) != 95 or CrewLine.mending(0.61) != 60:
 		return "repairing: whole %d, nearly whole %d, 61 %% reads %d" % [CrewLine.mending(1.0), CrewLine.mending(0.99), CrewLine.mending(0.61)]
-	return await _fight_ink()
+	return ""
 
 
-## In a fight too: the attack in amber, what follows it in white (28 Dec: the
-## plate there kept the colour of the news before it, so the two were swapped).
-func _fight_ink() -> String:
+## In a fight: an attack on your base or post and your Core in enemy hands stand
+## on the warning plate in white, good news never does; and only while it is true
+## (vision, 28 Dec).
+func _alarms() -> String:
+	_hold = Callable()
+	var rules: Node = arena.match_rules
+	var mine := int(_me.team)
+	var red: String = Clarity.TEAM_NAMES[1 - mine]
+	var home: Node = rules.home_base(mine)
+	var den: Node = rules.home_base(1 - mine)
+	var post: Node = arena.economy.posts.raise(mine, _me.global_position + Vector3(500, 0, 0), 0.0, int(_me.system))
 	var foe: Node = await _foe("Bomber", _me.global_position + Vector3(0, 0, -200))
 	foe.set_meta("bots_gone", true)
 	await _wait(1.0)
 	if not Clarity.fight_now:
 		return "a foe at 200 m, and it is no fight"
-	for e: Array in [["CONTRACT DONE: 40 Ferrite", Color.WHITE], ["YOUR OUTPOST UNDER ATTACK: in Kera", Clarity.AMBER], ["CONTRACT DONE: 41 Ferrite", Color.WHITE]]:
-		var to: float = Defs.game_time() + 15.0
-		while not _ctl.notice_idle() and Defs.game_time() < to:   # good news does not wait behind an attack
-			await get_tree().process_frame
-		_ctl._show_notice(e[0])
-		while _ctl.notice_now() != e[0] and Defs.game_time() < to:
-			await get_tree().process_frame
-		if _ctl.notice_now() != e[0]:
-			return "in a fight '%s' never stands, but '%s'" % [e[0], _ctl.notice_now()]
-		await _wait(0.1)
-		if _ctl._notice.get_theme_color("font_color") != e[1]:
-			return "in a fight '%s' stands in the wrong colour" % e[0]
-	arena.crew.erase(900 + foe.ship_id)   # the parts after this one fly in peace
-	foe.global_position += Vector3(0, 0, -20000)
+	var bad: String = await _alarm("CONTRACT DONE: 40 Ferrite", func() -> void: _ctl._show_notice("CONTRACT DONE: 40 Ferrite"), false, "good")
+	if bad != "":
+		return bad
+	bad = await _alarm("YOUR OUTPOST UNDER ATTACK: here, ", func() -> void: arena._warn_base(home, "YOUR OUTPOST UNDER ATTACK", "in Kera"), true, "outpost")
+	if bad != "":
+		return bad
+	var called := "YOUR %s UNDER ATTACK" % post.mark_name().to_upper()
+	var hit := func() -> void: arena._warn_base(post, called, "in Kera, marked on the map")
+	bad = await _alarm(called + ": here, ", hit, true, "post")
+	if bad != "":
+		return bad
+	bad = await _alarm(called + ": here, ", hit, true, "")
+	post.alive = false   # shot down: nothing is left to save
+	await _wait(0.4)
+	if bad == "" and called in _ctl.notice_now():
+		bad = "the post is gone, and the plate still reads '%s'" % _ctl.notice_now()
+	post.alive = true
+	if bad != "":
+		return bad
+	bad = await _long_alarms()
+	if bad != "":
+		return bad
+	# Our Core: stolen, in their vault, back.
+	bad = await _alarm("%s STOLE YOUR CORE: " % red, func() -> void:
+		rules._drop_core(mine, foe.global_position + Vector3(0, 20, 0), "its vault was breached")
+		rules.cores[mine].sys = int(foe.system), true, "stolen")
+	if bad != "":
+		return bad
+	await _wait(4.5)
+	var near: Node = await _foe("Bomber", _me.global_position + Vector3(0, 60, -200))   # the fight goes on
+	near.set_meta("bots_gone", true)
+	bad = await _alarm("%s HAS YOUR CORE: " % red, func() -> void:
+		foe.system = int(den.system)
+		foe.global_position = den.global_position + Vector3(0, 60, 60), true, "held")
+	if bad != "":
+		return bad
+	rules.cores[mine].merge({"state": "home", "base": home.ship_id, "holder": -1, "carrier": 0}, true)
+	_ctl.plates.now.until += 10.0
+	await _wait(2.0)
+	if "HAS YOUR CORE" in _ctl.notice_now():
+		return "our Core is home, and the plate still reads '%s'" % _ctl.notice_now()
+	for o: Node in [foe, near]:   # the parts after this one fly in peace
+		arena.crew.erase(900 + o.ship_id)
+		o.global_position += Vector3(0, 0, -20000)
 	await _wait(4.5)
 	return ""
+
+
+## The longest names the game takes (a system 24 letters, a ship 40): the warning goes on two rows and
+## touches neither the target window nor the store and the globe (vision, 28 Dec).
+func _long_alarms() -> String:
+	var name := "Wanderer Of Many Moons W"
+	var ship := "The Wanderer Of Many Moons And Wide Worlds".left(40)
+	var at := 0
+	for line: String in ["YELLOW STOLE YOUR CORE: stop the %s 12" % ship, "YELLOW HAS YOUR CORE: take it back within 5 min or your team is out",
+			"YOUR FIELD POST 12 UNDER ATTACK: in %s, marked on the map" % name, "YOUR OUTPOST UNDER ATTACK: in %s" % name]:
+		var bad: String = await _alarm(line, func() -> void: _ctl._show_notice(line), true, "long_%d" % at)
+		at += 1
+		if bad != "":
+			return bad
+		var plate: Rect2 = _ctl._notice.get_global_rect()
+		var rows: int = _ctl._notice.get_line_count()
+		print("  %d rows, %s: %s" % [rows, plate, line])
+		if rows > 2:
+			return "'%s' stands on %d rows" % [line, rows]
+		for b: Rect2 in _ctl._stands_blocks():
+			if b.has_area() and b.grow(8.0).intersects(plate):
+				return "'%s' at %s touches %s" % [line, plate, b]
+	return ""
+
+
+## What `cause` makes the plate say in a fight, and on which plate it stands.
+func _alarm(words: String, cause: Callable, warning: bool, still: String) -> String:
+	_ctl.plates.now = {}
+	_ctl.plates.waiting = []
+	_ctl._notice.modulate.a = 0.0
+	await _wait(0.1)
+	cause.call()
+	var to: float = Defs.game_time() + 12.0
+	while not _ctl.notice_now().begins_with(words) and Defs.game_time() < to:
+		await get_tree().process_frame
+	if not _ctl.notice_now().begins_with(words):
+		return "in a fight '%s' never stands, but '%s'" % [words, _ctl.notice_now()]
+	await _wait(0.1)
+	var on: bool = _ctl._notice.get_theme_stylebox("normal") == _ctl._notice_board
+	var ink: Color = _ctl._notice.get_theme_color("font_color")
+	if still != "":
+		await _snap("alarm_" + still)
+	return "" if on == warning and ink == Color.WHITE else "in a fight '%s' stands on the %s plate, its words %s" % [words, "warning" if on else "plain", ink]
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
