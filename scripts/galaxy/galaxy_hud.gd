@@ -541,6 +541,11 @@ func _draw_compass(vs: Vector2) -> void:
 		if hr.position.y < y0 + 26.0 and hr.end.x + 12.0 > x0:
 			x0 = hr.end.x + 12.0
 			cx = x0 + w * 0.5
+	# Nor under the title on foot: "BOARDING enemy Shuttle Mosquito - SMALL
+	# THRUSTER ROOM" reached under the letters (crew, 28 Dec).
+	if Clarity.walking and Clarity.top_plate_frame >= Engine.get_process_frames() - 1 and Clarity.top_plate.position.y < y0 + 26.0 and Clarity.top_plate.end.x + 12.0 > x0:
+		x0 = Clarity.top_plate.end.x + 12.0
+		cx = x0 + w * 0.5
 	# Beside a target window, never under its edge (with TAB it is wide).
 	for win: Rect2 in Clarity.card_windows:
 		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
@@ -551,6 +556,9 @@ func _draw_compass(vs: Vector2) -> void:
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.
 		w = 0.0
+	if w < 120.0:   # too little left between them: north is on the globe, too
+		w = 0.0
+		compass_box = Rect2()
 	if w > 0.0:
 		draw_rect(Rect2(x0, y0, w, 26), Color(0, 0, 0, 0.35))
 		# World labels (nebula, hazards) step clear of the strip.

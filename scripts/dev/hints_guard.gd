@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -489,6 +489,64 @@ func _foot_tab() -> String:
 	await _wait(1.5)
 	_hold = Callable()
 	return out
+
+
+## Aboard an enemy the long title and the compass stand beside each other in
+## every room (crew, 28 Dec: the letter E lay on SMALL THRUSTER ROOM).
+func _boards() -> String:
+	var foe: Node = await _foe("Mosquito", _me.global_position + Vector3(0, 0, -200))
+	foe.set_meta("tutorial_safe", true)
+	var out := ""
+	var seen := {}
+	var widest := 0.0
+	for t: Vector3i in ShipInterior.tiles(foe):
+		var here := ShipInterior.tile_center(t)
+		var room: String = ShipInterior.room_here(foe, here)
+		if out != "" or seen.has(room) or not ShipInterior.walkable(foe, t) or not ShipInterior.can_stand(foe, here):
+			continue
+		seen[room] = true
+		arena._put_on_foot(1, foe.ship_id, here)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.8)
+		var title: Rect2 = Clarity.top_plate
+		var strip: Rect2 = arena.match_rules._hud.compass_box
+		if title.end.x > widest:
+			widest = title.end.x
+			await _snap("boards")
+		print("[hints] %s: title %s, compass %s" % [room, title, strip])
+		if title.intersects(strip) or not strip.has_area():
+			out = "aboard the enemy in the %s the title %s and the compass %s" % [room, title, strip]
+	if out == "" and widest < 490.0:
+		out = "no room's title reached the compass (%d px): nothing was tested" % int(widest)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena.crew.erase(900 + foe.ship_id)
+	arena._sync_crew.rpc(arena.crew)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _wait(1.0)
+	return out
+
+
+## Esc closes the F1 help first, and only the next one opens the menu.
+func _help_esc() -> String:
+	var menu := arena.get_node("GameMenu") as GameMenu
+	var tap := func(code: Key) -> void:
+		for down: bool in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = code
+			e.physical_keycode = code
+			e.pressed = down
+			Input.parse_input_event(e)
+		await _wait(0.4)
+	var seen := []
+	await tap.call(KEY_F1)
+	await _snap("help")
+	for k in 4:
+		seen.append([_ctl._show_help, menu.is_open()])
+		await tap.call(KEY_ESCAPE)
+	if menu.is_open():
+		menu.close()
+	return "" if seen == [[true, false], [false, false], [false, true], [false, false]] else "F1, then Esc three times: [help, menu] = %s" % [seen]
 
 
 ## Your own Outpost carries its name while it is in the picture, no arrow leads
