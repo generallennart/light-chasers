@@ -299,6 +299,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 	add_child(root)
 	root.global_position = pos
 	root.global_basis = basis
+	root.set_meta("radius", radius)   # HandCut looks for it under the crosshair
 	# Broken ship parts, not crates (vision): real part models, half of them
 	# the charred, bitten wreck stub and half a scorched grey body (its paint
 	# burnt off), plus a torn plate or spar here and there. Silhouettes say

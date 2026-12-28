@@ -405,7 +405,10 @@ func _step_mining(delta: float) -> void:
 				continue
 			var from: Vector3 = s.global_transform * s.cell_pos(i)
 			if HandCut.by_hand(s, i, arena):
-				if not hand.is_empty():
+				if hand.size() == 2 and hand[0] is String:
+					if from.distance_to(wrecks[hand[1]].pos) - wrecks[hand[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", hand[1], rate):
+						beams.append([id, i, "wreck", hand[1]])
+				elif not hand.is_empty():
 					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
 					if hit != null:
 						beams.append([id, i, "rock", hand[0], hit])
@@ -417,7 +420,7 @@ func _step_mining(delta: float) -> void:
 			if t[0] == "rock":
 				# Cosmoteer: the laser breaks chunks; ore floats free and a
 				# collector (or the hull) brings it aboard.
-				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] == t[1] else -1)
+				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
 				if at != null:
 					beams.append([id, i, "rock", t[1], at])
 			elif on_mined(s, t[0], t[1], rate):
