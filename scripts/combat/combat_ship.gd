@@ -2368,7 +2368,7 @@ func assign_control() -> void:
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self)]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key

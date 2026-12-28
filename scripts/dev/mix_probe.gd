@@ -106,6 +106,9 @@ func _new_words() -> Array:
 				take.call("gunner", h.idle.line)
 			for n in (h._notices if "_notices" in h else []):
 				take.call("small notice", str(n[0]))
+	for w: String in WordTap.said:   # only in a copy made by tools/word_tap.py
+		take.call(WordTap.said[w], w)
+	WordTap.said.clear()
 	if ctl != null:
 		take.call("big notice", str(ctl.plates.now.get("text", "")))
 	return out

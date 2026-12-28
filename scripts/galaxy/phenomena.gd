@@ -1139,7 +1139,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
 		var rock: Dictionary = galaxy.belts.stand_at(int(s.id), local)
 		if not rock.is_empty() and not rock.get("torn", false):
-			var most: float = maxf(float(rock.split.speed), BeltField.ROCK_SPEED) if rock.has("split") else BeltField.ROCK_SPEED
+			var most: float = maxf(BeltField.split_speed(rock, local), BeltField.ROCK_SPEED) if rock.has("split") else BeltField.ROCK_SPEED
 			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(most), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
