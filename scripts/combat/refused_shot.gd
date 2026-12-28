@@ -7,7 +7,11 @@ extends RefCounted
 
 const VolleyBar := preload("res://scripts/clarity/volley_bar.gd")
 const AGAIN := 0.2   # s
+const EMPTY := ["NO BATTERY", "NO MISSILES", "NO BOMBS", "NO SHELLS"]
+const UNASKED := 5.0   # dB: nobody listens for it
 static var _last := -INF
+static var _seat := []      # [ship id, seat] watched
+static var _full := false   # it could fire since you sat down or since it was last told
 
 
 ## A person at `seat` pressed fire.
@@ -18,7 +22,32 @@ static func press(ship: Node, seat: String) -> void:
 	if now - _last < AGAIN:
 		return
 	_last = now
-	Sfx.ui("dry_click", Sfx.level("dry_click") + 4.0)   # ui() takes 4 off
+	click()
+
+
+static func click(db := 0.0) -> void:
+	Sfx.ui("dry_click", Sfx.level("dry_click") + 4.0 + db)   # ui() takes 4 off
+
+
+## Each frame for the station you sit at: the moment its last gun runs empty, or the
+## cockpit's battery does at the helm, the click comes twice, unasked (vision, 28 Dec).
+## Then not again before it could fire. True = told now.
+static func watch(ship: Node, seat: String) -> bool:
+	if ship == null or not ship.alive or seat == "":
+		_seat = []
+		return false
+	if _seat != [ship.ship_id, seat]:
+		_seat = [ship.ship_id, seat]
+		_full = false
+	var out := "NO BATTERY" if seat == "helm" and Supply.helm_dry(ship) else VolleyBar.seat_out(ship, seat)
+	if out == "":
+		_full = true
+	if not _full or not out in EMPTY:
+		return false
+	_full = false
+	click(UNASKED)
+	ship.get_tree().create_timer(0.17).timeout.connect(click.bind(UNASKED))
+	return true
 
 
 ## Why no gun of this seat can fire, "" = one can, or there is none.

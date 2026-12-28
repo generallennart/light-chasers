@@ -99,6 +99,7 @@ TOGETHER += [("mate_step", b) for b in ("footstep_metal", "ui_volley_ready", "mi
 TOGETHER += [("gun_mount", b) for b in ("door", "man_station", "view_moves", "dry_click", "ui_volley_ready", "ui_lock", "low_air", "alarm_hit_on_you", "door_bolt", "pickup")]
 TOGETHER += [("sp_hull_stone", b) for b in ("hit_hull", "hull_wave", "alarm_hit_on_you", "rocket_rattle", "rock_hit", "rock_crash", "hit_laser", "mine_tick", "beam_tick")]
 TOGETHER += [("sp_broken_crack", b) for b in ("core_crack", "base_blow", "hit_hull", "cloak_go", "cloak_back")]
+TOGETHER += [("alert_end", b) for b in ("match_win", "team_out_good", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "rocket_rattle", "shield_down", "strange_near", "break_bridge", "ui_volley_ready", "ui_lock", "tractor_grab", "ping", "sonar_ping", "base_blow")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
