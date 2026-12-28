@@ -9455,3 +9455,121 @@ func scene_fabmatch() -> void:
 
 func _fab_plates(s: Node) -> int:
 	return s.get_meta("plates", {}).size()
+
+
+# --- A fight in the shattered belt's gap, and the red dwarf's chain (28 Dec) -----
+
+func _feature_sys(kind: String, has := "") -> Dictionary:
+	for sy in arena.galaxy.data.systems:
+		for f in sy.features:
+			if str(f.kind) == kind and (has == "" or f.has(has)):
+				return {"sys": sy, "f": f}
+	return {}
+
+
+func _shots_every(secs: float, tag: String, most: int) -> void:
+	for k in most:
+		await wait(secs)
+		await shot("%s_%02d" % [tag, k])
+
+
+## --systems=3 --system-types=common,shattered,common [--qa-ship=Ranger]: a RED
+## Ranger between me and the broken face, both inside the gap.
+func scene_gorgefight() -> void:
+	var gx = arena.galaxy
+	var g := _feature_sys("belt", "split")
+	if g.is_empty():
+		qa("gorge", {"none": true})
+		return
+	var sp: Dictionary = g.f.split
+	var open: float = GalaxyGen.SPLIT_OPEN
+	var on: Vector3 = sp.at + (sp.side as Vector3) * (open * float(_qa_opt("near", "0.55")))
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), int(g.sys.id), on, on + sp.side * 500.0)
+	stock_ship(s)
+	var fp: Vector3 = gx.to_world(int(g.sys.id), on + sp.side * 420.0)
+	var foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", fp, atan2(sp.side.x, sp.side.z), 2, DesignLib.get_design("Ranger"), int(g.sys.id))]
+	stock_ship(foe)
+	qa("gorge", {"half_open_m": roundi(open), "to_face": roundi(open - on.distance_to(sp.at))})
+	await wait(1.0)
+	await shot("gorge_start")
+	_first_foes = [foe.ship_id]
+	_shots_every(4.0, "gorge", 26)
+	await scene_alone()
+	qa("gorge_end", {"me": alive_on_ship(), "foe": is_instance_valid(foe) and foe.alive})
+
+
+## --system-types=common,red_dwarf,common: from gate to gate, the tails by hand.
+## --qa-straight: without looking for the tails. --qa-fight: a fight inside one.
+func scene_tails() -> void:
+	var gx = arena.galaxy
+	var sy: Dictionary = gx.data.systems.filter(func(x): return x.has("chain"))[0] if gx.data.systems.any(func(x): return x.has("chain")) else {}
+	if sy.is_empty():
+		qa("tails", {"none": true})
+		return
+	var tails: Array = sy.features.filter(func(f): return f.kind == "world_tail")
+	var gates: Array = sy.jumps.values()
+	var clock: float = gx.phenomena.clock()
+	var first: Vector3 = GalaxyGen.feature_pos(tails[0], clock)
+	gates.sort_custom(func(a, b): return a.distance_to(first) < b.distance_to(first))
+	var a: Vector3 = gates[0]
+	var b: Vector3 = gates[-1]
+	if "--qa-fight" in OS.get_cmdline_user_args():
+		var f: Dictionary = tails[tails.size() / 2]
+		var fp := GalaxyGen.feature_pos(f, clock)
+		var back := GalaxyGen.comet_back(f, fp)
+		var at: Vector3 = fp + back * float(f.tail) * 0.35
+		var s0 = await scene_ship("Ranger", int(sy.id), at, at + back * 400.0)
+		stock_ship(s0)
+		var foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", gx.to_world(int(sy.id), at + back * 450.0), 0.0, 2, DesignLib.get_design("Ranger"), int(sy.id))]
+		stock_ship(foe)
+		_first_foes = [foe.ship_id]
+		_shots_every(5.0, "tailfight", 24)
+		await scene_alone()
+		qa("tails_fight", {"me": alive_on_ship(), "foe": is_instance_valid(foe) and foe.alive})
+		return
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), int(sy.id), a * 0.985, b)
+	stock_ship(s)
+	var t0 := now_s()
+	var left := tails.duplicate()
+	var top := 0.0
+	var best := 0
+	var run := 0
+	var next_shot := 0.0
+	var dry := 0
+	while now_s() - t0 < 900.0 and ship() == s and s.alive:
+		await get_tree().physics_frame
+		await tick("tails")
+		var here: Vector3 = s.global_position - sy.offset
+		if here.distance_to(b) < 1500.0:
+			break
+		if _thrusters_empty(s):
+			dry += 1
+			cruise_off()
+			await phase_crew(30.0)
+			await go_sit("helm")
+			continue
+		var goal := b
+		var been: Array = (s.get_meta("chain_run", {}) as Dictionary).get("been", [])
+		while not left.is_empty() and "--qa-straight" not in OS.get_cmdline_user_args():
+			var m := Phenomena.tail_mark(left[0], gx.phenomena.clock())
+			if int(left[0].link) in been or (m - here).dot(b - here) < 0.0:
+				qa("tail", {"link": int(left[0].link), "slung": int(left[0].link) in been, "t": roundi(now_s() - t0), "v": roundi(s.velocity.length()), "off_m": roundi(m.distance_to(here))})
+				left.pop_front()
+				continue
+			goal = m
+			break
+		cruise_toward(gx.to_world(int(sy.id), goal))
+		top = maxf(top, s.velocity.length())
+		var n: int = gx.phenomena.chain_run(s)
+		best = maxi(best, n)
+		if n != run:
+			run = n
+			qa("slung", {"n": n, "t": roundi(now_s() - t0), "v": roundi(s.velocity.length())})
+			if n > 0:
+				await shot("slung_%d" % n)
+				next_shot = now_s() + 2.0
+		if now_s() > next_shot:
+			next_shot = now_s() + 12.0
+			await shot("tails")
+	cruise_off()
+	qa("tails_end", {"there": s.alive and (s.global_position - sy.offset).distance_to(b) < 1600.0, "secs": roundi(now_s() - t0), "km": roundi(a.distance_to(b) / 1000.0), "slung": best, "top": roundi(top), "dry": dry, "hull": snappedf(s.health_fraction(), 0.01)})
