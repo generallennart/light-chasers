@@ -659,6 +659,8 @@ func _refine(b: Node, delta: float) -> void:
 ## Docked ships get destroyed and ghost parts rebuilt from the base's storage
 ## at the printing rate (20 value per second), damaged parts patched for free.
 func _dock_repair(s: Node, _b: Node, delta: float) -> void:
+	if "--dock-calm" in OS.get_cmdline_user_args() and (s.battle_left > 0.0 or _b.battle_left > 0.0):
+		return   # dev: economy's proposal, only the slow mending in a fight
 	for i in s.types.size():
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)

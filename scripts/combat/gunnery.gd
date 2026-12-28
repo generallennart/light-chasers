@@ -62,6 +62,8 @@ static func in_arc(s: Node, i: int, dir: Vector3) -> bool:
 	if arc >= 180.0:
 		return true
 	var f := gun_dir(s, i)
+	if f.y < -0.5:   # hung under the belly
+		arc = float(Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("arc_down", arc))
 	var local: Vector3 = s.global_basis.inverse() * dir
 	if absf(f.y) < 0.5:
 		local.y *= Defs.ARC_VERTICAL

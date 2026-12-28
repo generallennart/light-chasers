@@ -2970,6 +2970,8 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if gi == main:
 			continue
 		var g: Array = groups[gi]
+		if design.get("base", false) and g.size() > groups[main].size():
+			continue   # shot loose round its heart, a base does not lose the bigger half, guns and all
 		if lost >= 0:
 			var touched := false
 			for j in g:
