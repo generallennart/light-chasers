@@ -8187,6 +8187,14 @@ func _selftest_run3(fails: Array) -> void:
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
 	fails.append_array(PresetAudit.faults())
 	# The range line and the pilot guns' number (vision 23 Dec).
+	for n in Designs.ALL:   # names on the ruler never run into each other, on no ship of ours
+		var font := ThemeDB.fallback_font
+		var types: Array = DesignLib.get_design(n).cells.map(func(c): return c[0])
+		var said := RangeLine.place(font, RangeLine.others(types, "laser").map(func(o): return [o[0], 16.0 + minf(o[1], 1000.0) * 0.47]), 150.0, 510.0)
+		for i in said.size():
+			if said[i][1] < 149.0 or said[i][2] > 511.0 or i > 0 and said[i][1] < said[i - 1][2] + RangeLine.APART - 0.5:
+				fails.append("range line of %s: names touch: %s" % [n, said])
+				break
 	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
 		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
 	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:

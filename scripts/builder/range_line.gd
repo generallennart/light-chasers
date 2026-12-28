@@ -75,20 +75,58 @@ static func draw(c: Control, held: String, types: Array) -> void:
 	# Marks of the other guns; neighbours whose names would touch share one.
 	var y := axis - 6.0
 	var free := _name(c, font, "most fights", x0 + (FIGHT.x + FIGHT.y) * 0.5 * k, y, box.position.x + 4.0, box.end.x, Color(PALE, 0.85)) + 10.0
-	var last := []   # [names, first x, last x]
-	var groups := []
+	var marks := []
 	for o in others(types, held):
 		var x: float = x0 + minf(o[1], FULL) * k
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x, axis), Vector2(x - 4, axis - 6), Vector2(x + 4, axis - 6)]), Color.WHITE)
-		var w := font.get_string_size(o[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		if not last.is_empty() and x - w * 0.5 < (last[1] + last[2]) * 0.5 + font.get_string_size(_label(last[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5 + 8.0:
-			last[0].append(o[0])
-			last[2] = x
-		else:
-			last = [[o[0]], x, x]
-			groups.append(last)
-	for g in groups:
-		_name(c, font, _label(g[0]), (g[1] + g[2]) * 0.5, y - 3.0, free, box.end.x, Color.WHITE)
+		marks.append([o[0], x])
+	for l in place(font, marks, free, box.end.x - 4.0):
+		c.draw_string(font, Vector2(l[1], y - 3.0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+
+
+const APART := 10.0
+
+
+## Where the names of the marks go: [[words, left x, right x], ...], left to
+## right, each as near to its mark as it can be and none touching the next.
+## marks = [[name, x], ...] from left to right.
+static func place(font: Font, marks: Array, from: float, to: float) -> Array:
+	var groups := []   # [names, first x, last x]
+	for m in marks:
+		var w := _wide(font, m[0])
+		if not groups.is_empty():
+			var g: Array = groups[-1]
+			if m[1] - w * 0.5 < (g[1] + g[2]) * 0.5 + _wide(font, _label(g[0])) * 0.5 + APART:
+				g[0].append(m[0])
+				g[2] = m[1]
+				continue
+		groups.append([[m[0]], m[1], m[1]])
+	while true:
+		var out := []
+		var free := from
+		for g in groups:
+			var w := _wide(font, _label(g[0]))
+			var at := maxf(free, (g[1] + g[2]) * 0.5 - w * 0.5)
+			out.append([_label(g[0]), at, at + w])
+			free = at + w + APART
+		# Too far right: push back to the left as far as there is room.
+		var end := to
+		for i in range(out.size() - 1, -1, -1):
+			var over: float = out[i][2] - end
+			if over > 0.0:
+				out[i][1] -= over
+				out[i][2] -= over
+			end = out[i][1] - APART
+		if out.is_empty() or out[0][1] >= from - 0.5 or groups.size() == 1:
+			return out
+		var g: Array = groups.pop_back()   # no room for all: the last two share one
+		groups[-1][0].append_array(g[0])
+		groups[-1][2] = g[2]
+	return []
+
+
+static func _wide(font: Font, s: String) -> float:
+	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 
 
 ## The words at the bar: what a drone does at its end is part of the number.
