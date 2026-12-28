@@ -797,6 +797,8 @@ func _process(delta: float) -> void:
 		p = clampf(float((st.progress as Callable).call()), 0.0, 1.0)
 	var ok: bool = _card_ok if st.get("card", false) else bool((st.check as Callable).call())
 	var where = (st.marker as Callable).call() if st.has("marker") else null
+	if hud.on_locked_ship(where):
+		where = null   # its bracket and its name are there already
 	# "way": [words, spot]: the way out of a hazard is the game's own CLEAR
 	# WAY arrow, not the tutor's marker (vision 23 Dec: one family).
 	if st.has("way"):
