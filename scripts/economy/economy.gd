@@ -1639,7 +1639,7 @@ func on_ship_destroyed(s: Node, draw := true) -> int:
 	var cargo := pool.duplicate()
 	for i in s.types.size():
 		if s.ghost[i] != 1:
-			EconDefs.add_to(pool, EconDefs.part_cost(s.types[i]))
+			EconDefs.add_to(pool, EconDefs.scrap_of(s, i))
 	ship_lost(s)
 	var wid := add_wreck(s.global_position, s.radius, pool, builder_team(s), s, draw)
 	if Outpost.is_base(s):
@@ -1663,7 +1663,7 @@ func split_wreck(wid: int, s: Node, gs: Array) -> int:
 	for k in 2:
 		var mid := Vector3.ZERO
 		for i in gs[k]:
-			EconDefs.add_to(own[k], EconDefs.part_cost(s.types[i]))
+			EconDefs.add_to(own[k], EconDefs.scrap_of(s, i))
 			mid += s.cell_pos(i) / gs[k].size()
 		for i in gs[k]:
 			size[k] = maxf(size[k], s.cell_pos(i).distance_to(mid) + ShipScript.CELL)

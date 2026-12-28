@@ -2961,7 +2961,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if Economy.current:
 			var pool := {}
 			for j in g:
-				EconDefs.add_to(pool, EconDefs.part_cost(types[j]))
+				EconDefs.add_to(pool, EconDefs.scrap_of(self, j))
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))
