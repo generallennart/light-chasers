@@ -63,7 +63,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -614,6 +614,79 @@ func _shares() -> String:
 		arena.avatar_pos.erase(p)
 	_me.hp = was
 	return bad if bad != "" or led.size() == 2 else "from ten places I was only ever led to %s" % [led]
+
+
+## A gunner without a shot reads one job after 4 s and never while the gun
+## bears, nothing without work or when a friend on foot has it; up, they are told
+## once that the gun bears again and led back after the job in hand.
+func _idle_gun() -> String:
+	var seat := "gun1"
+	var bar: Control = ctl._volley_bar
+	var there := func(on: bool) -> bool:   # the enemy where the gun bears, or not
+		for d: Vector3 in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, -1, 0)]:
+			_foe.global_position = _me.global_position + _me.global_basis * d * 150.0
+			if IdleGun.bears(arena, _me, seat) == int(on):
+				return true
+		return false
+	_me.set_meta("foe_hit_t", Defs.game_time() + 300.0)
+	_me.target_id = _foe.ship_id
+	_me.fires = {}
+	_me.breaches = {}
+	arena._put_in_seat(1, _me.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	_me.target_id = _foe.ship_id
+	if not there.call(false):
+		return "no place where %s has no shot (%d)" % [seat, IdleGun.bears(arena, _me, seat)]
+	await _wait(5.0)
+	if bar.idle.line != "":
+		return "no work aboard, and the gunner reads %s" % bar.idle.line
+	var at: Vector3i = ShipInterior.seat_tile(_me, seat)
+	var hole: Vector3i = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t) and not Hazards.same_room(_me, t, at) and ShipInterior.can_stand(_me, ShipInterior.tile_center(t)))[0]
+	_me.breaches = {hole: 0.0}
+	await _wait(1.0)
+	await _snap("idle_gun")
+	var said: String = bar.head_now
+	if not said.begins_with("NO SHOT · HULL BREACH in the ") or not said.ends_with("leave seat"):
+		return "a hole, no shot for 6 s, and the bar says '%s'" % said
+	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(at), 0.0]
+	await _wait(0.6)
+	if bar.idle.line != "":
+		return "a friend on foot has the hole, and the gunner still reads %s" % bar.idle.line
+	arena.crew.erase(89)
+	arena.avatar_pos.erase(89)
+	await _wait(0.6)
+	if bar.idle.line == "":
+		return "the friend is gone and the line did not come back"
+	there.call(true)
+	await _wait(0.2)
+	if bar.idle.line != "":
+		return "the gun bears and the line stands: %s" % bar.idle.line
+	there.call(false)
+	await _wait(0.5)
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(hole))
+	arena._sync_crew.rpc(arena.crew)
+	ctl._walk_pos = ShipInterior.tile_center(hole)
+	await _wait(1.0)
+	if bar.idle.back != "":
+		return "up, no shot, and led back to the gun"
+	there.call(true)
+	await _wait(1.6)
+	if bar.idle.back != seat or not ctl.notice_now().contains("BEARS AGAIN"):
+		return "the gun bears again: back '%s', notice '%s'" % [bar.idle.back, ctl.notice_now()]
+	if over.troubles_said.is_empty() or over.troubles_said[0] != "HULL BREACH":
+		return "the job in hand is not done and the arrow says %s" % over.job_said
+	_me.breaches = {}
+	await _wait(0.6)
+	await _snap("bears_again")
+	# Ranger alone: the empty helm goes before the gun.
+	arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(0.6)
+	var word: String = over.job_said
+	await _snap("to_the_gun")
+	arena.crew.erase(88)
+	return "" if word.begins_with("TO GUN 1") else "nothing left to do, and the arrow says '%s'" % word
 
 
 func _way(a: Vector3, b: Vector3) -> float:

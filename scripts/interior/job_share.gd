@@ -6,6 +6,7 @@ extends RefCounted
 ## places, so all agree without a word over the network.
 
 const LOOK := 0.25       # s between two looks
+const SEATED := 1000.0   # who sits gets only what nobody on foot is led to
 const TAKEN := 10000.0   # a job a friend is led to comes after all others
 
 var given := {}          # job -> the friend who is led to it (never you)
@@ -28,13 +29,14 @@ static func hands(arena: Node, s: Node, me: int) -> Array:
 
 ## found: job -> [cost for me, kind, deck, tile or exact place] as the arrow has
 ## it. Fills `given`. deck_way: metres a ladder trip counts.
-func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: float, deck_way: float, stick: float) -> void:
+## seated: gunners without a shot, who come after everybody on foot (IdleGun).
+func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: float, deck_way: float, stick: float, seated: Array = []) -> void:
 	if now - _at < LOOK and now >= _at:
 		return
 	_at = now
 	var mates := hands(arena, s, me)
 	given = {}
-	if mates.is_empty() or found.size() < 2:
+	if seated.is_empty() and (mates.is_empty() or found.size() < 2):
 		_had = {}
 		return
 	var way := func(from: Vector3, to: Variant) -> float:
@@ -42,8 +44,12 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 		return c.distance_to(from) + absf(ShipInterior.tile_of(c).y - ShipInterior.tile_of(from).y) * deck_way
 	var cut: bool = not ShipInterior.severed_tiles(s).is_empty()
 	var pairs := []   # [cost, person, job]
-	for p in [me] + mates:
-		var at: Vector3 = here if p == me else arena.avatar_pos[p][1]
+	var all := [me] + mates
+	for p in seated:
+		if not p in all:
+			all.append(p)
+	for p in all:
+		var at: Vector3 = here if p == me else ShipInterior.tile_center(ShipInterior.seat_tile(s, arena.crew[p].seat)) if p in seated else arena.avatar_pos[p][1]
 		var reach: Dictionary = ShipInterior.reachable(s, ShipInterior.tile_of(at)) if cut and p != me else {}
 		for job in found:
 			var f: Array = found[job]
@@ -51,7 +57,7 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 			if not reach.is_empty() and not reach.has(t):
 				continue
 			# What the job is worth is the same for all, only the way differs.
-			var cost: float = f[0] - way.call(here, f[3]) + way.call(at, f[3])
+			var cost: float = f[0] - way.call(here, f[3]) + way.call(at, f[3]) + (SEATED if p in seated else 0.0)
 			pairs.append([cost - (stick if _had.get(p, null) == job else 0.0), p, job])
 	pairs.sort_custom(func(a, b): return a[0] < b[0] if absf(a[0] - b[0]) > 0.01 else a[1] < b[1] if a[1] != b[1] else a[2] < b[2])
 	_had = {}
@@ -72,3 +78,7 @@ func whose(job: int) -> int:
 
 func has_job(p: int) -> bool:
 	return _had.has(p)
+
+
+func job_of(p: int) -> int:
+	return int(_had.get(p, 0))

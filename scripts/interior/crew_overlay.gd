@@ -599,6 +599,7 @@ const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, w
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
 const DECK_WAY := 12.0      # a ladder trip, m
 const JOB_STAYS := 2.0      # s the arrow keeps its job, so it does not jump between two holes
+const SEAT_AT := 400.0      # your own gun that bears again: after fire and holes, before repairs
 const STICK := 6.0          # m another job must be worth more: each step made the other one nearer (QA r54)
 const FIT := 0.4            # of your health: below it no arrow leads into a room without air
 var troubles_said: Array = []   # guard: every trouble's kind, the arrow's first
@@ -897,6 +898,15 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	for i in found:   # an enemy in your own room is everybody's
 		if share.whose(i) != 0 and found[i][0] > WORTH["BOARDER HERE"]:
 			found[i][0] += JobShare.TAKEN
+	# Your gun bears again: back to it once the job in your hands is done or
+	# left. Fire, holes, boarders and an empty helm go first (vision, 28 Dec).
+	var gun: String = controller._volley_bar.idle.back if controller.get("_volley_bar") != null else ""
+	var seat_at := Interior.seat_part(s, gun) if gun != "" else -1
+	if seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]):
+		for i in found:
+			if found[i][1] == "BROKEN" and not Interior.in_reach(s, here, i):
+				found[i][0] += 2.0 * SEAT_AT
+		found[seat_at] = [SEAT_AT, "GUN", s.cells[seat_at].y, s.cells[seat_at]]
 	var order: Array = found.keys()
 	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
 	if loaded:   # only what is in your own room
@@ -924,18 +934,20 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		troubles_said.append(found[q][1])
 	job_part = pick
 	var kind: String = found[pick][1]
-	if kind == "COCKPIT" and int(keys.get("man", -1)) == pick:
+	if kind in ["COCKPIT", "GUN"] and int(keys.get("man", -1)) == pick:
 		job_said = ""
 		return 1   # you stand at it: the key says the rest
 	var deck: int = found[pick][2]
 	var goal := pick
-	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT"] else null
+	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT", "GUN"] else null
 	# Fire and breach: the arrow points at the burning tile or the hole
 	# itself, not the room's machine (vision: it pointed ~200 px off).
 	var room_name: String = Interior.room_here(s, Interior.tile_center(spot if spot is Vector3i else Interior.tile_of(spot))) if spot != null else Interior.place_name(s.types[pick])
 	var word := "%s · %s" % [kind, room_name]
 	if kind == "COCKPIT":
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
+	elif kind == "GUN":
+		word = "TO %s: it bears again" % SeatSwap.place(s, gun)
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
 	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
@@ -952,7 +964,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
+		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, gun) if kind == "GUN" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
