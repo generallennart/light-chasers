@@ -113,7 +113,7 @@ func _steps_all() -> Array:
 			"hint": "A standing shield throws it off and point defence shoots it down. This ship has neither up.",
 			"solve": func(): await _hold_fire_until(func(): return not _shots_of(my_ship()).is_empty() or _landed(), 20.0); await until(_landed, 20.0), "limit": 60.0},
 		{"id": "yours", "enter": _hack_me,
-			"text": "Now one sits on **your reactor**. Stand up ({MAN}), walk to it and hold {FIX} for %d s: it comes off." % int(Defs.HACK_TIME),
+			"text": "Now one sits on **your reactor**. Stand up with {MAN}, walk to it and hold {FIX} for %d s: it comes off." % int(Defs.HACK_TIME),
 			"check": _off_me,
 			"marker": func(): return my_ship().to_global(Interior.tile_center(_probe_tile())) if _probe_tile() != null else null, "label": "PROBE",
 			"hint": "Left alone it switches the reactor off again, three times in all.",
