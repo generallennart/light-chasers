@@ -10,6 +10,7 @@ var _me: Node
 var _hidden: Node = null   # this one stays cloaked, though it has no generator
 var _at := {}      # ship -> [where, system]
 var _bad: Array = []
+var _fires := false   # a gun of mine speaks all the time
 
 
 func _ready() -> void:
@@ -26,6 +27,8 @@ func _physics_process(_d: float) -> void:
 			s.system = _at[s][1]
 			s.global_position = _at[s][0]
 			s.velocity = Vector3.ZERO
+	if _fires:
+		_me.set_meta("last_fire", Defs.game_time())
 	if _hidden != null:
 		_hidden.cloak = Cloak.HIDDEN
 		_hidden.cloak_t = 60.0
@@ -51,6 +54,10 @@ func _no(what: String) -> void:
 
 func _look(what: String, want: Callable) -> void:
 	await _wait(2.0)
+	var t := 0.0
+	while not want.call(_said()) and t < 8.0:   # a notice may have the place for a moment
+		await _wait(0.25)
+		t += 0.25
 	var said := _said()
 	print("[seen guard] %s: %s" % [what, said])
 	if not want.call(said):
@@ -98,8 +105,9 @@ func _run() -> void:
 	await _wait(1.0)
 	arena.lock_target(_me.ship_id, foe.ship_id)
 	await _look("locked", func(t: Array) -> bool: return not t.any(func(l: String) -> bool: return "UNSEEN" in l or "DARK" in l and not "NEBULA" in l or l.begins_with("SEEN by")) and Clarity.fight_now)
-	_me.set_meta("last_fire", Defs.game_time())
+	_fires = true
 	await _look("fired", func(t: Array) -> bool: return t.any(func(l: String) -> bool: return l.begins_with("SEEN BY ALL · you fired, ")))
+	_fires = false
 	_me.set_meta("last_fire", -100.0)
 	arena.lock_target(_me.ship_id, 0)
 	# From afar in a glowing nebula: no fight yet, and it has me.
