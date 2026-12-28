@@ -8629,7 +8629,7 @@ func scene_watch() -> void:
 	await wait(1.0)
 	var by: int = (team + 1) % arena.team_count()
 	var bodies: Array = arena.ships.values().filter(func(o): return o.alive and o.team == team).map(func(o): return o.ship_id)
-	rules._eliminate(team, "Core broke in %s's vault" % Clarity.TEAM_NAMES[by])
+	rules._eliminate(team, "CORE broke in %s's vault" % Clarity.TEAM_NAMES[by])
 	var w = ctl().watching
 	var t0 := now_s()
 	await wait(0.6)
@@ -8818,7 +8818,7 @@ func _watch_end(w) -> void:
 	var left: Array = range(arena.team_count()).filter(func(t): return not rules.out.has(t))
 	while left.size() > 1:
 		var t: int = left.pop_back()
-		rules._eliminate(t, "Core broke in %s's vault" % Clarity.TEAM_NAMES[left[0]])
+		rules._eliminate(t, "CORE broke in %s's vault" % Clarity.TEAM_NAMES[left[0]])
 		await wait(1.5)
 		await shot("end_%s_out" % Clarity.TEAM_NAMES[t])
 		await wait(5.0)
@@ -8885,7 +8885,7 @@ func scene_takefree() -> void:
 	var rules = arena.match_rules
 	var red: int = (team + 1) % arena.team_count()
 	await wait(20.0)
-	rules._eliminate(red, "Core broke in %s's vault" % Clarity.TEAM_NAMES[team])
+	rules._eliminate(red, "CORE broke in %s's vault" % Clarity.TEAM_NAMES[team])
 	await wait(1.0)
 	await shot("t_news")
 	await wait(5.5)
