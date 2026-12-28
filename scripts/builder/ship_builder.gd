@@ -8164,6 +8164,14 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# A mining laser the pilot cannot reach: said, and not on a ship that can mine.
+	for far in [0, 9]:
+		var miner := DesignLib.get_design("Prospector").duplicate(true)
+		for c in miner.cells:
+			if Defs.family(c[0]) == "mining":
+				c[1] += far * signi(c[1])
+		if ("NOBODY CAN MINE" in DesignLib.check(miner).issues.map(func(it): return it.tag)) != (far > 0):
+			fails.append("NOBODY CAN MINE with the mining lasers %d cells off" % far)
 	# No room for spare rounds: said from corvette up, gone with a 2nd room,
 	# and on none of our own ships.
 	for n in DesignLib.names():

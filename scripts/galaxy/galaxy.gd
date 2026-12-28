@@ -3290,8 +3290,8 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
-		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0) \
-			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring
+		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
+			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
 		if hazard or plain_disc or it[1].has_meta("steps_aside"):   # (a landmark keeps its name when you aim at it)
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).

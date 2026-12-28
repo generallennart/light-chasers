@@ -222,7 +222,7 @@ func _ready() -> void:
 			bl.arena = self
 			add_child(bl)
 		if a.begins_with("--pod-guard"):
-			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
+			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
 			add_child(pg)
 		if a.begins_with("--needs-guard"):
@@ -2566,7 +2566,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		ships[ship_id].set_meta("flew", peer)   # whose ship it is, once it is a wreck (Hulk.whose)
 	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
-		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
+		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]), 0)
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
@@ -3412,7 +3412,7 @@ func switch_shells() -> void:
 			if Fabricator.is_fab(w, i) and Interior.in_reach(w, avatar_pos[_sender()][1], i):
 				var j := Fabricator.state(w, i)
 				if Fabricator.switch(w, i):
-					_shells_switched.rpc(w.ship_id, FabGear.pack(w))
+					_shells_switched.rpc(w.ship_id, FabGear.pack(w), _sender())
 				elif j.get("kind", "") == Fabricator.STRANGE:
 					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
 				return
@@ -3421,19 +3421,18 @@ func switch_shells() -> void:
 	if economy and economy.war.press(s, c.seat, _sender()):
 		return
 	FabGear.switch_seat(s, c.seat)
-	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
+	_shells_switched.rpc(s.ship_id, FabGear.pack(s), _sender())
 
 
 @rpc("authority", "call_local", "reliable")
-func _shells_switched(ship_id: int, gear: Array) -> void:
+func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	var s = ships.get(ship_id)
 	if s == null:
 		return
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
-	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
-	if ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]:
-		Sfx.ui("click")
+	if by == multiplayer.get_unique_id():
+		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 
 ## Lockdown: LOCKS every door, or opens them all if they are all locked
@@ -6501,8 +6500,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
-const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock", "kit_aboard", "plate_bolt", "warhead_load"]   # not from another ship beside it
+const BOARD_NEAR := {"plate_bolt": 25.0, "step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6638,9 +6637,18 @@ func news_to(team: int, snd: String, times := 1) -> void:
 				_team_news.rpc_id(q, snd, times)
 
 
+## News of a base while you fight: [dB more (over the danger floor of -19), how far the
+## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
+## is the Core's house (vision 28 Dec).
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
-	Sfx.news_beat(snd)
+	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
+	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
+	if fight:
+		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
+		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
 	if times > 1:
 		await get_tree().create_timer(0.9).timeout
 		Sfx.news_beat(snd, 3.0)

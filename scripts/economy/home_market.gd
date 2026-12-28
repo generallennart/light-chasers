@@ -17,8 +17,8 @@ extends RefCounted
 ## matches with Exchanges (the Scrip purse lives in Merchants).
 ## Host-authoritative; clients read the snapshot ("home").
 
-const TEAM_PER_MIN := 110.0     # Scrip per team
-const HOME_PER_MIN := 25.0      # Scrip per person at home: about half of what a flyer brings in (vision 28 Dec, measured again since nobody mines by themselves)
+const TEAM_PER_MIN := 60.0      # Scrip per team: 110 was twice what two miners bring home (QA with 2 and 4 people, 28 Dec)
+const HOME_PER_MIN := 25.0      # Scrip per person at home: 75 to 80 % of a miner (QA, 28 Dec)
 const HOME_AFTER := 10.0        # seconds at home before it counts
 const BUY_AT := 1.5             # the base charges 150 % of value...
 const SELL_AT := 0.5            # ...and pays 50 %
@@ -177,6 +177,55 @@ static func rest_of(have: Dictionary, cost: Dictionary) -> Dictionary:
 			out.value += n * float(EconDefs.MATERIALS[m].value)
 			out.scrip += n * price(m, true)
 	return out
+
+
+## How much of `lack` ({kind: units}) can be had now: `first` (what the yard
+## stands still for) before the rest, or an even share of each with "".
+## {units, scrip, why}. `room` = units of a kind the store still takes. `why` is
+## said when nothing can be had at all.
+static func to_be_had(lack: Dictionary, first: String, scrip: float, market: float, room: Callable) -> Dictionary:
+	var out := {"units": {}, "scrip": 0.0, "why": ""}
+	var kinds: Array = lack.keys().filter(func(k): return k in GOODS and lack[k] > 0.0)
+	kinds.sort_custom(func(a, b): return a == first and b != first)
+	var worth_all := 0.0
+	for m in kinds:
+		worth_all += float(lack[m]) * EconDefs.MATERIALS[m].value
+	var share := 1.0 if first != "" else clampf(minf(market, scrip / BUY_AT) / maxf(worth_all, 0.01), 0.0, 1.0)
+	for m in kinds:
+		var worth: float = EconDefs.MATERIALS[m].value
+		var n := floorf(minf(minf(float(lack[m]) * share, room.call(m)), minf((scrip - out.scrip) / price(m, true), market / worth)) + 0.001)
+		if n >= 1.0:
+			out.units[m] = n
+			out.scrip += n * price(m, true)
+			market -= n * worth
+		elif out.why == "":
+			out.why = "store is full: sell some" if room.call(m) < 1.0 else "too little Scrip: mine or sell" if scrip - out.scrip < price(m, true) else "market is empty: mine it"
+	if not out.units.is_empty():
+		out.why = ""
+	return out
+
+
+## Said in flight behind "waits for 180 Volatiles", only while the team can pay
+## and the market holds it: a fact, nothing is bought by itself (vision 28 Dec).
+static func offer_words(kind: String, units: float, scrip: float, home: Array) -> String:
+	var asks := ceilf(units * price(kind, true)) if kind in GOODS else 0.0
+	if asks <= 0.0 or home.is_empty() or float(home[0]) <= 0.0 or scrip < asks or float(home[2]) < units * EconDefs.MATERIALS[kind].value:
+		return ""
+	return "  ·  the yard sells %s for %s Scrip" % ["them" if Items.label(kind).ends_with("s") else "it", Items.num(asks)]
+
+
+## Buys what a frame in the yard still lacks, as far as it can be had. Returns the units.
+func buy_lack(team: int, lack: Dictionary, first: String) -> Dictionary:
+	var b := base_of(team)
+	if b == null:
+		return {}
+	var got := {}
+	var can := to_be_had(lack, first, econ.merchants.team_scrip(team), left_to_buy(team), func(m): return econ.store().room_for(b, m))
+	for m in can.units:
+		var n := buy(team, m, can.units[m])
+		if n > 0.0:
+			got[m] = n
+	return got
 
 
 ## BUY THE REST: everything a ship still needs, or as much as can be had.

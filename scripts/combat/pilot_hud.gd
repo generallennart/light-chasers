@@ -204,6 +204,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	var y := rect.end.y - 30.0
 	var tcx := cx   # the travel row keeps the screen's centre (under your ship)
 	_miner = _miner_of(ship)
+	_miner_alone = not _miner.is_empty() and _miner[0] and not range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "mining" and ship.hp[i] > 0.0 and ControlLinks.mining_manned(ship, i, arena))
 	var was_full := _full
 	_full = _hold_full(ship)
 	_say_full(was_full, rect)
@@ -212,7 +213,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	if _full and _miner.is_empty():
 		_draw_full(cx + _fly_w() / 2.0, y, false)
 	if not _miner.is_empty():
-		var nw: float = _row_parts([MINER_WIDE], 14)[1]
+		var nw: float = _row_parts([_miner_wide()], 14)[1]
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
 		cx -= nw / 2.0   # N is the row's last key
 	row_in = travel_row_in(controller.pilot_locked(), get_process_delta_time())
@@ -379,6 +380,16 @@ func _wide(row: Array, ship: Node) -> Array:
 ## the state it is in, and HOLD FULL stands on a plate joined to it, until
 ## something fits again (specs/hud-doors-shots-hold-xp-plan.md, 3).
 const MINER_WIDE := ["N", "mining laser off"]
+## On, and nobody reaches it: the pilot runs only lasers near the cockpit, the
+## others need somebody in a control room. The screen said nothing (QA, 28 Dec).
+const MINER_ALONE := ["N", "mining laser: no one runs it"]
+var _miner_alone := false
+
+
+func _miner_wide() -> Array:
+	return MINER_ALONE if _miner_alone else MINER_WIDE
+
+
 var _miner := []          # [on, hold full], empty without a mining laser
 var _full := false        # nothing more goes in, whatever collects (every ship: vision, 24 Dec)
 var full_plate := Rect2() # guard: where HOLD FULL stands
@@ -407,10 +418,10 @@ func _hold_full(ship: Node) -> bool:
 func _draw_miner(cx: float, y: float) -> void:
 	# The hints fade once learned; a laser switched off or a full hold is a
 	# state, so it stays.
-	var a := 0.8 if _miner[1] or not _miner[0] else 0.8 * Clarity.hint_alpha()
-	_keycaps(cx, y, [["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [MINER_WIDE])
+	var a := 0.8 if _miner[1] or not _miner[0] or _miner_alone else 0.8 * Clarity.hint_alpha()
+	_keycaps(cx, y, [MINER_ALONE if _miner_alone else ["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [_miner_wide()])
 	if _miner[1]:
-		_draw_full(cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0, y, true)
+		_draw_full(cx - float(_row_parts([_miner_wide()], 14)[1]) / 2.0, y, true)
 
 
 const FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"
@@ -487,7 +498,7 @@ func _fly_w() -> float:
 	var b: Array = _row_parts(LOCK_ROW, 14)[0]
 	for k in a.size():
 		total += a[k][0] + 6.0 + maxf(a[k][1], b[k][1]) + 22.0
-	return total if _miner.is_empty() else total + float(_row_parts([MINER_WIDE], 14)[1])
+	return total if _miner.is_empty() else total + float(_row_parts([_miner_wide()], 14)[1])
 
 
 ## Centre for the bottom key row and its state line: the screen's centre,

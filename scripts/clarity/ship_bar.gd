@@ -426,8 +426,8 @@ func _collect() -> void:
 		if g.key == "helm" and not foreign and HelmLines.row(s) != "" and (g.word in ["", "NO PILOT"] or str(g.word).begins_with("LOW ")):
 			g["auto"] = HelmLines.row(s)   # its time is that battery's
 			g["word"] = ""
-		if g.key == "mining" and g.word == "" and not foreign and not s.helm_manned and not g.parts.any(func(i): return ControlLinks.mining_manned(s, i, arena)):
-			g["word"] = "NO PILOT"   # who flies runs them, or somebody in a control room (no automation)
+		if g.key == "mining" and g.word == "" and not foreign and not g.parts.any(func(i): return ControlLinks.mining_manned(s, i, arena)):
+			g["word"] = "NO ONE" if s.helm_manned else "NO PILOT"   # who flies, if they stand near the cockpit, runs them, or somebody in a control room (no automation)
 			g["state"] = maxi(int(g.state), 1)
 		if g.has("bay") and g.word == "" and not s.has_power():
 			g["word"] = "NO POWER"
@@ -1462,7 +1462,11 @@ func _crew_head(y: float) -> void:
 		_txt(Vector2(PAD, y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
 		return
 	var top := y - ASK_ROW * _ask.size() - 1.0
-	BoarderNeeds.sign_at(self, Vector2(PAD + 8.0, top + ASK_ROW * 0.5 - 1.0), 7.0)
+	var sign_mid := Vector2(PAD + 8.0, top + ASK_ROW * 0.5 - 1.0)
+	if BoarderNeeds.SHOOT in _ask[0]:   # the sign the parts themselves wear
+		BoarderNeeds.shoot_at(self, sign_mid, 2.5, 6.5)
+	else:
+		BoarderNeeds.sign_at(self, sign_mid, 7.0)
 	for k in _ask.size():
 		_txt(Vector2(PAD + 21.0, top + 13.0 + ASK_ROW * k), _fit(_ask[k], ASK_SIZE, _base.x - PAD * 2.0 - 21.0), ASK_SIZE, Color.WHITE)
 

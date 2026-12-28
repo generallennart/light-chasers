@@ -210,6 +210,30 @@ func _home_checks() -> void:
 	var rest := HomeMarket.rest_of(econ.team_refined(0), cost)
 	h.buy_rest(0, "Dart")
 	_check(not was_full and econ.quote(0, "Dart").full and absf(5000.0 - m.team_scrip(0) - rest.scrip) < 0.1, "BUY THE REST pays a Dart in full for %d Scrip" % roundi(rest.scrip))
+	# A frame that stands still says what it lacks, and one press buys that.
+	var waiting: Array = econ.prints.duplicate()
+	econ.prints.clear()
+	econ.order_print(0, "Ranger")
+	econ.order_print(0, "Dart")
+	var need := {}
+	for c0 in econ.prints[0].costs:
+		EconDefs.add_to(need, c0)
+	econ.set_materials(b, {"ferrite": need.ferrite + 20.0, "volatiles": need.volatiles - 40.0})
+	var lacks: Array = econ.print_lacks()
+	var first_ok: bool = lacks[0].size() == 1 and lacks[0].get("volatiles", 0.0) == 40.0 and lacks[1].has("ferrite") and lacks[1].has("volatiles")
+	h.can_sell[0] = 600.0
+	m.scrip[0] = 31.0
+	var some: Dictionary = h.buy_lack(0, lacks[0], "volatiles")
+	m.scrip[0] = 5000.0
+	var more: Dictionary = h.buy_lack(0, econ.print_lacks()[0], "volatiles")
+	var nothing: Dictionary = HomeMarket.to_be_had({"volatiles": 40.0}, "", 0.0, 600.0, func(_k): return 99.0)
+	_check(first_ok and some == {"volatiles": 10.0} and more == {"volatiles": 30.0} and econ.print_lacks()[0].is_empty() and nothing.units.is_empty() and nothing.why == "too little Scrip: mine or sell",
+		"a frame that lacks 40 Volatiles gets them in one press, as far as the purse goes (%s, %s, %s)" % [lacks[0], some, more])
+	var said: Array = [HomeMarket.offer_words("volatiles", 180.0, 540.0, [110.0, [], 600.0, 600.0]), HomeMarket.offer_words("volatiles", 180.0, 539.0, [110.0, [], 600.0, 600.0]), HomeMarket.offer_words("volatiles", 180.0, 900.0, [110.0, [], 300.0, 600.0]), HomeMarket.offer_words("volatiles", 180.0, 900.0, [])]
+	_check(said == ["  ·  the yard sells them for 540 Scrip", "", "", ""], "in flight the yard's price is named only when it can be paid (%s)" % [said])
+	var even: Dictionary = HomeMarket.to_be_had({"ferrite": 200.0, "volatiles": 100.0}, "", 5000.0, 200.0, func(_k): return 999.0)
+	_check(even.units == {"ferrite": 100.0, "volatiles": 50.0}, "a frame still printing gets an even share of both (%s)" % even.units)
+	econ.prints = waiting
 	# A bot team turns its Scrip into both materials by itself.
 	econ.set_materials(b, {"ferrite": 100.0, "volatiles": 100.0})
 	m.scrip[0] = 0.0
@@ -1931,6 +1955,15 @@ func _econ_test() -> void:
 						if DesignLib.has(n) and pick.jump_note(DesignLib.get_design(n)) != "":
 							bad.append(n)
 				_check(bad.is_empty(), "every preset can jump once the yard fits its drive (%s)" % ", ".join(bad.map(func(n): return n + ": " + pick.jump_note(DesignLib.get_design(n)))))
+				# A miner's lasers all hang on a person: its pilot, or a control room
+				# (QA 28 Dec: the Forge's stood 4.6 cells from the cockpit and stayed dark).
+				var dark := []
+				for n in Designs.CATEGORIES["Farming"] + DesignLib.group("Farming"):
+					if DesignLib.has(n) and not n in dark:
+						var cells: Array = DesignLib.get_design(n).cells
+						if cells.any(func(c): return Defs.family(c[0]) == "mining") and not cells.any(func(c): return Defs.family(c[0]) == "mining" and (CrewNeed._by_pilot(cells, c) or CrewNeed._linked(cells, c, "mining"))):
+							dark.append(n)
+				_check(dark.is_empty(), "somebody can run the lasers of every miner (%s)" % ", ".join(dark))
 				_check(not pick.lacks(gl).is_empty() and pick.lacks(DesignLib.get_design("Wayfarer")).is_empty(), "the yard warns the Gleaner can't fight (%s)" % " / ".join(pick.lacks(gl)))
 				if had:
 					arena.crew[1] = keep

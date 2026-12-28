@@ -35,6 +35,33 @@ static func deadly() -> bool:
 	return on and str(course.get("end", "")) != "hull"
 
 
+## Against a small ship the foreseen way ends now on it, now just beside it: a new word
+## stands only after STEADY of the same answer, what breaks the pod at once. The word
+## you fired on goes with you into the flight (controls flew it, 28 Dec).
+const STEADY := 0.3
+const AT_ONCE := ["SHIELD THERE", "POINT DEFENCE THERE", "ROCK IN THE WAY"]
+static var lands := false       # what the line says: it lands
+static var _told := ["", ""]    # the line as it stands
+static var _told_at := -9.0
+static var _new := ""           # the word that wants to stand, and since when
+static var _new_since := 0.0
+
+static func _settle() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var fresh := now - _told_at > 1.0   # you came to the pod only now
+	_told_at = now
+	if not fresh and said[0] != _told[0] and not said[0] in AT_ONCE:
+		if said[0] != _new:
+			_new = said[0]
+			_new_since = now
+		if now - _new_since < STEADY:
+			said = _told.duplicate()
+			return
+	_new = ""
+	_told = said.duplicate()
+	lands = str(course.end) == "hull"
+
+
 ## The look itself: the camera on foot always looks down into the rooms.
 static func aim(ctl: Node, home: Node) -> Vector3:
 	return (home.global_basis.orthonormalized() * Basis.from_euler(Vector3(ctl._look_pitch, ctl._walk_yaw, 0.0)) * Vector3.FORWARD).normalized()
@@ -53,6 +80,7 @@ static func at_pod(arena: Node, ctl: Node, home: Node, bay: int) -> void:
 	on = true
 	_next = now + EVERY
 	_tell(arena, p, Defs.POD_FUEL_TIME, home)
+	_settle()
 
 
 static var _fly_next := 0.0
@@ -66,6 +94,7 @@ static func in_flight(arena: Node, home: Node, p: Dictionary, left: float) -> vo
 	_fly_next = now + 0.05
 	_tell(arena, p, left, home)
 	_way_out(arena, p, left)
+	_settle()
 
 
 ## In flight a warning carries its order (vision, 28 Dec): the way that still gets you
@@ -226,14 +255,14 @@ static func words(c: Dictionary, t: Node, p: Dictionary, left: float, scanned: b
 static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 	if course.is_empty():
 		return
-	var good: bool = course.end == "hull"
+	var good := lands
 	var col := GOOD if good else LOST if lost and not on else BAD
 	var way: PackedVector3Array = course.way
 	for i in range(1, way.size(), 2):
 		if not cam.is_position_behind(way[i]):
 			c.draw_circle(cam.unproject_position(way[i]), 3.2, Color(0, 0, 0, 0.7))
 			c.draw_circle(cam.unproject_position(way[i]), 2.0, col)
-	if course.end != "fuel" and not cam.is_position_behind(course.at):
+	if course.end != "fuel" and good == (course.end == "hull") and not cam.is_position_behind(course.at):
 		var p := cam.unproject_position(course.at)
 		for ink: Array in [[Color.BLACK, 6.0], [Color.WHITE if good else col, 2.5]]:
 			if good:
@@ -266,7 +295,7 @@ static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 ## The line on its plate, middle at x, top at y.
 static func plate(c: Control, x: float, y: float, fs: int) -> Rect2:
 	var f := ThemeDB.fallback_font
-	var good: bool = course.get("end", "") == "hull"
+	var good := lands
 	var col := Color.WHITE if good else LOST if lost else BAD
 	var a: String = said[0]
 	var b: String = "  ·  " + said[1]

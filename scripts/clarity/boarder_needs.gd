@@ -5,6 +5,7 @@ class_name BoarderNeeds
 ## The boarder's own machine reckons it (PodSight) and sends the cause with where they
 ## stand (avatar_state): both sides read one thing.
 
+const SHOOT := "shoot off point defence"
 const KIND := "pod"      # the job told with the avatar
 const AFTER := 1.0       # s the pod would kill them before anybody is asked
 const STAYS := 1.0       # s a gun that swung off the part still counts as reaching it
@@ -61,7 +62,7 @@ static func words(arena: Node, s: Node, seat: String, me: int) -> String:
 		"shield":
 			return "get round the shield" if pilot else "shoot the shield down" if reaches(s, seat, [-1], a.foe) else ""
 	var on := parts(a.foe)
-	return "shoot off point defence" if not on.is_empty() and (pilot or reaches(s, seat, on, a.foe)) else ""
+	return SHOOT if not on.is_empty() and (pilot or reaches(s, seat, on, a.foe)) else ""
 
 
 ## The parts to shoot off: every unbroken point defence, as anybody sees it on the hull.
@@ -111,8 +112,7 @@ static func wedge(h: float) -> float:
 ## "Shoot this", on a part: four white wedges that point at it from outside, edged in
 ## black. No ring (a turning saw draws one), no diamond (cockpits and reactors wear
 ## it), no corners (the target's bracket). The part itself stays free to see.
-static func shoot_at(ci: CanvasItem, at: Vector2, h: float) -> void:
-	var long := wedge(h)
+static func shoot_at(ci: CanvasItem, at: Vector2, h: float, long := wedge(h)) -> void:
 	for k in 4:
 		var d := Vector2.from_angle(k * PI * 0.5 + PI * 0.25)
 		var side := d.orthogonal()

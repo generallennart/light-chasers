@@ -494,8 +494,8 @@ func _name_window(ship: Node) -> void:
 	if PodSight.on:
 		_window_said = []
 		_window_title.text = "%s\n%s" % [PodSight.said[0], PodSight.said[1]]
-		_window_title.add_theme_color_override("font_color", PodSight.BAD if PodSight.deadly() else Color.WHITE)
-		_window_style.border_color = PodSight.BAD if PodSight.deadly() else Color.WHITE
+		_window_title.add_theme_color_override("font_color", Color.WHITE if PodSight.lands else PodSight.BAD)
+		_window_style.border_color = Color.WHITE if PodSight.lands else PodSight.BAD
 		return
 	var t: Array = CrewLine.outside_title(arena, ship) if ship.team == _my().get("team", -1) else ["OUTSIDE", ""]
 	var now := Time.get_ticks_msec() / 1000.0
@@ -1822,6 +1822,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			PodSight.at_pod(arena, self, arena.ships[_my().walk], _pod_bay())
 			if PodSight.deadly():
 				_pod_hold = 0.0   # it would kill you: only for who means it (_step_pod_sight)
+				_pod_tap = PodSight.STEADY if PodSight.lands else 0.0
 			else:
 				_fire_pod()
 		elif _on_boarding_spot():
@@ -3299,12 +3300,14 @@ func _on_pod_bay() -> bool:
 	return _pod_bay() >= 0
 
 
+var _pod_tap := 0.0      # s a tap waits for the pod to land again
 var _pod_hold := -1.0   # s the key is held at a pod that would kill you, -1 = not
 
 
 ## Fire the pod where you look; you then steer it with the mouse.
 func _fire_pod() -> void:
 	_pod_hold = -1.0
+	_pod_tap = 0.0
 	var aim := PodSight.aim(self, arena.ships[_my().walk])
 	_aim_yaw = atan2(-aim.x, -aim.z)
 	_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
@@ -3315,6 +3318,11 @@ func _fire_pod() -> void:
 func _step_pod_sight(delta: float) -> void:
 	var bay := _pod_bay() if int(_my().get("carry", 0)) == 0 else -1
 	PodSight.at_pod(arena, self, arena.ships.get(_my().get("walk", 0)), bay)
+	if _pod_tap > 0.0:   # it says that it lands and just this moment it would not: it leaves the moment it does
+		_pod_tap -= delta
+		if PodSight.on and not PodSight.deadly():
+			_fire_pod()
+			return
 	if _pod_hold < 0.0:
 		return
 	_pod_hold = _pod_hold + delta if PodSight.on and key_down(Keybinds.key("use")) else -1.0
@@ -5001,7 +5009,7 @@ func _pod_hint(ship: Node) -> String:
 		return "POD EMPTY · bring a battery from the %s ({use})" % supply_bars.source_name(ship).to_lower()
 	if bay >= 0 and not ship.pod_ready(bay):
 		return "THIS POD HAS LEFT · another bay still has one, or bring a battery ({use})"
-	if PodSight.deadly():
+	if not PodSight.lands:
 		return "Hold {use}: fire the pod anyway"
 	return "{use}: fire the pod, you ride in it"
 
@@ -5975,7 +5983,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe, _target_view]:   # globe: notices kept off it; the target window of a gun: HEAT BAND ran into it
 		# A panel faded out to nothing blocks nothing (the hidden target card
 		# in the gun seat swallowed the target's name and bracket corners).
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:

@@ -315,8 +315,23 @@ func _process(delta: float) -> void:
 	# them is never seen; rendering it anyway cost a full extra frame.
 	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
 	_place_cameras(delta, "helm" if watch else str(me.get("seat", "")))   # a watcher looks from its helm
+	_keep_off_own()
 	_update_hover(me)
 	queue_redraw()
+
+
+## The window was laid out by where your own ship stood in the LAST picture. On a
+## slow machine a ship flying past has moved under it since: now that the camera
+## stands, look again and lay it out once more, in the same picture.
+func _keep_off_own() -> void:
+	if not Clarity.simple() or _rects[1].size.x <= 0.0 or mine == null or controller._pilot_hud == null:
+		return
+	var now = controller._pilot_hud._ship_rect(mine, [_cams[0], _rects[0], _subs[0].get_visible_rect().size])
+	if now == null or not _rects[1].intersects(now):
+		return
+	Clarity.own_ship_rect = now
+	_layout(0 if Clarity.sheet_bare else cards.size())
+	Clarity.card_windows = windows()
 
 
 ## Screen rects of the target windows that are there, also one that is still
