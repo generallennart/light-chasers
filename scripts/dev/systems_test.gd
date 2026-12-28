@@ -1338,8 +1338,13 @@ func _looks_guard() -> void:
 	for k in [[0, " %d Ferrite" % int(kit.ferrite)], [0, " %d Volatiles" % int(kit.volatiles)],
 			[1, "%s for each team" % ["", "One", "Two", "Three"][FieldPost.MAX_POSTS]],
 			[2, " for %d s, then" % int(preload("res://scripts/economy/econ_hud.gd").KIT_HOLD)], [2, " %d m for %d s." % [int(FieldPost.UNFOLD_RANGE), int(FieldPost.UNFOLD_TIME)]],
-			[5, "stay %d s," % int(Defs.CAPTURE_HOLD)]]:
+			[5, "stay %d s." % int(Defs.CAPTURE_HOLD)]]:
 		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
+	var post = arena.ships[arena.spawn_design(1, FieldPost.NAME, Vector3(0, 90000, 0), 0.0, 0, FieldPost.design())]
+	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS)
+	_check(ps[5].contains("alone a minute and a half") and absf(alone - 90.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes a minute and a half (%d s)" % int(alone))
+	arena.ships.erase(post.ship_id)
+	post.queue_free()
 	var earn := GlanceSheet.done_words(GlanceSheet.course_by_id("mining"))
 	var had: bool = FieldPost.switched_on()
 	for on in [true, false]:
