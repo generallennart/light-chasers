@@ -34,9 +34,11 @@ func _lan_host() -> void:
 	await _wait(8.0)
 	var peer: int = arena.crew.keys().filter(func(p: int) -> bool: return p in multiplayer.get_peers())[0]
 	var t := int(arena.crew[peer].team)
-	_me = arena.ships.get(int(arena.crew[1].ship))
-	if _me == null:
-		_me = rules.home_base(int(arena.crew[1].team))
+	var home: Node = rules.home_base(0)
+	_me = home
+	_me = _spawn(0, "Vanguard")
+	_at = {_me: [home, Vector3(0, 0, 6000)]}   # far off, or it goes back into the vault
+	await _wait(1.0)
 	rules.cores[_me.team].state = "carried"
 	rules.cores[_me.team].carrier = _me.ship_id
 	rules._eliminate(t, "Core broke in RED's vault")
@@ -61,7 +63,7 @@ func _lan_client() -> void:
 		await _wait(0.8)
 		var told: String = str(rules.cores[0].state)
 		teams[int(s.team)] = told
-		if arena.eyes(multiplayer.get_unique_id()) != s.team or (told == "hidden") == (s.team == 0):
+		if arena.eyes(multiplayer.get_unique_id()) != s.team or not told in (["carried"] if s.team == 0 else ["hidden", "vault"]):
 			_no("watching %d with the eyes of %d its data has the hidden Core as %s" % [s.team, arena.eyes(multiplayer.get_unique_id()), told])
 		await _pic("lan_%d" % k)
 		_tap(KEY_E)
