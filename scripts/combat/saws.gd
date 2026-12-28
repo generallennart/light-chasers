@@ -41,6 +41,17 @@ static func disc(s: Node, i: int) -> Vector3:
 	return Vector3(s.cells[i]) * s.CELL + Vector3(0, 0, -REACH) * s.CELL
 
 
+## The radius a bracket is drawn for (at 0.8 of it): the ship's own, or as far as
+## a disc that still stands out of it reaches. One size from every side, so it does
+## not swell as the ship turns.
+static func frame(s: Node) -> float:
+	var out: float = s.radius
+	if "saw" in s.types:
+		for i in arms(s):
+			out = maxf(out, (disc(s, i).length() + SawArt.R) / 0.8)
+	return out
+
+
 ## The enemy part the disc of arm i is in: [ship, part, cells from its middle] or [].
 static func touched(s: Node, i: int, arena: Node) -> Array:
 	var at: Vector3 = s.global_transform * disc(s, i)

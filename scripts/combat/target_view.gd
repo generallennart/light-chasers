@@ -14,6 +14,7 @@ var _stats: Label
 var _empty: Label
 var _marks: Control
 var _shown: Node = null
+var pod_marks := []   # guard: the parts marked to shoot off for a boarder
 var off_drawn := []    # guard: what _draw_marks drew
 var _angle := 0.0
 var _grow := 0.0
@@ -153,3 +154,6 @@ func _draw_marks() -> void:
 	var mid = _cam.unproject_position(_shown.global_position)
 	var h := clampf(mid.distance_to(_cam.unproject_position(_shown.global_position + _cam.global_basis.x * _shown.CELL)) * k.x * 0.42, 6.0, 10.0)
 	off_drawn = OffMarks.draw(_marks, ThemeDB.fallback_font, _shown, at, Rect2(Vector2.ZERO, _marks.size).grow(-3.0), h, [])
+	var me: Dictionary = arena.controller.my()
+	var mine: Node = arena.ships.get(int(me.get("ship", 0)))
+	pod_marks = BoarderNeeds.draw_told(_marks, arena, mine, str(me.get("seat", "")), multiplayer.get_unique_id(), _shown, at, Rect2(Vector2.ZERO, _marks.size).grow(-3.0), maxf(h, 8.0), mine.target_module if mine != null else -1)

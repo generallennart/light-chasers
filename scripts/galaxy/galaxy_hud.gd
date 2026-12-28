@@ -107,6 +107,7 @@ func _draw() -> void:
 			_draw_status(vs)
 			_draw_goals(vs)
 			_draw_home(vs)
+			_draw_ore_names(vs)
 		if map_mode == 0:
 			_draw_survey_marks(vs)
 			_draw_post_calls(vs)
@@ -308,10 +309,14 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
 	if not there:
 		return Rect2()
-	var p: Vector2 = at
-	var text := "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))]
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * b.radius * 0.5 / maxf(cam.global_position.distance_to(b.global_position), 1.0), 6.0, 120.0)
+	return _name_beside(at, half, "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))], Color(col, 0.9), b.ship_id, view)
+
+
+## A small name by the thing it names, on the first free place round it; none
+## free, no name. key: whose place it was last time (see _own_last).
+func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Variant, view: Rect2) -> Rect2:
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var ring: Rect2 = Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
 	var spots: Array[Vector2] = []
 	for y: float in [half + 8.0, -half - 26.0, half + 32.0, -half - 50.0, half + 56.0]:
@@ -321,15 +326,67 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 	for y: float in [-9.0, -33.0, 15.0, -57.0]:
 		spots.append(Vector2(side, y))
 		spots.append(Vector2(-side, y))
+	var wins := _windows()
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
-			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
+			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
-			_own_last[b.ship_id] = r
+			_own_last[key] = r
 			return r
 	return Rect2()
+
+
+## The ore your map knows, on the rocks themselves while Tab is held (vision,
+## 28 Dec): the nearest rock of a field says the field's ore and how far it is.
+## Only what is in the picture, three at most, no arrow (G, 9 Dec: no waypoints)
+## and not in a fight. A system you fly in is watched, so what stands there is
+## what is there now; an empty field is silent. In a cloud only what one sees
+## there has its name (vision, 28 Dec); the map keeps all of it.
+const ORE_NAMES := 3
+var ore_said := {}     # guard: field -> [words, plate, rock]
+var _ore_rock := {}    # field -> the rock that carries its name
+
+func _draw_ore_names(vs: Vector2) -> void:
+	ore_said = {}
+	var s := _my_ship()
+	var econ: Node = arena.economy
+	if s == null or econ == null or not Clarity.informed or map_mode != 0 or Clarity.walking or Clarity.fight_now or str(_me().get("seat", "")) != "helm" or arena.controller.in_lesson():
+		return
+	var split: Control = arena.controller._split if arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var view: Rect2 = (split.half_rect(0) if split else Rect2(Vector2.ZERO, vs)).grow(-24.0)
+	var sys: int = galaxy.ship_system(s)
+	var best := {}   # field -> [metres, rock]
+	for i in mini(econ.rock_info.size(), arena.rocks.size()):
+		var info: Dictionary = econ.rock_info[i]
+		if int(info.system) != sys or int(info.get("pocket", -1)) < 0 or float(info.amount) <= 0.01 or not econ.asteroids.minable(i):
+			continue
+		var d: float = maxf(s.global_position.distance_to(arena.rocks[i][0]) - float(arena.rocks[i][1]), 0.0)
+		# The rock that had the name keeps it until another is clearly nearer.
+		var w: float = d * (0.8 if _ore_rock.get(info.pocket, -1) == i else 1.0)
+		if w < best.get(info.pocket, [INF])[0]:
+			best[info.pocket] = [w, i, d]
+	var solids: Array = galaxy._solids()
+	var fields: Array = best.keys()
+	fields.sort_custom(func(a, b) -> bool: return best[a][0] < best[b][0])
+	for f in fields:
+		var i: int = best[f][1]
+		_ore_rock[f] = i
+		var c: Vector3 = arena.rocks[i][0]
+		if ore_said.size() >= ORE_NAMES or cam.is_position_behind(c) or best[f][2] > Clarity.fog_limit or econ.view != null and econ.view.hud != null and econ.view.hud._point_rock == i or galaxy.hidden_behind(cam.global_position, c, solids):
+			continue   # (the rock under the pointer says more than its name)
+		var at = split._project(0, c) if split else cam.unproject_position(c)
+		if at == null or not view.has_point(at):
+			continue
+		var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * float(arena.rocks[i][1]) / maxf(cam.global_position.distance_to(c), 1.0), 6.0, 120.0)
+		var text := "%s ORE  %s" % [_mat_names([econ.rock_info[i].material]).to_upper(), _far(best[f][2])]
+		var r := _name_beside(at, half, text, Color.WHITE, "ore%d" % f, view.grow(24.0))
+		if r.has_area():
+			ore_said[f] = [text, r, i]
 
 
 ## Something to bring home: nothing more goes in, or no round is left.
@@ -558,7 +615,7 @@ func _draw_compass(vs: Vector2) -> void:
 		x0 = Clarity.top_plate.end.x + 12.0
 		cx = x0 + w * 0.5
 	# Beside a target window, never under its edge (with TAB it is wide).
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
 			w = win.position.x - 8.0 - x0
 			cx = x0 + w * 0.5
@@ -1033,10 +1090,20 @@ func _under_globe_room() -> float:
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
 	# Nor over a target picture, which grows with Tab.
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.x > global_position.x + Clarity.under_globe_x + 200.0 and not Clarity.walking:
 			right = minf(right, win.position.x - global_position.x)
 	return right - Clarity.under_globe_x - 14.0
+
+
+## The target windows, the one of a gun seat too, which is no card (28 Dec: with
+## TAB at a gun the line on how to win ran across it, and the compass under it).
+func _windows() -> Array[Rect2]:
+	var out: Array[Rect2] = Clarity.card_windows.duplicate()
+	var seat_win: Control = arena.controller._target_view if arena.controller != null else null
+	if seat_win != null and seat_win.is_visible_in_tree() and seat_win.modulate.a > 0.05:
+		out.append(seat_win.get_global_rect())
+	return out
 
 
 ## Where an open map (system or galaxy) begins on a screen this big.

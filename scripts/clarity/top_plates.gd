@@ -29,6 +29,11 @@ var core_out := false
 ## Any plate at NOW: a hint about the settings (HINT) waits for as long as it takes, and
 ## one that stands goes at once (vision, 24 Dec: it stood over a warhead).
 var busy := false
+## Tab is held: the screen is full of what was asked for, small news waits, and one
+## that stands steps back for so long (28 Dec: a survey's line lay on two ships). Then
+## they come in their order, each for its full time (vision).
+var tab := false
+var _step_t := 0.0   # the time of the last step
 ## An answer to a key never waits and is never dropped (vision, 24 Dec): with a
 ## danger or something worse at the top it stands at the key row. {text, until}
 var aside := {}
@@ -57,7 +62,7 @@ static func rank_of(text: String) -> int:
 		return TAKE
 	if text.begins_with("BOARD") or text.begins_with("ALARM"):
 		return BOARD
-	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
+	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
 	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: "].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
@@ -67,6 +72,18 @@ static func rank_of(text: String) -> int:
 	var first := 1 if text.get_slice(" ", 0) in Clarity.TEAM_NAMES else 0
 	var word := text.get_slice(" ", first).trim_suffix(":")
 	return OWN if word == word.to_upper() or ["at your base", "your Core", "your Outpost"].any(func(w): return text.contains(w)) else REPLY
+
+
+## The orders of what you lost: they send you away from your seat.
+const AWAY := [", go there and hold {fix}", ", suit up or rebuild", ". Stand up ({man}), walk to it, hold {fix}"]
+
+
+## What a line says without the order in it. While NOW has a plate, that one's order is
+## the only one (vision, 28 Dec: "go there and hold R" over "shoot the saw arm").
+static func fact(text: String) -> String:
+	for a: String in AWAY:
+		text = text.replace(a, "")
+	return text
 
 
 ## Which Core a line of news is about, as its reader names it ("YOUR", "RED"),
@@ -149,7 +166,8 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		else:
 			waiting.append(e)
 		return false
-	if blocked or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
+	var in_line: bool = rank == NEWS and now.get("rank", -1) == NEWS and now.text != text   # one after another
+	if blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -246,6 +264,11 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 
 
 func _step(t: float, fight: bool, blocked: bool) -> bool:
+	if tab:   # what waits for the key does not grow old
+		for w in waiting:
+			if w.rank == NEWS:
+				w.t0 += maxf(t - _step_t, 0.0)
+	_step_t = t
 	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
@@ -253,6 +276,9 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	if not now.is_empty() and t >= now.until:
 		now = {}
 	if now.get("rank", -1) == NEWS and core_out:   # it stood when the theft came
+		now = {}
+	if now.get("rank", -1) == NEWS and tab:
+		waiting.push_front({"text": now.text, "rank": NEWS, "t0": t, "left": stay_of(NEWS, now.text)})
 		now = {}
 	if now.get("rank", -1) == HINT and (hush or busy or fight):
 		waiting.append({"text": now.text, "rank": HINT, "t0": t, "left": STAY})
@@ -268,8 +294,10 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	for i in waiting.size():
 		if clock_stands() and waiting[i].rank > BOARD:
 			continue
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
+	if best >= 0 and waiting[best].rank == NEWS and now.get("rank", -1) == NEWS:
+		best = -1
 	if best >= 0 and (now.is_empty() or now.has("clock") or now.rank != ENDS and t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
 		_put(e, t)

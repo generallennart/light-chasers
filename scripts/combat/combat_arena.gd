@@ -225,6 +225,10 @@ func _ready() -> void:
 			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
 			add_child(pg)
+		if a.begins_with("--needs-guard"):
+			var ng: Node = load("res://scripts/dev/needs_guard.gd").new()
+			ng.arena = self
+			add_child(ng)
 		if a == "--pod-bench":
 			var pb: Node = load("res://scripts/dev/pod_bench.gd").new()
 			pb.arena = self
@@ -743,14 +747,14 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
-	if "--base-arcs" in OS.get_cmdline_user_args():
-		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
-		ba.arena = self
-		add_child(ba)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
 		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
 		pf.arena = self
 		add_child(pf)
+	if "--base-arcs" in OS.get_cmdline_user_args():
+		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
+		ba.arena = self
+		add_child(ba)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self
@@ -6740,6 +6744,15 @@ func part_broke(s: Node, i: int) -> void:
 		Sfx.part_break(s.types[i], s.to_global(s.cell_pos(i)))
 
 
+## The pilot's first broken system in a fight: as loud as the news above, whatever
+## part it is. Those are heard already.
+func first_break_heard(s: Node, type: String) -> void:
+	if DisplayServer.get_name() == "headless" or _is_news(type):
+		return
+	Sfx.duck(-6.0, 0.8, 0.5, [Sfx.BUS_OUT])
+	Sfx.through_hull(Sfx.break_sound(type), s.global_position, 0.0, null)
+
+
 ## Plays the waiting news one after the other, the most urgent first.
 func _step_break_news(dt: float) -> void:
 	_break_free = maxf(0.0, _break_free - dt)
@@ -11168,7 +11181,7 @@ func _guard_respawn_hud(fails: Array) -> void:
 			var globe_end: float = 12.0 + Clarity.top_reserved + minf(300.0 * bar._scale / 1.15, vs.y * 0.34)
 			if bar.position.y < globe_end + 4.0:
 				fails.append("ship bar, %d aboard: reaches the globe at %s (%d over %d)" % [people, vs, bar.position.y, globe_end])
-			var named: int = bar._rects.filter(func(r): return r[1] == "sys").size()
+			var named: int = bar._rects.filter(func(r): return r[1] == "sys" and r[0].size.x >= bar.SYS_W).size()
 			var crew_n: int = bar._rects.filter(func(r): return r[1] == "crew").size()
 			if named != 16 or crew_n + bar._more != people or (people <= 10 and bar._more > 0):
 				fails.append("ship bar, %d aboard at %s: %d rows, %d chips, %d left out" % [people, vs, named, crew_n, bar._more])
@@ -12795,6 +12808,24 @@ func _run_crew_test() -> void:
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")
+	# Small news waits while TAB is held, then comes in its order, each its full time.
+	tp = TopPlates.new()
+	var news28 := ["SCOUTING: one", "FOUND in Vasni: two", "SCOUTING: three"]
+	tp.say(news28[0], TopPlates.NEWS, 0.0, false)
+	var stood28 := {}
+	for ti in 500:
+		var t28 := ti * 0.1
+		tp.tab = t28 >= 3.0 and t28 < 28.0   # longer than news lives otherwise
+		if ti in [40, 50]:
+			tp.say(news28[1 if ti == 40 else 2], TopPlates.NEWS, t28, false)
+		tp.step(t28, false)
+		if tp.tab and not tp.now.is_empty():
+			fails.append("with TAB held '%s' stands at %.1f s" % [tp.now.text, t28])
+			break
+		if t28 >= 28.0 and not tp.now.is_empty():
+			stood28[tp.now.text] = stood28.get(tp.now.text, 0) + 1
+	if stood28.keys() != news28 or stood28.values().any(func(n): return absi(n - roundi(TopPlates.STAY * 10.0)) > 1):
+		fails.append("news that waited for TAB comes as %s (tenths of a second)" % stood28)
 	# A hint about the settings waits while any danger plate is up, then comes.
 	tp = TopPlates.new()
 	var slow24 := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
