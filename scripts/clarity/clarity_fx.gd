@@ -507,7 +507,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 
 const RIPPLE_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, fog_disabled;
 // Shield hit (art): a patch of hex cells flares round the hit and the
 // flare spreads cell by cell with a ragged edge, then dies. No ring front:
 // any clean circle reads as G's "just circles".
@@ -545,8 +545,15 @@ void fragment() {
 	float glow = cell * (edge * 0.9 + face);
 	float hot = exp(-dot(uv, uv) * 30.0) * (1.0 - smoothstep(0.0, 0.35, t)) * 1.2;
 	float fade = 1.0 - smoothstep(0.75, 1.0, length(uv));
-	ALBEDO = mix(col.rgb * 2.2, vec3(1.0), hot * 0.6);
-	ALPHA = clamp((glow * 1.6 + hot) * fade, 0.0, 1.0);
+	float lit = clamp((glow * 1.6 + hot) * fade, 0.0, 1.0);
+	// The cells just outside go dark for a moment, some of them, so it is no
+	// clean circle. Unseen on black space; in front of a bright world the white
+	// patch stands out by it (vision 28 Dec).
+	float rim = smoothstep(0.34, 0.44, cd) * (1.0 - smoothstep(0.48, 0.62, cd)) * step(0.2, rnd);
+	rim *= 0.5 * (1.0 - smoothstep(0.35, 0.8, t)) * (1.0 - lit) * fade;
+	// Premultiplied: the light is added as before, ALPHA only takes away behind it.
+	ALBEDO = mix(col.rgb * 2.2, vec3(1.0), hot * 0.6) * lit;
+	ALPHA = rim;
 }
 """
 static var _ripple_shader: Shader
