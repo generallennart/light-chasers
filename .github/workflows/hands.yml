@@ -1,0 +1,46 @@
+name: Contracts by hand
+
+# 15 minutes of contracts with real mouse and keys (measuring branch, not for merging).
+on:
+  push:
+    branches: [hands-flown]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  soak:
+    name: soak ${{ matrix.row }} ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {row: hand, seed: 1, ref: a340683118ae477218ccbe901461a06a885080c7}
+          - {row: hand, seed: 3, ref: a340683118ae477218ccbe901461a06a885080c7}
+          - {row: hand, seed: 4, ref: a340683118ae477218ccbe901461a06a885080c7}
+          - {row: hand, seed: 7, ref: a340683118ae477218ccbe901461a06a885080c7}
+          - {row: hand, seed: 8, ref: a340683118ae477218ccbe901461a06a885080c7}
+          - {row: hand, seed: 9, ref: a340683118ae477218ccbe901461a06a885080c7}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - run: godot --headless --path . --import || true
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils > /dev/null
+          mkdir -p shots
+          timeout 9000 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --audio-driver Dummy --path . --resolution 320x180 -- --offline --galaxy --economy --seed=${{ matrix.seed }} --no-bot-teams --no-loading --quality=0 --playtest=contracts --qa-secs=900 --shots=$PWD/shots/s > hand.log 2>&1 || true
+          grep -aE '^\[hand\]|HAND END|SCRIPT ERROR|ship_destroyed' hand.log | cut -c1-400
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hand-${{ matrix.seed }}
+          path: |
+            hand.log
+            shots
