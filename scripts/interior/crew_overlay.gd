@@ -909,7 +909,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				add.call(i, s.cells[i], "BROKEN")
 	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
 	if raid:
-		BaseRaid.sort_jobs(arena, s, found, here, DECK_WAY, reach, mend)
+		BaseRaid.sort_jobs(arena, s, multiplayer.get_unique_id(), found, here, DECK_WAY, reach, mend)
 	# One goal until it is done, wherever you stand: a pilot who stood up mends
 	# what the fight needs and then flies again; everybody else flies first (QA
 	# r94: "BROKEN" at the helm, "fly the ship" at the door, 26 times).

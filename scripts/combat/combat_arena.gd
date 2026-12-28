@@ -4037,7 +4037,7 @@ func _warn_base(b: Node, who: String, away: String) -> void:
 			continue
 		var s: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
 		var near: bool = s != null and s != b and same_system(s, b)
-		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else away, func(p): return p == q)
+		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
 
 
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
