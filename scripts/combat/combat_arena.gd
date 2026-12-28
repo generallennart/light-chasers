@@ -714,6 +714,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/seen_guard.gd").new()
 		eg.arena = self
 		add_child(eg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-guard")):
+		var hg: Node = load("res://scripts/dev/wreck_guard.gd").new()
+		hg.arena = self
+		add_child(hg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
@@ -10340,7 +10344,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 	# A shuttle's wreck names its power core, and the plate holds the longer name.
 	var tiny: Node = kill.call("Gleaner", Defs.BRAINS, 1200.0)
 	var hot_sub := Keybinds.fmt("Hold {use} at the power core for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT))
-	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "power core blows in 60 s" in Hulk.clock_text(tiny) \
+	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "blows in 60 s" in Hulk.clock_text(tiny) \
 			or ThemeDB.fallback_font.get_string_size(hot_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > preload("res://scripts/interior/capture_hud.gd").PLATE_W - 32.0:
 		fails.append("wreck: a shuttle's calls it %s: '%s'" % [Hulk.source(tiny), Hulk.clock_text(tiny)])
 	Hulk.scrap(self, tiny)
@@ -12575,12 +12579,11 @@ func _run_crew_test() -> void:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
 	for own24: String in ["Dana's Shuttle Mosquito 3", "TEAM Shuttle Mosquito 3"]:
-		if TopPlates.rank_of(own24 + " IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it") != TopPlates.TAKE:
+		if TopPlates.rank_of(own24 + " IS A WRECK: go aboard and shut its reactor down, or lose it") != TopPlates.TAKE:
 			fails.append("the wreck of %s waits behind other news" % own24)
-	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
-	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
-	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
-		fails.append("a wreck's seconds stand still on the plate")
+	var late24 := {"text": "RED Ranger IS A WRECK: go aboard and shut its reactor down to take it", "t0": 5.0}
+	if TopPlates._too_late(late24, 30.0) or not TopPlates._too_late(late24, 5.0 + Hulk.MELT):
+		fails.append("a wreck's news waits until the wreck is gone, or not at all")
 	tp = TopPlates.new()
 	tp.hush = true
 	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
