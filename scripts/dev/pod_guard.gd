@@ -147,6 +147,7 @@ func _case(n: String, dist: float, up: bool, off: Vector2, head: String, happens
 				break
 			await _wait(0.1)
 		print("[pod] %s in flight: %s" % [n, PodSight.said])
+		_check(n != "far" or PodSight.lost, "far: amber in flight, and nothing is left to do")
 		if happens != "":
 			_check(PodSight.lost or PodSight.steer != null, "%s: in flight a warning without an order, %s" % [n, PodSight.said])
 		_check(str(PodSight.said[0]).left(5) == head.left(5) or n == "misses", "%s: in flight it says %s" % [n, PodSight.said])
