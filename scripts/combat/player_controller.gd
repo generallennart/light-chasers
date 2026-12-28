@@ -962,10 +962,22 @@ func _step_alone() -> void:
 
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
+	_fact_only = _one_order()
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
+
+
+var _fact_only := false   # the line stands without its order
+var _order_at := -INF     # when NOW last had one
+
+## NOW has an order for your seat (on foot its plate has none), or had one a second ago:
+## INCOMING comes and goes with every volley, the line must not change with it.
+func _one_order() -> bool:
+	if plates.busy and not Clarity.walking:
+		_order_at = _plate_t
+	return not Clarity.walking and _plate_t - _order_at < 1.0
 
 
 ## The owners' plate (capture_hud) has the notices' place.
@@ -1030,6 +1042,8 @@ func _step_notice(delta: float) -> void:
 			_stand_notice()
 		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
+	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
+		_stand_notice()
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():

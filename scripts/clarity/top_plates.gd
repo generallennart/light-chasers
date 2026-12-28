@@ -69,6 +69,18 @@ static func rank_of(text: String) -> int:
 	return OWN if word == word.to_upper() or ["at your base", "your Core", "your Outpost"].any(func(w): return text.contains(w)) else REPLY
 
 
+## The orders of what you lost: they send you away from your seat.
+const AWAY := [", go there and hold {fix}", ", suit up or rebuild", ". Stand up ({man}), walk to it, hold {fix}"]
+
+
+## What a line says without the order in it. While NOW has a plate, that one's order is
+## the only one (vision, 28 Dec: "go there and hold R" over "shoot the saw arm").
+static func fact(text: String) -> String:
+	for a: String in AWAY:
+		text = text.replace(a, "")
+	return text
+
+
 ## Which Core a line of news is about, as its reader names it ("YOUR", "RED"),
 ## "" for any other line. Goals and answers to a key are no news.
 const SEEN := "SHIPS REVEALED for "

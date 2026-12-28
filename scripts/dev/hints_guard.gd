@@ -2484,7 +2484,10 @@ func _reeled() -> String:
 	if mine != [true, "reel in"] or _ctl._incoming.text.contains("SAW"):
 		return "with our hook in them the saw's key reads %s, the plate '%s'" % [mine, _ctl._incoming.text]
 	await _wait(0.3)
-	return "" if not true in Saws.words(_me, arena) else "without a hook the saw's key still reads %s" % [Saws.words(_me, arena)]
+	var still := Saws.words(_me, arena)
+	foe.queue_free()   # else it saws on beside the next parts
+	arena.ships.erase(foe.ship_id)
+	return "" if not true in still else "without a hook the saw's key still reads %s" % [still]
 
 
 ## An enemy's disc lies inside its bracket from every side, and no name on it
@@ -2571,7 +2574,11 @@ func _saw_seats() -> String:
 	var told := {true: 0, false: 0}
 	for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
 		side[0] = d
-		await _wait(1.8)
+		for k in 10:   # the bite comes a beat after the disc is there
+			await _wait(0.4)
+			if not Saws.on_us(_me, arena).is_empty():
+				break
+		await _wait(1.2)   # past the second a gun counts as reaching after it swung off
 		var text: String = _ctl._incoming.text
 		var can: bool = BoarderNeeds.reaches(_me, "gun1", [arm], foe, "test")
 		BoarderNeeds._reached.erase("gun1test")
@@ -2582,7 +2589,10 @@ func _saw_seats() -> String:
 		var signs: int = _marks_on_arm()
 		if can and out == "":   # whoever saws need not be the target
 			_me.target_id = 0
-			await _wait(0.4)
+			for k in 6:   # the window closes first; a slow machine draws two pictures in that time
+				await _wait(0.4)
+				if not _ctl._markers.pod_marks.is_empty():
+					break
 			if _ctl._markers.pod_marks.is_empty():
 				out = "not our target, and its arm wears no sign"
 			_me.target_id = foe.ship_id
@@ -2635,19 +2645,42 @@ func _saw_pilot() -> String:
 		foe.global_basis = Basis(Vector3.UP, PI)
 		foe.global_position += _me.global_transform * _me.cell_pos(brain) - foe.global_transform * Saws.disc(foe, arm)
 	_me.target_id = foe.ship_id
-	await _wait(1.8)
+	for k in 10:
+		await _wait(0.4)
+		if _ctl._incoming.text != "":
+			break
+	await _wait(1.0)
 	var text: String = _ctl._incoming.text
 	await _snap("pilot_shoots_the_arm")
 	var signs := _marks_on_arm()
 	var sv: Control = _ctl._split
 	var over: int = sv.own_marks.filter(func(q: Rect2) -> bool: return sv.pod_marks.any(func(o: Rect2) -> bool: return o.intersects(q))).size()
 	var none: bool = sv.own_marks.is_empty()
+	# What was lost keeps its fact over it, its order comes back once the saw is out.
+	_ctl.plates.now = {}
+	_ctl._show_notice(_ctl.loss_words("o2", "BROKEN"))
+	await _wait(0.5)
+	await _snap("fact_over_the_order")
+	var bare: String = _ctl.notice_now()
+	var whole := ""
+	var keep := _hold
+	_hold = func() -> void:
+		keep.call()
+		foe.global_position += Vector3(0, 0, -400)
+	for k in 8:
+		await _wait(0.4)
+		whole = _ctl.notice_now()
+		if _ctl._incoming.text == "" and whole != bare:
+			break
+	print("[hints] the loss over it: '%s', after it '%s'" % [bare, whole])
 	print("[hints] own marks %d, on the sign %d" % [sv.own_marks.size(), over])
 	print("[hints] pilot: '%s', signs %d" % [text.replace("\n", " / "), signs])
 	_me.target_id = 0
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
 	await _leave(was)
+	if bare != "O2 GENERATOR BROKEN: air runs out" or not whole.begins_with(bare + ", go there and hold "):
+		return "over the saw's order the loss reads '%s', after it '%s'" % [bare, whole]
 	if over > 0 or none:
 		return "%d marks of our own lost parts stand in the sign on the arm, none at all: %s" % [over, none]
 	return "" if text.ends_with(SawOrder.ARM) and signs > 0 else "at the helm, the saw in the last cockpit: '%s', %d signs" % [text.replace("\n", " / "), signs]
@@ -2959,6 +2992,7 @@ func _board(name: String) -> int:
 	var was: int = _me.ship_id
 	var id: int = arena.spawn_ship_at(int(_me.team), name, DesignLib.get_design(name), _me.global_position + Vector3(0, 1600, 0), 0.0, int(_me.system))
 	await _wait(0.5)
+	_boarded += 1
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(id)

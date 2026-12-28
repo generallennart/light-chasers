@@ -31,9 +31,16 @@ static func cause() -> String:
 	return end if end in CAUSES else ""
 
 
+## Nobody flies and somebody could: that is everybody's first job, the pod waits, and the
+## screen says so already (vision, 28 Dec: "Mara goes to the cockpit" over MARA's request).
+static func helm_first(arena: Node, s: Node) -> bool:
+	var i := ShipInterior.seat_part(s, "helm")
+	return i >= 0 and s.hp[i] > 0.0 and not arena.seat_taken(s.ship_id, "helm")
+
+
 ## The one request aboard ship s: {peer, why, foe}, {} = none. Never your own.
 static func asked(arena: Node, s: Node, me: int) -> Dictionary:
-	if s == null or not s.alive:
+	if s == null or not s.alive or helm_first(arena, s):
 		return {}
 	var peers: Array = arena.avatar_pos.keys()
 	peers.sort()
