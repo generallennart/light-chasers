@@ -530,8 +530,11 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 	var plan := Rect2(r.position.x, r.position.y + 30, 300, 330)
 	var x := plan.end.x + 24.0
 	var y := r.position.y + 44.0
-	_t(Vector2(x, y), "%d places, %d used" % [Roof.PLACES, mine.size()], TEXT, 15)
-	y += 14.0
+	if Roof.ADDITIONS.size() > Roof.PLACES:   # else there is no choice to make
+		_t(Vector2(x, y), "%d places, %d used" % [Roof.PLACES, mine.size()], TEXT, 15)
+		y += 14.0
+	else:
+		y -= 16.0
 	var over := ""
 	var have: Dictionary = econ().team_refined(b.team)
 	for what: String in Roof.ADDITIONS:

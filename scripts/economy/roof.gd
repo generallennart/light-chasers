@@ -15,7 +15,7 @@ const PLACES := 3                  # additions a team may have at a time
 ## name, line, price. The Lookout is thin on purpose: the first shuttle can shoot it
 ## off, and then the team is told nothing (vision, 28 Dec, outpost-first-addition-plan.md).
 const ADDITIONS := {
-	"lookout": {"name": "Lookout", "line": "Tells you when raiders come into this system", "price": 350.0},
+	"lookout": {"name": "Lookout", "line": "Tells you of raiders at the gate", "price": 350.0},
 	"storage": {"name": "Storage", "line": "Two more storage rooms", "price": 130.0},
 }
 const LOOK_EVERY := 0.5      # s between two looks
@@ -179,7 +179,7 @@ func _look(delta: float) -> void:
 			continue
 		var here := raiders(b)
 		if not _raids.has(id):
-			_raids[id] = {"known": here, "first": -1.0, "last": now, "came": [], "gate": "", "told": not here.is_empty()}
+			_raids[id] = {"known": here, "first": -1.0, "last": now, "came": [], "gate": "", "told": not here.is_empty(), "words": "", "hits": 0}
 		var w: Dictionary = _raids[id]
 		if here.is_empty():
 			if now - w.last > RAID_OVER:
@@ -196,9 +196,15 @@ func _look(delta: float) -> void:
 			if w.first < 0.0:
 				w.first = now
 				w.gate = _gate(b, arena.ships[e])
+		# Old news by now: the first shot says more, or they are gone (HUD, 28 Dec).
+		if w.words != "" and (here.is_empty() or int(b.get_meta("foe_hit_n", 0)) != w.hits):
+			econ.drop_notice(b.team, w.words)
+			w.words = ""
 		if w.first >= 0.0 and not w.told and now - w.first >= LOOK_COUNTS:
 			w.told = true
-			econ._tell_team(b.team, raid_words(w.came.size(), w.gate))
+			w.words = raid_words(w.came.size(), w.gate)
+			w.hits = int(b.get_meta("foe_hit_n", 0))
+			econ._tell_team(b.team, w.words)
 			arena.news_to(b.team, "base_blow")
 			arena.log_event("lookout", {"team": b.team, "ships": w.came.size(), "gate": w.gate})
 

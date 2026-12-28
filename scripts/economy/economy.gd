@@ -2087,6 +2087,15 @@ func on_pirate_killed(s: Node) -> void:
 		merchants.on_pirate_killed(s)
 
 
+## Host: a line for this team that nobody needs to read any more.
+func drop_notice(team: int, text: String) -> void:
+	if dev_said != null:
+		dev_said.append([team, "-" + text])
+	for peer in arena.crew:
+		if arena.crew[peer].team == team and peer > 0 and (peer in multiplayer.get_peers() or peer == multiplayer.get_unique_id()):
+			view.unnotice.rpc_id(peer, text)
+
+
 var dev_said: Variant = null   # tests: an Array that takes what teams are told
 func _tell_team(team: int, text: String) -> void:
 	if dev_said != null:

@@ -457,6 +457,13 @@ func wreck_value(id: int) -> float:
 
 
 @rpc("authority", "call_local", "reliable")
+func unnotice(text: String) -> void:
+	var ctl = econ.arena.controller
+	if ctl:
+		ctl.plates.drop(text)
+
+
+@rpc("authority", "call_local", "reliable")
 func notice(text: String) -> void:
 	var ctl = econ.arena.controller
 	if ctl:

@@ -1491,15 +1491,19 @@ func _roof_checks() -> void:
 	for e in made:
 		e.alive = false
 	watch.call(62.0)
+	var gone: bool = said.size() == 2 and said[1] == [0, "-" + want]
 	made.append(come.call(1, 0.0))
 	watch.call(5.0)
-	_check(said.size() == 2 and str(said[-1][1]).contains(": 1 ship at"), "a minute after the last raider it tells of the next raid %s" % [said])
+	_check(gone and said.size() == 3 and str(said[-1][1]).contains(": 1 ship at"), "a minute after the last raider it tells of the next raid %s" % [said])
+	b.set_meta("foe_hit_n", int(b.get_meta("foe_hit_n", 0)) + 1)
+	watch.call(1.0)
+	_check(said.size() == 4 and str(said[-1][1]).begins_with("-"), "the line goes when the first shot falls on the Outpost, or when they are gone")
 	made[-1].alive = false
 	b.damage_module(Roof.parts_of(b, "lookout")[0], 99999.0, 0.0, arena)
 	watch.call(62.0)
 	made.append(come.call(1, 0.0))
 	watch.call(5.0)
-	_check(said.size() == 2 and not "lookout" in roof.own(b), "shot off it is silent, and its place is free again")
+	_check(said.size() == 4 and not "lookout" in roof.own(b), "shot off it is silent, and its place is free again")
 	made[-1].alive = false
 	econ.dev_said = null
 	econ.time = clock

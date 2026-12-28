@@ -55,9 +55,10 @@ func _host() -> void:
 	if not await _until(func(): return _stands(b), 45.0):
 		await _end("never built: %s" % [b.get_meta("roof", {})])
 		return
+	# (The dock also loads the Dart jump fuel, 8 worth.)
 	var paid := had - EconDefs.value_of(econ.team_refined(b.team))
 	await _wait(5.0)
-	if econ.roof.own(b) != ["lookout"] or paid > 355.0:
+	if econ.roof.own(b) != ["lookout"] or paid > 365.0:
 		await _end("own %s, paid %d" % [econ.roof.own(b), paid])
 		return
 	b.damage_module(Roof.parts_of(b, "lookout")[0], 1.0e5, 0.0, arena)
