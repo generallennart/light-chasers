@@ -1360,8 +1360,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			extra = "derelict"   # a swarm needs a sun to collect
 		var cur: Array = feats.get(extra, [0, 0])
 		feats[extra] = [cur[0] + 1, cur[1] + 1]
-	if s.has("chain"):
-		feats.erase("dust")   # nothing lies across the chain
+	if s.has("chain"):   # no cloud lies across the chain
+		for kind: String in feats.keys():
+			if CloudShape.is_cloud({"kind": kind}):
+				feats.erase(kind)
 	for kind in feats:
 		var cnt := rng.randi_range(feats[kind][0], feats[kind][1])
 		for k in cnt:
