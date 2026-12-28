@@ -6082,7 +6082,10 @@ static func _pace_belts(s: Dictionary) -> void:
 			# clear way of 220 km takes 33 s, one of 320 km 43 s; straight takes 50 s
 			# beside the rock and the gas).
 			var round_s := maxf(33.0, 33.0 + (far - 220000.0) / 10000.0)
-			slow = maxf(slow, once * n / maxf(30.0, 2.8 * round_s - 50.0 - gas))
+			# On the long ways of a map with three the rock is cut through more
+			# squarely and takes much less than reckoned (1.7 to 2.1 without this).
+			var square := 1.0 + 0.8 * clampf((far - 235000.0) / 80000.0, 0.0, 1.0)
+			slow = maxf(slow, once * n / (square * maxf(30.0, 2.8 * round_s - 50.0 - gas)))
 	for f in belts:
 		f["pace"] = minf(pace, 3.0)
 		if s.type == "rich":
