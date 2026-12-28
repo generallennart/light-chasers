@@ -1,0 +1,25 @@
+extends Node
+## Dev (--base-arcs): how many of the home base's guns bear on a frigate 350 m
+## off, every 15 degrees, level and 30 degrees up and down; 0 = over its bow.
+
+var arena: Node
+
+
+func _ready() -> void:
+	await get_tree().create_timer(3.0).timeout
+	var b: Node = arena.match_rules.home_base(0)
+	for i in b.types.size():
+		if Defs.MODULES[b.types[i]].has("weapon") or b.types[i] in ["shield", "command", "reactor"]:
+			print("BASE PART %s at %s size %s seat '%s'" % [b.types[i], b.cells[i], b.sizes[i], b.seat_of[i]])
+	for kind in ["laser_m", "laser_heavy", ""]:
+		for el in [0, 30, 60, -30]:
+			var row := []
+			for az in range(0, 360, 15):
+				var to := Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 350.0
+				var n := 0
+				for i in b.types.size():
+					if Defs.MODULES[b.types[i]].has("weapon") and Defs.family(b.types[i]) != "pd" and (kind == "" or b.types[i] == kind) and Gunnery.can_bear(b, i, (b.global_basis * (to - b.cell_pos(i))).normalized()) == "":
+						n += 1
+				row.append(n)
+			print("BASE ARCS %s %+d up: %s" % [kind if kind != "" else "all", el, row])
+	get_tree().quit()

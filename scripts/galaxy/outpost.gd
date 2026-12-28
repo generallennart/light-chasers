@@ -3,7 +3,7 @@ class_name Outpost
 ## ship without thrusters, built from the same parts with the same inside,
 ## so it can be shot, boarded, sabotaged and repaired like any ship.
 ##
-## Home advantage is modest on purpose (G): it shoots a bit (2 side lasers, 2
+## Home advantage is modest on purpose (G): it shoots a bit (4 heavy lasers, 2
 ## roof lasers for big raiders, 2 point defence, shields) and mainly REPAIRS docked friendly ships.
 ## Economy parts (cargo, refinery, dock, yard) come from the economy branch;
 ## where a part type does not exist yet it is built as hull, so the shape and
@@ -57,33 +57,50 @@ static func hull_left(base: Node) -> float:
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 	"L": "laser_m", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
-const SEATS := {"1": "gun1", "2": "gun2"}
 ## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
 ## they fire at other ships than the side guns do (Defs "tracks"). They turn
 ## all round and stand a deck above everything else, left and right, so only
 ## exactly beside the base does one hide the other.
 const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
+## The four heavy lasers stand outside the hull: two on the roof at the front
+## corners, two under the belly at the back. Each sees its whole half of the
+## sky and just past level, so four bear on a raider that comes level and two on
+## one from above or below. Until 28 Dec 2026 there were two, walled in on the
+## crew deck, and level with the base neither bore on anybody.
+const HEAVY := {"1": ["gun1", "up"], "2": ["gun2", "up"], "3": ["gun1", "down"], "4": ["gun2", "down"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
 ## doors and the command room, so a raid has to dig in (FTL home turf).
 const LAYERS := {
+	-1: [
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+		"L3. . . . . . . . . . . L4. ",
+		". . . . . . . . . . . . . . ",
+		". . . . . . . . . . . . . . ",
+	],
 	0: [
 		"# # # # k h h h h h k # # # # ",
 		"# D h h h h h h h h h h D # ",
 		"# h M M h F F h M M h h h # ",
 		"k h h h h h h h h h h h h k ",
 		"# h G G h # V # h G G h h # ",
-		"# L1h h h X R X h h h L2h # ",
+		"# h h h h X R X h h h h h # ",
 		"# h G G h # h # h G G h h # ",
 		"# h h h h h h h h h h h h # ",
 		"# h M M h Y Y Y h G G G h # ",
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
+		"L1. . . . . . . . . . . L2. ",
 		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . G G . . . . G G . G G . ",
+		". . G G . G G . G G . . . . ",
 		". . . . . . Sf. . . . . . . ",
 		"# . G G . . . . . G G . . # ",
 		". Sl. . . . . . . . . . Sr. ",
@@ -132,8 +149,9 @@ static func design() -> Dictionary:
 				if code[0] == "C":
 					seat = GUN_SIDES[code[1]][0]
 					facing = GUN_SIDES[code[1]][1]
-				elif Defs.family(part) in ["laser", "cannon", "rocket"]:
-					seat = SEATS.get(code[1], "gun1")
+				elif code[0] == "L":
+					seat = HEAVY[code[1]][0]
+					facing = HEAVY[code[1]][1]
 				elif part == "shield":
 					facing = FACINGS.get(code[1], "")
 					# Lobby "outpost_shields": 4 (all sides), 2 (front and
