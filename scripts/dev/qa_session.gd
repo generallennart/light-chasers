@@ -7550,6 +7550,31 @@ func scene_pirates() -> void:
 ## Raid on a pirate nest (--galaxy --economy): --ship=mine, --qa-second=Ranger
 ## (a second ship of my team, flown by whom --bots says), then load what floats
 ## and look what is aboard. --qa-way=duo: a friend joins at my gun.
+## What the target window says of the nest's guns on the way in, and what it costs.
+func _nest_watch(nest: Node, mine: Node) -> void:
+	var said := ""
+	var t0 := now_s()
+	var steps := [1300.0, 1000.0, 850.0, 700.0, 640.0, 500.0, 350.0]
+	var lost := 0
+	while is_instance_valid(nest) and nest.alive and is_instance_valid(mine) and mine.alive:
+		await get_tree().physics_frame
+		var gap: float = mine.global_position.distance_to(nest.global_position)
+		var sv = ctl().split_view if "split_view" in ctl() else null
+		var words := str(sv.facing_said) if sv != null and "facing_said" in sv else "?"
+		var target := str(ctl()._lock_id) if "_lock_id" in ctl() else ""
+		if words != said:
+			said = words
+			qa("nest_says", {"at": roundi(now_s() - t0), "gap": roundi(gap), "words": words, "locked": ctl().pilot_locked()})
+		while not steps.is_empty() and gap < steps[0]:
+			qa("nest_gap", {"at": roundi(now_s() - t0), "gap": roundi(steps[0]), "hull": snappedf(mine.health_fraction(), 0.01), "words": words})
+			await shot("nest_%d" % int(steps.pop_front()))
+		var broken: Array = range(mine.types.size()).filter(func(i): return mine.hp[i] <= 0.0 and Defs.MODULES[mine.types[i]].has("name") and not mine.types[i] in ["hull", "corridor", "armor"])
+		if broken.size() > lost:
+			lost = broken.size()
+			qa("nest_lost", {"at": roundi(now_s() - t0), "gap": roundi(gap), "hull": snappedf(mine.health_fraction(), 0.01), "parts": broken.map(func(i): return mine.types[i]), "words": words})
+	qa("nest_watch_end", {"at": roundi(now_s() - t0), "nest": is_instance_valid(nest) and nest.alive, "me": is_instance_valid(mine) and mine.alive})
+
+
 func scene_nest() -> void:
 	var gx = arena.galaxy
 	var pir = arena.get_node("Pirates")
@@ -7567,6 +7592,10 @@ func scene_nest() -> void:
 	var sys: int = int(nest.system)
 	var at: Vector3 = gx.local_of(nest.global_position)
 	var out: Vector3 = Vector3(at.x, 0, at.z).normalized() if Vector3(at.x, 0, at.z).length() > 1.0 else Vector3.RIGHT
+	match _qa_opt("side", ""):   # its bow looks along -Z; it never turns
+		"bow": out = (-nest.global_basis.z).normalized()
+		"back": out = nest.global_basis.z.normalized()
+		"side": out = nest.global_basis.x.normalized()
 	var from := at + out * float(_qa_opt("far", "1500"))
 	var s = await scene_ship(_qa_opt("ship", "Ranger"), sys, from, at)
 	if s == null:
@@ -7592,6 +7621,7 @@ func scene_nest() -> void:
 		arena.ships[g].global_position += Vector3(0, 90000, 0)
 	qa("nest", {"system": gx.system(sys).name, "type": gx.system(sys).type, "lanes_home": gx.system(sys).get("ring", -1), "holds": arena.economy.store().store(nest.ship_id), "words": pir.nest_words([sys, at, arena.economy.store().store(nest.ship_id), _first_foes.size() - 1]), "foes": _first_foes.map(func(q): return arena.ships[q].display_name()), "room": {"volatiles": arena.economy.store().room_for(s, "volatiles")}, "seats_mine": s.seats()})
 	await shot("nest_before")
+	_nest_watch(nest, s)
 	if "--qa-open" in OS.get_cmdline_user_args():   # only the loading is the question
 		for i in nest.types.size():
 			if nest.types[i] in ["cargo", "laser"]:
@@ -7892,7 +7922,7 @@ func _m_line() -> void:
 		sp[k] = roundi(_m_spent[k])
 	var h := mine_now()
 	qa("match_min", {"min": roundi(now_s() / 60.0), "doing": _m_what, "ship": h.display_name() if h != null else "none", "sys": arena.galaxy.ship_system(h) if h != null else -1, "hp": roundi(float(me().get("hp", 0.0))),
-		"bank": bank, "fleets": fleets, "cores": mr.cores.keys().map(func(t): return mr.cores[t].state), "spent": sp, "deaths": stats.deaths, "cells": stats.cells_delivered, "repairs": stats.repairs})
+		"bank": bank, "econ": ec.stats[int(me().get("team", 0))] if int(me().get("team", 0)) < ec.stats.size() else {}, "scrip": roundi(ec.merchants.team_scrip(int(me().get("team", 0)))) if ec.merchants != null else -1, "home": ec.home.at_home(int(me().get("team", 0))).size() if ec.get("home") != null else -1, "fleets": fleets, "cores": mr.cores.keys().map(func(t): return mr.cores[t].state), "spent": sp, "deaths": stats.deaths, "cells": stats.cells_delivered, "repairs": stats.repairs})
 
 
 ## One physics frame of the match: the minute's line, the running sums.
@@ -8141,6 +8171,41 @@ func _m_dock() -> void:
 		await go_sit("helm")
 
 
+## Whether the store and what the base's market sells me now pay this ship.
+func _m_can(team: int, design: String) -> bool:
+	var ec = arena.economy
+	var q: Dictionary = ec.quote(team, design)
+	if q.ok or ec.get("home") == null or q.get("cost", {}).is_empty():
+		return q.ok
+	var rest: Dictionary = ec.home.rest_of(ec.team_refined(team), q.cost)
+	return rest.value > 0.0 and rest.scrip <= ec.merchants.team_scrip(team) and rest.value <= ec.home.left_to_buy(team)
+
+
+## The one who stays at home (--qa-role=home): looks at the yard every half
+## minute, buys what the store lacks, prints the next ship.
+func _m_home(want: Array) -> void:
+	var n := 0
+	var team: int = me().team
+	while now_s() < qa_secs and not arena.match_rules.out.has(team) and int(arena.match_rules.winner) == -2:
+		_m_do("at home")
+		var t := now_s()
+		while now_s() - t < 30.0:
+			await _m_tick()
+		if not alive_on_ship():
+			continue
+		if not _m_printing(team) and _m_can(team, want[mini(n, want.size() - 1)]):
+			if await _m_yard(want[mini(n, want.size() - 1)]):
+				n += 1
+		elif int(now_s() / 30.0) % 4 == 0:
+			await tap(KEY_Y)
+			await wait(1.0)
+			qa("home_reads", {"yard": _key_words() if _yard_panel() == null else "open"})
+			if _yard_panel() != null:
+				await tap(KEY_Y)
+	_m_do("")
+	qa("match_end", {"min": snappedf(now_s() / 60.0, 0.1), "role": "home", "printed": n, "spent": _m_spent})
+
+
 ## At the dock: Y, the card, PRINT. Then take the ship once it is done.
 func _m_yard(design: String) -> bool:
 	_m_do("shipyard")
@@ -8157,6 +8222,14 @@ func _m_yard(design: String) -> bool:
 			p._user_picked = true
 	await wait(0.5)
 	await shot("match_yard")
+	if not arena.economy.quote(me().team, design).ok and arena.economy.get("home") != null:   # the money by itself pays what the store lacks
+		var was := EconDefs.value_of(arena.economy.team_refined(me().team))
+		var rows: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.y, 32.0))
+		rows.sort_custom(func(a, b): return a[0].position.y < b[0].position.y)
+		if not rows.is_empty():
+			await _click_at(p, rows[0][0])
+			await wait(1.0)
+		qa("match_buy", {"design": design, "rows": rows.size(), "store_was": roundi(was), "store": roundi(EconDefs.value_of(arena.economy.team_refined(me().team))), "scrip": roundi(arena.economy.merchants.team_scrip(me().team))})
 	var fa := Time.get_ticks_msec()
 	await frames(10)
 	qa("yard_cost", {"ms_a_picture": (Time.get_ticks_msec() - fa) / 10.0})
@@ -8261,6 +8334,9 @@ func scene_match() -> void:
 		await wait(6.0)
 		team = me().team
 	var want := Array(_qa_opt("want", "Ranger,Ranger,Vanguard").split(","))
+	if _qa_opt("role", "") == "home":
+		await _m_home(want)
+		return
 	var n := 0
 	var raids := 0
 	qa("match", {"team": team, "ship": ship().display_name(), "home": _base_of(team).system, "teams": arena.team_count(), "bank": ec.team_refined(team), "my_ships": arena.ships.values().filter(func(o): return o.team == team).map(func(o): return "%s%s" % [o.display_name(), " parked" if ec.is_parked(o.ship_id) else ""]),
@@ -8366,7 +8442,7 @@ func scene_match() -> void:
 						await phase_crew(20.0)
 						await go_sit("helm")
 						continue
-				if not busy and multiplayer.is_server() and ec.quote(team, want[mini(n, want.size() - 1)]).ok:
+				if not busy and multiplayer.is_server() and _m_can(team, want[mini(n, want.size() - 1)]):
 					var w: String = want[mini(n, want.size() - 1)]
 					if await _m_yard(w):
 						_m_once("first print", {"what": w})
