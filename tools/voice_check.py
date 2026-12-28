@@ -66,6 +66,22 @@ def bot_words():
                     yield "%s:%d %s" % (p.relative_to(ROOT), n, line.strip()[:140])
 
 
+# "Core" is the one you steal: no comet, cloud or star has a core on the screen (vision, 28 Dec).
+NO_CORE = re.compile(r"(?<![Pp]ower )\bcore\b")
+
+
+def other_cores():
+    for d in ("scripts/galaxy", "scripts/clarity"):
+        for p in (ROOT / d).rglob("*.gd"):
+            if p.name.endswith("_test.gd"):
+                continue
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                if line.lstrip().startswith("#") or "print(" in line or "fail" in line:
+                    continue
+                if any(" " in w and NO_CORE.search(w) for w in LITERAL.findall(line)):
+                    yield "%s:%d %s" % (p.relative_to(ROOT), n, line.strip()[:140])
+
+
 def hard_keys():
     for d in ("scripts", "assets/scripts"):
         for p in (ROOT / d).rglob("*.gd"):
@@ -163,7 +179,10 @@ def main():
     bots = list(bot_words())
     for b in bots:
         print("%s  says BOT on the match screen: CrewDrones.word" % b)
-    off = len(bad) + len(raw) + len(hard) + len(bots)
+    cores = list(other_cores())
+    for c in cores:
+        print("%s  says core of something else than the Core" % c)
+    off = len(bad) + len(raw) + len(hard) + len(bots) + len(cores)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 

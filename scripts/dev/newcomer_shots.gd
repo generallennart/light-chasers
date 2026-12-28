@@ -164,6 +164,13 @@ func _trip(s: Node) -> void:
 	var home: int = g.home_system(team)
 	s.set_meta("tutorial_safe", true)
 	var base: Node = rules.home_base(team)
+	if "--newcomer-from=end" in OS.get_cmdline_user_args():   # the last minute alone
+		var whose: int = team if "--newcomer-lose" in OS.get_cmdline_user_args() else 1 - team
+		rules.cores[whose].merge({"state": "captured", "base": rules.home_base(1 - whose).ship_id, "carrier": 0, "holder": 1 - whose, "countdown": 70.0}, true)
+		rules._sync_all()
+		_by(s, home, base.global_position, base.radius + 400.0)
+		await _last_minute(s, rules, whose)
+		return
 	if not "--newcomer-from=core" in OS.get_cmdline_user_args():   # the second half alone
 		await _trade(s, home, base)
 	# 5 Their Outpost, their vault, their Core.
@@ -207,6 +214,9 @@ func _trip(s: Node) -> void:
 	await _wait(9.0)
 	await _still("42_core_held")
 	await _tab("43_core_held_tab")
+	if "--newcomer-win" in OS.get_cmdline_user_args():
+		await _last_minute(s, rules, 1 - team)
+		return
 	# 6 The other way round: they fly off with yours.
 	var thief: Node = arena.ships[arena.spawn_design(1 - team, "Ranger", base.global_position + Vector3(900, 0, -900), 0.0, 0, {}, home)]
 	thief.set_meta("tutorial_safe", true)
@@ -216,13 +226,45 @@ func _trip(s: Node) -> void:
 	mine.base = 0
 	mine.holder = 1 - team
 	mine.countdown = 296.0
-	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
+	rules._announce_all("CORE STOLEN", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
 	rules._sync_all()
 	await _wait(3.0)
 	await _still("44_ours_stolen")
 	await _wait(8.0)
 	await _still("45_ours_stolen_later")
 	await _tab("46_ours_stolen_tab")
+	if "--newcomer-lose" in OS.get_cmdline_user_args():
+		_by(thief, rules.galaxy.home_system(1 - team), foe.global_position, foe.radius + 40.0)
+		await _last_minute(s, rules, team)
+
+
+## 7 The last minute of a Core, from the helm, a gun and on foot, and the page after it.
+func _last_minute(s: Node, rules: Node, whose: int) -> void:
+	var core: Dictionary = rules.cores[whose]
+	await _wait(3.0)
+	core.countdown = 66.0
+	await _wait(9.0)
+	await _still("50_minute_left")
+	core.countdown = 32.0
+	await _wait(4.0)
+	await _still("51_half_minute")
+	var guns: Array = Array(s.seat_of).filter(func(q): return String(q).begins_with("gun"))
+	if not guns.is_empty():
+		arena._put_in_seat(1, s.ship_id, guns[0])
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(3.0)
+		await _still("52_from_a_gun")
+	_foot(s, "reactor")
+	await _wait(3.0)
+	await _still("53_on_foot")
+	_helm(s)
+	core.countdown = minf(core.countdown, 8.0)
+	await _wait(2.0)
+	await _still("54_last_seconds")
+	await _wait(9.0)
+	await _still("55_after")
+	await _wait(6.0)
+	await _still("56_page")
 
 
 ## Ore, home with it, the merchant, a gate.
