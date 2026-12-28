@@ -877,9 +877,19 @@ func _npc_hands() -> void:
 	prey.set_meta("bots_gone", true)
 	var nest: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, Pirates.NEST_NAME, Pirates.nest_design(), Vector3(0, 400, 150), 0.0)]   # its back gun looks away
 	await _frames(1100)
-	_check(Gunnery.can_bear(nest, nest.seat_of.find("gun1"), -nest.global_basis.z) == "" and Gunnery.can_bear(nest, nest.seat_of.find("gun2"), nest.global_basis.z) == "", "a nest's guns look over its hull, one each way")
-	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and int(nest.get_meta("bot_volley_gun1", 0)) + int(nest.get_meta("bot_volley_gun2", 0)) > 0,
+	var looks := func(seat: String, way: Vector3) -> bool: return Gunnery.can_bear(nest, nest.seat_of.find(seat), way) == ""
+	var bow: Vector3 = -nest.global_basis.z
+	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one small one")
+	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and ["gun1", "gun2", "gun4"].all(func(g): return int(nest.get_meta("bot_volley_" + g, 0)) > 0),
 		"a nest's gunners shoot, with the hired crewmate's hands")
+	var told := func(way: Vector3) -> String:
+		prey.global_position = nest.global_position + way.normalized() * 900.0
+		return Gunnery.facing_words(nest, prey)
+	var sides: Array = [bow, -bow, nest.global_basis.x, -bow - nest.global_basis.y].map(told)   # last: below and behind, the clever way in
+	nest.hp[nest.seat_of.find("gun1")] = 0.0
+	sides.append(told.call(bow))
+	_check(sides == ["3 heavy guns face you", "1 small gun faces you", "2 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
+		"the target window tells a nest's strong side from its weak ones: %s" % [sides])
 	Net.settings.bots = bots
 	await _clear()
 

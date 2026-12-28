@@ -113,6 +113,38 @@ static func roof_gun_words(target: Node, mine: Node) -> String:
 	return ""
 
 
+const HEAVY_CELLS := 6   # a gun this big is a heavy one: Laser M, Cannon M, Rocket M and up
+
+## Heavy and small guns of a base that can fire at this ship from where it
+## stands: alive, inside their arc, not behind their own hull, not too slow for
+## a ship this size. A base does not turn, so its weak side can be flown to.
+static func guns_facing(b: Node, mine: Node) -> Vector2i:
+	var n := Vector2i.ZERO
+	for i in b.types.size():
+		var t: String = b.types[i]
+		if b.hp[i] <= 0.0 or b.ghost[i] or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine):
+			continue
+		var dir: Vector3 = mine.global_position - b.to_global(b.cell_pos(i))
+		if not in_arc(b, i, dir) or blocker(b, i, dir) >= 0:
+			continue
+		if b.cells_of(i).size() >= HEAVY_CELLS:
+			n.x += 1
+		else:
+			n.y += 1
+	return n
+
+
+## The same in the target window's words (vision 28 Dec): the heavy guns when
+## there are any, else the small ones. One fact, one line.
+static func facing_words(b: Node, mine: Node) -> String:
+	var n := guns_facing(b, mine)
+	if n.x > 0:
+		return "%d heavy gun%s you" % [n.x, " faces" if n.x == 1 else "s face"]
+	if n.y > 0:
+		return "%d small gun%s you" % [n.y, " faces" if n.y == 1 else "s face"]
+	return "No gun reaches you here"
+
+
 ## "" = gun i can fire along dir; "slow" = can't follow a target this small; "arc" = outside its cone; "blocked" = one of
 ## our own parts is in the way (Cosmoteer: guns never shoot through you).
 static func can_bear(s: Node, i: int, dir: Vector3) -> String:
