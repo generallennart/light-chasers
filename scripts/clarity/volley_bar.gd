@@ -413,8 +413,6 @@ func _draw() -> void:
 		reach = maxf(reach, Defs.part_reach(ship.types[gi]))
 	var t_dist: float = Clarity.range_to(t.global_position) if (t != null and t.alive) else 0.0
 	var far: bool = t != null and t.alive and reach > 0.0 and t_dist > reach
-	# A hook or a tractor beam shoots nothing: they do not make the guns ready.
-	var shoots := can_fire.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
 	nose_off = nose_off and not far and not shoots.is_empty() and shoots.all(func(gi): return why.has(gi))
 	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
 	if ready and not _was_ready:
