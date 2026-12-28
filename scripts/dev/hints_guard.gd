@@ -5056,9 +5056,13 @@ func _bright_key() -> String:
 	var ph: Control = _ctl._pilot_hud
 	var fb: FirstBreak = _ctl.first_break
 	var out := ""
-	for way in ["free", "locked", "refused", "refused_locked"]:
+	var longest := "Vanguard"
+	for n: String in DesignLib.names():
+		if DesignLib.get_design(n).get("category", "") in ["Allrounder", "Offensive", "Defensive", "Boarding", "Behemoth"] and _long(n) > _long(longest):
+			longest = n
+	for way in ["free", "locked", "longest_locked", "refused", "refused_locked"]:
 		var refused: bool = way.begins_with("refused")
-		var was: int = await _board("Vanguard")
+		var was: int = await _board(longest if way == "longest_locked" else "Vanguard")
 		var s: Node = _me
 		var at: Vector3 = s.global_position
 		var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -350))
@@ -5085,6 +5089,10 @@ func _bright_key() -> String:
 			out = "%s: locked on is %s" % [way, _ctl.pilot_locked()]
 		if ph.bright_key != "":
 			out = "the jump key is bright before anything broke"
+		# INCOMING has one place, with and without the line; the key none on my ship.
+		_ctl._shot_incoming = true
+		await _wait(0.5)
+		var shot: Rect2 = Clarity.incoming_now
 		for i in s.types.size():
 			if Defs.family(s.types[i]) == "shield":
 				s.set_module_hp(i, 0.0)
@@ -5094,12 +5102,17 @@ func _bright_key() -> String:
 			await _wait(0.2)
 			if ph.bright_key != "":
 				lit += 0.2
+				if out == "":
+					out = _way_out_bad(way, shot)
 				if said == "" and lit > 1.0:
 					said = ph.bright_key
 					await _snap("bright_key_" + way)
 			elif refused and _k == 5:
 				await _snap("bright_key_" + way)
-		print("[hints] %s: key bright %.1f s, '%s', line '%s', can leave %s" % [way, lit, said, fb.line, FirstBreak.can_leave(s, arena)])
+		_ctl._shot_incoming = false
+		if way.ends_with("locked"):
+			print("[hints] %s: key %s, ship %s" % [way, ph.way_out_rect, Clarity.own_ship_rect])
+		print("[hints] %s (%s): key bright %.1f s, '%s', line '%s', can leave %s" % [way, longest if way == "longest_locked" else "Vanguard", lit, said, fb.line, FirstBreak.can_leave(s, arena)])
 		if out == "" and refused and lit > 0.0:
 			out = "the jump is refused and its key was bright for %.1f s" % lit
 		elif out == "" and not refused and (lit < 3.0 or lit > 5.0 or not said.begins_with("HOLD ")):
@@ -5122,6 +5135,33 @@ func _bright_key() -> String:
 			foe.queue_free()
 		await _leave(was)
 	return out
+
+
+func _long(design: String) -> int:
+	var z := [99, -99]
+	for e: Array in DesignLib.normalize(DesignLib.get_design(design)).cells:
+		z = [mini(z[0], int(e[3])), maxi(z[1], int(e[3]))]
+	return z[1] - z[0]
+
+
+## While the key stands: clear of my ship, the weapon bar and its head line, and
+## INCOMING where it was before the line came (vision, 28 Dec).
+func _way_out_bad(way: String, shot: Rect2) -> String:
+	var now: Rect2 = Clarity.incoming_now
+	if not shot.has_area() or absf(now.position.y - shot.position.y) > 0.5:
+		return "%s: INCOMING stood at %s and stands at %s with the broken system's line" % [way, shot, now]
+	if now.intersects(Clarity.top_plate):
+		return "%s: INCOMING %s lies on the line %s" % [way, now, Clarity.top_plate]
+	if not way.ends_with("locked"):
+		return ""   # the travel row: places of its own
+	var key: Rect2 = _ctl._pilot_hud.way_out_rect
+	var own: Rect2 = Clarity.own_ship_rect
+	var bar: Rect2 = _ctl._volley_bar.get_global_rect()
+	if not key.has_area() or not own.has_area():
+		return "%s: nothing to measure, key %s, ship %s" % [way, key, own]
+	if key.intersects(own) or key.intersects(bar) or key.intersects(Rect2(bar.position.x, bar.position.y - 18.0, bar.size.x, 18.0)):
+		return "%s: the key %s lies on my ship %s or the bar %s" % [way, key, own, bar]
+	return "" if get_viewport().get_visible_rect().encloses(key) else "%s: the key %s is off the screen" % [way, key]
 
 
 ## Changing ships: where FLY IT stood the page says why not yet and counts, it does
