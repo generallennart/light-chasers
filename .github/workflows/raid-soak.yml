@@ -16,18 +16,12 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: H, seed: 3, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 4, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 5, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 6, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 7, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 8, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 9, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 10, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 11, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 12, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 13, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
-          - {row: H, seed: 15, ref: a26202ff53939761a76ebe19cfd77d72ba72e41e}
+          - {row: Q, seed: 3, ref: ca88e632c2ef67825b57030119fc48e39fe9e34c}
+          - {row: Q, seed: 4, ref: ca88e632c2ef67825b57030119fc48e39fe9e34c}
+          - {row: Q, seed: 5, ref: ca88e632c2ef67825b57030119fc48e39fe9e34c}
+          - {row: Q, seed: 6, ref: ca88e632c2ef67825b57030119fc48e39fe9e34c}
+          - {row: Q, seed: 7, ref: ca88e632c2ef67825b57030119fc48e39fe9e34c}
+          - {row: Q, seed: 9, ref: ca88e632c2ef67825b57030119fc48e39fe9e34c}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +34,7 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 9900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=80 --soak-debug > soak.log 2>&1 || true
+          timeout 9900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --teams=4 --seed=${{ matrix.seed }} --match-soak=80 --soak-debug > soak.log 2>&1 || true
           grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact|saves_for_raid|pirate_killed)|SCRIPT ERROR|^\[soak\] |^\[match\]' soak.log | cut -c1-600
       - uses: actions/upload-artifact@v4
         with:
