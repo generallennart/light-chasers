@@ -65,7 +65,16 @@ func _matchup(a: Array, b: Array) -> void:
 				var pos := base + Vector3((j - (names.size() - 1) * 0.5) * 70.0, 0, z)
 				var yaw := 0.0 if z > 0.0 else PI
 				var gear: PackedStringArray = names[j].split("*")
-				var s := _spawn(t, gear[0], pos, yaw)
+				if NestBench.GUNS.has(gear[0]):
+					yaw += PI * float("turn180" in gear) + PI * 0.5 * float("turn90" in gear)
+				var s: Node
+				if NestBench.GUNS.has(gear[0]):
+					var nid: int = arena._next_ship_id
+					arena._next_ship_id += 1
+					arena._spawner.spawn({"id": nid, "team": t, "design": gear[0], "design_data": NestBench.design(gear[0]), "slot": 0, "pos": pos, "yaw": yaw})
+					s = arena.ships[nid]
+				else:
+					s = _spawn(t, gear[0], pos, yaw)
 				sides[t].append(s)
 				_gear(s, gear)
 				for arg: String in OS.get_cmdline_user_args():
@@ -78,6 +87,10 @@ func _matchup(a: Array, b: Array) -> void:
 				if t == 0 and _station > 0:
 					sides[t][-1].set_meta("dev_station", _station)
 		await _frames(2)
+		_hurt = {"t": {}, "hull": []}
+		for s in sides[1]:
+			if k == 0 and NestBench.GUNS.has(s.design.name):
+				print(NestBench.arcs(s))
 		var t0: float = arena._time
 		var shots0: int = arena._next_proj_id
 		var hits0: int = arena._smoke_hits
@@ -93,6 +106,7 @@ func _matchup(a: Array, b: Array) -> void:
 				s.set_meta("dev_aim", off_way)
 		var struck := [INF, INF]   # s of the first hit on the hull of each side
 		var lost := [[], []]       # what broke, in order
+		_flow = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
 		while arena._time - t0 < _limit:
 			if off_way == "no":
 				await _frames(30)
@@ -105,6 +119,7 @@ func _matchup(a: Array, b: Array) -> void:
 				_supply(sides[0][0], sides[1][0], arena._time - t0)
 			for t in 2:
 				_watch(sides[t], t, arena._time - t0, struck, lost)
+			_note_hurt(sides[0], arena._time - t0)
 			var alive := [0, 0]
 			for t in 2:
 				for s in sides[t]:
@@ -129,6 +144,8 @@ func _matchup(a: Array, b: Array) -> void:
 		if "--duel-supply" in OS.get_cmdline_user_args():
 			_supply_line("+".join(a), sides[1][0])
 		wins[winner] += 1
+		if "--duel-hurt" in OS.get_cmdline_user_args():
+			print("HURT %s vs %s: %s | hull every 15 s %s" % ["+".join(a), "+".join(b), ", ".join(_hurt.t.keys().map(func(x): return "%s %d s" % [x, _hurt.t[x]])), _hurt.hull])
 		var hp_left := []
 		for t in 2:
 			var tot2 := 0.0
@@ -152,6 +169,8 @@ func _matchup(a: Array, b: Array) -> void:
 		print("DUEL %s vs %s  #%d  winner %s  %.0f s  winner hull %d%%  shots %d hull hits %d shield %d rock %d  hull A %d%% B %d%%  gap %d m" % ["+".join(a), "+".join(b), k + 1,
 			["A", "B", "none"][winner], secs, roundi(left * 100.0), arena._next_proj_id - shots0, arena._smoke_hits - hits0,
 			arena.sim_shield_hits - sh0, arena.sim_rock_hits - rk0, hp_left[0], hp_left[1], roundi(gap)], "  died ", ",".join(why))
+		for t in 2:
+			print("FLOW %s  hull lost %d, mended %d; shield lost %d, back %d" % ["+".join([a, b][t]), _flow[t][0], _flow[t][1], _flow[t][2], _flow[t][3]])
 		if winner < 2:   # vision 24 Dec: a corvette lives 40 to 60 s from the first hit
 			print("LIFE %s  %.0f s from the first hit on it, broke before it went: %s" % ["+".join(b if winner == 0 else a), secs - minf(secs, struck[1 - winner]), " ".join(lost[1 - winner])])
 		for seat in _idle:
@@ -179,11 +198,41 @@ func _matchup(a: Array, b: Array) -> void:
 		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
 
 
+var _flow := [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]   # each side: hull lost, hull mended, shield lost, shield back
+
+## --duel-hurt: when side A lost each working part, and its hull every 15 s.
+var _hurt := {}
+
+func _note_hurt(side: Array, now: float) -> void:
+	var tot := 0.0
+	var mx := 0.0
+	for j in side.size():
+		var s = side[j]
+		if not is_instance_valid(s):
+			continue
+		for i in s.hp.size():
+			tot += maxf(0.0, s.hp[i])
+			mx += s.max_hp[i]
+			var key := "%d:%s" % [j, s.types[i]]
+			if s.hp[i] <= 0.0 and not Defs.family(s.types[i]) in ["hull", "armor", "hatch"] and not _hurt.t.has(key):
+				_hurt.t[key] = now
+	if now >= 15.0 * (_hurt.hull.size() + 1):
+		_hurt.hull.append(roundi(100.0 * tot / maxf(1.0, mx)))
+
+
 func _watch(side: Array, t: int, now: float, struck: Array, lost: Array) -> void:
 	var gone := []
 	for s in side:
 		if not is_instance_valid(s):
 			continue
+		var was: Array = s.get_meta("dev_was", [])
+		for i in s.hp.size():
+			if was.size() == 2 and i < was[0].size():
+				_flow[t][0 if s.hp[i] < was[0][i] else 1] += absf(s.hp[i] - was[0][i])
+		for i in s.shield_arc_hp.size():
+			var before: float = was[1][i] if was.size() == 2 and i < was[1].size() else s.shield_arc_hp[i]
+			_flow[t][2 if s.shield_arc_hp[i] < before else 3] += absf(s.shield_arc_hp[i] - before)
+		s.set_meta("dev_was", [s.hp.duplicate(), s.shield_arc_hp.duplicate()])
 		for i in s.hp.size():
 			if s.hp[i] < s.max_hp[i] - 0.5:
 				struck[t] = minf(struck[t], now)
@@ -305,7 +354,10 @@ func _count_idle(s: Node) -> void:
 
 func _gear(s: Node, gear: PackedStringArray) -> void:
 	for g in gear.slice(1):
-		if g.begins_with("crew"):
+		if g == "still":   # a target, no more: how long can it stand there?
+			s.set_meta("bots_gone", true)
+			s.set_meta("coast", true)
+		elif g.begins_with("crew"):
 			# "Ranger*crew1" = a pilot and one crew drone; "*crew0*gunners1" = a
 			# pilot, one more person at the first gun, the other guns empty.
 			s.set_meta("crew_rule", true)

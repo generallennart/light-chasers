@@ -877,10 +877,52 @@ func _npc_hands() -> void:
 	prey.set_meta("bots_gone", true)
 	var nest: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, Pirates.NEST_NAME, Pirates.nest_design(), Vector3(0, 400, 150), 0.0)]   # its back gun looks away
 	await _frames(1100)
-	_check(Gunnery.can_bear(nest, nest.seat_of.find("gun1"), -nest.global_basis.z) == "" and Gunnery.can_bear(nest, nest.seat_of.find("gun2"), nest.global_basis.z) == "", "a nest's guns look over its hull, one each way")
-	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and int(nest.get_meta("bot_volley_gun1", 0)) + int(nest.get_meta("bot_volley_gun2", 0)) > 0,
+	var looks := func(seat: String, way: Vector3) -> bool: return Gunnery.can_bear(nest, nest.seat_of.find(seat), way) == ""
+	var bow: Vector3 = -nest.global_basis.z
+	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one small one")
+	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and ["gun1", "gun2", "gun4"].all(func(g): return int(nest.get_meta("bot_volley_" + g, 0)) > 0),
 		"a nest's gunners shoot, with the hired crewmate's hands")
+	var told := func(way: Vector3) -> String:
+		prey.global_position = nest.global_position + way.normalized() * 900.0
+		return Gunnery.facing_words(nest, prey)
+	var sides: Array = [bow, -bow, nest.global_basis.x, -bow - nest.global_basis.y].map(told)   # last: below and behind, the clever way in
+	nest.hp[nest.seat_of.find("gun1")] = 0.0
+	sides.append(told.call(bow))
+	_check(sides == ["3 heavy guns face you", "1 small gun faces you", "2 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
+		"the target window tells a nest's strong side from its weak ones: %s" % [sides])
+	await _clear()
+	await _line_tells_true("nest", Pirates.nest_design(), Vector3(0, 0, -1), ["gun1", "gun2", "gun4", "gun3"], 3000)
+	await _line_tells_true("Outpost", Outpost.design(), Vector3(0, 0, -1), [], 2000)   # roof lasers too slow for a shuttle
 	Net.settings.bots = bots
+	await _clear()
+
+
+## The smallest ship flies round a base from its bow to its stern: no gun fires
+## at it that the target window's line did not count (vision 28 Dec). lap in frames.
+func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Array, lap: int) -> void:
+	var prey := _spawn(0, "Mosquito", Vector3(0, 400, 0), 0.0)
+	prey.set_meta("bots_gone", true)
+	prey.set_meta("covered", true)   # it lives through the lap
+	var base: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, "Base", design, Vector3(0, 400, 300), 0.0)]
+	var told := {}    # gun seat -> last frame it was counted
+	var fired := {}
+	var lies := {}
+	var seen: int = arena._next_proj_id
+	for f in lap:
+		var turn := TAU * f / lap
+		prey.global_position = base.to_global(bow.rotated(Vector3.UP, turn) * 260.0 + Vector3(0, 90.0 * sin(turn * 3.0), 0))
+		for i in Gunnery.guns_facing(base, prey):
+			told[base.seat_of[i]] = f
+		await _frames(1)
+		for id in range(seen, arena._next_proj_id):
+			var p: Dictionary = arena._projectiles.get(id, {})
+			if p.get("owner", 0) != base.ship_id or not Defs.family(p.weapon) in ["laser", "cannon", "rocket"]:
+				continue
+			fired[p.seat] = int(fired.get(p.seat, 0)) + 1
+			if f - int(told.get(p.seat, -1000)) > 60:   # a burst may end just after
+				lies[p.seat] = roundi(rad_to_deg(turn))
+		seen = arena._next_proj_id
+	_check(lies.is_empty() and must.all(func(g): return fired.has(g)), "%s: every gun that fires at a shuttle was counted in the window (shots %s, uncounted at degrees %s)" % [what, fired, lies])
 	await _clear()
 
 
@@ -1011,7 +1053,7 @@ func _reel_rules() -> void:
 	a.online.fill(1)
 	a.velocity = Vector3.ZERO
 	b.velocity = Vector3.ZERO
-	_check(Saws.words(a, arena)[0] == false, "no key cap before a hook holds")
+	_check(not true in Saws.words(a, arena), "no key cap before a hook holds")
 	var hk: int = _find(a, "hook")
 	var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hk)).normalized()
 	arena._projectiles.clear()
@@ -1240,7 +1282,7 @@ func _ram_rules() -> void:
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
-	for who in ["Vanguard", "Lancer", "Mallet", "Ranger"]:
+	for who in ["Vanguard", "Citadel", "Mallet", "Ranger"]:
 		for gap in [75.0, 150.0]:
 			var pr := await _pair(who, "Ranger", gap)
 			var a: Node = pr[0]
@@ -1278,9 +1320,9 @@ func _pilot_scatter() -> void:
 			_check(shots > 50 and worst <= wide, "%s, %d m: %d%% of %d pilot bolts hit a still Ranger, all within %.1f degrees (ring %.1f)" % [who, gap, share["%s %d" % [who, gap]], shots, rad_to_deg(worst), rad_to_deg(wide)])
 	_check(preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, true) == 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.0, false) > 0.0 and preload("res://scripts/combat/pilot_hud.gd").stick_ink(0.5, true) > 0.6,
 		"with a lock the steering ring shows only while the mouse pulls")
-	_check(minf(share["Vanguard 75"], share["Lancer 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
+	_check(minf(share["Vanguard 75"], share["Citadel 75"]) > 60.0, "a frigate's pilot hits a still ship close by")
 	# 1280 bolts each leave about 1.4 % of chance; big and small are pooled too.
-	var big: float = (share["Vanguard 150"] + share["Lancer 150"]) / 2.0
+	var big: float = (share["Vanguard 150"] + share["Citadel 150"]) / 2.0
 	var small: float = (share["Mallet 150"] + share["Ranger 150"]) / 2.0
 	_check(big < small - 5.0 and added["Vanguard"] > 1.1 * added["Ranger"] and added["Vanguard"] <= Defs.HELM_SPREAD_MAX,
 		"a big ship still wants gunners farther out (%d%% against %d%% at 150 m; its size adds %.1f and %.1f degrees)" % [big, small, rad_to_deg(added["Vanguard"]), rad_to_deg(added["Ranger"])])
@@ -1769,7 +1811,7 @@ func _run() -> void:
 	_check(is_equal_approx(hp0, hp1), "a full shield arc stops the Halberd")
 	# The shield covers a part of the stroke: that part stops there, the rest cuts
 	# (QA round 21: one point in the middle decided for all 12 m).
-	pr = await _pair("Halberdier", "Lancer", 80.0)
+	pr = await _pair("Halberdier", "Frame M", 80.0)
 	a = pr[0]
 	b = pr[1]
 	var some := {}
@@ -1780,7 +1822,7 @@ func _run() -> void:
 		some = ShipSystems.halberd_plan(a, y, dir, arena)
 		if some.layers == 3:
 			break
-	_check(some.layers == 3, "a Lancer can be turned so that its shield covers a part of the cut")
+	_check(some.layers == 3, "a Frame M can be turned so that its shield covers a part of the cut")
 	var open_ := {}
 	var shut := {}
 	for e: Dictionary in some.steps:
