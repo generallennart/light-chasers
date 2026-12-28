@@ -166,7 +166,7 @@ const COURSES := [
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a job at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
-		"done": "You can earn: mine, carry, dock, sell and buy. Next: THE MATCH.",
+		"done": "You can earn: mine, carry, dock, sell and buy.[?field_post Ore far from home? Your team can put a FIELD POST beside it: see its sheet.] Next: THE MATCH.",
 		"acts": [{"id": "mine", "title": "THE JOB", "script": "res://scripts/tutorial/act_mine.gd"},
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
 		"length": "4 min",
@@ -351,6 +351,17 @@ const COURSES := [
 				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
 			],
 			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
+	{"id": "post", "title": "FIELD POST", "needs": ["field_post"], "whole": true,
+		"blurb": "A small base you build yourself: buy the kit, unfold it by far ore or on a world, and take one from an enemy.",
+		"sheet": {"sub": "a small base you build yourself",
+			"cards": [
+				["BUY THE KIT", "At your yard ({Y}), for 576 Ferrite and 192 Volatiles. It fills one storage room: docked, tap {kit} to load it. If your ship dies, the kit floats free and anyone can take it.", "buy"],
+				["PICK A PLACE", "Beside ore that lies far from home. Not near a gate or an enemy base: the line at the top says how far. Two for each team.", "place"],
+				["UNFOLD IT", "Slow down, hold {kit} for 1 s, then stay within 100 m for 60 s. Until then it can't shoot back.", "unfold"],
+				["USE IT", "Dock to unload, rearm and mend. {Y} there adds guns, a shield, storage or a medbay.", "use"],
+				["LANDING SITE", "Marked ground on a moon or world. Unfold on it as anywhere. The ground covers one end of the post, so nobody can attack from below.", "site"],
+				["TAKE ONE", "It has guns of its own; a frigate breaks it. Once it is silent, go aboard, rebuild its reactor and stay 20 s, or shoot it apart. A lost post pays nothing back.", "take"],
+			]}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).

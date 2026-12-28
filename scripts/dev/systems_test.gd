@@ -1331,6 +1331,21 @@ func _looks_guard() -> void:
 			[3, " %d s:" % int(Defs.HACK_TIME)]]:
 		_check(hc[k[0]].contains(k[1]), "HACKER sheet, card %d:%s" % [k[0] + 1, k[1]])
 	_check(str(GlanceSheet.course_by_id("hacker").sheet.foot).contains(" %d s " % int(Defs.HACK_ON_TIME)), "HACKER sheet, the line at its foot")
+	# The FIELD POST sheet: the kit's price, its seconds and metres, and that it hides with the posts.
+	var pc := GlanceSheet.course_by_id("post")
+	var ps: Array = pc.sheet.cards.map(func(k): return str(k[1]))
+	var kit := FieldPost.cost_of(FieldPost.KIT_VALUE)
+	for k in [[0, " %d Ferrite" % int(kit.ferrite)], [0, " %d Volatiles" % int(kit.volatiles)],
+			[1, "%s for each team" % ["", "One", "Two", "Three"][FieldPost.MAX_POSTS]],
+			[2, " for %d s, then" % int(preload("res://scripts/economy/econ_hud.gd").KIT_HOLD)], [2, " %d m for %d s." % [int(FieldPost.UNFOLD_RANGE), int(FieldPost.UNFOLD_TIME)]],
+			[5, "stay %d s," % int(Defs.CAPTURE_HOLD)]]:
+		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
+	var earn := GlanceSheet.done_words(GlanceSheet.course_by_id("mining"))
+	var had: bool = FieldPost.switched_on()
+	for on in [true, false]:
+		Net.settings["field_posts"] = on
+		_check(GlanceSheet.listed(pc) == on and GlanceSheet.when_built(earn).contains("FIELD POST") == on, "field posts %s: the sheet and MINING's line about it %s" % [["off", "on"][int(on)], ["hide", "show"][int(on)]])
+	Net.settings["field_posts"] = had
 	var bc := GlanceSheet.course_by_id("bombs")
 	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
