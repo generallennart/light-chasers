@@ -9,6 +9,7 @@ extends Node
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won),
 ##   post (--galaxy --economy: a field post's kit, unfolding, an addition, seen from outside, its two pieces of news),
+##     post --fight: it unfolds, a fight begins, both pieces of news come with a volley beside you,
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -293,6 +294,19 @@ func _post() -> void:
 		await _wait(20.0)
 		return
 	_say("it unfolds")
+	if "--fight" in OS.get_cmdline_user_args():
+		await _wait(8.0)
+		_say("a fight begins 120 m off")
+		_shots()
+		await _wait(10.0)
+		for snd in ["post_blow", "post_silent", ""]:
+			_say("three guns beside us, news: '%s'" % snd)
+			for k in 3:
+				Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
+			if snd != "":
+				arena.news_to(_s.team, snd)
+			await _wait(5.0)
+		return
 	await _wait(12.0)
 	_say("we fly off")
 	_at += Vector3(0, 0, 330)
