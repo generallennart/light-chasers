@@ -5,6 +5,7 @@ extends Node
 ##     [--step-scene=raid]  the fighters of both teams meet at team 1's Outpost, nothing is mended
 ##     [--step-scene=brawl] the same fight without mending, ships die
 ##     [--step-scene=as-is]  nothing staged: the match, or a duel without --galaxy (--sim=999)
+##     [--step-nodraw]  with a window: all that a picture needs is there, nothing is drawn
 ## The match starts as it does; ships are added or taken out until SHIPS are
 ## alive: three in eight fight around your ship, the rest are where the match has
 ## them or in other systems. Damage is
@@ -66,6 +67,8 @@ func _ready() -> void:
 		m.process_priority = 100000 if l else -100000
 		m.process_physics_priority = m.process_priority
 		add_child(m)
+	if "--step-nodraw" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
 	seed(7)
 	_run.call_deferred()
 

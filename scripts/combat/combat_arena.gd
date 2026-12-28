@@ -637,6 +637,10 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if "--lan-watch" in OS.get_cmdline_user_args():
+		var lw: Node = load("res://scripts/dev/lan_watch.gd").new()
+		lw.arena = self
+		add_child(lw)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--step-bench=")):
 		var hb: Node = load("res://scripts/dev/step_bench.gd").new()
 		hb.arena = self
