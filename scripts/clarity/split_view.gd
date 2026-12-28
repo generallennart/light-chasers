@@ -473,6 +473,8 @@ func _pick_cards() -> void:
 		var score := d
 		if s == locked:
 			score -= 100000.0
+		elif controller.watched() != null:
+			continue   # a watcher's window is the pilot's target and nothing else (vision, 28 Dec)
 		elif controller._fx.shooters.has(id):
 			score -= 10000.0
 		elif d > CARD_RANGE:
@@ -480,6 +482,8 @@ func _pick_cards() -> void:
 		scored.append([score, id])
 	scored.sort()
 	if scored.is_empty():
+		if controller.watched() != null:
+			return
 		# Nothing near: still show the nearest enemy anywhere.
 		var best = null
 		var bd := INF

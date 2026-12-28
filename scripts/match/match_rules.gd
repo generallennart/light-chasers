@@ -899,7 +899,7 @@ func _tick_countdown(t: int, delta: float) -> void:
 	c.countdown -= delta
 	for mark in [240.0, 180.0, 120.0, 60.0]:   # the last seconds run on a plate (CoreWords.last_seconds)
 		if before > mark and c.countdown <= mark:
-			_announce_all("CORE", "%s Core breaks in %s" % [Clarity.TEAM_NAMES[t % 4], in_minutes(mark)],
+			_announce_all("CORE", "%s CORE breaks in %s" % [Clarity.TEAM_NAMES[t % 4], in_minutes(mark)],
 					arena.crew.keys().filter(func(p): return mark <= CoreWords.SAVE_FROM and _peer_team(p) == t))
 	if c.countdown <= 0.0:
 		c.state = "broken"
@@ -941,7 +941,7 @@ func boarder_work(peer: int, s: Node, module: int, delta: float) -> bool:
 				arena.log_event("core_grabbed", {"team": t, "by": team})
 				c.pos = vault_world(s)
 				_core_sound(t, "core_grab")
-				_announce_all("CORE", "A %s boarder has the %s Core inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()], [peer])   # the carrier's own line says what to do
+				_announce_all("CORE", "A %s boarder has the %s CORE inside %s!" % [Clarity.TEAM_NAMES[team % 4], Clarity.TEAM_NAMES[int(t) % 4], s.display_name()], [peer])   # the carrier's own line says what to do
 			return true   # how far it is stands over your head, once (vision, 24 Dec)
 	if s.team == team and can_put_back(team, s):
 		_grab[peer] = _grab.get(peer, 0.0) + delta
@@ -1043,7 +1043,7 @@ func vault_prompt(s: Node, local: Vector3, team: int) -> String:
 		if known[t].state == "vault":
 			return "Hold {use}: break into the %s vault" % Clarity.TEAM_NAMES[int(t) % 4]
 		if s.team != team:
-			return "Hold {use}: take the %s Core" % Clarity.TEAM_NAMES[int(t) % 4]
+			return "Hold {use}: take the %s CORE" % Clarity.TEAM_NAMES[int(t) % 4]
 	return ""
 
 
@@ -1066,7 +1066,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.pos = vault_world(b)
 			c.sys = galaxy.ship_system(b)
 			_core_sound(t, "core_set")
-			_announce_all("CORE", "The boarder fell: the %s Core is back in the vault" % Clarity.TEAM_NAMES[t % 4])
+			_announce_all("CORE", "The boarder fell: the %s CORE is back in the vault" % Clarity.TEAM_NAMES[t % 4])
 		else:
 			_drop_core(t, c.pos, "its boarder fell")
 		return
@@ -1097,7 +1097,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
-				_announce_all("CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), s.display_name()])
+				_announce_all("CORE", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), s.display_name()])
 			return
 
 
@@ -1196,7 +1196,7 @@ func _step_handover(t: int, c: Dictionary, s: Node, delta: float) -> void:
 	_sync_all()   # at once on every screen, not with the next round
 	arena.log_event("core_handoff", {"team": t, "to": o.display_name(), "from": s.display_name()})
 	_core_sound(t, "core_handoff")
-	_announce_all("CORE", "The %s Core went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], s.display_name(), o.display_name()])
+	_announce_all("CORE", "The %s CORE went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], s.display_name(), o.display_name()])
 
 
 ## Handovers so far (match soak).
@@ -1300,8 +1300,8 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
 	_core_sound(t, "core_drop")
-	# One colon, "loose" once (vision, QA r15): "CORE: BLUE Core knocked loose (its carrier was destroyed)".
-	_announce_all("CORE", "%s Core knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
+	# One colon, "loose" once (vision, QA r15): "CORE: BLUE CORE knocked loose (its carrier was destroyed)".
+	_announce_all("CORE", "%s CORE knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
 
 ## G's Core rule (2026-12-16, G's decision, not a knob): no hazard ever
@@ -1376,7 +1376,7 @@ func _step_core_safety(delta: float) -> void:
 		var moved := _core_keep_safe(t)
 		if moved != "":
 			_core_sound(t, "core_drop")
-			var text := "%s Core %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
+			var text := "%s CORE %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
 			# A devourer's own "nothing is left" notice lands in the same
 			# moment and would cover this one: say it a few seconds later.
 			get_tree().create_timer(4.0).timeout.connect(func(): _announce_all("CORE", text))
@@ -1451,9 +1451,9 @@ func _core_home(t: int, b: Node) -> void:
 	_core_sound(t, "core_set", "core_home", t, int(_taker.get(t, -1)), t if secret else -1)
 	_taker.erase(t)
 	if secret:
-		_tell_own(t, "CORE", "Your Core is back in its vault")
+		_tell_own(t, "CORE", "YOUR CORE is back in its vault")
 	else:
-		_announce_all("CORE", "%s Core is back home" % Clarity.TEAM_NAMES[t % 4])
+		_announce_all("CORE", "%s CORE is back home" % Clarity.TEAM_NAMES[t % 4])
 
 
 func _try_deliver(t: int, carrier: Node) -> void:
@@ -1487,7 +1487,7 @@ func _try_deliver(t: int, carrier: Node) -> void:
 				arena._tile_notice_to(peer, "THE %s CORE IS IN YOUR VAULT" % Clarity.TEAM_NAMES[t % 4], "hold it %s and %s is out" % [left, Clarity.TEAM_NAMES[t % 4]])
 			elif of == t:
 				arena._tile_notice_to(peer, "%s HAS YOUR CORE" % Clarity.TEAM_NAMES[carrier.team % 4], "take it back within %s or your team is out" % left)
-		_announce_all("CORE CAPTURED", "%s Core is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)],
+		_announce_all("CORE CAPTURED", "%s CORE is in the %s vault: %d s to retake it" % [Clarity.TEAM_NAMES[t % 4], Clarity.TEAM_NAMES[carrier.team % 4], int(c.countdown)],
 				arena.crew.keys().filter(func(p): return _peer_team(p) in [t, carrier.team]))
 		return
 
@@ -1780,12 +1780,12 @@ func _announce_all(title: String, text: String, but := []) -> void:
 
 
 ## Match news as a member of `team` reads it: their own team is never told by
-## its colour ("BLUE Core is loose"), it is YOUR Core (vision, 24 Dec).
+## its colour ("BLUE CORE is loose"), it is YOUR CORE (vision, 24 Dec).
 static func own_words(text: String, team: int) -> String:
 	if team < 0:
 		return text
 	var n: String = Clarity.TEAM_NAMES[team % 4]
-	for r: Array in [["A %s boarder", "Your boarder"], ["The %s ", "Your "], ["the %s ", "your "], ["%s's ", "your "], ["aboard %s ", "aboard your "],
+	for r: Array in [["THE %s CORE", "YOUR CORE"], ["The %s CORE", "YOUR CORE"], ["the %s CORE", "YOUR CORE"], ["%s CORE", "YOUR CORE"], ["A %s boarder", "Your boarder"], ["The %s ", "Your "], ["the %s ", "your "], ["%s's ", "your "], ["aboard %s ", "aboard your "],
 			["%s IS ", "YOUR TEAM IS "], ["%s is out", "Your team is out"], ["%s took", "Your team took"], ["%s has ", "Your team has "]]:
 		text = text.replace(r[0] % n, r[1])
 	return text.replace("%s " % n, "Your ")

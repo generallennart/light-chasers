@@ -60,6 +60,11 @@ func _my_team() -> int:
 	return t if t >= 0 else int(_me().get("team", 0))
 
 
+## How a thing of this team is called: YOUR, for a watcher by its name.
+func _whose() -> String:
+	return "YOUR" if not _watching() else str(Clarity.TEAM_NAMES[_my_team() % 4])
+
+
 ## Your team is out: nothing here is addressed to you.
 func _watching() -> bool:
 	return arena.controller != null and arena.controller.get("watching") != null and arena.controller.watching.on()
@@ -202,7 +207,7 @@ func _draw_goals(vs: Vector2) -> void:
 	# New main goal: said once, in the ONE place for big news (the notice
 	# line), and only when that line is free. It used to be its own bare
 	# banner, printed across the match's own Core notice (QA r15, The Match
-	# drill: "RETAKE YOUR CORE..." over "CORE: BLUE Core is loose..."). Now
+	# drill: "RETAKE YOUR CORE..." over "CORE: BLUE CORE is loose..."). Now
 	# the news reads first, then what to do about it; never both at once.
 	if _shot_core != "" and arena.controller != null and arena.controller.notice_idle():
 		arena.controller._show_notice(g0.text)   # dev still: keep the goal words up
@@ -656,7 +661,7 @@ func _draw_status(vs: Vector2) -> void:
 		match str(c.state):
 			"home":
 				if int(t) == team and Clarity.informed and not watch:
-					txt = "Your Core is safe in its vault"
+					txt = "YOUR CORE is safe in its vault"
 			"dropped":
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
@@ -1567,14 +1572,14 @@ func _draw_post_calls(vs: Vector2) -> void:
 	posts_said.clear()
 	for h in arena.ships.values():
 		if h != me and h.alive and h.team == me.team and h.get_meta("post_hit", false) and arena.same_system(h, me):
-			posts_said.append("YOUR %s UNDER ATTACK" % h.mark_name().to_upper())
+			posts_said.append("%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()])
 			_waypoint(vs, h.global_position, posts_said[-1], Clarity.AMBER)
 	# Those that stand quietly carry their name; an arrow to them only with Tab
 	# (G, 9 Dec: no waypoints but for a Core; vision, 24 Dec).
 	posts_shown = 0
 	for p in FieldPosts.own_here(arena, me).slice(0, 2):
 		if p != me and not p.get_meta("post_hit", false) and p.global_position.distance_to(me.global_position) > me.radius + p.radius + 60.0:
-			if _name_own(vs, p, "YOUR %s" % p.mark_name().to_upper(), false).has_area():
+			if _name_own(vs, p, "%s %s" % [_whose(), p.mark_name().to_upper()], false).has_area():
 				posts_shown += 1
 
 
@@ -1583,7 +1588,7 @@ func _draw_post_calls(vs: Vector2) -> void:
 ## 24 Dec): a ring, and UNDER ATTACK behind its name.
 func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
 	var hit: bool = s.team == _my_team() and s.get_meta("post_hit", false)
-	var name := ("YOUR " if s.team == _my_team() else "") + str(s.mark_name())
+	var name := (_whose() + " " if s.team == _my_team() else "") + str(s.mark_name())
 	var w: float = _font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	var more: float = _font.get_string_size("UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8.0 if hit else 0.0
 	var box := Rect2(p + Vector2(20, -34), Vector2(w + more + 6.0, 15.0))
@@ -1668,7 +1673,7 @@ func _draw_survey_on(sys_id: int, team: int, to_map: Callable, scale: float) -> 
 			var what := "SHIPS AND CORE" if a.core and int(a.n) > 0 else ("CORE" if a.core else "SHIPS")
 			if found:
 				what = what.to_lower().replace("core", "Core")
-			var words := "%s SEES THIS · your %s" % [Clarity.TEAM_NAMES[int(r.by) % 4], what] if found else "%s %s · survey" % [Clarity.TEAM_NAMES[int(r.on) % 4], what]
+			var words := "%s SEES THIS · %s %s" % [Clarity.TEAM_NAMES[int(r.by) % 4], "your" if not _watching() else _whose(), what] if found else "%s %s · survey" % [Clarity.TEAM_NAMES[int(r.on) % 4], what]
 			# On the ring's top edge; a small ring carries them below, clear of
 			# the ship and Outpost names drawn at its middle.
 			_survey_plate(p + Vector2(0, 5.0 - rad if rad > 60.0 else rad + 18.0), words, Color(col, maxf(fade, 0.5)))
@@ -1758,7 +1763,7 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		if Galaxy.core_system(galaxy, c) != sys_id:
 			continue
 		var p: Vector2 = to_map.call((c.pos - galaxy.system(sys_id).offset))
-		var word: String = "YOUR CORE" if int(t) == team else "%s CORE" % Clarity.TEAM_NAMES[int(t) % 4]
+		var word: String = "%s CORE" % (_whose() if int(t) == team else str(Clarity.TEAM_NAMES[int(t) % 4]))
 		# Sign and words take the first free place: a stolen Core lies at an
 		# Outpost, or two Cores side by side (guard, 24 Dec).
 		var ww := TeamSign.ROOM + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
@@ -1920,7 +1925,7 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 		if not inf.rare.is_empty():
 			parts.append("rare " + _mat_names(inf.rare))
 		lines.append(["   " + " · ".join(parts), 13, Color(0.75, 0.8, 0.9)])
-	var home_word := "your home" if own_home else "enemy home"
+	var home_word := ("your home" if not _watching() else "home of " + _whose()) if own_home else "enemy home"
 	var is_home: bool = not sysd.homes.is_empty()
 	var tr_line: String = "not scouted"
 	if seen:
@@ -2506,7 +2511,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 					var sc: Color = Clarity.glow(int(r.by) if found else int(r.on))
 					for k in 12:
 						draw_arc(p, 36.0, TAU * k / 12.0, TAU * (k + 0.55) / 12.0, 4, sc.lerp(Color.WHITE, 0.4), 3.0)
-					_survey_plate(p + Vector2(0, -44), "%s SEES YOU" % Clarity.TEAM_NAMES[int(r.by) % 4] if found else "SURVEY", sc)
+					_survey_plate(p + Vector2(0, -44), "%s SEES %s" % [Clarity.TEAM_NAMES[int(r.by) % 4], "YOU" if not _watching() else _whose()] if found else "SURVEY", sc)
 					break
 		if s.id == card_sys:
 			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
@@ -2547,7 +2552,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if h.alive and h.team == team and h.get_meta("post_hit", false):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
 			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
-			var call := "YOUR %s UNDER ATTACK" % h.mark_name().to_upper()
+			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()]
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
 			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0), call, Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
@@ -2566,7 +2571,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		MAP_FOOTER,
+		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("your sensors", "its sensors"),
 		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
 
 
@@ -2762,10 +2767,11 @@ func _you_spot(p: Vector2, r: float, tw: float) -> Rect2:
 func _you_mark(p: Vector2, r: float, left := false) -> void:
 	draw_arc(p, r + 1.0, 0, TAU, 32, Color(0, 0, 0, 0.9), 5.0)
 	draw_arc(p, r + 1.0, 0, TAU, 32, Color("fffbe8"), 2.5)
-	var tw: float = _font.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var you: String = "YOU" if not _watching() or _my_ship() == null else str(_my_ship().mark_name()).to_upper()
+	var tw: float = _font.get_string_size(you, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))
 	if left:   # system map: a corner of the ring free of names
 		chip = _you_spot(p, r, tw)
 	draw_rect(chip.grow(1.0), Color(0, 0, 0, 0.9))
 	draw_rect(chip, Color("fffbe8"))
-	draw_string(_font, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+	draw_string(_font, chip.position + Vector2(4, 13), you, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)

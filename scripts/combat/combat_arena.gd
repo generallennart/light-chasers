@@ -12597,11 +12597,11 @@ func _run_crew_test() -> void:
 		fails.append("boarders: the plate names a room they have left")
 	# Later news of a Core takes out the older; the other Core's news stays (25 Dec).
 	tp = TopPlates.new()
-	for core25: Array in [["CORE: Your Core breaks in 60 s", 0.0], ["CORE: RED Core knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED Core. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
+	for core25: Array in [["CORE: YOUR CORE breaks in 60 s", 0.0], ["CORE: RED CORE knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED CORE. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
 		tp.say(core25[0], TopPlates.rank_of(core25[0]), core25[1], true)
 	var of25: Array = ([tp.now] + tp.waiting).map(func(e: Dictionary) -> String: return str(e.get("text", "")).left(12))
 	of25.sort()
-	if of25 != ["CORE: Your C", "THE RED CORE"]:
+	if of25 != ["CORE: YOUR C", "THE RED CORE"]:
 		fails.append("old news of a Core still waits: %s" % [of25])
 	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
 	if TopPlates.core_of(tp.now.get("text", "")) == "":
