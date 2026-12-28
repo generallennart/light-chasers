@@ -293,6 +293,8 @@ func _collect() -> void:
 			continue
 		if s.ghost[i] and not (s.has_method("part_gone") and s.part_gone(i)):
 			continue   # planned, never built
+		if BayDrones.shelved(t):
+			continue   # a room and no more: nothing to do or lose there
 		var key := _group_key(i)
 		if not groups.has(key):
 			groups[key] = {"key": key, "name": _group_name(key, t), "icon": RoomArt.icon_name(t), "parts": [], "pips": [],

@@ -244,7 +244,7 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge: mining lasers, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles, two Big thrusters and drones that mend it far from home. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Salvage barge: mining lasers, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles and two Big thrusters. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
@@ -273,8 +273,8 @@ const RECLAIMER := {
 			"+ + h h h h h h h h h + + ",
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# QaQah QbQbh QcQch QdQd# ",
-			"# d + h h h M + O h h h # ",
-			"# + + h h h + + + h h h # ",
+			"# QeQeh h h M + O h h h # ",
+			"# QeQeh h h + + + h h h # ",
 			"Trt + h h j + h h h t + Tl",
 			"+ + + . & + + . & . + + + ",
 			". + + . . . . . . . + + . ",
@@ -389,7 +389,7 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, a bridge deep behind armour, and drones that mend it. Job: hold a point. Weakness: slow, modest damage, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, and a bridge deep behind armour. Job: hold a point. Weakness: slow, modest damage, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-4": "front"},
 	"layers": {
 		1: [
@@ -411,8 +411,8 @@ const REDOUBT := {
 			"Sl+ R + W + m Sr+ ",
 			"+ + + + + + i + + ",
 			"+ + h h + + h + + ",
-			"TrB QaQad + QbQbTl",
-			"+ + QaQa+ + QbQb+ ",
+			"TrB QaQaQcQcQbQbTl",
+			"+ + QaQaQcQcQbQb+ ",
 			". T h j + h h T . ",
 			". + . + + . . + . ",
 		],
