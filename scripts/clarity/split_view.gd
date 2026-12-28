@@ -2406,7 +2406,8 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 	var seat: String = controller.my().get("seat", "")
 	if seat == "" or mine == null:
 		return
-	var area := _rects[i].grow(-2.0)
+	var title := SIMPLE_TITLE_H if Clarity.simple() else TITLE_H
+	var area := _rects[i].grow(-2.0).grow_side(SIDE_TOP, 2.0 - title)   # never through the title's words
 	var want: Vector3 = s.global_position
 	if hover_ship == s and aim_point != null and _aim_view == i:
 		want = aim_point
