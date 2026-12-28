@@ -37,6 +37,14 @@ static func metres(d: float) -> String:
 	return Items.num(roundf(d)) + " m"
 
 
+## How far a place is, for signs that lead you across a system: "495 m", then
+## "5.6 km", then "172 km" (vision, 28 Dec: from a kilometre on it is km).
+static func way_off(d: float) -> String:
+	if d < 999.5:
+		return "%d m" % roundi(d)
+	return "%.1f km" % (d / 1000.0) if d < 9950.0 else Items.num(roundf(d / 1000.0)) + " km"
+
+
 ## The one ship a person calls theirs: the one they last sat or stood in, else, in
 ## a fight with a set fleet, the one rebuilt in its place. In a galaxy match
 ## every ship has fleet slot 0: a dead pilot's only ship was gone and the screen

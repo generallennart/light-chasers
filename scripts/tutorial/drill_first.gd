@@ -105,7 +105,9 @@ func _guard_place() -> Vector3:
 
 func _enemy(role: String, sys: int, at: Vector3, to: Vector3) -> Node:
 	var d: Vector3 = to - at
-	var id: int = arena.spawn_design(RIVAL, "Scout", at, atan2(-d.x, -d.z), 0, DesignLib.normalize(Fight.SCOUT), sys)
+	var plan: Dictionary = DesignLib.normalize(Fight.SCOUT)
+	plan["name"] = "Scout"   # a ship of the other team, no pirate
+	var id: int = arena.spawn_design(RIVAL, "Scout", at, atan2(-d.x, -d.z), 0, plan, sys)
 	ids[role] = id
 	var o: Node = arena.ships.get(id)
 	o.set_meta("tutorial_pirate", true)   # as gentle as the scout of FLYING AND FIGHTING
@@ -232,7 +234,13 @@ func _past_guard() -> bool:
 func _way_home() -> Variant:
 	if my_ship() == null:
 		return null
+	if not _aboard_own():
+		return my_ship().global_position
 	return _gate(false) if _in_their_sys() else _own_base().global_position
+
+
+func _aboard_own() -> bool:
+	return my_ship() != null and my_ship().ship_id in [int(me().get("ship", 0)), int(me().get("walk", 0))]
 
 
 func _minutes() -> int:
@@ -270,7 +278,7 @@ func _fly_to(p: Vector3, near: float, limit := 400.0) -> void:
 		# Shift boosts near an enemy and cruises elsewhere; which of the two is
 		# settled when it goes down, so let go once when that changes.
 		var fight: bool = ShipSystems.shift_fight(my_ship(), arena)
-		var far: float = near + 120.0 if fight else maxf(near + 300.0, v * 1.6)
+		var far: float = near + 120.0 if fight else maxf(near + 150.0, v * 1.6)
 		key(cruise, fight == was[0] and nose_off(p) < 0.25 and _dist(p) > far)
 		was[0] = fight
 		key(KEY_W, nose_off(p) < 0.6 and _dist(p) > near + v * v / 60.0)
@@ -464,7 +472,7 @@ func steps() -> Array:
 			"marker": func(): return _own_base().global_position, "label": "YOUR OUTPOST",
 			"solve": _solve_unload, "limit": 60.0},
 		{"id": "print", "glance": "building", "enter": func(): _worth0 = _worth(); _ship0 = my_ship().ship_id if my_ship() != null else 0,
-			"text": "**3  Spend it at your yard.** It prints fighters: a %s takes %d s. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
+			"text": "**3  Spend it at your yard.** It prints ships: a %s takes %d s. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
 			"check": _armed,
 			"solve": _solve_print, "limit": 60.0},
 		{"id": "gate", "glance": "travel", "text": "**4  Fly to their system.** Their Core is there.",
@@ -479,11 +487,11 @@ func steps() -> Array:
 			"check": func(): return _theirs() == "carried",
 			"marker": func(): return part_world(them(), _vault(them())) if _in_their_sys() else _gate(true), "label": func(): return "THEIR VAULT" if _in_their_sys() else "JUMP GATE",
 			"solve": _solve_core, "limit": 90.0},
-		{"id": "carry", "glance": "match", "text": "**7  Carry it home.** It slows your ship, and everyone knows who has it.",
+		{"id": "carry", "glance": "match", "text": "**7  Carry it home.** Your ship took it over at the hole: climb back aboard. It slows you, and everyone knows who has it.",
 			"check": func(): return _theirs() == "captured",
-			"marker": _way_home, "label": func(): return "JUMP GATE" if _in_their_sys() else "YOUR OUTPOST",
+			"marker": _way_home, "label": func(): return "YOUR SHIP" if not _aboard_own() else "JUMP GATE" if _in_their_sys() else "YOUR OUTPOST",
 			"solve": _solve_home, "limit": 90.0},
-		{"id": "hold", "glance": "match", "enter": _send_back, "text": "**8  Keep it for %d s.** In a real match it is %d minutes. One of theirs comes to take it back." % [int(HOLD), _minutes()],
+		{"id": "hold", "glance": "match", "enter": _send_back, "text": "**8  Keep it for %d s.** In a real match it is %d minutes. A red ship comes to take it back." % [int(HOLD), _minutes()],
 			"check": func(): return _rules().winner != -2,
 			"solve": func(): await until(func(): return _rules().winner != -2, HOLD + 20.0), "limit": 60.0},
 		{"id": "won", "over": true, "text": "**You won.** In a real match nobody gives you goals, and their Outpost shoots back.",

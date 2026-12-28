@@ -5,6 +5,7 @@ extends Control
 ## tutorial menu (F10). Colours from the clarity palette (deutan/protan safe):
 ## sky blue = you/done, pale = the thing to look at, white text.
 
+const EconHud := preload("res://scripts/economy/econ_hud.gd")
 const C_PANEL := Color(0.05, 0.07, 0.12, 0.88)
 const C_EDGE := Color("8ccbff")
 const C_DONE := Color("8ccbff")
@@ -219,6 +220,7 @@ func show_step(i: int, st: Dictionary) -> void:
 	_progress = -1.0
 	_done_flash = 0.0
 	# A label may be a function: the light can lead you by stages.
+	_spot = 0
 	_label_now = st.label if st.get("label") is Callable else Callable()
 	_label = str(_label_now.call()) if _label_now.is_valid() else str(st.get("label", ""))
 	_ring_marker = str(st.get("marker_style", "ring")) == "ring"
@@ -425,6 +427,8 @@ func _process(delta: float) -> void:
 		var hide: bool = not tut.free_play and not tut.step().get("outside", false)
 		ctl._window.modulate.a = 0.0 if hide and not PodSight.on else 1.0
 	_done_flash = maxf(0.0, _done_flash - delta * 1.2)
+	if _why.visible:
+		Clarity.add_block(_why.get_global_rect())   # names in the world keep off the start card
 	var vp := get_viewport_rect().size
 	# The card sits in the free band at the top: right of the sensor globe,
 	# left of the target window (when one is open top right).
@@ -631,34 +635,15 @@ func _draw_marker() -> void:
 		# A step word ("KEEP THE NOSE ON IT") stays; the thing's own name does not.
 		var same_name := on_target and _label != "" and Clarity.target_text.to_lower().contains(_label.to_lower())
 		var named := _named_there(s)
-		if _label != "" and not same_name and not named:
-			var f := get_theme_default_font()
-			var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			var lp := s + Vector2(-tw * 0.5, r + 26.0)
-			var wr := Rect2(lp - Vector2(4, 18), Vector2(tw + 8, 24))
-			if _blocked(wr, skip):
-				# Below is taken: rise in steps while it stays under the ring,
-				# else stand above the triangle and keep rising from there.
-				var placed := false
-				for k in range(1, 3):
-					if not _blocked(Rect2(wr.position - Vector2(0, 8.0 * k), wr.size), skip):
-						lp.y -= 8.0 * k
-						placed = true
-						break
-				if not placed:
-					var base := Vector2(lp.x, tip.y - 22.0)
-					var up := _free_lift(Rect2(base - Vector2(4, 18), wr.size), skip)
-					lp = base - Vector2(0, maxf(up, 0.0))
-			_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.85))
-			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
 		# Same number as TARGET and HOLDING: from your ship, not the camera.
 		var dist := Clarity.range_to(p, cam)
+		var lines: Array = []
+		if _label != "" and not same_name and not named:
+			lines.append([_label, 18, C_LOOK])
 		if dist > 60.0 and not on_target and not named:
-			var dt := Clarity.metres(dist)
-			var f2 := get_theme_default_font()
-			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-			_marker.draw_string_outline(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
-			_marker.draw_string(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.8))
+			lines.append([Clarity.way_off(dist), 15, Color(1, 1, 1, 0.8)])
+		if not lines.is_empty():
+			_words(lines, s, r, tip, skip, _star_boxes(cam))
 		return
 	# Edge arrow.
 	var local := cam.global_basis.inverse() * (p - cam.global_position)
@@ -691,16 +676,91 @@ func _draw_marker() -> void:
 	if _label != "" and not _named_there(at):
 		var f := get_theme_default_font()
 		var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		var lp := at - dir * 40.0 - Vector2(tw * 0.5, -6)
-		# Keep the words off HUD panels (ship map, supply strip...): try beside
-		# the arrow, then above or below it.
-		for off in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(tw * 0.5 + 34.0, 0), Vector2(-tw * 0.5 - 34.0, 0)]:
-			var tr := Rect2(lp + off - Vector2(4, 18), Vector2(tw + 8, 24))
-			if not _blocked(tr, Rect2()) and rect.encloses(tr):
-				lp += off
+		var size := Vector2(tw + 8, 24)
+		var arrow := Rect2(at - Vector2(18, 18), Vector2(36, 36))
+		var box := edge_words(at, dir, size)
+		# Keep the words off HUD panels (ship map, supply strip...) and off the
+		# arrow itself: behind it, else above, below or beside it.
+		for off: Vector2 in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(size.x * 0.5 + 34.0, 0), Vector2(-size.x * 0.5 - 34.0, 0)]:
+			var tr := Rect2(box.position + off, size)
+			if not _blocked(tr, Rect2()) and rect.encloses(tr) and not tr.intersects(arrow):
+				box = tr
 				break
-		_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, Color(0, 0, 0, 0.85))
-		_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, C_LOOK)
+		words_at = box
+		words_off = arrow
+		_words_frame = Engine.get_process_frames()
+		_say(box, _label, 17, C_LOOK)
+
+
+## Where an edge arrow's words stand: behind it on its own line, far enough back
+## that even a long name keeps off it ("YOUR OUTPOST" had the arrow on its S).
+static func edge_words(at: Vector2, dir: Vector2, size: Vector2) -> Rect2:
+	var back := INF   # until the box is clear of the arrow, along either axis
+	if absf(dir.x) > 0.01:
+		back = (size.x * 0.5 + 24.0) / absf(dir.x)
+	if absf(dir.y) > 0.01:
+		back = minf(back, (size.y * 0.5 + 24.0) / absf(dir.y))
+	return Rect2(at - dir * back - size * 0.5, size)
+
+
+## Guard: where the marker's words were last drawn, and what they keep off.
+var words_at := Rect2()
+var words_off := Rect2()
+var _words_frame := -10
+
+func words_fault() -> String:
+	if Engine.get_process_frames() - _words_frame > 2 or not words_at.intersects(words_off):
+		return ""
+	return "%s on %s" % [words_at, words_off]
+
+
+var _spot := 0
+
+## The marker's name and distance as one block: under the ring, else over the
+## triangle, else beside it; never on your own ship, a star's glare or a panel.
+func _words(lines: Array, s: Vector2, r: float, tip: Vector2, skip: Rect2, stars: Array) -> void:
+	var f := get_theme_default_font()
+	var w := 0.0
+	for l: Array in lines:
+		w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x)
+	var size := Vector2(w + 8, 22.0 * lines.size() + 2.0)
+	var mid := s.x - size.x * 0.5
+	var spots := [Vector2(mid, s.y + r + 8.0), Vector2(mid, minf(tip.y - 22.0, s.y - r) - size.y),
+		Vector2(s.x - r - 16.0 - size.x, s.y - size.y * 0.5), Vector2(s.x + r + 16.0, s.y - size.y * 0.5)]
+	var free := func(k: int, strict: bool) -> bool:
+		var b := Rect2(spots[k], size)
+		return get_viewport_rect().encloses(b) and not _blocked(b, skip) \
+			and not (strict and (Clarity.own_ship_rect.intersects(b) or stars.any(func(d: Rect2) -> bool: return Galaxy.disc_hits(d, b))))
+	var k := -1
+	for strict: bool in [true, false]:   # it stays where it is as long as it can, so it does not hop
+		for n: int in [_spot, 0, 1, 2, 3]:
+			if k < 0 and free.call(n, strict):
+				k = n
+	_spot = maxi(k, 0)
+	var box := Rect2(spots[_spot], size)
+	words_at = box
+	words_off = Clarity.own_ship_rect
+	_words_frame = Engine.get_process_frames()
+	Clarity.add_block(box)
+	for i in lines.size():
+		var lw := f.get_string_size(lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, lines[i][1]).x + 8.0
+		_say(Rect2(box.position + Vector2((size.x - lw) * 0.5, 22.0 * i), Vector2(lw, 24)), lines[i][0], lines[i][1], lines[i][2])
+
+
+func _say(box: Rect2, words: String, fs: int, col: Color) -> void:
+	var f := get_theme_default_font()
+	var at := box.position + Vector2(4, 18)
+	_marker.draw_string_outline(f, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.85))
+	_marker.draw_string(f, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+## The stars on screen with the glare round them.
+func _star_boxes(cam: Camera3D) -> Array:
+	var g = tut.arena.get("galaxy")
+	var ctl = tut.arena.controller
+	if g == null:
+		return []
+	return g._star_discs(cam, ctl._split if ctl._split_on() else null).map(func(d: Rect2) -> Rect2: return d.grow(d.size.x * 0.2))
 
 
 ## The free place for the edge arrow nearest its own line.
@@ -797,7 +857,7 @@ func _blocked(r: Rect2, skip: Rect2) -> bool:
 	for l in lists:
 		for b in l:
 			var br := b as Rect2
-			if _is_own(br, skip):
+			if _is_own(br, skip) or _is_own(br, words_at):
 				continue
 			if br.intersects(g):
 				return true
@@ -806,6 +866,9 @@ func _blocked(r: Rect2, skip: Rect2) -> bool:
 ## A ship's own name plate beside the marked spot already says the step's word
 ## ("Practice hull 190 m" and HULL lay on each other, QA r84).
 func _named_there(s: Vector2) -> bool:
+	# The rock before a miner's nose stands named with its distance (econ_hud).
+	if Engine.get_process_frames() - int(EconHud.rock_named[1]) <= 2 and _where is Vector3 and (EconHud.rock_named[0] as Vector3).distance_to(_where) < 5.0:
+		return true
 	return _label != "" and _plates_now().any(func(n: Array) -> bool:
 		return (n[1] as Rect2).grow(90.0).has_point(s) and str(n[0]).to_lower().contains(_label.to_lower()))
 
