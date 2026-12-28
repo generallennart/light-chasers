@@ -228,7 +228,7 @@ func _prominence_gap(g, s: Dictionary, k: int, c: Vector3, rr: float, pos: Vecto
 	return best if best < CAUTION_M else INF
 
 
-func _dist(m: float) -> String:
+static func _dist(m: float) -> String:
 	if m < 0.0:
 		return "INSIDE"
 	if m >= 1000.0:
@@ -462,7 +462,7 @@ static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	if n.is_empty():
 		var tail := Phenomena.tail_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 		if not tail.is_empty():
-			return "%s · others see you only within %s, cruise through the tail to be slung" % ["BY A WORLD" if tail.world else "WORLD'S TAIL", Clarity.metres(Phenomena.TAIL_SIGHT)]
+			return "%s · others see you only within %s, cruise through the tail to be slung" % ["BY A WORLD" if tail.world else "WORLD'S TAIL", _dist(Phenomena.TAIL_SIGHT)]
 		return rogue_line(g, ship, s)
 	if not ship.get("cruise"):
 		return "BLACK HOLE · pulls you in, cruise past it to be slung"

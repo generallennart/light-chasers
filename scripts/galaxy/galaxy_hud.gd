@@ -839,6 +839,7 @@ const FETCH_KINDS := ["derelict", "dyson_plates", "giant_asteroid"]
 const TWICE := 60.0        # px: the same word nearer than this stands once
 const BREATH := [3.0, 2.0] # px of air round a name's box, sideways and up (its box has 2 px of its own: 7 px between two words)
 var _ml_rank := {"PIRATE NEST": FETCH, "MERCHANT": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
+const CHAIN_WORD := "CHAIN OF WORLDS"
 var _ml_alts := {}         # a region's word -> other parts of it where the word may lie
 var _ml_names: Array[Rect2] = []
 var _ml_away: Array = []   # [words, anchor, rank]: named only when pointed at
@@ -872,7 +873,7 @@ func _ml_flush() -> void:
 		# A gate's name may cross a belt (it stays by its ring), and a region's
 		# own word lies on it (off < 0); every other name keeps off.
 		var said := false
-		for at: Vector2 in [e[0]] + (_ml_alts.get(e[2], []) if float(e[1]) < 0.0 else []):
+		for at: Vector2 in [e[0]] + (_ml_alts.get(e[2], []) if float(e[1]) < 0.0 or e[2] == CHAIN_WORD else []):
 			said = _ml_place(at, e[1], e[2], e[3], e[4], e[5], rank > 1 and float(e[1]) >= 0.0, e[6], rank)
 			if said:
 				break
@@ -2734,6 +2735,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_colored_polygon(PackedVector2Array([to_map.call(at + root), to_map.call(end + tip), to_map.call(end - tip), to_map.call(at - root)]), Color(0.7, 0.85, 1.0, 0.28))
 				draw_line(to_map.call(at + root), to_map.call(end + tip), Color(0.8, 0.92, 1.0, 0.85), 1.5, true)
 				draw_line(to_map.call(at - root), to_map.call(end - tip), Color(0.8, 0.92, 1.0, 0.85), 1.5, true)
+				for k in 7:   # no name lies on a wedge (vision, 29 Dec)
+					var wide := maxf(Gen.comet_tail_r(f, k / 6.0) * scale, 2.0) * 0.8
+					_ml_used.append(Rect2(to_map.call(at.lerp(end, k / 6.0)) - Vector2(wide, wide), Vector2(wide, wide) * 2.0))
 			"primordial_bh", "wandering_bh", "antimatter":
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)
@@ -2775,8 +2779,15 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		if f.has("split"):   # by its two halves, not round the star
 			c = to_map.call(f.split.at)
 			rr = 12.0
-		if str(f.kind) == "world_tail" and int(f.link) != int(Gen.CHAIN_WORLDS / 2):
-			continue   # the chain's name stands at its middle
+		if str(f.kind) == "world_tail":
+			if int(f.link) != int(Gen.CHAIN_WORLDS / 2):
+				continue   # the chain's name stands at its middle, or by the next tail with room
+			var tails: Array = sys.features.filter(func(x): return x.kind == "world_tail")
+			tails.sort_custom(func(x, y): return absi(int(x.link) - int(f.link)) < absi(int(y.link) - int(f.link)))
+			var marks: Array = tails.map(func(x): return to_map.call(Phenomena.tail_mark(x, now)))
+			c = marks[0]
+			_ml_alts[CHAIN_WORD] = marks.slice(1)
+			rr = 10.0
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
