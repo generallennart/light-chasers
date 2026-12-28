@@ -509,7 +509,9 @@ func _collect() -> void:
 			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
 			if p == me_id and controller.has_method("my_job"):
 				job = controller.my_job()
-			if not job.is_empty():
+			if job.get("kind", "") == BoarderNeeds.KIND:
+				e["way"] = "AT THE POD"
+			elif not job.is_empty():
 				e.job = str(job.get("label", ""))
 				e.kind = str(job.get("kind", ""))
 			elif e.carry > 0:
@@ -1427,6 +1429,24 @@ func _fit(s: String, sz: int, w: float) -> String:
 	return s.strip_edges() + "…"
 
 
+## CREW ABOARD, or while somebody waits at the pod for what your seat can do: their
+## name, the pod's sign and the request, over their chip (BoarderNeeds).
+var asked_drawn := ""   # guard: the request as it stands there
+func _crew_head(y: float, me: Dictionary, foreign: bool) -> void:
+	var a := {} if foreign else BoarderNeeds.asked(arena, _ship, int(controller.multiplayer.get_unique_id()))
+	var what := "" if a.is_empty() else BoarderNeeds.words(arena, _ship, str(me.get("seat", "")) if int(me.get("ship", 0)) == _ship.ship_id else "", int(controller.multiplayer.get_unique_id()))
+	asked_drawn = ""
+	if what == "":
+		_txt(Vector2(PAD, y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+		return
+	var who := _fit(str(Net.players.get(a.peer, "Crew")).to_upper(), 12, 84.0)
+	asked_drawn = "%s · %s" % [who, what]
+	if a.foe.ship_id != _ship.target_id:
+		asked_drawn += ", " + Sides.named(a.foe)
+	BoarderNeeds.sign_at(self, Vector2(PAD + 6.0, y - 8.0), 5.0)
+	_txt(Vector2(PAD + 18.0, y - 4.0), _fit(asked_drawn, 12, _base.x - PAD * 2.0 - 18.0), 12, Color.WHITE)
+
+
 func _icon(name: String, r: Rect2, col: Color) -> void:
 	# Room glyphs ringless at bar size (vision r5); status marks keep icon_.
 	var tx: Texture2D = RoomArt.tex("bare_" + name)
@@ -1460,7 +1480,7 @@ func _draw() -> void:
 			sys_y = (r[0] as Rect2).position.y
 	var f := ThemeDB.fallback_font
 	if crew_y >= 0.0:
-		_txt(Vector2(PAD, crew_y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+		_crew_head(crew_y, me, foreign)
 	if sys_y >= 0.0:
 		if foreign:
 			# Not yours: said at once, in the enemy's colour.

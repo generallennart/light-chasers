@@ -133,6 +133,10 @@ func _case(n: String, dist: float, up: bool, off: Vector2, head: String, happens
 		_press("use", false)   # let go early: nothing
 		await _wait(0.8)
 		_check(not arena.crew[1].has("pod"), "%s: let go early, and it fired" % n)
+		# What the pilot and the gunners are asked for (BoarderNeeds, --needs-guard).
+		var asks: String = {"pod_shield": "pod|shield|", "aboard": "pod|shield|", "pod_shot": "pod|shot|"}.get(happens, "pod|far|" if n == "far" else "")
+		var told := str(arena.avatar_pos[1][3])
+		_check(told.begins_with(asks) and (asks != "" or told == ""), "%s: it asks the crew for '%s'" % [n, told])
 		_press("use", true)
 		await _wait(1.3)
 		_press("use", false)

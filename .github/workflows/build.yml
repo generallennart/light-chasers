@@ -146,6 +146,8 @@ jobs:
           grep -q "WRECK GUARD PASS" /tmp/wreck.log || { echo "MISSING: WRECK GUARD PASS (/tmp/wreck.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --bots=0 --scenario=1 --my-ship=Wasp --enemy-ship=Vanguard --quality=0 --pod-guard | tee /tmp/pod.log
           grep -q "POD GUARD PASS" /tmp/pod.log || { echo "MISSING: POD GUARD PASS (/tmp/pod.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --bots=0 --scenario=1 --my-ship=Wasp --enemy-ship=Vanguard --quality=0 --needs-guard | tee /tmp/needs.log
+          grep -q "NEEDS GUARD PASS" /tmp/needs.log || { echo "MISSING: NEEDS GUARD PASS (/tmp/needs.log)"; bad=1; }
           timeout 400 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue --quality=0 --watch-guard | tee /tmp/watch.log
           grep -q "WATCH GUARD PASS" /tmp/watch.log || { echo "MISSING: WATCH GUARD PASS (/tmp/watch.log)"; bad=1; }
           mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
