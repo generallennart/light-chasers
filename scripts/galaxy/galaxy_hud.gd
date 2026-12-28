@@ -1521,6 +1521,8 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 ## ground, on every map from the start, like the worlds themselves.
 func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
 	for si in LandingSites.all(sys):
+		if not galaxy.site_known(_my_team(), sys.id, si):
+			continue
 		var p: Vector2 = to_map.call(si.pos)
 		LandingSites.draw_sign(self, p)
 		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
@@ -2016,7 +2018,8 @@ func place_lines(sys_id: int, team: int) -> Array:
 		for f in finds_for(galaxy.known.get(team, []), sys_id, galaxy.finds_known(team, sys_id)):
 			rows.append([SystemTypes.PLACES[f[0]].name, SystemTypes.PLACES[f[0]].line, old])
 	for si in LandingSites.all(sys):
-		rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
+		if galaxy.site_known(team, sys_id, si):
+			rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
 	var out: Array = []
 	for r: Array in rows:
 		if not out.any(func(o): return o == r):
