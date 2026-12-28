@@ -62,7 +62,7 @@ static func rank_of(text: String) -> int:
 		return TAKE
 	if text.begins_with("BOARD") or text.begins_with("ALARM"):
 		return BOARD
-	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
+	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
 	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: "].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
