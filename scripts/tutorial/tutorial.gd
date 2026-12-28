@@ -148,10 +148,10 @@ const COURSES := [
 			"cards": [
 				["BOARDING POD", "In the pod room, look at the enemy until the window says LANDS ABOARD. Then {use} fires, and you ride in it.", "pod"],
 				["IN FLIGHT", "You steer with the mouse, for 8 s. The line at the top says where you will hit. Miss the ship and you die.", "flight"],
-				["WHAT STOPS A POD", "A shield, a rock, or point defence: break that first, or launch the pod and fire missiles right after it. They draw its fire.", "guard"],
+				["WHAT STOPS A POD", "A shield or a rock: aim round it. Point defence: break it first, or launch the pod and fire missiles right after it. They draw its fire.", "guard"],
 				["TELEPORTER", "Your pilot locks on, you stand on the pad and press {use}: up to 350 m, the big one 500 m. It lands you beside the part your ship has marked; with no part marked, anywhere aboard.", "beam"],
 				["WHAT STOPS THE BEAM", "A shield between you and that part. The big teleporter gets through one small shield. Each trip takes one bar of its battery.", "blocked"],
-				["DOCKING SPIKE", "Within 45 m, its nose to the enemy: {use} at the spike joins both ships. The hole is open both ways for 3 s: press {use} again and you cross.", "spike"],
+				["DOCKING SPIKE", "Within 45 m, your nose to the enemy: {use} at the spike joins both ships. The hole is open both ways for 3 s: press {use} again and you cross.", "spike"],
 			],
 			"foot": "A pod or a beam takes you there, not back: take the ship, or leave by its hatch in your suit."}},
 	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
