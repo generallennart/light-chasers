@@ -125,6 +125,7 @@ func _hand_cut_test() -> void:
 	var at: Array = HandCut.under(arena, s, eye, look)
 	_check(at.size() == 2 and at[0] == rk and HandCut.under(arena, s, eye, -look).is_empty(), "the piece under the crosshair, none beside the rock (%s)" % [at])
 	if at.size() == 2:
+		_check(m.left < m.pts.size() or m.ore[at[1]] == 1, "a rock nobody has cut starts at a bright piece")
 		s.inputs["control"]["cut"] = at
 		var was: float = m.hp[at[1]]
 		econ._step_mining(0.05)

@@ -55,6 +55,8 @@ static func under(arena: Node, s: Node, from: Vector3, dir: Vector3) -> Array:
 		if met.is_empty() or from.distance_to(met[0]) >= least:
 			continue
 		var j: int = econ.asteroids.struck(k, met[0], dir, true)
+		if j >= 0 and econ.asteroids.first_cut(k, met[0]) >= 0:
+			j = econ.asteroids.first_cut(k, met[0])
 		if j >= 0 and reach(s, mine, econ.asteroids.world_of(k, j)):
 			least = from.distance_to(met[0])
 			out = [k, j]
