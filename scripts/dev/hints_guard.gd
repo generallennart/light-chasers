@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2300,6 +2300,86 @@ func _rock_word() -> String:
 	if out == "" and econ.view.hud.rock_said != "":
 		out = "TAB let go, and the rock still speaks"
 	arena.galaxy.place(_me, int(_me.system), was)
+	_hold = Callable()
+	return out
+
+
+## Tab held: ore says its name and distance on the rock itself, three fields at
+## most, in the picture only; Tab let go, in a fight and for an empty field nothing.
+func _ore_names() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return "nothing to mine in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var gh: Control = arena.match_rules._hud
+	var sys := int(_me.system)
+	var near := {}   # field -> [metres, rock]
+	for i in econ.rock_info.size():
+		var info: Dictionary = econ.rock_info[i]
+		if int(info.get("pocket", -1)) >= 0 and econ.rock_sys(i) == sys and info.amount > 0.01 and econ.asteroids.minable(i):
+			var d: float = _me.global_position.distance_to(arena.rocks[i][0])
+			if d < near.get(info.pocket, [INF])[0]:
+				near[info.pocket] = [d, i]
+	if near.is_empty():
+		return "no ore field in this system"
+	var f = near.keys()[0]
+	for k in near:
+		if near[k][0] < near[f][0]:
+			f = k
+	var was: Vector3 = _me.global_position
+	var rock: Vector3 = arena.rocks[near[f][1]][0]
+	var spot: Vector3 = rock + (was - rock).normalized() * (float(arena.rocks[near[f][1]][1]) + 1500.0)
+	arena.galaxy.place(_me, sys, spot)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = spot
+		_me.look_at(rock)
+	_ctl._set_heading_from(_me)
+	await _wait(1.5)
+	var out := "" if gh.ore_said.is_empty() else "without TAB: %s" % gh.ore_said
+	_tab(true)
+	for _k in 30:
+		await _wait(0.1)
+		if gh.ore_said.has(f):
+			break
+	get_viewport().warp_mouse(Vector2(8, 8))
+	await _wait(0.5)
+	await _snap("ore_names")
+	var said: Dictionary = gh.ore_said.duplicate(true)
+	print("[hints] ore by name with TAB: ", said.values().map(func(v): return v[0]))
+	if out == "" and not said.has(f):
+		out = "1.5 km before a field, TAB does not name its ore: %s" % said
+	if out == "" and said.size() > 3:
+		out = "%d names of ore at once" % said.size()
+	for k in said:
+		var i: int = said[k][2]
+		var want := "%s ORE" % gh._mat_names([econ.rock_info[i].material]).to_upper()
+		if out == "" and not str(said[k][0]).begins_with(want):
+			out = "a rock with %s is called '%s'" % [econ.rock_info[i].material, said[k][0]]
+		if out == "" and Clarity.own_ship_now().intersects(said[k][1]):
+			out = "'%s' lies on my own ship" % said[k][0]
+	# An empty field is silent.
+	var kept := {}
+	for i in econ.rock_info.size():
+		if int(econ.rock_info[i].get("pocket", -1)) == int(f) and econ.rock_sys(i) == sys:
+			kept[i] = econ.rock_info[i].amount
+			econ.rock_info[i].amount = 0.0
+	await _wait(0.3)
+	if out == "" and gh.ore_said.has(f):
+		out = "an empty field still says %s" % [gh.ore_said[f][0]]
+	for i in kept:
+		econ.rock_info[i].amount = kept[i]
+	await _wait(0.3)
+	ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+	await _wait(0.6)
+	if out == "" and Clarity.fight_now and not gh.ore_said.is_empty():
+		out = "ore names stand in a fight"
+	if out == "" and not Clarity.fight_now:
+		out = "the staged hit made no fight"
+	_me.set_meta("foe_hit_t", -100.0)
+	_tab(false)
+	await _wait(0.4)
+	arena.galaxy.place(_me, sys, was)
 	_hold = Callable()
 	return out
 
