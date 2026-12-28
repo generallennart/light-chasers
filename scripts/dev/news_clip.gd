@@ -746,7 +746,7 @@ func _on_foot() -> void:
 	await _wait(3.0)
 	_say("works %s" % _s.is_online(gen))
 	var guns: Array = range(_s.types.size()).filter(func(i): return Defs.MODULES[_s.types[i]].has("weapon") and _s.is_online(i))
-	for row in [["is hit and blown off", guns[0], true], ["drifts away with its section", guns[1], false]]:
+	for row in [["is hit by a %s and blown off" % Clarity.part_name("cannon"), guns[0], true], ["drifts away with its section", guns[1], false]]:
 		var i: int = row[1]
 		if row[2]:
 			arena._impact(_s.to_global(_s.cell_pos(i)), arena.IMPACT_HULL, 9999, 1 - int(_s.team), "", _s.ship_id, i, 100.0, true, "cannon")
