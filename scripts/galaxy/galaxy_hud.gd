@@ -729,6 +729,12 @@ func _ml_flush() -> void:
 		# A gate's name may cross a belt (it stays by its ring), and a region's
 		# own word lies on it (off < 0); every other name keeps off.
 		var e: Array = _ml_q[k]
+		if e.size() > 7:
+			var c := _beam_spot(e[7], e[2], e[8])
+			if c != Vector2.INF:
+				_ml_log.append([e[2], _ml_used[-1], -1.0, e[0]])
+				_text_l(c, e[2], e[3], e[4])
+				continue
 		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0, e[6])
 	_ml_q.clear()
 	_ml_first = 0
@@ -1049,6 +1055,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		# pull round, so the safe side keeps moving.
 		var holes := centres.all(func(cp): return str((cp[1] as Dictionary).get("kind", "")) == "hole")
 		_ml(centre + Vector2(0, sr * 0.7), 4.0, binary_word(holes), 12, Color(t.star, 0.85))
+		_region_notes[binary_word(holes)] = SystemTypes.PLACES["holes" if holes else "suns"].line
 	if Gen.GIANT_RAD.has(str(sys.type)):
 		# A blue giant's radiation zone at its true size (the region).
 		var rz := Gen.giant_zone(sys) * scale
@@ -1156,6 +1163,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				draw_arc(sp2, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
 				draw_arc(sp2, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
 				_ml(sp2, 10.0, "SHADE", 12, ClearWay.COL)
+				_region_notes["SHADE"] = SystemTypes.PLACES.shade.line
 		else:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_post_rings(sys_id, team, to_map, scale, frame)
@@ -1302,7 +1310,6 @@ func _note_plate(frame: Rect2) -> void:
 	if best.is_empty():
 		return
 	note_said = best[2]
-	note_old = not (best.size() > 4 and best[4]) and not note_said.begins_with("not visited") and not galaxy.watched(_my_team(), _note_sys)
 	# What it explains stays free: the mark in its ring, or a region's name in its frame.
 	var is_mark: bool = best.size() < 6 or not _region_notes.has(best[1]) or not (best[5] as Rect2).has_area()
 	var own := Rect2(best[0] - Vector2(16.0, 16.0), Vector2(32.0, 32.0))
@@ -1316,13 +1323,17 @@ func _note_plate(frame: Rect2) -> void:
 	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and m[1] != best[1] and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
 		and (m[0] as Vector2).distance_to(best[0]) < SAME_SPOT)
 	var lines: Array = []
+	var away: bool = not galaxy.watched(_my_team(), _note_sys)
+	note_old = false
 	for m: Array in both:
 		lines.append([m[1], m[3]])
 		for l: String in wrap_words(_font, m[2], 14, 260.0):
 			lines.append([l, Color.WHITE])
 		note_names.append(m[1])
-	if note_old:
-		lines.append([AS_LAST_SEEN, Color(0.75, 0.8, 0.9)])
+		# Each says it for itself: once at the foot it read as the last one's only (vision, 28 Dec).
+		if away and not (m.size() > 4 and m[4]) and not str(m[2]).contains("not visited"):
+			note_old = true
+			lines.append([AS_LAST_SEEN, Color(0.75, 0.8, 0.9)])
 	var w := 0.0
 	for l: Array in lines:
 		w = maxf(w, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
@@ -2136,7 +2147,7 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 			_sweeps.append([SweepWarn.NAME.jet, pts])
 			var tip: Vector2 = pts[8]
 			_sweep_head(tip, to_map.call(PhenomenaArt.jet_dir_at(sys, ph.clock() + 6.0, 0.8, k) * R * 0.8))
-			_ml(tip, 8.0, SweepWarn.NAME.jet, 12, Color(SWEEP_COL, 0.95), true)
+			_ml_beam(pts, SweepWarn.NAME.jet, Color(SWEEP_COL, 0.95))
 	elif sys.type == "pulsar":
 		var a0: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
 		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
@@ -2153,7 +2164,38 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 				arc.append(at.call(a + TAU * 6.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
 			draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
 			_sweep_head(arc[11], arc[12], 0.0)
-		_ml(at.call(a0, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
+		_ml_beam(PackedVector2Array([centre, at.call(a0, 1.0)]), SweepWarn.NAME.pulsar, Color(SWEEP_COL, 0.95))
+
+
+## A beam's name goes on its line: its box touches it, clear of every mark and
+## name, or it reads as the name of the world beside it (vision, 28 Dec).
+var _beam_at := {}      # name + beam -> [how far out, side]: it keeps its place while the beam turns
+func _ml_beam(pts: PackedVector2Array, t: String, col: Color) -> void:
+	_ml_q.append([pts[pts.size() - 1], 8.0, t, 12, col, true, false, pts, "%s%d" % [t, _sweeps.size()]])
+
+
+func _beam_spot(pts: PackedVector2Array, t: String, key: String) -> Vector2:
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var half := Vector2(w * 0.5 + 2.0, 7.5)
+	var others: Array = _ml_used.filter(func(u: Rect2) -> bool: return not u in _ml_beam_at)
+	var tries: Array = [_beam_at[key]] if _beam_at.has(key) else []
+	for gap: float in [12.0, 3.0]:   # well clear of the others, else just free
+		for fr: float in [0.6, 0.7, 0.5, 0.8, 0.4, 0.88, 0.3]:
+			for side: float in [1.0, -1.0]:
+				tries.append([fr, side, gap])
+	for k in tries.size():
+		var x: float = tries[k][0] * (pts.size() - 1)
+		var i := mini(int(x), pts.size() - 2)
+		var n := (pts[i + 1] - pts[i]).orthogonal().normalized() * float(tries[k][1])
+		var c := pts[i].lerp(pts[i + 1], x - i) + n * (absf(n.x) * half.x + absf(n.y) * half.y + 5.0)
+		var r := Rect2(c - half, half * 2.0)
+		var wide := r.grow(3.0 if k == 0 and _beam_at.has(key) else tries[k][2])
+		if _ml_frame.encloses(r) and not others.any(func(u: Rect2) -> bool: return u.intersects(wide)) and not _ml_beam_at.any(func(u: Rect2) -> bool: return u.intersects(r)):
+			_beam_at[key] = tries[k]
+			_ml_used.append(r)
+			return Vector2(c.x - w * 0.5, c.y + 4.5)
+	_beam_at.erase(key)
+	return Vector2.INF
 
 
 ## No name lies across a beam's line (vision 23 Dec).

@@ -1073,7 +1073,6 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			if w[0] == shift:
 				w[1] = str(w[1]).get_slice(" (", 0)
 				_plates[shift] = [out_there, false]
-	row_words = ", ".join((whites + greys).map(func(e): return str(e[1])))
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -1142,7 +1141,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				FirstTime.mark("jump")
 				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
-			var fighting: bool = ShipSystems.in_fight(ship, arena)
+			var fighting: bool = ShipSystems.in_fight(ship, arena) or ship.shift_boost   # one row, one fight: SHIFT's words still said so (vision, 28 Dec)
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
@@ -1197,6 +1196,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		for gi in greys:
 			if place.call(gi[0]) == at:
 				row.append([gi[0], gi[1], gcol])
+	row_words = ", ".join(row.map(func(e): return str(e[1])))
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
 	_plates.clear()   # the travel row's alone

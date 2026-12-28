@@ -2535,7 +2535,9 @@ func _flat_layer() -> void:
 	_flat_ctl.draw.connect(_draw_flat_labels)
 
 
+var _tied: Array = []   # guard: the labels with a line or a tick to their thing
 func _draw_flat_labels() -> void:
+	_tied.clear()
 	var f: Font = ThemeDB.fallback_font
 	# Two passes: every leader and dot first, then every label on top, so a
 	# leader never runs through another label's words (vision, s8 720).
@@ -2559,7 +2561,7 @@ func _draw_flat_labels() -> void:
 		# HEAT BAND drawn over STAR.)
 		# Tie to the thing it names (vision): a dot on it, a thin leader to
 		# the label when they sit apart. Far things get the dot as their mark.
-		var bp = it[4]
+		var bp = it[4] if it[4] != null else it[6] if it.size() > 6 else null
 		if bp != null:
 			var b2: Vector2 = bp
 			var tip := Vector2(clampf(b2.x, box.position.x, box.end.x), box.end.y if b2.y > box.end.y else box.position.y)
@@ -2569,11 +2571,13 @@ func _draw_flat_labels() -> void:
 			# the HUD is dropped, the dot stays.
 			# Ship marks count like HUD here (vision r13: a leader ran through
 			# brackets and name plates).
-			var dot_ok: bool = not _label_blocked(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
+			# Nor on your own ship: what lies behind it gets the tick (vision, 28 Dec).
+			var dot_ok: bool = it[4] != null and not Clarity.own_ship_now().grow(4.0).has_point(b2) and not _label_blocked(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
 				and Rect2(Vector2.ZERO, _flat_ctl.size).grow(-6.0).has_point(b2)   # a dot off screen: the edge tick points instead
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
 				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
 				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
+				_tied.append(it[0])
 			if dot_ok and it.size() > 5 and it[5]:
 				LandingSites.draw_sign(_flat_ctl, b2)
 			elif dot_ok:
@@ -2585,6 +2589,7 @@ func _draw_flat_labels() -> void:
 				var d := (b2 - tip).normalized()
 				var side := d.orthogonal() * 5.0
 				var tri := PackedVector2Array([tip + d * 11.0, tip + d * 2.0 + side, tip + d * 2.0 - side])
+				_tied.append(it[0])
 				_flat_ctl.draw_colored_polygon(tri, Color(0, 0, 0, 0.85))
 				_flat_ctl.draw_colored_polygon(PackedVector2Array([tip + d * 9.0, tip + d * 3.0 + side * 0.6, tip + d * 3.0 - side * 0.6]), it[2])
 		placed.append([it, at, box])
@@ -3332,6 +3337,7 @@ func _declutter_labels() -> void:
 		# Only its leader would touch another label: show it at that spot
 		# WITHOUT leader and dot (a hazard line never vanishes; a plain
 		# label beside the thing still reads).
+		var toward = null
 		if clash and plain_dv != null:
 			r = Rect2(r0.position + plain_dv, r0.size)
 			# Pushed right off a cloud it named nothing (vision's radiation
@@ -3342,6 +3348,8 @@ func _declutter_labels() -> void:
 					if not on_disc.call(Rect2(q - Vector2(3, 3), Vector2(6, 6))) and not _leader_crosses(r, q, kept) and not _leader_crosses(r, q, huds):
 						it[5] = q
 						break
+			if it[5] == null and plain_dv.length() > 40.0:
+				toward = it[3]   # no line can reach it (your own ship is in between): a tick shows the way
 			it[3] = it[3] + plain_dv
 			clash = false
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
@@ -3355,7 +3363,7 @@ func _declutter_labels() -> void:
 				kinds[kind] = true
 				hazards_shown += 1
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD, toward])
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()

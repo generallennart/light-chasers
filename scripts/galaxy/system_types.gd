@@ -582,6 +582,9 @@ const PLACES := {
 	"derelict":  {"name": "Derelict", "line": "Salvage it for Ferrite and Volatiles."},
 	"cache":     {"name": "Cache", "line": "Goods adrift: fly through them."},
 	"half_ship": {"name": "Abandoned ship", "line": "No crew. Go aboard, take the cockpit, and it is yours."},
+	"suns":      {"name": "Suns swing here", "line": "Two suns circle each other and sweep this whole ring: flying in kills."},
+	"holes":     {"name": "The holes turn", "line": "Two black holes circle each other: their pull moves, and the safe side with it."},
+	"shade":     {"name": "Shade", "line": "Hide here from the blast: what stands between you and the star takes it."},
 	"landing":   {"name": "Landing site", "line": "Level ground: a base can stand here."},
 }
 const LONE_HOLE_LINE := "DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside."

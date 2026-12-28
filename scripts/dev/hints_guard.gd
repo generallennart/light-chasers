@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1968,17 +1968,44 @@ func _pilot_ore() -> String:
 	await _snap("pilot_ore")
 	_ctl.said.disconnect(hear)
 	var want := 1 if tools.all(func(i): return _me.hp[i] <= 0.0) else 0
-	var times: int = said.filter(func(t): return t == GunCut.PILOT_LINE).size()
+	var times: int = said.filter(func(t): return t.begins_with(GunCut.PILOT_LINE)).size()
+	# An order only where somebody aboard can follow it; white, for it is no danger.
+	var cutters: Array = range(_me.types.size()).filter(func(i): return GunCut.cuts(_me, i))
+	var full := GunCut.pilot_line(_me)
+	if full.contains("somebody") != cutters.any(func(i): return _me.is_online(i)) or EconHudS.notice_col(full) != EconHudS.TEXT:
+		return "with %d guns that cut ore aboard the pilot reads '%s'" % [cutters.size(), full]
 	return "" if times == want else "three pilot shots at ore, %d mining lasers aboard, and I am told %d times: %s" % [tools.size(), times, said]
+
+
+const EconHudS := preload("res://scripts/economy/econ_hud.gd")
+
+## The row's two keys speak of one fight: seconds after it SHIFT still boosts, and
+## then the emergency jump stands beside it (vision, 28 Dec).
+func _one_fight() -> String:
+	_me.set_meta("foe_hit_t", -100.0)
+	await _wait(3.0)
+	var ph: Control = _ctl._pilot_hud
+	var calm: String = ph.row_words
+	_hold = func() -> void: _me.set_meta("fight_until", Defs.game_time() + 1.0)
+	await _wait(0.8)
+	var late: String = ph.row_words
+	await _snap("late_fight")
+	_hold = Callable()
+	await _wait(1.5)
+	if not "boost" in late or not "jump" in late:
+		return "as a fight dies down the row reads '%s'" % late
+	return "" if not "emergency jump" in calm else "in calm flight the row reads '%s'" % calm
 
 
 ## Nothing lies on your own ship, a deadly thing's name least of all: it finds
 ## another place and is never lost (vision, 25 Dec: COMET lay across the ship).
 func _bare_ship() -> String:
 	var g = arena.galaxy
-	var l := PhenomenaArt.label("COMET · the head kills on touch, the tail hides you", Vector3.ZERO, Color(0.85, 0.92, 1.0))
+	var comet := Node3D.new()
+	arena.add_child(comet)
+	var l := PhenomenaArt.label("COMET · the core kills on touch, the tail hides you", Vector3(0, 20, 0), Color(0.85, 0.92, 1.0))
 	l.add_to_group("world_labels")
-	arena.add_child(l)
+	comet.add_child(l)
 	_me.set_meta("tutorial_safe", true)
 	var spot: Vector3 = _me.global_position
 	_hold = func() -> void:
@@ -1995,7 +2022,7 @@ func _bare_ship() -> String:
 	var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
 	for off: Vector2 in [Vector2(0, 0), Vector2(0.6, 0), Vector2(-0.6, 0.3), Vector2(0, -0.6), Vector2(0.9, 0.9), Vector2(0, 0.9)]:
 		var own := Clarity.own_ship_now()
-		l.global_position = cam.project_position(own.get_center() + off * own.size * 0.5, 4000.0)
+		comet.global_position = cam.project_position(own.get_center() + off * own.size * 0.5, 4000.0)
 		await _wait(0.5)
 		if out != "":
 			continue
@@ -2009,11 +2036,13 @@ func _bare_ship() -> String:
 		if here.is_empty():
 			out = "a deadly thing behind my ship (%s) has lost its name" % off
 			continue
+		if not l.text in g._tied:
+			out = "nothing says where the thing behind my ship (%s) is: no line, no tick" % off
 		for it: Array in g._flat_labels:
 			var w: float = ThemeDB.fallback_font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
 			if Rect2(it[1] + Vector2(-w * 0.5 - 4.0, -it[3] * 0.6), Vector2(w + 8.0, it[3] * 1.2)).intersects(Clarity.own_ship_now()):
 				out = "'%s' lies across my own ship %s (%s)" % [it[0], Clarity.own_ship_now(), off]
-	l.queue_free()
+	comet.queue_free()
 	_hold = Callable()
 	_me.set_meta("foe_hit_t", -100.0)
 	await _wait(0.4)
@@ -2024,7 +2053,7 @@ func _bare_ship() -> String:
 ## to a real mouse; its plate is on the map, off its own mark, off YOU; a name
 ## with no note is in this list. Then a find is emptied and a contract gone while
 ## nobody of ours is there (specs/map-notes-plan.md; vision, 25 Dec).
-const SILENT := ["SUNS SWING HERE", "THE HOLES TURN", "SHADE", "YOUR OUTPOST", "OUTPOST"]
+const SILENT := ["YOUR OUTPOST", "OUTPOST"]   # ships and bases, no marks of the place
 func _marks() -> String:
 	var gh: Control = arena.match_rules._hud
 	var g = arena.galaxy
@@ -2053,6 +2082,10 @@ func _marks() -> String:
 			if m.size() < 6 or not (m[5] as Rect2).has_area():
 				points.append([m[0], m[1]])
 		for l: Array in gh._ml_log:
+			if l[0] in SweepWarn.NAME.values():   # on its line, and no world nearer that could be called so
+				var near := func(u: Rect2) -> float: return maxf(0.0, maxf(maxf(u.position.x - l[1].end.x, l[1].position.x - u.end.x), maxf(u.position.y - l[1].end.y, l[1].position.y - u.end.y)))
+				if gh._ml_beam_at.all(func(u): return near.call(u) > 6.0) and out == "":
+					out = "%s: the name %s is off its beam" % [g.system(k).name, l[0]]
 			points.append([(l[1] as Rect2).get_center(), "", l[0]])
 		for p: Array in points:
 			if out != "":
@@ -2086,6 +2119,7 @@ func _marks() -> String:
 				out = "%s: the plate of %s at %s lies on it, or on YOU %s" % [g.system(k).name, what, gh.note_box, gh._you_box]
 			if not told.has(what.get_slice(" TO ", 0)):
 				told[what.get_slice(" TO ", 0)] = words
+				await _snap("mark_" + what.get_slice(" TO ", 0).to_lower().replace(" ", "_").replace(">", "to"))
 				if what in SweepWarn.NAME.values() and out == "":   # it turns on, and you still read
 					var from: Rect2 = gh.note_box
 					_stands_at = -1.0
@@ -2095,7 +2129,6 @@ func _marks() -> String:
 					if gh.note_said != words or gh.note_box != from:
 						out = "%s: %s turned on, and its plate says '%s' at %s, not %s" % [g.system(k).name, what, gh.note_said, gh.note_box, from]
 					_stands_at = float(rules.clock)
-				await _snap("mark_" + what.get_slice(" TO ", 0).to_lower().replace(" ", "_").replace(">", "to"))
 		if out != "":
 			await _snap("mark_wrong")
 			break

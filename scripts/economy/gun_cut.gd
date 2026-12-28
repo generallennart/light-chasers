@@ -85,7 +85,15 @@ static func hit(arena: Node, p: Dictionary, rk: Array, at: Vector3) -> void:
 
 ## Host: a pilot who shoots at ore in a ship without a mining laser gets one quiet
 ## line, once a ship: nothing else says why no ore comes (vision, 25 Dec).
-const PILOT_LINE := "PILOT GUNS DO NOT CUT ORE: a gun with a gunner does"
+## It names what does cut on this very ship, and says no more where nothing does.
+const PILOT_LINE := "PILOT GUNS DO NOT CUT ORE"
+static func pilot_line(s: Node) -> String:
+	for i in s.types.size():
+		if cuts(s, i) and s.is_online(i):
+			return "%s: somebody at %s does" % [PILOT_LINE, ControlLinks.gun_name(s, i)]
+	return PILOT_LINE
+
+
 static func _tell_pilot(arena: Node, s: Node, rk: Array) -> void:
 	if s.has_meta("ore_told") or s.count_alive("mining") > 0:
 		return
@@ -94,7 +102,7 @@ static func _tell_pilot(arena: Node, s: Node, rk: Array) -> void:
 	if who == 0 or ShipSystems.in_fight(s, arena) or k < 0 or k >= arena.economy.rock_info.size() or not _ore(arena.economy, s, k):
 		return
 	s.set_meta("ore_told", true)
-	arena.economy._tell(who, PILOT_LINE)
+	arena.economy._tell(who, pilot_line(s))
 
 
 ## How far over (+) or under (-) the nose a bot pilot at a rock keeps it, so

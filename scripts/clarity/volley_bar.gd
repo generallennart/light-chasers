@@ -140,8 +140,9 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 
 
 ## One gun of the control room's row, always in the same two lines: its number
-## and what holds it back, its weapon under them. The gun you look from has the eye.
-func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: int, field: bool, eye: bool, pale: bool) -> String:
+## and what holds it back, its weapon under them. A second gun of the same gunner
+## (twin) is joined to the first and leaves the number out. The gun you look from has the eye.
+func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: int, field: bool, eye: bool, pale: bool, twin: bool) -> String:
 	var num := str(SEAT_NAMES.get(ship.seat_of[g], "GUN"))
 	var nm := Clarity.part_name(ship.types[g]).to_upper()
 	var word := ""
@@ -161,13 +162,14 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 	var fs := 12
 	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 10.0:
 		fs -= 1
-	_tile_word(num, r.position + Vector2(5, 12), 11, ink, pale)
+	if not twin:   # two tiles both called GUN 2 read as two stations (vision, 25 Dec)
+		_tile_word(num, r.position + Vector2(5, 12), 11, ink, pale)
 	_tile_word(nm, r.position + Vector2(5, 26), fs, ink, pale)
 	if word != "":
 		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), 10, ink, pale)
 	if eye:
-		var c := r.position + Vector2(5.0 + _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 13.0, 8.0)
+		var c := r.position + Vector2(5.0 + (8.0 if twin else _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 13.0), 8.0)
 		for up in [-1.0, 1.0]:
 			draw_polyline(PackedVector2Array([c + Vector2(-8, 0), c + Vector2(-3, 4.5 * up), c + Vector2(3, 4.5 * up), c + Vector2(8, 0)]), ink, 1.5, true)
 		draw_circle(c, 2.2, ink)
@@ -266,6 +268,13 @@ func _draw() -> void:
 	# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
 	var guns: Array = ControlLinks.guns_at(ship, seat)
 	var linked := seat == "control"
+	if linked:   # a gunner's guns side by side: they share one number
+		var by := {}
+		for g in guns:
+			by.get_or_add(ship.seat_of[g], []).append(g)
+		guns = []
+		for st: String in by:
+			guns.append_array(by[st])
 	var eye: int = controller.eye_gun(ship, seat)
 	var dazed: float = ship.stun.get(seat, 0.0)
 	if seat == "helm" and controller._det_hold > 0.0 and dazed <= 0.0:
@@ -362,6 +371,9 @@ func _draw() -> void:
 	for k in guns.size():
 		var g: int = guns[k]
 		var r := Rect2(k * (sw + gap), bar.position.y, sw, bar.size.y)
+		var twin: bool = linked and k > 0 and ship.seat_of[guns[k - 1]] == ship.seat_of[g]
+		if twin:   # no gap to the one before it
+			r = r.grow_side(SIDE_LEFT, gap - 1.0)
 		var alive: bool = ship.hp[g] > 0.0
 		var on: bool = alive and ship.is_online(g) and dazed <= 0.0 and not (ship.array_locked and hot.has(g))
 		var c: float = ship.charges[g] if g < ship.charges.size() else 0.0
@@ -390,7 +402,7 @@ func _draw() -> void:
 			draw_line(xc + Vector2(-6, -6), xc + Vector2(6, 6), Color.WHITE, 2.0)
 			draw_line(xc + Vector2(6, -6), xc + Vector2(-6, 6), Color.WHITE, 2.0)
 		if linked:
-			tiles_now[g] = _linked_tile(r, ship, g, why.get(g, "") if on else "", str(dry.get(g, "")), offs.get(g, 0), dead.has(g), g == eye, on and _white[g] > 0.6)
+			tiles_now[g] = _linked_tile(r, ship, g, why.get(g, "") if on else "", str(dry.get(g, "")), offs.get(g, 0), dead.has(g), g == eye, on and _white[g] > 0.6, twin)
 			continue
 		if why.has(g) and alive and on:
 			# Can't bear on the target: a grey cap and the reason.
@@ -642,6 +654,8 @@ func _draw() -> void:
 	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool
+		if head.contains("CLICK"):   # one click, one meaning: it fires the guns and this with them (vision, 28 Dec)
+			tool_now = tool.replace("[CLICK] fire the hook", "the same click fires the hook").replace("[CLICK] grab with", "the same click grabs with")
 		if tool_now != "":
 			_tool_row(tool_now, 91.0 + note_dy)
 	if note.begins_with("OFF:") and (note.contains(" need") or note.contains(", the ")):
