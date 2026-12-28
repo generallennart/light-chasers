@@ -1472,6 +1472,19 @@ static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STAN
 	return span
 
 
+## Every star on screen with a gap round it; not one that fills the view.
+func _star_edges(vs: Vector2) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var g = arena.get("galaxy") if arena else null
+	var cam: Camera3D = _split._cams[0] if _split_on() else get_viewport().get_camera_3d()
+	if g == null or cam == null:
+		return out
+	for d: Rect2 in g._star_discs(cam, _split if _split_on() else null):
+		if d.size.x < vs.x * 0.35 and d.intersects(Rect2(Vector2.ZERO, vs)):
+			out.append(d.grow(d.size.x * 0.12 + 8.0))
+	return out
+
+
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
@@ -1507,6 +1520,9 @@ func _lay_notice() -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
+	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it).
+	if _notice.text != "":
+		nblocks.append_array(_star_edges(nvs))
 	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:

@@ -1062,6 +1062,20 @@ func _first_match() -> void:
 	Clarity.name_said("YOUR OUTPOST", Vector3(0, 0, 9000))
 	_check(Clarity.is_named("YOUR OUTPOST", Vector3(0, 40, 9000)) and not Clarity.is_named("YOUR OUTPOST", Vector3.ZERO) and not Clarity.is_named("JUMP GATE", Vector3(0, 0, 9000)), "a place the HUD names is not named again by a lesson, another one is")
 	var hud_named = load("res://scripts/tutorial/tutor_hud.gd")
+	# A lesson's card never covers INCOMING or the aim ring, however long its text.
+	var keeps: Array[Rect2] = [Rect2(430, 148, 420, 62), Rect2(585, 238, 110, 110)]
+	var side_bad := []
+	for vp: Vector2 in [Vector2(1280, 720), Vector2(1152, 720), Vector2(1706, 720)]:
+		var shift := Vector2((vp.x - 1280.0) * 0.5, 0)
+		var here: Array[Rect2] = []
+		for b in keeps:
+			here.append(Rect2(b.position + shift, b.size))
+		for h in range(100, 480, 20):
+			for y: float in [160.0, 296.0]:
+				var c: Rect2 = hud_named.side_rect(vp, y, h, 0.72 if h * 1.0 > vp.y - 84.0 - y else 1.0, here)
+				if not c.has_area() or hud_named.covers(c, here) or c.end.y > vp.y - 84.0 + 1.0 or c.end.x > vp.x:
+					side_bad.append([vp, h, y, c])
+	_check(side_bad.is_empty() and hud_named.covers(Rect2(330, 14, 540, 248), keeps) and not hud_named.covers(Rect2(330, 14, 540, 124), keeps), "a lesson's card stands clear of INCOMING and the aim ring at every length: %s" % [side_bad.slice(0, 3)])
 	var sign_words := Rect2(484, 284, 32, 32).merge(Rect2(400, 340, 200, 21))
 	_check(hud_named.goal_at(sign_words, Vector2(500, 300)) and not hud_named.goal_at(sign_words, Vector2(620, 300)), "a lesson's marker joins the HUD's goal mark on the same place")
 	Clarity.name_said("YOUR OUTPOST via Arlen · gate · JUMP GATE", Vector3(500, 0, 0))

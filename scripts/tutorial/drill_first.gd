@@ -278,7 +278,7 @@ func _fly_to(p: Vector3, near: float, limit := 400.0) -> void:
 		# Shift boosts near an enemy and cruises elsewhere; which of the two is
 		# settled when it goes down, so let go once when that changes.
 		var fight: bool = ShipSystems.shift_fight(my_ship(), arena)
-		var far: float = near + 120.0 if fight else maxf(near + 150.0, v * 1.6)
+		var far: float = near + 120.0 if fight else maxf(near + 150.0, v * (2.2 + 4.0 * get_process_delta_time()))   # at few pictures a second it let go too late and flew past, again and again
 		key(cruise, fight == was[0] and nose_off(p) < 0.25 and _dist(p) > far)
 		was[0] = fight
 		key(KEY_W, nose_off(p) < 0.6 and _dist(p) > near + v * v / 60.0)
