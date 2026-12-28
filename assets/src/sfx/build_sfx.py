@@ -1022,8 +1022,8 @@ out("hull_wave", [[L(S("Metal_Large_Sheet_Oscillating_19"), start=0.05, dur=2.8,
 # ==== v0.21: the end of a match, the Core's last seconds, people at an empty ship (25 Dec) ==========
 # Your team wins: one long blast of a cruise liner's horn as it leaves a harbour, and the harbour answering.
 out("match_win", [[L(F("v21", 352374), start=12.17, dur=11.0, hp=100, fin=0.01, fout=4.5)]], tilt=(0.4, 0.4), peak=-2.0)
-# Your team is out: a 400 kW generator is shut down and turns out.
-out("match_lost", [[L(F("v21", 169940), start=56.8, dur=9.6, pitch=0.85, hp=110, fin=0.05, fout=2.5)]], tilt=(0.4, 0.4), peak=-2.0)
+# Your team is out: a 400 kW generator is shut down and turns out, lower and lower (nobody can take it for the horn).
+out("match_lost", [[L(F("v21", 169940), start=56.8, dur=9.6, glide=(0.95, 0.3), hp=110, env=[(0, 1.0), (1.5, 1.0), (6.0, 3.2), (9.6, 3.2)], fin=0.05, fout=2.5)]], tilt=(0.4, 0.4), peak=-2.0)
 # The Core's last seconds: its shell cracks, the metal that breaks at the end (core_break).
 CRK = S("dry rusty metal impact with collapse 08")
 out("core_crack", [[L(CRK, start=s, dur=0.5, pitch=p, hp=250, lp=2500, fout=0.3, sat=14, snap=True)] for s, p in ((1.33, 0.5), (2.61, 0.5), (1.33, 0.6))], tilt=(0.6, 0.6), peak=-1.5)

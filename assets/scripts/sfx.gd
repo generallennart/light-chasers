@@ -420,13 +420,18 @@ static func danger(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 static var _off_ms := -1000
 
 ## With `ship`: through its hull, `dist` m away, for every seat.
+const OFF_IN_FIGHT := 7.0   # dB
+
 static func power_off(pos: Vector3, ship: Node = null, dist := 0.0) -> void:
 	var now := Time.get_ticks_msec()
 	if now - _off_ms < 500:
 		return
 	_off_ms = now
 	if ship != null:
-		through_hull("power_off", pos, dist, ship, 3.0)   # as clear in any seat as beside it
+		var fight := now - fight_ms < OwnShipSound.FIGHT_MS   # shields that go off under fire are a danger (vision)
+		if fight:
+			duck(-6.0, 0.6, 0.5, [cat_bus("combat", BUS_OUT), cat_bus("combat", BUS_IN)])
+		through_hull("power_off", pos, dist, ship, 3.0 + (OFF_IN_FIGHT if fight else 0.0))   # as clear in any seat as beside it
 	else:
 		play("power_off", pos)
 
@@ -465,7 +470,7 @@ static func set_hull(p: AudioStreamPlayer3D, base_db: float, dist: float) -> voi
 
 ## How loud a sound may get aboard (dB), where not 0: the charges' blast is one short
 ## crack, and must stand clear of the ticks before it and of a single part breaking (vision).
-const HULL_CAP := {"charge_bang": 4.0}
+const HULL_CAP := {"charge_bang": 4.0, "power_off": 4.0}
 
 
 ## A one-shot aboard your ship, heard anywhere in it (also from the helm).

@@ -5,8 +5,9 @@ extends Node
 ##   merge (merging_bh: beside the gas ring, in it, then the merger from the rim),
 ##   halo (boson: beside a lump, in it, the collapse), load (--test-mode --my-ship=NAME instead of --galaxy: a warhead goes in; refused shots),
 ##   charges (the same: armed, let go early; armed, held, let go),
-##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half),
-##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
+##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
+##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
+##   end-out (the same with --teams=4: your team is out first, then the others until one has won), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
@@ -138,6 +139,8 @@ func _go() -> void:
 				_say("let go")
 				await _wait(4.0)
 		"alone":
+			if "--fight" in OS.get_cmdline_user_args():
+				_shots()
 			_s.set_meta("crew_rule", true)
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			for seat in ([] if "--hired-only" in OS.get_cmdline_user_args() else ["", "gun1"]):
@@ -200,9 +203,28 @@ func _go() -> void:
 			_say("%s breaks in 31 s" % ("their Core" if part == "end-win" else "our Core"))
 			rules.cores[t].merge({"state": "captured", "holder": 1 - t, "countdown": 31.0}, true)
 			while rules.winner == -2:
-				await _wait(0.1)
+				var c: float = rules.cores[t].get("countdown", 0.0)
+				await get_tree().process_frame
+				if "--volley" in OS.get_cmdline_user_args():
+					for m in [30.0, 20.0, 10.0]:
+						if c > m and rules.cores[t].get("countdown", 0.0) <= m:
+							_say("a volley beside us, %.0f s left" % m)
+							for k in 3:
+								Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
 			_say("the match is over, team %d wins" % rules.winner)
 			await _wait(12.0)
+		"end-out":
+			var rules = arena.match_rules
+			_shots()
+			_at = _s.global_position
+			await _wait(1.0)
+			for t: int in [_s.team] + range(rules.teams).filter(func(q): return q != _s.team).slice(1):
+				_say("team %d's Core breaks in 2 s" % t)
+				var by: int = range(rules.teams).filter(func(q): return q != t and not rules.out.has(q))[0]
+				rules.cores[t].merge({"state": "captured", "holder": by, "countdown": 2.0}, true)
+				await _wait(14.0 if t == _s.team else 5.0)
+			_say("the match is over, team %d wins" % rules.winner)
+			await _wait(10.0)
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)

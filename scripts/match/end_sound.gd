@@ -12,6 +12,7 @@ const MARKS := [30.0, 20.0, 10.0, 5.0, 4.0, 3.0, 2.0, 1.0]
 const RISE := 0.05        # each crack's pitch over the one before
 const LAST_DB := 2.0      # the last five, louder
 const SINK := 1.5         # s
+const DIP := -9.0         # dB: the fight steps back under the first three cracks
 
 static var _core := -1
 static var _left := INF
@@ -24,12 +25,16 @@ static func step(cores: Dictionary, out: Dictionary, team: int) -> void:
 	if c.is_empty() or c.t != _core:
 		_core = c.get("t", -1)
 		_left = c.get("left", INF)
-		return
+		if c.is_empty() or float(c.of) - _left > 0.5:
+			return
+		_left = INF   # the count has just come into sight: its first mark may be this very moment
 	for k in MARKS.size():
 		if _left > MARKS[k] and c.left <= MARKS[k]:
 			var p := Sfx.ui("core_crack", Sfx.level("core_crack") + 4.0 + (LAST_DB if MARKS[k] <= 5.0 else 0.0))   # ui() takes 4 off
 			if p != null:
 				p.pitch_scale = 1.0 + RISE * k
+			if MARKS[k] > 5.0:
+				Sfx.duck(DIP, 0.4, 0.4, [Sfx.cat_bus("combat", Sfx.BUS_OUT), Sfx.cat_bus("combat", Sfx.BUS_IN)])
 	_left = c.left
 
 
