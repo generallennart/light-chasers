@@ -1014,6 +1014,17 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
 
 
+## A fight or not, never both on one screen (vision, 28 Dec): cruise is refused
+## with a foe in sight, too, and for some seconds after a fight.
+func _why_no_cruise(ship: Node) -> String:
+	var g = arena.get("galaxy")
+	if g == null:
+		return ""
+	if ShipSystems.in_fight(ship, arena):
+		return " (no cruise in a fight)"
+	return " (no cruise: enemy near)" if g.in_fight(ship) else " (cruise is back in a moment)"
+
+
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
 	Clarity.travel_row_frame = Engine.get_process_frames()
@@ -1063,7 +1074,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif bwhy != "":
 			bwhy = no_boost_words(bwhy)
 		if bwhy == "":
-			whites.append([shift, "BOOSTING" if ship.boosting else ("boost (no cruise in a fight)" if arena.get("galaxy") != null else "boost")])
+			whites.append([shift, "BOOSTING" if ship.boosting else "boost" + _why_no_cruise(ship)])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):

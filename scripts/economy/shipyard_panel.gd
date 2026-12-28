@@ -539,19 +539,44 @@ func _draw_cards(r: Rect2, team: int) -> void:
 		_card(Rect2(at, CARD), list[k], team)
 
 
+var _facts := {}    # design name -> [mark of the design, facts]
+var _quotes := {}   # design name -> [ms, team, quote, mark]
+const QUOTE_MS := 250
+
+## What stays the same while you look: worked out once per design, not for
+## every card and frame (QA 28 Dec: an open yard cost three times a frame's work).
+func _facts_of(n: String) -> Dictionary:
+	var mark := hash([DesignLib._saved.get(n), DesignLib._remote.get(n), econ().team_designs.get(n), _galaxy()])
+	if not _facts.has(n) or _facts[n][0] != mark:
+		var d := DesignLib.get_design(n)
+		_facts[n] = [mark, {"d": d, "stats": DesignLib.stats(d), "class": DesignLib.class_of(d.cells), "lacks": lacks(d, _galaxy()),
+			"fit": jump_fit(d) if _galaxy() else "", "base": Economy.base_design(d), "top": seen_from_top(d), "bill": econ().bill_of(d)}]
+	return _facts[n][1]
+
+
+## What the store pays of it, asked four times a second.
+func _quote_of(team: int, n: String) -> Dictionary:
+	var q: Array = _quotes.get(n, [])
+	if q.is_empty() or q[1] != team or q[3] != _facts[n][0] or Time.get_ticks_msec() - q[0] >= QUOTE_MS + hash(n) % 100:   # not all in one frame
+		q = [Time.get_ticks_msec(), team, econ().quote_bill(team, _facts[n][1].bill), _facts[n][0]]
+		_quotes[n] = q
+	return q[2]
+
+
 func _card(r: Rect2, n: String, team: int) -> void:
 	var on: bool = n == selected
 	draw_rect(r, Color(0.08, 0.11, 0.16, 0.95))
 	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
-	var d := DesignLib.get_design(n)
-	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d)
-	var q: Dictionary = econ().quote(team, n)
-	var cls: String = DesignLib.class_of(d.cells)
+	var f := _facts_of(n)
+	var d: Dictionary = f.d
+	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d, f.top)
+	var q := _quote_of(team, n)
+	var cls: String = f["class"]
 	if category == "Team designs":
 		cls += "  by " + str(econ().team_designs.get(n, "?"))
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
-	var st: Dictionary = DesignLib.stats(d)
+	var st: Dictionary = f.stats
 	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
 	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
@@ -561,7 +586,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
-	var miss := lacks(d, _galaxy())
+	var miss: Array = f.lacks
 	if not miss.is_empty():
 		var short := []
 		for m in miss:
@@ -578,13 +603,14 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if selected == "" or not DesignLib.has(selected):
 		_t(r.position + Vector2(12, 24), "Pick a ship", DIM, 14)
 		return
-	var d := DesignLib.get_design(selected)
-	var st: Dictionary = DesignLib.stats(d)
-	var q: Dictionary = econ().quote(team, selected)
+	var f := _facts_of(selected)
+	var d: Dictionary = f.d
+	var st: Dictionary = f.stats
+	var q := _quote_of(team, selected)
 	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
-	_t(r.position + Vector2(12, 46), DesignLib.class_of(d.cells) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
-	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d)
+	_t(r.position + Vector2(12, 46), str(f["class"]) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
+	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d, f.top)
 	var y := r.position.y + 138
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
@@ -604,16 +630,16 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	y += 22
 	# The yard fits a jump drive to a design without one (galaxy matches):
 	# say so before the click, and that it is free (cold run 4).
-	if _galaxy() and jump_fit(d) != "":
-		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % jump_fit(d), r.size.x - 24, ACCENT, 12) + 4
+	if f.fit != "":
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "+ %s fitted by the yard, free: it can leave the system." % f.fit, r.size.x - 24, ACCENT, 12) + 4
 	if many != "":
 		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
 		y += 18
-	for m in lacks(d, _galaxy()):
+	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.
-	var no_ship: bool = Economy.base_design(d)
+	var no_ship: bool = f.base
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)
 	var note: String = d.get("note", "")
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
@@ -909,17 +935,12 @@ func _icon(at: Vector2, m: String, sz: float) -> void:
 
 ## Top-down view of a design: every cell coloured by its part (topmost deck
 ## wins), weapons marked with a dot, the nose at the top.
-static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary) -> void:
-	var top := {}
-	var mn := Vector2i(1 << 20, 1 << 20)
-	var mx := Vector2i(-(1 << 20), -(1 << 20))
-	for e in d.cells:
-		for p in DesignLib.covered(e):
-			var key := Vector2i(p.x, p.z)
-			if not top.has(key) or p.y >= top[key][1]:
-				top[key] = [e[0], p.y, e.size() > 7 and e[7]]
-			mn = Vector2i(mini(mn.x, key.x), mini(mn.y, key.y))
-			mx = Vector2i(maxi(mx.x, key.x), maxi(mx.y, key.y))
+static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := []) -> void:
+	if from_top.is_empty():
+		from_top = seen_from_top(d)
+	var top: Dictionary = from_top[0]
+	var mn: Vector2i = from_top[1]
+	var mx: Vector2i = from_top[2]
 	if top.is_empty():
 		return
 	var cells := Vector2(mx - mn + Vector2i.ONE)
@@ -937,6 +958,21 @@ static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary) -> void:
 		on.draw_rect(cell, col.darkened(0.15))
 		if Defs.MODULES.get(t, {}).has("weapon"):
 			on.draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
+
+
+## The topmost part of every column: [{column: [type, height, planned]}, least, most].
+static func seen_from_top(d: Dictionary) -> Array:
+	var top := {}
+	var mn := Vector2i(1 << 20, 1 << 20)
+	var mx := Vector2i(-(1 << 20), -(1 << 20))
+	for e in d.cells:
+		for p in DesignLib.covered(e):
+			var key := Vector2i(p.x, p.z)
+			if not top.has(key) or p.y >= top[key][1]:
+				top[key] = [e[0], p.y, e.size() > 7 and e[7]]
+			mn = Vector2i(mini(mn.x, key.x), mini(mn.y, key.y))
+			mx = Vector2i(maxi(mx.x, key.x), maxi(mx.y, key.y))
+	return [top, mn, mx]
 
 
 func _paid_share(team: int, q: Dictionary) -> float:
