@@ -9729,15 +9729,16 @@ func scene_madeload() -> void:
 	await wait(1.0)
 	await _m_go(home.global_position, home.radius + 80.0, 200.0)
 	await wait(6.0)
-	_fab_say("frigate docked", {"docked": arena.economy.docked_base(ship()) != null, "made": v.get_meta("dock_made", {}), "store": Storage.current.store(v.ship_id), "base_plates": Storage.current.count(home, FabGear.PLATE), "base_dense": Storage.current.count(home, "dense_shell")})
+	_fab_say("frigate docked", {"room_dense": Storage.current.room_for(v, "dense_shell"), "wants_dense": (load("res://scripts/economy/fab_gear.gd") as GDScript).call("wants", v, "dense_shell"), "all_store": Storage.current.store(v.ship_id), "docked": arena.economy.docked_base(ship()) != null, "made": v.get_meta("dock_made", {}), "store": Storage.current.store(v.ship_id), "base_plates": Storage.current.count(home, FabGear.PLATE), "base_dense": Storage.current.count(home, "dense_shell")})
 	await shot("made_frigate")
 	var t0 := now_s()
 	await tap(Keybinds.key("man"))
 	await wait(0.8)
 	for n in 5:
-		if not await _fab_take(v, FabGear.PLATE):
+		if me().get("item", {}).get("kind", "") != FabGear.PLATE and not await _fab_take(v, FabGear.PLATE):
 			_fab_say("no plate to take", {"words": _fab_words.keys(), "secs": roundi(now_s() - t0)})
 			break
+		qa("fab_hand", {"item": me().get("item", {}), "says": Storage.current.item_label(multiplayer.get_unique_id())})
 		for i in v.types.size():
 			if FabGear.takes(v, i, FabGear.PLATE) and not reach_tiles(v, i).is_empty() and await _fab_put(v, i):
 				break
@@ -9748,3 +9749,45 @@ func scene_madeload() -> void:
 				break
 	_fab_say("dense shells", {"in_guns": v.get_meta("dense", {}), "hand": me().get("item", {}).get("kind", ""), "secs": roundi(now_s() - t0), "words": _fab_words.keys(), "left": Storage.current.store(v.ship_id)})
 	await go_sit("helm")
+
+
+## --qa-scene=dense [--qa-normal] [--qa-ship=Vanguard] [--qa-foe=Vanguard]: I sit
+## at the cannon's seat and fire at the bridge of an enemy that shows me its
+## nose, 350 m off, both standing. Dense shells are in the rack, my key switches.
+func scene_dense() -> void:
+	get_window().size = Vector2i(1280, 720)
+	await frames(3)
+	var team: int = me().team
+	var home = _base_of(team)
+	var sys: Dictionary = arena.galaxy.system(home.system)
+	var at: Vector3 = arena.galaxy.system(home.system).jumps.values()[0] * 0.9
+	var ahead: Vector3 = (Vector3.ZERO - at).normalized()
+	var s = await scene_ship(_qa_opt("ship", "Vanguard"), home.system, at, at + ahead)
+	stock_ship(s)
+	var foe = arena.ships[arena.spawn_design(1 - team, _qa_opt("foe", "Vanguard"), sys.offset + at + ahead * float(_qa_opt("gap", "350")), atan2(ahead.x, ahead.z), 0, DesignLib.get_design(_qa_opt("foe", "Vanguard")), home.system)]
+	await wait(2.0)
+	var guns: Array = range(s.types.size()).filter(func(i): return Supply.ammo_kind(s.types[i]) == "shell")
+	var normal: bool = "--qa-normal" in OS.get_cmdline_user_args()
+	if not normal:
+		var d := {}
+		for i in guns:
+			d[i] = int(Supply.capacity(s.types[i]))
+		s.set_meta("dense", d)
+	var seat: String = ControlLinks.gun_seat(s, guns[0], s.control_guns)
+	await go_sit(seat)
+	await wait(1.0)
+	if not normal:
+		await tap(Keybinds.key("shells"))
+		await wait(0.5)
+	qa("dense", {"seat": me().get("seat", ""), "guns": guns.map(func(i): return s.types[i]), "dense": s.get_meta("dense", {}), "on": s.get_meta("dense_on", {}), "foe_bridge": Array(foe.types).filter(func(t): return t in Defs.BRAINS)})
+	var before: Array = Array(foe.hp).duplicate()
+	var most: Array = Array(foe.max_hp)
+	for k in 4:
+		var r := await _gun_alone(foe, seat)
+		var hurt := {}
+		for i in foe.types.size() if is_instance_valid(foe) else 0:
+			if foe.hp[i] < before[i] - 1.0:
+				hurt["%d %s" % [i, foe.types[i]]] = "%d of %d" % [roundi(foe.hp[i]), roundi(most[i])]
+		qa("dense_round", {"r": r, "hurt": hurt, "left": s.get_meta("dense", {}), "foe_up": is_instance_valid(foe) and foe.alive})
+		if not is_instance_valid(foe) or not foe.alive or r.why != "over":
+			break
