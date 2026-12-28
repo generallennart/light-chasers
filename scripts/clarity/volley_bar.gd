@@ -187,6 +187,7 @@ const OFF_AFTER := 0.3    # s the nose is off before the bar says so
 const OFF_SLACK := 2.0    # deg past the target's edge that still count as on it
 const OFF_KEEP := 3.0     # deg less once it is said, so that it never flickers
 var _off_s := 0.0
+var no_shot := false      # the line says NO SHOT: tiles and the click key say it too
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
 
 
@@ -313,6 +314,7 @@ func _signs(line: String, at: Vector2, fs: int) -> void:
 func _draw() -> void:
 	var was_off := nose_off
 	nose_off = false
+	no_shot = false
 	shows = false
 	head_now = ""
 	head_rect = Rect2()
@@ -429,7 +431,12 @@ func _draw() -> void:
 	# A hook or a tractor beam shoots nothing: they do not make the guns ready.
 	var shoots := can_fire.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
 	nose_off = nose_off and not far and not shoots.is_empty() and shoots.all(func(gi): return why.has(gi))
-	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
+	no_shot = idle.line != "" and not far and dazed <= 0.0
+	if no_shot:   # wherever the sight points: no gun here reaches an enemy
+		for g in shoots:
+			var w := IdleGun.why(ship, g, t) if t != null and t.alive else ""
+			why[g] = w if w != "" else "arc"
+	var ready := not no_shot and full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
@@ -466,11 +473,11 @@ func _draw() -> void:
 			c = 0.0   # empty: a dark tile, its word beside the name
 		# Turns pale, and dark again when it fires, over READY_FADE, not in
 		# one frame (flash check: 3.1 % of the screen jumped).
-		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
+		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off or no_shot) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
 		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off) and why.has(g) or short.has(g) else 0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off or no_shot) and why.has(g) or short.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 		elif alive and (not hot.has(g) or ship.array_locked):
 			# Off (no Command Points) or shut down: hatched.
@@ -617,7 +624,7 @@ func _draw() -> void:
 		_quiet_since = Defs.game_time()
 	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
 		head = ""
-	if idle.line != "" and not far and dazed <= 0.0:
+	if no_shot:
 		head = idle.line
 	head_now = head
 	if head.contains("["):

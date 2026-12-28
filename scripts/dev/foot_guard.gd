@@ -565,9 +565,9 @@ func _shares() -> String:
 	var led := {}
 	for flown: bool in [true, false]:
 		if flown:
-			arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			arena.crew[90] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		else:
-			arena.crew.erase(88)
+			arena.crew.erase(90)
 		for k in 10:
 			var mine: Vector3 = ShipInterior.tile_center(tiles[(k * 7) % tiles.size()])
 			var his: Vector3 = ShipInterior.tile_center(tiles[(k * 11 + 5) % tiles.size()])
@@ -609,7 +609,7 @@ func _shares() -> String:
 					bad = "one job left and I am led to %d" % over.job_part
 		if bad != "":
 			break
-	for p in [88, 89]:
+	for p in [90, 89]:
 		arena.crew.erase(p)
 		arena.avatar_pos.erase(p)
 	_me.hp = was
@@ -630,8 +630,9 @@ func _idle_gun() -> String:
 		return false
 	_me.set_meta("foe_hit_t", Defs.game_time() + 300.0)
 	_me.target_id = _foe.ship_id
+	Net.players[90] = "Cleo"
 	# Somebody flies: without a pilot the guns go off after 12 s.
-	arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena.crew[90] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_me.fires = {}
 	_me.breaches = {}
 	arena._put_in_seat(1, _me.ship_id, seat)
@@ -649,8 +650,13 @@ func _idle_gun() -> String:
 	await _wait(1.0)
 	await _snap("idle_gun")
 	var said: String = bar.head_now
-	if not said.begins_with("NO SHOT · HULL BREACH in the ") or not said.ends_with("leave seat"):
+	if not said.begins_with("NO SHOT · HULL BREACH in the ") or not said.ends_with("stand up and fix"):
 		return "a hole, no shot for 6 s, and the bar says '%s'" % said
+	var g: int = ControlLinks.guns_at(_me, seat)[0]
+	if float(bar._white[g]) > 0.0 or not str(bar.idle.why(_me, g, _foe)) in ["arc", "blocked"]:
+		return "NO SHOT over a tile that is lit (%s)" % bar._white
+	if bar.controller._volley_bar.no_shot == false or ctl.ship_bar._keys[0][1] != "stand up and fix":
+		return "the key of the ship bar says '%s'" % ctl.ship_bar._keys[0][1]
 	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	arena.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(at), 0.0]
 	await _wait(0.6)
@@ -685,7 +691,7 @@ func _idle_gun() -> String:
 	await _wait(0.6)
 	var word: String = over.job_said
 	await _snap("to_the_gun")
-	arena.crew.erase(88)
+	arena.crew.erase(90)
 	return "" if word.begins_with("TO GUN 1") else "nothing left to do, and the arrow says '%s'" % word
 
 
