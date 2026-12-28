@@ -14,7 +14,7 @@ class_name Designs
 ## clear cells behind them (Cosmoteer).
 const FRAME_S := {
 	"name": "Sparrow", "category": "Frame", "size": "S",
-	"note": "The starter shuttle: cockpit with two pilot guns, small core, a 2x2 storage room, two 2-way thrusters, armour before the cockpit. Job: dart in, sting, dart out. Weakness: it dies fast once that armour is gone, and it brakes slowly.",
+	"note": "The starter shuttle: cockpit with two pilot guns, small power core, a 2x2 storage room, two 2-way thrusters, armour before the cockpit. Job: dart in, sting, dart out. Weakness: it dies fast once that armour is gone, and it brakes slowly.",
 	"layers": {
 		0: [
 			". # # . ",
