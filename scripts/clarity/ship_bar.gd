@@ -1281,7 +1281,7 @@ func _key_row() -> Array:
 	var seat: String = me.get("seat", "")
 	if seat != "" and me.get("walk", 0) == 0:
 		# One F: what is on fire or broken gives it its words (clutter plan, 17, 18).
-		out.append([Keybinds.fmt("{man}").to_upper(), "stand up and fix" if _needs_hands() else "leave seat"])
+		out.append([Keybinds.fmt("{man}").to_upper(), "give it" if me.has("asked") else "stand up and fix" if _needs_hands() else "stand up"])   # one key, one meaning: a friend asked
 		if seat != "helm" and seat != "control":
 			out.append(["Z", "window" if Clarity.gun_pov else "gun view"])
 		if seat == "control" and _ship.has_method("control_manned") and _ship.control_manned("doors"):

@@ -545,7 +545,8 @@ func _update_scene() -> void:
 			ringw.global_basis = _up_to((_cam.global_position - cw.node.global_position).normalized()).scaled(Vector3.ONE * HEX_R * 1.7)
 		nb = _stem(cw, pw, relw.length() > RANGE, Hulk.MARK_COL, nb)
 		var labw: Label3D = cw.label
-		labw.text = _map_hud.wreck_words(w) + ("  " + Clarity.metres(relw.length()) if big else "") + ("  LOCK" if w == locked else "")
+		labw.text = (_map_hud.wreck_words(w) + "  " + Clarity.metres(relw.length()) if big else Hulk.word(w)) \
+			+ ("  LOCK" if w == locked else "")   # small: its mark in the world has the clock
 		labw.position = Vector3.ZERO
 		labw.modulate = Hulk.MARK_COL.lightened(0.35)
 		labw.font_size = 38 if big else 46

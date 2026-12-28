@@ -2279,6 +2279,12 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and not BayDrones.shelved(types[i]):
 			off[i] = true
 			groups[cp_group(types[i])].append(i)
+	# Bots stand in at the empty seats (Test lab, training): the guns of the
+	# seats people sit at run first, or a lone pilot's own stay dark for good
+	# to feed a bot's (28 Dec, the new Vanguard).
+	if not CrewDrones.on(self) and not manned_seats.is_empty():
+		var mine: Array = groups.guns.filter(func(i): return seat_of[i] in manned_seats)
+		groups.guns = mine + groups.guns.filter(func(i): return not i in mine)
 	# Defence: shields before point defence. Guns keep layout order.
 	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
 	var order := []
@@ -2362,7 +2368,7 @@ func assign_control() -> void:
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self)]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key
@@ -3066,9 +3072,8 @@ func _reactor_blast(i: int, arena: Node) -> void:
 ## bigger reactors (blast_damage) throw harder. Shields don't stop it.
 func _blast_outward(i: int, arena: Node) -> void:
 	var center: Vector3 = global_transform * cell_pos(i)
-	var d0: Dictionary = Defs.MODULES[types[i]]
-	var power: float = float(d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE)) / Defs.REACTOR_BLAST_DAMAGE
-	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
+	var power := _blast_power(i)
+	var reach := _blast_reach(i)
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if o == self or not o.alive or not arena.same_space(self, o) or o.global_position.distance_to(center) > o.radius + reach:
@@ -3085,6 +3090,32 @@ func _blast_outward(i: int, arena: Node) -> void:
 			o.take_impulse(o.global_position, o.global_position - center, Defs.DEATH_BLAST_DAMAGE * power * 3.0)
 			arena.log_event("death_blast", {"from": display_name(), "hit": o.display_name()})
 			o._check_destroyed(arena)
+
+
+func _blast_power(i: int) -> float:
+	return float(Defs.MODULES[types[i]].get("blast_damage", Defs.REACTOR_BLAST_DAMAGE)) / Defs.REACTOR_BLAST_DAMAGE
+
+
+## Metres from reactor i its blast reaches outside the hull.
+func _blast_reach(i: int) -> float:
+	return Defs.DEATH_BLAST_REACH * sqrt(maxf(_blast_power(i), 0.2))
+
+
+## How deep ship `o` is in what this ship's reactors reach when they blow:
+## metres it must back off until no part of it is hurt; 0 = out of it.
+func blast_over(o: Node) -> float:
+	var deep := 0.0
+	for i in types.size():
+		if hp[i] <= 0.0 or Defs.family(types[i]) != "reactor":
+			continue
+		var center: Vector3 = global_transform * cell_pos(i)
+		var reach := _blast_reach(i)
+		if o.global_position.distance_to(center) > o.radius + reach:
+			continue
+		for k in o.cells.size():
+			if o.hp[k] > 0.0 and not o.ghost[k]:
+				deep = maxf(deep, reach - (o.global_transform * o.cell_pos(k)).distance_to(center))
+	return deep
 
 
 ## Damage around part i, falling off with distance (cells).

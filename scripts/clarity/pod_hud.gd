@@ -1,19 +1,16 @@
 extends Control
 ## Boarding pod view (G 2026-12-09: aimed shot, slight steering, miss = death).
 ## While you ride a pod it shows, FTL-clear:
-##  - the predicted course as a dotted line (same turn + homing rules the host
-##    uses), bending toward where you look,
-##  - where it ends: LANDS IN <room> (gold square on the hull), SHIELD (you
-##    bounce and die) or MISS (fuel runs out),
+##  - the way it will take as a dotted line, by the host's own reckoning (PodFlight),
+##  - what comes of it in one line, with the order that mends it (PodSight),
 ##  - a fuel bar with the seconds left.
 
 var arena: Node
 var controller: Node
 
-const STEP := 0.1
-const SAFE := Color("8ccbff")
+const SAFE := PodSight.GOOD
 const WARN := Clarity.ACT
-const BAD := Color("d55e00")
+const BAD := PodSight.BAD
 
 var _seen_at := -1.0
 var _last_pos := Vector3.ZERO
@@ -57,99 +54,18 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var left: float = maxf(0.0, Defs.POD_FUEL_TIME - (now - _seen_at))
-	var my_team: int = controller.my().get("team", -1)
-	# Predict the course: turn toward where you look, homing on hulls ahead.
-	var want := -cam.global_basis.z
-	var heading := _vel.normalized() if _vel.length() > 1.0 else want
-	var pos := pod.global_position
-	var pts := PackedVector2Array()
-	var outcome := "MISS"
-	var detail := "fuel runs out: you die"
-	var col := BAD
-	var hit_pos := Vector3.ZERO
-	var t := 0.0
-	while t < left:
-		var w := want
-		var best := INF
-		for id in arena.ships:
-			var s = arena.ships[id]
-			if not Clarity.here(s):
-				continue
-			if s.team == my_team or not s.alive:
-				continue
-			var to: Vector3 = s.global_position - pos
-			var d := to.length()
-			if d < Defs.POD_HOMING_RANGE and d < best and heading.angle_to(to) < deg_to_rad(Defs.POD_HOMING_CONE):
-				best = d
-				w = w.slerp(to.normalized(), Defs.POD_HOMING).normalized()
-		var ang := heading.angle_to(w)
-		if ang > 0.001:
-			heading = heading.slerp(w, minf(1.0, deg_to_rad(Defs.POD_TURN) * STEP / ang)).normalized()
-		var nxt := pos + heading * Defs.POD_SPEED * STEP
-		var ended := false
-		for id in arena.ships:
-			var s = arena.ships[id]
-			if not Clarity.here(s):
-				continue
-			if s.team == my_team or not s.alive:
-				continue
-			var cl := Geometry3D.get_closest_point_to_segment(s.global_position, pos, nxt)
-			if cl.distance_to(s.global_position) > s.shield_radius():
-				continue
-			if not s.shield_blocks(pos, nxt, Defs.POD_SHIELD_PASS).is_empty():
-				outcome = "SHIELD"
-				detail = "%s's shield faces you. Steer for another side" % s.display_name()
-				hit_pos = cl
-				ended = true
-				break
-			var m: int = s.raycast_module(pos, nxt + heading * 2.0)
-			if m >= 0:
-				outcome = "LANDS IN"
-				detail = "%s  on %s" % [Clarity.part_name(s.types[m]).to_upper(), s.display_name()]
-				col = SAFE
-				hit_pos = s.global_transform * s.cell_pos(m)
-				ended = true
-				break
-		if not ended:
-			for rk in arena.rocks_near(pos, arena.galaxy.view_system if arena.galaxy else -1):
-				if Geometry3D.get_closest_point_to_segment(rk[0], pos, nxt).distance_to(rk[0]) <= rk[1]:
-					outcome = "ROCK"
-					detail = "you hit an asteroid"
-					hit_pos = nxt
-					ended = true
-					break
-		if not cam.is_position_behind(nxt):
-			pts.append(cam.unproject_position(nxt))
-		pos = nxt
-		t += STEP
-		if ended:
-			break
-	# Dotted course.
-	for i in range(0, pts.size(), 2):
-		draw_circle(pts[i], 2.5, Color(col, 0.85))
-	# End marker.
-	if hit_pos != Vector3.ZERO and not cam.is_position_behind(hit_pos):
-		var p := cam.unproject_position(hit_pos)
-		if outcome == "LANDS IN":
-			var r := 11.0 + 3.0 * sin(now * 6.0)
-			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color.BLACK, false, 5.0)
-			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), WARN, false, 2.5)
-		else:
-			for k in [-1.0, 1.0]:
-				draw_line(p + Vector2(-12, -12 * k), p + Vector2(12, 12 * k), Color.BLACK, 6.0)
-				draw_line(p + Vector2(-12, -12 * k), p + Vector2(12, 12 * k), BAD, 3.0)
+	# Its own reckoning, the same the host flies by, toward where you look.
+	var home: Node = arena.ships.get(int(controller.my().get("pod", 0)))
+	var look := -cam.global_basis.z
+	PodSight.in_flight(arena, home, {"pos": pod.global_position, "vel": (_vel if _vel.length() > 1.0 else look * Defs.POD_SPEED), "want": look,
+		"team": controller.my().get("team", -1), "home": int(controller.my().get("pod", 0)), "sys": arena.galaxy.view_system if arena.get("galaxy") else -1}, left)
+	PodSight.draw(self, cam, size)
 	# Where you look (the pod turns that way).
 	var c := size / 2.0
 	draw_arc(c, 16.0, 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
 	draw_circle(c, 2.0, Color.WHITE)
-	# Outcome banner, centre top.
-	var title := "%s  %s" % [outcome, detail] if outcome == "LANDS IN" else "%s:  %s" % [outcome, detail]
-	var fs := 22
-	var w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var bp := Vector2(c.x - w / 2.0, 92.0)
-	draw_rect(Rect2(bp - Vector2(14, 28), Vector2(w + 28, 40)), Color(0, 0, 0, 0.6))
-	draw_rect(Rect2(bp - Vector2(14, 28), Vector2(w + 28, 40)), col, false, 2.0)
-	draw_string(font, bp, title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	Clarity.add_mark(Rect2(c - Vector2(18, 18), Vector2(36, 36)))
+	Clarity.add_block(PodSight.plate(self, c.x, 64.0, 20))
 	# Fuel bar, bottom centre, one block per second.
 	var n := int(Defs.POD_FUEL_TIME)
 	var bw := 34.0
@@ -164,6 +80,13 @@ func _draw() -> void:
 		if f > 0.0:
 			draw_rect(Rect2(r.position, Vector2(bw * f, 14)), fc)
 		draw_rect(r, Color(1, 1, 1, 0.5), false, 1.0)
-	var hint := "MOUSE  steer (slowly)      Strike a hull to land in that room"
+	var hint := "steer: it turns slowly toward where you look"
+	var kw := font.get_string_size("MOUSE", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 14.0
 	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	draw_string(font, Vector2(c.x - hw / 2.0, size.y - 22.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.85))
+	var hx := c.x - (kw + 8.0 + hw) * 0.5
+	var cap := Rect2(hx, size.y - 40.0, kw, 24.0)
+	draw_rect(cap.grow_individual(6.0, 3.0, hw + 16.0, 3.0), Color(0.02, 0.03, 0.06, 0.7))
+	draw_rect(cap, Color(0.05, 0.07, 0.12))
+	draw_rect(cap, Color.WHITE, false, 1.5)
+	draw_string(font, cap.position + Vector2(7, 17), "MOUSE", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	draw_string(font, Vector2(cap.end.x + 8.0, cap.position.y + 17.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.9))
