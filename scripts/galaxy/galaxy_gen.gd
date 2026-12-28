@@ -1919,6 +1919,7 @@ const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_st
 ## home of these types takes the fair lane like every other home).
 const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
 const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 100 km system: fights fit)
+const FOUR_WAYS := 0.75     # ... narrower where four gates meet, or the ways eat the cloud (two in five came out thin)
 const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
 const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
 const FILL_RATIO_MIN := 1.25  # a layout under this (best gate pair) is re-rolled
@@ -3692,7 +3693,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 	var kind: String = FILL_TYPES[s.type]
 	# Vision: no plaza. Clear only the star's own hazard and the tunnels.
 	var plaza := reach * 1.15 + 3000.0
-	var W := R * FILL_TUNNEL
+	var W := R * FILL_TUNNEL * (FOUR_WAYS if gates.size() >= 4 else 1.0)
 	# Tunnels wind (a spiral arc) from each gate to the hub: the exchange, or
 	# a meeting point off the middle. Gate to gate the clear way is clearly
 	# longer than the straight line through cloud (vision).
@@ -3723,7 +3724,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 				if absf(da0) < near_d:
 					near_d = absf(da0)
 					sgn = -signf(da0) if da0 != 0.0 else sgn
-		var bend := deg_to_rad(rng.randf_range(55.0, 80.0)) * sgn
+		var bend := deg_to_rad(rng.randf_range(55.0, 80.0) * (0.5 if gates.size() >= 4 else 1.0)) * sgn   # four long ways leave no room for cloud
 		var prev: Vector3 = g
 		var steps := 10
 		for k in range(1, steps + 1):
