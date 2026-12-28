@@ -795,6 +795,7 @@ const YOUR_HIT_TOP := {"hit_laser": -12.5, "hit_shield": -12.0, "hit_hull": -9.5
 static func _yours(p: AudioStreamPlayer3D, snd: String) -> void:
 	p.set_meta("mine", true)   # tools/mix_check.py counts your own hits apart
 	p.max_db = YOUR_HIT_TOP.get(snd, p.max_db)
+	p.attenuation_filter_db = 0.0   # distance takes the top end, and a laser's sizzle is nothing else: at 500 m it was gone
 
 
 const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room

@@ -676,10 +676,10 @@ func _lost() -> void:
 		for part in ["cannon", "laser"]:
 			var i: int = row[1].types.find(part)
 			_say("%s %s breaks" % [row[0], part])
-			arena._impact(row[1].to_global(row[1].cell_pos(i)), arena.IMPACT_HULL, 9999, row[2], "", row[1].ship_id, i, 100.0, true, "cannon_s")
+			arena._impact(row[1].to_global(row[1].cell_pos(i)), arena.IMPACT_HULL, 9999, row[2], "", row[1].ship_id, i, 100.0, true, "cannon")
 			await _wait(1.5)
 		_say("%s shield goes down" % row[0])
-		arena._impact(row[1].global_position, arena.IMPACT_SHIELD, 9999, row[2], "", row[1].ship_id, -1, 100.0, true, "cannon_s")
+		arena._impact(row[1].global_position, arena.IMPACT_SHIELD, 9999, row[2], "", row[1].ship_id, -1, 100.0, true, "cannon")
 		await _wait(2.0)
 	_say("an ENEMY is lost")
 	_gone(foe)
@@ -724,7 +724,7 @@ func _yours() -> void:
 		foe.velocity = Vector3.ZERO
 		foe.global_position = _s.global_position - _s.global_basis.z * far
 		await _wait(0.3)
-		for row in [["laser", "laser_s", arena.IMPACT_HULL], ["cannon", "cannon_s", arena.IMPACT_HULL], ["shield", "laser_s", arena.IMPACT_SHIELD]]:
+		for row in [["laser", "laser", arena.IMPACT_HULL], ["cannon", "cannon", arena.IMPACT_HULL], ["missile", "rocket", arena.IMPACT_HULL], ["shield", "laser", arena.IMPACT_SHIELD]]:
 			_say("your volley of three lands at %d m: %s" % [far, row[0]])
 			for k in 3:
 				arena._impact(foe.to_global(foe.cell_pos(i)), row[2], _s.ship_id, _s.team, "helm", foe.ship_id, i, 25.0, false, row[1])
@@ -749,10 +749,10 @@ func _sides() -> void:
 		foe.global_position = _s.global_position + (row[1] as Vector3).normalized() * 400.0
 		await _wait(0.3)
 		_say("a shell hits us from %s" % row[0])
-		arena._impact(_s.to_global(_s.cell_pos(i)), arena.IMPACT_HULL, foe.ship_id, foe.team, "helm", _s.ship_id, i, 60.0, false, "cannon_s")
+		arena._impact(_s.to_global(_s.cell_pos(i)), arena.IMPACT_HULL, foe.ship_id, foe.team, "helm", _s.ship_id, i, 60.0, false, "cannon")
 		await _wait(2.2)
 	_say("our shield goes down")
-	arena._impact(_s.global_position, arena.IMPACT_SHIELD, foe.ship_id, foe.team, "helm", _s.ship_id, -1, 100.0, true, "cannon_s")
+	arena._impact(_s.global_position, arena.IMPACT_SHIELD, foe.ship_id, foe.team, "helm", _s.ship_id, -1, 100.0, true, "cannon")
 	for k in 240:
 		for a in _s.shield_arc_hp.size():
 			_s.shield_arc_hp[a] = 0.0
