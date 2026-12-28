@@ -345,6 +345,11 @@ func _ready() -> void:
 			hs.arena = self
 			hs.dir = a.trim_prefix("--hole-shots=")
 			add_child(hs)
+		if a.begins_with("--nest-shots="):
+			var ns: Node = load("res://scripts/dev/nest_shots.gd").new()
+			ns.arena = self
+			ns.dir = a.trim_prefix("--nest-shots=")
+			add_child(ns)
 		if a.begins_with("--control-guard"):
 			var cg: Node = load("res://scripts/dev/control_guard.gd").new()
 			cg.arena = self
@@ -714,6 +719,14 @@ func _ready() -> void:
 		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
 		sg.arena = self
 		add_child(sg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--seen-guard")):
+		var eg: Node = load("res://scripts/dev/seen_guard.gd").new()
+		eg.arena = self
+		add_child(eg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-guard")):
+		var hg: Node = load("res://scripts/dev/wreck_guard.gd").new()
+		hg.arena = self
+		add_child(hg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
@@ -10346,7 +10359,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 	# A shuttle's wreck names its power core, and the plate holds the longer name.
 	var tiny: Node = kill.call("Gleaner", Defs.BRAINS, 1200.0)
 	var hot_sub := Keybinds.fmt("Hold {use} at the power core for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT))
-	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "power core blows in 60 s" in Hulk.clock_text(tiny) \
+	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "blows in 60 s" in Hulk.clock_text(tiny) \
 			or ThemeDB.fallback_font.get_string_size(hot_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > preload("res://scripts/interior/capture_hud.gd").PLATE_W - 32.0:
 		fails.append("wreck: a shuttle's calls it %s: '%s'" % [Hulk.source(tiny), Hulk.clock_text(tiny)])
 	Hulk.scrap(self, tiny)
@@ -12581,12 +12594,11 @@ func _run_crew_test() -> void:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
 	for own24: String in ["Dana's Shuttle Mosquito 3", "TEAM Shuttle Mosquito 3"]:
-		if TopPlates.rank_of(own24 + " IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it") != TopPlates.TAKE:
+		if TopPlates.rank_of(own24 + " IS A WRECK: go aboard and shut its reactor down, or lose it") != TopPlates.TAKE:
 			fails.append("the wreck of %s waits behind other news" % own24)
-	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
-	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
-	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
-		fails.append("a wreck's seconds stand still on the plate")
+	var late24 := {"text": "RED Ranger IS A WRECK: go aboard and shut its reactor down to take it", "t0": 5.0}
+	if TopPlates._too_late(late24, 30.0) or not TopPlates._too_late(late24, 5.5 + Hulk.MELT - WreckWarn.AHEAD):
+		fails.append("\"go aboard\" is said with too little time left, or not at all")
 	tp = TopPlates.new()
 	tp.hush = true
 	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
@@ -12645,7 +12657,7 @@ func _run_crew_test() -> void:
 	var gx24 := preload("res://scripts/galaxy/galaxy.gd")
 	var star24 := ["STAR · kills on touch", Vector3(0, 0, -90000)]
 	var belt24 := ["METEOR FIELD · light ships die here", Vector3(0, 0, -9000)]
-	var neb24 := ["GLOWING NEBULA · hides ships past 600 m", Vector3(0, 0, -300)]
+	var neb24 := ["GLOWING NEBULA · nobody sees past 600 m", Vector3(0, 0, -300)]
 	var ion24 := ["ION STORM · switches parts off", Vector3(2000, 0, 0)]
 	for c24: Array in [[[star24, belt24, neb24, ion24], Vector3(0, 0, -1000), belt24[0]], [[star24, neb24, ion24], Vector3.ZERO, star24[0]], [[neb24, ion24], Vector3.ZERO, ion24[0]], [[neb24], Vector3.ZERO, ""]]:
 		if gx24.first_danger(c24[0], Vector3.ZERO, c24[1]) != c24[2]:

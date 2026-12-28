@@ -666,6 +666,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		draw_rect(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
 		Clarity.name_dist(self, font, lp, label, own, 14)
 		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
+		Clarity.add_mark(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)))   # a place's name keeps off the words too
 		_names_placed.append(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)))
 		Clarity.add_pointer(w, Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)).merge(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))))
 		return

@@ -98,15 +98,24 @@ func _trade_panel_shot(path: String) -> void:
 		return
 	var s = e.arena.ships.get(me.get("ship", 0))
 	if s:
-		s.global_position = e.merchants.stations[0].pos + Vector3(120, 0, 0)
-		s.velocity = Vector3.ZERO
+		var st: Dictionary = e.merchants.stations[0]
+		s = e.arena.ships[e.arena.spawn_design(s.team, "Prospector", st.pos + Vector3(120, 30, 0), 0.0, 0, {}, int(st.get("sys", 0)))]
+		e.arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+		e.arena._sync_crew(e.arena.crew)
 		Storage.current.put(s, "ferrite_ore", 30)
 	await get_tree().create_timer(1.5).timeout
 	_panel.visible = true
-	_refresh_panel()
-	await get_tree().create_timer(1.5).timeout
-	get_viewport().get_texture().get_image().save_png(path)
-	print("trade panel shot: ", path)
+	# Something to sell and no Scrip, then money and an empty hold, then a full one.
+	for n in 3:
+		if s and n > 0:
+			e.merchants.add_scrip(s.team, 60.0 if n == 1 else 500.0)
+			Storage.current.store(s.ship_id).clear()
+		if s and n == 2:
+			Storage.current.put(s, "ferrite_ore", 1e6)
+		_refresh_panel()
+		await get_tree().create_timer(1.5).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [path.trim_suffix(".png"), n + 1])
+	print("trade panel shots: ", path)
 	get_tree().quit(0)
 
 
@@ -258,6 +267,18 @@ func _yard_shots(prefix: String) -> void:
 	if "--yard-crew" in OS.get_cmdline_user_args():   # the crewmate row needs a ship with guns
 		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
 		e.arena._put_in_seat(1, id, "helm")
+		await get_tree().create_timer(1.0).timeout
+	if "--yard-ships" in OS.get_cmdline_user_args():   # more ships than TAKE A SHIP has rows for
+		for kind: String in ["Dart", "Mosquito", "Gleaner", "Dart", "Mosquito", "Ranger", "Pathfinder", "Vanguard"]:
+			var sid: int = e.arena.spawn_design(int(me.team), kind, yard.global_position + Vector3(randf_range(-300, 300), yard.radius + 200.0, 0), 0.0, 0, {}, e.sys_of(yard))
+			if kind in ["Dart", "Mosquito"]:
+				e.parked[sid] = true
+			if kind == "Vanguard":
+				Net.players[77] = "Mara"
+				e.arena.crew[77] = e.arena.crew[1].duplicate(true)
+				e.arena.crew[77].ship = sid
+				e.arena.crew[77].seat = "helm"
+				e.arena.crew[77].walk = 0
 		await get_tree().create_timer(1.0).timeout
 	var design := "Wayfarer"
 	_yard.open()
@@ -588,7 +609,7 @@ func _process(delta: float) -> void:
 	Clarity.modal_rect = modal
 	if _panel.visible:
 		_panel_clock += delta
-		if _panel_clock > 0.5:
+		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
 			_panel_clock = 0.0
 			_refresh_panel()
 
@@ -639,19 +660,16 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			c.custom_minimum_size = Vector2(70, 0)
 			grid.add_child(c)
-		var sb := Button.new()
-		sb.text = "Sell all"
-		sb.disabled = have < 1.0
 		var k1: String = kind
-		sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
-		grid.add_child(sb)
-		var step: float = Items.per_hand(kind) * 2.0
-		var bb := Button.new()
-		bb.text = ("Buy %d" % int(step)) if bp > 0.0 else "  -  "
-		bb.disabled = bp <= 0.0 or scrip < bp
-		var k2: String = kind
-		bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
-		grid.add_child(bb)
+		grid.add_child(_deal("Sell all", "" if have >= 1.0 else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
+		if bp <= 0.0:
+			grid.add_child(Control.new())   # "not sold" stands in the column before
+			continue
+		# As much as one press really brings: what the Scrip pays and the hold takes.
+		var room: float = Storage.current.room_for(s, kind, held) if Storage.current else 0.0
+		var step: float = minf(Items.per_hand(kind) * 2.0, minf(floorf(scrip / bp + 0.0001), floorf(room)))
+		grid.add_child(_deal("Buy %d" % int(step), "" if step >= 1.0 else "too little Scrip" if scrip < bp else "no room aboard",
+			func(): econ().request_trade.rpc_id(1, k1, step, true); _later_refresh()))
 	_list.add_child(grid)
 	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
 	var now: float = view.snap.get("t", 0.0)
@@ -670,6 +688,37 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var txt := "No open contracts right now. " if st[5].is_empty() else ""
 		txt += "Next contract posted in about %d:%02d." % [int(wait) / 60, int(wait) % 60] if wait > 0.5 else "A new contract is posted any moment."
 		_list.add_child(_wrap_label(txt, DIM, 13))
+
+
+## One deal at the Exchange. A frame means that it works now: then it is a button
+## like the shipyard's, brighter under the pointer. Else `why` not, in bare words
+## (specs/newcomer-screen-plan5.md, 3).
+func _deal(words: String, why: String, press: Callable) -> Control:
+	if why != "":
+		var l := Label.new()
+		l.text = why
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = DEAL
+		l.add_theme_color_override("font_color", DIM)
+		l.add_theme_font_size_override("font_size", 13)
+		return l
+	var b := Button.new()
+	b.text = words
+	b.custom_minimum_size = DEAL
+	b.focus_mode = Control.FOCUS_NONE
+	for look in [["normal", Color(0.16, 0.36, 0.5, 0.95)], ["hover", Color(0.24, 0.48, 0.64, 1.0)], ["pressed", Color(0.1, 0.26, 0.38, 1.0)]]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = look[1]
+		box.border_color = Color("9fd8ff")
+		box.set_border_width_all(1)
+		box.set_content_margin_all(3.0)
+		b.add_theme_stylebox_override(look[0], box)
+	b.pressed.connect(press)
+	return b
+
+
+const DEAL := Vector2(112, 29)   # words and button alike, or the rows would jump under the pointer
 
 
 func _later_refresh() -> void:
@@ -868,8 +917,8 @@ var _aim_giant := INF        # m to the giant asteroid's ground under a miner's 
 ## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
 ## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
-	if s.target_id != 0:
-		return   # a fight: the target's own labels stand there
+	if s.target_id != 0 or _point_rock >= 0:
+		return   # a fight: the target's own labels stand there; or the pointer says what a rock is
 	var e := econ()
 	var from: Vector3 = s.global_position
 	var nose: Vector3 = -s.global_basis.z
@@ -1383,7 +1432,60 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	_draw_notices()
 
 
+## What a rock is, for who points at it with TAB (vision, 28 Dec): a fact, no order.
+## Nothing stands there until then (G: information only on pointing).
+var rock_said := ""        # guard
+var _point_rock := -1
+const CUT_BY := "cut by a mining laser or a gunner's gun"
+const ROCK_SEEN := 3000.0  # m: as far as a ship sees others
+func _draw_rock_word() -> void:
+	rock_said = ""
+	_point_rock = -1
+	var arena: Node = econ().arena
+	var ship: Node = arena.ships.get(int(_me().get("ship", 0)))
+	var at := get_viewport().get_mouse_position()
+	if ship == null or not Clarity.informed or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Clarity.map_open or Clarity.dialog_open() or Clarity.under_hud(Rect2(at - Vector2(2, 2), Vector2(4, 4))):
+		return
+	var split: Control = arena.controller._split
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var local := at
+	if arena.controller._split_on():
+		cam = split._cams[0]
+		local = (at - split._rects[0].position) * (Vector2(split._subs[0].size) / split._rects[0].size)
+	if cam == null:
+		return
+	var from := cam.project_ray_origin(local)
+	var to := from + cam.project_ray_normal(local) * (ROCK_SEEN + 200.0)
+	var best := -1
+	var near := INF
+	for i in mini(econ().rock_info.size(), arena.rocks.size()):
+		var r: Array = arena.rocks[i]
+		var d := from.distance_to(r[0])
+		if d < near and ship.global_position.distance_to(r[0]) - float(r[1]) < ROCK_SEEN and Geometry3D.segment_intersects_sphere(from, to, r[0], r[1]).size() > 0:
+			best = i
+			near = d
+	if best < 0:
+		return
+	_point_rock = best
+	if GunCut._ore(econ(), ship, best):
+		var m := str(econ().rock_info[best].material)
+		rock_said = ("RARE · " if Items.is_rare(m) else "") + "%s ORE · %s" % [str(EconDefs.ore_info(m).name).to_upper(), CUT_BY]
+	else:
+		rock_said = "ROCK · no ore in it"
+	var w := _font.get_string_size(rock_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
+	var box := Rect2(at + Vector2(20.0, -34.0), Vector2(w, 26.0))
+	box.position.x = minf(box.position.x, get_viewport_rect().size.x - w - 8.0)
+	for _k in 8:
+		if not Clarity.under_hud(box):
+			break
+		box.position.y += 30.0
+	draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.95))
+	draw_rect(Rect2(box.position - global_position, box.size), Color.WHITE, false, 1.5)
+	_text(box.position - global_position + Vector2(10.0, 18.0), rock_said, Color.WHITE, 15)
+
+
 func _draw_notices() -> void:
+	_draw_rock_word()
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
 	if Clarity.map_open:

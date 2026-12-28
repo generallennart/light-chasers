@@ -48,6 +48,7 @@ func _process(delta: float) -> void:
 	_clear_way()
 	_sweep()
 	_warhead()
+	WreckWarn.update(arena, arena.ships.get(arena._aboard()) if float(controller.my().get("dead", 0.0)) <= 0.0 else null)
 	_shade()
 	queue_redraw()
 
@@ -335,6 +336,8 @@ func _fog() -> void:
 		_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
 		if _void_line == "":
 			_void_line = RockRing.line(g, ms)
+		if _void_line == "":
+			_void_line = SeenWords.line(g, ms)
 	wind_push = false
 	_wind_ship = null
 	if _region == "dust" and _region_wind and ms and ms.alive and not ms.get("stowed"):
@@ -1048,7 +1051,7 @@ static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: 
 
 func _draw_fog() -> void:
 	name_rect = Rect2()
-	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == ""):
+	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == "" and not WreckWarn.active):
 		Clarity.plate_names = []
 		return
 	# "Where you are" lines share one plate at the top (vision: never two
@@ -1058,10 +1061,10 @@ func _draw_fog() -> void:
 	# the STELLAR WIND line when both are here.
 	var wind_fog := Clarity.fog_kind == "STELLAR WIND"
 	if Clarity.fog_kind != "" and not (wind_fog and _region == "dust" and _region_wind):
-		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN"):
+		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN BY ALL"):
 			lines.append("SOOT · slow, you see only %s" % Clarity.metres(Clarity.fog_limit))   # the ring of light is on you
 		else:
-			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
+			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · nobody sees past %s" if Clarity.fog_kind.ends_with("NEBULA") else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -1075,7 +1078,7 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_arm:
 			rl = PhenomenaArt.RING_LINE if _region_dust_ring else PhenomenaArt.ARM_LINE
 		lines.append(rl)
-	if _void_line != "":
+	if SeenWords.stands(_void_line, Clarity.fight_now):
 		lines.push_front(_void_line)   # the void's state: first, always there
 	if ShadeWay.line() != "" and not (Clarity.fight_now and not ShadeWay.safe and ShadeWay.due < NOW_S):
 		lines.push_front(ShadeWay.line())
@@ -1083,6 +1086,8 @@ func _draw_fog() -> void:
 		lines.push_front(SweepWarn.line())   # it kills: first
 	if _string_line != "":
 		lines.push_front(_string_line)
+	if WreckWarn.active and not WreckWarn.at_now:
+		lines.push_front(WreckWarn.line())
 	if _burn_line != "":
 		lines.append(_burn_line)
 	if _whole_line != "":
@@ -1100,7 +1105,7 @@ func _draw_fog() -> void:
 	if Clarity.fight_now and not _w.is_empty() and int(_w.level) == 1 and float(_w.d) >= 0.0:
 		lines.append("%s · %s · %s %s" % [str(_w.kind).get_slice(" · ", 0), _w.name, _w.line, _dist(_w.d)])
 	if Clarity.walking:
-		lines = [ShadeWay.line()]   # on foot only what is about to hit the ship
+		lines = [WreckWarn.line(), ShadeWay.line()].filter(func(t): return t != "")   # on foot only what is about to hit the ship
 	var names: Array = []
 	for t in lines:
 		names.append(str(t).get_slice(" · ", 0))
@@ -1145,7 +1150,7 @@ func _draw_fog() -> void:
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
 	# The last seconds before a blast: thicker rules (no blinking).
-	var rule := 4.0 if ShadeWay.active and ShadeWay.due < 10.0 else 2.0
+	var rule := 4.0 if ShadeWay.active and ShadeWay.due < 10.0 or WreckWarn.active else 2.0
 	draw_rect(Rect2(box.position - Vector2(0, rule - 2.0), Vector2(box.size.x, rule)), you)
 	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, rule)), you)
 	var chip := Rect2(box.position + Vector2(8.0, (box.size.y - 17.0) * 0.5), Vector2(cw, 17.0))
@@ -1153,13 +1158,15 @@ func _draw_fog() -> void:
 		draw_rect(chip, you)
 		draw_string(f, chip.position + Vector2(4, 13), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	fog_said = lines
+	fog_frame = Engine.get_process_frames()
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
+		var col := WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 var fog_said: Array = []   # guard: the lines last drawn
+var fog_frame := -10       # and when
 var body_said := ""
 
 func _watches() -> bool:
@@ -1268,7 +1275,7 @@ const NOW_S := 10.0
 ## Something hurts the ship here, or is about to, and has its plate. A cloud that
 ## only slows or hides you does not count.
 func harmed() -> bool:
-	return _in_heat or _in_storm or _burn_line != "" or _strange_line != "" or not _w.is_empty() \
+	return _in_heat or _in_storm or _burn_line != "" or _strange_line != "" or WreckWarn.active or not _w.is_empty() \
 		or _region in ["ion_storm", "radiation", "strangelet", "jet_lobe"] or SweepWarn.active or ShadeWay.active and not ShadeWay.safe
 
 
