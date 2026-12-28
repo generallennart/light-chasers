@@ -8326,6 +8326,33 @@ func _m_short(team: int) -> String:
 	return ""
 
 
+## The yard's row says what the ship waits for: that is what I cut, next door if
+## there is none here. "" = whatever lies near.
+func _m_wanted(team: int, s: Node) -> String:
+	var kind := _m_short(team)
+	var ec = arena.economy
+	var gx = arena.galaxy
+	if kind == "":
+		return ""
+	var there := {}
+	for k in ec.rock_info.size():
+		if str(ec.rock_info[k].material) == kind and ec.asteroids.minable(k) and float(ec.rock_info[k].amount) >= 20.0:
+			there[int(ec.rock_info[k].system)] = true
+	var here: int = gx.ship_system(s)
+	if there.has(here):
+		return kind
+	var near: Array = there.keys().filter(func(y): return gx.route(here, y).size() == 1)
+	qa("match_wanted", {"kind": kind, "here": here, "in": there.keys(), "goes_to": near.slice(0, 1)})
+	if near.is_empty():
+		return ""
+	goal_override = near[0]
+	travel_only = true
+	await phase_travel(300.0)
+	travel_only = false
+	goal_override = -1
+	return kind if ship() == s and gx.ship_system(s) == near[0] else ""
+
+
 ## Buys what the frame waits for with the money that came by itself, 50 at a time.
 func _m_market(kind: String) -> void:
 	if not kind in ["ferrite", "volatiles"]:
@@ -8535,7 +8562,9 @@ func scene_match() -> void:
 				await _m_dock()
 				continue
 			var had := _m_goods(s)
+			_m_kind = await _m_wanted(team, s)
 			await _m_mine(420.0)
+			_m_kind = ""
 			if ship() == s and _m_goods(s) > 5.0:
 				await _m_dock()
 			elif ship() == s and _m_goods(s) <= had:
@@ -9669,3 +9698,53 @@ func scene_minerock() -> void:
 		qa("minerock", {"ship": n, "store": Storage.current.store(s.ship_id), "words": _key_words()})
 		if Storage.current.count(s, "ferrite_ore") >= 40.0:
 			break
+
+
+## --qa-scene=madeload: the Forge has made plates and dense shells and stands
+## before my base; I dock, take the frigate at the yard, dock it, and carry a
+## plate to its armour and dense shells to a cannon with real keys.
+func scene_madeload() -> void:
+	get_window().size = Vector2i(1280, 720)
+	await frames(3)
+	var team: int = me().team
+	var home = _base_of(team)
+	var sys: Dictionary = arena.galaxy.system(home.system)
+	var at: Vector3 = home.global_position - sys.offset
+	var out: Vector3 = (Vector3.ZERO - at).normalized() * (home.radius + 500.0) if at.length() > 2000.0 else Vector3(0, 0, home.radius + 500.0)
+	var forge = await scene_ship("Forge", home.system, at + out, at)
+	stock_ship(forge)
+	Storage.current.put(forge, FabGear.PLATE, 4.0)
+	Storage.current.put(forge, "dense_shell", 10.0)
+	var v = arena.ships[arena.spawn_design(team, _qa_opt("ship", "Vanguard"), home.global_position + out.rotated(Vector3.UP, 0.7), 0.0, 0, DesignLib.get_design(_qa_opt("ship", "Vanguard")), home.system)]
+	stock_ship(v)
+	await wait(2.0)
+	_fab_say("forge", {"store": Storage.current.store(forge.ship_id)})
+	await _m_go(home.global_position, home.radius + 80.0, 200.0)
+	await wait(8.0)
+	_fab_say("forge docked", {"docked": arena.economy.docked_base(ship()) != null, "forge": Storage.current.store(forge.ship_id), "base_plates": Storage.current.count(home, FabGear.PLATE), "base_dense": Storage.current.count(home, "dense_shell")})
+	await shot("made_forge")
+	if not await _m_take(v.ship_id):
+		_fab_say("could not take the frigate")
+		return
+	await wait(1.0)
+	await _m_go(home.global_position, home.radius + 80.0, 200.0)
+	await wait(6.0)
+	_fab_say("frigate docked", {"docked": arena.economy.docked_base(ship()) != null, "made": v.get_meta("dock_made", {}), "store": Storage.current.store(v.ship_id), "base_plates": Storage.current.count(home, FabGear.PLATE), "base_dense": Storage.current.count(home, "dense_shell")})
+	await shot("made_frigate")
+	var t0 := now_s()
+	await tap(Keybinds.key("man"))
+	await wait(0.8)
+	for n in 5:
+		if not await _fab_take(v, FabGear.PLATE):
+			_fab_say("no plate to take", {"words": _fab_words.keys(), "secs": roundi(now_s() - t0)})
+			break
+		for i in v.types.size():
+			if FabGear.takes(v, i, FabGear.PLATE) and not reach_tiles(v, i).is_empty() and await _fab_put(v, i):
+				break
+		_fab_say("plate", {"plates": _fab_plates(v), "hand": me().get("item", {}).get("kind", ""), "secs": roundi(now_s() - t0)})
+	if await _fab_take(v, "dense_shell"):
+		for i in v.types.size():
+			if FabGear.takes(v, i, "dense_shell") and await _fab_put(v, i):
+				break
+	_fab_say("dense shells", {"in_guns": v.get_meta("dense", {}), "hand": me().get("item", {}).get("kind", ""), "secs": roundi(now_s() - t0), "words": _fab_words.keys(), "left": Storage.current.store(v.ship_id)})
+	await go_sit("helm")
