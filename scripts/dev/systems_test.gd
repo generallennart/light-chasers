@@ -1418,7 +1418,13 @@ func _first_break() -> void:
 	for i in all.call("shield") + all.call("control"):
 		brk.call(i)
 	went.call(0.2, true)
-	_check(said.size() == 1 and turned == ["SHIELDS AND CONTROL BROKEN · THRUSTER BROKEN, 1 of %d" % th.size()], "first break: more within a second joins the line, gravest first (%s)" % [turned])
+	_check(said.size() == 1 and turned == ["SHIELDS AND CONTROL BROKEN · 1 MORE"], "first break: more within a second joins the line, gravest first (%s)" % [turned])
+	for i in all.call("medbay"):
+		brk.call(i)
+	var three: String = FirstBreak.words(a, ["medbay", "thruster", "shield", "control"])
+	_check(three == "SHIELDS AND CONTROL BROKEN · 2 MORE", "first break: two kinds named, the rest counted (%s)" % three)
+	for i in all.call("medbay"):
+		a.hp[i] = a.max_hp[i]
 	went.call(4.0, true)
 	_check(not fb.key_bright(a, arena, t[0]), "first break: SPACE is plain again after 4 s")
 	for i in all.call("reactor") + all.call("medbay"):

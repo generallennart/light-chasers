@@ -12,7 +12,7 @@ const SOON := 0.15     # s it waits for what breaks in the same blow
 const TOGETHER := 1.0  # s in which more of it still joins the line
 const WAITS := 3.0     # s it may wait behind a graver line, then it is dropped
 const CALM := 8.0      # s without a fight until the next break is a first one again
-const MOST := 3        # kinds named in one line
+const MOST := 2        # kinds named in one line, then "1 MORE" (HUD: it must stay clear of the target window)
 
 ## What counts, gravest first: [key, all of them, one of them]. The measure (vision):
 ## losing it changes how the pilot can fly, shoot, shield or stay alive. So never
