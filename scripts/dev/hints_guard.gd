@@ -2593,6 +2593,10 @@ func _ship_ready() -> String:
 			arena.ships[id].alive = true
 		else:
 			var old := int(_me.ship_id)
+			for _k in 90:   # out of the fight of the part before, and 10 s after it
+				if Respawn.change(arena, me, arena.ships[id]).st == "ready":
+					break
+				await _wait(0.5)
 			arena.request_seat.rpc_id(1, id, "helm")
 			await _wait(0.8)
 			if out == "" and int(arena.crew[me].ship) != id:
