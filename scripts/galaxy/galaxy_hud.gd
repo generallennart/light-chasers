@@ -1335,7 +1335,9 @@ func _swept(best: Array, at: Vector2) -> Array:
 	if at.distance_to(_sweep_at[0]) >= 6.0 or _sweep_at[1] != word:
 		_sweep_at = [at, word, now]
 		_sweep_box = Rect2()
-	return [_sweep_at[0], word, _region_notes[word], SWEEP_COL, true, Rect2()]
+	# At its name the name is framed: a ring would lie across the word.
+	var framed: bool = best.size() > 5 and best[1] == word and (best[5] as Rect2).has_point(at)
+	return [_sweep_at[0], word, _region_notes[word], SWEEP_COL, true, best[5] if framed else Rect2()]
 
 
 func _note_plate(frame: Rect2) -> void:
