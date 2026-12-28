@@ -376,6 +376,12 @@ static func footprint(type: String, rot := 0) -> Vector3i:
 const SIDES := {"the front": Vector3i(0, 0, -1), "the stern": Vector3i(0, 0, 1), "the left": Vector3i(-1, 0, 0), "the right": Vector3i(1, 0, 0)}
 
 
+## A full block of armour. A nose or a wedge has half its hit points: it shapes
+## the hull, it does not hold a line.
+static func is_plate(t: String) -> bool:
+	return Defs.family(t) == "armor" and not Defs.MODULES[t].has("shape")
+
+
 ## The straight ways from outside to a part with no armour and no shield
 ## generator on them, on the level ships fight on:
 ## {"the front": [the cells of the barest line], ...}.
@@ -397,7 +403,7 @@ static func open_lines(cells: Array, occ: Dictionary, e: Array) -> Dictionary:
 			while bare and q == q.clamp(lo, hi):
 				if occ.has(q):
 					line.append(q)
-					bare = not Defs.family(cells[occ[q]][0]) in ["armor", "shield"]
+					bare = not (is_plate(cells[occ[q]][0]) or Defs.family(cells[occ[q]][0]) == "shield")
 				q += SIDES[side]
 			if bare and (not out.has(side) or line.size() < out[side].size()):
 				out[side] = line
@@ -423,7 +429,7 @@ static func thin_columns(cells: Array, occ: Dictionary, e: Array) -> Dictionary:
 	order.sort()
 	var plates := []
 	for x: int in order:
-		plates.append(range(bow, xs[x]).filter(func(z): return occ.has(Vector3i(x, e[2], z)) and Defs.family(cells[occ[Vector3i(x, e[2], z)]][0]) == "armor").size())
+		plates.append(range(bow, xs[x]).filter(func(z): return occ.has(Vector3i(x, e[2], z)) and is_plate(cells[occ[Vector3i(x, e[2], z)]][0])).size())
 	var most: int = plates.max()
 	var out := {"thin": [], "least": plates.min(), "most": most, "cells": []}
 	for i in order.size():
@@ -1393,7 +1399,7 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[0] in Defs.BRAINS and not c[7]:
 			var bare: Dictionary = open_lines(cells, occ, c)
 			if bare.has("the front"):
-				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between." % _plain(c[0]).to_lower(), bare["the front"])
+				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between.%s" % [_plain(c[0]).to_lower(), " An armour nose or wedge is too thin to count." if bare["the front"].any(func(q): return Defs.MODULES[cells[occ[q]][0]].has("shape")) else ""], bare["the front"])
 				continue
 			var thin := thin_columns(cells, occ, c)
 			if not thin.is_empty():

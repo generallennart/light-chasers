@@ -125,8 +125,9 @@ const WAYFARER := {
 
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
-	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield.",
+	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield.",
 	"facings": {"0,1,-1": "front"},
+	"more_doors": [[-1, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [1, 0, 0, 6], [1, 0, 1, 1], [2, 0, -2, 1]],
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -142,9 +143,9 @@ const RANGER := {
 		0: [
 			". . Tb^fTb. . ",
 			". Lp+ # + Lp. ",
-			". + h H h + . ",
-			"TrR + h @ + Tl",
-			"+ + + h + + + ",
+			". + h @ + + . ",
+			"TrR + + + h Tl",
+			"+ + + H h h + ",
 			"~ h h h Bt+ # ",
 			"# QaQah m i # ",
 			"T QaQah QbQbT ",
@@ -155,7 +156,7 @@ const RANGER := {
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a fleeing ship's jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a ship's jump, the teleporter puts you aboard. Weakness: slow, bare flanks and stern, its reactor is the soft spot. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-3,1,-4": "front", "0,1,0": "front", "2,-1,1": "front", "2,1,-4": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
