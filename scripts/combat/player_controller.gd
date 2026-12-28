@@ -4089,6 +4089,13 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 	return x * ship.cell_pos(part) if part >= 0 else x.origin
 
 
+## A control room that works mining lasers and has a gun, too: while there is
+## nothing to shoot its seat speaks of cutting, not of the gun (crew, 29 Dec:
+## BLOCKED BY OUR HULL stood over a rock its lasers were cutting).
+func digs_now(ship: Node, seat: String) -> bool:
+	return seat == "control" and nothing_to_shoot(ship) and not HandCut.lasers(ship).is_empty()
+
+
 func _turret_part(ship: Node, seat: String) -> int:
 	if eye_gun(ship, seat) >= 0:
 		return _room_eye

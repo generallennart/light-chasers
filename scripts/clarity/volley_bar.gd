@@ -414,6 +414,8 @@ func _draw() -> void:
 	my_seat = seat
 	# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
 	var guns: Array = ControlLinks.guns_at(ship, seat)
+	if controller.digs_now(ship, seat):   # the tiles of its lasers stand there (GunSight)
+		guns = []
 	var linked := seat == "control"
 	if linked:   # a gunner's guns side by side: they share one number
 		var by := {}

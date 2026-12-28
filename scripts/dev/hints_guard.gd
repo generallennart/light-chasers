@@ -5403,6 +5403,40 @@ func _cut_words() -> String:
 		print("[hints] %s: %s, HOLD CLICK %s" % [row[0], sight.cut_now, key])
 		if sight.cut_now.word != "" or sight.cut_now.tile != row[3] or key != row[4]:
 			out = "%s the seat reads %s, HOLD CLICK %s" % [row[0], sight.cut_now, key]
+	# With a gun at the same seat: beside a rock it cuts, with an enemy near it shoots.
+	var t: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Tandem", DesignLib.get_design("Tandem"), c + Vector3(0, 60, float(arena.rocks[rk][1]) + 60.0), 0.0, int(_me.system))]
+	t.set_meta("tutorial_safe", true)
+	s.global_position += Vector3(0, 2500, 0)
+	spot[0] = s.global_position
+	arena._put_in_seat(DANA, t.ship_id, "helm")
+	arena._put_in_seat(1, t.ship_id, "control")
+	arena._sync_crew.rpc(arena.crew)
+	_me = t
+	var at_rock: Vector3 = t.global_position
+	_hold = func() -> void:
+		t.velocity = Vector3.ZERO
+		t.ang_velocity = Vector3.ZERO
+		t.global_position = at_rock
+		t.global_basis = Basis.IDENTITY
+	for foe_near: bool in [false, true]:
+		if out != "":
+			break
+		var foe: Node = null
+		if foe_near:
+			foe = await _foe("Ranger", at_rock + Vector3(0, 0, 220))
+			foe.set_meta("tutorial_safe", true)
+		await _wait(1.0)
+		for _k in 10:
+			look.call(c)
+			await _wait(0.1)
+		await _snap("cut_seat_gun_" + ("foe" if foe_near else "rock"))
+		var bar: Control = _ctl._volley_bar
+		print("[hints] Tandem, enemy near %s: %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now])
+		if foe_near == bar.tiles_now.is_empty() or not foe_near and sight.cut_now.get("word", "") == "":
+			out = "Tandem, enemy near %s: the seat reads %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now]
+		if foe != null:
+			arena.ships.erase(foe.ship_id)
+			foe.queue_free()
 	_hold = Callable()
 	arena.crew.erase(DANA)
 	Net.players.erase(DANA)

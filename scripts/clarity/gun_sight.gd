@@ -53,7 +53,7 @@ func _draw() -> void:
 		return
 	var guns := ControlLinks.guns_at(ship, seat)
 	var eye: int = controller.eye_gun(ship, seat)   # the control room looks from this one
-	if guns.is_empty():
+	if guns.is_empty() or controller.digs_now(ship, seat):
 		_cut_seat(cam, ship, seat)
 		return
 	var dir: Vector3 = controller._aim_dir(ship)
