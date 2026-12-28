@@ -66,6 +66,8 @@ func _ready() -> void:
 			FabShots.fight(econ(), a.trim_prefix("--fab-fight="))
 		if a.begins_with("--post-shots="):
 			_post_shots(a.trim_prefix("--post-shots="))
+		if a.begins_with("--post-site-shots="):
+			_post_site_shots(a.trim_prefix("--post-site-shots="))
 		if a.begins_with("--dock-shots="):
 			_dock_shots(a.trim_prefix("--dock-shots="))
 		elif a.begins_with("--war-shots="):
@@ -296,7 +298,7 @@ func _yard_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev (--field-posts): the kit from the yard to a grown post, one picture each.
+## Dev: the kit from the yard to a grown post, one picture each.
 func _post_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):
 		if "--post-shots-hit" in OS.get_cmdline_user_args() and not "hit_" in what:
@@ -319,6 +321,15 @@ func _post_shots(prefix: String) -> void:
 	_yard.category = _yard.BASE_KIT
 	_yard._user_picked = true
 	await snap.call("1yard")
+	for h in _yard._hits.duplicate():   # its sheet, by a click on the yard's own button
+		if h[0].has_point(_yard.at_glance.get_center()):
+			h[1].call()
+			break
+	await snap.call("1sheet")
+	for sheet in get_tree().get_nodes_in_group("glance_sheet"):
+		sheet._close()
+	await get_tree().process_frame
+	print("post shot: after the sheet the yard is up: ", _yard.visible, ", mouse free: ", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	_yard.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	e.clear_materials(s)
@@ -406,7 +417,97 @@ func _post_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev: the yard with the base's market (--passive-money) in the states of
+## Dev, for the FIELD POST sheet: the post close by in open space (PREFIX_frame,
+## _post, _silent.png), then a kit over my team's landing site, the empty ground and the post that
+## stands on it, from three sides: PREFIX_ground.png, PREFIX_stands0.png ...
+func _post_site_shots(prefix: String) -> void:
+	await get_tree().create_timer(6.0).timeout
+	var arena: Node = econ().arena
+	var g = arena.galaxy
+	var posts: FieldPosts = econ().posts
+	var s: Node = arena.ships[_me().ship]
+	var home: Node = econ().yard_of(int(_me().team))
+	var sy: Dictionary = g.system(g.ship_system(home))
+	var si: Dictionary = sy.sites.filter(func(q): return q.team == s.team)[0]
+	var out: Vector3 = si.up
+	var ground: Vector3 = sy.offset + (sy.planets[si.world][0] as Vector3) + out * float(sy.planets[si.world][1])
+	var sun: Vector3 = (sy.offset - ground).normalized()
+	var side := (sun - out * sun.dot(out)).normalized()   # out of the star's side: the lit one
+	Storage.current.store(s.ship_id).clear()
+	posts.kits[home.ship_id] = 1
+	g.place(s, int(sy.id), home.global_position + home.global_basis.x * (home.radius + 30.0))
+	print("site shots: load ", posts.load_kit(s))
+	# In open space first, from the star's side: the frame, the post, and the post gone silent.
+	var sys := int(sy.id)
+	for k in 400:
+		var at: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
+		if posts.refusal(s.team, at, sys) == "" and posts.site_near(at, sys).is_empty():
+			g.place(s, sys, at)
+			break
+	s.velocity = Vector3.ZERO
+	await get_tree().create_timer(1.0).timeout
+	var far: Node = posts.unfold(s)
+	for k in 270:
+		posts.step(0.1)
+	for what in ["frame", "post", "silent"]:
+		if what == "post":
+			posts.finish(far)
+		elif what == "silent":
+			far.set_module_hp(far.types.find("reactor"), 0.0)
+			far._check_destroyed(arena)
+		var lit: Vector3 = (sy.offset - far.global_position).normalized()
+		var from: Vector3 = (far.global_basis.x * (1.0 if lit.dot(far.global_basis.x) >= 0.0 else -1.0)).rotated(Vector3.UP, 0.35)
+		g.place(s, sys, far.global_position + from * 78.0 + Vector3.UP * 14.0)
+		s.look_at(far.global_position - Vector3.UP * 4.0)
+		s.velocity = Vector3.ZERO
+		await get_tree().create_timer(2.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, what])
+		print("site shot: ", what)
+		await _close_up(far.global_position, far.global_position + from.rotated(Vector3.UP, 0.25) * 27.0 + Vector3.UP * 11.0, Vector3.UP, "%s_%s_close.png" % [prefix, what])
+	posts.kits[home.ship_id] = 1
+	g.place(s, sys, home.global_position + home.global_basis.x * (home.radius + 30.0))
+	posts.load_kit(s)
+	for shot: Array in [["ground", 0.0], ["stands0", 0.0], ["stands1", 0.9], ["stands2", -0.9]]:
+		var from: Vector3 = side.rotated(out, shot[1])
+		g.place(s, int(sy.id), ground + out * 110.0 + from * 190.0)
+		s.velocity = Vector3.ZERO
+		s.look_at(ground + out * 30.0, out)
+		if shot[0] == "stands0":
+			posts.finish(posts.raise(s.team, ground, 0.0, int(sy.id), posts.site_near(ground, int(sy.id))))
+		await get_tree().create_timer(2.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot[0]])
+		print("site shot: ", shot[0], "  ", _kit_line())
+		if shot[0] != "ground":
+			await _close_up(ground + out * 25.0, ground + out * 95.0 + from.rotated(out, 0.4) * 150.0, out, "%s_%s_close.png" % [prefix, shot[0]])
+	get_tree().quit(0)
+
+
+
+## A picture from a camera of its own, all words off the screen for that moment.
+func _close_up(at: Vector3, from: Vector3, up: Vector3, path: String) -> void:
+	var hidden := get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(n): return n.visible)
+	var was := get_viewport().get_camera_3d()
+	var ctl: Node = econ().arena.controller
+	for n in hidden:
+		n.visible = false
+	ctl.set_process(false)
+	ctl._split.set_process(false)
+	get_viewport().disable_3d = false
+	var cam := Camera3D.new()
+	cam.far = 200000.0
+	econ().arena.add_child(cam)
+	cam.look_at_from_position(from, at, up)
+	cam.make_current()
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png(path)
+	was.make_current()
+	cam.queue_free()
+	for n in hidden:
+		n.visible = true
+	ctl.set_process(true)
+	ctl._split.set_process(true)
+
+## Dev: the yard with the base's market in the states of
 ## BUY THE REST, and the store plate on foot in the base: PREFIX_rest.png ...
 func _home_shots(prefix: String) -> void:
 	await get_tree().create_timer(5.0).timeout
@@ -414,7 +515,7 @@ func _home_shots(prefix: String) -> void:
 	var team: int = _me().team
 	var yard = e.yard_of(team)
 	if yard == null or e.home == null:
-		push_warning("home shots: no yard, or no --passive-money")
+		push_warning("home shots: no yard, or passive money is off")
 		get_tree().quit(1)
 		return
 	var cost: Dictionary = e.quote(team, "Wayfarer").cost
@@ -549,11 +650,13 @@ func _draw_kit_line(line: Array) -> void:
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
 	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
 	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
-	# Right under the big notice while one stands there.
-	var said := Clarity.notice_now()
-	if said.intersects(box):
-		at.y += said.end.y + 6.0 - box.position.y
-		box.position.y = said.end.y + 6.0
+	# Right under the big notice and the YOU plate while they stand there.
+	var over := [Clarity.notice_now(), Clarity.you_now()]
+	over.sort_custom(func(a, b): return a.position.y < b.position.y)
+	for said: Rect2 in over:
+		if said.intersects(box):
+			at.y += said.end.y + 6.0 - box.position.y
+			box.position.y = said.end.y + 6.0
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
 	if _kit_held > 0.0:
 		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
@@ -1264,7 +1367,7 @@ const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) or t.contains(" ready at your ") else WARN
 
 
 ## The one line about what finds no room: income that is lost stands before

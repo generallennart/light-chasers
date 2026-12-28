@@ -1,7 +1,7 @@
 extends Node
 ## LAN guard for the field post (field_posts.gd): a player who joined another
 ## computer's match loads a kit, unfolds it and adds a medbay, and sees each step.
-##   host:   --host --galaxy --field-posts --post-test=host
+##   host:   --host --galaxy --post-test=host
 ##   client: --play --post-test=client      (needs no switch of its own)
 ## tools/post_lan.sh runs both; the client prints "POST CLIENT PASS" or "... FAIL".
 ## The host only carries the ship from place to place and hurries the building.

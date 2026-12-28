@@ -2,7 +2,7 @@
 # Saved galaxies over the network: the host plays a galaxy from a code, a
 # friend without any file joins LATE, both have built the same map and the
 # friend's shipyard knows the team's Scrip.
-# Usage: tools/galaxy_lan.sh [godot-binary] [galaxy code]   Env: MORE="--landing-sites" (both get it)
+# Usage: tools/galaxy_lan.sh [godot-binary] [galaxy code]   Env: MORE="--off=landing_sites" (both get it)
 GODOT="${1:-godot}"
 cd "$(dirname "$0")/.." || exit 1
 CODE="${2:-$(GEN_SEEDS=1 GEN_FROM=5 RECIPE_CODE=1 timeout 200 "$GODOT" --headless --path . -s tools/recipe_check.gd 2>/dev/null | sed -n 's/^CODE //p')}"

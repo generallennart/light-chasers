@@ -5,7 +5,7 @@
 set -uo pipefail
 GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-"$GODOT" --headless --path "$ROOT" -- --host --galaxy --passive-money --name=HostBot --home-test=host > /tmp/lc_home_host.log 2>&1 &
+"$GODOT" --headless --path "$ROOT" -- --host --galaxy --name=HostBot --home-test=host > /tmp/lc_home_host.log 2>&1 &
 HOST=$!
 sleep 3
 timeout 200 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --home-test=client > /tmp/lc_home_client.log 2>&1

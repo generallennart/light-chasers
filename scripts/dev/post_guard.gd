@@ -3,7 +3,7 @@ extends Node
 ## what it takes before the first shot, looked at or locked; a silent one how to
 ## take it; your own has an arrow; and a hole in the cockpit starts the count
 ## of its air at once, at rest and in flight. Needs a display (xvfb):
-##   --offline --galaxy --economy --field-posts --seed=5 --pirates=0 --no-bot-teams --no-loading --post-guard[=DIR]
+##   --offline --galaxy --economy --seed=5 --pirates=0 --no-bot-teams --no-loading --post-guard[=DIR]
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 

@@ -12,12 +12,13 @@ extends RefCounted
 ## asks EXCHANGE_MAX of value at most and pays between
 ## EXCHANGE_MIN and EXCHANGE_PAYS_MAX.
 ##
-## Off unless Net.settings.passive_money or --passive-money, and only in
+## On since v0.21 (G 28 Dec 2026); Net.settings.passive_money = false or
+## --off=passive_money switch it off. Only in
 ## matches with Exchanges (the Scrip purse lives in Merchants).
 ## Host-authoritative; clients read the snapshot ("home").
 
 const TEAM_PER_MIN := 110.0     # Scrip per team
-const HOME_PER_MIN := 15.0      # Scrip per person at home; at 20 a team that never leaves home ends level with one that flies (vision 24 Dec)
+const HOME_PER_MIN := 25.0      # Scrip per person at home: about half of what a flyer brings in (vision 28 Dec, measured again since nobody mines by themselves)
 const HOME_AFTER := 10.0        # seconds at home before it counts
 const BUY_AT := 1.5             # the base charges 150 % of value...
 const SELL_AT := 0.5            # ...and pays 50 %
@@ -39,7 +40,7 @@ var _greeted := {}              # peer -> true
 
 
 static func switched_on() -> bool:
-	return bool(Net.settings.get("passive_money", false)) or "--passive-money" in OS.get_cmdline_user_args()
+	return bool(Net.settings.get("passive_money", true))
 
 
 func _init(the_econ: Node) -> void:
