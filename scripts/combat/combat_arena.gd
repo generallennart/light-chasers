@@ -2744,13 +2744,17 @@ func person_stun(peer: int) -> float:
 
 
 func stun_person(peer: int, secs: float) -> void:
-	if Skill.race(crew[peer]).has("steady"):
-		return   # Slug
+	if Skill.race(crew[peer]).has("steady"):   # Slug: only their own screen says so (vision, 28 Dec)
+		if _time - float(_shrugged.get(peer, -INF)) > 1.0:   # one blast may reach them twice
+			_small_to(peer, Skill.STEADY_LINE)
+		_shrugged[peer] = _time
+		return
 	crew[peer]["stun"] = maxf(person_stun(peer), secs)
 	_crew_dirty = true
 
 
 var _crew_dirty := false
+var _shrugged := {}   # peer -> when a stun last passed them by
 
 
 func _step_stuns(delta: float) -> void:
@@ -5088,6 +5092,20 @@ func _ship_ready_heard() -> void:
 func _notice(text: String) -> void:
 	if controller:
 		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
+
+
+## The small white line under the news: nothing you must act on.
+@rpc("authority", "reliable")
+func _small(text: String) -> void:
+	if controller:
+		controller.plates.aside = {"text": text, "until": controller._plate_t + TopPlates.ASIDE_STAY}
+
+
+func _small_to(peer: int, text: String) -> void:
+	if peer == multiplayer.get_unique_id():
+		_small(text)
+	elif multiplayer.get_peers().has(peer):
+		_small.rpc_id(peer, text)
 
 
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
@@ -9950,6 +9968,10 @@ func _crew_test_races(fails: Array) -> void:
 				ShipSystems._stun_near(s, ShipSystems._c(s, i))
 		if s.stun.has(seat) == (r == "slug") or (person_stun(1) > 0.0) == (r == "slug"):
 			fails.append("race: a stun on a %s at the %s: %s, the person %.1f s" % [r, seat, s.stun, person_stun(1)])
+		if controller and (controller.plates.aside.get("text", "") == Skill.STEADY_LINE) != (r == "slug"):
+			fails.append("race: a stun on a %s, the small line says %s" % [r, controller.plates.aside])
+		if controller:
+			controller.plates.aside = {}
 		c.erase("stun")
 	s.stun = {}
 	# Slug: its ship knows the room of an enemy aboard another ship, not more.

@@ -52,6 +52,8 @@ static func row(arena: Node, me: int, s: Node, local: Vector3) -> String:
 	if n.is_empty():
 		return ""
 	var o: Dictionary = arena.crew[n.peer]
+	if arena.person_stun(n.peer) > 0.0:   # F would do nothing: say why
+		return "%s is stunned" % who(n.peer)
 	if gone(o):
 		return "{man}: take %s, %s is %s" % [place(s, n.seat), who(n.peer), "designing" if o.get("designing", false) else "away"]
 	if o.get("asked", {}).get("by", 0) == me:
