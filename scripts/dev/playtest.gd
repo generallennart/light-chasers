@@ -317,6 +317,13 @@ func _run() -> void:
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
 			await w.run(scenario == "whole_gun")
+		"armour", "armour_turns", "pair":
+			var w: RefCounted = load("res://scripts/dev/pair_fight.gd" if scenario == "pair" else "res://scripts/dev/armour_face.gd").new()
+			w.pt = self
+			if scenario == "armour_turns":
+				await w.turns()
+			else:
+				await w.run(false)
 		"whole_ram":
 			var w: RefCounted = load("res://scripts/dev/whole_fight.gd").new()
 			w.pt = self
