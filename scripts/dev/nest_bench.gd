@@ -1,5 +1,5 @@
 class_name NestBench
-## Other nests for the duel bench ("Nest0" = today's, "Nest4" ...): the same
+## Other nests for the duel bench ("Nest" = the game's, "Nest0" = the one of v0.20, "Nest4" ...): the same
 ## house, other guns on its roof. "Ranger+Ranger:Nest4*turn180+Dart+Mosquito" =
 ## two Rangers come at its back while two guards are home.
 
@@ -7,6 +7,7 @@ const Pirates := preload("res://scripts/match/pirates.gd")
 
 ## name -> [part, column, row, facing] of each roof gun; rows count from the bow.
 const GUNS := {
+	"Nest": [],   # the one in the game, as it is
 	"Nest0": [["laser", 1, 1, "front"], ["laser", 3, 1, "back"]],
 	"Nest4": [["laser", 0, 1, "front"], ["laser", 2, 1, "front"], ["laser", 4, 1, "front"], ["laser", 2, 3, "back"]],
 	"Nest5": [["laser", 0, 1, "front"], ["laser", 2, 1, "front"], ["laser", 4, 1, "front"], ["laser", 1, 3, "back"], ["laser", 3, 3, "back"]],
@@ -22,6 +23,8 @@ const GUNS := {
 static func design(what: String) -> Dictionary:
 	var d: Dictionary = Pirates.nest_design()
 	d.name = what
+	if GUNS[what].is_empty():
+		return d
 	d.cells = d.cells.filter(func(c): return c[2] == 0)
 	var n := 0
 	for g in GUNS[what]:
