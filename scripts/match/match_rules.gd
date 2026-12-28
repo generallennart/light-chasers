@@ -5103,6 +5103,24 @@ func run_team_out_test() -> void:
 		if not cores[t].state in ["dropped", "carried"] or int(cores[t].holder) == 1 or arena.ships.get(int(cores[t].carrier), b).team == 1 and cores[t].state == "carried":
 			fail.call("the Core of team %d it stole is %s" % [t, cores[t]])
 			return
+	# What a watcher still asks the host for is refused: no yard, no seat.
+	var me = arena.crew.get(1)
+	arena.crew[1] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var queued: int = arena.economy.prints.size()
+	arena.economy.request_print("Dart")
+	arena.request_seat(mine[1].ship_id, "helm")
+	var sits: int = arena.crew[1].ship
+	arena.crew[1].team = 0
+	arena.economy.set_materials(home_base(0), arena.economy.quote(0, "Dart").cost)
+	arena.economy.request_print("Dart")
+	var now: int = arena.economy.prints.size()   # a team still in gets its ship
+	if me == null:
+		arena.crew.erase(1)
+	else:
+		arena.crew[1] = me
+	if sits != 0 or now != queued + 1:
+		fail.call("asked by a team that is out: seat aboard %d, prints %d then %d (one more, for the team still in, is right)" % [sits, queued, now])
+		return
 	# The watcher: one living team, no more than that team knows.
 	if arena.eyes(778) in [-1, 1] or arena.eyes(779) != 0:
 		fail.call("eyes of the watcher %d, of a player %d" % [arena.eyes(778), arena.eyes(779)])
