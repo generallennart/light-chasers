@@ -11,6 +11,7 @@ var _bay := -1
 var _spot := Vector3.ZERO
 var _off := Vector3(0, 0, -200)   # the foe from my ship
 var _bad: Array = []
+var _fly := Vector3.ZERO   # the foe flies on, m/s
 var _empty := false    # nobody at my helm
 var _guns := false     # the foe has its point defence
 var _hidden := false   # the foe is cloaked
@@ -27,6 +28,7 @@ func _ready() -> void:
 
 func _physics_process(_d: float) -> void:
 	if _foe != null and is_instance_valid(_foe):
+		_off += _fly * _d
 		_foe.global_position = _s.global_position + _off
 		_foe.helm_empty_for = 0.0   # somebody flies it
 		_s.helm_empty_for = Defs.CP_HOLD_SECONDS + 1.0 if _empty else 0.0
@@ -37,7 +39,7 @@ func _physics_process(_d: float) -> void:
 			_foe.cloak = Cloak.HIDDEN
 			_foe.cloak_t = 10.0
 			_foe.cloak_seen = 0
-		_foe.velocity = Vector3.ZERO
+		_foe.velocity = _fly
 		_s.velocity = Vector3.ZERO
 
 
@@ -222,6 +224,9 @@ func _go() -> void:
 	_s.types[hull] = "hull"
 	await _case("shield", 200.0, true, Vector2.ZERO, "SHIELD THERE", "pod_shield")
 	await _case("round", 260.0, true, Vector2.ZERO, "SHIELD THERE", "aboard")
+	await _moving("crossing", Vector3(-150, 0, -230), Vector3(40, 0, 0))
+	await _moving("coming", Vector3(40, 0, -420), Vector3(0, 0, 30))
+	await _flees()
 	_guns = true
 	await _case("guns", 200.0, false, Vector2.ZERO, "POINT DEFENCE THERE", "pod_shot")
 	_guns = false
@@ -256,6 +261,68 @@ func _round() -> void:
 		await get_tree().process_frame
 		t += get_process_delta_time()
 	_check(int(arena.crew[1].get("walk", 0)) == _foe.ship_id, "round: followed the arrow and ended '%s', last %s" % [arena.crew[1].get("cause", ""), PodSight.said])
+
+
+## An enemy that flies on: first you look right at it, then where the arrow leads. When
+## the sight says that you land there, you fire, and you do.
+func _moving(n: String, from: Vector3, fly: Vector3) -> void:
+	_off = from
+	await _at_pod()
+	_off = from
+	_fly = fly
+	for k in 4:
+		_shields(false)
+		_look_at_foe()
+		await _wait(0.1)
+	print("[pod] %s, right at it: %s" % [n, PodSight.said])
+	if _dir != "":
+		await _still(n)
+	for k in 12:
+		_shields(false)
+		var p := PodFlight.start(arena, _s, _bay, PodSight.aim(ctl, _s))
+		_look_to(PodFlight.meet(p, _foe))
+		await _wait(0.12)
+		if not PodSight.deadly():
+			_press("use", true)
+			await get_tree().process_frame
+			_press("use", false)
+			await _wait(0.1)
+		if arena.crew[1].has("pod"):
+			break
+	print("[pod] %s, fired: %s" % [n, PodSight.said])
+	_check(arena.crew[1].has("pod"), "%s: looked where the arrow leads and it never said that it lands: %s" % [n, PodSight.said])
+	await _wait(0.5)
+	if _dir != "":
+		await _still(n + "_flight")
+	var t := 0.0
+	while arena.crew[1].has("pod") and t < 9.0:
+		_shields(false)
+		await _wait(0.1)
+		t += 0.1
+	_check(int(arena.crew[1].get("walk", 0)) == _foe.ship_id, "%s: it promised to land and '%s', last %s" % [n, arena.crew[1].get("cause", ""), PodSight.said])
+	_fly = Vector3.ZERO
+
+
+func _look_to(at: Vector3) -> void:
+	for k in 2:
+		var from: Vector3 = PodFlight.start(arena, _s, _bay, PodSight.aim(ctl, _s)).pos
+		var to: Vector3 = _s.global_basis.inverse() * (at - from).normalized()
+		ctl._walk_yaw = atan2(-to.x, -to.z)
+		ctl._look_pitch = asin(clampf(to.y, -1.0, 1.0))
+
+
+## It flies away faster than the pod can catch it up.
+func _flees() -> void:
+	_off = Vector3(0, 0, -200)
+	await _at_pod()
+	_fly = Vector3(0, 0, -50)
+	for k in 5:
+		_shields(false)
+		_look_at_foe()
+		await _wait(0.1)
+	print("[pod] flees: ", PodSight.said)
+	_check(str(PodSight.said[0]) == "TOO FAR" and str(PodSight.said[1]).ends_with("flies away"), "flees: the sight says %s" % [PodSight.said])
+	_fly = Vector3.ZERO
 
 
 ## Both rows of the window's line stand there whole, the window inside the picture.
