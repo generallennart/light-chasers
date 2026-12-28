@@ -66,6 +66,9 @@ var known: Dictionary = {}
 ## last ship there saw. The map never tells more (vision, 25 Dec: a live number
 ## would betray who mines or raids far away).
 var last_seen: Dictionary = {}
+## team -> {system: true}: another team's home site one of its ships came near.
+## It lies as far from every Outpost, so its place would give the Outpost away.
+var sites_seen: Dictionary = {}
 var _was_at: Dictionary = {}   # host: team -> {system: true}, the step before
 ## Host: team -> PackedFloat32Array survey seconds per system.
 var surveyed: Dictionary = {}
@@ -193,7 +196,7 @@ class LabelPass extends Node:
 func _request_data() -> void:
 	if multiplayer.is_server() and built:
 		_receive_data.rpc_id(multiplayer.get_remote_sender_id(), data.seed, data.settings, data.players)
-		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data, last_seen)
+		_sync_state.rpc_id(multiplayer.get_remote_sender_id(), known, survey_data, last_seen, sites_seen)
 
 
 @rpc("authority", "reliable")
@@ -1261,11 +1264,13 @@ func step(delta: float) -> void:
 				changed = true
 	_was_at = present
 	if changed:
-		_sync_state.rpc(known, survey_data, last_seen)
+		_sync_state.rpc(known, survey_data, last_seen, sites_seen)
 	_contact_clock -= delta
 	if _contact_clock <= 0.0:
 		_contact_clock = 0.5
 		_update_contacts()
+		if _see_sites():
+			_sync_state.rpc(known, survey_data, last_seen, sites_seen)
 	_step_jumps(delta)
 	_step_hazards(delta)
 
@@ -1282,10 +1287,11 @@ func surveyed_count(team: int) -> int:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_state(k: Dictionary, sd: Dictionary, seen: Dictionary) -> void:
+func _sync_state(k: Dictionary, sd: Dictionary, seen: Dictionary, sites: Dictionary) -> void:
 	known = k
 	survey_data = sd
 	last_seen = seen
+	sites_seen = sites
 
 
 ## Ore in each field of a system this moment: pocket -> [left, total].
@@ -1349,6 +1355,35 @@ func shop_now(sys: int) -> Array:
 ## A ship of `team` is in the system: what the map tells of it is live.
 func watched(team: int, sys: int) -> bool:
 	return arena.ships.values().any(func(s): return s.alive and s.team == team and ship_system(s) == sys)
+
+
+## Host: whoever comes within its sensors of an enemy's home site has seen it.
+func _see_sites() -> bool:
+	var news := false
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if not s.alive or s.stowed or not known.has(s.team):
+			continue
+		var k := ship_system(s)
+		var sy := system(k)
+		for si in LandingSites.all(sy):
+			if int(si.team) >= 0 and int(si.team) != s.team and not sites_seen.get(s.team, {}).has(k) \
+					and to_world(k, si.pos).distance_to(s.global_position) < sensor_range(s):
+				sites_seen.get_or_add(s.team, {})[k] = true
+				news = true
+	return news
+
+
+## Does `team` know this landing site? Its own from the start, one that is
+## nobody's home once a ship of theirs was in the system, an enemy's home site
+## only after coming near it, like the Outpost beside it (vision, 28 Dec).
+## Whoever has no team (the editor, a map without a match) sees all.
+func site_known(team: int, sys: int, si: Dictionary) -> bool:
+	if team < 0 or int(si.team) == team:
+		return true
+	if int(si.team) >= 0:
+		return sites_seen.get(team, {}).has(sys)
+	return last_seen.get(team, {}).has(sys) or watched(team, sys)
 
 
 ## The ore as `team` knows it: live while watched, else as last seen;
@@ -2775,6 +2810,8 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 ## What stands in the middle of a system, for the way back: a starless void
 ## has no star to turn back to (label sweep, 23 Dec).
 func middle_word(sid: int) -> String:
+	if not system(sid).has("type"):
+		return "middle"   # a guest's map has not arrived yet
 	return {"star": "star", "gas": "brown dwarf", "hole": "black hole", "white_hole": "white hole"}.get(str(Gen.star_of(system(sid)).kind), "middle")
 
 
@@ -3119,6 +3156,11 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
+		# A landing site your team has not seen has no name yet.
+		if l.has_meta("site") and arena and not site_known(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)), view_system, l.get_meta("site")[3]):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		if twin.size() > 1 and l.has_meta("label_first") and l.text.begins_with("STAR"):
 			# Twin stars: the one name stood between them and pointed at nothing.
 			var near: Array = twin[0] if cam.global_position.distance_to(twin[0][0]) < cam.global_position.distance_to(twin[1][0]) else twin[1]
@@ -3250,8 +3292,8 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
-		var plain_disc: bool = str(it[1].text).begins_with("JUMP") and on_disc.call(r0) \
-			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring
+		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
+			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
 		if hazard or plain_disc or it[1].has_meta("steps_aside"):   # (a landmark keeps its name when you aim at it)
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
@@ -3273,7 +3315,15 @@ func _declutter_labels() -> void:
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())
-		for si in steps.size():
+		var gaps := false
+		var si := -1
+		while si + 1 < steps.size() or kills and not gaps and plain_dv == null:
+			si += 1
+			if si >= steps.size():   # a very full screen: the places above are a net with holes, so ask for the gaps themselves
+				gaps = true
+				steps.append_array(_gap_steps(r0, vs, kept, discs, own_now))
+				if si >= steps.size():
+					break
 			if si >= near_steps and plain_dv != null:
 				break
 			var dv: Vector2 = steps[si]
@@ -3376,6 +3426,55 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Where a line of this size fits between everything that is on the screen: in
+## every row the free place nearest to where it wants to be, the nearest first.
+## (28 Dec: a comet lost its name on a full screen though a gap was there.)
+func _gap_steps(r0: Rect2, vs: Vector2, kept: Array[Rect2], discs: Array[Rect2], own: Rect2) -> Array:
+	var taken: Array[Rect2] = []
+	for b: Rect2 in Clarity.all_blocks() + [Clarity.notice_now(), Clarity.incoming_keep]:
+		if b.size.x > 0.0:
+			taken.append(b.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y))
+	for b: Rect2 in Clarity.marks_now() + [own]:
+		if b.size.x > 0.0:
+			taken.append(b.grow(6.0))
+	for b in kept:
+		taken.append(b.grow_individual(SAME_ROW_GAP, 0.0, SAME_ROW_GAP, 0.0))
+	var f := Engine.get_process_frames()
+	if f - Clarity.stick_ring_frame <= 2:
+		taken.append(Clarity.stick_ring.grow(6.0))
+	if f - Clarity.way_ring_frame <= 2:
+		taken.append(Clarity.way_ring)
+	var out: Array = []
+	var y := 6.0
+	while y + r0.size.y < vs.y - 6.0:
+		var shut: Array[Vector2] = []   # left edges that touch something, [from, to]
+		for b in taken:
+			if b.position.y < y + r0.size.y and b.end.y > y:
+				shut.append(Vector2(b.position.x - r0.size.x - 1.0, b.end.x + 1.0))
+		for d in discs:   # as wide as the disc is in this row
+			var h := d.size * 0.5
+			var off := maxf(absf(y + r0.size.y * 0.5 - d.get_center().y) - r0.size.y * 0.5, 0.0) / maxf(h.y, 1.0)
+			if off < 1.0:
+				var x := h.x * sqrt(1.0 - off * off)
+				shut.append(Vector2(d.get_center().x - x - r0.size.x - 1.0, d.get_center().x + x + 1.0))
+		shut.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+		var best := INF
+		var from := 6.0
+		var last := vs.x - 6.0 - r0.size.x
+		for q: Vector2 in shut + [Vector2(last, INF)]:
+			var to := minf(q.x, last)
+			if to >= from:
+				var x := clampf(r0.position.x, from, to)
+				if absf(x - r0.position.x) < absf(best - r0.position.x):
+					best = x
+			from = maxf(from, q.y)
+		if best < INF:
+			out.append(Vector2(best, y) - r0.position)
+		y += 10.0
+	out.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
+	return out
+
 
 ## Places up to a screen away, the nearest first.
 static var _far: Array = []
@@ -3996,7 +4095,7 @@ func _mark_site(root: Node3D, world: Node3D, si: Dictionary, r: float) -> void:
 ## Its name in the world, with the map's sign on the spot (vision, 24 Dec).
 func _name_site(root: Node3D, si: Dictionary, middle: Vector3, r: float) -> void:
 	var l := PhenomenaArt.label(LandingSites.WORD, si.pos, LandingSites.COL)
-	l.set_meta("site", [si.pos, middle, r])
+	l.set_meta("site", [si.pos, middle, r, si])
 	root.add_child(l)
 
 

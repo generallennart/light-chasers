@@ -128,8 +128,13 @@ func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInsta
 	return studs
 
 
+## What changed of the host's snapshot (Economy.view_part).
+@rpc("authority", "call_remote", "reliable")
+func receive_part(part: Dictionary) -> void:
+	receive(snap.merged(part, true))
+
+
 ## Snapshot from the host (Economy._snapshot).
-@rpc("authority", "call_local", "unreliable_ordered")
 func receive(data: Dictionary) -> void:
 	snap = data
 	if not multiplayer.is_server():

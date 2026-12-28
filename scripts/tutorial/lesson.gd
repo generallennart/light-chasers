@@ -2,7 +2,7 @@ extends Node
 ## Base for one Flight School chapter (scripts/tutorial/ch_*.gd).
 ## A chapter spawns its ships (setup_host), then hands the director a list of
 ## steps. A step is a Dictionary:
-##   text      one short line; {W}, {LMB}, {F} ... become key caps
+##   text      one short line; {W}, {CLICK}, {F} ... become key caps
 ##   check     Callable -> bool: the game noticed you did it
 ##   progress  Callable -> float 0..1 (optional): ring on the card
 ##   marker    Callable -> Variant: a world point (Vector3) to point at, or null
@@ -195,6 +195,17 @@ func button(b: MouseButton, down: bool) -> void:
 	e.button_index = b
 	e.pressed = down
 	e.position = get_viewport().get_visible_rect().size / 2.0
+	Input.parse_input_event(e)
+
+
+## A click in the target window: the pointer is free there (`button` catches it).
+func free_button(b: MouseButton, down: bool) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var e := InputEventMouseButton.new()
+	e.button_index = b
+	e.pressed = down
+	e.position = get_viewport().get_mouse_position()
+	e.global_position = e.position
 	Input.parse_input_event(e)
 
 

@@ -72,7 +72,7 @@ func _run() -> void:
 	await wait(0.3)
 	_check(str(c.plates.now.get("text", "")).contains(" 47 %: lose it"), "the share does not run along: '%s'" % c.plates.now.get("text", ""))
 	await wait(5.0)
-	_check(not str(c.plates.now.get("text", "")).contains("lose it"), "the plate still stands after 5 s")
+	_check(not NearEnd.is_line(str(c.plates.now.get("text", ""))), "the plate still stands after 5 s")   # the wreck's line that waited ends in "or lose it" too
 	await _still("own53_later")
 	_hurt(s, brain, 0.28)
 	await wait(0.6)

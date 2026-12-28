@@ -110,7 +110,7 @@ func _draw() -> void:
 		var bar: Control = controller.get("_volley_bar")
 		var shown: bool = bar != null and bar.visible and bar.shows
 		var row := keys_at(size, bar.global_position.y if shown else size.y - 90.0, bar.under_tiles() if shown else 0.0)
-		keys_now = [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns and not (shown and bar.no_shot) else 0.35], ["HOLD RMB", "zoom", 1.0]]
+		keys_now = [KeyWords.GUN[0] + [1.0], KeyWords.GUN[1] + [1.0 if ok > 0 and not ship.doors_part in guns and not (shown and bar.no_shot) else 0.35], KeyWords.GUN[2] + [1.0]]
 		if ore:
 			keys_now.remove_at(1)
 		if row.y + 9.0 <= size.y:

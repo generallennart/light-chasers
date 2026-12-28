@@ -2,11 +2,13 @@ extends Node
 ## Dev: does the ground help a base? (vision 24 Dec, specs/base-sites-plan.md)
 ## Runs differ a lot from one to the next (rockets, scatter): judge over several.
 ## One field post, raided by bots, on top of a world or in open space.
-##   --offline --galaxy --spectate --economy --field-posts --pirates=0 --seed=S \
+##   --offline --galaxy --spectate --economy --pirates=0 --seed=S \
+## --post-mark: the pilot calls the reactor from the first shot on, as people do;
+## bots by themselves take the guns first and need half as long again.
 ## A person instead of bots (no --spectate): --post-person seats you in the
 ## raider at its helm, 600 m out, and leaves the rest to you. --post-apart: once the post
 ## is silent the raiders shoot on, counted until it breaks up.
-##   --post-raid=Lancer:2 [--post-ground] [--post-adds=guns,shield] [--post-from=side|above|below]
+##   --post-raid=Lancer:2 [--post-ground] [--post-adds=guns,shield] [--post-from=side|above|below|left|right|front|back|over|under]
 ## Raiders start 600 m out. Counted is the time until the post is silent (its
 ## reactor dead): a base does not die of that, and bots leave the shell alone.
 
@@ -69,7 +71,7 @@ func _ready() -> void:
 				body = p
 				sy = x
 	var up := Vector3.UP
-	if "--post-site" in OS.get_cmdline_user_args():   # on my home's landing site (with --landing-sites)
+	if "--post-site" in OS.get_cmdline_user_args():   # on my home's landing site
 		sy = g.system(g.home_system(0))
 		var si: Dictionary = sy.sites.filter(func(q): return q.team == 0)[0]
 		body = sy.planets[si.world]
@@ -110,6 +112,9 @@ func _ready() -> void:
 			posts.finish(p)
 	await get_tree().create_timer(5.0 if shot == "" else 0.5).timeout
 	var place: Vector3 = p.global_position
+	for a in OS.get_cmdline_user_args():   # by the post's own sides: its reactor sits on the right
+		if a.begins_with("--post-from=") and a.get_slice("=", 1) in ["left", "right", "front", "back", "over", "under"]:
+			side = p.global_basis * {"left": Vector3.LEFT, "right": Vector3.RIGHT, "front": Vector3.FORWARD, "back": Vector3.BACK, "over": Vector3.UP, "under": Vector3.DOWN}[a.get_slice("=", 1)] + p.global_basis.y * 0.1
 	print("POST on %s %.0f m" % [body[3], float(body[1])])
 	print("POST stands at %d s" % (Time.get_ticks_msec() / 1000))
 	PostGround.step(arena)
@@ -141,7 +146,14 @@ func _ready() -> void:
 			ids.append(arena.spawn_ship_at(1, bits[0], rules.with_jump_drive(DesignLib.get_design(bits[0])), from, PI * 0.5, int(sy.id)))
 	await get_tree().physics_frame
 	for id in ids:
-		Storage.current.stock_default(arena.ships[id])
+		var r: Node = arena.ships[id]
+		Storage.current.stock_default(r)
+		# A person at every seat and one who carries, as in the vault bench: with
+		# nobody to carry the guns ran dry after a minute (weapons, 28 Dec).
+		r.set_meta("crew_rule", true)
+		r.set_meta("crew_start", 0)
+		r.set_meta("dev_people", ["helm"] + CrewDrones.guns(r))
+		r.set_meta("haul_time", rules.LOAD_SECS * r.seats().size())
 		rules._bot_state[id] = {"goal": "raid", "dest": place, "base": p.ship_id, "sys": int(sy.id), "at": 1e9}
 	print("POST RAID %s, %s, on %s (%s, radius %.0f m), adds %s" % [spec, "GROUND" if ground else "SPACE", sy.name, body[3], float(body[1]), ",".join(adds)])
 	print("POST dock looks %s, foot %.0f m under its middle, %.0f m over the ground" % [str(-p.global_basis.z.round()), PostGround.HALF, p.global_position.distance_to(sy.offset + body[0]) - float(body[1]) - PostGround.HALF])
@@ -158,6 +170,15 @@ func _ready() -> void:
 			get_tree().quit()
 			return
 		var alive: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
+		for i in ids:
+			if not i in alive and arena.ships.has(i) and not arena.ships[i].has_meta("told_end"):
+				var e: Node = arena.ships[i]
+				e.set_meta("told_end", true)
+				print("POST RAIDER LOST at %.0f s: brains %d, reactors %d, whole %.0f%%, hit last by %s" % [t, e.count_brains(), e.count_alive("reactor"), 100.0 * e.rest_fraction(), e.get_meta("last_harm", "-")])
+		for i in alive:   # the one who carries
+			Supply._bot_haul(arena.ships[i], 1.0 / Engine.physics_ticks_per_second)
+			if "--post-mark" in OS.get_cmdline_user_args() and is_instance_valid(p) and p.hp[p.types.find("reactor")] > 0.0 and arena.ships[i].target_id == p.ship_id:
+				arena.ships[i].target_module = p.types.find("reactor")
 		var gone: bool = not is_instance_valid(p) or not p.alive
 		for i in alive:
 			low = minf(low, arena.ships[i].global_position.distance_to(sy.offset + body[0]) - float(body[1]))

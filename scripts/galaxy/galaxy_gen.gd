@@ -3,7 +3,7 @@ class_name GalaxyGen
 ## seed and settings. Rules from the design bible ("Galaxy and system
 ## generation"):
 ##   - one system per two players, 3 to 5, joined by jump lanes a few
-##     light-years long; every system has 2 or 3 lanes, no long dead ends;
+##     light-years long; every system has 2 to 4 lanes, no long dead ends;
 ##   - homes as far apart as the lanes allow, a neutral system between two
 ##     homes where the map is big enough;
 ##   - every home gets the same resources (same layout, turned), Common or
@@ -50,7 +50,8 @@ static func system_count(settings: Dictionary, players: int) -> int:
 	if n <= 0:
 		# One system more than teams, as with two: where every system is a home
 		# there is no Exchange and nothing to meet over.
-		n = maxi(ceili(maxi(players, 1) / 2.0), teams + 1)
+		# Three teams get two such systems, so that no home borders on another.
+		n = maxi(ceili(maxi(players, 1) / 2.0), 5 if teams >= 3 else teams + 1)
 	return clampi(maxi(n, teams), 3, 5)
 
 
@@ -89,20 +90,23 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	# a neutral system sits between the homes. 5 systems get one chord,
 	# between two neutral ones.
 	var lanes: Array = []
+	var laid := {}
+	if not recipe.has("lanes"):
+		laid = _fair_layout(n, teams, dice)
 	if recipe.has("lanes"):
 		lanes = (recipe.lanes as Array).map(func(l): return [int(l[0]), int(l[1])])
 	elif n == 3 and teams == 2:
 		lanes = [[0, 1], [1, 2]]
+	elif not laid.is_empty():
+		lanes = laid.lanes
 	else:
 		for i in n:
 			lanes.append([i, (i + 1) % n])
-		# With 4 teams an end of it would be a home: one team with a gate more
-		# than the others, and a short way out they lack.
-		if n == 5 and teams < 4:
+		if n == 5:
 			lanes.append([1, 3])
 	g["home_seed"] = int(recipe.get("home_seed", seed_value))
 	# Homes: as far apart in lane hops as possible.
-	var homes: Array = (recipe.homes as Array).map(func(h): return int(h)) if recipe.has("homes") else _pick_homes(n, lanes, teams, settings.get("separate_starts", false))
+	var homes: Array = (recipe.homes as Array).map(func(h): return int(h)) if recipe.has("homes") else laid.homes if not laid.is_empty() else _pick_homes(n, lanes, teams, settings.get("separate_starts", false))
 
 	# Galaxy-map positions (light-years): around a circle, jittered.
 	var ly: Array = []
@@ -111,6 +115,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		var r := 5.0 + rng.randf_range(-0.8, 0.8) + (1.0 if n == 5 else 0.0)
 		if n == 3 and teams == 2:   # a line: home, middle, home
 			ly.append(Vector2((i - 1) * 6.0 + rng.randf_range(-0.6, 0.6), rng.randf_range(-1.5, 1.5)))
+		elif not laid.is_empty():
+			ly.append(laid.ly[i])
 		else:
 			ly.append(Vector2(cos(a), sin(a)) * r)
 		if i < pins.size() and pins[i].has("ly"):
@@ -223,6 +229,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			var v := trng.randf_range(-1.0, 1.0)
 			var el := deg_to_rad(GATE_TILT_MIN + (GATE_TILT_MAX - GATE_TILT_MIN) * absf(v)) * signf(v if v != 0.0 else 1.0)
 			s.jumps[to] = Vector3(d.x * cos(el), sin(el), -d.y * cos(el)) * JUMP_RADIUS * _k(s)
+	var fair_lanes := _fair_lanes(g)
+	if fair_lanes:   # everybody meets there: its gates far apart
+		for s in g.systems:
+			if s.homes.is_empty() and s.links.size() >= 3:
+				_spread_gates(s)
 	# Disc group (vision): its gates stand >= DISC_GATE_SEP apart round the
 	# star, so each gate meets its own stretch of ring (they still face
 	# their neighbour roughly, as on the galaxy map).
@@ -234,7 +245,11 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var homes_all: Array = g.systems.filter(func(s): return not s.homes.is_empty() and str(s.type) != "tangle")
 	for s in homes_all:
 		_order_gates(s, gate_angle < 0.0)
-	_even_gates(homes_all, signf(gate_angle))
+		if fair_lanes:   # the gates to the free systems first, in every home
+			var free: Array = s.links.filter(func(to): return g.systems[to].homes.is_empty())
+			free.sort()
+			s.links = free + s.links.filter(func(to): return not g.systems[to].homes.is_empty())
+	_even_gates(homes_all, signf(gate_angle), fair_lanes)
 	for i in pins.size():
 		if pins[i].has("places"):
 			_place_gates(g.systems[i], pins[i].places)
@@ -879,6 +894,56 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		if ok:
 			var rate := STORM_RATE * rng.randf_range(0.7, 1.4) * float(settings.get("meteor_rate", 1.0))
 			s.storms.append({"pos": p, "radius": r, "rate": rate, "drift": rng.randf_range(0.0, TAU)})
+
+
+## Fair lanes for three and four teams (vision 28 Dec 2026): every home has as
+## many gates as the others, leading to the same kinds of system. In a ring one
+## or two teams lay between two enemies and went out first in every match.
+## Four teams: the free system in the middle, the homes neighbours two by two.
+## Three teams: two free systems with a lane to every home; with four systems
+## one, and all homes border on each other.
+## {} = nothing to mend: two teams, or every system is a home.
+static func _fair_layout(n: int, teams: int, dice: int) -> Dictionary:
+	if teams < 3 or n <= teams:
+		return {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([dice, "fair lanes"])
+	var lanes: Array = []
+	var ly: Array = []
+	for f in range(teams, n):   # the homes are systems 0 to teams - 1
+		for h in teams:
+			lanes.append([h, f])
+	# All lanes of one kind within a tenth of the same length.
+	var r := rng.randf_range(5.6, 6.4)
+	var turn := rng.randf_range(-0.2, 0.2)
+	if teams == 4:
+		lanes.append_array([[0, 1], [2, 3]])
+		for a in [37.0, -37.0, 143.0, 217.0]:
+			ly.append(Vector2.from_angle(deg_to_rad(a) + turn) * r * rng.randf_range(0.97, 1.03))
+		ly.append(Vector2.ZERO)
+	elif n == 5:
+		for h in 3:
+			ly.append(Vector2(0.0, (h - 1) * 2.4).rotated(turn))
+		ly.append_array([Vector2(-r, 0.0).rotated(turn), Vector2(r, 0.0).rotated(turn)])
+	else:
+		lanes.append_array([[0, 1], [1, 2], [2, 0]])
+		for h in 3:
+			ly.append(Vector2.from_angle(TAU * h / 3 + PI * 0.5 + turn) * r * rng.randf_range(0.97, 1.03))
+		ly.append(Vector2.ZERO)
+	# Which team lives where, and so who is whose neighbour, is the seed's roll.
+	var homes: Array = range(teams)
+	_shuffle(rng, homes)
+	return {"lanes": lanes, "homes": homes, "ly": ly}
+
+
+## Do all homes (three or more) have the same kinds of neighbour, at least one
+## of them free? Read from the lanes, so a saved galaxy stays the same one.
+static func _fair_lanes(g: Dictionary) -> bool:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+	if homes.size() < 3 or homes.size() < int(g.teams):
+		return false
+	var kinds: Array = homes.map(func(s): return [s.links.size(), s.links.filter(func(to): return g.systems[to].homes.is_empty()).size()])
+	return int(kinds[0][1]) > 0 and kinds.all(func(k): return k == kinds[0])
 
 
 static func _pick_homes(n: int, lanes: Array, teams: int, separate: bool) -> Array:
@@ -1868,6 +1933,7 @@ const DOMINANT_TYPES := ["common", "nebula", "quiet_nebula", "rogue", "carbon_st
 ## home of these types takes the fair lane like every other home).
 const FILL_TYPES := {"nebula": "nebula_emission", "quiet_nebula": "nebula_emission", "rogue": "nebula_dark", "carbon_star": "dust"}
 const FILL_TUNNEL := 0.05    # tunnel half-width, system radii (10 km wide in a 100 km system: fights fit)
+const FOUR_WAYS := 0.75     # ... narrower where four gates meet, or the ways eat the cloud (two in five came out thin)
 const FILL_SEALS := 8      # extra clouds that close gaps the clear way slips through
 const FILL_RATIO := 1.3    # gate to gate: clear way >= this x the straight one (gen check 1.25)
 const FILL_RATIO_MIN := 1.25  # a layout under this (best gate pair) is re-rolled
@@ -2188,7 +2254,7 @@ static func _order_gates(s: Dictionary, mirrored: bool) -> void:
 ## only some homes have (lanes drawn by hand) keeps its own bearing, clear of
 ## the others; the check says when it is a short way out the others lack.
 const EXTRA_GATE := deg_to_rad(28.0)
-static func _even_gates(homes: Array, way_round: float) -> void:
+static func _even_gates(homes: Array, way_round: float, spaced := false) -> void:
 	if homes.size() < 2:
 		return
 	var shared := 99
@@ -2202,7 +2268,9 @@ static func _even_gates(homes: Array, way_round: float) -> void:
 		var sum := 0.0
 		for s in homes:
 			sum += fposmod((float(bearing.call(s, k)) - float(bearing.call(s, 0))) * way_round, TAU)
-		at.append(sum / homes.size())
+		# Neighbours are mirror images on the galaxy map, the same gates in the
+		# same order are not: evenly round the star is as near for both.
+		at.append(TAU * k / shared if spaced else sum / homes.size())
 	for s in homes:
 		var want: Array = at.duplicate()
 		for k in range(shared, s.links.size()):
@@ -3639,7 +3707,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 	var kind: String = FILL_TYPES[s.type]
 	# Vision: no plaza. Clear only the star's own hazard and the tunnels.
 	var plaza := reach * 1.15 + 3000.0
-	var W := R * FILL_TUNNEL
+	var W := R * FILL_TUNNEL * (FOUR_WAYS if gates.size() >= 4 else 1.0)
 	# Tunnels wind (a spiral arc) from each gate to the hub: the exchange, or
 	# a meeting point off the middle. Gate to gate the clear way is clearly
 	# longer than the straight line through cloud (vision).
@@ -3670,7 +3738,7 @@ static func _fill_try(s: Dictionary, gates: Array, hubs: Array, reach: float, rn
 				if absf(da0) < near_d:
 					near_d = absf(da0)
 					sgn = -signf(da0) if da0 != 0.0 else sgn
-		var bend := deg_to_rad(rng.randf_range(55.0, 80.0)) * sgn
+		var bend := deg_to_rad(rng.randf_range(55.0, 80.0) * (0.5 if gates.size() >= 4 else 1.0)) * sgn   # four long ways leave no room for cloud
 		var prev: Vector3 = g
 		var steps := 10
 		for k in range(1, steps + 1):
@@ -5985,6 +6053,10 @@ static func _pace_belts(s: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	var free := clear_way_free(s)
 	var pace := 1.0
+	var slow := 1.0
+	# What one way through a band really takes: the crawl grows with the system,
+	# so in the small ones of a map with five it is far more than 45 s.
+	var once := BeltField.BELT_CRUISE_W / (BeltField.BELT_CRUISE * 820.0 * maxf(1.0, radius_of(s) / BeltField.RING_CRAWL_REF))
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
 			# Slantwise it is longer in the rock than straight through (4.0 clear ways
@@ -6006,13 +6078,28 @@ static func _pace_belts(s: Dictionary) -> void:
 			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
 			# Cruise is half as fast round a white hole: a band took 65 s there, and 4.8 clear ways both.
 			pace = maxf(pace, (100.0 if s.type == RockRing.TYPE else 45.0) * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
+			# An orange dwarf took 4 to 5 clear ways in such a map (flown 28 Dec: a
+			# clear way of 220 km takes 33 s, one of 320 km 43 s; straight takes 50 s
+			# beside the rock and the gas).
+			var round_s := maxf(33.0, 33.0 + (far - 220000.0) / 10000.0)
+			# On the long ways of a map with three the rock is cut through more
+			# squarely and takes much less than reckoned (1.7 to 2.1 without this).
+			var square := 1.0 + 1.3 * clampf((far - 235000.0) / 80000.0, 0.0, 1.0)
+			slow = maxf(slow, once * n / (square * maxf(30.0, 2.8 * round_s - 50.0 - gas)))
 	for f in belts:
 		f["pace"] = minf(pace, 3.0)
+		if s.type == "rich":
+			f["pace"] = clampf(slow, float(f.pace), 8.0)
+			# (Past 5 the boulders themselves hold a ship back: there the belt
+			# is a little narrower instead, 3.3 to 3.4 clear ways before.)
+			if slow > 5.0:
+				f.radius = lerpf(float(f.radius), float(f.inner), clampf((slow - 5.0) * 0.06, 0.0, 0.18))
 
 
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
 ## ships fly at is set for each way, so that straight takes SPLIT_COST clear ways.
 const SPLIT_COST := 2.6
+const SPLIT_COST_4 := 2.3   # between four gates (four teams): there the shown way is flown quicker than reckoned (3.5, flown 28 Dec)
 static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	var free := clear_way_free(s)
@@ -6039,7 +6126,7 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 				var turn := rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k]))
 				if gone > 30000.0 and turn > 45.0:
 					way += 2.0 + 10.0 * pow(minf((turn - 45.0) / 25.0, 1.0), 2.0)
-			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / (SPLIT_COST * way - 36.0), 300.0, 1700.0)])
+			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / ((SPLIT_COST_4 if gates.size() > 3 else SPLIT_COST) * way - 36.0), 300.0, 1700.0)])
 	f.split["ways"] = ways
 
 

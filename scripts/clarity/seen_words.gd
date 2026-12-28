@@ -49,5 +49,50 @@ static func line(g: Node, s: Node) -> String:
 	return DARK % Clarity.metres(VoidSight.UNSEEN) if VoidSight.limit(g, s) < INF else ""
 
 
+## SLOW AND DARK is news for NEWS seconds; then it rests in small letters on the crew
+## line, "IN SENNIRI · slow and dark", and with Tab in the rows at the top. Docked it
+## is not said at all: only that somebody sees you (vision, 28 Dec).
+const NEWS := 6.0
+static var _ship := 0
+static var _since := 0.0
+static var _last := -1.0
+static var _full := ""
+
+
+## The line for the plate, given the one that is true now. Asked every frame.
+static func news(line: String, s: Node, docked: bool) -> String:
+	if not is_dark(line):
+		_full = ""
+		return line
+	if s == null:   # a team that is out watches: no ship of its own to be dark
+		_full = ""
+		return ""
+	var now := Defs.game_time()
+	if _full == "" or _ship != s.ship_id or now - _last > 1.0:
+		_since = now
+	_ship = s.ship_id
+	_last = now
+	_full = line
+	if docked:
+		_since = now - NEWS
+		_full = ""
+		return ""
+	return line if now - _since < NEWS and not Clarity.informed else ""
+
+
+static func is_dark(line: String) -> bool:
+	return line.begins_with(DARK.get_slice("%", 0))
+
+
+## " · slow and dark" behind the place of ship s once it is no news.
+static func rests(s: Node) -> String:
+	return " · slow and dark" if tab_row(s) != "" and Defs.game_time() - _since >= NEWS else ""
+
+
+## The whole line, for Tab; "" = not dark.
+static func tab_row(s: Node) -> String:
+	return _full if s != null and _ship == s.ship_id and Defs.game_time() - _last < 1.0 else ""
+
+
 static func stands(line: String, fight: bool) -> bool:
 	return line != "" and not (fight and (line.begins_with("SEEN by ") or line.begins_with(DARK.get_slice("%", 0))))

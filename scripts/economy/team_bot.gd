@@ -296,12 +296,22 @@ static func _think_warhead(econ: Node, t: int) -> bool:
 	return not econ.war.orders.has(t)
 
 
+## Scrip a team of bots keeps for the deep survey it wants: its home market
+## bought ore with that money as fast as it came in (28 Dec).
+static func scrip_kept(econ: Node, t: int) -> float:
+	var saves: Array = econ.get_meta("bot_survey", {}).get(t, [0.0, 0.0])
+	return saves[0] if econ.time - saves[1] < SAVES_FOR else 0.0
+
+
 ## An enemy is beaten or in hiding and the deep survey is open: sell cargo for
 ## the Scrip it costs. True while the team saves for it.
 static func _fund_survey(econ: Node, t: int) -> bool:
 	var rules = econ.arena.get("match_rules")
 	if rules == null or rules.get("survey") == null or econ.merchants == null:
 		return false
+	var saves: Dictionary = econ.get_meta("bot_survey", {})
+	saves[t] = [rules.survey.bot_price(t), econ.time]
+	econ.set_meta("bot_survey", saves)
 	var short: float = rules.survey.bot_short(t)
 	if short <= 0.0:
 		return false
@@ -327,6 +337,7 @@ static func _fund_survey(econ: Node, t: int) -> bool:
 ## value. A bot team short of Volatiles trades surplus Ferrite at its home
 ## Exchange (merchants.bot_trade), like a human team hauling it there.
 const TRADE_EVERY := 30.0
+const SAVES_FOR := 60.0     # s a team keeps its Scrip after it last wanted a survey
 const SELL_LEAST := 100.0   # value of the smallest sale for a survey
 
 ## What the store should hold for something that costs `need`: all of it, or,
