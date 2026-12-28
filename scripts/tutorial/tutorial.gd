@@ -373,7 +373,7 @@ const COURSES := [
 			"cards": [
 				["WHAT IT MAKES", "No menu: what you bring decides. Heavy metals make %d dense shells, which armour doesn't stop. Neutronium makes a plate for an armour block, strange matter a warhead." % int(Fabricator.RECIPES.heavy_metals.n), "makes"],
 				["FEED IT", "Carry the rare matter to it and hold {use}. Ferrite comes by itself when a storage room touches the machine.", "feed"],
-				["TAKE IT OUT", "%d s later it lies in the tray: take it with {use}. Shells go to a cannon, a warhead to its launcher. A plate makes an armour block twice as strong. %s to a ship: bolt them at the front, where you get hit first." % [int(Fabricator.JOB_TIME), ["None", "One", "Two", "Three", "Four", "Five", "Six"][FabGear.MAX_PLATES]], "ready"],
+				["TAKE IT OUT", "%d s later it lies in the tray: hold {use} to take it. Shells go to a cannon, a warhead to its launcher. A plate makes an armour block twice as strong. %s to a ship: bolt them at the front, where you get hit first." % [int(Fabricator.JOB_TIME), ["None", "One", "Two", "Three", "Four", "Five", "Six"][FabGear.MAX_PLATES]], "ready"],
 				["A HIT HURTS", "A hit on the room loses what is in the machine. What lies finished stays. Strange matter needs a raised shield around it.", "hit"],
 			]}},
 	{"id": "post", "title": "FIELD POST", "needs": ["field_post"], "whole": true,
