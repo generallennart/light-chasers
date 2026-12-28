@@ -36,11 +36,6 @@ const SHUTTLE_HULL := 7000.0
 ## A frigate by its power, but few big rooms (44 parts). It carries the large
 ## drive all the same.
 const FEW_PARTS := ["Redoubt", "Anvil"]
-## Drawn before the rule of armour before the cockpit (25 Dec); their new
-## drawings wait on builder-v020f. Take a ship out here when its new one joins.
-const OLD_DRAWING := ["Frame M", "Frame L", "Vanguard", "Prospector", "Reclaimer", "Watchtower", "Lancer", "Ravager", "Wasp",
-	"Siege Barge", "Beacon", "Lighthouse", "Anvil", "Shade"]
-
 
 ## Parts a description may promise, in its words, and the families that keep it.
 const NAMES := {"point defence": ["pd"], "medbay": ["medbay"], "shield": ["shield"], "bomb ward": ["ward"], "cargo": ["cargo"],
@@ -90,6 +85,14 @@ const YARD_TEXT := Vector2(246, 60)   # px for a description, with the least roo
 
 
 ## Everything wrong with our own ships, in plain lines ([] = all fine).
+const RAM_WORD := "a ram breaks its bow, "
+
+
+## Lines the shipyard needs for the two sentences of a card that always show.
+static func shop_lines(note: String) -> int:
+	return Yard.note_lines(". ".join(Array(note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:"))), ThemeDB.fallback_font, YARD_TEXT.x)
+
+
 static func faults() -> Array:
 	var out := []
 	for n: String in Designs.ORDER:
@@ -101,13 +104,13 @@ static func faults() -> Array:
 			if not "Job:" in r.note:
 				out.append("%s: its description names no job" % n)
 			elif not "Job:" in shown or not "Weakness:" in shown:
-				out.append("%s: job and weakness together are too long for the shipyard (%d lines, room for 4)" % [n, Yard.note_lines(". ".join(Array(r.note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:"))), ThemeDB.fallback_font, YARD_TEXT.x)])
+				out.append("%s: job and weakness together are too long for the shipyard (%d lines, room for 4)" % [n, shop_lines(r.note)])
 		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
 			out.append("%s: a shuttle's description says that it dies fast" % n)
 		if not r.category in ["Test", "Base", "Behemoth"] and DesignLib.prototype_ok(DesignLib.get_design(n)) and not n in DesignLib.group(r.category):
 			out.append("%s: in no group of the yard, nobody finds it (Designs.CATEGORIES)" % n)
 		var bare := bare_front(DesignLib.get_design(n).cells)
-		if r.category != "Base" and bare != "" and not n in OLD_DRAWING:
+		if r.category != "Base" and bare != "":
 			if r.stats.get("class", "") != "Shuttle":
 				out.append("%s: a shot from the front meets no block of armour before its %s" % [n, bare])
 			elif not "ne hit on the cockpit ends it" in r.note and not n in ["Prism", "Bomber"]:   # behind the array, behind a shield and two rooms
@@ -135,10 +138,13 @@ static func faults() -> Array:
 		for it in r.issues:
 			if it.tag == "EXPOSED" and not "bare" in weak or it.tag == "OPEN LINE" and not ("cockpit" in weak or "bridge" in weak):
 				out.append("%s: the check says %s (%s) and its weakness does not" % [n, it.tag, it.text])
+		# A bow a ram breaks through: said where four lines have room for it (vision, 25 Dec).
+		if r.issues.any(func(it): return it.kind == "ram_reach") and not " ram" in weak and shop_lines(r.note.replace("Weakness: ", "Weakness: " + RAM_WORD)) <= 4:
+			out.append("%s: a ram breaks through its bow, its card has room for '%s' and does not say it" % [n, RAM_WORD])
 		var cp := DesignLib.cp_of(cells)
 		var crew: int = CrewNeed.of(cells).n
 		var given := cp.y - (DesignLib.seats_of(cells).size() - crew) * Defs.CP_PER_PLAYER
-		if crew > 0 and given < cp.x and not n in OLD_DRAWING:
+		if crew > 0 and given < cp.x:
 			out.append("%s: CREW NEEDED %d, but so many run only %d of its %d Command Points" % [n, crew, given, cp.x])
 		if r.hatches == 0:
 			out.append("%s: no outer hatch" % n)
