@@ -572,6 +572,17 @@ func _home_shots(prefix: String) -> void:
 		e.home.can_sell[team] = 600.0
 		await get_tree().create_timer(0.3).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, q[0]])
+	# Done while its owner looks on: the finished ship first, the rest behind it.
+	e.prints.clear()
+	e.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
+	for design in ["Gleaner", "Siege Barge", "Citadel"]:
+		e.order_print(team, design, multiplayer.get_unique_id())
+	for i in 60:
+		if not e.ready_for.is_empty():
+			break
+		e._step_prints(1.0)
+	await get_tree().create_timer(0.8).timeout
+	get_viewport().get_texture().get_image().save_png("%s_ready.png" % prefix)
 	e.prints.clear()
 	_yard.visible = false
 	var me: int = multiplayer.get_unique_id()
