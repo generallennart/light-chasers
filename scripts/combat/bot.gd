@@ -119,6 +119,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
+	if target != null and seat == "helm" and ship.design.get("base", false) and not FieldPost.is_post(ship):
+		target = _share_fire(ship, target, arena)
 	if target == null:
 		var hunt := Cloak.bot_search(ship, seat, arena) if ship.cloak_lock != 0 and not arena._has_human(ship.ship_id) else {}
 		if not hunt.is_empty():
@@ -558,6 +560,29 @@ static func _pick_tile(target: Node, families := TILES) -> int:
 
 ## A base's staff look again this often whether their part still faces them, s.
 const STAFF_LOOK := 5.0
+
+
+## The Outpost's staff turn to the next raider in reach every STAFF_SHARE: all fire
+## on one ship killed one of three corvettes while the others had no scratch
+## (controls, 28 Dec).
+const STAFF_SHARE := 10.0
+
+static func _share_fire(base: Node, target: Node, arena: Node) -> Node:
+	var now := Engine.get_physics_frames()
+	if now - int(base.get_meta("staff_turn", -100000)) < STAFF_SHARE * Engine.physics_ticks_per_second:
+		return target
+	base.set_meta("staff_turn", now)
+	var near := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team != base.team and arena.same_space(base, s) and dist_to(base, s) < Defs.WEAPONS.laser_base.range and sees(base, s, arena):
+			near.append(id)
+	if near.size() < 2:
+		return target
+	near.sort()
+	base.target_id = near[(near.find(target.ship_id) + 1) % near.size()]
+	base.target_module = -1
+	return arena.ships[base.target_id]
 
 
 ## A part the base can really hit from here: nothing of the raider stands in

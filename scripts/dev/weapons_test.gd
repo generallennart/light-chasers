@@ -566,6 +566,16 @@ func _run() -> void:
 		picks[BaseBot._staff_part(op, raider)] = true
 	_check(picks.size() >= 4 and picks.keys().all(func(i): return BaseBot._open_to(op, raider, i) and Defs.family(raider.types[i]) in ["hull", "armor", "thruster", "shield"]),
 			"base staff aim at parts that face them, never at a gun or through the whole ship (%d different)" % picks.size())
+	# Two raiders in reach: its fire goes from one to the other.
+	arena.spawn_ship_at(raider.team, "Ranger", DesignLib.get_design("Ranger"), op.global_position + Vector3(0, 0, 300), 0.0, int(op.system))
+	await get_tree().physics_frame
+	var shot_at := {}
+	var tg: Node = raider
+	for k in 4:
+		op.set_meta("staff_turn", -100000)
+		tg = BaseBot._share_fire(op, tg, arena)
+		shot_at[tg.ship_id] = true
+	_check(shot_at.size() == 2, "the Outpost shares its fire between two raiders (%d shot at)" % shot_at.size())
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
