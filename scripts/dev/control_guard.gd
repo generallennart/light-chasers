@@ -22,7 +22,11 @@ func _ready() -> void:
 	var pid := multiplayer.get_unique_id()
 	var old: Node = arena.ships.get(int(arena.crew[pid].ship))
 	foe = arena.ships.get(arena._nearest_enemy(old.team, old.global_position))
-	var d: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)
+	# The Vanguard of v0.20: the numbers below are its guns', whatever the preset becomes.
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://scripts/dev/control_guard_ship.json"))
+	for c: Array in d.cells:
+		for k in [1, 2, 3, 6]:
+			c[k] = int(c[k])
 	d.name = "Vanguard with a control room"
 	for c in d.cells.duplicate():
 		if c[4] == "gun1":
@@ -48,7 +52,7 @@ func _ready() -> void:
 	var first: int = ctl.eye_gun(me, "control")
 	_check(first >= 0 and me.cell_pos(first).y >= guns.map(func(i): return me.cell_pos(i).y).max(), "the view is from the highest gun")
 	_check(ctl._camera.global_position.distance_to(me.global_transform * me.cell_pos(first)) < 8.0, "the eye sits over that gun")
-	_check(ctl._volley_bar.tiles_now.size() == 4 and ctl.gun_sight.from_now.contains(ControlLinks.gun_name(me, first)), "a bar for each gun, and the view's gun is named")
+	_check(ctl._volley_bar.tiles_now.size() == 4 and ctl.gun_sight.from_now.contains(ControlLinks.gun_name(me, first)), "a bar for each gun, and the view's gun is named: %s, '%s'" % [ctl._volley_bar.tiles_now, ctl.gun_sight.from_now])
 	_bars(guns, first)
 	await _snap("1_ahead")
 	# One click: every gun that bears, together.
