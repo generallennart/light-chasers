@@ -3189,20 +3189,6 @@ func _pilot_ore() -> String:
 	_ctl.said.connect(hear)
 	_me.remove_meta("ore_told")
 	_me.set_meta("foe_hit_t", -100.0)
-	_me.set_meta("last_fire", -100.0)
-	_me.target_id = 0
-	# In a fight nobody is told, and a part before may have left a foe beside us
-	# (a Bomber at 468 m, 28 Dec): out of the picture with them for the shots.
-	var near: Array = arena.ships.values().filter(func(o): return o != _me and o.alive and ShipSystems.fight_foe(_me, o) and o.team != _me.team and arena.same_space(_me, o))
-	var stood := {}
-	for o in near:
-		if o.global_position.distance_to(_me.global_position) < Defs.FIGHT_SIGHT:
-			stood[o] = o.global_position
-			o.global_position += (o.global_position - _me.global_position).normalized() * Defs.FIGHT_SIGHT * 1.5
-	if ShipSystems.in_fight(_me, arena):
-		return "still a fight before the shots at ore"
-	if int(arena.crew.get(1, {}).get("ship", -1)) != _me.ship_id or arena.crew[1].seat != "helm":
-		return "nobody at the helm before the shots at ore: %s" % [arena.crew.get(1, {})]
 	var tools: Array = range(_me.types.size()).filter(func(i): return _me.types[i] == "mining")
 	var bolt := {"owner": _me.ship_id, "seat": "helm", "weapon": "laser", "vel": Vector3.FORWARD * 400.0}
 	for n in 3:
@@ -3210,8 +3196,6 @@ func _pilot_ore() -> String:
 		await _wait(0.2)
 	await _snap("pilot_ore")
 	_ctl.said.disconnect(hear)
-	for o in stood:
-		o.global_position = stood[o]
 	var want := 1 if tools.all(func(i): return _me.hp[i] <= 0.0) else 0
 	var times: int = said.filter(func(t): return t.begins_with(GunCut.PILOT_LINE)).size()
 	# An order only where somebody aboard can follow it; white, for it is no danger.
@@ -3944,6 +3928,9 @@ func _fight_ink() -> String:
 		await _wait(0.1)
 		if _ctl._notice.get_theme_color("font_color") != e[1]:
 			return "in a fight '%s' stands in the wrong colour" % e[0]
+	arena.crew.erase(900 + foe.ship_id)   # the parts after this one fly in peace
+	foe.global_position += Vector3(0, 0, -20000)
+	await _wait(4.5)
 	return ""
 
 
