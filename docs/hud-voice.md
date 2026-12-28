@@ -567,7 +567,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 
 ## The boarding pod (specs/pod-aim-plan.md, vision 28 Dec; clarity/pod_sight.gd, combat/pod_flight.gd)
 - At a loaded pod the window is its sight: from the pod's nose along your look, larger, a ring where you look, the dotted way, a square where it lands, a cross where it ends. Two rows: what comes of it, then what that means or what to do. White = it lands, amber = you die.
-- Lines: `LANDS ABOARD` `RED Ranger`, with your scanner on that ship `LANDS IN THE MEDBAY`; `SHIELD THERE` `the pod breaks on it, you die`; `ROCK IN THE WAY` `the pod breaks on it, you die`; `SHOT DOWN` `by its point defence, you die`; `TOO FAR` `664 m, the pod flies 480 m`; `MISSES` `look at RED Ranger` with an arrow, or `no enemy in sight`.
+- Lines: `LANDS ABOARD` `RED Ranger`, with your scanner on that ship `LANDS IN THE MEDBAY`; `SHIELD THERE` `the pod breaks on it, you die`; `ROCK IN THE WAY` `the pod breaks on it, you die`; `POINT DEFENCE THERE` `it shoots the pod, you die`; `TOO FAR` `664 m, the pod flies 480 m`; `MISSES` `look at RED Ranger` with an arrow, or `no enemy in sight`.
 - It is no scanner: no room without your scanner, no hidden ship, never who is in there.
 - Key row: `[E] fire the pod, you ride in it`. When it would kill you `[Hold E] fire the pod anyway`, 1 s, a ring fills round the aim. A tap then does nothing. Before all that: `POD EMPTY · bring a battery from the ...`, and a pod bay that is off says why.
 - In flight the same line stands at the top on one plate, `[MOUSE] steer: it turns slowly toward where you look` at the bottom.

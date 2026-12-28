@@ -211,7 +211,7 @@ func _go() -> void:
 	_s.types[hull] = "hull"
 	await _case("shield", 200.0, true, Vector2.ZERO, "SHIELD THERE", "pod_shield")
 	_guns = true
-	await _case("guns", 200.0, false, Vector2.ZERO, "SHOT DOWN", "pod_shot")
+	await _case("guns", 200.0, false, Vector2.ZERO, "POINT DEFENCE THERE", "pod_shot")
 	_guns = false
 	await _case("rock", 200.0, false, Vector2(0.9, 0.1), "ROCK IN THE WAY", "pod_rock")
 	await _case("misses", 200.0, false, Vector2(-0.9, 0.6), "MISSES", "pod_missed")

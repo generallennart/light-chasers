@@ -96,7 +96,7 @@ static func words(c: Dictionary, t: Node, p: Dictionary, left: float, scanned: b
 		"shield":
 			return ["SHIELD THERE", "the pod breaks on it, you die"]
 		"shot":
-			return ["SHOT DOWN", "by its point defence, you die"]
+			return ["POINT DEFENCE THERE", "it shoots the pod, you die"]
 		"rock":
 			return ["ROCK IN THE WAY", "the pod breaks on it, you die"]
 	if t == null:
