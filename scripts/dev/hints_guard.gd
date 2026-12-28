@@ -5360,9 +5360,12 @@ func _cut_words() -> String:
 		e.button_index = MOUSE_BUTTON_LEFT
 		e.pressed = down
 		Input.parse_input_event(e)
-		await _wait(3.0)
+		for _k in 24 if down else 2:   # (a bright piece takes longer, and a loaded machine too)
+			await _wait(0.5)
+			if econ.asteroids._views.has(rk):
+				break
 	if out == "" and not econ.asteroids._views.has(rk):
-		out = "held for 3 s and the rock is still whole"
+		out = "held for 12 s and the rock is still whole"
 	for want in [1, 0]:   # a bright piece, then a grey one
 		var got := -1
 		for j in m.ore.size():
@@ -5370,7 +5373,7 @@ func _cut_words() -> String:
 				continue
 			var eye: Vector3 = get_viewport().get_camera_3d().global_position
 			var hit: Array = HandCut.under(arena, s, eye, (econ.asteroids.world_of(rk, j) - eye).normalized())
-			if hit.size() == 2 and hit[0] == rk and m.ore[hit[1]] == want:
+			if hit.size() == 2 and hit[0] is int and hit[0] == rk and m.ore[hit[1]] == want:
 				got = j
 				break
 		if got < 0:
@@ -5388,7 +5391,7 @@ func _cut_words() -> String:
 			out = "beside ore the key row has no HOLD CLICK: %s" % [sight.keys_now]
 		if out != "":
 			break
-	for row: Array in [["beside the rock", 45.0, 1.0, "", true], ["400 m away", 400.0, 0.0, "TOO FAR", false]]:
+	for row: Array in [["beside the rock", 45.0, 1.0, "", false], ["400 m away", 400.0, 0.0, "TOO FAR", false]]:
 		if out != "":
 			break
 		spot[0] = c + Vector3(0, 0, float(arena.rocks[rk][1]) + row[1])

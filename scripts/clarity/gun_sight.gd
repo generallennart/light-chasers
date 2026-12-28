@@ -301,7 +301,6 @@ var cut_now := {}        # guard: {"word": at the sight, "tile": on the tiles, "
 var _cut_at := -1.0
 var _cut := []           # HandCut.under, or [] = nothing to cut there
 var _cut_far := false    # an ore rock under the sight, out of reach
-var _cut_near := false   # an ore rock in the lasers' reach, wherever you look
 
 func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	cut_now = {}
@@ -318,16 +317,13 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	if now - _cut_at >= LOOK or now < _cut_at:
 		_cut_at = now
 		_cut = HandCut.under(arena, ship, cam.global_position, dir)
-		_cut_near = false
 		_cut_far = false
 		for k in mini(econ.rock_info.size(), arena.rocks.size()):
 			if not GunCut._ore(econ, ship, k):
 				continue
 			var c: Vector3 = arena.rocks[k][0]
 			var r: float = arena.rocks[k][1]
-			if HandCut.reach(ship, mine, ship.global_position.move_toward(c, maxf(0.0, ship.global_position.distance_to(c) - r))):
-				_cut_near = true
-			elif _cut.is_empty() and ship.global_position.distance_to(c) - r < FAR and not Geometry3D.segment_intersects_sphere(cam.global_position, cam.global_position + dir * (FAR + 2.0 * r), c, r).is_empty():
+			if _cut.is_empty() and not HandCut.reach(ship, mine, ship.global_position.move_toward(c, maxf(0.0, ship.global_position.distance_to(c) - r))) and ship.global_position.distance_to(c) - r < FAR and not Geometry3D.segment_intersects_sphere(cam.global_position, cam.global_position + dir * (FAR + 2.0 * r), c, r).is_empty():
 				_cut_far = true
 	var font := ThemeDB.fallback_font
 	var full: bool = controller._pilot_hud._hold_full(ship)
@@ -338,7 +334,9 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	Clarity.add_mark(to_global_rect(Rect2(p - Vector2(24, 24), Vector2(48, 48))))
 	_cross(p, SIGHT)
 	var word := ""
-	if _cut.size() == 2 and _cut[0] < econ.rock_info.size():
+	if not _cut.is_empty() and _cut[0] is String:   # ["wreck", id]
+		word = "WRECK"
+	elif _cut.size() == 2 and _cut[0] < econ.rock_info.size():
 		var ore: PackedByteArray = econ.asteroids.model(_cut[0]).ore
 		if _cut[1] < ore.size():
 			# (A rock nobody has cut yet stands in one piece: there the word is the rock's.)
@@ -364,7 +362,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 		_label(font, Vector2(size.x / 2.0, box.position.y - 12.0), head, SIGHT, 0.0)
 	# The key that cuts, only while there is something to cut.
 	var row: Array = [KeyWords.GUN[0] + [1.0], KeyWords.GUN[2] + [1.0]]
-	if on and not full and _cut_near:
+	if on and not full and not _cut.is_empty():   # never offered where the click cuts nothing (vision, 29 Dec)
 		row.insert(1, KeyWords.CUT + [1.0])
 	keys_now = row
 	_caps(font, Vector2(size.x / 2.0, box.end.y + 29.0), row, SIGHT)
