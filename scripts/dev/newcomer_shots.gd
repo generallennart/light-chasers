@@ -2,6 +2,8 @@ extends "res://scripts/dev/race_shots.gd"
 ## Dev: what a newcomer sees, one still for each moment of a match, with the
 ## real keys. For reading the whole screen with fresh eyes, not one plate.
 ##   -- --offline --galaxy --economy --seed=3 --bots=3 --no-loading --my-ship=Ranger --newcomer-shots=DIR [--newcomer-ship=Wayfarer]
+## --newcomer-crew: the second person aboard, who does not fly: at a gun, in the
+## control room, on foot. Dana has the helm.
 ## --newcomer-trip: the money and the Core instead: mine, unload, trade, jump, steal, deliver.
 
 
@@ -50,6 +52,11 @@ func _go() -> void:
 	await _wait(2.0)
 	if "--newcomer-trip" in OS.get_cmdline_user_args():
 		await _trip(s)
+		print("[newcomer] done")
+		get_tree().quit()
+		return
+	if "--newcomer-crew" in OS.get_cmdline_user_args():
+		await _crew(s)
 		print("[newcomer] done")
 		get_tree().quit()
 		return
@@ -138,6 +145,78 @@ func _go() -> void:
 	get_tree().quit()
 
 
+func _sit(s: Node, seat: String) -> void:
+	arena._put_in_seat(1, s.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(2.5)
+
+
+func _crew(s: Node) -> void:
+	s.set_meta("tutorial_safe", true)
+	arena.crew[9700] = {"team": int(s.team), "ship": s.ship_id, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[9700] = "Dana"
+	await _sit(s, "gun1")
+	arena._put_in_seat(9700, s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	await _still("40_gunner_start")
+	await _wait(8.0)
+	await _still("41_gunner_calm")
+	await _tab("42_gunner_calm_tab")
+	var foe_id: int = arena.spawn_design(1 - int(s.team), "Ranger", s.global_position - s.global_basis.z * 420.0, s.global_rotation.y + PI, 0, {}, int(s.system))
+	await _wait(1.0)
+	var foe: Node = arena.ships[foe_id]
+	foe.set_meta("tutorial_safe", true)
+	await _still("43_gunner_foe_no_lock")
+	arena.lock_target(s.ship_id, foe_id)
+	await _wait(4.0)
+	await _still("44_gunner_lock")
+	await _tab("45_gunner_lock_tab")
+	foe.global_position = s.global_position + s.global_basis.z * 300.0 - Vector3(0, 250.0, 0)
+	await _wait(3.0)
+	await _still("46_gunner_foe_below_behind")
+	foe.global_position = s.global_position - s.global_basis.z * 420.0
+	await _sit(s, "gun2" if "gun2" in s.seats() else "gun1")
+	await _still("47_gun2")
+	for i in s.types.size():
+		if s.seat_of[i] == arena.crew[1].seat:
+			s.set_module_hp(i, 0.0)
+	await _wait(3.0)
+	await _still("48_my_gun_broken")
+	if "control" in s.seats():
+		await _sit(s, "control")
+		await _wait(4.0)
+		await _still("49_control")
+		await _tab("49b_control_tab")
+	arena.crew[9700].seat = ""
+	arena.crew[9700].dead = 20.0
+	arena.crew[9700].hp = 0.0
+	arena.crew[9700].ship = 0
+	arena._sync_crew.rpc(arena.crew)
+	await _sit(s, "gun1")
+	await _still("50_pilot_dead")
+	_foot(s, "corridor")
+	await _wait(3.0)
+	await _still("51_foot_pilot_dead")
+	arena.crew.erase(foe_id)
+	foe.global_position += Vector3(0, 40000.0, 0)
+	arena.lock_target(s.ship_id, 0)
+	arena.crew[9700].merge({"seat": "helm", "dead": 0.0, "hp": 100.0, "ship": s.ship_id}, true)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(12.0)
+	await _still("52_foot_calm")
+	await _tab("53_foot_calm_tab")
+	_foot(s, "reactor")
+	await _wait(2.0)
+	await _still("54_at_reactor")
+	await _tap(KEY_E)
+	await _wait(2.5)
+	await _still("55_with_battery")
+	_foot(s, "engine")
+	await _wait(2.0)
+	await _still("56_battery_at_engine")
+
+
 func _tap(k: int) -> void:
 	_key(k, true)
 	await _wait(0.1)
@@ -164,6 +243,13 @@ func _trip(s: Node) -> void:
 	var home: int = g.home_system(team)
 	s.set_meta("tutorial_safe", true)
 	var base: Node = rules.home_base(team)
+	if "--newcomer-from=end" in OS.get_cmdline_user_args():   # the last minute alone
+		var whose: int = team if "--newcomer-lose" in OS.get_cmdline_user_args() else 1 - team
+		rules.cores[whose].merge({"state": "captured", "base": rules.home_base(1 - whose).ship_id, "carrier": 0, "holder": 1 - whose, "countdown": 70.0}, true)
+		rules._sync_all()
+		_by(s, home, base.global_position, base.radius + 400.0)
+		await _last_minute(s, rules, whose)
+		return
 	if not "--newcomer-from=core" in OS.get_cmdline_user_args():   # the second half alone
 		await _trade(s, home, base)
 	# 5 Their Outpost, their vault, their Core.
@@ -219,7 +305,7 @@ func _trip(s: Node) -> void:
 	mine.base = 0
 	mine.holder = 1 - team
 	mine.countdown = 296.0
-	rules._announce_all("CORE STOLEN", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
+	rules._announce_all("CORE STOLEN", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[team], base.display_name(), thief.display_name()])
 	rules._sync_all()
 	await _wait(3.0)
 	await _still("44_ours_stolen")

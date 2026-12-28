@@ -193,7 +193,7 @@ func buy_rest(team: int, design: String) -> float:
 ## of; the split is that of the starting bank. (Its Exchange trade evens out
 ## the rest, TeamBot._balance_stock.)
 func _bot_buy(team: int) -> void:
-	if econ.merchants.team_scrip(team) < 60.0:
+	if econ.merchants.team_scrip(team) - TeamBot.scrip_kept(econ, team) < 60.0:
 		return
 	var have: Dictionary = econ.team_refined(team)
 	var f: float = have.get("ferrite", 0.0) / EconDefs.START_FERRITE_SHARE

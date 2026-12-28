@@ -211,10 +211,12 @@ func fill(ship: Node) -> float:
 ## How many more of a kind fit: the rest of the storages it already fills
 ## plus every empty storage. A base keeps an empty storage each for Ferrite and
 ## Volatiles: one material filling every room would end all printing for good.
-func room_for(ship: Node, kind: String) -> float:
-	var lay := _layout(ship, store(ship.ship_id))
+## `contents`: what a client sees in it (view()); the host leaves it out.
+func room_for(ship: Node, kind: String, contents := {}) -> float:
+	var st: Dictionary = contents if not contents.is_empty() else store(ship.ship_id)
+	var lay := _layout(ship, st)
 	var cap := Items.per_square(kind)
-	var have := count(ship, kind)
+	var have: float = st.get(kind, 0.0)
 	var sq := 0
 	for zi in lay.taken.get(kind, []):
 		sq += lay.zones[zi].squares
@@ -449,6 +451,8 @@ func item_label(peer: int) -> String:
 	if it.is_empty() or not Items.KINDS.has(it.kind):
 		return ""
 	var n := roundi(it.n)
+	if it.kind == FabGear.PLATE:
+		return "CARRYING a Neutronium plate: bolt it to ARMOUR at the front, where you get hit first"
 	return "CARRYING %d %s: put it in a storage square or the part that uses it" % [n, Items.label(it.kind)]
 
 

@@ -644,7 +644,7 @@ static func _target(ship: Node, arena: Node):
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
 				continue
-			if s.team == Finds.TEAM:
+			if s.team == Finds.TEAM or arena.team_out(s.team):
 				continue   # abandoned ships: nobody is aboard to fight
 			if s.has_meta("lesson_target") and not arena._has_human(ship.ship_id):
 				continue   # a lesson's ship is the player's: friends leave it whole
@@ -654,7 +654,7 @@ static func _target(ship: Node, arena: Node):
 				continue
 			if ship.has_meta("board_trip") and not BotBoard.trip_fights(arena, ship, s):
 				continue   # out to board a miner: neither the Outpost nor a chase after a shuttle
-			if bot_posts and FieldPost.is_post(s) and not bot_posts.may_shoot(ship, s):
+			if bot_posts and (FieldPost.is_post(s) or BotPosts.is_nest(s)) and not bot_posts.may_shoot(ship, s):
 				continue   # a field post is a raid, not a chance meeting
 			var d: float = s.global_position.distance_squared_to(ship.global_position)
 			if d < best_d:

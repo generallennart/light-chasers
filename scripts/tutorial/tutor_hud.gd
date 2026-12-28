@@ -314,7 +314,7 @@ func _input(event: InputEvent) -> void:
 
 # --- Text with key caps -----------------------------------------------------------------
 
-const CAPS := {"LMB": "LEFT CLICK", "RMB": "RIGHT CLICK", "MMB": "MIDDLE MOUSE", "MOUSE": "MOUSE",
+const CAPS := {"CLICK": "CLICK", "RIGHT CLICK": "RIGHT CLICK", "MIDDLE CLICK": "MIDDLE CLICK", "MOUSE": "MOUSE",
 	"WHEEL": "WHEEL", "SPACE": "SPACE", "SHIFT": "SHIFT", "TAB": "TAB", "ESC": "ESC", "ENTER": "ENTER"}
 
 

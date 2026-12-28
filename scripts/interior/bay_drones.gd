@@ -287,6 +287,11 @@ static func _taken(s: Node, me: int, p: Vector3, idle := false) -> bool:
 # --- Host, every tick ------------------------------------------------------------
 
 static func step(arena: Node, s: Node, delta: float) -> void:
+	if arena.team_out(s.team):
+		if not s.house_drones.is_empty():
+			s.house_drones = {}   # a guard standing on would block who takes the ship
+			_minds(s).clear()
+		return
 	# Crewmates never start one: on a ship of people only a person's hand does.
 	if s.alive and not CrewDrones.on(s) and arena._bots_allowed(s.team, s) and arena.crew_aboard_of(s) == 0:
 		var t: float = float(s.get_meta("drone_bots", 0.0)) - delta
@@ -509,10 +514,18 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 				return f
 		return 0
 	var f: int = sees.call(d.at, Defs.PISTOL_RANGE)
+	# It aims at a door of its room that somebody breaks: they are heard for 3 s,
+	# and the seat behind that door may lie one step away (new Prospector, 28 Dec).
+	var heard: bool = f == 0 and s.door_work.keys().any(func(k): return s.door_work[k][1] and k.y == ShipInterior.tile_of(d.at).y \
+		and ShipInterior.door_mid(k).distance_to(d.at) <= Defs.PISTOL_RANGE and ShipInterior.door_tiles(k).any(func(t): return ShipInterior.line_of_sight(s, d.at, ShipInterior.tile_center(t))))
+	if heard:
+		m["heard"] = minf(AIM, float(m.get("heard", 0.0)) + delta)
+	elif f != 0 or float(m.get("unseen", 0.0)) > FORGETS:
+		m["heard"] = 0.0 if f == int(m.get("foe", 0)) or f == 0 else m.get("heard", 0.0)
 	m["unseen"] = 0.0 if f != 0 else float(m.get("unseen", 0.0)) + delta
 	if f != 0 and f != int(m.get("foe", 0)) or m.unseen > FORGETS:   # one it lost for a moment it need not aim at anew
 		m["foe"] = f
-		m.shot = maxf(m.shot, AIM)
+		m.shot = maxf(m.shot, AIM - float(m.get("heard", 0.0)))
 		m["fired"] = false
 		d["foe"] = f
 	if f != 0:

@@ -550,6 +550,16 @@ static func turned(local: Vector3, yaw: float, at: Vector3) -> float:
 	return absf(Vector2(-sin(yaw), -cos(yaw)).angle_to(to))
 
 
+## Can hands get at door k from tile `here`: a door of your own tile, or of one
+## beside it that is open to you. Never through a wall or another shut door (28
+## Dec: a boarder broke the cockpit's door from the hatch, a room away).
+static func at_hand(s: Node, here: Vector3i, k: Vector4i) -> bool:
+	for t: Vector3i in door_tiles(k):
+		if t == here or connected(s, here, t) and not door_blocks(s, here, t):
+			return true
+	return false
+
+
 ## The door R works on, among those in reach: the one you face, not the nearest
 ## (vision 24 Dec, QA r24). Without a facing the nearest. Boarders break shut
 ## ones, the crew (`ours`) mends broken or damaged ones; an open one has
@@ -566,7 +576,7 @@ static func work_door(s: Node, local: Vector3, yaw := NAN, ours := false) -> Arr
 			continue
 		var mid := door_mid(k)
 		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
-		if d >= 1.6:
+		if d >= 1.6 or not at_hand(s, tile_of(local), k):
 			continue
 		d += turned(local, yaw, mid) * 4.0
 		if d < best_d:
@@ -589,7 +599,7 @@ static func use_door(s: Node, local: Vector3, yaw := NAN) -> Array:
 	for k in door_edges(s):
 		var mid := door_mid(k)
 		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
-		if k.y != here.y or d >= DOOR_REACH or s.doors.get(k, DOOR_OPEN) == DOOR_BROKEN:
+		if k.y != here.y or d >= DOOR_REACH or s.doors.get(k, DOOR_OPEN) == DOOR_BROKEN or not at_hand(s, here, k):
 			continue
 		if [k] == leak and s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
 			return [k]
@@ -796,7 +806,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				continue
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
 				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
-					return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
+					return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR (%d of %d on this ship)" % [FabGear.plates(s) + 1, FabGear.MAX_PLATES]}
 				return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
@@ -834,6 +844,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		if near_i >= 0:
 			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s needs one. Step closer and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
 		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
+	if holding == FabGear.PLATE and FabGear.plates(s) >= FabGear.MAX_PLATES:
+		return {"do": "", "module": -1, "hold": false, "text": "This ship has its %d Neutronium plates: keep this one until one breaks" % FabGear.MAX_PLATES}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
@@ -960,7 +972,7 @@ static func module_label(type: String) -> String:
 		return Clarity.part_name(type).to_upper()
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
-		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: launch at the target"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
@@ -3109,7 +3121,6 @@ func _update_hazard_fx(now: float) -> void:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
 			Sfx.loop("fire_loop", _fire_fx[t])
-			Sfx.alert("alert_fire")
 			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
@@ -3139,7 +3150,6 @@ func _update_hazard_fx(now: float) -> void:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
 			Sfx.loop("breach_loop", _breach_fx[t])
-			Sfx.alert("alert_breach")
 			_breach_fx[t].visible = detail >= 2
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():
@@ -3812,6 +3822,8 @@ static func window_faces(s: Node) -> Array:
 					continue
 				if hatch_faces.has([c, d]) or hatch_faces.has([f, d]):
 					continue
+				if HullSign.stands(s, f, d):
+					continue   # the team's shape is there
 				var clear := true
 				var along := Vector3i(abs(d.z), 0, abs(d.x))
 				for a in [-1, 0, 1]:

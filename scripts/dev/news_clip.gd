@@ -7,12 +7,16 @@ extends Node
 ##   charges (the same: armed, let go early; armed, held, let go),
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
+##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
+##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
+##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
 var _s: Node
 var _at := Vector3.INF
+var _go_on := Vector3.INF    # held speed, m/s
 
 
 func _ready() -> void:
@@ -35,6 +39,8 @@ func _say(t: String) -> void:
 
 
 func _physics_process(_d: float) -> void:
+	if _go_on != Vector3.INF and is_instance_valid(_s):
+		_s.velocity = _go_on
 	if _at != Vector3.INF and is_instance_valid(_s):
 		_s.global_position = _at
 		_s.velocity = Vector3.ZERO
@@ -225,6 +231,140 @@ func _go() -> void:
 				await _wait(14.0 if t == _s.team else 5.0)
 			_say("the match is over, team %d wins" % rules.winner)
 			await _wait(10.0)
+		"rock":
+			var c: Dictionary = sys.features.filter(func(q): return q.has("split"))[0].split
+			var from: Vector3 = c.at + c.side * 35000.0
+			while not g.belts.stand_at(int(sys.id), from).is_empty():
+				from -= c.dir * 500.0
+			from += sys.offset - c.dir * 1500.0
+			var inward: Vector3 = c.dir
+			_at = from
+			await _wait(3.0)
+			_at = Vector3.INF
+			_say("a run at 3000 m/s into the belt, 1.5 km ahead")
+			_s.velocity = inward * 3000.0
+			for k in 14:
+				await _wait(1.0)
+				_say("%.0f m/s, in rock: %s" % [_s.velocity.length(), not g.belts.stand_at(int(sys.id), _s.global_position - sys.offset).is_empty()])
+			for v in [200.0, 60.0, 5.0]:
+				_go_on = inward * v
+				_say("%.0f m/s" % v)
+				await _wait(5.0)
+			_go_on = inward * 700.0
+			arena._put_on_foot(1, _s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm")))
+			arena._sync_crew.rpc(arena.crew)
+			_say("700 m/s, but the pilot is on foot")
+			await _wait(5.0)
+			arena._put_in_seat(1, _s.ship_id, "helm")
+			arena._sync_crew.rpc(arena.crew)
+			_say("at the helm again; our own hull is hit in 1 s")
+			await _wait(1.0)
+			for snd in ["hit_hull", "alarm_hit_on_you", "hull_wave"]:
+				_say(snd)
+				if snd == "hit_hull":
+					Sfx.play(snd, _s.global_position)
+				else:
+					Sfx.ui(snd, Sfx.level(snd) + 4.0)
+				await _wait(3.0)
+		"broken":
+			var c: Dictionary = sys.features.filter(func(q): return q.has("split"))[0].split
+			var bare := "--bare" in OS.get_cmdline_user_args()
+			if bare:
+				g.get_node("RockSound").queue_free()
+				SpaceSound.beds_off.append("sp_broken_loop")
+			for far in ([] if bare else [22000.0, 14000.0, 8000.0]):
+				_at = sys.offset + c.at + c.dir * far
+				_say("%.0f km before the gap, level %.2f" % [far / 1000.0, RockSound.half_at(sys, _at - sys.offset)[1]])
+				await _wait(6.0)
+			_at = sys.offset + c.at
+			_say("between the halves, level %.2f" % RockSound.half_at(sys, _at - sys.offset)[1])
+			await _wait(4.0 if bare else 45.0)
+			if "--fight" in OS.get_cmdline_user_args():
+				for snd in [["cloak_go", 150.0], ["cloak_back", 150.0], ["warhead_load", 0.0], ["ui_volley_ready", 0.0], ["jump_charge_loop", 250.0], ["warhead_doors_loop", 150.0], ["cannon_fire_m", 300.0], ["core_crack", 0.0], ["rocket_rattle", 0.0]]:
+					if Sfx.stream(snd[0]) == null:
+						_say("no sound %s" % snd[0])
+						continue
+					_say("%s, %.0f m" % snd)
+					if str(snd[0]).ends_with("_loop"):
+						var there := Node3D.new()
+						_s.add_child(there)
+						there.position = Vector3(snd[1], 0, 0)
+						Sfx.loop(snd[0], there)
+						await _wait(4.0)
+						there.queue_free()
+						continue
+					if snd[1] > 0.0:
+						Sfx.play(snd[0], _s.global_position + Vector3(snd[1], 0, 0))
+					else:
+						Sfx.ui(snd[0], Sfx.level(snd[0]) + 4.0)
+					await _wait(4.0)
+		"bears":
+			if "--fight" in OS.get_cmdline_user_args():
+				_shots()
+			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
+			var idle: IdleGun = arena.controller._volley_bar.idle
+			arena._put_on_foot(1, _s.ship_id, helm)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(3.0)
+			_s.set_meta("foe_hit_t", Defs.game_time() + 300.0)
+			for t in arena.ships.values():
+				if t.team != _s.team and t.alive:
+					_s.target_id = t.ship_id
+					for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+						t.global_position = _s.global_position + _s.global_basis * d * 150.0
+						if IdleGun.bears(arena, _s, "gun1") == 1:
+							break
+			_say("the gun bears: %d" % IdleGun.bears(arena, _s, "gun1"))
+			for k in 3:
+				if idle != null:
+					idle._seat = [_s.ship_id, "gun1"]
+					idle._passed = true
+					idle._told = k == 2
+					idle._good = 0.0
+				_say("up from GUN 1, it bears again%s" % (" (told already)" if k == 2 else ""))
+				await _wait(4.0)
+			_say("our reactor falls to a quarter, we are on foot")
+			for i in _s.types.size():
+				if Defs.family(_s.types[i]) == "reactor":
+					_s.set_module_hp(i, _s.max_hp[i] * 0.25)
+			await _wait(3.0)
+			for snd in ["door", "low_air", "footstep_metal"]:
+				_say(snd)
+				Sfx.play(snd, get_viewport().get_camera_3d().global_position, -4.0) if snd == "footstep_metal" else Sfx.ui(snd, Sfx.level(snd) + 4.0)
+				await _wait(2.5)
+		"alarms":
+			var fight := "--fight" in OS.get_cmdline_user_args()
+			if fight:
+				_shots()
+			var mine: Array = ShipInterior.tiles(_s).keys().filter(func(t): return ShipInterior.walkable(_s, t))
+			var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team and o.alive)[0]
+			for step: Array in [["a fire", "fires", mine[0], 7.0], ["the fire is in a second room", "fires", mine[-1], 4.0], ["a hole", "breaches", mine[mine.size() / 2], 8.0], ["a second hole", "breaches", mine[mine.size() / 3], 5.0]]:
+				_say(step[0])
+				if fight:
+					for k in 3:
+						Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
+				var d: Dictionary = _s.get(step[1]).duplicate()
+				d[step[2]] = 0.6 if step[1] == "fires" else 0.0
+				_s.set(step[1], d)
+				await _wait(step[3])
+			_s.fires = {}
+			_s.breaches = {}
+			for i in _s.types.size():
+				if Defs.family(_s.types[i]) == "reactor":
+					_say("the reactor falls to a quarter")
+					_s.set_module_hp(i, _s.max_hp[i] * 0.25)
+			await _wait(5.0)
+			_say("low energy")
+			Sfx.alert("low_energy")
+			await _wait(5.0)
+			_say("aboard their ship, a fire and a hole there: nothing may ring")
+			arena._put_on_foot(1, foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(foe, "helm")))
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(2.0)
+			var theirs: Array = ShipInterior.tiles(foe).keys().filter(func(t): return ShipInterior.walkable(foe, t))
+			foe.fires = {theirs[-1]: 0.6}
+			foe.breaches = {theirs[0]: 0.0}
+			await _wait(4.0)
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)

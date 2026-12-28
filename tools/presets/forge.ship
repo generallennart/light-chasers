@@ -1,0 +1,30 @@
+name: Forge
+const: FORGE
+category: Farming
+size: M
+note: Mining corvette with a workshop: two mining lasers, a collector, three storage rooms and a fabricator between two of them. Cuts rare matter and makes plates and shells of it aboard. Two lasers for the pilot, a gunner's heavy laser on top. Job: mine far out and mend your own armour there. Weakness: slow, no shield, and a hit on the fabricator loses what is in it.
+facing 0,1,1: front
+deck 1:
+. . . . . . . . . . . 
+. . . . . . . . . . . 
+. . . . . . . . . . . 
+. . . . . . . . . . . 
+. . . . . . . . . . . 
+. . . . . . . . . . . 
+. . . . . w1w1. . . . 
+. . . . . w1w1. . . . 
+. . . . . w1w1. . . . 
+. . . . . . . . . . . 
+. . . . . . . . . . . 
+deck 0:
+N N LpTb# # # TbLpN N 
+N N LpTb# # # TbLpN N 
+N N h h m H i h h N N 
+. # h h h h h h h ~ . 
+. . TrQaQah R R Tl. . 
+. . TrQaQah R R Tl. . 
+. . # _ _ h h h # . . 
+. . # _ _ h B B # . . 
+. . h QbQbh QcQch . . 
+. . T QbQbh QcQcT . . 
+. . T . & J . . T . . 

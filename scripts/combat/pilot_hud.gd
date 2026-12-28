@@ -246,7 +246,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
-		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], _updown(LOCK_ROW, ship, mark), ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
+		_keycaps(cx, y, [LOCK_ROW[0], LOCK_ROW[1] + [mark], LOCK_ROW[2] + [mark], _updown(LOCK_ROW, ship, mark), LOCK_ROW[4] + [mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
 	else:
 		_hold_said = []   # the next lock says it again
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
@@ -343,10 +343,9 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.
-## The pilot's bottom key row, free and locked on: the same five keys in the
-## same five places (each slot as wide as the longer of its two wordings).
-const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]]
-const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
+## The pilot's bottom key row: words shared with the F1 help.
+const FLY_ROW := KeyWords.FLY
+const LOCK_ROW := KeyWords.LOCK
 
 
 ## Q E where no thruster pushes that way: the ship only drifts there (0.6 m/s
@@ -414,6 +413,11 @@ func _draw_miner(cx: float, y: float) -> void:
 		_draw_full(cx - float(_row_parts([MINER_WIDE], 14)[1]) / 2.0, y, true)
 
 
+const FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"
+var full_said := ""       # guard: what it says to who points at it
+var full_tip := Rect2()   # guard: where
+
+
 ## HOLD FULL, small, over the key row until there is room: joined to N where the
 ## ship has a mining laser, else over the row's right end.
 func _draw_full(x: float, y: float, joined: bool) -> void:
@@ -430,6 +434,21 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
 	Clarity.add_mark(r)
 	full_plate = r
+	full_said = ""
+	# Where to empty it, for who points at it (vision, 28 Dec).
+	if Clarity.informed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and r.grow(4.0).has_point(get_viewport().get_mouse_position()):
+		full_said = FULL_NEXT
+		var tw := _font.get_string_size(FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
+		var tip := Rect2(minf(r.position.x, get_viewport_rect().size.x - 8.0 - tw), r.position.y - 32.0, tw, 26.0)
+		var bar: Rect2 = controller._volley_bar.get_global_rect()
+		for b: Rect2 in [_row_back, Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
+			if tip.intersects(b):
+				tip.position.y = b.position.y - 30.0
+		full_tip = tip
+		draw_rect(tip, Color(0.02, 0.03, 0.06, 0.95))
+		draw_rect(tip, Color.WHITE, false, 1.5)
+		draw_string(_font, tip.position + Vector2(10.0, 18.0), FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+		Clarity.add_block(tip)
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
@@ -534,23 +553,16 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			forms.append(bare)
 		var left_end := _left_end()
 		var vw := get_viewport_rect().size.x
-		var top_off := 0.0
-		if Clarity.own_ship_rect.size.x > 0.0:
-			top_off = Clarity.own_ship_rect.position.y - 6.0 - back.end.y
-		var offs := [0.0, 30.0, 60.0, -30.0, -60.0, top_off, top_off - 30.0]
-		# A saw works right in front of the bow: neither over the disc nor on
-		# the ship it eats, so its row stands under the weapon bar.
+		var offs := [0.0, 30.0, 60.0, -30.0, -60.0]
+		# One low place in every ship, under the weapon bar, never over what you fly
+		# to: it stood across the rock, the Exchange and the gate (vision, 28 Dec).
 		var guns: Control = controller._volley_bar
 		_row_bar = Rect2()
-		if ship != null and "saw" in ship.types and guns != null and guns.visible and guns.shows and not guns.strip:
+		if ship != null and guns != null and guns.visible and not guns.strip:   # (a ship without guns, too)
 			_row_bar = guns.get_global_rect()
 			offs.push_front(_row_bar.position.y + guns.ROW_Y - back.position.y)
 			if _row_last.size() == 3 and not is_equal_approx(float(_row_last[2]), _row_bar.position.y + guns.ROW_Y):
 				_row_last = []
-		# Under the weapon bar, before it would lie on your own ship (vision,
-		# 25 Dec: the way out lay across the stern in a raid).
-		if guns != null and guns.visible and guns.shows and not _row_bar.has_area():
-			offs.append(guns.get_global_rect().end.y + 6.0 - back.position.y)
 		var placed := false
 		# Hold last frame's place (its centre and height) while any form
 		# still fits there (vision: the row does not move when its words
@@ -818,13 +830,14 @@ func _left_end() -> float:
 	return out
 
 
+const WINDOW_GAP := 10.0   # px a key row keeps from the target's window (vision, 28 Dec: they touched)
 func _row_free(r: Rect2) -> bool:
 	if _row_bar.has_area() and is_equal_approx(r.position.y, _row_bar.position.y + controller._volley_bar.ROW_Y):
 		return r.position.x > _left_end()   # its own free line in the weapon bar
 	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.grow(WINDOW_GAP).intersects(r):
 			return false
 	var sr: Rect2 = Clarity.own_ship_rect
 	if sr.size.x <= 0.0:
@@ -840,6 +853,11 @@ func _no_jump_words(why: String) -> String:
 	if w == "No working jump drive":
 		# One line on the row (vision 23 Dec).
 		var me: Node = arena.ships.get(controller.my().get("ship", 0))
+		# It stands and is switched off: that passes by itself, "broken" sent a hand to it.
+		for i in me.types.size() if me else 0:
+			if me.hp[i] > 0.0 and Defs.MODULES[me.types[i]].has("jump"):
+				var by: String = MagField.CAUSE if ShipSystems.mag_dead(me, i) else ShipSystems.off_cause(me, i)
+				return "drive hacked" if by == "HACK" else "drive off by " + by
 		var has: bool = me != null and Array(me.types).any(func(t): return Defs.MODULES[t].has("jump"))
 		return "drive broken" if has else "no drive aboard"
 	if w.begins_with("Jump drive S moves "):
@@ -984,6 +1002,17 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
 
 
+## A fight or not, never both on one screen (vision, 28 Dec): cruise is refused
+## with a foe in sight, too, and for some seconds after a fight.
+func _why_no_cruise(ship: Node) -> String:
+	var g = arena.get("galaxy")
+	if g == null:
+		return ""
+	if ShipSystems.in_fight(ship, arena):
+		return " (no cruise in a fight)"
+	return " (no cruise: enemy near)" if g.in_fight(ship) else " (cruise is back in a moment)"
+
+
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
 	Clarity.travel_row_frame = Engine.get_process_frames()
@@ -1033,7 +1062,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif bwhy != "":
 			bwhy = no_boost_words(bwhy)
 		if bwhy == "":
-			whites.append([shift, "BOOSTING" if ship.boosting else ("boost (no cruise in a fight)" if arena.get("galaxy") != null else "boost")])
+			whites.append([shift, "BOOSTING" if ship.boosting else "boost" + _why_no_cruise(ship)])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
 	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
@@ -1108,7 +1137,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			whites.append([space, "jump clear of the fight (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # vision r14: says what the key is for
+			whites.append([space, "emergency jump (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # one wording for one key (vision, 28 Dec)
 		elif now - _space_flash < 4.0:
 			# This ship cannot jump at all (no drive, or too big for it): no
 			# line about a thing the player does not have (vision 19 Dec, a

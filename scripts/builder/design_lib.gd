@@ -96,7 +96,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "[": "cloak", "}": "grinder", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
 	# Drone bays: mending, watch, guard, fighting.
 	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
-	"f": "refinery", "o": "dock", "y": "yard",
+	"f": "refinery", "_": "fabricator", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
 	# Life inside (crew thread): O2 generator, extinguisher cabinet, outer hatch.
@@ -255,6 +255,10 @@ static func normalize(d: Dictionary) -> Dictionary:
 			cells.append(e)
 	cells = _swap_clone_bays(cells, out)
 	out.cells = cells
+	# Our own ships: the fewest doors plus some for a shorter walk ("door" lines of a .ship).
+	if out.has("more_doors"):
+		out.doors = Doorways.to_list(Doorways.complete(cells, out.more_doors.map(func(e): return Vector4i(e[0], e[1], e[2], e[3]))))
+		out.erase("more_doors")
 	out.seats = seats_of(cells)
 	if not out.has("name") or str(out.name) == "":
 		out.name = "Unnamed"
@@ -2137,6 +2141,8 @@ static func save(d: Dictionary) -> String:
 	var clean := {"name": d.name, "note": d.get("note", ""), "cells": d.cells, "paint": d.get("paint", {})}
 	if d.has("doors"):
 		clean["doors"] = d.doors
+	if AsDesigned.origin(d) != d.name and AsDesigned.origin(d) != "":
+		clean["from"] = d.from
 	var path := "%s/%s.json" % [save_dir(), _file_name(d.name)]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -2164,6 +2170,8 @@ static func to_code(d: Dictionary) -> String:
 	var out := {"name": d.name, "cells": d.cells, "paint": d.get("paint", {})}
 	if d.has("doors"):
 		out["doors"] = d.doors
+	if AsDesigned.origin(d) != d.name and AsDesigned.origin(d) != "":
+		out["from"] = d.from
 	var raw := JSON.stringify(out).to_utf8_buffer()
 	var packed := raw.compress(FileAccess.COMPRESSION_DEFLATE)
 	return "%s%d:%s" % [CODE_PREFIX, raw.size(), Marshalls.raw_to_base64(packed)]

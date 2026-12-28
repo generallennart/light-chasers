@@ -213,7 +213,7 @@ func request(on: int) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null:
+	if c == null or arena.team_out(int(c.team)):
 		return
 	var why := buy(int(c.team), on)
 	if why != "":
@@ -621,11 +621,16 @@ func _bots_buy() -> void:
 ## only after the ten minutes of looking put half an hour between the first
 ## survey and the exact one, whatever they cost (soak 24 Dec).
 func bot_short(by: int) -> float:
+	return maxf(0.0, bot_price(by) - scrip(by))
+
+
+## What the survey costs that this team of bots wants now (0 = it wants none).
+func bot_price(by: int) -> float:
 	if no_cost():
 		return 0.0
 	for on in rules.teams:
 		if on != by and _bot_wants(on) and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
-			return maxf(0.0, price(by, on) - scrip(by))
+			return price(by, on)
 	return 0.0
 
 

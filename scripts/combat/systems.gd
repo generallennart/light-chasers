@@ -1253,7 +1253,7 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
 	# The held ship's crew reads it at the bite or on the chip, not here as well.
-	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
+	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [Sides.named(o, o.display_name()), int(s.hook_len)])
 
 
 static func hook_release(s: Node, arena: Node, why: String) -> void:
@@ -1388,7 +1388,20 @@ static func fight_foe(s: Node, o: Node) -> bool:
 
 
 static func fight_foe_team(team: int, o: Node) -> bool:
-	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM and not _nobodys(o)
+
+
+## A ship whose team is out is no fight: cruise and the normal jump work beside
+## it (vision, 28 Dec 2026). While the crews of two teams fight over it, it is.
+static func _nobodys(o: Node) -> bool:
+	if not o.has_method("left_behind") or not o.left_behind():
+		return false
+	var crews := {}
+	for p in o.arena_node.crew:
+		var c: Dictionary = o.arena_node.crew[p]
+		if c.team != o.team and c.get("dead", 0.0) <= 0.0 and (c.ship == o.ship_id or c.walk == o.ship_id) and not o.arena_node.team_out(int(c.team)):
+			crews[c.team] = true
+	return crews.size() < 2
 
 
 ## Why a ship cannot boost right now (vision: say what is wrong, never
@@ -2091,8 +2104,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var at := (pa + pb2) * 0.5
 	# Who rammed whom does not depend on who comes first in the list.
 	var a_did: bool = a_ram if a_ram != b_ram else a_came
-	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + a.display_name())
-	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + b.display_name())
+	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + Sides.named(a, a.display_name()))
+	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + Sides.named(b, b.display_name()))
 	if a_ram and not b_ram:
 		ram_blow(b, ib, to_b, n, arena)
 	else:

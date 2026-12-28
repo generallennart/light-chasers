@@ -31,6 +31,20 @@ func _ready() -> void:
 	var up: Vector3 = si.up
 	var s: Node = arena.ships.get(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
 	var bad := 0
+	if here.is_empty():   # an enemy's home site: known only to who came near it
+		var far: int = g.home_system(1)
+		var theirs: Dictionary = g.system(far).sites.filter(func(q): return q.team == 1)[0]
+		var steps := [g.site_known(0, far, theirs), g.site_known(0, int(sy.id), si)]
+		g.place(s, far, g.to_world(far, -(theirs.pos as Vector3).normalized() * 40000.0))
+		await get_tree().create_timer(1.5).timeout
+		steps.append(g.site_known(0, far, theirs))   # in the system, but not near
+		g.place(s, far, g.to_world(far, theirs.pos + theirs.up * 900.0))
+		await get_tree().create_timer(1.5).timeout
+		steps.append(g.site_known(0, far, theirs))
+		steps.append(g.site_known(1, int(sy.id), si))   # and they know nothing of ours
+		var fine: bool = steps == [false, true, false, true, false]
+		print("SITE GUARD an enemy's home site: far, own, in its system, near, theirs of ours: %s %s" % [steps, "ok" if fine else "WRONG"])
+		bad += 0 if fine else 1
 	# [name, which way out from the world, height, speed down, seconds, word wanted]
 	for c in [["way down", up, 700.0, 25.0, 4.0, ""], ["last metres", up, 90.0, 5.0, 4.0, ""], ["standing", up, 60.0, 0.0, 2.0, ""],
 			["too fast", up, 500.0, 80.0, 2.0, "SLOW DOWN"], ["beside the site", -up, 250.0, 5.0, 3.0, "TURN AWAY"]]:

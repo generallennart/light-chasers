@@ -498,6 +498,7 @@ func _run() -> void:
 	for i in fs.types.size():
 		if Defs.MODULES[fs.types[i]].has("weapon"):
 			fs.charges[i] = 1.0
+			fs.seat_of[i] = "helm"   # the laser too: a gunner has it on this ship
 			if Defs.WEAPONS[Defs.MODULES[fs.types[i]].weapon].has("turns"):
 				bombs.append(i)
 	_check(bombs.size() == 3 and BotAim.loaded_bomb(fs, "helm") in ["firebomb", "breachbomb"], "a bot pilot with a bomb loaded aims the bomb")
@@ -795,7 +796,7 @@ func _run() -> void:
 const ARC_MIN_CLEAR := 0.5
 ## Presets bigger than a shuttle left without a medbay on purpose (vision
 ## 23 Dec 2026): Lancer is the light strike corvette, Mallet tests the drain.
-const CLONE_COCKPIT_ON_PURPOSE := ["Lancer", "Mallet"]
+const CLONE_COCKPIT_ON_PURPOSE := ["Mallet"]
 
 static func arc_report(arena_node: Node) -> void:
 	var base := Vector3(0, 900, 0)

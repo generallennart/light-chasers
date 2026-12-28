@@ -70,6 +70,34 @@ def bot_words():
 NO_CORE = re.compile(r"(?<![Pp]ower )\bcore\b")
 
 
+# One name for each mouse button (vision, 28 Dec): CLICK, RIGHT CLICK, MIDDLE CLICK.
+OTHER_BUTTON = re.compile(r"\b[LRM]MB\b|\bLEFT[ -]CLICK\b")
+
+
+def mouse_words():
+    for p in (ROOT / "scripts").rglob("*.gd"):
+        if "dev" in p.parts:
+            continue
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.lstrip().startswith("#") and "print(" not in line and "_log(" not in line and any(OTHER_BUTTON.search(w) for w in LITERAL.findall(line)):
+                yield "%s:%d %s" % (p.relative_to(ROOT), n, line.strip()[:140])
+
+
+# One fact, one wording (vision, 28 Dec): how far a cloud lets anybody see, and
+# no promise that you are hidden. These were said before.
+OLD_WAYS = re.compile(r"hides ships past|nebula · you see only|can't be seen past|unseen · slow|nobody sees you|slow is unseen|hides slow ships", re.I)
+
+
+def old_ways():
+    files = [DOC] + sorted((ROOT / "scripts").rglob("*.gd"))
+    for p in files:
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            for text in [line] if p == DOC else LITERAL.findall(line.split(" #")[0]):
+                m = OLD_WAYS.search(text)
+                if m:
+                    yield "%s:%d `%s`" % (p.relative_to(ROOT), n, m.group(0))
+
+
 def other_cores():
     for d in ("scripts/galaxy", "scripts/clarity"):
         for p in (ROOT / d).rglob("*.gd"):
@@ -182,7 +210,13 @@ def main():
     cores = list(other_cores())
     for c in cores:
         print("%s  says core of something else than the Core" % c)
-    off = len(bad) + len(raw) + len(hard) + len(bots) + len(cores)
+    old = list(old_ways())
+    for o in old:
+        print("%s  is the old wording: nobody sees past N m" % o)
+    mice = list(mouse_words())
+    for m in mice:
+        print("%s  another name for a mouse button: CLICK, RIGHT CLICK, MIDDLE CLICK" % m)
+    off = len(mice) + len(bad) + len(raw) + len(hard) + len(bots) + len(cores) + len(old)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 

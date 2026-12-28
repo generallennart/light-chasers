@@ -8,10 +8,10 @@ extends PanelContainer
 
 ## [heading, place, column]. "" = the actions and keys that work everywhere.
 const BLOCKS := [["AT THE HELM", "helm", 0], ["ANYWHERE", "", 1], ["ON FOOT", "foot", 1],
-	["AT A GUN OR IN THE CONTROL ROOM", "seat", 0], ["WHILE YOU ARE DEAD", "dead", 1]]
+	["AT A GUN OR IN THE CONTROL ROOM", "seat", 0], ["WHILE YOU ARE DEAD", "dead", 0]]
 const COL_W := 590.0
 const CAP_W := 128.0
-const ROW_H := 21.0
+const ROW_H := 20.0
 const GREY := Color("aab4c2")
 
 var _buttons := {}

@@ -9,6 +9,7 @@ extends Node
 ##   print DESIGN TEAM (a free ship from the yard, at once)
 ##   skip SECONDS (wait without drawing, much faster)
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
+##   trade METRES (everybody armed round a merchant's station, two haulers among them)
 ##   pirates METRES (three of them beside your ship)
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
@@ -16,6 +17,9 @@ extends Node
 ##   breaks TEAM SECONDS (what is left of the countdown of its Core)
 ##   shoot NAME (a still into DIR/NAME.png)
 ##   wound SHARE (your ship keeps that share of every part)
+##   tally (from now on it counts what I do in a fight; prints it each time)
+##   look DX DY (the mouse moves, at a gun) | trigger on|off (left button held)
+##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
 var dir := ""
@@ -27,7 +31,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if _on:
+		_count(dt)
 	if _busy or not FileAccess.file_exists(dir + "/cmd"):
 		return
 	_busy = true
@@ -43,6 +49,35 @@ func _process(_dt: float) -> void:
 	f.store_string(str(_n))
 	f.close()
 	_busy = false
+
+
+var _on := false
+var _sums := {}
+
+## tally: what I did, in seconds of the fight, and both ships' health.
+func _count(dt: float) -> void:
+	var a := _fight()
+	if a == null or not a.crew.has(1):
+		return
+	var c: Dictionary = a.crew[1]
+	var s = a.ships.get(int(c.ship) if int(c.ship) != 0 else int(c.walk))
+	if s == null or not s.alive or c.dead > 0.0:
+		return
+	var what := "on foot, walking"
+	if c.seat != "":
+		what = ["seated, no enemy or empty", "seated, NO SHOT", "seated, a gun bears"][IdleGun.bears(a, s, c.seat) + 1]
+	elif not a.controller._crew_overlay.action.is_empty():
+		what = "on foot, working"
+	_sums[what] = float(_sums.get(what, 0.0)) + dt
+	var foe = a.ships.get(s.target_id)
+	_sums["mine"] = s.health_fraction()
+	if foe != null:
+		_sums["foe"] = foe.health_fraction() if foe.alive else 0.0
+
+
+func _fight() -> Node:
+	var all := get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out"))
+	return null if all.is_empty() else all[0]
 
 
 func _wait(s: float) -> void:
@@ -98,6 +133,9 @@ func _do(line: String) -> void:
 	var n := func(k: int) -> float: return float(w[k])
 	match w[0]:
 		"wait": await _wait(n.call(1))
+		"tally":
+			_on = true
+			print("[drive] tally ", _sums)
 		"board":
 			for s in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("display_name") and q.get("arena_node") != null):
 				if s.team == s.arena_node.crew[1].team and s.alive and s.display_name().ends_with(w[1]):
@@ -129,6 +167,22 @@ func _do(line: String) -> void:
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
 				print("[drive] pirates ", ids)
+		"trade":
+			var a := _arena()
+			var st: Dictionary = a.economy.merchants.stations[0]
+			var at: Vector3 = st.pos
+			for h in 2:
+				a.economy.haulers._launch(0)
+			var k := 0
+			for s: Node in a.ships.values():
+				if not s.alive or s.design.get("base", false) or not (s.team == Haulers.TRADER_TEAM or a.match_rules._fights(s)):
+					continue
+				var mine: bool = s == _who(a, "me")
+				s.system = int(st.sys)
+				s.global_position = at + (Vector3(0, 60, n.call(1)) if mine else Vector3(-420.0 + 170.0 * (k % 6), 30.0 * (k % 3), 40.0 - 160.0 * (k / 6)))
+				s.velocity = Vector3.ZERO
+				k += int(not mine)
+			print("[drive] trade: ", k, " ships round the station of system ", st.sys)
 		"core":
 			var a := _arena()
 			var s := _who(a, w[2])
@@ -185,6 +239,14 @@ func _do(line: String) -> void:
 					var at := NearEnd.last_of(s, "brain")
 					s.hp[at] = s.max_hp[at] * 0.15
 				a._kill(1, "shot")
+		"where":   # my tile and the four beside it: is there a way, is a door shut
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				var at: Vector3 = a.avatar_pos[1][1] if a.avatar_pos.has(1) else Vector3.ZERO
+				var t: Vector3i = ShipInterior.tile_of(at)
+				print("[drive] where ", at, " tile ", t, " of ", s.display_name())
+				for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+					print("[drive]   ", d, " ", ShipInterior.room_here(s, ShipInterior.tile_center(t + d)), " walkable ", ShipInterior.walkable(s, t + d), " connected ", ShipInterior.connected(s, t, t + d), " shut ", ShipInterior.door_blocks(s, t, t + d))
 		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)
@@ -193,6 +255,19 @@ func _do(line: String) -> void:
 			await _key(w[1], true)
 			await _wait(n.call(2))
 			await _key(w[1], false)
+		"look":   # look DX DY: the mouse moves so far (a gun's sight)
+			var e := InputEventMouseMotion.new()
+			e.relative = Vector2(n.call(1), n.call(2))
+			e.screen_relative = e.relative
+			e.position = get_viewport().get_visible_rect().size / 2.0
+			get_tree().root.push_input(e)
+			await get_tree().process_frame
+		"trigger":   # trigger on | off: the left button stays down
+			await _mouse(get_viewport().get_visible_rect().size / 2.0, MOUSE_BUTTON_LEFT, w[1] == "on")
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = w[1] == "on"
+			Input.parse_input_event(b)   # code that asks whether it is down
 		"down": await _key(w[1], true)
 		"up": await _key(w[1], false)
 		"type":
