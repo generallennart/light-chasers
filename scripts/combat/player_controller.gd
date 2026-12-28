@@ -3763,7 +3763,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
 			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
-			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
+			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
+			var fly_out: bool = ways.begins_with("take a spare ship") and _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, int(me.get("team", 0)))   # no gun reaches them
+			acts.insert(0 if fly_out or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways])
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}

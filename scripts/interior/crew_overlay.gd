@@ -907,6 +907,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
+	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
+	if raid:
+		BaseRaid.sort_jobs(arena, s, found, here, DECK_WAY, reach, mend)
 	# One goal until it is done, wherever you stand: a pilot who stood up mends
 	# what the fight needs and then flies again; everybody else flies first (QA
 	# r94: "BROKEN" at the helm, "fly the ship" at the door, 26 times).
@@ -948,7 +951,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	# left. Fire, holes, boarders and an empty helm go first (vision, 28 Dec).
 	var gun: String = controller._volley_bar.idle.back if controller.get("_volley_bar") != null else ""
 	var seat_at := Interior.seat_part(s, gun) if gun != "" else -1
-	if seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]) and not _breaking(s, seat_at):
+	if not raid and seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]) and not _breaking(s, seat_at):
 		for i in found:
 			if found[i][1] == "BROKEN" and not Interior.in_reach(s, here, i):
 				found[i][0] += 2.0 * SEAT_AT
@@ -998,7 +1001,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	if kind == "COCKPIT":
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
 	elif kind == "GUN":
-		word = "TO %s: it bears again" % SeatSwap.place(s, gun)
+		word = "TO %s: it %s" % [SeatSwap.place(s, s.seat_of[pick]), "reaches them" if raid else "bears again"]
+	elif raid and kind == "BROKEN" and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
+		word = BaseRaid.REACTOR
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
 	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
@@ -1015,7 +1020,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, gun) if kind == "GUN" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
+		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
@@ -1228,6 +1233,8 @@ func calm_base(s: Node) -> bool:
 
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
+	if BaseRaid.on(arena, s, controller.my().get("team", -1)):
+		return   # no gun reaches them: your ship does (the row Y), no arrow to a hole
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
 	var layout: Dictionary = Interior.tiles(s)
@@ -1297,6 +1304,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			if st == "" or s.hp[i] <= 0.0 or i != Interior.seat_part(s, st) or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):
 				continue
 			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
+			if bot and st == "helm" and s.design.get("base", false):
+				continue   # a crewmate sits there, and it fires nothing (vision, 29 Dec)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
 			if st == "control" and ControlLinks.guns_at(s, st).is_empty():
 				d += 500.0   # it locks doors and fires nothing: a gun nobody sits at goes before it
