@@ -3,7 +3,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## mine breaks. First the last picture with the cause, then the view of a ship of
 ## a team still in, whose eyes are said at the top, Q and E over all teams.
 ## Needs a display (xvfb):
-##   --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --watch-guard[=DIR]
+##   --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue --watch-guard[=DIR]
 
 var ctl: Node
 var rules: Node
@@ -84,11 +84,43 @@ func _until_real(what: Callable, secs: float) -> void:
 
 func _physics_process(_d: float) -> void:
 	for s in _at:
+		if _at[s][0] == null:   # a place in space: [null, where, system]
+			s.system = _at[s][2]
+			s.global_position = _at[s][1]
+			s.velocity = Vector3.ZERO
+			continue
 		var b: Node = _at[s][0]
 		if is_instance_valid(s) and is_instance_valid(b):
 			s.system = b.system
 			s.global_position = b.global_position + _at[s][1]
 			s.velocity = Vector3.ZERO
+
+
+## Nothing on a watcher's screen says you or your, but YOUR TEAM IS OUT (vision).
+var _you := {}
+var _ships := false   # a label in space that would say it was there
+var _read_t := 0.0
+
+func _process(d: float) -> void:
+	_read_t += d
+	if _read_t < 0.2 or ctl == null or not ctl.watching.on() or ctl.watching.reading() or rules.winner >= 0:
+		return
+	_read_t = 0.0
+	var words: Array = arena.galaxy._flat_labels.map(func(f: Array) -> String: return str(f[0]))
+	_ships = _ships or words.any(func(t: String) -> bool: return " ships" in t)
+	words += ctl._body_warn.fog_said + [ctl._body_warn.body_said, ctl.watching.said, ctl.watching.keys_said] + Array(hud.core_drawn)
+	var stack: Array = [ctl]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is CanvasItem and not n.visible:
+			continue
+		if (n is Label or n is RichTextLabel) and n.is_visible_in_tree() and n.modulate.a > 0.05:
+			words.append(n.text)
+		stack.append_array(n.get_children())
+	for t in words:
+		for w: String in str(t).replace(":", " ").replace(",", " ").split(" "):
+			if w.to_lower() in ["you", "your", "yours"] and not str(t).begins_with("YOUR TEAM IS OUT"):
+				_you[str(t)] = true
 
 
 func _no(what: String) -> void:
@@ -127,7 +159,7 @@ func _run() -> void:
 	var r1 := _spawn(1, "Vanguard")
 	var r2 := _spawn(1, "Ranger")
 	var y1 := _spawn(2, "Vanguard")
-	_at = {_me: [red, Vector3(0, 60, 1500)], r1: [red, Vector3(300, 60, 1100)], y1: [red, Vector3(-300, 200, 500)], r2: [yel, Vector3(0, 100, 800)]}
+	_at = {_me: [red, Vector3(0, 60, 1500)], r1: [red, Vector3(300, 60, 1100)], y1: [red, Vector3(120, 120, 850)], r2: [yel, Vector3(0, 100, 800)]}
 	await _game(4.0)
 	await _pic("0_before")
 	rules.cores[0].state = "captured"
@@ -158,8 +190,14 @@ func _run() -> void:
 	# A person flies one: it leads its team, with their name.
 	arena.crew[77] = {"team": 1, "ship": r2.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	Net.names[77] = "Dana"
+	# Those in a fight come first: RED's and YELLOW's Vanguard beside RED's Outpost.
+	if not ctl.watching.fights(r1) or not ctl.watching.fights(y1) or ctl.watching.fights(r2):
+		_no("the stage: in a fight are %s" % [ctl.watching.around().filter(ctl.watching.fights).map(func(s: Node) -> String: return s.mark_name())])
+	if ctl.watching.keys_said != "[E] next ship · in a fight":
+		_no("the keys say '%s'" % ctl.watching.keys_said)
+	var in_fight := []
 	var seen := []
-	for k in ctl.watching.around().size():
+	for k in ctl.watching.around().size() - 1:
 		_tap(KEY_E)
 		await _until(func() -> bool: return ctl.watched() != null and ctl.watching._to == 0 and ctl.watching._dark <= 0.0, 3.0)
 		await _game(0.5)
@@ -168,13 +206,29 @@ func _run() -> void:
 			_no("E number %d shows nothing" % (k + 1))
 			continue
 		seen.append([s.team, s.ship_id])
+		in_fight.append(ctl.watching.fights(s))
 		_view("E number %d" % (k + 1), s, "WATCHING %s: %s" % [Clarity.TEAM_NAMES[s.team], "Dana's Ranger 1" if s == r2 else s.mark_name()])
 		if k < 5:
 			await _pic("%d_E" % (3 + k))
 	var ids := seen.map(func(w: Array) -> int: return w[1])
 	var teams := seen.map(func(w: Array) -> int: return w[0])
-	if seen.size() != ctl.watching.around().size() or ids.any(func(i: int) -> bool: return ids.count(i) > 1) or 0 in teams or not 2 in teams:
+	if seen.size() != ctl.watching.around().size() - 1 or r1.ship_id in ids or ids.any(func(i: int) -> bool: return ids.count(i) > 1) or 0 in teams or not 2 in teams:
 		_no("round with E: %s" % [seen])
+	if in_fight.rfind(true) > in_fight.count(true) - 1 or not in_fight[0]:
+		_no("ships in a fight do not come first: %s" % [in_fight])
+	# Q goes back to the one before.
+	_tap(KEY_Q)
+	await _until(func() -> bool: return ctl.watched() != null and ctl.watching._to == 0 and ctl.watching._dark <= 0.0, 3.0)
+	await _game(0.3)
+	if ctl.watched() == null or ctl.watched().ship_id != seen[-2][1]:
+		_no("Q does not go back: %s after %s" % [ctl.watched(), seen])
+	await _pic("7_Q")
+	# What is said about its place is about that ship, without an order.
+	for w: Array in [["DARK NEBULA · you see only 300 m", "DARK NEBULA · it sees only 300 m"], ["FLARE · here in 59 s · no shade near: jump out", "FLARE · here in 59 s · no shade near"],
+			["BLACK HOLE · pulls you in, cruise past it to be slung", "BLACK HOLE · pulls it in"], ["COMET TAIL · others see you only within 400 m", "COMET TAIL · others see it only within 400 m"],
+			["PLANET · Kera · surface 2 km   TURN AWAY", "PLANET · Kera · surface 2 km"], ["DARK MATTER LENS · you see every ship here no cloud hides, and every team sees you", "DARK MATTER LENS · it sees every ship here no cloud hides, and every team sees it"]]:
+		if ctl._body_warn.told(w[0]) != w[1]:
+			_no("a watcher reads '%s'" % ctl._body_warn.told(w[0]))
 	arena.crew.erase(77)
 	Net.names.erase(77)
 	# The last seconds of a Core: one line under whose eyes, by its name.
@@ -212,6 +266,25 @@ func _run() -> void:
 	if arena.galaxy.view_system != arena.galaxy.ship_system(r2):
 		_no("after a jump the view shows system %d, the ship is in %d" % [arena.galaxy.view_system, arena.galaxy.ship_system(r2)])
 	await _pic("a_jumped")
+	# In a dark nebula: the line is about that ship.
+	var ph: Node = arena.galaxy.phenomena
+	var dark := {}
+	for sy: Dictionary in arena.galaxy.data.systems:
+		for f: Dictionary in sy.features:
+			if dark.is_empty() and str(f.kind) == "nebula_dark":
+				var p: Vector3 = arena.galaxy.to_world(int(sy.id), GalaxyGen.feature_pos(f, ph.clock()))
+				if ph.nebula_at(p, int(sy.id)) == "nebula_dark":
+					dark = {"sys": int(sy.id), "at": p}
+	if dark.is_empty():
+		_no("no dark nebula in this galaxy")
+	else:
+		_at[r2] = [null, dark.at, dark.sys]
+		await _game(2.5)
+		if ctl._body_warn.fog_said.filter(func(t: String) -> bool: return t.begins_with("DARK NEBULA · it sees only ")).is_empty():
+			_no("in a dark nebula a watcher reads %s" % [ctl._body_warn.fog_said])
+		await _pic("a_nebula")
+		_at[r2] = [red, Vector3(200, 100, 1200)]
+		await _game(1.5)
 	# The map as that team has it.
 	for m: int in [1, 2]:
 		hud.map_mode = m
@@ -247,6 +320,10 @@ func _run() -> void:
 	if hud.end_said.is_empty() or hud.end_said[0] != "YOUR TEAM IS OUT" or not "RED WINS" in str(hud.end_said):
 		_no("the end page says %s" % [hud.end_said])
 	await _pic("d_end")
+	if not _you.is_empty():
+		_no("a watcher is spoken to: %s" % [_you.keys()])
+	if not _ships:
+		_no("no label in space was read")
 	print("WATCH GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)
 
@@ -260,6 +337,9 @@ func _until(what: Callable, secs: float) -> void:
 ## This ship's view: the plate says it, and lies on nothing.
 func _view(what: String, s: Node, words: String) -> void:
 	var w: Watching = ctl.watching
+	words += w.FIGHTS if w.said.ends_with(w.FIGHTS) else ""
+	if w.said.ends_with(w.FIGHTS) != w.fights(s):
+		_no("%s: '%s', in a fight: %s" % [what, w.said, w.fights(s)])
 	if ctl.watched() != s or w.said != words or arena.eyes(1) != s.team or not w.keys_shown:
 		_no("%s: %s with the eyes of %d, the plate '%s', not '%s'" % [what, ctl.watched(), arena.eyes(1), w.said, words])
 	var others: Array = Clarity.card_windows + [ctl._globe.get_global_rect(), Clarity.own_ship_now()]

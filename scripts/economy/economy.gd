@@ -1003,7 +1003,7 @@ func request_print_code(code: String) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null:
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	var got: Array = DesignLib.from_code_checked(code)
 	var d: Dictionary = got[0]
@@ -1071,7 +1071,7 @@ func request_print(design_name: String) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null:
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	if not DesignLib.has(design_name):
 		_tell(peer, "The yard can't print %s: the host does not have that ship." % design_name)
@@ -1179,7 +1179,7 @@ func post_action(what: String, post_id := 0, addition := "") -> void:
 	if peer == 0:
 		peer = multiplayer.get_unique_id()
 	var c = arena.crew.get(peer)
-	if c == null:
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	if what == "print":
 		order_kit(c.team, peer)
@@ -1215,7 +1215,7 @@ func launch_print(index: int) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c != null and index >= 0 and index < prints.size() and prints[index].team == c.team and not prints[index].free:
+	if c != null and not arena.team_out(int(c.team)) and index >= 0 and index < prints.size() and prints[index].team == c.team and not prints[index].free:
 		prints[index].launch = true
 
 
@@ -1234,7 +1234,7 @@ func cancel_print(index: int) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null or index < 0 or index >= prints.size():
+	if c == null or arena.team_out(int(c.team)) or index < 0 or index >= prints.size():
 		return
 	var j: Dictionary = prints[index]
 	if j.team != c.team or j.free or j.started:
@@ -1931,7 +1931,7 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 	if peer == 0:
 		peer = multiplayer.get_unique_id()
 	var c = arena.crew.get(peer)
-	if c == null:
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	if home.base_of(c.team) == null:
 		_tell(peer, "Your base has no working dock: no trade")

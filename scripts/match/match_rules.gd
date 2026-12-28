@@ -1101,7 +1101,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
-				_announce_all("CORE", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), s.display_name()])
+				_announce_all("CORE", "The %s CORE left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), Sides.named(s, s.display_name())])
 			return
 
 
@@ -1200,7 +1200,7 @@ func _step_handover(t: int, c: Dictionary, s: Node, delta: float) -> void:
 	_sync_all()   # at once on every screen, not with the next round
 	arena.log_event("core_handoff", {"team": t, "to": o.display_name(), "from": s.display_name()})
 	_core_sound(t, "core_handoff")
-	_announce_all("CORE", "The %s CORE went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], s.display_name(), o.display_name()])
+	_announce_all("CORE", "The %s CORE went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], Sides.named(s, s.display_name()), Sides.named(o, o.display_name())])
 
 
 ## Handovers so far (match soak).
@@ -5061,6 +5061,7 @@ func run_team_out_test() -> void:
 		mine.append(put.call(1, b.global_position + Vector3(900 + 250 * k, 400, 0), sys))
 	var foe = put.call(0, b.global_position + Vector3(0, 700, 900), sys)
 	foe.set_meta("lab_crew", "empty")
+	foe.set_meta("tutorial_safe", true)   # shot at, not down before the test has looked at it
 	arena.crew[779] = {"team": 0, "ship": 0, "seat": "", "walk": home_base(0).ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	cores[3].state = "carried"
 	cores[3].carrier = mine[1].ship_id
@@ -5104,6 +5105,24 @@ func run_team_out_test() -> void:
 		if not cores[t].state in ["dropped", "carried"] or int(cores[t].holder) == 1 or arena.ships.get(int(cores[t].carrier), b).team == 1 and cores[t].state == "carried":
 			fail.call("the Core of team %d it stole is %s" % [t, cores[t]])
 			return
+	# What a watcher still asks the host for is refused: no yard, no seat.
+	var me = arena.crew.get(1)
+	arena.crew[1] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var queued: int = arena.economy.prints.size()
+	arena.economy.request_print("Dart")
+	arena.request_seat(mine[1].ship_id, "helm")
+	var sits: int = arena.crew[1].ship
+	arena.crew[1].team = 0
+	arena.economy.set_materials(home_base(0), arena.economy.quote(0, "Dart").cost)
+	arena.economy.request_print("Dart")
+	var now: int = arena.economy.prints.size()   # a team still in gets its ship
+	if me == null:
+		arena.crew.erase(1)
+	else:
+		arena.crew[1] = me
+	if sits != 0 or now != queued + 1:
+		fail.call("asked by a team that is out: seat aboard %d, prints %d then %d (one more, for the team still in, is right)" % [sits, queued, now])
+		return
 	# The watcher: one living team, no more than that team knows.
 	if arena.eyes(778) in [-1, 1] or arena.eyes(779) != 0:
 		fail.call("eyes of the watcher %d, of a player %d" % [arena.eyes(778), arena.eyes(779)])
@@ -5235,8 +5254,32 @@ func _bodies_left(s: Node) -> String:
 	return ""
 
 
+## Test: beside a ship of a team that is out there is no fight, with one crew
+## aboard it neither; with two crews aboard there is.
+func _no_fight(s: Node) -> String:
+	var by: Node = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team == 0 and not is_base(o):
+			by = o
+	var was: Vector3 = by.global_position
+	var said := []
+	by.global_position = s.global_position + Vector3(200, 0, 0)
+	for aboard: Array in [[], [0], [0, 2]]:
+		for t: int in aboard:
+			arena.crew[790 + t] = {"team": t, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		said.append(Galaxy.fight_foe(by, s))
+		for t: int in aboard:
+			arena.crew.erase(790 + t)
+	by.global_position = was
+	return "" if said == [false, false, true] else "a fight beside its ship: empty, one crew aboard, two crews: %s" % [said]
+
+
 ## Test: person 779 of team 0 stands in its cockpit and takes it.
 func _take_free(s: Node) -> String:
+	var why := _no_fight(s)
+	if why != "":
+		return why
 	var at := ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))
 	arena._put_on_foot(779, s.ship_id, at)
 	arena._start_capture(779, s)

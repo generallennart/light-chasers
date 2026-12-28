@@ -271,6 +271,7 @@ const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
 const NPC_HULL := Color("1f2b27")   # near-black hull: "not a team" in any vision
+const TRADER_GLOW := Color("d8d4c8")   # the merchant's own tone on the map; unarmed, so not the pirates' mint
 const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-checked)
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
@@ -727,6 +728,8 @@ static func hull(team: int) -> Color:
 	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team == Sides.TRADER:
+		return TRADER_GLOW
 	if team >= 4:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
