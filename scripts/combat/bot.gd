@@ -114,6 +114,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
 	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
 		target = null
+	if target != null and arena.team_out(target.team) and not arena._has_human(ship.ship_id):
+		target = null   # its team went out: nobody is left to fight
 	if not apart and (target == null or not target.alive or target.team == ship.team):
 		target = _target(ship, arena)
 		if seat == "helm":
