@@ -69,7 +69,7 @@ const MIX := {
 	# The big dangers of space (DangerSound), flat at your ears: these levels are what you hear.
 	"beam_tick": [0.0, 0.0], "field_off": [0.0, 0.0], "field_on": [0.0, 0.0], "echo_charge": [-1.0, 0.0], "echo_flash": [0.0, 0.0], "blast_rise": [-4.0, 0.0], "shield_drain_loop": [-1.0, 0.0],
 	# Mines and the saw: a mine near you, one laid, a disc in a hull, a disc turning free.
-	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0],
+	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0], "saw_disc_off": [-3.0, 40.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],

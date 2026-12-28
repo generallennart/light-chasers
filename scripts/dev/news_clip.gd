@@ -8,6 +8,7 @@ extends Node
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
+##   disc (--my-ship and --enemy-ship=Sawfish: a saw arm is shot off, its disc sails away; --fight),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
 ##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
@@ -298,6 +299,21 @@ func _go() -> void:
 					else:
 						Sfx.ui(snd[0], Sfx.level(snd[0]) + 4.0)
 					await _wait(4.0)
+		"disc":   # a saw's arm is shot off twice: 40 m from us, then 15 m; then our own
+			if "--fight" in OS.get_cmdline_user_args():
+				_shots()
+			var foe: Node3D = arena.ships.values().filter(func(t): return t.team != _s.team)[0]
+			for who: Array in [[foe, 60.0], [foe, 30.0], [_s, 200.0]]:
+				var saw: int = Array(who[0].types).find("saw")
+				if saw < 0:
+					_say("no saw on %s" % who[0].name)
+					continue
+				foe.global_position = _s.global_position + _s.global_basis * Vector3(who[1], 0, 0)
+				who[0].set_module_hp(saw, who[0].max_hp[saw])
+				await _wait(3.0)
+				_say("a saw's arm is shot off, %s" % ("our own" if who[0] == _s else "%d m away" % who[1]))
+				who[0].set_module_hp(saw, 0.0)
+				await _wait(4.0)
 		"bears":
 			if "--fight" in OS.get_cmdline_user_args():
 				_shots()

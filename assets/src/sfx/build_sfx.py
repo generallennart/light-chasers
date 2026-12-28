@@ -1050,3 +1050,6 @@ SLIDE = F("v22", 500638)
 out("sp_broken_loop", [[L(SLIDE, start=3.0, dur=24.0, pitch=0.5, hp=170, lp=2500, sat=16, fin=0.1, fout=0.1), L(SLIDE, start=5.0, dur=24.0, pitch=0.38, hp=170, lp=2500, sat=18, gain=-1, fin=0.1, fout=0.1)]], loop=True, tilt=(0.4, 0.4), peak=-4.0)
 FALL = F("v22", 381645); FALL2 = F("v22", 389303)
 out("sp_broken_crack", [[L(x, start=t, dur=2.8, pitch=p, hp=170, lp=900, fin=0.06, fout=1.6)] for x, t, p in ((FALL, 20.08, 0.5), (FALL, 28.02, 0.5), (FALL2, 0.22, 0.45), (FALL2, 6.8, 0.45))], tilt=(0.5, 0.4), peak=-3.0)
+# ==== after v0.21: a saw's arm is shot off (28 Dec, specs/saw-look-plan.md) ==========================
+# Its disc comes off the axle and sails away: metal lets go (a hubcap), and the free saw's own whirr falls and thins out.
+out("saw_disc_off", [[L(S("EFX INT Metal Impact Hubcap Rolling Ring Out 03 C"), dur=0.5, pitch=p, hp=220, fout=0.35, sat=6, snap=True), L(F("dg", 512992), start=15.0, at=0.06, dur=1.5, glide=(0.95, 0.32), hp=250, gain=-3, env=[(0, 1.0), (0.5, 0.9), (1.5, 0.15)], fin=0.02, fout=0.4, notch=(398.0,))] for p in (1.0, 0.92)], tilt=(0.4, 0.5), peak=-3.0)

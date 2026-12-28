@@ -26,7 +26,7 @@ CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors"
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
         "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
-        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop",
+        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "saw_disc_off", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop",
         "match_win", "match_lost", "core_crack", "step_out", "step_in", "view_moves", "mate_step", "spill_knock",
         "gun_mount", "sp_hull_stone", "sp_broken_loop", "sp_broken_crack"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
@@ -99,6 +99,7 @@ TOGETHER += [("mate_step", b) for b in ("footstep_metal", "ui_volley_ready", "mi
 TOGETHER += [("gun_mount", b) for b in ("door", "man_station", "view_moves", "dry_click", "ui_volley_ready", "ui_lock", "low_air", "alarm_hit_on_you", "door_bolt", "pickup")]
 TOGETHER += [("sp_hull_stone", b) for b in ("hit_hull", "hull_wave", "alarm_hit_on_you", "rocket_rattle", "rock_hit", "rock_crash", "hit_laser", "mine_tick", "beam_tick")]
 TOGETHER += [("sp_broken_crack", b) for b in ("core_crack", "base_blow", "hit_hull", "cloak_go", "cloak_back")]
+TOGETHER += [("saw_disc_off", b) for b in ("break_laser", "break_cannon", "break_machine", "break_hull", "hit_hull", "hook_bite", "ship_ram", "saw_cut_loop", "break_armor")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
