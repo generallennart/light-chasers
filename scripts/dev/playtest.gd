@@ -255,6 +255,10 @@ func _run() -> void:
 			await stance()
 		"loop":
 			await loop()
+		"ring":
+			await ring()
+		"ring_clip":
+			await ring_clip()
 		"views":
 			await click(MOUSE_BUTTON_RIGHT)
 			key(KEY_D, true)
@@ -755,6 +759,150 @@ func stance() -> void:
 
 
 ## Free roll: U, then pull the mouse back steadily. Does the ship loop?
+## Guard for the aim ring (vision 28 Dec, specs/aim-ring-plan.md): hard pulls up and
+## down in free flight; the whole ring stays in the picture, steadily in its middle.
+func ring() -> void:
+	var s = ship()
+	var out := {"cut": 0, "worst": 0.0, "steady_worst": 0.0, "frames": 0, "on_row": 0, "on_ship": 0, "nose_up": 0.0, "nose_down": 0.0, "view_faster_deg_s": 0.0}
+	var rows := []
+	var half := get_viewport().get_visible_rect().size.y * 0.5
+	var last := Vector2.INF
+	var calm := 0.0
+	for leg: float in [1.0, -1.0, 1.0]:
+		var t := 0.0
+		var held := 0.0
+		while t < 9.0 and held < 1.6:   # to nearly straight up or down, then a rest there
+			var nose := rad_to_deg(asin(clampf(-Smooth.xf(s).basis.z.y, -1.0, 1.0)))
+			var there: bool = nose * leg > (75.0 if leg > 0.0 else 70.0)
+			held += get_process_delta_time() if there or held > 0.0 else 0.0
+			if held <= 0.0:
+				var e := InputEventMouseMotion.new()
+				e.relative = Vector2(0, -14.0 * leg)
+				Input.parse_input_event(e)
+			elif ctl().stick != Vector2.ZERO:
+				ctl().stick_drag(-ctl().stick * ctl().STICK_PX)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var dt := get_process_delta_time()
+			t += dt
+			var cam: Camera3D = ctl()._split._cams[0] if ctl()._split_on() else ctl()._camera
+			var fwd: Vector3 = -Smooth.xf(s).basis.z
+			var q: Vector3 = cam.global_basis.inverse() * fwd
+			var y := q.y / maxf(-q.z, 0.01) / tan(deg_to_rad(cam.fov) * 0.5)
+			nose = rad_to_deg(asin(clampf(fwd.y, -1.0, 1.0)))
+			var view := rad_to_deg(asin(clampf(-cam.global_basis.z.y, -1.0, 1.0)))
+			out.frames += 1
+			out.nose_up = maxf(out.nose_up, nose)
+			out.nose_down = minf(out.nose_down, nose)
+			out.worst = maxf(out.worst, absf(y))
+			if absf(y) * half + 54.0 > half:
+				out.cut += 1
+			if half - y * half - 54.0 < half * 0.26 + 24.0:   # the row of warnings at the top (body_warn)
+				out.on_row += 1
+			var now := Vector2(nose, view)
+			calm = calm + dt if last != Vector2.INF and absf(nose - last.x) < 2.0 * dt else 0.0
+			if calm > 0.8:
+				out.steady_worst = maxf(out.steady_worst, absf(y))
+				# The inner circle over your own ship (what you dive at must show).
+				var inv := cam.global_transform.affine_inverse() * Smooth.xf(s)
+				var top := -INF
+				for at: Vector3 in ctl().ship_marks(s):
+					var c: Vector3 = inv * at
+					top = maxf(top, c.y / maxf(-c.z, 0.1) / tan(deg_to_rad(cam.fov) * 0.5))
+				out.over_ship = snappedf(minf(out.get("over_ship", INF), y - top), 0.01)
+				if (y - top) * half < 15.0:
+					out.on_ship += 1
+			if last != Vector2.INF:
+				out.view_faster_deg_s = maxf(out.view_faster_deg_s, (absf(view - last.y) - absf(nose - last.x)) / maxf(dt, 0.001))
+			last = now
+			if out.frames % 6 == 0:
+				rows.append([roundi(nose), roundi(view), snappedf(y, 0.01)])
+		await shot("ring_%s" % ("up" if leg > 0.0 else "down"))
+	for k: String in ["worst", "steady_worst", "nose_up", "nose_down", "view_faster_deg_s"]:
+		out[k] = snappedf(out[k], 0.01)
+	print("[playtest] ring nose, view, ring height: ", rows)
+	out["pass"] = out.cut == 0 and out.on_row == 0 and out.on_ship == 0 and out.steady_worst < 0.62 and out.nose_up > 60.0 and out.nose_down < -60.0
+	report("ring", out)
+
+
+const AT_BASE := 999.0   # ring_clip: the nose goes after the base itself
+
+## Clip of the same ring: --ring-at=planet (a climb beside it) | base (a dive onto the
+## Outpost, then out again) | ground (a run along a planet) | fight (20 degrees down at a
+## ship, no lock, for the test lab). The mouse goes after a set nose angle, or the thing
+## itself. With --galaxy, but for the fight.
+func ring_clip() -> void:
+	var over: Node3D = null
+	var s = ship()
+	var g = arena.galaxy
+	var sys: int = g.system_of(s.global_position) if g != null else 0
+	var at := "planet"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ring-at="):
+			at = a.trim_prefix("--ring-at=")
+	var plan := []   # [s, nose angle wanted]
+	if at == "fight":
+		s.target_id = arena._nearest_enemy(s.team, s.global_position)
+		over = target()
+		s.global_position = over.global_position + Vector3(0, 190, 520)
+		s.global_basis = Basis.looking_at(Vector3(0, 0, -1))
+		plan = [[1.0, 0.0], [12.0, AT_BASE]]
+	elif at in ["planet", "ground"]:
+		var best: Array = []
+		for b in g.phenomena._body_by_sys.get(sys, []):
+			if best.is_empty() or b[3] == "planet" and (best[3] != "planet" or b[1] > best[1]):
+				best = b
+		print("[playtest] beside ", best[3], " r ", best[1], " of ", g.phenomena._body_by_sys.get(sys, []).map(func(b): return b[3]))
+		var side := Vector3(1, 0, 0)
+		s.global_position = best[0] + side * (float(best[1]) + 350.0)
+		s.global_basis = Basis.looking_at(Vector3(-0.35, 0, -1).normalized())
+		plan = [[2.0, 0.0], [5.0, 35.0], [9.0, 70.0], [11.0, 0.0], [13.0, 0.0]]
+		if at == "ground":
+			s.global_position = best[0] + Vector3(0, float(best[1]) + 380.0, 0)
+			s.global_basis = Basis.looking_at(Vector3(0, 0, -1))
+			plan = [[1.0, 0.0], [5.0, -20.0], [10.0, -12.0], [12.0, 0.0]]
+	else:
+		var base: Node = null
+		for id in arena.ships:
+			var b: Node = arena.ships[id]
+			if b.design.get("base", false) and arena.same_space(b, s) and (base == null or b.global_position.distance_to(s.global_position) < base.global_position.distance_to(s.global_position)):
+				base = b
+		over = base
+		print("[playtest] over ", base.display_name(), " r ", base.radius, " at ", roundi(base.global_position.distance_to(s.global_position)))
+		s.global_position = base.global_position + Vector3(0, 480, 480)
+		s.global_basis = Basis.looking_at(Vector3(0, 0, -1))
+		plan = [[1.0, 0.0], [8.0, AT_BASE], [10.0, 0.0], [11.0, 0.0]]
+	s.velocity = -s.global_basis.z * 30.0
+	ctl()._set_heading_from(s)
+	ctl()._chase_snap = true
+	print("[playtest] CLIP FROM %d" % Engine.get_frames_drawn())
+	key(KEY_W, true)
+	var t := 0.0
+	for leg in plan:
+		while t < leg[0]:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			var nose := rad_to_deg(asin(clampf(-s.global_basis.z.y, -1.0, 1.0)))
+			var want: float = leg[1]
+			if want == AT_BASE:
+				want = rad_to_deg(asin(s.global_position.direction_to(over.global_position).y))
+			var e := InputEventMouseMotion.new()
+			var pull := clampf((want - nose) * 0.03 - rad_to_deg(s.ang_velocity.dot(s.global_basis.x)) * 0.012, -0.7, 0.7)
+			e.relative = Vector2(0, clampf((-pull - ctl().stick.y) * ctl().STICK_PX, -12.0, 12.0))
+			if at == "fight" and leg[1] == AT_BASE:
+				var to: Vector3 = s.global_basis.orthonormalized().inverse() * s.global_position.direction_to(over.global_position)
+				var turn := clampf(rad_to_deg(atan2(to.x, -to.z)) * 0.03 + rad_to_deg(s.ang_velocity.dot(s.global_basis.y)) * 0.012, -0.7, 0.7)
+				e.relative.x = clampf((turn - ctl().stick.x) * ctl().STICK_PX, -12.0, 12.0)
+				if Engine.get_frames_drawn() % 30 == 0:
+					click(MOUSE_BUTTON_LEFT)
+			else:
+				ctl().stick.x = 0.0
+			Input.parse_input_event(e)
+		await shot("clip_%d" % roundi(leg[0]))
+	key(KEY_W, false)
+	print("[playtest] CLIP TO %d" % Engine.get_frames_drawn())
+
+
 func loop() -> void:
 	var s = ship()
 	await tap(KEY_U)
