@@ -322,6 +322,11 @@ func _go() -> void:
 					idle._good = 0.0
 				_say("up from GUN 1, it bears again%s" % (" (told already)" if k == 2 else ""))
 				await _wait(4.0)
+			_say("our reactor falls to a quarter, we are on foot")
+			for i in _s.types.size():
+				if Defs.family(_s.types[i]) == "reactor":
+					_s.set_module_hp(i, _s.max_hp[i] * 0.25)
+			await _wait(3.0)
 			for snd in ["door", "low_air", "footstep_metal"]:
 				_say(snd)
 				Sfx.play(snd, get_viewport().get_camera_3d().global_position, -4.0) if snd == "footstep_metal" else Sfx.ui(snd, Sfx.level(snd) + 4.0)

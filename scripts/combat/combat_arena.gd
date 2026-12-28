@@ -6286,9 +6286,13 @@ var _alert_state := {"reactor": false, "offline": 0, "ship": -1}
 func _ship_alerts() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
 		return
-	var sid: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)
+	var mine: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	var sid: int = mine.get("ship", -1)
+	var seated := ships.has(sid)
+	if not seated:   # on foot aboard: whoever mends must hear the reactor go too
+		sid = _aboard()
 	var me = ships.get(sid)
-	if me == null or not is_instance_valid(me):
+	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
 	var offline := 0
@@ -6304,7 +6308,7 @@ func _ship_alerts() -> void:
 		return
 	if crit and not _alert_state.reactor:
 		Sfx.alert("alert_reactor")
-	if offline > _alert_state.offline:
+	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
