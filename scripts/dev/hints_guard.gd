@@ -2424,6 +2424,18 @@ func _ore_names() -> String:
 			out = "a rock with %s is called '%s'" % [econ.rock_info[i].material, said[k][0]]
 		if out == "" and Clarity.own_ship_now().intersects(said[k][1]):
 			out = "'%s' lies on my own ship" % said[k][0]
+	# In a dark cloud what one cannot see there has no name.
+	_fog = 300.0
+	await _wait(0.4)
+	if out == "" and not gh.ore_said.is_empty():
+		out = "in a dark nebula ore 1.5 km away says %s" % [gh.ore_said.values()[0][0]]
+	_fog = 1600.0
+	await _wait(0.4)
+	if out == "" and not gh.ore_said.has(f):
+		out = "in a cloud with 1.6 km of sight the ore 1.5 km away is silent"
+	_fog = INF
+	await _wait(0.4)
+	_fog = 0.0
 	# An empty field is silent.
 	var kept := {}
 	for i in econ.rock_info.size():

@@ -341,7 +341,8 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 ## 28 Dec): the nearest rock of a field says the field's ore and how far it is.
 ## Only what is in the picture, three at most, no arrow (G, 9 Dec: no waypoints)
 ## and not in a fight. A system you fly in is watched, so what stands there is
-## what is there now; an empty field is silent.
+## what is there now; an empty field is silent. In a cloud only what one sees
+## there has its name (vision, 28 Dec); the map keeps all of it.
 const ORE_NAMES := 3
 var ore_said := {}     # guard: field -> [words, plate, rock]
 var _ore_rock := {}    # field -> the rock that carries its name
@@ -375,7 +376,7 @@ func _draw_ore_names(vs: Vector2) -> void:
 		var i: int = best[f][1]
 		_ore_rock[f] = i
 		var c: Vector3 = arena.rocks[i][0]
-		if ore_said.size() >= ORE_NAMES or cam.is_position_behind(c) or econ.view != null and econ.view.hud != null and econ.view.hud._point_rock == i or galaxy.hidden_behind(cam.global_position, c, solids):
+		if ore_said.size() >= ORE_NAMES or cam.is_position_behind(c) or best[f][2] > Clarity.fog_limit or econ.view != null and econ.view.hud != null and econ.view.hud._point_rock == i or galaxy.hidden_behind(cam.global_position, c, solids):
 			continue   # (the rock under the pointer says more than its name)
 		var at = split._project(0, c) if split else cam.unproject_position(c)
 		if at == null or not view.has_point(at):
