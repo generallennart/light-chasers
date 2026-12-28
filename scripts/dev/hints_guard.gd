@@ -1366,17 +1366,19 @@ func _too_far() -> String:
 	await _wait(6.0)
 	var bar: Control = _ctl._volley_bar
 	var out := "" if reach.size() > 1 and least < most else "the Dart's guns reach equally far %s: take another ship" % [reach.values()]
-	for row: Array in [[200.0, "VOLLEY READY - CLICK TO FIRE", "near"], [(least + most) / 2.0, "", "between"], [most + 200.0, "OUT OF RANGE: Ranger", "far"], [200.0, "VOLLEY READY - CLICK TO FIRE", "back"]]:
+	for row: Array in [[200.0, "VOLLEY READY - CLICK TO FIRE", "near"], [(least + most) / 2.0, "", "between"], [most + 200.0, "OUT OF RANGE: Ranger", "far"], [most * 0.99, "OUT OF RANGE: Ranger", "edge"], [200.0, "VOLLEY READY - CLICK TO FIRE", "back"]]:
 		gap[0] = row[0]
 		await _wait(1.5)
 		await _snap("too_far_%s" % row[2])
 		print("[hints] Dart at %d m, reach %s: '%s', capped %s, white %s" % [row[0], reach.values(), bar.head_now, bar.caps_now.keys(), bar._white])
 		for g: int in reach:
-			var short: bool = reach[g] < row[0]
+			var short: bool = reach[g] < row[0] or row[2] == "edge"
 			if out == "" and (bar.caps_now.has(g) != short or short and bar._white.get(g, 0.0) > 0.0 or not short and bar._white.get(g, 0.0) < 1.0):
 				out = "at %d m the tile of a gun that reaches %d m %s" % [row[0], reach[g], "looks ready" if short else "looks as if it did not reach"]
 		if out == "" and row[1] != "" and not bar.head_now.begins_with(row[1]):
 			out = "at %d m the bar reads '%s'" % [row[0], bar.head_now]
+		if out == "" and row[2] == "edge" and int(bar.head_now.get_slice(", reach ", 1)) >= row[0]:   # QA of the raid: "Outpost 555 m, reach 560 m"
+			out = "nearer than the reach it names it still reads '%s'" % bar.head_now
 		if out == "" and row[2] == "between" and not bar.head_now.contains("GUNS CAN HIT IT"):
 			out = "with one gun short the bar reads '%s'" % bar.head_now
 	if _ctl.pilot_locked():
