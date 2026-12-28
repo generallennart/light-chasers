@@ -312,7 +312,7 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
-		"four":   # four METRES: a ship of every team in front of me, side by side, held still
+		"four":   # four METRES [live]: a ship of every team in front of me, side by side, held still; live = they fight
 			var a := _arena()
 			var s := _who(a, "me")
 			var cam: Camera3D = a.controller._split._cams[0] if a.controller._split_on() else get_viewport().get_camera_3d()
@@ -322,13 +322,15 @@ func _do(line: String) -> void:
 			for t in 4:
 				var id: int = a.spawn_ship_at(t, "Ranger", DesignLib.get_design("Ranger"), where.call(t), 0.0, int(s.system))
 				var q: Node = a.ships[id]
+				if "live" in w:
+					continue
 				q.set_meta("bots_gone", true)
 				a.crew[900 + id] = {"team": t, "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 				for i in q.types.size() if t == s.team else 0:   # a friend has a name when it is nearly lost
 					if Defs.family(q.types[i]) == "reactor":
 						q.hp[i] = q.max_hp[i] * 0.1
 				them.append(q)
-			for _k in 40:   # they stay there for the next still
+			for _k in 0 if "live" in w else 40:   # they stay there for the next still
 				for t in 4:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO

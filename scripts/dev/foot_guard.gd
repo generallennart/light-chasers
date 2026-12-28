@@ -469,6 +469,28 @@ func _airless_helm() -> String:
 	await hold.call(true, hud.NOBODY_AFTER + 0.6)
 	await _snap("airless_helm_far")
 	var out: Array = [hud.air_drawn, over.job_said]
+	# A boarder at that cockpit's door as well: he goes first, and the arrow leads
+	# to a place you can reach without walking into the bad air.
+	var bad_door := "the cockpit has no door"
+	for k: Vector4i in ShipInterior.door_edges(_me):
+		var into: int = over.vital_behind(_me, k)
+		if into < 0 or not _me.types[into] in Defs.BRAINS:
+			continue
+		_me.door_work = {k: [40.0, 1.0]}
+		await hold.call(true, 0.5)
+		await _snap("airless_helm_door")
+		var said: String = over.job_said
+		var to = over.pointed
+		var plate_door: Array = hud.air_drawn
+		_me.door_work = {}
+		await hold.call(true, 0.5)
+		bad_door = "" if said.begins_with("BOARDER · ") and to is Vector3i and (ShipInterior.door_tiles(k).any(func(t): return over._clear.has(t)) or over._clear.has(to)) \
+				and over.job_said.begins_with("HULL BREACH") else "a boarder at the door of a cockpit without air: the arrow says '%s' to %s, after him '%s'" % [said, to, over.job_said]
+		if bad_door == "" and (plate_door.size() != 4 or not str(plate_door[1][1]).contains("stop them first")):
+			bad_door = "the arrow leads to the boarder's door, the plate says %s" % [plate_door]
+		break
+	if bad_door != "":
+		return bad_door
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(helm))
 	arena._sync_crew.rpc(arena.crew)
 	await hold.call(true, 0.5)

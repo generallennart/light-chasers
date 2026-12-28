@@ -866,6 +866,12 @@ func _nobody_plate(vs: Vector2) -> void:
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	var act := ["", "go to the " + place]
 	var at := ShipInterior.seat_tile(s, "helm")
+	if over.door_job != 0 and over.job_part == over.door_job and s.types[over.DOOR_JOB - over.door_job] in Defs.BRAINS:
+		# The arrow leads to the boarder at that door: the plate says the same.
+		act = ["", "a boarder is at the %s door: stop them first" % place]
+		nobody = true
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
 	if over._no_air(s, at):
 		# No order that the plate inside takes back (QA r54: in and out nine
 		# times until the ship was dead): first what ends it, else said plainly.

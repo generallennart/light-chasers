@@ -12948,6 +12948,18 @@ func _run_crew_test() -> void:
 		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
 		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
 			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	# Four teams in one place, as filmed on 28 Dec: the name of the ship at the
+	# circle's left edge went to its right side, onto the next ship's bracket.
+	var at_edge := Rect2(566, 220, 44, 44)
+	var near18 := [Rect2(460, 197, 50, 50), at_edge, Rect2(730, 217, 42, 42)]
+	var p18 := at_edge.get_center()
+	var spots18: Array = SV.beside_ring(p18, 152.0, 14, Rect2(586, 231, 108, 108)) + [p18 + Vector2(-22, -28), p18 + Vector2(-22, 54), p18 + Vector2(130, 54), p18 + Vector2(-182, 6)]
+	var got18: Vector2 = SV.clear_of_ring_first(spots18, 152.0, 14, Rect2(586, 231, 108, 108), near18, at_edge, near18)[0]
+	var plate18 := Rect2(got18 + Vector2(-4, -15), Vector2(160, 21))
+	if SV.at_another(at_edge, plate18, near18) or SV.across_ring(at_edge, plate18, Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: a name stands at another ship (%s)" % plate18)
+	if not SV.at_another(at_edge, Rect2(706, 260, 154, 21), near18) or not SV.across_ring(at_edge, Rect2(706, 260, 154, 21), Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: the place as filmed is not known as wrong")
 	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":
