@@ -31,12 +31,19 @@ void fragment() {
 	float open = smoothstep(0.05, 0.13, deep);
 	// Cooled plates float on the melt; cracks run a little way into the crust.
 	float vein = 1.0 - smoothstep(0.0, 0.09, abs(vn(lp * 4.0 + 9.0) - 0.5));
-	// (Mostly plates: before a whole face of open melt no shot, ship or word shows.)
-	float seam = max(1.0 - smoothstep(0.0, 0.075, abs(vn(lp * 6.0 + 2.0) - 0.5)), 0.6 - 0.6 * smoothstep(0.0, 0.06, abs(vn(lp * 17.0 + 5.0) - 0.5)));
-	float hot = open * (0.13 + 0.12 * smoothstep(0.35, 0.62, n) + 0.75 * seam) + (1.0 - open) * vein * 0.35 * smoothstep(0.0, 0.06, deep + 0.03);
-	ALBEDO = crust * (0.55 + 0.7 * n) * mix(1.0, 0.5, open);
+	// Close by, where ships fight, the face is dark grey rock with thin dull
+	// cracks that glow only at their bottom: before a wall of melt a red ship,
+	// its bracket and its shots sank (QA, 28 Dec). From afar it glows as a whole.
+	float near = 1.0 - smoothstep(14000.0, 34000.0, length(VERTEX));
+	float a = abs(vn(lp * 6.0 + 2.0) - 0.5);
+	float b = abs(vn(lp * 17.0 + 5.0) - 0.5);
+	float seam = max(1.0 - smoothstep(0.0, mix(0.075, 0.034, near), a), 0.6 - 0.6 * smoothstep(0.0, mix(0.06, 0.024, near), b));
+	seam = mix(seam, seam * seam, near);
+	float hot = open * (mix(0.13 + 0.12 * smoothstep(0.35, 0.62, n), 0.004, near) + 0.75 * seam) + (1.0 - open) * vein * 0.35 * smoothstep(0.0, 0.06, deep + 0.03);
+	float grain = near > 0.0 ? mix(1.0, 0.55 + 0.5 * vn(lp * 60.0) + 0.4 * vn(lp * 190.0), near) : 1.0;
+	ALBEDO = mix(crust, vec3(0.085, 0.082, 0.08), near * open) * (0.55 + 0.7 * n) * mix(1.0, 0.5, open * (1.0 - near)) * grain;
 	ROUGHNESS = 1.0;
-	EMISSION = mix(mantle, heart, smoothstep(0.25, 0.9, deep) * seam * 0.6) * hot * glow * mix(1.0, 2.6, smoothstep(20000.0, 90000.0, length(VERTEX)));   // far off its seams are thinner than a pixel: seen from the gates it must still glow
+	EMISSION = mix(mantle, heart, smoothstep(0.25, 0.9, deep) * seam * 0.6 * (1.0 - 0.6 * near)) * hot * glow * mix(1.0, 0.36, near) * mix(1.0, 2.6, smoothstep(20000.0, 90000.0, length(VERTEX)));   // far off its seams are thinner than a pixel: seen from the gates it must still glow
 }
 
 void light() {
