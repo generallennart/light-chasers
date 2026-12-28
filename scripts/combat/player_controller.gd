@@ -1016,6 +1016,11 @@ func _step_notice(delta: float) -> void:
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
+	if WreckWarn.active:
+		var stood: bool = not plates.now.is_empty()
+		plates.unsay_wreck(WreckWarn.ship.mark_title())
+		if stood and plates.now.is_empty():
+			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):

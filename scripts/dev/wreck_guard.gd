@@ -21,6 +21,11 @@ func _ready() -> void:
 	_run.call_deferred()
 
 
+func _process(_d: float) -> void:   # every frame of the whole run
+	if ctl != null and _told() and ctl._notice.modulate.a > 0.05 and ctl._notice.is_visible_in_tree() and str(ctl._notice.text).contains("go aboard") and _bad.size() < 5:
+		_no("two orders at once: '%s' beside '%s'" % [ctl._notice.text, WreckWarn.line()])
+
+
 func _physics_process(_d: float) -> void:
 	for s in _at:
 		if is_instance_valid(s):

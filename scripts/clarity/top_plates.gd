@@ -106,9 +106,19 @@ static func stay_of(rank: int, text := "") -> float:
 const WRECK := " IS A WRECK"
 
 
-## A wreck's news that waited until the wreck is as good as gone.
+## A wreck's news that waited until it is too late to go aboard: never said.
 static func _too_late(e: Dictionary, t: float) -> bool:
-	return str(e.text).contains(WRECK) and t - float(e.t0) > Hulk.MELT - LEAST
+	return str(e.text).contains(WRECK) and t - float(e.t0) > Hulk.MELT - WreckWarn.AHEAD
+
+
+## "Go aboard" never stands beside "back off" (vision, 28 Dec): the news of this wreck goes.
+func unsay_wreck(title: String) -> void:
+	var its := func(e: Dictionary) -> bool: return str(e.get("text", "")).contains(title + WRECK)
+	waiting = waiting.filter(func(e): return not its.call(e))
+	if its.call(aside):
+		aside = {}
+	if its.call(now):
+		now = {}
 
 
 ## True when it stands at once.

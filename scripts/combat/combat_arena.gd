@@ -12582,8 +12582,8 @@ func _run_crew_test() -> void:
 		if TopPlates.rank_of(own24 + " IS A WRECK: go aboard and shut its reactor down, or lose it") != TopPlates.TAKE:
 			fails.append("the wreck of %s waits behind other news" % own24)
 	var late24 := {"text": "RED Ranger IS A WRECK: go aboard and shut its reactor down to take it", "t0": 5.0}
-	if TopPlates._too_late(late24, 30.0) or not TopPlates._too_late(late24, 5.0 + Hulk.MELT):
-		fails.append("a wreck's news waits until the wreck is gone, or not at all")
+	if TopPlates._too_late(late24, 30.0) or not TopPlates._too_late(late24, 5.5 + Hulk.MELT - WreckWarn.AHEAD):
+		fails.append("\"go aboard\" is said with too little time left, or not at all")
 	tp = TopPlates.new()
 	tp.hush = true
 	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
