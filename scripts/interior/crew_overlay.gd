@@ -2040,6 +2040,11 @@ func _flush() -> void:
 			draw_rect(plate.grow(3.0) if e[8] else plate, Color(0, 0, 0, 1.0 if covers else 0.85 if e[8] else 0.55))
 			if e[8]:
 				draw_rect(plate.grow(3.0), Color(1, 1, 1, 0.8), false, 1.5)
+			if e[9]:
+				Clarity.add_mark(plate)   # name tags give way to it where it really stands
+			if e[9] and e[2].y - plate.end.y > 12.0:   # words that had to go higher: a line down to their arrow
+				for ink: Array in [[Color.BLACK, 5.0], [e[5], 2.0]]:
+					draw_line(Vector2(e[2].x, plate.end.y), Vector2(e[2].x, e[2].y + 6.0), ink[0], ink[1])
 			_cap_text(at, e[3], sz, e[5])
 			if (e[6] as Callable).is_valid():
 				(e[6] as Callable).call()
