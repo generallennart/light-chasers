@@ -16,12 +16,12 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - {row: bare, seed: "3 9", ref: 14d47198c7b3d15c0e5f2eeb528ca1058574c1e2}
-          - {row: bare, seed: "11 34", ref: 14d47198c7b3d15c0e5f2eeb528ca1058574c1e2}
-          - {row: bare, seed: "12 14", ref: 14d47198c7b3d15c0e5f2eeb528ca1058574c1e2}
-          - {row: full, seed: "3 9", ref: 14d47198c7b3d15c0e5f2eeb528ca1058574c1e2}
-          - {row: full, seed: "11 34", ref: 14d47198c7b3d15c0e5f2eeb528ca1058574c1e2}
-          - {row: full, seed: "12 14", ref: 14d47198c7b3d15c0e5f2eeb528ca1058574c1e2}
+          - {row: bare, seed: "3 9", ref: 15a4b1ee0db0eb89c8c42d5c20cac1175fb1981b}
+          - {row: bare, seed: "11 34", ref: 15a4b1ee0db0eb89c8c42d5c20cac1175fb1981b}
+          - {row: bare, seed: "12 14", ref: 15a4b1ee0db0eb89c8c42d5c20cac1175fb1981b}
+          - {row: full, seed: "3 9", ref: 15a4b1ee0db0eb89c8c42d5c20cac1175fb1981b}
+          - {row: full, seed: "11 34", ref: 15a4b1ee0db0eb89c8c42d5c20cac1175fb1981b}
+          - {row: full, seed: "12 14", ref: 15a4b1ee0db0eb89c8c42d5c20cac1175fb1981b}
     steps:
       - uses: actions/checkout@v4
         with:
