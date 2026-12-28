@@ -426,6 +426,7 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			root.mesh = _ball(r)
 			root.material_override = _iron(col)
 			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8, 1.6, r * 0.8, 3.0), r * 3.6)
+			_rim(root, -r * 0.3, r * 1.5, r * 0.9, 1.0, 1.7)   # far away a solid dark ball with its pale tail
 		"missile":
 			# Missile: a solid body (lit, so it reads as an object) with a
 			# glowing nose and band in the shooter's colour; ArtFx adds exhaust.
