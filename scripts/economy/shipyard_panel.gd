@@ -27,7 +27,7 @@ const WARN := Color("ffb000")
 var _before_survey := "Allrounder"     # the ship kind to go back to
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
 var at_glance := Rect2()                # the kit page's button to its sheet
-const BASE_KIT := "Base kit"           # no ship either: a base to unfold in space (field_post.gd)
+const BASE_KIT := "Field post"         # no ship either: a base to unfold in space (field_post.gd)
 const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs"]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
