@@ -7567,7 +7567,7 @@ func _nest_watch(nest: Node, mine: Node) -> void:
 		while not steps.is_empty() and gap < steps[0]:
 			qa("nest_gap", {"at": roundi(now_s() - t0), "gap": roundi(steps[0]), "hull": snappedf(mine.health_fraction(), 0.01), "words": words})
 			await shot("nest_%d" % int(steps.pop_front()))
-		var broken: Array = range(mine.types.size()).filter(func(i): return mine.hp[i] <= 0.0 and Defs.MODULES[mine.types[i]].has("name") and not mine.types[i] in ["hull", "corridor", "armor"])
+		var broken: Array = range(mine.types.size()).filter(func(i): return (mine.hp[i] <= 0.0 or mine.ghost[i]) and not Defs.family(mine.types[i]) in ["hull", "corridor", "armor"])
 		if broken.size() > lost:
 			lost = broken.size()
 			qa("nest_lost", {"at": roundi(now_s() - t0), "gap": roundi(gap), "hull": snappedf(mine.health_fraction(), 0.01), "parts": broken.map(func(i): return mine.types[i]), "words": words})
@@ -7651,7 +7651,7 @@ func scene_nest() -> void:
 		for it in arena.economy.drift.items.values():
 			if arena.economy.store().room_for(s, it.kind) > 0.0 and s.global_position.distance_to(it.pos) < s.global_position.distance_to(best):
 				best = it.pos
-		if best == Vector3.INF:
+		if best == Vector3.INF or s.global_position.distance_to(best) > 3000.0:   # nothing of the nest's is loose
 			break
 		var gap := steer_to(best)
 		var ahead: float = (-s.global_basis.z).dot((best - s.global_position).normalized())
@@ -7880,6 +7880,7 @@ var _m_what := ""
 var _m_since := 0.0
 var _m_next := 0.0
 var _m_first := {}
+var _m_bought := -99.0
 
 
 func _m_do(what: String) -> void:
@@ -8170,14 +8171,14 @@ func _m_dock() -> void:
 		await go_sit("helm")
 
 
-## Whether the store and what the base's market sells me now pay this ship.
+## Whether it is worth a look at the yard: the store pays this ship, or the money buys a part of what lacks.
 func _m_can(team: int, design: String) -> bool:
 	var ec = arena.economy
 	var q: Dictionary = ec.quote(team, design)
 	if q.ok or ec.get("home") == null or q.get("cost", {}).is_empty():
 		return q.ok
 	var rest: Dictionary = ec.home.rest_of(ec.team_refined(team), q.cost)
-	return rest.value > 0.0 and rest.scrip <= ec.merchants.team_scrip(team) and rest.value <= ec.home.left_to_buy(team)
+	return rest.value > 0.0 and ec.merchants.team_scrip(team) >= 150.0   # a part of it now is better than money lying about
 
 
 ## The one who stays at home (--qa-role=home): looks at the yard every half
@@ -8192,7 +8193,9 @@ func _m_home(want: Array) -> void:
 			await _m_tick()
 		if not alive_on_ship():
 			continue
-		if not _m_printing(team) and _m_can(team, want[mini(n, want.size() - 1)]):
+		if _m_short(team) != "":
+			await _m_market(_m_short(team))
+		elif not _m_printing(team):   # a client reads the yard itself, so it just looks
 			if await _m_yard(want[mini(n, want.size() - 1)]):
 				n += 1
 		elif int(now_s() / 30.0) % 4 == 0:
@@ -8221,14 +8224,14 @@ func _m_yard(design: String) -> bool:
 			p._user_picked = true
 	await wait(0.5)
 	await shot("match_yard")
-	if not arena.economy.quote(me().team, design).ok and arena.economy.get("home") != null:   # the money by itself pays what the store lacks
+	if not arena.economy.quote(me().team, design).ok and p.has_method("_home") and not p._home(me().team).is_empty():   # the money by itself pays what the store lacks
 		var was := EconDefs.value_of(arena.economy.team_refined(me().team))
 		var rows: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.y, 32.0))
 		rows.sort_custom(func(a, b): return a[0].position.y < b[0].position.y)
 		if not rows.is_empty():
 			await _click_at(p, rows[0][0])
 			await wait(1.0)
-		qa("match_buy", {"design": design, "rows": rows.size(), "store_was": roundi(was), "store": roundi(EconDefs.value_of(arena.economy.team_refined(me().team))), "scrip": roundi(arena.economy.merchants.team_scrip(me().team))})
+		qa("match_buy", {"design": design, "rows": rows.size(), "store_was": roundi(was), "store": roundi(EconDefs.value_of(arena.economy.team_refined(me().team))), "scrip": roundi(p._scrip(me().team))})
 	var fa := Time.get_ticks_msec()
 	await frames(10)
 	qa("yard_cost", {"ms_a_picture": (Time.get_ticks_msec() - fa) / 10.0})
@@ -8250,27 +8253,82 @@ func _yard_panel() -> Node:
 	return null
 
 
-## Y and the TAKE row of one ship by its place in the list.
+## Y and the TAKE row of one ship; the wheel when it stands further down.
 func _m_take(id: int) -> bool:
 	await tap(KEY_Y)
 	await wait(1.0)
 	var p := _yard_panel()
-	var rows: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.y, 26.0)) if p != null else []
-	rows.sort_custom(func(a, b): return a[0].position.y < b[0].position.y)
-	var ids: Array = arena.ships.keys()
-	ids.sort()
-	ids = ids.filter(func(q): return arena.ships[q].alive and arena.ships[q].team == me().team and not arena.economy.is_base(arena.ships[q]) and me().get("ship", 0) != q and arena.ships[q].seats().any(func(st): return not arena.seat_taken(q, st)))
-	var k: int = ids.find(id)
 	var ok := false
-	if k >= 0 and rows.size() >= ids.size():
-		await _click_at(p, rows[rows.size() - ids.size() + k][0])
-		await wait(0.8)
-		ok = int(me().get("ship", 0)) == id
-	qa("match_take", {"id": id, "row": k, "rows": rows.size(), "ships": ids.size(), "ok": ok, "seat": me().get("seat", "")})
+	var said := "no yard"
+	if p != null:
+		var all: Array = p.take_rows(arena, int(me().team), int(me().get("ship", 0)), arena.economy.view.snap.get("parked", []))
+		var k: int = all.find_custom(func(w): return id in w.ids)
+		said = "%d of %d" % [k + 1, all.size()]
+		for turn in 8:
+			var rows: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.y, 26.0))
+			rows.sort_custom(func(a, b): return a[0].position.y < b[0].position.y)
+			rows = rows.slice(-mini(rows.size(), all.size() - int(p._take_scroll)))
+			var at: int = k - int(p._take_scroll)
+			if k < 0 or rows.is_empty():
+				break
+			if at >= 0 and at < rows.size():
+				await _click_at(p, rows[at][0])
+				await wait(0.8)
+				ok = int(me().get("ship", 0)) == id
+				break
+			await _wheel_at(p, p._take_area, MOUSE_BUTTON_WHEEL_DOWN if at > 0 else MOUSE_BUTTON_WHEEL_UP)
+			await wait(0.3)
+	qa("match_take", {"id": id, "row": said, "ok": ok, "seat": me().get("seat", "")})
 	if _yard_panel() != null:
 		await tap(KEY_Y)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	return ok
+
+
+func _wheel_at(n: Control, rc: Rect2, button: MouseButton) -> void:
+	var at: Vector2 = n.get_global_transform_with_canvas() * rc.get_center()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Input.warp_mouse(at)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.position = at
+		e.global_position = at
+		e.pressed = down
+		Input.parse_input_event(e)
+		await frames(2)
+
+
+## A frame of ours stands still for want of a material ("" = none does).
+func _m_short(team: int) -> String:
+	for j in arena.economy.view.snap.get("jobs", []):
+		if j[0] == team and j.size() > 10 and str(j[10]) != "":
+			return str(j[10])
+	return ""
+
+
+## Buys what the frame waits for with the money that came by itself, 50 at a time.
+func _m_market(kind: String) -> void:
+	if not kind in ["ferrite", "volatiles"]:
+		return
+	_m_do("shipyard")
+	await tap(KEY_Y)
+	await wait(1.0)
+	var p := _yard_panel()
+	var n := 0
+	var before: float = p._scrip(me().team) if p != null else 0.0
+	while p != null and n < 6:
+		var bs: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.x, 146.0) and is_equal_approx(h[0].size.y, 24.0))
+		bs.sort_custom(func(a, b): return a[0].position.x < b[0].position.x)
+		if bs.size() < 4:
+			break
+		await _click_at(p, bs[0 if kind == "ferrite" else 2][0])
+		await wait(0.6)
+		n += 1
+	qa("match_market", {"for": kind, "clicks": n, "scrip_before": roundi(before), "after": roundi(p._scrip(me().team)) if p != null else -1})
+	if _yard_panel() != null:
+		await tap(KEY_Y)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _click_at(n: Control, rc: Rect2) -> void:
@@ -8430,6 +8488,9 @@ func scene_match() -> void:
 			await wait(1.0)
 			_m_line()
 			continue
+		if docked and _m_short(team) != "" and ec.home != null and ec.merchants.team_scrip(team) > 150.0 and now_s() - _m_bought > 45.0:
+			_m_bought = now_s()
+			await _m_market(_m_short(team))
 		if miner:
 			if docked and _m_goods(s) < 5.0:
 				if not war.is_empty() and multiplayer.is_server():
@@ -8465,7 +8526,7 @@ func scene_match() -> void:
 			_m_line()
 			continue
 		s.remove_meta("qa_mend")
-		var pals: Array = arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q]) and arena.crew[q].team == team)
+		var pals: Array = arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q]) and arena.crew[q].team == team).slice(int(_qa_opt("stay", "0")))
 		var with_me := func(): return pals.filter(func(q): return arena.crew.has(q) and s.ship_id in [int(arena.crew[q].get("ship", 0)), int(arena.crew[q].get("walk", 0))])
 		if docked and with_me.call().size() < mini(pals.size(), s.seats().size() - 1):   # all aboard?
 			_m_do("waiting for my friends")
