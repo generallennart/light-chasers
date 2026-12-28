@@ -1168,6 +1168,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 
 var _you_at := []      # the YOU label and arrow of the target window
 var _off_lines := 1   # lines under the target window's title
+var pod_marks := []   # guard: the parts marked to shoot off for a boarder
 var off_drawn := []    # guard: [view, rect, text ("" = a sign)] of this frame
 
 
@@ -1183,6 +1184,7 @@ func _off_card(ship: Node, font: Font) -> void:
 	var at := func(m: int): return _project(1, ship.global_transform * ship.cell_pos(m))
 	for d in OffMarks.draw(self, font, ship, at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 6.0, 10.0), taken, true, aim):
 		off_drawn.append([1, d[0], d[1]])
+	pod_marks = BoarderNeeds.draw(self, BoarderNeeds.marked(arena, mine, str(controller.my().get("seat", "")), multiplayer.get_unique_id(), ship), at, _rects[1].grow(-5.0), clampf(_tile_px(1, ship) * 0.42, 8.0, 11.0), mine.target_module if ship.ship_id == mine.target_id else -1)
 
 
 ## The target in the big view.

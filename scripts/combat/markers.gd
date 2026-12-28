@@ -40,6 +40,7 @@ var _brackets: Array[Rect2] = []
 var part_rect := Rect2()   # the words TARGET PART this frame
 var _pulls := []   # beams and cables on the screen this frame (pull_lines)
 var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
+var pod_marks := []   # guard: the parts marked to shoot off for a boarder
 var off_drawn := []   # guard: the off signs on the target this frame
 
 func _draw() -> void:
@@ -198,6 +199,9 @@ func _draw() -> void:
 		var mid := cam.unproject_position(tgt.global_position)
 		var tile_px := mid.distance_to(cam.unproject_position(tgt.global_position + cam.global_basis.x * tgt.CELL))
 		off_drawn = OffMarks.on_target(self, font, tgt, at, Clarity.bracket_now(), tile_px, Rect2(Vector2.ZERO, size).grow(-24.0), Clarity.hud_blocks, my_ship.target_module)
+		if tile_px * 0.42 >= 6.0:   # far away its window has them
+			var on := BoarderNeeds.marked(arena, my_ship, str(controller.my().get("seat", "")), multiplayer.get_unique_id(), tgt)
+			pod_marks = BoarderNeeds.draw(self, on, at, Rect2(Vector2.ZERO, size).grow(-24.0), clampf(tile_px * 0.42, 6.0, 12.0), my_ship.target_module)
 	if tgt and tgt.alive and tgt_seen:
 		var aim_point: Vector3 = tgt.global_position
 		var has_tile: bool = my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size()

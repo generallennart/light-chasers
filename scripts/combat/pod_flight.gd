@@ -1,7 +1,8 @@
 class_name PodFlight
 ## How a boarding pod flies: the one reckoning for the flight itself (host) and for
 ## what the boarder is told before and during it (vision 28 Dec, specs/pod-aim-plan.md).
-## p = {pos, vel, want, team, home, sys}.
+## p = {pos, vel, want, team, home, sys}. A foreseen step has "ahead" too: s from now, in
+## which the ships fly on as they fly now.
 
 const LOOK := 2.0     # m ahead, so that a shield in front of the hull always meets the pod first
 const STEP := 0.1     # s of a foreseen step
@@ -22,7 +23,7 @@ static func step(arena: Node, p: Dictionary, delta: float, seen := Callable()) -
 	# Homing: the nearest enemy hull inside a cone ahead pulls the nose.
 	var best := INF
 	for s in foes:
-		var to: Vector3 = s.global_position - p.pos
+		var to: Vector3 = s.global_position + drift(p, s) - p.pos
 		var d := to.length()
 		if d < Defs.POD_HOMING_RANGE and d < best and heading.angle_to(to) < deg_to_rad(Defs.POD_HOMING_CONE):
 			best = d
@@ -40,16 +41,40 @@ static func step(arena: Node, p: Dictionary, delta: float, seen := Callable()) -
 	for t in foes:
 		if t.ship_id == p.home:
 			continue
-		var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
+		# Met where it stands now: the pod's step is put back by what the ship has flown since.
+		var gone := drift(p, t)
+		var a := from - gone
+		var b := to_pos - gone
+		var closest := Geometry3D.get_closest_point_to_segment(t.global_position, a, b)
 		if closest.distance_to(t.global_position) > t.shield_radius():
 			continue
-		var psb: Array = t.shield_blocks(from, to_pos + heading * LOOK, Defs.POD_SHIELD_PASS)
+		var psb: Array = t.shield_blocks(a, b + heading * LOOK, Defs.POD_SHIELD_PASS)
 		if not psb.is_empty():
 			return {"end": "shield", "at": psb[0].point, "ship": t}
-		var m: int = t.raycast_module(from, to_pos + heading * LOOK)
+		var m: int = t.raycast_module(a, b + heading * LOOK)
 		if m >= 0:
-			return {"end": "hull", "at": to_pos, "ship": t, "part": m, "cell": t.last_ray_cell}
+			return {"end": "hull", "at": b, "ship": t, "part": m, "cell": t.last_ray_cell}
 	return {}
+
+
+## How far ship s has flown by the time of a foreseen step; the flight itself: nothing.
+static func drift(p: Dictionary, s: Node) -> Vector3:
+	return s.velocity * float(p.get("ahead", 0.0))
+
+
+## Where to fly to meet ship s, which flies on: the place it will be at when the pod is.
+## A ship too quick to be met: where it is.
+static func meet(p: Dictionary, s: Node) -> Vector3:
+	var at: Vector3 = s.global_position + drift(p, s)
+	var to: Vector3 = at - p.pos
+	var v: Vector3 = s.velocity
+	var a := v.length_squared() - Defs.POD_SPEED * Defs.POD_SPEED
+	var b := 2.0 * to.dot(v)
+	var c := to.length_squared()
+	if a > -1.0:
+		return at
+	var t := (-b - sqrt(maxf(b * b - 4.0 * a * c, 0.0))) / (2.0 * a)
+	return at + v * clampf(t, 0.0, Defs.POD_FUEL_TIME)
 
 
 ## The whole way from p on, `left` s of fuel: the last step's answer or {end: "fuel" | "shot"},
@@ -58,6 +83,7 @@ static func step(arena: Node, p: Dictionary, delta: float, seen := Callable()) -
 ## the look it has now.
 static func course(arena: Node, p: Dictionary, left: float, seen := Callable(), by := [], foe: Node = null) -> Dictionary:
 	var q := p.duplicate()
+	q["ahead"] = 0.0
 	var way := PackedVector3Array([q.pos])
 	var out := {}
 	var guns := _guns(arena, p, seen)
@@ -65,21 +91,25 @@ static func course(arena: Node, p: Dictionary, left: float, seen := Callable(), 
 	var gone := 0.0
 	while left > 0.0 and out.is_empty():
 		if not by.is_empty():
-			q.want = by[0] if gone < by[1] else (foe.global_position - q.pos).normalized()
+			q.want = by[0] if gone < by[1] else (meet(q, foe) - q.pos).normalized()
 			gone += STEP
 		out = step(arena, q, minf(STEP, left), seen)
 		if out.is_empty():
 			for g: Dictionary in guns:
 				g.wait -= STEP
-				if g.wait <= 0.0 and q.pos.distance_to(g.at) < g.reach:
+				if g.wait <= 0.0 and q.pos.distance_to(g.at + drift(q, g.ship)) < g.reach:
 					g.wait = maxf(g.wait, -STEP) + g.every
 					armour -= g.hurt
 					if armour <= 0.0:
-						out = {"end": "shot", "at": q.pos, "ship": g.ship}
+						out = {"end": "shot", "at": q.pos - drift(q, g.ship), "ship": g.ship}
 		way.append(q.pos)
 		left -= STEP
+		q.ahead += STEP
 	if out.is_empty():
 		out = {"end": "fuel", "at": q.pos}
+	if out.has("ship"):   # as seen from the ship it meets, so that it ends on its hull
+		for k in way.size():
+			way[k] -= out.ship.velocity * STEP * k
 	out["way"] = way
 	return out
 

@@ -509,7 +509,9 @@ func _collect() -> void:
 			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
 			if p == me_id and controller.has_method("my_job"):
 				job = controller.my_job()
-			if not job.is_empty():
+			if job.get("kind", "") == BoarderNeeds.KIND:
+				e["way"] = "AT THE POD"
+			elif not job.is_empty():
 				e.job = str(job.get("label", ""))
 				e.kind = str(job.get("kind", ""))
 			elif e.carry > 0:
@@ -1087,6 +1089,7 @@ func _layout() -> void:
 func _layout_in(vs: Vector2) -> void:
 	_foot = _foot_line()
 	_keys = _key_row()
+	_ask = _ask_rows()
 	_line_chips = false
 	_more = 0
 	var room := bar_room(vs, _scale)
@@ -1159,7 +1162,7 @@ func _place(line_rows: int) -> float:
 		y += KEYS_H
 	var anyone: bool = _crew.size() + _bots.size() + _drones.size() > 0
 	if line_rows != 0 and anyone:
-		y += HEAD_H + 4.0
+		y += _head_h() + 4.0
 		if line_rows > 0:
 			var slots := line_rows * 2
 			var bots := mini(1, _bots.size())
@@ -1183,7 +1186,7 @@ func _place(line_rows: int) -> float:
 		y += 4.0
 	elif line_rows == 0 and anyone:
 		var x := PAD
-		y += HEAD_H
+		y += _head_h()
 		for i in _crew.size():
 			if x + CREW_W > BAR_W - PAD + 1.0 and x > PAD:
 				x = PAD
@@ -1427,6 +1430,43 @@ func _fit(s: String, sz: int, w: float) -> String:
 	return s.strip_edges() + "…"
 
 
+## CREW ABOARD, or while somebody waits at the pod for what your seat can do: their
+## name, the pod's sign and the request, over their chip (BoarderNeeds), as large as
+## the chip's own name. Whose ship it is about, if not your target, has its own row.
+const ASK_SIZE := 14
+const ASK_ROW := 17.0
+var asked_drawn := ""   # guard: the request as it stands there
+var _ask := []          # its rows, [] = none
+func _ask_rows() -> Array:
+	var me: Dictionary = controller.my()
+	if _ship.team != me.get("team", -1) or int(me.get("ship", 0)) != _ship.ship_id:
+		return []
+	var id: int = controller.multiplayer.get_unique_id()
+	var what := BoarderNeeds.words(arena, _ship, str(me.get("seat", "")), id)
+	if what == "":
+		return []
+	var a := BoarderNeeds.asked(arena, _ship, id)
+	var rows := ["%s · %s" % [_fit(str(Net.players.get(a.peer, "Crew")).to_upper(), ASK_SIZE, 62.0), what]]
+	if a.foe.ship_id != _ship.target_id:
+		rows.append("on " + Sides.named(a.foe))
+	return rows
+
+
+func _head_h() -> float:
+	return HEAD_H if _ask.is_empty() else ASK_ROW * _ask.size() + 5.0
+
+
+func _crew_head(y: float) -> void:
+	asked_drawn = ", ".join(_ask)
+	if _ask.is_empty():
+		_txt(Vector2(PAD, y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+		return
+	var top := y - ASK_ROW * _ask.size() - 1.0
+	BoarderNeeds.sign_at(self, Vector2(PAD + 8.0, top + ASK_ROW * 0.5 - 1.0), 7.0)
+	for k in _ask.size():
+		_txt(Vector2(PAD + 21.0, top + 13.0 + ASK_ROW * k), _fit(_ask[k], ASK_SIZE, _base.x - PAD * 2.0 - 21.0), ASK_SIZE, Color.WHITE)
+
+
 func _icon(name: String, r: Rect2, col: Color) -> void:
 	# Room glyphs ringless at bar size (vision r5); status marks keep icon_.
 	var tx: Texture2D = RoomArt.tex("bare_" + name)
@@ -1460,7 +1500,7 @@ func _draw() -> void:
 			sys_y = (r[0] as Rect2).position.y
 	var f := ThemeDB.fallback_font
 	if crew_y >= 0.0:
-		_txt(Vector2(PAD, crew_y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+		_crew_head(crew_y)
 	if sys_y >= 0.0:
 		if foreign:
 			# Not yours: said at once, in the enemy's colour.

@@ -2729,6 +2729,9 @@ func _walk(ship: Node, delta: float) -> void:
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
 	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]
+	var asks := BoarderNeeds.job(delta)
+	if job == "":
+		job = asks
 	if multiplayer.is_server():
 		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw, job)
 	else:
