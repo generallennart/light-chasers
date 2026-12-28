@@ -61,6 +61,7 @@ func run(gun: bool) -> void:
 			who = a.trim_prefix("--armour-pilot=")
 		elif a.begins_with("--armour-side="):
 			side = int(a.trim_prefix("--armour-side=")) - 1
+	Gunnery.tracing = true
 	if who == "F":
 		flip_every = INF
 	if not "--alone" in OS.get_cmdline_user_args():
@@ -278,7 +279,7 @@ func _extra() -> Dictionary:
 	return {"parts": _parts, "bridge_hits": _brain_hits.slice(0, 12), "pilot": who, "first_hit_s": snappedf(_began, 0.1), "damage": roundi(sum), "damage_on": share, "first_system": _broke.slice(0, 4),
 		"systems_lost": _broke.size(), "guns": _guns, "guns_bear": mean.call(_bear), "guns_whole": mean.call(_whole),
 		"cover0": _side0.map(func(v): return roundi(v)), "shown": _shown, "their_side": _seen,
-		"turned": _turned, "open_s": snappedf(_open_at, 0.1), "backed": _offs, "log": _log}
+		"turned": _turned, "open_s": snappedf(_open_at, 0.1), "backed": _offs, "log": _log, "bridge_shots": Gunnery.trace, "me": pt.ship().ship_id}
 
 
 ## How long the ship takes for a quarter and a half turn: free with the mouse
