@@ -63,6 +63,8 @@ static func step(arena: Node, delta: float) -> void:
 			Sfx._fade_out(l.p, 0.15)   # it stops, it does not fade
 	_hold_full(arena, econ, now)
 	DockSound.step(arena, econ, now, _duck)
+	PostSound.step(arena, econ, now, _duck)
+	FabSound.step(arena, _duck)
 
 
 static func _laser(arena: Node, b: Array, now: float) -> void:

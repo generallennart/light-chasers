@@ -66,6 +66,7 @@ static func _arm_launcher(s: Node, i: int) -> int:
 	if not takes(s, i, WARHEAD):
 		return 0
 	s.store[i] += 1.0
+	_heard(s, i, "warhead_load", 0.0)
 	return 1
 
 
@@ -87,7 +88,14 @@ static func _arm_seeder(s: Node, i: int) -> int:
 	if not takes(s, i, SEED):
 		return 0
 	set_seedless(s, i, false)
+	_heard(s, i, "warhead_load", 0.0)
 	return 1
+
+
+## Host: to everybody aboard, from part i.
+static func _heard(s: Node, i: int, snd: String, delay: float) -> void:
+	if s.arena_node:
+		s.arena_node.board_heard.rpc(snd, s.ship_id, s.cell_pos(i), 0, delay)
 
 
 # --- Plates -----------------------------------------------------------------------
@@ -102,6 +110,7 @@ static func fit(s: Node, i: int) -> int:
 	var more: float = s.max_hp[i] * PLATE_HP
 	_set_plate(s, i, true)
 	s.set_module_hp.rpc(i, s.hp[i] + more)
+	_heard(s, i, "plate_bolt", 0.25)   # after it left the hands
 	return 1
 
 

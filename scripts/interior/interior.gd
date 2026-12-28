@@ -2641,7 +2641,7 @@ func _process(delta: float) -> void:
 			(m.machine.respawn_bed as RespawnBed).follow(ship.respawn_state(), i, frac, online)
 		if (m.machine as Dictionary).has("fab"):
 			FabArt.show(m.machine, Fabricator.state(ship, i), frac > 0.0 and Fabricator.has_power(ship, i), now,
-				(Fabricator.RECIPES.keys() + ["ferrite"]).any(func(k): return Fabricator.room(ship, i, k) > 0))
+				(Fabricator.RECIPES.keys() + ["ferrite"]).any(func(k): return Fabricator.room(ship, i, k) > 0), ship, ship.cell_pos(i))
 		# Power coming back: screens boot once (dark, dim, on), the glow
 		# strips and key light come up with the room's lamps.
 		if online and frac > 0.0 and _power_on_at.has(i):

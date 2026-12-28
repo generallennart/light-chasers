@@ -1039,3 +1039,23 @@ out("mate_step", [[L(LID, start=t, dur=0.12, pitch=p, hp=350, fout=0.08, sat=6, 
 BOX = lambda k: S("Metal Tackle Box " + k)
 out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),
     L(BOX("From Metal Bucket, 01"), start=0.3, at=0.46, dur=0.4, pitch=0.75, hp=180, lp=3500, gain=4, fout=0.2, snap=True), L(BOX("From Metal Bucket, 03"), at=0.83, dur=0.4, pitch=0.6, hp=180, lp=2500, gain=-6, fout=0.25, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+
+# ==== v0.21: the field post and the fabricator (28 Dec, specs/sound-posts-fabricator-plan.md) ==========
+# The kit comes aboard: a heavy steel box set down on one edge, then on the other.
+out("kit_aboard", [[L(F("v22", 509464), start=1.95, dur=0.5, pitch=0.7, hp=190, fout=0.25, sat=6, snap=True), L(F("v22", 509464), start=8.75, at=0.28, dur=0.6, pitch=0.65, hp=190, gain=-2, fout=0.4, sat=6, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# A field post unfolds: the hydraulic pump that drives out a steel ramp.
+out("post_unfold_loop", [[L(F("v22", 784981), start=1.3, dur=3.6, pitch=0.8, hp=160, fin=0.2, fout=0.2, notch=(857.0, 840.0, 770.0))]], loop=True, tilt=(0.4, 0.4))
+# One more part of it stands: the stop at the end of a scissor lift's travel.
+out("post_part", [[L(F("v22", 637811), start=t - 0.05, dur=0.45, pitch=p, hp=180, fout=0.3, sat=6, snap=True)] for t, p in ((5.08, 0.9), (9.72, 0.9), (49.46, 0.9), (61.16, 0.95))], tilt=(0.5, 0.5), peak=-3.0)
+# It stands: the masts of a fork stacker come down on their stops, twice, the second time for good.
+out("post_stands", [[L(F("v22", 877385), start=22.42, dur=0.5, pitch=0.9, hp=100, gain=-5, fout=0.3, snap=True), L(F("v22", 877385), start=20.56, at=0.45, dur=1.3, pitch=0.7, hp=100, fout=0.9, snap=True)]], tilt=(0.4, 0.4), peak=-3.0)
+# The fabricator's press: one stroke of a hydraulic press, in time with the head you see come down.
+out("fab_press", [[L(F("v22", 866648), start=t, dur=0.75, pitch=1.0, hp=200, fin=0.02, fout=0.45)] for t in (6.9, 19.26)], tilt=(0.5, 0.5), peak=-3.0)
+# It is ready: the steel tray of an old till slides out to its stop.
+out("fab_ready", [[L(F("v22", 217173), start=16.5, dur=1.35, pitch=0.8, hp=180, fout=0.4)]], tilt=(0.5, 0.5), peak=-3.0)
+# What a gun or the machine takes is switched: the bolt of an old rifle, back and home.
+out("load_switch", [[L(F("v22", 267895), start=2.12, dur=0.35, pitch=0.7, hp=220, fin=0.01, fout=0.12)]], tilt=(0.5, 0.5), peak=-3.0)
+# A plate is bolted on: an air impact wrench, two bursts.
+out("plate_bolt", [[L(F("v22", 349398), start=t, dur=0.3, pitch=0.85, hp=200, fout=0.08), L(F("v22", 349398), start=t + 0.32, at=0.42, dur=0.45, pitch=0.8, hp=200, fout=0.12)] for t in (0.02, 4.42)], tilt=(0.5, 0.5), peak=-3.0)
+# Your field post falls silent: a hydraulic press is switched off under load and stops dead.
+out("post_silent", [[L(F("v22", 866648), start=24.3, dur=2.6, pitch=0.75, hp=110, fin=0.02, fout=0.5)]], tilt=(0.4, 0.4), peak=-3.0)

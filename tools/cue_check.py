@@ -114,6 +114,18 @@ TOGETHER += [("sonar_ping", b) for b in ("low_air", "post_blow", "ping", "probe_
 # The dock's arm is nobody boarding you; the conveyor and the yard's press are no grinder and no door being forced.
 TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]
 TOGETHER += [(a, b) for a in ("dock_work_loop", "yard_loop") for b in ("grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop", "mine_rock_loop", "mine_metal_loop", "fire_loop")]
+POSTS = ["kit_aboard", "post_unfold_loop", "post_part", "post_stands", "post_silent", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
+CUES += POSTS
+DANGER_LOOPS = ["grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop"]
+TOGETHER += [("post_unfold_loop", b) for b in DANGER_LOOPS + ["mine_rock_loop", "mine_metal_loop", "yard_loop", "dock_work_loop", "fire_loop"]]
+TOGETHER += [("post_part", b) for b in ("hit_hull", "door_bolt", "rock_hit", "bin_metal", "post_stands", "pod_land", "spike_hit")]
+TOGETHER += [("post_stands", b) for b in ("hit_hull", "hit_heavy", "yard_done", "explosion_small", "pod_land", "rock_hit")]
+TOGETHER += [("kit_aboard", b) for b in ("pod_land", "spike_hit", "bin_metal", "bin_stone", "hit_hull", "dock_out", "dock_in", "hold_full", "put_down", "crew_fall")]
+TOGETHER += [("post_silent", b) for b in ("post_blow", "base_blow", "team_out_bad", "power_off", "core_taken_bad", "match_lost")]
+TOGETHER += [("fab_press", b) for b in DANGER_LOOPS + ["yard_loop", "door_bolt", "door_close", "hit_hull", "footstep_metal", "fab_ready"]]
+TOGETHER += [("fab_ready", b) for b in ("dock_out", "dock_in", "door", "door_close", "door_bolt", "spike_hit", "put_down")]
+TOGETHER += [("load_switch", b) for b in ("dry_click", "ui_lock", "man_station", "view_moves", "beam_tick", "charge_armed")]
+TOGETHER += [("plate_bolt", b) for b in ("hand_shot", "hand_shot_drone", "saw_cut_loop", "door_pry_loop", "hatch_force_loop", "repair_loop", "put_down", "grinder_loop")]
 TOGETHER += [("dock_work_loop", "yard_loop"), ("yard_done", "hit_heavy"), ("yard_done", "hit_hull"), ("yard_done", "spike_hit"), ("yard_done", "explosion_small")]
 TOGETHER += [(a, b) for i, a in enumerate(HITS) for b in HITS[i + 1:] + HIT_OTHERS]
 # Open with the same stroke on purpose; what follows (150 to 500 ms) must differ.

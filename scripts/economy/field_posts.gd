@@ -132,6 +132,7 @@ func load_kit(s: Node) -> String:
 	if why == "":
 		kits[econ.docked_base(s).ship_id] -= 1
 		econ.store().put(s, FieldPost.KIT, 1.0)
+		arena.board_heard.rpc("kit_aboard", s.ship_id, WorkSound._bin(s), 0, 0.0)
 	return why
 
 
@@ -236,8 +237,10 @@ func _step_post(p: Node, j: Dictionary, delta: float) -> void:
 			var cost := FieldPost.cost_of(v)
 			if not econ.team_can_pay(p.team, cost):
 				j.work = v
+				j.stopped = true   # no material: the motor runs down (PostSound)
 				return
 			econ.team_pay(p.team, cost)
+			j.stopped = false
 		j.work -= v
 		_build(p, i)
 	j.work = 0.0

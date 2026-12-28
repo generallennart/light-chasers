@@ -91,6 +91,7 @@ static func start(arena: Node, s: Node) -> void:
 		arena.log_event("post_silent", {"ship": s.display_name(), "team": s.team})
 		var to := "Go aboard and rebuild its reactor to take it, or shoot it apart"
 		arena._warn_team(int(s.get_meta("foe_hit_team", -1)), "FIELD POST SILENT", to)
+		arena.news_to(s.team, "post_silent")
 		arena._warn_team(s.team, "YOUR %s IS SILENT" % s.display_name().to_upper(), "its reactor is gone. Go aboard and rebuild it, or an enemy will")
 		return
 	arena.log_event("wreck_hot", {"ship": s.display_name(), "secs": MELT})
