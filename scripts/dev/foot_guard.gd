@@ -1089,12 +1089,15 @@ func _ladders() -> String:
 					continue   # one is in sight through the ladder's hole
 				tried[up] = int(tried.get(up, 0)) + 1
 				await _snap("below_%s_%d_%d" % ["up" if up else "down", int(off * 10), k])
+				if ShipInterior.tile_of(DronesLeft.nearest(DronesLeft.places(arena, _foe), ctl._walk_pos)[0]).y == deck:
+					continue   # one has come over the ladder to shoot at you: the arrow says so
 				if not over.drone_said.ends_with("up" if up else "down"):
 					return "a bot %s: the arrow says '%s'" % ["above" if up else "below", over.drone_said]
 				# It stands at the ladder, not somewhere beyond it.
-				var rung := RoomSeal.ladder_at(_foe, foot[0], foot[0] + Vector3i(0, 1 if up else -1, 0))
-				var rp: Vector2 = ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (rung + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0)))
-				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rp.distance_to(rp.clamp(q[1].position, q[1].end)) > 80.0):
+				# Two may stand side by side (the new Vanguard): any that goes that way.
+				var rps: Array = foot.map(func(f): return ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (RoomSeal.ladder_at(_foe, f, f + Vector3i(0, 1 if up else -1, 0)) + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0))))
+				var rp: Vector2 = rps[0]
+				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rps.all(func(r): return r.distance_to(r.clamp(q[1].position, q[1].end)) > 80.0)):
 					return "%.1f m from the ladder %s the arrow %s is not at it (%s)" % [off, "up" if up else "down", Clarity._pointers[0][1], rp]
 				if over.arrows_drawn != 1:
 					return "a bot %s, %.1f m from the ladder: %d arrows" % ["above" if up else "below", off, over.arrows_drawn]

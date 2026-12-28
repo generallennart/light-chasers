@@ -81,10 +81,14 @@ func _ship(s: Node, title: String) -> void:
 		var stood: float = there.reduce(func(x, r): return maxf(x, r.stood), 0.0)
 		nearest.append(all.map(func(r): return snappedf(r.near, 0.1)))
 		if how == "run":
-			for r in all:
+			for k in all.size():
+				var r: Dictionary = all[k]
+				# A second to spare, but for a door straight in front of the seat: it
+				# is seen only once that door is broken, a tie is enough (vision, 28 Dec).
+				var spare := 0.0 if _door_at_seat(s, from[k], goal) else 1.0
 				if not r.dead:
 					bad.append("%s: a runner lives" % title)
-				elif r.stood > helm - 1.0:
+				elif r.stood > helm - spare + 0.05:
 					bad.append("%s: a runner stands %.1f s at a bridge that breaks in %.1f s" % [title, r.stood, helm])
 		elif not all.all(func(r): return r.killed):
 			bad.append("%s: %s, and the drone wins" % [title, how])
@@ -98,6 +102,18 @@ func _ship(s: Node, title: String) -> void:
 	print("WATCH %-10s to break by hand from its bridge: %s" % [title, ", ".join(soft)])
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
+
+
+## Does the way from there end at a shut door on one line with the seat, at most
+## two tiles off?
+func _door_at_seat(s: Node, from: Vector3i, goal: Vector3i) -> bool:
+	var way := _path(s, from, goal)
+	for k in range(way.size() - 1, maxi(0, way.size() - 3), -1):
+		if way[k - 1].y != goal.y or way[k - 1].x != goal.x and way[k - 1].z != goal.z:
+			return false
+		if ShipInterior.door_blocks(s, way[k - 1], way[k]):
+			return true
+	return false
 
 
 func _mean(a: Array) -> float:
