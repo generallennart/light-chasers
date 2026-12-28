@@ -138,11 +138,21 @@ func _spawn_world() -> void:
 ## one of Volatiles, one of one kind of rare matter, drawn with the map. Once
 ## only. When the nest dies it drifts out like any hold (Economy.let_out).
 const NEST_VOLATILES := 160.0
+## What a whole nest leaves as scrap, whatever its guns cost: three heavy lasers
+## make it a danger, not a better prize (vision, 28 Dec).
+const NEST_SCRAP := {"ferrite": 614.0, "volatiles": 145.0}
 const NEST_RARE := [["heavy_metals", 20.0], ["heavy_metals", 20.0], ["neutronium", 16.0], ["exotics", 16.0]]   # value 240, 240, 320, 480
 
 func _fill(nest: Node, map_seed: int, sys: int, spot: Vector3) -> void:
 	if arena.economy == null:
 		return
+	var whole := {}
+	for t in nest.types:
+		EconDefs.add_to(whole, EconDefs.part_cost(t))
+	var scrap := {}
+	for m in whole:
+		scrap[m] = NEST_SCRAP.get(m, 0.0) / whole[m]
+	nest.set_meta("scrap_share", scrap)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, sys, spot.snapped(Vector3.ONE)])
 	var rare: Array = NEST_RARE[rng.randi() % NEST_RARE.size()]

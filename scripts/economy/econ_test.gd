@@ -704,7 +704,11 @@ func _let_out_checks(s: Node) -> void:
 	var says: String = Pir.nest_words(pir.nests()[0])
 	pir._info.erase(s.ship_id)
 	var alone: String = Pir.nest_words(pir.nests()[0])
-	econ.wrecks.erase(econ.on_ship_destroyed(nest, false))
+	var nest_wreck: int = econ.on_ship_destroyed(nest, false)
+	var scrap: Dictionary = econ.wrecks[nest_wreck].pool
+	_check(absf(scrap.get("ferrite", 0.0) - Pir.NEST_SCRAP.ferrite) < 1.0 and absf(scrap.get("volatiles", 0.0) - Pir.NEST_SCRAP.volatiles) < 1.0,
+		"a nest's wreck is worth what it always was, dear guns or not %s" % scrap)
+	econ.wrecks.erase(nest_wreck)
 	got = fresh.call()
 	var bare: String = Pir.nest_words(pir.nests()[0])
 	nest.alive = false
