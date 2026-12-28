@@ -525,13 +525,17 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 # --- Compass and status --------------------------------------------------------
 
 var compass_box := Rect2()   # guard
+var heading_now := 0.0       # guard
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	if split:
+		cam = arena.controller._split._cams[0]   # the picture you see; the other one stands still behind it: "Heading 000°" all match long
 	var f := -cam.global_basis.z
 	var heading := rad_to_deg(atan2(f.x, -f.z))
+	heading_now = heading
 	var pitch := rad_to_deg(asin(clampf(f.y, -1, 1)))
 	# Top of the left (own ship) view, right of the sensor globe, clear of
 	# the ship title on the right of that view.
