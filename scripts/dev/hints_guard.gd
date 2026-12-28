@@ -2102,7 +2102,7 @@ func _empty_seats() -> String:
 	var bar: Control = _ctl.ship_bar
 	var guns := func() -> Array: return bar._sys.filter(func(g): return str(g.key).begins_with("gun"))
 	var out := ""
-	for name: String in ["Wayfarer", "Ranger", "Vanguard", "Lighthouse"]:
+	for name: String in ["Wayfarer", "Ranger", "Vanguard", "Citadel"]:
 		var spot: Vector3 = _me.global_position + Vector3(0, 1200, 0)
 		var id: int = arena.spawn_ship_at(int(_me.team), name, DesignLib.get_design(name), spot, 0.0, int(_me.system))
 		await _wait(0.5)
@@ -2117,7 +2117,7 @@ func _empty_seats() -> String:
 		await _wait(1.5)
 		var rows: Array = guns.call()
 		await _snap("empty_" + name.to_lower())
-		if rows.is_empty() and name in ["Vanguard", "Lighthouse"] or rows.any(func(g): return bar._row_tag(g) != "NO ONE" or g.word != ""):
+		if rows.is_empty() and name in ["Vanguard", "Citadel"] or rows.any(func(g): return bar._row_tag(g) != "NO ONE" or g.word != ""):
 			out = "%s alone: %s" % [name, rows.map(func(g): return [g.name, bar._row_tag(g), g.word])]
 		elif _ctl._volley_bar.seats_now.values().any(func(w): return "NO ONE" in w) and _ctl._volley_bar.strip:
 			out = "the pilot's weapon bar shows a gun nobody can fire: %s" % _ctl._volley_bar.seats_now
@@ -2146,7 +2146,7 @@ func _empty_seats() -> String:
 			_me.design.seats.erase("gun4")
 			if rows.size() != 1 or rows[0].name != "GUNS 1 TO 4" or bar._row_tag(rows[0]) != "NO ONE" or open != 4:
 				out = "four empty guns: %s, with Tab %d rows" % [rows.map(func(g): return g.name), open]
-		elif name == "Lighthouse" and out == "":
+		elif name == "Citadel" and out == "":
 			arena.crew[950] = {"team": _me.team, "ship": id, "seat": "control", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 			await _wait(1.0)
 			var room: Array = bar._sys.filter(func(g): return g.key == "control")
