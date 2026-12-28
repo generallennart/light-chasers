@@ -187,6 +187,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if GlanceSheet.any_open(get_tree()) or MatchBuilder.showing():
 		return   # the sheet (or the builder) closes on Esc itself
+	var ctl = get_parent().get("controller")
+	if not is_open() and ctl != null and ctl._show_help:
+		return   # so does the F1 help: the menu lay over it (crew, 28 Dec)
 	var eco = get_parent().get("economy")
 	if eco != null and eco.view != null and eco.view.hud.panel_open():
 		return   # the yard, the Exchange and a post close on Esc themselves ("Y or Esc closes")
