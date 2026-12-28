@@ -5928,13 +5928,14 @@ func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
 ## The aim ring in free flight (vision, 28 Dec, specs/aim-ring-plan.md): its middle
 ## keeps to this share of the half picture, up and down.
 const RING_MID := 0.6
+const RING_LOW := 0.47    # downward: between your ship and the weapon bar
 const RING_SOFT := 0.09   # radians before that in which the view begins to follow
 const RING_ROOM := 60.0   # px from the edge for a whole ring, while the view still comes after a hard pull
 
 ## Angle of the ring over the middle of the picture, from the one it would have with
 ## the view following half way.
 static func ring_height(a: float, fov: float) -> float:
-	var from := atan(RING_MID * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
+	var from := atan((RING_MID if a > 0.0 else RING_LOW) * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
 	return a if absf(a) <= from else signf(a) * (from + RING_SOFT * (1.0 - exp((from - absf(a)) / RING_SOFT)))
 
 

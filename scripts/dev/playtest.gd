@@ -842,9 +842,9 @@ func ring_clip() -> void:
 			if b.design.get("base", false) and arena.same_space(b, s) and (base == null or b.global_position.distance_to(s.global_position) < base.global_position.distance_to(s.global_position)):
 				base = b
 		print("[playtest] over ", base.display_name(), " r ", base.radius, " at ", roundi(base.global_position.distance_to(s.global_position)))
-		s.global_position = base.global_position + Vector3(0, 520, 330)
+		s.global_position = base.global_position + Vector3(0, 1000, 900)
 		s.global_basis = Basis.looking_at(Vector3(0, 0, -1))
-		plan = [[2.0, 0.0], [9.0, -65.0], [12.0, 0.0], [13.0, 0.0]]
+		plan = [[1.0, 0.0], [9.0, -58.0], [12.0, 0.0], [13.0, 0.0]]
 	s.velocity = -s.global_basis.z * 30.0
 	ctl()._set_heading_from(s)
 	ctl()._chase_snap = true
