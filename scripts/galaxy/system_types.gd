@@ -91,7 +91,7 @@ const T := {
 		"effects": [], "traders": 0.6, "haulers": 2, "pirates": 1.0},
 
 	# --- Odd ----------------------------------------------------------------
-	"dwarf": {"name": "White dwarf", "group": "odd", "real": "the cooling core left by a sun-like star (e.g. Sirius B)", "weight": 8, "home": false, "mood": "white_dwarf",
+	"dwarf": {"name": "White dwarf", "group": "odd", "real": "the cooling rest of a sun-like star (e.g. Sirius B)", "weight": 8, "home": false, "mood": "white_dwarf",
 		"tldr": "A torn planet, full of ore",
 		"desc": "A tiny white-hot cinder. A planet came too near and was torn apart: its debris, half way round the star, holds the ore and slows cruise; the other half is open. The light is weak and space is cold: thrusters push 20 % less.",
 		"star": Color("cfe6ff"), "light": 0.35,
@@ -237,8 +237,8 @@ const T := {
 		"features": {"dust": [2, 4]}, "effects": ["disc"], "traders": 0.4, "haulers": 1, "pirates": 0.8},
 	"planetary_nebula": {"name": "Planetary nebula", "group": "odd", "weight": 5, "home": false, "mood": "nebula",
 		"real": "the glowing gas shell a dying sun-like star throws off around its white dwarf (e.g. the Ring and Cat's Eye nebulae)",
-		"tldr": "Glowing shell, hot core",
-		"desc": "A dying star's shed outer layers glow as a shell around the tiny, very hot white dwarf left behind. Inside the shell sensors are cut to 600 m; the core's glare drains shields close in. Rich in gas.",
+		"tldr": "Glowing shell, hot white dwarf",
+		"desc": "A dying star's shed outer layers glow as a shell around the tiny, very hot white dwarf left behind. Inside the shell sensors are cut to 600 m; the dwarf's glare drains shields close in. Rich in gas.",
 		"star": Color("d8f0ff"), "light": 0.7,
 		"body": {"r": 120.0, "kill": 3.0, "heat": 14.0, "dps": 80.0, "harvest": {"volatiles_ore": 0.6}, "kind": "star", "g": 40.0},
 		"pockets": [14, 20], "mats": {"volatiles": 4, "lumen": 4, "ferrite": 2},
@@ -322,9 +322,9 @@ const T := {
 		"rocks": {"plain": 2, "iron": 2, "crystal": 2, "geode": 2},
 		"planets": [0, 0], "pkinds": {},
 		"features": {}, "effects": ["tangle"], "traders": 0.0, "haulers": 0, "pirates": 0.4, "sensor": 0.2},
-	"tzo": {"name": "Thorne-Zytkow object", "group": "hostile", "real": "hypothetical: a red supergiant with a neutron star at its core (candidate HV 11417)", "weight": 1, "home": true, "mood": "shattered",
+	"tzo": {"name": "Thorne-Zytkow object", "group": "hostile", "real": "hypothetical: a red supergiant with a neutron star at its centre (candidate HV 11417)", "weight": 1, "home": true, "mood": "shattered",
 		"tldr": "Supergiant with a neutron star inside",
-		"desc": "A red supergiant so large its system spans over 100 km, with a neutron star hidden in its core. The core makes elements no normal star does. The heat band is wide; the corona kills as any star's does.",
+		"desc": "A red supergiant so large its system spans over 100 km, with a neutron star hidden at its centre. The centre makes elements no normal star does. The heat band is wide; the corona kills as any star's does.",
 		"star": Color("ff9a6a"), "light": 1.0,
 		"body": {"r": 7000.0, "kill": 1.1, "heat": 1.8, "dps": 50.0, "harvest": {"volatiles_ore": 1.2, "lumen_ore": 0.6}, "kind": "star", "g": 3.0},
 		"pockets": [22, 30], "mats": {"ferrite": 4, "lumen": 3, "volatiles": 3, "heavy_metals": 1},
@@ -450,10 +450,10 @@ const FAMILIES := {
 		"desc": "A black hole: gravity pulls you in, time runs slow near it and past its pale ring nothing comes back. What else it is doing shows once a ship of yours has scouted it."},
 	"neutron_star": {"name": "Neutron star", "types": ["pulsar", "magnetar", "black_widow"],
 		"tldr": {4: "Dead star, deadly tricks: scout it"},
-		"desc": "The crushed core of a dead star, a city-sized ball of neutrons. They sweep beams, shake ships with quakes or blow winds; which one this is shows once scouted."},
+		"desc": "What is left of a dead star, crushed to a city-sized ball of neutrons. They sweep beams, shake ships with quakes or blow winds; which one this is shows once scouted."},
 	"white_dwarf": {"name": "White dwarf", "types": ["dwarf", "cataclysmic"],
 		"tldr": {2: "Cold dim star; scout to learn more", 3: "Dim star with a partner: scout it"},
-		"desc": "The cooling core of a sun-like star. Some sit quietly; some feed on a partner and erupt. Scout it to know which."},
+		"desc": "The cooling rest of a sun-like star. Some sit quietly; some feed on a partner and erupt. Scout it to know which."},
 	"nebula": {"name": "Nebula", "types": ["quiet_nebula", "nebula", "planetary_nebula"],
 		"tldr": {1: "Calm glowing gas", 3: "Glowing gas, dangerous inside: scout it"},
 		"desc": "A cloud of glowing gas. Some are empty and calm; some hide a newborn or dying star. Scout it to know which."},
@@ -535,30 +535,59 @@ const FEATURES := {
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},
 	"radiation":       {"name": "Radiation", "line": "Drains shields, then hurts crew."},
 	"antimatter":      {"name": "Antimatter trap", "line": "A derelict containment holding antihydrogen: one shot and it annihilates in a huge blast."},
-	"dark_knot":       {"name": "Dark matter lens", "line": "Hypothetical dark matter subhalo that bends the light behind it. Hold still in its middle: you see every ship in the system, and everyone sees you."},
-	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe. Cruise along it from gate to gate: 1.5x faster, and no cloud slows you. Touching it cuts through a ship."},
+	"dark_knot":       {"name": "Dark matter lens", "line": "Hypothetical dark matter subhalo that bends the light behind it. Hold still in its middle: you see every ship in the system, and everyone sees you.",
+		"note": "Hold still in its middle: you see every ship in the system, and everyone sees you."},
+	"cosmic_string":   {"name": "Cosmic string", "line": "Hypothetical crack in spacetime from the early universe. Cruise along it from gate to gate: 1.5x faster, and no cloud slows you. Touching it cuts through a ship.",
+		"note": "Cruise along it from gate to gate: 1.5x faster. Touching it cuts through a ship."},
 	"derelict":        {"name": "Derelict wrecks", "line": "Salvage; some hold sleeping drones."},
-	"strangelet":      {"name": "Strangelet cloud", "line": "Thicker than the wind: shields facing your flight path drain twice as fast; parts without a shield rot, tile by tile."},
+	"strangelet":      {"name": "Strangelet cloud", "line": "Thicker than the wind: shields facing your flight path drain twice as fast; parts without a shield rot, tile by tile.",
+		"note": "Shields facing your flight path drain twice as fast; parts without a shield rot."},
 	"lagrange":        {"name": "Trojan asteroids", "line": "Rich fields gathered in a calm Lagrange point."},
 	"dyson_plates":    {"name": "Dyson swarm plates", "line": "Huge shell plates: safe cover and salvage. Builder unknown."},
 	"gas_flash":       {"name": "Accretion outbursts", "line": "The protostar flares (FU Orionis events) and heats a gas cloud until it ignites ships inside."},
-	"wandering_bh":    {"name": "Wandering black hole", "line": "A star-mass black hole drifting through on its own (real: OGLE-2011-BLG-0462): strong pull, lost within 450 m."},
+	"wandering_bh":    {"name": "Wandering black hole", "line": "A star-mass black hole drifting through on its own (real: OGLE-2011-BLG-0462): strong pull, lost within 450 m.",
+		"note": "Strong pull, lost within 450 m."},
 	"giant_asteroid":  {"name": "Giant asteroid", "line": "One rock over a kilometre long: cover from every side, too big to mine or break."},
-	"rogue_planet":    {"name": "Rogue planet", "line": "A world thrown out of its own system, crossing this one in a straight line: it pulls, and it crashes into what it meets."},
-	"primordial_bh":   {"name": "Primordial black hole", "line": "Hypothetical asteroid-mass black hole from the Big Bang, wandering through: pulls hard, kills at 150 m."},
+	"rogue_planet":    {"name": "Rogue planet", "line": "A world thrown out of its own system, crossing this one in a straight line: it pulls, and it crashes into what it meets.",
+		"note": "It pulls, and it crashes into what it meets."},
+	"primordial_bh":   {"name": "Primordial black hole", "line": "Hypothetical asteroid-mass black hole from the Big Bang, wandering through: pulls hard, kills at 150 m.",
+		"note": "Pulls hard, kills at 150 m."},
 	"companion":       {"name": "Companion star", "line": "A star being eaten: its gas streams into the compact star; rich skimming, lethal close in."},
 	"consumed":        {"name": "Doomed world", "line": "Spiralling into the hole; it will be torn apart during the match and scatter debris."},
 	"wormhole":        {"name": "Wormhole", "line": "Unstable shortcut to another system; closes and reopens."},
 	"meteor_field":    {"name": "Meteor field", "line": "Constant bombardment: light ships die here."},
 	"radiation_belt":  {"name": "Radiation belt", "line": "Around a gas giant: crew hurt, shields drain; rich ore inside."},
 	"jet_lobe":        {"name": "Jet lobe", "line": "Hot gas blown up by a microquasar's jets: drains shields, slows cruise."},
-	"boson_cloud":     {"name": "Boson cloud", "line": "A lump of a boson star's field: slows cruise, fills shields and batteries. A bosenova empties them for a minute."},
-	"mag_field":       {"name": "Magnetic field", "line": "Round a magnetar: shields, lasers and beams are off inside, cannons and rockets work, cruise is slow."},
+	"boson_cloud":     {"name": "Boson cloud", "line": "A lump of a boson star's field: slows cruise, fills shields and batteries. A bosenova empties them for a minute.",
+		"note": "Slows cruise, fills shields and batteries. A bosenova empties them for a minute."},
+	"mag_field":       {"name": "Magnetic field", "line": "Round a magnetar: shields, lasers and beams are off inside, cannons and rockets work, cruise is slow.",
+		"note": "Shields, lasers and beams are off inside, cannons and rockets work, cruise is slow."},
 	"charged_belt":    {"name": "Charged belt", "line": "Aurora round a brown dwarf: fills batteries, drains shields."},
 	"rings":           {"name": "Planet rings", "line": "Icy ring belt: Volatiles, crowded flying."},
 	"belt":            {"name": "Asteroid belt", "line": "A wide band of rock round the star: mining fields along it."},
-	"burn_ring":       {"name": "Burning disc", "line": "The hole's outer disc of hot gas: it burns and slows cruise; the infall streams are clear ways through."},
+	"burn_ring":       {"name": "Burning disc", "line": "The hole's outer disc of hot gas: it burns and slows cruise; the infall streams are clear ways through.",
+		"note": "It burns and slows cruise; the infall streams are clear ways through."},
 }
+
+## What a pilot needs of it, for the map's note: the line itself, or where that
+## is long its own "note", which says nothing the line does not (vision, 25 Dec).
+static func feature_note(kind: String) -> String:
+	var f: Dictionary = FEATURES.get(kind, {})
+	return str(f.get("note", f.get("line", "")))
+
+
+## Things on the system map that are no region: the map's note and the long card
+## both take their words from here.
+const PLACES := {
+	"derelict":  {"name": "Derelict", "line": "Salvage it for Ferrite and Volatiles."},
+	"cache":     {"name": "Cache", "line": "Goods adrift: fly through them."},
+	"half_ship": {"name": "Abandoned ship", "line": "No crew. Go aboard, take the cockpit, and it is yours."},
+	"suns":      {"name": "Suns swing here", "line": "Two suns circle each other and sweep this whole ring: flying in kills."},
+	"holes":     {"name": "The holes turn", "line": "Two black holes circle each other: their pull moves, and the safe side with it."},
+	"shade":     {"name": "Shade", "line": "Hide here from the blast: what stands between you and the star takes it."},
+	"landing":   {"name": "Landing site", "line": "Level ground: a base can stand here."},
+}
+const LONE_HOLE_LINE := "DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside."
 
 ## Planet kinds: solid ones are crashed into (catastrophic), gas ones are
 ## flown into (drag, then crushing damage).

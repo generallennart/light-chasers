@@ -1264,7 +1264,7 @@ const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) else WARN
 
 
 ## The one line about what finds no room: income that is lost stands before

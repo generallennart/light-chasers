@@ -870,7 +870,7 @@ def p_rocket_l(b):
     for x in (-0.36, 0.36):
         box(bm, (0.08, 0.3, 1.3), (x, 0.3, -0.25), SEAM)
     cyl(bm, 0.2, 0.2, 1.1, (0, 0.42, -0.2), "z", 10, DARK)
-    cyl(bm, 0.2, 0.0, 0.32, (0, 0.42, -0.91), "z", 10, METAL)
+    cyl(bm, 0.0, 0.2, 0.32, (0, 0.42, -0.91), "z", 10, METAL)   # the nose, tip ahead
     for a in range(4):
         rot = __import__("mathutils").Matrix.Rotation(a * math.pi / 2, 3, "Z")
         box(bm, (0.04, 0.18, 0.22), (0, 0.42, 0.25), SEAM, rot=rot)
@@ -1220,7 +1220,7 @@ def _shield_room(b, fx, fz):
     for k in range(6):   # capacitor cans around the dome
         a = k * math.pi / 3 + 0.3
         rr = r + 0.14
-        cyl(bm, 0.07, 0.07, 0.32, (math.cos(a) * rr * fx * 0.9, -0.08, zc + math.sin(a) * rr), "y", 8, METAL, cap_shade=SEAM)
+        cyl(bm, 0.07, 0.07, 0.32, (max(-fx / 2 + 0.12, min(fx / 2 - 0.12, math.cos(a) * rr)), -0.08, min(fz / 2 - 0.12, zc + math.sin(a) * rr)), "y", 8, METAL, cap_shade=SEAM)
     # emitter dish at the front end
     zf = -fz / 2 + 0.12
     cyl(bm, 0.32 * fx, 0.24 * fx, 0.16, (0, -0.15, zf), "z", 14, METAL, cap1=False)
@@ -1417,6 +1417,252 @@ PARTS["cloak"] = p_cloak
 FOOTPRINT["cloak"] = (2, 1, 2)
 
 
+# --- parts that were plain grey boxes (vision 25 Dec): each told by outline alone -----
+
+STEEL = 0.7      # bare metal that never takes the team's paint (split_paint: 0.72 and up does)
+
+
+def saddle(bm, fx, fz, top=-0.3):
+    fbase(bm, fx, fz, top)
+
+
+def capsule(bm, r, length, center, axis="y", segs=10, shade=STEEL, nose=0.5):
+    """Bottle: a cylinder with domed ends (nose = height of a dome over r)."""
+    c, d = Vector(center), {"x": Vector((1, 0, 0)), "y": Vector((0, 1, 0)), "z": Vector((0, 0, 1))}[axis]
+    cyl(bm, r, r, length, c, axis, segs, shade)
+    for s in (-1, 1):
+        h = r * nose
+        a, b2 = (r * 0.55, r) if s < 0 else (r, r * 0.55)
+        cyl(bm, a, b2, h, c + d * s * (length / 2 + h / 2), axis, segs, shade)
+
+
+def pipe(bm, pts, r, segs=6, shade=STEEL):
+    """Straight pieces of pipe from point to point, a ball at every bend."""
+    for a, b2 in zip(pts, pts[1:]):
+        a, b2 = Vector(a), Vector(b2)
+        cyl(bm, r, r, (b2 - a).length, (a + b2) / 2, tuple(b2 - a), segs, shade)
+    for q in pts[1:-1]:
+        sphere(bm, r * 1.05, q, 1, shade)
+
+
+def funnel(bm, c, r0, r1, y0, y1, shade, inside=False):
+    """Four slanting walls round c (x, z), half as wide as r0 below and r1 above."""
+    def loop(r, y):
+        return [bm.verts.new((c[0] + sx * r, y, c[1] + sz * r)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    lo, hi = loop(r0, y0), loop(r1, y1)
+    faces = [bm.faces.new((hi[k], hi[(k + 1) % 4], lo[(k + 1) % 4], lo[k])) for k in range(4)]
+    if inside:                                           # seen from within, with a floor
+        bmesh.ops.reverse_faces(bm, faces=faces)
+        faces.append(bm.faces.new(list(reversed(lo))))
+    paint(bm, faces, shade)
+
+
+def p_o2(b):
+    """Oxygen generator: a ship's air cowl, a bent pipe with a wide horn that
+    looks ahead over the deck, and the bottle it fills."""
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.1)
+    pipe(bm, [(0.12, -0.12, 0.26), (0.12, 0.34, 0.26), (0.12, 0.36, 0.05)], 0.16, 10)
+    cyl(bm, 0.34, 0.16, 0.42, (0.12, 0.34, -0.17), "z", 12, STEEL, cap1=False, cap2=False)
+    v = cyl(bm, 0.3, 0.12, 0.42, (0.12, 0.34, -0.17), "z", 12, BLACK, cap1=False)
+    bmesh.ops.reverse_faces(bm, faces=list({f for x in v for f in x.link_faces}))
+    ring(bm, 0.34, 0.3, (0.12, 0.34, -0.38), (0, 0, -1), 12, SEAM)
+    for k in range(3):                                  # the fan's blades in the horn
+        box(g, (0.42, 0.06, 0.02), (0.12, 0.34, -0.24), 1.0, rot=Matrix.Rotation(k * math.pi / 3, 3, "Z"))
+    capsule(bm, 0.12, 0.34, (-0.33, 0.14, 0.2), "y", 8)
+    pipe(bm, [(-0.33, 0.36, 0.2), (-0.33, 0.46, 0.2), (0.0, 0.46, 0.26)], 0.035)
+    torus(g, 0.125, 0.022, (-0.33, 0.14, 0.2), "y", 8, 3, 1.0)
+
+
+def p_extinguisher(b):
+    """Fire extinguisher: one big bottle upright, lever on top, the hose in a
+    loop beside it."""
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.1)
+    capsule(bm, 0.22, 0.4, (-0.06, 0.17, 0.02), "y", 12, 0.71, 0.6)
+    cyl(bm, 0.06, 0.06, 0.1, (-0.06, 0.55, 0.02), "y", 8, DARK)
+    box(bm, (0.12, 0.05, 0.46), (-0.06, 0.63, -0.08), DARK, rot=Matrix.Rotation(-0.25, 3, "X"))    # lever
+    cyl(bm, 0.235, 0.235, 0.05, (-0.06, 0.3, 0.02), "y", 12, DARK)
+    pipe(bm, [(0.0, 0.54, 0.02), (0.28, 0.54, 0.02), (0.4, 0.4, 0.02), (0.4, 0.08, 0.02), (0.34, 0.0, -0.12)], 0.045)
+    cyl(bm, 0.05, 0.11, 0.22, (0.32, 0.0, -0.28), "-z", 8, DARK)                                  # horn of the hose
+    torus(g, 0.225, 0.028, (-0.06, 0.1, 0.02), "y", 12, 3, 1.0)
+
+
+def p_hatch(b):
+    """Outer hatch: a wide lit ring on four posts over a round well, seen from
+    above and from afar; its door with a wheel at -Z, where people come out."""
+    bm, g = b["body"], b["glow"]
+    base(bm, -0.3)
+    cyl(bm, 0.4, 0.3, 0.42, (0, -0.1, 0.02), "y", 12, STEEL, cap_shade=BLACK)      # the well, dark inside
+    torus(bm, 0.4, 0.055, (0, 0.55, 0), "y", 16, 4, STEEL)
+    torus(g, 0.4, 0.045, (0, 0.6, 0), "y", 16, 4, 1.0)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        x, z = math.cos(a) * 0.4, math.sin(a) * 0.4
+        cyl(bm, 0.04, 0.04, 0.85, (x, 0.13, z), "y", 5, STEEL)
+    cyl(bm, 0.2, 0.2, 0.08, (0, -0.02, -0.4), "z", 10, DARK)                 # the door and its wheel
+    torus(bm, 0.14, 0.03, (0, -0.02, -0.455), "z", 8, 4, STEEL)
+
+
+BOOST_Y = 0.12   # how high the bells lie; Art.make_part puts the flame there
+
+
+def _bell(bm, g, z0, z1, r0, r1, segs=14):
+    """A wide bell, open to +Z, lit deep inside."""
+    y, d, m = BOOST_Y, z1 - z0, (z0 + z1) / 2
+    cyl(bm, r0, r1, d, (0, y, m), "z", segs, STEEL, cap1=False, cap2=False)
+    v = cyl(bm, r0 * 0.85, r1 * 0.93, d * 0.98, (0, y, m), "z", segs, BLACK, cap1=False, cap2=False)
+    bmesh.ops.reverse_faces(bm, faces=list({f for q in v for f in q.link_faces}))
+    ring(bm, r1, r1 * 0.93, (0, y, z1), (0, 0, 1), segs, SEAM)
+    cyl(g, r0 * 0.9, r0 * 0.9, 0.02, (0, y, z0 + 0.03), "z", segs, 1.0)
+
+
+def p_booster_s(b):
+    """Small booster: a stubby drum with a flat cap and a bell far wider than
+    itself, hanging free astern. Blunt ahead: no missile."""
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.3, 0.46), (0, -0.32, -0.24), PANEL, bevel=0.035, inset=0.06)
+    cyl(bm, 0.24, 0.24, 0.4, (0, BOOST_Y, -0.24), "z", 10, STEEL)
+    cyl(bm, 0.2, 0.2, 0.05, (0, BOOST_Y, -0.45), "z", 10, DARK)
+    for z in (-0.36, -0.14):
+        cyl(bm, 0.28, 0.28, 0.06, (0, BOOST_Y, z), "z", 10, DARK)
+    _bell(bm, g, -0.04, 0.49, 0.13, 0.46)
+
+
+def p_booster(b):
+    """Booster, 1x1x2: two fat drums with flat caps feed one huge bell astern."""
+    bm, g = b["body"], b["glow"]
+    box(bm, (0.94, 0.3, 1.2), (0, -0.32, -0.37), PANEL, bevel=0.035, inset=0.06)
+    for x in (-0.235, 0.235):
+        cyl(bm, 0.225, 0.225, 0.86, (x, BOOST_Y, -0.5), "z", 10, STEEL)
+        cyl(bm, 0.17, 0.17, 0.05, (x, BOOST_Y, -0.95), "z", 10, DARK)
+        cyl(bm, 0.225, 0.1, 0.16, (x * 0.9, BOOST_Y, 0.0), "z", 10, SEAM)
+    for z in (-0.78, -0.24):
+        box(bm, (0.94, 0.5, 0.09), (0, BOOST_Y, z), DARK, bevel=0.1)
+    cyl(bm, 0.2, 0.2, 0.2, (0, BOOST_Y, 0.12), "z", 10, DARK)
+    _bell(bm, g, 0.2, 0.99, 0.17, 0.485)
+
+
+def p_hook(b):
+    """Harpoon, 1x1x2: a wide anchor out ahead, two arms swept back with barbs
+    and a third one up, on its line from a winch drum astern. A hook, no
+    barrel: anchor and line turn to aim. The pad stops short, so the anchor
+    stands free."""
+    bm = b["body"]
+    box(bm, (0.94, 0.3, 0.7), (0, -0.32, 0.62), PANEL, bevel=0.035, inset=0.06)
+    for x in (-0.36, 0.36):                              # the winch
+        box(bm, (0.08, 0.4, 0.4), (x, -0.02, 0.7), STEEL)
+        cyl(bm, 0.27, 0.27, 0.05, (x * 0.8, 0.14, 0.7), "x", 12, SEAM)
+    cyl(bm, 0.17, 0.17, 0.6, (0, 0.14, 0.7), "x", 10, DARK)
+    box(bm, (0.14, 0.5, 0.14), (0, 0.0, 0.36), STEEL)      # the post it rests on
+    k, g = b["barrel"], b["barrel_glow"]
+    y = 0.3
+    cyl(k, 0.06, 0.06, 1.7, (0, y, -0.25), "z", 6, STEEL)                     # line and shaft
+    sphere(k, 0.13, (0, y, -1.08), 1, STEEL)
+    for a in (math.pi / 2, -math.pi / 2, 0.0):
+        r = Matrix.Rotation(a, 3, "Z")
+        q = [(0.0, 0.0, -1.1), (0.0, 0.27, -1.0), (0.0, 0.43, -0.74), (0.0, 0.47, -0.36)]
+        if a == 0.0:
+            q = [(0.0, v[1] * 0.8, v[2]) for v in q]
+        q = [Vector((0, y, 0)) + r @ Vector(v) for v in q]
+        for u, v in zip(q[:3], q[1:3]):
+            cyl(k, 0.075, 0.07, (v - u).length + 0.05, (u + v) / 2, tuple(v - u), 6, STEEL)
+        cyl(k, 0.13, 0.01, (q[3] - q[2]).length, (q[2] + q[3]) / 2, tuple(q[3] - q[2]), 4, STEEL)     # the barb
+    torus(g, 0.11, 0.03, (0, y, -0.75), "z", 10, 3, 1.0)
+
+
+def _drone(bm, g, at, r):
+    c = Vector(at)
+    sphere(bm, r, c, 1, STEEL, squash=(1, 0.7, 1))
+    sphere(g, r * 0.32, c + Vector((0, 0, -r * 0.92)), 1, 1.0)
+
+
+def p_drones_guard(b):
+    """Guard drones, 2x1x2: a cage of hoops over the bay, under it two round
+    drones, each with two barrels that look out ahead."""
+    bm, g = b["body"], b["glow"]
+    saddle(bm, 2, 2, -0.2)
+    n = 6
+    for z in (-0.72, 0.0, 0.72):                         # a shield over what lies behind
+        q = [(math.cos(math.pi * k / n) * 0.88, -0.2 + math.sin(math.pi * k / n) * 0.86, z) for k in range(n + 1)]
+        for a, b2 in zip(q, q[1:]):
+            a, b2 = Vector(a), Vector(b2)
+            cyl(bm, 0.055, 0.055, (b2 - a).length + 0.04, (a + b2) / 2, tuple(b2 - a), 5, STEEL)
+    box(bm, (0.1, 0.06, 1.56), (0, 0.66, 0), STEEL)
+    for x in (-0.38, 0.38):
+        _drone(bm, g, (x, 0.08, 0.05), 0.26)
+        for dx in (-0.13, 0.13):
+            cyl(bm, 0.045, 0.045, 0.56, (x + dx, 0.08, -0.36), "z", 6, DARK)
+        torus(g, 0.31, 0.022, (x, -0.17, 0.05), "y", 12, 3, 1.0)
+
+
+def p_drones_fight(b):
+    """Fight drones, 2x1x2: a launching ramp that rises to the bow, two broad
+    darts on it."""
+    bm, g = b["body"], b["glow"]
+    saddle(bm, 2, 2, -0.24)
+    tilt = Matrix.Rotation(0.17, 3, "X")
+    for x in (-0.48, 0.48):
+        for dx in (-0.13, 0.13):
+            box(bm, (0.06, 0.08, 1.9), (x + dx, 0.3, 0), STEEL, rot=tilt)
+        c = Vector((x, 0.38, 0.0))
+        ft, fb, _ = prism(bm, [(0.0, -0.62), (0.4, 0.5), (0.0, 0.26), (-0.4, 0.5)], 0.0, 0.1, STEEL, SEAM)
+        for w in list(ft.verts) + list(fb.verts):
+            w.co = c + tilt @ w.co
+        box(bm, (0.1, 0.16, 0.6), c + tilt @ Vector((0, 0.14, 0.0)), DARK, rot=tilt)
+        for dx in (-0.24, 0.24):                         # tail fins
+            box(bm, (0.05, 0.3, 0.26), c + tilt @ Vector((dx, 0.2, 0.32)), STEEL, rot=tilt)
+        box(g, (0.16, 0.07, 0.04), c + tilt @ Vector((0, 0.09, 0.28)), 1.0, rot=tilt)
+    for x in (-0.9, 0.9):                                # the props that hold the ramp up
+        box(bm, (0.12, 0.62, 0.12), (x, 0.06, -0.78), STEEL)
+        box(bm, (0.12, 0.4, 0.12), (x, -0.05, 0.78), STEEL)
+    for z, y in ((-0.78, 0.37), (0.78, 0.12)):
+        box(bm, (1.9, 0.1, 0.12), (0, y, z), STEEL)
+
+
+def p_drones_watch(b):
+    """Watch drone, 2x1x2: one drone with a big eye on its perch, four rotors
+    spread wide round it."""
+    bm, g = b["body"], b["glow"]
+    saddle(bm, 2, 2, -0.2)
+    cyl(bm, 0.46, 0.26, 0.16, (0, -0.1, 0), "y", 10, STEEL)
+    cyl(bm, 0.08, 0.08, 0.3, (0, 0.06, 0), "y", 8, DARK)
+    _drone(bm, g, (0, 0.38, 0), 0.3)
+    sphere(g, 0.15, (0, 0.38, -0.24), 1, 1.0)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        x, z = math.cos(a), math.sin(a)
+        cyl(bm, 0.05, 0.05, 0.72, (x * 0.54, 0.44, z * 0.54), (x, 0.12, z), 6, STEEL)
+        cyl(bm, 0.27, 0.27, 0.04, (x * 0.9, 0.54, z * 0.9), "y", 10, STEEL)
+        torus(g, 0.27, 0.022, (x * 0.9, 0.56, z * 0.9), "y", 10, 3, 1.0)
+
+
+def p_fabricator(b):
+    """Fabricator, 2x1x2: astern a hopper that swallows the raw matter, ahead a
+    press in a portal over the table where the finished plates come out."""
+    bm, g = b["body"], b["glow"]
+    saddle(bm, 2, 2, -0.2)
+    funnel(bm, (0, 0.46), 0.26, 0.5, -0.2, 0.64, STEEL)
+    funnel(bm, (0, 0.46), 0.18, 0.44, -0.05, 0.64, BLACK, inside=True)
+    for s in (-1, 1):                                    # its rim
+        box(bm, (1.04, 0.06, 0.08), (0, 0.65, 0.46 + s * 0.47), SEAM)
+        box(bm, (0.08, 0.06, 1.0), (s * 0.47, 0.65, 0.46), SEAM)
+    for x in (-0.8, 0.8):
+        box(bm, (0.18, 0.8, 0.24), (x, 0.18, -0.42), STEEL)
+    box(bm, (1.78, 0.18, 0.3), (0, 0.6, -0.42), PANEL)
+    cyl(bm, 0.14, 0.14, 0.3, (0, 0.38, -0.42), "y", 8, DARK)
+    box(bm, (0.9, 0.14, 0.4), (0, 0.2, -0.42), STEEL)
+    box(g, (0.88, 0.04, 0.38), (0, 0.11, -0.42), 1.0)
+    box(bm, (1.0, 0.08, 1.0), (0, -0.16, -0.46), DARK)                      # the table
+    for k in range(3):
+        box(bm, (0.7, 0.05, 0.22), (0, -0.1 + k * 0.055, -0.82), STEEL)      # finished plates
+
+
+PARTS.update({"hook": p_hook, "o2": p_o2, "extinguisher": p_extinguisher, "hatch": p_hatch, "booster_s": p_booster_s, "booster": p_booster,
+              "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator})
+FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2)})
+
+
 def split_paint(bm):
     """Painted panels (team colour) and bare metal (frames, machinery) go to
     two meshes. Returns (painted, metal) bmeshes."""
@@ -1437,12 +1683,34 @@ def split_paint(bm):
     return painted, metal
 
 
+def orient(bm):
+    """Closed pieces turn their faces outward. Open ones (flat plates,
+    bells, bores) keep the side they were built with. Must happen before the paint is split off: guessing again after
+    that turned lone painted plates downwards, so nobody saw them."""
+    todo = set(bm.faces)
+    while todo:
+        piece, front = set(), [todo.pop()]
+        while front:
+            f = front.pop()
+            piece.add(f)
+            for e in f.edges:
+                for f2 in e.link_faces:
+                    if f2 in todo:
+                        todo.discard(f2)
+                        front.append(f2)
+        if all(len(e.link_faces) == 2 for f in piece for e in f.edges):
+            bmesh.ops.recalc_face_normals(bm, faces=list(piece))
+
+
 def build(name, fn):
     reset_scene()
     fp = FOOTPRINT.get(name, (1, 1, 1))
     seed = zlib.crc32(name.encode())
     b = {k: new_bm() for k in ("body", "glow", "barrel", "barrel_glow")}
     fn(b)
+    for bm in b.values():
+        if bm is not None:
+            orient(bm)
     obs = []
     # The wreck is made from the whole body before it is split.
     whole = b["body"].copy()
@@ -1463,7 +1731,7 @@ def build(name, fn):
         if len(bm.verts) == 0:
             bm.free()
             continue
-        obs.append(to_object(bm, k))
+        obs.append(to_object(bm, k, recalc=False))
     if len(wreck_src.data.polygons):
         obs.append(make_wreck(wreck_src, "wreck", seed, fp))
     bpy.data.objects.remove(wreck_src)

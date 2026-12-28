@@ -1840,7 +1840,7 @@ func _simple_marks(font: Font) -> void:
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
-			else:
+			elif not Clarity.named_by_core(s):
 				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
@@ -1858,6 +1858,8 @@ func _simple_marks(font: Font) -> void:
 			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
 			if off_pack:
 				txt = ShipPack.plate(off_pack, arena.ships)
+			elif not is_t and not firing and Clarity.named_by_core(s):
+				continue   # the Core's own arrow leads there
 			var named := true
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it
