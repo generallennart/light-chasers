@@ -375,7 +375,17 @@ static func sights() -> Array[Rect2]:
 				out.append(r)
 	if f - stick_ring_frame <= 2:
 		out.append(stick_ring)
+	if nose_now().has_area():
+		out.append(nose_ring)
 	return out
+
+
+## The small ring where the pilot's guns fire, as it stood last; no area = none.
+static var nose_ring := Rect2()
+static var nose_ring_frame := -10
+
+static func nose_now() -> Rect2:
+	return nose_ring if Engine.get_process_frames() - nose_ring_frame <= 2 else Rect2()
 
 
 

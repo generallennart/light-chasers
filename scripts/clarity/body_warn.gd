@@ -1143,6 +1143,8 @@ func _draw_fog() -> void:
 	var keep: Array = Clarity.card_windows.duplicate()
 	if Clarity.target_label_on() and not Clarity.fight_now:   # in a fight the name steps off it
 		keep.append(Clarity.target_label_rect)
+	if Clarity.nose_now().has_area():
+		keep.append(Clarity.nose_ring)
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
 	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
 		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)

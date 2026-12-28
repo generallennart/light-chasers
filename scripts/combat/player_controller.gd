@@ -1386,10 +1386,24 @@ func in_part(s: Node, part: int) -> bool:
 
 ## In a fight the notice has one place that never moves (vision, 24 Dec): over
 ## INCOMING, between what stands left and right of it. False = no room there.
+var _ring_there := Rect2()   # the aim ring in the notice's band, and till when it counts
+var _ring_until := -1.0
+var _ring_right := false
 func _lay_stands() -> bool:
 	var vs := get_viewport().get_visible_rect().size
 	var top := TopPlates.STANDS_Y
-	var span := stands_span(vs, _stands_blocks())
+	var blocks := _stands_blocks()
+	# Nose far up: the ring where your guns fire stands in this band. Beside it then, and
+	# for a moment longer, so that the words do not swing with it.
+	if Clarity.nose_now().intersects(Rect2(0.0, top - 6.0, vs.x, TopPlates.STANDS_END - top + 6.0)):
+		_ring_there = Clarity.nose_now()
+		if _plate_t >= _ring_until:   # the roomier side, and it stays there
+			var room := stands_span(vs, blocks)
+			_ring_right = room.y - _ring_there.end.x > _ring_there.position.x - room.x
+		_ring_until = _plate_t + 1.0
+	if _plate_t < _ring_until:
+		blocks.append(Rect2(0.0, 0.0, _ring_there.end.x, 200.0) if _ring_right else Rect2(_ring_there.position.x, 0.0, vs.x, 200.0))
+	var span := stands_span(vs, blocks)
 	var words := _notice.text
 	if span.y - span.x < 200.0:
 		# With Tab the store, its lines and the grown target window leave no room
@@ -1532,6 +1546,9 @@ func _lay_notice() -> void:
 	var tops: Array[float] = [_notice.offset_top]
 	for b: Rect2 in nblocks:
 		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
+			tops.append(b.end.y + 10.0)
+	for b: Rect2 in sights:
+		if b.end.y + 10.0 > _notice.offset_top and b.end.y < nvs.y * 0.25:   # a ring near the top edge: under it
 			tops.append(b.end.y + 10.0)
 	# The Tab lines and the Core's: blocks like the rest, so that under them the
 	# width is measured anew (24 Dec: it ran out over the big target picture).
