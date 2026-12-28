@@ -128,21 +128,56 @@ static func update(arena: Node, ship: Node) -> void:
 ## KEEP comes on once the shield stands deep, or will when the pilot has let go and the
 ## ship has turned out; it goes when the strike comes near the shield's edge.
 static func _judge(ship: Node) -> void:
+	if not keeps and _comes_right(ship):
+		keeps = true
+		_covers(ship, _stops(ship), 0.0)   # names the side
+		face = _face
+		return
 	if not covered:   # far out a little past the edge is no reason for a new order
-		keeps = keeps and left > FAR_OUT and _covers(ship, ship.global_basis, -SAFE)
+		keeps = keeps and _covers(ship, ship.global_basis, -SAFE) and (left > FAR_OUT or _covers(ship, _stops(ship), SAFE * 0.5))
 		return
 	face = _face
 	if keeps or _covers(ship, ship.global_basis, DEEP):
 		keeps = true
 		return
+	if ship.ang_velocity.length() < 0.05:
+		keeps = plan.is_empty() and _covers(ship, ship.global_basis, SAFE)   # nobody is turning it: good enough
+
+
+## Where the ship stands once the pilot has let go and it has turned out.
+static func _stops(ship: Node) -> Basis:
 	var spin: Vector3 = ship.ang_velocity
 	var w := spin.length()
 	if w < 0.05:
-		keeps = plan.is_empty() and _covers(ship, ship.global_basis, SAFE)   # nobody is turning it: good enough
-		return
+		return ship.global_basis
 	var lim: Vector2 = ship.turn_limits(ship.turn_thrusters(), float(ship.types.size()))
-	var on := w * HANDS + w * w / (2.0 * maxf(lim.y, 0.1))
-	keeps = _covers(ship, Basis(spin / w, on) * ship.global_basis, DEEP)
+	return Basis(spin / w, w * HANDS + w * w / (2.0 * maxf(lim.y, 0.1))) * ship.global_basis
+
+
+## Is it time to let go? Then it stops deep in the shield, or, where the shield covers
+## less than that (a big ship's, away from its middle), as deep as this turn gets it.
+## Told too late, the ship turns through and is called back (GitHub, 28 Dec).
+static func _comes_right(ship: Node) -> bool:
+	var spin: Vector3 = ship.ang_velocity
+	if spin.length() < 0.05 or not _covers(ship, ship.global_basis, -SAFE):
+		return false
+	var there := _stops(ship)
+	if _covers(ship, there, DEEP):
+		return true
+	if not _covers(ship, there, SAFE * 0.5):
+		return false
+	var past := _depth(ship, Basis(spin.normalized(), deg_to_rad(3.0)) * there)
+	return past <= _depth(ship, there)
+
+
+## How far inside a raised shield's edge it would strike, radians.
+static func _depth(ship: Node, stand: Basis) -> float:
+	var deep := -PI
+	for k in range(0, 46, 2):
+		if not _covers(ship, stand, deg_to_rad(k)):
+			break
+		deep = deg_to_rad(k)
+	return deep
 
 
 ## Warhead.arrival as {secs, covered, comes}. It answers {} when nothing arrives (so
