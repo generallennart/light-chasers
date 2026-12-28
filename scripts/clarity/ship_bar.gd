@@ -2448,6 +2448,8 @@ func _sys_lines(g: Dictionary) -> Array:
 				out.append([Keybinds.fmt("%s %s: walk to it, {man} takes it") % [g.by, g.idle], WARN])
 			else:
 				out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
+		elif g.broken > 0 and g.broken + g.gone >= n:
+			pass   # one order: BROKEN, below, says where to go and what to hold
 		else:
 			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
 			if g.key == "control" and not g.get("could", []).is_empty():
@@ -2662,6 +2664,34 @@ func _crew_lines(e: Dictionary) -> Array:
 	return out
 
 
+const OWN_GAP := 12.0     # px a note keeps from your own ship
+var _tip_of := ""         # the row whose note this is
+var _tip_wrap := 0.0      # px its lines break at, 0 = as long as they are
+var tip_said := []        # guard: the note's lines
+
+
+func _seated() -> bool:
+	var me: Dictionary = controller.my()
+	return me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0
+
+
+const GO_ON := "    "     # a broken line goes on further in: not a new fact
+
+## `text` in lines no wider than `wide`, broken between words.
+static func broken_lines(text: String, f: Font, fs: int, wide: float) -> Array[String]:
+	var out: Array[String] = []
+	var line := ""
+	for word in text.split(" ", false):
+		var more := word if line == "" else line + " " + word
+		if line != "" and f.get_string_size(more, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > wide:
+			out.append(line)
+			line = GO_ON + word
+		else:
+			line = more
+	out.append(line)
+	return out
+
+
 func _draw_tip() -> void:
 	_tip_rect = Rect2()
 	if _ship == null or not visible:
@@ -2707,6 +2737,27 @@ func _draw_tip() -> void:
 	var w := f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + (sign + 6.0 if race != "" else 0.0)
 	for l in lines:
 		w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x)
+	# A clear gap to your own ship: where the note would reach it, its lines break.
+	var here := "%s%d" % [_hover_kind, _hover_i]
+	if here != _tip_of:
+		_tip_of = here
+		_tip_wrap = 0.0
+	var own := Clarity.own_ship_rect if _seated() else Rect2()
+	var room := own.position.x - OWN_GAP - 3.0 - (position.x + size.x + 8.0) - 20.0
+	if own.size.x <= 0.0 or room < 150.0 * _scale or room > w + 30.0 or _tip_wrap == 0.0 and room >= w:
+		_tip_wrap = 0.0
+	elif _tip_wrap == 0.0 or _tip_wrap > room or _tip_wrap < room - 40.0:   # (it does not break anew with every sway of the ship)
+		_tip_wrap = room - 8.0
+	if _tip_wrap > 0.0:
+		var cut := []
+		for l in lines:
+			for part in broken_lines(str(l[0]), f, ls, _tip_wrap):
+				cut.append([part, l[1]])
+		lines = cut
+		w = f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + (sign + 6.0 if race != "" else 0.0)
+		for l in lines:
+			w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x)
+	tip_said = lines.map(func(l: Array) -> String: return l[0])
 	var lh := ls + 5.0
 	var low := 9.0 if race != "" else 0.0
 	var sz := Vector2(w + 20.0, ts + low + 12.0 + lines.size() * lh + 6.0)
@@ -2726,9 +2777,8 @@ func _draw_tip() -> void:
 	# your own ship, not the target.
 	var hard: Array[Rect2] = []
 	var soft: Array[Rect2] = []
-	var me: Dictionary = controller.my()
-	if me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0:
-		soft.append(Clarity.own_ship_rect)
+	if own.size.x > 0.0:
+		soft.append(own.grow(OWN_GAP))
 	if Clarity.bracket_now().size.x > 0.0:
 		hard.append(Clarity.bracket_now().grow(4.0))
 	if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.target_label_rect.size.x > 0.0:

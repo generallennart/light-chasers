@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -4887,3 +4887,155 @@ func _light() -> PackedByteArray:
 	img.resize(64, 36, Image.INTERPOLATE_TRILINEAR)
 	img.convert(Image.FORMAT_L8)
 	return img.get_data()
+
+
+## The second person with nothing to do reads what the yard waits for, with its
+## key only while that key helps them (vision, 28 Dec, specs/calm-seat-plan.md).
+func _calm_seat() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return "nothing to print in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var team := int(_me.team)
+	var yard = econ.yard_of(team)
+	var hud: Control = econ.view.hud
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	arena.crew[DANA] = {"team": team, "ship": s.ship_id, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[DANA] = "Dana"
+	var sit := func(me: String, dana: String) -> void:
+		arena._put_in_seat(DANA, s.ship_id, "crew" if dana == "" else dana)
+		arena._put_in_seat(1, s.ship_id, me)
+		arena._put_in_seat(DANA, s.ship_id, dana)
+		arena._sync_crew.rpc(arena.crew)
+	var gun := ""
+	for i in s.types.size():
+		if str(s.seat_of[i]).begins_with("gun"):
+			gun = s.seat_of[i]
+	if gun == "":
+		return "the Ranger has no gunner's seat"
+	econ.prints.clear()
+	econ.bank_owed.erase(team)   # nothing comes in by itself while this looks
+	econ.set_materials(yard, {})
+	econ.order_print(team, "Gleaner", 1)
+	var scrip: float = econ.merchants.team_scrip(team)
+	econ.merchants.add_scrip(team, 3000.0 - scrip)
+	var said := func() -> String: return "" if hud.job_said.is_empty() else hud.job_said[0]
+	sit.call(gun, "helm")
+	for _k in 20:
+		econ.set_materials(yard, {})   # (an Outpost earns a little by itself)
+		await _wait(0.5)
+	await _snap("calm_seat_10s")
+	print("[hints] after 10 s: '%s'" % said.call())
+	var out := ""
+	if not " waits for " in said.call() or "materials" in said.call():
+		out = "an order that cannot begin reads '%s'" % said.call()
+	elif "[Y]" in said.call():
+		out = "the key stands after 10 s"
+	for _k in 60:
+		await _wait(0.5)
+		if "[Y]" in said.call():
+			break
+	await _snap("calm_seat_key")
+	print("[hints] with nothing to do: '%s' %s" % [said.call(), [hud.calm.idle, hud.calm._since]])
+	if out == "" and not "[Y]" in said.call():
+		out = "nothing to do, the yard sells it, and no key: '%s'" % said.call()
+	if out == "":   # the key does what it says
+		_press_key(KEY_Y, true)
+		_press_key(KEY_Y, false)
+		await _wait(0.6)
+		if not hud.panel_open():
+			out = "[Y] at the gun opens nothing"
+		elif "[Y]" in said.call():
+			out = "the yard is open and the key still stands"
+		hud.close_panels()
+		await _wait(0.5)
+	for row: Array in [["without Scrip", func() -> void: econ.merchants.add_scrip(team, -econ.merchants.team_scrip(team))],
+			["at the helm", func() -> void:
+				econ.merchants.add_scrip(team, 3000.0)
+				sit.call("helm", gun)],
+			["with nobody at the helm", func() -> void:
+				sit.call(gun, "helm")
+				arena.crew[DANA].seat = ""
+				arena.crew[DANA].ship = 0]]:
+		if out != "":
+			break
+		row[1].call()
+		hud.calm._since = CalmSeat.AFTER + 5.0
+		await _wait(1.0)
+		hud.calm._since = CalmSeat.AFTER + 5.0 if hud.calm._free else 0.0
+		await _wait(0.3)
+		print("[hints] %s: '%s'" % [row[0], said.call()])
+		if not " waits" in said.call() or "[Y]" in said.call():
+			out = "%s the plate reads '%s'" % [row[0], said.call()]
+	if out == "":
+		arena.crew[DANA].ship = s.ship_id
+		sit.call(gun, "helm")
+		hud.calm._since = CalmSeat.AFTER + 5.0
+		var foe: Node = await _foe("Ranger", s.global_position + Vector3(0, 0, -500))
+		foe.set_meta("tutorial_safe", true)
+		await _wait(1.0)
+		if hud.calm.idle:
+			out = "an enemy 500 m off, and I am free for the yard"
+		foe.queue_free()
+		arena.ships.erase(foe.ship_id)
+	econ.prints.clear()
+	arena.crew.erase(DANA)
+	Net.players.erase(DANA)
+	await _leave(was)
+	return out
+
+
+## The note of a row in the ship bar keeps a clear gap to your own ship, whatever
+## its size (vision, 28 Dec: it ended right at the Citadel's edge).
+func _note_gap() -> String:
+	var bar: Control = _ctl.ship_bar
+	var out := ""
+	for name in ["Dart", "Ranger", "Vanguard", "Citadel", "Redoubt", "Siege Barge"]:
+		var was: int = await _board(name)
+		_tab(true)
+		await _wait(1.5)
+		var least := INF
+		for g in bar._sys.size():
+			bar._fake = "sys:%d" % g
+			await _wait(0.15)
+			var own: Rect2 = Clarity.own_ship_rect
+			var tip: Rect2 = bar._tip_rect
+			if not tip.has_area():
+				continue
+			var gap := maxf(maxf(own.position.x - tip.end.x, tip.position.x - own.end.x), maxf(own.position.y - tip.end.y, tip.position.y - own.end.y))
+			if gap < least:
+				least = gap
+				await _snap("note_" + name.to_lower().replace(" ", "_"))
+			if out == "" and gap < 10.0:
+				out = "%s: the note of %s %s stands %.0f px from the ship %s" % [name, bar._sys[g].name, tip, gap, own]
+		print("[hints] %s: least gap %.0f px, ship %s" % [name, least, Clarity.own_ship_rect])
+		bar._fake = ""
+		_tab(false)
+		await _leave(was)
+	return out
+
+
+## A broken station gives one order: mend it. Not "man it" beside it.
+func _one_order() -> String:
+	var bar: Control = _ctl.ship_bar
+	var was: int = await _board("Citadel")
+	var out := ""
+	_tab(true)
+	for broken in [false, true]:
+		if broken:
+			for i in _me.types.size():
+				if Defs.family(_me.types[i]) == "control" or str(_me.seat_of[i]).begins_with("gun"):
+					_me.set_module_hp(i, 0.0)
+		await _wait(1.0)
+		for g: Dictionary in bar._sys:
+			if g.key != "control" and not str(g.get("seat", "")).begins_with("gun"):
+				continue
+			var lines: Array = bar._sys_lines(g).map(func(l: Array) -> String: return l[0])
+			var man: bool = lines.any(func(l: String) -> bool: return "man it" in l)
+			var mend: bool = lines.any(func(l: String) -> bool: return "BROKEN" in l)
+			print("[hints] %s, broken %s: %s" % [g.name, broken, lines])
+			if out == "" and (man == broken or mend != broken):
+				out = "%s, broken %s, reads %s" % [g.name, broken, lines]
+	_tab(false)
+	await _leave(was)
+	return out
