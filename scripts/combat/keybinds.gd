@@ -28,7 +28,7 @@ const ACTIONS := [
 	["peek_up", "Hold: plan of the deck above", KEY_H],
 	["race", "Crystal: close your room for 8 s", KEY_X],
 	["shells", "Buy an antimatter warhead at a dock, switch what your gun fires", KEY_J],
-	["kit", "Load a base kit (hold: unfold it)", KEY_O],
+	["kit", "Load a field post kit (hold: unfold it)", KEY_O],
 	["lockdown", "Control room: lock down, open all doors", KEY_L],
 ]
 

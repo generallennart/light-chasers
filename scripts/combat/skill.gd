@@ -89,9 +89,10 @@ static func rate(c: Dictionary, what: String) -> float:
 	return float(race(c).get(what, 1.0)) + BUMP * level(c, what)
 
 
-## Loads in the arms at once: one more per level.
+## Loads in the arms at once, the same at every level: a fifth one was worth
+## nothing in a fight (measured 25 Dec, specs/crew-xp-races-2.md).
 static func arms(c: Dictionary) -> int:
-	return roundi(Defs.CARRY_LOADS * (float(race(c).get("loads", 1.0)) + BUMP * level(c, "carry")))
+	return roundi(Defs.CARRY_LOADS * float(race(c).get("loads", 1.0)))
 
 
 static func top_hp(c: Dictionary) -> float:
@@ -235,6 +236,17 @@ static func sensed(arena: Node, peer: int) -> Dictionary:
 		if not parts.is_empty():
 			var on: Dictionary = out.get_or_add(w[0], {})
 			on[parts[0]] = int(on.get(parts[0], 0)) + 1
+	# Bot crews and hired crewmates the same way: G wrote "enemies", not people
+	# (vision, 25 Dec), and the mark never tells which of the two it is.
+	for id in arena.ships:
+		var s: Node = arena.ships[id]
+		if s.team == me.team:
+			continue
+		for seat: String in arena.drone_seats(s):
+			var parts: Array = ShipInterior.tiles(s).get(ShipInterior.tile_of(BotFix.spot(s, seat)), [])
+			if not parts.is_empty():
+				var on: Dictionary = out.get_or_add(id, {})
+				on[parts[0]] = int(on.get(parts[0], 0)) + 1
 	return out
 
 
@@ -338,7 +350,7 @@ static func words(c: Dictionary, what: String) -> String:
 			return "FIGHT %d: you hit %d %% harder" % [l, more]
 		"station":
 			return "STATION %d: your station runs %d %% longer on a load" % [l, roundi(LONGER * l * 100.0)]
-	return "CARRY %d: you carry %d at once" % [l, arms(c)]
+	return "CARRY %d: you load %s" % [l, "twice as fast" if more == 100 else "%d %% faster" % more]
 
 
 ## Host: `peer` did something that counts.

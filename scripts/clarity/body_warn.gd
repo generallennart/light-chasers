@@ -1127,6 +1127,8 @@ func _draw_fog() -> void:
 		keep.append(Clarity.target_label_rect)
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
 	_fog_last = box
+	Clarity.you_rect = box
+	Clarity.you_frame = Engine.get_process_frames()
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
@@ -1208,6 +1210,13 @@ func _top_place(box: Rect2, own: Rect2, calm := false) -> Rect2:
 ## fight (vision, 24 Dec); "" = nothing that near. A blast more than 10 s off is
 ## a line at STANDS.
 const NOW_S := 10.0
+## Something hurts the ship here, or is about to, and has its plate. A cloud that
+## only slows or hides you does not count.
+func harmed() -> bool:
+	return _in_heat or _in_storm or _burn_line != "" or _strange_line != "" or not _w.is_empty() \
+		or _region in ["ion_storm", "radiation", "strangelet", "jet_lobe"] or SweepWarn.active or ShadeWay.active and not ShadeWay.safe
+
+
 func now_words() -> String:
 	if Clarity.map_open or Clarity.walking:
 		return ""

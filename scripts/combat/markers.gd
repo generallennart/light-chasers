@@ -125,6 +125,8 @@ func _draw() -> void:
 		var off_pack := edge_pack.of(id)
 		if off_pack and off_pack.ids[0] != id:
 			continue   # the nearest of them holds the arrow
+		if id != locked and Clarity.named_by_core(s):
+			continue   # the mark of the Core in its vault names the place
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
 			label = ShipPack.plate(off_pack, arena.ships)

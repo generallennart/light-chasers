@@ -294,6 +294,14 @@ func _fabricator_checks() -> void:
 	run.call(s, 0.1)
 	_check(F.state(s, i).is_empty() and F.ready(s, i) == "", "a destroyed fabricator loses all in it")
 	arena.crew.erase(901)
+	# Out there a miner holds ore and no Ferrite.
+	var raw = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 2100, 0), 0.0, 0, FabShots.design())]
+	st.store(raw.ship_id).clear()
+	st.put(raw, "ferrite_ore", 30)
+	F.bring(raw, i, "neutronium", 2)
+	for k in 310:
+		F.step(econ, raw, 0.1)
+	_check(int(F.state(raw, i).out) == 1 and st.count(raw, "ferrite_ore") == 10.0, "with no Ferrite aboard the press takes Ferrite ore")
 	# On a base: from the store and back into it, by itself.
 	var home = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 1500, 0), 0.0, 0, FabShots.design(true))]
 	st.store(home.ship_id).clear()
@@ -301,7 +309,7 @@ func _fabricator_checks() -> void:
 	st.put(home, "ferrite", 40)
 	run.call(home, 32.0)
 	_check(econ.is_base(home) and st.count(home, "plate") == 1.0 and st.count(home, "ferrite") == 20.0 and st.count(home, "neutronium") == 0.0, "a base's fabricator works from its own store")
-	for g in [s, home]:
+	for g in [s, raw, home]:
 		st.store(g.ship_id).clear()
 		g.alive = false
 		arena.ships.erase(g.ship_id)

@@ -95,7 +95,7 @@ func _card(r: String) -> Control:
 	var mine := r == now
 	var b := Button.new()
 	b.name = r
-	b.custom_minimum_size = Vector2(146, 390)
+	b.custom_minimum_size = Vector2(146, 414)
 	b.disabled = block != "" and not mine
 	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb := StyleBoxFlat.new()
@@ -132,13 +132,13 @@ func _card(r: String) -> Control:
 	l.text = LINE[r]
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	l.add_theme_font_size_override("font_size", 15)
-	l.custom_minimum_size = Vector2(0, 150)
+	l.custom_minimum_size = Vector2(0, 172)
 	v.add_child(l)
 	var c := {"race": r, "skill": Skill.fresh({"race": r})}
 	var man := {"race": "human", "skill": Skill.fresh({"race": "human"})}
 	for q in [["HEALTH", Skill.top_hp(c) / Skill.top_hp(man)], ["SPEED", maxf(Skill.pace(c), Skill.pace(c.merged({"carry": 1})))],
 			["MEND", Skill.rate(c, "fix") / Skill.rate(man, "fix")], ["HIT", Skill.rate(c, "fight") / Skill.rate(man, "fight")],
-			["CARRY", Skill.arms(c) / float(Skill.arms(man))]]:
+			["CARRY", Skill.arms(c) * Skill.rate(c, "carry") / (Skill.arms(man) * Skill.rate(man, "carry"))]]:
 		v.add_child(_bar(q[0], q[1]))
 	return b
 

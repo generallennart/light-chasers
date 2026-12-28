@@ -53,6 +53,8 @@ static func courses() -> Array:
 
 
 static func buildable(part: String) -> bool:
+	if part == "field_post":   # no part: a kit from the yard
+		return FieldPost.switched_on()
 	return not Defs.MODULES[part].get("hidden", false)
 
 

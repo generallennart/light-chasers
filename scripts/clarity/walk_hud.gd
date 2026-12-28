@@ -804,8 +804,8 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
-## A hole at an open door to a lost room: shutting it is quicker than sealing it
-## (vision, 24 Dec). The plate says the nearer of the two.
+## A hole at an open door to a lost room: one tap shuts it, sealing takes 9 s
+## (vision, 24 Dec; QA, 25 Dec: the plate still ordered the seal beside it).
 const SHUT_IT := "shut the door: it holds the air"
 func _door_order() -> String:
 	var s: Node = arena.ships[controller.my().walk]
@@ -814,9 +814,7 @@ func _door_order() -> String:
 	var door: Array = Hazards.hole_door(s, hole)
 	if door.is_empty() or ShipInterior.use_door(s, at, controller._face_yaw) != door:
 		return ""
-	var mid := ShipInterior.door_mid(door[0])
-	var tile := ShipInterior.tile_center(hole)
-	return SHUT_IT if not _in_reach("breach") or Vector2(mid.x - at.x, mid.z - at.z).length() <= Vector2(tile.x - at.x, tile.z - at.z).length() else ""
+	return SHUT_IT
 
 
 const MEND_HOLE := "seal the hull breach: follow the arrow"

@@ -134,6 +134,8 @@ jobs:
           grep -q "LINE GUARD PASS" /tmp/line.log || { echo "MISSING: LINE GUARD PASS (/tmp/line.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shape-guard | tee /tmp/shape.log
           grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --core-guard | tee /tmp/core.log
+          grep -q "CORE GUARD PASS" /tmp/core.log || { echo "MISSING: CORE GUARD PASS (/tmp/core.log)"; bad=1; }
           mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
           grep -q "CLUTTER GUARD OK" /tmp/clutter.log || { echo "MISSING: CLUTTER GUARD OK (/tmp/clutter.log)"; bad=1; }
           mkdir -p /tmp/near && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-enemy-count=2 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=near-end --near-out=/tmp/near/s | tee /tmp/near.log

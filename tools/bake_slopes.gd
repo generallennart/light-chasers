@@ -24,7 +24,7 @@ func _run() -> void:
 	types.append("thruster_s_r")
 	for type: String in types:
 		var path: String = art.model_path(type)
-		if path == "" or path.get_file().get_basename() in bevel.WHOLE:
+		if path == "" or path.get_file().get_basename() in bevel.WHOLE or type in art.OPEN:
 			continue
 		var from := FileAccess.get_md5(path) + cut_with + str(defs.MODULES.get(type.trim_suffix("_r"), {}).get("size", ""))
 		var file: String = bevel.BAKED + type + ".res"
