@@ -5931,8 +5931,11 @@ func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
 ## at the top (body_warn: 13 % of the picture down, one plate under a news line).
 const RING_R := 54.0      # px
 const RING_ROW := 26.0    # px, that row's lower edge below its 13 %
-const RING_LOW := 0.47    # downward: between your ship and the weapon bar
 const RING_SOFT := 0.09   # radians before that in which the view begins to follow
+## Downward its inner circle stays over the upper edge of your own ship, or the
+## ship hides what you dive at (specs/dive-view-plan.md).
+const RING_AIM := 30.0        # px, that circle (15) and as much air
+const RING_DIVE_SOFT := 0.06  # radians
 const RING_ROOM := 60.0   # px from the edge for a whole ring, while the view still comes after a hard pull
 
 ## The highest the middle of the ring may stand, as a share of the half picture,
@@ -5943,9 +5946,54 @@ static func ring_top(tall: float, air: float) -> float:
 
 ## Angle of the ring over the middle of the picture, from the one it would have with
 ## the view following half way.
-static func ring_height(a: float, fov: float, tall: float) -> float:
-	var from := atan((ring_top(tall, 8.0) if a > 0.0 else RING_LOW) * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
-	return a if absf(a) <= from else signf(a) * (from + RING_SOFT * (1.0 - exp((from - absf(a)) / RING_SOFT)))
+static func ring_height(a: float, fov: float, tall: float, low: float) -> float:
+	var from := atan(ring_top(tall, 8.0) * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
+	if a > from:
+		return from + RING_SOFT * (1.0 - exp((from - a) / RING_SOFT))
+	var to := low + RING_DIVE_SOFT
+	return a if a >= to else to - RING_DIVE_SOFT * (1.0 - exp((a - to) / RING_DIVE_SOFT))
+
+
+## The corners of a ship's hull and the top of its clone tank, in its own space.
+static func ship_marks(ship: Node) -> Array:
+	var box := PilotHud.ship_box(ship)
+	var out := range(8).map(func(k): return box.get_endpoint(k))
+	var tank: Array = ship._tank_body()
+	if not tank.is_empty():
+		out.append(tank[2] + Vector3(0, tank[3], 0))
+	return out
+
+
+## How low the ring may sink: the angle over the middle of the picture at which its
+## inner circle just clears your ship, which tilts in the picture with it. The camera
+## hangs at (0, 0.55, 3) ship radii * zoom.
+func _ring_low(ship: Node, fov: float, tall: float) -> float:
+	var key := [ship.ship_id, ship.radius, _zoom, fov, tall]
+	if key == _ring_low_key:
+		return _ring_low_is
+	_ring_low_key = key
+	var marks := ship_marks(ship)
+	var arm: Vector3 = Vector3(0, 0.55, 3.0) * ship.radius * _zoom
+	var gap := RING_AIM / (tall * 0.5) * tan(deg_to_rad(fov) * 0.5)
+	var lo := -0.3
+	var hi := RING_LEVEL - RING_DIVE_SOFT   # never so high that level flight changes
+	for i in 10:
+		var a := (lo + hi) * 0.5
+		var tilt := Basis(Vector3.RIGHT, a)
+		var top := -INF
+		for at: Vector3 in marks:
+			var c := tilt * at - arm
+			top = maxf(top, c.y / maxf(-c.z, 0.1))
+		if tan(a) - gap > top:
+			hi = a
+		else:
+			lo = a
+	_ring_low_is = hi
+	return hi
+
+const RING_LEVEL := 0.16   # radians the ring stands over the middle in level flight
+var _ring_low_key := []
+var _ring_low_is := 0.0
 
 
 ## The view b, tilted as far as it needs for the whole ring to be in it.
@@ -5990,7 +6038,8 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 		# and diving show without the horizon swinging. Where that would take
 		# the aim ring out of the middle of the picture, it follows fully.
 		var nose := asin(clampf(fwd.y, -1.0, 1.0))
-		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, nose - ring_height(nose * 0.5 + 0.16, pilot_fov(70.0), get_viewport().get_visible_rect().size.y))
+		var tall := get_viewport().get_visible_rect().size.y
+		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, nose - ring_height(nose * 0.5 + RING_LEVEL, pilot_fov(70.0), tall, _ring_low(ship, pilot_fov(70.0), tall)))
 		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
 		var kb := clampf(delta * 5.0, 0.0, 1.0) if not snap else 1.0
 		_pilot_xform = Transform3D(_ring_whole(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), fwd), want.origin)
