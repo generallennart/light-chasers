@@ -874,7 +874,32 @@ var plates := TopPlates.new()
 var _plate_t := 0.0
 var arrival := Arrival.new()   # what a new place says, one line at a time
 
+const YardPage := preload("res://scripts/economy/shipyard_panel.gd")
+var _ready_told := {}   # the line of a finished ship -> the latest moment it may stand without its ship
+
+## "GLEANER IS READY at your base: [Y] and FLY IT" goes the moment somebody sits in
+## that ship, also while it still waits, and is not said again after the yard's
+## page has said it (vision, 28 Dec: it came to a pilot who flew the ship already).
+func _ready_lines() -> void:
+	var view = arena.economy.view if arena.economy != null else null
+	var lines: Array = ([plates.now] + plates.waiting).map(func(e): return str(e.get("text", ""))).filter(func(t): return t.ends_with(Economy.READY_LINE))
+	if view == null or lines.is_empty():
+		_ready_told.clear()
+		return
+	var mine: Array = YardPage.ready_ships(arena, view.snap.get("ready", {}), multiplayer.get_unique_id()).map(func(id): return str(arena.ships[id].design.name).to_upper() + Economy.READY_LINE)
+	for t: String in lines:
+		if not _ready_told.has(t):
+			_ready_told[t] = _plate_t + 1.5   # it may be here before the news of the ship
+		var there: bool = t in mine
+		if there:
+			_ready_told[t] = _plate_t
+		if there and view.hud._yard.visible or not there and _plate_t > _ready_told[t]:
+			if plates.drop(t):
+				_notice.modulate.a = 0.0
+
+
 func _step_arrival() -> void:
+	_ready_lines()
 	Clarity.since_arrival = _plate_t - arrival.at
 	if not arrival.say.is_valid():
 		arrival.say = func(text: String, secs: float) -> void:

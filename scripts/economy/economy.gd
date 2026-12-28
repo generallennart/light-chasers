@@ -37,6 +37,7 @@ var home: HomeMarket = null      # passive Scrip and the base's own market (off 
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var war: WarheadDock = null      # antimatter warheads bought at the dock (off by default, see warhead_dock.gd)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
+const READY_LINE := " IS READY at your base: [Y] and FLY IT"
 var ready_for: Dictionary = {}   # ship_id -> peer whose order it is, until somebody sits at its helm
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
@@ -1435,9 +1436,8 @@ func _finish(j: Dictionary) -> void:
 		arena._put_in_seat(j.peer, id, "helm")
 		c.dead = 0.0
 		arena._sync_crew.rpc(arena.crew)
-	# One notice says where it is and how to board it (cold run 4: the only
-	# way was a row in the yard's bottom list). The big centre notice: the
-	# yard's small job lines were missed in the LAN clip.
+	# One notice says where it is and how to board it, in the words of the
+	# yard's page. It goes with its reason: player_controller._ready_lines().
 	if c != null and not j.free:
 		if not arena.seat_taken(id, "helm"):
 			ready_for[id] = j.peer
@@ -1446,7 +1446,7 @@ func _finish(j: Dictionary) -> void:
 		if c.get("ship", -1) == id:
 			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:
-			arena.notify_peer(j.peer, "%s printed at your base. Board it: Y, then Join %s as PILOT." % [j.design, j.design])
+			arena.notify_peer(j.peer, str(j.design).to_upper() + READY_LINE)
 
 
 func _crowded(at: Vector3, r: float, sys := -1) -> bool:

@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -591,7 +591,7 @@ func _own_place() -> String:
 	var ph: Control = _ctl._pilot_hud
 	var base: Node = arena.match_rules.home_base(int(_me.team))
 	var spot: Vector3 = _me.global_position
-	var full := [false]
+	var full := [false, 0.0]
 	var to := [base.global_position + Vector3(0, 0, base.radius + 700.0), base.global_position]
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
@@ -2304,6 +2304,65 @@ func _rock_word() -> String:
 	return out
 
 
+## A finished order: the line tells it in flight and stands until you know it. It
+## goes when the yard's page has said it, and the moment you sit in that ship.
+func _ship_ready() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return "nothing to print in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var line := "GLEANER" + Economy.READY_LINE
+	var team := int(_me.team)
+	var yard = econ.yard_of(team)
+	if yard == null:
+		return "no yard"
+	var me: int = multiplayer.get_unique_id()
+	var page: Control = econ.view.hud._yard
+	var out := ""
+	for way in ["page", "helm"]:
+		econ.prints.clear()
+		econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
+		econ.order_print(team, "Gleaner", me)
+		for _i in 90:
+			if not econ.ready_for.is_empty():
+				break
+			econ._step_prints(1.0)
+		if econ.ready_for.is_empty():
+			return "the Gleaner is never ready"
+		var id: int = econ.ready_for.keys()[0]
+		await _wait(2.5)   # longer than a line without its ship may stand
+		await _snap("ready_" + way)
+		if out == "" and not _ctl.plates.holds(line):
+			out = "a finished ship says nothing in flight: %s" % [_ctl.plates.now]
+		if way == "page":
+			page.open()
+			await _wait(1.0)
+			await _snap("ready_page_open")
+			if out == "" and _ctl.plates.holds(line):
+				out = "the yard's page says it, and the line stays"
+			page.visible = false
+			await _wait(0.6)
+			if out == "" and _ctl.plates.holds(line):
+				out = "the line comes back after the page"
+			arena.ships[id].alive = false
+			econ.ready_for.erase(id)
+			await _wait(0.6)
+			arena.ships[id].alive = true
+		else:
+			var old := int(_me.ship_id)
+			arena.request_seat.rpc_id(1, id, "helm")
+			await _wait(0.8)
+			if out == "" and int(arena.crew[me].ship) != id:
+				out = "nobody took the helm of the Gleaner"
+			await _wait(0.6)
+			await _snap("ready_aboard")
+			if out == "" and (_ctl.plates.holds(line) or _ctl._notice.modulate.a > 0.05 and "IS READY" in _ctl._notice.text):
+				out = "aboard the Gleaner the line still says to board it"
+			arena.request_seat.rpc_id(1, old, "helm")
+			await _wait(1.0)
+	econ.prints.clear()
+	return out
+
+
 ## Tab held: ore says its name and distance on the rock itself, three fields at
 ## most, in the picture only; Tab let go, in a fight and for an empty field nothing.
 func _ore_names() -> String:
@@ -3597,11 +3656,15 @@ func _bare_ship() -> String:
 	comet.add_child(l)
 	_me.set_meta("tutorial_safe", true)
 	var spot: Vector3 = _me.global_position
+	var full := [false, 0.0]
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = spot
 		ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+		if full[0]:   # a full screen: one strip is left, 24 px wider than the words need
+			Clarity.add_mark(Rect2(0, 0, 310, 720))
+			Clarity.add_mark(Rect2(310.0 + full[1] + 24.0, 0, 1280, 720))
 		# Marks close on every side of it, as in a crowded fight: a name fits in only across the ship.
 		var own := Clarity.own_ship_now()
 		for m: Rect2 in [Rect2(own.position - Vector2(330, 160), Vector2(own.size.x + 660, 156)), Rect2(own.position - Vector2(330, 0), Vector2(170, own.size.y)), Rect2(own.end - Vector2(-160, own.size.y), Vector2(170, own.size.y))]:
@@ -3609,7 +3672,15 @@ func _bare_ship() -> String:
 	await _wait(2.5)
 	var out := ""
 	var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
-	for off: Vector2 in [Vector2(0, 0), Vector2(0.6, 0), Vector2(-0.6, 0.3), Vector2(0, -0.6), Vector2(0.9, 0.9), Vector2(0, 0.9)]:
+	const OFFS := [Vector2(0, 0), Vector2(0.6, 0), Vector2(-0.6, 0.3), Vector2(0, -0.6), Vector2(0.9, 0.9), Vector2(0, 0.9)]
+	var round_2 := 0
+	for off: Vector2 in OFFS + OFFS:
+		round_2 += 1
+		if round_2 == OFFS.size() + 1 and out == "":
+			for it: Array in g._flat_labels:
+				if str(it[0]) == l.text:
+					full[1] = ThemeDB.fallback_font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x + 26.0
+					full[0] = true
 		var own := Clarity.own_ship_now()
 		comet.global_position = cam.project_position(own.get_center() + off * own.size * 0.5, 4000.0)
 		await _wait(0.5)
@@ -3621,9 +3692,9 @@ func _bare_ship() -> String:
 			if not here.is_empty():
 				break
 			await _wait(0.1)
-		await _snap("bare_ship_%d_%d" % [off.x * 10, off.y * 10])
+		await _snap("bare_ship_%s%d_%d" % ["full_" if full[0] else "", off.x * 10, off.y * 10])
 		if here.is_empty():
-			out = "a deadly thing behind my ship (%s) has lost its name" % off
+			out = "a deadly thing behind my ship (%s%s) has lost its name" % [off, ", full screen" if full[0] else ""]
 			continue
 		if not l.text in g._tied:
 			out = "nothing says where the thing behind my ship (%s) is: no line, no tick" % off
