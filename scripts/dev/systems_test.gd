@@ -1293,6 +1293,10 @@ func _ram_rules() -> void:
 ## (vision, 28 Dec). A fast enemy on a straight line; the keys are held 12 s, then let go.
 func _keys_own_way() -> void:
 	const DT := 0.05
+	var one: Node = (await _pair("Ranger", "Ranger", 300.0))[0]
+	one.hold_range = 300.0
+	var said := [-1.0, 1.0, 0.0].map(func(push): return preload("res://scripts/combat/pilot_hud.gd").lock_words(one, push, "lets it come closer"))
+	_check(said == ["LOCKED ON · closing", "LOCKED ON · backing off", "LOCKED ON · keeping 300 m · lets it come closer"], "the lock's line with W, S and no key: %s" % [said])
 	for who: String in ["Vanguard", "Ranger"]:
 		for way: float in [15.0, -15.0, 4.0, -4.0, 0.0]:   # m/s towards me
 			for from: float in [-600.0, -160.0, 250.0]:   # W from afar and from near, S

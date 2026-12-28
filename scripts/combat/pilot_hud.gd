@@ -95,14 +95,16 @@ func _draw() -> void:
 		var dist: float = ship.global_position.distance_to(t.global_position)
 		var face: Vector3 = controller.pilot_face()
 		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, act)
-		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %s (holding %s)" % [controller.face_name(face), Clarity.metres(dist), Clarity.metres(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
+		var push := Input.get_axis("move_forward", "move_back")
+		var does := "holding %s" % Clarity.metres(ship.hold_range if ship.hold_range > 0.0 else dist) if absf(push) <= 0.1 else "closing" if push < 0.0 else "backing off"
+		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %s (%s)" % [controller.face_name(face), Clarity.metres(dist), does], 18, white)
 		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
 		if not controller._split_on():
 			pose_at = Vector2(mid.x + 330, mid.y + 60)
 		_draw_pose(pose_at, face)
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
-		_text(Vector2(tx, rect.position.y + 172), "Holding this distance. A/D Q/E fly around it, W/S closer / farther", 15, Color(1, 1, 1, 0.8))
+		_text(Vector2(tx, rect.position.y + 172), "A/D Q/E fly around it, W/S closer / farther, let go: it holds that distance", 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:
 		_draw_stick(mid)
@@ -139,6 +141,14 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 		_text(c + Vector2(0, 6), "UP" if nose.y > 0.0 else "DOWN", 14, col)
 	if r2.length() > 0.2:
 		draw_line(c - r2.normalized() * 12.0, c + r2.normalized() * 12.0, col, 2.0)
+
+
+## What the locked ship does right now: with W or S held it keeps no distance (vision,
+## 28 Dec); let go, it comes to rest at hold_range and keeps that. push: the axis, W = -1.
+static func lock_words(ship: Node, push: float, how: String) -> String:
+	if absf(push) > 0.1:
+		return "LOCKED ON · " + ("closing" if push < 0.0 else "backing off")
+	return "LOCKED ON · keeping %s · %s" % [Clarity.metres(maxf(ship.hold_range, 0.0)), how]
 
 
 ## What the lock's hold does about the target's own moves. A station (or a
@@ -231,12 +241,13 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
-		var state := [["", "LOCKED ON · keeping %s · %s" % [Clarity.metres(hr), how]]]
+		var push := Input.get_axis("move_forward", "move_back")
+		var state := [["", lock_words(ship, push, how)]]
 		var now := Defs.game_time()
 		# Your keys change it, or the target does; the metres alone run on by
 		# themselves while it lets the target close in.
 		var hold := [ship.target_id, how]
-		if _hold_said != hold or Input.get_axis("move_forward", "move_back") != 0.0:
+		if _hold_said != hold or push != 0.0:
 			_hold_said = hold
 			_hold_at = now
 		if Clarity.informed:

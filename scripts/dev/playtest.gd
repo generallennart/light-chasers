@@ -495,7 +495,15 @@ func approach() -> void:
 			reach = t
 		if rows.size() <= int(t):
 			rows.append([roundi(gap), snappedf(-s.velocity.dot(foe.global_position.direction_to(s.global_position)), 0.1)])
+	await shot("w_held")
 	key(KEY_W, false)
+	if shots != "":
+		await wait(1.0)
+		await shot("w_let_go")
+		key(KEY_S, true)
+		await wait(1.0)
+		await shot("s_held")
+		key(KEY_S, false)
 	print("[playtest] CLIP TO %d" % Engine.get_frames_drawn())
 	report("approach", {"ship": s.display_name(), "vs": foe.display_name() if is_instance_valid(foe) else "dead", "locked": ctl().pilot_locked(), "reach_m": roundi(s.weapon_reach()), "in_reach_s": snappedf(reach, 0.1), "metres_and_own_speed_each_s": rows})
 
