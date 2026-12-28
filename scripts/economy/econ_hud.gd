@@ -1088,9 +1088,13 @@ func _draw_rock_name(s: Node3D) -> void:
 	Clarity.add_block(box)   # region labels step clear
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
 	_text(p, words, TEXT, 15)
+	rock_named = [at, Engine.get_process_frames()]
 
 
 var _rock_name_spot := 0
+## Where the rock is that stands named with its distance, and in which frame: a
+## lesson's marker on it says neither again.
+static var rock_named := [Vector3.INF, -10]
 
 ## Stars and worlds on screen, as boxes round their discs.
 func _body_discs(cam: Camera3D) -> Array[Rect2]:

@@ -332,7 +332,7 @@ func _wants_home(s: Node) -> bool:
 
 
 static func _far(m: float) -> String:
-	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % roundi(m)
+	return Clarity.way_off(m)
 
 
 var _way_used: Array[Rect2] = []   # edge arrows placed this frame
@@ -368,7 +368,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var from: Vector3 = s.global_position if s else cam.global_position
 	var dist := from.distance_to(pos)
 	# The way through a gate: the number is the gate's distance, not home's.
-	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), _far(dist)]
 	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
 		text = label + " · " + who   # your target's own words have the distance
 	# How it is taken, where you could do it now (vision, 28 Dec: a pilot hovered
@@ -772,7 +772,7 @@ func _draw_status(vs: Vector2) -> void:
 			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
 				hint = "%s: jump to %s" % [Keybinds.label("jump").to_upper(), galaxy.system(nj[0]).name]
 			elif nj[0] >= 0 and nj[1] < 2500.0:
-				hint = "Jump point to %s: %.1f km" % [galaxy.system(nj[0]).name, nj[1] / 1000.0]
+				hint = "Jump point to %s: %s" % [galaxy.system(nj[0]).name, _far(nj[1])]
 		if hint != "":
 			_text_c(Vector2(vs.x * 0.5, vs.y - 150), hint, 18, Color("9fd8ff"))
 			var hw := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x

@@ -909,6 +909,12 @@ func _autoplay() -> void:
 			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
 			if str(course.get("id", "")) in ["crew", "eva"]:
 				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
+		# Guard (vision 28 Dec): an arrow never lies on its own words, nor the
+		# words on your ship.
+		if hud and hud.words_fault() != "":
+			print("[tutorial] marker words %s at %s %s" % [hud.words_fault(), acts[a].id, st.get("id", "?")])
+			if str(course.get("id", "")) == "first":
+				fails.append("%s/%s marker words covered" % [acts[a].id, st.get("id", "?")])
 		# Guard: the instruction card covers nothing. (Looked at twice: on the
 		# frame it moves, the HUD still knows its old place.)
 		if hud and hud.card_fault() != "":

@@ -1059,6 +1059,17 @@ func _first_match() -> void:
 	_check(tut.COURSES.any(func(c): return str(c.id) == "first"), "FIRST MATCH is in the list of lessons")
 	var code := FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd")
 	var ids := RegEx.create_from_string('"glance": "(\\w+)"').search_all(code).map(func(m): return m.get_string(1))
+	var says := [495.0, 999.7, 5631.0, 9960.0, 172456.0].map(func(d): return Clarity.way_off(d))
+	_check(says == ["495 m", "1.0 km", "5.6 km", "10 km", "172 km"], "a far place reads in km: %s" % [says])
+	var hud_code := load("res://scripts/tutorial/tutor_hud.gd")
+	var on_it := []
+	for k in 48:
+		var dir := Vector2.from_angle(TAU * k / 48.0)
+		for w: float in [40.0, 160.0, 320.0]:
+			var box: Rect2 = hud_code.edge_words(Vector2(600, 400), dir, Vector2(w, 24))
+			if box.intersects(Rect2(582, 382, 36, 36)) or (box.get_center() - Vector2(600, 400)).dot(dir) > 0.0:
+				on_it.append([k, w])
+	_check(on_it.is_empty(), "a lesson's edge arrow never lies on its own words: %s" % [on_it])
 	_check(ids.size() == 9 - 1 and ids.all(func(id): return not GlanceSheet.course_by_id(id).is_empty()), "FIRST MATCH: every goal has its sheet %s" % [ids])
 	await _clear()
 	var base := _spawn_design(1, "Outpost", load("res://scripts/galaxy/outpost.gd").design(), Vector3(0, 400, 0), 0.0)
