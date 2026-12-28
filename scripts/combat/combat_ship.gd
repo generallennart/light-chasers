@@ -447,7 +447,14 @@ func cell_return() -> bool:
 	return Supply.return_battery(self) > 0
 
 
+## Its team is out: it stands without crew, for whoever takes it (vision, 25 Dec).
+func left_behind() -> bool:
+	return team >= 0 and team <= 3 and arena_node != null and arena_node.has_method("team_out") and arena_node.team_out(team)
+
+
 func display_name() -> String:
+	if left_behind():
+		return "Abandoned %s %s" % [Clarity.TEAM_NAMES[team], design.name]
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	if FieldPost.is_post(self):
@@ -479,7 +486,7 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return str(design.name) + _no_text()
+	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:
@@ -522,6 +529,7 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
+var _sign: HullSign = null   # its team's shape on its sides (small ships)
 var _far_hull: FarHull = null   # solid plating at range on Low and Medium
 ## The clone tank on the hull of a ship designed without a medbay.
 var _tank: Node3D = null
@@ -579,6 +587,8 @@ func _build_visuals() -> void:
 		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
+		if NestGuns.wants(design, types[i]):
+			part.barrel.add_child(NestGuns.tubes())
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
@@ -590,6 +600,9 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
+	_sign = HullSign.make(self)
+	if _sign:
+		add_child(_sign)
 	if Respawn.clone_cockpit(self) or CloneTank.DEV_ALWAYS:
 		_tank = CloneTank.make(self)
 		if _tank:
@@ -673,6 +686,8 @@ func _far_lamps_follow_power() -> void:
 	if has_power() == _lamp_power:
 		return
 	_lamp_power = has_power()
+	if _sign:
+		_sign.redraw()
 	for i in mini(_mats.size(), types.size()):
 		if types[i] in FAR_LAMPS:
 			_paint(i)
@@ -705,6 +720,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_hulk, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
+	if _sign:
+		_set_layers(_sign, Clarity.LAYER_OUTSIDE if on else 1)
 	if _tank:
 		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
 	for big in ["SawArt", "GrinderArt"]:
@@ -858,6 +875,8 @@ func _pad_paint(hull: Color, t: int) -> StandardMaterial3D:
 func _paint(i: int) -> void:
 	if _far_hull:
 		_far_hull.mark(i)
+	if _sign:
+		_sign.mark(i)
 	if _hulk:
 		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
@@ -2961,7 +2980,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if Economy.current:
 			var pool := {}
 			for j in g:
-				EconDefs.add_to(pool, EconDefs.part_cost(types[j]))
+				EconDefs.add_to(pool, EconDefs.scrap_of(self, j))
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))

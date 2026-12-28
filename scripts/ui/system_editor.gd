@@ -446,8 +446,8 @@ func kind_name(kind: String) -> String:
 
 func kind_does(kind: String) -> String:
 	match kind:
-		"nebula_emission": return "Hides ships past %d m." % roundi(Phenomena.EMISSION_SIGHT)
-		"nebula_dark": return "Hides ships past %d m." % roundi(Phenomena.DARK_SIGHT)
+		"nebula_emission": return "Nobody sees past %d m." % roundi(Phenomena.EMISSION_SIGHT)
+		"nebula_dark": return "Nobody sees past %d m." % roundi(Phenomena.DARK_SIGHT)
 	return str(DO.get(kind, ""))
 
 

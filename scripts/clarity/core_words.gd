@@ -22,13 +22,17 @@ static func stolen(arena: Node, t: int, thief: Node, peer: int, seen: bool) -> A
 	var team := int(me.get("team", -1))
 	var core: String = Clarity.TEAM_NAMES[t % 4]
 	var by: String = Clarity.TEAM_NAMES[thief.team % 4]
+	if arena.team_out(team):   # a watcher: what happened, no order
+		if thief.team == arena.eyes(peer):
+			return ["%s HAS THE %s CORE" % [who_flies(arena, thief).to_upper(), core], "it shows on every map"]
+		return ["%s STOLE THE %s CORE" % [by, core], "it shows on every map"]
 	if team == thief.team:
 		if thief.ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]:
 			return ["YOU HAVE THE %s CORE" % core, "bring it to your Outpost"]
 		return ["%s HAS THE %s CORE" % [who_flies(arena, thief).to_upper(), core], "keep that ship alive until your Outpost"]
 	if team == t:   # who has it aboard is theirs to find out: only what one of us sees
 		return ["%s STOLE YOUR CORE" % by, "stop the %s" % thief.mark_name() if seen else "stop the thief"]
-	return ["CORE STOLEN", "%s took the %s Core. It shows on every map." % [by, core]]
+	return ["CORE STOLEN", "%s took the %s CORE. It shows on every map." % [by, core]]
 
 
 ## The person at the helm, else any person aboard, else the ship.
@@ -46,7 +50,7 @@ static func who_flies(arena: Node, s: Node) -> String:
 
 ## Why a team is out once its Core broke; it stands on the end page too.
 static func broke(holder: int) -> String:
-	return "Core broke" if holder < 0 else "Core broke in %s's vault" % Clarity.TEAM_NAMES[holder % 4]
+	return "CORE broke" if holder < 0 else "CORE broke in %s's vault" % Clarity.TEAM_NAMES[holder % 4]
 
 
 ## The cause as this team reads it, a whole sentence.
@@ -54,21 +58,20 @@ static func cause(t: int, why: String, team: int) -> String:
 	var said := why
 	if team >= 0:
 		said = said.replace("in %s's vault" % Clarity.TEAM_NAMES[team % 4], "in your vault")
-	if why.begins_with("Core broke"):
-		return ("Your " if t == team else "%s's " % Clarity.TEAM_NAMES[t % 4]) + said
+	if why.begins_with("CORE broke"):
+		return ("YOUR " if t == team else "%s " % Clarity.TEAM_NAMES[t % 4]) + said
 	return ("Your team has " if t == team else "%s has " % Clarity.TEAM_NAMES[t % 4]) + said
 
 
-## A team that is out while others play on: its line under the globe. It keeps its
-## ships and may fly and fight; only the others can still win.
-static func out_line(teams: int, out: Dictionary, flies: bool) -> String:
+## A team that is out while others play on: its line under the globe.
+static func out_line(teams: int, out: Dictionary) -> String:
 	var left := range(teams).filter(func(t): return not out.has(t)).map(func(t): return Clarity.TEAM_NAMES[t % 4])
-	return "YOUR TEAM IS OUT: %s%s will win" % ["you can fly on, " if flies else "", " or ".join(left)]
+	return "YOUR TEAM IS OUT: you watch from here, %s will win" % " or ".join(left)
 
 
 ## The Core whose last seconds this team must know: {"t", "text", "left", "of"}, or
-## empty. Your own goes before one you hold.
-static func last_seconds(cores: Dictionary, out: Dictionary, team: int) -> Dictionary:
+## empty. Your own goes before one you hold. A watcher (`by_name`) reads whose it is.
+static func last_seconds(cores: Dictionary, out: Dictionary, team: int, by_name := false) -> Dictionary:
 	var best := {}
 	for t in cores:
 		var c: Dictionary = cores[t]
@@ -79,5 +82,5 @@ static func last_seconds(cores: Dictionary, out: Dictionary, team: int) -> Dicti
 			continue
 		if best.is_empty() or int(t) == team or int(best.t) != team and left < float(best.left):
 			best = {"t": int(t), "left": left, "of": of,
-				"text": ("YOUR CORE BREAKS IN %d" if int(t) == team else "%s IS OUT IN %%d" % Clarity.TEAM_NAMES[int(t) % 4]) % ceili(left)}
+				"text": (("YOUR CORE BREAKS IN %d" if not by_name else "%s CORE BREAKS IN %%d" % Clarity.TEAM_NAMES[team % 4]) if int(t) == team else "%s IS OUT IN %%d" % Clarity.TEAM_NAMES[int(t) % 4]) % ceili(left)}
 	return best

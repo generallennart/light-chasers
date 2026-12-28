@@ -47,6 +47,8 @@ func _process(delta: float) -> void:
 	visible = not (_seen.is_empty() and _hot == null) and not Clarity.map_open
 	if visible:
 		queue_redraw()
+	else:
+		plates = Rect2()
 	_place_small()
 
 
@@ -79,6 +81,7 @@ func _left(p: int) -> float:
 
 
 func _draw() -> void:
+	plates = Rect2()
 	if Clarity.sheet_no_clock:
 		return
 	var me_id := multiplayer.get_unique_id()
@@ -144,6 +147,8 @@ func _draw() -> void:
 				_world_mark(s, left, held)
 
 
+var plates := Rect2()   # all big plates this frame
+
 const SMALL := Vector2(460.0, 72.0)
 var small_rect := Rect2()
 var stands_frame := -10   # the small plate stood in this frame: the notices wait
@@ -188,6 +193,7 @@ static func owner_title(ship_name: String, team: int) -> String:
 func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, col: Color, alarm: bool, ticks := ceili(Defs.CAPTURE_HOLD)) -> void:
 	var r := Rect2(c - Vector2(PLATE_W / 2.0, 0.0), Vector2(PLATE_W, PLATE_H))
 	Clarity.add_block(r)
+	plates = plates.merge(r) if plates.has_area() else r
 	draw_rect(r, Color(0.02, 0.03, 0.06, 0.88))
 	var edge := col
 	if alarm:

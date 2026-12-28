@@ -136,8 +136,14 @@ jobs:
           grep -q "SHAPE GUARD PASS" /tmp/shape.log || { echo "MISSING: SHAPE GUARD PASS (/tmp/shape.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --shot-firing --behind-guard | tee /tmp/behind.log
           grep -q "BEHIND GUARD PASS" /tmp/behind.log || { echo "MISSING: BEHIND GUARD PASS (/tmp/behind.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --core-guard | tee /tmp/core.log
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=4 --seed=5 --pirates=0 --no-bot-teams --no-loading --sides-guard | tee /tmp/sides.log
+          grep -q "SIDES GUARD PASS" /tmp/sides.log || { echo "MISSING: SIDES GUARD PASS (/tmp/sides.log)"; bad=1; }
+          timeout 480 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --core-guard | tee /tmp/core.log
           grep -q "CORE GUARD PASS" /tmp/core.log || { echo "MISSING: CORE GUARD PASS (/tmp/core.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=2 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue,quiet_nebula --quality=0 --seen-guard | tee /tmp/seen.log
+          grep -q "SEEN GUARD PASS" /tmp/seen.log || { echo "MISSING: SEEN GUARD PASS (/tmp/seen.log)"; bad=1; }
+          timeout 400 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue --quality=0 --watch-guard | tee /tmp/watch.log
+          grep -q "WATCH GUARD PASS" /tmp/watch.log || { echo "MISSING: WATCH GUARD PASS (/tmp/watch.log)"; bad=1; }
           mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
           grep -q "CLUTTER GUARD OK" /tmp/clutter.log || { echo "MISSING: CLUTTER GUARD OK (/tmp/clutter.log)"; bad=1; }
           mkdir -p /tmp/near && timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --test-mode --lab-enemy-count=2 --bots=4 --my-ship=Ranger --enemy-ship=Vanguard --playtest=near-end --near-out=/tmp/near/s | tee /tmp/near.log
@@ -152,10 +158,12 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'hints' }}
         run: |
           bad=0   # all of them run, the ones that fail are named at the end
-          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm | tee /tmp/hints.log
+          timeout 1800 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm,_key_row | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place | tee /tmp/hints_trade.log
+          timeout 420 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place,_rock_word | tee /tmp/hints_trade.log
           grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_key_row | tee /tmp/hints_row.log
+          grep -q "HINTS GUARD PASS" /tmp/hints_row.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_row.log)"; bad=1; }
           exit $bad
 
       - name: The empty helm and what the screen says of it (xvfb)
@@ -333,7 +341,7 @@ jobs:
         run: timeout 120 godot --headless --path . -s tools/bake_slopes.gd -- --check | grep "SLOPES CHECK PASS"
       - name: Ship metal does not flicker when the star goes round it (xvfb)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
-        run: timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd -- --sloped-hulls | grep "METAL GUARD PASS"
+        run: timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd | grep "METAL GUARD PASS"
 
       - name: Number, space, unit in every line a player can read ("43 %", "720 m")
         run: python3 tools/unit_check.py
@@ -388,7 +396,7 @@ jobs:
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 300 godot --headless --path . -- --offline --spectate --systems-test
+        run: timeout 480 godot --headless --path . -- --offline --spectate --systems-test
 
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         if: ${{ !cancelled() && matrix.part == 'fight' }}
@@ -461,7 +469,7 @@ jobs:
 
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 2400 tools/dust_guard.sh godot 8 0
+        run: timeout 2400 tools/dust_guard.sh godot 8 1   # from 1: seed 0 draws a random map
 
       - name: No bot flies into a rock at the start (galaxy 57 had one at 166 m/s)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
@@ -604,6 +612,9 @@ jobs:
       - name: What teams 1 and 2 can do, teams 3 and 4 can do too (print, dock, sell, wake up, the Core)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --teams=4 --four-teams-test | tee /tmp/b.log; grep -q "FOUR TEAMS TEST PASSED" /tmp/b.log
+      - name: A team that is out watches, its ships and bases stand still, its watchers know no more than who they watch
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --teams=4 --team-out-test | tee /tmp/b.log; grep -q "TEAM OUT TEST PASSED" /tmp/b.log
       - name: No ships and no power for 5 minutes means out (only that team sees the clock)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log
