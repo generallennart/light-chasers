@@ -263,7 +263,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -652,6 +652,10 @@ func _ready() -> void:
 		load("res://scripts/dev/weapons_test.gd").arc_report(self)
 		get_tree().quit(1 if get_meta("audit_failed", false) else 0)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--crew-busy="):
+			var cb: Node = load("res://scripts/dev/crew_busy.gd").new()
+			cb.arena = self
+			add_child(cb)
 		if a.begins_with("--duel-sim="):
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
@@ -1260,7 +1264,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--crew-busy=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 

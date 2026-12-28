@@ -1730,6 +1730,20 @@ func _second_alone(s: Node, _spot: Array, _bar: Control) -> String:
 	await _snap("second_nobody_flies")
 	if not hud.nobody or hud.air_drawn[0] != hud.NOBODY or hud.air_drawn[1][1] != "stand up, go to the bridge":
 		return "the pilot is dead, I sit at a gun and read %s" % [hud.air_drawn]
+	# Somebody else is on foot already: that one goes, and I read who.
+	const EVE := 9701
+	arena.crew[EVE] = {"team": int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[EVE] = "Eve"
+	arena.avatar_pos[EVE] = [s.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(s, ShipInterior.seat_tile(s, "helm") + Vector3i(1, 0, 2))), 0.0, ""]
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	await _snap("second_eve_goes")
+	var goes: String = hud.air_drawn[1][1] if hud.nobody else "nothing"
+	arena.crew.erase(EVE)
+	arena.avatar_pos.erase(EVE)
+	Net.players.erase(EVE)
+	if goes != "Eve goes to the bridge":
+		return "Eve is on foot beside the bridge, and at my gun I read '%s'" % goes
 	arena.crew[DANA].merge({"seat": "helm", "ship": s.ship_id, "hp": 100.0, "dead": 0.0}, true)
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.6)

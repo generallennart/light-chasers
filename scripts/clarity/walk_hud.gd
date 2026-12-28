@@ -829,6 +829,8 @@ const DYING_OUT := "you are dying: follow the arrow"
 var leaving := false   # the plate sends you out: the one arrow leads to a room with air
 var nobody := false    # the plate says that nobody flies
 
+var nearer := 0        # the friend on foot who is led to the empty helm instead of you, 0 = you are
+
 const NOBODY := "NOBODY FLIES"
 const HELM_FS := 13
 const HELM_H := 18.0
@@ -876,6 +878,12 @@ func _nobody_plate(vs: Vector2) -> void:
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	nobody = true
+	nearer = over.share.whose(ShipInterior.seat_part(s, "helm"))
+	if nearer != 0 and arena.nearest_free_seat(s, controller._walk_pos) != "helm" and over.share.has_job(multiplayer.get_unique_id()):
+		act = ["", "%s is nearer to the %s" % [SeatSwap.who(nearer), place]]   # the arrow has another job for you
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	nearer = 0
 	if over.way_shut(s, ShipInterior.seat_part(s, "helm")):
 		act = ["", ("no air" if not s.air_low.is_empty() else "fire") + " on the way to the " + place]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
@@ -908,28 +916,14 @@ func _nobody_flies(vs: Vector2) -> void:
 	nobody = true
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	var act := []
+	var who := JobShare.who_flies(arena, s, over)   # one goes, not every gunner
 	if over._no_air(s, ShipInterior.seat_tile(s, "helm")):
 		act = ["", "no air in the " + place]
-	elif _nearest_to_helm(s):   # one goes, not every gunner
+	elif who == multiplayer.get_unique_id():
 		act = [Keybinds.fmt("{man}").to_upper(), "stand up, go to the " + place]
+	elif arena.crew.get(who, {}).get("walk", 0) == s.ship_id and not (who == _pilot and over.mends_first(s)):   # the arrow leads them there
+		act = ["", "%s goes to the %s" % [SeatSwap.who(who), place]]
 	air_drawn = [NOBODY, act if not act.is_empty() else ["", ""], _big_plate(vs, NOBODY, _big_top(), act), -1.0]
-
-
-## Of all who sit aboard: is my seat the nearest to the helm?
-func _nearest_to_helm(s: Node) -> bool:
-	var helm := ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))
-	var me: int = multiplayer.get_unique_id()
-	var best := 0
-	var least := INF
-	for p: int in arena.crew:
-		var c: Dictionary = arena.crew[p]
-		if int(c.get("ship", 0)) != s.ship_id or str(c.get("seat", "")) == "" or float(c.get("dead", 0.0)) > 0.0 or not Net.players.has(p) and p != me:
-			continue
-		var d := ShipInterior.tile_center(ShipInterior.seat_tile(s, c.seat)).distance_to(helm)
-		if d < least - 0.01 or absf(d - least) <= 0.01 and p < best:
-			best = p
-			least = d
-	return best == me
 
 
 func _air_plate(vs: Vector2, seated: bool) -> void:
@@ -937,6 +931,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_small = false
 	leaving = false
 	nobody = false
+	nearer = 0
 	if controller.my().get("dead", 0.0) > 0.0:
 		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:

@@ -64,6 +64,8 @@ var _was_shown := false
 
 func _process(delta: float) -> void:
 	var me: Dictionary = controller.my()
+	var aboard: int = int(me.get("ship", 0))
+	idle.step(arena, controller, arena.ships.get(aboard if aboard != 0 else int(me.get("walk", 0))), delta)
 	visible = Clarity.compact() and me.get("seat", "") != "" and _ship() != null and me.get("walk", 0) == 0 and not Clarity.map_open and Clarity.modal_rect.size.x <= 0.0
 	if not visible:
 		_was_shown = false
@@ -100,6 +102,7 @@ var shows := false
 var strip := false   # the crew's volleys stand under the tiles
 const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where the pilot's key row stands, under the tiles
+var idle := IdleGun.new()   # a gunner without a shot
 var head_now := ""   # guard: the line over the bar
 var head_rect := Rect2()   # guard: a title with a key, in the bar's own places
 var signs_now := 0         # guard: tiles that show an empty battery
@@ -218,6 +221,7 @@ const OFF_AFTER := 0.3    # s the nose is off before the bar says so
 const OFF_SLACK := 2.0    # deg past the target's edge that still count as on it
 const OFF_KEEP := 3.0     # deg less once it is said, so that it never flickers
 var _off_s := 0.0
+var no_shot := false      # the line says NO SHOT: tiles and the click key say it too
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
 
 
@@ -367,6 +371,7 @@ func _signs(line: String, at: Vector2, fs: int) -> void:
 func _draw() -> void:
 	var was_off := nose_off
 	nose_off = false
+	no_shot = false
 	shows = false
 	strip = false
 	head_now = ""
@@ -499,7 +504,12 @@ func _draw() -> void:
 			short.erase(g)
 	var far: bool = reach > 0.0 and can_fire.all(func(gi): return short.has(gi) or Defs.part_reach(ship.types[gi]) <= 0.0)
 	nose_off = nose_off and not far and not shoots.is_empty() and shoots.all(func(gi): return why.has(gi))
-	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
+	no_shot = idle.line != "" and not far and dazed <= 0.0 and not controller.walk_hud.nobody   # one order at a time
+	if no_shot:   # wherever the sight points: no gun here reaches an enemy
+		for g in shoots:
+			var w := IdleGun.why(ship, g, t) if t != null and t.alive else ""
+			why[g] = w if w != "" else "arc"
+	var ready := not no_shot and full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
@@ -538,11 +548,11 @@ func _draw() -> void:
 		# one frame (flash check: 3.1 % of the screen jumped).
 		if k == 0:
 			_step_calm(ship, t)
-		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off or no_side) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
+		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off or no_side or no_shot) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
 		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off or no_side) and why.has(g) or short.has(g) else 0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off or no_side or no_shot) and why.has(g) or short.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 			if _calm_a > 0.0 and full_on:   # loaded, and nobody about: its name in a pale edge
 				draw_rect(r, Color(0.05, 0.07, 0.11, _calm_a))
@@ -694,6 +704,8 @@ func _draw() -> void:
 		_quiet_since = Defs.game_time()
 	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
 		head = ""
+	if no_shot:
+		head = idle.line
 	_calm = quiet and head == ""
 	head_now = head
 	if head.contains("["):
