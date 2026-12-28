@@ -125,6 +125,7 @@ const CRIT_AGAIN := 60.0
 var _crit_was := ""
 var _crit_told := ""
 var _crit_up := false
+var _crit_line := ""   # as it stands at the top now
 
 ## Flight School hush: before its first step, and in steps whose quiet list
 ## has "supply_alert" (notice and panel line both).
@@ -140,6 +141,17 @@ func _critical_alert(ship: Node, delta: float) -> void:
 	var what := empty_line(ship, _rows)
 	var key := RegEx.create_from_string("[0-9]+").sub(what, "", true)   # one more dry thruster is no news
 	_crit_t -= delta
+	# The line stands for seconds: its counts run on, like the row's at the ship
+	# (vision, 25 Dec: "4 ready" over "a battery is being made").
+	var fresh := what + ". " + where_from(ship) if what != "" else ""
+	if _crit_line != "" and fresh != _crit_line:
+		if controller.plates.turn(_crit_line, fresh):
+			if fresh != "":
+				controller._stand_notice()
+			else:
+				controller._notice.text = ""
+				controller._notice.modulate.a = 0.0
+		_crit_line = fresh
 	# Flight School can hush it while a step teaches something else; before
 	# its first step it is hushed too, and a notice already up is taken down.
 	if hushed():
@@ -156,7 +168,8 @@ func _critical_alert(ship: Node, delta: float) -> void:
 	if key != "" and (flying or (Clarity.fighting and seat != "" and mine)) and key != _crit_was:
 		if key != _crit_told or _crit_t <= 0.0:
 			_crit_up = true
-			controller._show_notice(what + ". " + where_from(ship))
+			_crit_line = fresh
+			controller._show_notice(fresh)
 			_crit_told = key
 			_crit_t = CRIT_AGAIN
 		_crit_was = key
@@ -173,7 +186,7 @@ static func where_from(ship: Node) -> String:
 
 
 ## Thrusters without a battery, "" when all have some. Each has its own; only
-## when all are dry the ship is left with Defs.DRIFT_ACCEL. That the guns are
+## when all that push it ahead are dry the ship is left with Defs.DRIFT_ACCEL. That the guns are
 ## empty stands over the guns (VolleyBar.dry_head), nowhere else.
 static func empty_line(ship: Node, rows: Array) -> String:
 	var out := 0
@@ -184,7 +197,7 @@ static func empty_line(ship: Node, rows: Array) -> String:
 				if p[0] >= 0 and p[1] > 0:   # a destroyed one is another line's matter
 					all += 1
 					out += 1 if p[0] == 0 else 0
-	if out > 0 and out == all:
+	if ship.forward_dry():   # what the row at the ship asks too
 		return "THRUSTERS EMPTY: the ship hardly moves"
 	return "%d of %d THRUSTERS EMPTY: the ship is slower" % [out, all] if out > 0 else ""
 

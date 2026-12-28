@@ -125,8 +125,8 @@ var _pilot_hud: Control
 const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const FACE_SENS := 0.003
 ## Pilot stance (G 18:24, Cosmoteer QOL): which side faces the target
-## (-1 = your own mouse pose, 0 = BEST side, 1.. = CombatShip.STANCE_FACES
-## index + 1), which range to hold (0 = where you are) and orbit direction.
+## (-1 = your own mouse pose, 1.. = CombatShip.STANCE_FACES index + 1; never
+## one the game picks: vision, 25 Dec), which range to hold (0 = where you are) and orbit direction.
 var stance_face := 1
 ## Preferred spot around the locked enemy (CombatShip.spot_of): yaw from its
 ## heading, elevation, distance. z = 0: not set yet (picked on lock).
@@ -135,8 +135,6 @@ var spot := Vector3.ZERO
 var spot_edit := false
 var _spot_dirty := false
 var _spot_for := 0
-var _best_face := 0
-var _best_t := 0.0
 var _manual_px := 0.0
 ## FREE ROLL (G 18:34: "needed when we want actual free movement like
 ## loopings"): U toggles. The mouse turns the ship about its own axes, no
@@ -1707,7 +1705,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# (G 20:07: Q mans stations now).
 			_carry_miss("door")
 			# Tap: open or close (on letting go). Held: lock or unlock.
-			_door_key = Interior.nearest_door(arena.ships[_my().walk], _walk_pos, 2.2)[0]
+			_door_key = Interior.use_door(arena.ships[_my().walk], _walk_pos, _face_yaw)[0]
 			_door_held = 0.0
 		else:
 			_use_first = true
@@ -1744,8 +1742,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		stance_face = 1
 		_manual_px = 0.0
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_H and _my().get("seat", "") == "helm":
-		# Side that faces the target: BEST -> NOSE -> LEFT -> RIGHT -> TOP -> BELLY.
-		stance_face = (maxi(stance_face, 0) + 1) % (CombatShip.STANCE_FACES.size() + 1)
+		stance_face = next_face(stance_face)
 		_manual_px = 0.0
 		_show_notice("Facing the target with: " + stance_face_name())
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and _my().get("seat", "") == "helm":
@@ -2934,7 +2931,7 @@ func _use_hits_door() -> bool:
 	var ws = arena.ships.get(_my().get("walk", 0))
 	if ws == null or not Hulk.ours(ws, int(_my().get("team", -1))):
 		return false
-	if Interior.nearest_door(ws, _walk_pos, 2.2).is_empty():
+	if Interior.use_door(ws, _walk_pos, _face_yaw).is_empty():
 		return false
 	if arena.match_rules and arena.match_rules.vault_prompt(ws, _walk_pos, _my().get("team", -1)) != "":
 		return false   # at your vault USE is for the Core; own crew pass doors anyway
@@ -3262,8 +3259,8 @@ func _off_line(ship: Node) -> String:
 	if ship.hp[i] <= 0.0 or ship.is_online(i) or Interior.is_structure(ship.types[i]):
 		return ""
 	var why: String = ship_bar._why_off(i)
-	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] == "helm"):
-		return ""   # the seat's own line offers it
+	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] != ""):
+		return ""   # the seat's own line offers it: a gun runs as soon as you sit at it, pilot or not
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
 	return "%s: %s" % [Interior.place_name(ship.types[i]), why]
@@ -3463,17 +3460,17 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append(_pod_hint(ship))
 		elif not brief:
 			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
-		var door: Array = Interior.nearest_door(ship, _walk_pos, 2.2) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
+		var door: Array = Interior.use_door(ship, _walk_pos, _face_yaw) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
 		if not door.is_empty() and ship.has_method("door_locked") and ship.door_locked(door[0]):
 			# Lockdown bolt: say at once that our own crew still pass.
 			lines.append("LOCKED · you pass in %d s, boarders need %d s" % [roundi(Defs.LOCK_PASS), roundi(Defs.LOCK_BREAK)])
 			lines.append("Hold {door}: UNLOCK")
 		elif brief:
 			if not door.is_empty():
-				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else "open this door" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close this door", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s%s" % ["open this door to space" if _shut_to_space(ship, door[0]) else ("open " if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close ") + Interior.door_words(ship, door[0], _walk_pos), ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 		else:
 			if not door.is_empty():
-				lines.append("{door}: %s this door%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
+				lines.append("{door}: %s %s%s (closed doors stop boarders, fire and air)" % ["open" if ship.doors.get(door[0], 0) == Interior.DOOR_CLOSED else "close", Interior.door_words(ship, door[0], _walk_pos), ", hold to LOCK" if _can_lock(ship, door[0]) else ""])
 	else:
 		var taking: bool = me.get("capture") is Dictionary and int(me.capture.get("ship", 0)) == ship.ship_id
 		var fix_line := func(l): return str(l).begins_with("Hold {fix}: break the")
@@ -5092,7 +5089,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		_face_raw.z = wrapf(_face_raw.z - yx * 1.6 * delta, -PI, PI)
 		_set_heading_from(ship)
 		if stance_face >= 0:
-			var k := _stance_index(ship)
+			var k := _stance_index()
 			var pose: Vector3 = CombatShip.STANCE_FACES[k][2]
 			_face_raw = Vector3(pose.x, pose.y, _face_raw.z)
 		var t = arena.ships.get(ship.target_id)
@@ -5134,23 +5131,19 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	return {"pilot": 1, "lock": false, "heading": pilot_heading(), "move": Vector3(yx, updown, fwd), "volley": _volley}
 
 
-func _stance_index(ship: Node) -> int:
-	if stance_face == 0:
-		var now := Time.get_ticks_msec() / 1000.0
-		if now > _best_t:
-			_best_t = now + 0.6
-			_best_face = ship.best_face()
-		return _best_face
+## H: NOSE -> LEFT -> RIGHT -> TOP -> BELLY -> NOSE; from your own pose the nose.
+static func next_face(now: int) -> int:
+	return maxi(now, 0) % CombatShip.STANCE_FACES.size() + 1
+
+
+func _stance_index() -> int:
 	return clampi(stance_face - 1, 0, CombatShip.STANCE_FACES.size() - 1)
 
 
 func stance_face_name() -> String:
 	if stance_face < 0:
 		return "YOUR POSE (H: back to presets)"
-	if stance_face == 0:
-		var ship = arena.ships.get(_my().get("ship", 0))
-		return "BEST SIDE (%s)" % CombatShip.STANCE_FACES[_stance_index(ship)][0] if ship else "BEST SIDE"
-	return CombatShip.STANCE_FACES[stance_face - 1][0]
+	return CombatShip.STANCE_FACES[_stance_index()][0]
 
 
 ## Spot picked when locking on: where you are now, pulled in to 75% of your
