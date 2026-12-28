@@ -344,6 +344,7 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 func _star_faces(amount: float) -> void:
 	for n in get_tree().get_nodes_in_group("star_faces"):
 		((n as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("murk", amount)
+	HullSign.in_the_dark(amount if glow < 1.0 else 0.0)
 
 
 func seen_from() -> Camera3D:

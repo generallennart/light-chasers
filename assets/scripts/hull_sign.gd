@@ -67,6 +67,8 @@ static func places(owner: Dictionary, type_of: Callable) -> Array:
 				for s in [along, -along]:   # a neighbour that stands out hides it from there
 					if owner.has(c + d * k + s):
 						score += 0.8 / k
+			if owner.has(c + d + along) and owner.has(c + d - along):
+				score = INF   # at the bottom of a slot, half hidden
 			var r := _reach(owner, type_of, c, d, along)
 			var l := _reach(owner, type_of, c, d, -along)
 			var u := _reach(owner, type_of, c, d, Vector3i.UP)
@@ -156,6 +158,11 @@ func redraw() -> void:
 		if ship.hp[i] > 0.0 and not ship.ghost[i] and ship.wreck < 0.0 and ship.is_online(i):
 			now.append([p[0], p[1], ship._worn[i], p[3], p[4]])
 	mesh = _mesh_of(now, 1.0 if ship.has_power() else UNLIT)
+
+
+## Inside a dark cloud (0..1) the signs glow less, so that no ship is found by its sign before its lamps.
+static func in_the_dark(k: float) -> void:
+	_material().set_shader_parameter("dark", k)
 
 
 static func _material() -> ShaderMaterial:
