@@ -1110,6 +1110,22 @@ func _store() -> String:
 					_me.hp[i] = _me.max_hp[i]
 			_ctl.plates.now = {}
 			await _wait(0.2)
+	# Whole but switched off: no hand is sent to mend it.
+	var held: Callable = _hold
+	_hold = func() -> void:
+		held.call()
+		for i: int in drives:
+			_me.ion_t[i] = 6.0
+			_me.ion_emp[i] = 1
+	await _wait(1.2)
+	await _snap("store_drive_off")
+	var off_row: String = _ctl._pilot_hud.space_words
+	_hold = held
+	for i: int in drives:
+		_me.ion_t[i] = 0.0
+		_me.ion_emp[i] = 0
+	if not off_row.begins_with("no jump: drive off by "):
+		return "the drive is switched off, and SPACE says '%s'" % off_row
 	var up := InputEventKey.new()
 	up.keycode = KEY_TAB
 	up.physical_keycode = KEY_TAB
