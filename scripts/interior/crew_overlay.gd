@@ -684,6 +684,7 @@ func _kills(s: Node, t: Vector3i) -> bool:
 	return (_burns(s, t) or _no_air(s, t)) and not _fit_for(s, t)
 
 
+var job_at := Vector3i.ZERO   # its tile, while troubles_said has any: the big plate reads it
 var job_part := -1       # guard: the part the arrow is for (a boarder: -peer)
 var _clear := {}         # where I can walk without passing a room that burns or has no air ({} = no such room in the way)
 var _way_cures: Array = []   # [kind, part] that ends the bad air of a room I would have to pass
@@ -940,13 +941,13 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		return 0
 	# The plate that nobody flies and the arrow say one thing.
 	var pick: int = order[0]
-	if door_job != 0 and order.has(door_job) and s.types[DOOR_JOB - door_job] in Defs.BRAINS and found[pick][0] >= WORTH["BOARDER DOOR"] - 1.0:
+	if door_job != 0 and mend.is_empty() and order.has(door_job) and s.types[DOOR_JOB - door_job] in Defs.BRAINS and found[pick][0] >= WORTH["BOARDER DOOR"] - 1.0:
 		pass   # who is to fly comes to that door first: one goal, no change at it
 	elif controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0:
 		for q in order:
 			pick = q if (found[q][1] == "COCKPIT" if helm_cure.is_empty() else q == helm_cure[1]) else pick
 	elif not mend.is_empty() and found.has(mend[1]) and mend[1] in order:
-		pick = pick if found[pick][0] < WORTH["FIRE"] else mend[1]   # a boarder in the room first
+		pick = pick if found[pick][0] < WORTH["FIRE"] and pick != door_job else mend[1]   # a boarder in the room first, one at a door only once you can breathe
 	elif not _job_at.is_empty() and _job_at[0] != pick and found.has(_job_at[0]) and found[_job_at[0]][1] == _job_at[1] and _job_at[0] in order \
 			and found[_job_at[0]][0] < JobShare.TAKEN and (_t - float(_job_at[2]) < JOB_STAYS and not found[pick][1] in ["FIRE", "BOARDER"] or found[_job_at[0]][0] - found[pick][0] < STICK):
 		pick = _job_at[0]
@@ -957,6 +958,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	for q in order:
 		troubles_said.append(found[q][1])
 	job_part = pick
+	job_at = found[pick][3] if found[pick][3] is Vector3i else Interior.tile_of(found[pick][3])
 	var kind: String = found[pick][1]
 	if kind in ["COCKPIT", "GUN"] and int(keys.get("man", -1)) == pick:
 		job_said = ""

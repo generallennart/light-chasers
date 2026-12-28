@@ -744,7 +744,7 @@ func _note_fight(groups: Dictionary, foreign: bool) -> void:
 	var row := func(t: Vector3i) -> String:
 		for i in _tile_parts(t):
 			var key := _group_key(i)
-			if groups.has(key) and i in groups[key].parts:
+			if groups.has(key) and i in groups[key].get("parts", []):
 				return key
 		return "hull"
 	for d in RoomAlarm.doors(arena, _ship, _doors):

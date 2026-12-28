@@ -866,9 +866,15 @@ func _nobody_plate(vs: Vector2) -> void:
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	var act := ["", "go to the " + place]
 	var at := ShipInterior.seat_tile(s, "helm")
-	if over.door_job != 0 and over.job_part == over.door_job and s.types[over.DOOR_JOB - over.door_job] in Defs.BRAINS:
+	if over.door_job != 0 and over.job_part == over.door_job and not over.troubles_said.is_empty():
 		# The arrow leads to the boarder at that door: the plate says the same.
-		act = ["", "a boarder is at the %s door: stop them first" % place]
+		act = ["", "a boarder is at the %s: stop them first" % over.door_word.to_lower()]
+		nobody = true
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	if not over.troubles_said.is_empty() and over.troubles_said[0] == "FIRE" and Hazards.same_room(s, over.job_at, at):
+		# "Go to the cockpit" into its fire, while the arrow led to the extinguisher.
+		act = ["", "fire in the %s: put it out first" % place]
 		nobody = true
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
