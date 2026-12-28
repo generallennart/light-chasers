@@ -121,6 +121,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.target_module = -1
 	if target != null and seat == "helm" and ship.design.get("base", false) and not FieldPost.is_post(ship):
 		target = _share_fire(ship, target, arena)
+	if target != null and FieldPost.is_post(ship):
+		target = FieldPost.shares_fire(ship, target, arena)
 	if target == null:
 		var hunt := Cloak.bot_search(ship, seat, arena) if ship.cloak_lock != 0 and not arena._has_human(ship.ship_id) else {}
 		if not hunt.is_empty():
@@ -141,7 +143,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			# The Outpost's staff take another part with every volley, so the
 			# damage spreads over the raider's hull.
-			if not _open_to(ship, target, ship.target_module) or (ship.design.get("base", false) and not FieldPost.is_post(ship)):
+			if not _open_to(ship, target, ship.target_module) or ship.design.get("base", false):
 				ship.target_module = -1
 		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
 			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close
@@ -593,8 +595,7 @@ static func _staff_part(base: Node, target: Node) -> int:
 		return _open_part(base, target, Outpost.STAFF_AIM)
 	if str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
 		return _open_part(base, target, FieldPost.STAFF_AIM_BIG)
-	var part := _open_part(base, target, FieldPost.STAFF_AIM)
-	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
+	return FieldPost.staff_part(base, target)
 
 
 ## A post stands still and so does who fights it: a gun on its far side stayed

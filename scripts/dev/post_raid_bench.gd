@@ -170,6 +170,11 @@ func _ready() -> void:
 			get_tree().quit()
 			return
 		var alive: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
+		for i in ids:
+			if not i in alive and arena.ships.has(i) and not arena.ships[i].has_meta("told_end"):
+				var e: Node = arena.ships[i]
+				e.set_meta("told_end", true)
+				print("POST RAIDER LOST at %.0f s: brains %d, reactors %d, whole %.0f%%, hit last by %s" % [t, e.count_brains(), e.count_alive("reactor"), 100.0 * e.rest_fraction(), e.get_meta("last_harm", "-")])
 		for i in alive:   # the one who carries
 			Supply._bot_haul(arena.ships[i], 1.0 / Engine.physics_ticks_per_second)
 			if "--post-mark" in OS.get_cmdline_user_args() and is_instance_valid(p) and p.hp[p.types.find("reactor")] > 0.0 and arena.ships[i].target_id == p.ship_id:

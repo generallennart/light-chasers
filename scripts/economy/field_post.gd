@@ -29,23 +29,29 @@ const WALLS := 40.0
 ## In a fight a post is a small Outpost (vision 24 Dec; --post-raid): one
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
-## 28 Dec, a full Vanguard that shoots at the reactor from the first shot on, as
-## people do (--post-mark): 114 to 148 s from the sides, 155 s from the front,
-## home with 90 to 98 % of its hull. Three Rangers 184 to 300 s.
+## Marks since 28 Dec (vision): three Rangers in 2 to 4 minutes with at most one
+## lost, a full Vanguard at least 100 s from any side. Bots who call the reactor
+## (--post-mark): 133 to 222 s and 139 to 146 s, one or two Rangers lost (nobody
+## mends their cockpits in the bench).
 const SYSTEMS_HP := 3.2
+## The reactor's own number. Plates before it did the opposite of the marks: the
+## Vanguard's few heavy shells went through them (82 s by hand), the Rangers' many
+## small bolts did not (over 6 minutes). Lobby "post_reactor".
+const REACTOR_HP := 10.0
 const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
 ## turns away in time gets away hurt (vision 24 Dec). Ships its slow roof guns
 ## can follow, and raiders of an Outpost, lose engines too.
-const STAFF_AIM := ["laser", "cannon", "rocket", "shield"]
-## With nothing of that left they shoot at plating: at its middle a corvette
-## broke in two within 25 s.
-const STAFF_AIM_LAST := ["armor"]
 ## What they shoot at on frigates and bigger, as the Outpost's staff do: never
-## the guns. When they did, one raider lost them all and died there, the
-## next left unhurt.
+## the guns. When they did, one raider lost them all and died there, the next
+## left unhurt.
 const STAFF_AIM_BIG := ["hull", "armor", "thruster", "shield"]
+## Corvettes and smaller: no engines (above) and no guns either, three Rangers
+## without one circled a whole post for ten minutes.
+const STAFF_AIM := ["hull", "armor", "shield"]
+const STAFF_SPARES := 9.0           # m from cockpit and reactor (staff_part)
+const STAFF_SHARE := 10.0           # s on one raider, then on the next in reach
 const KIT_GUNS := 2                 # lasers that come with the kit
 const OWN_CP := 40                # it has no command room: the frame runs its own guns and shields
 
@@ -88,16 +94,11 @@ static func _parts() -> Array:
 	out.append(["", "laser", 0, 1, 8, "gun2", "back", 0])
 	out.append(["", "pd", 0, 1, -6, "", "", 0])
 	out.append(["", "pd", 0, 1, 4, "", "", 0])
-	for c in [[1, -8], [-1, -8], [1, 1], [2, 1], [1, -2], [2, -2], [3, -1], [3, 0], [-1, 1], [1, 9], [-1, 9]]:
+	for c in [[1, -8], [-1, -8], [1, 9], [-1, 9]]:
 		out.append(["", "armor", c[0], 0, c[1], "", "", 0])
-	# A second row beside the reactor, and plates over and under it: a Vanguard
-	# shot it out from either side in 49 to 81 s, unhurt (QA by hand, 28 Dec).
-	for c in [[4, 0, -1], [4, 0, 0], [-2, 0, -1], [1, 1, -1], [2, 1, -1], [1, -1, -1], [2, -1, -1], [1, -1, 0], [2, -1, 0]]:
-		out.append(["", "armor", c[0], c[1], c[2], "", "", 0])
-	# A third one, and lips over and under the second: with a person at the helm
-	# it was still gone after 80 and 93 s (QA, 28 Dec).
-	for c in [[5, 0, -1], [5, 0, 0], [-3, 0, -1], [3, 1, -1], [3, 1, 0], [3, -1, -1], [3, -1, 0], [-1, 1, -1], [-1, 1, 0], [-1, -1, -1], [-1, -1, 0]]:
-		out.append(["", "armor", c[0], c[1], c[2], "", "", 0])
+	# Round the reactor plain hull (see REACTOR_HP).
+	for c in [[1, 1], [2, 1], [1, -2], [2, -2], [3, -1], [3, 0], [-1, 1]]:
+		out.append(["", "hull", c[0], 0, c[1], "", "", 0])
 	# Additions.
 	room.call("storage", 1, -4, "ze")
 	room.call("storage", -2, -4, "zf")
@@ -128,7 +129,70 @@ static func design(built := true) -> Dictionary:
 		places.append(p[0])
 	return {"name": NAME, "note": "A base your team built: dock, storage, two lasers.", "cells": cells,
 		"base": true, "places": places, "own_cp": OWN_CP,
-		"systems_hp": float(Net.settings.get("post_systems", SYSTEMS_HP))}
+		"systems_hp": float(Net.settings.get("post_systems", SYSTEMS_HP)),
+		"reactor_hp": float(Net.settings.get("post_reactor", REACTOR_HP))}
+
+
+## How much faster part i of a silent post is rebuilt: its reactor stands many
+## times more than other machinery, but whoever takes the post still needs the
+## same two minutes for it.
+static func mend_worth(s: Node, i: int) -> float:
+	if not s.design.has("reactor_hp") or Defs.family(s.types[i]) != "reactor" or not Hulk.is_wreck(s):
+		return 1.0
+	return maxf(1.0, float(s.design.reactor_hp) / float(s.design.systems_hp))
+
+
+## The part of a corvette or a smaller ship they shoot at, one its hull does not
+## cover. A lone raider gets it anywhere; of a group they hit the outer parts:
+## near the cockpit a Ranger with 90 % of its hull was gone at one volley, and
+## two of three never came home.
+static func staff_part(p: Node, foe: Node) -> int:
+	if not p.has_meta("staff_group"):   # the last one left of a group is still of that group
+		return BotBrain._open_part(p, foe, STAFF_AIM)
+	var hearts := range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and (foe.types[i] in Defs.BRAINS or Defs.family(foe.types[i]) == "reactor"))
+	var outer := []
+	var best := -1
+	var far := -1.0
+	for i in foe.types.size():
+		if foe.hp[i] <= 0.0 or not Defs.family(foe.types[i]) in STAFF_AIM or not BotBrain._open_to(p, foe, i):
+			continue
+		var d := INF
+		for h in hearts:
+			d = minf(d, foe.cell_pos(i).distance_to(foe.cell_pos(h)))
+		if d >= STAFF_SPARES:
+			outer.append(i)
+		if d > far:
+			far = d
+			best = i
+	return outer.pick_random() if not outer.is_empty() else best if best >= 0 else BotBrain._open_part(p, foe, STAFF_AIM)
+
+
+## Whom its gunners shoot at: with several raiders in reach each in turn.
+static func shares_fire(p: Node, nearest: Node, arena: Node) -> Node:
+	var near := []
+	var reach: float = Defs.WEAPONS.laser.range
+	var all := 0
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team != p.team and arena.same_space(p, s) and BotBrain.sees(p, s, arena):
+			var d := BotBrain.dist_to(p, s)
+			all += int(d < reach * 2.0)   # the first of a group to come close is not alone
+			if d < reach:
+				near.append(id)
+	var now := Engine.get_physics_frames()
+	if now - int(p.get_meta("staff_seen", 0)) > 30 * Engine.physics_ticks_per_second:
+		p.remove_meta("staff_group")   # another raid
+	p.set_meta("staff_seen", now)
+	if all > 1:
+		p.set_meta("staff_group", true)
+	if near.is_empty():
+		return nearest
+	near.sort()
+	var id: int = near[int(Engine.get_physics_frames() / (STAFF_SHARE * Engine.physics_ticks_per_second)) % near.size()]
+	if id != int(p.get_meta("staff_foe", 0)):
+		p.set_meta("staff_foe", id)
+		p.target_module = -1   # a part of the last one
+	return arena.ships[id]
 
 
 ## Its gunners fire in turn, not all at once: a shield under steady fire never
