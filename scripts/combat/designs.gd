@@ -27,34 +27,34 @@ const FRAME_S := {
 
 const FRAME_M := {
 	"name": "Frame M", "category": "Frame", "size": "M",
-	"note": "Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a small medbay. Job: learn crewing together. Weakness: nose and stern have no shield, slow, no specialty, average at everything. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-1,1,-1": "front"},
+	"note": "Adaptable corvette for a pilot and a gunner: a light pilot laser, two cannon turrets on top, side shields, a small medbay. Job: learn crewing together. Weakness: nose and stern have no shield, no specialty, average at everything. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-2,1,-1": "front", "1,1,-1": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . ",
 			". . . . . . . . . ",
+			". . . . # . . . . ",
+			". . . . . . . . . ",
+			". . C1+ . C1+ . . ",
+			". . + + . + + . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
-			". . . C1+ . . . . ",
-			". . . + + . . . . ",
 			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . + + . . . . ",
-			". . . + + . . . . ",
+			". . . . . + + . . ",
+			". . . . . + + . . ",
 		],
 		0: [
-			". . LpTb# TbLp. . ",
-			". . + + # + + . . ",
+			". . lpTb# Tb# . . ",
+			". . h + # + # . . ",
 			". ~ h h H h h # . ",
 			"Sl+ h R + h m Sr+ ",
 			"+ + h + + h i + + ",
 			"+ + h @ + h B + + ",
 			"# h h + + h + h # ",
 			"TrQaQah h QbQbh Tl",
-			"+ QaQah h QbQbh + ",
-			". T h j + h h T . ",
-			". + . + + . . + . ",
+			"+ QaQat + QbQbh + ",
+			". T h + + j + T . ",
+			". + . + + + + + . ",
 		],
 	},
 }
@@ -125,8 +125,9 @@ const WAYFARER := {
 
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
-	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield.",
+	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield.",
 	"facings": {"0,1,-1": "front"},
+	"more_doors": [[-1, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [1, 0, 0, 6], [1, 0, 1, 1], [2, 0, -2, 1]],
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -142,9 +143,9 @@ const RANGER := {
 		0: [
 			". . Tb^fTb. . ",
 			". Lp+ # + Lp. ",
-			". + h H h + . ",
-			"TrR + h @ + Tl",
-			"+ + + h + + + ",
+			". + h @ + + . ",
+			"TrR + + + h Tl",
+			"+ + + H h h + ",
 			"~ h h h Bt+ # ",
 			"# QaQah m i # ",
 			"T QaQah QbQbT ",
@@ -155,7 +156,7 @@ const RANGER := {
 
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
-	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a fleeing ship's jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a ship's jump, the teleporter puts you aboard. Weakness: slow, bare flanks and stern, its reactor is the soft spot. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-3,1,-4": "front", "0,1,0": "front", "2,-1,1": "front", "2,1,-4": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
@@ -178,10 +179,10 @@ const VANGUARD := {
 			". . . + + # # # + + . . . ",
 			". . h h h h # h Sf+ # . . ",
 			". ~ h h h h h h + + h # . ",
-			"D h h R + h h h + + h h D ",
+			"D h h M + h h h + + h h D ",
 			"# h h + + Wt+ + @ + h h # ",
 			"# h m h 9 + + + + + i h # ",
-			"# h M + h QcQch h h O h # ",
+			"# h R + h QcQch h h O h # ",
 			"# h + + h QcQch h h + h # ",
 			"# h h QaQaQah QbQbQbh h # ",
 			"# h h QaQaQah QbQbQbh h # ",
@@ -223,9 +224,56 @@ const GLEANER := {
 	},
 }
 
+const TANDEM := {
+	"name": "Tandem", "category": "Farming", "size": "M",
+	"note": "Mining ship for two: the pilot's cockpit runs two mining lasers, the big control room runs three more. Job: bring home more ore than one miner can. For one pilot the Prospector is the better buy: here three lasers stand still while the control room is empty. Weakness: slow, wide, no shield, and its one gun needs a gunner or the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-1,1,-5": "front"},
+	"layers": {
+		1: [
+			". . . . . w1+ . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . h h . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . + + . . . . . . . . ",
+			". . . + + . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+		],
+		0: [
+			". N + # N + . . N + N + . ",
+			"Tb+ + # + + . # + + + + Tb",
+			"+ + + H + + & # + + + + + ",
+			"~ h h h h h h h h h h h # ",
+			"# R + h QaQah $ + + h B # ",
+			"# + + h QaQah + + + h + # ",
+			"# h i h h h h + + + h m # ",
+			"Trh h h h QbQbQbh h h h Tl",
+			"+ T T j + QbQbQbh # T T + ",
+			". + + + + QbQbQb# # + + . ",
+			". . . . . # # # . . . . . ",
+		],
+		-1: [
+			". . . . . . . . . N + . . ",
+			". . . . . . . . . + + . . ",
+			". . . . . . . . . + + . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+		],
+	},
+}
+
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
-	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its two lasers are one gunner seat: bring a second player to fire them. Weakness: slow, no gun for the pilot and no shield.",
+	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its two lasers are one gunner seat: a second player there cuts ore by hand. Weakness: slow, no gun for the pilot and no shield.",
 	"facings": {"-1,1,-3": "front"},
 	"layers": {
 		1: [
@@ -425,7 +473,7 @@ const REDOUBT := {
 		],
 		0: [
 			". . TbLp^fLpTb. . ",
-			". . + + # + + . . ",
+			". . + + h + + . . ",
 			"~ # h # # # h # # ",
 			"Sl+ R + W + m Sr+ ",
 			"+ + + + + + i + + ",
@@ -606,30 +654,30 @@ const NEEDLE := {
 
 const WASP := {
 	"name": "Wasp", "category": "Boarding", "size": "M",
-	"note": "Boarding chaser corvette: two pods, a docking spike at the bow, pilot lasers, the gunner's laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then board it by pod or through the spike. Two boosters run fleeing ships down. Weakness: a ram breaks its bow, weak once the pods are gone. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"0,-1,-3": "front", "0,1,-1": "front"},
+	"note": "Boarding chaser corvette: two pods, a docking spike at the bow, two light pilot lasers, the gunner's heavy laser on top and grapple hook under the bow. Job: hook a fleeing ship so it can't jump, then board it by pod or through the spike. A booster runs fleeing ships down. Weakness: a ram breaks its bow, weak once the pods are gone. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-1,0,-4": "front", "-1,1,-2": "front", "0,-1,-3": "front", "1,0,-4": "front"},
 	"layers": {
 		1: [
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
-			". . . . L1. . . . ",
-			". . . . + . . . . ",
-			". . . . . . . . . ",
-			". . . . . . . . . ",
+			". . . . . Tb. . . ",
+			". . . . . + . . . ",
+			". . . w1+ . . . . ",
 			". . . + + . . . . ",
 			". . . + + . . . . ",
+			". . . . . . + + . ",
+			". . . . . . + + . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
 		],
 		0: [
-			". . TbLp? LpTb. . ",
-			". . + + h + + . . ",
-			". O h # h h h O . ",
-			"# + h H m i h + # ",
-			"TrR + h h h B h Tl",
-			"+ + + h QaQa+ h + ",
-			"~ h h h QaQah h # ",
-			". T ) j + . ) T . ",
-			". + + + + . + + . ",
+			". . # lp? lp# . . ",
+			". . h h h h h . . ",
+			". O h # h h B O . ",
+			"# + h H m i + + # ",
+			"Trh h R + h h h Tl",
+			"+ QaQa+ + h j + + ",
+			"~ QaQat + h + + # ",
+			". # # + + ) # . . ",
+			". . . + + + . . . ",
 		],
 		-1: [
 			". . . . . . . . . ",
@@ -930,7 +978,7 @@ const MALLET := {
 const CATEGORIES := {
 	"Frame": ["Sparrow", "Frame M", "Frame L"],
 	"Allrounder": ["Wayfarer", "Ranger", "Vanguard"],
-	"Farming": ["Gleaner", "Prospector", "Reclaimer"],
+	"Farming": ["Gleaner", "Prospector", "Tandem", "Reclaimer"],
 	"Scouting": ["Mosquito", "Pathfinder", "Watchtower"],
 	"Defensive": ["Shell", "Redoubt", "Citadel"],
 	"Offensive": ["Dart", "Lancer", "Ravager"],
@@ -1489,8 +1537,8 @@ const SAWFISH := {
 
 ## Loadable by name for our tests, in no list a player sees.
 const NOT_LISTED := ["Anvil"]
-const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
+const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Tandem", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Forge", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
-const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Tandem": TANDEM, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Forge": FORGE, "Outpost": OUTPOST, "Anvil": ANVIL}
