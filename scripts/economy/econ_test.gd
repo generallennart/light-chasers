@@ -847,6 +847,14 @@ func _take_checks(base: Node) -> void:
 	_check(at.call(made[4]) < at.call(made[3]) and at.call(made[3]) < at.call(made[2]) and at.call(made[2]) < at.call(made[0])
 		and spares.ids.has(made[1]) and spares.parked and made.slice(0, 5).all(func(id): return at.call(id) >= 0),
 		"every ship to take is listed, the dearest first, spares last and in one row (%s)" % [rows.map(func(q): return "%s x%d" % [q.text, q.ids.size()])])
+	# Launched early, a ship can still leave the system.
+	var stuck := []
+	for n in DesignLib.names():
+		var cells: Array = DesignLib.get_design(n).cells
+		if DesignLib.is_preset(n) and cells.any(func(c): return str(c[0]).begins_with("jump")) \
+				and not econ._bill_parts(DesignLib.get_design(n)).any(func(p): return p[0] >= 0 and p[2] and str(cells[p[0]][0]).begins_with("jump")):
+			stuck.append(n)
+	_check(stuck.is_empty(), "every preset launched early has its jump drive (%s)" % [stuck])
 	# Two friends at one yard: the queue says whose ship is on the frame.
 	var me := multiplayer.get_unique_id()
 	var had: bool = Net.players.has(me)
@@ -1961,7 +1969,7 @@ func _econ_test() -> void:
 				_ids.prospector = pid
 				# Empty most of the storage, then order a Vanguard: ghost parts
 				# (the bank covers helm, reactor, thrusters and the doors).
-				econ.set_materials(econ.yard_of(0), {"ferrite": 520.0, "volatiles": 170.0})   # Vanguard core now has 8 thrusters
+				econ.set_materials(econ.yard_of(0), {"ferrite": 580.0, "volatiles": 230.0})   # Vanguard core now has 8 thrusters and the jump drive
 				var q: Dictionary = econ.quote(0, "Vanguard")
 				_check(q.ok and q.ghosts > 0, "a short bank can pay a Vanguard's flying core but not %d parts" % q.ghosts)
 				econ.order_print(0, "Vanguard")
