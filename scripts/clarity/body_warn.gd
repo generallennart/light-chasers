@@ -155,6 +155,8 @@ func _pick() -> Dictionary:
 		if _prev_d.has(key):
 			close = (float(_prev_d[key]) - d) / dt   # m/s toward the line
 		var secs := d / close if close > 1.0 and not cruising else INF
+		if s.has("chain") and key.begins_with("p") and not _hits(pos, ship.velocity, e[5], d):
+			secs = INF   # slung past a world of the chain, not into it (QA: TURN AWAY 19 km off)
 		var hole_rs: float = float(e[7]) if e.size() > 7 else 0.0
 		if d > SHOW_M and secs > SHOW_S and d > hole_rs * HOLE_CAUTION * 1.5:
 			continue
@@ -188,6 +190,13 @@ func _pick() -> Dictionary:
 			pin = maxf(pin, clampf(1.0 - float(e[4]) / Clarity.PROM_NEAR, 0.0, 1.0))
 	Clarity.prominence_in = pin
 	return best
+
+
+## Does this course end in a body (its middle, metres to its surface), or close over it?
+static func _hits(pos: Vector3, vel: Vector3, c: Vector3, d: float) -> bool:
+	var rel := c - pos
+	var dir := vel.normalized()
+	return rel.dot(dir) > 0.0 and (rel - dir * rel.dot(dir)).length() < (rel.length() - d) * 1.3 + 100.0
 
 
 ## Metres from you (now or over the next 4 s of flight) to the nearest live

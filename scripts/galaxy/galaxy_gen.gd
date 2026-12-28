@@ -5640,15 +5640,17 @@ static func comet_back(f: Dictionary, p: Vector3) -> Vector3:
 ## other is slung on, faster each time (Phenomena._step_chain). They orbit, inner
 ## ones quicker: they line up best CHAIN_BEST s into the match and drift apart.
 const CHAIN_TLDR := "A chain of worlds slings you from gate to gate"
-const CHAIN_DESC := "A small red sun with seven worlds, strung out between two gates. Its wind strips their air into long tails. Cruise through the tails one after the other: each world slings you on to the next, faster every time, and the last throws you far enough to go on through the gate. In a tail, or close to a world, others hardly see you. The worlds move: the chain lines up best about 20 minutes into a match."
+const CHAIN_DESC := "A small red sun with seven worlds, strung out between two gates. Its wind strips their air into long tails. Cruise through the tails one after the other: each world slings you on to the next, faster every time, and the last throws you far enough to go on through the gate. In a tail, or close to a world, others hardly see you. The worlds move, but slowly: the chain holds for the whole match."
 const CHAIN_WORLDS := 7
 const CHAIN_SIZE := 1.9          # a neutral red dwarf's system is this much bigger than a home's
 const CHAIN_R := [950.0, 1300.0] # m, radius of a world
-const CHAIN_ENDS := 0.88         # how far along the way to a gate the outermost stand
-const CHAIN_BOW := 0.36          # how far off the star the chain swings, system radii
-const CHAIN_TURN := 12.0         # degrees an hour, a world at 0.8 of the system
-const CHAIN_BEST := 1200.0
-const CHAIN_TAIL := 0.22         # a tail's length, system radii
+const CHAIN_ENDS := 0.85         # how far along the way to a gate the outermost tails lie
+const CHAIN_BOW := 0.32          # how far off the star the chain swings, system radii
+const CHAIN_ROUND := 0.6         # the shape of its swing: the last two tails and the gate lie nearly in one line, and none on the straight way
+const CHAIN_MARK := 0.5          # the part of a tail one steers for, share of its length
+const CHAIN_TURN := 3.0          # degrees an hour, a world at 0.8 of the system (at 12 the end tails had drifted into the gates and out of reach within 20 minutes)
+const CHAIN_BEST := 1800.0
+const CHAIN_TAIL := 0.15         # a tail's length, system radii
 const CHAIN_TAIL_W := 0.04       # half its width at the end
 const CHAIN_TAIL_BACK := 0.75    # how it lies: this much behind the world ...
 const CHAIN_TAIL_OUT := 0.66     # ... and this much away from the star
@@ -5677,7 +5679,13 @@ static func _make_chain(s: Dictionary) -> void:
 	for k in CHAIN_WORLDS:
 		# (Pushed along a little, or two worlds would share each orbit.)
 		var u := lerpf(-CHAIN_ENDS, CHAIN_ENDS, k / float(CHAIN_WORLDS - 1)) + 0.06 * cos(k * PI / 6.0 - PI / 2.0)
-		var p := mid + (b - a) * 0.5 * u + side * maxf(R * CHAIN_BOW - mid.dot(side), 0.0) * cos(u * PI / 2.0 / 1.05)
+		# What stands on the bow is the part of a tail one steers for, not its world:
+		# all tails lie one way round, and by the worlds one end of the chain lay in
+		# its gate and the other 21 km from it (flown by a person's hand, 28 Dec).
+		var q := mid + (b - a) * 0.5 * u + side * (R * CHAIN_BOW - mid.dot(side)) * pow(cos(u * PI / 2.0), CHAIN_ROUND)
+		var p := q
+		for i in 8:
+			p = q - comet_back({"kind": "world_tail", "w": turn}, p) * R * CHAIN_TAIL * CHAIN_MARK
 		var r := Vector2(p.x, p.z).length()
 		var w := turn * deg_to_rad(CHAIN_TURN) / 3600.0 * pow(0.8 * R / r, 1.5)
 		var size := rng.randf_range(CHAIN_R[0], CHAIN_R[1])

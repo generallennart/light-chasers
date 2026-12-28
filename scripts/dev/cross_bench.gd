@@ -68,9 +68,15 @@ func _ready() -> void:
 			for to: Vector3 in s.jumps.values():
 				if to != a and (b == a or to.distance_to(ends[-1]) < b.distance_to(ends[-1])):
 					b = to
-			var r := _start(s, a, b, ship, 60.0)
-			r.merge({"who": ship, "way": false, "s": s, "b": b, "far": a.distance_to(b), "chain": 0}, true)
-			slung.append(r)
+			for back in ([false, true] if hand else [false]):
+				for chain in ([true, false] if hand else [true]):
+					var r := _start(s, b if back else a, a if back else b, ship, 60.0 if chain else 0.0)
+					r.merge({"who": ship, "way": false, "s": s, "b": a if back else b, "far": a.distance_to(b), "back": back}, true)
+					if chain:
+						r["chain"] = 0
+					slung.append(r)
+	if hand:
+		runs.clear()   # both flights by the same hand, no others
 	runs.append_array(slung)
 	var t := 0.0
 	while t < MOST and runs.any(func(r): return not r.done):
@@ -82,6 +88,11 @@ func _ready() -> void:
 			_count(r.s, r.b, r, t)
 	for r in slung:
 		runs.erase(r)
+		if not r.has("chain"):
+			continue
+		if hand:
+			var x: Dictionary = slung[slung.find(r) + 1]
+			print("CROSS HAND %s seed %d %s%s: chain %.0f s, straight %.0f s, x%.2f, %d tails%s" % ["ok  " if r.done and not r.died and r.t <= HAND_MOST * x.t else "OVER", int(g.data.seed), r.who, " back" if r.back else "", r.t, x.t, r.t / x.t, r.get("best", 0), "; straight met %d tails too, the last after %s" % [x.best, x.first] if x.has("first") else ""])
 		print("CROSS CHAIN seed %d %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slung %d times, hull lost %.0f%%" % [int(g.data.seed), r.who, "DIED" if r.died else ("there" if r.done else "NOT THERE"),
 			r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.get("best", 0), 100.0 * (1.0 - r.hp_now / r.hp)])
 	var bad := 0
@@ -144,6 +155,8 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 	var goal: Vector3 = s.offset + b
 	if r.has("chain"):
 		var tails: Array = s.features.filter(func(f): return f.kind == "world_tail")
+		if r.get("back", false):
+			tails.reverse()
 		var now: float = rules.galaxy.phenomena.clock()
 		var n: int = rules.galaxy.phenomena.chain_run(r.me)
 		r["best"] = maxi(int(r.get("best", 0)), n)
@@ -158,16 +171,51 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 				next = np + GalaxyGen.comet_back(tails[r.chain + 1], np) * float(f.tail) * 0.4
 			var on: Vector3 = Geometry3D.get_closest_points_between_segments(fp + back * 0.2, fp + back * 0.7, r.me.global_position - s.offset, next)[0]
 			var been: Array = (r.me.get_meta("chain_run", {}) as Dictionary).get("been", [])
-			if r.chain in been or (on - (r.me.global_position - s.offset)).dot(next - on) < 0.0:
+			if hand:   # where the name points, not the best line through
+				on = fp + back * 0.4
+				next = on + (r.me.velocity if r.me.velocity.length() > 5000.0 else on - (r.me.global_position - s.offset))   # one that lies behind is missed: on to the one after it
+			if int(f.link) in been or (on - (r.me.global_position - s.offset)).dot(next - on) < 0.0:
 				if OS.has_environment("CROSS_TRACE"):
-					print("CHAIN %d %s at %.1f s v %.0f" % [r.chain, "slung" if r.chain in been else "MISSED by %.1f km" % (on.distance_to(r.me.global_position - s.offset) / 1000.0), r.t, r.me.velocity.length()])
+					print("CHAIN %d %s at %.1f s v %.0f" % [r.chain, "slung" if int(f.link) in been else "MISSED by %.1f km" % (on.distance_to(r.me.global_position - s.offset) / 1000.0), r.t, r.me.velocity.length()])
 				r.chain += 1
 				continue
 			goal = s.offset + on
 			break
+	elif s.has("chain"):
+		var k: int = rules.galaxy.phenomena.chain_run(r.me)
+		if k > int(r.get("best", 0)):
+			r["best"] = k
+			r["first"] = "%.0f s, %.0f km from the start" % [r.t, r.path / 1000.0]
 	var to: Vector3 = (rules.galaxy.way_round(r.me, goal) if r.way else goal) - r.me.global_position
+	if hand:
+		to = _by_hand(r, to.normalized())
 	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0,
 		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.2 if s.features.any(func(f): return f.has("split")) or r.has("chain") else 0.6)})   # (into a gorge and along a chain a pilot holds SHIFT through the turns)
+
+
+## What a person does with it (--cross-hand): sees where to go HAND_LATE s late,
+## moves the mouse there no faster than HAND_TURN, a few degrees off, and looks
+## again twice a second.
+const HAND_LATE := 0.3
+const HAND_TURN := 1.6      # rad/s
+const HAND_OFF := 2.0       # degrees
+const HAND_MOST := 0.75     # of the straight way (vision, 28 Dec)
+var hand := "--cross-hand" in OS.get_cmdline_user_args()
+var _dice := RandomNumberGenerator.new()
+func _by_hand(r: Dictionary, want: Vector3) -> Vector3:
+	var now := float(Engine.get_physics_frames()) * get_physics_process_delta_time()
+	if not r.has("seen"):
+		r.merge({"seen": [], "aim": -r.me.global_basis.z, "goal": want, "look": 0.0})
+	(r.seen as Array).append([now, want])
+	while r.seen.size() > 1 and float(r.seen[1][0]) <= now - HAND_LATE:
+		r.seen.pop_front()
+	if now >= float(r.look):
+		r.look = now + 0.5
+		var side: Vector3 = want.cross(Vector3.UP).normalized().rotated(want, _dice.randf() * TAU)
+		r.goal = (r.seen[0][1] as Vector3).rotated(side, deg_to_rad(_dice.randfn(0.0, HAND_OFF)))
+	var aim: Vector3 = r.aim
+	r.aim = aim.slerp(r.goal, minf(1.0, HAND_TURN * get_physics_process_delta_time() / maxf(aim.angle_to(r.goal), 0.001))).normalized()
+	return r.aim
 
 
 func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
@@ -184,6 +232,9 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 	var v: float = r.me.velocity.length()
 	if OS.has_environment("CROSS_TRACE") and not r.way and t > float(OS.get_environment("CROSS_TRACE")) and t < float(OS.get_environment("CROSS_TRACE")) + 40.0 and Engine.get_physics_frames() % 6 == 0:
 		print("TRACE %.1f st %d v %.0f %s note '%s' boost %s fight '%s' hp %.0f shadow %s" % [t, r.me.cruise_state, v, (r.me.global_position - s.offset).round(), r.me.jump_note, r.me.shift_boost, ShipSystems._fight_why(r.me, rules.arena), rules._hp_sum(r.me), g.phenomena.shadow_why(r.me.global_position, int(s.id))])
+	if OS.has_environment("CHAIN_TRACE") and int(r.get("best", 0)) >= 6 and r.has("chain") and Engine.get_physics_frames() % 15 == 0:
+		var h: Vector3 = (s.offset + b - r.me.global_position).normalized()
+		print("END%s %.1f s: %.1f km to the gate, v %.0f, nose off %.0f, drift off %.0f, cruise %d" % [" back" if r.get("back", false) else "", t, r.me.global_position.distance_to(s.offset + b) / 1000.0, v, rad_to_deg((-r.me.global_basis.z).angle_to(h)), rad_to_deg(r.me.velocity.angle_to(h)), r.me.cruise_state])
 	r.hp_now = rules._hp_sum(r.me)
 	if r.hp_now < r.hp * 0.98 and not r.has("harm"):
 		r["harm"] = str(r.me.get_meta("last_harm", "unknown"))   # what took the first of its hull
