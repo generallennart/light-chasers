@@ -8164,6 +8164,14 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# One column before the bridge with two plates fewer than the others is named.
+	var thin := DesignLib.get_design("Citadel").duplicate(true)
+	var at_bridge: Array = thin.cells.filter(func(c): return c[0] in Defs.BRAINS)[0]
+	var plates: Array = thin.cells.filter(func(c): return Defs.family(c[0]) == "armor" and c[1] == at_bridge[1] and c[2] == 0 and c[3] < at_bridge[3])
+	thin.cells.erase(plates[0])
+	var hint: Array = DesignLib.check(thin).issues.filter(func(it): return it.kind == "thin_column")
+	if hint.size() != 1 or not hint[0].text.contains("The left one has 1") or DesignLib.check(DesignLib.get_design("Citadel")).issues.any(func(it): return it.kind == "thin_column"):
+		fails.append("THIN COLUMN: %s" % [hint])
 	# A mining laser the pilot cannot reach: said, and not on a ship that can mine.
 	for far in [0, 9]:
 		var miner := DesignLib.get_design("Prospector").duplicate(true)
