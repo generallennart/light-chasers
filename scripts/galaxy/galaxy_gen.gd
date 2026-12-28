@@ -522,7 +522,7 @@ static func cloud_at(s: Dictionary, local: Vector3) -> bool:
 ## A shell that is thin for its system holds ships longer, by the map, so that
 ## straight through costs 2 to 3 times the clear way: [times the clear way, km/s
 ## of a Dart in the open, s for each km of cloud at plain pace] (flown 24 Dec).
-const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [1.6, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22], "wide_binary": [2.4, 5.5, 1.22]}
+const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [1.6, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22], "wide_binary": [2.4, 9.0, 1.22]}
 static func _pace_cloud(s: Dictionary) -> void:
 	var cost: Array = CLOUD_COST[s.type]
 	var gates: Array = s.jumps.values()
@@ -535,6 +535,11 @@ static func _pace_cloud(s: Dictionary) -> void:
 				n += int(_cloud_first(s, a.lerp(gates[j], (k + 0.5) / 300.0)))
 			var km := a.distance_to(gates[j]) / 1000.0
 			var cloud := km * n / 300.0
+			if s.has("twin"):
+				if n < 12:
+					continue   # two gates with no gas between them
+				if Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, gates[j]).length() < radius_of(s) * WindArm.TWIN_IN:
+					cloud *= 1.35   # it has to go round the sun inside the disc
 			var way := [a] + clear_way(s, a, gates[j]) + [gates[j]]
 			var clear := 0.0
 			for k in way.size() - 1:
