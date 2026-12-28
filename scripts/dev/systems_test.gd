@@ -1047,6 +1047,44 @@ func _pod_lesson() -> void:
 	await _clear()
 
 
+## FIRST MATCH: its own galaxy is one the game takes, with one gate from home to
+## home; every goal opens a sheet that is there; a real match has no goals (G 9
+## Dec); and whoever climbed into an enemy base by a hole can climb out by it.
+func _first_match() -> void:
+	var tut := load("res://scripts/tutorial/tutorial.gd")
+	var drill := load("res://scripts/tutorial/drill_first.gd")
+	_check(arena.tutorial == null, "FIRST MATCH: a real match has no goals")
+	var got: Array = GalaxyLib.clean(load("res://scripts/tutorial/first_map.gd").RECIPE)
+	_check(got[1] == "" and [0, 1] in got[0].lanes and got[0].homes == [0, 1], "FIRST MATCH: its galaxy, one gate from home to home %s" % got[1])
+	_check(tut.COURSES.any(func(c): return str(c.id) == "first"), "FIRST MATCH is in the list of lessons")
+	var code := FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd")
+	var ids := RegEx.create_from_string('"glance": "(\\w+)"').search_all(code).map(func(m): return m.get_string(1))
+	_check(ids.size() == 9 - 1 and ids.all(func(id): return not GlanceSheet.course_by_id(id).is_empty()), "FIRST MATCH: every goal has its sheet %s" % [ids])
+	await _clear()
+	var base := _spawn_design(1, "Outpost", DesignLib.get_design("Outpost"), Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	for i in base.types.size():
+		if Vector3i(base.cells[i]) == drill.HOLE:
+			base._destroy_part(i)
+	await _frames(2)
+	var keep: Dictionary = arena.crew.duplicate(true)
+	var hole: Vector3i = drill.HOLE
+	var inside: Vector3i = Eva.hole_ways(base, Interior.severed_tiles(base)).get(hole, hole)
+	_check(inside != hole, "FIRST MATCH: their Outpost has a hole to climb in by")
+	var by_hole := Interior.tile_center(inside).lerp(Interior.tile_center(hole), 0.3)
+	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": base.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}
+	for near: bool in [false, true]:
+		arena.evas.erase(1)
+		arena.crew[1].walk = base.ship_id
+		arena.avatar_pos[1] = [base.ship_id, by_hole if near else Interior.tile_center(inside) - (Interior.tile_center(hole) - Interior.tile_center(inside)) * 0.3]
+		arena.eva_step_out()
+		_check(arena.evas.has(1) == near, "a boarder %s the hole %s out" % ["at" if near else "away from", "climbs" if near else "does not get"])
+	arena.evas.erase(1)
+	arena.avatar_pos.erase(1)
+	arena.crew = keep
+	await _clear()
+
+
 ## The parts on the lesson's line of fire, in the ship's own space.
 func _before_the_cockpit(t: Node, drill: GDScript, side: float) -> Array:
 	var brain: int = range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]
@@ -2125,6 +2163,7 @@ func _run() -> void:
 	await _nobody_sits()
 	await _wreck_lesson()
 	await _pod_lesson()
+	await _first_match()
 	await _lesson_cards()
 	await _no_crash()
 	await _npc_hands()

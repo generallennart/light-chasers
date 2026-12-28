@@ -13,6 +13,7 @@ extends Node
 
 const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
 const HazardMap := preload("res://scripts/tutorial/hazard_map.gd")
+const FirstMap := preload("res://scripts/tutorial/first_map.gd")
 const SAVE := "user://tutorial.cfg"
 const SEED := 4242
 ## Lobby settings the galaxy generator reads (a course with its own seed drops them).
@@ -223,6 +224,11 @@ const COURSES := [
 				["CARRY IT OUT", "Walk to an outer room or a hole with your ship within 150 m: the Core goes aboard. Then home.", "carry"],
 				["BACK IT GOES", "If the carrier falls, or leaves with no ship near, their Core is back in the vault.", "back"],
 			]}},
+	{"id": "first", "title": "FIRST MATCH", "prefix": 4, "whole": true, "galaxy": FirstMap.RECIPE,
+		"blurb": "A short whole match, one goal after another, to its win. Best after FLYING, TRAVEL, MINING and THE VAULT.",
+		"done": "You played a whole match and won it. Next: a real one, with friends or alone.",
+		"acts": [{"id": "drill_first", "title": "FIRST MATCH", "script": "res://scripts/tutorial/drill_first.gd"}],
+		"length": "15 min"},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
 		"done": "You can aim a turret, fire, lock a target and lead it. Next: BEAMS.",
@@ -618,10 +624,14 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.tut = self
 	var layer := CanvasLayer.new()
+	_layer = layer
 	layer.layer = 45   # above the game HUD (markers never hide under panels), below the trade panel
 	add_child(layer)
 	layer.add_child(hud)
 	_begin.call_deferred()
+
+
+var _layer: CanvasLayer
 
 
 func _begin() -> void:
@@ -664,7 +674,7 @@ func _next_act(i: int) -> void:
 
 ## Safe = nothing of yours dies (always, until free play).
 func safe() -> bool:
-	return not free_play
+	return not free_play and not (lesson != null and lesson.has_method("real_danger") and lesson.real_danger())
 
 
 ## A drill about respawning or boarding runs the match's own stations.
@@ -675,6 +685,8 @@ func real_respawns() -> bool:
 func seat_input(s: Node, seat: String) -> bool:
 	# While you learn, the other team's ships wait at home (they start playing
 	# with free play); pirates (team 8) are the lesson's own.
+	if lesson != null and lesson.has_method("lets_fly") and lesson.lets_fly(s):
+		return false
 	if not free_play and s.team != 0 and s.team < 8 and not s.design.get("base", false):
 		s.inputs[seat] = {}
 		return true
@@ -703,6 +715,8 @@ func _next() -> void:
 		_next_act(act + 1)
 		return
 	var st := step()
+	if st.get("over", false):   # the card stands over the match's own end page (layer 80)
+		_layer.layer = 81
 	if st.has("enter"):
 		(st.enter as Callable).call()
 	_entered = true

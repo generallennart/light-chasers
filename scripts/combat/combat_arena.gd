@@ -3627,7 +3627,8 @@ func eva_exit() -> void:
 
 
 ## Walking on through an open door to a lost room of your own ship: outside, as
-## from a hatch, only nothing holds the air behind you (vision, 25 Dec).
+## from a hatch, only nothing holds the air behind you (vision, 25 Dec). Also out
+## of an enemy ship: whoever came in by a hole can leave by it.
 @rpc("any_peer", "reliable")
 func eva_step_out() -> void:
 	if not multiplayer.is_server():
@@ -3637,8 +3638,9 @@ func eva_step_out() -> void:
 	if c == null or c.get("dead", 0.0) > 0.0 or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer) or person_stun(peer) > 0.0:
 		return
 	var s = ships[c.walk]
-	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], Hazards.STEP_OUT + 0.6)   # the walker's own screen is a step ahead
-	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+	var near := Hazards.STEP_OUT + 0.6   # the walker's own screen is a step ahead
+	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], near) if Hulk.ours(s, c.team) else Eva.climb_out(s, avatar_pos[peer][1], near)
+	if way.is_empty() or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
 	board_heard.rpc("step_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)

@@ -2863,7 +2863,12 @@ const OUT_AFTER := 0.5   # s
 var _out_for := 0.0
 
 func _step_out(ship: Node, move: Vector3, delta: float) -> void:
-	var way := [] if ship.breaches.is_empty() or move.length() < 0.5 or not Hulk.ours(ship, int(_my().get("team", -1))) else Hazards.way_out(ship, _walk_pos)
+	var way := []
+	if move.length() >= 0.5:
+		if not Hulk.ours(ship, int(_my().get("team", -1))):
+			way = Eva.climb_out(ship, _walk_pos)   # a boarder: out by the hole they came in by
+		elif not ship.breaches.is_empty():
+			way = Hazards.way_out(ship, _walk_pos)
 	if not way.is_empty():
 		var on := Interior.tile_center(way[1]) - _walk_pos
 		if move.normalized().dot(Vector3(on.x, 0, on.z).normalized()) < 0.7:

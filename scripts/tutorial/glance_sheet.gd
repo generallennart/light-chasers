@@ -109,6 +109,10 @@ static func course_by_id(id: String) -> Dictionary:
 
 ## The sheet for your job right now (the F1 help's own job reading).
 static func id_for(controller: Node) -> String:
+	# FIRST MATCH: the sheet that shows how to do the goal you are at.
+	var tut = controller.arena.tutorial if controller else null
+	if tut != null and not tut.free_play and tut.step().has("glance"):
+		return str(tut.step().glance)
 	var role: String = KeyWords.role(controller) if controller else "none"
 	if role == "walk" and at_machine(controller, Fabricator.PART):
 		return "fabricator"
