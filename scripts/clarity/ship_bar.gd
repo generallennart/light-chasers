@@ -15,6 +15,7 @@ extends Control
 const Interior := preload("res://scripts/interior/interior.gd")
 const RoomArt := preload("res://scripts/interior/room_art.gd")
 const SupplyBars := preload("res://scripts/clarity/supply_bars.gd")
+const ArmourSides := preload("res://scripts/clarity/armour_sides.gd")
 
 ## The bar is as wide as the ship card above it: two columns of each.
 const BAR_W := 300.0
@@ -39,7 +40,7 @@ const BOT_CHIPS := 4
 const MINI := 31.0
 const GAP := 4.0
 ## Rows with a name: stations and what keeps the ship flying and alive.
-const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "helm_guns", "guns", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight"]
+const MAIN := ["helm", "control", "reactor", "core", "core_s", "thruster", "booster", "shield", "armour", "helm_guns", "guns", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight"]
 const PAD := 6.0
 const HEAD_H := 15.0
 const REFRESH := 0.12
@@ -50,7 +51,7 @@ const ALARM_FILL := Color(0.64, 0.25, 0.0, 0.97)   # a row on fire, a boarder
 const ALARM_EDGE := Color("ffb070")
 const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
-const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
+const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield", "armour",
 	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
 ## Parts that are furniture or structure, not a system worth a chip.
 const SKIP := ["hull", "armor", "spikes", "hatch", "extinguisher", "door", "wedge", "nose"]
@@ -387,6 +388,11 @@ func _collect() -> void:
 		if groups.has(sk):
 			groups[sk]["clone"] = clone
 			groups[sk]["line"] = station_line(arena, s)
+	# Plates are no system, but which side has none left decides a fight.
+	if not foreign and ArmourSides.has(s):
+		groups["armour"] = ArmourSides.fill({"key": "armour", "name": "ARMOUR", "icon": "", "fires": 0, "breaches": 0, "by": "", "you": false, "off": 0, "zap": 0,
+			"off_s": 0, "off_by": "", "broken": 0, "gone": 0, "types": {}, "supply": [], "kind": "", "why": ""}, s, arena.ships.get(s.target_id))
+		keys.append("armour")
 	keys.sort_custom(func(a, b):
 		var ia := ORDER.find(a)
 		var ib := ORDER.find(b)
@@ -423,6 +429,10 @@ func _collect() -> void:
 		g["hot"] = s.array_locked and not foreign and g.parts.any(func(i): return s.types[i] == "aperture" and s.hp[i] > 0.0)
 		g["state"] = _state(g)
 		g["word"] = _trouble_word(g)
+		if g.has("armour") and ArmourSides.word(g) != "":
+			g["word"] = ArmourSides.word(g)
+			g["state"] = 2
+			g.gone = 1   # framed like every other loss
 		if g.key == "helm" and not foreign and HelmLines.row(s) != "" and (g.word in ["", "NO PILOT"] or str(g.word).begins_with("LOW ")):
 			g["auto"] = HelmLines.row(s)   # its time is that battery's
 			g["word"] = ""
@@ -1774,6 +1784,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_circle(bc, 10.5 + pulse * 0.8, Color(0, 0, 0, 0.95))
 		draw_arc(bc, 10.5 + pulse * 0.8, 0, TAU, 20, WARN if st != 4 else BAD.lightened(0.25), 1.5)
 		_icon(badge, Rect2(bc - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
+	elif g.has("armour"):
+		ArmourSides.draw(self, Rect2(r.position + Vector2(1.0, 2.0), Vector2(28, 28)), g)
 	else:
 		_icon(g.icon, ir, col)
 		if all_off:
@@ -2265,7 +2277,10 @@ func _sys_lines(g: Dictionary) -> Array:
 		names.append("%d x %s" % [g.types[k], k] if g.types[k] > 1 else str(k))
 	if not names.is_empty() and not (names.size() == 1 and str(names[0]).to_upper() == str(g.name)):
 		out.append([", ".join(names), Color(1, 1, 1, 0.8)])
-	if n > 0:
+	if g.has("armour"):
+		for l in ArmourSides.tip(g):
+			out.append([l, PALE if l.contains("open") else Color(1, 1, 1, 0.8)])
+	elif n > 0:
 		var dk := _deck_word(_ship.cells[g.parts[0]])
 		var same := true
 		for i in g.parts:
