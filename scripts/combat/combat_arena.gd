@@ -396,6 +396,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--chain-ram" in OS.get_cmdline_user_args() and match_rules:
+		var ram: Node = load("res://scripts/dev/chain_ram.gd").new()
+		ram.rules = match_rules
+		add_child(ram)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules
