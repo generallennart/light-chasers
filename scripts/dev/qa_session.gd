@@ -7881,6 +7881,7 @@ var _m_since := 0.0
 var _m_next := 0.0
 var _m_first := {}
 var _m_bought := -99.0
+var _m_buy_x := {}
 
 
 func _m_do(what: String) -> void:
@@ -8320,9 +8321,12 @@ func _m_market(kind: String) -> void:
 	while p != null and n < 6:
 		var bs: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.x, 146.0) and is_equal_approx(h[0].size.y, 24.0))
 		bs.sort_custom(func(a, b): return a[0].position.x < b[0].position.x)
-		if bs.size() < 4:
+		if bs.size() == 4:
+			_m_buy_x = {"ferrite": bs[0][0].position.x, "volatiles": bs[2][0].position.x}
+		var hit: Array = bs.filter(func(h): return _m_buy_x.has(kind) and absf(h[0].position.x - _m_buy_x[kind]) < 5.0)
+		if hit.is_empty():   # dim: sold out, or not enough money
 			break
-		await _click_at(p, bs[0 if kind == "ferrite" else 2][0])
+		await _click_at(p, hit[0][0])
 		await wait(0.6)
 		n += 1
 	qa("match_market", {"for": kind, "clicks": n, "scrip_before": roundi(before), "after": roundi(p._scrip(me().team)) if p != null else -1})
@@ -8388,6 +8392,7 @@ func scene_match() -> void:
 		arena._sync_crew.rpc(arena.crew)
 		qa("match_friends", {"n": there.call().size(), "waited_wall": roundi(wall_s() - w0), "crew": arena.crew.keys().map(func(q): return "%d t%d %s" % [q, arena.crew[q].team, arena.crew[q].seat])})
 	elif not multiplayer.is_server():
+		Net.session_failed.connect(func(why): print("[qa] {\"kind\":\"match_cut_off\",\"why\":\"%s\",\"t\":%d}" % [why, Time.get_ticks_msec() / 1000]))
 		await wait(6.0)
 		team = me().team
 	var want := Array(_qa_opt("want", "Ranger,Ranger,Vanguard").split(","))
@@ -9014,3 +9019,27 @@ func scene_fogsign() -> void:
 			var on: Vector2 = get_viewport().get_camera_3d().unproject_position(foe.global_position)
 			qa("fogsign", {"d": roundi(d), "power": foe.has_power(), "alive": foe.alive, "fog": Clarity.fog_kind, "limit": roundi(Clarity.fog_limit), "at": [roundi(on.x), roundi(on.y)], "seen": arena.seen_by(foe, me().team) if arena.has_method("seen_by") else "?"})
 			await shot("fog_%d_%s" % [int(d), "on" if power else "off"])
+
+
+## Does the gunner's view turn with the mouse far out (--qa-out=METRES)?
+func scene_fargun() -> void:
+	var sys: int = arena.galaxy.ship_system(ship())
+	var d := float(_qa_opt("out", "200000"))
+	var s = await scene_ship("Ranger", sys, Vector3(d, 0, d * 0.6), Vector3(d, 0, d * 0.6 - 100.0))
+	arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.5)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var worst := 0.0
+	for k in 12:
+		for f in 10:
+			var e := InputEventMouseMotion.new()
+			e.relative = Vector2(60, 0)
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+		await wait(0.2)
+		var aim: Vector3 = ctl()._aim_dir(s)
+		var see: Vector3 = -get_viewport().get_camera_3d().global_basis.z
+		worst = maxf(worst, rad_to_deg(aim.angle_to(see)))
+		qa("fargun", {"aim": str(aim.snappedf(0.01)), "view": str(see.snappedf(0.01)), "apart_deg": roundi(rad_to_deg(aim.angle_to(see)))})
+	qa("fargun_end", {"seat": me().get("seat", ""), "out": roundi(s.global_position.length()), "worst_deg": roundi(worst)})
