@@ -550,6 +550,16 @@ static func turned(local: Vector3, yaw: float, at: Vector3) -> float:
 	return absf(Vector2(-sin(yaw), -cos(yaw)).angle_to(to))
 
 
+## Can hands get at door k from tile `here`: a door of your own tile, or of one
+## beside it that is open to you. Never through a wall or another shut door (28
+## Dec: a boarder broke the cockpit's door from the hatch, a room away).
+static func at_hand(s: Node, here: Vector3i, k: Vector4i) -> bool:
+	for t: Vector3i in door_tiles(k):
+		if t == here or connected(s, here, t) and not door_blocks(s, here, t):
+			return true
+	return false
+
+
 ## The door R works on, among those in reach: the one you face, not the nearest
 ## (vision 24 Dec, QA r24). Without a facing the nearest. Boarders break shut
 ## ones, the crew (`ours`) mends broken or damaged ones; an open one has
@@ -566,7 +576,7 @@ static func work_door(s: Node, local: Vector3, yaw := NAN, ours := false) -> Arr
 			continue
 		var mid := door_mid(k)
 		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
-		if d >= 1.6:
+		if d >= 1.6 or not at_hand(s, tile_of(local), k):
 			continue
 		d += turned(local, yaw, mid) * 4.0
 		if d < best_d:
@@ -589,7 +599,7 @@ static func use_door(s: Node, local: Vector3, yaw := NAN) -> Array:
 	for k in door_edges(s):
 		var mid := door_mid(k)
 		var d := Vector2(mid.x - local.x, mid.z - local.z).length()
-		if k.y != here.y or d >= DOOR_REACH or s.doors.get(k, DOOR_OPEN) == DOOR_BROKEN:
+		if k.y != here.y or d >= DOOR_REACH or s.doors.get(k, DOOR_OPEN) == DOOR_BROKEN or not at_hand(s, here, k):
 			continue
 		if [k] == leak and s.doors.get(k, DOOR_OPEN) == DOOR_OPEN:
 			return [k]
