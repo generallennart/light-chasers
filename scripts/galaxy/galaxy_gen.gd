@@ -497,6 +497,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
 			_dust_to_soot(s)
+		if s.has("twin"):
+			_pace_twin(s)
 		if CLOUD_COST.has(s.type) and s.homes.is_empty():
 			_pace_cloud(s)
 		s["info"] = _info(g, s)
@@ -522,7 +524,7 @@ static func cloud_at(s: Dictionary, local: Vector3) -> bool:
 ## A shell that is thin for its system holds ships longer, by the map, so that
 ## straight through costs 2 to 3 times the clear way: [times the clear way, km/s
 ## of a Dart in the open, s for each km of cloud at plain pace] (flown 24 Dec).
-const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [1.6, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22], "wide_binary": [2.4, 9.0, 1.22]}
+const CLOUD_COST := {"cataclysmic": [2.1, 5.5, 1.22], "blue_giant": [2.4, 9.5, 1.22], "merging_bh": [1.6, 5.5, 1.22], "devourer": [2.1, 5.5, 1.22], "boson": [2.3, 5.5, 1.22]}
 static func _pace_cloud(s: Dictionary) -> void:
 	var cost: Array = CLOUD_COST[s.type]
 	var gates: Array = s.jumps.values()
@@ -535,11 +537,6 @@ static func _pace_cloud(s: Dictionary) -> void:
 				n += int(_cloud_first(s, a.lerp(gates[j], (k + 0.5) / 300.0)))
 			var km := a.distance_to(gates[j]) / 1000.0
 			var cloud := km * n / 300.0
-			if s.has("twin"):
-				if n < 12:
-					continue   # two gates with no gas between them
-				if Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, gates[j]).length() < radius_of(s) * WindArm.TWIN_IN:
-					cloud *= 1.35   # it has to go round the sun inside the disc
 			var way := [a] + clear_way(s, a, gates[j]) + [gates[j]]
 			var clear := 0.0
 			for k in way.size() - 1:
@@ -548,6 +545,45 @@ static func _pace_cloud(s: Dictionary) -> void:
 	if not paces.is_empty():
 		s["lobe_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / paces.size(), 0.4, 1.6)
 		s["cloud_stop"] = true
+
+
+## How fast the gas of a wide binary's discs is crossed (times plain cruise), for
+## each straight way of its own, so that every one of them costs TWIN_COST clear
+## ways. Reckoned from a Dart's flights on seven ways (28 Dec).
+const TWIN_COST := 2.5
+static func _pace_twin(s: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	var ways := []
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var b: Vector3 = gates[j]
+			var km := a.distance_to(b) / 1000.0
+			var n := 0
+			for k in 300:
+				n += int(_cloud_first(s, a.lerp(b, (k + 0.5) / 300.0)))
+			var gas := km * n / 300.0
+			if gas < 6.0:
+				continue   # two gates beside each other
+			if Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, b).length() < radius_of(s) * WindArm.TWIN_IN:
+				gas *= 1.35   # it has to go round the sun inside its disc
+			var pts: Array = [a] + clear_way(s, a, b) + [b]
+			var way := 15.0
+			var gone := 0.0
+			for k in range(1, pts.size()):
+				gone += (pts[k - 1] as Vector3).distance_to(pts[k])
+				if k < pts.size() - 1 and gone > 30000.0 and rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k])) > 50.0:
+					way += 10.0
+			way += gone / 11500.0
+			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(gas / (0.82 * (TWIN_COST * way - 19.0 - maxf(km - gas, 0.0) / 10.0)), 0.35, 1.8)])
+	s["lobe_pace"] = 1.0
+	s["lobe_ways"] = ways
+	s["cloud_stop"] = true
+
+
+## Cruise in this system's gas at a local point, times plain cruise.
+static func lobe_pace(s: Dictionary, local: Vector3) -> float:
+	return BeltField.way_value(s.lobe_ways, local, 1.0) if s.has("lobe_ways") else float(s.lobe_pace)
 
 
 ## A carbon star's clouds are laid by the rules of dust and are soot: slow and
@@ -885,6 +921,9 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 				var pr := Vector2(p.x, p.z).length()
 				if pr > float(f.inner) - r - 1000.0 and pr < float(f.radius) + r + 1000.0:
 					ok = false
+		if s.has("twin"):   # not in a sun's gas, where nobody sees it, nor in the street
+			var street: Vector3 = (s.twin as Vector3) * 0.57
+			ok = ok and p.length() > radius_of(s) * WindArm.TWIN_OUT + r and p.distance_to(s.twin) > radius_of(s) * float(WindArm.TWIN_2[1]) + r and p.distance_to(street) > radius_of(s) * 0.3 + r
 		if ok:
 			var rate := STORM_RATE * rng.randf_range(0.7, 1.4) * float(settings.get("meteor_rate", 1.0))
 			s.storms.append({"pos": p, "radius": r, "rate": rate, "drift": rng.randf_range(0.0, TAU)})
@@ -1376,7 +1415,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	# Vision ("still full"): every ordinary system shows a large region from
 	# its gates: a belt, or a big cloud. Own rng, so nothing else moves.
 	if s.has("twin"):   # no cloud but its own, and no rock across the street
-		s.features = s.features.filter(func(f): return f.has("arm") or not (CloudShape.is_cloud(f) or str(f.kind) in ["ion_storm", "belt", "dust", "dyson_plates"]))
+		s.features = s.features.filter(func(f): return f.has("arm") or not (CloudShape.is_cloud(f) or str(f.kind) in ["ion_storm", "belt", "dyson_plates", "cosmic_string"]))
 		_twin_ore(s)
 	elif s.type in BELT_TYPES and not s.has("tangle") and not _has_region(s):
 		_make_belt(s, settings, mats, true)
@@ -1824,6 +1863,8 @@ static func _only_in_reach(s: Dictionary) -> void:
 
 ## False (and nothing added) when it has no room to be of use here.
 static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> bool:
+	if s.has("twin") and kind in ["cosmic_string", "dyson_plates"]:
+		return false   # a string through a sun's gas is a way round the street
 	var had: int = s.features.size()
 	var kept: int = s.keep.size() if s.has("keep") else 0
 	var rng := _srng(s, "cool")
@@ -3341,6 +3382,8 @@ static func _group_ore(s: Dictionary) -> int:
 ## where the most of the straight ways between gates run through one of the two
 ## discs, as near as may be to the middle between the two gates farthest apart,
 ## and well clear of every gate. The long arm closes the far side.
+const TWIN_TLDR := "Two suns in gas discs, an open street between"
+const TWIN_DESC := "Two suns far apart, each in a wide disc of gas, and an open street between them. The gas slows your cruise and hides ships past 600 m, but harms nothing: go straight and it takes two to three times as long as the street. The first sun's disc winds in two long arms and holds the Ferrite; the second one's lies in broken rings and holds the Volatiles. An Exchange, if there is one, stands in the street."
 const TWIN_SUN := 2600.0       # m, its radius: a third of the first
 const TWIN_CLEAR := 0.05       # system radii between a gate and gas
 static func _make_twin(s: Dictionary) -> void:
@@ -6907,7 +6950,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		seen[f.kind] = true
 		var fd: Dictionary = ST.FEATURES[f.kind]
 		if f.get("wide", false):
-			fd = {"name": "Second sun", "line": "A full star far out with its own heat band and worlds; it does not move."}
+			fd = {"name": "Second sun", "line": "A full star far out with its own heat band; it does not move."}
+		if f.has("arm") and f.arm.has("disc"):
+			fd = {"name": "Gas discs", "line": ST.FEATURES.nebula_emission.line}
 		var cnt := 0
 		for o in s.features:
 			if o.kind == f.kind:
@@ -6943,9 +6988,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	return {"tldr": TWIN_TLDR if s.has("twin") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": str(t.desc),
+		"type_name": str(t.name), "desc": TWIN_DESC if s.has("twin") else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,

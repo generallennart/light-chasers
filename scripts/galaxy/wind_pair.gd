@@ -18,6 +18,7 @@ var sys: Dictionary = {}
 var _t := 0.0
 var _shock: MeshInstance3D
 var _arm: MeshInstance3D
+var _second: MeshInstance3D   # a wide binary: the second sun's disc
 
 
 static func make(s: Dictionary) -> WindPair:
@@ -81,6 +82,9 @@ func _dust() -> void:
 		am.set_shader_parameter("clear_wide", Vector2(0.93, HOLE_RIM * float(st.kill) / float(st.r)))
 	n._arm.material_override = am
 	n.add_child(n._arm)
+	if sys.has("twin"):
+		_twin(am)
+		return
 	if _gas():
 		# A companion's boiled-off gas: glowing nebula, not dust.
 		am.set_shader_parameter("hot", Color(1.0, 0.66, 0.6))
@@ -93,6 +97,55 @@ func _dust() -> void:
 	PhenomenaArt._inside_look(n._arm, 0.42, 0.7)
 	n.add_child(NebulaFog.make_cap({"kind": "dust", "arm_of": n}, Color(0.36, 0.28, 0.19), 0.62))
 	n.update(0.0)
+
+
+## A wide binary: the bank round each sun and, tilted in it, the bright sheet with
+## the pattern that tells the two apart in grey: arms here, broken rings there.
+const SHEET := preload("res://assets/shaders/twin_sheet.gdshader")
+const TWIN_HOT := [Color(1.0, 0.76, 0.5), Color(0.74, 0.92, 1.0)]
+const TWIN_COLD := [Color(0.7, 0.36, 0.26), Color(0.26, 0.5, 0.68)]
+const TWIN_TILT := 0.5       # rad
+func _twin(am: ShaderMaterial) -> void:
+	var a: Dictionary = WindArm.of(sys).arm
+	_second = _arm.duplicate()
+	_second.name = "Second"
+	_second.position = sys.twin
+	var bm: ShaderMaterial = am.duplicate()
+	_second.material_override = bm
+	_second.set_meta("grade", func(): _grade(bm, sys))
+	add_child(_second)
+	for k in 2:
+		var m: ShaderMaterial = [am, bm][k]
+		m.set_shader_parameter("hot", TWIN_HOT[k])
+		m.set_shader_parameter("cold", TWIN_COLD[k])
+		PhenomenaArt._inside_look([_arm, _second][k], 0.42, 0.7)
+		var sheet := MeshInstance3D.new()
+		sheet.name = "Sheet%d" % k
+		var ball := SphereMesh.new()
+		ball.radial_segments = 32
+		ball.rings = 12
+		ball.radius = 1.0
+		ball.height = 2.0
+		sheet.mesh = ball
+		var span := Vector2(a.disc[0], a.disc[1]) if k == 0 else Vector2(a.second.z, a.second.w)
+		sheet.scale = Vector3.ONE * span.y * 1.05
+		sheet.position = Vector3.ZERO if k == 0 else sys.twin
+		sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sheet.layers = Clarity.LAYER_FAR
+		sheet.sorting_offset = -1.9e7 + k
+		var sm := ShaderMaterial.new()
+		sm.shader = SHEET
+		sm.set_shader_parameter("noise_tex", PhenomenaArt.cloud_noise())
+		sm.set_shader_parameter("span", span * Vector2(1.0, 0.98))
+		sm.set_shader_parameter("up", _leaning(sheet.position))
+		sm.set_shader_parameter("ringed", float(k))
+		sm.set_shader_parameter("hot", TWIN_HOT[k])
+		sm.set_shader_parameter("cold", (TWIN_COLD[k] as Color).lightened(0.15))
+		sm.set_shader_parameter("seed", fmod(float(sys.get("id", 0)) * 0.37 + k * 0.21, 1.0))
+		sheet.material_override = sm
+		add_child(sheet)
+	add_child(NebulaFog.make_cap({"kind": "nebula_emission", "arm_of": self}, Color(0.42, 0.32, 0.3), 0.62))
+	update(0.0)
 
 
 ## How finely the banks are drawn. On Low coarser: they fill the view from the
@@ -118,6 +171,8 @@ func _tail() -> bool:
 func _bodies(t: float) -> Array:
 	if sys.type == "devourer":
 		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [Vector3.ZERO, 1.0]]
+	if sys.has("twin"):
+		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [sys.twin, GalaxyGen.TWIN_SUN]]
 	if _tail():
 		var c: Dictionary = sys.features.filter(func(f): return str(f.kind) == "companion")[0]
 		return [[Vector3.ZERO, float(GalaxyGen.star_of(sys).r)], [GalaxyGen.feature_pos(c, t), float(c.radius)]]
@@ -154,7 +209,10 @@ func update(t: float) -> void:
 	m.set_shader_parameter("arm_n", float(p.get("arms", 1)))
 	m.set_shader_parameter("arm_gas", 1.0 if p.has("gas") else 0.0)
 	m.set_shader_parameter("arm_thin", float(p.swell))
-	m.set_shader_parameter("arm_band", Vector2(float(p.get("band", 0.0)), float(p.get("band_w", 0.0))))
+	var band := Vector2(float(p.get("band", 0.0)), float(p.get("band_w", 0.0)))
+	if p.has("disc"):
+		band = Vector2(float(p.disc[0]) + float(p.disc[1]), float(p.disc[1]) - float(p.disc[0])) * 0.5
+	m.set_shader_parameter("arm_band", band)
 	m.set_shader_parameter("turns", float(p.turned))
 	var hs := PackedVector4Array()
 	for h in p.get("holes", []):
@@ -168,8 +226,46 @@ func update(t: float) -> void:
 		var c: Vector3 = bodies[k][0]
 		stars.append(Vector4(c.x, c.y, c.z, float(bodies[k][1])))
 	m.set_shader_parameter("stars", stars)
+	if _second:
+		_lay_second(p, bodies)
 	if _shock:
 		_dim_shock(b + to_big * _shock.scale.x)
+
+
+## Which way a sun's sheet leans, so that nobody looks along its edge: not from
+## a gate, not from either end of the street.
+func _leaning(at: Vector3) -> Vector3:
+	var c: Vector3 = (sys.twin as Vector3).normalized()
+	var along := c.cross(Vector3.UP) * GalaxyGen.radius_of(sys) * 0.35
+	var street := (sys.twin as Vector3) * 0.57
+	var from: Array = sys.jumps.values() + [street + along, street - along]
+	var best := Vector3.UP
+	var most := -1.0
+	for k in 72:
+		var up := Vector3.UP.rotated(Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 72.0), TWIN_TILT)
+		var least: float = from.map(func(p): return absf(((p as Vector3) - at).normalized().dot(up))).min()
+		if least > most + 0.001:
+			most = least
+			best = up
+	return best
+
+
+## The second sun's disc: a closed ring of the same gas round itself.
+func _lay_second(p: Dictionary, bodies: Array) -> void:
+	var m := _second.material_override as ShaderMaterial
+	var mid: float = (p.second.z + p.second.w) * 0.5
+	var half: float = (p.second.w - p.second.z) * 0.5
+	var out: float = p.second.w * 1.1 + float(p.half_h) * 0.42 + 3000.0
+	_second.scale = Vector3(out, float(p.half_h) * 1.2, out)
+	var set := {"arm_ring": mid, "arm_r0": mid - 20000.0, "arm_r1": mid + 20000.0, "arm_step": mid, "arm_w0": half, "arm_w1": half, "arm_half_h": float(p.half_h),
+		"arm_a2": 0.0, "arm_gas": 1.0, "arm_thin": 1.0, "arm_band": Vector2.ZERO, "hole_n": 0, "turns": 0.0}
+	for k in set:
+		m.set_shader_parameter(k, set[k])
+	var stars := PackedVector4Array()
+	for k in 2:
+		var c: Vector3 = bodies[k][0] - (sys.twin as Vector3)
+		stars.append(Vector4(c.x, c.y, c.z, float(bodies[k][1])))
+	m.set_shader_parameter("stars", stars)
 
 
 ## The bowl is light drawn over everything: a turn of dust between it and you

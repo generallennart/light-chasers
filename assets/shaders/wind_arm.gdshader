@@ -83,7 +83,7 @@ vec3 arm(vec2 q) {
 	s.y *= arm_thin;
 	if (arm_band.x > 0.0) {
 		vec3 b = vec3(rho - arm_band.x, arm_band.y, arm_r1);
-		if (arm_thin < 0.02 || rc > arm_r1 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
+		if (arm_thin < 0.02 || rc > arm_r1 || rc < arm_r0 - 6000.0 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
 	}
 	return s;
 }
@@ -152,6 +152,7 @@ void fragment() {
 		// Inside the first turn there is nothing at all: straight to its edge.
 		float rho = length(p.xz);
 		float core = arm_r0 - 6000.0 - arm_w0 * FRAY - BULGE - veil_w;
+		if (arm_band.x > 0.0) core = min(core, arm_band.x - arm_band.y * FRAY - BULGE - veil_w);   // (a sun's disc lies inside its arm)
 		if (rho < core) out_d = min(abs(out_d) + 100.0, core - rho + 100.0);
 		// Where a turn would be, but the arm has not begun or has ended: empty.
 		if (s.z < arm_r0 - 6000.0 || s.z > arm_r1 + 8000.0) out_d = max(out_d, 2500.0);
