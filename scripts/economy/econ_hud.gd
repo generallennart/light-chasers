@@ -1273,7 +1273,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 
 func _draw() -> void:
 	var snap: Dictionary = view.snap
-	if snap.is_empty():
+	if not snap.has("ships"):   # a friend's first seconds: the host's first full message is still on its way
 		return
 	var me := _me()
 	if me.is_empty():
