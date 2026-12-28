@@ -125,7 +125,11 @@ static func guns_facing(b: Node, mine: Node) -> Array[int]:
 		if b.hp[i] <= 0.0 or b.ghost[i] or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine):
 			continue
 		var dir: Vector3 = mine.global_position - b.to_global(b.cell_pos(i))
-		if in_arc(b, i, dir) and blocker(b, i, dir) < 0:
+		# Its middle or an edge of it: past its own roof a gun hit a shuttle's
+		# wing while its middle was hidden.
+		var side: Vector3 = dir.cross(b.global_basis.y).normalized() * mine.radius
+		var up: Vector3 = side.cross(dir).normalized() * mine.radius
+		if [Vector3.ZERO, side, -side, up, -up].any(func(off: Vector3) -> bool: return in_arc(b, i, dir + off) and blocker(b, i, dir + off) < 0):
 			found.append(i)
 	return found
 

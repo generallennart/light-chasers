@@ -920,18 +920,25 @@ func quote(team: int, design_name: String) -> Dictionary:
 
 
 func quote_design(team: int, d: Dictionary) -> Dictionary:
+	return quote_bill(team, bill_of(d))
+
+
+## What a design costs, part by part: never changes while the design does not.
+## The yard keeps it, so asking what the store pays of it is cheap.
+func bill_of(d: Dictionary) -> Dictionary:
 	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
-	var value := EconDefs.value_of(cost)
-	var plan := _plan(team, d)
-	return {"have": team_refined(team), "value": value, "time": EconDefs.print_time(value), "cost": cost,
+	return {"cost": cost, "value": EconDefs.value_of(cost), "parts": _bill_parts(d)}
+
+
+func quote_bill(team: int, bill: Dictionary) -> Dictionary:
+	var plan := _plan_bill(team, bill.parts)
+	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(),
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
-## Which parts the team can pay, critical ones first. ok = false when even the
-## helm, reactor and thrusters are out of reach.
-func _plan(team: int, d: Dictionary) -> Dictionary:
-	var have := team_refined(team)
+## [[cell index or -1 for a door, cost, critical?]], in the order they are paid.
+func _bill_parts(d: Dictionary) -> Array:
 	var order := []
 	var free_hatch := true   # as in EconDefs.design_cost, or the price shown would not be enough
 	for i in d.cells.size():
@@ -951,32 +958,24 @@ func _plan(team: int, d: Dictionary) -> Dictionary:
 			crit += 1
 	for n in Doorways.of_design(d).size():
 		order.insert(crit, -1 - n)
+	return order.map(func(i): return [-1, EconDefs.part_cost("door"), true] if i < 0 else [i, _part_cost_full(d.cells[i][0]), d.cells[i][0] in EconDefs.CRITICAL])
+
+
+## Which parts the team can pay, critical ones first. ok = false when even the
+## helm, reactor and thrusters are out of reach.
+func _plan_bill(team: int, parts: Array) -> Dictionary:
+	var have := team_refined(team)
 	var ghosts := []
-	var pay := {}
 	var ok := true
-	for i in order:
-		if i < 0:
-			var dc := EconDefs.part_cost("door")
-			if can_pay(have, dc):
-				for m in dc:
-					have[m] -= dc[m]
-				EconDefs.add_to(pay, dc)
-			else:
-				ok = false
+	for p: Array in parts:
+		if can_pay(have, p[1]):
+			for m in p[1]:
+				have[m] -= p[1][m]
 			continue
-		var t: String = d.cells[i][0]
-		var c := EconDefs.part_cost(t)
-		if EconDefs.AMMO.has(t):
-			EconDefs.add_to(c, EconDefs.AMMO[t].cost, full_rounds(t))
-		if can_pay(have, c):
-			for m in c:
-				have[m] -= c[m]
-			EconDefs.add_to(pay, c)
-		else:
-			ghosts.append(i)
-			if t in EconDefs.CRITICAL:
-				ok = false
-	return {"ghosts": ghosts, "pay": pay, "ok": ok}
+		if p[0] >= 0:
+			ghosts.append(p[0])
+		ok = ok and not p[2]
+	return {"ghosts": ghosts, "ok": ok}
 
 
 ## Client or host: ask the team's yard to print a design (every PRINT button
@@ -1306,6 +1305,46 @@ func _short_of(team: int, c: Dictionary) -> String:
 			gap = float(c[m]) - float(have.get(m, 0.0))
 			worst = m
 	return worst
+
+
+## What the store does not hold of the rest of each print: [{kind: units}], as
+## `prints`. A print takes from the store what the ones before it leave.
+func print_lacks() -> Array:
+	var have := {}   # team -> what is left of its store
+	var out := []
+	for j in prints:
+		var lack := {}
+		if j.has("costs"):
+			if j.get("rest_at", -1) != j.next:   # summed once per part built
+				j["rest_at"] = j.next
+				j["rest"] = {}
+				for c in j.costs.slice(j.next):
+					EconDefs.add_to(j.rest, c)
+			var store_has: Dictionary = have.get_or_add(j.team, team_refined(j.team).duplicate())
+			for m in j.rest:
+				var n := float(j.rest[m]) - float(store_has.get(m, 0.0))
+				store_has[m] = maxf(0.0, -n)
+				if n > 0.01:
+					lack[m] = ceilf(n - 0.001)
+		out.append(lack)
+	return out
+
+
+## The button at a frame that lacks something: buys it at the base's market.
+## `design` = the name on the row, in case the queue moved on.
+@rpc("any_peer", "call_local", "reliable")
+func request_frame_rest(index: int, design: String) -> void:
+	if not multiplayer.is_server() or home == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null or index < 0 or index >= prints.size() or prints[index].team != c.team or prints[index].design != design:
+		return
+	var got: Dictionary = home.buy_lack(c.team, print_lacks()[index], str(prints[index].get("short", "")))
+	_tell(peer, "Bought %s for the %s" % [", ".join(got.keys().map(func(m): return "%s %s" % [Items.num(got[m]), Items.label(m)])), design] if not got.is_empty()
+		else "Not enough Scrip or storage room")
 
 
 func _next_value(j: Dictionary) -> float:
@@ -2084,10 +2123,11 @@ func _snapshot() -> Dictionary:
 		if not gd.is_empty():
 			gear[id] = gd
 	var jobs := []
+	var lacks := print_lacks()
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
-			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate()])
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()]])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

@@ -96,7 +96,7 @@ const CODES := {"h": "hull", "#": "armor", "H": "helm", "W": "bridge", "X": "com
 	"G": "tractor", "(": "hook", "F": "firebomb", "b": "breachbomb", "P": "probe", "!": "charge", ",": "mines", "<": "saw", "[": "cloak", "}": "grinder", "{": "spikes", "V": "ram", "J": "jump", "j": "jump_l", "p": "probe2", "k": "ward",
 	# Drone bays: mending, watch, guard, fighting.
 	"d": "drones", "5": "drones_watch", "6": "drones_guard", "7": "drones_fight",
-	"f": "refinery", "o": "dock", "y": "yard",
+	"f": "refinery", "_": "fabricator", "o": "dock", "y": "yard",
 	# Size variants (2x2): big reactor, big thruster, big shield.
 	"r": "reactor_l", "t": "thruster_l", "s": "shield_l",
 	# Life inside (crew thread): O2 generator, extinguisher cabinet, outer hatch.
@@ -1521,6 +1521,14 @@ static func check(d: Dictionary) -> Dictionary:
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
 		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# A mining laser without anybody to run it stays dark, and nothing in the
+	# match says why (QA in the Forge, 28 Dec).
+	var idle := [] if d.get("base", false) else cells.filter(func(c): return Defs.family(c[0]) == "mining" and not (c.size() > 7 and c[7]) and CrewNeed.nobody_mines(cells, c))
+	if not idle.is_empty():
+		var all_idle: bool = idle.size() == cells.filter(func(c): return Defs.family(c[0]) == "mining").size()
+		add.call("no_miner", ADVICE, "NOBODY CAN MINE" if all_idle else "NOBODY RUNS THIS MINING LASER",
+			"Put a mining laser in reach of the cockpit (%d cells, middle to middle)." % ControlLinks.HELM_MINING_LINK if all_idle else "Move it in reach of the cockpit (%d cells, middle to middle)." % ControlLinks.HELM_MINING_LINK,
+			idle.reduce(func(acc, c): return acc + covered(c), []))
 	# One person can sit at everything and still not feed it (vision 24 Dec). A
 	# ship that simply needs two gets no tip: CREW NEEDED says that.
 	var need := CrewNeed.of(cells)

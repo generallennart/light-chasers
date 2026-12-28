@@ -15,7 +15,7 @@ extends Control
 ## PIC is a file name in res://assets/guides/<course id>/, shot by the drill
 ## itself: tools/guides/sheet_shots.sh <course id> (the drill's autoplay with
 ## --sheet-shots, so the pictures never show an old screen).
-## Keys in TEXT are written {W} {RMB} {cruise} ...: bound actions go through
+## Keys in TEXT are written {W} {RIGHT CLICK} {cruise} ...: bound actions go through
 ## Keybinds.fmt, the rest show as written, all as key caps.
 
 signal closed
@@ -45,7 +45,8 @@ static func open(parent: Node, c: Dictionary, with_play := true) -> GlanceSheet:
 ## In a match (vision 19 Dec): the sheets open from the Esc menu and from
 ## F1 help, on the sheet for what you are doing. No Play button there.
 const ROLE_SHEET := {"pilot": "flying", "pilot_lock": "flying", "gunner": "gunnery",
-	"walk": "crew", "board": "take", "none": "match"}
+	"window": "gunnery", "control": "crew", "walk": "crew", "board": "take", "eva": "eva", "pod": "eva",
+	"dead": "match", "watch": "match", "none": "match"}
 
 
 static func courses() -> Array:
@@ -53,7 +54,18 @@ static func courses() -> Array:
 
 
 static func buildable(part: String) -> bool:
+	if part == "field_post":   # no part: a kit from the yard
+		return FieldPost.switched_on()
+	if part == Fabricator.PART and not Fabricator.on():
+		return false
+	if part == "passive_money":   # a match setting
+		return HomeMarket.switched_on()
 	return not Defs.MODULES[part].get("hidden", false)
+
+
+## A sheet's cards; one that ends in {"needs": x} waits for x.
+static func cards_of(sheet: Dictionary) -> Array:
+	return sheet.get("cards", []).filter(func(k): return not k[-1] is Dictionary or buildable(k[-1].needs))
 
 
 ## A course about parts nobody can build yet stays off the lists.
@@ -97,9 +109,16 @@ static func course_by_id(id: String) -> Dictionary:
 
 ## The sheet for your job right now (the F1 help's own job reading).
 static func id_for(controller: Node) -> String:
-	var ho = controller.get("_help_overlay") if controller else null
-	var role: String = ho._role() if ho and ho.has_method("_role") else "none"
+	var role: String = KeyWords.role(controller) if controller else "none"
+	if role == "walk" and at_machine(controller, Fabricator.PART):
+		return "fabricator"
 	return str(ROLE_SHEET.get(role, "match"))
+
+
+## On foot at a machine of this kind.
+static func at_machine(controller: Node, part: String) -> bool:
+	var ship: Node = controller.arena.ships.get(controller.my().get("walk", 0))
+	return ship != null and range(ship.types.size()).any(func(i): return ship.types[i] == part and ship.hp[i] > 0.0 and preload("res://scripts/interior/interior.gd").in_reach(ship, controller._walk_pos, i))
 
 
 static func any_open(tree: SceneTree) -> bool:
@@ -134,7 +153,7 @@ static func when_built(t: String) -> String:
 
 ## {cruise} -> SHIFT, {W} -> W, both as caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
-	t = when_built(t)
+	t = when_built(t).replace("{SLIDE}", "{%s}" % preload("res://scripts/tutorial/tutor_hud.gd").cap_text("SLIDE"))
 	for a in Keybinds.ACTIONS:
 		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
 	var re := RegEx.new()
@@ -143,7 +162,7 @@ static func caps(t: String) -> String:
 	var at := 0
 	for m in re.search_all(t):
 		out += t.substr(at, m.get_start() - at)
-		out += "\u2009" + CAP % m.get_string(1).to_upper() + "\u2009"
+		out += "\u2009" + CAP % m.get_string(1).to_upper().replace(" ", "\u00a0") + "\u2009"
 		at = m.get_end()
 	return out + t.substr(at)
 
@@ -177,7 +196,7 @@ func _ready() -> void:
 	sub.modulate = Color(1, 1, 1, 0.6)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sub)
-	var cards: Array = sh.get("cards", [])
+	var cards := cards_of(sh)
 	if course.has("needs") and not course.get("whole", false):
 		_parts = shown_parts(course, func(t): return t in only_parts) if only_parts else shown_parts(course)
 		cards = _parts.map(func(t): return sh.cards[course.needs.find(t)])
@@ -195,9 +214,13 @@ func _ready() -> void:
 	foot.add_theme_constant_override("separation", 10)
 	v.add_child(foot)
 	if sh.has("foot"):
-		var fl := Label.new()
-		fl.text = str(sh.foot)
-		fl.add_theme_font_size_override("font_size", 14)
+		var fl := RichTextLabel.new()
+		fl.bbcode_enabled = true
+		fl.fit_content = true
+		fl.scroll_active = false
+		fl.text = caps(str(sh.foot))
+		for size_of in ["normal_font_size", "bold_font_size"]:
+			fl.add_theme_font_size_override(size_of, 14)
 		fl.modulate = Color(1, 1, 1, 0.75)
 		fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		foot.add_child(fl)

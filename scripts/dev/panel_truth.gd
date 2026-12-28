@@ -148,6 +148,10 @@ func _yard() -> void:
 	for k in ["ship", "seat", "walk"]:
 		arena.crew[1][k] = seat[k]
 	arena._sync_crew.rpc(arena.crew)
+	for i in 3:   # the kit's lesson sheet is the last button: Esc is its own while it is open
+		if GlanceSheet.any_open(get_tree()):
+			await _press(KEY_ESCAPE)
+			await _wait(0.3)
 	for k in [KEY_Y, KEY_Y, KEY_Y, KEY_ESCAPE]:   # "Y closes", Esc too
 		var was: bool = y.visible
 		await _press(k)
