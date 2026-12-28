@@ -716,6 +716,34 @@ func _let_out_checks(s: Node) -> void:
 	pir.free()
 
 
+## TAKE A SHIP at the yard: seven ships and four rows hid the one just paid for (QA, 28 Dec).
+func _take_checks(base: Node) -> void:
+	var made := []
+	for kind in ["Mosquito", "Mosquito", "Dart", "Ranger", "Vanguard", "Vanguard"]:
+		made.append(arena.spawn_design(0, kind, base.global_position + Vector3(0, 5000, 200.0 * made.size()), 0.0))
+	Net.players[78] = "Mara"
+	arena.crew[78] = {"team": 0, "ship": made[5], "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0}
+	var rows: Array = preload("res://scripts/economy/shipyard_panel.gd").take_rows(arena, 0, 0, [made[0], made[1]])
+	var at := func(id: int) -> int:
+		for k in rows.size():
+			if id in rows[k].ids:
+				return k
+		return -1
+	var spares: Dictionary = rows[at.call(made[0])]
+	_check(at.call(made[5]) == 0 and rows[0].text.ends_with("with Mara") and rows[0].seat != "helm",
+		"a seat beside somebody stands first at the yard")
+	_check(at.call(made[4]) < at.call(made[3]) and at.call(made[3]) < at.call(made[2]) and at.call(made[2]) < at.call(made[0])
+		and spares.ids.has(made[1]) and spares.parked and made.slice(0, 5).all(func(id): return at.call(id) >= 0),
+		"every ship to take is listed, the dearest first, spares last and in one row (%s)" % [rows.map(func(q): return "%s x%d" % [q.text, q.ids.size()])])
+	arena.crew.erase(78)
+	Net.players.erase(78)
+	for id in made:
+		var s = arena.ships[id]
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+
+
 func _crew_drone_checks() -> void:
 	var b: Node = econ.team_bases(0)[0]
 	var keep: Dictionary = Storage.current.store(b.ship_id).duplicate()
@@ -1844,6 +1872,7 @@ func _econ_test() -> void:
 			if c.dead <= 0.0 and (c.walk != 0 or c.ship != 0):
 				var base = arena.ships.get(c.walk)
 				_check(base != null and econ.is_base(base), "a player who lost their ship respawns inside the base")
+				_take_checks(base)
 				# They pick a spare (G: the player's choice, not automatic).
 				var spare: int = econ.spare_for(0)
 				arena._put_in_seat(77, spare, "helm")
