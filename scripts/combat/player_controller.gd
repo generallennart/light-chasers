@@ -956,13 +956,11 @@ func _step_alone() -> void:
 		plates.now.until = _plate_t + ALONE_STAY
 		alone_said[s.ship_id] = true
 
-var _notice_count := INF   # seconds its text shows, when the plate counts down
 
 
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.running(plates.now.text, _plate_t) + _fight_said)))
-	_notice_count = plates.count_left(plates.now.text, _plate_t)
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
@@ -1018,6 +1016,11 @@ func _step_notice(delta: float) -> void:
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
+	if WreckWarn.active:
+		var stood: bool = not plates.now.is_empty()
+		plates.unsay_wreck(WreckWarn.ship.mark_title())
+		if stood and plates.now.is_empty():
+			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -1027,8 +1030,6 @@ func _step_notice(delta: float) -> void:
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
-	elif ceili(minf(plates.count_left(plates.now.text, _plate_t), 9999.0)) != ceili(minf(_notice_count, 9999.0)):
-		_stand_notice()
 	if plates.clock_stands():
 		if _core_said != str(plates.clock.text):
 			_core_said = plates.clock.text
@@ -2413,6 +2414,9 @@ func _update_volley_label() -> void:
 			_incoming.text = ""
 		elif body != "":
 			_incoming.text = body
+	WreckWarn.at_now = Clarity.fight_now and WreckWarn.active and not ship_first and _incoming.text == "" and not Clarity.walking and not Clarity.map_open
+	if WreckWarn.at_now:   # shots kill sooner: under them it is a line of the YOU plate
+		_incoming.text = WreckWarn.line()
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 cheap rocket   1.3 s\n2 lasers S   1 cheap cannon 0.8 s"   # dev still
 	# On foot nobody dodges: one small line, the room stays in view.
@@ -3834,7 +3838,7 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (3.2 if Clarity.gun_pov else 1.6) * u * (-1.0 if ControlLinks.hangs(ship, _turret_part(ship, seat)) else 1.0)
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
-			_camera.look_at(pos + dir, up)
+			_camera.global_basis = Basis.looking_at(dir, up)   # never look_at(pos + dir): over 100 km out the metre is lost and the view stands still (QA r66)
 
 
 ## The control room's eye: the linked gun it looks from (vision 25 Dec). It stays
@@ -5460,6 +5464,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 ## view is one glide (_glide), limited by how fast it turns.
 var _tele := 0.0
 var _lock_xf := Transform3D()
+var _lock_own_at := Vector3.ZERO   # where your ship was when _lock_xf was made
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
 const PilotHud := preload("res://scripts/combat/pilot_hud.gd")
@@ -5598,18 +5603,26 @@ func _lock_frame(ship: Node, t: Node, delta: float) -> void:
 			v = vh
 	else:
 		_pair_hold = false
-	_pair_cam(v, delta)
+	_pair_cam(ship, v, delta)
 
 
-func _pair_cam(v: Dictionary, delta: float) -> void:
+func _pair_cam(ship: Node, v: Dictionary, delta: float) -> void:
 	var want: Transform3D = v.xf
+	var own := Smooth.pos(ship)
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0 or _chase_snap:
 		_lock_xf = want
 		_lock_fov = v.fov
 	else:
-		_lock_xf = Transform3D(_lock_xf.basis.slerp(want.basis, k).orthonormalized(), _lock_xf.origin.lerp(want.origin, k))
+		# Eased is where your ship stands in the picture, not where the camera
+		# stands in space: a camera that eases its own place cuts straight through
+		# the pair when the enemy passes you (ram), and trails behind fast ships.
+		var from := _lock_xf.basis.inverse() * (_lock_xf.origin - _lock_own_at)
+		var to := want.basis.inverse() * (want.origin - own)
+		var turned := _lock_xf.basis.slerp(want.basis, k).orthonormalized()
+		_lock_xf = Transform3D(turned, own + turned * from.lerp(to, k))
 		_lock_fov = lerpf(_lock_fov, v.fov, k)
+	_lock_own_at = own
 
 
 ## The pilot camera: free/far view, blended into the pair view when close.
@@ -5776,7 +5789,7 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 		if _kill_hold > 0.0:
 			_look_at = _kill_at
 			if _pair:
-				_pair_cam(_pair_view(ship, _kill_at, _kill_r, null), delta)
+				_pair_cam(ship, _pair_view(ship, _kill_at, _kill_r, null), delta)
 		else:
 			_pair = false
 			_pair_id = 0

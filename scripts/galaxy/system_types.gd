@@ -195,9 +195,9 @@ const T := {
 		"rocks": {"strange": 1},
 		"planets": [1, 3], "pkinds": {"strange_planet": 1},
 		"features": {"strangelet": [3, 5]}, "effects": ["strangelets", "strange_bursts"], "traders": 0.0, "haulers": 0, "pirates": 0.0},
-	"shattered": {"name": "Shattered belt", "group": "odd", "real": "a dense asteroid belt from a destroyed planet (like the theorised Phaeton)", "weight": 9, "home": false, "mood": "shattered",
-		"tldr": "Dense belt, tight lanes",
-		"desc": "A smashed world left a dense belt around an orange star. Ferrite three times over, but the belt's tight lanes and meteor storms punish careless flying.",
+	"shattered": {"name": "Shattered belt", "group": "odd", "real": "worlds do break in collisions: the star ASASSN-21qj may have shown the afterglow of one in 2021", "weight": 9, "home": false, "mood": "shattered",
+		"tldr": "A broken planet: fly between its halves",
+		"desc": "A planet broke in two round an orange star. Its glowing halves stand 8 km apart, and its rock lies from rim to rim: cruise crawls in it, so everybody takes the gap between the halves. Ferrite three times over, the best of it bare on the broken faces. Beware of meteor fields, and of whoever waits in the gap.",
 		"star": Color("ffb070"), "light": 1.3,
 		"body": {"r": 1100.0, "kill": 1.15, "heat": 2.3, "dps": 55.0, "harvest": {"volatiles_ore": 0.5}, "kind": "star"},
 		"pockets": [30, 40], "mats": {"ferrite": 8, "volatiles": 1},
@@ -526,8 +526,8 @@ const KINDS_FOR := {"ferrite": ["iron", "veined"], "volatiles": ["carbon", "ice"
 ## Feature kinds (rolled per system from the type's "features", some added
 ## by other rules). Each: name, tldr, what it does (tooltip line).
 const FEATURES := {
-	"nebula_emission": {"name": "Emission nebula", "line": "Sensors 600 m inside; hides fleets from afar."},
-	"nebula_dark":     {"name": "Dark nebula (Bok globule)", "line": "Ships inside can't be seen past 300 m: ambush or escape."},
+	"nebula_emission": {"name": "Emission nebula", "line": "Nobody sees past 600 m in it: fleets hide here."},
+	"nebula_dark":     {"name": "Dark nebula (Bok globule)", "line": "Nobody sees past 300 m in it: ambush or escape."},
 	"nebula_ion":      {"name": "Ion nebula (H II region)", "line": "Ionised hydrogen: shields recharge slower inside."},
 	"ion_storm":       {"name": "Ion storm", "line": "Drifting magnetised plasma: discharges switch parts off, drain shields."},
 	"soot":            {"name": "Soot", "line": "Slow, harmless, and nobody sees past 450 m in it."},
@@ -624,7 +624,7 @@ const EFFECTS := {
 	"ejecta":    {"name": "Eruptions", "line": "Random eruptions throw rocks outward and scatter free material."},
 	"shell":     {"name": "Shock shell", "line": "An expanding shock front tears at hulls it crosses."},
 	"pulsating": {"name": "Pulsation", "line": "The star swells and shrinks on a steady beat: corona and heat band grow by a quarter, then pull back. At every beat a ring of light runs out through the soot and shows who hides there."},
-	"soot":      {"name": "Soot", "line": "Sensors reach 60 % as far everywhere. In the soot nobody sees you."},
+	"soot":      {"name": "Soot", "line": "Sensors reach 60 % as far everywhere. In the soot nobody sees past 450 m."},
 	"disc":      {"name": "Dusty disc", "line": "The plane is crowded with dust and rock; above and below it is clear."},
 	"novae":     {"name": "Novae", "line": "Random novae (60 s warning): a system-wide blast five times a flare. Hide in a planet's or big rock's shadow."},
 	"lbv":       {"name": "Giant eruptions", "line": "Random eruptions (60 s warning): a heat wall and flying rock through the whole system."},

@@ -9,7 +9,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
 const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
 const ECHO_LINE := "SOOT · slow, hides you until the star's light comes by"
-const SOOT_LINE := "SOOT · slow, but nobody sees you"
+const SOOT_LINE := "SOOT · slow, nobody sees past 450 m"   # Phenomena.SOOT_SIGHT
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
 const BOSON_CLOUD_LINE := "BOSON CLOUD · cruise crawls, fills shields and batteries"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
@@ -37,6 +37,8 @@ static func belt_line(f: Dictionary) -> String:
 		return "ROCK RING · boulders, cruise crawls, openings are faster"
 	if f.get("torn", false):
 		return "TORN PLANET · Ferrite, cruise crawls, the open side is faster"
+	if f.has("split"):
+		return "BROKEN PLANET · Ferrite, cruise crawls, between its halves is faster"
 	if f.get("field", false):
 		return "ROCK FIELD · mining, crowded flying"   # small and thin: fly over it
 	if f.get("thrown", false):
@@ -257,12 +259,12 @@ static func centre(s: Dictionary) -> Node3D:
 	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
-		root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
+		root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · nobody sees past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
 	if s.type in ["colliding_wind", "binary"] or (s.type == "merging_bh" and not WindArm.of(s).is_empty()):
 		root.add_child(WindPair.make(s))
 		if s.type == "merging_bh":
 			var gas := WindArm.rim(WindArm.of(s).arm)
-			root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
+			root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · nobody sees past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
 		if s.type == "binary" and not WindArm.of(s).is_empty():
 			var ra: Dictionary = WindArm.of(s).arm
 			root.add_child(_of_region(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)), WindArm.of(s)))
@@ -1338,11 +1340,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			if f.get("shell", false):
 				nf.tint2 = Color(0.2, 0.3, 0.29, 1.0)   # planetary nebula shell: teal toward the core
 			n.add_child(nf)
-			n.add_child(label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
+			n.add_child(label(REGION_NAME["nebula_emission"] + " · nobody sees past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0, "rim": 1.0}))
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
-			n.add_child(label(REGION_NAME["nebula_dark"] + " · hides ships past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label(REGION_NAME["nebula_dark"] + " · nobody sees past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			var ion := cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0})
 			n.add_child(ion)
@@ -1726,7 +1728,7 @@ static func torn_core(seed: int) -> MeshInstance3D:
 	for i in A:
 		for j in B:
 			var a := i * (B + 1) + j
-			for q in [a, a + 1, a + B + 1, a + 1, a + B + 2, a + B + 1]:
+			for q in [a, a + B + 1, a + 1, a + 1, a + B + 1, a + B + 2]:   # (wound the other way it showed its far side from within)
 				st.add_index(q)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
@@ -1737,6 +1739,74 @@ static func torn_core(seed: int) -> MeshInstance3D:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+
+## One half of a planet broken in two (GalaxyGen._half_world): a skin round
+## exactly the balls it is made of, so what looks solid is solid. Old crust
+## outside, the inside of the world still glowing where it broke.
+static func half_world(f: Dictionary, half: int) -> MeshInstance3D:
+	var n: int = f.halves.size() / 2
+	var balls: Array = f.halves.slice(half * n, (half + 1) * n)
+	var c: Dictionary = f.split
+	var e := -1.0 if half == 0 else 1.0
+	var r := float(c.body)
+	var face: Vector3 = (c.at as Vector3) + c.side * e * float(c.open)   # the old planet's middle
+	var heart: Vector3 = face + c.side * e * r * 0.36
+	var rel := PackedVector3Array()
+	var sq := PackedFloat32Array()
+	for b in balls:
+		rel.append((b[0] as Vector3) - heart)
+		sq.append(rel[-1].length_squared() - float(b[1]) * float(b[1]))
+	var rows := 40 if Quality.low() else 60
+	var cols := rows * 2
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in rows + 1:
+		for j in cols + 1:
+			var th := PI * i / rows
+			var ph := TAU * (j % cols) / cols
+			var d := Vector3(sin(th) * cos(ph), cos(th), sin(th) * sin(ph))
+			var far := 0.0
+			for k in rel.size():
+				var on := rel[k].dot(d)
+				var h := on * on - sq[k]
+				if h > 0.0 and on + sqrt(h) > far:
+					far = on + sqrt(h)
+			var p := heart + d * far
+			# It glows where it broke, hottest in the middle; the old crust is dark
+			# (a dent between two of its balls is no wound).
+			var inside := (p - face).dot(c.side) * e / r
+			st.set_uv2(Vector2((1.0 - smoothstep(0.07, 0.2, inside)) * clampf(1.0 - 0.8 * p.distance_to(face) / r, 0.16, 1.0), 0.0))
+			st.add_vertex((p - face) / r)
+	for i in rows:
+		for j in cols:
+			var a := i * (cols + 1) + j
+			for q in [a, a + cols + 1, a + 1, a + 1, a + cols + 1, a + cols + 2]:
+				st.add_index(q)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "HalfWorld%d" % half
+	mi.mesh = st.commit()
+	mi.position = face
+	mi.scale = Vector3.ONE * r
+	var m := ShaderMaterial.new()
+	m.shader = TORN_SHADER
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Hot crumbs between the halves of a broken planet and off their rims.
+static func _split_embers(f: Dictionary, seed: int) -> MeshInstance3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 5
+	var c: Dictionary = f.split
+	var pts: Array = []
+	for k in 360:
+		var a := rng.randf() * TAU
+		var d := float(c.body) * absf(rng.randfn(0.0, 0.75))
+		pts.append((c.at as Vector3) + c.side * float(c.open) * rng.randf_range(-1.0, 1.0) + (c.dir as Vector3) * cos(a) * d + Vector3.UP * sin(a) * d)
+	return _far_points("SplitEmbers", pts, Color(1.0, 0.5, 0.2), 3.2)
 
 
 ## Hot crumbs along a torn planet's debris, thick at the head.
@@ -2480,6 +2550,10 @@ static func belt(f: Dictionary, seed := 0, sys := {}) -> Node3D:
 		n.add_child(_belt_shards(f.shards, seed, f.get("torn", false)))
 	if f.get("torn", false):
 		n.add_child(_torn_embers(f, seed))
+	if f.has("split"):
+		for h in 2:
+			n.add_child(half_world(f, h))
+		n.add_child(_split_embers(f, seed))
 	if ring:
 		# Rock ring (vision r2): separate rocks past the real ones, with dust
 		# that closes the view some km in; no flat band or painted specks.

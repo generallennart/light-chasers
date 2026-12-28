@@ -89,6 +89,10 @@ func _window(me: Node, foe: Node) -> String:
 			return "the post's window says '%s'" % split.base_said
 		if not split._rects[1].grow(-4.0).encloses(split.base_rect):
 			return "its line %s runs out of the window %s" % [split.base_rect, split._rects[1]]
+		if split.facing_said != Gunnery.facing_words(foe, me) or not split._rects[1].grow(-4.0).encloses(split.facing_rect):
+			return "the guns that face us: '%s' at %s, the window is %s" % [split.facing_said, split.facing_rect, split._rects[1]]
+		if split.facing_rect.intersects(split.base_rect):
+			return "the two lines of the window lie on each other: %s and %s" % [split.facing_rect, split.base_rect]
 	return ""
 
 

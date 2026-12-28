@@ -70,6 +70,21 @@ def bot_words():
 NO_CORE = re.compile(r"(?<![Pp]ower )\bcore\b")
 
 
+# One fact, one wording (vision, 28 Dec): how far a cloud lets anybody see, and
+# no promise that you are hidden. These were said before.
+OLD_WAYS = re.compile(r"hides ships past|nebula · you see only|can't be seen past|unseen · slow|nobody sees you", re.I)
+
+
+def old_ways():
+    files = [DOC] + sorted((ROOT / "scripts").rglob("*.gd"))
+    for p in files:
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            for text in [line] if p == DOC else LITERAL.findall(line.split(" #")[0]):
+                m = OLD_WAYS.search(text)
+                if m:
+                    yield "%s:%d `%s`" % (p.relative_to(ROOT), n, m.group(0))
+
+
 def other_cores():
     for d in ("scripts/galaxy", "scripts/clarity"):
         for p in (ROOT / d).rglob("*.gd"):
@@ -182,7 +197,10 @@ def main():
     cores = list(other_cores())
     for c in cores:
         print("%s  says core of something else than the Core" % c)
-    off = len(bad) + len(raw) + len(hard) + len(bots) + len(cores)
+    old = list(old_ways())
+    for o in old:
+        print("%s  is the old wording: nobody sees past N m" % o)
+    off = len(bad) + len(raw) + len(hard) + len(bots) + len(cores) + len(old)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 
