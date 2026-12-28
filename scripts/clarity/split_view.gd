@@ -857,6 +857,7 @@ func _draw() -> void:
 		return
 	fire_marked.clear()
 	off_drawn.clear()
+	_sign_at = pod_marks   # of the last frame: _ship_parts comes before the sign
 	pod_marks = []
 	fire_edged.clear()
 	fire_words_at.clear()
@@ -1119,13 +1120,14 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		rings_drawn.clear()
 		own_labels.clear()
 		corners_drawn.clear()
+		own_marks.clear()
 	for m in ship.cells.size():
 		if ship.ghost[m]:
 			if ship.has_method("part_gone") and ship.part_gone(m):
 				# DESTROYED (broken off): an empty dashed square where it was;
 				# a BROKEN part (still there) keeps the white X below.
 				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
-				if hp_ != null and _rects[i].has_point(hp_):
+				if hp_ != null and _rects[i].has_point(hp_) and not (i == 0 and _in_sign(hp_, k)):
 					var q := k * 0.75
 					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
 					draw_rect(rr, Color(0, 0, 0, 0.55))
@@ -1165,6 +1167,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12, i == 0)
 			if frac >= NEAR_BREAK:
 				continue
+		if i == 0:
+			if _in_sign(p, k):
+				continue
+			own_marks.append(Rect2(p - Vector2(k, k), Vector2(k, k) * 2.0))
 		if frac <= 0.0:
 			var c := Color.WHITE
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), Color.BLACK, 6.0)
@@ -1181,6 +1187,16 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		var mid = _project(i, ship.global_position)
 		var out: Vector2 = ring_at - mid if mid != null and ring_at.distance_to(mid) > 2.0 else Vector2(-1, -1)
 		NearEnd.ring(self, ring_at, ring_r, ending, Vector2(signf(out.x) if out.x != 0.0 else -1.0, -0.8))
+
+
+var _sign_at := []    # rects of "shoot this", last frame
+var own_marks := []   # guard: the marks of our own hurt parts in the big picture
+
+
+## Hull on hull, a lost part of ours lies behind the wedges on the saw's arm: its mark
+## gives way, the order is what counts now.
+func _in_sign(p: Vector2, k: float) -> bool:
+	return _sign_at.any(func(q: Rect2) -> bool: return q.intersects(Rect2(p - Vector2(k, k), Vector2(k, k) * 2.0)))
 
 
 var _you_at := []      # the YOU label and arrow of the target window

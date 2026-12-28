@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_keys, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2608,6 +2608,49 @@ func _marks_on_arm() -> int:
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree():
 			out += c.pod_marks.size()
 	return out
+
+
+## At the helm, the disc in the last cockpit and our guns quicker than it: the pilot's
+## order is the arm, and it wears the sign on the pilot's own screen.
+func _saw_pilot() -> String:
+	var was: int = await _board("Ranger")
+	var brain := NearEnd.last_of(_me, "brain")
+	var foe: Node = await _foe("Sawfish", _me.global_position + Vector3(0, 0, -200))
+	var arm: int = Saws.arms(foe)[0]
+	var at: Vector3 = _me.global_position
+	# Nothing left beside the cockpit in front, and an arm nearly through.
+	var gone: Array = range(_me.types.size()).filter(func(i: int) -> bool: return i != brain and not (_me.seat_of[i] == "helm" and Defs.MODULES[_me.types[i]].has("weapon")) and _me.cell_pos(i).distance_to(_me.cell_pos(brain)) < 9.0 and not Saws.vital(_me, i))
+	_hold = func() -> void:
+		_me.online.fill(1)
+		foe.online.fill(1)
+		foe.inputs["helm"] = {"saw": true}
+		for s in [_me, foe]:
+			s.velocity = Vector3.ZERO
+			s.ang_velocity = Vector3.ZERO
+		_me.hp = _me.max_hp.duplicate()
+		for i: int in gone:
+			_me.hp[i] = 0.0
+		foe.hp[arm] = 20.0   # so little that 36 a second is quicker than the saw in 80
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.global_basis = Basis(Vector3.UP, PI)
+		foe.global_position += _me.global_transform * _me.cell_pos(brain) - foe.global_transform * Saws.disc(foe, arm)
+	_me.target_id = foe.ship_id
+	await _wait(1.8)
+	var text: String = _ctl._incoming.text
+	await _snap("pilot_shoots_the_arm")
+	var signs := _marks_on_arm()
+	var sv: Control = _ctl._split
+	var over: int = sv.own_marks.filter(func(q: Rect2) -> bool: return sv.pod_marks.any(func(o: Rect2) -> bool: return o.intersects(q))).size()
+	var none: bool = sv.own_marks.is_empty()
+	print("[hints] own marks %d, on the sign %d" % [sv.own_marks.size(), over])
+	print("[hints] pilot: '%s', signs %d" % [text.replace("\n", " / "), signs])
+	_me.target_id = 0
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	if over > 0 or none:
+		return "%d marks of our own lost parts stand in the sign on the arm, none at all: %s" % [over, none]
+	return "" if text.ends_with(SawOrder.ARM) and signs > 0 else "at the helm, the saw in the last cockpit: '%s', %d signs" % [text.replace("\n", " / "), signs]
 
 
 ## Our own saw bites: SHIFT and SPACE keep their places in the key row.
