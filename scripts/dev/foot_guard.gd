@@ -609,6 +609,10 @@ func _shares() -> String:
 				led[broken.find(i)] = true
 			if ctl.walk_hud.nobody and (ctl.walk_hud.nearer != 0) == (over.troubles_said[0] == "COCKPIT"):
 				bad = "the plate and the arrow disagree on who flies: %s, %s" % [ctl.walk_hud.air_drawn, over.job_said]
+			JobShare._helms.clear()
+			var flies := JobShare.who_flies(arena, _me, over)
+			if bad == "" and flies != (0 if flown else 89 if over.share.whose(ShipInterior.seat_part(_me, "helm")) != 0 else 1):
+				bad = "who_flies says %d, my arrow %s, the jobs %s" % [flies, over.job_said, over.jobs]
 			if k == 3 and not flown:
 				await _snap("shares")
 			if bad != "":
@@ -620,6 +624,20 @@ func _shares() -> String:
 					bad = "one job left and I am led to %d" % over.job_part
 		if bad != "":
 			break
+	if bad == "":   # nobody on foot: of two gunners the one at the nearer seat, never both
+		var seats: Array = range(_me.types.size()).filter(func(i): return str(_me.seat_of[i]) != "").map(func(i): return str(_me.seat_of[i]))
+		seats = seats.filter(func(q): return q.begins_with("gun") or q == "control")
+		var mine: Dictionary = arena.crew[1]
+		arena.crew.erase(1)
+		arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": seats[0], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.crew[91] = arena.crew[89].duplicate()
+		var one := JobShare.who_flies(arena, _me, over)
+		arena.crew[89]["dead"] = 5.0
+		var other := JobShare.who_flies(arena, _me, over)
+		if one != 89 or other != 91:
+			bad = "two at one seat: %d goes, with that one dead %d" % [one, other]
+		arena.crew.erase(91)
+		arena.crew[1] = mine
 	for p in [90, 89]:
 		arena.crew.erase(p)
 		arena.avatar_pos.erase(p)
