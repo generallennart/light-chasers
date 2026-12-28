@@ -183,7 +183,7 @@ func _ready() -> void:
 	_notice.draw.connect(_draw_notice_caps)
 	_notice.draw.connect(_draw_core_bar)
 	_notice_plate = StyleBoxFlat.new()
-	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
+	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.9)   # holds over a white moon
 	_notice_plate.set_content_margin_all(6.0)
 	_notice_plate.set_corner_radius_all(4)
 	_notice_board = _notice_plate.duplicate()   # boarders: the amber plate of what hurts you
@@ -1031,7 +1031,7 @@ func _step_notice(delta: float) -> void:
 		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
-		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
+		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():
 		if _core_said != str(plates.clock.text):
 			_core_said = plates.clock.text
@@ -1048,6 +1048,9 @@ func _step_notice(delta: float) -> void:
 	_lay_answer()
 
 
+## s in which news goes. Over a second it was a pale line on a pale moon that
+## nobody could read (vision, 28 Dec).
+const NEWS_LEAVES := 0.2
 var _core_said := ""
 
 ## A Core you know of is out of its vault.
