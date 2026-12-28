@@ -130,6 +130,7 @@ const COURSES := [
 		"acts": [{"id": "drill_take", "title": "TAKE A SHIP", "script": "res://scripts/tutorial/drill_take.gd"}],
 		"length": "5 min",
 		"sheet": {"sub": "getting into an enemy ship, and making it yours",
+			"foot": "Point defence shoots pods. Break it first, or launch the pod and fire missiles right after it: they draw its fire.",
 			"cards": [
 				["FORCE THE HATCH", "Press {use} at an enemy's hatch: 10 s, and you can't shoot meanwhile. A hole in the hull lets you in at once.", "force"],
 				["DOORS", "Hold {fix} to break one: 3 s, a LOCKED one 10 s. You leave the hatch open, so its room loses its air.", "doors"],
