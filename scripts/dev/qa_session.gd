@@ -8880,6 +8880,13 @@ func _raid_haul() -> void:   # physics tick
 	for s in _raid.haul:
 		if is_instance_valid(s) and s.alive:
 			_raid_feet(s, false)
+	# The wing hears the pilot's ping, the vault, all the time: a bot at a helm
+	# looks for an easier part every few seconds.
+	var foe = _raid.get("foe")
+	if foe != null and is_instance_valid(foe) and foe.hp[_raid.vault] > 0.0:
+		for w in _raid.ships.slice(1):
+			if is_instance_valid(w) and w.alive and w.target_id == foe.ship_id:
+				w.target_module = _raid.vault
 
 
 ## The one on their feet, a tick: a broken gun first (walk there, then R at the
@@ -8972,6 +8979,8 @@ func scene_raid() -> void:
 func _raid_watch(foe: Node, mr: Node) -> void:
 	var v: int = mr.vault_index(foe)
 	var aim := _qa_opt("aim", "vault")
+	_raid.foe = foe
+	_raid.vault = v
 	var n := 0
 	var hit := -1.0   # the base's first damage, whoever did it (a wing ship may fire before the pilot)
 	var open := false
@@ -8985,9 +8994,6 @@ func _raid_watch(foe: Node, mr: Node) -> void:
 					open = true
 					qa("raid_open", {"since_first_hit": roundi(now_s() - hit), "note": _raid_note()})
 		n += 1
-		for w in _raid.ships.slice(1):   # the wing hears the pilot's ping: the vault
-			if is_instance_valid(w) and w.alive and is_instance_valid(foe) and foe.hp[v] > 0.0 and w.target_id == foe.ship_id:
-				w.target_module = v
 		if is_instance_valid(foe) and ship() != null and ctl().pilot_locked() and foe.hp[v] > 0.0 and aim != "none":
 			var want := v
 			if aim == "guns":
