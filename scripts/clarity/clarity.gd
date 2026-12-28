@@ -579,6 +579,17 @@ static func under_hud(r: Rect2) -> bool:
 ## A mark in the world may pass behind a panel, never over one (vision, 25 Dec).
 ## The pieces of a filled shape, or of a line, that no panel or window covers.
 static func behind_panels(shape: PackedVector2Array, line := false) -> Array[PackedVector2Array]:
+	return _outside(shape, all_blocks(), line)
+
+
+## The same for a line and words that are no panel: key rows, news, who fires.
+static func behind_words(line: PackedVector2Array) -> Array[PackedVector2Array]:
+	var words := _extra_prev.duplicate() if Engine.get_process_frames() - _extra_prev_frame <= 2 else ([] as Array[Rect2])
+	words.append_array(extra_blocks())
+	return _outside(line, words, true)
+
+
+static func _outside(shape: PackedVector2Array, blocks: Array[Rect2], line: bool) -> Array[PackedVector2Array]:
 	var left: Array[PackedVector2Array] = [shape]
 	var lo := shape[0]
 	var hi := shape[0]
@@ -586,7 +597,7 @@ static func behind_panels(shape: PackedVector2Array, line := false) -> Array[Pac
 		lo = lo.min(q)
 		hi = hi.max(q)
 	var box := Rect2(lo, hi - lo).grow(2.0)
-	for b in all_blocks():
+	for b in blocks:
 		if not b.intersects(box):
 			continue
 		var pane := PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)])
@@ -719,6 +730,11 @@ static func glow(team: int) -> Color:
 	if team >= 4:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
+
+## A ship's colour: its team's, grey once that team is out and nobody flies it.
+static func ship_glow(s: Node) -> Color:
+	return glow(-1) if s.has_method("left_behind") and s.left_behind() else glow(s.team)
+
 
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).

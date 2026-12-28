@@ -447,7 +447,14 @@ func cell_return() -> bool:
 	return Supply.return_battery(self) > 0
 
 
+## Its team is out: it stands without crew, for whoever takes it (vision, 25 Dec).
+func left_behind() -> bool:
+	return team >= 0 and team <= 3 and arena_node != null and arena_node.has_method("team_out") and arena_node.team_out(team)
+
+
 func display_name() -> String:
+	if left_behind():
+		return "Abandoned %s %s" % [Clarity.TEAM_NAMES[team], design.name]
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	if FieldPost.is_post(self):
@@ -479,7 +486,7 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return str(design.name) + _no_text()
+	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:

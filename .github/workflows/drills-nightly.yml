@@ -21,7 +21,7 @@ jobs:
       matrix:
         part: [1, 2, 3]
     env:
-      LESSONS: 21
+      LESSONS: 23
       PART: ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 180

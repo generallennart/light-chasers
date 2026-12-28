@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1339,6 +1339,56 @@ func _side_on() -> String:
 	return out
 
 
+## A gun that does not reach the target never looks ready: a dark tile under the
+## grey cap. All of them short: the head says it; one of them: its own tile does.
+func _too_far() -> String:
+	var was: int = await _board("Dart")
+	var at: Vector3 = _me.global_position
+	var reach: Dictionary = {}
+	for i in _me.types.size():
+		if Defs.MODULES[_me.types[i]].has("weapon"):
+			reach[i] = Defs.part_reach(_me.types[i])
+	var least: float = reach.values().min()
+	var most: float = reach.values().max()
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -200))
+	foe.set_meta("tutorial_safe", true)
+	var gap := [200.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.store = _me.store_max.duplicate()
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = at + Vector3(0, 0, -gap[0])
+	_ctl._set_heading_from(_me)
+	await _wait(0.8)
+	await _right_click()
+	await _wait(6.0)
+	var bar: Control = _ctl._volley_bar
+	var out := "" if reach.size() > 1 and least < most else "the Dart's guns reach equally far %s: take another ship" % [reach.values()]
+	for row: Array in [[200.0, "VOLLEY READY - CLICK TO FIRE", "near"], [(least + most) / 2.0, "", "between"], [most + 200.0, "OUT OF RANGE: Ranger", "far"], [200.0, "VOLLEY READY - CLICK TO FIRE", "back"]]:
+		gap[0] = row[0]
+		await _wait(1.5)
+		await _snap("too_far_%s" % row[2])
+		print("[hints] Dart at %d m, reach %s: '%s', capped %s, white %s" % [row[0], reach.values(), bar.head_now, bar.caps_now.keys(), bar._white])
+		for g: int in reach:
+			var short: bool = reach[g] < row[0]
+			if out == "" and (bar.caps_now.has(g) != short or short and bar._white.get(g, 0.0) > 0.0 or not short and bar._white.get(g, 0.0) < 1.0):
+				out = "at %d m the tile of a gun that reaches %d m %s" % [row[0], reach[g], "looks ready" if short else "looks as if it did not reach"]
+		if out == "" and row[1] != "" and not bar.head_now.begins_with(row[1]):
+			out = "at %d m the bar reads '%s'" % [row[0], bar.head_now]
+		if out == "" and row[2] == "between" and not bar.head_now.contains("GUNS CAN HIT IT"):
+			out = "with one gun short the bar reads '%s'" % bar.head_now
+	if _ctl.pilot_locked():
+		await _right_click()
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out
+
+
 func _side_shown() -> String:
 	var at: Vector3 = _me.global_position
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -200))
@@ -1380,7 +1430,8 @@ func _side_shown() -> String:
 			t += get_process_delta_time()
 			if bar.head_now != last:
 				last = bar.head_now
-				seen.append(last)
+				if not last.contains("GUNS CAN HIT IT"):   # true for a moment: one gun is round before the other
+					seen.append(last)
 			lit = lit or bar.nose_off and (bar._was_ready or crew and not bar.capped.has("helm"))
 		await _snap("side_on_%s_%s" % [what, "side" if row[0] == KEY_H else "back"])
 		print("[hints] %s, %s: %s, capped %s, tiles %s" % [what, key, seen, bar.capped.keys(), bar.tiles_now.values()])
@@ -1392,7 +1443,7 @@ func _side_shown() -> String:
 			out = "%s, side on, the bar still lights up as ready" % what
 		elif bar.tiles_now != names:
 			out = "%s, after %s the guns %s are called %s" % [what, key, names.values(), bar.tiles_now.values()]
-		elif hook and bar.tool_now.contains(" the hook") != (row[0] == KEY_R):
+		elif hook and (bar.tool_now.contains("fire the hook") or bar.tool_now.contains("fires the hook")) != (row[0] == KEY_R):
 			out = "%s, after %s the row under the bar reads '%s'" % [what, key, bar.tool_now]
 		elif crew and (row[0] == KEY_H) != bar.capped.keys().any(func(q: String) -> bool: return q != "helm"):
 			out = "%s, after %s the capped gun seats are %s" % [what, key, bar.capped.keys()]
@@ -2645,7 +2696,7 @@ func _outpost() -> String:
 		return false
 	if await heard.call(theirs, 3.0):
 		return "the enemy's Outpost is hit, and we read '%s'" % _ctl._notice.text
-	rules._tell_own(int(_me.team), "CORE", "Your Core is back in its vault")
+	rules._tell_own(int(_me.team), "CORE", "YOUR CORE is back in its vault")
 	if await heard.call(own, 1.0):
 		return "the Outpost's call comes in the same breath as news of the Core"
 	if not await heard.call(null, 3.0):
