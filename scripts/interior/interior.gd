@@ -741,6 +741,7 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
 	var carrying: bool = c.get("carry", 0) > 0
+	var quick := 1.0 / Skill.rate(c, "carry")   # CARRY: quick hands (vision, 25 Dec)
 	var arms_full: bool = c.get("carry", 0) >= Skill.arms(c)
 	var item: Dictionary = c.get("item", {})
 	var holding: String = item.get("kind", "")
@@ -776,10 +777,10 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			if not ok and broken_sink < 0 and Supply.kind(s.types[i]) == "energy" and i < s.store.size() and s.store[i] < s.store_max[i] - 0.05:
 				broken_sink = i
 			if ok and wants:
-				return {"do": "plug", "module": i, "hold": true, "time": Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
+				return {"do": "plug", "module": i, "hold": true, "time": quick * Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
 			# Arms not full: more batteries from the reactor (G answer 9).
 			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
-				return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Skill.arms(c)]}
+				return {"do": "take_cell", "module": i, "hold": true, "time": quick * Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Skill.arms(c)]}
 			continue
 		if holding == "extinguisher":
 			if t == "extinguisher" and cabinet_empty(crew, s, i):
@@ -791,24 +792,24 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			# goes back only after a step away (a held key put it back at once).
 			if econ and item.has("at") and t == "cargo":
 				if ok and econ.can_pick_up(s, i) == holding and econ.can_take_more(peer, holding):
-					return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
+					return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
 				continue
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
 				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
-					return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
-				return {"do": "econ_put", "module": i, "hold": true, "time": Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
+					return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
+				return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
-				return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
+				return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
 			continue
 		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "":
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
-			return {"do": "take_cell", "module": i, "hold": true, "time": Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % source_word(s.types[i])}
+			return {"do": "take_cell", "module": i, "hold": true, "time": quick * Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take a BATTERY from the %s" % source_word(s.types[i])}
 		var kind: String = econ.can_pick_up(s, i) if econ else ""
 		if kind != "":
-			return {"do": "econ_take", "module": i, "hold": true, "time": Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
+			return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if not bay.is_empty():
 		return bay
 	if carrying and broken_sink >= 0:
