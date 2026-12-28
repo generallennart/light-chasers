@@ -9,6 +9,7 @@ extends Node
 ##   print DESIGN TEAM (a free ship from the yard, at once)
 ##   skip SECONDS (wait without drawing, much faster)
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
+##   trade METRES (everybody armed round a merchant's station, two haulers among them)
 ##   pirates METRES (three of them beside your ship)
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
@@ -129,6 +130,22 @@ func _do(line: String) -> void:
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
 				print("[drive] pirates ", ids)
+		"trade":
+			var a := _arena()
+			var st: Dictionary = a.economy.merchants.stations[0]
+			var at: Vector3 = st.pos
+			for h in 2:
+				a.economy.haulers._launch(0)
+			var k := 0
+			for s: Node in a.ships.values():
+				if not s.alive or s.design.get("base", false) or not (s.team == Haulers.TRADER_TEAM or a.match_rules._fights(s)):
+					continue
+				var mine: bool = s == _who(a, "me")
+				s.system = int(st.sys)
+				s.global_position = at + (Vector3(0, 60, n.call(1)) if mine else Vector3(-420.0 + 170.0 * (k % 6), 30.0 * (k % 3), 40.0 - 160.0 * (k / 6)))
+				s.velocity = Vector3.ZERO
+				k += int(not mine)
+			print("[drive] trade: ", k, " ships round the station of system ", st.sys)
 		"core":
 			var a := _arena()
 			var s := _who(a, w[2])

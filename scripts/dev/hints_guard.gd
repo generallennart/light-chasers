@@ -1212,7 +1212,7 @@ func _cloaked() -> String:
 		await _wait(0.5)
 		_ctl._notice.text = ""
 		await _right_click()
-		if _ctl._notice.text != "%s is CLOAKED: nothing to lock on to" % foe.mark_name():
+		if _ctl._notice.text != "%s is CLOAKED: nothing to lock on to" % Sides.named(foe):
 			return "turned by %d degrees a right click reads '%s' (cloak %d, %.0f s left, lost lock %d, locked %s)" % [roundi(rad_to_deg(turn)), _ctl._notice.text, foe.cloak, foe.cloak_t, _me.cloak_lock, _ctl.pilot_locked()]
 		if turn == 0.0:
 			await _snap("cloaked_right_click")
@@ -1918,7 +1918,7 @@ func _helm_left() -> String:
 		await _wait(0.6)
 		await _snap("helm_back_" + why.get_slice(" ", 0))
 		read.append(_ctl.notice_now())
-	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART" in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: Dart"):
+	if not read[0].begins_with("AUTOPILOT HOLDS ") or not " TO DART" in read[0] or "LOCK LOST" in read[1] or "DRIFTED" in read[1] or not read[3].begins_with("LOCK LOST: RED Dart"):
 		return "locked on, away and back: %s" % [read]
 	return ""
 

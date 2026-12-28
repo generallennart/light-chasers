@@ -736,7 +736,7 @@ func _lock_target() -> void:
 			var s = arena.ships[id]
 			if Hulk.boardable(s, me.team) and s.visible and arena.same_space(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
-		list.sort()
+		Sides.foes_first(list, arena.ships)
 		if list.is_empty():
 			return
 		var cur: int = arena.ships[on_ship].target_id
@@ -753,6 +753,8 @@ func _lock_target() -> void:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
+			if Sides.is_trader(s):
+				d = minf(d, 0.94 + (d - 0.94) * 0.01)   # only with no foe near the cross
 			if d > best_dot:
 				best_dot = d
 				best = id
@@ -773,7 +775,7 @@ func nearest_lockable() -> int:
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
-			var d: float = s.global_position.distance_squared_to(from.global_position)
+			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.is_trader(s) else 0.0)
 			if d < best_d:
 				best_d = d
 				best = id
@@ -2998,10 +3000,10 @@ func near_hull(at: Vector3, only: Node = null) -> bool:
 func _side_name(ship: Node, me: Dictionary) -> String:
 	if ship == null:
 		return ""
-	var side := "pirate" if int(ship.team) >= 4 else str(Clarity.TEAM_NAMES[int(ship.team) % 4])
+	var side := Sides.word(int(ship.team))
 	if int(ship.team) == int(me.get("team", -1)):
 		side = "ally"
-	return "%s %s" % [side, ship.mark_title()]   # four Vanguards: say which
+	return ("%s %s" % [side, ship.mark_title()]).strip_edges()   # four Vanguards: say which
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -4635,7 +4637,7 @@ func _kc_draw_ring() -> void:
 	_kc_ring.draw_arc(p, r, 0.0, TAU, 48, Color(0, 0, 0, 0.9), 7.0, true)
 	_kc_ring.draw_arc(p, r, 0.0, TAU, 48, Clarity.ACT, 3.0, true)
 	var f := ThemeDB.fallback_font
-	var t := "KILLED YOU: " + str(arena.ships[id].mark_name())
+	var t := "KILLED YOU: " + Sides.named(arena.ships[id])
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	var at := Vector2(clampf(p.x - w * 0.5, 12.0, vs.x - w - 12.0), p.y + r + 24.0 if p.y + r + 40.0 < vs.y - 150.0 else p.y - r - 12.0)
 	_kc_ring.draw_rect(Rect2(at + Vector2(-6, -17), Vector2(w + 12.0, 24.0)), Color(0.02, 0.03, 0.06, 0.86))
@@ -5301,7 +5303,7 @@ func _pilot_next_target() -> void:
 		var s = arena.ships[id]
 		if s.team != ship.team and s.alive and s.visible and arena.same_space(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
-	list.sort()
+	Sides.foes_first(list, arena.ships)
 	if list.is_empty():
 		return
 	var idx := 0
@@ -5345,6 +5347,8 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		var score: float = -ang - to.length() / 100.0
 		if not s.alive:
 			score -= WRECK_PICK   # a wreck never takes the lock from a living enemy nearby
+		elif Sides.is_trader(s):
+			score -= Sides.TRADER_PICK   # nor does a trader
 		if score > best_score:
 			best_score = score
 			best = id

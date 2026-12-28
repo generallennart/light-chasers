@@ -156,7 +156,7 @@ func _draw_all() -> void:
 	# --- Status, top left -------------------------------------------------------
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
-	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  enemy ")) + ship.display_name()
+	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  %s " % (Sides.word(ship.team) if int(ship.team) >= 4 else "enemy"))) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
 	room_drawn = room
@@ -440,7 +440,7 @@ func _chips(ship: Node) -> Array:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
 			if not controller._incoming.text.begins_with("SAW ") and Engine.get_process_frames() - Clarity.hook_said > 2:   # one event, one plate (vision, 24 Dec)
-				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+				chips.append(["held", "HOOKED BY " + Sides.named(o, o.display_name()).to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			tractors += 1
 	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
@@ -449,7 +449,7 @@ func _chips(ship: Node) -> Array:
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
 		if o and o.alive:
-			chips.append(["holding", "OUR HOOK HOLDS " + o.display_name().to_upper()])
+			chips.append(["holding", "OUR HOOK HOLDS " + Sides.named(o, o.display_name()).to_upper()])
 	return chips
 
 

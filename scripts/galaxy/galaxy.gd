@@ -2415,8 +2415,8 @@ func lock_lost_words(ship: Node, t: Node) -> String:
 	if not its.is_empty() and now - float(its[1]) < THROAT_TOLD:
 		var far: float = (its[0] as Vector3).distance_to(ship.global_position)
 		if far <= Clarity.SIGHT_RADIUS and far <= phenomena.sight_limit(its[0], int(ship.system)):
-			return "LOCK LOST: %s went through a throat" % t.mark_name()
-	return "LOCK LOST: %s is out of sight" % t.mark_name()
+			return "LOCK LOST: %s went through a throat" % Sides.named(t)
+	return "LOCK LOST: %s is out of sight" % Sides.named(t)
 
 
 const THROAT_TOLD := 3.0   # s

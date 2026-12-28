@@ -1098,7 +1098,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
-				_announce_all("CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), s.display_name()])
+				_announce_all("CORE", "The %s Core left %s aboard %s" % [Clarity.TEAM_NAMES[t % 4], "its Outpost" if b.design.get("base", false) and b.team == t else b.display_name(), Sides.named(s, s.display_name())])
 			return
 
 
@@ -1197,7 +1197,7 @@ func _step_handover(t: int, c: Dictionary, s: Node, delta: float) -> void:
 	_sync_all()   # at once on every screen, not with the next round
 	arena.log_event("core_handoff", {"team": t, "to": o.display_name(), "from": s.display_name()})
 	_core_sound(t, "core_handoff")
-	_announce_all("CORE", "The %s Core went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], s.display_name(), o.display_name()])
+	_announce_all("CORE", "The %s Core went over from %s to %s" % [Clarity.TEAM_NAMES[t % 4], Sides.named(s, s.display_name()), Sides.named(o, o.display_name())])
 
 
 ## Handovers so far (match soak).

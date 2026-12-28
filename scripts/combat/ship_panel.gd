@@ -191,7 +191,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
 	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
-	var title: String = (Clarity.target_word(_ship) + "  " + _ship.mark_title()) if show_target else "YOUR SHIP  " + _ship.display_name()
+	var title: String = (Clarity.target_word(_ship) + "  " + Sides.titled(_ship)) if show_target else "YOUR SHIP  " + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until
 	# it is taken. Say whose (clarity's words), in their colour, with a
 	# striped band across the top (shape + word, never colour alone).
@@ -204,11 +204,11 @@ func _draw() -> void:
 			# use that team's glow instead, which every team has bright.
 			tc = Clarity.glow(_ship.team)
 		draw_rect(Rect2(Vector2.ZERO, Vector2(_base.x, 5)), tc)
-		var tw: float = font.get_string_size(("ABANDONED SHIP  " if find else "ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var tw: float = font.get_string_size(("ABANDONED SHIP  " if find else "ENEMY " if _ship.design.get("base", false) else ("ENEMY" if _ship.team < 4 else Sides.word(_ship.team).to_upper()) + " SHIP  ") + _ship.display_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		draw_rect(Rect2(4, 7, tw + 12.0, 19), Color(0, 0, 0, 0.75))
 		for k in int(_base.x / 14.0):
 			draw_line(Vector2(k * 14.0, 5), Vector2(k * 14.0 + 5.0, 0), Color(0, 0, 0, 0.8), 2.0)
-		title = ("ABANDONED SHIP  " if find else "ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.display_name()
+		title = ("ABANDONED SHIP  " if find else "ENEMY " if _ship.design.get("base", false) else ("ENEMY" if _ship.team < 4 else Sides.word(_ship.team).to_upper()) + " SHIP  ") + _ship.display_name()
 		title_col = tc.lightened(0.35)
 		if title_col.get_luminance() < 0.55:
 			title_col = title_col.lightened(0.5)

@@ -6,6 +6,7 @@ class_name TeamSign
 ## a sun on the map). One outline feeds the HUD and the 3D signs.
 
 const NAMES := ["moon", "star", "bell", "tower"]
+const OTHERS := {Sides.PIRATE: "skull", Sides.TRADER: "disc"}   # as on the map (vision, 28 Dec)
 const PALE := Color(0.95, 0.96, 1.0)
 const DARK := Color(0.03, 0.03, 0.045)
 const LEAST := 9.0   # px: below this radius the tower's notches run together
@@ -14,9 +15,9 @@ static var _points := {}
 static var _meshes := {}
 
 
-## The outline within -1..1, y down. Empty for pirates and nobody.
+## The outline within -1..1, y down. Empty for nobody.
 static func points(team: int) -> PackedVector2Array:
-	if team < 0 or team > 3:
+	if (team < 0 or team > 3) and not OTHERS.has(team):
 		return PackedVector2Array()
 	if _points.has(team):
 		return _points[team]
@@ -47,8 +48,20 @@ static func points(team: int) -> PackedVector2Array:
 			out = PackedVector2Array([Vector2(-0.8, 0.97), Vector2(-0.8, 0.68), Vector2(-0.34, 0.42), Vector2(-0.34, -0.12), Vector2(-0.78, -0.34), Vector2(-0.78, -0.97),
 				Vector2(-0.4, -0.97), Vector2(-0.4, -0.66), Vector2(-0.19, -0.66), Vector2(-0.19, -0.97), Vector2(0.19, -0.97), Vector2(0.19, -0.66), Vector2(0.4, -0.66), Vector2(0.4, -0.97),
 				Vector2(0.78, -0.97), Vector2(0.78, -0.34), Vector2(0.34, -0.12), Vector2(0.34, 0.42), Vector2(0.8, 0.68), Vector2(0.8, 0.97)])
+		Sides.PIRATE:   # a round head, the jaw below it; the eyes are holes
+			for k in 21:
+				out.append(Vector2.from_angle(deg_to_rad(146.0 + 248.0 * k / 20.0)) * 0.86 + Vector2(0, -0.12))
+			out.append_array([Vector2(0.5, 0.5), Vector2(0.5, 0.98), Vector2(-0.5, 0.98), Vector2(-0.5, 0.5)])
+		Sides.TRADER:
+			for k in 28:
+				out.append(Vector2.from_angle(TAU * k / 28.0) * 0.8)
 	_points[team] = out
 	return out
+
+
+## Dark holes in the shape: [centre, radius].
+static func holes(team: int) -> Array:
+	return [[Vector2(-0.36, -0.06), 0.25], [Vector2(0.36, -0.06), 0.25], [Vector2(0.0, 0.4), 0.13]] if team == Sides.PIRATE else []
 
 
 ## The sign on a canvas. `radius` = half the shape; the square is 1.45 times that.
@@ -67,6 +80,8 @@ static func draw(on: CanvasItem, centre: Vector2, radius: float, team: int) -> v
 	on.draw_colored_polygon(at, PALE)
 	at.append(at[0])
 	on.draw_polyline(at, PALE, 0.8, true)   # smooths the edge
+	for h: Array in holes(team):
+		on.draw_circle(centre + h[0] * radius, h[1] * radius, DARK)
 
 
 ## The same shape as a flat mesh, `radius` m, facing +z.
@@ -108,9 +123,10 @@ static func mixed() -> bool:
 
 
 ## Has this team a shape, and is it the moment for it beside names (Tab, or
-## several enemy teams in sight)?
+## several sides in sight)? Pirates and traders always: they stand among the
+## teams' ships at any time.
 static func named(team: int) -> bool:
-	return (Clarity.informed or mixed()) and team >= 0 and team < NAMES.size()
+	return OTHERS.has(team) or (Clarity.informed or mixed()) and team >= 0 and team < NAMES.size()
 
 
 ## The least sign before a name whose baseline starts at `at`; the words go
@@ -149,7 +165,7 @@ static func picture(team: int) -> Texture2D:
 				var hit := 0
 				for k in 4:
 					var q := (Vector2(x + 0.25 + 0.5 * (k % 2), y + 0.25 + 0.5 * (k / 2)) / n * 2.0 - Vector2.ONE) * 1.45
-					hit += int(Geometry2D.is_point_in_polygon(q, p))
+					hit += int(Geometry2D.is_point_in_polygon(q, p) and not holes(team).any(func(h: Array) -> bool: return q.distance_to(h[0]) < h[1]))
 				if hit > 0:
 					img.set_pixel(x, y, DARK.lerp(PALE, hit / 4.0))
 		img.generate_mipmaps()

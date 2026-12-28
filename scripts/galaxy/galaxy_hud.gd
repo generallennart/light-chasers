@@ -2720,15 +2720,15 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				draw_circle(p + Vector2(-26, -18), 5.0, Color("d8d4c8"))
 		# Ships: yours always, enemies your sensors see.
 		var mine := 0
-		var seen := {}   # team -> ships seen, pirates and the like = 4
+		var seen := {}   # team -> ships seen
 		for id in arena.ships:
 			var sh = arena.ships[id]
 			if not sh.alive or sh.design.get("base", false) or galaxy.ship_system(sh) != s.id:
 				continue
 			if sh.team == team:
 				mine += 1
-			elif id in contacts:
-				var st := mini(int(sh.team), 4)
+			elif id in contacts and int(sh.team) != Finds.TEAM:   # an abandoned ship is no pirate
+				var st := int(sh.team)
 				seen[st] = int(seen.get(st, 0)) + 1
 		var y := -4.0
 		if mine > 0:
@@ -2737,7 +2737,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var row := 0
 		for st: int in seen:
 			var at := p + Vector2(-52, 15 + 29 * row)
-			if st < 4:
+			if st < 4 or st == Sides.TRADER:
 				TeamSign.draw(self, at, TeamSign.LEAST, st)
 			else:
 				skull(self, at, 9.0)

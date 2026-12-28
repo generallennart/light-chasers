@@ -297,5 +297,5 @@ static func plate(arena: Node, view: Array) -> Array:
 	if s == null:
 		return []
 	var cut: float = view[6][1]
-	return ["HOOKED   %s" % ("they pull you into a grinder" if grinds(s) else "%s pulls you in" % s.display_name()),
+	return ["HOOKED   %s" % ("they pull you into a grinder" if grinds(s) else "%s pulls you in" % Sides.named(s, s.display_name())),
 		["Hold " + Keybinds.label("fix"), "cut the line" if cut <= 0.0 else "cutting the line %d %%" % roundi(minf(cut / CUT, 1.0) * 100.0)]]

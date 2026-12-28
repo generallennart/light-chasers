@@ -1253,7 +1253,7 @@ static func hook_latch(s: Node, seat: String, o: Node, k: int, arena: Node) -> v
 	s.hook_len = maxf(a.distance_to(b), Defs.HOOK_MIN_LEN)
 	arena.log_event("hook", {"ship": s.display_name(), "on": o.display_name(), "part": o.types[k], "len": int(s.hook_len)})
 	# The held ship's crew reads it at the bite or on the chip, not here as well.
-	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [o.display_name(), int(s.hook_len)])
+	_label_to_crew(arena, s, "HOOK BIT: %s holds on a %d m line. Reel in or let go" % [Sides.named(o, o.display_name()), int(s.hook_len)])
 
 
 static func hook_release(s: Node, arena: Node, why: String) -> void:
@@ -2091,8 +2091,8 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var at := (pa + pb2) * 0.5
 	# Who rammed whom does not depend on who comes first in the list.
 	var a_did: bool = a_ram if a_ram != b_ram else a_came
-	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + a.display_name())
-	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + b.display_name())
+	b.set_meta("last_harm", ("rammed by " if a_did else "rammed ") + Sides.named(a, a.display_name()))
+	a.set_meta("last_harm", ("rammed " if a_did else "rammed by ") + Sides.named(b, b.display_name()))
 	if a_ram and not b_ram:
 		ram_blow(b, ib, to_b, n, arena)
 	else:
