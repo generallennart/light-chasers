@@ -7997,6 +7997,8 @@ func _m_goods(s: Node) -> float:
 
 
 ## Out to a rock, cut till the hold is full or the rock is gone.
+var _m_kind := ""   # only rocks of this kind
+
 func _m_mine(secs: float) -> void:
 	var ec = arena.economy
 	var s = ship()
@@ -8007,10 +8009,11 @@ func _m_mine(secs: float) -> void:
 	var pick := -1
 	var best := INF
 	for i in ec.rock_info.size():
-		if not ec.asteroids.minable(i) or int(ec.rock_info[i].get("system", -1)) != sys or float(ec.rock_info[i].amount) < 60.0:
+		if not ec.asteroids.minable(i) or int(ec.rock_info[i].get("system", -1)) != sys or float(ec.rock_info[i].amount) < (60.0 if _m_kind == "" else 1.0) \
+				or _m_kind != "" and str(ec.rock_info[i].material) != _m_kind:
 			continue
 		var c: Vector3 = arena.rocks[i][0]
-		var d: float = s.global_position.distance_to(c) + home.global_position.distance_to(c)
+		var d: float = s.global_position.distance_to(c) + (home.global_position.distance_to(c) if _m_kind == "" else 0.0)
 		if d < best:
 			best = d
 			pick = i
@@ -9165,7 +9168,7 @@ func scene_postraid() -> void:
 	var mr = arena.match_rules
 	_raid = {"haul": [], "ships": [], "fetch": []}
 	var team: int = me().team
-	var sys: Dictionary = gx.data.systems.filter(func(x): return x.homes.is_empty() and x.type in ["common", "binary", "red_dwarf"])[0]
+	var sys: Dictionary = (gx.data.systems.filter(func(x): return x.homes.is_empty() and x.type in ["common", "binary", "red_dwarf"]) + gx.data.systems.filter(func(x): return x.homes.is_empty()))[0]
 	var at: Vector3 = gx.to_world(sys.id, Vector3(0, 5000, 0))
 	for k in 60:   # open space, no world and no gate near
 		at = gx.to_world(sys.id, Vector3(cos(k * 1.7), 0.15 * (k % 5), sin(k * 1.7)) * (5000.0 + 350.0 * k))
@@ -9179,7 +9182,7 @@ func scene_postraid() -> void:
 			arena.economy.posts.finish(p)
 	Storage.current.stock_default(p)
 	var n := _qa_opt("ship", "Ranger")
-	var out := Vector3(1, 0.1, 0.3).normalized()
+	var out: Vector3 = {"side": Vector3(1, 0.1, 0.3), "front": Vector3(0.2, 0.1, -1), "back": Vector3(0.2, 0.1, 1), "left": Vector3(-1, 0.1, 0.3), "below": Vector3(0.5, -0.8, 0.3)}[_qa_opt("side", "side")].normalized()
 	var id: int = arena.spawn_design(team, n, at + out * float(_qa_opt("from", "1100")), atan2(out.x, out.z), 0, DesignLib.get_design(n), int(sys.id))
 	await wait(1.0)
 	var s = arena.ships[id]
@@ -9204,6 +9207,9 @@ func scene_postraid() -> void:
 	_postraid_watch(p, s)
 	_first_foes = [p.ship_id]
 	await scene_alone()
+	await wait(3.0)
+	if _pr.silent > 0.0:
+		await wait(12.0)
 	qa("postraid_end", _postraid_note(p))
 
 
@@ -9213,6 +9219,9 @@ func _postraid_note(p) -> Dictionary:
 	var note := _raid_note()
 	note["t"] = roundi(now_s() - _pr.t0) if _pr.t0 >= 0.0 else -1
 	note["silent_at"] = _pr.silent
+	note["shields"] = _raid.ships.map(func(w): return roundi(Array(w.shield_arc_hp).reduce(func(a, b): return a + b, 0.0)) if is_instance_valid(w) and w.alive else -1)
+	note["shots"] = arena.sim_fired.duplicate()
+	note["landed"] = arena.sim_landed.duplicate()
 	note["me"] = "dead" if not alive_on_ship() else str(me().get("seat", ""))
 	if is_instance_valid(p) and p.alive:
 		note["post"] = snappedf(p.health_fraction(), 0.01)
@@ -9226,9 +9235,10 @@ func _postraid_note(p) -> Dictionary:
 
 func _postraid_watch(p, mine) -> void:
 	var n := 0
-	while is_instance_valid(p):
-		await wait(1.0)
+	while true:
+		await wait(0.5)
 		if not is_instance_valid(p) or not p.alive:
+			qa("postraid_gone", {"after": roundi(now_s() - _pr.t0), "valid": is_instance_valid(p)})
 			break
 		n += 1
 		if _pr.t0 < 0.0 and p.health_fraction() < 0.999:
@@ -9242,6 +9252,202 @@ func _postraid_watch(p, mine) -> void:
 			await shot("silent_12")
 			qa_secs = 0.0   # scene_alone stops here
 			return
-		if n % 15 == 0:
+		if n % 30 == 0:
 			qa("pr", _postraid_note(p))
 
+
+
+# --- A match through the fabricator (28 Dec) -------------------------------------
+# --qa-scene=fabmatch: print a Forge at the yard, find the nearest rare rocks,
+# cut them, feed the machine by hand, carry what it makes to where it belongs,
+# go home, then play the match on (--qa-want).
+
+func _fab_say(what: String, more := {}) -> void:
+	more["what"] = what
+	more["min"] = snappedf(now_s() / 60.0, 0.1)
+	qa("fab", more)
+
+
+## E held at a storage room until this kind is in my arms. True when it is.
+func _fab_take(s: Node, kind: String) -> bool:
+	for c in s.types.size():
+		if s.hp[c] <= 0.0 or Defs.family(s.types[c]) != "cargo":
+			continue
+		for tile in reach_tiles(s, c).slice(0, 2):
+			if not await walk_to(tile, 20.0, "fab_take") or walk_ship() != s:
+				break
+			var a: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+			_fab_words[str(a.get("text", "nothing"))] = true
+			if a.get("do", "") == "econ_take" and Items.label(kind) in str(a.text):
+				key(Keybinds.key("use"), true)
+				await wait(4.0)
+				key(Keybinds.key("use"), false)
+				await wait(0.2)
+				if me().get("item", {}).get("kind", "") == kind:
+					return true
+	return false
+
+
+## What I carry goes into part i.
+func _fab_put(s: Node, i: int) -> bool:
+	for tile in reach_tiles(s, i).slice(0, 3):
+		if not await walk_to(tile, 25.0, "fab_put") or walk_ship() != s:
+			continue
+		var a: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+		_fab_words[str(a.get("text", "nothing"))] = true
+		if a.get("do", "") == "econ_put":
+			key(Keybinds.key("use"), true)
+			await wait(3.0)
+			key(Keybinds.key("use"), false)
+			await wait(0.2)
+			return true
+	return false
+
+
+var _fab_words := {}
+
+func _fab_work(s: Node, kind: String, secs: float) -> int:
+	var fab: int = s.types.find(Fabricator.PART)
+	var made := 0
+	var t0 := now_s()
+	await tap(Keybinds.key("man"))
+	await wait(0.8)
+	while now_s() - t0 < secs and walk_ship() == s and s.alive and alive_on_ship():
+		await _m_tick()
+		if not _m_threats(1400.0).is_empty():
+			_fab_say("danger: back to the seat")
+			break
+		var hold: String = me().get("item", {}).get("kind", "")
+		var out := Fabricator.ready(s, fab)
+		if hold == FabGear.PLATE:
+			var ok := false
+			for i in s.types.size():
+				if FabGear.takes(s, i, FabGear.PLATE) and not reach_tiles(s, i).is_empty() and await _fab_put(s, i):
+					ok = true
+					break
+			_fab_say("plate bolted on" if ok else "no armour takes the plate", {"plates": FabGear.plates(s)})
+			await shot("fab_plate_%d" % made)
+			if not ok:
+				break
+		elif hold != "" and hold != kind:   # shells: into the hold
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == "cargo" and await _fab_put(s, i):
+					break
+			_fab_say("laid down %s" % hold, {"still": me().get("item", {}).get("kind", "")})
+			if me().get("item", {}).get("kind", "") == hold:
+				break
+		elif hold == kind:
+			var ok2 := await _fab_put(s, fab)
+			_fab_say("fed" if ok2 else "the machine takes none", {"line": Fabricator.line(s, fab)})
+			await shot("fab_fed")
+			if not ok2:
+				break
+		elif out != "":
+			var tiles := reach_tiles(s, fab)
+			if not tiles.is_empty() and await walk_to(tiles[0], 25.0, "fab_out"):
+				key(Keybinds.key("use"), true)
+				await wait(3.0)
+				key(Keybinds.key("use"), false)
+				await wait(0.2)
+			if me().get("item", {}).get("kind", "") == out:
+				made += 1
+				if made == 1:
+					_fab_say("FIRST %s in my hands" % out)
+			else:
+				var a: Dictionary = Interior.use_action(s, ctl()._walk_pos, me(), arena.crew, multiplayer.get_unique_id())
+				_fab_say("could not take what is ready", {"out": out, "offer": str(a.get("text", ""))})
+				await wait(3.0)
+		elif Storage.current.count(s, kind) >= 1.0 and Fabricator.room(s, fab, kind) > 0:
+			if not await _fab_take(s, kind):
+				_fab_say("found no room that gives %s" % kind, {"words": _fab_words.keys()})
+				break
+		elif float(Fabricator.state(s, fab).get("left", 0.0)) > 0.0 or int(Fabricator.state(s, fab).get("rare", 0)) >= int(Fabricator.recipe(kind).rare):
+			if now_s() - _last_travel_log > 15.0:
+				_last_travel_log = now_s()
+				_fab_say("waiting", {"line": Fabricator.line(s, fab), "store": Storage.current.store(s.ship_id)})
+				if "waits" in Fabricator.line(s, fab).to_lower() or "needs" in Fabricator.line(s, fab).to_lower():
+					break
+		else:
+			break
+	_fab_say("left the machine", {"made": made, "secs": roundi(now_s() - t0), "line": Fabricator.line(s, fab) if is_instance_valid(s) and s.alive else "", "store": Storage.current.store(s.ship_id) if is_instance_valid(s) else {}, "words": _fab_words.keys()})
+	await go_sit("helm")
+	return made
+
+
+func scene_fabmatch() -> void:
+	get_window().size = Vector2i(1280, 720)
+	await frames(3)
+	var gx = arena.galaxy
+	var ec = arena.economy
+	var team: int = me().team
+	var home: int = _base_of(team).system
+	# 1. the ship
+	while now_s() < 900.0:
+		var mine: Array = arena.ships.values().filter(func(o): return o.alive and o.team == team and o.types.has(Fabricator.PART) and not MatchRules.is_base(o))
+		if not mine.is_empty():
+			if await _m_take(mine[0].ship_id):
+				break
+		elif not _m_printing(team) and _m_can(team, "Forge"):
+			await _m_yard("Forge")
+			_fab_say("Forge ordered", {"value": EconDefs.design_value(DesignLib.get_design("Forge"))})
+		for k in 40:
+			await _m_tick()
+	var s = ship()
+	if s == null or not s.types.has(Fabricator.PART):
+		_fab_say("no Forge after 15 min")
+		return
+	_fab_say("I sit in the Forge", {"store": Storage.current.store(s.ship_id)})
+	# 2. where: the nearest system with matter the machine takes
+	var best := 99
+	var to := -1
+	for sy in gx.data.systems:
+		for kind in ["neutronium", "heavy_metals"]:
+			var n := 0.0
+			for k in ec.rock_info.size():
+				if int(ec.rock_info[k].system) == int(sy.id) and ec.rock_info[k].material == kind and ec.asteroids.minable(k):
+					n += float(ec.rock_info[k].amount)
+			var way: Array = gx.route(home, int(sy.id))
+			if n >= 2.0 and (way.size() < best or way.size() == best and kind == _qa_opt("rare", "neutronium")):
+				best = way.size()
+				to = int(sy.id)
+				_m_kind = kind
+	if to < 0:
+		_fab_say("no rare rocks in this galaxy")
+		return
+	var rare := _m_kind
+	_fab_say("rare rocks", {"kind": rare, "sys": to, "type": gx.system(to).type, "jumps": best})
+	var made := 0
+	var tries := 0
+	while made < 4 and tries < 12 and ship() == s and s.alive and now_s() < 2700.0:
+		tries += 1
+		if gx.ship_system(s) != to:
+			goal_override = to
+			travel_only = true
+			await phase_travel(500.0)
+			travel_only = false
+			goal_override = -1
+			if ship() == null and alive_on_ship():
+				await go_sit("helm")
+			continue
+		if tries <= 4:
+			_fab_say("there")
+		if not _m_threats(1500.0).is_empty():
+			_fab_say("fight", {"foes": _m_threats(1500.0).map(func(e): return e.display_name())})
+			await _m_fight(200.0)
+			continue
+		var fab: int = s.types.find(Fabricator.PART)
+		var need: Dictionary = Fabricator.recipe(rare)
+		if Storage.current.count(s, "ferrite_ore") + Storage.current.count(s, "ferrite") < float(need.ferrite) * 2.0:
+			_m_kind = "ferrite"
+			await _m_mine(90.0)
+		_m_kind = rare
+		if Storage.current.count(s, rare) < float(need.rare) * 4.0:
+			await _m_mine(120.0)
+		_m_kind = ""
+		if ship() == s and Storage.current.count(s, rare) >= 1.0:
+			_fab_say("to the machine", {"store": Storage.current.store(s.ship_id), "line": Fabricator.line(s, fab)})
+			made += await _fab_work(s, rare, 260.0)
+	_m_kind = ""
+	_fab_say("done abroad", {"made": made, "plates": FabGear.plates(s) if is_instance_valid(s) and s.alive else -1, "ship": is_instance_valid(s) and s.alive, "deaths": stats.deaths})
+	if "--qa-stop" not in OS.get_cmdline_user_args():
+		await scene_match()
