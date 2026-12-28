@@ -436,13 +436,13 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 		return
 	var words := "HOLD FULL"
 	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
-	var r := Rect2(x if joined else x - w, y - 55.0, w, 25.0)
+	var r := Rect2(x if joined else x - w, y - 49.0, w, 23.0)   # clear of the travel row over it and the keys under it
 	x = r.position.x
 	if joined:
 		draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
 	draw_rect(r, PLATE_PALE)
-	_crate(Rect2(r.position + Vector2(7.0, 6.0), Vector2(13, 13)), 2.0)
-	draw_string(_font, Vector2(x + 26.0, r.position.y + 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
+	_crate(Rect2(r.position + Vector2(7.0, 5.0), Vector2(13, 13)), 2.0)
+	draw_string(_font, Vector2(x + 26.0, r.position.y + 17.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
 	Clarity.add_mark(r)
 	full_plate = r
 	full_said = ""

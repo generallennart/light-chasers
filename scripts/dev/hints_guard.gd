@@ -631,6 +631,10 @@ func _own_place() -> String:
 		return "HOLD FULL pointed at says '%s', and without TAB '%s'" % [tip, ph.full_said]
 	ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
 	await _wait(0.4)
+	await _snap("home_full_fight")
+	var travel: Rect2 = Clarity.travel_row_rect
+	if not Clarity.travel_row_on() or ph.full_plate.size.x <= 0.0 or ph.full_plate.position.y < travel.end.y + 3.0:
+		return "HOLD FULL %s touches the travel row %s (shown %s)" % [ph.full_plate, travel, Clarity.travel_row_on()]
 	if gh.home_said != "" or ph.full_centre.size.x > 0.0:
 		return "in a fight it says '%s', and the hold stands large at %s" % [gh.home_said, ph.full_centre]
 	_me.set_meta("foe_hit_t", -100.0)
