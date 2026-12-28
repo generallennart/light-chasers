@@ -87,13 +87,13 @@ func _wander_gap() -> float:
 static func nest_design() -> Dictionary:
 	var rows := [
 		"# h D h # ",
-		"h L1h L2h ",
+		"h h h h h ",
 		"D h X h D ",
 		"h G R G h ",
 		"# G S G # ",   # two storage rooms of two cells: what a nest is worth
 	]
 	var codes := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-		"L": "laser", "D": "pd", "G": "cargo"}
+		"D": "pd", "G": "cargo"}
 	var cells: Array = []
 	for r in rows.size():
 		for col in 5:
@@ -103,16 +103,15 @@ static func nest_design() -> Dictionary:
 				continue
 			if not Defs.MODULES.has(part):
 				part = "hull"
-			var seat := ""
-			if part == "laser":
-				seat = "gun1" if code[1] == "1" else "gun2"
-			# Its guns stand on the roof, one looking each way: walled in by the
-			# hull they never bore on a ship level with the nest (25 Dec).
-			if seat != "":
-				cells.append(["hull", col - 2, 0, r - 2, "", ""])
-				cells.append([part, col - 2, 1, r - 2, seat, "front" if seat == "gun1" else "back"])
-				continue
-			cells.append([part, col - 2, 0, r - 2, seat, ""])
+			cells.append([part, col - 2, 0, r - 2, "", ""])
+	# Three heavy guns look out over the bow, two on the roof and one under the
+	# hull, and one small one looks back, where its goods lie: which side you
+	# come from is up to you (vision, 28 Dec; specs/nest-danger-plan.md). On the
+	# roof, not in the hull: walled in they never bore on a ship level with it.
+	var guns := [["laser_m", 0, 0, 1, "front"], ["laser_m", 3, 0, 1, "front"], ["laser", 2, 3, 1, "back"], ["laser_m", 1, 0, -1, "front"]]   # part, column, row, deck, where it looks
+	for n in guns.size():
+		var g: Array = guns[n]
+		cells.append([g[0], g[1] - 2, g[3], g[2] - 2, "gun%d" % (n + 1), g[4]])
 	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true}
 
 
