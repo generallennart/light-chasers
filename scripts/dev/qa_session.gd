@@ -82,6 +82,8 @@ func issue(text: String) -> void:
 
 ## Called often: periodic screenshots and samples.
 func tick(tag: String) -> void:
+	if _m_what != "" and _m_next > 0.0:   # the minute's line also on long ways
+		_m_line()
 	var t := now_s()
 	if t - _last_sample >= 2.0:
 		_last_sample = t
@@ -8049,6 +8051,8 @@ func _m_mine(secs: float) -> void:
 		if g > last + 0.5:
 			last = g
 			last_gain = now_s()
+		if _m_kind == "ferrite" and Storage.current.count(s, "ferrite_ore") >= 50.0:
+			break
 		if ec.store().room_for(s, Items.ore(str(ec.rock_info[pick].material))) < 1.0:
 			_m_once("hold full")
 			break
@@ -9461,6 +9465,8 @@ func scene_fabmatch() -> void:
 		_m_kind = rare
 		if Storage.current.count(s, rare) < float(need.rare) * 4.0:
 			await _m_mine(120.0)
+			if ship() == s and Storage.current.count(s, rare) < 1.0:
+				_fab_say("no rare matter aboard", {"room_for": Storage.current.room_for(s, rare), "store": Storage.current.store(s.ship_id), "threats": _m_threats(1500.0).size(), "words": _key_words()})
 		_m_kind = ""
 		if ship() == s and Storage.current.count(s, rare) >= 1.0:
 			_fab_say("to the machine", {"store": Storage.current.store(s.ship_id), "line": Fabricator.line(s, fab)})
