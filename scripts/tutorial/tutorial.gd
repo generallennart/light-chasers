@@ -43,10 +43,10 @@ const RESPAWN_LINE := "Shot down? You respawn in a medbay, a clone cockpit or at
 ## QA r15: the list must not promise less than a drill takes).
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
-		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire and boost.",
+		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire, boost, and strike when a lone pirate leaves its helm.",
 		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
-		"length": "3 min",
+		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
@@ -312,7 +312,7 @@ const COURSES := [
 			]}},
 	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
 		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
-		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: BUILDING.",
+		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: DISRUPT.",
 		"acts": [{"id": "drill_hive", "title": "DRONES OUTSIDE", "script": "res://scripts/tutorial/drill_hive.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "drones that fly out to protect you, or to attack",
@@ -324,6 +324,30 @@ const COURSES := [
 				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
 				["WHAT BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],
 			]}},
+	{"id": "disrupt", "title": "DISRUPT", "prefix": 4, "needs": ["ion", "emp", "stunner"],
+		"blurb": "Take a shield layer and switch parts off with the ion pulser, put a ring of a ship out with an EMP, and get hit by one yourself.",
+		"done": "You know how to stop a ship without breaking it, and that what goes dark on yours comes back by itself. Next: HACKER.",
+		"acts": [{"id": "drill_disrupt", "title": "DISRUPT", "script": "res://scripts/tutorial/drill_disrupt.gd"}],
+		"length": "4 min",
+		"sheet": {"sub": "guns that don't break a ship but stop it from working",
+			"cards": [
+				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Then that part holds out for 8 s: aim at another.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
+				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
+				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
+			]}},
+	{"id": "hacker", "title": "HACKER", "prefix": 4, "needs": ["probe"], "whole": true,
+		"blurb": "Switch off the enemy gun you choose with a probe, then tear one off your own reactor.",
+		"done": "You can choose what a probe goes for, land it, and tear one off your own ship. Next: BUILDING.",
+		"acts": [{"id": "drill_hacker", "title": "HACKER", "script": "res://scripts/tutorial/drill_hacker.gd"}],
+		"length": "2 min",
+		"sheet": {"sub": "a probe that switches off the part you choose",
+			"cards": [
+				["CHOOSE", "At the launcher's seat, lock on ({RMB}), then {shells} chooses what the probe goes for: cockpit, reactor, best gun, thrusters or shield.", "choose"],
+				["IT STICKS", "The part goes off for 10 s when the probe lands. Click again: 10 s more each time, 20 s apart, 3 times in all. Then it drops off.", "sticks"],
+				["WHAT STOPS IT", "A standing shield throws it off. Point defence shoots it down.", "shield"],
+				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
+			],
+			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
 	# BUILDING is the builder's own: Build School (guided) and its sheet
 	# BuildGlance (builder thread, scripts/builder/build_glance.gd).
 	{"id": "building", "title": "BUILDING", "builder": "school",
@@ -333,24 +357,15 @@ const COURSES := [
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
 	# A sheet without a drill; not listed while its parts are hidden ("needs").
-	{"id": "disrupt", "title": "DISRUPT", "needs": ["ion", "emp", "stunner"],
-		"blurb": "The guns that stop a ship instead of breaking it, and what stops each of them.",
-		"sheet": {"sub": "guns that don't break a ship but stop it from working",
+	{"id": "thresher", "title": "THRESHER", "needs": ["grinder"], "whole": true,
+		"blurb": "A ship that eats wrecks: how to feed it, what it cannot do, and how to get off its hook.",
+		"sheet": {"sub": "a ship that eats wrecks, and people who float outside",
 			"cards": [
-				["ION PULSER", "Each of its 2 shots takes one shield layer, or switches one part off for 5 s: dark, with a white edge. Then that part holds out for 8 s: aim at another.", "ion", "STOPS IT: a Shield L with its 7 layers. Point defence can't."],
-				["EMP LAUNCHER", "Takes all layers of the shield it hits, or switches off everything in the ring for 4 s. No damage.", "emp", "STOPS IT: point defence shoots it down."],
-				["STUN EMP", "Switches off everything in the ring for 4 s and stuns everyone in it for 3 s, your own boarders too: fire first, then board.", "stun", "STOPS IT: point defence shoots it down."],
+				["GRIND A WRECK", "After a fight, hold the bow against a wreck: its scrap runs into your hold. Loose pieces near the mouth go in too.", "grind"],
+				["WHAT IT CANNOT DO", "It does nothing to a ship that is whole. A wreck whose reactor is about to blow is TOO HOT: wait.", "hot"],
+				["CATCH SOMEBODY", "A harpoon that passes close to an enemy in a suit takes hold and pulls them in. A lucky catch, no plan.", "catch"],
+				["ON THE HOOK", "If it is you on the line: the rollers kill at a touch. Hold {fix} for 1 s to cut it.", "hooked"],
 			]}},
-	{"id": "hacker", "title": "HACKER", "needs": ["probe"], "whole": true,
-		"blurb": "A probe that sticks to an enemy ship and switches one of its parts off, and how to get rid of one.",
-		"sheet": {"sub": "a probe that switches off the part you choose",
-			"cards": [
-				["CHOOSE", "At the launcher's seat, lock on ({RMB}), then {shells} chooses what the probe goes for: cockpit, reactor, best gun, thrusters or shield.", "choose"],
-				["IT STICKS", "The part goes off for 10 s when the probe lands. Click again: 10 s more each time, 20 s apart, 3 times in all. Then it drops off.", "sticks"],
-				["WHAT STOPS IT", "A standing shield throws it off. Point defence shoots it down.", "shield"],
-				["ONE ON YOU", "Go to the marked part and hold {fix} for 3 s: it comes off.", "yours"],
-			],
-			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).
@@ -770,6 +785,8 @@ func _process(delta: float) -> void:
 		p = clampf(float((st.progress as Callable).call()), 0.0, 1.0)
 	var ok: bool = _card_ok if st.get("card", false) else bool((st.check as Callable).call())
 	var where = (st.marker as Callable).call() if st.has("marker") else null
+	if hud.on_locked_ship(where):
+		where = null   # its bracket and its name are there already
 	# "way": [words, spot]: the way out of a hazard is the game's own CLEAR
 	# WAY arrow, not the tutor's marker (vision 23 Dec: one family).
 	if st.has("way"):

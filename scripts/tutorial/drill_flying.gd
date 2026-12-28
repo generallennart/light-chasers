@@ -54,6 +54,10 @@ var _drone_at = null   # last place the drone was (the FIRE picture: it may be w
 func before_simulate(s: Node) -> void:
 	if s == ship_of("drone"):
 		_drone_at = s.global_position
+	if s == ship_of("lone"):   # its guns and engines last: only its hands stop them
+		for i in s.types.size():
+			if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
+				s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
 	if s == ship_of("shooter"):   # it stays put, so both pictures show it the same size
 		s.velocity = Vector3.ZERO
 	if s != my_ship() or tut.free_play:
@@ -221,6 +225,55 @@ func _shooter_box() -> Array:
 	return [c[0], int(c[1]) + 14, c[2], c[3]]   # clear of the INCOMING plate above
 
 
+## THE PAUSE (G: an NPC is "leagues worse than a player"; NpcHands): a pirate
+## alone aboard leaves its helm for every load. It has a match's own hands here,
+## so its pause is the real one: 6 s about every 28.
+func _spawn_lone() -> void:
+	var p := _clear_spot(260.0, 0.0)
+	var d := _spawn_pirate("lone", DesignLib.get_design("Dart"), p, _face_me(p), 1.0)
+	if d:
+		d.set_meta("tutorial_safe", true)
+		d.set_meta("npc_hands", true)
+		d.set_meta("bot_haul_t", CrewDrones.CARRY_EVERY - LONE_FIRST)
+
+
+func _lone_away() -> bool:
+	var d := ship_of("lone")
+	return d != null and NpcHands.busy(d)
+
+
+const LONE_FIRST := 18.0   # s until its first load: time to lock on and see it shoot
+const AWAY := "**It stopped shooting.** Its pilot is away from the helm, fetching a battery. Close in and fire now: you have about 6 seconds."
+const BACK := "It is back at the helm. The next pause comes in about 20 seconds: stay close, and fire when its shots stop."
+var _was_away := true
+
+## One hit while its pilot is away. Too late: the card says so, and it comes again.
+func _struck() -> bool:
+	var d := ship_of("lone")
+	if d == null:
+		return false
+	var away := _lone_away()
+	if away and d.last_hit > float(d.get_meta("npc_busy")) - NpcHands.CARRY:
+		return true
+	if away != _was_away:
+		_was_away = away
+		var st: Dictionary = tut.step().duplicate()
+		st["text"] = AWAY if away else BACK
+		tut.hud.show_step(tut.step_i, st)
+	return false
+
+
+## Far behind you, out of your lock: the lesson ends in quiet.
+func _send_lone_off() -> void:
+	key(KEY_D, false)
+	if ctl().pilot_locked():
+		ctl()._pilot_toggle_lock()
+	var d := ship_of("lone")
+	if d:
+		place(d, d.global_position + Vector3(0, 0, 9000).rotated(Vector3.UP, my_ship().rotation.y))
+		d.set_meta("lesson_done", true)
+
+
 func steps() -> Array:
 	return _steps_all().filter(func(st): return not st.get("sheet_only", false) or tut.sheet_shots != "")
 
@@ -228,7 +281,7 @@ func steps() -> Array:
 func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FLYING AND FIGHTING",
-			"text": "Three minutes in your own cockpit: speed, steering, stopping, then a practice drone to lock on to, circle and break. Nothing here can hurt you."},
+			"text": "Four minutes in your own cockpit: speed, steering, stopping, then a practice drone to lock on to, circle and break, and a pirate that is alone aboard. Nothing here can break your ship."},
 		{"id": "speed", "sheet": 2.5, "sheet_focus": func(): return [[_exhaust(), 34.0], [my_ship().global_position, -1.0]], "text": "Hold {W} to speed up.",
 			"check": func(): return _speed() > _top() * 0.6,
 			"progress": func(): return _speed() / (_top() * 0.6),
@@ -290,6 +343,20 @@ func _steps_all() -> Array:
 			"marker": func(): return _part_mark("drone"), "label": "DRONE",
 			"hint": "Your guns fire where your nose points. The bar at the bottom fills until the next volley is ready.",
 			"solve": func(): await _hold_fire_until(func(): return _dead("drone"), 50.0), "limit": 60.0},
+		{"id": "alone", "text": "One pirate, alone aboard. It shoots, so lock on ({RMB}), keep circling and watch it.",
+			"enter": _spawn_lone,
+			"check": func(): return tut._t_step > 6.0 and _lone_away(),
+			"marker": func(): return _mark("lone"), "label": "PIRATE",
+			"hint": "Watch its engine flames and its shots: both will stop at once.",
+			"solve": func(): await _lock_solve("lone"); key(KEY_D, true); await until(_lone_away, 60.0), "limit": 80.0},
+		{"id": "strike", "text": AWAY,
+			"enter": func(): _was_away = true,
+			"check": _struck,
+			"marker": func(): return _mark("lone"), "label": "PIRATE",
+			"solve": func(): await _hold_fire_until(_struck, 70.0), "limit": 90.0},
+		{"id": "gap", "card": true, "title": "THE SAME GAP IS YOURS",
+			"enter": _send_lone_off,
+			"text": "Alone aboard, you leave the same gap. Get away first, then fetch."},
 		{"id": "locked", "sheet_only": true, "text": "", "sheet": 7.0, "sheet_hide": ["aim"], "sheet_keep": ["window"],
 			"enter": _spawn_shooter, "sheet_out": [],
 			"sheet_moment": func(): await _until_fires(false); _calm_box = _shooter_box(),
