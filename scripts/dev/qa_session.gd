@@ -8007,6 +8007,9 @@ func _m_goods(s: Node) -> float:
 var _m_kind := ""   # only rocks of this kind
 
 func _m_mine(secs: float) -> void:
+	if ship() != null and not ship().types.has("mining"):   # I sit in the warship after all
+		qa("match_mine", {"no_laser": ship().display_name()})
+		return
 	var ec = arena.economy
 	var s = ship()
 	if s == null:
@@ -8112,7 +8115,7 @@ func _m_leader_ship() -> Node:
 	var c: Dictionary = arena.crew.get(1, {})
 	var id: int = int(c.get("ship", 0)) if int(c.get("ship", 0)) != 0 else int(c.get("walk", 0))
 	var o = arena.ships.get(id)
-	return o if o != null and is_instance_valid(o) and o.alive and not MatchRules.is_base(o) and EconDefs.design_value(o.design) >= 900.0 and _m_armed(o) else null
+	return o if o != null and is_instance_valid(o) and o.alive and not MatchRules.is_base(o) and EconDefs.design_value(o.design) >= float(_qa_opt("war", "900")) and _m_armed(o) else null
 
 
 ## At a gun of the leader's ship: shoot what is near, mend, carry.
