@@ -1466,6 +1466,12 @@ func _guard_help_layout(fails: Array) -> void:
 					for k: String in show:
 						if r.intersects(show[k]):
 							fails.append("%s: %s covers the %s" % [who, names[i], k])
+		# On foot: the plate stays off the line that says where you are, however long.
+		for w: float in [380.0, 530.0, 800.0]:
+			var title := Rect2(10, 10, w, 54)
+			var foot: Dictionary = Help.layout(vs, 4, 6, {"title": title, "bar": Rect2(12, vs.y - 270, 280, 262)}, Vector2(430, 34), {})
+			if foot.plate.intersects(title) or not Rect2(Vector2.ZERO, vs).encloses(foot.plate):
+				fails.append("help on foot at %s: its plate %s on a title %d wide" % [vs, foot.plate, int(w)])
 
 
 func _guard_hud_audit(fails: Array) -> void:
