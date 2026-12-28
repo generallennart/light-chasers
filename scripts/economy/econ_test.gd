@@ -1695,6 +1695,12 @@ func _trade_test() -> void:
 				var offer: Dictionary = m._new_quest(k, econ.time)
 				if offer.kind == "deliver" and m.buy_price(k, offer.item) > 0.0:
 					counter.append(offer.text)
+		var opening := 0
+		for n in 20:
+			st.erase("opened")
+			var first: Dictionary = m._new_quest(0, econ.time)
+			opening += int(first.kind == "deliver" and first.n == Merchants.DELIVERIES[0])
+		_check(opening == 20, "an Exchange opens with a small delivery (%d of 20)" % opening)
 		m.add_scrip(0, 1000.0)
 		_check(counter.is_empty() and m.buy(s, want, 10) == 0.0, "no Exchange sells what its own contracts ask for (%s)" % [counter])
 		m.add_scrip(0, -1000.0)
