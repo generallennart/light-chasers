@@ -615,6 +615,23 @@ func _run() -> void:
 	arena.use_boarding_as(peer)
 	_check(arena.crew[peer].walk == bt.ship_id, "the teleporter beams you aboard the locked enemy")
 	_check(bs.store[tp] <= bs.store_max[tp] - 1.0, "a beam costs a battery segment")
+	# It lands you by the part the whole ship has marked; with none marked, or a lost one, anywhere.
+	var landed := func(m: int) -> Dictionary:
+		var spots := {}
+		for k in 12:
+			bs.store[tp] = bs.store_max[tp]
+			bs.target_module = m
+			put_at.call(bs, bs.cells[tp])
+			arena.use_boarding_as(peer)
+			spots[Interior.tile_of(arena.avatar_pos[peer][1]) if arena.crew[peer].walk == bt.ship_id else "not aboard"] = true
+		return spots
+	var inside: Array = range(bt.types.size()).filter(func(k): return bt.hp[k] > 0.0 and Interior.walkable(bt, bt.cells[k]))
+	var same := true
+	for m: int in [inside[0], inside[-1]]:
+		same = same and landed.call(m).keys() == [RoomSeal.beside(bt, Interior.nearest_walkable(bt, bt.cells_of(m)[0]))]
+	_check(same, "the teleporter lands you at the part your ship has marked")
+	_check(landed.call(-1).size() > 2, "with no part marked it lands you anywhere aboard (%d places in 12 beams)" % landed.call(-1).size())
+	bs.target_module = -1
 	# A shield facing us blocks the beam; the big teleporter passes one small shield.
 	var sh := _spawn(1, "Shell", Vector3(0, 400, -60), PI)
 	await _frames(3)

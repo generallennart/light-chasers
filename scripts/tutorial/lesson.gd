@@ -198,6 +198,17 @@ func button(b: MouseButton, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## A click in the target window: the pointer is free there (`button` catches it).
+func free_button(b: MouseButton, down: bool) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var e := InputEventMouseButton.new()
+	e.button_index = b
+	e.pressed = down
+	e.position = get_viewport().get_mouse_position()
+	e.global_position = e.position
+	Input.parse_input_event(e)
+
+
 func click(b: MouseButton) -> void:
 	button(b, true)
 	await frames(3)

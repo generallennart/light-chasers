@@ -76,8 +76,8 @@ static func lines(r: String, ctl: Node) -> Array:
 			if r == "gunner":
 				left = [[GUN[0][0], GUN[0][1], "mouse"], [GUN[1][0], GUN[1][1] + ". HOLD: every volley", "fire"], [GUN[2][0], GUN[2][1], "zoom"]]
 			elif r == "window":
-				left = [["MOUSE", "point at a part in the target window", "mouse"], ["CLICK", "fire at it. HOLD: every volley", "fire"],
-					["RIGHT CLICK", "mark that part for your crew", "lock"], ["HOLD MIDDLE CLICK", "turn the target window", "turnview"]]
+				left = [["MOUSE", "point at a part in the target window", "mouse"], ["CLICK", "fire: at the marked part, else at the middle. HOLD: every volley", "fire"],
+					["RIGHT CLICK", "mark that part: shots go to it", "lock"], ["HOLD MIDDLE CLICK", "turn the target window", "turnview"]]
 			if ship != null and r != "control":
 				var seat: String = me.get("seat", "")
 				if _fitted(ship, seat, "hook"):

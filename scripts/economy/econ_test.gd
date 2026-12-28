@@ -138,17 +138,38 @@ func _board_checks(st: Dictionary, m) -> void:
 	var q := {"id": 996, "kind": "deliver", "item": "volatiles", "n": 90.0, "reward": 396.0, "until": econ.time + 300.0, "text": "Deliver 90 Volatiles here"}
 	st.quests.append(q)
 	var can: String = econ.load_why(s, "volatiles", 90.0)
-	var got: float = econ.load_along(s, "volatiles", 90.0)
-	s.set_meta("take_along_for", 996)
+	econ.load_for(s, q)
+	var got: float = Storage.current.count(s, "volatiles")
+	var q2 := {"id": 995, "kind": "deliver", "item": "volatiles", "n": 45.0, "reward": 198.0, "until": econ.time + 300.0, "text": "Deliver 45 Volatiles here"}
+	st.quests.append(q2)
+	econ.load_for(s, q2)
+	var both: float = Storage.current.count(s, "volatiles")
+	st.quests.erase(q2)
+	econ.count_along(s)
+	econ._unload(s, b, 100.0)
+	_check(both == 135.0 and s.get_meta("take_along_for", []) == [996], "goods for two contracts lie side by side, and one that is over gives its own back (%.0f)" % both)
 	econ._unload(s, b, 100.0)
 	econ.jumps_left[s.ship_id] = 0
-	var fuel: bool = econ.has_fuel(s, 3.0) or econ.take_fuel(s, 3.0)
+	econ._fuel_from_hold(s)
+	var fuel: bool = econ.has_fuel(s)
 	_check(can == "" and got == 90.0 and Storage.current.count(s, "volatiles") == 90.0 and not fuel and econ.refined(b.ship_id, "volatiles") == 210.0,
 		"a contract's goods go from the base into the hold and stay there: not unloaded, not burnt (%s, %.0f)" % [can, got])
 	econ._fuel_at_dock(s)
 	econ._fuel_at_dock(s)
 	econ._fuel_at_dock(s)
 	_check(econ.jumps_left[s.ship_id] == EconDefs.START_JUMPS, "the dock fills the jump tank for %d jumps and no more" % econ.jumps_left[s.ship_id])
+	var paid: Array = s.get_meta("dock_fuel", [])
+	var per: float = econ._jump_cost(s)
+	econ.jumps_left[s.ship_id] = 0
+	s.remove_meta("dock_fuel")
+	econ.set_materials(b, {"ferrite": 500.0, "volatiles": per + 1.0})
+	for i in 3:
+		econ._fuel_at_dock(s)
+	_check(paid == [2, 2.0 * per] and econ.jumps_left[s.ship_id] == 1 and s.get_meta("dock_fuel") == [1, per] and econ.refined(b.ship_id, "volatiles") == 1.0,
+		"the dock's bill is what it took (%s), and a poor store fills the tank for one jump" % [paid])
+	econ.jumps_left[s.ship_id] = 2
+	econ.take_fuel(s, per * Defs.EMERGENCY_FUEL_MULT)
+	_check(econ.jumps_left[s.ship_id] == 0, "an emergency jump burns fuel for two")
 	st.quests.erase(q)
 	m.step(0.0, econ.time)
 	econ._unload(s, b, 100.0)
@@ -1124,15 +1145,17 @@ func _base_room_checks(b: Node) -> void:
 		econ.jumps_left[flier.ship_id] = free
 		st.put(flier, "volatiles", need * 2.5)
 		var held: float = econ.refined(flier.ship_id, "volatiles")
-		var told: int = Economy.fuel_jumps(free, held, need)
+		var told: int = free + 2   # the hold has Volatiles for two and a half
 		var made := 0
-		while econ.has_fuel(flier, need) and made < 20:
+		econ._fuel_from_hold(flier)
+		while econ.has_fuel(flier) and made < 20:
 			made += 1 if econ.take_fuel(flier, need) else 100
+			econ._fuel_from_hold(flier)
 		gone.append([told, made, held])
 	flier.alive = false
-	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "the store plate promises as many jumps as the fuel gives ([told, made, Volatiles]: %s)" % [gone])
+	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "tank and hold give as many jumps as they have fuel for ([told, made, Volatiles]: %s)" % [gone])
 	var words := preload("res://scripts/economy/econ_hud.gd")
-	_check(words.fuel_words(7, 2) == "JUMP FUEL: 7 jumps" and words.fuel_words(2, 2) == "JUMP FUEL: 2 free jumps" and words.fuel_words(1, 0) == "JUMP FUEL: 1 jump" and words.fuel_words(0, 0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
+	_check(words.fuel_words(2) == "JUMP FUEL: 2 jumps" and words.fuel_words(1) == "JUMP FUEL: 1 jump" and words.fuel_words(0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
 	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
@@ -1646,7 +1669,17 @@ func _trade_test() -> void:
 		_check(bought > 0.0 and Storage.current.count(s, other) == bought, "buying %s puts %d into the ship's storage" % [other, int(bought)])
 		var vw: float = EconDefs.MATERIALS[want].value
 		var vo: float = EconDefs.MATERIALS[other].value
-		_check(m.buy_price(0, want) == 0.0 and m.buy(s, want, 10) == 0.0 and m.sell_price(0, want) / vw > m.sell_price(0, other) / vo, "the station pays more (per value) for the material it wants and has none to sell")
+		_check(m.sell_price(0, want) / vw > m.sell_price(0, other) / vo, "the station pays more (per value) for the material it wants")
+		# Money without flying: no contract may be met with what its own counter sells.
+		var counter := []
+		for k in m.stations.size():
+			for n in 40:
+				var offer: Dictionary = m._new_quest(k, econ.time)
+				if offer.kind == "deliver" and m.buy_price(k, offer.item) > 0.0:
+					counter.append(offer.text)
+		m.add_scrip(0, 1000.0)
+		_check(counter.is_empty() and m.buy(s, want, 10) == 0.0, "no Exchange sells what its own contracts ask for (%s)" % [counter])
+		m.add_scrip(0, -1000.0)
 		var before := m.team_scrip(0)
 		m.add_scrip(0, -before)
 		_check(m.buy(s, other, 10) == 0.0, "no Scrip, no purchase")
@@ -1689,13 +1722,17 @@ func _trade_test() -> void:
 			if o.alive and o.team < 8 and not econ.is_base(o):
 				scout = o
 				break
-		if scout != null and g.home_system(scout.team) == g.ship_system(scout):
-			var own := {"id": 997, "kind": "survey", "sys": g.ship_system(scout), "n": Merchants.SURVEY_TIME, "done": {}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
+		if scout != null:
+			var lives: int = g.home_system(scout.team)
+			var own := {"id": 997, "kind": "survey", "sys": lives, "n": Merchants.SURVEY_TIME, "done": {scout.team: Merchants.SURVEY_TIME}, "reward": 50.0, "until": econ.time + 300.0, "text": "test survey: x"}
 			st.quests.append(own)
-			m._step_surveys(100.0)
-			_check(st.quests.has(own), "nobody is paid for surveying his own home")
+			var was: Array = [int(g.ship_system(scout)), scout.global_position]
+			g.place(scout, lives, econ.team_bases(scout.team)[0].global_position + Vector3(0, 900, 0) if not econ.team_bases(scout.team).is_empty() else g.system(lives).offset + Vector3(9000, 0, 0))
+			var purse: float = m.team_scrip(scout.team)
+			m._step_surveys(1.0)
+			_check(m.team_scrip(scout.team) == purse, "nobody is paid for surveying his own home")
 			st.quests.erase(own)
-			g.place(scout, int(st.sys), st.pos + Vector3(0, 900, 0))
+			g.place(scout, int(st.sys) if was[0] == lives else was[0], st.pos + Vector3(0, 900, 0) if was[0] == lives else was[1])
 		if scout == null:
 			_check(false, "a survey contract pays a ship in the system (no team ship in this match)")
 		else:

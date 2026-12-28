@@ -281,7 +281,7 @@ func _draw_board(r: Rect2, me: Dictionary) -> void:
 		at.x += _t(at, pays, ACCENT, 13) + 8.0
 		if q[1] != "deliver":
 			continue
-		if mine.size() > 18 and int(mine[18]) == int(q[0]):
+		if mine.size() > 18 and int(q[0]) in mine[18]:
 			_t(at, "ABOARD", TEXT, 13)
 		elif econ().load_why(econ().arena.ships.get(int(me.get("ship", 0))), q[6], float(q[7])) == "":
 			var qid := int(q[0])

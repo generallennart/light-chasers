@@ -1456,10 +1456,16 @@ func _draw() -> void:
 			y += 19
 			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
-			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
+			var jumps := int(e[9])
+			var filled: Array = e[19] if is_docked and e.size() > 19 else []
 			if jumps > 0 or not _slow_jump(s):
 				var at_gate: bool = jumps <= 0 and s != null and _at_gate(s)
-				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), WARN if at_gate else DIM, 13) + 14
+				if filled.is_empty():
+					xs += _text(Vector2(xs, y), fuel_words(jumps), WARN if at_gate else DIM, 13) + 14
+				else:   # what the dock was paid for it, like the spare rounds
+					xs += _text(Vector2(xs, y), filled_words(jumps), DIM, 13) + 6
+					_kind_icon(Vector2(xs + 6, y - 5), "volatiles", 12.0, self)
+					xs += 16 + _text(Vector2(xs + 16, y), Items.num(filled[1]), DIM, 13) + 14
 				inks_now["fuel"] = at_gate
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
@@ -1540,11 +1546,15 @@ static func _slow_jump(s: Node) -> bool:
 	return s != null and s.jump_charge > 0.0 and str(s.jump_note).contains("no jump fuel")
 
 
+static func filled_words(jumps: int) -> String:
+	return "%s loaded for" % fuel_words(jumps)
+
+
 ## How many jumps the ship has fuel for; without any it still jumps, slowly.
-static func fuel_words(jumps: int, free: int) -> String:
+static func fuel_words(jumps: int) -> String:
 	if jumps <= 0:
-		return "JUMP FUEL: none, a jump takes %d s: take Volatiles aboard" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
-	return "JUMP FUEL: %d %sjump%s" % [jumps, "free " if jumps == free else "", "" if jumps == 1 else "s"]
+		return "JUMP FUEL: none, a jump takes %d s: your dock fills the tank" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
+	return "JUMP FUEL: %d jump%s" % [jumps, "" if jumps == 1 else "s"]   # the dock fills the tank: nothing is free any more
 
 
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara

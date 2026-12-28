@@ -26,6 +26,7 @@ var home_sys := 0
 var paid := 0.0        # Scrip spent on goods
 var job := {}          # {go, do, q, k}
 var aim := Vector3.ZERO
+var bag := {}          # contract id -> contract whose goods are aboard
 var pressed := -99.0
 var log_: Array = []
 var seen := {}         # contract id -> kind
@@ -51,6 +52,8 @@ func _start() -> void:
 	for k in econ.merchants.stations.size():
 		var st: Dictionary = econ.merchants.stations[k]
 		_say("%s: %d jumps, wants %s" % [st.name, 0 if int(st.sys) == home_sys else g.route(home_sys, int(st.sys)).size(), st.want])
+	for n in ["Wayfarer", "Ranger", "Vanguard", "Citadel"]:
+		_say("a jump of a %s takes %d Volatiles" % [n, ceili(rules.with_jump_drive(DesignLib.get_design(n)).cells.size() / 10.0)])
 	if econ.merchants.stations.is_empty():
 		_end("no Exchange in this galaxy")
 	econ.jumps_left[s.ship_id] = EconDefs.START_JUMPS
@@ -145,6 +148,18 @@ func _hold() -> Dictionary:
 	return {"move": s.global_basis.inverse() * (-s.velocity) * 0.3, "turn": Vector3.ZERO}
 
 
+## Every delivery whose goods left the hold at the Exchange.
+func _handed_in() -> void:
+	for id in bag.keys():
+		var q: Dictionary = bag[id]
+		if not _alive_q(q):
+			bag.erase(id)
+			if id != job.q.id and econ.store().count(s, q.item) < q.n - 0.5:
+				var now := job
+				_won(q)
+				job = now
+
+
 func _won(q: Dictionary) -> void:
 	done[q.kind] += 1
 	done["won"] = done.get("won", 0.0) + q.reward
@@ -166,6 +181,7 @@ func _helm(delta: float) -> Dictionary:
 		_say("takes: %s (%s)" % [job.q.text, job.do])
 	var q: Dictionary = job.q
 	if not _alive_q(q):
+		_handed_in()
 		if job.do == "deliver" and econ.store().count(s, q.item) < q.n - 0.5 or q.kind == "survey" and q.done.get(team, 0.0) >= q.n - 0.2:
 			_won(q)
 		else:
@@ -179,10 +195,12 @@ func _helm(delta: float) -> Dictionary:
 	if job.do == "fetch":
 		var b := _base()
 		if g.ship_system(s) == home_sys and s.global_position.distance_to(b.global_position) < b.radius + 100.0:
-			var need: float = q.n - econ.store().count(s, q.item)
-			var put: float = econ.load_along(s, q.item, need)
-			s.set_meta("take_along_for", int(q.id))
-			paid += put * 1.5 * float(EconDefs.MATERIALS[q.item].value)
+			for o in econ.merchants.stations[job.k].quests:   # whoever flies there takes all it asks for
+				if o.kind == "deliver" and not o.id in s.get_meta("take_along_for", []) and econ.load_why(s, o.item, o.n) == "":
+					var was: float = econ.store().count(s, o.item)
+					econ.load_for(s, o)
+					bag[o.id] = o
+					paid += (econ.store().count(s, o.item) - was) * 1.5 * float(EconDefs.MATERIALS[o.item].value)
 			job.do = "deliver"
 			busy = HANDS
 			if econ.store().count(s, q.item) + 0.01 < q.n:
@@ -212,11 +230,11 @@ func _to(to: int, spot: Vector3, stop: float) -> Dictionary:
 		aim = gate
 		return FarmBot.steer(s, arena, gate, 200.0)
 	aim = spot
-	# The last kilometre the bot swings to and fro; a person lets go of cruise and
+	# Near a base the bot goes by hand, at a station it swings to and fro; a person lets go of cruise and
 	# is there in DOCKING s.
 	if s.global_position.distance_to(spot) < 40.0:
 		return _hold()
-	if s.global_position.distance_to(spot) < 1200.0 and stop < 1000.0:
+	if s.global_position.distance_to(spot) < 2600.0 and stop < 1000.0:
 		s.global_position = spot
 		s.velocity = Vector3.ZERO
 		busy = DOCKING

@@ -747,14 +747,14 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
-	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
-		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
-		pf.arena = self
-		add_child(pf)
 	if "--base-arcs" in OS.get_cmdline_user_args():
 		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
 		ba.arena = self
 		add_child(ba)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
+		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
+		pf.arena = self
+		add_child(pf)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self
@@ -7141,6 +7141,7 @@ func _door_pry_sound() -> void:
 		Sfx.set_hull(_pry_loops[k], Sfx.MIX["door_pry_loop"][0], _ear_in(s).distance_to(at) * 0.4)
 
 
+const GRAB_AGAIN := 20.0   # s
 ## A hook biting and a tractor taking hold, heard near where it happens
 ## (synced hook_on / tractor_on, so every crew close by hears them).
 func _grab_sounds() -> void:
@@ -7160,8 +7161,11 @@ func _grab_sounds() -> void:
 			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
 				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
 		if beam != "" and str(s.get_meta("snd_beam", beam)) != beam:
+			# A beam that slips and takes the same thing again is no news (vision, 28 Dec).
+			var told: Array = s.get_meta("snd_grab", ["", 0.0])
 			var end = ShipSystems.tractor_end_pos(s, self)
-			if end != null:
+			if end != null and (told[0] != beam or Defs.game_time() - told[1] >= GRAB_AGAIN):
+				s.set_meta("snd_grab", [beam, Defs.game_time()])
 				_play_near("tractor_grab", end, 0.04, null)
 		s.set_meta("snd_hook", hook)
 		s.set_meta("snd_beam", beam)
