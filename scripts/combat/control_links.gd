@@ -50,9 +50,29 @@ static func guns_at(s: Node, seat: String) -> Array[int]:
 	return out
 
 
-## "GUN 2", or "GUN 2 MISSILE RACK M" where that gunner has more than one gun.
+## "GUN 2", or where that gunner has more than one gun "GUN 2 LEFT" and "GUN 2
+## RIGHT": two tiles with the same name told nobody which was which.
+static func gun_num(s: Node, i: int) -> String:
+	var seat: String = s.seat_of[i]
+	var out := seat.to_upper().replace("GUN", "GUN ")
+	var mine := guns_at(s, seat)
+	if mine.size() < 2:
+		return out
+	# Above or below first, then across, then along the ship, as far as it takes
+	# to tell this one from the others.
+	for axis: Array in [[1, "LOW", "TOP"], [0, "LEFT", "RIGHT"], [2, "FRONT", "BACK"]]:
+		var here: float = s.cell_pos(i)[axis[0]]
+		var at := mine.map(func(g): return s.cell_pos(g)[axis[0]])
+		if mine.size() < 2 or at.max() - at.min() < 1.0:
+			continue
+		out += " " + ("MID" if here > at.min() + 0.5 and here < at.max() - 0.5 else str(axis[1] if here <= at.min() + 0.5 else axis[2]))
+		mine = mine.filter(func(g): return absf(s.cell_pos(g)[axis[0]] - here) < 1.0)
+	return out
+
+
+## The same with its weapon where the gunner has several, for one line of words.
 static func gun_name(s: Node, i: int) -> String:
-	var out := str(s.seat_of[i]).to_upper().replace("GUN", "GUN ")
+	var out := gun_num(s, i)
 	return out if guns_at(s, s.seat_of[i]).size() < 2 else out + " " + Clarity.part_name(s.types[i]).to_upper()
 
 

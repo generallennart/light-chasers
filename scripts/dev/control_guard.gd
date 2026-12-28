@@ -107,9 +107,13 @@ func _bars(guns: Array, eye: int) -> void:
 	print("    ", t.values())
 	var good: bool = t.keys() == guns
 	for g in guns:
-		var want := "%s %s" % [str(me.seat_of[g]).to_upper().replace("GUN", "GUN "), Clarity.part_name(me.types[g]).to_upper()]
+		var want := "%s %s" % [ControlLinks.gun_num(me, g), Clarity.part_name(me.types[g]).to_upper()]
 		good = good and str(t.get(g, "")).begins_with(want) and str(t.get(g, "")).contains("<view>") == (g == eye)
 	_check(good, "each bar: number, weapon, the eye on the view's gun")
+	var names := {}
+	for g in guns:
+		names[ControlLinks.gun_name(me, g)] = true
+	_check(names.size() == guns.size() and names.keys().any(func(n): return n.contains(" LOW ")), "no two guns have one name: %s" % [names.keys()])
 	var mk: Control = ctl._markers
 	_check(not mk.on_corner(mk.part_rect, Clarity.bracket_now()), "TARGET PART lies on no corner of the bracket")
 
