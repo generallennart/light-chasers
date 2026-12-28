@@ -6640,6 +6640,10 @@ const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent":
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
+	if snd == "sonar_ping":   # "they see you" comes with a theft too: after the news of it
+		await get_tree().process_frame
+		while Sfx.news_wait() > 0.0:
+			await get_tree().create_timer(Sfx.news_wait() + 0.1).timeout
 	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
 	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
 	if fight:

@@ -7,6 +7,7 @@ extends Node
 ##   charges (the same: armed, let go early; armed, held, let go),
 ##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
 ##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
+##   core-60, theirs-60 (the same: a Core is taken with 75 s left, ours or theirs),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
 ##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), knock (as load: a friend asks for our station), beam (as load: a tractor takes us again and again),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
@@ -203,15 +204,23 @@ func _go() -> void:
 			if _s.house_drones.has(-2):
 				BayDrones.hurt(arena, _s, -2, 999.0, 0)
 			await _wait(3.0)
-		"end-win", "end-lose":
+		"end-win", "end-lose", "core-60", "theirs-60":
 			var rules = arena.match_rules
 			var mine: int = _s.team
-			var t: int = 1 - mine if part == "end-win" else mine
+			var t: int = 1 - mine if part in ["end-win", "theirs-60"] else mine
+			var short := part.ends_with("-60")
 			_shots()
 			_at = _s.global_position
 			await _wait(1.0)
-			_say("%s breaks in 31 s" % ("their Core" if part == "end-win" else "our Core"))
-			rules.cores[t].merge({"state": "captured", "holder": 1 - t, "countdown": 31.0}, true)
+			_say("%s breaks in %d s" % ["our Core" if t == mine else "their Core", 75 if short else 31])
+			rules.cores[t].merge({"state": "captured", "holder": 1 - t, "countdown": 75.0 if short else 31.0}, true)
+			if short:
+				rules._core_sound(t, "core_grab", "core_taken", 1 - t, t)
+				await _wait(48.0)   # the 60 s, the second reveal does not come before the end
+				_say("%.0f s left" % rules.cores[t].countdown)
+				print("NEWS CLIP DONE")
+				get_tree().quit()
+				return
 			while rules.winner == -2:
 				var c: float = rules.cores[t].get("countdown", 0.0)
 				await get_tree().process_frame
