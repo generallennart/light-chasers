@@ -2719,6 +2719,9 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 	for k in 360:
 		var a := TAU * float(k) / 360.0
 		var on := Vector3(cos(a) * mid, 0.0, sin(a) * mid)
+		if f.has("split"):   # a bank from rim to rim: along its middle line
+			var t := (float(k) / 180.0 - 1.0) * float(f.radius)
+			on = (f.split.side as Vector3) * t + (f.split.dir as Vector3) * (float(f.split.off) - float(f.split.bow) * t * t)
 		var g: Vector3 = par.to_global(on + Vector3(0, w * 0.15, 0))
 		var to: Vector3 = g - cam.global_position
 		var dist := to.length()
@@ -2726,6 +2729,8 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 		if cosv < 0.6:
 			continue
 		var score := dist * (1.0 if cosv > 0.88 else 3.0) * (1.0 if BeltField.arc_k(f, on) >= 0.5 else 10.0)
+		if f.has("split") and on.distance_to(f.split.at) < float(f.radius) / 180.0:
+			score = dist * 0.1   # over the two halves whenever they are in view
 		if score < best:
 			best = score
 			best_on = on
@@ -3748,6 +3753,13 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
 	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
 		w.pts.remove_at(0)
+	for f in sd.features:
+		if f.has("split") and w.pts.size() > 0:
+			# Between the halves of a broken planet a ship is led along the middle
+			# line, not at its far end: 12 km/s of drift carried it into the rock.
+			var on: Vector3 = Gen.gorge_lead(f, a, w.pts[0], ship.velocity.length())
+			if on != Vector3.INF:
+				return sd.offset + Vector3(on.x, a.y, on.z)
 	if w.pts.size() <= 1:
 		return dest
 	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)

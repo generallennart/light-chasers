@@ -380,7 +380,7 @@ static func in_cloud(s: Dictionary, p: Vector3) -> bool:
 			if CloudShape.belt_inside(f, p - (f.pos as Vector3)):
 				return true
 		elif BeltField.is_wall(f):
-			var d := Vector2(p.x, p.z).length()
+			var d := Vector2(p.x, p.z).length() if not f.has("split") else float(f.mid) + BeltField.split_across(f, p)
 			if d > float(f.inner) - 500.0 and d < float(f.radius) + 500.0:
 				return true
 		elif CloudShape.is_cloud(f) and CloudShape.inside(f, p - (f.pos as Vector3)):

@@ -7,6 +7,7 @@ var centre_node: Node3D
 var inner := 0.0
 var outer := 0.0
 const BOX := 1400.0
+var split := {}      # a broken planet's bank (BeltField.split_across) is no ring
 
 
 static func make(f: Dictionary, seed: int, centre: Node3D) -> BeltRocks:
@@ -35,8 +36,10 @@ static func make(f: Dictionary, seed: int, centre: Node3D) -> BeltRocks:
 	n.multimesh = mm
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://assets/shaders/belt_rocks.gdshader")
-	m.set_shader_parameter("inner", n.inner)
-	m.set_shader_parameter("outer", n.outer)
+	if f.has("split"):
+		n.split = f
+	m.set_shader_parameter("inner", n.inner if n.split.is_empty() else -1e6)
+	m.set_shader_parameter("outer", n.outer if n.split.is_empty() else 1e6)
 	m.set_shader_parameter("box", BOX)
 	m.set_shader_parameter("seed", float(seed % 1000) * 0.013)
 	n.material_override = m
@@ -56,7 +59,10 @@ func _process(_d: float) -> void:
 	var rel := cam.global_position - c
 	var rr := Vector2(rel.x, rel.z).length()
 	var w := outer - inner
-	visible = rr > inner - BOX and rr < outer + BOX and absf(rel.y) < w * 0.1 + BOX
+	if not split.is_empty():
+		visible = absf(BeltField.split_across(split, rel)) < w * 0.5 + BOX and BeltField.split_past(split, rel) > -BOX and absf(rel.y) < w * 0.1 + BOX
+	else:
+		visible = rr > inner - BOX and rr < outer + BOX and absf(rel.y) < w * 0.1 + BOX
 	if visible:
 		global_transform = Transform3D.IDENTITY
 		(material_override as ShaderMaterial).set_shader_parameter("centre", c)

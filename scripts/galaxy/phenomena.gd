@@ -1139,7 +1139,8 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
 		var rock: Dictionary = galaxy.belts.stand_at(int(s.id), local)
 		if not rock.is_empty() and not rock.get("torn", false):
-			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(BeltField.ROCK_SPEED), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
+			var most: float = maxf(float(rock.split.speed), BeltField.ROCK_SPEED) if rock.has("split") else BeltField.ROCK_SPEED
+			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(most), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
@@ -2051,6 +2052,12 @@ func shelter_for(s: Dictionary, ship: Node, range_m := 3000.0, worlds := false) 
 
 ## The place in a belt's rock nearest to `local` (1 km in from its edges).
 static func _belt_spot(f: Dictionary, local: Vector3) -> Vector3:
+	if f.has("split"):
+		var half := float(f.width) * 0.5 - 1000.0
+		var x := BeltField.split_across(f, local)
+		var on := local + (f.split.dir as Vector3) * (clampf(x, -half, half) - x)
+		var short := maxf(0.0, 1500.0 - BeltField.split_past(f, on))
+		return on + (f.split.side as Vector3) * short * (1.0 if on.dot(f.split.side) > float(f.split.along) else -1.0)
 	var rho := clampf(Vector2(local.x, local.z).length(), float(f.inner) + 1000.0, float(f.radius) - 1000.0)
 	var ang := atan2(local.z, local.x)
 	var best := INF
