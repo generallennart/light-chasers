@@ -418,7 +418,7 @@ func _process(delta: float) -> void:
 	var ctl = tut.arena.controller if tut and tut.arena else null
 	if ctl and ctl.get("_window") and is_instance_valid(ctl._window):
 		var hide: bool = not tut.free_play and not tut.step().get("outside", false)
-		ctl._window.modulate.a = 0.0 if hide else 1.0
+		ctl._window.modulate.a = 0.0 if hide and not PodSight.on else 1.0
 	_done_flash = maxf(0.0, _done_flash - delta * 1.2)
 	var vp := get_viewport_rect().size
 	# The card sits in the free band at the top: right of the sensor globe,
@@ -437,6 +437,12 @@ func _process(delta: float) -> void:
 		var tr: Rect2 = (tp as Control).get_global_rect()
 		if tr.position.y < 220.0 and tr.position.x > left:
 			right = minf(right, tr.position.x - 12.0)
+	# The pod's sight on foot: a lesson speaks of the very words on it.
+	var pw = ctl.get("_window") if ctl else null
+	if pw and is_instance_valid(pw) and (pw as Control).is_visible_in_tree():
+		var pr: Rect2 = (pw as Control).get_global_rect()
+		if pr.position.y < 260.0 and pr.position.x > left:
+			right = minf(right, pr.position.x - 12.0)
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)

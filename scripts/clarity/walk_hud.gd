@@ -912,7 +912,7 @@ func _nobody_flies(vs: Vector2) -> void:
 	_empty_for += get_process_delta_time()
 	var was: Dictionary = arena.crew.get(_pilot, {})
 	var at_work: bool = was.get("walk", 0) == s.ship_id and float(was.get("dead", 0.0)) <= 0.0
-	if _empty_for < (LEFT_FOR if at_work else NOBODY_AFTER):
+	if over._hushed("job_seat") or _empty_for < (LEFT_FOR if at_work else NOBODY_AFTER):
 		return
 	nobody = true
 	var place: String = SeatSwap.place(s, "helm").to_lower()
