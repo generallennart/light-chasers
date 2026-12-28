@@ -1995,10 +1995,30 @@ func _title_sign(s: Node) -> float:
 
 var base_said := ""         # guard: what the window says a base takes
 var base_rect := Rect2()    # ... and where the window's lowest line stands
+var facing_said := ""       # guard: which of a base's guns bear on us
+var facing_rect := Rect2()
+var _facing_at := 0.0       # looked up four times a second, not every frame
+var _facing_of := 0
 
 
 static func _label_box(font: Font, at: Vector2, words: String, fs: int) -> Rect2:
 	return Rect2(at.x, at.y - fs, font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, fs + 4.0)
+
+
+## Over a base's lowest line: which of its guns bear on us from here, so that a
+## pilot can choose a side before he is in reach (vision 28 Dec). Nothing for
+## ships: they turn, and reading them is the pilot's skill.
+func _guns_facing(font: Font, s: Node) -> void:
+	if not base_said.begins_with("Takes"):
+		facing_said = ""
+		return
+	var now := Time.get_ticks_msec() * 0.001
+	if facing_said == "" or _facing_of != s.ship_id or now >= _facing_at:
+		_facing_at = now + 0.25
+		_facing_of = s.ship_id
+		facing_said = Gunnery.facing_words(s, mine)
+	facing_rect = _label_box(font, base_rect.position + Vector2(0, -8.0), facing_said, 14)
+	_label(font, facing_rect.position + Vector2(0, facing_rect.size.y - 4.0), facing_said, Color(1, 1, 1, 0.9), 14)
 
 
 ## The target window (SIMPLE): name, distance and hull; the live picture
@@ -2039,6 +2059,7 @@ func _simple_card(font: Font) -> void:
 			rfs -= 1
 		base_rect = _label_box(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), roof, rfs)
 		_label(font, base_rect.position + Vector2(0, base_rect.size.y - 4.0), roof, Color(1, 1, 1, 0.9), rfs)
+	_guns_facing(font, s)
 	var off := OffMarks.status(s)
 	_off_lines = 1
 	if s.cloak == Cloak.FADING and s.team != mine.team:
