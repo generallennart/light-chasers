@@ -920,18 +920,25 @@ func quote(team: int, design_name: String) -> Dictionary:
 
 
 func quote_design(team: int, d: Dictionary) -> Dictionary:
+	return quote_bill(team, bill_of(d))
+
+
+## What a design costs, part by part: never changes while the design does not.
+## The yard keeps it, so asking what the store pays of it is cheap.
+func bill_of(d: Dictionary) -> Dictionary:
 	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
-	var value := EconDefs.value_of(cost)
-	var plan := _plan(team, d)
-	return {"have": team_refined(team), "value": value, "time": EconDefs.print_time(value), "cost": cost,
+	return {"cost": cost, "value": EconDefs.value_of(cost), "parts": _bill_parts(d)}
+
+
+func quote_bill(team: int, bill: Dictionary) -> Dictionary:
+	var plan := _plan_bill(team, bill.parts)
+	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(),
 		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
-## Which parts the team can pay, critical ones first. ok = false when even the
-## helm, reactor and thrusters are out of reach.
-func _plan(team: int, d: Dictionary) -> Dictionary:
-	var have := team_refined(team)
+## [[cell index or -1 for a door, cost, critical?]], in the order they are paid.
+func _bill_parts(d: Dictionary) -> Array:
 	var order := []
 	var free_hatch := true   # as in EconDefs.design_cost, or the price shown would not be enough
 	for i in d.cells.size():
@@ -951,32 +958,24 @@ func _plan(team: int, d: Dictionary) -> Dictionary:
 			crit += 1
 	for n in Doorways.of_design(d).size():
 		order.insert(crit, -1 - n)
+	return order.map(func(i): return [-1, EconDefs.part_cost("door"), true] if i < 0 else [i, _part_cost_full(d.cells[i][0]), d.cells[i][0] in EconDefs.CRITICAL])
+
+
+## Which parts the team can pay, critical ones first. ok = false when even the
+## helm, reactor and thrusters are out of reach.
+func _plan_bill(team: int, parts: Array) -> Dictionary:
+	var have := team_refined(team)
 	var ghosts := []
-	var pay := {}
 	var ok := true
-	for i in order:
-		if i < 0:
-			var dc := EconDefs.part_cost("door")
-			if can_pay(have, dc):
-				for m in dc:
-					have[m] -= dc[m]
-				EconDefs.add_to(pay, dc)
-			else:
-				ok = false
+	for p: Array in parts:
+		if can_pay(have, p[1]):
+			for m in p[1]:
+				have[m] -= p[1][m]
 			continue
-		var t: String = d.cells[i][0]
-		var c := EconDefs.part_cost(t)
-		if EconDefs.AMMO.has(t):
-			EconDefs.add_to(c, EconDefs.AMMO[t].cost, full_rounds(t))
-		if can_pay(have, c):
-			for m in c:
-				have[m] -= c[m]
-			EconDefs.add_to(pay, c)
-		else:
-			ghosts.append(i)
-			if t in EconDefs.CRITICAL:
-				ok = false
-	return {"ghosts": ghosts, "pay": pay, "ok": ok}
+		if p[0] >= 0:
+			ghosts.append(p[0])
+		ok = ok and not p[2]
+	return {"ghosts": ghosts, "ok": ok}
 
 
 ## Client or host: ask the team's yard to print a design (every PRINT button
