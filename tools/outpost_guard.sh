@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Guard: an undefended Outpost holds long enough, hurts big raiders and does
 # not swat a lone corvette (vision 23 Dec 2026). Usage: outpost_guard.sh [godot] [seeds]
+#   (one ship: a person at every seat and one who carries, who works for free no more)
 #   one Vanguard   vault no sooner than 120 s after its first shot; over five
 #                  maps it leaves 20 % of the vault at most and opens some
 #                  (games must end, vision 24 Dec), and loses two systems or

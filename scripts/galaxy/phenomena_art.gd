@@ -257,15 +257,15 @@ static func centre(s: Dictionary) -> Node3D:
 	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
-		root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)))
+		root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
 	if s.type in ["colliding_wind", "binary"] or (s.type == "merging_bh" and not WindArm.of(s).is_empty()):
 		root.add_child(WindPair.make(s))
 		if s.type == "merging_bh":
 			var gas := WindArm.rim(WindArm.of(s).arm)
-			root.add_child(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)))
+			root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
 		if s.type == "binary" and not WindArm.of(s).is_empty():
 			var ra: Dictionary = WindArm.of(s).arm
-			root.add_child(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)))
+			root.add_child(_of_region(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)), WindArm.of(s)))
 	var gz := GalaxyGen.giant_zone(s)
 	if gz > 0.0 and st.kind == "star":
 		# Giants (vision 20 Dec): the zone edge in the world, graded like the
@@ -1646,6 +1646,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			n.add_child(label(RAD_BELT_LINE, Vector3(0, -float(f.radius) * 0.6, 0), Color(0.85, 1.0, 0.7)))
 	n.set_meta("feature", true)
 	return n
+
+
+## The name belongs to this region: in a fight it waits till you are near (galaxy.gd _region_soon).
+static func _of_region(l: Label3D, f: Dictionary) -> Label3D:
+	l.set_meta("region_f", f)
+	return l
 
 
 ## The name of a ring round the star: the declutter moves it to the band where

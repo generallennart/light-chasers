@@ -14,6 +14,7 @@ var react := 1.5
 var landings := 20
 var party := 1   # --board-party=2: that many bot boarders land together
 var paid := 99   # --board-paid=N: crew drones bought for "hired"
+var who_race := ""
 var only := []   # --board-who=bots,one
 
 
@@ -22,6 +23,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--board-paid="):
 			paid = int(a.get_slice("=", 1))
+		if a.begins_with("--board-race="):
+			who_race = a.trim_prefix("--board-race=")
 		if a.begins_with("--board-party="):
 			party = int(a.get_slice("=", 1))
 		if a.begins_with("--board-who="):
@@ -151,6 +154,10 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 	for k in seats.size():
 		var id := 9700 + k
 		arena.crew[id] = {"team": s.team, "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		if who_race != "":   # --board-race=NAME: a new player of that race
+			arena.crew[id]["race"] = who_race
+			arena.crew[id]["skill"] = Skill.fresh(arena.crew[id])
+			arena.crew[id].hp = Skill.top_hp(arena.crew[id])
 		arena.avatar_pos[id] = [s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(s, seats[k])), 0.0]
 		people.append({"id": id, "see": 0.0, "shot": 0.0, "been": false, "lost": 0.0, "last": null})
 	var bot := BotBoard.FIRST_ID
@@ -215,7 +222,8 @@ func _land(s: Node, from: Vector3i, goal: Vector3i, how: String, seats: Array, b
 		if held:
 			gone += _mean(range(people.size()).map(func(k): return _way_time(s, arena.avatar_pos[people[k].id][1], ShipInterior.seat_tile(s, seats[k])) if arena.avatar_pos.has(people[k].id) else 0.0))
 	for p in people:
-		p.lost = clampf(Defs.CREW_HP - float(arena.crew[p.id].hp), 0.0, Defs.CREW_HP) if arena.avatar_pos.has(p.id) else Defs.CREW_HP
+		var full := Skill.top_hp(arena.crew[p.id])
+		p.lost = clampf(full - float(arena.crew[p.id].hp), 0.0, full) if arena.avatar_pos.has(p.id) else full
 	if how.begins_with("hired"):
 		CrewDrones.taken(s)
 		s.remove_meta("crew_rule")
@@ -263,7 +271,7 @@ func _defend(s: Node, bot: int, from: Vector3i, goal: Vector3i, p: Dictionary, t
 		if p.see > 0.3 and t >= p.shot:
 			p.shot = t + Defs.PISTOL_COOLDOWN
 			if _rng.randf() < hits:
-				arena.crew[bot].hp -= Defs.PISTOL_DAMAGE
+				arena.crew[bot].hp -= Defs.PISTOL_DAMAGE * (Skill.rate(arena.crew[p.id], "fight") if who_race != "" else 1.0)
 				if arena.crew[bot].hp <= 0.0:
 					arena._kill(bot, "shot:%d" % p.id)
 		return
@@ -277,4 +285,4 @@ func _defend(s: Node, bot: int, from: Vector3i, goal: Vector3i, p: Dictionary, t
 			p.last = null
 	var way := _path(s, here, to)
 	if way.size() > 1:
-		arena.avatar_pos[p.id][1] = pos.move_toward(ShipInterior.tile_center(way[1]), ShipInterior.walk_speed(s, pos) * DT)
+		arena.avatar_pos[p.id][1] = pos.move_toward(ShipInterior.tile_center(way[1]), ShipInterior.walk_speed(s, pos) * (Skill.pace(arena.crew[p.id]) if who_race != "" else 1.0) * DT)

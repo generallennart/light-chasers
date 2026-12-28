@@ -441,12 +441,19 @@ func _ready() -> void:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_theft_test()
+	if "--bots-save-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_bots_save_test()
 	if "--core-handover-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_handover_test()
 	if "--core-fetch-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_fetch_test()
 	if "--ejump-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_ejump_test()
+	if "--led-group-test" in OS.get_cmdline_user_args() and match_rules:
+		get_tree().create_timer(6.0).timeout.connect(func():
+			var why: String = await match_rules._led_group_check(true)
+			print("LED GROUP TEST " + ("PASS" if why == "" else "FAIL: " + why))
+			get_tree().quit(0 if why == "" else 1))
 	if "--throat-test" in OS.get_cmdline_user_args() and match_rules:
 		var tt: Node = load("res://scripts/match/throat_test.gd").new()
 		match_rules.add_child(tt)
@@ -455,6 +462,10 @@ func _ready() -> void:
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)
 		st.run(match_rules)
+	if "--four-teams-test" in OS.get_cmdline_user_args() and match_rules:
+		var four: Node = load("res://scripts/match/four_teams_test.gd").new()
+		match_rules.add_child(four)
+		four.run(match_rules)
 	if "--vault-hole-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_vault_hole_test()
 	if "--core-test" in OS.get_cmdline_user_args() and match_rules:
@@ -609,6 +620,10 @@ func _ready() -> void:
 		add_child(mk)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
+		mb.arena = self
+		add_child(mb)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mend-bench=")):
+		var mb: Node = load("res://scripts/dev/mend_bench.gd").new()
 		mb.arena = self
 		add_child(mb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--mine-bench=")):
@@ -1221,7 +1236,7 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--four-teams-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-save-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
@@ -5149,7 +5164,7 @@ func fire(ship: Node, weapon: String, pos: Vector3, vel: Vector3, seat := "", de
 	_projectiles[id] = {"pos": pos, "vel": vel, "weapon": weapon, "team": ship.team,
 		"owner": ship.ship_id, "seat": seat, "life": life, "hp": w.get("hp", 0.0),
 		"target": target, "module": module, "aim_ship": aim_ship, "near": INF, "near_pos": pos,
-		"sys": ship.system, "dense": dense}
+		"sys": ship.system, "dense": dense, "poor_hand": NpcHands.at_gun(ship, seat)}
 	_spawn_proj_visual.rpc(id, weapon, pos, vel, target, ship.ship_id, ship.team, seat, module, int(ship.system), dense)
 
 
@@ -5566,6 +5581,9 @@ func _home(p: Dictionary, w: Dictionary, delta: float) -> void:
 	if tgt != null and galaxy != null and not galaxy.same_hollow(int(tgt.system), p.pos, tgt.global_position):
 		p.target = 0   # it went through a throat: the missile flies on straight
 		tgt = null
+	if tgt != null and p.get("poor_hand", false) and w.has("homing") and p.age > NpcHands.GUIDE:
+		p.target = 0
+		tgt = null
 	if w.has("turns") and flown_past(tgt, int(p.get("module", -1)), p.pos, p.vel):
 		p.target = 0   # one pass only (vision 24 Dec): it flies on straight
 		tgt = null
@@ -5817,6 +5835,7 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	m.set_meta("rel", rel)
 	m.set_meta("col", col)
 	m.set_meta("dense", dense)
+	m.set_meta("poor_hand", NpcHands.at_gun(ships.get(owner), seat))
 	_fx_root.add_child(m)
 	_proj_nodes[id] = m
 	# Art: muzzle flash, rocket exhaust and the weapon's sound.
@@ -5884,6 +5903,9 @@ func _step_projectile_visuals(delta: float) -> void:
 					vt = null   # its target is in another system: fly on
 				if vt != null and galaxy and not galaxy.same_hollow(int(vt.system), lp, vt.global_position):
 					m.set_meta("target", 0)   # through a throat: as on the host
+					vt = null
+				if vt != null and m.get_meta("poor_hand", false) and w.has("homing") and age > NpcHands.GUIDE:
+					m.set_meta("target", 0)
 					vt = null
 				var was := vel
 				if w.has("turns") and flown_past(vt, int(m.get_meta("module", -1)), lp, vel):
@@ -8079,6 +8101,57 @@ func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> v
 		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
 
 
+## Who starts a bay's drone (vision 25 Dec): a crew of bots does, hired crewmates
+## never. A mending bay starts for nobody, wants no Command Points and no battery.
+func _crew_test_bay_hands(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var id: int = _next_ship_id
+	_next_ship_id += 1
+	_spawner.spawn({"id": id, "team": 0, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, -6000, 0), "yaw": 0.0})
+	var s: Node = ships[id]
+	var rooms: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "cargo" and Interior.walkable(s, s.cells[i]))
+	if rooms.size() < 2:
+		fails.append("bay hands: no two rooms to turn into bays")
+		s.queue_free()
+		ships.erase(id)
+		return
+	var points: int = s.cp_needed()
+	s.types[rooms[0]] = "drones"
+	if s.cp_needed() != points or s.control_plan(0)[1].has(rooms[0]):
+		fails.append("bay hands: a mending bay wants %d Command Points" % (s.cp_needed() - points))
+	s.types[rooms[1]] = "drones_watch"
+	s.cp_mode = 0
+	s.crew_aboard = 8
+	s._ctl_key = []
+	s.assign_control()
+	crew.clear()
+	crew[9801] = {"team": 1, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	avatar_pos[9801] = [id, Interior.tile_center(Interior.seat_tile(s, "helm")), 0.0]
+	s.fires = {s.cells[rooms[0]]: 1.0}
+	s.reactor_store = 3.0
+	for hired in [true, false]:
+		s.crew_drones = 1 if hired else -1
+		s.hand_seats = [CrewDrones.guns(s)[0]] if hired else []
+		s.team = 0 if hired else 4   # pirates
+		if not _bots_allowed(s.team, s) or boarders_aboard(s) != 1:
+			fails.append("bay hands: the scene proves nothing (hired %s, bots %s, %d boarders)" % [hired, _bots_allowed(s.team, s), boarders_aboard(s)])
+		var out := 0
+		for k in 300:
+			_time += 0.05
+			BayDrones.step(self, s, 0.05)
+			out = maxi(out, s.house_drones.size())
+		if out != (0 if hired else 1) or s.house_drones.has(rooms[0]) or s.reactor_store != (3.0 if hired else 2.0):
+			fails.append("bay hands, %s: %s out, %.0f batteries left" % ["crewmates" if hired else "pirates", s.house_drones, s.reactor_store])
+	var a := BayDrones.use(s, rooms[0], 1)
+	if a.do != "" or not a.text.contains("does not start") or BayDrones.start(self, s, rooms[0]):
+		fails.append("bay hands: a person at a mending bay reads %s" % [a])
+	crew.erase(9801)
+	avatar_pos.erase(9801)
+	ships.erase(id)
+	s.queue_free()
+	crew.merge(keep, true)
+
+
 ## Drones out of a bay (BayDrones): the start costs a battery and a body, the
 ## way is walked, work is half a person's, a watch drone is crew to be cleared.
 func _crew_test_drones(fails: Array) -> void:
@@ -8816,6 +8889,10 @@ func _crew_test_step_out(fails: Array, s: Node, helm: Vector3i, door: Vector4i) 
 		_put_on_foot(1, s.ship_id, by_door)
 		crew[1].team = s.team
 		crew[1].erase("eva_in_at")
+		if how == "open":   # your back to it: E still shuts the door the air goes out of
+			var mid := Interior.door_mid(door) - by_door
+			if Interior.use_door(s, by_door, atan2(mid.x, mid.z)) != [door]:
+				fails.append("door: E leaves the open door to a hole and takes %s" % [Interior.use_door(s, by_door, atan2(mid.x, mid.z))])
 		var said := Hazards.space_ways(s, helm).map(func(w): return [w[0] == door, w[2]])
 		eva_step_out()
 		got.append([how, said, evas.has(1)])
@@ -9922,6 +9999,8 @@ func _crew_test_outside(fails: Array) -> void:
 				var yaw := atan2(-to.x, -to.z)
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
+				if Interior.use_door(w, at, yaw) != [pick[1]]:
+					fails.append("door: E does not take the door you face (%s, %s)" % [Interior.use_door(w, at, yaw), pick[1]])
 				d[pick[1]] = Interior.DOOR_BROKEN
 				w.doors = d
 				if Interior.work_door(w, at, yaw, true) != [pick[1]]:
@@ -12560,7 +12639,7 @@ func _run_crew_test() -> void:
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
-	if eh23.owed_words(662) != "+662 start money comes once there is room":
+	if eh23.owed_words(662) != "+662 start money waits: the store is full, spend some":
 		fails.append("store plate: the start money line reads '%s'" % eh23.owed_words(662))
 	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
 		fails.append("store plate: the start money line runs past the plate")
@@ -12616,7 +12695,11 @@ func _run_crew_test() -> void:
 	_crew_test_races(fails)
 	_crew_test_breath(fails)
 	_crew_test_station(fails)
+	_crew_test_bay_hands(fails)
+	var shelf: Array = BayDrones.SHELVED
+	BayDrones.SHELVED = []
 	_crew_test_drones(fails)
+	BayDrones.SHELVED = shelf
 	_crew_test_wrecks(fails)
 	if fails.is_empty():
 		print("CREW TEST PASS")

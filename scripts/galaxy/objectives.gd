@@ -76,7 +76,10 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 				# A teammate has it: you guard the carrier, the mark is on them.
 				out.append(_g("core", "ESCORT THE %s CORE to your Outpost (carried by %s)" % [tn.call(int(t)), cs.display_name()], cs.global_position, ours, galaxy.ship_system(cs), theirs))
 		elif c.state == "captured" and int(c.get("holder", -1)) == team:
-			out.append(_g("core", "HOLD THE %s CORE in your vault: %d:%02d to win" % [tn.call(int(t)), int(c.countdown) / 60, int(c.countdown) % 60], c.pos, ours, Galaxy.core_system(galaxy, c), theirs))
+			# Docked at the vault it lies in, its mark would stand on your own ship;
+			# the Core's line says the rest (vision, 25 Dec).
+			var at_it: bool = me != null and arena.economy != null and arena.economy.docked_base(me) != null and arena.economy.docked_base(me).ship_id == int(c.get("base", 0))
+			out.append(_g("core", "HOLD THE %s CORE in your vault: %d:%02d to win" % [tn.call(int(t)), int(c.countdown) / 60, int(c.countdown) % 60], null if at_it else c.pos, ours, Galaxy.core_system(galaxy, c), theirs))
 	return out
 
 
