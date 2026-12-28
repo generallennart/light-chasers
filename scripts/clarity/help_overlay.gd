@@ -98,7 +98,7 @@ func _spots(role: String) -> Dictionary:
 		var r: Rect2 = sv._rects[1]
 		r.size.y = minf(r.size.y, get_viewport_rect().size.y * 0.63)   # the gunner's goes down to the edge: the help stands under the ship in it
 		out["window"] = [r, Vector2(r.position.x + 14.0, r.get_center().y), "YOUR TARGET up close. Click its title to make it the crew's target." if role != "window" else
-			"YOUR TARGET up close: point at a part, click to fire at it."]
+			"YOUR TARGET up close: RIGHT CLICK marks a part, your shots go to it."]
 	var bar: Control = controller.get("ship_bar")
 	if bar and bar.visible:
 		var r := Rect2(bar.position, bar.size)
