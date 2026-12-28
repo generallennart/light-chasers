@@ -848,8 +848,6 @@ func _two_orders() -> String:
 				var act: String = str(hud.air_drawn[1][1]) if hud.air_drawn.size() == 4 else ""
 				var arrow: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
 				told.append([over.job_part if arrow != "" else 0, arrow, over.job_said, act, over.jobs.size(), over.job_at])
-				if both in [["fire", "reactor door"], ["fire", "helm door"], ["helm hole", "reactor door"]]:
-					await _snap("two_%s_%s" % ["_".join(both).replace(" ", "-"), "me" if spot == far else "friend"])
 				var plate := plate_job(act)
 				if plate != "" and arrow != "" and plate != arrow or act.contains("is nearer to") and arrow == "COCKPIT" \
 						or act.begins_with("no air in the cockpit: seal") and not Hazards.same_room(_me, over.job_at, helm):
@@ -858,6 +856,17 @@ func _two_orders() -> String:
 			# I stand at the friend's place now: my friend, at mine, walks to the job
 			# read there, and their chip here names it.
 			var chip := await _chip_of(told[0], far, fires, holes)
+			if both in [["fire", "reactor door"], ["fire", "helm door"], ["helm hole", "reactor door"]]:   # both screens, the other one on their way
+				var still := "two_" + "_".join(both).replace(" ", "-")
+				await _snap(still + "_friend")
+				arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far))
+				ctl._walk_pos = ShipInterior.tile_center(far)
+				over.share = JobShare.new()
+				over._job_at = []
+				var other := await _chip_of(told[1], near, fires, holes)
+				if other[0] != other[1] and other[1] != "":
+					bad.append("%s: my friend reads '%s', their chip on my screen '%s'" % [both, told[1][2], other[0]])
+				await _snap(still + "_me")
 			if chip[1] != "":
 				chips[chip[1]] = int(chips.get(chip[1], 0)) + 1
 			if chip[0] != chip[1] and chip[1] != "":
@@ -899,18 +908,19 @@ func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary) 
 		return ["", ""]
 	var goal: Vector3i = job[5]
 	var back := CrewDoing.steps(_me, goal)
-	if int(back.get(from, 0)) < 5:
-		return ["", ""]
 	var bar: Control = ctl.ship_bar
 	bar._doing.forget(89)
+	if int(back.get(from, 0)) < 3:
+		return ["", ""]
 	var t := from
-	for k in 4:
+	var walks := mini(4, int(back[from]))
+	for k in walks:
 		arena.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(t), 0.0]
 		for _k in 6:
 			_me.fires = fires.duplicate()
 			_me.breaches = holes.duplicate()
 			await _wait(0.05)
-		if k < 3:
+		if k < walks - 1:
 			for d: Vector3i in ShipInterior.NEIGHBOURS:
 				if back.get(t + d, 9999) < back[t] and ShipInterior.connected(_me, t, t + d):
 					t += d
