@@ -1855,6 +1855,9 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	# The host's choice for a galaxy match (elsewhere the dev flag --together).
+	if Net.settings.get("together", false) and (match_rules != null or "--together" in OS.get_cmdline_user_args()):
+		team = 0
 	var old := _old_place(peer)
 	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
 		team = old.team

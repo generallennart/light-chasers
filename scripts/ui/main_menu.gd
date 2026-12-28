@@ -231,6 +231,27 @@ func _build_ui() -> void:
 	bt.tooltip_text = "On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base."
 	bt.item_selected.connect(func(i): Net.settings.galaxy_bots = i == 1)
 	opts.add_child(bt)
+	# Two friends always landed in opposite teams (vision, 28 Dec): the host may
+	# put everybody into the first one. Bots fly the others then.
+	var gl := Label.new()
+	gl.text = "Players:"
+	opts.add_child(gl)
+	var tg := OptionButton.new()
+	for k in ["Split over the teams", "Together against bots"]:
+		tg.add_item(k)
+	tg.tooltip_text = "Split: every player who joins goes to the team with the fewest players.\nTogether: all players are on BLUE, bots fly the other teams."
+	var show_together := func():
+		var on := bool(Net.settings.get("together", false))
+		tg.selected = 1 if on else 0
+		bt.disabled = on
+		bt.selected = 1 if on or bool(Net.settings.get("galaxy_bots", false)) else 0
+	tg.item_selected.connect(func(i):
+		Net.settings.together = i == 1
+		if i == 1:
+			Net.settings.galaxy_bots = true
+		show_together.call())
+	show_together.call()
+	opts.add_child(tg)
 	var el := Label.new()
 	el.text = "Economy:"
 	opts.add_child(el)
@@ -966,14 +987,14 @@ func _refresh_fleet() -> void:
 	# The picker never pretends (vision): with a game on the network,
 	# SKIRMISH joins it, and the host's ships are the fleet.
 	if galaxy:
-		_net_note.text = "Galaxy match found: SKIRMISH joins it. Your own ships print at its shipyard (Y)."
+		_net_note.text = "Galaxy match found: GALAXY MATCH or SKIRMISH joins it. Your own ships print at its shipyard (Y)."
 	elif net:
 		var mine := str(Net.settings.get("my_ship", ""))
 		var what := "You bring %s: it joins your team's fleet and you fly it." % mine
 		if not Net.bring_own:
 			what = ("You crew your team's ship. %s is offered to the host, who may pick it for you." % mine) if not DesignLib.is_preset(mine) \
 				else "You crew your team's ship (the host picks the ships). Tick Bring my own ship to fly %s." % mine
-		_net_note.text = "Network game found: SKIRMISH joins it. " + what
+		_net_note.text = "Network game found: SKIRMISH or GALAXY MATCH joins it. " + what
 
 
 func _refresh_games(games: Array) -> void:
@@ -1072,6 +1093,8 @@ func show_notice(t: String) -> void:
 
 func _set_status(t: String) -> void:
 	_status.text = t
+	if t != "":
+		show_notice(t)   # the line itself is below the fold in a small window (QA, 28 Dec)
 
 
 func _set_buttons(enabled: bool) -> void:
@@ -1141,6 +1164,8 @@ func _handle_command_line() -> void:
 				o.set_pressed_no_signal(false)
 		elif a == "--test-mode":
 			Net.settings.mode = "test"
+		elif a == "--together":
+			Net.settings["together"] = true
 		elif a.begins_with("--teams="):
 			Net.settings.teams = clampi(int(a.trim_prefix("--teams=")), 2, 4)
 		elif a.begins_with("--base-haul="):

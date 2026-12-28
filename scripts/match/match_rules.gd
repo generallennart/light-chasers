@@ -508,7 +508,7 @@ static func spare_count(players: int) -> int:
 ## One starter per player of the biggest team, at least 2 (bots fly the rest).
 func _ships_per_team() -> int:
 	var humans: int = maxi(1, Net.players.size())
-	return clampi(ceili(float(humans) / teams), 2, 5)
+	return clampi(ceili(float(humans) / (1 if Net.settings.get("together", false) else teams)), 2, 5)
 
 
 ## A team's home: the base that holds its Core, else its oldest base with a

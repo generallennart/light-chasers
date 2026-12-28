@@ -32,6 +32,13 @@ func _input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_M:
+			var at := get_viewport().gui_get_focus_owner()
+			if at is LineEdit or at is TextEdit:
+				return   # a letter of a name
+			var shop: Control = arena.economy.view.hud if arena.get("economy") != null and arena.economy.view != null else null
+			if shop != null and shop.panel_open():   # it opened behind the yard, and stood there when you closed that (28 Dec)
+				shop.close_panels()
+				map_mode = 0
 			map_mode = (map_mode + 1) % 3
 			queue_redraw()
 		elif e.physical_keycode == Keybinds.key("jump"):
@@ -589,6 +596,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
+	if SeenWords.tab_row(s) != "":
+		hl += "   " + SeenWords.tab_row(s)
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return

@@ -503,7 +503,7 @@ func _register(name: String, picked := "human") -> void:
 	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
 	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
-	_sync_settings.rpc_id(id, settings, "Match settings: bots %s" % BOT_MODES[settings.bots])
+	_sync_settings.rpc_id(id, settings, "ALL PLAYERS TOGETHER: bots fly the other teams" if settings.get("together", false) and settings.get("mode", "galaxy") == "galaxy" else "Match settings: bots %s" % BOT_MODES[settings.bots])
 	names[id] = players[id]
 	friend_in.emit(id)
 	players_changed.emit()

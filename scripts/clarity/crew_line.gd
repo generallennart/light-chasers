@@ -76,9 +76,12 @@ static func state(arena: Node, s: Node) -> Array:
 		var runs := []
 		for k in ["mend", "unload", "arm"]:
 			runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+		var share := mending(health(s))
+		if share < 0:
+			runs[0] = 0   # whole: ready, not "repairing"
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		if runs.max() > 0 or short != "":
-			return ["dock", snappedi(roundi(100.0 * health(s)), 5) if runs[0] else -1, runs[1], runs[2], short]
+			return ["dock", share if runs[0] else -1, runs[1], runs[2], short]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
 	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
@@ -156,6 +159,11 @@ static func jump_secs(arena: Node, s: Node) -> int:
 	return int(news[1][2]) if not news.is_empty() and news[0] == s.ship_id and news[1][0] == "jump" else -1
 
 
+## Per cent for "repairing", in steps of five; -1 = whole. Never "repairing 100 %".
+static func mending(whole: float) -> int:
+	return -1 if whole >= 0.9999 else mini(95, snappedi(roundi(100.0 * whole), 5))
+
+
 ## The ship's health with what it lost, 0..1.
 static func health(s: Node) -> float:
 	var have := 0.0
@@ -208,7 +216,7 @@ static func words(arena: Node, s: Node) -> Array:
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]
 		"here":
-			return ["IN " + _system(arena, l[1]) if int(l[1]) >= 0 else "", false]
+			return ["IN " + _system(arena, l[1]) + SeenWords.rests(s) if int(l[1]) >= 0 else "", false]
 	return ["", false]
 
 
