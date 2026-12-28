@@ -52,9 +52,12 @@ const TEST_DESIGNS := {
 
 
 func _spawn(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
+	return _spawn_design(team, design, DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design), pos, yaw)
+
+
+func _spawn_design(team: int, design: String, d: Dictionary, pos: Vector3, yaw := 0.0) -> Node:
 	var id: int = arena._next_ship_id
 	arena._next_ship_id += 1
-	var d := DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design)
 	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
 	var s = arena.ships[id]
 	return s
@@ -1005,6 +1008,42 @@ func _wreck_lesson() -> void:
 	for side: float in [-1.0, 1.0]:
 		var in_way := _before_the_cockpit(t, drill, side)
 		_check(in_way.is_empty(), "TAKE A WRECK: from the %s nothing stands before the cockpit: %s" % ["left" if side < 0.0 else "right", in_way])
+	await _clear()
+
+
+## GETTING ACROSS: its Wasp has a gun and a pod room, the pod lands on the first
+## ship and never on the second while its point defence works; and the sheet's
+## numbers are the game's.
+func _pod_lesson() -> void:
+	var drill := load("res://scripts/tutorial/drill_pod.gd")
+	await _clear()
+	var wasp := _spawn_design(0, "Wasp", DesignLib.normalize(drill.wasp()), Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	_check("gun1" in wasp.seats() and wasp.types.has("pod") and not wasp.types.has("hook"), "GETTING ACROSS: its Wasp has a gun to sit at, a pod and no hook: %s" % [wasp.seats()])
+	for guarded: bool in [false, true]:
+		var foe := _spawn_design(1, "Practice ship", DesignLib.normalize(drill.target(guarded)), Vector3(0, 400, -drill.OVER), PI)
+		await _frames(2)
+		foe.online.fill(1)
+		var bay: int = wasp.types.find("pod")
+		var pod := PodFlight.start(arena, wasp, bay, (foe.global_position - wasp.global_transform * wasp.cell_pos(bay)).normalized())
+		var end := str(PodFlight.course(arena, pod, Defs.POD_FUEL_TIME).end)
+		_check(end == ("shot" if guarded else "hull"), "GETTING ACROSS: %s point defence the pod ends '%s'" % ["with" if guarded else "without", end])
+		if guarded:
+			foe.damage_module(foe.types.find("pd"), 9999.0, 0.0, arena)
+			await _frames(2)
+			end = str(PodFlight.course(arena, pod, Defs.POD_FUEL_TIME).end)
+			_check(end == "hull", "GETTING ACROSS: its point defence shot off, the pod ends '%s'" % end)
+		foe.global_position += Vector3(0, 0, -5000)
+	var words := ""
+	for c in load("res://scripts/tutorial/tutorial.gd").COURSES:
+		if c.id == "across":
+			words = str(c.sheet)
+	var small: Dictionary = Defs.MODULES.teleporter.teleport
+	var big: Dictionary = Defs.MODULES.teleporter_l.teleport
+	for w: String in ["for %d s" % int(Defs.POD_FUEL_TIME), "up to %d m, the big one %d m" % [int(small.range), int(big.range)],
+			"Within %d m" % int(Defs.MODULES.dock_spike.spike.range), "both ways for %d s" % int(Boarding.SPIKE_OPEN)]:
+		_check(words.contains(w), "GETTING ACROSS: the sheet says '%s'" % w)
+	_check(int(small.shield_pass) == 0 and int(big.shield_pass) == 1, "GETTING ACROSS: the big teleporter gets through one small shield, the other through none")
 	await _clear()
 
 
@@ -2085,6 +2124,7 @@ func _run() -> void:
 	await _probe_on_armour()
 	await _nobody_sits()
 	await _wreck_lesson()
+	await _pod_lesson()
 	await _lesson_cards()
 	await _no_crash()
 	await _npc_hands()

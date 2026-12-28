@@ -221,6 +221,10 @@ func _ready() -> void:
 			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
 			bl.arena = self
 			add_child(bl)
+		if a.begins_with("--across-shots"):
+			var acs: Node = load("res://scripts/dev/across_shots.gd").new()
+			acs.arena = self
+			add_child(acs)
 		if a.begins_with("--pod-guard"):
 			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
