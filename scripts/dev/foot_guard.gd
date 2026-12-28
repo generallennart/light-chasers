@@ -59,6 +59,9 @@ func _run() -> void:
 			only = int(a.trim_prefix("--foot-size="))
 		elif a.begins_with("--foot-part="):   # one case alone: _way_out
 			part_only = a.trim_prefix("--foot-part=")
+		elif a.begins_with("--foot-pairs="):
+			pairs_at = int(a.trim_prefix("--foot-pairs=").get_slice("/", 0))
+			pairs_of = maxi(int(a.get_slice("/", 1)), 1)
 	for size: Vector2i in SIZES:
 		if only != 0 and size.x != only:
 			continue
@@ -696,6 +699,10 @@ func _nobody_flies() -> String:
 	return "" if manned.is_empty() else "a friend flies and the plate says %s" % [manned]
 
 
+var pairs_at := 0   # --foot-pairs=0/3: a third of the pairs, so three runs share them
+var pairs_of := 1
+
+
 ## The job a big plate gives, in the arrow's words, "" = it gives none.
 static func plate_job(act: String) -> String:
 	for w: Array in [["stop them first", "BOARDER"], ["seal the hull breach", "HULL BREACH"], ["put out the fire", "FIRE"], ["put it out first", "FIRE"], ["repair the ", "BROKEN"], ["fly the ship", "COCKPIT"], ["go to the ", "COCKPIT"]]:
@@ -720,7 +727,9 @@ func _one_order() -> String:
 		var into: int = over.vital_behind(_me, k)
 		if into >= 0:
 			doors["helm door" if _me.types[into] in Defs.BRAINS else "reactor door"] = k
-	var all := ["fire", "fire here", "hole", "hole here", "helm hole", "helm fire", "helm door", "reactor door", "o2 broken"]
+	var all := ["fire", "fire here", "hole", "hole here", "helm hole", "helm fire", "helm door", "reactor door", "o2 broken", "reactor fire", "fire by helm"]
+	var burn: Vector3i = _me.cells[range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]]
+	var beside: Vector3i = tiles.keys().filter(func(t): return ShipInterior.walkable(_me, t) and JobShare.fire_first(_me, t) == "beside the cockpit")[0]
 	var was_air: Dictionary = _me.air.duplicate()
 	var was_hp: Array = o2.map(func(i): return _me.hp[i])
 	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
@@ -728,8 +737,12 @@ func _one_order() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	var bad := []
 	var agreed := 0
+	var nth := -1
 	for a in all.size():
 		for b in range(a, all.size()):
+			nth += 1
+			if nth % pairs_of != pairs_at:
+				continue
 			var both := [all[a], all[b]]
 			var fires := {}
 			var holes := {}
@@ -742,6 +755,8 @@ func _one_order() -> String:
 					"hole here": holes[far] = 0.0
 					"helm hole": holes[helm] = 0.0
 					"helm fire": fires[helm] = 0.8
+					"reactor fire": fires[burn] = 0.6
+					"fire by helm": fires[beside] = 0.6
 					"helm door", "reactor door": work[doors[d]] = [40.0, 1.0]
 			for k in o2.size():
 				_me.hp[o2[k]] = 0.0 if "o2 broken" in both else was_hp[k]
@@ -759,6 +774,9 @@ func _one_order() -> String:
 			var plate := plate_job(act)
 			var arrow: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
 			print("[order] %s: plate '%s' arrow %s '%s'" % [both, act, arrow, over.job_said])
+			var waits: bool = both.any(func(q): return q in ["reactor fire", "fire by helm", "helm door", "reactor door"])
+			if waits and arrow == "COCKPIT":
+				bad.append("%s: flying goes before it" % [both])
 			if plate != "" and arrow != "" and plate != arrow:
 				bad.append("%s: the plate says '%s', the arrow leads to %s (%s)" % [both, act, arrow, over.job_said])
 				await _snap("one_order_%d" % bad.size())
@@ -772,7 +790,7 @@ func _one_order() -> String:
 		_me.hp[o2[k]] = was_hp[k]
 	hud._i_flew = _me.ship_id
 	await _wait(0.3)
-	if agreed < 10:
+	if agreed * pairs_of < 10:
 		bad.append("only %d pairs had an order on the plate and an arrow" % agreed)
 	return "\n".join(bad)
 
@@ -807,8 +825,12 @@ func _two_orders() -> String:
 	var near: Vector3i = walk[walk.size() / 2]   # where the friend stands
 	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	Net.players[89] = "Mate"
+	var nth := -1
 	for a in all.size():
 		for b in range(a, all.size()):
+			nth += 1
+			if nth % pairs_of != pairs_at:
+				continue
 			var both := [all[a], all[b]]
 			var fires := {}
 			var holes := {}
@@ -878,6 +900,8 @@ func _two_orders() -> String:
 					bad.append("%s: both are led to %s (%s), with %d jobs open" % [both, told[0][1], told[0][2], told[0][4]])
 			else:
 				agreed += 1
+			if both.any(func(q): return q.ends_with(" door")) and not both.has("hole") and not told.any(func(q): return q[1] == "BOARDER"):
+				bad.append("%s: nobody goes to the boarder at that door" % [both])
 			if both[1] in ["reactor fire", "fire by helm"] and not told.any(func(q): return q[1] == "FIRE" and Hazards.same_room(_me, q[5], burn if both[1] == "reactor fire" else beside)) \
 					and told.any(func(q): return q[1] == "COCKPIT"):
 				bad.append("%s: somebody flies, and nobody goes to that fire" % [both])
@@ -892,10 +916,10 @@ func _two_orders() -> String:
 	Net.players.erase(89)
 	hud._i_flew = _me.ship_id
 	await _wait(0.3)
-	if agreed < 10:
+	if agreed * pairs_of < 10:
 		bad.append("only %d pairs gave the two people two jobs" % agreed)
 	print("[two] chips that named the friend's job: %s" % chips)
-	if not chips.has("TO THE COCKPIT") or not chips.has("TO THE FIRE") or not chips.has("TO THE BOARDER"):
+	if pairs_of == 1 and not chips.has("TO THE COCKPIT") or pairs_of == 1 and not chips.has("TO THE FIRE") or pairs_of == 1 and not chips.has("TO THE BOARDER"):
 		bad.append("only these chips were seen: %s" % chips)
 	return "\n".join(bad)
 

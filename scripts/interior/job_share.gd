@@ -10,6 +10,7 @@ const SEATED := 1000.0   # who sits gets only what nobody on foot is led to
 const OWN_ROOM := 400.0  # fire, hole or boarder in a person's own room is theirs, whatever else is open
 const ONE_FLIES := 200.0 # of two on foot one flies, before the second fire (vision, 28 Dec): both plates sent them there, and nobody went to the reactor's door
 const DOOR_JOB := -(1 << 40)   # no person's number reaches it: job = this - the part behind the door
+const DOOR_FIRST := 350.0   # a boarder at the reactor's or cockpit's door never waits (vision, 29 Dec)
 const FIRE_FIRST := 300.0   # ... but a fire at the reactor or beside the cockpit goes before that (vision, 29 Dec)
 const TAKEN := 10000.0   # a job a friend is led to comes after all others
 
@@ -40,6 +41,12 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 		return
 	_at = now
 	var mates := hands(arena, s, me)
+	urgent = {}
+	for job in found:
+		if found[job][1] == "FIRE" and found[job][3] is Vector3i:
+			var word := fire_first(s, found[job][3])
+			if word != "":
+				urgent[job] = word
 	given = {}
 	if seated.is_empty() and (mates.is_empty() or found.size() < 2):
 		_had = {}
@@ -53,12 +60,6 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 	for p in seated:
 		if not p in all:
 			all.append(p)
-	urgent = {}
-	for job in found:
-		if found[job][1] == "FIRE" and found[job][3] is Vector3i:
-			var word := fire_first(s, found[job][3])
-			if word != "":
-				urgent[job] = word
 	for p in all:
 		var at: Vector3 = here if p == me else ShipInterior.tile_center(ShipInterior.seat_tile(s, arena.crew[p].seat)) if p in seated else arena.avatar_pos[p][1]
 		var reach: Dictionary = ShipInterior.reachable(s, ShipInterior.tile_of(at)) if cut and p != me else {}
@@ -71,6 +72,8 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 			var cost: float = f[0] - way.call(here, f[3]) + way.call(at, f[3]) + (SEATED if p in seated else 0.0)
 			if f[1] in ["FIRE", "HULL BREACH", "BOARDER"] and int(job) > DOOR_JOB / 2 and Hazards.same_room(s, ShipInterior.tile_of(at), t):
 				cost -= OWN_ROOM
+			elif int(job) <= DOOR_JOB / 2:
+				cost -= DOOR_FIRST
 			elif urgent.has(job):
 				cost -= FIRE_FIRST
 			elif f[1] == "COCKPIT" and not found.has(DOOR_JOB - int(job)):   # a boarder at its door: who stops them flies
