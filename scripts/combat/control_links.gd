@@ -101,7 +101,9 @@ static func dir_of(s: Node, i: int, eye: int, aim: Vector3, reach: float) -> Vec
 static func mining_manned(s: Node, i: int, arena: Node) -> bool:
 	if not arena._has_human(s.ship_id):
 		return true   # bot crews and test ships run their own lasers
-	if s.control_manned("mining") and in_link(s, i, "mining"):
+	# The ones beside the cockpit are the pilot's alone: a person at the control
+	# room works the others by hand (HandCut), and nothing cuts by itself.
+	if s.control_manned("mining") and in_link(s, i, "mining") and (HandCut.person(s, arena) == 0 or not near_helm(s, i)):
 		return true
 	return helm_mines(s, i, arena)
 
