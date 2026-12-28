@@ -19,6 +19,8 @@ static func loop_of(s: Node, tile: Vector3i, act: Dictionary, works: bool) -> St
 	if not works:
 		return ""
 	var label := str(act.get("label", ""))
+	if label == "":   # the door just gave way: no tool for the blink before the next job
+		return ""
 	if label.begins_with("BREAKING THE"):
 		return "" if label in ["BREAKING THE DOOR", "BREAKING THE LOCKED DOOR"] else "door_pry_loop"
 	if s.fires.has(tile) or ShipInterior.FLAT.any(func(d): return s.fires.has(tile + d)):
