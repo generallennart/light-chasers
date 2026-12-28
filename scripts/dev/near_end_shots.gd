@@ -61,7 +61,7 @@ func _run() -> void:
 	await click(MOUSE_BUTTON_RIGHT)
 	await wait(1.0)
 	c._show_notice("GUN 1 BROKEN")
-	c._show_notice("YOUR Corvette Ranger IS A WRECK: reactor blows in 60 s")
+	c._show_notice("YOUR Corvette Ranger IS A WRECK: go aboard and shut its reactor down, or lose it")
 	await wait(0.3)
 	_hurt(s, brain, 0.53)   # over whatever stands there
 	await wait(0.6)

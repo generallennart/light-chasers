@@ -956,13 +956,11 @@ func _step_alone() -> void:
 		plates.now.until = _plate_t + ALONE_STAY
 		alone_said[s.ship_id] = true
 
-var _notice_count := INF   # seconds its text shows, when the plate counts down
 
 
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.running(plates.now.text, _plate_t) + _fight_said)))
-	_notice_count = plates.count_left(plates.now.text, _plate_t)
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
@@ -1018,6 +1016,11 @@ func _step_notice(delta: float) -> void:
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
+	if WreckWarn.active:
+		var stood: bool = not plates.now.is_empty()
+		plates.unsay_wreck(WreckWarn.ship.mark_title())
+		if stood and plates.now.is_empty():
+			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -1027,8 +1030,6 @@ func _step_notice(delta: float) -> void:
 			_notice.modulate.a = 0.0
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
-	elif ceili(minf(plates.count_left(plates.now.text, _plate_t), 9999.0)) != ceili(minf(_notice_count, 9999.0)):
-		_stand_notice()
 	if plates.clock_stands():
 		if _core_said != str(plates.clock.text):
 			_core_said = plates.clock.text
@@ -2413,6 +2414,9 @@ func _update_volley_label() -> void:
 			_incoming.text = ""
 		elif body != "":
 			_incoming.text = body
+	WreckWarn.at_now = Clarity.fight_now and WreckWarn.active and not ship_first and _incoming.text == "" and not Clarity.walking and not Clarity.map_open
+	if WreckWarn.at_now:   # shots kill sooner: under them it is a line of the YOU plate
+		_incoming.text = WreckWarn.line()
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 cheap rocket   1.3 s\n2 lasers S   1 cheap cannon 0.8 s"   # dev still
 	# On foot nobody dodges: one small line, the room stays in view.

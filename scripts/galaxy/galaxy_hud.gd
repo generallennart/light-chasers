@@ -1953,7 +1953,7 @@ static func wreck_halves(p: Vector2, r: float) -> Array:
 ## The word (a shape alone says nothing to who never saw it, vision 23 Dec) and
 ## its reactor's clock while hot.
 static func wreck_words(w: Node) -> String:
-	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else "WRECK"
+	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else Hulk.word(w)
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
