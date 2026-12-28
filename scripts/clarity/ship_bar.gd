@@ -1464,7 +1464,7 @@ func _draw() -> void:
 	if sys_y >= 0.0:
 		if foreign:
 			# Not yours: said at once, in the enemy's colour.
-			_txt(Vector2(PAD, sys_y - 4.0), "ENEMY SHIP  " + _ship.design.name.to_upper(), 11, Clarity.glow(_ship.team))
+			_txt(Vector2(PAD, sys_y - 4.0), ("ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.design.name.to_upper(), 11, Clarity.glow(_ship.team))
 		else:
 			_head(PAD, sys_y, _ship.design.name.to_upper(), Color(1, 1, 1, 0.8))
 		if _ship.oxygen < 99.5 and not foreign:

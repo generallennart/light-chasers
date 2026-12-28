@@ -338,9 +338,11 @@ func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, DIM, 13)
 
 
+const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, CHANGE THIS SHIP 32, BUY THE REST 32 and the gaps
+
 ## BUY THE REST: what the store still lacks for this ship, in one click, with
 ## the reason and the wait when not all of it can be had. Returns the block's height.
-func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
+func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: float) -> float:
 	var home := _home(team)
 	if home.is_empty() or float(home[0]) <= 0.0:
 		return 0.0
@@ -353,20 +355,28 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary) -> float:
 	var got: float = minf(rest.value, minf(by_market, by_scrip))
 	var whole: bool = got >= rest.value - 0.5
 	var why := ""
+	var short := ""
 	if not whole:
 		var rate: float = float(home[0]) + HomeMarket.HOME_PER_MIN * home[1].size()
 		if by_market < by_scrip:
-			why = "The market has %d of the %d value you need. It restocks the rest in %s." % [int(by_market), int(rest.value), _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)]
+			var wait := _wait((rest.value - by_market) / HomeMarket.FLOW_PER_MIN * 60.0)
+			why = "The market has %d of the %d value you need. It restocks the rest in %s." % [int(by_market), int(rest.value), wait]
+			short = "The market has the rest in %s." % wait
 		else:
-			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)]
-	var b := Rect2(r.position.x + 12, r.end.y - 92, r.size.x - 24, 32)
+			var wait := _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)
+			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), wait]
+			short = "You earn the rest in %s." % wait
+	# Above CHANGE THIS SHIP and PRINT.
+	var b := Rect2(r.position.x + 12, r.end.y - REST_TOP, r.size.x - 24, 32)
 	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else (("BUY WHAT %s: %d SCRIP" % ["IT HAS" if by_market < by_scrip else "YOU CAN", int(got * HomeMarket.BUY_AT)]) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
 	_choice(b, label, got >= 10.0, func(): econ().request_home_trade.rpc_id(1, "", 0.0, true, design))
 	if why == "":
-		return 92.0 + 6.0
+		return REST_TOP + 6.0
+	if b.position.y - 6.0 - _lines(why, r.size.x - 24, 12) * 16.0 < top:
+		why = short
 	var lines := _lines(why, r.size.x - 24, 12)
 	_wrap(Vector2(b.position.x, b.position.y - 6 - (lines - 1) * 16), why, b.size.x, DIM, 12)
-	return 92.0 + 6.0 + lines * 16.0
+	return REST_TOP + 6.0 + lines * 16.0
 
 
 static func _wait(secs: float) -> String:
@@ -599,7 +609,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var no_ship: bool = Economy.base_design(d)
-	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost)
+	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)
 	var note: String = d.get("note", "")
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
 	y = _wrap(Vector2(r.position.x + 12, y + 8), brief(note, _font, r.size.x - 24, room), r.size.x - 24, DIM, 12)

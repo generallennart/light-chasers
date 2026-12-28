@@ -156,6 +156,17 @@ func _put(e: Dictionary, t: float) -> void:
 
 ## What it says is no longer true: gone wherever it stands or waits. True when
 ## it stood at the top.
+## The same line with what is true now ("" takes it back), wherever it stands or
+## waits. True when it is the one at the top.
+func turn(old: String, new: String) -> bool:
+	if new == "":
+		return drop(old)
+	for e: Dictionary in [now, aside] + waiting:
+		if e.get("text", "") == old:
+			e.text = new
+	return now.get("text", "") == new
+
+
 func drop(text: String) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text)
 	if aside.get("text", "") == text:

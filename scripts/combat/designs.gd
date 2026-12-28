@@ -146,7 +146,7 @@ const RANGER := {
 const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
 	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a fleeing ship's jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-1,-1,1": "front", "-3,1,-4": "front", "0,1,0": "front", "2,1,-4": "front", "3,1,-4": "front"},
+	"facings": {"-3,1,-4": "front", "0,1,0": "front", "2,-1,1": "front", "2,1,-4": "front", "3,1,-4": "front"},
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",
@@ -184,11 +184,11 @@ const VANGUARD := {
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . . . . . . . . . ",
-			". . . . . w2+ . . . . . . ",
-			". . . . . + + . . . . . . ",
-			". . . . . + + . . . . . . ",
+			". . . . . # # # . . . . . ",
+			". . . . . # # # . . . . . ",
+			". . . . . . . . w2+ . . . ",
+			". . . . . . . . + + . . . ",
+			". . . . . . . . + + . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
@@ -390,16 +390,16 @@ const SHELL := {
 
 const REDOUBT := {
 	"name": "Redoubt", "category": "Defensive", "size": "L",
-	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, two cannon turrets, and a bridge deep behind armour. Job: hold a point. Weakness: slow, light guns, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-1,1,-4": "front", "-3,1,-1": "front"},
+	"note": "Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret and a heavy laser on top, one more laser below, and a bridge deep behind armour. Job: hold a point. Weakness: slow, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-1,1,-4": "front", "-3,1,-1": "front", "1,-1,-1": "front"},
 	"layers": {
 		1: [
 			". . . C1+ Sf+ . . ",
 			". . . + + + + . . ",
 			". . . . . + + . . ",
-			". C1+ . . . . . . ",
+			". w1+ . . . . . . ",
 			". + + . . . . . . ",
-			". . . . . . . . . ",
+			". + + . . . . . . ",
 			". . . . . . . . . ",
 			". . . . . . . . . ",
 			". . . + + . . . . ",
@@ -417,12 +417,24 @@ const REDOUBT := {
 			". T h j + h h T . ",
 			". + . + + . . + . ",
 		],
+		-1: [
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . # # w1+ . . ",
+			". . . # # + + . . ",
+			". . . # # + + . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+			". . . . . . . . . ",
+		],
 	},
 }
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and two cheap ones below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, barely turns, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and two cheap ones below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,-1,-4": "front", "-5,1,-1": "front", "1,-1,-4": "front", "3,1,-1": "front"},
 	"more_doors": [[-4, 0, -2, 0], [-1, 0, -3, 0]],
 	"layers": {

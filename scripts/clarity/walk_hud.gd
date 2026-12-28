@@ -812,7 +812,7 @@ func _door_order() -> String:
 	var at: Vector3 = controller._walk_pos
 	var hole: Vector3i = Hazards.leak_now(s, ShipInterior.tile_of(at))[1]
 	var door: Array = Hazards.hole_door(s, hole)
-	if door.is_empty() or ShipInterior.nearest_door(s, at, 2.2) != door:
+	if door.is_empty() or ShipInterior.use_door(s, at, controller._face_yaw) != door:
 		return ""
 	var mid := ShipInterior.door_mid(door[0])
 	var tile := ShipInterior.tile_center(hole)
@@ -852,6 +852,8 @@ func _nobody_plate(vs: Vector2) -> void:
 			_i_flew = 0   # a bot had it since
 		return
 	_empty_for += get_process_delta_time()
+	if over._hushed("job_seat"):   # a lesson that keeps you on foot: its own order stands alone
+		return
 	if _empty_for < NOBODY_AFTER or left_helm(s) and (_empty_for < LEFT_FOR or over.mends_first(s)) or not over.action.is_empty():   # at work: the bar over your head has the place
 		return
 	_i_flew = 0   # told once, it stands until somebody sits
@@ -889,6 +891,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:
 		_i_flew = int(controller.my().ship) if controller.my().seat == "helm" else 0
+		if _i_flew != 0:
+			_empty_for = 0.0   # the next time I stand up counts from there
 	if Clarity.dialog_open():
 		return
 	# Somebody shoots at you: before fire and air, which kill slower (vision, 24 Dec).
