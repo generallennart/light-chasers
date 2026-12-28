@@ -39,7 +39,7 @@ func _start() -> void:
 	econ = arena.economy
 	var b: Node = econ.team_bases(team)[0]
 	home_sys = econ.sys_of(b)
-	s = arena.ships[arena.spawn_design(team, "Fabricator test", b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, FabShots.design(), home_sys)]
+	s = arena.ships[arena.spawn_design(team, "Forge", b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, DesignLib.get_design("Forge"), home_sys)]
 	Storage.current.store(s.ship_id).clear()
 	var best := INF
 	for sys in rules.galaxy.data.systems:
