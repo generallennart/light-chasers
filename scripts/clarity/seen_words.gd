@@ -64,6 +64,9 @@ static func news(line: String, s: Node, docked: bool) -> String:
 	if not is_dark(line):
 		_full = ""
 		return line
+	if s == null:   # a team that is out watches: no ship of its own to be dark
+		_full = ""
+		return ""
 	var now := Defs.game_time()
 	if _full == "" or _ship != s.ship_id or now - _last > 1.0:
 		_since = now

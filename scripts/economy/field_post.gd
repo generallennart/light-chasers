@@ -37,7 +37,7 @@ const SYSTEMS_HP := 3.2
 ## The reactor's own number. Plates before it did the opposite of the marks: the
 ## Vanguard's few heavy shells went through them (82 s by hand), the Rangers' many
 ## small bolts did not (over 6 minutes). Lobby "post_reactor".
-const REACTOR_HP := 4.8
+const REACTOR_HP := 5.0
 const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
