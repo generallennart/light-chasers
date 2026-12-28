@@ -5646,6 +5646,7 @@ const CHAIN_SIZE := 1.9          # a neutral red dwarf's system is this much big
 const CHAIN_R := [950.0, 1300.0] # m, radius of a world
 const CHAIN_ENDS := 0.85         # how far along the way to a gate the outermost tails lie
 const CHAIN_BOW := 0.32          # how far off the star the chain swings, system radii
+const CHAIN_LEAST := 0.27        # and off the straight way at least, where that passes far from the star
 const CHAIN_ROUND := 0.6         # the shape of its swing: the last two tails and the gate lie nearly in one line, and none on the straight way
 const CHAIN_MARK := 0.5          # the part of a tail one steers for, share of its length
 const CHAIN_TURN := 3.0          # degrees an hour, a world at 0.8 of the system (at 12 the end tails had drifted into the gates and out of reach within 20 minutes)
@@ -5682,10 +5683,13 @@ static func _make_chain(s: Dictionary) -> void:
 		# What stands on the bow is the part of a tail one steers for, not its world:
 		# all tails lie one way round, and by the worlds one end of the chain lay in
 		# its gate and the other 21 km from it (flown by a person's hand, 28 Dec).
-		var q := mid + (b - a) * 0.5 * u + side * (R * CHAIN_BOW - mid.dot(side)) * pow(cos(u * PI / 2.0), CHAIN_ROUND)
+		var q := mid + (b - a) * 0.5 * u + side * maxf(R * CHAIN_BOW - mid.dot(side), R * CHAIN_LEAST) * pow(cos(u * PI / 2.0), CHAIN_ROUND)
 		var p := q
 		for i in 8:
 			p = q - comet_back({"kind": "world_tail", "w": turn}, p) * R * CHAIN_TAIL * CHAIN_MARK
+		var close := inner_orbit(s) + float(CHAIN_R[1]) + 100.0
+		if p.length() < close:   # no world in the star's glare
+			p = p.normalized() * close
 		var r := Vector2(p.x, p.z).length()
 		var w := turn * deg_to_rad(CHAIN_TURN) / 3600.0 * pow(0.8 * R / r, 1.5)
 		var size := rng.randf_range(CHAIN_R[0], CHAIN_R[1])

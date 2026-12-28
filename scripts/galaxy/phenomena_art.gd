@@ -1448,7 +1448,12 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			tail.material_override.set_shader_parameter("root", float(f.radius) * GalaxyGen.CHAIN_TAIL_ROOT / float(f.tail_w))
 			tail.material_override.set_shader_parameter("energy", 0.55)
 			n.add_child(tail)
-			n.add_child(label("WORLD'S TAIL · cruise through it: it slings you on", GalaxyGen.comet_back(f, GalaxyGen.feature_pos(f, 0.0)) * float(f.tail) * GalaxyGen.CHAIN_MARK, Color(0.8, 0.92, 1.0)))
+			# Its name stands over the part one steers for, and its leader leads there,
+			# not to the world beside it (QA, 28 Dec).
+			var aim := GalaxyGen.comet_back(f, GalaxyGen.feature_pos(f, 0.0)) * float(f.tail) * GalaxyGen.CHAIN_MARK
+			var word := label("WORLD'S TAIL · cruise through it: it slings you on", aim + Vector3.UP * float(f.tail_w) * 0.5, Color(0.8, 0.92, 1.0))
+			word.set_meta("body_local", aim)
+			n.add_child(word)
 		"antimatter":
 			var ball := MeshInstance3D.new()
 			ball.mesh = _sphere_mesh()

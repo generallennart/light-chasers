@@ -16,7 +16,7 @@ func _ready() -> void:
 	for link in s.chain.size():
 		for off in [0.0, 0.33, 0.95]:
 			var world: Array = s.planets[s.chain[link]]
-			var from: Vector3 = (world[0] as Vector3).normalized().rotated(Vector3.UP, 0.9 if link % 2 else -0.9) * -50000.0
+			var from: Vector3 = (world[0] as Vector3).normalized().rotated(Vector3.UP, 0.9 if link % 2 else -0.9) * -(46000.0 + 4000.0 * off * 3.0 + 1300.0 * link)   # (each at a time of its own, or they ram one another)
 			var side: Vector3 = from.normalized().cross(Vector3.UP) * float(world[1]) * off
 			var at: Vector3 = s.offset + world[0] + side + from
 			var id: int = rules.arena.spawn_ship_at(0, "Dart", {}, at, 0.0, int(s.id))
@@ -39,6 +39,8 @@ func _ready() -> void:
 			r.top = maxf(r.top, r.me.velocity.length())
 			r.past = r.past or (r.me.global_position - r.world).dot(r.dir) > r.r
 			r["left"] = rules._hp_sum(r.me)
+			r["harm"] = str(r.me.get_meta("last_harm", "?"))
+			r["at"] = (r.me.global_position - s.offset) / 1000.0
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 	var bad := 0
@@ -47,6 +49,6 @@ func _ready() -> void:
 		var lost: float = 1.0 if dead else 1.0 - float(r.left) / float(r.hp)
 		var ok: bool = not dead and lost < 0.01 and (r.past or let_go)
 		bad += int(not ok)
-		print("CHAIN RAM %s world %d, %.2f of its radius beside the middle: %s, hull lost %.0f%%, nearest %.0f m over it, top %.0f m/s" % ["ok  " if ok else "BAD ", r.link + 1, r.off, "DEAD" if dead else ("past it" if r.past else "short of it"), lost * 100.0, r.near, r.top])
+		print("CHAIN RAM %s world %d, %.2f of its radius beside the middle: %s, hull lost %.0f%%, nearest %.0f m over it, top %.0f m/s%s" % ["ok  " if ok else "BAD ", r.link + 1, r.off, "DEAD" if dead else ("past it" if r.past else "short of it"), lost * 100.0, r.near, r.top, "" if lost < 0.005 else ", by %s, %.0f km from the star" % [r.harm, r.at.length()]])
 	print("CHAIN RAM %s: %d of %d" % ["PASSED" if bad == 0 else "FAILED", runs.size() - bad, runs.size()])
 	get_tree().quit(int(bad > 0))
