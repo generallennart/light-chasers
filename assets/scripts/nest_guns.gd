@@ -44,9 +44,9 @@ static func _tube(out: Node3D, x: float, from: float, to: float, r: float) -> vo
 static func _paint() -> StandardMaterial3D:
 	if _steel == null:
 		_steel = StandardMaterial3D.new()
-		_steel.albedo_color = Color(0.93, 0.94, 0.95)
+		_steel.albedo_color = Color(0.8, 0.82, 0.84)
 		_steel.metallic = 0.2
 		_steel.roughness = 0.45
 		_steel.emission_enabled = true   # readable on its dark side as well
-		_steel.emission = Color(0.34, 0.35, 0.36)
+		_steel.emission = Color(0.15, 0.155, 0.16)
 	return _steel
