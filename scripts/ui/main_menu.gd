@@ -231,6 +231,27 @@ func _build_ui() -> void:
 	bt.tooltip_text = "On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base."
 	bt.item_selected.connect(func(i): Net.settings.galaxy_bots = i == 1)
 	opts.add_child(bt)
+	# Two friends always landed in opposite teams (vision, 28 Dec): the host may
+	# put everybody into the first one. Bots fly the others then.
+	var gl := Label.new()
+	gl.text = "Players:"
+	opts.add_child(gl)
+	var tg := OptionButton.new()
+	for k in ["Split over the teams", "Together against bots"]:
+		tg.add_item(k)
+	tg.tooltip_text = "Split: every player who joins goes to the team with the fewest players.\nTogether: all players are on BLUE, bots fly the other teams."
+	var show_together := func():
+		var on := bool(Net.settings.get("together", false))
+		tg.selected = 1 if on else 0
+		bt.disabled = on
+		bt.selected = 1 if on or bool(Net.settings.get("galaxy_bots", false)) else 0
+	tg.item_selected.connect(func(i):
+		Net.settings.together = i == 1
+		if i == 1:
+			Net.settings.galaxy_bots = true
+		show_together.call())
+	show_together.call()
+	opts.add_child(tg)
 	var el := Label.new()
 	el.text = "Economy:"
 	opts.add_child(el)

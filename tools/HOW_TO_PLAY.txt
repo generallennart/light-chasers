@@ -146,6 +146,8 @@ THE GALAXY MATCH
   a small base with a dock, for you to add guns and storage to.
   A FABRICATOR, a room you build in, turns rare matter into shells that go
   through armour, stronger armour or a strange warhead. You carry it there.
+  Friends who want to be on one side: the one who starts the match picks
+  "Players: Together against bots" on the menu first.
 
 PLAYING ALONE
   TEST LAB in the menu: bots, targets that hold still or fly without shooting,
