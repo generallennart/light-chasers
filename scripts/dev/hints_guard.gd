@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1618,6 +1618,47 @@ func _side_on() -> String:
 ## grey cap. All of them short: the head says it; one of them: its own tile does.
 ## The key row stands low in every ship, never over what you fly to (vision,
 ## 28 Dec: it lay across the rock, the Exchange and the gate).
+## "HOLD SHIFT cruise": a newcomer holds Shift and nothing else (28 Dec: it stood
+## still under the word CRUISING). It flies off; with S held too it does not.
+func _shift_alone() -> String:
+	var was: int = await _board("Ranger")
+	_me.velocity = Vector3.ZERO
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	var out := ""
+	for back: bool in [false, true]:
+		var from: Vector3 = _me.global_position
+		var nose: Vector3 = -_me.global_basis.z
+		if back:
+			_press_key(KEY_S, true)
+			await _wait(1.0)
+			from = _me.global_position
+		_shift(true)
+		await _wait(4.0)
+		var far: float = (_me.global_position - from).dot(nose)
+		print("[hints] shift alone%s: %d m ahead in 4 s, %d m/s, cruise state %d, row '%s'" % [" with S" if back else "", far, _me.velocity.length(), _me.cruise_state, _ctl._pilot_hud.shift_words])
+		_shift(false)
+		_press_key(KEY_S, false)
+		if not back and (far < 150.0 or not _ctl._pilot_hud.shift_words.begins_with("CRUIS")):
+			out = "SHIFT held alone: %d m in 4 s under the words '%s'" % [far, _ctl._pilot_hud.shift_words]
+		if back and far > 60.0:
+			out = "SHIFT with S flies ahead, %d m" % far
+		var t := 0.0
+		while _me.velocity.length() > 3.0 and t < 8.0:
+			await _wait(0.2)
+			t += 0.2
+	await _leave(was)
+	return out
+
+
+func _press_key(k: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func _key_row() -> String:
 	var first: int = _me.ship_id
 	var out := ""
