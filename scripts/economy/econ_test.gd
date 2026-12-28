@@ -418,15 +418,16 @@ func _warhead_checks() -> void:
 	var W := WarheadDock
 	var I := preload("res://scripts/interior/interior.gd")
 	var st := Storage.current
-	var had := [Net.settings.get("fabricator", false), Net.settings.get("warhead", true)]
+	var had := [Net.settings.get("fabricator", true), Net.settings.get("warhead", true)]
 	var b: Node = econ.team_bases(0)[0]
 	var bank: Dictionary = st.store(b.ship_id).duplicate()
 	var s = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 900, 0), 0.0, 0, FabShots.design())]
 	var i: int = s.types.find(F.PART)
 	Net.settings["warhead"] = false
 	_check(F.room(s, i, W.MATTER) == 0 and F.line(s, i, W.MATTER) == "Antimatter: sell it at an Exchange", "without its switch nobody hears of the warhead (%s)" % F.line(s, i, W.MATTER))
-	Net.settings["fabricator"] = true
 	Net.settings["warhead"] = true
+	_check(F.room(s, i, W.MATTER) == 0, "the fabricator makes no antimatter warheads by itself, a dock sells them")
+	Net.settings["fabricator_warhead"] = true
 	# Made: 2 antimatter, 40 Ferrite, 30 s.
 	st.store(s.ship_id).clear()
 	st.put(s, "ferrite", 40)
@@ -535,6 +536,7 @@ func _warhead_checks() -> void:
 		g.queue_free()
 	Net.settings["fabricator"] = had[0]
 	Net.settings["warhead"] = had[1]
+	Net.settings.erase("fabricator_warhead")
 
 
 ## Strange matter in the fabricator: warned first, one switch, one load at a
