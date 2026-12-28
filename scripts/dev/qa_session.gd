@@ -9325,7 +9325,7 @@ func _fab_work(s: Node, kind: String, secs: float) -> int:
 				if FabGear.takes(s, i, FabGear.PLATE) and not reach_tiles(s, i).is_empty() and await _fab_put(s, i):
 					ok = true
 					break
-			_fab_say("plate bolted on" if ok else "no armour takes the plate", {"plates": FabGear.plates(s)})
+			_fab_say("plate bolted on" if ok else "no armour takes the plate", {"plates": _fab_plates(s)})
 			await shot("fab_plate_%d" % made)
 			if not ok:
 				break
@@ -9448,6 +9448,10 @@ func scene_fabmatch() -> void:
 			_fab_say("to the machine", {"store": Storage.current.store(s.ship_id), "line": Fabricator.line(s, fab)})
 			made += await _fab_work(s, rare, 260.0)
 	_m_kind = ""
-	_fab_say("done abroad", {"made": made, "plates": FabGear.plates(s) if is_instance_valid(s) and s.alive else -1, "ship": is_instance_valid(s) and s.alive, "deaths": stats.deaths})
+	_fab_say("done abroad", {"made": made, "plates": _fab_plates(s) if is_instance_valid(s) and s.alive else -1, "ship": is_instance_valid(s) and s.alive, "deaths": stats.deaths})
 	if "--qa-stop" not in OS.get_cmdline_user_args():
 		await scene_match()
+
+
+func _fab_plates(s: Node) -> int:
+	return s.get_meta("plates", {}).size()
