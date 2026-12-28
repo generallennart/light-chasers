@@ -1414,7 +1414,7 @@ const THRESHER := {
 
 const FORGE := {
 	"name": "Forge", "category": "Farming", "size": "M",
-	"note": "Mining corvette with a workshop: two mining lasers, a collector, three storage rooms and a fabricator between two of them. Cuts rare matter and makes plates and shells of it aboard. Two lasers for the pilot, a gunner's heavy laser on top. Job: mine far out and mend your own armour there. Weakness: slow, no shield, and a hit on the fabricator loses what is in it.",
+	"note": "Mining corvette with a workshop: two mining lasers, a collector, three storage rooms and a fabricator between two of them. Cuts rare matter and makes plates and shells of it aboard. Two lasers for the pilot, a gunner's heavy laser on top. Job: mine far out and mend your own armour there. Weakness: no shield, and a hit on the fabricator loses what is in it.",
 	"facings": {"0,1,1": "front"},
 	"layers": {
 		1: [
@@ -1431,16 +1431,16 @@ const FORGE := {
 			". . . . . . . . . . . ",
 		],
 		0: [
-			"N + LpTb# # # TbLpN + ",
-			"+ + + + # # # + + + + ",
-			"+ + h h m H i h h + + ",
-			". # h h h h h h h ~ . ",
+			". N + Lp# # # LpN + . ",
+			". + + + # # # + + + . ",
+			"Tb+ + h m H i h + + Tb",
+			"+ h h h h h h h h h + ",
 			". . TrQaQah R + Tl. . ",
 			". . + QaQah + + + . . ",
-			". . # _ + h h h # . . ",
-			". . # + + h Bt+ # . . ",
-			". . h QbQbh QcQch . . ",
-			". . T QbQbh QcQcT . . ",
+			". . . _ + h h ~ . . . ",
+			". h h + + h Bt+ h h . ",
+			". T h QbQbh QcQch T . ",
+			". + T QbQbh QcQcT + . ",
 			". . + . & J . . + . . ",
 		],
 	},
