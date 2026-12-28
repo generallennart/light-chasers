@@ -2703,6 +2703,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				for tip: Array in [[from, -along], [to, along]]:
 					var d: Vector2 = tip[1]
 					draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
+				# Its name comes only to who points at it, like a dust ring's openings (not at its tips: a gate may lie there).
+				for k: float in [0.2, 0.5, 0.8]:
+					_note(from.lerp(to, k), "OPENING", "%d km wide" % roundi(float(sp.open) * 2.0 / 1000.0), Color("9fd8ff"))
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)
