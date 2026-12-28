@@ -545,6 +545,7 @@ func _build() -> void:
 	if not headless:
 		add_child(SpaceSound.new(self))   # sound of the phenomena (client)
 		add_child(DangerSound.new(self))   # ... and of what they are about to do to you
+		add_child(RockSound.new(self))   # ... and of the rock on your way
 	for s in data.systems:
 		var root := Node3D.new()
 		root.name = "System%d" % s.id
@@ -2719,6 +2720,9 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 	for k in 360:
 		var a := TAU * float(k) / 360.0
 		var on := Vector3(cos(a) * mid, 0.0, sin(a) * mid)
+		if f.has("split"):   # a bank from rim to rim: along its middle line
+			var t := (float(k) / 180.0 - 1.0) * float(f.radius)
+			on = (f.split.side as Vector3) * t + (f.split.dir as Vector3) * (float(f.split.off) - float(f.split.bow) * t * t)
 		var g: Vector3 = par.to_global(on + Vector3(0, w * 0.15, 0))
 		var to: Vector3 = g - cam.global_position
 		var dist := to.length()
@@ -2726,6 +2730,8 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 		if cosv < 0.6:
 			continue
 		var score := dist * (1.0 if cosv > 0.88 else 3.0) * (1.0 if BeltField.arc_k(f, on) >= 0.5 else 10.0)
+		if f.has("split") and on.distance_to(f.split.at) < float(f.radius) / 180.0:
+			score = dist * 0.1   # over the two halves whenever they are in view
 		if score < best:
 			best = score
 			best_on = on
@@ -3748,8 +3754,21 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 		w = {"sys": int(sd.id), "to": b, "t": now, "pts": pts}
 		ship.set_meta("way_round", w)
 	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
+	if w.pts.size() > 1 and sd.features.any(func(f): return f.has("split") and Gen.on_gorge_line(f, w.pts[0]) and Gen.on_gorge_line(f, w.pts[1])):
+		# A cruising ship goes on for 3 s the way it went: the turn into the
+		# opening starts that much sooner, or it swings into the rock beside it.
+		near = maxf(near, ship.velocity.length() * 2.8)
+	elif w.pts.size() > 1 and sd.features.any(func(f): return f.has("split") and Gen.on_gorge_line(f, w.pts[0])):
+		near = maxf(near, minf(ship.velocity.length() * 0.8, 8000.0))   # and the turn out of it
 	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
 		w.pts.remove_at(0)
+	for f in sd.features:
+		if f.has("split") and w.pts.size() > 0:
+			# Between the halves of a broken planet a ship is led along the middle
+			# line, not at its far end: 12 km/s of drift carried it into the rock.
+			var on: Vector3 = Gen.gorge_lead(f, a, w.pts[0], ship.velocity.length())
+			if on != Vector3.INF:
+				return sd.offset + Vector3(on.x, a.y, on.z)
 	if w.pts.size() <= 1:
 		return dest
 	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)

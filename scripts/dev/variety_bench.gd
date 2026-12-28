@@ -1239,7 +1239,7 @@ func _run() -> void:
 	# A lump of the halo fills a resting ship; a collapse empties it for a minute.
 	if _want("halo") and "boson" in t.effects:
 		var lump: Dictionary = sy.features.filter(func(f): return str(f.kind) == "boson_cloud")[0]
-		var s := await _spawn("Lancer", sy.offset + (lump.pos as Vector3))
+		var s := await _spawn("Vanguard", sy.offset + (lump.pos as Vector3))
 		_shields_up(s)
 		s.shield_arc_hp[0] = 20.0
 		s._arc_delay[0] = 99.0

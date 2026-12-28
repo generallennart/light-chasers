@@ -498,6 +498,7 @@ func _run() -> void:
 	for i in fs.types.size():
 		if Defs.MODULES[fs.types[i]].has("weapon"):
 			fs.charges[i] = 1.0
+			fs.seat_of[i] = "helm"   # the laser too: a gunner has it on this ship
 			if Defs.WEAPONS[Defs.MODULES[fs.types[i]].weapon].has("turns"):
 				bombs.append(i)
 	_check(bombs.size() == 3 and BotAim.loaded_bomb(fs, "helm") in ["firebomb", "breachbomb"], "a bot pilot with a bomb loaded aims the bomb")

@@ -6,6 +6,7 @@ extends Node
 ##   - a pulsar's beam that will hit you: ticks from COUNT s before, then the sweep
 ##   - into a magnetar's field: a breaker thrown, a fan running down; out of it: back in
 ##   - the cepheid's light, when the soot hides you: a flash charging, then its pop
+##   - a wreck that will blow with your hull in its reach: ticks, until you are out
 ##   - your shield eaten by a place that hurts nobody: sparks, as long as there is some
 ## Each of them has its words on the plate; none is told by sound alone.
 
@@ -23,6 +24,7 @@ var galaxy: Node
 var _t := 0.0
 var _ship := -1
 var _tick := 0.0
+var _wreck_tick := 0.0
 var _swept := -100.0
 var _dead := false
 var _edge := {}            # cue -> when it last sounded
@@ -62,6 +64,21 @@ func _process(delta: float) -> void:
 	_field(ship, fresh)
 	_echo(arena, s, ship, local, fresh)
 	_shield(s, ship, local, dt)
+	_wreck(ship, arena, dt)
+
+
+## A wreck about to blow with your hull in its reach: ticks, faster and faster,
+## until you are out of it.
+func _wreck(ship: Node, arena: Node, dt: float) -> void:
+	WreckWarn.update(arena, ship)
+	if not WreckWarn.active:
+		_wreck_tick = 0.0
+		return
+	_wreck_tick -= dt
+	if _wreck_tick <= 0.0:
+		var far := WreckWarn.secs / WreckWarn.AHEAD
+		_wreck_tick = lerpf(0.2, 1.0, far)
+		Sfx.danger("beam_tick", lerpf(0.0, -3.0, far))
 
 
 func _quiet() -> void:

@@ -61,6 +61,7 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"match_win": [-5.5, 0.0], "match_lost": [-4.5, 0.0], "core_crack": [-11.0, 0.0], "step_out": [-9.0, 20.0], "step_in": [-6.0, 20.0],
+	"gun_mount": [-9.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
 	"view_moves": [-8.0, 0.0], "mate_step": [-9.0, 6.0], "spill_knock": [-7.0, 20.0],
 	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
 	# A watch drone has just seen you (BayDrones.look): a second later it shoots.
@@ -122,7 +123,7 @@ const ALERTS := ["core_crack", "match_win", "match_lost", "low_air", "post_blow"
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -851,12 +852,22 @@ static func inside_rumble(volume_db := 0.0) -> void:
 
 
 ## A ship-state alert (alert_fire, alert_breach, alert_reactor, low_energy):
-## short, flat, once per change; the same alert at most every 6 s.
+## short, flat, once per change; the same alert at most every 6 s, a fire or
+## a hole every 15 s (the ship bar shows each; the first after CALM always rings).
+## [dB for the first of its kind after CALM s without one, dB for what follows]: the
+## first says look, the rest only count (vision 28 Dec: dangers aboard over -19).
+const ALERT_DB := {"alert_fire": [4.0, 0.0], "alert_breach": [5.0, 0.0], "alert_reactor": [4.0, 4.0], "low_energy": [6.0, 6.0]}
+const CALM := 30000   # ms
+static var _alert_seen := {}   # alert -> when it was last called for, rung or not
+
 static func alert(name: String, volume_db := 0.0) -> void:
 	if not _ok():
 		return
 	var now := Time.get_ticks_msec()
-	if now - int(_alert_ms.get(name, -100000)) < 6000:
+	var first := now - int(_alert_seen.get(name, -100000)) >= CALM
+	_alert_seen[name] = now
+	volume_db += float(ALERT_DB.get(name, [0.0, 0.0])[0 if first else 1])
+	if now - int(_alert_ms.get(name, -100000)) < (15000 if name in ["alert_fire", "alert_breach"] else 6000):
 		return
 	_alert_ms[name] = now
 	alert_last_ms = now
