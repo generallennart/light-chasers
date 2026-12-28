@@ -5216,7 +5216,11 @@ func _hit_marks() -> String:
 		var way := Vector2.from_angle(TAU * k / 16.0)
 		Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
 		Clarity.got_hit = 0.45
-		await _wait(0.12)
+		for _i in 3:   # (drawn frames, not seconds: a loaded machine draws few; the view may swing meanwhile)
+			await get_tree().process_frame
+			Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
+			Clarity.got_hit = 0.45
+		await RenderingServer.frame_post_draw
 		if k == 14:
 			await _snap("hit_marks")
 		var r: Rect2 = hud.hit_at
