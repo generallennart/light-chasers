@@ -161,9 +161,9 @@ func _home_checks() -> void:
 	s.battle_left = 5.0
 	var in_fight := h.is_home(72)
 	s.battle_left = 0.0
-	s.global_position += Vector3(0, 0, 3000)
+	s.global_position += Vector3(0, 0, 1000)   # flying about the home system is not home (vision, 28 Dec)
 	var out := h.is_home(72)
-	s.global_position -= Vector3(0, 0, 3000)
+	s.global_position -= Vector3(0, 0, 1000)
 	b.battle_left = 5.0
 	var raided := h.is_home(71) or h.is_home(73)
 	b.battle_left = 0.0
@@ -806,6 +806,10 @@ func _take_checks(base: Node) -> void:
 		"the print queue names who ordered a ship once two people share the yard")
 	if not had:
 		Net.players.erase(me)
+	# A finished order of mine stays in the queue until somebody sits at its helm.
+	var mine_ready: Dictionary = {made[1]: me, made[0]: 78, -5: me}
+	_check(panel.ready_ships(arena, mine_ready, me) == [made[1]] and panel.ready_words("Gleaner") == "GLEANER IS READY",
+		"the queue keeps my finished ship, not a friend's and not a lost one")
 	# The view travels in parts: all of it to begin with, then only what changed.
 	var whole: Dictionary = econ._snapshot()
 	econ._view_told.clear()
@@ -939,6 +943,9 @@ func _dock_load_checks(miner: Node) -> void:
 	_check(stored == 6.0 and st.count(forge, FabGear.PLATE) == 0.0 and none.is_empty() and came == {FabGear.PLATE: FabGear.MAX_PLATES}
 		and st.count(s, FabGear.PLATE) == 4.0 and st.count(b, FabGear.PLATE) == 2.0 and FabGear.at_dock(s, b, true).is_empty(),
 		"plates go from the ship that made them through the base's store to one that can wear them, four and no more (%s, %d left)" % [FabGear.dock_words(came), int(st.count(b, FabGear.PLATE))])
+	var said := FabGear.dock_words({"plate": 4}, {"dense_shell": 6}) + FabGear.dock_words({}, {"plate": 1}) + FabGear.dock_words({}, FabGear.waiting(s, b))
+	_check(said == PackedStringArray(["4 Neutronium plates loaded from the base's store", "6 dense shells wait: no room in the hold", "1 Neutronium plate waits: no room in the hold"]),
+		"the dock says what waits for want of room (%s)" % [said])
 	st.take(s, FabGear.PLATE, 1.0)
 	_check(FabGear.fit(s, Array(s.types).find("armor")) == 1 and FabGear.at_dock(s, b, true).is_empty(), "a plate bolted on counts as one of the four")
 	st.store(b.ship_id).clear()

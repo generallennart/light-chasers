@@ -751,6 +751,10 @@ func _ready() -> void:
 		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
 		pf.arena = self
 		add_child(pf)
+	if "--base-arcs" in OS.get_cmdline_user_args():
+		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
+		ba.arena = self
+		add_child(ba)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self

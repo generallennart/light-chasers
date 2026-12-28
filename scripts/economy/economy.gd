@@ -37,6 +37,7 @@ var home: HomeMarket = null      # passive Scrip and the base's own market (off 
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var war: WarheadDock = null      # antimatter warheads bought at the dock (off by default, see warhead_dock.gd)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
+var ready_for: Dictionary = {}   # ship_id -> peer whose order it is, until somebody sits at its helm
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -495,6 +496,7 @@ func _step_bases(delta: float) -> void:
 		if b == null:
 			s.remove_meta("dock_load")
 			s.remove_meta("dock_made")
+			s.remove_meta("dock_waits")
 			s.remove_meta("dock_did")
 			continue
 		if not s.has_meta("dock_did"):
@@ -621,6 +623,7 @@ func _unload_rare(s: Node, b: Node) -> void:
 ## Meta "dock_made": {kind: n} that came out of the base's store on this visit.
 func _load_made(s: Node, b: Node) -> void:
 	var came := FabGear.at_dock(s, b, arena._has_human(s.ship_id))
+	s.set_meta("dock_waits", FabGear.waiting(s, b))
 	if came.is_empty():
 		return
 	var all: Dictionary = s.get_meta("dock_made", {}).duplicate()
@@ -1436,6 +1439,8 @@ func _finish(j: Dictionary) -> void:
 	# way was a row in the yard's bottom list). The big centre notice: the
 	# yard's small job lines were missed in the LAN clip.
 	if c != null and not j.free:
+		if not arena.seat_taken(id, "helm"):
+			ready_for[id] = j.peer
 		if arena.has_method("ship_ready"):
 			arena.ship_ready(id, j.peer)
 		if c.get("ship", -1) == id:
@@ -2099,6 +2104,9 @@ func step(delta: float) -> void:
 	for id in parked.keys():
 		if not arena.ships.has(id) or arena.seat_taken(id, "helm"):
 			parked.erase(id)
+	for id in ready_for.keys():
+		if not arena.ships.has(id) or not arena.ships[id].alive or arena.seat_taken(id, "helm"):
+			ready_for.erase(id)
 	_spill_clock += delta
 	if _spill_clock > 1.0:
 		_spill_clock = 0.0
@@ -2164,7 +2172,7 @@ func _snapshot() -> Dictionary:
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
 			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5,
-			s.get_meta("dock_made", {})]
+			s.get_meta("dock_made", {}), s.get_meta("dock_waits", {})]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):
@@ -2188,7 +2196,7 @@ func _snapshot() -> Dictionary:
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
 	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "yards": yards_at.duplicate(true), "beams": beams.duplicate(), "rocks": rock_amounts(),
-		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
+		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)), "ready": ready_for.duplicate(),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],

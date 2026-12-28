@@ -104,13 +104,35 @@ static func at_dock(s: Node, b: Node, somebody: bool) -> Dictionary:
 	return came
 
 
-## The dock's line about it, "" = nothing came aboard.
-static func dock_words(came: Dictionary) -> String:
+## What lies ready for this ship in the base's store and finds no room in its hold: {kind: n}.
+static func waiting(s: Node, b: Node) -> Dictionary:
+	var out := {}
+	if s.count_alive(Fabricator.PART) > 0 or "mining" in s.types:
+		return out
+	for kind in MADE:
+		var n := mini(int(Storage.current.count(b, kind)), wants(s, kind))
+		if n > 0:
+			out[kind] = n
+	return out
+
+
+## The dock's lines about it: what came aboard, and what waits for want of room.
+static func dock_words(came: Dictionary, waits := {}) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not came.is_empty():
+		out.append(_made_words(came) + " loaded from the base's store")
+	if not waits.is_empty():
+		var one: bool = waits.size() == 1 and waits.values()[0] == 1
+		out.append(_made_words(waits) + (" waits" if one else " wait") + ": no room in the hold")
+	return out
+
+
+static func _made_words(what_n: Dictionary) -> String:
 	var bits := []
-	for kind in came:
-		var what: String = Items.label(kind) + ("s" if came[kind] > 1 and not Items.label(kind).ends_with("s") else "")
-		bits.append("%d %s" % [came[kind], what])
-	return "" if bits.is_empty() else (" and ".join(bits) if bits.size() < 3 else ", ".join(bits)) + " loaded from the base's store"
+	for kind in what_n:
+		var what: String = Items.label(kind) + ("s" if what_n[kind] > 1 and not Items.label(kind).ends_with("s") else "")
+		bits.append("%d %s" % [what_n[kind], what])
+	return " and ".join(bits) if bits.size() < 3 else ", ".join(bits)
 
 
 # --- The strange loads --------------------------------------------------------------

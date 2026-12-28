@@ -726,7 +726,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
 		var sid: int = row.ids[0]
 		var seat_to: String = row.seat
-		_hits.append([b, func(): arena.request_seat.rpc_id(1, sid, seat_to)])
+		_hits.append([b, _fly.bind(sid, seat_to)])
 		y += TAKE_STEP
 	var above := _take_scroll
 	var below := rows.size() - fit - _take_scroll
@@ -738,6 +738,12 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			parts.append("%d above" % above)
 		var said := ", ".join(parts) + ": mouse wheel"
 		_t(Vector2(r.end.x - _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, r.position.y + 14), said, TEXT, 12)
+
+
+## Into a ship from the page, and the page goes: you see your new ship.
+func _fly(sid: int, seat: String) -> void:
+	hud.close_panels()
+	econ().arena.request_seat.rpc_id(1, sid, seat)
 
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
@@ -838,6 +844,19 @@ func _draw_queue(r: Rect2, team: int) -> void:
 	var shown := 0
 	var hidden := 0
 	var before := ""   # the first frame that lacks something: what is bought goes there
+	# What I ordered and nobody flies yet, first of all (HUD 28 Dec: the page said
+	# "Nothing printing" the moment the ship was done).
+	for id in ready_ships(econ().arena, hud.view.snap.get("ready", {}), multiplayer.get_unique_id()):
+		if y + 30.0 > r.end.y + 2.0:
+			hidden += 1
+			continue
+		shown += 1
+		var row := Rect2(r.position.x, y, r.size.x, 30)
+		draw_rect(row, Color(ACCENT, 0.18))
+		var fly := Rect2(row.end.x - QUEUE_BUTTON - 4, y + 3, QUEUE_BUTTON, 24)
+		_t(row.position + Vector2(10, 20), _cut(ready_words(econ().arena.ships[id].design.name), fly.position.x - row.position.x - 18.0), TEXT, 13)
+		_button(fly, "FLY IT", _fly.bind(id, "helm"))
+		y += 34.0
 	for k in jobs.size():
 		var j: Array = jobs[k]
 		if j[0] != team or j[3]:
@@ -860,15 +879,17 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		if econ().yard_of(team) == null:
 			txt = "%s  ·  waits for a working yard" % ship
 		elif not j[6]:
-			txt = "%s  ·  waiting for materials" % ship if lack.is_empty() else "%s  ·  not begun" % ship
+			# Whose turn it is, or that the frame starts; what it lacks stands below.
+			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "comes next" if shown > 1 else "starting"]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
 			var room := row.size.x - QUEUE_BUTTON - 24.0
 			if econ().yard_of(team) != null and j[6]:
 				txt = "%s  ·  %d %%" % [ship, int(done * 100.0)]
-			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
-				txt = txt.trim_suffix("…").left(-1) + "…"
+			# The ship's name gives way, never what the row says about it.
+			var says := txt.substr(ship.length())
+			txt = _cut(ship, room - _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + says
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
@@ -888,6 +909,25 @@ func _draw_queue(r: Rect2, team: int) -> void:
 
 
 const QUEUE_BUTTON := 150.0
+
+
+## My finished orders that wait for their pilot, the newest first.
+static func ready_ships(arena: Node, ready: Dictionary, me: int) -> Array:
+	var out := ready.keys().filter(func(id): return int(ready[id]) == me and arena.ships.has(id) and arena.ships[id].alive)
+	out.sort()
+	out.reverse()
+	return out
+
+
+static func ready_words(design: String) -> String:
+	return "%s IS READY" % design.to_upper()
+
+
+func _cut(s: String, width: float) -> String:
+	while s.length() > 4 and _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > width:
+		s = s.trim_suffix("…").left(-1) + "…"
+	return s
+
 
 ## "waits for 180 Volatiles" (it stands still) or "lacks" (it will), with the
 ## button for as much of it as purse, market and store allow, else why not.
