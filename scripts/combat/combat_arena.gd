@@ -637,6 +637,10 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--step-bench=")):
+		var hb: Node = load("res://scripts/dev/step_bench.gd").new()
+		hb.arena = self
+		add_child(hb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
 		mb.arena = self

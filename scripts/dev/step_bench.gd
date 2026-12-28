@@ -1,0 +1,156 @@
+extends Node
+## What one step of the host costs, with this many ships alive.
+##   godot --headless --fixed-fps 60 --path . -- --offline --galaxy --economy --no-loading
+##     --bot-teams --bots=2 --quality=0 --seed=21 --step-bench=16 [--step-secs=10] [--step-warm=6]
+## The match starts as it does; ships are added or taken out until SHIPS are
+## alive: three in eight fight around your ship, the rest are where the match has
+## them or in other systems. Damage is
+## mended every second, so the ship count stands. Prints "[step] ..." lines:
+## milliseconds of the arena's step, of all other steps, and of the frame.
+## With godot's own "-d --profiling" in front it also names the functions.
+
+const FIGHT := ["Vanguard", "Ranger", "Lancer", "Ravager", "Wayfarer", "Dart"]
+const REST := ["Reclaimer", "Gleaner", "Pathfinder", "Vanguard", "Ranger", "Prospector"]
+
+var arena: Node
+var want := 16
+var secs := 10.0
+var warm := 6.0
+var _t := {}
+var _near: Array = []
+## --step-trace: a line every half second with a hash of every ship's place, way,
+## parts, charges, batteries and shields and of every shot. Two builds that print
+## the same lines fought the same fight, to the last bit.
+var trace := "--step-trace" in OS.get_cmdline_user_args()
+var _n := 0
+var _hash := 0
+
+
+class Mark extends Node:
+	var bench: Node
+	var last := false
+	func _physics_process(_d: float) -> void:
+		bench.mark("phys", last)
+		if last and bench.trace:
+			bench.note()
+	func _process(_d: float) -> void:
+		bench.mark("proc", last)
+
+
+func mark(kind: String, last: bool) -> void:
+	var now := Time.get_ticks_usec()
+	if not last:
+		_t["_" + kind] = now
+	elif _t.has("_" + kind):
+		_t.get_or_add(kind, []).append((now - int(_t["_" + kind])) / 1000.0)
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--step-bench="):
+			want = int(a.get_slice("=", 1))
+		elif a.begins_with("--step-secs="):
+			secs = float(a.get_slice("=", 1))
+		elif a.begins_with("--step-warm="):
+			warm = float(a.get_slice("=", 1))
+	for l in [false, true]:
+		var m := Mark.new()
+		m.bench = self
+		m.last = l
+		m.process_priority = 100000 if l else -100000
+		m.process_physics_priority = m.process_priority
+		add_child(m)
+	seed(7)
+	_run.call_deferred()
+
+
+func note() -> void:
+	if _near.is_empty():
+		return
+	_n += 1
+	var all: Array = [_hash]
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if is_instance_valid(s):
+			all.append_array([id, s.alive, s.system, s.transform, s.velocity, s.ang_velocity, s.hp, s.charges, s.cooldown, s.store, s.shield_arc_hp, s.target_id, s.target_module])
+	for k in arena._projectiles:
+		var p: Dictionary = arena._projectiles[k]
+		all.append_array([k, p.get("pos"), p.get("vel")])
+	_hash = hash(all)
+	if OS.get_environment("STEP_DBG") != "" and _n <= 400:
+		for id in arena.ships:
+			var s = arena.ships[id]
+			print("[dbg] %d %d %s %s v%s w%s hp%d ch%d st%d sh%d t%s" % [_n, id, s.design.name, var_to_str(s.position), var_to_str(s.velocity), var_to_str(s.ang_velocity), hash(s.hp), hash(s.charges), hash(s.store), hash(s.shield_arc_hp), s.target_id])
+	if _n % 30 == 0:
+		print("[trace] %d %d shots %d" % [_n, _hash, arena._projectiles.size()])
+
+
+func _alive() -> Array:
+	return arena.ships.values().filter(func(s): return is_instance_valid(s) and s.alive)
+
+
+func _run() -> void:
+	seed(7)
+	await get_tree().create_timer(2.0).timeout
+	var g = arena.galaxy
+	var me: Dictionary = arena.crew.get(1, {})
+	var own = arena.ships.get(int(me.get("ship", 0)))
+	var home: int = own.system
+	var there: int = g.system(home).links[0]
+	var at: Vector3 = g.to_world(there, (g.system(there).jumps.values()[0] as Vector3) * 0.85)
+	g.place(own, there, at + Vector3(0, 60, 0))
+	own.velocity = Vector3.ZERO
+	var fight: int = want * 3 / 8
+	# The match's own small ships make room, the newest first.
+	var spare: Array = _alive().filter(func(s): return s != own and not s.design.get("base", false) and s.team < 4)
+	while _alive().size() + fight > want and not spare.is_empty():
+		var o: Node = spare.pop_back()
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	var add: int = maxi(fight, want - _alive().size())
+	for k in fight:
+		var side: int = k % 2
+		var n: String = FIGHT[(k / 2) % FIGHT.size()]
+		var p: Vector3 = at + Vector3((k / 2) * 90.0 - 150.0, (k % 3) * 30.0, 160.0 if side else -160.0)
+		_near.append(arena.ships[arena.spawn_design(side, n, p, 0.0 if side else PI, 0, {}, there)])
+	var n_sys: int = g.data.systems.size()
+	for k in add - fight:
+		var sys: int = (there + 1 + k % (n_sys - 1)) % n_sys
+		var a := TAU * k / 9.0
+		arena.spawn_design(k % 2, REST[k % REST.size()], g.to_world(sys, Vector3(cos(a), 0, sin(a)) * g.system(sys).radius * 0.7), a, 0, {}, sys)
+	for s in _near:
+		s.set_meta("dev_people", Array(s.seats()))
+		s.target_id = 0
+		arena.match_rules._bot_state[s.ship_id] = {"goal": "raid", "dest": at, "base": s.ship_id, "sys": there, "at": 1e9}
+	var mend := Timer.new()
+	add_child(mend)
+	mend.timeout.connect(_mend)
+	mend.start(1.0)
+	await get_tree().create_timer(warm).timeout
+	_t.clear()
+	var n0 := Engine.get_physics_frames()
+	var w0 := Time.get_ticks_usec()
+	print("[step] start")
+	await get_tree().create_timer(secs).timeout
+	var n: int = Engine.get_physics_frames() - n0
+	print("[step] stop")
+	var up := _alive()
+	print("[step] ships %d (%d in the fight), parts %d, shots %d, steps %d, fires %s" % [up.size(), _near.filter(func(o): return is_instance_valid(o) and o.alive).size(), up.reduce(func(c, s): return c + s.types.size(), 0), arena._projectiles.size(), n, str(_near.map(func(s): return s._last_volley.size() if is_instance_valid(s) else -1))])
+	print("[step] a step and its frame %.1f ms; steps %s; frames %s" % [(Time.get_ticks_usec() - w0) / 1000.0 / n, _say(_t.get("phys", [])), _say(_t.get("proc", []))])
+	get_tree().quit()
+
+
+func _say(a: Array) -> String:
+	if a.is_empty():
+		return "-"
+	a.sort()
+	return "mean %.1f median %.1f p95 %.1f ms" % [a.reduce(func(c, x): return c + x, 0.0) / a.size(), a[a.size() / 2], a[int(a.size() * 0.95)]]
+
+
+func _mend() -> void:
+	for s in _alive():
+		for i in s.hp.size():
+			if s.hp[i] < s.max_hp[i]:
+				s.set_module_hp(i, s.max_hp[i])
+		s.fires = {}
+		s.breaches = {}
