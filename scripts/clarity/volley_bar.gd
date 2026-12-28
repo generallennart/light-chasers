@@ -598,8 +598,6 @@ func _draw() -> void:
 			tail = "  OVERHEATED" if ship.array_locked else ("  HEAT" if guns.size() == 1 or not ship.array_on else "  HEAT, %d s left" % ceili(ShipSystems.array_secs(ship, g)))
 		elif probe.size() > 0 and Defs.WEAPONS[Defs.MODULES[ship.types[g]].weapon].get("effect", "") == "hack" and alive:
 			tail = "  " + probe_words(probe, on and c >= 1.0)
-		elif cuts.has(g) and guns.size() > 1:
-			tail = "  " + ShipSystems.halberd_word(cuts[g])
 		var short := ""   # a narrow tile: the target window names the part
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
@@ -676,6 +674,12 @@ func _draw() -> void:
 			head = ah
 	elif cuts.size() == guns.size() and why.is_empty() and not far and ShipSystems.halberd_word(cuts[guns[0]]) != "" and (ready or head.begins_with("CHARGING")):
 		head = ("READY   " if ready else head + "   ") + ShipSystems.halberd_word(cuts[guns[0]])
+	elif cuts.size() < guns.size() and not far and (ready or head.begins_with("CHARGING")):
+		# Beside another gun its tile is too narrow for that: the line names it.
+		for g: int in cuts:
+			if ShipSystems.halberd_word(cuts[g]) != "" and not why.has(g) and g in can_fire and ship.is_online(g):
+				head += "    HALBERD: " + ShipSystems.halberd_word(cuts[g])
+				break
 	if off_aim and ready and head == "VOLLEY READY - CLICK TO FIRE":
 		head = "NO ARC TO THE TARGET" if no_side else "GUNS READY - AIM AT THE TARGET"
 	if ship.wind.size() > 5 and int(ship.wind[5]) in guns:

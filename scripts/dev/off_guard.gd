@@ -46,6 +46,10 @@ func _ready() -> void:
 				if ctl._volley_bar.head_now.contains("OFF") or not view_marks(ctl).is_empty():
 					return _end("%s: says OFF with everything running" % seat)
 				_hit("emp" if seat != "control" else "stunner", me, _part_of(me, seat))
+				if seat == "helm":   # the new Vanguard's bridge stands far from the pilot's guns: each is hit
+					for i in me.types.size():
+						if me.hp[i] > 0.0 and me.seat_of[i] == seat and Defs.MODULES[me.types[i]].has("weapon"):
+							_hit("emp", me, i)
 				_hit("emp", foe, _part_of(foe, "gun1"))
 				await _frames(3)
 				ctl.ship_bar._clock = 0.0   # it looks every so many seconds, a fast machine draws 4 frames before that
