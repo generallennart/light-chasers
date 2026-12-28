@@ -103,7 +103,7 @@ func _entries_base(role: String) -> Array:
 				[Keybinds.label("use"), "USE: take / plug in a battery, take an extinguisher", "pod"],
 				["HOLD " + Keybinds.label("fix").to_upper(), "FIX: fire, then breach, then broken part", "repair"],
 				[Keybinds.label("use"), "at a door: open / close it", "door"],
-				[Keybinds.label("use"), "in the pod room: launch the boarding pod", "pod"],
+				[Keybinds.label("use"), "in the pod room: fire the boarding pod where you look", "pod"],
 				["LMB", "pistol", "fire"],
 			]]
 		"board":
@@ -157,7 +157,7 @@ func _draw() -> void:
 		_calls_for = key
 		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls)
 	_column(cols[0], laid.left, false, TITLES.get(role, "HELP"))
-	_column(cols[1], laid.right, true, "F1 closes this help")
+	_column(cols[1], laid.right, true, "F1 or Esc closes this help")
 	for k: String in spots:
 		if laid.has("call " + k):
 			_callout(laid["call " + k], spots[k][1], spots[k][2])

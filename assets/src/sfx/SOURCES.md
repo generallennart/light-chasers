@@ -230,6 +230,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Setting Down Metal Tackle Box From Metal Bucket, 03.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
+| GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -413,3 +414,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [870838](https://freesound.org/s/870838/) | CHallSmith | Large Wooden Ratchet | rockets on their way to your ship |
 | [352374](https://freesound.org/s/352374/) | Kinoton | Cruise Ship Horn, 3x | your team wins the match |
 | [169940](https://freesound.org/s/169940/) | JeffWojo | Generator StartUp, Run, Shutdown.wav | your team is out |
+| [849019](https://freesound.org/s/849019/) | nicotep | Hail_car_indoor | small stones on your hull in a belt |
+| [500638](https://freesound.org/s/500638/) | betchkal | 20120808_064004 Cathedral Mountain rock slide, slow blocky chunks.wav | the broken planet grinds |
+| [381645](https://freesound.org/s/381645/) | AlanCat | RockFall1b.wav | the broken planet cracks |
+| [389303](https://freesound.org/s/389303/) | AlanCat | rockfall2a.wav | the broken planet cracks |

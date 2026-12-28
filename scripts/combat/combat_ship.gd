@@ -529,6 +529,7 @@ func control_link_range(kind: String) -> int:
 # --- Visuals ------------------------------------------------------------------
 
 var _win: Node3D = null
+var _sign: HullSign = null   # its team's shape on its sides (small ships)
 var _far_hull: FarHull = null   # solid plating at range on Low and Medium
 ## The clone tank on the hull of a ship designed without a medbay.
 var _tank: Node3D = null
@@ -599,6 +600,9 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
+	_sign = HullSign.make(self)
+	if _sign:
+		add_child(_sign)
 	if Respawn.clone_cockpit(self) or CloneTank.DEV_ALWAYS:
 		_tank = CloneTank.make(self)
 		if _tank:
@@ -682,6 +686,8 @@ func _far_lamps_follow_power() -> void:
 	if has_power() == _lamp_power:
 		return
 	_lamp_power = has_power()
+	if _sign:
+		_sign.redraw()
 	for i in mini(_mats.size(), types.size()):
 		if types[i] in FAR_LAMPS:
 			_paint(i)
@@ -714,6 +720,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_hulk, Clarity.LAYER_OUTSIDE if on else 1)
 	if _win:
 		_set_layers(_win, Clarity.LAYER_OUTSIDE if on else 1)   # windows ride with the hull
+	if _sign:
+		_set_layers(_sign, Clarity.LAYER_OUTSIDE if on else 1)
 	if _tank:
 		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
 	for big in ["SawArt", "GrinderArt"]:
@@ -867,6 +875,8 @@ func _pad_paint(hull: Color, t: int) -> StandardMaterial3D:
 func _paint(i: int) -> void:
 	if _far_hull:
 		_far_hull.mark(i)
+	if _sign:
+		_sign.mark(i)
 	if _hulk:
 		_hulk.repainted.call_deferred(i)   # a wreck stays charred, a rebuilt part is bare steel
 	var friend := team == _view_team or _view_team < 0
@@ -2352,7 +2362,7 @@ func assign_control() -> void:
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self)]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key
@@ -3056,9 +3066,8 @@ func _reactor_blast(i: int, arena: Node) -> void:
 ## bigger reactors (blast_damage) throw harder. Shields don't stop it.
 func _blast_outward(i: int, arena: Node) -> void:
 	var center: Vector3 = global_transform * cell_pos(i)
-	var d0: Dictionary = Defs.MODULES[types[i]]
-	var power: float = float(d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE)) / Defs.REACTOR_BLAST_DAMAGE
-	var reach: float = Defs.DEATH_BLAST_REACH * sqrt(maxf(power, 0.2))
+	var power := _blast_power(i)
+	var reach := _blast_reach(i)
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if o == self or not o.alive or not arena.same_space(self, o) or o.global_position.distance_to(center) > o.radius + reach:
@@ -3075,6 +3084,32 @@ func _blast_outward(i: int, arena: Node) -> void:
 			o.take_impulse(o.global_position, o.global_position - center, Defs.DEATH_BLAST_DAMAGE * power * 3.0)
 			arena.log_event("death_blast", {"from": display_name(), "hit": o.display_name()})
 			o._check_destroyed(arena)
+
+
+func _blast_power(i: int) -> float:
+	return float(Defs.MODULES[types[i]].get("blast_damage", Defs.REACTOR_BLAST_DAMAGE)) / Defs.REACTOR_BLAST_DAMAGE
+
+
+## Metres from reactor i its blast reaches outside the hull.
+func _blast_reach(i: int) -> float:
+	return Defs.DEATH_BLAST_REACH * sqrt(maxf(_blast_power(i), 0.2))
+
+
+## How deep ship `o` is in what this ship's reactors reach when they blow:
+## metres it must back off until no part of it is hurt; 0 = out of it.
+func blast_over(o: Node) -> float:
+	var deep := 0.0
+	for i in types.size():
+		if hp[i] <= 0.0 or Defs.family(types[i]) != "reactor":
+			continue
+		var center: Vector3 = global_transform * cell_pos(i)
+		var reach := _blast_reach(i)
+		if o.global_position.distance_to(center) > o.radius + reach:
+			continue
+		for k in o.cells.size():
+			if o.hp[k] > 0.0 and not o.ghost[k]:
+				deep = maxf(deep, reach - (o.global_transform * o.cell_pos(k)).distance_to(center))
+	return deep
 
 
 ## Damage around part i, falling off with distance (cells).

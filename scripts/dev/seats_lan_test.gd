@@ -3,6 +3,8 @@ extends "res://scripts/dev/capture_lan_test.gd"
 ## one ship. tools/seats_lan.sh runs both; each prints SEATS PASS or FAIL.
 ##   host:   --host --scenario=0 --bots=0 --seats-lan=host
 ##   client: --play --seats-lan=client
+## With a picture (no --headless) it checks the two arrows instead: two people on
+## foot, two broken parts and an empty helm, two different jobs (JobShare).
 
 
 func _ready() -> void:
@@ -28,6 +30,10 @@ func _host() -> void:
 	await _wait(3.0)
 	var pal := _other()
 	var s = arena.ships[arena.crew[1].ship]
+	if arena.controller._crew_overlay != null:   # drawn (slow): only what needs a picture
+		arena.crew[pal].team = s.team
+		await _end(await _two_jobs(s, pal))
+		return
 	var seat: String = "gun1" if "gun1" in s.seats() else "helm"
 	var t := Interior.seat_tile(s, seat)
 	var at := Interior.open_spot(s, t, Interior.tile_center(t) + Vector3(0.8, 0, 0.8))
@@ -64,8 +70,44 @@ func _host() -> void:
 	await _end("")
 
 
+const LED := "user://seats_lan_led.txt"   # what the client's arrow stands for, for the host to read
+
+## Both on foot, two broken parts: the two screens lead to two different ones,
+## from wherever the two stand (JobShare).
+func _two_jobs(s: Node, pal: int) -> String:
+	var broken: Array = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["thruster", "shield", "cargo", "o2"])
+	broken = [broken[0], broken[-1], Interior.seat_part(s, "helm")]   # and nobody flies
+	var tiles: Array = Interior.tiles(s).keys().filter(func(t): return Interior.walkable(s, t) and Interior.can_stand(s, Interior.tile_center(t)))
+	var over: Control = arena.controller._crew_overlay
+	for k in 5:
+		for i in broken.slice(0, 2):
+			s.set_module_hp.rpc(i, 0.0)
+		arena._put_on_foot(1, s.ship_id, Interior.tile_center(tiles[(k * 7) % tiles.size()]))
+		arena._put_on_foot(pal, s.ship_id, Interior.tile_center(tiles[(k * 11 + 4) % tiles.size()]))
+		arena._sync_crew.rpc(arena.crew)
+		# Drawn by software two programs are slow: wait for the pictures.
+		await _wait(3.0)
+		await _until(func(): return over.job_part in broken and FileAccess.get_file_as_string(LED).get_slice(" ", 0).to_int() in broken, 20.0)
+		await _wait(1.0)
+		var theirs := FileAccess.get_file_as_string(LED).get_slice(" ", 0).to_int()
+		print("SEATS two jobs: I am led to %d, the client to %d (%d frames)" % [over.job_part, theirs, Engine.get_frames_drawn()])
+		if not over.job_part in broken or not theirs in broken or over.job_part == theirs:
+			return "the jobs are %s, and the two screens lead to %d and %s" % [broken, over.job_part, FileAccess.get_file_as_string(LED)]
+	return ""
+
+
 func _client() -> void:
 	var me := multiplayer.get_unique_id()
+	if DisplayServer.get_name() != "headless":
+		await _until(func(): return arena.controller != null and arena.controller._crew_overlay != null, 60.0)
+		var gone := Time.get_ticks_msec() + 200000
+		while Time.get_ticks_msec() < gone and multiplayer.has_multiplayer_peer() and multiplayer.get_peers().has(1):
+			var f := FileAccess.open(LED, FileAccess.WRITE)
+			f.store_string("%d %s, %s" % [arena.controller._crew_overlay.job_part, arena.controller._crew_overlay.job_said, arena.controller._crew_overlay.jobs])
+			f.close()
+			await _wait(0.25)
+		await _end("")
+		return
 	if not await _until(func(): return arena.crew.has(me) and arena.crew[me].has("asked"), 80.0):
 		await _end("nobody asked me")
 		return

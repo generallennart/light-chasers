@@ -53,8 +53,18 @@ float vn(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 
 	return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
 		mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
 float fbm(vec3 p) { return vn(p) * 0.55 + vn(p * 2.03 + 7.1) * 0.3 + vn(p * 4.1 + 3.3) * 0.15; }
+// The two nearest worlds, from the camera (xyz middle, w radius): a sheet thins
+// out before it runs into one, or the world cuts it off with a hard edge.
+uniform vec4 world_a = vec4(0.0);
+uniform vec4 world_b = vec4(0.0);
 varying vec3 wpos;
 varying vec3 dir;
+float clear_of(vec4 w, vec3 d, float at) {
+	float b = dot(w.xyz, d);
+	float h = b * b - dot(w.xyz, w.xyz) + w.w * w.w;
+	if (w.w <= 0.0 || h <= 0.0 || b <= 0.0) return 1.0;
+	return smoothstep(1.0, 1.7, (b - sqrt(h)) / at);
+}
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; dir = normalize(VERTEX); }
 void fragment() {
 	// World-anchored: the layers slide at different rates as the camera
@@ -77,7 +87,9 @@ void fragment() {
 		vec3 c = tint * mix(0.5, 1.45, band);
 		float lum = dot(c, vec3(0.3, 0.59, 0.11));
 		ALBEDO = c * min(1.0, cap / max(lum, 1e-3));
-		ALPHA = alpha * max(band * 0.85, dark * 0.6);
+		float at = length(VERTEX);
+		vec3 d = normalize(dir);
+		ALPHA = alpha * max(band * 0.85, dark * 0.6) * clear_of(world_a, d, at) * clear_of(world_b, d, at);
 	} else if (kind < 0.5) {
 		// Banks: thin glowing sheets and strands with clear gaps; dense
 		// cores glow brightest (brightness = density).
@@ -288,6 +300,21 @@ func _add_shell(radius: float, a: float, kind: float, sc: float) -> void:
 	_shells.append([mi, m, a])
 
 
+## The two nearest worlds a region sheet can reach -> shell uniforms.
+func _feed_worlds(cam: Camera3D) -> void:
+	var near := []
+	var reach: float = float(REGION_SHELLS[-1][0]) * 1.7
+	for w: Node3D in get_tree().get_nodes_in_group("worlds"):
+		var rel := w.global_position - cam.global_position
+		var r: float = w.get_meta("radius")
+		if w.is_visible_in_tree() and rel.length() - r < reach:
+			near.append([rel.length() - r, Vector4(rel.x, rel.y, rel.z, r)])
+	near.sort_custom(func(x, y): return x[0] < y[0])
+	for sh in _shells:
+		for k2 in 2:
+			(sh[1] as ShaderMaterial).set_shader_parameter(["world_a", "world_b"][k2], near[k2][1] if near.size() > k2 else Vector4.ZERO)
+
+
 ## Live shots and ships within sight -> shell uniforms (dark band behind them).
 func _feed_shots(cam: Camera3D, dt: float) -> void:
 	if _arena == null or _arena.get_ref() == null:
@@ -344,6 +371,7 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 func _star_faces(amount: float) -> void:
 	for n in get_tree().get_nodes_in_group("star_faces"):
 		((n as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("murk", amount)
+	HullSign.in_the_dark(amount if glow < 1.0 else 0.0)
 
 
 func seen_from() -> Camera3D:
@@ -444,6 +472,8 @@ func _process(dt: float) -> void:
 				smat.set_shader_parameter("two_tone", 1.0)
 				smat.set_shader_parameter("tint2", Vector3(tint2.r, tint2.g, tint2.b))
 				smat.set_shader_parameter("star_dir", sd.normalized() if sd.length() > 1.0 else Vector3.FORWARD)
+	if sight <= 0.0 and k > 0.0 and _owner == self:
+		_feed_worlds(cam)
 	if sight > 0.0 and glow >= 1.0 and k > 0.0:
 		_feed_shots(cam, dt)
 	if k <= 0.0 and _owner != self:
