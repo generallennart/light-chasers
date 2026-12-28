@@ -1605,6 +1605,8 @@ func cruise_mult(ship: Node) -> float:
 	var ride: bool = phenomena != null and not phenomena.riding(ship).is_empty()   # a cosmic string carries it
 	var free: bool = ride or (phenomena != null and phenomena.carried(ship))       # or a sling: clouds do not hold it
 	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena and not free else ""
+	if phenomena and phenomena.chain_run(ship) > 0:
+		pt = maxf(pt, PULSE_SPOOL + PULSE_RAMP + LONG_DELAY + LONG_RAMP)   # the chain has thrown it: nothing to wind up, not after a sharp turn either
 	if free:
 		pass
 	elif shadow != "":
@@ -1635,7 +1637,7 @@ func cruise_mult(ship: Node) -> float:
 	if ride:
 		m *= Phenomena.STRING_RIDE
 	if phenomena:
-		m *= float(phenomena.sling(ship)[0])
+		m *= phenomena.sling_now(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
 	m *= Space.of(str(sd.type))

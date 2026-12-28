@@ -2238,7 +2238,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), -ww * 0.5, word, 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
-		if not known and str(f.kind) != "companion":
+		if not known and not str(f.kind) in ["companion", "world_tail"]:
 			continue   # small or unusual things wait for a visit (a companion star is seen from afar)
 		var fd: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
 		var c: Vector2 = to_map.call(Gen.feature_pos(f, now))
@@ -2288,6 +2288,16 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			"rogue_planet":
 				draw_circle(c, maxf(4.0, float(f.radius) * scale), Color(0.45, 0.5, 0.6))
 				draw_arc(c, maxf(4.0, float(f.radius) * scale), 0, TAU, 16, Color(0.85, 0.9, 1.0), 1.0)
+			"world_tail":   # a wedge behind its world, open at the far end
+				var back := Gen.comet_back(f, Gen.feature_pos(f, now))
+				var across := back.cross(Vector3.UP).normalized()
+				var at: Vector3 = Gen.feature_pos(f, now)
+				var root := across * Gen.comet_tail_r(f, 0.0)
+				var tip := across * Gen.comet_tail_r(f, 1.0)
+				var end := at + back * float(f.tail)
+				draw_colored_polygon(PackedVector2Array([to_map.call(at + root), to_map.call(end + tip), to_map.call(end - tip), to_map.call(at - root)]), Color(0.7, 0.85, 1.0, 0.28))
+				draw_line(to_map.call(at + root), to_map.call(end + tip), Color(0.8, 0.92, 1.0, 0.85), 1.5, true)
+				draw_line(to_map.call(at - root), to_map.call(end - tip), Color(0.8, 0.92, 1.0, 0.85), 1.5, true)
 			"primordial_bh", "wandering_bh", "antimatter":
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)

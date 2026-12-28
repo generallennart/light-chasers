@@ -439,10 +439,18 @@ static func rogue_line(g, ship: Node, s: Dictionary) -> String:
 ## Round a wandering black hole: what a pass here gives, and how long it lasts.
 static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	var sl: Array = g.phenomena.sling(ship)
+	var worlds: int = g.phenomena.chain_run(ship)
+	if worlds > 0:
+		if worlds < GalaxyGen.CHAIN_WORLDS and s.has("chain"):
+			return "SLING · world %d, %.1fx faster for %d s, the next tail adds more" % [worlds, sl[0], ceili(float(sl[1]))]
+		return "SLING · world %d, %.1fx faster for %d s" % [worlds, sl[0], ceili(float(sl[1]))]
 	if float(sl[1]) > 0.0:
 		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
 	var n := Phenomena.hole_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 	if n.is_empty():
+		var tail := Phenomena.tail_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+		if not tail.is_empty():
+			return "%s · others see you only within %s, cruise through the tail to be slung" % ["BY A WORLD" if tail.world else "WORLD'S TAIL", Clarity.metres(Phenomena.TAIL_SIGHT)]
 		return rogue_line(g, ship, s)
 	if not ship.get("cruise"):
 		return "BLACK HOLE · pulls you in, cruise past it to be slung"

@@ -1441,6 +1441,13 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(head)
 			n.add_child(label("COMET · the head kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+		"world_tail":
+			# The world itself is drawn with the worlds; this is its air, blown off.
+			var tail := CometTail.make(f)
+			tail.material_override.set_shader_parameter("width_m", float(f.tail_w))
+			tail.material_override.set_shader_parameter("root", 0.55)
+			n.add_child(tail)
+			n.add_child(label("WORLD'S TAIL · cruise through it: it slings you on", Vector3(0, f.radius * 1.3, 0), Color(0.8, 0.92, 1.0)))
 		"antimatter":
 			var ball := MeshInstance3D.new()
 			ball.mesh = _sphere_mesh()

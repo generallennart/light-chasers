@@ -3696,7 +3696,7 @@ func run_sun_test() -> void:
 			side = Vector3(cos(ang), 0.0, sin(ang))
 			var clear := true
 			for f in sysd.features:
-				if f.kind in ["belt", "rings", "comet", "gas_flash", "consumed", "lagrange"] or not f.has("radius"):
+				if f.kind in ["belt", "rings", "comet", "world_tail", "gas_flash", "consumed", "lagrange"] or not f.has("radius"):
 					continue
 				var fp: Vector3 = sysd.offset + GalaxyGen.feature_pos(f, ph.clock())
 				if Geometry3D.get_closest_point_to_segment(fp, c + side * start_d, c).distance_to(fp) < float(f.radius) + 500.0:

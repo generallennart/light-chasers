@@ -684,6 +684,8 @@ func sling(ship: Node) -> Array:
 
 ## Host, every frame: follows a pass round the hole.
 func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
+	if s.has("chain"):
+		_step_chain(ship, s, local)
 	var n := hole_near(s, local, clock())
 	var run: Dictionary = ship.get_meta("sling_run", {})
 	if not n.is_empty():
@@ -697,6 +699,101 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 		if (run.from as Vector3).angle_to(run.at) > SLING_SWEEP and ship.velocity.length() > SLING_SPEED:
 			_set_sling(ship, sling_gain(run.k), clock() + SLING_SECS)
 			arena.log_event("sling", {"ship": ship.display_name(), "gain": snappedf(sling_gain(run.k), 0.01)})
+
+
+## A red dwarf's chain of worlds (Gen._make_chain): whoever cruises through a
+## world's tail is slung on at once, with the drive wound up, and through the
+## next world's tail within CHAIN_SECS s faster still. A world counts once in a run.
+const CHAIN_GAIN := [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]
+const CHAIN_SECS := 15.0
+const CHAIN_THROW := 45.0        # after the fifth tail and on: long enough to go on through the gate
+const CHAIN_KICK := 6000.0       # m/s a sling leaves with at least
+const CHAIN_TURNS := 0.3         # it turns a ship no further than this (cosine to its nose)
+const CHAIN_GATE := [3000.0, 15000.0]   # m from a gate: no faster than without it .. all of it
+const TAIL_SIGHT := 1500.0       # in the tail or close to its world others see a ship this near
+static func tail_near(s: Dictionary, local: Vector3, t: float) -> Dictionary:
+	if not s.has("chain"):
+		return {}
+	for f in s.features:
+		if f.kind != "world_tail":
+			continue
+		var fp := Gen.feature_pos(f, t)
+		var rel: Vector3 = local - fp
+		if rel.length() < float(f.radius) * ROGUE_NEAR:
+			return {"f": f, "world": true}
+		var back: Vector3 = Gen.comet_back(f, fp)
+		var along := rel.dot(back)
+		if along > 0.0 and along < float(f.tail) and (rel - back * along).length() < Gen.comet_tail_r(f, along / float(f.tail)):
+			return {"f": f, "world": false}
+	return {}
+
+
+## How many worlds of the chain have slung this ship on in one run, while it lasts.
+func chain_run(ship: Node) -> int:
+	return int((ship.get_meta("chain_run", {}) as Dictionary).get("n", 0)) if float(sling(ship)[1]) > 0.0 else 0
+
+
+## How much faster the sling makes a cruise right here: what a chain of worlds
+## gave eases off near a gate, or nobody could stop at one at 30 km/s.
+func sling_now(ship: Node) -> float:
+	var gain: float = sling(ship)[0]
+	if gain <= 1.0 or chain_run(ship) == 0:
+		return gain
+	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
+	var local: Vector3 = ship.global_position - s.offset
+	var near := INF
+	for to in s.jumps:
+		near = minf(near, local.distance_to(s.jumps[to]))
+	return lerpf(1.0, gain, clampf((near - CHAIN_GATE[0]) / (CHAIN_GATE[1] - CHAIN_GATE[0]), 0.0, 1.0))
+
+
+## Which way a world slings a ship on: to the neighbour's tail that lies before
+## its nose, from the last world to the gate, else just where the nose points.
+static func chain_next(s: Dictionary, link: int, local: Vector3, nose: Vector3, t: float) -> Vector3:
+	var aims: Array = []
+	for f in s.features:
+		if f.kind == "world_tail" and absi(int(f.link) - link) == 1:
+			aims.append(tail_mark(f, t))
+	if link in [0, s.chain.size() - 1]:
+		aims.append_array(s.jumps.values())
+	var best := nose
+	var most := CHAIN_TURNS
+	for a: Vector3 in aims:
+		var to := (a - local).normalized()
+		if to.dot(nose) > most:
+			most = to.dot(nose)
+			best = to
+	return best
+
+
+## The middle of the part of a tail to steer for.
+static func tail_mark(f: Dictionary, t: float) -> Vector3:
+	var fp := Gen.feature_pos(f, t)
+	return fp + Gen.comet_back(f, fp) * float(f.tail) * 0.4
+
+
+func _step_chain(ship: Node, s: Dictionary, local: Vector3) -> void:
+	var n := tail_near(s, local, clock())
+	if n.is_empty() or not ship.get("cruise") or ship.velocity.length() < SLING_SPEED:
+		return
+	var run: Dictionary = ship.get_meta("chain_run", {})
+	if run.is_empty() or float(run.until) < clock():
+		run = {"n": 0, "been": []}
+	if int(n.f.link) in run.been:
+		return
+	_chain_rpc.rpc(int(ship.ship_id), (run.been as Array) + [int(n.f.link)], clock() + (CHAIN_THROW if int(run.n) >= 4 else CHAIN_SECS))
+	# It takes the ship along at once, towards the next tail before its nose.
+	ship.velocity = chain_next(s, int(n.f.link), local, -ship.global_basis.z, clock()) * maxf(ship.velocity.length(), CHAIN_KICK)
+	arena.log_event("sling", {"ship": ship.display_name(), "gain": CHAIN_GAIN[int(run.n)], "chain": int(run.n) + 1})
+
+
+@rpc("authority", "call_local", "reliable")
+func _chain_rpc(id: int, been: Array, until: float) -> void:
+	var ship = arena.ships.get(id)
+	if ship == null:
+		return
+	ship.set_meta("chain_run", {"n": been.size(), "been": been, "until": until})
+	_sling_rpc(id, CHAIN_GAIN[mini(been.size(), CHAIN_GAIN.size()) - 1], until)
 
 
 ## The one Dyson plate that still works: {"on": close enough, "d": m to its
@@ -956,6 +1053,8 @@ func sight_limit(to: Vector3, in_sys := -1) -> float:
 			return DARK_SIGHT
 		"nebula_emission":
 			return EMISSION_SIGHT
+	if not tail_near(galaxy.system(sys), to - galaxy.system(sys).offset, clock()).is_empty():
+		return TAIL_SIGHT
 	if in_comet_tail(galaxy.system(sys), to - galaxy.system(sys).offset, clock()):
 		return COMET_SIGHT
 	if soot_at(to, sys):
@@ -1387,7 +1486,7 @@ func _feature_tick(ship: Node, s: Dictionary, local: Vector3, f: Dictionary, dt:
 					tt = gap * randf_range(0.5, 1.5)
 					_lightning(ship, s)
 				_storm_t[ship.ship_id] = tt
-		"comet":
+		"comet", "world_tail":
 			# Tail: a stream behind the nucleus that collectors skim.
 			var back: Vector3 = Gen.comet_back(f, fp)
 			var rel: Vector3 = local - fp

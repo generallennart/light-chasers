@@ -40,6 +40,8 @@ func _ready() -> void:
 		list = list.slice(0, 1)
 	var runs: Array = []
 	for s: Dictionary in list:
+		if OS.has_environment("CHAIN_ONLY"):
+			continue
 		var a: Vector3 = s.jumps.values()[0]
 		var b: Vector3 = s.jumps.values()[1]
 		for way in [false, true]:
@@ -47,6 +49,23 @@ func _ready() -> void:
 			var r := _start(s, a, b, who, 130.0 if way else 0.0)
 			r.merge({"who": who, "way": way, "s": s, "b": b, "far": a.distance_to(b)}, true)
 			runs.append(r)
+	# A red dwarf's chain of worlds is flown from tail to tail as well.
+	var slung: Array = []
+	for s: Dictionary in list:
+		if s.has("chain"):
+			var ends: Array = s.chain.map(func(i): return s.planets[i][0])
+			var a: Vector3 = s.jumps.values()[0]
+			var b: Vector3 = s.jumps.values()[1]
+			for to: Vector3 in s.jumps.values():   # the two gates the chain joins
+				if to.distance_to(ends[0]) < a.distance_to(ends[0]):
+					a = to
+			for to: Vector3 in s.jumps.values():
+				if to != a and (b == a or to.distance_to(ends[-1]) < b.distance_to(ends[-1])):
+					b = to
+			var r := _start(s, a, b, ship, 60.0)
+			r.merge({"who": ship, "way": false, "s": s, "b": b, "far": a.distance_to(b), "chain": 0}, true)
+			slung.append(r)
+	runs.append_array(slung)
 	var t := 0.0
 	while t < MOST and runs.any(func(r): return not r.done):
 		for r in runs:
@@ -55,6 +74,10 @@ func _ready() -> void:
 		t += get_physics_process_delta_time()
 		for r in runs:
 			_count(r.s, r.b, r, t)
+	for r in slung:
+		runs.erase(r)
+		print("CROSS CHAIN seed %d %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slung %d times, hull lost %.0f%%" % [int(g.data.seed), r.who, "DIED" if r.died else ("there" if r.done else "NOT THERE"),
+			r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.get("best", 0), 100.0 * (1.0 - r.hp_now / r.hp)])
 	var bad := 0
 	for r in runs:
 		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), r.who, "clear way" if r.way else "straight",
@@ -113,9 +136,32 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 	if r.done or not is_instance_valid(r.me) or not r.me.alive:
 		return
 	var goal: Vector3 = s.offset + b
+	if r.has("chain"):
+		var tails: Array = s.features.filter(func(f): return f.kind == "world_tail")
+		var now: float = rules.galaxy.phenomena.clock()
+		var n: int = rules.galaxy.phenomena.chain_run(r.me)
+		r["best"] = maxi(int(r.get("best", 0)), n)
+		while r.chain < tails.size():
+			var f: Dictionary = tails[r.chain]
+			var fp := GalaxyGen.feature_pos(f, now)
+			# Where the tail lies nearest to the way to the one after it.
+			var back: Vector3 = GalaxyGen.comet_back(f, fp) * float(f.tail)
+			var next := b
+			if r.chain + 1 < tails.size():
+				var np := GalaxyGen.feature_pos(tails[r.chain + 1], now)
+				next = np + GalaxyGen.comet_back(tails[r.chain + 1], np) * float(f.tail) * 0.4
+			var on: Vector3 = Geometry3D.get_closest_points_between_segments(fp + back * 0.2, fp + back * 0.7, r.me.global_position - s.offset, next)[0]
+			var been: Array = (r.me.get_meta("chain_run", {}) as Dictionary).get("been", [])
+			if r.chain in been or (on - (r.me.global_position - s.offset)).dot(next - on) < 0.0:
+				if OS.has_environment("CROSS_TRACE"):
+					print("CHAIN %d %s at %.1f s v %.0f" % [r.chain, "slung" if r.chain in been else "MISSED by %.1f km" % (on.distance_to(r.me.global_position - s.offset) / 1000.0), r.t, r.me.velocity.length()])
+				r.chain += 1
+				continue
+			goal = s.offset + on
+			break
 	var to: Vector3 = (rules.galaxy.way_round(r.me, goal) if r.way else goal) - r.me.global_position
 	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0,
-		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > 0.6})
+		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.6 if not r.has("chain") else 0.2)})
 
 
 func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
