@@ -206,6 +206,11 @@ static func stands_now() -> Rect2:
 	return stands_rect if Engine.get_process_frames() - stands_frame <= 1 else Rect2()
 static func notice_now() -> Rect2:
 	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
+## The YOU plate (where you are, the plane's limit): the kit's line steps below it.
+static var you_rect := Rect2()
+static var you_frame := -10
+static func you_now() -> Rect2:
+	return you_rect if Engine.get_process_frames() - you_frame <= 1 else Rect2()
 ## The Tab info lines under the globe (clock and system, heading, Core
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()
@@ -858,18 +863,6 @@ static func panel_scale() -> float:
 	if ml is SceneTree and (ml as SceneTree).root:
 		h = (ml as SceneTree).root.get_visible_rect().size.y
 	return [0.8, 1.15, 1.5][panel_size] * clampf(h / 900.0, 0.8, 1.0)
-
-
-static func describe() -> String:
-	return "\n".join([
-		"F2  View: %s" % VIEW_NAMES[view],
-		"F3  Damage smoke and fire on parts: %s" % _on(damage_fx),
-		"F4  Shot trails and hit pins: %s" % _on(trails),
-		"F5  Incoming volley warning: %s" % _on(incoming),
-		"F6  Panel size: %s" % PANEL_NAMES[panel_size],
-		"F8  Sensor globe (SIMPLE: off, small, big)   F9  globe north-up / heading-up",
-		"F7  Shot speed (host, for everyone): %s" % SPEED_NAMES[maxi(0, SPEEDS.find(float(Net.settings.get("shot_speed", 1.0))))],
-	])
 
 
 static func _on(b: bool) -> String:

@@ -30,6 +30,8 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = 100.0
+	for p in arena.last_input:   # nobody presses a key here: after a minute all would count as away
+		arena.last_input[p] = arena._time
 	if _raider != null and arena.crew.has(RAIDER):
 		arena.avatar_pos[RAIDER] = [_me.ship_id, _raider, 0.0]
 
@@ -63,7 +65,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -182,6 +184,102 @@ func _arrows() -> String:
 	for k in broken.size():
 		_me.hp[broken[k]] = was[k]
 	return bad
+
+
+## A hole beside the reactor's battery sign, seen from around it: the arrow's words
+## stand over the arrow, never beside it in another room, never on your figure
+## (vision, 28 Dec: they lay over the pilot's head in the cockpit).
+func _over_tip() -> String:
+	var mate := 90
+	for seat: String in _me.seats():   # somebody sits everywhere, so that their signs are in the way
+		arena.crew[mate] = {"team": _me.team, "ship": _me.ship_id, "seat": seat, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		Net.players[mate] = "Mate%d" % mate
+		mate += 1
+	var walk: Array = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t))
+	var bad := await _round(ShipInterior.nearest_walkable(_me, _me.cells[_me.types.find("reactor")]), walk)
+	if bad == "":
+		bad = await _sign_goes()
+	for q in range(90, mate):
+		arena.crew.erase(q)
+		Net.players.erase(q)
+	return bad
+
+
+## A hole there, looked at from the tiles around it to all four sides.
+func _round(hole: Vector3i, walk: Array) -> String:
+	var there := ShipInterior.tile_center(hole)
+	var bad := ""
+	var seen := 0
+	var gone := 0
+	for t: Vector3i in walk:
+		var d := ShipInterior.tile_center(t).distance_to(there)
+		if t.y != hole.y or d < 1.5 or d > 8.0:
+			continue
+		for yaw: float in [0.0, PI * 0.5, PI, PI * 1.5]:
+			ctl._walk_yaw = yaw
+			arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+			_me.breaches = {hole: 0.0}
+			await _wait(0.2)
+			if over.arrow_words.is_empty() or not str(over.arrow_words[0]).begins_with("HULL BREACH"):
+				continue
+			seen += 1
+			var r: Rect2 = over.arrow_words[1]
+			var tip: Vector2 = over.arrow_words[2]
+			var you: Rect2 = over.arrow_words[3]
+			var from := "a hole at %s from %s, %d: " % [hole, t, roundi(rad_to_deg(yaw))]
+			if not r.has_area():
+				gone += 1
+			elif tip.x < r.position.x or tip.x > r.end.x or absf(r.get_center().y - tip.y) > 190.0:
+				bad = from + "the words stand at %s, their arrow at %s" % [r, tip]
+			elif you.intersects(r):
+				bad = from + "the words lie on your own figure"
+			if bad != "" or seen in [1, 5, 9]:
+				await _snap("over_tip_%d" % seen)
+			if bad != "":
+				_me.breaches = {}
+				return bad
+	_me.breaches = {}
+	print("[foot] a hole at %s: %d views with the arrow, %d without room for its words" % [hole, seen, gone])
+	return "" if gone == 0 and seen >= 4 else "a hole at %s: the arrow showed in %d views, in %d without room" % [hole, seen, gone]
+
+
+## A crew sign put right where the words will stand is gone from their third picture on,
+## through their whole first second (vision, 28 Dec).
+func _sign_goes() -> String:
+	var hole: Vector3i = ShipInterior.nearest_walkable(_me, _me.cells[_me.types.find("reactor")])
+	var cam := get_viewport().get_camera_3d()
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var d := ShipInterior.tile_center(t).distance_to(ShipInterior.tile_center(hole))
+		if t.y != hole.y or d < 2.5 or d > 8.0 or not ShipInterior.walkable(_me, t):
+			continue
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+		_me.breaches = {hole: 0.0}
+		await _wait(0.8)
+		var tags: Array = _me.interior.find_children("Tag", "Label3D", true, false).filter(func(l): return l.text != "" and l.is_visible_in_tree())
+		if tags.is_empty() or over.arrow_words.is_empty() or not (over.arrow_words[1] as Rect2).has_area():
+			continue
+		var l: Label3D = tags[0]
+		var was: Vector3 = l.position
+		l.global_position = cam.project_position((over.arrow_words[1] as Rect2).get_center(), 6.0)
+		_me.breaches = {}
+		await _wait(0.4)
+		var shown := l.is_visible_in_tree()   # nothing in its way: it stands there
+		_me.breaches = {hole: 0.0}
+		var frames := 0
+		var lay := 0
+		var from := Time.get_ticks_msec()
+		while frames < 10 and Time.get_ticks_msec() - from < 6000:
+			await get_tree().process_frame
+			if not over.arrow_words.is_empty() and (over.arrow_words[1] as Rect2).has_area():
+				frames += 1
+				lay += int(l.is_visible_in_tree())
+		await _snap("sign_goes")
+		var text := l.text
+		l.position = was
+		_me.breaches = {}
+		print("[foot] the sign %s where the words come: stood %s, then under them in %d of %d pictures" % [text, shown, lay, frames])
+		return "" if shown and frames >= 5 and lay <= 2 else "the sign %s lay under the words of an arrow in %d of %d pictures (stood before: %s)" % [text, lay, frames, shown]
+	return "no place where a crew sign and an arrow are in one picture"
 
 
 ## No air in the room: the plate names no key, the one arrow leads to a room
@@ -781,6 +879,28 @@ func _true_ways() -> String:
 	return bad
 
 
+## Somebody flies and a gun stands empty: from the control room's own door the
+## arrow leads to the gun, not to the seat that only locks doors (two people on
+## one ship, 28 Dec: the one who woke in the medbay was sent there in a fight).
+func _free_gun() -> String:
+	var chair := ShipInterior.seat_part(_me, "control")
+	if chair < 0 or not ControlLinks.guns_at(_me, "control").is_empty():
+		return "this ship has no control room without guns: the case is not tested"
+	arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var near: Array = ShipInterior.tiles(_me).keys().filter(func(t): return t.y == _me.cells[chair].y and ShipInterior.walkable(_me, t) and ShipInterior.can_stand(_me, ShipInterior.tile_center(t)))
+	near.sort_custom(func(a, b): return (a - _me.cells[chair]).length_squared() < (b - _me.cells[chair]).length_squared())
+	var bad := ""
+	for t: Vector3i in near.filter(func(q): return not ShipInterior.in_reach(_me, ShipInterior.tile_center(q), chair)).slice(0, 3):
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.5)
+		if not over.job_said.begins_with("TO GUN"):
+			bad = "a gun stands empty and at %s the arrow says '%s'" % [t, over.job_said]
+	await _snap("free_gun")
+	arena.crew.erase(89)
+	return bad
+
+
 ## A gun runs dry. Nobody sits at it: the arrow leaves it alone. Somebody does:
 ## to the hold, then to that gun.
 func _fetch_rounds() -> String:
@@ -927,6 +1047,7 @@ func _boarder_breaks() -> String:
 	_me.target_id = 0
 	_me.battle_left = 0.0
 	_me.last_hit = -100.0
+	_me.set_meta("foe_hit_t", -100.0)   # the case before may have left a fight
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(at))
 	ctl.walk_hud._i_flew = 0
 	var said := []
@@ -1087,14 +1208,18 @@ func _ladders() -> String:
 				await _wait(0.5 if tried.is_empty() else 0.25)
 				if over.drone_said == "":
 					continue   # one is in sight through the ladder's hole
-				tried[up] = int(tried.get(up, 0)) + 1
 				await _snap("below_%s_%d_%d" % ["up" if up else "down", int(off * 10), k])
+				if DronesLeft.places(arena, _foe).any(func(p: Array) -> bool: return ShipInterior.tile_of(p[0]).y == deck):
+					continue   # one has climbed over to my deck: not the case meant here
+				tried[up] = int(tried.get(up, 0)) + 1
 				if not over.drone_said.ends_with("up" if up else "down"):
 					return "a bot %s: the arrow says '%s'" % ["above" if up else "below", over.drone_said]
 				# It stands at the ladder, not somewhere beyond it.
-				var rung := RoomSeal.ladder_at(_foe, foot[0], foot[0] + Vector3i(0, 1 if up else -1, 0))
-				var rp: Vector2 = ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (rung + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0)))
-				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rp.distance_to(rp.clamp(q[1].position, q[1].end)) > 80.0):
+				# The new Vanguard has two that lead up side by side: either will do.
+				var rp: Array = foot.map(func(t: Vector3i) -> Vector2:
+					var rung := RoomSeal.ladder_at(_foe, t, t + Vector3i(0, 1 if up else -1, 0))
+					return ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (rung + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0))))
+				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rp.all(func(r: Vector2) -> bool: return r.distance_to(r.clamp(q[1].position, q[1].end)) > 80.0)):
 					return "%.1f m from the ladder %s the arrow %s is not at it (%s)" % [off, "up" if up else "down", Clarity._pointers[0][1], rp]
 				if over.arrows_drawn != 1:
 					return "a bot %s, %.1f m from the ladder: %d arrows" % ["above" if up else "below", off, over.arrows_drawn]

@@ -117,6 +117,30 @@ func _mend_drone() -> void:
 				d.set_module_hp.rpc(i, d.max_hp[i])
 
 
+func _part_marked() -> bool:
+	var s := my_ship()
+	var d := ship_of("drone")
+	return s != null and d != null and s.target_id == d.ship_id and s.target_module >= 0
+
+
+func _mark_one() -> void:
+	if Clarity.gun_pov:
+		await tap(KEY_Z)
+	var split: Control = ctl()._split
+	await until(func(): return not Clarity.gun_pov and split.cursor_aims("gun1"), 5.0)
+	for _k in 4:
+		await until(func():
+			var at = split._project(1, _drone_at())
+			if at != null:
+				get_viewport().warp_mouse(at)
+			return split.hover_ship == ship_of("drone"), 5.0)
+		free_button(MOUSE_BUTTON_RIGHT, true)
+		await wait(0.2)
+		free_button(MOUSE_BUTTON_RIGHT, false)
+		if await until(_part_marked, 2.0):
+			return
+
+
 ## Now it may break. Until here it could not: your pilot shoots what you lock,
 ## and had it dead in 8 s while you were still reading about the views.
 func _drone_breaks() -> void:
@@ -254,7 +278,7 @@ func _steps_all() -> Array:
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The dashed edge is how far the turret can turn.",
 			"solve": func(): await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0)},
-		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 592.0, 332.0, 112.0)], "text": "Click {LMB} to fire. Hit the drone.",
+		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 592.0, 332.0, 112.0)], "text": "{CLICK} to fire. Hit the drone.",
 			"check": func(): return _health("drone") < 0.97,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
@@ -269,9 +293,9 @@ func _steps_all() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 295, 845, 455]}, {"to": "gunnery/zoom", "box": [565, 295, 845, 455], "pair": ["view", [565, 295, 845, 455]], "captions": ["normal", "holding RMB"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
+		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 295, 845, 455]}, {"to": "gunnery/zoom", "box": [565, 295, 845, 455], "pair": ["view", [565, 295, 845, 455]], "captions": ["normal", "holding RIGHT CLICK"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
 			"sheet_pre": func(): await beat_pre(); await wait(1.2), "sheet_post": beat_post,
-			"text": "Hold {RMB} to zoom in.",
+			"text": "Hold {RIGHT CLICK} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (tut.sheet_shots == "" or _beat_go),
 			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await beat(); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
 		{"id": "view", "sheet_out": [], "sheet": 0.1, "sheet_keep": ["window"], "enter": func(): _z0 = Clarity.gun_pov; beat_arm(),
@@ -288,12 +312,17 @@ func _steps_all() -> Array:
 				await wait(0.6),
 			"check": func(): return tut._t_step > 5.0,
 			"solve": func(): await until(func(): return tut._t_step > 5.0, 10.0)},
+		{"id": "mark", "text": "In the target window {RIGHT CLICK} marks a part. Your shots then go there, else to the middle. **Mark one**.",
+			"enter": func(): my_ship().target_module = -1,
+			"check": _part_marked,
+			"hint": "{Z} opens the target window.",
+			"solve": _mark_one, "limit": 40.0},
 		{"id": "kill", "enter": _drone_breaks, "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
 			"sheet_pre": func(): await until(func(): return _health("drone") < 0.55 or _dead("drone"), 30.0), "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
-			"hint": "Put the crosshair on the lead mark ahead of the drone and hold {LMB}.",
+			"hint": "Put the crosshair on the lead mark ahead of the drone and hold {CLICK}.",
 			"solve": func():
 				if Clarity.gun_pov != _z0:
 					await tap(KEY_Z)   # back to the view you started in
@@ -315,7 +344,7 @@ func _steps_all() -> Array:
 			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 36.0, 48.0), "limit": 50.0},
 		# QA 24 Dec: a Ranger flown alone won 0 of 6 from the helm, 3 of 6 like this.
 		{"id": "alone", "card": true, "title": "ALONE IN A SHIP FOR TWO?",
-			"text": "In the cockpit, lock on to the enemy ({RMB}), then stand up ({MAN}). The **autopilot** holds the distance while you sit here and fire the big gun yourself."},
+			"text": "In the cockpit, lock on to the enemy ({RIGHT CLICK}), then stand up ({MAN}). The **autopilot** holds the distance while you sit here and fire the big gun yourself."},
 	]
 
 

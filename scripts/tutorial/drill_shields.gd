@@ -261,12 +261,12 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SHIELDS AND DAMAGE",
 			"text": "How ships take hits: shields first, then the parts behind them, which glow, smoke and crack before they break. A practice target waits ahead; nothing here can hurt you."},
-		{"id": "lock", "text": "Lock on to the target: {RMB}.",
+		{"id": "lock", "text": "Lock on to the target: {RIGHT CLICK}.",
 			"enter": _spawn_target,
 			"check": func(): return _locked_on("target"),
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"solve": func(): await wait(0.8); await _lock_solve("target")},
-		{"id": "shield", "sheet": 0.5, "text": "Its **shield** catches your shots first. Hold {LMB} until the shield breaks.",
+		{"id": "shield", "sheet": 0.5, "text": "Its **shield** catches your shots first. Hold {CLICK} until the shield breaks.",
 			"enter": _arm_target,
 			# QA r15: the picture shows the bubble itself, close, at a hit.
 			# QA r17: the whole bubble in the frame (camera back by its size),
