@@ -44,6 +44,10 @@ func _ready() -> void:
 		return
 	if type != "all":
 		list = list.slice(0, 1)
+	for x in OS.get_cmdline_user_args():   # --cross-at=3600: the same trip that many seconds into a match
+		if x.begins_with("--cross-at="):
+			rules.arena._time += float(x.trim_prefix("--cross-at="))
+			await get_tree().create_timer(1.0).timeout
 	var runs: Array = []
 	for s: Dictionary in list:
 		if OS.has_environment("CHAIN_ONLY"):
