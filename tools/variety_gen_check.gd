@@ -279,8 +279,11 @@ func _init() -> void:
 					places.append(["Exchange", (s.station as Vector3).length()])
 				for to in s.jumps:
 					places.append(["gate", (s.jumps[to] as Vector3).length()])
-				for p in s.planets:
-					places.append(["world", (p[0] as Vector3).length() - float(p[1])])
+				for k in s.planets.size():
+					var p: Array = s.planets[k]
+					# A small home's moon for its base may stand nearer (LandingSites.TIGHT), never near the loops.
+					var home_moon: bool = s.get("sites", []).any(func(si): return int(si.world) == k and int(si.team) >= 0)
+					places.append(["home moon" if home_moon else "world", (p[0] as Vector3).length() - float(p[1])])
 				# Giants (vision 20 Dec: they must LOOK giant) are meant to fill the
 				# sky from every place: only clear of loops and of the giant's zone.
 				var big_body: bool = Gen.GIANT_BODY.has(str(s.type)) and s.homes.is_empty()
@@ -290,7 +293,7 @@ func _init() -> void:
 						if float(pl[1]) < maxf(prom, Gen.giant_zone(s)) + 2000.0:
 							print("FAIL seed %d %s %s at %d m inside the giant's loops or zone (%d m)" % [seed, s.type, pl[0], int(pl[1]), int(maxf(prom, Gen.giant_zone(s)))]); fails += 1
 						continue
-					if float(pl[1]) < inner - 1.0 or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
+					if float(pl[1]) < inner * (LandingSites.TIGHT if pl[0] == "home moon" else 1.0) - 1.0 or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
 						print("FAIL seed %d %s %s at %d m (inner orbit %d, prominence reach %d, loop %.2f rad)" % [seed, s.type, pl[0], int(pl[1]), int(inner), int(prom), loop_angle]); fails += 1
 				if not big_body and inner < float(st.r) * Space.INNER_ORBIT + float(st.binary) - 1.0:
 					print("FAIL seed %d %s inner orbit capped at %.1f star radii" % [seed, s.type, inner / float(st.r)]); fails += 1
