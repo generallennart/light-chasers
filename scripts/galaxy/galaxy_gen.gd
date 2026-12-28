@@ -6081,6 +6081,7 @@ static func _pace_belts(s: Dictionary) -> void:
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
 ## ships fly at is set for each way, so that straight takes SPLIT_COST clear ways.
 const SPLIT_COST := 2.6
+const SPLIT_COST_4 := 2.3   # between four gates (four teams): there the shown way is flown quicker than reckoned (3.5, flown 28 Dec)
 static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	var free := clear_way_free(s)
@@ -6107,7 +6108,7 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 				var turn := rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k]))
 				if gone > 30000.0 and turn > 45.0:
 					way += 2.0 + 10.0 * pow(minf((turn - 45.0) / 25.0, 1.0), 2.0)
-			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / (SPLIT_COST * way - 36.0), 300.0, 1700.0)])
+			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / ((SPLIT_COST_4 if gates.size() > 3 else SPLIT_COST) * way - 36.0), 300.0, 1700.0)])
 	f.split["ways"] = ways
 
 
