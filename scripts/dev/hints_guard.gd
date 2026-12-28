@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5166,6 +5166,52 @@ func _way_out_bad(way: String, shot: Rect2) -> String:
 
 ## Changing ships: where FLY IT stood the page says why not yet and counts, it does
 ## not close, and the line in flight has its key only when that helps (vision, 28 Dec).
+## The line about a jump keeps the usual gap to my own ship, whatever I fly,
+## flying free and locked on.
+func _line_gap() -> String:
+	var out := ""
+	for nm: String in ["Gleaner", "Ranger", "Vanguard"]:
+		var was: int = await _board(nm)
+		var s: Node = _me
+		var at: Vector3 = s.global_position + Vector3(0, 4000, 0)
+		var foe: Node = await _foe("Dart", at + Vector3(0, 0, -400))
+		foe.set_meta("tutorial_safe", true)
+		s.set_meta("tutorial_safe", true)
+		_hold = func() -> void:
+			s.velocity = Vector3.ZERO
+			s.global_position = at
+			s.jump_charge = 0.3
+			s.jump_note = "EMERGENCY JUMP to Qutir, 16 s left"
+			if is_instance_valid(foe):
+				foe.global_position = at + Vector3(0, 0, -400)
+		for lock: bool in [false, true]:
+			if lock:
+				_ctl._set_heading_from(s)
+				await _wait(0.5)
+				await _right_click()
+			await _wait(1.5)
+			await _snap("line_gap_%s_%s" % [nm.to_lower(), "locked" if lock else "free"])
+			var l: Label = _ctl._volley_label
+			var gap := INF
+			if l.text.contains("EMERGENCY JUMP"):
+				var r := l.get_global_rect()
+				var own: Rect2 = Clarity.own_ship_now()
+				gap = maxf(maxf(own.position.x - r.end.x, r.position.x - own.end.x), maxf(own.position.y - r.end.y, r.position.y - own.end.y))
+			print("[hints] %s, locked on %s: '%s', %.0f px from my ship" % [nm, _ctl.pilot_locked(), l.text, gap])
+			if out == "" and (gap == INF or gap < 11.0):
+				out = "%s, locked %s: the line '%s' stands %.0f px from my ship" % [nm, lock, l.text, gap]
+		_hold = Callable()
+		s.jump_charge = 0.0
+		s.jump_note = ""
+		arena.ships.erase(foe.ship_id)
+		foe.queue_free()
+		arena._put_in_seat(1, was, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		_me = arena.ships.get(was)
+		await _wait(0.5)
+	return out
+
+
 ## BLOCKED BY OUR HULL: the pilot does what it says, and the gun is free.
 func _blocked() -> String:
 	var turns := {"nose down": [Vector3.RIGHT, -1.0], "nose up": [Vector3.RIGHT, 1.0], "turn left": [Vector3.UP, 1.0], "turn right": [Vector3.UP, -1.0]}

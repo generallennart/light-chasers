@@ -597,7 +597,7 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_now()
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var hull := sr.grow(preload("res://scripts/clarity/ship_bar.gd").OWN_GAP) if sr.size.x > 0.0 else Rect2()   # the gap every note keeps (vision, 29 Dec: EMERGENCY JUMP touched it)
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() or Engine.get_process_frames() - PilotHud.way_out_frame <= 2 else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
@@ -616,8 +616,8 @@ func _place_volley_label() -> void:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
-				tries.append(hull.end.y + 8.0)
-				tries.append(hull.position.y - 6.0 - lsz.y)
+				tries.append(hull.end.y + 1.0)
+				tries.append(hull.position.y - 1.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
 			# Any free height: down from where it stood first, then up.
