@@ -15,6 +15,7 @@ const LEAST := 6           # parts; a smaller ship leaves one wreck as before
 const MAX_PAIRS := 6       # one more: the oldest pair goes (no economy: nobody mines them)
 const LIFE := 90.0         # s without an economy
 const FADE := 5.0
+const IN_FIRE := 1.8       # s after the blast without its pale edge and its name: the fire is the picture
 const SHOVE := 8.0         # m/s, how hard a piece pushes what it overlaps
 
 
@@ -136,6 +137,9 @@ static func _place(arena: Node, p: Dictionary) -> void:
 		if p.wid < 0 and p.t > LIFE - FADE:
 			p.node.scale = Vector3.ONE * maxf(0.05, (LIFE - p.t) / FADE)
 		p.node.visible = p.t >= 0.0 and arena.in_view_system(p.sys)
+		var edge := p.node.get_node_or_null("StarEdge") as Node3D
+		if edge:
+			edge.visible = p.t >= IN_FIRE
 
 
 ## The bodies near a point, as arena.rocks_near lists rocks: [centre, radius].
@@ -242,6 +246,7 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 			tag.position = Vector3.ZERO
 			tag.set_script(preload("res://scripts/combat/scrap_tag.gd"))   # clear of the target's bracket and the panels
 			tag.arena = arena
+			tag.piece = p
 			for c in root.get_children():
 				if c is MeshInstance3D and c.mesh:
 					var box: AABB = c.transform * c.mesh.get_aabb()

@@ -193,6 +193,8 @@ func _layout(n_cards: int) -> void:
 			# lies under the window's corner, the window drops to the lower
 			# right (and stays there until the upper corner is well clear).
 			var tp = _project(0, target.global_position) if target != null and is_instance_valid(target) else null
+			if target == null and not _blast.is_empty():
+				tp = _project(0, ArtFx.blast_place(_blast))
 			# The full (Tab) window is as big as fits beside the target, in
 			# steps so it does not breathe as the target drifts.
 			if full and not aiming_window and tp != null and tp.y < 12.0 + ch + 120.0:
@@ -309,7 +311,7 @@ func _process(delta: float) -> void:
 	_keep_picture()
 	_fade_window(delta)
 	target = cards[0] if not cards.is_empty() else null
-	_layout(0 if Clarity.sheet_bare else cards.size())
+	_layout(_windows_now())
 	Clarity.card_windows = windows()   # this frame's: whoever draws after us keeps off it at once
 	# Perf: when our views cover the whole screen the main 3D view behind
 	# them is never seen; rendering it anyway cost a full extra frame.
@@ -330,8 +332,12 @@ func _keep_off_own() -> void:
 	if now == null or not _rects[1].intersects(now):
 		return
 	Clarity.own_ship_rect = now
-	_layout(0 if Clarity.sheet_bare else cards.size())
+	_layout(_windows_now())
 	Clarity.card_windows = windows()
+
+
+func _windows_now() -> int:
+	return 0 if Clarity.sheet_bare else maxi(cards.size(), int(not _blast.is_empty()))
 
 
 ## Screen rects of the target windows that are there, also one that is still
@@ -353,6 +359,64 @@ var _win_ship: Node = null
 var _win_alive := false
 var _win_died := false
 var _win_a := 0.0   # 0 closed .. 1 fully there
+
+## The ship you had locked blows up: the window stays on it until the great blast
+## is over (vision, 28 Dec: at 600 m there is nothing else to see it by). Only the
+## picture and the name; a new lock takes the window at once.
+const BLAST_LOOK := 1.5       # s after the blast
+const BLAST_WIDE := 1.35      # times as far away by then, so that the fire fits
+const BLAST_LATE := 0.4       # s the news of the blast may come after the ship's end
+var _blast := {}              # ArtFx.blast_of it, {} = none
+var _blast_id := 0
+var _blast_name := ""
+var _blast_wait := 0.0
+var _blast_out := false       # it is over: the window fades with its last picture
+
+
+## True while the window is taken by a ship that blows up.
+func _on_blast(delta: float, step: float) -> bool:
+	if _blast_id == 0:
+		return false
+	var next = arena.ships.get(mine.target_id) if mine != null else null
+	if next != null and next.alive and next.ship_id != _blast_id:
+		_blast_id = 0
+		_blast = {}
+		return false
+	if not _blast_out:
+		_blast = ArtFx.blast_of(_blast_id)
+		_blast_wait -= delta
+		_blast_out = _blast_wait <= 0.0 if _blast.is_empty() else Defs.game_time() > _blast.blast + BLAST_LOOK
+	if _blast_out:
+		_blast = {}
+		_win_a = maxf(0.0, _win_a - step)
+		if _win_a <= 0.0:
+			_blast_id = 0
+	cards = []
+	_win_ship = null
+	_win_died = false
+	_holders[1].modulate.a = _win_a
+	return true
+
+
+func _place_blast_camera(delta: float) -> void:
+	var line := (ArtFx.blast_place(_blast) - Smooth.pos(mine)).normalized()
+	if _rects[1].size.x <= 0.0 or line == Vector3.ZERO:
+		return
+	var b := _side_basis(1, line, delta)
+	var k := smoothstep(0.0, 1.0, (Defs.game_time() - _blast.since) / maxf(ArtFx.burn_secs(_blast) + 0.4, 0.1))
+	var d := _fit_dist(1, _blast.r) * lerpf(1.0, BLAST_WIDE, k)
+	_cams[1].fov = FOV
+	_cams[1].global_transform = Transform3D(b, ArtFx.blast_place(_blast) + b.z * d)
+	_cams[1].near = maxf(0.05, d - _blast.r * 4.0)
+	_cams[1].far = minf(Clarity.far(), d + maxf(_blast.r * 6.0, 300.0))
+	_cams[1].environment = Clarity.panel_env(get_viewport().world_3d)
+
+
+func _blast_card(font: Font) -> void:
+	var hr := _card_last
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9 * _win_a))
+	_card_frame(hr, 0.0, _win_a)
+	_label(font, hr.position + Vector2(12, 24), _blast_name, Color(1, 1, 1, _win_a), 18)
 
 func _fade_window(delta: float) -> void:
 	if not Clarity.simple():
@@ -380,6 +444,13 @@ func _fade_window(delta: float) -> void:
 	var step := delta / WINDOW_FADE
 	if _win_ship != null and _win_alive and not _win_ship.alive:
 		_win_died = true   # killed while you looked, wreck or not: it fades, then the next one
+		if _lock_a > 0.5 and _win_a >= 1.0:
+			_blast_id = _win_ship.ship_id
+			_blast_name = _win_ship.mark_title()
+			_blast_wait = BLAST_LATE
+			_blast_out = false
+	if _on_blast(delta, step):
+		return
 	if want != _win_ship:
 		var gone: bool = _win_ship != null and (want == null or _win_died or not (_win_ship.alive or Hulk.is_wreck(_win_ship)))
 		if gone and _win_a > 0.0 and Clarity.here(_win_ship):
@@ -672,6 +743,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		# a dark ground (no star, world or bright cloud behind it).
 		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else minf(Clarity.far(), cd + maxf(s.radius * 6.0, 300.0))
 		_cams[i].environment = Clarity.panel_env(get_viewport().world_3d)
+	if not _blast.is_empty():
+		_place_blast_camera(delta)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
@@ -867,6 +940,8 @@ func _draw() -> void:
 			_simple_card(font)
 		elif _gone_ship() != null and _win_a > 0.0:
 			_gone_card(font, _gone_ship())
+		elif _blast_id != 0 and _win_a > 0.0:
+			_blast_card(font)
 		elif _win_a > 0.0:
 			_card_frame(_card_last, _lock_a, _win_a)
 	else:
@@ -1064,6 +1139,8 @@ const NEAR_BREAK := 0.3
 ## Does the pilot's ring, `wide` metres around `nose`, touch the target, or the
 ## place where it will be when the shots arrive?
 func _nose_meets(nose: Vector3, wide: float) -> bool:
+	if target == null:
+		return false   # the window stands on a ship that blows up
 	var speed: float = controller._markers._seat_speed(mine, "helm")
 	var way: Vector3 = (target.velocity - mine.velocity) * (nose.distance_to(mine.global_position) / speed) if speed > 0.0 else Vector3.ZERO
 	var line: Vector3 = -mine.global_basis.z
@@ -1119,19 +1196,22 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		corners_drawn.clear()
 	for m in ship.cells.size():
 		if ship.ghost[m]:
-			if ship.has_method("part_gone") and ship.part_gone(m):
-				# DESTROYED (broken off): an empty dashed square where it was;
-				# a BROKEN part (still there) keeps the white X below.
+			var a: float = ship.lost_mark(m) if ship == mine and ship.part_gone(m) else 0.0
+			if a > 0.0:
+				# DESTROYED (broken off), on your own ship: an empty dashed square
+				# where it was, for a moment. On any other ship the torn hole says
+				# it alone. A BROKEN part (still there) keeps the white X below.
 				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
 				if hp_ != null and _rects[i].has_point(hp_):
 					var q := k * 0.75
 					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
-					draw_rect(rr, Color(0, 0, 0, 0.55))
+					var col := Color("ffb070", a)
+					draw_rect(rr, Color(0, 0, 0, 0.55 * a))
 					for e in 4:
 						var c0: Vector2 = [rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)][e]
 						var c1: Vector2 = [Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y), rr.position][e]
-						draw_line(c0, c0.lerp(c1, 0.35), Color("ffb070"), 2.0)
-						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
+						draw_line(c0, c0.lerp(c1, 0.35), col, 2.0)
+						draw_line(c1, c1.lerp(c0, 0.35), col, 2.0)
 			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] in Defs.BRAINS   # a frigate's bridge had no mark

@@ -794,7 +794,10 @@ var _plans := {}   # lost part -> the edges of its box, on your own ship
 
 
 func _show_plan(i: int) -> void:
-	var on := part_gone(i) and _view_mine
+	var shown := lost_mark(i) if part_gone(i) and _view_mine and not has_meta("hull_hidden") else 0.0
+	var on := shown > 0.0
+	if on and _plans.has(i):
+		(_plans[i].mesh.surface_get_material(0) as StandardMaterial3D).albedo_color.a = PLAN_EDGE.a * shown
 	if _plans.has(i):
 		_plans[i].visible = on
 		return
@@ -1089,6 +1092,9 @@ var _bearing_t := 0.0
 
 
 func _process(delta: float) -> void:
+	if _view_mine:
+		for i: int in lost_at:
+			_show_plan(i)
 	_bearing_t -= delta
 	if _bearing_t <= 0.0:
 		_show_rounds()
@@ -2815,10 +2821,24 @@ func part_doom(i: int) -> float:
 	return ruin_frac(i)
 
 
+## The marks over a part your own ship lost: 1 = shown .. 0 = gone. They say what
+## went, then leave the torn hole to speak; Tab and being on foot (where it is
+## built again) bring them back (vision, 28 Dec).
+const LOST_MARK := 3.0        # s
+const LOST_MARK_FADE := 0.6   # s of them it fades
+var lost_at := {}             # part -> game time it went
+
+func lost_mark(i: int) -> float:
+	if Clarity.informed or Clarity.walking:
+		return 1.0
+	return clampf((float(lost_at.get(i, -INF)) + LOST_MARK - Defs.game_time()) / LOST_MARK_FADE, 0.0, 1.0)
+
+
 func _mark_lost(i: int) -> void:
 	if lost.size() != types.size():
 		lost.resize(types.size())
 	lost[i] = 1
+	lost_at[i] = Defs.game_time()
 	# Nobody goes on aiming at a hole.
 	if arena_node and is_inside_tree() and multiplayer.is_server():
 		for o in arena_node.ships.values():

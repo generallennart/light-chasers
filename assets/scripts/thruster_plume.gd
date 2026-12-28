@@ -50,6 +50,20 @@ func set_team(t: int) -> void:
 		fresh.free()
 
 
+const CRUISE_BURN := 0.6   # of a full flame at the ship's own full speed
+
+## m/s the ship's own thrusters take it to, as it was built.
+static func top_speed(ship: Node) -> float:
+	if not ship.has_meta("plume_top"):
+		var push := 0.0
+		if ship.has_method("_thruster_list"):
+			for e in ship._thruster_list():
+				if e[2] == Vector3i(0, 0, -1):
+					push += e[1]
+		ship.set_meta("plume_top", clampf(push * 6.0 / maxf(float(ship.types.size() if ship.get("total_cells") == null else ship.total_cells), 1.0) / Defs.DAMPING, 4.0, 40.0))
+	return ship.get_meta("plume_top")
+
+
 func _process(delta: float) -> void:
 	if _ship == null or delta <= 0.0 or not is_instance_valid(_ship):
 		return
@@ -60,8 +74,10 @@ func _process(delta: float) -> void:
 	# Thrust pushes the ship toward -Z of the nozzle direction.
 	var push := -global_basis.z.normalized()
 	# Cruising along the nozzle's push keeps a steady burn (vision r4: ships
-	# moving with dark engines read as sliding, not flying).
-	var want := clampf(acc.dot(push) / 6.0, 0.0, 1.0) * 0.8 + clampf(vel.dot(push) / 30.0, 0.0, 0.4) + clampf(vel.length() / 80.0, 0.0, 0.1) + 0.12
+	# moving with dark engines read as sliding, not flying). Measured against
+	# what this ship can do: 6 m/s is all a frigate has (vision, 28 Dec).
+	var top := top_speed(_ship)
+	var want := clampf(acc.dot(push) / (top * Defs.DAMPING), 0.0, 1.0) * 0.45 + clampf(vel.dot(push) / top, 0.0, 1.0) * CRUISE_BURN + 0.12
 	var boosting: bool = _ship.get("boosting") == true
 	var rest: float = float(_ship.get("boost_rest")) if _ship.get("boost_rest") != null else 0.0
 	_t += delta

@@ -473,6 +473,41 @@ static func _jitter(r: float) -> Vector3:
 ## When the last ship_death's final blast goes off (seconds after the call).
 static var last_chain_time := 0.0
 
+## The ships blowing up now, for whoever keeps a view on them until the great
+## blast is over: ship id -> {"since", "blast": game seconds, "at", "vel", "r"}.
+## The ship itself is gone from the arena long before that.
+const BLAST_KEPT := 12.0
+const DRIFT_ENDS := 1.5   # 1/s, how fast a view stops drifting along after the blast
+static var _blasts := {}
+
+
+## The death of this ship that is on now, or {}.
+static func blast_of(id: int) -> Dictionary:
+	var b: Dictionary = _blasts.get(id, {})
+	var now := Defs.game_time()
+	return b if not b.is_empty() and now >= b.since and now < b.blast + BLAST_KEPT else {}
+
+
+## From the ship's end until its great blast, in seconds: longer for a bigger ship.
+static func burn_secs(b: Dictionary) -> float:
+	return b.blast - b.since
+
+
+## Where its middle is now: it drifts on as it burns, then the view comes to rest.
+static func blast_place(b: Dictionary) -> Vector3:
+	var t: float = Defs.game_time() - b.since
+	var after: float = maxf(0.0, t - burn_secs(b))
+	return b.at + b.vel * (minf(t, burn_secs(b)) + (1.0 - exp(-DRIFT_ENDS * after)) / DRIFT_ENDS)
+
+
+static func _note_blast(ship: Node3D, chain: float, vel: Vector3) -> void:
+	var now := Defs.game_time()
+	for id in _blasts.keys():
+		if now > _blasts[id].blast + BLAST_KEPT:
+			_blasts.erase(id)
+	_blasts[int(ship.get("ship_id"))] = {"since": now, "blast": now + chain, "at": ship.global_position, "vel": vel, "r": float(ship.radius)}
+
+
 ## A ship a strange warhead reached: no fire, no pieces. Cracks race over the
 ## hull from the hit (`at`, in the ship's space); behind them it is dark crystal,
 ## and part after part goes out, drawn towards the hit. All gone after `secs`,
@@ -649,7 +684,8 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false, 
 		hm.emission_enabled = true
 		hm.emission = Color(1.0, 0.4, 0.1)
 		hm.emission_energy_multiplier = 0.0
-	for i in n:
+	var there: Array = range(n).filter(func(i: int) -> bool: return not ship.ghost[i])   # a torn ship dies torn
+	for i: int in there:
 		var ms := Art.meshes(ship.types[i])
 		var m := MeshInstance3D.new()
 		m.mesh = ms.body if ship.hp[i] > 0.0 else (ms.wreck if ms.wreck else ms.body)
@@ -672,11 +708,12 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false, 
 	# Chain reaction: parts cook off one after another.
 	var chain := chain_time(n)
 	var pops := int(clampf(n * 0.3, 1, 24))
-	var order := range(n)
+	var order: Array = there if not there.is_empty() else range(n)
 	order.shuffle()
+	_note_blast(ship, chain, vel)
 	var pop_sounds: Array = []
 	for k in pops:
-		var i: int = order[k % n]
+		var i: int = order[k % order.size()]
 		var t := chain * float(k) / maxf(pops, 1) + randf() * 0.08
 		var local: Vector3 = ship.cell_pos(i)
 		var where := xf * local + vel * t
