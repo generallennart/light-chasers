@@ -3627,6 +3627,31 @@ func _outpost() -> String:
 	await _wait(8.0)   # the first plate goes
 	if await heard.call(own, 3.0):
 		return "the Outpost calls again within a minute"
+	if CrewLine.mending(1.0) != -1 or CrewLine.mending(0.99) != 95 or CrewLine.mending(0.61) != 60:
+		return "repairing: whole %d, nearly whole %d, 61 %% reads %d" % [CrewLine.mending(1.0), CrewLine.mending(0.99), CrewLine.mending(0.61)]
+	return await _fight_ink()
+
+
+## In a fight too: the attack in amber, what follows it in white (28 Dec: the
+## plate there kept the colour of the news before it, so the two were swapped).
+func _fight_ink() -> String:
+	var foe: Node = await _foe("Bomber", _me.global_position + Vector3(0, 0, -200))
+	foe.set_meta("bots_gone", true)
+	await _wait(1.0)
+	if not Clarity.fight_now:
+		return "a foe at 200 m, and it is no fight"
+	for e: Array in [["CONTRACT DONE: 40 Ferrite", Color.WHITE], ["YOUR OUTPOST UNDER ATTACK: in Kera", Clarity.AMBER], ["CONTRACT DONE: 41 Ferrite", Color.WHITE]]:
+		var to: float = Defs.game_time() + 15.0
+		while not _ctl.notice_idle() and Defs.game_time() < to:   # good news does not wait behind an attack
+			await get_tree().process_frame
+		_ctl._show_notice(e[0])
+		while _ctl.notice_now() != e[0] and Defs.game_time() < to:
+			await get_tree().process_frame
+		if _ctl.notice_now() != e[0]:
+			return "in a fight '%s' never stands, but '%s'" % [e[0], _ctl.notice_now()]
+		await _wait(0.1)
+		if _ctl._notice.get_theme_color("font_color") != e[1]:
+			return "in a fight '%s' stands in the wrong colour" % e[0]
 	return ""
 
 
