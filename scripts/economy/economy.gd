@@ -2112,7 +2112,44 @@ func step(delta: float) -> void:
 	if _sync_clock >= 0.25:
 		_sync_clock = 0.0
 		if multiplayer.get_peers().size() > 0 or not DisplayServer.get_name() == "headless":
-			view.receive.rpc(_snapshot())
+			_send_view(_snapshot())
+
+
+## The view goes out in parts: only what changed, and everything again every
+## VIEW_ALL seconds for whoever has just joined. Whole it was 6 kB four times a
+## second in one unreliable packet, four times what a packet holds: on a weak
+## WLAN a friend's money and queue stood still (crew, 28 Dec). The rocks are a
+## third of it and need no more than one word a second.
+const VIEW_ALL := 3.0
+var _view_told := {}   # part -> its fingerprint when last sent
+var _view_all := 0.0
+var _view_rocks := 0.0
+
+func _send_view(now: Dictionary) -> void:
+	view.receive(now)
+	if multiplayer.get_peers().is_empty():
+		return
+	var part := view_part(now)
+	if not part.is_empty():
+		view.receive_part.rpc(part)
+
+
+## What the others do not have yet.
+func view_part(now: Dictionary) -> Dictionary:
+	if time - _view_all >= VIEW_ALL:
+		_view_all = time
+		_view_told.clear()
+	var part := {}
+	for k in now:
+		if k == "rocks" and time - _view_rocks < 1.0 and _view_told.has(k):
+			continue
+		var mark := hash(var_to_bytes(now[k]))
+		if _view_told.get(k) != mark:
+			_view_told[k] = mark
+			part[k] = now[k]
+			if k == "rocks":
+				_view_rocks = time
+	return part
 
 
 func _snapshot() -> Dictionary:

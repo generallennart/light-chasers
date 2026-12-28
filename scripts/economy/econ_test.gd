@@ -794,6 +794,29 @@ func _take_checks(base: Node) -> void:
 	_check(at.call(made[4]) < at.call(made[3]) and at.call(made[3]) < at.call(made[2]) and at.call(made[2]) < at.call(made[0])
 		and spares.ids.has(made[1]) and spares.parked and made.slice(0, 5).all(func(id): return at.call(id) >= 0),
 		"every ship to take is listed, the dearest first, spares last and in one row (%s)" % [rows.map(func(q): return "%s x%d" % [q.text, q.ids.size()])])
+	# Two friends at one yard: the queue says whose ship is on the frame.
+	var me := multiplayer.get_unique_id()
+	var had: bool = Net.players.has(me)
+	if not had:
+		Net.players[me] = "Test"
+	var two := {78: {"team": 0}, me: {"team": 0}}
+	var panel := preload("res://scripts/economy/shipyard_panel.gd")
+	_check(panel.ordered_by(two, 78, 0, me) == " for Mara" and panel.ordered_by(two, me, 0, me) == " for you"
+		and panel.ordered_by({me: {"team": 0}}, me, 0, me) == "" and panel.ordered_by(two, -1, 0, me) == "",
+		"the print queue names who ordered a ship once two people share the yard")
+	if not had:
+		Net.players.erase(me)
+	# The view travels in parts: all of it to begin with, then only what changed.
+	var whole: Dictionary = econ._snapshot()
+	econ._view_told.clear()
+	econ._view_all = econ.time
+	var first: Dictionary = econ.view_part(whole)
+	var next: Dictionary = whole.duplicate()
+	next["t"] = -1.0
+	var second: Dictionary = econ.view_part(next)
+	econ._view_all = econ.time - econ.VIEW_ALL
+	_check(first.size() == whole.size() and second.keys() == ["t"] and econ.view_part(next).size() == whole.size(),
+		"other players get what changed of the economy, and all of it again every %d s (%d, %s)" % [int(econ.VIEW_ALL), first.size(), second.keys()])
 	arena.crew.erase(78)
 	Net.players.erase(78)
 	for id in made:
