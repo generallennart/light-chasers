@@ -1146,6 +1146,8 @@ func _draw_fog() -> void:
 	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
 		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)
 	_fog_last = box
+	Clarity.you_rect = box
+	Clarity.you_frame = Engine.get_process_frames()
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")

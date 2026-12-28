@@ -204,6 +204,11 @@ static func stands_now() -> Rect2:
 	return stands_rect if Engine.get_process_frames() - stands_frame <= 1 else Rect2()
 static func notice_now() -> Rect2:
 	return notice_rect if Engine.get_process_frames() - notice_frame <= 1 else Rect2()
+## The YOU plate (where you are, the plane's limit): the kit's line steps below it.
+static var you_rect := Rect2()
+static var you_frame := -10
+static func you_now() -> Rect2:
+	return you_rect if Engine.get_process_frames() - you_frame <= 1 else Rect2()
 ## The Tab info lines under the globe (clock and system, heading, Core
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()

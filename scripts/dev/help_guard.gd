@@ -310,6 +310,10 @@ func _at_pod() -> void:
 		if on[t].any(func(i: int) -> bool: return _me.types[i] == "pod") and ShipInterior.can_stand(_me, ShipInterior.tile_center(t)):
 			arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
 			arena._sync_crew.rpc(arena.crew)
+			# A shot past everybody would kill you and wants the key held: look at the enemy.
+			var to: Vector3 = (_me.global_basis.orthonormalized().inverse() * (foe.global_position - _me.to_global(ShipInterior.tile_center(t)))).normalized()
+			_ctl._walk_yaw = atan2(-to.x, -to.z)
+			_ctl._look_pitch = asin(to.y)
 			return
 
 
