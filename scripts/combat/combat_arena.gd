@@ -702,6 +702,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
+		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
+		ow.arena = self
+		add_child(ow)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self

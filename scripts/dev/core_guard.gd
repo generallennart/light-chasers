@@ -191,8 +191,8 @@ func _run() -> void:
 	var end: Array = hud.end_said
 	if end != ["YOUR TEAM IS OUT", "Your Core broke in %s's vault" % red, "%s WINS" % red]:
 		_no("the end page says %s" % [end])
-	if CoreWords.out_line(3, {mine: ""}, true) != "YOUR TEAM IS OUT: you can fly on, %s or YELLOW will win" % red and mine == 0:
-		_no("out with three teams: '%s'" % CoreWords.out_line(3, {mine: ""}, true))
+	if CoreWords.out_line(3, {mine: ""}) != "YOUR TEAM IS OUT: you watch from here, %s or YELLOW will win" % red and mine == 0:
+		_no("out with three teams: '%s'" % CoreWords.out_line(3, {mine: ""}))
 	if not "YOUR TEAM IS OUT: Your Core broke in %s's vault" % red in _read:
 		_no("nothing at the top says that we are out: %s" % [_read.slice(-4)])
 	for e: Array in [[foe, foe, false, "YOUR TEAM WINS"], [foe, -1, false, "%s WINS" % red], [-1, foe, true, "DRAW"]]:

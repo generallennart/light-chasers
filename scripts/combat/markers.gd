@@ -102,7 +102,7 @@ func _draw() -> void:
 			_seen[id] = t_now
 			if id == locked:
 				tgt_seen = true
-		var col := Clarity.glow(s.team)
+		var col := Clarity.ship_glow(s)
 		if id == locked:
 			col = TARGET
 		var dist := cam.global_position.distance_to(s.global_position)   # sizes marks

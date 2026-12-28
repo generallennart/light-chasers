@@ -1692,6 +1692,10 @@ func _eliminate(t: int, why: String) -> void:
 	for peer in arena.crew:
 		var team := _peer_team(peer)
 		arena._tile_notice_to(peer, "YOUR TEAM IS OUT" if team == t else "%s IS OUT" % Clarity.TEAM_NAMES[t % 4], CoreWords.cause(t, why, team))
+	if arena.ships.values().any(func(s): return s.alive and s.team == t and not is_base(s) and s.get("stowed") != true):
+		get_tree().create_timer(5.0).timeout.connect(func():
+			if winner == -2:
+				_announce_all("FREE TO TAKE", "%s's ships stand without crew" % Clarity.TEAM_NAMES[t % 4], arena.crew.keys().filter(func(p): return out.has(_peer_team(p)))))
 	if arena.crew.is_empty():
 		print("[match] %s IS OUT: %s" % [Clarity.TEAM_NAMES[t % 4], why])
 
@@ -1766,6 +1770,8 @@ func _announce_all(title: String, text: String, but := []) -> void:
 		if peer in but:
 			continue
 		var t := int(arena.crew[peer].get("team", -1))
+		if out.has(t):
+			t = -1   # a watcher reads every team by its name
 		arena._tile_notice_to(peer, own_words(title, t), own_words(text, t))
 	if arena.crew.is_empty():
 		print("[match] %s: %s" % [title, text])

@@ -66,7 +66,7 @@ static func rank_of(text: String) -> int:
 ## Which Core a line of news is about, as its reader names it ("YOUR", "RED"),
 ## "" for any other line. Goals and answers to a key are no news.
 const SEEN := "REVEALED: "
-const CORE_NEWS := [" CORE IS IN YOUR VAULT", " HAS YOUR CORE", " STOLE YOUR CORE: ", "YOU HAVE THE ", " HAS THE BLUE CORE: ", " HAS THE RED CORE: ", " HAS THE YELLOW CORE: ", " HAS THE GREY CORE: "]
+const CORE_NEWS := [" CORE IS IN YOUR VAULT", " HAS YOUR CORE", " STOLE YOUR CORE: ", " STOLE THE ", "YOU HAVE THE ", " HAS THE BLUE CORE: ", " HAS THE RED CORE: ", " HAS THE YELLOW CORE: ", " HAS THE GREY CORE: "]
 
 static func core_of(text: String) -> String:
 	var up := text.to_upper()
@@ -93,8 +93,8 @@ static func _moved(old: String, new: String) -> bool:
 	return old.begins_with(ROOMS) or old.begins_with("BOARDING POD INCOMING") or old.begins_with("BOARDERS AT THE ") and old.contains(" HATCH")
 
 
-static func stay_of(rank: int) -> float:
-	return BOARD_STAY if rank == BOARD else STAY
+static func stay_of(rank: int, text := "") -> float:
+	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else BOARD_STAY if rank == BOARD else STAY
 
 
 const BLOWS := " blows in "   # "reactor blows in 60 s": the seconds run on
@@ -127,7 +127,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
 		return false
-	var e := {"text": text, "rank": rank, "t0": t, "left": stay_of(rank)}
+	var e := {"text": text, "rank": rank, "t0": t, "left": stay_of(rank, text)}
 	if rank == REPLY and (blocked or hush or (fight and not _may_cut(e, t))):
 		aside = {"text": text, "until": t + ASIDE_STAY}
 		return false

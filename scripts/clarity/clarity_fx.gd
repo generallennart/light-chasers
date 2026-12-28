@@ -317,7 +317,7 @@ func _update_lights() -> void:
 			l.position = Vector3(0, s.radius * 0.9, 0)
 			s.add_child(l)
 			_lights[id] = l
-		l.light_color = Clarity.glow(s.team)
+		l.light_color = Clarity.ship_glow(s)
 		l.visible = s.alive
 
 
