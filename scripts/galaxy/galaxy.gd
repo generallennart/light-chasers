@@ -3691,6 +3691,13 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
 	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
 		w.pts.remove_at(0)
+	for f in sd.features:
+		if f.has("split") and w.pts.size() > 0:
+			# Between the halves of a broken planet a ship is led along the middle
+			# line, not at its far end: 12 km/s of drift carried it into the rock.
+			var on: Vector3 = Gen.gorge_lead(f, a, w.pts[0], ship.velocity.length())
+			if on != Vector3.INF:
+				return sd.offset + Vector3(on.x, a.y, on.z)
 	if w.pts.size() <= 1:
 		return dest
 	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)

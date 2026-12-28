@@ -35,5 +35,5 @@ func _init() -> void:
 				var near := 0
 				for p in s.pockets:
 					if f.halves.any(func(h): return p.pos.distance_to(h[0]) < h[1] + 1100): near += 1
-				printerr("n%d seed %d R %.0f stand %s w %.2f off %.2f along %.2f halves %d shards %d pace %.2f station %s planets %d ore on faces %d/%d%s  %d ms" % [n, seed, Gen.radius_of(s)/1000, f.get("stand", false), f.width/Gen.radius_of(s)/2, f.split.off/Gen.radius_of(s), f.split.along/Gen.radius_of(s), f.halves.size(), f.shards.size(), f.get("pace",0), s.has("station"), s.planets.size(), near, s.pockets.size(), txt, ms])
+				printerr("n%d seed %d R %.0f stand %s w %.2f off %.2f along %.2f halves %d shards %d speed %.0f station %s planets %d ore on faces %d/%d%s  %d ms" % [n, seed, Gen.radius_of(s)/1000, f.get("stand", false), f.width/Gen.radius_of(s)/2, f.split.off/Gen.radius_of(s), f.split.along/Gen.radius_of(s), f.halves.size(), f.shards.size(), f.split.speed, s.has("station"), s.planets.size(), near, s.pockets.size(), txt, ms])
 	quit()

@@ -57,6 +57,7 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 		var c: Dictionary = f.split
 		m.set_shader_parameter("split", 1.0)
 		m.set_shader_parameter("split_way", Vector4(c.dir.x, c.dir.z, float(c.off), float(c.bow)))
+		m.set_shader_parameter("split_funnel", BeltField.SPLIT_FUNNEL)
 		m.set_shader_parameter("split_gap", Vector4(float(c.along), float(c.open), float(c.body) * 0.85, (c.at as Vector3).dot(c.dir)))
 		m.set_shader_parameter("shift_max", float(f.radius) * 0.6)   # rock as far as anybody may fly
 	if f.get("disc_ring", false):

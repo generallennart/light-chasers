@@ -1773,7 +1773,10 @@ static func half_world(f: Dictionary, half: int) -> MeshInstance3D:
 				if h > 0.0 and on + sqrt(h) > far:
 					far = on + sqrt(h)
 			var p := heart + d * far
-			st.set_uv2(Vector2(clampf(1.0 - p.distance_to(face) / r, 0.0, 1.0), 0.0))
+			# It glows where it broke, hottest in the middle; the old crust is dark
+			# (a dent between two of its balls is no wound).
+			var inside := (p - face).dot(c.side) * e / r
+			st.set_uv2(Vector2((1.0 - smoothstep(0.07, 0.2, inside)) * clampf(1.0 - 0.8 * p.distance_to(face) / r, 0.16, 1.0), 0.0))
 			st.add_vertex((p - face) / r)
 	for i in rows:
 		for j in cols:

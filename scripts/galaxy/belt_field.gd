@@ -109,7 +109,9 @@ func crawl_at(sys: int, local: Vector3) -> float:
 		var big := maxf(1.0, GalaxyGen.radius_of(galaxy.system(sys)) / RING_CRAWL_REF)
 		return clampf((float(ring.radius) - float(ring.inner)) / ((RING_CRUISE_W if str(galaxy.system(sys).type) != "binary_bh" else HOLES_CRUISE_W) * pow(big, 1.0 / 3.0)), 0.15, 3.0) / big * float(ring.get("pace", 1.0))   # GalaxyGen._pace_debris
 	var f := stand_at(sys, local)
-	if f.get("torn", false) or f.has("split"):
+	if f.has("split"):
+		return float(f.split.speed) / SPLIT_CRUISE   # GalaxyGen._pace_bank
+	if f.get("torn", false):
 		return TORN_CRUISE * float(f.get("pace", 1.0))
 	if not f.is_empty():
 		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35) * float(f.get("pace", 1.0))   # GalaxyGen._pace_belts
@@ -233,8 +235,9 @@ static func arc_k(f: Dictionary, local: Vector3, margin := 0.0) -> float:
 ## bank, off, bow, along: where the opening is, at: its middle, open: half the
 ## gap, body: a half's radius}. Everything that asks for a ring's shape works
 ## on it: arc_shift makes "how far across the bank" out of "how far out".
+const SPLIT_CRUISE := 1150.0  # m/s: a Dart's cruise in rock that would hold nothing back
 const SPLIT_SOFT := 500.0      # m: the bank's edge at the opening
-const SPLIT_FUNNEL := 0.55     # beyond the halves the opening widens by this much per metre
+const SPLIT_FUNNEL := 0.7     # beyond the halves the opening widens by this much per metre
 
 
 ## Metres across the bank from its middle line, along the way through it.

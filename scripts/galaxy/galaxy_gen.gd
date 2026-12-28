@@ -4761,21 +4761,26 @@ static func clear_way(s: Dictionary, a: Vector3, b: Vector3, free := PackedByteA
 ## from before them to behind them: cut slantwise it shaved one by 70 m.
 static func _through_gorge(f: Dictionary, a: Vector3, way: Array) -> Array:
 	var c: Dictionary = f.split
-	var deep := float(c.body) + 3000.0
+	# A cruising ship needs some 25 km to settle on a new course: it turns onto
+	# the middle line before the bank, not between the halves.
 	var on := func(p: Vector3) -> float: return (p - (c.at as Vector3)).dot(c.dir)
 	var from: float = on.call(a)
-	if absf(from) < deep or from * float(on.call(way[-1])) > 0.0 or absf(on.call(way[-1])) < deep:
+	var to: float = on.call(way[-1])
+	var least := float(c.body) + 3000.0
+	if absf(from) < least or absf(to) < least or from * to > 0.0:
 		return way
+	var deep := float(f.width) * 0.5 + 6000.0
+	var ends := [clampf(absf(from) - 3000.0, least, deep), clampf(absf(to) - 3000.0, least, deep)]
 	# (Off to one side the bank bends: only what lies in the opening itself.)
 	var out: Array = []
 	var done := false
 	for p in way:
 		var x: float = on.call(p)
 		if not done and x * from < 0.0:
-			out.append(c.at + c.dir * deep * signf(from))
-			out.append(c.at - c.dir * deep * signf(from))
+			out.append(c.at + c.dir * float(ends[0]) * signf(from))
+			out.append(c.at - c.dir * float(ends[1]) * signf(from))
 			done = true
-		if absf(x) > deep + 4000.0 or BeltField.split_past(f, p) > 0.0 or p == way[-1]:
+		if absf(x) > float(ends[int(x * from < 0.0)]) + 4000.0 or p == way[-1]:
 			out.append(p)
 	return out
 
@@ -5952,6 +5957,9 @@ static func way_cost(s: Dictionary) -> float:
 ## limit is 3.3 on any map. There its rock lets ships through a little quicker.
 static func _pace_belts(s: Dictionary) -> void:
 	_pace_debris(s)
+	for f in s.features:
+		if f.has("split"):
+			_pace_bank(s, f)
 	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false) and not f.has("split"))
 	if belts.is_empty() or not s.homes.is_empty():
 		return
@@ -5983,6 +5991,42 @@ static func _pace_belts(s: Dictionary) -> void:
 		f["pace"] = minf(pace, 3.0)
 
 
+## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
+## ships fly at is set per map, so that straight takes SPLIT_COST clear ways on
+## the shortest cut and no way takes more than SPLIT_MOST.
+const SPLIT_COST := 2.25
+const SPLIT_MOST := 2.7
+static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	var free := clear_way_free(s)
+	var slow := INF       # what the cheapest cut asks for
+	var fast := 0.0       # what the dearest needs
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a := Vector3(gates[i].x, 0.0, gates[i].z)
+			var b := Vector3(gates[j].x, 0.0, gates[j].z)
+			var rock := 0.0
+			for k in 400:
+				rock += a.distance_to(b) / 400.0 * float(BeltField.at(f, a.lerp(b, (k + 0.5) / 400.0)))
+			if rock < 5000.0:
+				continue
+			# Reckoned from a Dart's flights on four maps (28 Dec): the clear way takes
+			# 7 s for 100 km and 0.235 s for every degree it turns, straight 28 s in
+			# open space beside what the rock costs.
+			var pts: Array = [a] + clear_way(s, a, b, free)
+			if pts.size() < 2:
+				continue
+			var way := 0.0
+			for k in range(1, pts.size()):
+				way += (pts[k - 1] as Vector3).distance_to(pts[k]) / 100000.0 * 7.0
+				if k + 1 < pts.size():
+					way += 0.235 * rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k]))
+			way = maxf(way, 34.0)
+			slow = minf(slow, rock / (SPLIT_COST * way - 28.0))
+			fast = maxf(fast, rock / (SPLIT_MOST * way - 28.0))
+	f.split["speed"] = clampf(maxf(slow, fast), 300.0, 1500.0) if slow < INF else 750.0
+
+
 ## The same for what never opens on the straight way: a young star's rock ring
 ## crossed with thick gas between its two sides (3.6 to 3.7 clear ways on three
 ## of seven maps, flown 24 Dec), and a torn planet's debris where the way runs
@@ -5992,7 +6036,7 @@ const TORN_KM := 50.0                 # km of debris on the way crossed at TORN_
 static func _pace_debris(s: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	for f in s.features:
-		if f.kind != "belt" or not s.homes.is_empty() or not (f.get("torn", false) or f.has("split") or (f.get("disc_ring", false) and s.type == "protoplanetary")):
+		if f.kind != "belt" or not s.homes.is_empty() or not (f.get("torn", false) or (f.get("disc_ring", false) and s.type == "protoplanetary")):
 			continue
 		var pace := 1.0
 		for i in gates.size():
@@ -6003,13 +6047,11 @@ static func _pace_debris(s: Dictionary) -> void:
 				for k in 401:
 					var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 400.0)
 					var rho := Vector2(p.x, p.z).length()
-					if f.has("split"):
-						rho -= BeltField.arc_shift(f, p)
 					if rho > float(f.inner) and rho < float(f.radius):
 						rock += step * float(BeltField.arc_k(f, p) > 0.0)
 					elif rho < float(f.inner) and s.features.any(func(c): return CloudShape.is_cloud(c) and c.has("pos") and CloudShape.inside(c, p - (c.pos as Vector3))):
 						gas += step
-				pace = maxf(pace, clampf(rock / TORN_KM, 1.0, 1.6) if f.get("torn", false) or f.has("split") else clampf(remap(gas, DISC_GAS[0], DISC_GAS[1], 1.0, DISC_GAS[2]), 1.0, DISC_GAS[2]))
+				pace = maxf(pace, clampf(rock / TORN_KM, 1.0, 1.6) if f.get("torn", false) else clampf(remap(gas, DISC_GAS[0], DISC_GAS[1], 1.0, DISC_GAS[2]), 1.0, DISC_GAS[2]))
 		f["pace"] = pace
 
 
@@ -6260,11 +6302,12 @@ static func _tear_planet(s: Dictionary) -> void:
 ## lies along the orbit it had, from rim to rim: there is no way round. The
 ## clear way leads between the halves; through the rock costs 2 to 3 times that.
 const SPLIT_BODY := 7000.0        # m, the planet's radius
-const SPLIT_OPEN := 3000.0        # half the gap between the halves
+const SPLIT_OPEN := 4000.0        # half the gap between the halves
 const SPLIT_W := [0.26, 0.24, 0.22, 0.19, 0.16]   # half the bank's width, system radii: the widest that leaves the gates free
 const SPLIT_OFF := [0.36, 0.42, 0.48, 0.5, 0.52, 0.54]  # its middle's distance from the star
 const SPLIT_BOW := 0.22           # how much nearer the star its ends lie, at one system radius
-const SPLIT_BESIDE := 0.15        # system radii from the straight ways to the gap, at least: straight must cost
+const SPLIT_STAR := 0.14          # system radii: the line through the gap passes the star at least this far off
+const SPLIT_ROCK := 0.6           # a straight way lies in rock for at least this much of the bank: it must cost
 static func _split_planet(s: Dictionary) -> bool:
 	var R := radius_of(s)
 	var rng := _srng(s, "split planet")
@@ -6281,7 +6324,7 @@ static func _split_planet(s: Dictionary) -> bool:
 				var a := from + TAU * k / 48.0
 				var f := {"kind": "belt", "stand": true, "pos": Vector3.ZERO, "radius": R, "inner": R * (1.0 - 2.0 * w), "mid": R * (1.0 - w), "width": 2.0 * R * w,
 					"half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25,
-					"split": {"dir": Vector3(cos(a), 0.0, sin(a)), "side": Vector3(-sin(a), 0.0, cos(a)), "off": o * R, "bow": SPLIT_BOW / R, "along": 0.0, "at": Vector3.ZERO, "open": SPLIT_OPEN, "body": SPLIT_BODY}}
+					"split": {"dir": Vector3(cos(a), 0.0, sin(a)), "side": Vector3(-sin(a), 0.0, cos(a)), "off": o * R, "bow": SPLIT_BOW / R, "along": 0.0, "at": Vector3.ZERO, "open": SPLIT_OPEN, "body": SPLIT_BODY, "speed": 750.0}}
 				if gates.any(func(g): return absf(BeltField.split_across(f, g)) < w * R + 4000.0):
 					continue
 				# Which straight ways it cuts, and where.
@@ -6293,22 +6336,29 @@ static func _split_planet(s: Dictionary) -> bool:
 						if u * BeltField.split_across(f, gates[j]) > 0.0:
 							continue
 						pairs.append([gates[i], gates[j]])
-						for q in range(1, 100):
-							var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 100.0)
-							if absf(BeltField.split_across(f, p)) < w * R:
-								cut.append(p.dot(f.split.side))
+						var line: Array = []
+						for q in range(1, 60):
+							var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], q / 60.0)
+							var x := BeltField.split_across(f, p)
+							if absf(x) < w * R:
+								line.append(Vector2(p.dot(f.split.side), absf(x)))
+						cut.append(line)
 				if pairs.is_empty() and gates.size() > 1:
 					continue
-				for q in range(-12, 13):
-					var t := q * 0.05 * R
-					if cut.any(func(c): return absf(float(c) - t) < SPLIT_BESIDE * R):
+				for q in range(-24, 25):
+					var t := q * 0.025 * R
+					if absf(t) < SPLIT_STAR * R:
 						continue
 					var at: Vector3 = f.split.side * t + f.split.dir * (float(f.split.off) - float(f.split.bow) * t * t)
 					# Every pair it parts counts most, then rock, then a short way through.
 					var score := pairs.size() * 10.0 + w * 20.0
 					for p in pairs:
-						score -= ((p[0] as Vector3).distance_to(at) + at.distance_to(p[1])) / (p[0] as Vector3).distance_to(p[1]) * 4.0
-					if score > best_score:
+						var e := signf(BeltField.split_across(f, p[0]))
+						var mouth: Vector3 = f.split.dir * (w * R + 6000.0) * e
+						score -= ((p[0] as Vector3).distance_to(at + mouth) + mouth.length() * 2.0 + (at - mouth).distance_to(p[1])) / (p[0] as Vector3).distance_to(p[1]) * 12.0
+					# The straight ways miss the halves and lie in rock most of the bank through.
+					if score > best_score and cut.all(func(line): return line.all(func(c): return c.y > SPLIT_BODY or absf(c.x - t) > SPLIT_OPEN + SPLIT_BODY + 2500.0) \
+							and line.filter(func(c): return absf(c.x - t) > SPLIT_OPEN + maxf(0.0, c.y - SPLIT_BODY * 0.85) * BeltField.SPLIT_FUNNEL).size() >= line.size() * SPLIT_ROCK):
 						best_score = score
 						best = f.duplicate(true)
 						best.split.along = t
@@ -6384,6 +6434,20 @@ static func _ore_on_faces(s: Dictionary, f: Dictionary) -> void:
 			if to.length() < radius_of(s) * 0.95 and range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > room) and f.halves.all(func(o): return to.distance_to(o[0]) > float(o[1]) + (500.0 if i < 8 else 900.0)) and f.shards.all(func(o): return to.distance_to(o[0]) > float(o[1]) + 900.0):
 				_move_pocket(s, n, to - (s.pockets[n].pos as Vector3))
 				break
+
+
+## Where to steer for from `a` to stay on the middle line through the gap, with
+## `next` the way's next corner: INF when that leg does not lead through it.
+static func gorge_lead(f: Dictionary, a: Vector3, next: Vector3, speed: float) -> Vector3:
+	var c: Dictionary = f.split
+	var here := (a - (c.at as Vector3)).dot(c.dir)
+	var there := (next - (c.at as Vector3)).dot(c.dir)
+	if absf(next.dot(c.side) - float(c.along)) > 100.0 or absf(here) > float(f.width) * 0.5 + 15000.0 or absf(a.dot(c.side) - float(c.along)) > float(c.open) + 12000.0:
+		return Vector3.INF
+	var ahead := here + signf(there - here) * clampf(speed * 1.5, 8000.0, 18000.0)
+	if absf(ahead - here) > absf(there - here):
+		return Vector3.INF
+	return (c.at as Vector3) + c.dir * ahead
 
 
 ## The route grid's cells are 5 km and more, the opening is 6: the cells along

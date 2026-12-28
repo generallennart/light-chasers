@@ -1138,8 +1138,9 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	# in 5 s, before the crawl could hold it (24 Dec).
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
 		var rock: Dictionary = galaxy.belts.stand_at(int(s.id), local)
-		if not rock.is_empty() and not rock.get("torn", false) and not rock.has("split"):
-			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(BeltField.ROCK_SPEED), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
+		if not rock.is_empty() and not rock.get("torn", false):
+			var most: float = maxf(float(rock.split.speed), BeltField.ROCK_SPEED) if rock.has("split") else BeltField.ROCK_SPEED
+			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(most), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
 			var to2: Vector3 = Gen.feature_pos(f, clock()) - local
