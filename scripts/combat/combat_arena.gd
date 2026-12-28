@@ -2696,6 +2696,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
+	var was := Respawn.aboard(self, peer)
+	Respawn.look(self)
+	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
+	if no != "":
+		notify_peer(peer, no)
+		_sync_crew.rpc(crew)   # their page did not know it yet
+		return
 	if seat == "crew" and match_rules and match_rules.is_base(s):
 		# Into your Outpost on foot: only from a ship docked at it.
 		var from = ships.get(crew[peer].get("ship", 0) if crew[peer].get("ship", 0) != 0 else crew[peer].get("walk", 0))
@@ -2708,17 +2715,42 @@ func request_seat(ship_id: int, seat: String) -> void:
 		# carry, board, or go out the hatch to scavenge.
 		var t := Interior.seat_tile(s, "helm")
 		_put_on_foot(peer, ship_id, Interior.open_spot(s, t, Interior.tile_center(t)))
+		_changed_ship(peer, was, s)
 		_sync_crew.rpc(crew)
 		return
 	if not seat in s.seats() or seat_taken(ship_id, seat):
 		return
 	_put_in_seat(peer, ship_id, seat)
+	_changed_ship(peer, was, s)
 	_sync_crew.rpc(crew)
+
+
+## Host: a player took a seat in another ship than the one they were in. The
+## rest of the team hears once that nobody flies the one they left; not of a ship
+## at the dock, where empty ones lie anyway.
+func _changed_ship(peer: int, was: Node, now: Node) -> void:
+	if was == now or Respawn.is_base(now):
+		return
+	Respawn.changed_ship(self, peer)
+	var said := _left_empty(peer, was)
+	for p in crew:
+		if said != "" and p != peer and crew[p].team == was.team and BotBoard.person(crew[p]):
+			notify_peer(p, said)
+
+
+## What the team hears of the ship `peer` just left for another, "" = nothing.
+func _left_empty(peer: int, was: Node) -> String:
+	if was == null or not was.alive or was.team != crew[peer].team or Respawn.is_base(was) or seat_taken(was.ship_id, "helm") \
+			or economy != null and economy.docked_base(was) != null:
+		return ""
+	var aboard := crew.values().any(func(c): return was.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and float(c.get("dead", 0.0)) <= 0.0)
+	return "%s: %s" % [was.display_name(), "nobody at the helm" if aboard else "stands empty"]
 
 
 @rpc("authority", "call_local", "reliable")
 func _sync_crew(data: Dictionary) -> void:
 	crew = data
+	_crew_at = Defs.game_time()
 	# A client offers its own ship once the host has it as crew (net review:
 	# a timer could fire before a slow load got its crew entry).
 	if not _pick_sent and not multiplayer.is_server() and crew.has(multiplayer.get_unique_id()):
@@ -5211,6 +5243,15 @@ func _has_human(ship_id: int) -> bool:
 static var DEV_FIGHT_TRACE := " ".join(OS.get_cmdline_user_args()).contains("--fight-trace=")
 var _respawn_lines := {}      # host: ship id -> {order: [peers], left: s of the head}
 var _respawn_sync_t := 0.0
+var _change_t := 0.0     # since the last look at who fights (Respawn.look)
+var _crew_at := 0.0      # client: when the crew list came
+
+
+## Seconds since the crew list on this computer was true.
+func crew_age() -> float:
+	return 0.0 if multiplayer.is_server() else maxf(0.0, Defs.game_time() - _crew_at)
+
+
 
 
 func _step_respawns(delta: float) -> void:
@@ -11518,6 +11559,7 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	if Respawn.leave_block(self, a) != "not during a fight":
 		fails.append("respawn: 'Respawn elsewhere' offered in a fight")
 	fight.call(false)
+	_crew_test_change(own, fight, fails)
 	crew = saved_crew
 	avatar_pos = saved_pos
 	own.hp = saved_hp
@@ -11526,6 +11568,77 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	for id in saved_at:
 		if ships.has(id):
 			ships[id].global_position = saved_at[id]
+
+
+## Changing ships (Respawn.change): at once in peace, then CHANGE_COOL s; never
+## out of a fight nor into one; the end of a fight starts the seconds.
+func _crew_test_change(own: Node, fight: Callable, fails: Array) -> void:
+	var lesson = tutorial
+	tutorial = null
+	var past := _change_t
+	var two: Node = ships[spawn_design(own.team, "Dart", own.global_position + Vector3(0, 40000, 0), 0.0, 0, {}, int(own.system))]
+	var mine := func() -> Dictionary: return {"team": own.team, "ship": own.ship_id, "seat": "helm", "walk": 0, "dead": 0.0, "hp": 1.0, "carry": 0, "item": {}}
+	crew = {1: mine.call(), 903: mine.call()}
+	crew[903].seat = "gun9"   # aboard, not at the helm
+	var ask := func(s: Node) -> bool:
+		request_seat(s.ship_id, "helm")
+		return int(crew[1].ship) == s.ship_id
+	var pass_ := func(secs: float) -> void:
+		for k in int(secs * 4.0):
+			Respawn.step(self, 0.25)
+	fight.call(true)
+	pass_.call(1.0)
+	if Respawn.change(self, 1, two).st != "you_fight" or ask.call(two):
+		fails.append("change ship: out of a ship in a fight (%s)" % Respawn.change(self, 1, two))
+	if Respawn.change(self, 1, own).st != "ready":
+		fails.append("change ship: another seat of the own ship is not free in a fight")
+	crew[1] = mine.call()
+	fight.call(false)
+	pass_.call(4.0)
+	crew[1]["hold"] = 0.0
+	var o := {}
+	fight.call(true)
+	pass_.call(1.0)
+	fight.call(false)
+	pass_.call(4.0)
+	o = Respawn.change(self, 1, two)
+	if o.st != "cool" or absf(o.eta - 6.0) > 0.8 or ask.call(two) or not Respawn.change_word(o).begins_with("IN "):
+		fails.append("change ship: 4 s after the fight %s" % o)
+	pass_.call(7.0)
+	if not ask.call(two):
+		fails.append("change ship: 11 s after the fight it is still refused (%s)" % Respawn.change(self, 1, two))
+	var told := [_left_empty(1, own)]
+	crew[903].ship = 0
+	told.append(_left_empty(1, own))
+	crew[903].ship = own.ship_id
+	crew[903].seat = "helm"
+	told.append(_left_empty(1, own))
+	crew[903].seat = "gun9"
+	if told != [own.display_name() + ": nobody at the helm", own.display_name() + ": stands empty", ""]:
+		fails.append("change ship: of the ship left the team hears %s" % [told])
+	o = Respawn.change(self, 1, own)
+	if o.st != "cool" or ask.call(own):
+		fails.append("change ship: hopping back at once (%s)" % o)
+	pass_.call(11.0)
+	fight.call(true)
+	pass_.call(1.0)
+	o = Respawn.change(self, 1, own)
+	if o.st != "it_fights" or ask.call(own):
+		fails.append("change ship: into a ship in a fight (%s)" % o)
+	fight.call(false)
+	pass_.call(1.0)
+	if not ask.call(own):
+		fails.append("change ship: a fight of the other ship holds me up afterwards (%s)" % Respawn.change(self, 1, own))
+	# Waking after a death has paid: no more seconds.
+	crew[1]["hold"] = 9.0
+	Respawn._clear(crew[1])
+	if Respawn.change(self, 1, two).st != "ready":
+		fails.append("change ship: seconds left after waking")
+	two.alive = false
+	ships.erase(two.ship_id)
+	two.queue_free()
+	tutorial = lesson
+	_change_t = past
 
 
 ## HUD death head (23 Dec): a crew-only death keeps its cause on record,
@@ -12349,7 +12462,7 @@ func _run_crew_test() -> void:
 	# reactor instead of losing them.
 	var bwas_seat: String = crew[1].seat
 	var bwas_ship: int = crew[1].ship
-	request_seat(own.ship_id, "crew")
+	_put_on_foot(1, own.ship_id, Interior.open_spot(own, Interior.seat_tile(own, "helm"), Interior.tile_center(Interior.seat_tile(own, "helm"))))
 	own.reactor_store = 0.0
 	crew[1].carry = 2
 	var free_st := ""
@@ -12458,7 +12571,7 @@ func _run_crew_test() -> void:
 	# still come aboard on foot.
 	var was_seat: String = crew[1].seat
 	var was_ship: int = crew[1].ship
-	request_seat(own.ship_id, "crew")
+	_put_on_foot(1, own.ship_id, Interior.open_spot(own, Interior.seat_tile(own, "helm"), Interior.tile_center(Interior.seat_tile(own, "helm"))))
 	if crew[1].walk != own.ship_id or crew[1].seat != "" or not Interior.can_stand(own, avatar_pos[1][1]):
 		fails.append("joining as crew on foot did not put you aboard standing")
 	if was_seat != "":
