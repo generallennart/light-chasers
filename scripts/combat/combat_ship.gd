@@ -1488,6 +1488,7 @@ func simulate(delta: float, arena: Node) -> void:
 			_last_volley[seat] = v
 			volley_seats.append(seat)
 	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
+	BattleStations.on(self, arena)   # a base keeps its watch while its guns are silent too
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	for i in types.size():

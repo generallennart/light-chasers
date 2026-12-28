@@ -34,6 +34,21 @@ const SYSTEMS_HP := 2.5
 ## guns. Guard: tools/outpost_guard.sh.
 const VAULT_HP := 8.0
 
+## Dev (--outpost-without=guns,shield,plates): the base without what lies below.
+static func _bench_out() -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--outpost-without="):
+			return Array(a.get_slice("=", 1).split(","))
+	return []
+
+
+static func _bench_without() -> Array:
+	var codes := []
+	for what in _bench_out():
+		codes.append_array({"guns": ["L6", "L7"], "shield": ["Sd"], "plates": ["# "]}.get(what, []))
+	return codes
+
+
 ## Dev (--vault-hp=X): the vault bench with another multiplier.
 static func _bench_vault() -> float:
 	for a in OS.get_cmdline_user_args():
@@ -148,7 +163,7 @@ static func design() -> Dictionary:
 			for col in width:
 				var code := (row.substr(col * 2, 2) + "  ").left(2)
 				var part: String = CODES.get(code[0], "")
-				if part == "":
+				if part == "" or y < 0 and code in _bench_without() or y == 1 and code == "# " and col in [6, 7] and "plates" in _bench_out():
 					continue
 				# Lobby "outpost_vault_armor" off: inner armour (around the
 				# vault and command) is plain hull. Outer skin stays armour.

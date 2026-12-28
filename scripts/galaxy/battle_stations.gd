@@ -31,6 +31,8 @@ static func reach() -> float:
 
 
 ## Is a big enemy near enough? Looked up twice a second, remembered for STAY.
+## The base asks every frame (CombatShip): left to its own shots, which come rarely
+## once the shells are gone, it thought the enemy had left and filled them up.
 static func on(base: Node, arena: Node) -> bool:
 	if not has(base):
 		return false
