@@ -72,6 +72,9 @@ static func places(owner: Dictionary, type_of: Callable) -> Array:
 				score = INF   # at the bottom of a slot, half hidden
 			var r := _reach(owner, type_of, c, d, along)
 			var l := _reach(owner, type_of, c, d, -along)
+			if minf(r, l) == TIGHT and maxf(r, l) == ENDS:   # a gun on one side, the end on the other: too small
+				r = EDGE if r == ENDS else r                 # to read, so a little further out (blind test 28 Dec)
+				l = EDGE if l == ENDS else l
 			var u := _reach(owner, type_of, c, d, Vector3i.UP)
 			var b := _reach(owner, type_of, c, d, Vector3i.DOWN)
 			var wide := minf(LARGE, minf(r + l, u + b) * 0.5)
