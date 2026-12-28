@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1628,6 +1628,99 @@ func _side_on() -> String:
 ## grey cap. All of them short: the head says it; one of them: its own tile does.
 ## The key row stands low in every ship, never over what you fly to (vision,
 ## 28 Dec: it lay across the rock, the Exchange and the gate).
+## "HOLD SHIFT cruise": a newcomer holds Shift and nothing else (28 Dec: it stood
+## still under the word CRUISING). It flies off; with S held too it does not.
+func _shift_alone() -> String:
+	var was: int = await _board("Ranger")
+	_me.velocity = Vector3.ZERO
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	var out := ""
+	for back: bool in [false, true]:
+		var from: Vector3 = _me.global_position
+		var nose: Vector3 = -_me.global_basis.z
+		if back:
+			_press_key(KEY_S, true)
+			await _wait(1.0)
+			from = _me.global_position
+		_shift(true)
+		await _wait(4.0)
+		var far: float = (_me.global_position - from).dot(nose)
+		print("[hints] shift alone%s: %d m ahead in 4 s, %d m/s, cruise state %d, row '%s'" % [" with S" if back else "", far, _me.velocity.length(), _me.cruise_state, _ctl._pilot_hud.shift_words])
+		_shift(false)
+		_press_key(KEY_S, false)
+		if not back and (far < 150.0 or not _ctl._pilot_hud.shift_words.begins_with("CRUIS")):
+			out = "SHIFT held alone: %d m in 4 s under the words '%s'" % [far, _ctl._pilot_hud.shift_words]
+		if back and far > 60.0:
+			out = "SHIFT with S flies ahead, %d m" % far
+		var let_go: float = _me.velocity.length()
+		await _wait(0.4)
+		if not back and (_me.velocity.length() > let_go or (_me.inputs.get("helm", {}).get("move", Vector3.ZERO) as Vector3) != Vector3.ZERO):
+			out = "SHIFT let go at %d m/s, and it still pushes: %d m/s" % [let_go, _me.velocity.length()]
+		var t := 0.0
+		while _me.velocity.length() > 3.0 and t < 8.0:
+			await _wait(0.2)
+			t += 0.2
+	# The old rules hold with Shift alone: cruise ends at the system's edge and at dust, and says so.
+	var g = arena.galaxy
+	var sys: int = g.ship_system(_me)
+	var sd: Dictionary = g.system(sys)
+	var ways := [["edge", sd.offset + Vector3(1, 0, 0) * (g.Gen.radius_of(sd) * g.EDGE_STOP - 1500.0), Vector3(1, 0, 0), "no cruise: leaving"]]
+	var clock: float = g.phenomena.clock()
+	for k in 720:   # the first dust with 3 km of free way before it
+		var from2 := Vector3.RIGHT.rotated(Vector3.UP, TAU * (k % 24) / 24.0) * float(g.Gen.radius_of(sd)) * (0.05 + 0.03 * (k / 24))
+		var way := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((k * 7) % 24) / 24.0)
+		if Phenomena.grit_at(sd, from2 + way * 3000.0, clock) and range(29).all(func(m): return not Phenomena.grit_at(sd, from2 + way * 100.0 * m, clock)):
+			ways.append(["dust", sd.offset + from2, way, "cruise stopped"])
+			break
+	if out == "" and ways.size() < 2:
+		out = "no dust edge found to fly at"
+	for w: Array in ways if out == "" else []:
+		_me.global_position = w[1]
+		_me.velocity = Vector3.ZERO
+		_me.look_at(w[1] + w[2] * 1000.0)
+		_ctl._set_heading_from(_me)
+		await _wait(1.0)
+		var hull: float = Array(_me.hp).reduce(func(a, b): return a + b, 0.0)
+		_shift(true)
+		var top := 0.0
+		var said := ""
+		var in_grit := 0.0
+		var t2 := 0.0
+		while t2 < 20.0:
+			await _wait(0.1)
+			t2 += 0.1
+			top = maxf(top, _me.velocity.length())
+			if _ctl._pilot_hud.shift_words.begins_with(w[3]) or w[0] == "dust" and _ctl._pilot_hud.shift_words.contains("dust"):
+				said = _ctl._pilot_hud.shift_words
+				if _me.velocity.length() < 60.0:
+					break
+			if w[0] == "dust" and Phenomena.grit_at(sd, _me.global_position - sd.offset, clock):
+				in_grit = maxf(in_grit, _me.velocity.length())
+		for k in 100:   # and who keeps holding it is not carried in
+			await _wait(0.1)
+			if w[0] == "dust" and Phenomena.grit_at(sd, _me.global_position - sd.offset, clock):
+				in_grit = maxf(in_grit, _me.velocity.length())
+		var lost: float = hull - Array(_me.hp).reduce(func(a, b): return a + b, 0.0)
+		print("[hints] shift alone at the %s: top %d m/s, said '%s' after %.1f s, then %d m/s, cruise state %d, in the grit at most %d m/s, hull lost %d" % [w[0], top, said, t2, _me.velocity.length(), _me.cruise_state, in_grit, lost])
+		await _snap("shift_" + w[0])
+		if said == "" or top < 150.0 or _me.velocity.length() > 90.0 or _me.cruise_state == 2 or lost > 0.5:
+			out = "SHIFT alone at the %s: top %d m/s, '%s', then %d m/s, hull lost %d" % [w[0], top, said, _me.velocity.length(), lost]
+		_shift(false)
+		await _wait(0.5)
+	_me.global_position = arena.ships[was].global_position + Vector3(0, 1600, 0)
+	await _leave(was)
+	return out
+
+
+func _press_key(k: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func _key_row() -> String:
 	var first: int = _me.ship_id
 	var out := ""
