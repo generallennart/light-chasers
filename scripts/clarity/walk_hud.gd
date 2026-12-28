@@ -156,7 +156,7 @@ func _draw_all() -> void:
 	# --- Status, top left -------------------------------------------------------
 	var x := 18.0
 	var y := 14.0 + Clarity.top_reserved
-	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  enemy ")) + ship.display_name()
+	var title: String = ("ABOARD THE WRECK  " if ship.wreck >= 0.0 else ("INSIDE  your " if info.friendly else "BOARDING  %s " % (Sides.word(ship.team) if int(ship.team) >= 4 else "enemy"))) + ship.display_name()
 	# Where exactly (G: the player always knows where they are).
 	var room := ShipInterior.room_here(ship, controller._walk_pos)
 	room_drawn = room
@@ -440,7 +440,7 @@ func _chips(ship: Node) -> Array:
 			continue
 		if str(o.get("hook_on")).begins_with(key + ":"):
 			if not controller._incoming.text.begins_with("SAW ") and Engine.get_process_frames() - Clarity.hook_said > 2:   # one event, one plate (vision, 24 Dec)
-				chips.append(["held", "HOOKED BY " + o.display_name().to_upper()])
+				chips.append(["held", "HOOKED BY " + Sides.named(o, o.display_name()).to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			tractors += 1
 	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
@@ -449,7 +449,7 @@ func _chips(ship: Node) -> Array:
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
 		if o and o.alive:
-			chips.append(["holding", "OUR HOOK HOLDS " + o.display_name().to_upper()])
+			chips.append(["holding", "OUR HOOK HOLDS " + Sides.named(o, o.display_name()).to_upper()])
 	return chips
 
 
@@ -694,9 +694,14 @@ func _seed_row(vs: Vector2, words: String) -> void:
 ## In a fight the plate keeps one height, with INCOMING's room always free above
 ## it: it hopped with every volley (vision, 25 Dec).
 func _big_top() -> float:
-	if controller._incoming.text == "" and not Clarity.fighting:
-		return controller.INCOMING_Y
-	return controller.INCOMING_Y + (controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0)
+	var top: float = controller.INCOMING_Y
+	if controller._incoming.text != "" or Clarity.fighting:
+		top += controller.INCOMING_FOOT_H + 12.0 if Clarity.walking else 68.0
+	# Taking a ship: both are read, how long it takes and what the air does (QA, 28 Dec).
+	var cap: Rect2 = controller._cap_hud.plates if controller._cap_hud != null else Rect2()
+	if cap.has_area() and absf(cap.get_center().x - size.x * 0.5) < 60.0 and cap.position.y < top + 100.0:
+		top = maxf(top, cap.end.y + 8.0)
+	return top
 
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
@@ -804,8 +809,8 @@ func _in_reach(kind: String) -> bool:
 		if controller.my().get("walk", 0) != 0 and controller.arena.ships.has(controller.my().walk) else false
 
 
-## A hole at an open door to a lost room: shutting it is quicker than sealing it
-## (vision, 24 Dec). The plate says the nearer of the two.
+## A hole at an open door to a lost room: one tap shuts it, sealing takes 9 s
+## (vision, 24 Dec; QA, 25 Dec: the plate still ordered the seal beside it).
 const SHUT_IT := "shut the door: it holds the air"
 func _door_order() -> String:
 	var s: Node = arena.ships[controller.my().walk]
@@ -814,9 +819,7 @@ func _door_order() -> String:
 	var door: Array = Hazards.hole_door(s, hole)
 	if door.is_empty() or ShipInterior.use_door(s, at, controller._face_yaw) != door:
 		return ""
-	var mid := ShipInterior.door_mid(door[0])
-	var tile := ShipInterior.tile_center(hole)
-	return SHUT_IT if not _in_reach("breach") or Vector2(mid.x - at.x, mid.z - at.z).length() <= Vector2(tile.x - at.x, tile.z - at.z).length() else ""
+	return SHUT_IT
 
 
 const MEND_HOLE := "seal the hull breach: follow the arrow"
@@ -825,6 +828,8 @@ const LEAVE := "leave: follow the arrow"
 const DYING_OUT := "you are dying: follow the arrow"
 var leaving := false   # the plate sends you out: the one arrow leads to a room with air
 var nobody := false    # the plate says that nobody flies
+
+var nearer := 0        # the friend on foot who is led to the empty helm instead of you, 0 = you are
 
 const NOBODY := "NOBODY FLIES"
 const HELM_FS := 13
@@ -873,6 +878,12 @@ func _nobody_plate(vs: Vector2) -> void:
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	nobody = true
+	nearer = over.share.whose(ShipInterior.seat_part(s, "helm"))
+	if nearer != 0 and arena.nearest_free_seat(s, controller._walk_pos) != "helm" and over.share.has_job(multiplayer.get_unique_id()):
+		act = ["", "%s is nearer to the %s" % [SeatSwap.who(nearer), place]]   # the arrow has another job for you
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	nearer = 0
 	if over.way_shut(s, ShipInterior.seat_part(s, "helm")):
 		act = ["", ("no air" if not s.air_low.is_empty() else "fire") + " on the way to the " + place]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
@@ -887,6 +898,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_small = false
 	leaving = false
 	nobody = false
+	nearer = 0
 	if controller.my().get("dead", 0.0) > 0.0:
 		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:

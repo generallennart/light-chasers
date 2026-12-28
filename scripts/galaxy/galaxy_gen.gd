@@ -4779,8 +4779,23 @@ static func _through_gorge(f: Dictionary, a: Vector3, way: Array) -> Array:
 	var least := float(c.body) + 3000.0
 	if absf(from) < least or absf(to) < least or from * to > 0.0:
 		return way
-	var deep := float(f.width) * 0.5 + 6000.0
-	var ends := [clampf(absf(from) - 3000.0, least, deep), clampf(absf(to) - 3000.0, least, deep)]
+	# It meets the line as far out as it can: what the turn carries it past the
+	# line it has made good again before the rock.
+	var ends := []
+	for e: Array in [[from, a], [to, way[-1]]]:
+		var out_at := least
+		var sharp := INF
+		for far: float in [22000.0, 16000.0, 11000.0, 6000.0]:
+			var deep := minf(float(f.width) * 0.5 + far, absf(e[0]) - 3000.0)
+			var q: Vector3 = (c.at as Vector3) + c.dir * signf(e[0]) * deep
+			if deep <= least or (far > 6000.0 and _line_in_wall([f], e[1], q)):
+				continue
+			# (Never back the way it came to get there.)
+			var turn := ((q - (e[1] as Vector3)) * Vector3(1, 0, 1)).angle_to(c.dir * -signf(e[0]))
+			if turn < sharp - 0.15 and (sharp == INF or sharp > PI / 3.0):
+				out_at = deep
+				sharp = turn
+		ends.append(out_at)
 	# (Off to one side the bank bends: only what lies in the opening itself.)
 	var out: Array = []
 	var done := false
@@ -4792,6 +4807,10 @@ static func _through_gorge(f: Dictionary, a: Vector3, way: Array) -> Array:
 			done = true
 		if absf(x) > float(ends[int(x * from < 0.0)]) + 4000.0 or p == way[-1]:
 			out.append(p)
+	# No corner just before the turn into the opening: one turn, from far off.
+	var into := out.find_custom(func(p): return on_gorge_line(f, p))
+	if into > 0 and (out[into - 1] as Vector3).distance_to(out[into]) < 20000.0 and not _line_in_wall([f], a if into == 1 else out[into - 2], out[into]):
+		out.remove_at(into - 1)
 	return out
 
 
@@ -6068,15 +6087,12 @@ static func _pace_belts(s: Dictionary) -> void:
 
 
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
-## ships fly at is set per map, so that straight takes SPLIT_COST clear ways on
-## the shortest cut and no way takes more than SPLIT_MOST.
-const SPLIT_COST := 2.4
-const SPLIT_MOST := 2.9
+## ships fly at is set for each way, so that straight takes SPLIT_COST clear ways.
+const SPLIT_COST := 2.6
 static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	var free := clear_way_free(s)
-	var slow := INF       # what the cheapest cut asks for
-	var fast := 0.0       # what the dearest needs
+	var ways := []
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
 			var a := Vector3(gates[i].x, 0.0, gates[i].z)
@@ -6086,21 +6102,21 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 				rock += a.distance_to(b) / 400.0 * float(BeltField.at(f, a.lerp(b, (k + 0.5) / 400.0)))
 			if rock < 5000.0:
 				continue
-			# Reckoned from a Dart's flights on four maps (28 Dec): the clear way takes
-			# 7 s for 100 km and 0.235 s for every degree it turns, straight 28 s in
-			# open space beside what the rock costs.
+			# Reckoned from a Dart's flights on eight ways (28 Dec): a clear way takes
+			# 34 s and more for every sharp turn at full speed, straight 36 s in open
+			# space beside what the rock costs. (In the first 30 km it still winds up.)
 			var pts: Array = [a] + clear_way(s, a, b, free)
 			if pts.size() < 2:
 				continue
-			var way := 0.0
-			for k in range(1, pts.size()):
-				way += (pts[k - 1] as Vector3).distance_to(pts[k]) / 100000.0 * 7.0
-				if k + 1 < pts.size():
-					way += 0.235 * rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k]))
-			way = maxf(way, 34.0)
-			slow = minf(slow, rock / (SPLIT_COST * way - 28.0))
-			fast = maxf(fast, rock / (SPLIT_MOST * way - 28.0))
-	f.split["speed"] = clampf(maxf(slow, fast), 300.0, 1500.0) if slow < INF else 750.0
+			var way := 34.0
+			var gone := 0.0
+			for k in range(1, pts.size() - 1):
+				gone += (pts[k - 1] as Vector3).distance_to(pts[k])
+				var turn := rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k]))
+				if gone > 30000.0 and turn > 45.0:
+					way += 2.0 + 10.0 * pow(minf((turn - 45.0) / 25.0, 1.0), 2.0)
+			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / (SPLIT_COST * way - 36.0), 300.0, 1700.0)])
+	f.split["ways"] = ways
 
 
 ## The same for what never opens on the straight way: a young star's rock ring
@@ -6518,7 +6534,7 @@ static func gorge_lead(f: Dictionary, a: Vector3, next: Vector3, speed: float) -
 	var c: Dictionary = f.split
 	var here := (a - (c.at as Vector3)).dot(c.dir)
 	var there := (next - (c.at as Vector3)).dot(c.dir)
-	if absf(next.dot(c.side) - float(c.along)) > 100.0 or absf(here) > float(f.width) * 0.5 + 15000.0 or absf(a.dot(c.side) - float(c.along)) > float(c.open) + 12000.0:
+	if not on_gorge_line(f, next) or absf(here) > float(f.width) * 0.5 + 15000.0 or absf(a.dot(c.side) - float(c.along)) > float(c.open) + 12000.0:
 		return Vector3.INF
 	var ahead := here + signf(there - here) * clampf(speed * 1.5, 8000.0, 18000.0)
 	if absf(ahead - here) > absf(there - here):
@@ -6526,7 +6542,11 @@ static func gorge_lead(f: Dictionary, a: Vector3, next: Vector3, speed: float) -
 	return (c.at as Vector3) + c.dir * ahead
 
 
-## The route grid's cells are 5 km and more, the opening is 6: the cells along
+static func on_gorge_line(f: Dictionary, p: Vector3) -> bool:
+	return absf(p.dot(f.split.side) - float(f.split.along)) < 100.0
+
+
+## The route grid's cells are 5 km and more, the opening is 8: the cells along
 ## its middle are open, and count as lying on that line.
 static func _in_gorge(f: Dictionary, p: Vector3, cell: float) -> bool:
 	return absf(p.dot(f.split.side) - float(f.split.along)) < cell * 0.75 and absf((p - (f.split.at as Vector3)).dot(f.split.dir)) < float(f.width) * 0.5 + cell
@@ -6842,7 +6862,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		hazards.append([ST.EFFECTS[k].name, ST.EFFECTS[k].line])
 	if s.has("devour_at"):
 		hazards.append(["Devoured", "Everything here falls in within about %d min; then the pull reaches across the whole system (lone black hole)." % int(float(s.devour_at) / 60.0)])
-	if not s.planets.is_empty() or st.g > 0.0:
+	if (not s.planets.is_empty() or st.g > 0.0) and not "pull" in t.effects:   # one hazard, one name, once (vision, 28 Dec)
 		hazards.append([ST.EFFECTS.gravity.name, ST.EFFECTS.gravity.line])
 	var feats: Array = []
 	var seen := {}

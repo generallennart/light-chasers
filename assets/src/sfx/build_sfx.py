@@ -1019,3 +1019,34 @@ out("warhead_load", [[L(S("gear_chain_element_start_stop_014"), dur=1.25, pitch=
 out("dry_click", [[L(S("steampunk_mechanical_mechanism_metal_039_03"), start=t, dur=0.09, hp=300, fout=0.05, snap=False)] for t in (0.205,)], tilt=(0.5, 0.5))
 # A wave goes through the whole hull (two black holes merged, a supernova's shock front): a big steel sheet bends and swings back.
 out("hull_wave", [[L(S("Metal_Large_Sheet_Oscillating_19"), start=0.05, dur=2.8, pitch=0.75, hp=130, sat=10, fout=1.2)]], tilt=(0.5, 0.6))
+# ==== v0.21: the end of a match, the Core's last seconds, people at an empty ship (25 Dec) ==========
+# Your team wins: one long blast of a cruise liner's horn as it leaves a harbour, and the harbour answering.
+out("match_win", [[L(F("v21", 352374), start=12.17, dur=11.0, hp=100, fin=0.01, fout=4.5)]], tilt=(0.4, 0.4), peak=-2.0)
+# Your team is out: a 400 kW generator is shut down and turns out, lower and lower (nobody can take it for the horn).
+out("match_lost", [[L(F("v21", 169940), start=56.8, dur=9.6, glide=(0.95, 0.3), hp=110, env=[(0, 1.0), (1.5, 1.0), (6.0, 3.2), (9.6, 3.2)], fin=0.05, fout=2.5)]], tilt=(0.4, 0.4), peak=-2.0)
+# The Core's last seconds: its shell cracks, the metal that breaks at the end (core_break).
+CRK = S("dry rusty metal impact with collapse 08")
+out("core_crack", [[L(CRK, start=s, dur=0.5, pitch=p, hp=250, lp=2500, fout=0.3, sat=14, snap=True)] for s, p in ((1.33, 0.5), (2.61, 0.5), (1.33, 0.6))], tilt=(0.6, 0.6), peak=-1.5)
+# Out through a hole: a foot drags over the steel edge and pushes off. In again: two feet land on the deck plates.
+out("step_out", [[L(S("Metal Plate Slide Barefoot Male - 11"), dur=0.45, pitch=0.7, hp=200, fout=0.2, sat=6, snap=True), L(S("Metal Plate Jump Barefoot Male - 17"), start=0.17, at=0.4, dur=0.4, pitch=0.7, hp=180, gain=-2, fout=0.2, sat=6, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+out("step_in", [[L(S("Metal Plate Land Barefoot Male - 1"), dur=0.5, pitch=0.62, hp=170, lp=5000, fout=0.3, sat=6, snap=True), L(S("Metal Board Land Barefoot Male - 1"), at=0.24, dur=0.4, pitch=0.7, hp=170, gain=-3, fout=0.25, sat=6, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# The control room looks from another gun: a panel breaker, thrown once.
+out("view_moves", [[L(S("Switch,ElectricalPanelBreaker,On"), dur=0.3, pitch=0.75, hp=250, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# A crewmate walks: a small hard foot on a steel lid.
+LID = S("contact small metal box lid subtle hits with finger")
+out("mate_step", [[L(LID, start=t, dur=0.12, pitch=p, hp=350, fout=0.08, sat=6, snap=True)] for t, p in ((8.57, 1.7), (10.73, 1.6), (0.07, 1.75), (4.37, 1.65))], tilt=(0.4, 0.5), peak=-3.0)
+# Goods drift out of a broken cargo bay and knock along the hull outside.
+BOX = lambda k: S("Metal Tackle Box " + k)
+out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),
+    L(BOX("From Metal Bucket, 01"), start=0.3, at=0.46, dur=0.4, pitch=0.75, hp=180, lp=3500, gain=4, fout=0.2, snap=True), L(BOX("From Metal Bucket, 03"), at=0.83, dur=0.4, pitch=0.6, hp=180, lp=2500, gain=-6, fout=0.25, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# ==== v0.21: places and a gun that bears again (28 Dec) =============================================
+# Your gun bears again while you are up: a tank's turret from inside its hull, a short run and the stop.
+out("gun_mount", [[L(S("WR_INT_Turret Movements_Short_Troop Area POV_Mono"), start=16.25, dur=0.8, pitch=0.9, hp=220, fin=0.02, fout=0.2)]], tilt=(0.5, 0.5), peak=-3.0)
+# Small stones on the hull in a belt: hail on a car's roof, from inside, each stone alone and lower.
+HAIL = F("v22", 849019)
+out("sp_hull_stone", [[L(HAIL, start=t - 0.03, dur=0.2, pitch=p, hp=260, lp=7000, fin=0.003, fout=0.14)] for t, p in ((8.32, 0.7), (109.21, 0.65), (43.74, 0.7), (115.40, 0.6), (49.49, 0.7), (25.86, 0.6), (16.35, 0.65), (66.07, 0.6))], tilt=(0.4, 0.5), peak=-6.0)
+# The broken planet: a rock slide on a mountain, slow and low, and big falls dull with distance.
+SLIDE = F("v22", 500638)
+out("sp_broken_loop", [[L(SLIDE, start=3.0, dur=24.0, pitch=0.5, hp=170, lp=2500, sat=16, fin=0.1, fout=0.1), L(SLIDE, start=5.0, dur=24.0, pitch=0.38, hp=170, lp=2500, sat=18, gain=-1, fin=0.1, fout=0.1)]], loop=True, tilt=(0.4, 0.4), peak=-4.0)
+FALL = F("v22", 381645); FALL2 = F("v22", 389303)
+out("sp_broken_crack", [[L(x, start=t, dur=2.8, pitch=p, hp=170, lp=900, fin=0.06, fout=1.6)] for x, t, p in ((FALL, 20.08, 0.5), (FALL, 28.02, 0.5), (FALL2, 0.22, 0.45), (FALL2, 6.8, 0.45))], tilt=(0.5, 0.4), peak=-3.0)

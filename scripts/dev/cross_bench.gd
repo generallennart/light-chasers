@@ -30,8 +30,14 @@ func _ready() -> void:
 			type = x.trim_prefix("--cross-bench=")
 		if x.begins_with("--cross-ship="):
 			ship = x.trim_prefix("--cross-ship=")
+	var gates := PackedInt32Array([0, 1])   # --cross-gates=0,2 flies between two others
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--cross-gates="):
+			gates = PackedInt32Array(Array(x.trim_prefix("--cross-gates=").split(",")).map(func(n): return int(n)))
 	var g: Node = rules.galaxy
-	var list: Array = g.data.systems.filter(func(s): return (type == "all" or s.type == type) and s.homes.is_empty() and s.jumps.size() >= 2)
+	var list: Array = g.data.systems.filter(func(s): return (type == "all" or s.type == type) and s.homes.is_empty() and s.jumps.size() > maxi(gates[0], gates[1]))
+	if OS.has_environment("CROSS_ONLY"):
+		list = list.filter(func(s): return s.type == OS.get_environment("CROSS_ONLY"))
 	if list.is_empty():
 		print("CROSS FAILED no neutral %s with two gates" % type)
 		get_tree().quit(1)
@@ -42,8 +48,8 @@ func _ready() -> void:
 	for s: Dictionary in list:
 		if OS.has_environment("CHAIN_ONLY"):
 			continue
-		var a: Vector3 = s.jumps.values()[0]
-		var b: Vector3 = s.jumps.values()[1]
+		var a: Vector3 = s.jumps.values()[gates[0]]
+		var b: Vector3 = s.jumps.values()[gates[1]]
 		for way in [false, true]:
 			var who: String = SHIP_FOR.get(s.type, ship) if type == "all" and not way else ship
 			var r := _start(s, a, b, who, 130.0 if way else 0.0)
@@ -161,7 +167,7 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 			break
 	var to: Vector3 = (rules.galaxy.way_round(r.me, goal) if r.way else goal) - r.me.global_position
 	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0,
-		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.6 if not r.has("chain") else 0.2)})
+		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.2 if s.features.any(func(f): return f.has("split")) or r.has("chain") else 0.6)})   # (into a gorge and along a chain a pilot holds SHIFT through the turns)
 
 
 func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
@@ -185,6 +191,9 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 	r.top = maxf(r.top, v)
 	r.slow += dt if v < 300.0 else 0.0
 	var loc: Vector3 = r.me.global_position - s.offset
+	if OS.has_environment("WAY_TRACE") and r.way and Engine.get_physics_frames() % 60 == 0:
+		var h: Vector3 = (g.way_round(r.me, s.offset + b) - r.me.global_position).normalized()
+		print("WAY sys %d t %.0f v %.0f at %s cruise %d nose off %.0f drift off %.0f pulse %.1f shadow '%s'" % [int(s.id), t, v, (loc / 1000.0).round(), r.me.cruise_state, rad_to_deg((-r.me.global_basis.z).angle_to(h)), rad_to_deg(r.me.velocity.angle_to(h)), float(r.me.get_meta("pulse_t", 0.0)), g.phenomena.shadow_why(r.me.global_position, int(s.id))])
 	if Engine.get_physics_frames() % 30 == 0:
 		var w := ""
 		if g.phenomena and g.phenomena.shadow_why(r.me.global_position, int(s.id)) != "":
@@ -194,8 +203,13 @@ func _count(s: Dictionary, b: Vector3, r: Dictionary, t: float) -> void:
 		elif g.belts and g.belts.in_band(int(s.id), loc, 0.0):
 			w = "rock"
 		if w != "":
+			if r.way and OS.has_environment("CROSS_TRACE"):
+				print("CROSS WAY in %s at %.1f s %s v %.0f" % [w, t, (loc / 1000.0).snapped(Vector3.ONE * 0.1), v])
 			r.zone[w] = float(r.zone.get(w, 0.0)) + 0.5
-	r.done = loc.distance_to(b) < 3000.0
+	# (Past the gate close by counts: a pilot lets go of SHIFT in time to stop.)
+	var left := loc.distance_to(b)
+	r.done = left < 3000.0 or (left < 8000.0 and left > float(r.get("left", INF)))
+	r["left"] = left
 	if r.done or fmod(t, 30.0) < dt:   # a flight that hangs shows where
 		printerr("CROSS at %.0f s: %s %s %s, %.0f km to go, %.0f m/s" % [t, s.type, "clear way" if r.way else "straight", "there" if r.done else "under way", loc.distance_to(b) / 1000.0, v])
 		if not r.done and v < 300.0:

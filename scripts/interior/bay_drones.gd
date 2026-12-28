@@ -287,6 +287,11 @@ static func _taken(s: Node, me: int, p: Vector3, idle := false) -> bool:
 # --- Host, every tick ------------------------------------------------------------
 
 static func step(arena: Node, s: Node, delta: float) -> void:
+	if arena.team_out(s.team):
+		if not s.house_drones.is_empty():
+			s.house_drones = {}   # a guard standing on would block who takes the ship
+			_minds(s).clear()
+		return
 	# Crewmates never start one: on a ship of people only a person's hand does.
 	if s.alive and not CrewDrones.on(s) and arena._bots_allowed(s.team, s) and arena.crew_aboard_of(s) == 0:
 		var t: float = float(s.get_meta("drone_bots", 0.0)) - delta
@@ -676,6 +681,8 @@ static func look(s: Node) -> void:
 		f.rotation.y = lerp_angle(f.rotation.y, float(d.yaw), 1.0 - exp(-10.0 * delta))
 		var made := Vector2(f.position.x - was.x, f.position.z - was.z).length()
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
+		if d.kind == "crew":
+			MateSound.step(s, f, d, made)
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if d.job == "aim" and f.get_meta("job", "") != "aim":

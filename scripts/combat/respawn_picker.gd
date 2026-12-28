@@ -109,7 +109,8 @@ static func pick_rect(vs: Vector2, n: int) -> Rect2:
 # --- What the plate says -------------------------------------------------------
 
 ## {secs (-1 = nothing counts: a cross), about, title, line, frac (-1 = no
-## bar), chips [[name, you]], other (the quickest open place, or ""), places}.
+## bar), chips [[name, you]], other (the quickest open place, or ""), other_why
+## (what you get there), places, lines (line, then shorter ones for long names)}.
 static func plate_state(a: Node, peer: int) -> Dictionary:
 	var c: Dictionary = a.crew.get(peer, {})
 	var r: Dictionary = c.get("rs", {})
@@ -118,7 +119,7 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 	var n := int(r.get("n", 0))
 	var eta := float(r.get("eta", 0.0))
 	var s = a.ships.get(to)
-	var out := {"secs": -1, "about": false, "title": "", "line": "", "frac": -1.0, "chips": [], "other": "", "places": Respawn.places(a, peer).size()}
+	var out := {"secs": -1, "about": false, "title": "", "line": "", "frac": -1.0, "chips": [], "lines": [], "other": "", "other_why": "", "places": Respawn.places(a, peer).size()}
 	if st == "rebuild":
 		out.secs = Respawn._secs(eta)
 		out.title = "YOUR SHIP IS BEING REBUILT"
@@ -147,7 +148,11 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 				out.secs = Respawn._secs(eta)
 				out.about = n > 1
 				out.title = "RESPAWN  " + at
-				out.line = "you are next" if n == 1 else "%s in line" % Respawn.nth(n)
+				var get_ := Respawn.why(a, peer, s)
+				out.lines = get_.lines if n == 1 else [Respawn.nth(n) + " in line"]
+				if n > 1 and get_.half != "":
+					out.lines.push_front("%s in line, %s" % [Respawn.nth(n), get_.half])
+				out.line = out.lines[0]
 				out.frac = float(Respawn.station_state(a, s).progress)
 			_:
 				out.secs = Respawn._secs(eta)
@@ -157,6 +162,8 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 					out.title = "RESPAWN  %s %s" % [Respawn._name(a, to), Clarity.brain_word(s)]
 					out.line = "no medbay works, so this takes longer" if not Respawn.clone_cockpit(s) else "the clone cockpit is out, so this takes longer"
 					return out
+				out.lines = Respawn.why(a, peer, s).lines
+				out.line = out.lines[0]
 				out.frac = clampf(1.0 - eta / maxf(Respawn.enter_time(s), 0.1), 0.0, 1.0) if not r.get("slow", false) else -1.0
 		if n > 0:
 			var line := []
@@ -172,8 +179,9 @@ static func plate_state(a: Node, peer: int) -> Dictionary:
 	for o in Respawn.offers(a, peer):
 		if o.id != to and Respawn._open(o.st) and (best.is_empty() or o.eta < best.eta):
 			best = o
-	if not best.is_empty() and st != "cool" and (out.secs < 0 or float(best.eta) + 3.0 < eta):
+	if not best.is_empty() and st != "cool" and (out.secs < 0 or float(best.eta) + Respawn.SOONER < eta):
 		out.other = "%s %s" % [Respawn._name(a, best.id), "now" if float(best.eta) <= 0.0 else "%d s" % Respawn._secs(best.eta)]
+		out.other_why = Respawn.why(a, peer, a.ships[best.id]).half.trim_prefix("at home, ")
 	return out
 
 
@@ -186,6 +194,16 @@ static func station_lost(s: Node) -> bool:
 			if not (s.ghost[i] and s.part_gone(i)):
 				return false
 	return any
+
+
+## The longest wording of the line that leaves the chips their room: you, and
+## "+8" for the others.
+static func fit_line(st: Dictionary, room: float, font: Font) -> String:
+	var keep := 0.0 if st.chips.is_empty() else 58.0 if st.chips.size() == 1 else 96.0
+	for t: String in st.lines:
+		if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x <= room - keep:
+			return t
+	return st.line if st.lines.is_empty() else st.lines[-1]
 
 
 ## The chips that fit w, right to left from the plate's edge: the first in
@@ -272,8 +290,9 @@ func _draw_plate(r: Rect2) -> void:
 	var x := r.position.x + BIG_W + 8.0
 	var room := r.end.x - 14.0 - x
 	_t(Vector2(x, r.position.y + 29), state.title, _size_for(state.title, 18, room), INK)
-	var lw := _w(state.line, 14)
-	_t(Vector2(x, r.position.y + 54), state.line, 14, INK if stop else DIM)
+	var line := fit_line(state, room, _font)
+	var lw := _w(line, 14)
+	_t(Vector2(x, r.position.y + 54), line, 14, INK if stop else DIM)
 	var cx := r.end.x - 12.0
 	var chips := fit_chips(state.chips, room - lw - (14.0 if lw > 0.0 else 0.0), _font)
 	var team := Clarity.glow(int(controller.my().get("team", 0))).darkened(0.45)
@@ -301,13 +320,29 @@ func _draw_keys(r: Rect2) -> void:
 	var x := r.position.x + 10.0
 	if pick:
 		x = _cap(Vector2(x, y), "R")
-		var t := "close" if open else ("pick another place" + (" (%s)" % state.other if state.other != "" else ""))
+		var t := "close" if open else pick_words(state, r.end.x - x - (150.0 if controller.watch_count > 1 else 10.0), _font)
 		_t(Vector2(x, y + 16), t, 14, INK)
 		x += _w(t, 14) + 20.0
 	if controller.watch_count > 1:
 		x = _cap(Vector2(x, y), "Q")
 		x = _cap(Vector2(x - 3.0, y), "E")
 		_t(Vector2(x, y + 16), "other ally", 14, INK)
+
+
+## The other place in brackets. With too little room its seconds go first: the
+## reason was missing, not the number (vision, 25 Dec).
+static func pick_words(st: Dictionary, room: float, font: Font) -> String:
+	if st.other == "":
+		return "pick another place"
+	var name_: String = st.other.trim_suffix(" now") if st.other.ends_with(" now") else st.other.rsplit(" ", true, 2)[0]
+	var tries := [st.other]
+	if st.other_why != "":
+		tries = ["%s, %s" % [st.other, st.other_why], "%s, %s" % [name_, st.other_why], st.other_why]
+	for t in tries:
+		var words := "pick another place (%s)" % t
+		if font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x <= room:
+			return words
+	return "pick another place"
 
 
 func _draw_picker(r: Rect2) -> void:
@@ -348,6 +383,7 @@ static func row_words(words: String) -> Array:
 	if last.ends_with(" s") and last.trim_suffix(" s").is_valid_int():
 		secs = last
 		bits.pop_back()
-	elif words == "ready now":
-		return ["", "now"]
+	elif last == "ready now":
+		secs = "now"
+		bits.pop_back()
 	return [", ".join(bits), secs]

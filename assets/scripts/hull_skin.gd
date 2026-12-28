@@ -21,9 +21,9 @@ const HOLE := 0.3   # dark metal: shows where a small neighbour (gun base) leave
 ## both look out of the ship is cut at 45 degrees, this wide (cells). At most a
 ## sixth: the ship must still read as the grid its builder drew.
 const BEVEL := 0.15
-## OFF until G has seen the before and after: --sloped-hulls shows it.
+## On since G's yes of 28 Dec 2026; --square-hulls shows the old look, to compare.
 ## The neutral grey metal and the paler star light on ships hang on it too.
-static var sloped := "--sloped-hulls" in OS.get_cmdline_user_args()
+static var sloped := not "--square-hulls" in OS.get_cmdline_user_args()
 ## The twelve edges of a cell as pairs of DIRS. Mask bit 6 + k set: a cell
 ## touches edge k from across the corner, so it stays square: a slope on both
 ## would leave a slit of space where a shot still hits.
@@ -202,6 +202,8 @@ static func meshes(type: String, mask: int, variant: int) -> Array:
 		if a.y + b.y > 0.5 and level == 2:
 			return [paint, PANEL * 0.95]
 		return [metal, METAL_PANEL * (1.2 if a.y + b.y > -0.5 else 0.8)])
+	paint.index()      # shared corners: a third fewer to turn and light
+	metal.index()
 	var out := [paint.commit(), metal.commit()]
 	_cache[key] = out
 	return out
@@ -394,6 +396,8 @@ static func skirt(mask: int, variant: int, top := 0.14) -> Array:
 		_trim(mask, 3)
 		_rect(metal, Vector3(0, -0.5, 0), Vector3.RIGHT, Vector3.BACK, Vector3.DOWN, -0.5, 0.5, -0.5, 0.5, METAL_PANEL * 0.75)
 	_slopes(mask, func(_a: Vector3, b: Vector3) -> Array: return [metal, METAL_PANEL * (0.8 if b.y < -0.5 else 1.1)], top)
+	paint.index()      # shared corners: a third fewer to turn and light
+	metal.index()
 	var out := [paint.commit(), metal.commit()]
 	_cache[key] = out
 	return out
