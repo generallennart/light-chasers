@@ -1678,6 +1678,26 @@ func _guard_hud_audit(fails: Array) -> void:
 	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
 		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
 			fails.append("gun view: a small target's name lies on its bracket")
+	# Without colour a ship's name is no weaker than its metres, and with it each
+	# still reads as its own team (vision, 28 Dec).
+	for t_ink in [0, 1, 2, 3, 8, Sides.TRADER]:
+		var full_ink: Color = Clarity.glow(t_ink)
+		var its_ink: Color = Clarity.ink(full_ink)
+		if Clarity.grey_of(its_ink) < Clarity.grey_of(Clarity.number_ink(full_ink)) or Clarity.grey_of(its_ink) < Clarity.INK_GREY - 0.005:
+			fails.append("team %d: in grey its name is %.2f, its metres %.2f" % [t_ink, Clarity.grey_of(its_ink), Clarity.grey_of(Clarity.number_ink(full_ink))])
+		if absf(angle_difference(its_ink.h * TAU, full_ink.h * TAU)) > deg_to_rad(6.0) or its_ink.s < full_ink.s * 0.5:
+			fails.append("team %d: its name's colour drifts from %s to %s" % [t_ink, full_ink, its_ink])
+	# Red letters stand beside the amber of a place's plate (HEAT BAND) and beside
+	# team yellow: far enough from both, so never lighter than they are now.
+	var red_ink: Color = Clarity.ink(Clarity.TEAM_GLOW[1])
+	for warm: Color in [Clarity.AMBER, Color("ffbf73"), Clarity.TEAM_GLOW[2]]:
+		var turn := rad_to_deg(absf(angle_difference(red_ink.h * TAU, warm.h * TAU)))
+		if turn < 18.0:
+			fails.append("red letters are %.0f degrees of hue from %s" % [turn, warm])
+	if Clarity.grey_of(red_ink) > 0.67:
+		fails.append("red letters are lighter (%.2f) than vision allows" % Clarity.grey_of(red_ink))
+	if Clarity.ink(Clarity.AMBER) != Clarity.AMBER or Clarity.number_ink(Clarity.TARGET) != Color.WHITE:
+		fails.append("letters: a colour that is no team's was changed")
 	# Low in the picture at a gun: ship bar, weapon bar and key row round it (28 Dec).
 	var low := [Rect2(16, 408, 276, 312), Rect2(472, 584, 334, 56), Rect2(439, 642, 402, 30)]
 	for at_low: Array in [[Vector2(407, 693), 20.0], [Vector2(369, 672), 40.0]]:
@@ -4543,7 +4563,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	tag.font_size = 32
 	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
 	if team != int(crew.get(multiplayer.get_unique_id(), {}).get("team", team)):
-		tag.modulate = Clarity.glow(team)   # an enemy's name in its own colour
+		tag.modulate = Clarity.ink(Clarity.glow(team))   # an enemy's name in its own colour
 	tag.name = "NameTag"
 	a.add_child(tag)
 	return a

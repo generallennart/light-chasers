@@ -78,19 +78,21 @@ static func edge_slots(r: Rect2, p: Vector2, step := 20.0) -> Array:
 
 
 ## A plate that names a ship with its distance: the name in its team's colour,
-## the distance in white. It is the number a pilot acts on, and in grey team red
-## is the dimmest thing there (vision, 25 Dec).
+## the distance in white, or, behind a team's colour, in a grey as strong as the
+## name and no stronger (vision, 28 Dec: in grey the name was the dimmer one).
 static var _metres_re := RegEx.create_from_string("(nearest )?[0-9][0-9,.]* k?m(?![a-z])")
 
 static func name_dist(on: CanvasItem, font: Font, at: Vector2, text: String, col: Color, fs: int, edge := 5, dark := 0.85) -> void:
 	on.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge, Color(0, 0, 0, dark * col.a))
 	var found := _metres_re.search_all(text)
 	if found.is_empty():
-		on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink(col))
 		return
 	var a := found[-1].get_start()
 	var b := found[-1].get_end()
-	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, Color(1, 1, 1, col.a)], [text.substr(b), b, col]]:
+	var num := number_ink(col)
+	col = ink(col)
+	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, num], [text.substr(b), b, col]]:
 		if run[0] != "":
 			on.draw_string(font, at + Vector2(font.get_string_size(text.left(run[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, 0), run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, run[2])
 
@@ -738,6 +740,36 @@ static func glow(team: int) -> Color:
 	if team >= 4:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
+
+## A team's colour for letters: thin strokes of team red are dim in grey, so red
+## and blue are lighter there, still red and blue (vision, 28 Dec). Frames, signs
+## and hulls keep the full colour, and so does every colour that is no team's.
+const INK_GREY := 0.66
+
+static func ink(col: Color) -> Color:
+	var have := grey_of(col)
+	if have >= INK_GREY or not _is_team(col):
+		return col
+	return col.lerp(Color(1, 1, 1, col.a), (INK_GREY - have) / (1.0 - have))
+
+
+## The metres behind a name in `col`: no stronger than the name without colour.
+static func number_ink(col: Color) -> Color:
+	if not _is_team(col):
+		return Color(1, 1, 1, col.a)
+	var g := grey_of(ink(col)) - 0.01
+	return Color(g, g, g, col.a)
+
+
+## How bright a colour is once its hue is gone, 0..1.
+static func grey_of(col: Color) -> float:
+	return col.r * 0.299 + col.g * 0.587 + col.b * 0.114
+
+
+static func _is_team(col: Color) -> bool:
+	var full := Color(col, 1.0)
+	return full.is_equal_approx(NPC_GLOW) or full.is_equal_approx(TRADER_GLOW) or TEAM_GLOW.any(func(c: Color) -> bool: return full.is_equal_approx(c))
+
 
 ## A ship's colour: its team's, grey once that team is out and nobody flies it.
 static func ship_glow(s: Node) -> Color:

@@ -1423,7 +1423,7 @@ func _ramp(f: float) -> Color:
 func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
 	var f := ThemeDB.fallback_font
 	draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 3, Color(0, 0, 0, 0.9))
-	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, Clarity.ink(col))
 
 
 ## The room a name needs at least: twelve letters of it (vision). Marks beside
