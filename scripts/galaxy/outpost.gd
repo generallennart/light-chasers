@@ -39,7 +39,7 @@ static func _bench_vault() -> float:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-hp="):
 			return float(a.trim_prefix("--vault-hp="))
-	return VAULT_HP
+	return BattleStations.OPEN_HP if BattleStations.wanted() else VAULT_HP
 
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
@@ -174,6 +174,7 @@ static func design() -> Dictionary:
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
 	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
+		"battle_stations": BattleStations.wanted(),
 		"vault_hp": float(Net.settings.get("outpost_vault", _bench_vault())), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
