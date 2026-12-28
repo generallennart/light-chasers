@@ -71,7 +71,7 @@ const BEST_FOR := {
 	"strange_seeder": "ends a system", "strange_launcher": "erases a ship", "firebomb": "starts a fire", "breachbomb": "lets the air out",
 	"probe": "hacks one part", "probe2": "hacks three parts", "charge": "you lose your bow", "mines": "leaves mines behind", "saw": "eats what it touches", "cloak": "gone for 20 s", "grinder": "kills crew, eats wrecks", "ram": "crash into them",
 	"medbay_s": "crew wake, heals", "medbay": "crew wake, heals 2x", "o2": "air for all rooms", "extinguisher": "fights fires",
-	"hatch": "a way on and off", "drones": "mends, you fight", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
+	"hatch": "a way on and off", "drones": "does not start", "drones_watch": "shoots boarders", "drones_guard": "stops missiles", "drones_fight": "attacks ships", "scanner": "sees farther", "deep_scanner": "sees much farther",
 	"mining": "cuts asteroids", "collector": "pulls in ore", "cargo": "one storage cell", "storage_l": "big storage, 2x2",
 	"refinery": "refines cargo", "fabricator": "rare matter to gear", "dock": "rearm and repair", "yard": "prints ships",
 }
@@ -214,7 +214,7 @@ const PART_HELP := {
 	"jump": "Jumps a ship of up to {parts} parts. The pilot presses {jump} at a jump point.",
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
-	"drones": "Puts out fires, then closes holes, then mends parts, half as fast as a person.",
+	"drones": "Its bay does not start in a match: people mend.",
 	"drones_watch": "Walks to boarders and shoots them. Guards your ship while it stands.",
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
@@ -8105,8 +8105,18 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("pilot guns: volleys per battery")
 	if not DesignLib.all_parts() and DesignLib.is_later("halberd") and "Halberdier" in DesignLib.group("Offensive"):
 		fails.append("Halberdier left the group Test before its beam can be built")
+	# An old ship with a Mending drone: one line, no Command Points for it.
+	var old_bay: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
+	var had_cp: int = DesignLib.cp_of(old_bay.cells).x
+	for c in old_bay.cells:
+		if c[0] == "cargo" and c[4] != "za":
+			c[0] = "drones"
+			break
+	var told: int = DesignLib.check(old_bay).issues.filter(func(it): return it.kind == "bay_stays_off").size()
+	if not DesignLib.all_parts() and (told != 1 or DesignLib.cp_of(old_bay.cells).x != had_cp):
+		fails.append("a saved Mending drone: %d lines, Command Points %d, before %d" % [told, DesignLib.cp_of(old_bay.cells).x, had_cp])
 	var one: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)
-	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] == "zb"))
+	one.cells = one.cells.filter(func(c): return not (c[0] == "cargo" and c[4] != "za"))
 	if not DesignLib.check(one).issues.any(func(it): return it.kind == "no_spare_rounds"):
 		fails.append("Redoubt with one storage room: no NO SPARE ROUNDS tip")
 	_selftest_r16(fails)

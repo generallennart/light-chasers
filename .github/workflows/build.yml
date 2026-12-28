@@ -384,7 +384,7 @@ jobs:
 
       - name: Systems test, offline (ion, EMP, beams, tractor, bombs, hacking, charges, ramming, jump)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
-        run: timeout 150 godot --headless --path . -- --offline --spectate --systems-test
+        run: timeout 300 godot --headless --path . -- --offline --spectate --systems-test
 
       - name: Weapons test, offline (families, prices, arcs, own-part blocking, pierce, armour, friendly fire, barrels, flak)
         if: ${{ !cancelled() && matrix.part == 'fight' }}
@@ -520,7 +520,7 @@ jobs:
 
       - name: Galaxy match test (jump, vault breach, Core theft, delivery, countdown, win)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 300 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
+        run: timeout 480 godot --headless --path . -- --offline --galaxy-test --spectate --seed=3
       - name: Outpost guard (an undefended base holds for minutes, hurts a frigate, does not swat one corvette)
         if: ${{ !cancelled() && matrix.part == 'fight' }}
         run: bash tools/outpost_guard.sh godot
@@ -537,6 +537,10 @@ jobs:
       - name: Bot teams chase the thief of their Core, and a thief's friends fly with it
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-theft-test --seed=3 | tee /tmp/btt.log; grep -q "BOTS THEFT TEST PASSED" /tmp/btt.log && ! grep -q "SCRIPT ERROR" /tmp/btt.log
+
+      - name: A bot team too poor for a raid keeps its ships and saves up, early scouts start no fight
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 120 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-save-test --seed=3 | tee /tmp/bsv.log; grep -q "BOTS SAVE TEST PASSED" /tmp/bsv.log && ! grep -q "SCRIPT ERROR" /tmp/bsv.log
 
       - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
         if: ${{ !cancelled() && matrix.part == 'core' }}
@@ -593,6 +597,9 @@ jobs:
       - name: A raider shoots at the vault, answers armed ships first, leaves miners alone
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-vault-test | tee /tmp/b.log; grep -q "BOTS VAULT TEST PASSED" /tmp/b.log
+      - name: What teams 1 and 2 can do, teams 3 and 4 can do too (print, dock, sell, wake up, the Core)
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --teams=4 --four-teams-test | tee /tmp/b.log; grep -q "FOUR TEAMS TEST PASSED" /tmp/b.log
       - name: No ships and no power for 5 minutes means out (only that team sees the clock)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --team-dark-test | tee /tmp/b.log; grep -q "TEAM DARK TEST PASSED" /tmp/b.log

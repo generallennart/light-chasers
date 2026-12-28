@@ -53,6 +53,13 @@ static func other_view(mask: int) -> int:
 
 
 func _ready() -> void:
+	_plate.size = Vector2(2, 2)
+	_make_sheet()
+	RenderingServer.frame_pre_draw.connect(_place)
+
+
+## The sheet lives in the match's view and goes with it: every match gets its own.
+func _make_sheet() -> void:
 	_sheet = SubViewport.new()
 	_sheet.transparent_bg = true
 	_sheet.msaa_3d = Viewport.MSAA_DISABLED
@@ -60,7 +67,6 @@ func _ready() -> void:
 	_sheet.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_sheet.size = Vector2i(8, 8)
 	add_child(_sheet)
-	_plate.size = Vector2(2, 2)
 	_cam = Camera3D.new()
 	_cam.cull_mask = LAYER
 	var env := Environment.new()   # plain: the main view does the toning
@@ -68,7 +74,6 @@ func _ready() -> void:
 	env.background_color = Color(0, 0, 0, 0)
 	_cam.environment = env
 	_sheet.add_child(_cam)
-	RenderingServer.frame_pre_draw.connect(_place)
 
 
 func _exit_tree() -> void:
@@ -84,6 +89,10 @@ func _place() -> void:
 	for c in _halves.keys():
 		if not is_instance_valid(c):
 			_halves.erase(c)
+	if not is_instance_valid(_sheet) or _sheet.is_queued_for_deletion():
+		for c in _halves.keys():   # laid from the lost sheet
+			_whole(c)
+		_make_sheet()
 	if main == null or not main.is_inside_tree():
 		for c in _halves.keys():   # _whole takes them out as it goes
 			_whole(c)
