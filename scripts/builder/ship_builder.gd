@@ -8293,7 +8293,7 @@ func _fit_spots_test(fails: Array) -> void:
 ## trace, any cell of a gun stands for it, and the bars mark what was.
 func _change_test(fails: Array) -> void:
 	var keep := [_state(), tool, seat, rot, facing, mirror]
-	_load("Frame M")
+	_load("Ranger")
 	mirror = true
 	rot = 0
 	_set_facing("")
@@ -8303,7 +8303,7 @@ func _change_test(fails: Array) -> void:
 		if cells[a][0] == "laser":
 			gun = a
 	if gun == null:
-		fails.append("Frame M has no Laser S to swap")
+		fails.append("Ranger has no Laser S to swap")
 		return
 	var said := {}
 	for t in ["laser_rapid", "laser_lite", "cannon_lite", "laser"]:
