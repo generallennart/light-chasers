@@ -1445,7 +1445,8 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			# The world itself is drawn with the worlds; this is its air, blown off.
 			var tail := CometTail.make(f)
 			tail.material_override.set_shader_parameter("width_m", float(f.tail_w))
-			tail.material_override.set_shader_parameter("root", 0.55)
+			tail.material_override.set_shader_parameter("root", float(f.radius) * GalaxyGen.CHAIN_TAIL_ROOT / float(f.tail_w))
+			tail.material_override.set_shader_parameter("energy", 0.55)
 			n.add_child(tail)
 			n.add_child(label("WORLD'S TAIL · cruise through it: it slings you on", Vector3(0, f.radius * 1.3, 0), Color(0.8, 0.92, 1.0)))
 		"antimatter":

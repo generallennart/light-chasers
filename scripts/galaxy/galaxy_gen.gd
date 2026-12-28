@@ -1720,6 +1720,8 @@ static func cool_kind(s: Dictionary) -> String:
 static func _cool_of(g: Dictionary, s: Dictionary) -> String:
 	if str(s.type) in COOL_TYPES:
 		return str(ST.T[s.type].name)
+	if s.has("chain"):
+		return "chain of worlds"
 	for names in [COOL_EXTRAS, COOL_ALSO]:
 		for f in s.features:
 			if str(f.kind) == "derelict":
@@ -5548,6 +5550,8 @@ static func comet_back(f: Dictionary, p: Vector3) -> Vector3:
 ## own orbit and each with its tail. Who cruises through the tails one after the
 ## other is slung on, faster each time (Phenomena._step_chain). They orbit, inner
 ## ones quicker: they line up best CHAIN_BEST s into the match and drift apart.
+const CHAIN_TLDR := "A chain of worlds slings you from gate to gate"
+const CHAIN_DESC := "A small red sun with seven worlds, strung out between two gates. Its wind strips their air into long tails. Cruise through the tails one after the other: each world slings you on to the next, faster every time, and the last throws you far enough to go on through the gate. In a tail, or close to a world, others hardly see you. The worlds move: the chain lines up best about 20 minutes into a match."
 const CHAIN_WORLDS := 7
 const CHAIN_SIZE := 1.9          # a neutral red dwarf's system is this much bigger than a home's
 const CHAIN_R := [950.0, 1300.0] # m, radius of a world
@@ -5559,6 +5563,7 @@ const CHAIN_TAIL := 0.22         # a tail's length, system radii
 const CHAIN_TAIL_W := 0.04       # half its width at the end
 const CHAIN_TAIL_BACK := 0.75    # how it lies: this much behind the world ...
 const CHAIN_TAIL_OUT := 0.66     # ... and this much away from the star
+const CHAIN_TAIL_ROOT := 1.1     # half its width at the world, in the world's radii
 static func _make_chain(s: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	if gates.is_empty():
@@ -5601,7 +5606,7 @@ static func _make_chain(s: Dictionary) -> void:
 ## How wide a comet's tail is at share u (0 head .. 1 end) of its length.
 static func comet_tail_r(f: Dictionary, u: float) -> float:
 	if f.kind == "world_tail":
-		return float(f.tail_w) * lerpf(0.55, 1.0, clampf(u, 0.0, 1.0))
+		return lerpf(float(f.radius) * CHAIN_TAIL_ROOT, float(f.tail_w), clampf(u, 0.0, 1.0))
 	return float(f.get("tail_w", 160.0)) * lerpf(0.3, 1.0, clampf(u, 0.0, 1.0))
 
 
@@ -6850,7 +6855,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		for o in s.features:
 			if o.kind == f.kind:
 				cnt += 1
-		feats.append([fd.name + (" x%d" % cnt if cnt > 1 else ""), fd.line])
+		feats.append([fd.name + (" x%d" % cnt if cnt > 1 and f.kind != "world_tail" else ""), fd.line])
 	if s.get("retrograde", false):
 		feats.append([ST.EFFECTS.retrograde.name, ST.EFFECTS.retrograde.line])
 	if not s.get("storms", []).is_empty():
@@ -6881,9 +6886,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	return {"tldr": CHAIN_TLDR if s.has("chain") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": str(t.desc),
+		"type_name": str(t.name), "desc": CHAIN_DESC if s.has("chain") else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,

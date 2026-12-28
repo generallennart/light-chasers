@@ -2324,6 +2324,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			if f.has("split"):   # by its two halves, not round the star
 				c = to_map.call(f.split.at)
 				rr = 12.0
+		if str(f.kind) == "world_tail" and int(f.link) != int(Gen.CHAIN_WORLDS / 2):
+			continue   # the chain's name stands at its middle
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
