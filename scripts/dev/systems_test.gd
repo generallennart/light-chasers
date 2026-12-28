@@ -1053,7 +1053,7 @@ func _reel_rules() -> void:
 	a.online.fill(1)
 	a.velocity = Vector3.ZERO
 	b.velocity = Vector3.ZERO
-	_check(Saws.words(a, arena)[0] == false, "no key cap before a hook holds")
+	_check(not true in Saws.words(a, arena), "no key cap before a hook holds")
 	var hk: int = _find(a, "hook")
 	var line: Vector3 = (b.global_position - a.global_transform * a.cell_pos(hk)).normalized()
 	arena._projectiles.clear()

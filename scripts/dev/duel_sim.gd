@@ -198,6 +198,8 @@ func _matchup(a: Array, b: Array) -> void:
 		str(roundi(hull[hull.size() / 2] * 100.0)) if hull else "-"])
 
 
+var _flow := [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]   # each side: hull lost, hull mended, shield lost, shield back
+
 ## --duel-hurt: when side A lost each working part, and its hull every 15 s.
 var _hurt := {}
 
@@ -217,8 +219,6 @@ func _note_hurt(side: Array, now: float) -> void:
 	if now >= 15.0 * (_hurt.hull.size() + 1):
 		_hurt.hull.append(roundi(100.0 * tot / maxf(1.0, mx)))
 
-
-var _flow := [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]   # each side: hull lost, hull mended, shield lost, shield back
 
 func _watch(side: Array, t: int, now: float, struck: Array, lost: Array) -> void:
 	var gone := []

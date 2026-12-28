@@ -3812,6 +3812,8 @@ static func window_faces(s: Node) -> Array:
 					continue
 				if hatch_faces.has([c, d]) or hatch_faces.has([f, d]):
 					continue
+				if HullSign.stands(s, f, d):
+					continue   # the team's shape is there
 				var clear := true
 				var along := Vector3i(abs(d.z), 0, abs(d.x))
 				for a in [-1, 0, 1]:

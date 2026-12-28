@@ -1953,7 +1953,7 @@ static func wreck_halves(p: Vector2, r: float) -> Array:
 ## The word (a shape alone says nothing to who never saw it, vision 23 Dec) and
 ## its reactor's clock while hot.
 static func wreck_words(w: Node) -> String:
-	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else "WRECK"
+	return "WRECK  %d s" % ceili(w.wreck) if w.wreck > 0.0 else Hulk.word(w)
 
 
 func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
@@ -2544,6 +2544,8 @@ func _draw_route_debug(sys: Dictionary, to_map: Callable, scale: float) -> void:
 	_text_c(c0 + Vector2(0, R * scale * 1.12), "cyan %.2f R round the region   yellow %.2f R without it" % [d[2], d[3]], 13, Color(0.9, 0.95, 1.0))
 
 
+const OPENING_TURNS := "OPENING · turns"
+
 ## A dust ring's openings that move: an arrow along the band shows which way,
 ## a word says so (the ones that stay are simply holes in the drawing).
 func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
@@ -2559,7 +2561,7 @@ func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
 		var along := (pts[8] - pts[7]).normalized()
 		var side := along.orthogonal()
 		draw_colored_polygon(PackedVector2Array([pts[8] + along * 8.0, pts[8] + side * 5.0, pts[8] - side * 5.0]), col)
-		var w := "OPENING · turns"
+		var w := OPENING_TURNS
 		var at: Vector2 = to_map.call(Vector3(cos(ang), 0, sin(ang)) * (float(a.ring) + float(a.w0) * 1.25))
 		_ml(at, -_font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5, w, 11, col)
 
@@ -2583,6 +2585,14 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			continue
 		if f.has("arm") and f.arm.has("ring"):
 			_draw_turning(f.arm, to_map, now)
+			var stay: int = f.arm.holes.size()
+			var holes := WindArm.holes_at(f.arm, now)
+			for k in holes.size():   # one that stays is a hole in the drawing: it says so only to who points at it
+				var ang := atan2(holes[k].y, holes[k].x)
+				var wide := "%d km wide" % roundi(holes[k].z * 2.0 / 1000.0)
+				if k >= stay:
+					_region_notes[OPENING_TURNS] = wide
+				_note(to_map.call(Vector3(cos(ang), 0.0, sin(ang)) * float(f.arm.ring)), OPENING_TURNS if k >= stay else "OPENING", wide, Color("9fd8ff"))
 		if Gen.static_cloud(f) or f.has("arm"):
 			# Drawn as its measured shape above; one label per kind, at the biggest.
 			var fd0: Dictionary = SystemTypes.FEATURES.get(f.kind, {})
@@ -2665,6 +2675,15 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
+			"belt" when f.has("split"):   # a broken planet's two halves, the way between them open
+				var sp: Dictionary = f.split
+				for e: float in [-1.0, 1.0]:
+					var half := PackedVector2Array()
+					for k in 13:
+						var u := PI * k / 12.0
+						half.append(to_map.call((sp.at as Vector3) + sp.side * e * (float(sp.open) + sin(u) * float(sp.body)) + sp.dir * cos(u) * float(sp.body)))
+					draw_colored_polygon(half, Color(0.72, 0.6, 0.5))
+					draw_line(half[0], half[12], Color(1.0, 0.62, 0.3), 2.0)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)
@@ -2678,6 +2697,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		if known:
 			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
 		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
+		if f.has("split"):   # by its two halves, not round the star
+			c = to_map.call(f.split.at)
+			rr = 12.0
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)

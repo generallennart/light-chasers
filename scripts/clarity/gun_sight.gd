@@ -107,7 +107,7 @@ func _draw() -> void:
 		# stand open: that click has been made (QA round 52).
 		var bar: Control = controller.get("_volley_bar")
 		var bar_y: float = bar.global_position.y if bar and bar.visible and bar.shows else INF
-		keys_now = [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns else 0.35], ["HOLD RMB", "zoom", 1.0]]
+		keys_now = [["MOUSE", "aim", 1.0], ["CLICK", "fire", 1.0 if ok > 0 and not ship.doors_part in guns and not (bar and bar.no_shot) else 0.35], ["HOLD RMB", "zoom", 1.0]]
 		if ore:
 			keys_now.remove_at(1)
 		_caps(font, keys_at(size, bar_y), keys_now, SIGHT)

@@ -352,8 +352,13 @@ func _client() -> void:
 	if not await _until(func(): return arena.nearest_free_seat(w, here.call()) == "helm", 5.0):
 		await _end("no seat in the mended cockpit")
 		return
-	arena.request_sit.rpc_id(1)
-	if not await _until(func(): return arena.crew[me].has("capture"), 3.0):
+	# Pressed again if nothing comes: the host may see the last bit of the mend later.
+	pressed[0] = -1000
+	if not await _until(func():
+		if not arena.crew[me].has("capture") and Time.get_ticks_msec() - pressed[0] > 500:
+			pressed[0] = Time.get_ticks_msec()
+			arena.request_sit.rpc_id(1)
+		return arena.crew[me].has("capture"), 5.0):
 		await _end("the take of the wreck did not start")
 		return
 	if not await _until(func(): return w.alive and w.wreck < 0.0 and w._hulk == null and arena.crew[me].seat == "helm", Defs.CAPTURE_HOLD + 8.0):

@@ -163,6 +163,7 @@ func half_rect(i: int) -> Rect2:
 
 
 var _card_last := Rect2()
+var _card_short := 0.0   # px: its height while your own ship stands under it, 0 = its own
 
 ## Screen rectangles: view 0 is your ship, views 1.. are the cards.
 func _layout(n_cards: int) -> void:
@@ -202,12 +203,20 @@ func _layout(n_cards: int) -> void:
 			# into the top of your own Ranger): it shrinks, in steps, to end
 			# above it.
 			var own: Rect2 = Clarity.own_ship_rect
-			if full and not aiming_window and own.size.x > 0.0 and own.end.x > vs.x - cw - 12.0 and own.position.y < 12.0 + ch + 10.0:
+			# The small one too (28 Dec: a Lighthouse 75 m from its enemy).
+			if not aiming_window and own.size.x > 0.0 and own.end.x > vs.x - cw - 12.0 and own.position.y < 12.0 + ch + (24.0 if _card_short > 0.0 else 10.0):
 				var step := vs.y * 0.04
 				var ch2 := floorf((own.position.y - 22.0) / step) * step
-				if ch2 >= vs.y * 0.26:
+				# Short at once, taller again only with half a step to spare: it
+				# does not breathe while your ship drifts at the edge.
+				if _card_short > 0.0 and ch2 > _card_short:
+					ch2 = maxf(_card_short, floorf((own.position.y - 22.0 - step * 0.5) / step) * step)
+				_card_short = minf(ch2, ch)
+				if ch2 >= vs.y * 0.26 and ch2 < ch:
 					cw = floorf(cw * ch2 / ch)
 					ch = floorf(ch2)
+			else:
+				_card_short = 0.0
 			var top := Rect2(vs.x - cw - 12.0, 12.0, cw, ch)
 			if tp != null:
 				if top.grow(40.0).has_point(tp):
@@ -216,7 +225,13 @@ func _layout(n_cards: int) -> void:
 					_card_low = false
 			else:
 				_card_low = false
-			_rects[1] = Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch) if _card_low else top
+			var low := Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch)
+			# Lower right, it must not lie on your own ship (a ram, 28 Dec). With
+			# both ships there the upper place wins: the window shows the target
+			# anyway, your own ship stands nowhere else.
+			if _card_low and not aiming_window and own.size.x > 0.0 and low.intersects(own) and not top.intersects(own):
+				_card_low = false
+			_rects[1] = low if _card_low else top
 		# It comes and goes softly (_fade_window). With its ship out of this
 		# system it is only a picture: the last one, frozen.
 		if n_cards > 0:
@@ -1444,7 +1459,7 @@ func _brackets(font: Font) -> void:
 					continue
 				draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 				draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
-		var tag: String = ("" if s.alive else "WRECK ") + s.mark_name()
+		var tag: String = ("" if s.alive else Hulk.word(s) + " ") + s.mark_name()
 		var n := cards.find(s)
 		if n >= 0:
 			tag = "[%d] %s" % [n + 1, tag]
@@ -1710,7 +1725,7 @@ func _simple_marks(font: Font) -> void:
 		var dead: bool = not s.alive
 		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
 			continue
-		var col: Color = TARGET_COL if is_t else (Hulk.MARK_COL if dead else Clarity.ship_glow(s))
+		var col: Color = TARGET_COL if is_t else ((WreckWarn.COL if s == WreckWarn.ship else Hulk.MARK_COL) if dead else Clarity.ship_glow(s))
 		var hot := Hulk.clock_text(s)
 		var dist := roundi(s.global_position.distance_to(mine.global_position))
 		var far := Clarity.metres(dist) + CloakWords.plate(s)
@@ -1803,7 +1818,7 @@ func _simple_marks(font: Font) -> void:
 				# room for all of it, the class word and "reactor" go.
 				var words: Array[String] = [tt]
 				if hot != "":
-					words.append("WRECK  %s · %s%s" % [s.mark_name(), far, hot.replace("reactor ", "")])
+					words.append("WRECK  %s · %s%s" % [s.mark_name(), far, hot])
 				elif s.alive and _holders[1].visible and Clarity.informed:
 					words.append("%s  %s" % [Clarity.target_word(s), far])   # with Tab too, where the whole name fits nowhere
 				var tries: Array = []
@@ -1879,7 +1894,7 @@ func _simple_marks(font: Font) -> void:
 					# On a dark plate: an edge alone is weak over a bright sky.
 					draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
 					_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
-					_label(font, lp + Vector2(tm, 0), tt, TARGET_COL, 20)
+					_label(font, lp + Vector2(tm, 0), tt, WreckWarn.COL if s == WreckWarn.ship else TARGET_COL, 20)
 					if team_w > 0.0:
 						TeamSign.before(self, lp, 20, s.team)
 					if rm > 0.0:
@@ -1897,7 +1912,7 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif dead:
-				_mark_label(font, p, r, "WRECK %s · %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
+				_mark_label(font, p, r, "%s %s · %s%s" % [Hulk.word(s), s.mark_name(), far, hot], col, 14, true, false, "", s)
 			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, _at_you() + ":  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
