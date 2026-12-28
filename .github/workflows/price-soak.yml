@@ -1,6 +1,6 @@
 name: Price soak
 
-# Whole bot matches with a field post half way to the enemy, with and without the bots' post rules (measuring branch).
+# Team income: a team that stays at home against one that flies, 2 and 4 people (measuring branch).
 on:
   push:
     branches: [price-soak]
@@ -12,14 +12,14 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 10
       matrix:
-        seed: [4, 7, 11, 15, 3, 9, 21, 28]
-        extra: ["--field-posts --soak-posts=1 --soak-post-front"]
+        seed: [3, 4, 9, 11, 17]
+        extra: ["--soak-people=4 --soak-stay=4 --soak-stay-team=0", "--soak-people=4 --soak-stay=4 --soak-stay-team=1", "--soak-people=2 --soak-stay=2 --soak-stay-team=0", "--soak-people=2 --soak-stay=2 --soak-stay-team=1"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b44cc840dcfb2f3f53a285ce0032155de3dbf25f
+          ref: dd1091b01103369fa376a00699328f74c5ca50c4
       - name: Install Godot
         run: |
           base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
@@ -28,7 +28,7 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 6600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=60 --soak-debug ${{ matrix.extra }} > soak.log 2>&1 || true
+          timeout 6600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=30 --soak-debug ${{ matrix.extra }} > soak.log 2>&1 || true
           echo "RUN seed ${{ matrix.seed }} ${{ matrix.extra }}"
-          grep -aE "POST in|event\":\"(post_|raid_goes_in|team_out|match_end|core_|win)|SCRIPT ERROR|\[soak\] (min (5|10|15|20|25|30|35|40|45|50|55|60) |END|result|fight|first|FIGHT|RAID|THEFT|STILL|POST)|POSTS OFF GUARD" soak.log | cut -c1-420
+          grep -aE "POST in|event\":\"(post_|raid_goes_in|team_out|match_end|core_|win)|SCRIPT ERROR|\[soak\] (min (5|10|15|20|25|30|35|40|45|50|55|60) |END|STATS|result|fight|first|FIGHT|RAID|THEFT|STILL|POST)|POSTS OFF GUARD" soak.log | cut -c1-420
           tail -n 30 soak.log | cut -c1-600
