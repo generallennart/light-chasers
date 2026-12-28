@@ -1658,9 +1658,26 @@ def p_fabricator(b):
         box(bm, (0.7, 0.05, 0.22), (0, -0.1 + k * 0.055, -0.82), STEEL)      # finished plates
 
 
+def p_mender(b):
+    """The Outpost's Repair dock, 4x1x2: three crane arms, one for each part it
+    mends at a time, reach over the front edge (-Z) to whoever docks there."""
+    bm, g = b["body"], b["glow"]
+    saddle(bm, 4, 2, -0.3)
+    box(g, (3.5, 0.04, 0.05), (0, -0.27, -0.9), 1.0)                        # light along the edge
+    for x, out in ((-1.35, -0.4), (0.0, 0.0), (1.35, 0.4)):
+        cyl(bm, 0.4, 0.44, 0.16, (x, -0.22, 0.35), "y", 12, DARK)            # turntable
+        box(bm, (0.5, 0.36, 0.5), (x, 0.02, 0.35), PANEL, bevel=0.06)
+        elbow, wrist = (x + out * 0.4, 1.75, 0.25), (x + out, 1.35, -1.3)
+        pipe(bm, [(x, 0.1, 0.35), elbow, wrist], 0.19, 8, PANEL)
+        cyl(bm, 0.3, 0.3, 0.44, elbow, "x", 10, PANEL)                     # joints
+        cyl(bm, 0.24, 0.24, 0.36, wrist, "x", 10, DARK)
+        pipe(bm, [wrist, (x + out, 0.75, -1.5)], 0.12, 8)
+        cyl(g, 0.06, 0.17, 0.22, (x + out, 0.66, -1.53), "y", 8, 1.0)        # the torch
+
+
 PARTS.update({"hook": p_hook, "o2": p_o2, "extinguisher": p_extinguisher, "hatch": p_hatch, "booster_s": p_booster_s, "booster": p_booster,
-              "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator})
-FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2)})
+              "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator, "mender": p_mender})
+FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2), "mender": (4, 1, 2)})
 
 
 def split_paint(bm):
