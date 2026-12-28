@@ -743,6 +743,10 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
+		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
+		pf.arena = self
+		add_child(pf)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self
@@ -1482,13 +1486,14 @@ func _guard_globe_letters(fails: Array) -> void:
 func _guard_help_layout(fails: Array) -> void:
 	var Help := preload("res://scripts/clarity/help_overlay.gd")
 	for vs: Vector2 in AUDIT_SIZES:
-		for seats in [[6, 7], [5, 5], [4, 4], [2, 3]]:
+		for seats in [[8, 6], [7, 6], [5, 6], [3, 4], [1, 0]]:
 			for with_window in [true, false]:
 				var show := {"bar": Rect2(12, vs.y - 270, 280, 262), "globe": Rect2(12, 12, 240, 260)}
-				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(316, 65)], "globe": [Vector2(242, 142), Vector2(316, 48)]}
+				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(284, 82)], "globe": [Vector2(242, 142), Vector2(284, 48)]}
 				if with_window:
 					show["window"] = Rect2(vs.x - 396, 12, 384, 272)
-					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(316, 48)]
+					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(284, 48)]
+					show["low"] = Rect2(vs.x / 2.0 - 330, vs.y - 174, 860, 160)   # the weapon bar and the key rows
 				var got: Dictionary = Help.layout(vs, seats[0], seats[1], show, Vector2(520, 34), calls)
 				var who := "help at %s, %s rows%s" % [vs, seats, ", target window" if with_window else ""]
 				for k: String in calls:
@@ -1497,7 +1502,7 @@ func _guard_help_layout(fails: Array) -> void:
 				var names := got.keys()
 				for i in names.size():
 					var r: Rect2 = got[names[i]]
-					if not Rect2(Vector2.ZERO, vs - Vector2(0, 20)).encloses(r):
+					if not Rect2(Vector2.ZERO, vs - Vector2(0, 10)).encloses(r):
 						fails.append("%s: %s hangs out of the window" % [who, names[i]])
 					for j in range(i + 1, names.size()):
 						if r.intersects(got[names[j]]):

@@ -105,6 +105,17 @@ jobs:
           for z in 1280 1920; do
             grep -q "FOOT GUARD PASS" /tmp/foot$z.log || { echo "MISSING: FOOT GUARD PASS (/tmp/foot$z.log)"; bad=1; }
           done
+          # The F1 help in every place: nothing lies on what it explains, every key it names does what it says.
+          n=0
+          for z in pilot,pilot_lock gunner,window,control walk board,eva,pod,dead,watch; do
+            n=$((n+1))
+            (timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --quality=0 --help-guard --help-only=$z > /tmp/help_$n.log 2>&1) &
+          done
+          wait
+          for z in 1 2 3 4; do
+            grep -E "WRONG|HELP GUARD|SCRIPT ERROR" /tmp/help_$z.log
+            grep -q "HELP GUARD PASS" /tmp/help_$z.log || { echo "MISSING: HELP GUARD PASS (/tmp/help_$z.log)"; bad=1; }
+          done
           # Every key a row names is pressed: on foot at home, as a boarder, at the seats.
           for z in own enemy seats; do
             (timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --no-loading --quality=0 --my-ship=Vanguard --enemy-ship=Vanguard --row-truth=$z --row-quick > /tmp/row_$z.log 2>&1) &

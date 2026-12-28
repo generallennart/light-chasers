@@ -254,7 +254,7 @@ func _steps_all() -> Array:
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The dashed edge is how far the turret can turn.",
 			"solve": func(): await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0)},
-		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 592.0, 332.0, 112.0)], "text": "Click {LMB} to fire. Hit the drone.",
+		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 592.0, 332.0, 112.0)], "text": "{CLICK} to fire. Hit the drone.",
 			"check": func(): return _health("drone") < 0.97,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
@@ -269,9 +269,9 @@ func _steps_all() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 295, 845, 455]}, {"to": "gunnery/zoom", "box": [565, 295, 845, 455], "pair": ["view", [565, 295, 845, 455]], "captions": ["normal", "holding RMB"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
+		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 295, 845, 455]}, {"to": "gunnery/zoom", "box": [565, 295, 845, 455], "pair": ["view", [565, 295, 845, 455]], "captions": ["normal", "holding RIGHT CLICK"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
 			"sheet_pre": func(): await beat_pre(); await wait(1.2), "sheet_post": beat_post,
-			"text": "Hold {RMB} to zoom in.",
+			"text": "Hold {RIGHT CLICK} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (tut.sheet_shots == "" or _beat_go),
 			"solve": func(): button(MOUSE_BUTTON_RIGHT, true); await beat(); await wait(1.5); button(MOUSE_BUTTON_RIGHT, false)},
 		{"id": "view", "sheet_out": [], "sheet": 0.1, "sheet_keep": ["window"], "enter": func(): _z0 = Clarity.gun_pov; beat_arm(),
@@ -293,7 +293,7 @@ func _steps_all() -> Array:
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
-			"hint": "Put the crosshair on the lead mark ahead of the drone and hold {LMB}.",
+			"hint": "Put the crosshair on the lead mark ahead of the drone and hold {CLICK}.",
 			"solve": func():
 				if Clarity.gun_pov != _z0:
 					await tap(KEY_Z)   # back to the view you started in
@@ -315,7 +315,7 @@ func _steps_all() -> Array:
 			"solve": func(): await until(func(): return _scan_ready and tut._t_step > 36.0, 48.0), "limit": 50.0},
 		# QA 24 Dec: a Ranger flown alone won 0 of 6 from the helm, 3 of 6 like this.
 		{"id": "alone", "card": true, "title": "ALONE IN A SHIP FOR TWO?",
-			"text": "In the cockpit, lock on to the enemy ({RMB}), then stand up ({MAN}). The **autopilot** holds the distance while you sit here and fire the big gun yourself."},
+			"text": "In the cockpit, lock on to the enemy ({RIGHT CLICK}), then stand up ({MAN}). The **autopilot** holds the distance while you sit here and fire the big gun yourself."},
 	]
 
 

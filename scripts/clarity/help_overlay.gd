@@ -4,7 +4,7 @@ extends Control
 ## clear, all about what you're currently manning."
 ## Draws over the game: key caps with small pictograms in two edge columns,
 ## only for your current job (pilot free / pilot locked / gunner / walking /
-## boarding), plus callouts pointing at the screen parts that matter.
+## boarding, outside, dead ...), plus callouts pointing at the screen parts that matter.
 
 var controller: Node
 var arena: Node
@@ -25,151 +25,68 @@ func _process(_delta: float) -> void:
 	visible = controller._show_help
 	if visible:
 		queue_redraw()
-
-
-func _role() -> String:
-	var me: Dictionary = controller.my()
-	if me.get("walk", 0) != 0:
-		var s = arena.ships.get(me.walk)
-		return "board" if s and s.team != me.get("team", -1) else "walk"
-	var seat: String = me.get("seat", "")
-	if seat == "":
-		return "none"
-	if seat == "helm":
-		return "pilot_lock" if controller.pilot_locked() else "pilot"
-	return "gunner"
-
-
-## [keys, label, pictogram] per job. Left column = moving, right = doing.
-func _entries(role: String) -> Array:
-	var cols := _entries_base(role)
-	# Matches with a shipyard: its key, found again any time (cold run 4).
-	if arena and arena.get("economy") != null and role in ["pilot", "walk"] and cols[1] is Array:
-		cols[1].append(["Y", "SHIPYARD: print your saved ships, join a ship", "pod"])
-	return cols
-
-
-func _entries_base(role: String) -> Array:
-	var sx: String = controller._strafe_keys()
-	match role:
-		"pilot":
-			return [[
-				["MOUSE", "steer: the ship turns where you point", "mouse"],
-				["W S", "faster / slower", "updown"],
-				["A D", "turn left / right", "turn"],
-				["Q E", "climb / dive", "climb"],
-				[sx, "slide sideways (FREE ROLL: roll)", "slide"],
-				["U", "FREE ROLL: loops and rolls, no auto-level", "roll"],
-			], [
-				["RMB", "LOCK ON the enemy you point at", "lock"],
-				["T", "next enemy", "next"],
-				["LMB", "fire the pilot's guns (VOLLEY READY)", "fire"],
-				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
-				["P", "choose what stays on", "cp"],
-				[Keybinds.label("man"), "stand up and walk inside", "walk"],
-			]]
-		"pilot_lock":
-			return [[
-				["A D", "circle it by hand", "orbit"],
-				["Q E", "go over / under it", "climb"],
-				["W S", "closer / farther", "range"],
-				["MOUSE", "turn your ship freely", "mouse"],
-				[sx, "roll", "roll"],
-			], [
-				["H", "which SIDE faces it (nose, sides, top, belly)", "side"],
-				["R", "nose back at it", "side"],
-				["LMB", "fire the pilot's guns", "fire"],
-				["RMB", "let go of the lock", "lock"],
-			]]
-		"gunner":
-			return [[
-				["MOUSE", "point at a PART in the target window", "mouse"],
-				["WHEEL", "zoom the target window", "zoom"],
-				["MMB", "drag: look around the enemy", "turnview"],
-				["T", "next enemy", "next"],
-			], [
-				["LMB", "fire a VOLLEY at that part", "fire"],
-				["RMB", "mark that part for the whole crew", "lock"],
-				["hold LMB", "keep firing: each volley as soon as it is ready", "fire"],
-				[Keybinds.label("man"), "stand up: walk to another station, repair, carry power", "walk"],
-			]]
-		"walk":
-			return [[
-				["W A S D", "walk", "walk"],
-				["MOUSE", "look around", "mouse"],
-				[Keybinds.label("man"), "MAN the station you stand at", "seat"],
-				[Keybinds.fmt("{ladder_up} / {ladder_down}"), "ladder up / hatch down", "walk"],
-			], [
-				[Keybinds.label("use"), "USE: take / plug in a battery, take an extinguisher", "pod"],
-				["HOLD " + Keybinds.label("fix").to_upper(), "FIX: fire, then breach, then broken part", "repair"],
-				[Keybinds.label("use"), "at a door: open / close it", "door"],
-				[Keybinds.label("use"), "in the pod room: fire the boarding pod where you look", "pod"],
-				["LMB", "pistol", "fire"],
-			]]
-		"board":
-			return [[
-				["W A S D", "walk", "walk"],
-				["MOUSE", "look around", "mouse"],
-			], [
-				["HOLD " + Keybinds.label("fix").to_upper(), "break the part or the door", "repair"],
-				[Keybinds.label("use"), "take their Core out of the vault", "pod"],
-				["LMB", "shoot their crew", "fire"],
-			]]
-	return [[], []]
-
-
-const TITLES := {"pilot": "YOU FLY THE SHIP", "pilot_lock": "YOU FLY THE SHIP  -  LOCKED ON",
-	"gunner": "YOU RUN THE GUNS", "walk": "YOU ARE INSIDE YOUR SHIP", "board": "YOU ARE BOARDING", "none": "HELP"}
+	else:
+		_low_for = ""
 
 
 const COL_W := 380.0
 const ROW_H := 54.0
 const HEAD_H := 48.0
-const FOOT := 28.0        # the options strip along the bottom
-const CALL_W := 300.0     # a callout's words wrap at this width
+const HEAD_R := 30.0      # the right column has only one small line on top
+const ROW_MIN := 35.0
+const ASIDE := 14.0       # air beside the weapon bar
+const TOP_ROOM := 212.0   # the plate and the callouts stand above the columns
+const FOOT := 12.0
+const CALL_W := 268.0     # a callout's words wrap at this width
 const CALL_FS := 15
 
 ## What the last frame drew: name -> rect (guards and stills).
 var laid := {}
 var _calls_for := ""      # the layout the callouts were placed for
+var _low := Rect2()       # the weapon bar and the key rows under it, at their largest since the help opened
+var _lows: Array[Rect2] = []   # its pieces
+var _low_for := ""
 
 
 func _draw() -> void:
 	var vs := get_viewport_rect().size
-	var role := _role()
-	var cols := _entries(role)
+	var role := KeyWords.role(controller)
+	var cols := KeyWords.lines(role, controller)
+	if _low_for != role + str(vs):   # it only grows while one reads: nothing hops about
+		_low_for = role + str(vs)
+		_low = Rect2()
+		_lows.clear()
 	var spots := _spots(role)
 	var show := {}
 	for k: String in spots:
 		show[k] = spots[k][0]
 	if role in ["walk", "board"] and controller.walk_hud:
 		show["title"] = controller.walk_hud.title_plate
-	_dim(vs, show.values())
+	var lit := show.duplicate()
+	lit.erase("low")
+	_dim(vs, lit.values() + _lows)
 	# The picture sheet for this job (vision 19 Dec: sheets open from F1).
 	var gc := GlanceSheet.course_by_id(GlanceSheet.id_for(controller))
 	var line := "" if gc.is_empty() else "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
 	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
 	var calls := {}
 	for k: String in spots:
-		calls[k] = [spots[k][1], _call_size(spots[k][2])]
-	var key := str([vs, cols[0].size(), cols[1].size(), show, plate, calls])
+		if spots[k][2] != "":
+			calls[k] = [spots[k][1], _call_size(spots[k][2])]
+	var key := str([_lows, vs, cols[0].size(), cols[1].size(), show, plate, calls])
 	if key != _calls_for:
 		_calls_for = key
-		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls)
-	_column(cols[0], laid.left, false, TITLES.get(role, "HELP"))
+		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows)
+	_column(cols[0], laid.left, false, KeyWords.ROLES[role])
 	_column(cols[1], laid.right, true, "F1 or Esc closes this help")
 	for k: String in spots:
-		if laid.has("call " + k):
+		if calls.has(k) and laid.has("call " + k):
 			_callout(laid["call " + k], spots[k][1], spots[k][2])
 	if line != "":
 		var r: Rect2 = laid.plate
 		draw_rect(r, PANEL)
 		draw_rect(r, Color(ACCENT, 0.6), false, 1.5)
 		_text(Vector2(r.get_center().x, r.position.y + 23.0), line, 16, ACCENT, true)
-	# Options strip at the very bottom.
-	var opt := "F2 view: %s    F3 damage fx    F4 trails    F5 incoming    F6 panel size    F8 globe    F9 globe north-up" % \
-		Clarity.VIEW_NAMES[Clarity.view].get_slice(":", 0)
-	_text(Vector2(vs.x / 2.0, vs.y - 8), opt, 13, Color(1, 1, 1, 0.65), true)
 
 
 ## The parts of the screen the help talks about: name -> [its rect, the point
@@ -177,9 +94,10 @@ func _draw() -> void:
 func _spots(role: String) -> Dictionary:
 	var out := {}
 	var sv = controller._split
-	if role in ["pilot", "pilot_lock", "gunner"] and sv and sv.visible and sv._holders.size() > 1 and sv._holders[1].visible:
+	if role in ["pilot", "pilot_lock", "gunner", "window"] and sv and sv.visible and sv._holders.size() > 1 and sv._holders[1].visible:
 		var r: Rect2 = sv._rects[1]
-		out["window"] = [r, Vector2(r.position.x + 14.0, r.get_center().y), "YOUR TARGET up close. Click its title to make it the crew's target." if role != "gunner" else
+		r.size.y = minf(r.size.y, get_viewport_rect().size.y * 0.63)   # the gunner's goes down to the edge: the help stands under the ship in it
+		out["window"] = [r, Vector2(r.position.x + 14.0, r.get_center().y), "YOUR TARGET up close. Click its title to make it the crew's target." if role != "window" else
 			"YOUR TARGET up close: point at a part, click to fire at it."]
 	var bar: Control = controller.get("ship_bar")
 	if bar and bar.visible:
@@ -188,16 +106,45 @@ func _spots(role: String) -> Dictionary:
 	var g: Control = controller._globe
 	if g and g.visible:
 		var r := Rect2(g.position, g.size)
-		out["globe"] = [r, Vector2(r.end.x - 10.0, r.get_center().y), "SENSOR GLOBE: you in the middle, everyone around you. F8 size."]
+		out["globe"] = [r, Vector2(r.end.x - 10.0, r.get_center().y), "SENSOR GLOBE: you in the middle, everyone around you."]
+	_grow_low(out.bar[0].end.x if out.has("bar") else 0.0)
+	if _low.has_area():
+		out["low"] = [_low, Vector2(_low.get_center().x, _low.position.y), ""]   # it says itself what it is
 	return out
+
+
+## What the match writes low in the middle: the weapon bar, the key rows, the
+## respawn plate. The help leaves it in the light and stands above it.
+func _grow_low(from_x: float) -> void:
+	var vs := get_viewport_rect().size
+	var blocks: Array[Rect2] = Clarity.extra_blocks().duplicate()
+	var guns: Control = controller.get("_volley_bar")
+	if guns != null and guns.visible and guns.shows and not Clarity.walking:
+		blocks.append(Rect2(guns.global_position + Vector2(-6.0, -20.0), Vector2(guns.size.x + 12.0, 24.0 + guns.under_tiles())))
+	if role_dead() and controller.respawn_picker.open:
+		blocks.append(controller.respawn_picker.pick_rect(vs, controller.respawn_picker.rows.size()))
+	for b: Rect2 in blocks:
+		var mid := b.get_center()
+		if b.position.y > vs.y * 0.7 and b.position.x >= from_x and b.size.x < vs.x * 0.75 and absf(mid.x - vs.x / 2.0) < vs.x * 0.2 and b.end.y <= vs.y + 2.0:
+			_low = b if not _low.has_area() else _low.merge(b)
+			var same := range(_lows.size()).filter(func(i: int) -> bool: return absf(_lows[i].get_center().y - mid.y) < 14.0)
+			if same.is_empty():
+				_lows.append(b)
+			else:
+				_lows[same[0]] = _lows[same[0]].merge(b)
+
+
+func role_dead() -> bool:
+	return _low_for.begins_with("dead") and controller.respawn_picker != null
 
 
 ## Where everything of the help stands (QA of the yellow sheet, 23 Dec: at
 ## 1280x720 its boxes lay on each other and on what they explain). The two
-## columns stand along the bottom, the left one beside the ship bar; what is
+## columns stand along the bottom, the left one beside the ship bar, above what
+## the match writes low in the middle; what is
 ## shown stays free; every callout takes the free place nearest to its point,
 ## or none.
-static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary) -> Dictionary:
+static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary, lows: Array[Rect2] = []) -> Dictionary:
 	var out := {}
 	var foot := vs.y - FOOT
 	var x0 := 24.0
@@ -205,13 +152,29 @@ static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, pla
 		x0 = (show.bar as Rect2).end.x + 12.0
 	var w := minf(COL_W, (vs.x - 24.0 - x0 - 12.0) / 2.0)
 	for side in [["left", n_left], ["right", n_right]]:
-		var h: float = side[1] * ROW_H + HEAD_H
-		var r := Rect2(x0 if side[0] == "left" else vs.x - 24.0 - w, foot - h, w, h)
-		# Lower rows rather than a cut window: down to 40 px a row.
-		for b: Rect2 in show.values():
-			if b.intersects(r) and b.end.y < foot:
-				r.position.y = maxf(r.position.y, minf(b.end.y + 8.0, foot - (side[1] * 40.0 + HEAD_H)))
-				r.size.y = foot - r.position.y
+		var head: float = HEAD_H if side[0] == "left" else HEAD_R
+		var x: float = x0 if side[0] == "left" else vs.x - 24.0 - w
+		# Both columns end level above what stands low in the middle; beside the
+		# gunner's big window, or without room for that, only above what is under them.
+		var feet := [foot, foot]
+		if show.has("low") and (show.low as Rect2).position.x < x + w and (show.low as Rect2).end.x > x - 120.0:
+			feet[0] = minf(foot, (show.low as Rect2).position.y - 10.0)
+		for b: Rect2 in lows:
+			if b.position.x < x + w + 8.0 and b.end.x > x + ASIDE - 6.0:
+				feet[1] = minf(feet[1], b.position.y - 10.0)
+		var r := Rect2()
+		for foot_here: float in feet if not lows.is_empty() else [feet[0]]:
+			# Lower rows rather than no room for the words above it, or a cut window.
+			var least: float = side[1] * ROW_MIN + head
+			var h: float = clampf(foot_here - TOP_ROOM, least, side[1] * ROW_H + head)
+			var aside := ASIDE if side[0] == "right" and foot_here > feet[0] else 0.0
+			r = Rect2(x + aside, foot_here - h, w - aside, h)
+			for b: Rect2 in show.values():
+				if b.intersects(r) and b.end.y < foot_here:
+					r.position.y = maxf(r.position.y, minf(b.end.y + 8.0, foot_here - least))
+					r.size.y = foot_here - r.position.y
+			if not show.values().any(func(b: Rect2) -> bool: return b.intersects(r)):
+				break
 		out[side[0]] = r
 	var taken: Array[Rect2] = [out.left, out.right]
 	for b: Rect2 in show.values():
@@ -271,14 +234,15 @@ func _dim(vs: Vector2, holes: Array) -> void:
 func _column(items: Array, box: Rect2, right: bool, title: String) -> void:
 	draw_rect(box, PANEL)
 	draw_rect(box, Color(1, 1, 1, 0.12), false, 1.0)
-	draw_string(_font, box.position + Vector2(14.0, 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
+	draw_string(_font, box.position + Vector2(14.0, 20.0 if right else 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
 		ACCENT if not right else Color(1, 1, 1, 0.6))
-	var row_h := (box.size.y - HEAD_H) / maxf(items.size(), 1.0)
+	var head := HEAD_R if right else HEAD_H
+	var row_h := (box.size.y - head) / maxf(items.size(), 1.0)
 	for k in items.size():
 		var it: Array = items[k]
-		var at := box.position + Vector2(0.0, 44.0 + k * row_h + (row_h - ROW_H) / 2.0)
+		var at := box.position + Vector2(0.0, head - 4.0 + k * row_h + (row_h - ROW_H) / 2.0)
 		_pictogram(it[2], at + Vector2(30.0, ROW_H / 2.0 - 2.0))
-		var kw := _keycap(at + Vector2(58.0, 12.0), it[0])
+		var kw := _keycap(at + Vector2(58.0, 12.0), it[0]) if it[0] != "" else -10.0
 		_wrap(at + Vector2(58.0 + kw + 10.0, 26.0), it[1], box.size.x - (58.0 + kw + 22.0), 15)
 
 
@@ -358,6 +322,23 @@ func _pictogram(kind: String, c: Vector2) -> void:
 			for k in 8:
 				var a := TAU * k / 8.0
 				draw_line(c + Vector2(cos(a), sin(a)) * 4.0, c + Vector2(cos(a), sin(a)) * 12.0, Color("fffbe8"), 2.0)
+		"boost":
+			_ship(c + Vector2(0, -3), col)
+			for k in 3:
+				draw_line(c + Vector2(-6 + k * 6, 7), c + Vector2(-6 + k * 6, 13), ACCENT, 2.0)
+		"jump":
+			draw_arc(c, 11, 0, TAU, 24, col, 2.0)
+			_arrow(c + Vector2(-1, 0), Vector2(1, 0), ACCENT)
+		"map":
+			var at := [Vector2(-10, 6), Vector2(-2, -8), Vector2(9, 2)]
+			for k in 2:
+				draw_line(c + at[k], c + at[k + 1], col, 1.5)
+			for p: Vector2 in at:
+				draw_circle(c + p, 4.0, col)
+		"air":
+			draw_rect(Rect2(c + Vector2(-6, -8), Vector2(12, 20)), col, false, 2.0)
+			draw_rect(Rect2(c + Vector2(-3, 3), Vector2(6, 6)), ACCENT)
+			draw_line(c + Vector2(0, -8), c + Vector2(0, -13), col, 2.0)
 		"cp":
 			for k in 3:
 				var cr := Rect2(c + Vector2(-12 + k * 9, -6), Vector2(7, 12))
@@ -375,6 +356,10 @@ func _pictogram(kind: String, c: Vector2) -> void:
 		"repair":
 			draw_line(c + Vector2(-9, 9), c + Vector2(6, -6), col, 3.0)
 			draw_arc(c + Vector2(8, -8), 5.0, 0, TAU * 0.75, 10, col, 2.0)
+		"battery":
+			draw_rect(Rect2(c + Vector2(-7, -9), Vector2(14, 20)), col, false, 2.0)
+			draw_rect(Rect2(c + Vector2(-3, -13), Vector2(6, 4)), col)
+			draw_rect(Rect2(c + Vector2(-4, 1), Vector2(8, 7)), ACCENT)
 		"door":
 			draw_rect(Rect2(c + Vector2(-12, -12), Vector2(9, 24)), col)
 			draw_rect(Rect2(c + Vector2(3, -12), Vector2(9, 24)), col)

@@ -246,7 +246,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
-		_keycaps(cx, y, [["MOUSE", "drag to turn"], ["W S", "closer / farther", mark], ["A D", "around it", mark], _updown(LOCK_ROW, ship, mark), ["RMB", "let go", mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
+		_keycaps(cx, y, [LOCK_ROW[0], LOCK_ROW[1] + [mark], LOCK_ROW[2] + [mark], _updown(LOCK_ROW, ship, mark), LOCK_ROW[4] + [mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
 	else:
 		_hold_said = []   # the next lock says it again
 		# ONE reticle (G 2026-12-09): the nose ring, drawn by the split view, is
@@ -343,10 +343,9 @@ func _poly(pts: PackedVector2Array, col: Color) -> void:
 
 
 ## A row of key caps with labels, centred on cx: [key, label] pairs.
-## The pilot's bottom key row, free and locked on: the same five keys in the
-## same five places (each slot as wide as the longer of its two wordings).
-const FLY_ROW := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RMB", "lock on"]]
-const LOCK_ROW := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RMB", "let go"]]
+## The pilot's bottom key row: words shared with the F1 help.
+const FLY_ROW := KeyWords.FLY
+const LOCK_ROW := KeyWords.LOCK
 
 
 ## Q E where no thruster pushes that way: the ship only drifts there (0.6 m/s
