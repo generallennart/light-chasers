@@ -205,6 +205,15 @@ static func to_be_had(lack: Dictionary, first: String, scrip: float, market: flo
 	return out
 
 
+## Said in flight behind "waits for 180 Volatiles", only while the team can pay
+## and the market holds it: a fact, nothing is bought by itself (vision 28 Dec).
+static func offer_words(kind: String, units: float, scrip: float, home: Array) -> String:
+	var asks := ceilf(units * price(kind, true)) if kind in GOODS else 0.0
+	if asks <= 0.0 or home.is_empty() or float(home[0]) <= 0.0 or scrip < asks or float(home[2]) < units * EconDefs.MATERIALS[kind].value:
+		return ""
+	return "  ·  the yard sells %s for %s Scrip" % ["them" if Items.label(kind).ends_with("s") else "it", Items.num(asks)]
+
+
 ## Buys what a frame in the yard still lacks, as far as it can be had. Returns the units.
 func buy_lack(team: int, lack: Dictionary, first: String) -> Dictionary:
 	var b := base_of(team)

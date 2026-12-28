@@ -229,6 +229,8 @@ func _home_checks() -> void:
 	var nothing: Dictionary = HomeMarket.to_be_had({"volatiles": 40.0}, "", 0.0, 600.0, func(_k): return 99.0)
 	_check(first_ok and some == {"volatiles": 10.0} and more == {"volatiles": 30.0} and econ.print_lacks()[0].is_empty() and nothing.units.is_empty() and nothing.why == "too little Scrip: mine or sell",
 		"a frame that lacks 40 Volatiles gets them in one press, as far as the purse goes (%s, %s, %s)" % [lacks[0], some, more])
+	var said: Array = [HomeMarket.offer_words("volatiles", 180.0, 540.0, [110.0, [], 600.0, 600.0]), HomeMarket.offer_words("volatiles", 180.0, 539.0, [110.0, [], 600.0, 600.0]), HomeMarket.offer_words("volatiles", 180.0, 900.0, [110.0, [], 300.0, 600.0]), HomeMarket.offer_words("volatiles", 180.0, 900.0, [])]
+	_check(said == ["  ·  the yard sells them for 540 Scrip", "", "", ""], "in flight the yard's price is named only when it can be paid (%s)" % [said])
 	var even: Dictionary = HomeMarket.to_be_had({"ferrite": 200.0, "volatiles": 100.0}, "", 5000.0, 200.0, func(_k): return 999.0)
 	_check(even.units == {"ferrite": 100.0, "volatiles": 50.0}, "a frame still printing gets an even share of both (%s)" % even.units)
 	econ.prints = waiting

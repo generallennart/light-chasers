@@ -1317,6 +1317,10 @@ func _draw() -> void:
 			waits = ""
 		mine_e = []
 		rows = 1
+	# Under fire what comes in at home is no news: one row less, so the clock's
+	# row keeps clear of INCOMING (shape guard).
+	if Clarity.incoming_now.has_area():
+		income = []
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
 	if waits != "":
@@ -1532,6 +1536,7 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
 			var gap := float(j[12].get(j[10], 0.0)) if j.size() > 12 else 0.0
 			label = "Printing %s  %d %%  ·  waits for %s%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.num(gap) + " " if gap > 0.0 else "", Items.label(j[10])]
+			label += HomeMarket.offer_words(str(j[10]), gap, float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0)), snap.get("home", {}).get(team, []))
 		elif j[6]:
 			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
