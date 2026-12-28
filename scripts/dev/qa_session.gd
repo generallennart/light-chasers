@@ -6602,8 +6602,9 @@ func scene_alone() -> void:
 	crew_urgent = true
 	var duo := _qa_opt("way", "helm") == "duo"
 	var galaxy_foes := not _first_foes.is_empty()
-	var mate := 0
-	if duo:   # host: a friend joins and takes the gun of my ship
+	var mate := _m_mate   # a whole match: the friend sits at my gun already
+	duo = duo or mate != 0
+	if duo and mate == 0:   # host: a friend joins and takes the gun of my ship
 		var w0 := wall_s()
 		while mate == 0 and wall_s() - w0 < 120.0:
 			for q in arena.crew:
@@ -7817,6 +7818,7 @@ func scene_dead() -> void:
 # bring it home, print a warship, raid, defend. A line a minute (match_min) says
 # what the time went into. --qa-want=Ranger,Ranger,Vanguard: what to print, in order.
 
+var _m_mate := 0   # leader: who sits at my gun
 var _m_spent := {}
 var _m_what := ""
 var _m_since := 0.0
@@ -7857,6 +7859,7 @@ func _m_line() -> void:
 	for t in arena.team_count():
 		bank["t%d" % t] = EconDefs.value_of(ec.team_refined(t))
 	_m_do(_m_what)
+	qa("match_cost", {"process_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), "physics_ms": snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), "wall": roundi(wall_s())})
 	var sp := {}
 	for k in _m_spent:
 		sp[k] = roundi(_m_spent[k])
@@ -7964,7 +7967,7 @@ func _m_mine(secs: float) -> void:
 	if not there or ship() == null:
 		return
 	_m_do("cutting")
-	if ec.mining_off.has(s.ship_id):
+	if _m_laser_off(s):
 		await tap(KEY_N)
 	var t0 := now_s()
 	var goods0 := _m_goods(s)
@@ -7992,7 +7995,7 @@ func _m_mine(secs: float) -> void:
 			last_gain = now_s()
 			continue
 		if now_s() - last_gain > 60.0:
-			qa("match_mine", {"stuck": true, "gap": roundi(s.global_position.distance_to(rp) - arena.rocks[pick][1]), "nose": roundi(nose_error_to(rp)), "off": ec.mining_off.has(s.ship_id), "words": _key_words()})
+			qa("match_mine", {"stuck": true, "gap": roundi(s.global_position.distance_to(rp) - arena.rocks[pick][1]), "nose": roundi(nose_error_to(rp)), "off": _m_laser_off(s), "words": _key_words()})
 			issue("mining: no ore for 60 s in front of a rock")
 			break
 		# keep the nose on it and creep up to what is left of it and to the chunks
@@ -8013,6 +8016,70 @@ func _m_mine(secs: float) -> void:
 	key(KEY_S, false)
 	if is_instance_valid(s) and s.alive:
 		qa("match_mine", {"secs": roundi(now_s() - t0), "got": roundi(_m_goods(s) - goods0), "aboard": roundi(_m_goods(s)), "rock_left": roundi(ec.rock_info[pick].amount), "from_home": roundi(home.global_position.distance_to(rp))})
+
+
+## What a friend's PC only knows from the host's snapshot.
+func _m_laser_off(s: Node) -> bool:
+	if multiplayer.is_server():
+		return arena.economy.mining_off.has(s.ship_id)
+	return bool(arena.economy.view.snap.get("ships", {}).get(s.ship_id, [0, 0, 0, 0, 0, 0, 0, false])[7])
+
+
+func _m_printing(team: int) -> bool:
+	if multiplayer.is_server():
+		return arena.economy.prints.any(func(j): return j.team == team)
+	return arena.economy.view.snap.get("jobs", []).any(func(j): return j[0] == team)
+
+
+## The host is the leader; the friends fly their own miner till the leader's
+## warship stands at the dock, then they sit at its guns.
+func _m_leader_ship() -> Node:
+	if multiplayer.is_server():
+		return null
+	var c: Dictionary = arena.crew.get(1, {})
+	var id: int = int(c.get("ship", 0)) if int(c.get("ship", 0)) != 0 else int(c.get("walk", 0))
+	var o = arena.ships.get(id)
+	return o if o != null and is_instance_valid(o) and o.alive and not MatchRules.is_base(o) and EconDefs.design_value(o.design) >= 900.0 and _m_armed(o) else null
+
+
+## At a gun of the leader's ship: shoot what is near, mend, carry.
+func _m_gunner(s: Node) -> void:
+	crew_urgent = false
+	var foes := _m_threats(1500.0)
+	var c: Dictionary = arena.crew.get(1, {})
+	var aim = arena.ships.get(s.target_id)
+	if aim != null and is_instance_valid(aim) and aim.alive and aim.team != s.team and aim.global_position.distance_to(s.global_position) < 1200.0:
+		foes = [aim]
+	if not foes.is_empty() and not _jobs(s).any(func(j): return j[1] == 2):
+		_m_do("gunner: at the gun")
+		if me().get("seat", "") in ["", "helm"]:
+			if not await _m_any_gun(s):
+				await phase_crew(6.0)
+				return
+		var r := await _gun_alone(foes[0], str(me().get("seat", "gun1")))
+		qa("match_gun", {"foe": foes[0].display_name() if is_instance_valid(foes[0]) else "gone", "r": r})
+		if r.why == "out of reach":
+			await wait(1.0)
+		elif r.why == "job" and walk_ship() == null:
+			await _shells(s)
+		return
+	if not _jobs(s).is_empty():
+		_m_do("gunner: carrying and mending")
+		crew_urgent = _jobs(s).any(func(j): return j[1] == 2)
+		await phase_crew(20.0)
+		return
+	_m_do("gunner: nothing to do")
+	if me().get("seat", "") == "":
+		await _m_any_gun(s)
+	for k in 30:
+		await _m_tick()
+
+
+func _m_any_gun(s: Node) -> bool:
+	for seat in s.seats():
+		if str(seat).begins_with("gun") and not arena.seat_taken(s.ship_id, seat) and await go_sit(seat):
+			return true
+	return false
 
 
 func _m_dry(s: Node) -> bool:
@@ -8146,6 +8213,26 @@ func scene_match() -> void:
 	var ec = arena.economy
 	var mr = arena.match_rules
 	var team: int = me().team
+	var friends := int(_qa_opt("friends", "0"))
+	if multiplayer.is_server() and friends > 0:   # they join over LAN; then they are put on my team, each in a ship of ours
+		var w0 := wall_s()
+		var there := func(): return arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q]))
+		while there.call().size() < friends and wall_s() - w0 < 240.0:
+			await get_tree().physics_frame
+		await wait(1.0)
+		for q in there.call():
+			arena.crew[q].team = team
+			for id in arena.ships:
+				var o = arena.ships[id]
+				if o.alive and o.team == team and not MatchRules.is_base(o) and not arena.seat_taken(id, "helm"):
+					ec.parked.erase(id)
+					arena._put_in_seat(q, id, "helm")
+					break
+		arena._sync_crew.rpc(arena.crew)
+		qa("match_friends", {"n": there.call().size(), "waited_wall": roundi(wall_s() - w0), "crew": arena.crew.keys().map(func(q): return "%d t%d %s" % [q, arena.crew[q].team, arena.crew[q].seat])})
+	elif not multiplayer.is_server():
+		await wait(6.0)
+		team = me().team
 	var want := Array(_qa_opt("want", "Ranger,Ranger,Vanguard").split(","))
 	var n := 0
 	var raids := 0
@@ -8156,6 +8243,11 @@ func scene_match() -> void:
 		if me().get("eva", false) and float(me().get("dead", 0.0)) <= 0.0:
 			_m_do("outside")
 			await _eva_home(60.0)
+			continue
+		var lead = _m_leader_ship()
+		var aboard = mine_now()
+		if lead != null and aboard == lead and alive_on_ship():
+			await _m_gunner(lead)
 			continue
 		var on_base: bool = walk_ship() != null and walk_ship().design.get("base", false)
 		if not alive_on_ship() or on_base or ship() == null and walk_ship() == null:
@@ -8180,6 +8272,8 @@ func scene_match() -> void:
 			continue
 		var s = ship()
 		var near := _m_threats(1500.0)
+		if _m_mate != 0 and not (arena.crew.has(_m_mate) and s.ship_id in [int(arena.crew[_m_mate].get("ship", 0)), int(arena.crew[_m_mate].get("walk", 0))]):
+			_m_mate = 0
 		if not near.is_empty() and _m_armed(s):
 			qa("match_fight", {"min": snappedf(now_s() / 60.0, 0.1), "me": s.display_name(), "foes": near.map(func(e): return "%d %s" % [e.team, e.display_name()])})
 			_m_once("first fight", {"foes": near.size()})
@@ -8203,14 +8297,21 @@ func scene_match() -> void:
 		var warship := func(o): return _m_armed(o) and EconDefs.design_value(o.design) >= 900.0
 		var war: Array = mine_ships.filter(func(o): return warship.call(o) and o.health_fraction() > 0.6)
 		var miners: Array = mine_ships.filter(func(o): return o.types.has("mining"))
-		var busy: bool = not ec.prints.filter(func(j): return j.team == team).is_empty()
+		var busy: bool = _m_printing(team)
+		if lead != null and docked and _m_goods(s) < 5.0 and lead.global_position.distance_to(s.global_position) < 2500.0 and lead.seats().any(func(st): return not arena.seat_taken(lead.ship_id, st)):
+			_m_do("shipyard")
+			if await _m_take(lead.ship_id):
+				_m_once("friend aboard the warship", {"ship": lead.display_name(), "seat": me().get("seat", "")})
+			else:
+				await wait(3.0)
+			continue
 		if not miner and not warship.call(s) or not miner and s.health_fraction() < 0.6:   # home, to get something better
 			if not docked:
 				await _m_dock()
 				if ship() == s and ec.docked_base(s) == null and s.health_fraction() < 0.6:
 					await wait(1.0)
 				continue
-			if not war.is_empty():
+			if not war.is_empty() and multiplayer.is_server():
 				_m_do("shipyard")
 				await _m_take(war[0].ship_id)
 				continue
@@ -8229,7 +8330,7 @@ func scene_match() -> void:
 			continue
 		if miner:
 			if docked and _m_goods(s) < 5.0:
-				if not war.is_empty():
+				if not war.is_empty() and multiplayer.is_server():
 					war.sort_custom(func(a, b): return EconDefs.design_value(a.design) > EconDefs.design_value(b.design))
 					_m_do("shipyard")
 					if await _m_take(war[0].ship_id):
@@ -8238,7 +8339,7 @@ func scene_match() -> void:
 						await phase_crew(20.0)
 						await go_sit("helm")
 						continue
-				if not busy and ec.quote(team, want[mini(n, want.size() - 1)]).ok:
+				if not busy and multiplayer.is_server() and ec.quote(team, want[mini(n, want.size() - 1)]).ok:
 					var w: String = want[mini(n, want.size() - 1)]
 					if await _m_yard(w):
 						_m_once("first print", {"what": w})
@@ -8262,6 +8363,15 @@ func scene_match() -> void:
 			_m_line()
 			continue
 		s.remove_meta("qa_mend")
+		var pals: Array = arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q]) and arena.crew[q].team == team)
+		var with_me := func(): return pals.filter(func(q): return arena.crew.has(q) and s.ship_id in [int(arena.crew[q].get("ship", 0)), int(arena.crew[q].get("walk", 0))])
+		if docked and with_me.call().size() < mini(pals.size(), s.seats().size() - 1):   # all aboard?
+			_m_do("waiting for my friends")
+			var p0 := now_s()
+			while now_s() - p0 < 240.0 and ship() == s and with_me.call().size() < mini(pals.size(), s.seats().size() - 1) and _m_threats(1500.0).is_empty():
+				await _m_tick()
+			qa("match_aboard", {"friends": with_me.call().size(), "of": pals.size(), "waited": roundi(now_s() - p0)})
+		_m_mate = with_me.call()[0] if not with_me.call().is_empty() else 0
 		raids += 1
 		_m_do("raid")
 		_m_once("first raid leaves", {"ship": s.display_name()})
