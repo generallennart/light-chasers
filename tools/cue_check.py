@@ -122,6 +122,7 @@ TOGETHER += [("post_part", b) for b in ("hit_hull", "door_bolt", "rock_hit", "bi
 TOGETHER += [("post_stands", b) for b in ("hit_hull", "hit_heavy", "yard_done", "explosion_small", "pod_land", "rock_hit")]
 TOGETHER += [("kit_aboard", b) for b in ("pod_land", "spike_hit", "bin_metal", "bin_stone", "hit_hull", "dock_out", "dock_in", "hold_full", "put_down", "crew_fall")]
 TOGETHER += [("post_silent", b) for b in ("post_blow", "base_blow", "team_out_bad", "power_off", "core_taken_bad", "match_lost")]
+TOGETHER += [(a, b) for a in ("post_blow", "post_silent", "base_blow") for b in ("rocket_rattle", "shield_down", "alarm_hit_on_you", "alert_breach", "alert_reactor")]
 TOGETHER += [("fab_press", b) for b in DANGER_LOOPS + ["yard_loop", "door_bolt", "door_close", "hit_hull", "footstep_metal", "fab_ready"]]
 TOGETHER += [("fab_ready", b) for b in ("dock_out", "dock_in", "door", "door_close", "door_bolt", "spike_hit", "put_down")]
 TOGETHER += [("load_switch", b) for b in ("dry_click", "ui_lock", "man_station", "view_moves", "beam_tick", "charge_armed")]

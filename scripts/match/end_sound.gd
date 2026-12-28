@@ -34,7 +34,7 @@ static func step(cores: Dictionary, out: Dictionary, team: int) -> void:
 			if p != null:
 				p.pitch_scale = 1.0 + RISE * k
 			if MARKS[k] > 5.0:
-				Sfx.duck(DIP, 0.4, 0.4, [Sfx.cat_bus("combat", Sfx.BUS_OUT), Sfx.cat_bus("combat", Sfx.BUS_IN)])
+				Sfx.dip_gunfire(DIP, 0.4, 0.4)
 	_left = c.left
 
 

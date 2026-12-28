@@ -299,13 +299,16 @@ func _post() -> void:
 		_say("a fight begins 120 m off")
 		_shots()
 		await _wait(10.0)
-		for snd in ["post_blow", "post_silent", ""]:
+		for snd in ["post_blow", "post_silent", "", "base_blow"]:
 			_say("three guns beside us, news: '%s'" % snd)
 			for k in 3:
 				Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
 			if snd != "":
 				arena.news_to(_s.team, snd)
-			await _wait(5.0)
+			await _wait(0.15)
+			_say("rockets on their way to us")
+			Sfx.ui("rocket_rattle", -3.0)
+			await _wait(4.85)
 		return
 	await _wait(12.0)
 	_say("we fly off")

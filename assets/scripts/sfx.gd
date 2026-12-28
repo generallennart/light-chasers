@@ -266,6 +266,16 @@ static func duck(db: float, hold: float, release: float, buses := [BUS_OUT, BUS_
 			a.volume_db = _ducks[a].values().min() if not _ducks[a].is_empty() else 0.0)
 
 
+## Only the gunfire outside steps back. What reaches your own ship (hits, breaking
+## parts, bombs, charges, saws: BUS_IN) and every alert stay as they are: what
+## happens near you never loses to news (vision 28 Dec).
+static var _gun_dip_ms := 0
+
+static func dip_gunfire(db: float, hold: float, release: float) -> void:
+	_gun_dip_ms = maxi(_gun_dip_ms, Time.get_ticks_msec() + int(1000.0 * (hold + release)))
+	duck(db, hold, release, [cat_bus("combat", BUS_OUT)])
+
+
 ## One take of a sound. Library sounds come in takes (name.wav, name~2.wav,
 ## ...); each play picks one at random, not one of the last few, so repeats don't sound copied.
 static func stream(name: String) -> AudioStream:
@@ -432,7 +442,7 @@ static func power_off(pos: Vector3, ship: Node = null, dist := 0.0) -> void:
 	if ship != null:
 		var fight := now - fight_ms < OwnShipSound.FIGHT_MS   # shields that go off under fire are a danger (vision)
 		if fight:
-			duck(-6.0, 0.6, 0.5, [cat_bus("combat", BUS_OUT), cat_bus("combat", BUS_IN)])
+			dip_gunfire(-6.0, 0.6, 0.5)
 		through_hull("power_off", pos, dist, ship, 3.0 + (OFF_IN_FIGHT if fight else 0.0))   # as clear in any seat as beside it
 	else:
 		play("power_off", pos)
@@ -646,9 +656,9 @@ static func shield_hit(down: bool, pos: Vector3, own := false, mine := false) ->
 	_own_through(p, snd, own)
 
 
-## Your own ship's damage is never lowered by a strange warhead's silence.
+## Your own ship's damage is never lowered by a strange warhead's silence, nor by news.
 static func _own_through(p: AudioStreamPlayer3D, snd: String, own: bool) -> void:
-	if p and own and Time.get_ticks_msec() < _strange_ms:
+	if p and own and Time.get_ticks_msec() < maxi(_strange_ms, _gun_dip_ms):
 		p.bus = cat_bus(category(snd), BUS_IN)
 
 

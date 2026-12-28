@@ -6502,14 +6502,18 @@ func news_to(team: int, snd: String, times := 1) -> void:
 				_team_news.rpc_id(q, snd, times)
 
 
-const BASE_NEWS_IN_FIGHT := {"post_blow": 10.0, "base_blow": 8.5, "post_silent": 8.0}   # dB, over the danger floor of -19
+## News of a base while you fight: [dB more (over the danger floor of -19), how far the
+## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
+## is the Core's house (vision 28 Dec).
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
 	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
-	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd] if fight else 0.0)
-	if fight:   # you fight somewhere else: that steps back, as under the Core's cracks
-		Sfx.duck(-14.0, 1.4, 0.6, [Sfx.cat_bus("combat", Sfx.BUS_OUT), Sfx.cat_bus("combat", Sfx.BUS_IN)])
+	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
+	if fight:
+		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
+		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
 	if times > 1:
 		await get_tree().create_timer(0.9).timeout
 		Sfx.news_beat(snd, 3.0)
