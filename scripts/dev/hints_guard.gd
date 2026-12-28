@@ -81,7 +81,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _empty_seats, _empty_helm, _crewmate, _nest, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1292,6 +1292,66 @@ func _nobody() -> String:
 	arena.ships.erase(foe.ship_id)
 	await _wait(0.5)
 	return ""
+
+
+## Locked on with a side shown, the pilot's fixed guns pass the target by: the
+## bar offers no click, says why, and names R only while R does something.
+func _side_on() -> String:
+	var at: Vector3 = _me.global_position
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -200))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.store = _me.store_max.duplicate()
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = at + Vector3(0, 0, -200)
+	_ctl._set_heading_from(_me)
+	await _wait(0.8)
+	await _right_click()
+	var bar: Control = _ctl._volley_bar
+	var out := "" if _ctl.pilot_locked() else "a Ranger 200 m ahead is not locked on"
+	await _wait(6.0)
+	await _snap("side_on_nose")
+	if out == "" and not bar.head_now.begins_with("VOLLEY READY"):
+		out = "nose on, the bar reads '%s'" % bar.head_now
+	var spent := false
+	for row: Array in [[KEY_H, 5.0, "YOUR NOSE IS OFF IT · [R] nose to it"], [KEY_R, 5.0, "VOLLEY READY - CLICK TO FIRE"]]:
+		var last := ""
+		var seen := []
+		var e := InputEventKey.new()
+		e.keycode = row[0]
+		e.physical_keycode = row[0]
+		e.pressed = true
+		Input.parse_input_event(e)
+		var up: InputEventKey = e.duplicate()
+		up.pressed = false
+		Input.parse_input_event(up)
+		var t := 0.0
+		while t < row[1]:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if bar.head_now != last:
+				last = bar.head_now
+				seen.append(last)
+			spent = spent or bar.nose_off and bar._was_ready
+		await _snap("side_on_%s" % ("side" if row[0] == KEY_H else "back"))
+		print("[hints] %s: %s" % [OS.get_keycode_string(row[0]), seen])
+		if out == "" and bar.tool_now.contains("fire the hook") != (row[0] == KEY_R):
+			out = "after %s the row under the bar reads '%s'" % [OS.get_keycode_string(row[0]), bar.tool_now]
+		if out == "" and (last != row[2] or seen.size() > 3):
+			out = "after %s the bar reads %s" % [OS.get_keycode_string(row[0]), seen]
+	if out == "" and spent:
+		out = "side on, the bar still lights up as ready"
+	if _ctl.pilot_locked():
+		await _right_click()
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _wait(0.5)
+	return out
 
 
 ## The saw at the bow and at the stern of our ship.

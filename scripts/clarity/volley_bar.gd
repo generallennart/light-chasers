@@ -174,6 +174,28 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 	return "%s %s%s%s" % [num, nm, "" if word == "" else " " + word, " <view>" if eye else ""]
 
 
+const OFF_AFTER := 0.3    # s the nose is off before the bar says so
+const OFF_SLACK := 2.0    # deg past the target's edge that still count as on it
+const OFF_KEEP := 3.0     # deg less once it is said, so that it never flickers
+var _off_s := 0.0
+var nose_off := false     # locked on, and every gun of the pilot fires past the target
+
+
+## Does this fixed pilot gun, fired now, miss the target's whole width?
+func _passes_by(ship: Node, g: int, t: Node, said: bool) -> bool:
+	if t == null or not t.alive or Gunnery.gun_dir(ship, g) != Gunnery.DIRS.front or Gunnery.weapon_of(ship, g).has("homing"):
+		return false
+	var to: Vector3 = t.global_position - ship.global_transform * ship.cell_pos(g)
+	var edge := rad_to_deg(atan2(t.radius, maxf(to.length(), 1.0))) + OFF_SLACK - (OFF_KEEP if said else 0.0)
+	return rad_to_deg((-ship.global_basis.z).angle_to(to)) > edge
+
+
+## The key only where it does something: while the ship already turns its nose
+## there, R would be an empty press.
+static func nose_line(face: Vector3) -> String:
+	return "YOUR NOSE IS OFF IT" + (" · [R] nose to it" if (Basis.from_euler(face) * Vector3.FORWARD).angle_to(Vector3.FORWARD) > 0.05 else "")   # keys: fixed
+
+
 ## The first of these that lacks crew, else the control room itself.
 static func _first_off(ship: Node, guns: Array) -> int:
 	for g in guns:
@@ -250,6 +272,8 @@ func _signs(line: String, at: Vector2, fs: int) -> void:
 
 
 func _draw() -> void:
+	var was_off := nose_off
+	nose_off = false
 	shows = false
 	head_now = ""
 	head_rect = Rect2()
@@ -301,6 +325,14 @@ func _draw() -> void:
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
+	# The pilot's fixed guns fire along the nose: with a side shown they pass the
+	# locked target by, whatever their charge (vision, 25 Dec).
+	var off_it := guns.filter(func(g): return ship.hp[g] > 0.0 and _passes_by(ship, g, t, was_off)) if seat == "helm" and controller.pilot_locked() else []
+	_off_s = _off_s + get_process_delta_time() if not off_it.is_empty() else 0.0
+	nose_off = _off_s > OFF_AFTER
+	if nose_off:
+		for g in off_it:
+			why[g] = "arc"
 	# A probe of yours sits on an enemy: the launcher's click now switches that
 	# part off instead of throwing another one.
 	var probe := ShipSystems.probe_out(ship, arena)
@@ -337,7 +369,10 @@ func _draw() -> void:
 		reach = maxf(reach, Defs.part_reach(ship.types[gi]))
 	var t_dist: float = Clarity.range_to(t.global_position) if (t != null and t.alive) else 0.0
 	var far: bool = t != null and t.alive and reach > 0.0 and t_dist > reach
-	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0
+	# A hook or a tractor beam shoots nothing: they do not make the guns ready.
+	var shoots := can_fire.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
+	nose_off = nose_off and not far and not shoots.is_empty() and shoots.all(func(gi): return why.has(gi))
+	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
 	if ready and not _was_ready:
 		_pulse_t = 0.0
 	_was_ready = ready
@@ -352,9 +387,7 @@ func _draw() -> void:
 	# front of a bright star (vision, 23 Dec).
 	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
 	# Every gun that still stands waits for a battery: the title says it once, each
-	# tile only shows an empty battery (vision, 25 Dec). A hook or a tractor beam
-	# shoots nothing: they do not make the guns ready.
-	var shoots := can_fire.filter(func(gi): return not ship.types[gi] in ["hook", "tractor"])
+	# tile only shows an empty battery (vision, 25 Dec).
 	var out_of_battery: bool = shoots.is_empty() and dead.is_empty() and offs.is_empty() and not dry.is_empty() and dry.values().all(func(w): return w == "NO BATTERY")
 	var n := maxi(guns.size(), 1)
 	var gap := 4.0
@@ -373,11 +406,11 @@ func _draw() -> void:
 			c = 0.0   # empty: a dark tile, its word beside the name
 		# Turns pale, and dark again when it fires, over READY_FADE, not in
 		# one frame (flash check: 3.1 % of the screen jumped).
-		var full_on: bool = on and c >= 1.0 and not (linked and why.has(g))   # one of many that cannot bear stays dark
+		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off) and why.has(g))   # one of many that cannot bear stays dark
 		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if linked and why.has(g) else 0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off) and why.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 		elif alive and (not hot.has(g) or ship.array_locked):
 			# Off (no Command Points) or shut down: hatched.
@@ -484,6 +517,8 @@ func _draw() -> void:
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:
 		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach)]   # named: it may not be the ship you look at
+	elif nose_off:
+		head = nose_line(controller.pilot_face())
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
 	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
 		var ah := array_head(ship, guns[0], ready)
@@ -496,7 +531,7 @@ func _draw() -> void:
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	var hit: int = shoots.filter(func(gi): return not why.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or linked and hit < guns.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp:
+	if (not why.is_empty() or linked and hit < guns.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off:
 		head += "    %d/%d GUNS CAN HIT IT" % [hit, guns.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
