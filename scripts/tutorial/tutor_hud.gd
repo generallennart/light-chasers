@@ -432,11 +432,13 @@ func _process(delta: float) -> void:
 	# left of the target window (when one is open top right).
 	var left := 330.0
 	var right := vp.x - 12.0
+	var under := SIDE_TOP   # the side column begins under every window there
 	if ctl and ctl._split_on():
 		right = minf(right, ctl._split.half_rect(0).end.x - 12.0)
 		var r1: Rect2 = ctl._split.half_rect(1)
 		if r1.size.x > 0.0 and r1.position.y < 220.0 and r1.position.x > left:
 			right = minf(right, r1.position.x - 12.0)
+			under = maxf(under, r1.end.y + 10.0)
 	# The gun seat's target window (top right) stays readable too (QA r11:
 	# the Gunnery card covered its title).
 	var tp = ctl.get("_target_view") if ctl else null
@@ -444,15 +446,18 @@ func _process(delta: float) -> void:
 		var tr: Rect2 = (tp as Control).get_global_rect()
 		if tr.position.y < 220.0 and tr.position.x > left:
 			right = minf(right, tr.position.x - 12.0)
+			under = maxf(under, tr.end.y + 10.0)
 	# The pod's sight on foot: a lesson speaks of the very words on it.
 	var pw = ctl.get("_window") if ctl else null
 	if pw and is_instance_valid(pw) and (pw as Control).is_visible_in_tree():
 		var pr: Rect2 = (pw as Control).get_global_rect()
 		if pr.position.y < 260.0 and pr.position.x > left:
 			right = minf(right, pr.position.x - 12.0)
+			under = maxf(under, pr.end.y + 10.0)
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
+		under = maxf(under, Clarity.under_globe + 10.0)
 	# The SUPPLY panel beside the globe stays readable: the card starts right of it.
 	if ctl and ctl.get("supply_bars") and ctl.supply_bars.visible and ctl.supply_bars.position.y < 220.0:
 		left = maxf(left, ctl.supply_bars.position.x + ctl.supply_bars.size.x + 12.0)
@@ -487,12 +492,17 @@ func _process(delta: float) -> void:
 		_card.scale = Vector2(k, k)
 	else:
 		_card.scale = Vector2.ONE
+	_to_side(vp, under)
+	var hs := 13 if _side else 15   # the lesson's name and the count keep to the narrow column
+	if _header.get_theme_font_size("font_size") != hs:
+		_header.add_theme_font_size_override("font_size", hs)
+		_count.add_theme_font_size_override("font_size", hs)
 	# Clarity keeps its own HUD clear of the card.
 	if _card.visible:
 		Clarity.top_card = _card.get_global_rect()
 		Clarity.top_card_frame = Engine.get_process_frames()
 	# The game's own notices (pings, scouting, lock lost) go under the card.
-	if ctl and ctl.get("_notice") and _card.visible:
+	if ctl and ctl.get("_notice") and _card.visible and not _side:
 		ctl._notice.offset_top = maxf(ctl._notice.offset_top, _card.position.y + _card.size.y + 10.0)
 	_why.reset_size()
 	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
@@ -506,6 +516,75 @@ func _process(delta: float) -> void:
 	_marker.queue_redraw()
 	if _done_flash > 0.0:
 		_bar.queue_redraw()
+
+
+const SIDE_TOP := 160.0   # under the band where the game's own notices stand
+const SIDE_W := 388.0
+var _side := false        # the card stands in the right column
+var _side_y := 0.0
+var _side_k := 1.0
+var _side_over := 0
+var _side_step := ""
+
+## What a card never covers (vision, 29 Dec): the INCOMING line, the place kept
+## for it in a fight, and the ring where you aim.
+static func never_covered() -> Array[Rect2]:
+	var out: Array[Rect2] = [Clarity.incoming_now, Clarity.incoming_keep]
+	if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2:
+		out.append(Clarity.stick_ring)
+	return out.filter(func(b: Rect2) -> bool: return b.has_area())
+
+
+static func covers(card: Rect2, keep: Array[Rect2]) -> bool:
+	return keep.any(func(b: Rect2) -> bool: return b.intersects(card))
+
+
+## The right column's rect for a card `h` high at scale `k`, right of all `keep`.
+## Empty when the column is too short or narrow for any card.
+static func side_rect(vp: Vector2, y: float, h: float, k: float, keep: Array[Rect2]) -> Rect2:
+	var x := vp.x - 12.0 - SIDE_W
+	for b in keep:
+		if b.end.x < vp.x * 0.75:
+			x = maxf(x, b.end.x + 8.0)
+	var w := vp.x - 12.0 - x
+	return Rect2() if w < 320.0 or vp.y - SIDE_FLOOR - y < 150.0 else Rect2(x, y, w, h * k)
+
+
+const SIDE_FLOOR := 84.0   # the row of keys at the bottom
+
+## At the top a tall card reaches down over INCOMING and the aim ring. Then it
+## goes to the right column, under the target window, and stays there as long as
+## the step or the fight lasts, so it does not hop.
+func _to_side(vp: Vector2, under: float) -> void:
+	var keep := never_covered()
+	var step := "%s/%s" % [_header.text, _count.text]
+	if step != _side_step:
+		_side_step = step
+		_side_k = 1.0
+		_side = _side and Clarity.incoming_keep.has_area()
+	if not _side:
+		_side = _card.visible and covers(_card.get_global_rect(), keep)
+		_side_y = 0.0
+		_side_k = 1.0
+	if not _side:
+		return
+	_side_y = maxf(_side_y, under)   # a lock that comes and goes does not move it
+	var hgt := _card.get_combined_minimum_size().y
+	var room := vp.y - SIDE_FLOOR - _side_y
+	# Smaller letters also need fewer lines, hence the root. The new height is
+	# known only some pictures later, and a hint that comes up is at first counted
+	# far too tall: only a height that lasts counts.
+	_side_over = _side_over + 1 if hgt * _side_k > room else 0
+	if _side_over > 4:
+		_side_over = 0
+		_side_k = clampf(_side_k * sqrt(room / (hgt * _side_k)) - 0.01, 0.72, 1.0)
+	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
+	if not r.has_area():
+		_side = false
+		return
+	_card.scale = Vector2(_side_k, _side_k)
+	_card.size = Vector2(r.size.x / _side_k, 0)
+	_card.position = r.position
 
 
 func _draw_ring() -> void:
@@ -562,7 +641,7 @@ func _draw_marker() -> void:
 	var s: Vector2 = rect.position + cam.unproject_position(p) * (view[2] as Vector2)
 	var margin := 60.0
 	var inner := rect.grow(-margin)
-	if _card.visible:
+	if _card.visible and not _side:
 		# Never hide the marker under the instruction card.
 		var top := _card.position.y + _card.size.y + 70.0
 		inner = Rect2(inner.position.x, maxf(inner.position.y, top), inner.size.x, inner.end.y - maxf(inner.position.y, top))
@@ -582,7 +661,7 @@ func _draw_marker() -> void:
 	# its ring just outside that window, with a pointer towards it.
 	var hidden_at := Vector2.INF
 	if on_screen and not goal_here:
-		for w in _hud_windows():
+		for w in _hud_windows() + ([_card.get_global_rect()] if _side else []):
 			var wr := (w as Rect2).grow(8.0)
 			if wr.has_point(s):
 				hidden_at = s
@@ -659,7 +738,7 @@ func _draw_marker() -> void:
 	dir = dir.normalized()
 	# Edge arrows live in the free part of the view (never under the card).
 	var free := rect.grow(-70.0)
-	if _card.visible:
+	if _card.visible and not _side:
 		var top2 := _card.position.y + _card.size.y + 40.0
 		if top2 > free.position.y:
 			free = Rect2(free.position.x, top2, free.size.x, maxf(40.0, free.end.y - top2))
@@ -858,6 +937,8 @@ func marker_on_hud() -> bool:
 
 func _blocked(r: Rect2, skip: Rect2) -> bool:
 	var g := r.grow(3.0)
+	if _card.visible and _card.get_global_rect().intersects(g):
+		return true
 	if _under_hud(g) or _plates_now().any(func(n: Array) -> bool: return (n[1] as Rect2).intersects(g)):
 		return true
 	# Clarity's per-frame blocks, minus the marker's own (this frame's and the
@@ -955,6 +1036,8 @@ func card_fault() -> String:
 		return "past the screen's edge %s" % r
 	if r.grow(12.0).has_point(vp.get_center()):
 		return "over the crosshair %s" % r
+	if covers(r, never_covered()):
+		return "over INCOMING or the aim ring %s: %s" % [r, never_covered()]
 	for b in _hud_rects():
 		var over: Rect2 = (b as Rect2).intersection(r)
 		if over.size.x > 6.0 and over.size.y > 6.0:
