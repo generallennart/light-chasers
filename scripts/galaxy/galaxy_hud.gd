@@ -2741,7 +2741,6 @@ static func inside_x(x: float, w: float, ends: Vector2) -> float:
 func _text_map(p: Vector2, text: String, size: int, col: Color) -> void:
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := Vector2(inside_x(p.x, w, _map_x), p.y)
-	draw_rect(Rect2(at.x - w * 0.5 - 3.0, at.y - size, w + 6.0, size + 4.0), Color(0.02, 0.03, 0.06))   # a lane's line stops at words
 	_text_c(at, text, size, col)
 	_gm_words.append(Rect2(at.x - w * 0.5, at.y - size, w, size + 3.0))
 
@@ -2819,8 +2818,18 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
 			_you_mark(p, 26.0)
-		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
+		# One ground under all of a system's words: a lane's line stops at them.
+		var says: Array = [[s.name, 15], [galaxy.type_name(s.id, team), 12]]
+		for l in wrap_words(_font, str(galaxy.notes(s.id, team).get("tldr", "")), 12, 150.0) if tk else []:
+			says.append([l, 12])
+		var top := p.y + 32.0
+		for l: Array in says:   # each line as wide as its words, none between them left out
+			var wide: float = _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x
+			var tall := 20.0 if l[1] == 15 else 14.5
+			draw_rect(Rect2(inside_x(p.x, wide, _map_x) - wide * 0.5 - 4.0, top, wide + 8.0, tall + 1.0), Color(0.02, 0.03, 0.06))
+			top += tall
+		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var low := 77.0
 		_text_map(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:

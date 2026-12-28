@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2401,17 +2401,8 @@ func _marks() -> String:
 			break
 	print("  marks: ", told)
 	print("  names: ", named)
-	if out == "":   # the galaxy map: no distance lies on a system's words
-		gh.shot_sys = -1
-		gh.map_mode = 2
-		await _wait(0.5)
-		await _snap("galaxy_map")
-		if gh.gm_far.is_empty():
-			out = "the galaxy map prints no distance"
-		for i in gh.gm_far.size():
-			var box: Rect2 = gh.gm_far[i][1]
-			if gh._gm_words.filter(func(u: Rect2) -> bool: return u != box and u.intersects(box)).size() > 0:
-				out = "galaxy map: %s lies on other words" % gh.gm_far[i][0]
+	if out == "":
+		out = await _far()
 		gh.map_mode = 1
 	_stands_at = -1.0
 	# Somebody else empties a find and does a contract while we are away.
@@ -2429,6 +2420,25 @@ func _marks() -> String:
 	g.known[team] = known
 	g.last_seen.erase(team)
 	await _wait(0.4)
+	return out
+
+
+## The galaxy map: no distance lies on a system's words.
+func _far() -> String:
+	var gh: Control = arena.match_rules._hud
+	var out := ""
+	var was: int = gh.map_mode
+	gh.shot_sys = -1
+	gh.map_mode = 2
+	await _wait(0.5)
+	await _snap("galaxy_map")
+	if gh.gm_far.is_empty():
+		out = "the galaxy map prints no distance"
+	for i in gh.gm_far.size():
+		var box: Rect2 = gh.gm_far[i][1]
+		if gh._gm_words.filter(func(u: Rect2) -> bool: return u != box and u.intersects(box)).size() > 0:
+			out = "galaxy map: %s lies on other words" % gh.gm_far[i][0]
+	gh.map_mode = was
 	return out
 
 
