@@ -401,7 +401,7 @@ static func thud(volume_db: float, from: Vector3) -> void:
 		return
 	var q := AudioStreamPlayer3D.new()
 	q.stream = p.stream
-	q.volume_db = p.volume_db + 0.7   # what the leaning takes from the loudest tenth
+	q.volume_db = p.volume_db + 1.3   # what the leaning takes from the loudest tenth
 	q.bus = p.bus
 	q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 	q.attenuation_filter_db = 0.0
