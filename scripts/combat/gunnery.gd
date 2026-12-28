@@ -267,6 +267,19 @@ static func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
 ## A shot reaches a ship's hull: hit the first part, then pierce on through
 ## the line, each part taking the hit less its armour soak. Returns
 ## [[module, damage dealt, destroyed, reached through armour by a dense shell], ...] in order.
+static var trace: Array = []      # dev branch only: every shot that hurt a bridge
+static var tracing := false
+
+
+static func _brains(s: Node) -> Dictionary:
+	var out := {}
+	if tracing:
+		for i in s.types.size():
+			if s.types[i] in Defs.BRAINS or Defs.family(s.types[i]) == "reactor":
+				out[i] = s.hp[i]
+	return out
+
+
 static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: Dictionary, a: Node, dense := false) -> Array:
 	var hits := []
 	var budget: int = int(w.get("pierce", 0))
@@ -276,6 +289,8 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 	var seen := {}
 	var local_dir: Vector3 = (s.global_basis.inverse() * vel_dir).normalized()
 	var p: Vector3 = s.cell_pos(first) / CELL
+	var b0 := _brains(s)
+	var way: Array = []
 	# A silent post counts the shot as fired, not what its plates let through:
 	# behind armour the same guns took 32 or 138 s (24 Dec).
 	FieldPost.count_shot(s, float(w.damage))
@@ -292,6 +307,7 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 			deal = minf(deal, s.max_hp[m] * FabGear.DENSE_ROOM)   # never a whole room at once
 		var before: float = s.hp[m]
 		var was_ghost: int = s.ghost[m]
+		way.append("%s %d" % [s.types[m], before])
 		s._hurt(m, deal, a)
 		# Dealt: HP lost, or for a broken part the wear toward destroying it.
 		var dealt: float = before - s.hp[m] if before > 0.0 else deal
@@ -330,6 +346,11 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 				var raw: float = w.damage * 0.5 * (1.0 - d / (splash + 0.01))
 				var soak2: float = Defs.MODULES[s.types[j]].get("soak", 0.0)
 				s._hurt(j, maxf(raw - soak2, raw * Defs.MIN_DAMAGE_SHARE), a)
+	for i in b0:
+		if s.hp[i] < b0[i]:
+			var rel: Vector3 = s.cell_pos(first) / CELL - s.cell_pos(i) / CELL
+			trace.append({"ship": s.ship_id, "t": snappedf(Defs.game_time(), 0.1), "part": s.types[i], "took": roundi(b0[i] - s.hp[i]), "left": roundi(s.hp[i]), "gun": "%s %d" % [w.get("look", "?"), w.damage],
+				"how": "straight" if i == first else ("pierced" if seen.has(i) else "splash"), "way": way, "stop": s.types[last], "yaw": roundi(rad_to_deg(atan2(-local_dir.x, local_dir.z))), "rise": roundi(rad_to_deg(asin(clampf(-local_dir.y, -1.0, 1.0)))), "at": [roundi(rel.x), roundi(rel.y), roundi(rel.z)]})
 	FieldPost.count_done()
 	s._check_destroyed(a)
 	return hits
