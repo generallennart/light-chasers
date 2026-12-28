@@ -1073,12 +1073,13 @@ func _show_rounds() -> void:
 			_parts[i].round.visible = hp[i] > 0.0 and not ghost[i] and Supply.shots_left(self, i).x > 0
 
 
-func _move_carry(step: Vector3) -> void:
+func _carried(step: Vector3) -> Vector3:
 	var wx: float = position.x + step.x + _carry.x
 	var wy: float = position.y + step.y + _carry.y
 	var wz: float = position.z + step.z + _carry.z
-	position = Vector3(wx, wy, wz)
-	_carry = Vector3(wx - position.x, wy - position.y, wz - position.z)
+	var p := Vector3(wx, wy, wz)
+	_carry = Vector3(wx - p.x, wy - p.y, wz - p.z)
+	return p
 
 
 ## Per seat: [guns that can fire at the seat's aim now, guns of the seat]
@@ -1491,11 +1492,12 @@ func simulate(delta: float, arena: Node) -> void:
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
 	_cruise_bleed(accel / smult if smult > 0.001 else accel, arena, delta)
-	_move_carry(velocity * delta)
-	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
-	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
-	rotate_object_local(Vector3.FORWARD, ang_velocity.z * delta)
-	quaternion = quaternion.normalized()
+	# Place and turn in one write: each write goes through every node of the ship.
+	var turned := basis * Basis(Vector3.RIGHT, ang_velocity.x * delta) * Basis(Vector3.UP, ang_velocity.y * delta) * Basis(Vector3.FORWARD, ang_velocity.z * delta)
+	turned = Basis(turned.get_rotation_quaternion().normalized()) * Basis.from_scale(turned.get_scale())
+	var place := Transform3D(turned, _carried(velocity * delta))
+	if place != transform:
+		transform = place
 
 	# Shields: each generator's arc regenerates on its own after a pause,
 	# only with the reactor running and shield power in the bank.
