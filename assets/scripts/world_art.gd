@@ -457,6 +457,8 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	rng.seed = seed
 	var root := Node3D.new()
 	root.name = "Planet"
+	root.add_to_group("worlds")   # NebulaFog: its sheets thin out before one
+	root.set_meta("radius", radius)
 	var kinds := [0, 0, 1, 1, 2, 3]
 	var kind: int = kinds[rng.randi() % kinds.size()]
 	# The galaxy decides what a world is (gas giants are flown into, solid

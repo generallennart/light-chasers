@@ -2,32 +2,23 @@ name: Firestarter
 const: FIRESTARTER
 category: Offensive
 size: M
-note: Throws from close. Thin skin. Bomb corvette: a front shield, two fire bomb launchers, a breach bomb launcher and one small laser on the roof. Job: set rooms on fire straight through shields. The laser finishes the burning ship. Weakness: only its nose is shielded, point defence and bomb wards stop its slow bombs, and it brakes slowly.
+note: Throws from close. Thin skin. Bomb corvette: two fire bomb launchers, a breach bomb launcher and a heavy laser on the roof, armour on its nose. Job: set rooms on fire straight through shields; the laser finishes it. Weakness: no shield, point defence stops its bombs, and it brakes slowly. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+facing 0,1,0: front
 deck 1:
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . Lp. . 
-. . Lp. . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
-. . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . w1w1. . . 
+. . . . w1w1. . . 
+. . . . w1w1. . . 
+. . . . . . . . . 
+. . . . . . . . . 
 deck 0:
-. FpbpFp. 
-# h h h # 
-TrR R h Tl
-TrR R h Tl
-# SfSfh ~ 
-# SfSfh # 
-# SfSfh # 
-# B B h # 
-# h H h # 
-# QaQah # 
-= QaQaJ = 
-. T . T . 
-. T . T . 
+. Fp. # # . . Fp. 
+# h # # # # bph # 
+# h h # # # h h # 
+Trh h h h H h h Tl
+Trh R R h B B h Tl
+= h R R h QaQah = 
+. T ~ h J QaQaT . 
+. T . . . . . T . 

@@ -110,12 +110,28 @@ func crawl_at(sys: int, local: Vector3) -> float:
 		return clampf((float(ring.radius) - float(ring.inner)) / ((RING_CRUISE_W if str(galaxy.system(sys).type) != "binary_bh" else HOLES_CRUISE_W) * pow(big, 1.0 / 3.0)), 0.15, 3.0) / big * float(ring.get("pace", 1.0))   # GalaxyGen._pace_debris
 	var f := stand_at(sys, local)
 	if f.has("split"):
-		return float(f.split.speed) / SPLIT_CRUISE   # GalaxyGen._pace_bank
+		return split_speed(f, local) / SPLIT_CRUISE
 	if f.get("torn", false):
 		return TORN_CRUISE * float(f.get("pace", 1.0))
 	if not f.is_empty():
 		return clampf(BELT_CRUISE * (float(f.radius) - float(f.inner)) / BELT_CRUISE_W, 0.07, 0.35) * float(f.get("pace", 1.0))   # GalaxyGen._pace_belts
 	return 1.0
+
+
+## How fast a broken planet's rock lets a ship fly at a local point: every
+## straight way through it has its own (GalaxyGen._pace_bank), between two of
+## them it goes over from one to the other.
+static func split_speed(f: Dictionary, local: Vector3) -> float:
+	var ways: Array = f.split.get("ways", [])   # [[from, to, m/s], ...]
+	var p := Vector2(local.x, local.z)
+	var sum := 0.0
+	var weight := 0.0
+	for w in ways:
+		var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, w[0], w[1]))
+		var k := 1.0 / (d * d + 1000.0 * 1000.0)
+		sum += float(w[2]) * k
+		weight += k
+	return sum / weight if weight > 0.0 else float(f.split.speed)
 
 
 ## The standing belt (asteroid or shattered) a local point lies in, or {}.

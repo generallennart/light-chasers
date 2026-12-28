@@ -3754,6 +3754,12 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 		w = {"sys": int(sd.id), "to": b, "t": now, "pts": pts}
 		ship.set_meta("way_round", w)
 	var near := clampf(ship.velocity.length() * 2.0, 2500.0, 5000.0)
+	if w.pts.size() > 1 and sd.features.any(func(f): return f.has("split") and Gen.on_gorge_line(f, w.pts[0]) and Gen.on_gorge_line(f, w.pts[1])):
+		# A cruising ship goes on for 3 s the way it went: the turn into the
+		# opening starts that much sooner, or it swings into the rock beside it.
+		near = maxf(near, ship.velocity.length() * 2.8)
+	elif w.pts.size() > 1 and sd.features.any(func(f): return f.has("split") and Gen.on_gorge_line(f, w.pts[0])):
+		near = maxf(near, minf(ship.velocity.length() * 0.8, 8000.0))   # and the turn out of it
 	while w.pts.size() > 1 and Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < near:
 		w.pts.remove_at(0)
 	for f in sd.features:
