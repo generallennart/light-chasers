@@ -16,7 +16,8 @@ var controller: Node
 
 var _damage: Dictionary = {}     # ship_id -> {module: [state, node]}
 var _lights: Dictionary = {}     # ship_id -> OmniLight3D
-var _arcs: Dictionary = {}       # ship_id -> [[MeshInstance3D, StandardMaterial3D], ...] per shield arc
+const VEIL := preload("res://assets/shaders/shield_veil.gdshader")
+var _arcs: Dictionary = {}       # ship_id -> [[MeshInstance3D, ShaderMaterial], ...] per shield arc
 var _hist: Dictionary = {}       # proj id -> PackedVector3Array of recent positions
 var _hist_n: Dictionary = {}     # proj id -> total positions recorded (dash phase)
 var _trail_mesh: ImmediateMesh
@@ -250,13 +251,15 @@ func _update_arcs() -> void:
 		for a in list.size():
 			var frac: float = s.shield_arc_hp[a] / s.arc_max(a) if a < s.shield_arc_hp.size() else 0.0
 			var mi: MeshInstance3D = list[a][0]
-			var mat: StandardMaterial3D = list[a][1]
+			var mat: ShaderMaterial = list[a][1]
 			mi.visible = s.alive and frac > 0.01
 			# Only a faint whole-arc lift on a hit; the hit itself is a local
 			# hex ripple (_shield_ripple), not a ballooning sphere.
-			# Calm: a faint veil (many arcs together must not read as one big
-			# purple balloon); strength shows on the panels and on each hit.
-			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.012 + 0.035 * frac).lerp(Color(0.8, 0.78, 1.0, 0.12), flash * 0.5)
+			# Calm: a clear shell with a soft outline (many arcs together must not
+			# read as one big purple balloon); strength shows on the panels and
+			# on each hit.
+			mat.set_shader_parameter("fill", frac)
+			mat.set_shader_parameter("flash", flash)
 			# Star heat on this arc: art's ShieldHeat pass owns the look (vision r2).
 			ShieldHeat.update(mat, s, a, frac)   # art: star-heat sheen
 
@@ -269,8 +272,8 @@ func _make_arc(s: Node, a: int) -> Array:
 	var half := deg_to_rad(s.shield_half(a))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const RINGS := 8
-	const SEGS := 24
+	const RINGS := 12
+	const SEGS := 40   # its outline is seen: it must be round
 	# Polar grid around +Z: theta from the facing out to the rim.
 	var pt := func(i: int, j: int) -> Vector3:
 		var th := half * float(i) / RINGS
@@ -279,14 +282,13 @@ func _make_arc(s: Node, a: int) -> Array:
 	for i in RINGS:
 		for j in SEGS:
 			for p in [pt.call(i, j), pt.call(i + 1, j), pt.call(i + 1, j + 1), pt.call(i, j), pt.call(i + 1, j + 1), pt.call(i, j + 1)]:
+				st.set_normal(p / r)
 				st.add_vertex(p)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = VEIL
+	mat.set_shader_parameter("half_ang", half)
 	mi.material_override = mat
 	ShieldHeat.attach(mat, half, float(s.get_instance_id() % 1000) + a)   # art: star-heat sheen
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
