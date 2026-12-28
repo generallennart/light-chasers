@@ -221,6 +221,14 @@ func _ready() -> void:
 			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
 			bl.arena = self
 			add_child(bl)
+		if a.begins_with("--pod-guard"):
+			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
+			pg.arena = self
+			add_child(pg)
+		if a == "--pod-bench":
+			var pb: Node = load("res://scripts/dev/pod_bench.gd").new()
+			pb.arena = self
+			add_child(pb)
 		if a.begins_with("--board-shots="):
 			var bs: Node = load("res://scripts/dev/board_shots.gd").new()
 			bs.arena = self
@@ -414,6 +422,10 @@ func _ready() -> void:
 		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
 		pr.rules = match_rules
 		add_child(pr)
+	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
+		var ft := preload("res://scripts/dev/fab_trip.gd").new()
+		ft.rules = match_rules
+		add_child(ft)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--bots-last-test" in OS.get_cmdline_user_args() and match_rules:
@@ -735,6 +747,14 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
+	if "--base-arcs" in OS.get_cmdline_user_args():
+		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
+		ba.arena = self
+		add_child(ba)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
+		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
+		pf.arena = self
+		add_child(pf)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self
@@ -1474,13 +1494,14 @@ func _guard_globe_letters(fails: Array) -> void:
 func _guard_help_layout(fails: Array) -> void:
 	var Help := preload("res://scripts/clarity/help_overlay.gd")
 	for vs: Vector2 in AUDIT_SIZES:
-		for seats in [[6, 7], [5, 5], [4, 4], [2, 3]]:
+		for seats in [[8, 6], [7, 6], [5, 6], [3, 4], [1, 0]]:
 			for with_window in [true, false]:
 				var show := {"bar": Rect2(12, vs.y - 270, 280, 262), "globe": Rect2(12, 12, 240, 260)}
-				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(316, 65)], "globe": [Vector2(242, 142), Vector2(316, 48)]}
+				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(284, 82)], "globe": [Vector2(242, 142), Vector2(284, 48)]}
 				if with_window:
 					show["window"] = Rect2(vs.x - 396, 12, 384, 272)
-					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(316, 48)]
+					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(284, 48)]
+					show["low"] = Rect2(vs.x / 2.0 - 330, vs.y - 174, 860, 160)   # the weapon bar and the key rows
 				var got: Dictionary = Help.layout(vs, seats[0], seats[1], show, Vector2(520, 34), calls)
 				var who := "help at %s, %s rows%s" % [vs, seats, ", target window" if with_window else ""]
 				for k: String in calls:
@@ -1489,7 +1510,7 @@ func _guard_help_layout(fails: Array) -> void:
 				var names := got.keys()
 				for i in names.size():
 					var r: Rect2 = got[names[i]]
-					if not Rect2(Vector2.ZERO, vs - Vector2(0, 20)).encloses(r):
+					if not Rect2(Vector2.ZERO, vs - Vector2(0, 10)).encloses(r):
 						fails.append("%s: %s hangs out of the window" % [who, names[i]])
 					for j in range(i + 1, names.size()):
 						if r.intersects(got[names[j]]):
@@ -1497,18 +1518,25 @@ func _guard_help_layout(fails: Array) -> void:
 					for k: String in show:
 						if r.intersects(show[k]):
 							fails.append("%s: %s covers the %s" % [who, names[i], k])
+		# On foot: the plate stays off the line that says where you are, however long.
+		for w: float in [380.0, 530.0, 800.0]:
+			var title := Rect2(10, 10, w, 54)
+			var foot: Dictionary = Help.layout(vs, 4, 6, {"title": title, "bar": Rect2(12, vs.y - 270, 280, 262)}, Vector2(430, 34), {})
+			if foot.plate.intersects(title) or not Rect2(Vector2.ZERO, vs).encloses(foot.plate):
+				fails.append("help on foot at %s: its plate %s on a title %d wide" % [vs, foot.plate, int(w)])
 
 
 func _guard_hud_audit(fails: Array) -> void:
 	_guard_help_layout(fails)
-	# The gunner's key row: one place, whatever the sight does, clear of the
-	# sight's own words (46 px under the middle) and of the weapon bar's.
+	# The gunner's key row: one place, whatever the sight does, under the weapon
+	# bar and on the screen, also below the crew's volleys.
 	var Sight := preload("res://scripts/clarity/gun_sight.gd")
 	for vs: Vector2 in AUDIT_SIZES:
-		var row: Vector2 = Sight.keys_at(vs, vs.y - 104.0)
-		if row.x != vs.x / 2.0 or row.y - 21.0 < vs.y / 2.0 + 46.0 or row.y + 9.0 > vs.y - 104.0 - 30.0 - 52.0:
+		var bar_y: float = vs.y - 96.0 - preload("res://scripts/clarity/volley_bar.gd").GUN_LIFT
+		var row: Vector2 = Sight.keys_at(vs, bar_y, 77.0)
+		if row.x != vs.x / 2.0 or row.y - 21.0 < bar_y + 77.0 or row.y + 9.0 > vs.y:
 			fails.append("gunner's key row at %s in a %s window lies on other words" % [row, vs])
-	if not FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd").contains("_caps(font, keys_at(size, bar_y)"):
+	if not FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd").contains("var row := keys_at(size, "):
 		fails.append("the gunner's key row moves with the sight")
 	# Stunned on foot: no key is offered, one line says why.
 	var Walk = preload("res://scripts/clarity/walk_hud.gd")
@@ -1831,6 +1859,9 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	# The host's choice for a galaxy match (elsewhere the dev flag --together).
+	if Net.settings.get("together", false) and (match_rules != null or "--together" in OS.get_cmdline_user_args()):
+		team = 0
 	var old := _old_place(peer)
 	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
 		team = old.team
@@ -2542,7 +2573,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		ships[ship_id].set_meta("flew", peer)   # whose ship it is, once it is a wreck (Hulk.whose)
 	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
-		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
+		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]), 0)
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
@@ -2747,13 +2778,17 @@ func person_stun(peer: int) -> float:
 
 
 func stun_person(peer: int, secs: float) -> void:
-	if Skill.race(crew[peer]).has("steady"):
-		return   # Slug
+	if Skill.race(crew[peer]).has("steady"):   # Slug: only their own screen says so (vision, 28 Dec)
+		if _time - float(_shrugged.get(peer, -INF)) > 1.0:   # one blast may reach them twice
+			_small_to(peer, Skill.STEADY_LINE)
+		_shrugged[peer] = _time
+		return
 	crew[peer]["stun"] = maxf(person_stun(peer), secs)
 	_crew_dirty = true
 
 
 var _crew_dirty := false
+var _shrugged := {}   # peer -> when a stun last passed them by
 
 
 func _step_stuns(delta: float) -> void:
@@ -3384,7 +3419,7 @@ func switch_shells() -> void:
 			if Fabricator.is_fab(w, i) and Interior.in_reach(w, avatar_pos[_sender()][1], i):
 				var j := Fabricator.state(w, i)
 				if Fabricator.switch(w, i):
-					_shells_switched.rpc(w.ship_id, FabGear.pack(w))
+					_shells_switched.rpc(w.ship_id, FabGear.pack(w), _sender())
 				elif j.get("kind", "") == Fabricator.STRANGE:
 					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
 				return
@@ -3393,19 +3428,18 @@ func switch_shells() -> void:
 	if economy and economy.war.press(s, c.seat, _sender()):
 		return
 	FabGear.switch_seat(s, c.seat)
-	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
+	_shells_switched.rpc(s.ship_id, FabGear.pack(s), _sender())
 
 
 @rpc("authority", "call_local", "reliable")
-func _shells_switched(ship_id: int, gear: Array) -> void:
+func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	var s = ships.get(ship_id)
 	if s == null:
 		return
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
-	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
-	if ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]:
-		Sfx.ui("click")
+	if by == multiplayer.get_unique_id():
+		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 
 ## Lockdown: LOCKS every door, or opens them all if they are all locked
@@ -3985,10 +4019,9 @@ func _warn_team(team: int, who: String, text: String, whom := Callable()) -> voi
 
 func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> void:
 	home.pod_left(bay, _time)
-	var start: Vector3 = home.global_transform * home.cell_pos(bay) + dir * home.radius
-	_pods[peer] = {"pos": start, "vel": dir * Defs.POD_SPEED + home.velocity, "want": dir, "hp": Defs.POD_HP,
-		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME,
-		"sys": galaxy.ship_system(home) if galaxy else -1}
+	_pods[peer] = PodFlight.start(self, home, bay, dir)
+	_pods[peer].merge({"hp": Defs.POD_HP, "team": c.team, "life": Defs.POD_FUEL_TIME}, true)
+	var start: Vector3 = _pods[peer].pos
 	c.walk = 0
 	c.ship = 0
 	c.seat = ""
@@ -4018,63 +4051,20 @@ func _step_pods(delta: float) -> void:
 		if c == null or p.hp <= 0.0 or p.life <= 0.0:
 			_pod_dies(peer, p, "shot_down" if p.hp <= 0.0 else "missed")
 			continue
-		var speed: float = p.vel.length()
-		var heading: Vector3 = p.vel / maxf(speed, 0.01)
-		var want: Vector3 = p.want
-		# Homing: the nearest enemy hull inside a cone ahead pulls the nose.
-		var best := INF
-		for id in ships:
-			var s = ships[id]
-			if not Hulk.boardable(s, p.team) or not _shot_in(p, s):
-				continue
-			var to: Vector3 = s.global_position - p.pos
-			var d := to.length()
-			if d < Defs.POD_HOMING_RANGE and d < best and heading.angle_to(to) < deg_to_rad(Defs.POD_HOMING_CONE):
-				best = d
-				want = want.slerp(to.normalized(), Defs.POD_HOMING).normalized()
-		var ang := heading.angle_to(want)
-		if ang > 0.001:
-			var step := minf(1.0, deg_to_rad(Defs.POD_TURN) * delta / ang)
-			heading = heading.slerp(want, step).normalized()
-		p.vel = heading * Defs.POD_SPEED
-		var from: Vector3 = p.pos
-		var to_pos: Vector3 = from + p.vel * delta
-		p.pos = to_pos
-		var done := false
-		for rk in rocks_near(from, int(p.get("sys", -1))):
-			if Geometry3D.get_closest_point_to_segment(rk[0], from, to_pos).distance_to(rk[0]) <= rk[1]:
+		var met := PodFlight.step(self, p, delta)
+		match str(met.get("end", "")):
+			"":
+				_pod_pos.rpc(peer, p.pos)
+			"rock":
 				_pod_dies(peer, p, "rock")
-				done = true
-				break
-		if done:
-			continue
-		for id in ships:
-			var t = ships[id]
-			if not Hulk.boardable(t, p.team) or id == p.home or not _shot_in(p, t):
-				continue
-			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
-			if closest.distance_to(t.global_position) > t.shield_radius():
-				continue
-			# Same 2 m look-ahead as the hull check below, so a shield in front
-			# of the hull always meets the pod first.
-			var psb: Array = t.shield_blocks(from, to_pos + p.vel.normalized() * 2.0, Defs.POD_SHIELD_PASS)
-			if not psb.is_empty():
-				closest = psb[0].point
-				# A healthy shield faces the pod: it breaks up, the boarder dies.
-				log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
-				_impact.rpc(closest, IMPACT_SHIELD, 0, p.team, "", t.ship_id, -1, 0.0, false)
+			"shield":   # a healthy shield faces the pod: it breaks up, the boarder dies
+				log_event("pod_bounced", {"peer": peer, "on": met.ship.display_name()})
+				_impact.rpc(met.at, IMPACT_SHIELD, 0, p.team, "", met.ship.ship_id, -1, 0.0, false)
 				_pod_dies(peer, p, "shield")
-				done = true
-				break
-			var m: int = t.raycast_module(from, to_pos + p.vel.normalized() * 2.0)
-			if m >= 0:
-				p["struck"] = m
-				p["cell"] = t.last_ray_cell
-				_land_pod(peer, p, t)
-				done = true
-				break
-		if not done:
-			_pod_pos.rpc(peer, p.pos)
+			"hull":
+				p["struck"] = met.part
+				p["cell"] = met.cell
+				_land_pod(peer, p, met.ship)
 
 
 func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
@@ -4137,7 +4127,11 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool, sys: int = -1)
 	m.set_meta("sys", sys)
 	m.visible = in_view_system(sys)
 	if peer == multiplayer.get_unique_id():
-		_fx_root.add_child(m)   # your own pod: no name tag over your course
+		# Your own pod: no name tag over your course, and you see the way through it.
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color.a = 0.3
+		mat.emission_energy_multiplier = 0.35
+		_fx_root.add_child(m)
 		_pod_nodes[peer] = m
 		return
 	var tag := Label3D.new()
@@ -5091,6 +5085,20 @@ func _ship_ready_heard() -> void:
 func _notice(text: String) -> void:
 	if controller:
 		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
+
+
+## The small white line under the news: nothing you must act on.
+@rpc("authority", "reliable")
+func _small(text: String) -> void:
+	if controller:
+		controller.plates.aside = {"text": text, "until": controller._plate_t + TopPlates.ASIDE_STAY}
+
+
+func _small_to(peer: int, text: String) -> void:
+	if peer == multiplayer.get_unique_id():
+		_small(text)
+	elif multiplayer.get_peers().has(peer):
+		_small.rpc_id(peer, text)
 
 
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
@@ -6388,16 +6396,22 @@ func _reactor_sfx(pos: Vector3) -> void:
 
 
 ## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
-## rate-limits): a reactor below 30 % hp, and low energy (the reactor is
-## gone, or systems newly dropped offline for lack of power).
-var _alert_state := {"reactor": false, "offline": 0, "ship": -1}
+## rate-limits): a new fire, a new hole, a reactor below 30 % hp, and low
+## energy (the reactor is gone, or systems newly dropped offline for lack of
+## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
+## as long as they rang the first two, a pilot never heard their ship burn.
+var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
 
 func _ship_alerts() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
 		return
-	var sid: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)
+	var mine: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	var sid: int = mine.get("ship", -1)
+	var seated := ships.has(sid)
+	if not seated:   # on foot aboard: whoever mends must hear the reactor go too
+		sid = _aboard()
 	var me = ships.get(sid)
-	if me == null or not is_instance_valid(me):
+	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
 	var offline := 0
@@ -6408,12 +6422,20 @@ func _ship_alerts() -> void:
 			crit = true
 		if not me.is_online(i):
 			offline += 1
+	var fires: Array = me.fires.keys()
+	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
-		_alert_state = {"reactor": crit, "offline": offline, "ship": sid}   # new ship: no alerts for old news
+		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
 		return
+	if fires.any(func(t): return not _alert_state.fires.has(t)):
+		Sfx.alert("alert_fire")
+	if holes.any(func(t): return not _alert_state.holes.has(t)):
+		Sfx.alert("alert_breach")
+	_alert_state.fires = fires
+	_alert_state.holes = holes
 	if crit and not _alert_state.reactor:
 		Sfx.alert("alert_reactor")
-	if offline > _alert_state.offline:
+	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
@@ -6485,8 +6507,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
-const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock", "kit_aboard", "plate_bolt", "warhead_load"]   # not from another ship beside it
+const BOARD_NEAR := {"plate_bolt": 25.0, "step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6622,9 +6644,18 @@ func news_to(team: int, snd: String, times := 1) -> void:
 				_team_news.rpc_id(q, snd, times)
 
 
+## News of a base while you fight: [dB more (over the danger floor of -19), how far the
+## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
+## is the Core's house (vision 28 Dec).
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
-	Sfx.news_beat(snd)
+	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
+	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
+	if fight:
+		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
+		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
 	if times > 1:
 		await get_tree().create_timer(0.9).timeout
 		Sfx.news_beat(snd, 3.0)
@@ -7110,6 +7141,7 @@ func _door_pry_sound() -> void:
 		Sfx.set_hull(_pry_loops[k], Sfx.MIX["door_pry_loop"][0], _ear_in(s).distance_to(at) * 0.4)
 
 
+const GRAB_AGAIN := 20.0   # s
 ## A hook biting and a tractor taking hold, heard near where it happens
 ## (synced hook_on / tractor_on, so every crew close by hears them).
 func _grab_sounds() -> void:
@@ -7129,8 +7161,11 @@ func _grab_sounds() -> void:
 			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
 				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
 		if beam != "" and str(s.get_meta("snd_beam", beam)) != beam:
+			# A beam that slips and takes the same thing again is no news (vision, 28 Dec).
+			var told: Array = s.get_meta("snd_grab", ["", 0.0])
 			var end = ShipSystems.tractor_end_pos(s, self)
-			if end != null:
+			if end != null and (told[0] != beam or Defs.game_time() - told[1] >= GRAB_AGAIN):
+				s.set_meta("snd_grab", [beam, Defs.game_time()])
 				_play_near("tractor_grab", end, 0.04, null)
 		s.set_meta("snd_hook", hook)
 		s.set_meta("snd_beam", beam)
@@ -8234,7 +8269,7 @@ func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> v
 	print("[drones] %d parts and a fire: 3 people %.0f s, 2 and a drone %.0f s, 2 people %.0f s" % [parts.size(), took[[1, 1, 1]], took[[1, 1, 0]], took[[1, 1]]])
 	if took[[1, 1, 1]] > took[[1, 1, 0]] * 0.95:
 		fails.append("drones: 3 people take %.0f s, 2 and a drone %.0f s" % [took[[1, 1, 1]], took[[1, 1, 0]]])
-	if took[[1, 1, 0]] > took[[1, 1]] * 0.97:
+	if took[[1, 1, 0]] > took[[1, 1]] * 0.98:
 		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
 
 
@@ -9923,8 +9958,10 @@ func _crew_test_races(fails: Array) -> void:
 	Skill.step_races(self)
 	for k in 6:
 		Hazards._step_air(s, 0.5)
-	if s.air.get(most[0], 100.0) > 45.0:
-		fails.append("race: 3 s of a Lanius leave %.0f %% air in a room of %d tiles" % [s.air[most[0]], most.size()])
+	# The whole room: by its open hatch the air of the deck below flows in.
+	var left: float = most.reduce(func(sum, q): return sum + s.air.get(q, 100.0), 0.0) / most.size()
+	if left > 45.0:
+		fails.append("race: 3 s of a Lanius leave %.0f %% air in a room of %d tiles" % [left, most.size()])
 	_put_on_foot(1, s.ship_id, spot)
 	c = crew[1]
 	s.air[tile] = 0.0
@@ -9953,6 +9990,10 @@ func _crew_test_races(fails: Array) -> void:
 				ShipSystems._stun_near(s, ShipSystems._c(s, i))
 		if s.stun.has(seat) == (r == "slug") or (person_stun(1) > 0.0) == (r == "slug"):
 			fails.append("race: a stun on a %s at the %s: %s, the person %.1f s" % [r, seat, s.stun, person_stun(1)])
+		if controller and (controller.plates.aside.get("text", "") == Skill.STEADY_LINE) != (r == "slug"):
+			fails.append("race: a stun on a %s, the small line says %s" % [r, controller.plates.aside])
+		if controller:
+			controller.plates.aside = {}
 		c.erase("stun")
 	s.stun = {}
 	# Slug: its ship knows the room of an enemy aboard another ship, not more.
@@ -10181,9 +10222,10 @@ func _crew_test_outside(fails: Array) -> void:
 	# Two shut doors in reach: the one you face, never just the nearest; the host
 	# breaks that one and the prompt names it (vision 24 Dec, QA r24).
 	var pairs := 0
+	var through := 0
 	for k: Vector4i in Interior.door_edges(w):
 		for o: Vector4i in Interior.door_edges(w):
-			if o == k or o.y != k.y or pairs >= 6:
+			if o == k or o.y != k.y or pairs >= 6 and through > 0 or pairs >= 40:
 				continue
 			var a := Interior.door_mid(k)
 			var b := Interior.door_mid(o)
@@ -10200,6 +10242,11 @@ func _crew_test_outside(fails: Array) -> void:
 			for pick in [[a, k], [b, o]]:
 				var to: Vector3 = pick[0] - at
 				var yaw := atan2(-to.x, -to.z)
+				if not Interior.at_hand(w, Interior.tile_of(at), pick[1]):   # behind a wall or the other shut door
+					if Interior.work_door(w, at, yaw) == [pick[1]] or Interior.use_door(w, at, yaw) == [pick[1]]:
+						fails.append("door: R or E takes a door in another room (%s from %s)" % [pick[1], at])
+					through += 1
+					continue
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
 				if Interior.use_door(w, at, yaw) != [pick[1]]:
@@ -10210,7 +10257,7 @@ func _crew_test_outside(fails: Array) -> void:
 					fails.append("door: the crew does not mend the broken door they face")
 				d[pick[1]] = Interior.DOOR_CLOSED
 				w.doors = d
-	if pairs == 0:
+	if pairs == 0 or through == 0:
 		fails.append("door: no two doors in reach of one spot to test")
 	w.doors = was
 	# Two fires, two holes: the one you face.

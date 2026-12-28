@@ -48,7 +48,7 @@ const ANSWERS := ["TARGET ", "GUN VIEW", "FREE ROLL", "NO PILOT GUN", "CHARGES W
 
 
 static func rank_of(text: String) -> int:
-	if text.begins_with("Running slow"):
+	if text.begins_with("Running slow") or text == Objectives.WIN:   # how the match is won waits while a danger stands (vision, 28 Dec: it stood over SAW IN YOUR SAW ARM)
 		return HINT
 	if NearEnd.is_line(text):
 		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
@@ -59,7 +59,7 @@ static func rank_of(text: String) -> int:
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
-	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE"].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
+	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: "].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" pinged: "):
 		return REPLY

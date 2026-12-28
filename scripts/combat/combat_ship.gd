@@ -359,6 +359,8 @@ func setup(data: Dictionary) -> void:
 			m *= float(design.structure_hp)
 		elif c[0] == "vault" and design.has("vault_hp"):
 			m *= float(design.vault_hp)
+		elif design.has("reactor_hp") and Defs.family(c[0]) == "reactor":
+			m *= float(design.reactor_hp)
 		elif design.has("systems_hp"):
 			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
@@ -1281,6 +1283,7 @@ func heal_module(i: int, amount: float, by_team := -1) -> void:
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
 	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i, by_team):
 		return
+	amount *= FieldPost.mend_worth(self, i)
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] <= 0.0 and ruin.size() == types.size():
 		ruin[i] = 0.0
@@ -2279,6 +2282,12 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and not BayDrones.shelved(types[i]):
 			off[i] = true
 			groups[cp_group(types[i])].append(i)
+	# Bots stand in at the empty seats (Test lab, training): the guns of the
+	# seats people sit at run first, or a lone pilot's own stay dark for good
+	# to feed a bot's (28 Dec, the new Vanguard).
+	if not CrewDrones.on(self) and not manned_seats.is_empty():
+		var mine: Array = groups.guns.filter(func(i): return seat_of[i] in manned_seats)
+		groups.guns = mine + groups.guns.filter(func(i): return not i in mine)
 	# Defence: shields before point defence. Guns keep layout order.
 	groups.defence.sort_custom(func(a, b): return (Defs.family(types[a]) == "shield") and Defs.family(types[b]) != "shield")
 	var order := []
@@ -2362,7 +2371,7 @@ func assign_control() -> void:
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self)]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key

@@ -162,6 +162,8 @@ static func _in_fight(arena: Node, peer: int, points: float) -> void:
 	earn(arena, peer, "station", some)
 
 
+const STEADY_LINE := "STUN: no effect on a SLUG"
+
 ## Does somebody sit there whom no stun reaches (Slug)?
 static func steady(s: Node, seat: String) -> bool:
 	if s.arena_node == null:

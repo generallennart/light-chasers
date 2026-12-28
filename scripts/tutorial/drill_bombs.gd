@@ -331,7 +331,7 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "BOMBS",
 			"text": "Slow, and they go **through any shield**. A **fire bomb** lights the room it hits, a **breach bomb** tears a hole in it. Nothing here can kill you."},
 		{"id": "throw", "enter": func(): _put_target(false),
-			"text": "{RMB} locks on to the hull, {LMB} throws. It sits still: the bomb hits, and a room burns.",
+			"text": "{RIGHT CLICK} locks on to the hull, {CLICK} throws. It sits still: the bomb hits, and a room burns.",
 			"check": func():
 				if _hits > 0:
 					_ever.hit += 1
@@ -346,7 +346,7 @@ func _steps_all() -> Array:
 			"marker": _drone_at, "label": "PRACTICE SHIP",
 			"solve": func(): await _throw_solve(func(): return _misses > 0), "limit": 60.0},
 		{"id": "dodge", "enter": func(): _put_bomber("Fp", 1), "sheet": 0.0, "sheet_out": [{"box": [410, 130, 1030, 505]}],
-			"text": "Now one is thrown at **you**. Lock on to the bomber ({RMB}). When the warning shows, hold {A} or {D}: you circle out of its way.",
+			"text": "Now one is thrown at **you**. Lock on to the bomber ({RIGHT CLICK}). When the warning shows, hold {A} or {D}: you circle out of its way.",
 			"sheet_pre": func(): await until(func(): return _coming() > 0, 30.0); await wait(0.3),
 			"check": func(): return _dodges > 0,
 			"marker": func(): return _mark("foe"), "label": "BOMBER",

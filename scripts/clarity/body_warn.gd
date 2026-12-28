@@ -1086,8 +1086,9 @@ func _draw_fog() -> void:
 		elif _region == "dust" and _region_arm:
 			rl = PhenomenaArt.RING_LINE if _region_dust_ring else PhenomenaArt.ARM_LINE
 		lines.append(rl)
-	if SeenWords.stands(_void_line, Clarity.fight_now):
-		lines.push_front(_void_line)   # the void's state: first, always there
+	var seen := SeenWords.news(_void_line, _seen_ship(), _docked())
+	if SeenWords.stands(seen, Clarity.fight_now):
+		lines.push_front(seen)   # the void's state: first, always there
 	if ShadeWay.line() != "" and not (Clarity.fight_now and not ShadeWay.safe and ShadeWay.due < NOW_S):
 		lines.push_front(ShadeWay.line())
 	if SweepWarn.line() != "" and not (Clarity.fight_now and SweepWarn.active and SweepWarn.eta < NOW_S):
@@ -1154,6 +1155,8 @@ func _draw_fog() -> void:
 	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
 		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)
 	_fog_last = box
+	Clarity.you_rect = box
+	Clarity.you_frame = Engine.get_process_frames()
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
@@ -1171,6 +1174,16 @@ func _draw_fog() -> void:
 		var t: String = lines[i]
 		var col := WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _seen_ship() -> Node:
+	return arena.ships.get(int(controller.my().get("ship", 0)))
+
+
+func _docked() -> bool:
+	var s := _seen_ship()
+	var e = arena.get("economy")
+	return e != null and s != null and (e.docked_base(s) != null or e.merchants != null and e.merchants.docked(s) >= 0)
 
 
 var fog_said: Array = []   # guard: the lines last drawn

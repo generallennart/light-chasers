@@ -149,6 +149,9 @@ func _be(where: String) -> void:
 				any = o
 			if Array(o.types).any(func(ty): return Defs.family(ty) == "mining") == (where == "farmer") and (best == null or o.cells.size() > best.cells.size()):
 				best = o
+		if best == null and where == "farmer" and not arena.economy.team_bases(me.team).is_empty():   # ours prints none while a person is in it
+			var base: Node = arena.economy.team_bases(me.team)[0]
+			best = arena.ships[arena.spawn_ship_at(me.team, "Gleaner", DesignLib.get_design("Gleaner"), base.global_position + base.global_basis.x * (base.radius + 90.0), 0.0, int(base.system))]
 		if best == null:
 			if any == null or int(me.get("ship", 0)) == any.ship_id:
 				return

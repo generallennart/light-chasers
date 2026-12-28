@@ -29,6 +29,7 @@ const SIMPLE_TITLE_H := 34.0
 const VIEWS := 1 + MAX_CARDS
 
 var pilot_ring := 0.0   # guard: the pilot's ring in px
+var window_ring := false   # guard: that ring stands in a target window now
 var arena: Node
 var controller: Node
 
@@ -225,7 +226,7 @@ func _layout(n_cards: int) -> void:
 					_card_low = false
 			else:
 				_card_low = false
-			var low := Rect2(vs.x - cw - 12.0, vs.y - ch - 96.0, cw, ch)
+			var low := Rect2(vs.x - cw - 12.0, vs.y - ch - 130.0, cw, ch)   # over the key row, whose one place is under the weapon bar
 			# Lower right, it must not lie on your own ship (a ram, 28 Dec). With
 			# both ships there the upper place wins: the window shows the target
 			# anyway, your own ship stands nowhere else.
@@ -314,8 +315,23 @@ func _process(delta: float) -> void:
 	# them is never seen; rendering it anyway cost a full extra frame.
 	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
 	_place_cameras(delta, "helm" if watch else str(me.get("seat", "")))   # a watcher looks from its helm
+	_keep_off_own()
 	_update_hover(me)
 	queue_redraw()
+
+
+## The window was laid out by where your own ship stood in the LAST picture. On a
+## slow machine a ship flying past has moved under it since: now that the camera
+## stands, look again and lay it out once more, in the same picture.
+func _keep_off_own() -> void:
+	if not Clarity.simple() or _rects[1].size.x <= 0.0 or mine == null or controller._pilot_hud == null:
+		return
+	var now = controller._pilot_hud._ship_rect(mine, [_cams[0], _rects[0], _subs[0].get_visible_rect().size])
+	if now == null or not _rects[1].intersects(now):
+		return
+	Clarity.own_ship_rect = now
+	_layout(0 if Clarity.sheet_bare else cards.size())
+	Clarity.card_windows = windows()
 
 
 ## Screen rects of the target windows that are there, also one that is still
@@ -911,6 +927,7 @@ func _draw() -> void:
 				_label(font, Vector2(lx, p.y - r), "%s  %d %%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
 				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
+	window_ring = false
 	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
 		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
 		var nose: Vector3 = mine.global_position - mine.global_basis.z * reach
@@ -928,6 +945,12 @@ func _draw() -> void:
 				var edge = _project(i, nose + _cams[i].global_basis.x * reach * tan(mine.pilot_scatter()))
 				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
 				pilot_ring = ring if i == 0 else pilot_ring
+				# In a window only where your guns do reach it: below an Outpost it
+				# stood in empty space and read as misplaced (vision, 28 Dec).
+				if i > 0:
+					if not _nose_meets(nose, reach * tan(mine.pilot_scatter())):
+						continue
+					window_ring = true
 				# Dark first: on a white star the pale ring was gone (vision).
 				# In a window only what lies on its picture: it crossed the title
 				# and the line about its clone cockpit.
@@ -1036,6 +1059,22 @@ func _tile_px(i: int, ship: Node) -> float:
 ## reactor and helm (lose either and the ship is finished) get diamonds.
 ## Below this a part is "about to break" and gets cracks on the cards.
 const NEAR_BREAK := 0.3
+
+
+## Does the pilot's ring, `wide` metres around `nose`, touch the target, or the
+## place where it will be when the shots arrive?
+func _nose_meets(nose: Vector3, wide: float) -> bool:
+	var speed: float = controller._markers._seat_speed(mine, "helm")
+	var way: Vector3 = (target.velocity - mine.velocity) * (nose.distance_to(mine.global_position) / speed) if speed > 0.0 else Vector3.ZERO
+	var line: Vector3 = -mine.global_basis.z
+	for k in target.types.size():
+		if target.ghost[k]:
+			continue
+		var off: Vector3 = target.global_transform * target.cell_pos(k) - mine.global_position
+		for at: Vector3 in [off, off + way]:
+			if at.dot(line) > 0.0 and at.cross(line).length() < wide + target.CELL:
+				return true
+	return false
 
 
 ## Where the other ships near your target stand in the big view, those big enough to

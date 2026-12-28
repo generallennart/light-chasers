@@ -451,6 +451,8 @@ func item_label(peer: int) -> String:
 	if it.is_empty() or not Items.KINDS.has(it.kind):
 		return ""
 	var n := roundi(it.n)
+	if it.kind == FabGear.PLATE:
+		return "CARRYING %s: bolt %s to ARMOUR at the front, where you get hit first" % (["a Neutronium plate", "it"] if n < 2 else ["%d Neutronium plates" % n, "them"])
 	return "CARRYING %d %s: put it in a storage square or the part that uses it" % [n, Items.label(it.kind)]
 
 

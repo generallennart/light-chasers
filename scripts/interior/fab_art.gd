@@ -9,6 +9,7 @@ extends RefCounted
 const ITEMS := ["neutronium", "heavy_metals", "plate", "dense_shell", "strange_matter", "strange_warhead", "strange_seed", "antimatter_warhead"]
 const TOP := 0.95          # both trays: seen over the near wall too
 const STROKE := 0.2         # travel of the press head
+const DOWN_AT := 0.55       # of a stroke's 2 s: the head starts down
 const HEAD_UP := 0.94        # its lower face when open (above the bed)
 const BED := 0.58         # the whole machine stays under the wall tops (1.5 m)
 const GLOW := Color(1.0, 0.45, 0.14)
@@ -138,7 +139,7 @@ static func _rim() -> StandardMaterial3D:
 
 ## j = Fabricator.state of this part ({} = idle and empty); takes = its IN tray
 ## has room for something.
-static func show(m: Dictionary, j: Dictionary, works: bool, now: float, takes := false) -> void:
+static func show(m: Dictionary, j: Dictionary, works: bool, now: float, takes := false, ship: Node = null, at := Vector3.ZERO) -> void:
 	var f: Dictionary = m.fab
 	var kind: String = j.get("kind", "")
 	var left: float = j.get("left", 0.0)
@@ -147,8 +148,11 @@ static func show(m: Dictionary, j: Dictionary, works: bool, now: float, takes :=
 	var u := fposmod(now * 0.5, 1.0)
 	var down := 0.0
 	if busy and works:
-		down = smoothstep(0.55, 0.7, u) * (1.0 - smoothstep(0.8, 1.0, u))
+		down = smoothstep(DOWN_AT, 0.7, u) * (1.0 - smoothstep(0.8, 1.0, u))
 	f.head.position.y = f.head_y - STROKE * down
+	if u >= DOWN_AT and float(f.get("snd_u", 1.0)) < DOWN_AT and busy and works and ship != null:
+		FabSound.stroke(ship, at)
+	f["snd_u"] = u
 	f.strange.visible = Fabricator.holds_strange(j)
 	f.piece.visible = busy
 	f.lamp.light_energy = (0.8 + 0.7 * down) if busy and works else 0.0

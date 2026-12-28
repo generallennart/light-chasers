@@ -178,7 +178,7 @@ func _keys_read() -> void:
 			n += 1
 			var word := m.get_string()
 			var k := OS.find_keycode_from_string({"KEY_ESCAPE": "Escape", "KEY_KP_ENTER": "Kp Enter"}.get(word, word.trim_prefix("KEY_")))
-			if NOT_KEYS.has(word) or (k > KEY_F2 and k < KEY_F9) or k in [KEY_ENTER, KEY_KP_ENTER]:
+			if NOT_KEYS.has(word) or k in [KEY_ENTER, KEY_KP_ENTER]:
 				continue
 			_check(all.has(k), "%s reads %s, the page of keys does not list it" % [path.get_file(), word])
 		_check(n > 0, "keys found in " + path.get_file())
