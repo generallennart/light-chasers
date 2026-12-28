@@ -8976,18 +8976,12 @@ func scene_fogsign() -> void:
 	var gx = arena.galaxy
 	var at := Vector3.INF
 	var sys := -1
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
 	for k in gx.system_count():
-		for t in 6000:
-			var p := Vector3(rng.randf_range(-90000, 90000), 0, rng.randf_range(-90000, 90000))
-			var w: Vector3 = gx.to_world(k, p)
-			if gx.phenomena.nebula_at(w, k) == "nebula_dark" and [Vector3(700, 0, 0), Vector3(-700, 0, 0), Vector3(0, 0, 700), Vector3(0, 0, -700)].all(func(d): return gx.phenomena.nebula_at(w + d, k) == "nebula_dark"):
-				at = p
+		for f in gx.system(k).features:
+			if f.kind == "nebula_dark" and sys < 0:
+				at = gx.phenomena.Gen.feature_pos(f, gx.phenomena.clock())
 				sys = k
-				break
-		if sys >= 0:
-			break
+	qa("fogsign", {"systems": range(gx.system_count()).map(func(k): return [gx.system(k).type, gx.system(k).features.map(func(f): return f.kind)]), "in": sys})
 	if sys < 0:
 		qa("fogsign", {"none": true})
 		return
@@ -9000,16 +8994,23 @@ func scene_fogsign() -> void:
 	for power in [true, false]:
 		if not power:
 			for i in foe.types.size():
-				if foe.types[i].begins_with("core") or foe.types[i].begins_with("reactor") or foe.types[i] == "battery":
+				if foe.types[i].begins_with("reactor"):
 					foe.damage_module(i, 99999.0, 0.0, arena)
 		for k in 4:
 			var d: float = [280.0, 220.0, 160.0, 100.0][k]
 			s.velocity = Vector3.ZERO
 			s.global_position = gx.to_world(sys, at)
 			s.look_at(s.global_position + Vector3(0, 0, -100), Vector3.UP)
-			foe.global_position = s.global_position + Vector3(0, 0, -d) + side[k] * d / 280.0
-			foe.velocity = Vector3.ZERO
-			await wait(1.5)
+			var w0 := now_s()
+			while now_s() - w0 < 2.5 and is_instance_valid(foe) and foe.alive:   # held there: only the eye is asked
+				foe.global_position = s.global_position + Vector3(0, 0, -d) + side[k] * d / 280.0
+				foe.global_basis = Basis(Vector3.UP, 1.2)
+				foe.velocity = Vector3.ZERO
+				s.velocity = Vector3.ZERO
+				await get_tree().physics_frame
+			if not is_instance_valid(foe) or not foe.alive:
+				qa("fogsign", {"foe": "gone"})
+				return
 			var on: Vector2 = get_viewport().get_camera_3d().unproject_position(foe.global_position)
 			qa("fogsign", {"d": roundi(d), "power": foe.has_power(), "alive": foe.alive, "fog": Clarity.fog_kind, "limit": roundi(Clarity.fog_limit), "at": [roundi(on.x), roundi(on.y)], "seen": arena.seen_by(foe, me().team) if arena.has_method("seen_by") else "?"})
 			await shot("fog_%d_%s" % [int(d), "on" if power else "off"])
