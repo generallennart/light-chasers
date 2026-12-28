@@ -107,10 +107,12 @@ func step(delta: float) -> void:
 	var changed := []
 	# Who pulls what: the nearest ship with a free beam in range.
 	var ships := []
+	var beams := {}   # ship -> its beams, counted once a step: nothing in here breaks or switches off a collector
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if s.alive:
 			ships.append(s)
+			beams[s] = _beams_of(s)
 	for id in items.keys():
 		var it: Dictionary = items[id]
 		if econ.time - it.born > EconDefs.PICKUP_LIFE and it.by == 0:
@@ -123,7 +125,7 @@ func step(delta: float) -> void:
 			if not Economy.same_sys(isys, econ.sys_of(s)):
 				continue
 			var d: float = s.global_position.distance_to(it.pos) - s.radius
-			if d < EconDefs.COLLECT_RANGE and d < best_d and pulling.get(s.ship_id, 0) < _beams_of(s):
+			if d < EconDefs.COLLECT_RANGE and d < best_d and pulling.get(s.ship_id, 0) < beams[s]:
 				best_d = d
 				best = s
 		var by: int = best.ship_id if best != null else 0
@@ -147,7 +149,7 @@ func step(delta: float) -> void:
 			it.vel *= pow(0.9, delta)
 			# Hull scoop: a ship with no collector touching a pickup slowly.
 			for s in ships:
-				if _beams_of(s) == 0 and Economy.same_sys(isys, econ.sys_of(s)) and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
+				if beams[s] == 0 and Economy.same_sys(isys, econ.sys_of(s)) and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
 						and (s.velocity - it.vel).length() < EconDefs.SCOOP_SPEED:
 					if _try_store(s, id):
 						break
