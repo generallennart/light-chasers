@@ -144,6 +144,8 @@ THE GALAXY MATCH
   you buy ore at your own shipyard, dearer than at an Exchange.
   Ore far from home? Buy a FIELD POST kit at your shipyard and unfold it there:
   a small base with a dock, for you to add guns and storage to.
+  A FABRICATOR, a room you build in, turns rare matter into shells that go
+  through armour, stronger armour or a strange warhead. You carry it there.
 
 PLAYING ALONE
   TEST LAB in the menu: bots, targets that hold still or fly without shooting,
