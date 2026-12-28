@@ -341,8 +341,17 @@ static func cap_text(k: String) -> String:
 	return k
 
 
+static var _units: RegEx
+
+## A number and its unit never part at a line's end (vision, 29 Dec: "300 / m").
+static func keep_units(t: String) -> String:
+	if _units == null:
+		_units = RegEx.create_from_string("(\\d) (m/s|km|ly|min|minutes?|seconds?|degrees|m|s|h|%)(?![A-Za-z0-9])")
+	return _units.sub(t, "$1\u00a0$2", true)
+
+
 func _plain(t: String) -> String:
-	var out := GlanceSheet.when_built(t).replace("**", "")
+	var out := keep_units(GlanceSheet.when_built(t)).replace("**", "")
 	for k in CAPS:
 		out = out.replace("{%s}" % k, CAPS[k])
 	var re := RegEx.create_from_string("\\{([^}]+)\\}")
@@ -352,10 +361,10 @@ func _plain(t: String) -> String:
 
 
 func _fill_line(t: String) -> void:
-	t = GlanceSheet.when_built(t)
+	t = keep_units(GlanceSheet.when_built(t))
 	for c in _line.get_children():
 		c.queue_free()
-	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^\\s{*]+")
+	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^ \\t\\n{*]+")
 	for m in re.search_all(t):
 		var tok: String = m.get_string()
 		var last: Node = _line.get_child(_line.get_child_count() - 1) if _line.get_child_count() > 0 else null
@@ -494,6 +503,9 @@ func _process(delta: float) -> void:
 		_card.scale = Vector2.ONE
 	_to_side(vp, under)
 	var hs := 13 if _side else 15   # the lesson's name and the count keep to the narrow column
+	var hint := roundi(_side_hint / _side_k) if _side else HINT_FS
+	if _hint.get_theme_font_size("font_size") != hint:
+		_hint.add_theme_font_size_override("font_size", hint)
 	if _header.get_theme_font_size("font_size") != hs:
 		_header.add_theme_font_size_override("font_size", hs)
 		_count.add_theme_font_size_override("font_size", hs)
@@ -524,6 +536,9 @@ var _side := false        # the card stands in the right column
 var _side_y := 0.0
 var _side_k := 1.0
 var _side_over := 0
+const HINT_FS := 18
+const HINT_MIN := 14
+var _side_hint := HINT_FS   # the hint's letters on the screen, whatever the card's scale
 var _side_step := ""
 
 ## What a card never covers (vision, 29 Dec): the INCOMING line, the place kept
@@ -561,6 +576,7 @@ func _to_side(vp: Vector2, under: float) -> void:
 	if step != _side_step:
 		_side_step = step
 		_side_k = 1.0
+		_side_hint = HINT_FS
 		_side = _side and Clarity.incoming_keep.has_area()
 	if not _side:
 		_side = _card.visible and covers(_card.get_global_rect(), keep)
@@ -577,7 +593,10 @@ func _to_side(vp: Vector2, under: float) -> void:
 	_side_over = _side_over + 1 if hgt * _side_k > room else 0
 	if _side_over > 4:
 		_side_over = 0
-		_side_k = clampf(_side_k * sqrt(room / (hgt * _side_k)) - 0.01, 0.72, 1.0)
+		if _hint.visible and _side_hint > HINT_MIN:   # the hint first, the card's main words last (vision, 29 Dec)
+			_side_hint = maxi(HINT_MIN, _side_hint - 2)
+		else:
+			_side_k = clampf(_side_k * sqrt(room / (hgt * _side_k)) - 0.01, 0.72, 1.0)
 	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
 	if not r.has_area():
 		_side = false

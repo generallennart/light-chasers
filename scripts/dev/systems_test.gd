@@ -1062,6 +1062,16 @@ func _first_match() -> void:
 	Clarity.name_said("YOUR OUTPOST", Vector3(0, 0, 9000))
 	_check(Clarity.is_named("YOUR OUTPOST", Vector3(0, 40, 9000)) and not Clarity.is_named("YOUR OUTPOST", Vector3.ZERO) and not Clarity.is_named("JUMP GATE", Vector3(0, 0, 9000)), "a place the HUD names is not named again by a lesson, another one is")
 	var hud_named = load("res://scripts/tutorial/tutor_hud.gd")
+	# A number and its unit stay on one line, in every card of every lesson.
+	var nb := String.chr(0xa0)
+	_check(hud_named.keep_units("Inside 300 m their 2 guns, 25 s, 5.6 km. 3 ships") == "Inside 300%sm their 2 guns, 25%ss, 5.6%skm. 3 ships" % [nb, nb, nb], "a number and its unit never part on a lesson's card")
+	var card_hud: Control = hud_named.new()
+	card_hud._line = HFlowContainer.new()
+	card_hud._fill_line("Inside 300 m their tractor **waits 5 s** here")
+	var said: Array = card_hud._line.get_children().map(func(c): return c.text)
+	_check(said == ["Inside", "300%sm" % nb, "their", "tractor", "waits", "5%ss" % nb, "here"], "the card lays number and unit as one word: %s" % [said])
+	card_hud._line.free()
+	card_hud.free()
 	# A lesson's card never covers INCOMING or the aim ring, however long its text.
 	var keeps: Array[Rect2] = [Rect2(430, 148, 420, 62), Rect2(585, 238, 110, 110)]
 	var side_bad := []
