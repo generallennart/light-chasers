@@ -29,7 +29,9 @@ const WALLS := 40.0
 ## In a fight a post is a small Outpost (vision 24 Dec; --post-raid): one
 ## corvette gives up or leaves badly hurt, one frigate silences a post with guns
 ## and a shield in 2 to 3 minutes and pays for it. Lobby "post_systems".
-const SYSTEMS_HP := 2.3
+## 28 Dec, a full Vanguard from the sides: 82 to 99 s at 2.3, 131 to 173 s at
+## 3.2 with the plates around the reactor.
+const SYSTEMS_HP := 3.2
 const SHOT_APART := 3000.0          # damage a silent post takes before it breaks up: 38, 40 and 60 s of a Vanguard, 70 s of three Rangers
 const TURN_GAP := 1.6               # s between the volleys of two of its gunners
 ## Its gunners leave the engines of anything under frigate size alone: whoever
@@ -83,6 +85,10 @@ static func _parts() -> Array:
 	out.append(["", "pd", 0, 1, 4, "", "", 0])
 	for c in [[1, -8], [-1, -8], [1, 1], [2, 1], [1, -2], [2, -2], [3, -1], [3, 0], [-1, 1], [1, 9], [-1, 9]]:
 		out.append(["", "armor", c[0], 0, c[1], "", "", 0])
+	# A second row beside the reactor, and plates over and under it: a Vanguard
+	# shot it out from either side in 49 to 81 s, unhurt (QA by hand, 28 Dec).
+	for c in [[4, 0, -1], [4, 0, 0], [-2, 0, -1], [1, 1, -1], [2, 1, -1], [1, -1, -1], [2, -1, -1], [1, -1, 0], [2, -1, 0]]:
+		out.append(["", "armor", c[0], c[1], c[2], "", "", 0])
 	# Additions.
 	room.call("storage", 1, -4, "ze")
 	room.call("storage", -2, -4, "zf")

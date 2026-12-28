@@ -144,7 +144,14 @@ func _ready() -> void:
 			ids.append(arena.spawn_ship_at(1, bits[0], rules.with_jump_drive(DesignLib.get_design(bits[0])), from, PI * 0.5, int(sy.id)))
 	await get_tree().physics_frame
 	for id in ids:
-		Storage.current.stock_default(arena.ships[id])
+		var r: Node = arena.ships[id]
+		Storage.current.stock_default(r)
+		# A person at every seat and one who carries, as in the vault bench: with
+		# nobody to carry the guns ran dry after a minute (weapons, 28 Dec).
+		r.set_meta("crew_rule", true)
+		r.set_meta("crew_start", 0)
+		r.set_meta("dev_people", ["helm"] + CrewDrones.guns(r))
+		r.set_meta("haul_time", rules.LOAD_SECS * r.seats().size())
 		rules._bot_state[id] = {"goal": "raid", "dest": place, "base": p.ship_id, "sys": int(sy.id), "at": 1e9}
 	print("POST RAID %s, %s, on %s (%s, radius %.0f m), adds %s" % [spec, "GROUND" if ground else "SPACE", sy.name, body[3], float(body[1]), ",".join(adds)])
 	print("POST dock looks %s, foot %.0f m under its middle, %.0f m over the ground" % [str(-p.global_basis.z.round()), PostGround.HALF, p.global_position.distance_to(sy.offset + body[0]) - float(body[1]) - PostGround.HALF])
@@ -161,6 +168,8 @@ func _ready() -> void:
 			get_tree().quit()
 			return
 		var alive: Array = ids.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive)
+		for i in alive:   # the one who carries
+			Supply._bot_haul(arena.ships[i], 1.0 / Engine.physics_ticks_per_second)
 		var gone: bool = not is_instance_valid(p) or not p.alive
 		for i in alive:
 			low = minf(low, arena.ships[i].global_position.distance_to(sy.offset + body[0]) - float(body[1]))
