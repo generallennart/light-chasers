@@ -2318,6 +2318,10 @@ func _ship_ready() -> String:
 	var me: int = multiplayer.get_unique_id()
 	var page: Control = econ.view.hud._yard
 	var out := ""
+	_ctl.goal_read = 99.0   # how the match is won has been read: lines take turns, here only this one counts
+	_ctl.alone_said[_me.ship_id] = true
+	_ctl.plates.waiting.clear()
+	_ctl.plates.drop(Objectives.WIN)
 	for way in ["page", "helm"]:
 		econ.prints.clear()
 		econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
@@ -2329,7 +2333,10 @@ func _ship_ready() -> String:
 		if econ.ready_for.is_empty():
 			return "the Gleaner is never ready"
 		var id: int = econ.ready_for.keys()[0]
-		await _wait(2.5)   # longer than a line without its ship may stand
+		for _k in 25:   # longer than a line without its ship may stand
+			await _wait(0.1)
+			if _ctl.plates.now.get("text", "") == line:
+				_ctl.plates.now.until = _ctl._plate_t + 60.0   # its time does not run out: only its reason may take it
 		await _snap("ready_" + way)
 		if out == "" and not _ctl.plates.holds(line):
 			out = "a finished ship says nothing in flight: %s" % [_ctl.plates.now]
