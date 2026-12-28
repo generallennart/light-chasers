@@ -939,6 +939,9 @@ func _dock_load_checks(miner: Node) -> void:
 	_check(stored == 6.0 and st.count(forge, FabGear.PLATE) == 0.0 and none.is_empty() and came == {FabGear.PLATE: FabGear.MAX_PLATES}
 		and st.count(s, FabGear.PLATE) == 4.0 and st.count(b, FabGear.PLATE) == 2.0 and FabGear.at_dock(s, b, true).is_empty(),
 		"plates go from the ship that made them through the base's store to one that can wear them, four and no more (%s, %d left)" % [FabGear.dock_words(came), int(st.count(b, FabGear.PLATE))])
+	var said := FabGear.dock_words({"plate": 4}, {"dense_shell": 6}) + FabGear.dock_words({}, {"plate": 1}) + FabGear.dock_words({}, FabGear.waiting(s, b))
+	_check(said == PackedStringArray(["4 Neutronium plates loaded from the base's store", "6 dense shells wait: no room in the hold", "1 Neutronium plate waits: no room in the hold"]),
+		"the dock says what waits for want of room (%s)" % [said])
 	st.take(s, FabGear.PLATE, 1.0)
 	_check(FabGear.fit(s, Array(s.types).find("armor")) == 1 and FabGear.at_dock(s, b, true).is_empty(), "a plate bolted on counts as one of the four")
 	st.store(b.ship_id).clear()
