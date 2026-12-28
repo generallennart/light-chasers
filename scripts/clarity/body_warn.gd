@@ -1208,6 +1208,13 @@ func _top_place(box: Rect2, own: Rect2, calm := false) -> Rect2:
 ## fight (vision, 24 Dec); "" = nothing that near. A blast more than 10 s off is
 ## a line at STANDS.
 const NOW_S := 10.0
+## Something hurts the ship here, or is about to, and has its plate. A cloud that
+## only slows or hides you does not count.
+func harmed() -> bool:
+	return _in_heat or _in_storm or _burn_line != "" or _strange_line != "" or not _w.is_empty() \
+		or _region in ["ion_storm", "radiation", "strangelet", "jet_lobe"] or SweepWarn.active or ShadeWay.active and not ShadeWay.safe
+
+
 func now_words() -> String:
 	if Clarity.map_open or Clarity.walking:
 		return ""

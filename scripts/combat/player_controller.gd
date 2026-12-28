@@ -182,6 +182,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
 	_notice.draw.connect(_draw_notice_caps)
+	_notice.draw.connect(_draw_core_bar)
 	_notice_plate = StyleBoxFlat.new()
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.82)
 	_notice_plate.set_content_margin_all(6.0)
@@ -852,6 +853,7 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
+	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
 
@@ -1006,6 +1008,7 @@ func _step_notice(delta: float) -> void:
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	_step_no_lock()
+	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
@@ -1015,9 +1018,79 @@ func _step_notice(delta: float) -> void:
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta)
 	elif ceili(minf(plates.count_left(plates.now.text, _plate_t), 9999.0)) != ceili(minf(_notice_count, 9999.0)):
 		_stand_notice()
+	if plates.clock_stands():
+		if _core_said != str(plates.clock.text):
+			_core_said = plates.clock.text
+			_stand_notice()
+		_notice.queue_redraw()
+		if _notice.is_visible_in_tree() and _notice.modulate.a > 0.5:
+			CoreWords.shown = int(plates.clock.t)
+			CoreWords.shown_frame = Engine.get_process_frames()
+	elif _core_said != "":
+		_core_said = ""
+		_notice.queue_redraw()
 	_boarder_watch(delta)
 	_near_end()
 	_lay_answer()
+
+
+var _core_said := ""
+
+## The last seconds of a Core of yours or one you hold run on the big plate.
+func _core_clock() -> void:
+	var rules = arena.get("match_rules")
+	if rules == null or rules.winner != -2 or in_lesson() or _my().is_empty() or Clarity.map_open:
+		plates.clock = {}
+		return
+	var team := int(_my().get("team", -1))
+	plates.clock = {} if rules.out.has(team) else CoreWords.last_seconds(rules.cores_for(team), rules.out, team)
+
+
+## One place for it, seated or on foot, in a fight or at your base: top centre
+## (vision, 25 Dec). False when a panel stands there: then where notices find room.
+func _lay_core_clock() -> bool:
+	var vs := get_viewport().get_visible_rect().size
+	var font := _notice.get_theme_font("font")
+	var fs := 28 if vs.y >= 800.0 else 22   # on foot it ends before the lines at the right
+	var words := str(plates.clock.text)
+	var w: float = ceilf(font.get_string_size(words.left(words.rfind(" ")) + " 60", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) + 24.0   # one width: it does not twitch
+	var top := 40.0   # beside the store bar, not under it
+	var box := Rect2((vs.x - w) * 0.5, top, w, font.get_height(fs) + 21.0)
+	var blocks: Array = _stands_blocks() + ([Clarity.top_plate] if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 else [])
+	for b: Rect2 in blocks:   # a store bar a little too long pushes it a hand's breadth
+		if b.intersects(box) and b.position.x < box.position.x and b.end.x + 8.0 - (vs.x - w) * 0.5 < 48.0:
+			box.position.x = maxf(box.position.x, b.end.x + 8.0)
+	if blocks.any(func(b: Rect2) -> bool: return b.has_area() and b.intersects(box)):
+		return false
+	_notice.visible = not Clarity.map_open
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.add_theme_font_size_override("font_size", fs)
+	_notice.add_theme_color_override("font_color", Color.WHITE)
+	_notice.add_theme_stylebox_override("normal", _notice_plate)
+	_notice.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_notice.offset_left = box.position.x
+	_notice.offset_right = box.end.x - vs.x
+	_notice.offset_top = top
+	_notice.offset_bottom = top
+	if _notice.visible:
+		Clarity.notice_rect = box
+		Clarity.notice_frame = Engine.get_process_frames()
+		Clarity.stands_rect = box
+		Clarity.stands_frame = Clarity.notice_frame
+	return true
+
+
+## How much is left, without reading: a bar along the plate's foot that empties
+## to its middle, a pale one on a dark track.
+func _draw_core_bar() -> void:
+	if not plates.clock_stands() or _notice.text == "":
+		return
+	var part := clampf(float(plates.clock.left) / float(plates.clock.of), 0.0, 1.0)
+	var track := Rect2(0.0, _notice.size.y + 1.0, _notice.size.x, 8.0)
+	_notice.draw_rect(track, Color(0.02, 0.03, 0.06, 0.95))
+	var w := (track.size.x - 4.0) * part
+	_notice.draw_rect(Rect2(track.get_center() - Vector2(w * 0.5, 2.5), Vector2(w, 5.0)), Color.WHITE)
+	_notice.draw_rect(track, Clarity.glow(int(plates.clock.t)), false, 1.5)
 
 
 ## Your ship is near its end (NearEnd): said once at each step. What ends it
@@ -1120,7 +1193,7 @@ func _lay_answer() -> void:
 	var sz := Vector2(cap_line_w(_notice.get_theme_font("font"), Keybinds.fmt(plates.aside.text), 17) + 24.0, 30.0)
 	# Near the key row in the middle, then beside it at the right, then higher.
 	var mid := (vs.x - sz.x) * 0.5
-	for way: Array in [[mid, 0.82], [vs.x - 16.0 - sz.x, 0.74], [mid, 0.45]]:
+	for way: Array in [[mid, 0.82], [vs.x - 16.0 - sz.x, 0.74], [mid, 0.45], [vs.x - 16.0 - sz.x, 0.35]]:
 		var y := vs.y - 44.0 - sz.y
 		while y > vs.y * float(way[1]) and not answer_rect.has_area():
 			var r := Rect2(Vector2(way[0], y), sz)
@@ -1369,6 +1442,8 @@ static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STAN
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
 	_notice_waits = false
+	if plates.clock_stands() and _lay_core_clock():
+		return
 	if Clarity.fight_now and _lay_stands():
 		return
 	# Clear of the store bar, and of a card in the top band. A card that was
@@ -3775,6 +3850,8 @@ func _eye_step() -> void:
 		var d: Vector3 = ship.global_basis.inverse() * ControlLinks.dir_of(ship, best, _room_eye, aim, eye_reach(ship, _turret_pos(ship, "control")))
 		_aim_yaw = atan2(-d.x, -d.z)
 		_aim_pitch = clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3)
+	if not fresh and not _headless:
+		Sfx.ui("view_moves", Sfx.level("view_moves") + 4.0)   # ui() takes 4 off
 	_room_eye = best
 	_room_eye_ship = ship.ship_id
 	_room_eye_t = Defs.game_time()
@@ -3999,7 +4076,7 @@ func _update_dead_view(me: Dictionary) -> void:
 			# Whose ship it is, said first (QA r14: killed by a pirate
 			# "Shuttle Mosquito", then "WATCHING Shuttle Mosquito" read as
 			# watching your killer).
-			label = "WATCHING ally: %s" % watch.mark_title()
+			label = watch_words(watch, Clarity.my_ship(arena, me))
 			if not respawn_picker.plate_on(me) and team_ships.size() > 1:
 				label += "   (Q / E: other ally)"   # else the keys are under the plate
 	dead_watch = watch
@@ -4032,6 +4109,11 @@ func _update_dead_view(me: Dictionary) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
+
+
+## Whose ship a dead player sees: their own is no ally (vision, 25 Dec).
+static func watch_words(s: Node, own: Node) -> String:
+	return "WATCHING your " + s.mark_name() if s == own else "WATCHING ally: " + s.mark_title()
 
 
 ## Top of the dead player's one line above a panel that starts at `top`.
