@@ -1057,7 +1057,11 @@ func _store() -> String:
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -420))
 	foe.set_meta("tutorial_safe", true)
 	_me.set_meta("tutorial_safe", true)
+	var drives: Array = range(_me.types.size()).filter(func(i: int) -> bool: return Defs.MODULES[_me.types[i]].has("jump"))
+	var dead := [false]
 	_hold = func() -> void:
+		for i: int in (drives if dead[0] else []):   # (the dock mends it at once)
+			_me.hp[i] = 0.0
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = at
@@ -1076,10 +1080,16 @@ func _store() -> String:
 		Input.parse_input_event(e)
 		await _wait(0.6)
 		for text: String in ["BOARDERS IN THE CHEAP CANNON", "JUMP DRIVE BROKEN: you cannot jump, go there and hold R"]:
+			var drive: bool = text.begins_with("JUMP")   # really broken: the row under the plate must know it (vision, 28 Dec)
+			dead[0] = drive
+			await _wait(1.0 if drive else 0.0)
 			_ctl.plates.now = {}
 			_ctl._show_notice(text)
 			_ctl._shot_incoming = true
 			await _wait(0.5)
+			var row: String = _ctl._pilot_hud.space_words
+			if drive and row != "no jump: drive broken" or not drive and not row.begins_with("emergency jump"):
+				return "'%s' stands, and SPACE says '%s'" % [text, row]
 			await _snap("store_%s%s" % ["tab_" if tab else "", text.get_slice(" ", 0).to_lower()])
 			var where := "at the base%s" % (", with Tab" if tab else "")
 			if Engine.get_process_frames() - Clarity.store_frame > 6 or not Clarity.fight_now:
@@ -1094,6 +1104,10 @@ func _store() -> String:
 				return "%s: the store plate is %s, cut down: %s" % [where, Clarity.store_plate, arena.economy.view.hud.brief]
 			if Clarity.incoming_now.intersects(Clarity.store_plate):
 				return "%s INCOMING %s lies on the store %s" % [where, Clarity.incoming_now, Clarity.store_plate]
+			if drive:
+				dead[0] = false
+				for i: int in drives:
+					_me.hp[i] = _me.max_hp[i]
 			_ctl.plates.now = {}
 			await _wait(0.2)
 	var up := InputEventKey.new()
@@ -2291,6 +2305,8 @@ func _marks() -> String:
 				if gh._ml_beam_at.all(func(u): return near.call(u) > 6.0) and out == "":
 					out = "%s: the name %s is off its beam" % [g.system(k).name, l[0]]
 			points.append([(l[1] as Rect2).get_center(), "", l[0]])
+		if out == "":
+			out = _crowded(gh, g.system(k).name)
 		for p: Array in points:
 			if out != "":
 				break
@@ -2337,6 +2353,19 @@ func _marks() -> String:
 			await _snap("mark_wrong")
 			break
 	print("  marks: ", told)
+	print("  names: ", named)
+	if out == "":   # the galaxy map: no distance lies on a system's words
+		gh.shot_sys = -1
+		gh.map_mode = 2
+		await _wait(0.5)
+		await _snap("galaxy_map")
+		if gh.gm_far.is_empty():
+			out = "the galaxy map prints no distance"
+		for i in gh.gm_far.size():
+			var box: Rect2 = gh.gm_far[i][1]
+			if gh._gm_words.filter(func(u: Rect2) -> bool: return u != box and u.intersects(box)).size() > 0:
+				out = "galaxy map: %s lies on other words" % gh.gm_far[i][0]
+		gh.map_mode = 1
 	_stands_at = -1.0
 	# Somebody else empties a find and does a contract while we are away.
 	var spot := -1
@@ -2354,6 +2383,30 @@ func _marks() -> String:
 	g.last_seen.erase(team)
 	await _wait(0.4)
 	return out
+
+
+## Names keep air between them, what hurts is always named, what has no name on the
+## map answers when it is pointed at (the points of _marks hold it), and no word
+## stands twice in one place (specs/map-names-plan.md).
+var named := {}   # rank -> names printed, and "away" -> names that stayed away
+func _crowded(gh: Control, where: String) -> String:
+	for i in gh._ml_log.size():
+		var a: Array = gh._ml_log[i]
+		named[a[4]] = int(named.get(a[4], 0)) + 1
+		for k in i:
+			var b: Array = gh._ml_log[k]
+			var air: Rect2 = (a[1] as Rect2).grow_individual(gh.BREATH[0], gh.BREATH[1], gh.BREATH[0], gh.BREATH[1])
+			if air.intersects(b[1]):
+				if maxi(a[4], b[4]) >= gh.FETCH or (a[1] as Rect2).intersects(b[1]):
+					return "%s: no air between %s and %s" % [where, a[0], b[0]]
+				named["tight"] = str(named.get("tight", "")) + " %s|%s" % [a[0], b[0]]
+			if a[0] == b[0] and (a[3] as Vector2).distance_to(b[3]) < gh.TWICE:
+				return "%s: %s stands twice in one place" % [where, a[0]]
+	for a: Array in gh._ml_away:
+		named["away"] = str(named.get("away", "")) + " " + str(a[0])
+		if a[2] < gh.FETCH:
+			return "%s: %s hurts and is not named" % [where, a[0]]
+	return ""
 
 
 func _emptied(gh: Control, spot: int, team: int) -> String:
