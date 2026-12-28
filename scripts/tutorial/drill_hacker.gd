@@ -66,6 +66,36 @@ func _choose_solve() -> void:
 		await wait(0.4)
 
 
+## Where you have to stand for it: a big reactor is in reach from places where
+## the probe is not.
+func _probe_tile() -> Variant:
+	var me := my_ship()
+	return me.hacks[_on_me][0] if me and me.hacks.has(_on_me) else null
+
+
+func _to_probe() -> void:
+	var t = _probe_tile()
+	if t == null or my_local() == null:
+		return
+	var path := tile_path(my_ship(), Interior.tile_of(my_local()), t)
+	key(KEY_W, true)
+	for next: Vector3i in path:
+		var from: Vector3i = Interior.tile_of(my_local())
+		if next.y != from.y:
+			key(KEY_W, false)
+			await tap(Keybinds.key("ladder_up") if next.y > from.y else Keybinds.key("ladder_down"))
+			await wait(0.7)
+			key(KEY_W, true)
+		await until(func():
+			var l = my_local()
+			if l == null or not ShipSystems.crew_job(my_ship(), l).is_empty():
+				return true
+			var d: Vector3 = Interior.tile_center(next) - (l as Vector3)
+			ctl()._walk_yaw = atan2(-d.x, -d.z)
+			return Vector2(d.x, d.z).length() < 0.5, 4.0)
+	key(KEY_W, false)
+
+
 func _steps_all() -> Array:
 	return no_seat_arrow([
 		{"id": "intro", "card": true, "title": "HACKER",
@@ -85,13 +115,13 @@ func _steps_all() -> Array:
 		{"id": "yours", "enter": _hack_me,
 			"text": "Now one sits on **your reactor**. Stand up ({MAN}), walk to it and hold {FIX} for %d s: it comes off." % int(Defs.HACK_TIME),
 			"check": _off_me,
-			"marker": func(): return part_world(my_ship(), _on_me) if _on_me >= 0 else null, "label": "PROBE",
+			"marker": func(): return my_ship().to_global(Interior.tile_center(_probe_tile())) if _probe_tile() != null else null, "label": "PROBE",
 			"hint": "Left alone it switches the reactor off again, three times in all.",
 			"solve": func():
 				if seated():
 					await tap(Keybinds.key("man"))
 					await until(walking, 5.0)
-				await walk_to(my_ship(), _on_me)
+				await _to_probe()
 				key(Keybinds.key("fix"), true)
 				await until(_off_me, 20.0)
 				key(Keybinds.key("fix"), false), "limit": 60.0},
