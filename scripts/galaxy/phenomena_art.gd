@@ -1438,7 +1438,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			head.extra_cull_margin = 100.0
 			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(head)
-			n.add_child(label("COMET · the core kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+			n.add_child(label("COMET · the head kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
 		"antimatter":
 			var ball := MeshInstance3D.new()
 			ball.mesh = _sphere_mesh()
