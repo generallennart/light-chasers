@@ -5,21 +5,23 @@ extends MeshInstance3D
 ## ship by the ship (vision 28 Dec 2026, specs/team-signs-on-hulls-plan.md).
 ##
 ## THE RULE for where, the same for our ships, players' own designs and the
-## builder's preview (places): a cell from RANKS whose side looks straight out,
-## nearest the middle of that side. No such cell: no sign there.
+## builder's preview (places): a cell from CARRIES whose side looks straight out,
+## the largest free face, then the one nearest the middle of that side. No such cell: no sign there.
 ## It goes with its cell: broken, cut off or lost, the sign is gone too.
 ## One mesh and one draw call for a ship.
 
 const CLASSES := ["Pod", "Shuttle", "Corvette"]   # larger ships later (vision)
 const SIDES := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
-## What may carry one, best first: plating, then machines in a closed box, then
-## the hatch. The smallest ships have no plating at all. Never guns or engines.
-const RANKS := {"hull": 0, "armor": 0, "cargo": 1, "core_s": 1, "reactor": 1, "jump": 1, "hatch": 1.8}
-const INSET := 90.0     # a cell further in costs nearly as much as a worse kind: it is hidden from ahead
+## What may carry one: plating and machines in a closed box. The smallest ships have no plating at all.
+## Never guns or engines. Among these the place goes by SHAPE ALONE (vision 28 Dec): a sign must not
+## tell where the reactor stands.
+const CARRIES := ["hull", "armor", "cargo", "core_s", "reactor", "jump", "hatch"]
+const INSET := 90.0     # a cell further in is hidden from ahead
 const LARGE := 0.72      # half the plate, cells: a quarter of a cell over the deck and under it, so the
                          # shape is 13 px high from the seat at 120 m (1080 lines); one cell gave 9
 const TIGHT := 0.47      # how far it reaches from the cell's middle towards a gun, an engine or an open machine,
-const EDGE := 0.72       # towards a closed box or the ship's end,
+const EDGE := 0.72       # towards a closed box, over the deck and under it,
+const ENDS := 0.6        # a hand over the ship's end: further out the sign would hang in the air,
 const OVER := 0.97       # and over plating and what else may carry a sign
 const BOXES := ["hull", "armor", "cargo", "core_s", "core_m", "core_l", "reactor", "reactor_m", "jump", "corridor", "quarters",
 	"battery", "magazine", "cabin", "medbay", "sensor", "shield"]
@@ -57,10 +59,10 @@ static func places(owner: Dictionary, type_of: Callable) -> Array:
 			rim = maxf(rim, Vector3(c).dot(Vector3(d)))
 		for c: Vector3i in owner:
 			var type: String = type_of.call(owner[c])
-			if not type in RANKS:
+			if not type in CARRIES:
 				continue
 			var from := Vector3(c) - mid
-			var score: float = absf(from.dot(Vector3(along))) + absf(from.y) * 0.7 + (rim - Vector3(c).dot(Vector3(d))) * INSET + RANKS[type] * 100.0
+			var score: float = absf(from.dot(Vector3(along))) + absf(from.y) * 0.7 + (rim - Vector3(c).dot(Vector3(d))) * INSET
 			for k in range(1, CLEAR + 1):
 				if owner.has(c + d * k):
 					score = INF
@@ -91,9 +93,9 @@ static func _reach(owner: Dictionary, type_of: Callable, c: Vector3i, d: Vector3
 	if owner.has(c + s + d):
 		return TIGHT
 	if not owner.has(c + s):
-		return EDGE
+		return EDGE if s.y != 0 else ENDS
 	var type: String = type_of.call(owner[c + s])
-	return OVER if type in RANKS and s.y == 0 else EDGE if type in BOXES or type in RANKS else TIGHT
+	return OVER if type in CARRIES and s.y == 0 else EDGE if type in BOXES or type in CARRIES else TIGHT
 
 
 ## As little as it takes to keep a plate of that size within a on one side and b on the other.

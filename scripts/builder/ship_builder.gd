@@ -1110,7 +1110,7 @@ func _place_signs() -> void:
 		_sign.queue_free()
 		_sign = null
 	_sign_at = []
-	if show_inside or not HullSign.small(_design()):
+	if not HullSign.small(_design()):
 		return
 	var at := HullSign.places(_owner, func(o: Vector3i) -> String: return cells[o][0])
 	_sign_at = at.filter(func(p): return not cells[_owner[p[0]]][4] and (show_all or _paint_peek or p[0].y <= layer))
