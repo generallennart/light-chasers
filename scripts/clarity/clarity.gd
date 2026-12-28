@@ -335,6 +335,16 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+## The base whose vault holds the Core that the way mark names: the mark is the
+## base's label too, one place has one name (vision, 25 Dec).
+static var core_base := 0
+static var core_base_frame := -10
+
+
+static func named_by_core(s: Node) -> bool:
+	return s.ship_id == core_base and Engine.get_process_frames() - core_base_frame <= 2
+
+
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
 
@@ -565,6 +575,27 @@ static func under_hud(r: Rect2) -> bool:
 		if b.intersects(r):
 			return true
 	return _in_extra(r)
+
+## A mark in the world may pass behind a panel, never over one (vision, 25 Dec).
+## The pieces of a filled shape, or of a line, that no panel or window covers.
+static func behind_panels(shape: PackedVector2Array, line := false) -> Array[PackedVector2Array]:
+	var left: Array[PackedVector2Array] = [shape]
+	var lo := shape[0]
+	var hi := shape[0]
+	for q in shape:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var box := Rect2(lo, hi - lo).grow(2.0)
+	for b in all_blocks():
+		if not b.intersects(box):
+			continue
+		var pane := PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)])
+		var next: Array[PackedVector2Array] = []
+		for piece in left:
+			next.append_array(Geometry2D.clip_polyline_with_polygon(piece, pane) if line else Geometry2D.clip_polygons(piece, pane))
+		left = next
+	return left
+
 
 ## Where the INCOMING line comes and goes in a fight. World labels keep off it
 ## for the whole fight, so a name does not jump each time a volley is on its

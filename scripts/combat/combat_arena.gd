@@ -702,6 +702,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if "--core-guard" in OS.get_cmdline_user_args():
+		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
+		cg.arena = self
+		add_child(cg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--row-truth")):
 		var rt: Node = load("res://scripts/dev/row_truth.gd").new()
 		rt.arena = self
@@ -12428,6 +12432,9 @@ func _run_crew_test() -> void:
 	of25.sort()
 	if of25 != ["CORE: Your C", "THE RED CORE"]:
 		fails.append("old news of a Core still waits: %s" % [of25])
+	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
+	if TopPlates.core_of(tp.now.get("text", "")) == "":
+		fails.append("the name of a place pushes the Core's order away")
 	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
 		if TopPlates.core_of(core26[0]) != core26[1]:
 			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
