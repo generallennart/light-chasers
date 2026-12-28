@@ -630,6 +630,8 @@ func _idle_gun() -> String:
 		return false
 	_me.set_meta("foe_hit_t", Defs.game_time() + 300.0)
 	_me.target_id = _foe.ship_id
+	# Somebody flies: without a pilot the guns go off after 12 s.
+	arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_me.fires = {}
 	_me.breaches = {}
 	arena._put_in_seat(1, _me.ship_id, seat)
@@ -674,14 +676,12 @@ func _idle_gun() -> String:
 	there.call(true)
 	await _wait(1.6)
 	if bar.idle.back != seat or not ctl.notice_now().contains("BEARS AGAIN"):
-		return "the gun bears again: back '%s', notice '%s'" % [bar.idle.back, ctl.notice_now()]
+		return "the gun bears again (%d): back '%s', notice '%s', %s" % [IdleGun.bears(arena, _me, seat), bar.idle.back, ctl.notice_now(), [bar.idle._seat, bar.idle._good, bar.idle._passed, arena.seat_taken(_me.ship_id, seat), arena.crew[1]]]
 	if over.troubles_said.is_empty() or over.troubles_said[0] != "HULL BREACH":
 		return "the job in hand is not done and the arrow says %s" % over.job_said
 	_me.breaches = {}
 	await _wait(0.6)
 	await _snap("bears_again")
-	# Ranger alone: the empty helm goes before the gun.
-	arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	await _wait(0.6)
 	var word: String = over.job_said
 	await _snap("to_the_gun")
