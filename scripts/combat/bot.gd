@@ -239,7 +239,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
 		var mines := Mines.bot_sees(arena, ship)
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
+		var near: Array = arena.rocks_near(ship.global_position, int(ship.system)) + mines
+		for rk in near:
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -264,7 +265,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			if local.z > 0.0:
 				turn.y = 1.0 if local.x <= 0.0 else -1.0
 			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
-			for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
+			for rk in near:
 				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0

@@ -313,6 +313,21 @@ func movers() -> Array:
 	return _movers
 
 
+var _movers_in := {}   # system -> its movers, in the order of _movers
+var _movers_key := Vector3i.ZERO
+
+## Those of one system (and those that name none), sorted out once a step.
+func movers_in(sys: int) -> Array:
+	var info: Array = arena.rock_info
+	var key := Vector3i(Engine.get_physics_frames(), _movers.size(), info.size())
+	if key != _movers_key:
+		_movers_key = key
+		_movers_in.clear()
+	if not _movers_in.has(sys):
+		_movers_in[sys] = _movers.filter(func(i: int) -> bool: return i >= info.size() or int(info[i].get("system", sys)) == sys)
+	return _movers_in[sys]
+
+
 # --- Moving things (host and clients, from the clock) -----------------------------
 
 func _process(_delta: float) -> void:

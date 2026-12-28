@@ -1226,8 +1226,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy.phenomena:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
-		for i in galaxy.phenomena.movers():
-			if float(rocks[i][1]) > ROCK_GONE and (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+		for i in galaxy.phenomena.movers_in(sys):
+			if float(rocks[i][1]) > ROCK_GONE and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
 		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
