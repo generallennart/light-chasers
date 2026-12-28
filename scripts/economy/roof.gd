@@ -199,7 +199,7 @@ func _look(delta: float) -> void:
 		if w.first >= 0.0 and not w.told and now - w.first >= LOOK_COUNTS:
 			w.told = true
 			econ._tell_team(b.team, raid_words(w.came.size(), w.gate))
-			arena.news_to(b.team, "base_blow")
+			arena.news_to(b.team, "gate_seen")   # softer than the first shot at the Outpost, and no dip of the gunfire
 			arena.log_event("lookout", {"team": b.team, "ships": w.came.size(), "gate": w.gate})
 
 

@@ -231,6 +231,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Setting Down Metal Tackle Box From Metal Bucket, 03.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
+| GDC 2020 | Blond Panda - Decaying Factory | Fall_Metal_Thing_Distant.wav |
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)

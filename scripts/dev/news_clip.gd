@@ -418,6 +418,12 @@ func _go() -> void:
 			await _post()
 		"fab":
 			await _fab()
+		"lookout":   # the two that must not be taken for each other, twice
+			for k in 2:
+				for row in [[Roof.raid_words(2, "Vasni"), "gate_seen"], ["YOUR BASE IS UNDER ATTACK", "base_blow"]]:
+					arena.news_to(int(_s.team), row[1])
+					_say("%s: rings %s" % [row[0], Sfx.news_last])
+					await _wait(4.0)
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)

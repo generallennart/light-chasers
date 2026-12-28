@@ -905,6 +905,8 @@ out("spike_snap", [[L(SNAP, start=t, dur=0.3, pitch=0.7, hp=900, sat=10, fout=0.
 out("post_blow", [[L(S("explosion_far_distant_02"), dur=1.8, pitch=2.2, hp=250, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.95, at=0.1, dur=1.6, pitch=0.9, hp=200, lp=1200, fin=0.05, fout=0.9)]], tilt=(0.5, 0.4))
 # The same news about an Outpost: nearer the heart, heavier, longer.
 out("base_blow", [[L(S("explosion_far_distant_02"), dur=2.0, pitch=1.7, hp=200, sat=8, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.9, at=0.08, dur=2.0, pitch=0.7, hp=180, lp=1500, sat=6, gain=2, fout=1.0)]], tilt=(0.6, 0.5))
+# The Outpost's Lookout has seen raiders at a gate: metal falls far off in a hall, twice. A softer relative of base_blow, without its explosion.
+out("gate_seen", [[L(S("Fall_Metal_Thing_Distant"), dur=1.4, pitch=0.8, hp=260, sat=4, fout=0.4, snap=True)]], tilt=(0.6, 0.5))
 # The strange warhead flies at your ship: dry ice shrieks on steel and then grinds on it, until it is stopped or hits.
 out("strange_near", [[L(S("dry ice shriek - block of dry ice on thin metal plate 002"), start=1.45, dur=1.9, hp=250, sat=4, fin=0.02, fout=0.5)]], tilt=(0.4, 0.3))
 out("strange_near_loop", [[L(S("Metal_Dry_Ice_Spoon_14"), start=0.4, dur=7.0, hp=250, sat=6, env=[(0.00, 1.8), (0.35, 1.4), (0.70, 1.0), (1.05, 1.2), (1.40, 3.4), (1.75, 2.0), (2.10, 1.8), (2.45, 2.5), (2.80, 5.1), (3.15, 7.6), (3.50, 5.6), (3.85, 4.0), (4.20, 2.3), (4.55, 2.6), (4.90, 2.1), (5.25, 2.1), (5.60, 2.1), (5.95, 1.4), (6.30, 1.4), (6.65, 1.3), (7.00, 2.1)])]], loop=True, tilt=(0.4, 0.3), peak=-2.0)
