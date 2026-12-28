@@ -120,6 +120,11 @@ static func guns(s: Node) -> Array:
 # --- Host, every tick --------------------------------------------------------------
 
 static func step(arena: Node, s: Node, delta: float) -> void:
+	if arena.team_out(s.team):
+		if alive(s) > 0 or s.has_meta("crew_kept"):   # hired by a team that is no more: nobody has them now
+			taken(s)
+			s.crew_drones = 0
+		return
 	if not rules(arena, s):
 		if on(s):
 			_clear(s)

@@ -54,6 +54,8 @@ func _draw() -> void:
 	mouth_said = Rect2()
 	_pulls = pull_lines(cam)
 	var me: Dictionary = controller.my()
+	if controller.watching != null and controller.watching.on() and controller.watched() == null:
+		return   # your last picture, bare: only why your team is out
 	if me.get("walk", 0) != 0:
 		return  # Inside a ship: the camera is in the interior, not in space.
 	if Engine.get_process_frames() - controller.eva_frame <= 2:
@@ -102,7 +104,7 @@ func _draw() -> void:
 			_seen[id] = t_now
 			if id == locked:
 				tgt_seen = true
-		var col := Clarity.glow(s.team)
+		var col := Clarity.ship_glow(s)
 		if id == locked:
 			col = TARGET
 		var dist := cam.global_position.distance_to(s.global_position)   # sizes marks

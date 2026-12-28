@@ -490,10 +490,15 @@ func panel_open() -> bool:
 	return _panel.visible or _yard.visible or _post.visible
 
 
+func _out() -> bool:
+	return econ().arena.team_out(int(_me().get("team", -1)))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
-			var open: bool = not panel_open() and event.keycode == KEY_Y
+			# A team that is out watches: it has no yard any more (QA, 28 Dec).
+			var open: bool = not panel_open() and event.keycode == KEY_Y and not _out()
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
@@ -568,6 +573,10 @@ func _process(delta: float) -> void:
 	_clock += delta
 	queue_redraw()
 	_step_kit(delta)
+	if panel_open() and _out():   # it was open when the team went out
+		for c: Control in [_yard, _panel, _post]:
+			c.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if Clarity.map_open:   # nothing lies across an open map: its news waits
 		for n in _notices:
 			n[1] += delta

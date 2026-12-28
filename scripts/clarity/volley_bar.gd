@@ -105,6 +105,7 @@ var signs_now := 0         # guard: tiles that show an empty battery
 var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
 var note_now := ""   # guard: what it says
+var caps_now := {}   # guard: your own guns under a grey cap
 var capped := {}   # guard: the seats whose guns pass the target by
 var my_seat := ""
 const CAP := Color(0.62, 0.64, 0.7)   # on a gun that cannot bear
@@ -163,7 +164,7 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 	elif not ship.is_online(g):
 		word = "OFF"
 	elif why != "":
-		word = "NO ARC" if why == "arc" else ("TOO SLOW" if why == "slow" else "BLOCKED")
+		word = why_word(why)
 	var ink := Color(0.04, 0.05, 0.08) if pale else Color(1, 1, 1, 0.95 if ship.hp[g] > 0.0 else 0.55)
 	var fs := 12
 	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - (32.0 if eye else 10.0):
@@ -200,6 +201,21 @@ var _off_s := 0.0
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
 
 
+var short := {}           # guns whose reach ends before your target
+const EDGE := 0.98        # nearer than this share of its reach before a gun counts as reaching again
+
+
+## Does no gun of that seat reach your target?
+func _seat_short(ship: Node, st: String, t: Node) -> bool:
+	if t == null or not t.alive:
+		return false
+	var far := 0.0
+	for g in ship.types.size():
+		if ship.hp[g] > 0.0 and Defs.MODULES[ship.types[g]].has("weapon") and ControlLinks.gun_seat(ship, g, ship.control_guns) == st:
+			far = maxf(far, Defs.part_reach(ship.types[g]))
+	return far > 0.0 and Clarity.range_to(t.global_position) > far
+
+
 ## Does this fixed pilot gun, fired now, miss the target's whole width?
 func _passes_by(ship: Node, g: int, t: Node, said: bool) -> bool:
 	if t == null or not t.alive or Gunnery.gun_dir(ship, g) != Gunnery.DIRS.front or Gunnery.weapon_of(ship, g).has("homing"):
@@ -207,6 +223,11 @@ func _passes_by(ship: Node, g: int, t: Node, said: bool) -> bool:
 	var to: Vector3 = t.global_position - ship.global_transform * ship.cell_pos(g)
 	var edge := rad_to_deg(atan2(t.radius, maxf(to.length(), 1.0))) + OFF_SLACK - (OFF_KEEP if said else 0.0)
 	return rad_to_deg((-ship.global_basis.z).angle_to(to)) > edge
+
+
+## The word on a tile whose gun cannot hit your target now; "" = the head has it.
+static func why_word(why: String) -> String:
+	return {"": "", "far": "TOO FAR", "arc": "NO ARC", "slow": "TOO SLOW"}.get(why, "BLOCKED")
 
 
 ## Can no gun of that seat fire at your target from here? Yours as your tiles say.
@@ -312,6 +333,7 @@ func _draw() -> void:
 	note_now = ""
 	seats_now.clear()
 	capped.clear()
+	caps_now.clear()
 	tool_now = ""
 	var ship := _ship()
 	if ship == null:
@@ -412,7 +434,15 @@ func _draw() -> void:
 	for gi in can_fire:
 		reach = maxf(reach, Defs.part_reach(ship.types[gi]))
 	var t_dist: float = Clarity.range_to(t.global_position) if (t != null and t.alive) else 0.0
-	var far: bool = t != null and t.alive and reach > 0.0 and t_dist > reach
+	# A gun that does not reach your target is not ready either (vision, 28 Dec):
+	# its tile stays dark under the grey cap. All of them: the head says so.
+	for g in guns:
+		var own_reach := Defs.part_reach(ship.types[g])
+		if t != null and t.alive and own_reach > 0.0 and t_dist > own_reach * (EDGE if short.has(g) else 1.0):
+			short[g] = true
+		else:
+			short.erase(g)
+	var far: bool = reach > 0.0 and can_fire.all(func(gi): return short.has(gi) or Defs.part_reach(ship.types[gi]) <= 0.0)
 	nose_off = nose_off and not far and not shoots.is_empty() and shoots.all(func(gi): return why.has(gi))
 	var ready := full >= 1.0 and not can_fire.is_empty() and not far and dazed <= 0.0 and not nose_off
 	if ready and not _was_ready:
@@ -451,11 +481,11 @@ func _draw() -> void:
 			c = 0.0   # empty: a dark tile, its word beside the name
 		# Turns pale, and dark again when it fires, over READY_FADE, not in
 		# one frame (flash check: 3.1 % of the screen jumped).
-		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off) and why.has(g))   # one of many that cannot bear stays dark
+		var full_on: bool = on and c >= 1.0 and not ((linked or nose_off) and why.has(g)) and not short.has(g)   # one of many that cannot bear stays dark
 		_white[g] = move_toward(float(_white.get(g, float(full_on))), float(full_on), get_process_delta_time() / READY_FADE)
 		if on:
 			_fill[g] = maxf(c, move_toward(float(_fill.get(g, c)), c, get_process_delta_time() / READY_FADE))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off) and why.has(g) else 0.25))
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off) and why.has(g) or short.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 		elif alive and (not hot.has(g) or ship.array_locked):
 			# Off (no Command Points) or shut down: hatched.
@@ -468,20 +498,21 @@ func _draw() -> void:
 			draw_line(xc + Vector2(-6, -6), xc + Vector2(6, 6), Color.WHITE, 2.0)
 			draw_line(xc + Vector2(6, -6), xc + Vector2(-6, 6), Color.WHITE, 2.0)
 		if linked:
-			tiles_now[g] = _linked_tile(r, ship, g, why.get(g, "") if on else "", str(dry.get(g, "")), offs.get(g, 0), dead.has(g), g == eye, on and _white[g] > 0.6, twin)
+			tiles_now[g] = _linked_tile(r, ship, g, why.get(g, "far" if short.has(g) and not far else "") if on else "", str(dry.get(g, "")), offs.get(g, 0), dead.has(g), g == eye, on and _white[g] > 0.6, twin)
 			continue
-		if why.has(g) and alive and on:
-			# Can't bear on the target: a grey cap and the reason.
+		if (why.has(g) or short.has(g)) and alive and on:
+			# Can't bear on the target or reach it: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), CAP)
-			var rs: String = "NO ARC" if why[g] == "arc" else ("TOO SLOW" if why[g] == "slow" else "BLOCKED")
+			caps_now[g] = true
+			var rs: String = why_word(why.get(g, "" if far else "far"))
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
 		# Name fitted to the room left by the X / NO ARC marks: long form,
 		# then the plain name, then the family ("LASER"), never cut mid-word.
 		var room := r.size.x - 12.0 - (28.0 if not alive else 0.0)
-		if why.has(g) and alive and on:
-			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+		if (why.has(g) or short.has(g) and not far) and alive and on:
+			room -= _font.get_string_size("TOO FAR" if not why.has(g) else "NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		# The whole array is one weapon to its gunner, not its aperture.
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
 		var nm: String = full_nm
@@ -579,8 +610,8 @@ func _draw() -> void:
 		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
-	var hit: int = shoots.filter(func(gi): return not why.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off:
+	var hit: int = shoots.filter(func(gi): return not why.has(gi) and not short.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
+	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off:
 		head += "    %d/%d GUNS CAN HIT IT" % [hit, real.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
@@ -655,7 +686,7 @@ func _draw() -> void:
 			var r := Rect2(k * (cw + 6.0), 48, cw, 8)
 			draw_rect(r, Color(0.1, 0.12, 0.17, 0.9))
 			# Its guns pass the target by: never white, and the tiles' grey cap.
-			var past: bool = out == "" and cc > 0.0 and _seat_passes(ship, st, t)
+			var past: bool = out == "" and cc > 0.0 and (_seat_passes(ship, st, t) or _seat_short(ship, st, t))
 			if past:
 				capped[st] = true
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 and not past else FILL.darkened(0.6 if past else 0.4))

@@ -731,6 +731,11 @@ static func glow(team: int) -> Color:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
 
+## A ship's colour: its team's, grey once that team is out and nobody flies it.
+static func ship_glow(s: Node) -> Color:
+	return glow(-1) if s.has_method("left_behind") and s.left_behind() else glow(s.team)
+
+
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
 static var stick_ring := Rect2()
