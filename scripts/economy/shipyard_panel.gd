@@ -26,7 +26,8 @@ const ACCENT := Color("9fd8ff")
 const WARN := Color("ffb000")
 var _before_survey := "Allrounder"     # the ship kind to go back to
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
-const BASE_KIT := "Base kit"           # no ship either: a base to unfold in space (field_post.gd)
+var at_glance := Rect2()                # the kit page's button to its sheet
+const BASE_KIT := "Field post"         # no ship either: a base to unfold in space (field_post.gd)
 const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs"]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
@@ -453,6 +454,8 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	if not ok:
 		_t(Vector2(cx, y), "It prints as far as your store reaches, then waits.", DIM, 13)
 	var b2 := Rect2(x, r.end.y - 54, 300, 38)
+	at_glance = Rect2(x + 312, b2.position.y, 200, 38)
+	_button(at_glance, "AT A GLANCE: pictures", func(): GlanceSheet.open_in_match(self, "post"))
 	if posts + waiting >= FieldPost.MAX_POSTS:
 		draw_rect(b2, Color(LINE, 0.6), false, 1.5)
 		_t(b2.position + Vector2(14, 25), "Your team has all it may have", DIM, 14)

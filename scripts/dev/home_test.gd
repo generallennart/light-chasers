@@ -75,5 +75,5 @@ func _client() -> void:
 	var taken: float = left - float(_snap("home", team, [])[2])
 	# Judged by the purse and the market's stock: the store itself also moves
 	# with what is mined and printed meanwhile.
-	_done(rate > 120.0 and rate < 130.0 and paid > 20.0 and paid < 31.0 and taken > 10.0,
+	_done(absf(rate - HomeMarket.TEAM_PER_MIN - HomeMarket.HOME_PER_MIN) < 5.0 and paid > 20.0 and paid < 31.0 and taken > 10.0,
 		"earns about %d Scrip a minute; 20 Ferrite cost %.1f (income in between) and took %d value off the market" % [roundi(rate), paid, int(taken)])
