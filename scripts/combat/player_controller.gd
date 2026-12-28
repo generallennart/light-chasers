@@ -5976,7 +5976,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe, _target_view]:   # globe: notices kept off it; the target window of a gun: HEAT BAND ran into it
 		# A panel faded out to nothing blocks nothing (the hidden target card
 		# in the gun seat swallowed the target's name and bracket corners).
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:

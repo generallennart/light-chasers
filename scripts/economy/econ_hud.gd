@@ -627,6 +627,14 @@ func panel_open() -> bool:
 	return _panel.visible or _yard.visible or _post.visible
 
 
+## One page at a time: the map comes up in place of an open yard.
+func close_panels() -> void:
+	_panel.visible = false
+	_yard.visible = false
+	_post.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func _out() -> bool:
 	return econ().arena.team_out(int(_me().get("team", -1)))
 
@@ -640,6 +648,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_yard.visible = false
 			_post.visible = false
 			if open:
+				var maps = econ().arena.match_rules._hud if econ().arena.match_rules != null else null
+				if maps != null:
+					maps.map_mode = 0   # and a yard in place of the map
+					maps.queue_redraw()
 				var me := _me()
 				var s = econ().arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 				if not _docked_station(s).is_empty():
