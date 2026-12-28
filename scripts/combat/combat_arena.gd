@@ -706,6 +706,10 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--behind-guard")):
+		var bg: Node = load("res://scripts/dev/behind_guard.gd").new()
+		bg.arena = self
+		add_child(bg)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self

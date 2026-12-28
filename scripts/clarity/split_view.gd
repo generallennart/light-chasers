@@ -823,6 +823,7 @@ func _draw() -> void:
 	fire_marked.clear()
 	off_drawn.clear()
 	fire_edged.clear()
+	fire_words_at.clear()
 	if Clarity.simple():
 		_ship_parts(0, mine, font)
 		if not Clarity.map_open:   # a name stuck out from under the map's notes
@@ -898,6 +899,10 @@ func _draw() -> void:
 			if _rects[i].size.x <= 0.0:
 				continue
 			var np = _project(i, nose)
+			# The big view's ring never lies on a window: side on it stood in the
+			# target's picture, where it pointed at nothing (vision, 28 Dec).
+			if i == 0 and np != null and range(1, VIEWS).any(func(k): return _rects[k].size.x > 0.0 and _rects[k].has_point(np)):
+				continue
 			if np != null and _rects[i].has_point(np):
 				# As wide as the bolts scatter there, so what it covers is where they
 				# go (vision 23 Dec); never so small that it is lost.
@@ -1289,7 +1294,9 @@ static func fire_white() -> Color:
 
 
 ## The bar at the baseline `at`, the words FIRE_ROOM px further right.
+var fire_words_at: Array[Rect2] = []   # guard: where FIRING AT YOU stands this frame
 func _fire_words(font: Font, at: Vector2, words: String, size: int) -> void:
+	fire_words_at.append(Rect2(at.x, at.y - size, FIRE_ROOM + font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, size * 1.2))
 	draw_rect(Rect2(at.x, at.y - size * 0.85, 6.0, size * 1.0).grow(1.5), Color(0, 0, 0, 0.85))
 	draw_rect(Rect2(at.x, at.y - size * 0.85, 6.0, size * 1.0), fire_white())
 	_label(font, at + Vector2(FIRE_ROOM, 0), words, Color.WHITE, size)
@@ -1690,7 +1697,7 @@ func _simple_marks(font: Font) -> void:
 					var corner: Vector2 = p + Vector2(cx * r, cy * r)
 					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
 						continue
-					shown += 1
+					shown += int(not PaneMask.hides(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk))))   # behind a panel it tells nothing
 					corners_drawn.append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))
 					if is_t:
 						# One clean corner each, growing outward, on one dark edge.
@@ -1835,7 +1842,7 @@ func _simple_marks(font: Font) -> void:
 				# before the target's words, never in them (vision, 24 Dec).
 				if me_p != null:
 					lock_line = line_before(me_p, p - (p - me_p).normalized() * r, Clarity.target_label_rect.grow(4.0) if told else Rect2())
-					_dash_line(lock_line[0], lock_line[1], Color(TARGET_COL, 0.6), 2.0)
+					_line_behind(lock_line[0], lock_line[1], Color(TARGET_COL, 0.6), 2.0)
 				Clarity.target_at = p
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
@@ -1908,7 +1915,7 @@ func _simple_marks(font: Font) -> void:
 					_fire_words(font, lp + Vector2(tm + rm, 0), head, fsz)
 				Clarity.name_dist(self, font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
-				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
+				_line_behind(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 	_last_seen(font)
 
 
@@ -2440,6 +2447,13 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	_you_at = [lr, Rect2(back - Vector2(10, 10), Vector2(20, 20)).expand(tip)]
 
 
+## The line to your target stops at words on the screen as at a panel: words are
+## a panel for this rule, plate or not (vision, 28 Dec).
+func _line_behind(a: Vector2, b: Vector2, col: Color, w: float) -> void:
+	for piece: PackedVector2Array in Clarity.behind_words(PackedVector2Array([a, b])):
+		_dash_line(piece[0], piece[piece.size() - 1], col, w)
+
+
 func _dash_line(a: Vector2, b: Vector2, col: Color, w: float) -> void:
 	var len := a.distance_to(b)
 	if len < 1.0:
@@ -2554,9 +2568,21 @@ static func side_line(who: Array, others: bool) -> String:
 
 ## On a plate, and a HUD block: distance labels and edge arrows step off it
 ## (QA r18b: "Prospector 663 m" was printed through it).
+## Under the globe wherever that stands (below the store it ran through its
+## glass, 28 Dec), a line lower while other words are there.
+var also_rect := Rect2()   # its plate, also for the guard
 func _also_firing(font: Font, text: String) -> void:
-	var at := Vector2(24, controller._globe.size.y + 40.0)
-	var plate := Rect2(at + Vector2(-8, -20), Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0, 28))
+	var sz := Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0, 28.0)
+	var ball: Rect2 = controller._globe.get_global_rect()
+	var top := ball.end.y + 6.0
+	var plate := Rect2(Vector2(16.0, top), sz)
+	for k in 27:   # under the globe first, then level with it to its right
+		var r := Rect2(Vector2(16.0, top + 14.0 * k) if k < 14 else Vector2(ball.end.x + 10.0, top - 14.0 * (k - 13)), sz)
+		if not Clarity.under_hud_but(r, also_rect) and not Clarity.own_ship_rect.intersects(r) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.grow(10.0).intersects(r)):
+			plate = r
+			break
+	also_rect = plate
+	var at := plate.position + Vector2(8, 20)
 	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 	_label(font, at, text, Color(1.0, 0.3, 0.2), 18)
 	Clarity.add_block(Rect2(global_position + plate.position, plate.size))

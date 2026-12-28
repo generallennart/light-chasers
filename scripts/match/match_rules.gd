@@ -5252,8 +5252,32 @@ func _bodies_left(s: Node) -> String:
 	return ""
 
 
+## Test: beside a ship of a team that is out there is no fight, with one crew
+## aboard it neither; with two crews aboard there is.
+func _no_fight(s: Node) -> String:
+	var by: Node = null
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if o.alive and o.team == 0 and not is_base(o):
+			by = o
+	var was: Vector3 = by.global_position
+	var said := []
+	by.global_position = s.global_position + Vector3(200, 0, 0)
+	for aboard: Array in [[], [0], [0, 2]]:
+		for t: int in aboard:
+			arena.crew[790 + t] = {"team": t, "ship": 0, "seat": "", "walk": s.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		said.append(Galaxy.fight_foe(by, s))
+		for t: int in aboard:
+			arena.crew.erase(790 + t)
+	by.global_position = was
+	return "" if said == [false, false, true] else "a fight beside its ship: empty, one crew aboard, two crews: %s" % [said]
+
+
 ## Test: person 779 of team 0 stands in its cockpit and takes it.
 func _take_free(s: Node) -> String:
+	var why := _no_fight(s)
+	if why != "":
+		return why
 	var at := ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))
 	arena._put_on_foot(779, s.ship_id, at)
 	arena._start_capture(779, s)
