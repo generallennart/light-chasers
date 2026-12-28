@@ -226,6 +226,10 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"news":   # news WORDS: said at the top, as the game says it
+			_arena().controller._show_notice(line.substr(5))
+			await _wait(0.3)
+			print("[drive] news at ", Clarity.notice_rect, ", aim ring ", Clarity.stick_ring, ", sights ", Clarity.sights())
 		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship
 			var s := _who(_arena(), "me")
 			var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
