@@ -55,6 +55,8 @@ static func courses() -> Array:
 static func buildable(part: String) -> bool:
 	if part == "field_post":   # no part: a kit from the yard
 		return FieldPost.switched_on()
+	if part == Fabricator.PART and not Fabricator.on():
+		return false
 	if part == "passive_money":   # a match setting
 		return HomeMarket.switched_on()
 	return not Defs.MODULES[part].get("hidden", false)
@@ -108,7 +110,15 @@ static func course_by_id(id: String) -> Dictionary:
 static func id_for(controller: Node) -> String:
 	var ho = controller.get("_help_overlay") if controller else null
 	var role: String = ho._role() if ho and ho.has_method("_role") else "none"
+	if role == "walk" and at_machine(controller, Fabricator.PART):
+		return "fabricator"
 	return str(ROLE_SHEET.get(role, "match"))
+
+
+## On foot at a machine of this kind.
+static func at_machine(controller: Node, part: String) -> bool:
+	var ship: Node = controller.arena.ships.get(controller.my().get("walk", 0))
+	return ship != null and range(ship.types.size()).any(func(i): return ship.types[i] == part and ship.hp[i] > 0.0 and preload("res://scripts/interior/interior.gd").in_reach(ship, controller._walk_pos, i))
 
 
 static func any_open(tree: SceneTree) -> bool:

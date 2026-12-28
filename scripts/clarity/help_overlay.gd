@@ -144,7 +144,7 @@ func _draw() -> void:
 		show[k] = spots[k][0]
 	_dim(vs, show.values())
 	# The picture sheet for this job (vision 19 Dec: sheets open from F1).
-	var gc := GlanceSheet.course_by_id(str(GlanceSheet.ROLE_SHEET.get(role, "match")))
+	var gc := GlanceSheet.course_by_id(GlanceSheet.id_for(controller))
 	var line := "" if gc.is_empty() else "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
 	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
 	var calls := {}

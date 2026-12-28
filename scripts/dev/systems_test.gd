@@ -1346,6 +1346,11 @@ func _looks_guard() -> void:
 		Net.settings["field_posts"] = on
 		_check(GlanceSheet.listed(pc) == on and GlanceSheet.when_built(earn).contains("FIELD POST") == on, "field posts %s: the sheet and MINING's line about it %s" % [["off", "on"][int(on)], ["hide", "show"][int(on)]])
 	Net.settings["field_posts"] = had
+	had = Fabricator.on()
+	for on in [true, false]:
+		Net.settings["fabricator"] = on
+		_check(GlanceSheet.listed(GlanceSheet.course_by_id("fabricator")) == on, "fabricator %s: its sheet %s" % [["off", "on"][int(on)], ["hides", "shows"][int(on)]])
+	Net.settings["fabricator"] = had
 	# MINING AND TRADE says what a team earns at home, while it does.
 	var trade: Dictionary = GlanceSheet.course_by_id("mining").sheet
 	var pays := func(): return GlanceSheet.cards_of(trade).filter(func(k): return k[0] == "MONEY AT HOME").map(func(k): return str(k[1]))

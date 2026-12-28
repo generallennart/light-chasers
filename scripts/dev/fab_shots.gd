@@ -51,6 +51,14 @@ static func run(econ: Node, prefix: String) -> void:
 		await tree.create_timer(2.6).timeout
 		econ.get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, shot])
 		print("fab shot ", shot, " ", Fabricator.line(s, i), " ", s.get_meta("fabs", {}))
+	# F1 at the machine offers its sheet; a few steps away the one about the crew.
+	print("fab sheet at the machine: ", GlanceSheet.id_for(arena.controller))
+	arena.controller._show_help = true
+	await tree.create_timer(1.0).timeout
+	econ.get_viewport().get_texture().get_image().save_png("%s_help.png" % prefix)
+	arena.controller._show_help = false
+	arena.controller._walk_pos = spot + Vector3(0, 0, 9)
+	print("fab sheet away from it: ", GlanceSheet.id_for(arena.controller))
 	tree.quit(0)
 
 
