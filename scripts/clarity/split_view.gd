@@ -1263,13 +1263,19 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 const TIE_FROM := 24.0
 var ties := []                 # guard: [mark, plate] of each such line, this frame
 func _tie(mark: Rect2, plate: Rect2, col: Color) -> void:
+	var l := tie_line(mark, plate)
+	if l.is_empty():
+		return
+	draw_line(l[0], l[1], Color(0, 0, 0, 0.75), 3.0)
+	draw_line(l[0], l[1], Color(col, 0.8), 1.2)
+	ties.append([mark, plate])
+
+
+## [at the mark, at the plate], or [] while the name still stands at its mark.
+static func tie_line(mark: Rect2, plate: Rect2) -> Array:
 	var to := mark.get_center().clamp(plate.position, plate.end)
 	var from := to.clamp(mark.position, mark.end)
-	if from.distance_to(to) <= TIE_FROM:
-		return
-	draw_line(from, to, Color(0, 0, 0, 0.75), 3.0)
-	draw_line(from, to, Color(col, 0.8), 1.2)
-	ties.append([mark, plate])
+	return [] if from.distance_to(to) <= TIE_FROM else [from, to]
 
 
 var _target_box := Rect2()     # your target's bracket (with its bar on Tab), this frame

@@ -2217,6 +2217,36 @@ const EconHudS := preload("res://scripts/economy/econ_hud.gd")
 ## The row's two keys speak of one fight: seconds after it SHIFT still boosts, and
 ## then the emergency jump stands beside it (vision, 28 Dec).
 func _one_fight() -> String:
+	var bad := await _one_row()
+	return bad if bad != "" else _own_names()
+
+
+## A name far from its bracket has a line to it, and two arrows at the edge with
+## their names never stand so close that one could be the other's (vision, 28 Dec).
+func _own_names() -> String:
+	var sv: Control = _ctl._split
+	var mark := Rect2(400, 300, 40, 40)
+	if not sv.tie_line(mark, Rect2(400, 270, 90, 20)).is_empty() or sv.tie_line(mark, Rect2(400, 200, 90, 20)).size() != 2:
+		return "a name's line to its bracket: near %s, far %s" % [sv.tie_line(mark, Rect2(400, 270, 90, 20)), sv.tie_line(mark, Rect2(400, 200, 90, 20))]
+	sv._names_placed.clear()
+	sv._edge_placed.clear()
+	var view: Rect2 = sv._rects[0]
+	var at := Vector2(view.end.x - 28.0, view.get_center().y)
+	for k in 3:   # three ships behind the same edge
+		sv.edge_spot(at + Vector2(0, k * 6.0), Vector2.RIGHT, 110.0, 14, false, true)
+	var p: Array = sv._edge_placed.duplicate()
+	sv._names_placed.clear()
+	sv._edge_placed.clear()
+	if p.size() < 4:
+		return "three ships behind one edge, and %d arrows have a name" % (p.size() / 2)
+	for i in p.size():
+		for k in i:
+			if i / 2 != k / 2 and (p[i] as Rect2).grow(sv.EDGE_APART).intersects(p[k]):
+				return "two arrows at the edge stand together: %s and %s" % [p[i], p[k]]
+	return ""
+
+
+func _one_row() -> String:
 	_me.set_meta("foe_hit_t", -100.0)
 	await _wait(3.0)
 	var ph: Control = _ctl._pilot_hud
