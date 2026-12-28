@@ -3850,6 +3850,8 @@ func _eye_step() -> void:
 		var d: Vector3 = ship.global_basis.inverse() * ControlLinks.dir_of(ship, best, _room_eye, aim, eye_reach(ship, _turret_pos(ship, "control")))
 		_aim_yaw = atan2(-d.x, -d.z)
 		_aim_pitch = clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3)
+	if not fresh and not _headless:
+		Sfx.ui("view_moves", Sfx.level("view_moves") + 4.0)   # ui() takes 4 off
 	_room_eye = best
 	_room_eye_ship = ship.ship_id
 	_room_eye_t = Defs.game_time()
@@ -4958,7 +4960,7 @@ static func hook_bites(ship: Node) -> String:
 ## Hook and tractor: what a click does with them, under the weapon bar. It lay
 ## across the middle of the fight (vision, 24 Dec). While the saw turns only
 ## what holds is told.
-static func tool_line(ship: Node, seat: String) -> String:
+static func tool_line(ship: Node, seat: String, offer := true) -> String:
 	var out := []
 	# Q and E fly the ship up and down in the pilot's seat: they work the line
 	# only at a gun (systems.gd), so only there they are offered.
@@ -4972,7 +4974,7 @@ static func tool_line(ship: Node, seat: String) -> String:
 			out.append("HOOK HOLDS%s, %d m line%s   [CLICK] let go" % [" SOMEBODY" if man else "", int(ship.hook_len), "" if pilot or man else "   [E] reel in   [Q] pay out"])
 		elif w == "tractor" and ship.tractor_on != "":
 			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [ship.tractor_on.to_upper(), "" if pilot else "   [Q] push"])
-		elif idle:
+		elif idle and offer:
 			out.append("[CLICK] grab with the tractor, 300 m" if w == "tractor" else "[CLICK] fire the hook, 260 m" + hook_bites(ship))
 	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):
 		# The keys work both at once: one line that still can be read.
@@ -5007,7 +5009,7 @@ func tool_words(ship: Node, seat: String) -> String:
 	var hooks: bool = range(ship.types.size()).any(func(i): return ship.types[i] == "hook" and ship.seat_of[i] == seat and ship.hp[i] > 0.0)
 	var meal: String = Grinder.meal_words(ship, arena) if seat == "helm" or hooks else ""
 	if meal == "":
-		var line: String = tool_line(ship, seat)
+		var line: String = tool_line(ship, seat, not (seat == "helm" and _volley_bar and _volley_bar.nose_off))
 		return line if line != "" else _probe_words(ship, seat)
 	return meal + ("   [CLICK] let go of the hook" if hooks and ship.hook_on != "" else "")
 
