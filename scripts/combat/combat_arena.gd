@@ -452,6 +452,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--bots-door-test" in OS.get_cmdline_user_args() and match_rules:
+		var bd: Node = load("res://scripts/dev/bots_door_test.gd").new()
+		bd.arena = self
+		add_child(bd)
 	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
 		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
 		bw.arena = self

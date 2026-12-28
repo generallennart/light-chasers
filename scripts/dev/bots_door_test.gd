@@ -1,0 +1,63 @@
+extends Node
+## A raider whose straight way to an Outpost leads through dust near it goes
+## round and arrives at speed. On map 6 the raiders lost their cruise 8 km off
+## and crawled the rest at 4 to 13 m/s, so they came one by one and died
+## (28 Dec). In a galaxy match between bots:
+##   godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --pirates=0 --seed=3 --bots-door-test
+
+const LIMIT := 150.0   # s for 13 km, cruise charge included
+const DESIGNS := ["Dart", "Ranger", "Watchtower"]
+const GenG := preload("res://scripts/galaxy/galaxy_gen.gd")
+
+var arena: Node
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await get_tree().create_timer(2.0).timeout
+	var econ: Node = arena.economy
+	var rules: Node = arena.match_rules
+	econ.team_bots_on = false
+	econ.prints.clear()
+	for id in arena.ships.keys():
+		var o = arena.ships[id]
+		if not econ.is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	var home: Node = rules.home_base(0)
+	var sid: int = arena.galaxy.ship_system(home)
+	var sys: Dictionary = arena.galaxy.system(sid)
+	var at: Vector3 = home.global_position - sys.offset
+	var on: Vector3 = (at * Vector3(1, 0, 1)).normalized()   # outward: no star between
+	var cloud := {"kind": "dust", "radius": 2500.0, "pos": at + on * 7000.0}
+	sys.features.append(cloud)
+	arena.galaxy._way_free.clear()
+	var runs := []
+	for k in DESIGNS.size():
+		var name: String = DESIGNS[k]
+		var id: int = arena.spawn_ship_at(1, name, DesignLib.get_design(name), home.global_position + on * 14000.0 + on.cross(Vector3.UP) * 300.0 * (k - 1), 0.0, sid)
+		rules._bot_state[id] = {"goal": "raid", "base": home.ship_id, "dest": home.global_position, "sys": sid, "at": 1e9}
+		runs.append({"id": id, "name": name, "done": -1.0, "next": 0.0})
+	var t0: float = arena._time
+	while arena._time - t0 < LIMIT and runs.any(func(r): return r.done < 0.0):
+		await get_tree().physics_frame
+		for r in runs:
+			var s = arena.ships.get(r.id)
+			if s == null or not s.alive or r.done >= 0.0:
+				continue
+			var off: float = s.global_position.distance_to(home.global_position)
+			var t: float = arena._time - t0
+			if off < 1600.0:
+				r.done = t
+			if "--door-debug" in OS.get_cmdline_user_args() and t > r.next:
+				r.next = t + 10.0
+				print("  %3.0f s %s %.0f m, v %.0f, cruise %d, helm %s, %s" % [t, r.name, off, s.velocity.length(), s.cruise_state, s.inputs.get("helm", {}), s.jump_note])
+	var bad := 0
+	for r in runs:
+		print("bots door: %s %s" % [r.name, "at the Outpost after %.0f s" % r.done if r.done >= 0.0 else "FAIL not there after %.0f s" % LIMIT])
+		bad += 0 if r.done >= 0.0 else 1
+	print("BOTS DOOR TEST ", "PASSED" if bad == 0 else "FAILED")
+	get_tree().quit(bad)
