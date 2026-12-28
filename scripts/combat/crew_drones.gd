@@ -120,6 +120,11 @@ static func guns(s: Node) -> Array:
 # --- Host, every tick --------------------------------------------------------------
 
 static func step(arena: Node, s: Node, delta: float) -> void:
+	if arena.team_out(s.team):
+		if alive(s) > 0 or s.has_meta("crew_kept"):   # hired by a team that is no more: nobody has them now
+			taken(s)
+			s.crew_drones = 0
+		return
 	if not rules(arena, s):
 		if on(s):
 			_clear(s)
@@ -334,6 +339,7 @@ static func work(arena: Node, s: Node, i: int, d: Dictionary, m: Dictionary, del
 		d.hp = minf(BayDrones.HP.crew, float(d.hp) + HEAL * delta)
 	var load: Dictionary = m.get("load", {})
 	d.job = "carry" if not load.is_empty() else ""
+	d["has"] = 0 if int(load.get("have", 0)) == 0 else (1 if load.energy else 2)   # in its hands: 1 a battery, 2 rounds
 	if BayDrones._walk(s, d, m, delta):
 		return
 	m["out"] = false

@@ -263,7 +263,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -345,6 +345,11 @@ func _ready() -> void:
 			hs.arena = self
 			hs.dir = a.trim_prefix("--hole-shots=")
 			add_child(hs)
+		if a.begins_with("--nest-shots="):
+			var ns: Node = load("res://scripts/dev/nest_shots.gd").new()
+			ns.arena = self
+			ns.dir = a.trim_prefix("--nest-shots=")
+			add_child(ns)
 		if a.begins_with("--control-guard"):
 			var cg: Node = load("res://scripts/dev/control_guard.gd").new()
 			cg.arena = self
@@ -423,6 +428,8 @@ func _ready() -> void:
 		match_rules.run_bots_vault_test()
 	if "--bots-gather-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_gather_test()
+	if "--team-out-test" in OS.get_cmdline_user_args() and match_rules:
+		match_rules.run_team_out_test()
 	if "--team-dark-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_team_dark_test()
 	if "--bots-frigate-test" in OS.get_cmdline_user_args() and match_rules:
@@ -650,6 +657,10 @@ func _ready() -> void:
 		load("res://scripts/dev/weapons_test.gd").arc_report(self)
 		get_tree().quit(1 if get_meta("audit_failed", false) else 0)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--crew-busy="):
+			var cb: Node = load("res://scripts/dev/crew_busy.gd").new()
+			cb.arena = self
+			add_child(cb)
 		if a.begins_with("--duel-sim="):
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
@@ -700,6 +711,30 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--behind-guard")):
+		var bg: Node = load("res://scripts/dev/behind_guard.gd").new()
+		bg.arena = self
+		add_child(bg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--sides-guard")):
+		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
+		sg.arena = self
+		add_child(sg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--seen-guard")):
+		var eg: Node = load("res://scripts/dev/seen_guard.gd").new()
+		eg.arena = self
+		add_child(eg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-guard")):
+		var hg: Node = load("res://scripts/dev/wreck_guard.gd").new()
+		hg.arena = self
+		add_child(hg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
+		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
+		ow.arena = self
+		add_child(ow)
+	if "--core-guard" in OS.get_cmdline_user_args():
+		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
+		cg.arena = self
+		add_child(cg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--row-truth")):
 		var rt: Node = load("res://scripts/dev/row_truth.gd").new()
 		rt.arena = self
@@ -1236,13 +1271,13 @@ func is_galaxy_match() -> bool:
 
 func _host_wants_galaxy() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if "--galaxy-test" in args or "--four-teams-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-save-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
+	if "--galaxy-test" in args or "--four-teams-test" in args or "--core-test" in args or "--vault-hole-test" in args or "--bots-way-test" in args or "--bots-save-test" in args or "--core-handover-test" in args or "--bots-roof-test" in args or "--bots-gate-test" in args or "--bots-last-test" in args or "--core-fetch-test" in args or "--core-carry-test" in args or "--bots-theft-test" in args or "--core-chase-test" in args or "--bots-apart-test" in args or "--bots-rebuild-test" in args or "--bots-frigate-test" in args or "--bots-finish-test" in args or "--team-dark-test" in args or "--team-out-test" in args or "--bots-gather-test" in args or "--bots-vault-test" in args or "--core-hide-test" in args or "--survey-test" in args or "--core-clip" in args or "--core-sounds" in args or "--ejump-test" in args or "--throat-test" in args or "--led-group-test" in args or "--hangar-test" in args or "--cruise-test" in args or "--cruise-clip" in args or "--jump-clip" in args or "--sun-test" in args or Array(args).any(func(a): return a.begins_with("--galaxy-shot=") or a.begins_with("--vault-bench=") or a.begins_with("--camp-bench=") or a.begins_with("--storm-bench=") or a.begins_with("--variety-bench")):
 		Net.settings.mode = "galaxy"
 		return true
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--crew-busy=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1742,6 +1777,31 @@ func _wreck_fx(ship_id: int) -> void:
 
 # --- Crew and seats -------------------------------------------------------------
 
+## A team that is out (vision, 25 Dec; G 7 Dec: "eliminated players get to
+## spectate"): its people watch, its ships stand crewless, its bases are silent.
+## The host's rule decides; everything that acts for a team asks here.
+func team_out(team: int) -> bool:
+	return match_rules != null and match_rules.out.has(team)
+
+
+## The team whose eyes this person sees with: their own, or once that is out
+## the one they watch (-1: nobody is left to watch).
+func eyes(peer: int) -> int:
+	var c: Dictionary = crew.get(peer, {})
+	var own := int(c.get("team", -1))
+	return int(c.get("eyes", -1)) if team_out(own) else own
+
+
+## A watcher's view goes to a ship of this team (from the watching client).
+@rpc("any_peer", "call_local", "reliable")
+func watch_team(team: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if crew.has(peer) and match_rules and match_rules.watch(peer, team):
+		_sync_crew.rpc(crew)
+
+
 func team_count() -> int:
 	return match_rules.teams if match_rules else 2
 
@@ -1910,6 +1970,8 @@ func drone_down(s: Node, seat: String, by := 0) -> void:
 ## ship and on one whose crew was wiped but which was not taken.
 func _step_drone_returns(s: Node, delta: float) -> void:
 	var bought: bool = CrewDrones.on(s)
+	if team_out(s.team):
+		return
 	if (s.drones_lost <= 0) if bought else (s.drones_down.is_empty() and not s.has_meta("bots_gone")):
 		return
 	if not s.alive or Respawn.is_base(s) or Respawn.fighting(self, s) or Respawn.station(s).why != "" \
@@ -2008,6 +2070,7 @@ func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
 	if _drone_hp[key] <= 0.0:
+		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)))   # as one on its feet
 		drone_down(s, seat, by)
 
 
@@ -2445,6 +2508,8 @@ func _home_rebuild_wait(peer: int) -> float:
 
 
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
+	if team_out(int(crew[peer].team)):
+		return   # they watch: no way back into a body
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
@@ -2480,6 +2545,8 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 
 
 func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
+	if team_out(int(crew[peer].team)):
+		return
 	crew[peer].ship = 0
 	crew[peer].seat = ""
 	crew[peer].walk = ship_id
@@ -2489,6 +2556,42 @@ func _put_on_foot(peer: int, ship_id: int, local: Vector3) -> void:
 		ships[ship_id].set_meta("boarded_at", Interior.tile_of(local))   # the room the ALARM names (BotFix)
 	avatar_pos[peer] = [ship_id, local, 0.0]
 	_place_avatar.rpc(peer, ship_id, local)
+
+
+## Host: everybody of a team that is out leaves the body where it is, seated, on
+## foot, outside, in a pod or aboard an enemy (specs/team-out-plan.md). What they
+## carried is lost as after a death. `out` = done; last_ship stays for the view.
+func _leave_bodies() -> void:
+	if match_rules == null or match_rules.out.is_empty():
+		return
+	var gone := false
+	for peer: int in crew.keys():
+		var c: Dictionary = crew[peer]
+		if c.get("out", false) or not team_out(int(c.team)):
+			continue
+		gone = true
+		if _pods.has(peer):
+			var p: Dictionary = _pods[peer]
+			_pods.erase(peer)
+			_pod_visual.rpc(peer, p.pos, p.team, false, int(p.get("sys", -1)))
+		if BotBoard.is_bot(self, peer):
+			if float(c.dead) <= 0.0:
+				BotBoard.died(self, peer)
+			c["out"] = true
+			continue
+		_stop_capture(peer, "", "the enemy in your %s is gone. It is still yours")
+		if storage:
+			storage.drop_hands(peer)
+		if float(c.dead) <= 0.0:
+			Respawn.died(self, peer)   # notes the ship they were with
+		Respawn._clear(c)
+		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "designing"]:
+			c.erase(k)
+		c.merge({"ship": 0, "walk": 0, "seat": "", "carry": 0, "item": {}, "dead": 0.0, "out": true}, true)
+		evas.erase(peer)
+		avatar_pos.erase(peer)
+	if gone:
+		_sync_crew.rpc(crew)
 
 
 ## `cause`: why a crew member died on their own (not with their ship), as a
@@ -2557,7 +2660,7 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if peer == 0:
 		peer = 1
-	if not crew.has(peer) or crew[peer].dead > 0.0 or person_stun(peer) > 0.0:
+	if not crew.has(peer) or crew[peer].dead > 0.0 or person_stun(peer) > 0.0 or team_out(int(crew[peer].team)):
 		return
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
@@ -3510,6 +3613,7 @@ func eva_step_out() -> void:
 	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
+	board_heard.rpc("step_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)
 	eva_start(peer, s.global_transform * (s.interior.transform * at) if s.interior else s.global_transform * at, s.velocity, s)
 
 
@@ -3571,8 +3675,7 @@ func eva_enter_as(peer: int) -> void:
 	if w.hatch and w.ship.team == e.team:
 		crew[peer]["hatch_at"] = [w.ship.ship_id, w.key, _time]   # airlock cycle in
 	_put_on_foot(peer, w.ship.ship_id, land)
-	if w.hatch:
-		board_heard.rpc("eva_in", w.ship.ship_id, land, peer, 0.0)
+	board_heard.rpc("eva_in" if w.hatch else "step_in", w.ship.ship_id, land, peer, 0.0)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if not Hulk.ours(w.ship, e.team):
 		# An enemy came in by hand: the hatch is left open (the room vents
@@ -3866,6 +3969,8 @@ func steer_pod(dir: Vector3) -> void:
 
 
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
+	if team_out(team):
+		return   # its people watch: nothing is theirs to do
 	for q in crew:
 		if crew[q].team == team and (not whom.is_valid() or whom.call(q)):
 			if q == multiplayer.get_unique_id():
@@ -4655,12 +4760,18 @@ func _physics_process(delta: float) -> void:
 			Hulk.step(self, s, delta)
 			continue
 		CrewDrones.step(self, s, delta)
-		if not _has_human(id) and not CrewDrones.on(s) and lab_crew(s) != "empty" and not s.has_meta("bots_gone") and not (_bots_allowed(s.team, s) and drone_seats(s).is_empty()):
+		if not _has_human(id) and not CrewDrones.on(s) and lab_crew(s) != "empty" and not s.has_meta("bots_gone") and not team_out(s.team) and not (_bots_allowed(s.team, s) and drone_seats(s).is_empty()):
 			Hazards.bot_crew(s, delta)
 		for seat in s.seats():
 			if not seat_taken(id, seat):
 				if tutorial and tutorial.seat_input(s, seat):
 					pass   # the tutorial drives this seat (scripted pirates and dummies)
+				elif team_out(s.team):
+					# Nobody is left: it brakes to a standstill, no more.
+					s.inputs[seat] = {"auto": 1, "hold_vel": Vector3.ZERO, "cruise": false} if seat == "helm" else {}
+					if seat == "helm":
+						s.autopilot = {}
+						_no_jump_without(s)
 				elif seat == "helm" and CrewDrones.on(s) and not s.has_meta("dev_people"):
 					var held := crew_outside(id)
 					s.inputs[seat] = Autopilot.input(self, s, delta)
@@ -4707,8 +4818,12 @@ func _physics_process(delta: float) -> void:
 		if match_rules:
 			match_rules.after_simulate(s, delta)
 		Hazards.step(s, sd, self)
-		BotBoard.plan(self, s, sd)
-		BotFix.step(self, s, sd)
+		if team_out(s.team):
+			if not s.bot_out.is_empty():
+				s.bot_out = {}
+		else:
+			BotBoard.plan(self, s, sd)
+			BotFix.step(self, s, sd)
 		ShipSystems.step(s, sd, self)
 		Supply.step(s, sd, self)
 		Supply.pack(s)
@@ -4739,6 +4854,7 @@ func _physics_process(delta: float) -> void:
 	_step_projectiles(delta)
 	_step_pods(delta)
 	_broadcast_avatars(delta)
+	_leave_bodies()
 	_step_respawns(delta)
 	if galaxy:
 		galaxy.step(delta)
@@ -4995,6 +5111,8 @@ func _team_has_humans(team: int) -> bool:
 
 
 func _bots_allowed(team: int, ship: Node = null) -> bool:
+	if team_out(team):
+		return false
 	if ship != null and CrewDrones.on(ship):
 		return not ship.hand_seats.is_empty() or ship.has_meta("dev_people")   # bot_at says which
 	if ship != null and ship.has_meta("bots_gone"):
@@ -5187,7 +5305,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos)
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id
@@ -6363,7 +6481,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
+const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6385,7 +6504,7 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 		var reach: float = BOARD_NEAR.get(snd, INF)
 		if d < reach:
 			Sfx.through_hull(snd, pos, d, s, db if is_inf(reach) else db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
-	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
+	elif not snd in ABOARD_ONLY and in_view_system(galaxy.ship_system(s) if galaxy else -1):
 		var p := _play_near(snd, pos, 0.04, s, BOOST_HEAR, db)
 		if p:
 			p.max_db += db   # the close-up cap must not hide the step
@@ -6489,6 +6608,8 @@ func spike_snapped(at: Vector3, a_id: int, b_id: int) -> void:
 ## Host: a sound that goes with words the team gets at the same moment. times:
 ## struck once or twice, the second one nearer.
 func news_to(team: int, snd: String, times := 1) -> void:
+	if team_out(team):
+		return
 	for q in crew:
 		if crew[q].team == team:
 			if q == multiplayer.get_unique_id():
@@ -7962,7 +8083,7 @@ func _crew_test_skill(fails: Array) -> void:
 	var keep: Dictionary = c.duplicate(true)
 	var at0 = avatar_pos.get(1)
 	c["skill"] = Skill.fresh(c)
-	if Skill.level(c, "fix") != 1 or not is_equal_approx(Skill.rate(c, "fix"), 1.25) or Skill.arms(c) != 5:
+	if Skill.level(c, "fix") != 1 or not is_equal_approx(Skill.rate(c, "fix"), 1.25) or Skill.arms(c) != 4:
 		fails.append("skill: a new Human starts at level 1 (%s)" % [c.skill])
 	if Skill.rate({}, "fix") != 1.0 or Skill.arms({}) != Defs.CARRY_LOADS:
 		fails.append("skill: a record without it is not today's baseline")
@@ -8000,6 +8121,18 @@ func _crew_test_skill(fails: Array) -> void:
 			fails.append("skill: FIX %d mends %.1f a second, wanted %.1f" % [l, s.hp[part] - 1.0, want])
 		if l == 1 and absf(c.skill.fix[1] - 1.5) > 0.05:
 			fails.append("skill: a second of repair gave a Human %.2f points, wanted 1.5" % c.skill.fix[1])
+	# CARRY: quick hands, every take and every load.
+	var said := []
+	for l in 5:
+		var who := {"team": s.team, "carry": 0, "item": {}, "skill": {"carry": [l, 0.0]}}
+		var src: int = range(s.types.size()).filter(func(i): return Defs.MODULES[s.types[i]].has("power_out"))[0]
+		var by := Interior.tile_center(Interior.nearest_walkable(s, s.cells[src]))
+		var ua: Dictionary = Interior.use_action(s, by, who, {}, 1)
+		if ua.get("do", "") != "take_cell" or not is_equal_approx(float(ua.time), Defs.CELL_PICKUP_TIME / (1.0 + 0.25 * l)) or Skill.arms(who) != Defs.CARRY_LOADS:
+			fails.append("skill: CARRY %d takes a battery in %s" % [l, ua])
+		said.append(Skill.words(who, "carry"))
+	if said[2] != "CARRY 2: you load 50 % faster" or said[4] != "CARRY 4: you load twice as fast":
+		fails.append("skill: CARRY says %s" % [said])
 	# Nothing broken, nothing earned.
 	c.skill.fix = [1, 0.0]
 	s.set_module_hp(part, s.max_hp[part])
@@ -8099,6 +8232,62 @@ func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> v
 		fails.append("drones: 3 people take %.0f s, 2 and a drone %.0f s" % [took[[1, 1, 1]], took[[1, 1, 0]]])
 	if took[[1, 1, 0]] > took[[1, 1]] * 0.97:
 		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
+
+
+## The base comes before your own ship only when that is all but lost, nobody
+## aboard can mend it and the base is quicker; then it stays (specs/respawn-why.md).
+func _crew_test_gives_up(fails: Array) -> void:
+	var keep: Dictionary = crew.duplicate(true)
+	var made := []
+	for d in ["Vanguard", "Outpost"]:
+		var id: int = _next_ship_id
+		_next_ship_id += 1
+		var data: Dictionary = DesignLib.get_design(d).duplicate(true)
+		if d == "Outpost":
+			data["base"] = true
+		_spawner.spawn({"id": id, "team": 0, "design": d, "design_data": data, "slot": 0, "pos": Vector3(0, -6000, 900 * made.size()), "yaw": 0.0})
+		made.append(ships[id])
+	var s: Node = made[0]
+	var home: Node = made[1]
+	var brain := NearEnd.last_of(s, "brain")
+	var go := func(weak: bool, friend: bool, fight: bool, pick := 0) -> int:
+		crew.clear()
+		_respawn_lines.clear()
+		crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": 0, "dead": 20.0, "last_ship": s.ship_id, "cool": 0.0}
+		if pick != 0:
+			crew[1]["pick"] = pick
+		if friend:
+			crew[9801] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "dead": 0.0}
+		s.hp[brain] = s.max_hp[brain] * (0.1 if weak else 1.0)
+		s.set_meta("foe_hit_t", Defs.game_time() if fight else -100.0)
+		home.set_meta("foe_hit_t", -100.0 if fight else Defs.game_time())   # out of a fight your ship is the quicker one
+		NearEnd._memo = {}
+		Respawn.step(self, 0.05)
+		return int(crew[1].get("rs", {}).get("to", 0))
+	if not Respawn.is_base(home) or brain < 0:
+		fails.append("gives up: the scene proves nothing (base %s, cockpit %d)" % [Respawn.is_base(home), brain])
+	for c in [[true, false, true, home], [false, false, true, s], [true, true, true, s], [true, false, false, s]]:
+		var to: int = go.call(c[0], c[1], c[2])
+		if to != c[3].ship_id:
+			fails.append("gives up, nearly lost %s, friend aboard %s, in a fight %s: headed to %s" % [c[0], c[1], c[2], ships.get(to)])
+	if go.call(true, false, true, s.ship_id) != s.ship_id:
+		fails.append("gives up: a place picked by hand is taken away")
+	go.call(true, false, true)
+	var eyes := [s, home].map(func(x): return Controller.watch_words(x, Clarity.my_ship(self, crew[1])))
+	if eyes[0] != "WATCHING your Vanguard" or not eyes[1].begins_with("WATCHING ally: "):
+		fails.append("dead, whose ship you see: %s" % [eyes])
+	var said: String = Respawn.why(self, 1, home).lines[0]
+	s.hp[brain] = s.max_hp[brain]
+	NearEnd._memo = {}
+	Respawn.step(self, 0.05)
+	if crew[1].rs.to != home.ship_id or said != "at home: your Vanguard is nearly lost":
+		fails.append("gives up: it changed back, or says '%s'" % said)
+	crew.clear()
+	crew.merge(keep)
+	_respawn_lines.clear()
+	for x in made:
+		ships.erase(x.ship_id)
+		x.queue_free()
 
 
 ## Who starts a bay's drone (vision 25 Dec): a crew of bots does, hired crewmates
@@ -9199,16 +9388,16 @@ func _crew_test_empty_seats(fails: Array, s: Node) -> void:
 	settle.call()
 	var id: int = _next_ship_id
 	_next_ship_id += 1
-	_spawner.spawn({"id": id, "team": 0, "design": "Lighthouse", "design_data": DesignLib.get_design("Lighthouse"), "slot": 0, "pos": Vector3(0, -6000, 0), "yaw": 0.0})
+	_spawner.spawn({"id": id, "team": 0, "design": "Citadel", "design_data": DesignLib.get_design("Citadel"), "slot": 0, "pos": Vector3(0, -6000, 0), "yaw": 0.0})
 	var big: Node = ships[id]
 	big.crew_drones = 0
-	big.crew_aboard = 2
+	big.crew_aboard = 3   # = its CREW NEEDED
 	big.helm_manned = true
 	big.manned_seats = PackedStringArray(["helm", "control"])
 	big.assign_control()
 	var dark := range(big.types.size()).filter(func(i): return big.hp[i] > 0.0 and big.online[i] != 1 and CrewDrones.worked(big, i))
 	if range(big.types.size()).filter(func(i): return Defs.MODULES[big.types[i]].has("weapon") and big.seat_of[i] != "helm" and CrewDrones.worked(big, i)).is_empty() or not dark.is_empty():
-		fails.append("control room: with two aboard these are off: %s" % [dark.map(func(i): return big.types[i])])
+		fails.append("control room: with three aboard these are off: %s" % [dark.map(func(i): return big.types[i])])
 	ships.erase(id)
 	big.queue_free()
 	var full: Array = s.store.duplicate()
@@ -9634,7 +9823,7 @@ func _crew_test_races(fails: Array) -> void:
 	var at0 = avatar_pos.get(1)
 	var c: Dictionary = crew[1]
 	var want := {   # health, walking (free, with batteries), FIX, FIGHT, arms
-		"human": [100, 1.0, 1.0, 1.25, 1.25, 5], "engi": [100, 1.0, 1.25, 2.0, 0.5, 4],
+		"human": [100, 1.0, 1.0, 1.25, 1.25, 4], "engi": [100, 1.0, 1.25, 2.0, 0.5, 4],
 		"mantis": [100, 1.25, 1.0, 0.5, 2.0, 4], "zoltan": [50, 1.0, 1.0, 1.0, 1.0, 8],
 		"slug": [100, 1.0, 1.0, 1.0, 1.0, 4], "lanius": [100, 1.0, 1.0, 1.0, 1.0, 4],
 		"rock": [175, 0.67, 0.67, 1.0, 1.0, 4], "crystal": [150, 0.67, 0.67, 1.0, 1.0, 4]}
@@ -9771,18 +9960,28 @@ func _crew_test_races(fails: Array) -> void:
 		var den := Interior.nearest_walkable(far, far.cells[0])
 		crew[9404] = {"team": far.team, "ship": 0, "seat": "", "walk": far.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 		avatar_pos[9404] = [far.ship_id, Interior.tile_center(den), 0.0, ""]
+		var bought: int = far.crew_drones
+		far.crew_drones = 0
+		far.set_meta("dev_people", Array(far.seats()))
 		for r in ["slug", "human"]:
 			c["race"] = r
 			var saw: Dictionary = Skill.sensed(self, 1).get(far.ship_id, {})
 			var room: int = Interior.tiles(far)[den][0]
 			if (int(saw.get(room, 0)) > 0) != (r == "slug"):
 				fails.append("race: with a %s aboard the sight shows %s" % [r, saw])
+			# Its bot crew too: every manned station's room, and nothing without a Slug.
+			var manned: Array = drone_seats(far)
+			var bots_seen: bool = not manned.is_empty() and manned.all(func(q): return int(saw.get(Interior.tiles(far)[Interior.seat_tile(far, q)][0], 0)) > 0)
+			if manned.is_empty() or bots_seen != (r == "slug") or r != "slug" and not saw.is_empty():
+				fails.append("race: with a %s aboard the bots at %s show as %s" % [r, manned, saw])
 			# Steps inside the room change nothing: the mark never glides with
 			# them (vision, 23 Dec). It is a room and a count, no place.
 			avatar_pos[9404][1] = Interior.tile_center(den) + Vector3(0.6, 0, -0.5)
 			if Skill.sensed(self, 1).get(far.ship_id, {}) != saw or saw.values().any(func(v): return typeof(v) != TYPE_INT):
 				fails.append("race: the Slug's sight follows a step inside the room")
 			avatar_pos[9404][1] = Interior.tile_center(den)
+		far.remove_meta("dev_people")
+		far.crew_drones = bought
 		# The same enemy aboard us, on another deck or behind walls: hidden
 		# until cameras, a Slug or one of ours has them (PeopleSeen).
 		var hide := Interior.nearest_walkable(s, s.cells[0])
@@ -10154,7 +10353,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 	# A shuttle's wreck names its power core, and the plate holds the longer name.
 	var tiny: Node = kill.call("Gleaner", Defs.BRAINS, 1200.0)
 	var hot_sub := Keybinds.fmt("Hold {use} at the power core for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT))
-	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "power core blows in 60 s" in Hulk.clock_text(tiny) \
+	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "blows in 60 s" in Hulk.clock_text(tiny) \
 			or ThemeDB.fallback_font.get_string_size(hot_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > preload("res://scripts/interior/capture_hud.gd").PLATE_W - 32.0:
 		fails.append("wreck: a shuttle's calls it %s: '%s'" % [Hulk.source(tiny), Hulk.clock_text(tiny)])
 	Hulk.scrap(self, tiny)
@@ -10782,7 +10981,7 @@ func _guard_respawn_hud(fails: Array) -> void:
 		if pick.end.x > vs.x * 0.5 - 200.0:
 			fails.append("respawn places cover the ship you watch at %s" % vs)
 	if rp.row_words("in a fight  ·  2nd in line  ·  about 55 s") != ["in a fight, 2nd in line", "55 s"] \
-			or rp.row_words("6 s") != ["", "6 s"] or rp.row_words("medbay back in 9 s") != ["medbay back in 9 s", ""]:
+			or rp.row_words("at home, without your ship  ·  ready now") != ["at home, without your ship", "now"] or rp.row_words("6 s") != ["", "6 s"] or rp.row_words("medbay back in 9 s") != ["medbay back in 9 s", ""]:
 		fails.append("respawn places: the seconds stand in their own column")
 	var font: Font = ThemeDB.fallback_font
 	var names := []
@@ -10795,6 +10994,18 @@ func _guard_respawn_hud(fails: Array) -> void:
 			sum += font.get_string_size(c[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 17.0
 		if sum > w or not chips.any(func(c): return c[1]):
 			fails.append("line of nine: the chips must fit %d px and show you" % w)
+	# Whole, never cut, with the longest names: 24 letters each (vision, 25 Dec).
+	var long := "Bartholomew Wolfenstein W"
+	for pick_ in ["OUTPOST 30 s", "BARTHOLOMEWS BIG CARGO SHIP 30 s", "OUTPOST now"]:
+		for w in [340.0, 480.0]:
+			var said: String = rp.pick_words({"other": pick_, "other_why": "without your ship"}, w, font)
+			if not said.contains("without your ship") or font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > w:
+				fails.append("respawn keys, %d px: '%s'" % [w, said])
+	if rp.pick_words({"other": "OUTPOST 30 s", "other_why": "without your ship"}, 370.0, font) != "pick another place (OUTPOST 30 s, without your ship)":
+		fails.append("respawn keys: %d px for the whole line" % font.get_string_size("pick another place (OUTPOST 30 s, without your ship)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
+	for row_ in ["back aboard your ship, 2nd in line", "at home, without your ship"]:
+		if font.get_string_size(row_, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > rp.PICK_W - 50.0 - 26.0 - font.get_string_size("120 s", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x:
+			fails.append("respawn places: '%s' does not fit its row" % row_)
 	for c in [[{"n": 2, "secs": 14, "fight": true}, false, "2 IN LINE  14 s"], [{"n": 1, "secs": 38, "fight": true}, true, "CLONE  1 IN LINE  38 s"],
 			[{"n": 0, "secs": -1, "fight": false}, true, "CLONE COCKPIT"], [{"n": 0, "secs": -1, "fight": false}, false, ""],
 			[{"n": 1, "secs": 6, "fight": false}, false, "1 BACK IN 6 s"], [{"n": 2, "secs": -1, "fight": true}, false, "2 IN LINE"]]:
@@ -10854,8 +11065,28 @@ func _guard_respawn_hud(fails: Array) -> void:
 		crew[p] = {"team": ship.team, "ship": 0, "seat": "", "walk": 0, "dead": 20.0, "last_ship": ship.ship_id,
 			"rs": {"to": ship.ship_id, "st": "queue", "n": p - 9900, "eta": 14.0 + 30.0 * (p - 9901)}}
 	var ps: Dictionary = rp.plate_state(self, 9902)
-	if ps.secs != 44 or not ps.about or ps.line != "2nd in line" or ps.chips.size() != 2 or not ps.chips[1][1]:
+	if ps.secs != 44 or not ps.about or ps.line != "2nd in line, back aboard your ship" or ps.chips.size() != 2 or not ps.chips[1][1]:
 		fails.append("respawn plate, second in line: %s" % ps)
+	var was_name: String = ship.design.name
+	for people in [[], [9903], [9903, 9904]]:   # the pilot, and one more waiting
+		for k: int in [9901, 9902]:
+			crew[k].rs.n = k - 9900 if people.size() > 1 else 9903 - k
+		for nm: String in [was_name, long]:
+			ship.design.name = nm
+			if not people.is_empty():
+				crew[9903] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "dead": 0.0}
+				Net.players[9903] = long
+			ps = rp.plate_state(self, 9902)
+			var said: String = rp.fit_line(ps, rp.W - rp.BIG_W - 22.0, font)
+			if not said.contains("back aboard your ") or font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > rp.W - rp.BIG_W - 22.0 - 96.0:
+				fails.append("respawn plate, long names: '%s' of %s" % [said, ps.lines])
+			if people.is_empty() and nm == was_name and said != "back aboard your %s, NO PILOT till then" % nm:
+				fails.append("respawn plate, nobody flies: '%s'" % said)
+	ship.design.name = was_name
+	crew.erase(9903)
+	Net.players.erase(9903)
+	crew[9901].rs.n = 1
+	crew[9902].rs.n = 2
 	crew[9902].rs.st = "broken"
 	var wc: Dictionary = sb.waiting_chip(self, ship, 9902, {"team": ship.team})
 	if wc.where != "IN LINE" or not wc.stuck:
@@ -12091,7 +12322,7 @@ func _run_crew_test() -> void:
 		break
 	# Every race, with the most each may carry when it is at its best.
 	for r: String in Skill.RACES:
-		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})   # the Zoltan: 8, and one more per level (G, 23 Dec: "twice as many")
+		var most := Skill.arms({"race": r, "skill": {"carry": [Skill.TOP, 0.0]}})   # the Zoltan: 8 (G, 23 Dec: "twice as many")
 		var seen := AABB()
 		for kind in ["", "cell", "shell", "rocket", "ore", "core"]:
 			var av: Dictionary = Art.avatar(0, r)
@@ -12357,15 +12588,14 @@ func _run_crew_test() -> void:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
 	for own24: String in ["Dana's Shuttle Mosquito 3", "TEAM Shuttle Mosquito 3"]:
-		if TopPlates.rank_of(own24 + " IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it") != TopPlates.TAKE:
+		if TopPlates.rank_of(own24 + " IS A WRECK: go aboard and shut its reactor down, or lose it") != TopPlates.TAKE:
 			fails.append("the wreck of %s waits behind other news" % own24)
-	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
-	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
-	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
-		fails.append("a wreck's seconds stand still on the plate")
+	var late24 := {"text": "RED Ranger IS A WRECK: go aboard and shut its reactor down to take it", "t0": 5.0}
+	if TopPlates._too_late(late24, 30.0) or not TopPlates._too_late(late24, 5.5 + Hulk.MELT - WreckWarn.AHEAD):
+		fails.append("\"go aboard\" is said with too little time left, or not at all")
 	tp = TopPlates.new()
 	tp.hush = true
-	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
+	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")
@@ -12393,12 +12623,15 @@ func _run_crew_test() -> void:
 		fails.append("boarders: the plate names a room they have left")
 	# Later news of a Core takes out the older; the other Core's news stays (25 Dec).
 	tp = TopPlates.new()
-	for core25: Array in [["CORE: Your Core breaks in 60 s", 0.0], ["CORE: RED Core knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED Core. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
+	for core25: Array in [["CORE: YOUR CORE breaks in 60 s", 0.0], ["CORE: RED CORE knocked loose (its vault was breached)", 0.5], ["CORE STOLEN: Your team took the RED CORE. It shows on every map.", 0.6], ["THE RED CORE IS IN YOUR VAULT: hold it 5 min and RED is out", 0.7]]:
 		tp.say(core25[0], TopPlates.rank_of(core25[0]), core25[1], true)
 	var of25: Array = ([tp.now] + tp.waiting).map(func(e: Dictionary) -> String: return str(e.get("text", "")).left(12))
 	of25.sort()
-	if of25 != ["CORE: Your C", "THE RED CORE"]:
+	if of25 != ["CORE: YOUR C", "THE RED CORE"]:
 		fails.append("old news of a Core still waits: %s" % [of25])
+	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
+	if TopPlates.core_of(tp.now.get("text", "")) == "":
+		fails.append("the name of a place pushes the Core's order away")
 	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
 		if TopPlates.core_of(core26[0]) != core26[1]:
 			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
@@ -12418,7 +12651,7 @@ func _run_crew_test() -> void:
 	var gx24 := preload("res://scripts/galaxy/galaxy.gd")
 	var star24 := ["STAR · kills on touch", Vector3(0, 0, -90000)]
 	var belt24 := ["METEOR FIELD · light ships die here", Vector3(0, 0, -9000)]
-	var neb24 := ["GLOWING NEBULA · hides ships past 600 m", Vector3(0, 0, -300)]
+	var neb24 := ["GLOWING NEBULA · nobody sees past 600 m", Vector3(0, 0, -300)]
 	var ion24 := ["ION STORM · switches parts off", Vector3(2000, 0, 0)]
 	for c24: Array in [[[star24, belt24, neb24, ion24], Vector3(0, 0, -1000), belt24[0]], [[star24, neb24, ion24], Vector3.ZERO, star24[0]], [[neb24, ion24], Vector3.ZERO, ion24[0]], [[neb24], Vector3.ZERO, ""]]:
 		if gx24.first_danger(c24[0], Vector3.ZERO, c24[1]) != c24[2]:
@@ -12604,7 +12837,7 @@ func _run_crew_test() -> void:
 	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
 		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
-	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, \"FIRING AT YOU\")"):
+	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, _at_you())"):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	# Two attackers left and right of the aiming circle, and one inside it: the
 	# warning stands beside the circle whenever a place there is on offer.
@@ -12696,6 +12929,7 @@ func _run_crew_test() -> void:
 	_crew_test_breath(fails)
 	_crew_test_station(fails)
 	_crew_test_bay_hands(fails)
+	_crew_test_gives_up(fails)
 	var shelf: Array = BayDrones.SHELVED
 	BayDrones.SHELVED = []
 	_crew_test_drones(fails)

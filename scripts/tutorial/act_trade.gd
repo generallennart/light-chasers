@@ -255,7 +255,7 @@ func _trade_box() -> Dictionary:
 		return {"to": "mining/trade", "box": [20, 222, 600, 354]}
 	var g: Rect2 = labels.Goods
 	var x0 := int(g.position.x - 12.0)
-	var x1 := int(g.position.x + 590.0)
+	var x1 := int(g.position.x + 690.0)
 	var last: Rect2 = labels.get("Volatiles ice", labels.get("Ferrite ore", labels.get("Volatiles", g)))
 	var out := {"to": "mining/trade", "box": [x0, int(g.position.y - 6.0), x1, int(last.end.y + 10.0)]}
 	if labels.has("closes"):

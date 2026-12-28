@@ -4,12 +4,18 @@ extends Node
 ## PART: ring (white_hole: thrown rock comes, carries us; then one we miss in a gap),
 ##   merge (merging_bh: beside the gas ring, in it, then the merger from the rim),
 ##   halo (boson: beside a lump, in it, the collapse), load (--test-mode --my-ship=NAME instead of --galaxy: a warhead goes in; refused shots),
-##   charges (the same: armed, let go early; armed, held, let go).
+##   charges (the same: armed, let go early; armed, held, let go),
+##   alone (the same: the helm left for the floor and for a gun; a crewmate hired, at work, shot. --hired-only, --helm-only: one half, --fight: guns go off 120 m away),
+##   end-win, end-lose (--galaxy --economy: a Core's last 31 s, the end; --volley: three guns beside you with each of the first cracks),
+##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
+##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
+##   end-out (the same with --teams=4: your team is out first, then the others until one has won), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
 var _s: Node
 var _at := Vector3.INF
+var _go_on := Vector3.INF    # held speed, m/s
 
 
 func _ready() -> void:
@@ -32,6 +38,8 @@ func _say(t: String) -> void:
 
 
 func _physics_process(_d: float) -> void:
+	if _go_on != Vector3.INF and is_instance_valid(_s):
+		_s.velocity = _go_on
 	if _at != Vector3.INF and is_instance_valid(_s):
 		_s.global_position = _at
 		_s.velocity = Vector3.ZERO
@@ -135,5 +143,222 @@ func _go() -> void:
 				Input.parse_input_event(ev)
 				_say("let go")
 				await _wait(4.0)
+		"alone":
+			if "--fight" in OS.get_cmdline_user_args():
+				_shots()
+			_s.set_meta("crew_rule", true)
+			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
+			for seat in ([] if "--hired-only" in OS.get_cmdline_user_args() else ["", "gun1"]):
+				if seat == "":
+					_say("the pilot stands up, on foot beside the helm")
+					arena._put_on_foot(1, _s.ship_id, helm)
+				else:
+					_say("the pilot goes to %s" % seat)
+					arena._put_in_seat(1, _s.ship_id, seat)
+				arena._sync_crew.rpc(arena.crew)
+				var on0: Array = Array(_s.online)
+				await _wait(1.0)
+				_say("will go off, and works: %s" % [Autopilot.off_next(_s).map(func(i): return _s.types[i])])
+				await _wait(Defs.CP_HOLD_SECONDS + 1.0)
+				_say("went off: %s" % [range(_s.types.size()).filter(func(i): return on0[i] == 1 and _s.online[i] != 1).map(func(i): return _s.types[i])])
+				_say("back at the helm")
+				arena._put_in_seat(1, _s.ship_id, "helm")
+				arena._sync_crew.rpc(arena.crew)
+				await _wait(2.5)
+			if "--helm-only" in OS.get_cmdline_user_args():
+				print("NEWS CLIP DONE")
+				get_tree().quit()
+				return
+			arena._put_on_foot(1, _s.ship_id, helm)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(1.0)
+			_say("a crewmate is hired")
+			_s.crew_drones = 1
+			for i in _s.types.size():
+				if _s.store_max[i] > 0.0:
+					_s.store[i] = _s.store_max[i] * 0.2
+			await _wait(0.4)
+			arena._put_on_foot(1, _s.ship_id, _s.house_drones[-1].at)   # where it works: walls take its sounds
+			arena._sync_crew.rpc(arena.crew)
+			for k in 5:
+				await _wait(1.0)
+				if k % 4 == 0 and _s.house_drones.has(-1):
+					_say("it is %.0f m from me, load %s" % [(_s.house_drones[-1].at as Vector3).distance_to(arena.avatar_pos[1][1]), BayDrones._minds(_s).get(-1, {}).get("load", {})])
+			var guns: Array = CrewDrones.guns(_s)
+			_say("told to sit at %s" % guns[0])
+			CrewDrones.give(arena, _s, 0, guns[0])
+			await _wait(12.0)
+			_say("sits: %s; it is shot at its gun" % _s.hand_seats)
+			arena.hurt_drone(_s, guns[0], 999.0)
+			await _wait(3.0)
+			_s.crew_drones = 2
+			_say("a second one is hired")
+			await _wait(3.0)
+			_say("it dies on its feet")
+			if _s.house_drones.has(-2):
+				BayDrones.hurt(arena, _s, -2, 999.0, 0)
+			await _wait(3.0)
+		"end-win", "end-lose":
+			var rules = arena.match_rules
+			var mine: int = _s.team
+			var t: int = 1 - mine if part == "end-win" else mine
+			_shots()
+			_at = _s.global_position
+			await _wait(1.0)
+			_say("%s breaks in 31 s" % ("their Core" if part == "end-win" else "our Core"))
+			rules.cores[t].merge({"state": "captured", "holder": 1 - t, "countdown": 31.0}, true)
+			while rules.winner == -2:
+				var c: float = rules.cores[t].get("countdown", 0.0)
+				await get_tree().process_frame
+				if "--volley" in OS.get_cmdline_user_args():
+					for m in [30.0, 20.0, 10.0]:
+						if c > m and rules.cores[t].get("countdown", 0.0) <= m:
+							_say("a volley beside us, %.0f s left" % m)
+							for k in 3:
+								Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * k))
+			_say("the match is over, team %d wins" % rules.winner)
+			await _wait(12.0)
+		"end-out":
+			var rules = arena.match_rules
+			_shots()
+			_at = _s.global_position
+			await _wait(1.0)
+			for t: int in [_s.team] + range(rules.teams).filter(func(q): return q != _s.team).slice(1):
+				_say("team %d's Core breaks in 2 s" % t)
+				var by: int = range(rules.teams).filter(func(q): return q != t and not rules.out.has(q))[0]
+				rules.cores[t].merge({"state": "captured", "holder": by, "countdown": 2.0}, true)
+				await _wait(14.0 if t == _s.team else 5.0)
+			_say("the match is over, team %d wins" % rules.winner)
+			await _wait(10.0)
+		"rock":
+			var c: Dictionary = sys.features.filter(func(q): return q.has("split"))[0].split
+			var from: Vector3 = c.at + c.side * 35000.0
+			while not g.belts.stand_at(int(sys.id), from).is_empty():
+				from -= c.dir * 500.0
+			from += sys.offset - c.dir * 1500.0
+			var inward: Vector3 = c.dir
+			_at = from
+			await _wait(3.0)
+			_at = Vector3.INF
+			_say("a run at 3000 m/s into the belt, 1.5 km ahead")
+			_s.velocity = inward * 3000.0
+			for k in 14:
+				await _wait(1.0)
+				_say("%.0f m/s, in rock: %s" % [_s.velocity.length(), not g.belts.stand_at(int(sys.id), _s.global_position - sys.offset).is_empty()])
+			for v in [200.0, 60.0, 5.0]:
+				_go_on = inward * v
+				_say("%.0f m/s" % v)
+				await _wait(5.0)
+			_go_on = inward * 700.0
+			arena._put_on_foot(1, _s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm")))
+			arena._sync_crew.rpc(arena.crew)
+			_say("700 m/s, but the pilot is on foot")
+			await _wait(5.0)
+			arena._put_in_seat(1, _s.ship_id, "helm")
+			arena._sync_crew.rpc(arena.crew)
+			_say("at the helm again; our own hull is hit in 1 s")
+			await _wait(1.0)
+			for snd in ["hit_hull", "alarm_hit_on_you", "hull_wave"]:
+				_say(snd)
+				if snd == "hit_hull":
+					Sfx.play(snd, _s.global_position)
+				else:
+					Sfx.ui(snd, Sfx.level(snd) + 4.0)
+				await _wait(3.0)
+		"broken":
+			var c: Dictionary = sys.features.filter(func(q): return q.has("split"))[0].split
+			var bare := "--bare" in OS.get_cmdline_user_args()
+			if bare:
+				g.get_node("RockSound").queue_free()
+				SpaceSound.beds_off.append("sp_broken_loop")
+			for far in ([] if bare else [22000.0, 14000.0, 8000.0]):
+				_at = sys.offset + c.at + c.dir * far
+				_say("%.0f km before the gap, level %.2f" % [far / 1000.0, RockSound.half_at(sys, _at - sys.offset)[1]])
+				await _wait(6.0)
+			_at = sys.offset + c.at
+			_say("between the halves, level %.2f" % RockSound.half_at(sys, _at - sys.offset)[1])
+			await _wait(4.0 if bare else 45.0)
+			if "--fight" in OS.get_cmdline_user_args():
+				for snd in [["cloak_go", 150.0], ["cloak_back", 150.0], ["warhead_load", 0.0], ["ui_volley_ready", 0.0], ["jump_charge_loop", 250.0], ["warhead_doors_loop", 150.0], ["cannon_fire_m", 300.0], ["core_crack", 0.0], ["rocket_rattle", 0.0]]:
+					if Sfx.stream(snd[0]) == null:
+						_say("no sound %s" % snd[0])
+						continue
+					_say("%s, %.0f m" % snd)
+					if str(snd[0]).ends_with("_loop"):
+						var there := Node3D.new()
+						_s.add_child(there)
+						there.position = Vector3(snd[1], 0, 0)
+						Sfx.loop(snd[0], there)
+						await _wait(4.0)
+						there.queue_free()
+						continue
+					if snd[1] > 0.0:
+						Sfx.play(snd[0], _s.global_position + Vector3(snd[1], 0, 0))
+					else:
+						Sfx.ui(snd[0], Sfx.level(snd[0]) + 4.0)
+					await _wait(4.0)
+		"bears":
+			if "--fight" in OS.get_cmdline_user_args():
+				_shots()
+			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
+			var idle: IdleGun = arena.controller._volley_bar.idle
+			arena._put_on_foot(1, _s.ship_id, helm)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(3.0)
+			_s.set_meta("foe_hit_t", Defs.game_time() + 300.0)
+			for t in arena.ships.values():
+				if t.team != _s.team and t.alive:
+					_s.target_id = t.ship_id
+					for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+						t.global_position = _s.global_position + _s.global_basis * d * 150.0
+						if IdleGun.bears(arena, _s, "gun1") == 1:
+							break
+			_say("the gun bears: %d" % IdleGun.bears(arena, _s, "gun1"))
+			for k in 3:
+				if idle != null:
+					idle._seat = [_s.ship_id, "gun1"]
+					idle._passed = true
+					idle._told = k == 2
+					idle._good = 0.0
+				_say("up from GUN 1, it bears again%s" % (" (told already)" if k == 2 else ""))
+				await _wait(4.0)
+			for snd in ["door", "low_air", "footstep_metal"]:
+				_say(snd)
+				Sfx.play(snd, get_viewport().get_camera_3d().global_position, -4.0) if snd == "footstep_metal" else Sfx.ui(snd, Sfx.level(snd) + 4.0)
+				await _wait(2.5)
+		"people":
+			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
+			arena._put_on_foot(1, _s.ship_id, helm)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(2.0)
+			for snd in ["step_out", "eva_out", "step_in", "eva_in"]:
+				_say("you: %s" % snd)
+				arena.board_heard(snd, _s.ship_id, helm, 1, 0.0)
+				await _wait(2.0)
+			_say("somebody else, 9 m away: step_in")
+			arena.board_heard("step_in", _s.ship_id, helm + Vector3(9, 0, 0), 0, 0.0)
+			await _wait(2.0)
+			_say("a person walks beside us")
+			for k in 5:
+				Sfx.play("footstep_metal", get_viewport().get_camera_3d().global_position, -4.0)
+				await _wait(0.5)
+			_say("the control room looks from another gun")
+			Sfx.ui("view_moves", Sfx.level("view_moves") + 4.0)
+			await _wait(2.0)
+			for i in _s.types.size():
+				if Defs.family(_s.types[i]) == "cargo":
+					var st = arena.economy.store()
+					st.put(_s, "ferrite", 9999.0)
+					_say("a cargo bay breaks, goods aboard: %s" % [st.store(_s.ship_id)])
+					_s.damage_module(i, _s.max_hp[i] * 2.0, 0.0, arena)
+					break
+			await _wait(4.0)
 	print("NEWS CLIP DONE")
 	get_tree().quit()
+
+
+## A fight goes on somewhere near, so that one hears it sink away.
+func _shots() -> void:
+	while is_inside_tree():
+		Sfx.play(["cannon_fire_m", "laser_fire_m", "hit_hull"].pick_random(), _s.global_position + Vector3(120, 0, 0))
+		await _wait(0.6)

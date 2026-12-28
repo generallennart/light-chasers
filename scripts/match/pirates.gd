@@ -87,13 +87,13 @@ func _wander_gap() -> float:
 static func nest_design() -> Dictionary:
 	var rows := [
 		"# h D h # ",
-		"h L1h L2h ",
+		"h h h h h ",
 		"D h X h D ",
 		"h G R G h ",
 		"# G S G # ",   # two storage rooms of two cells: what a nest is worth
 	]
 	var codes := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-		"L": "laser", "D": "pd", "G": "cargo"}
+		"D": "pd", "G": "cargo"}
 	var cells: Array = []
 	for r in rows.size():
 		for col in 5:
@@ -103,16 +103,15 @@ static func nest_design() -> Dictionary:
 				continue
 			if not Defs.MODULES.has(part):
 				part = "hull"
-			var seat := ""
-			if part == "laser":
-				seat = "gun1" if code[1] == "1" else "gun2"
-			# Its guns stand on the roof, one looking each way: walled in by the
-			# hull they never bore on a ship level with the nest (25 Dec).
-			if seat != "":
-				cells.append(["hull", col - 2, 0, r - 2, "", ""])
-				cells.append([part, col - 2, 1, r - 2, seat, "front" if seat == "gun1" else "back"])
-				continue
-			cells.append([part, col - 2, 0, r - 2, seat, ""])
+			cells.append([part, col - 2, 0, r - 2, "", ""])
+	# Three heavy guns look out over the bow, two on the roof and one under the
+	# hull, and one small one looks back, where its goods lie: which side you
+	# come from is up to you (vision, 28 Dec; specs/nest-danger-plan.md). On the
+	# roof, not in the hull: walled in they never bore on a ship level with it.
+	var guns := [["laser_m", 0, 0, 1, "front"], ["laser_m", 3, 0, 1, "front"], ["laser", 2, 3, 1, "back"], ["laser_m", 1, 0, -1, "front"]]   # part, column, row, deck, where it looks
+	for n in guns.size():
+		var g: Array = guns[n]
+		cells.append([g[0], g[1] - 2, g[3], g[2] - 2, "gun%d" % (n + 1), g[4]])
 	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true}
 
 
@@ -139,11 +138,21 @@ func _spawn_world() -> void:
 ## one of Volatiles, one of one kind of rare matter, drawn with the map. Once
 ## only. When the nest dies it drifts out like any hold (Economy.let_out).
 const NEST_VOLATILES := 160.0
+## What a whole nest leaves as scrap, whatever its guns cost: three heavy lasers
+## make it a danger, not a better prize (vision, 28 Dec).
+const NEST_SCRAP := {"ferrite": 614.0, "volatiles": 145.0}
 const NEST_RARE := [["heavy_metals", 20.0], ["heavy_metals", 20.0], ["neutronium", 16.0], ["exotics", 16.0]]   # value 240, 240, 320, 480
 
 func _fill(nest: Node, map_seed: int, sys: int, spot: Vector3) -> void:
 	if arena.economy == null:
 		return
+	var whole := {}
+	for t in nest.types:
+		EconDefs.add_to(whole, EconDefs.part_cost(t))
+	var scrap := {}
+	for m in whole:
+		scrap[m] = NEST_SCRAP.get(m, 0.0) / whole[m]
+	nest.set_meta("scrap_share", scrap)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, sys, spot.snapped(Vector3.ONE)])
 	var rare: Array = NEST_RARE[rng.randi() % NEST_RARE.size()]
@@ -171,7 +180,7 @@ func nests() -> Array:
 	return out
 
 
-## "Holds 160 Volatiles, 16 Neutronium. Two guards.", for who points at it on
+## "Holds 160 Volatiles, 16 Neutronium. Heavy guns to the front. Two guards.", for who points at it on
 ## the map and has scouted its system.
 static func nest_words(n: Array) -> String:
 	var goods := PackedStringArray()
@@ -179,7 +188,7 @@ static func nest_words(n: Array) -> String:
 		if n[2][kind] >= 1.0:
 			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
 	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
-		+ ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
+		+ "Heavy guns to the front. " + ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
 
 
 ## Where in this run of four groups the led one comes: by chance, so that

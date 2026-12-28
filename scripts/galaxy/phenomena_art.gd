@@ -9,7 +9,7 @@ const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK 
 ## carbon star's dust is soot, a Wolf-Rayet's dust shell is its wind.
 const JET_LOBE_LINE := "JET LOBE · drains shields, slows you"
 const ECHO_LINE := "SOOT · slow, hides you until the star's light comes by"
-const SOOT_LINE := "SOOT · slow, but nobody sees you"
+const SOOT_LINE := "SOOT · slow, nobody sees past 450 m"   # Phenomena.SOOT_SIGHT
 const RING_LINE := "DUST RING · cruise crawls, grit hurts, use the openings"
 const BOSON_CLOUD_LINE := "BOSON CLOUD · cruise crawls, fills shields and batteries"
 const CHARGED_LINE := "CHARGED BELT · fills batteries, drains shields"
@@ -259,12 +259,12 @@ static func centre(s: Dictionary) -> Node3D:
 	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
-		root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
+		root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · nobody sees past %d m" % roundi(Phenomena.EMISSION_SIGHT), float(ta.r1) * 0.7, float(ta.w1) * 1.4, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
 	if s.type in ["colliding_wind", "binary"] or (s.type == "merging_bh" and not WindArm.of(s).is_empty()):
 		root.add_child(WindPair.make(s))
 		if s.type == "merging_bh":
 			var gas := WindArm.rim(WindArm.of(s).arm)
-			root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
+			root.add_child(_of_region(ring_label(REGION_NAME["nebula_emission"] + " · nobody sees past %d m" % roundi(Phenomena.EMISSION_SIGHT), gas[0], gas[1] * 2.0, Color(0.95, 0.75, 0.72)), WindArm.of(s)))
 		if s.type == "binary" and not WindArm.of(s).is_empty():
 			var ra: Dictionary = WindArm.of(s).arm
 			root.add_child(_of_region(ring_label(RING_LINE, float(ra.ring), float(ra.w0) * 2.0, Color(0.8, 0.72, 0.6)), WindArm.of(s)))
@@ -1340,11 +1340,11 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			if f.get("shell", false):
 				nf.tint2 = Color(0.2, 0.3, 0.29, 1.0)   # planetary nebula shell: teal toward the core
 			n.add_child(nf)
-			n.add_child(label(REGION_NAME["nebula_emission"] + " · hides ships past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
+			n.add_child(label(REGION_NAME["nebula_emission"] + " · nobody sees past %d m" % roundi(Phenomena.EMISSION_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.95, 0.75, 0.72)))
 		"nebula_dark":
 			n.add_child(cloud(f, Color(0.03, 0.03, 0.04), 0.7, {"seed": seed, "noise_scale": 2.0, "rim": 1.0}))
 			n.add_child(NebulaFog.make(f, 300.0, Color(0.015, 0.015, 0.02)))
-			n.add_child(label(REGION_NAME["nebula_dark"] + " · hides ships past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
+			n.add_child(label(REGION_NAME["nebula_dark"] + " · nobody sees past %d m" % roundi(Phenomena.DARK_SIGHT), Vector3(0, f.radius * 0.3, 0), Color(0.7, 0.7, 0.75)))
 		"nebula_ion":
 			var ion := cloud(f, Color(0.35, 0.45, 0.7), 0.3, {"seed": seed, "noise_scale": 3.0, "flicker": 0.4, "crisp": 1.0})
 			n.add_child(ion)

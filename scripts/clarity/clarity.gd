@@ -271,6 +271,7 @@ const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
 const NPC_HULL := Color("1f2b27")   # near-black hull: "not a team" in any vision
+const TRADER_GLOW := Color("d8d4c8")   # the merchant's own tone on the map; unarmed, so not the pirates' mint
 const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-checked)
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
@@ -335,6 +336,16 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
+## The base whose vault holds the Core that the way mark names: the mark is the
+## base's label too, one place has one name (vision, 25 Dec).
+static var core_base := 0
+static var core_base_frame := -10
+
+
+static func named_by_core(s: Node) -> bool:
+	return s.ship_id == core_base and Engine.get_process_frames() - core_base_frame <= 2
+
+
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
 
@@ -566,6 +577,38 @@ static func under_hud(r: Rect2) -> bool:
 			return true
 	return _in_extra(r)
 
+## A mark in the world may pass behind a panel, never over one (vision, 25 Dec).
+## The pieces of a filled shape, or of a line, that no panel or window covers.
+static func behind_panels(shape: PackedVector2Array, line := false) -> Array[PackedVector2Array]:
+	return _outside(shape, all_blocks(), line)
+
+
+## The same for a line and words that are no panel: key rows, news, who fires.
+static func behind_words(line: PackedVector2Array) -> Array[PackedVector2Array]:
+	var words := _extra_prev.duplicate() if Engine.get_process_frames() - _extra_prev_frame <= 2 else ([] as Array[Rect2])
+	words.append_array(extra_blocks())
+	return _outside(line, words, true)
+
+
+static func _outside(shape: PackedVector2Array, blocks: Array[Rect2], line: bool) -> Array[PackedVector2Array]:
+	var left: Array[PackedVector2Array] = [shape]
+	var lo := shape[0]
+	var hi := shape[0]
+	for q in shape:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var box := Rect2(lo, hi - lo).grow(2.0)
+	for b in blocks:
+		if not b.intersects(box):
+			continue
+		var pane := PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)])
+		var next: Array[PackedVector2Array] = []
+		for piece in left:
+			next.append_array(Geometry2D.clip_polyline_with_polygon(piece, pane) if line else Geometry2D.clip_polygons(piece, pane))
+		left = next
+	return left
+
+
 ## Where the INCOMING line comes and goes in a fight. World labels keep off it
 ## for the whole fight, so a name does not jump each time a volley is on its
 ## way (builder's overlap note, 23 Dec). Empty outside a fight.
@@ -685,9 +728,16 @@ static func hull(team: int) -> Color:
 	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team == Sides.TRADER:
+		return TRADER_GLOW
 	if team >= 4:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")
+
+## A ship's colour: its team's, grey once that team is out and nobody flies it.
+static func ship_glow(s: Node) -> Color:
+	return glow(-1) if s.has_method("left_behind") and s.left_behind() else glow(s.team)
+
 
 static var view := View.AUTO
 ## The pilot's stick ring on screen this frame (goal text keeps off it).
