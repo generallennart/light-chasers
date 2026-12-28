@@ -2,7 +2,7 @@ name: Gleaner
 const: GLEANER
 category: Farming
 size: S
-note: Starter miner: one mining laser, one collector, two storage, no guns. Job: mine quietly, never fight. Weakness: it dies fast, it brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.
+note: Starter miner: one mining laser, one collector, two storage, no guns. Job: mine quietly, never fight. Weakness: a ram breaks its bow, it dies fast, it brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.
 deck 0:
 & N N J 
 /fN N /r
