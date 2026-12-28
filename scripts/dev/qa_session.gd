@@ -3749,6 +3749,8 @@ func _drawn_r(i: int, dir: Vector3) -> Array:
 
 
 func _run() -> void:
+	if _qa_opt("ticks", "") != "":   # half the physics steps: twice as fast on a small machine
+		Engine.physics_ticks_per_second = int(_qa_opt("ticks", "60"))
 	await wait(2.0)
 	_t0 = Time.get_ticks_msec()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -7148,9 +7150,32 @@ func _eva_home(limit: float, only: Node = null) -> void:
 		if last < Eva.ENTER_DIST * 0.9:
 			for k in keys:
 				key(k, false)
+			if only != null and only.team != me().get("team", -1):   # somebody else's hatch takes a while
+				var f0 := now_s()
+				qa("take", {"at_its_hatch_after": snappedf(now_s() - t0, 0.1), "words": _screen_words()})
+				await shot("t_its_hatch")
+				key(Keybinds.key("use"), true)
+				while now_s() - f0 < 16.0 and me().get("eva", false):
+					await get_tree().physics_frame
+				key(Keybinds.key("use"), false)
+				qa("take", {"forcing_s": snappedf(now_s() - f0, 0.1), "in": not me().get("eva", false)})
+				continue
 			await tap(Keybinds.key("use"))
 			await wait(0.4)
 			continue
+		if only != null:   # round the ship I came out of, not into it
+			for o in arena.ships.values():
+				if o == only or not o.alive or o.global_position.distance_to(p) > o.radius + 30.0:
+					continue
+				var way: Vector3 = ways[0].pos - p
+				var c: Vector3 = o.global_position - p
+				var along := clampf(c.dot(way.normalized()), 0.0, way.length())
+				if (way.normalized() * along - c).length() < o.radius * 0.8 and along > 1.0:
+					var off := (-c).slide(way.normalized())
+					if off.length() < 1.0:
+						off = o.global_basis.y
+					to = c + off.normalized() * (o.radius + 8.0) if off.length() < o.radius * 0.8 else to
+					last = to.length()
 		var ev: Dictionary = arena.evas.get(multiplayer.get_unique_id(), {})
 		var rel: Vector3 = (ev.get("vel", ways[0].ship.velocity) as Vector3) - ways[0].ship.velocity
 		var push: Vector3 = to.normalized() * minf(sqrt(2.0 * Eva.ACCEL * 0.7 * last), 12.0) - rel
@@ -8554,7 +8579,14 @@ func _watch_jump(w) -> void:
 	var said := {}
 	while now_s() - t0 < 60.0 and is_instance_valid(s) and s.alive:
 		if gx.ship_system(s) == here:
+			s.global_position = gx.jump_point(here, to) + Vector3(0, 0, 120)
+			s.velocity = Vector3.ZERO
+			if s.jump_charge > 0.0 or gx.jumping.has(s.ship_id):
+				await wait(0.5)
+				continue
 			var no: String = gx.begin_jump(s, to)
+			if no == "use the hyperdrive":
+				arena.request_jump_for_test(s, to) if arena.has_method("request_jump_for_test") else gx.on_jump(s, to)
 			if no != "":
 				said["jump: " + no] = snappedf(now_s() - t0, 0.1)
 		await wait(0.5)
@@ -8688,19 +8720,22 @@ func scene_takefree() -> void:
 	var t0 := now_s()
 	qa("take", {"prize": prize.display_name(), "drifts": roundi(prize.velocity.length()), "seats": arena.drone_seats(prize), "gap": roundi(gap), "base_near": arena.ships.values().filter(func(b): return MatchRules.is_base(b) and b.team == red).map(func(b): return roundi(b.global_position.distance_to(prize.global_position)))})
 	await shot("t_far")
-	while now_s() - t0 < 120.0 and ship() == s and s.global_position.distance_to(prize.global_position) > s.radius + prize.radius + 25.0:
+	# The game's own way: lock it, hold W till the ship stands beside it.
+	var told := 0.0
+	while now_s() - t0 < 150.0 and ship() == s and s.global_position.distance_to(prize.global_position) > s.radius + prize.radius + 22.0:
 		await get_tree().physics_frame
 		await tick("take")
-		var d := steer_to(prize.global_position)
-		var top := clampf((d - 40.0) * 0.12, 5.0, 40.0)
-		var v: float = s.velocity.length()
-		key(KEY_W, v < top and nose_error_to(prize.global_position) < 30.0)
-		key(KEY_S, v > top * 1.3)
+		if now_s() - told > 8.0:
+			told = now_s()
+			qa("take_way", {"s": roundi(now_s() - t0), "gap": roundi(s.global_position.distance_to(prize.global_position)), "v": roundi(s.velocity.length()), "its_v": roundi(prize.velocity.length()), "locked": ctl().pilot_locked()})
+		if not ctl().pilot_locked():
+			steer_to(prize.global_position)
+			if nose_error_to(prize.global_position) < 10.0 and Engine.get_physics_frames() % 40 == 0:
+				await click(MOUSE_BUTTON_RIGHT)
+			continue
+		key(KEY_W, true)
 	key(KEY_W, false)
-	key(KEY_S, true)
-	while now_s() - t0 < 140.0 and ship() == s and s.velocity.length() > 1.5:
-		await get_tree().physics_frame
-	key(KEY_S, false)
+	await wait(3.0)
 	qa("take", {"beside": roundi(s.global_position.distance_to(prize.global_position)), "secs": roundi(now_s() - t0)})
 	await shot("t_beside")
 	await tap(Keybinds.key("man"))
@@ -8723,8 +8758,16 @@ func scene_takefree() -> void:
 	if walk_ship() != prize:
 		return
 	var helm := Interior.seat_tile(prize, "helm")
-	await walk_to(helm, 60.0, "to_cockpit")
+	for k in 6:   # the owners' doors stay shut: break one, walk on
+		if await walk_to(helm, 60.0, "to_cockpit") or walk_ship() != prize:
+			break
+		var said := _screen_words()
+		key(KEY_R, true)
+		await wait(4.5)
+		key(KEY_R, false)
+		qa("take", {"door": k, "at": str(my_tile()), "hp": snappedf(float(me().get("hp", -1.0)), 0.01), "words": said.slice(0, 5)})
 	await wait(0.4)
+	qa("take", {"in_cockpit": my_tile() == helm, "secs": roundi(now_s() - t0), "hp": snappedf(float(me().get("hp", -1.0)), 0.01)})
 	await shot("t_cockpit")
 	await tap(Keybinds.key("man"))
 	await wait(1.0)
@@ -8768,3 +8811,24 @@ func _watch_second(rules: Node, team: int) -> void:
 		await wait(1.2)
 		qa("watch_second", {"at": k, "said": ctl().watching.said, "out": rules.out.keys(), "eyes": arena.eyes(multiplayer.get_unique_id())})
 		await shot("w_second_%d" % k)
+
+
+## The way out of the match for a watcher: Esc, its page, back again.
+func _watch_esc(w) -> void:
+	await _watch_a_ship()
+	await tap(KEY_ESCAPE)
+	await wait(0.8)
+	qa("watch_esc", {"buttons": _button_texts(), "said": w.said})
+	await shot("esc")
+	await tap(KEY_ESCAPE)
+	await wait(0.8)
+	qa("watch_esc", {"closed": _button_texts().is_empty(), "said": w.said})
+	await tap(KEY_E)
+	await wait(1.0)
+	await shot("esc_after_e")
+	await tap(KEY_ESCAPE)
+	await wait(0.8)
+	var out := _click_button_starting(["Leave match"])
+	await wait(1.5)
+	qa("watch_esc", {"clicked": out, "scene": str(get_tree().current_scene.name) if get_tree().current_scene != null else "none", "buttons": _button_texts().slice(0, 8)})
+	await shot("left")
