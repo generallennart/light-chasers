@@ -23,6 +23,7 @@ const PREY := {
 const ION_AT := 130.0       # m: the turret's shots land where you point
 const EMP_AT := 200.0
 const READ := 4.0           # s before the ship across from you starts to shoot
+const RING_PARTS := 3        # this many parts dark at once: the ring was seen, wherever it hit
 
 var _shell := false         # the hull wears one shield layer whenever your gun is ready
 var _shoots := false        # the practice ship fires at you
@@ -233,7 +234,7 @@ func _another() -> bool:
 
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
-	for k in {"layer": "the pulser took no layer", "silent": "the gun was never switched off", "ring": "the EMP did not switch off cockpit and gun", "stun": "nobody was stunned"}:
+	for k in {"layer": "the pulser took no layer", "silent": "the gun was never switched off", "ring": "the EMP did not switch off several parts at once", "stun": "nobody was stunned"}:
 		if not _seen.has(k):
 			out.append("end/" + k)
 	if not _held_out:
@@ -268,13 +269,15 @@ func _emp_solve(done: Callable) -> void:
 		await until(func(): return done.call() or _shots_of(my_ship()).is_empty(), 10.0)
 
 
+## Enough of it dark at once. Which parts is up to the hit: a player who gets
+## the engines instead of the gun has learnt the same.
 func _ring_dark() -> bool:
 	var d := ship_of("drone")
 	var dark := _off(d).map(func(i): return str(d.types[i]))
 	if dark != _told:
 		_told = dark
 		print("[disrupt] dark: %s" % [dark])
-	return d != null and ShipSystems.off_secs(d, _part("helm")) > 0 and ShipSystems.off_secs(d, _part("laser")) > 0
+	return dark.size() >= RING_PARTS
 
 
 func _steps_all() -> Array:
