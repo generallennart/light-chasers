@@ -1813,6 +1813,8 @@ func _raid_aim(s: Node, st: Dictionary) -> void:
 		return
 	if arena._has_human(s.ship_id) and s.target_id != b.ship_id:
 		return   # whoever is aboard picked another target
+	if BotTurn.stays(s) and arena.ships.has(s.target_id) and arena.ships[s.target_id].alive:
+		return   # it just turned to the one that hurts it more
 	var foe = null
 	var near := maxf(Bot.ENGAGE_RANGE, Bot.engage_range(s, "helm"))
 	for id in galaxy.contacts.get(s.team, []):

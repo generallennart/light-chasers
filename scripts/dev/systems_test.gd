@@ -884,6 +884,48 @@ func _npc_hands() -> void:
 	await _clear()
 
 
+## A big ship's bot leaves its first attacker for the one that hurts it more,
+## stays with that one for a while, and never picks for a person aboard
+## (vision 28 Dec). The shots are real, so the bookkeeping is tested too.
+func _turns_to_the_worse() -> void:
+	var bots = Net.settings.bots
+	Net.settings.bots = 1
+	var said := []
+	for person: bool in [false, true]:
+		await _clear()
+		var big := _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.0)
+		big.set_meta("tutorial_safe", true)
+		var near := _spawn(0, "Ranger", Vector3(0, 400, -200), PI)
+		var far := _spawn(0, "Ranger", Vector3(260, 400, 0), PI * 0.5)
+		for r in [near, far]:
+			r.set_meta("bots_gone", true)
+			r.set_meta("covered", true)
+		if person:
+			arena.crew[78] = {"ship": big.ship_id, "seat": "gun1", "team": 1, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0}
+			big.target_id = near.ship_id
+		await _frames(60)
+		var first: int = big.target_id
+		var turned := -1.0
+		var back := -1.0
+		for f in 1500:   # the far one hits it; once it has turned, the near one, harder
+			var by: Node = far if turned < 0.0 else near
+			if f % (30 if turned < 0.0 else 8) == 0:
+				var way: Vector3 = (big.global_position - by.global_position).normalized()
+				arena.fire(by, "cannon", big.global_position - way * 40.0, way * 175.0, "gun1")
+			await _frames(1)
+			if turned < 0.0 and big.target_id == far.ship_id:
+				turned = f / 60.0
+			elif turned >= 0.0 and back < 0.0 and big.target_id == near.ship_id:
+				back = f / 60.0 - turned
+		arena.crew.erase(78)
+		said.append([first == near.ship_id, turned, back, "%d m, harm %d, %d" % [big.global_position.distance_to(near.global_position), BotTurn.harm(big, near.ship_id), BotTurn.harm(big, far.ship_id)]])
+	_check(said[0][0] and said[0][1] >= 0.0 and said[0][1] < 7.0, "a Vanguard's bot turns to the one that hurts it [nearest first, after s, back after s]: %s" % [said])
+	_check(said[0][2] >= BotTurn.STAY - 0.2 and said[0][2] < BotTurn.STAY + BotTurn.LOOK + 2.0, "it stays with its choice, then turns to the worse one again: %s" % [said[0]])
+	_check(said[1][0] and said[1][1] < 0.0, "with a person aboard it never picks by itself")
+	Net.settings.bots = bots
+	await _clear()
+
+
 ## No automation (G 24 Dec): with a person at the helm who does not click and nobody
 ## at the other seats, no gun of the ship fires. Point defence alone works by itself.
 ## TAKE A WRECK opens the nose of its ship, so that a shot reaches the cockpit (a
@@ -1938,6 +1980,7 @@ func _run() -> void:
 	await _wreck_lesson()
 	await _no_crash()
 	await _npc_hands()
+	await _turns_to_the_worse()
 	await _hull_number()
 	await _tank_hits()
 	await _bomber_blast()

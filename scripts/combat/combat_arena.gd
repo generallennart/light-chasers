@@ -5417,6 +5417,7 @@ func _step_projectiles(delta: float) -> void:
 				p["met"] = closest
 				ShipSystems.on_shield_hit(self, p, s, arc)
 				sim_shield_hits += 1
+				BotTurn.book(s, p.owner, sd)
 				_tell_shooters(p.owner, sid, 1)
 				log_event("hit", {"weapon": p.weapon, "on": "shield", "ship": s.display_name()})
 				hit = true
@@ -5431,6 +5432,7 @@ func _step_projectiles(delta: float) -> void:
 					var shooter = ships.get(p.owner)
 					s.set_meta("last_harm", "%s%s from %s" % ["DENSE shell, " if p.get("dense", false) else "", Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self, p.get("dense", false))
+					BotTurn.book(s, p.owner, hits.reduce(func(sum: float, h: Array) -> float: return sum + h[1], 0.0))
 					if hits.any(func(h): return h[3]):
 						FabGear.warn(s, self)
 					Hazards.on_hit(s, m, p.weapon, ray_cell)

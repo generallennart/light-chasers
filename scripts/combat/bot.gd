@@ -119,6 +119,12 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
+	elif seat == "helm" and not apart:
+		var worse := BotTurn.look(ship, target, arena)
+		if worse:
+			target = worse
+			ship.target_id = worse.ship_id
+			ship.target_module = -1
 	if target == null:
 		var hunt := Cloak.bot_search(ship, seat, arena) if ship.cloak_lock != 0 and not arena._has_human(ship.ship_id) else {}
 		if not hunt.is_empty():

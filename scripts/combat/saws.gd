@@ -167,6 +167,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 					s._hurt(i, eats * Defs.RAM_BACK, arena)
 					eats *= 1.0 - Defs.RAM_BACK
 				o._hurt(k, eats, arena)
+				BotTurn.book(o, s.ship_id, eats)
 				ShipSystems.mark_foe_hit(o, s.team)
 				Cloak.hull_hit(o, arena)
 				if whole > 0.0 and o.hp[k] <= 0.0:
