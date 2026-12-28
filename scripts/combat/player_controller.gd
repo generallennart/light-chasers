@@ -3834,7 +3834,7 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		var pos := turret - dir * (3.0 if Clarity.gun_pov else 6.0) * u * _zoom + up * (3.2 if Clarity.gun_pov else 1.6) * u * (-1.0 if ControlLinks.hangs(ship, _turret_part(ship, seat)) else 1.0)
 		_camera.global_position = pos
 		if absf(dir.dot(up)) < 0.99:
-			_camera.look_at(pos + dir, up)
+			_camera.global_basis = Basis.looking_at(dir, up)   # never look_at(pos + dir): over 100 km out the metre is lost and the view stands still (QA r66)
 
 
 ## The control room's eye: the linked gun it looks from (vision 25 Dec). It stays
