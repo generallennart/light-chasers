@@ -1388,7 +1388,20 @@ static func fight_foe(s: Node, o: Node) -> bool:
 
 
 static func fight_foe_team(team: int, o: Node) -> bool:
-	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM
+	return o.team != team and o.team >= 0 and o.team != Haulers.TRADER_TEAM and o.team != Finds.TEAM and not _nobodys(o)
+
+
+## A ship whose team is out is no fight: cruise and the normal jump work beside
+## it (vision, 28 Dec 2026). While the crews of two teams fight over it, it is.
+static func _nobodys(o: Node) -> bool:
+	if not o.has_method("left_behind") or not o.left_behind():
+		return false
+	var crews := {}
+	for p in o.arena_node.crew:
+		var c: Dictionary = o.arena_node.crew[p]
+		if c.team != o.team and c.get("dead", 0.0) <= 0.0 and (c.ship == o.ship_id or c.walk == o.ship_id) and not o.arena_node.team_out(int(c.team)):
+			crews[c.team] = true
+	return crews.size() < 2
 
 
 ## Why a ship cannot boost right now (vision: say what is wrong, never

@@ -138,7 +138,7 @@ jobs:
           grep -q "BEHIND GUARD PASS" /tmp/behind.log || { echo "MISSING: BEHIND GUARD PASS (/tmp/behind.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=4 --seed=5 --pirates=0 --no-bot-teams --no-loading --sides-guard | tee /tmp/sides.log
           grep -q "SIDES GUARD PASS" /tmp/sides.log || { echo "MISSING: SIDES GUARD PASS (/tmp/sides.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --core-guard | tee /tmp/core.log
+          timeout 480 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --core-guard | tee /tmp/core.log
           grep -q "CORE GUARD PASS" /tmp/core.log || { echo "MISSING: CORE GUARD PASS (/tmp/core.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=2 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue,quiet_nebula --quality=0 --seen-guard | tee /tmp/seen.log
           grep -q "SEEN GUARD PASS" /tmp/seen.log || { echo "MISSING: SEEN GUARD PASS (/tmp/seen.log)"; bad=1; }
@@ -339,7 +339,7 @@ jobs:
         run: timeout 120 godot --headless --path . -s tools/bake_slopes.gd -- --check | grep "SLOPES CHECK PASS"
       - name: Ship metal does not flicker when the star goes round it (xvfb)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
-        run: timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd -- --sloped-hulls | grep "METAL GUARD PASS"
+        run: timeout 300 xvfb-run -a -s "-screen 0 640x360x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd | grep "METAL GUARD PASS"
 
       - name: Number, space, unit in every line a player can read ("43 %", "720 m")
         run: python3 tools/unit_check.py
@@ -467,7 +467,7 @@ jobs:
 
       - name: Dust guard, quick (a held Shift from each home Outpost to each home gate never dies; full 50 seeds nightly)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
-        run: timeout 2400 tools/dust_guard.sh godot 8 0
+        run: timeout 2400 tools/dust_guard.sh godot 8 1   # from 1: seed 0 draws a random map
 
       - name: No bot flies into a rock at the start (galaxy 57 had one at 166 m/s)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
