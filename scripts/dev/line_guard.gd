@@ -155,8 +155,18 @@ func _states() -> String:
 			for k in ["mend", "unload", "arm", "short_t"]:
 				did.erase(k)
 			did["last"] = econ.time)
+	if bad == "":   # nothing more to do there, and still docked: never "IN CORNIMOR"
+		bad = await _look("stays", "DOCKED", false, func():
+			_at(_me, dock)
+			for i in full.size():
+				_me.hp[i] = full[i]
+			var did: Dictionary = _me.get_meta("dock_did", {})
+			for k in ["mend", "unload", "arm", "short_t", "last", "came"]:
+				did[k] = -100.0)
+		if bad == "" and ctl.crew_line().text != "DOCKED":
+			bad = "docked for long with nothing to do: the line says '%s'" % ctl.crew_line().text
 	if bad == "":
-		bad = await _look("waits", "DOCKED", true, func():
+		bad = await _look("waits", "DOCKED · repair", true, func():
 			_at(_me, dock)
 			econ._dock_did(_me, "short", "ferrite")
 			econ._dock_did(_me, "short_t"))
