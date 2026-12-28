@@ -443,6 +443,9 @@ func _ready() -> void:
 ## see the fight (and the boarding line's target).
 var _window: PanelContainer
 var _window_cam: Camera3D
+const WINDOW_SIZE := Vector2(320, 180)
+const SIGHT_SIZE := Vector2(432, 243)   # at a loaded pod you aim by it
+var _window_holder: SubViewportContainer
 var _window_title: Label
 var _window_style: StyleBoxFlat
 var _window_said := []      # [title without metres, since]
@@ -467,7 +470,8 @@ func _build_window(layer: CanvasLayer) -> void:
 	box.add_child(_window_title)
 	var holder := SubViewportContainer.new()
 	holder.stretch = true
-	holder.custom_minimum_size = Vector2(320, 180)
+	holder.custom_minimum_size = WINDOW_SIZE
+	_window_holder = holder
 	box.add_child(holder)
 	var sub := SubViewport.new()
 	sub.size = Vector2i(320, 180)
@@ -495,6 +499,12 @@ func _build_window(layer: CanvasLayer) -> void:
 ## On foot in a fight the picture says so: whom we are locked on and how far,
 ## or that there is a fight, with a red frame (vision, 24 Dec: nothing told it).
 func _name_window(ship: Node) -> void:
+	if PodSight.on:
+		_window_said = []
+		_window_title.text = "%s\n%s" % [PodSight.said[0], PodSight.said[1]]
+		_window_title.add_theme_color_override("font_color", PodSight.BAD if PodSight.deadly() else Color.WHITE)
+		_window_style.border_color = PodSight.BAD if PodSight.deadly() else Color.WHITE
+		return
 	var t: Array = CrewLine.outside_title(arena, ship) if ship.team == _my().get("team", -1) else ["OUTSIDE", ""]
 	var now := Time.get_ticks_msec() / 1000.0
 	if _window_said.is_empty() or t[0] != _window_said[0] and now - float(_window_said[1]) >= TITLE_STAYS:
@@ -1129,6 +1139,15 @@ func _worse_order() -> bool:
 
 func _draw_window_ring() -> void:
 	window_ringed = -1
+	if PodSight.on:
+		var mid := _window_ring.size * 0.5
+		_window_ring.draw_arc(mid, 9.0, 0.0, TAU, 24, Color(0, 0, 0, 0.8), 4.0)
+		_window_ring.draw_arc(mid, 9.0, 0.0, TAU, 24, Color.WHITE, 1.5)
+		if _pod_hold > 0.0:   # fire it anyway: how long the key is held
+			_window_ring.draw_arc(mid, 26.0, 0.0, TAU, 40, Color(0, 0, 0, 0.8), 9.0, true)
+			_window_ring.draw_arc(mid, 26.0, -PI / 2.0, -PI / 2.0 + TAU * minf(1.0, _pod_hold / PodSight.HOLD), 40, PodSight.BAD, 5.0, true)
+		PodSight.draw(_window_ring, _window_cam, _window_ring.size)
+		return
 	var s: Node = arena.ships.get(int(_my().get("walk", 0)))
 	var e := NearEnd.of(s)
 	if not _window.visible or int(e.get("part", -1)) < 0:
@@ -1801,11 +1820,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_call("eva_exit")
 	elif _is_key(event, "use"):
 		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()):
-			# Fire the pod where you look; you then steer it with the mouse.
-			var aim := -_camera.global_basis.z if _camera else Vector3.ZERO
-			_aim_yaw = atan2(-aim.x, -aim.z)
-			_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
-			_call("launch_pod", [aim])
+			PodSight.at_pod(arena, self, arena.ships[_my().walk], _pod_bay())
+			if PodSight.deadly():
+				_pod_hold = 0.0   # it would kill you: only for who means it (_step_pod_sight)
+			else:
+				_fire_pod()
 		elif _on_boarding_spot():
 			_carry_miss("boarding")
 			_call("use_boarding")
@@ -2309,16 +2328,31 @@ func _process(delta: float) -> void:
 	_place_volley_label()
 	var me := _my()
 	var inside_ship = arena.ships.get(me.get("walk", 0))
+	if not me.has("pod"):   # in flight its view looks (pod_hud)
+		_step_pod_sight(delta)
 	_window.visible = inside_ship != null and not Clarity.map_open
 	if inside_ship:
-		_window.position = outside_at(get_viewport().get_visible_rect().size)
-	if inside_ship:
 		_name_window(inside_ship)
+		var big := SIGHT_SIZE if PodSight.on else WINDOW_SIZE
+		if _window_holder.custom_minimum_size != big:
+			_window_holder.custom_minimum_size = big
+		_window.reset_size()
+		# As the pod's sight it grows down and to the left, its upper right corner stays.
+		_window.position = outside_at(get_viewport().get_visible_rect().size)
+		if PodSight.on:
+			_window.position.x -= SIGHT_SIZE.x - WINDOW_SIZE.x
 		var r: float = inside_ship.radius
 		var wx: Transform3D = Smooth.xf(inside_ship)
 		_window_cam.global_transform = wx.translated_local(Vector3(0, r * 0.8, r * 3.0))
 		_window_cam.far = Clarity.far()
 		_window_cam.look_at(wx.origin, wx.basis.y)
+		_window_cam.fov = 34.0
+		if PodSight.on:   # from the pod's nose along your look, close enough to know the ship
+			var up: Vector3 = wx.basis.y.normalized()
+			_window_cam.global_position = PodSight.from
+			_window_cam.look_at(PodSight.from + PodSight.dir * 100.0, up if absf(PodSight.dir.dot(up)) < 0.98 else wx.basis.x.normalized())
+			if PodSight.foe != null and is_instance_valid(PodSight.foe):
+				_window_cam.fov = clampf(rad_to_deg(2.0 * atan2(PodSight.foe.radius * 1.5, PodSight.foe.global_position.distance_to(PodSight.from))), 5.0, 34.0)
 
 
 func _update_tile_box() -> void:
@@ -3266,6 +3300,29 @@ func _on_pod_bay() -> bool:
 	return _pod_bay() >= 0
 
 
+var _pod_hold := -1.0   # s the key is held at a pod that would kill you, -1 = not
+
+
+## Fire the pod where you look; you then steer it with the mouse.
+func _fire_pod() -> void:
+	_pod_hold = -1.0
+	var aim := PodSight.aim(self, arena.ships[_my().walk])
+	_aim_yaw = atan2(-aim.x, -aim.z)
+	_aim_pitch = asin(clampf(aim.y, -1.0, 1.0))
+	_call("launch_pod", [aim])
+
+
+## At a loaded pod the window from outside is its sight.
+func _step_pod_sight(delta: float) -> void:
+	var bay := _pod_bay() if int(_my().get("carry", 0)) == 0 else -1
+	PodSight.at_pod(arena, self, arena.ships.get(_my().get("walk", 0)), bay)
+	if _pod_hold < 0.0:
+		return
+	_pod_hold = _pod_hold + delta if PodSight.on and key_down(Keybinds.key("use")) else -1.0
+	if _pod_hold >= PodSight.HOLD:
+		_fire_pod()
+
+
 ## The pod bay under your feet aboard your own ship, -1 = none.
 func _pod_bay() -> int:
 	var ws = arena.ships.get(_my().get("walk", 0))
@@ -3569,7 +3626,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ship.types[i] == "pod" and ship.hp[i] > 0.0:
 				on_pod = true
 		if on_pod:
-			lines.append(_pod_hint(ship))
+			var pod_row := _pod_hint(ship)
+			if pod_row != "":
+				lines.append(pod_row)
 		elif not brief:
 			lines.append("To board an enemy: carry a battery ({use}) to the BOARDING POD room, {use} there launches")
 		var door: Array = Interior.use_door(ship, _walk_pos, _face_yaw) if use.get("module", -1) < 0 and not on_hatch and not on_spot and seal_line == "" and vault == "" else []
@@ -4942,23 +5001,20 @@ func _hud_text(ship: Node, seat: String) -> String:
 	return Keybinds.fmt("\n".join(lines))
 
 
+## The key row at the pod; where it would go stands in the window (PodSight).
 func _pod_hint(ship: Node) -> String:
 	var bay := _pod_bay()
 	if bay >= 0 and not ship.is_online(bay):
-		return "BOARDING POD has no COMMAND POINTS: the pilot sets BOARDING priority (P), or bring more crew aboard"
+		if not ship.helm_manned and bay in HelmLines.off_now(ship):
+			return ""   # the room's own line says NO PILOT, the arrow leads to the cockpit
+		return "the pilot sets BOARDING priority (P), or more crew comes aboard"
 	if not ship.pod_loaded:
-		return "BOARDING POD is empty: bring a battery from the %s ({use}) to load it" % supply_bars.source_name(ship).to_lower()
+		return "POD EMPTY · bring a battery from the %s ({use})" % supply_bars.source_name(ship).to_lower()
 	if bay >= 0 and not ship.pod_ready(bay):
-		return "THIS POD HAS LEFT: another pod bay still has one, or bring a battery ({use})"
-	var t = arena.ships.get(ship.target_id)
-	if t == null or not t.alive:
-		return "BOARDING POD loaded: look at an enemy and press {use} to fire it, then steer"
-	var d: float = ship.global_position.distance_to(t.global_position)
-	if d > Defs.POD_RANGE:
-		return "BOARDING POD loaded: target too far (%d / %d m)" % [roundi(d), roundi(Defs.POD_RANGE)]
-	if t.shield_arc_for(ship.global_position, Defs.POD_SHIELD_PASS) >= 0:
-		return "{use}: FIRE POD - WARNING: a shield covers them from here, a pod into it kills you. Break it or fly round it!"
-	return "{use}: FIRE BOARDING POD (aim at %s, %d m) - no shield in the way from here" % [t.display_name(), roundi(d)]
+		return "THIS POD HAS LEFT · another bay still has one, or bring a battery ({use})"
+	if PodSight.deadly():
+		return "Hold {use}: fire the pod anyway"
+	return "{use}: fire the pod, you ride in it"
 
 
 ## CONTROL line: budget, the pilot's priority and what is switched off.
