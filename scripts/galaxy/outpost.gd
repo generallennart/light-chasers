@@ -202,8 +202,11 @@ static func _zone_cargo(cells: Array) -> void:
 					todo.append(c + d)
 
 
-## What bot staff aim at on a raider.
-const STAFF_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
+## What bot staff aim at on a raider: never its guns. When they did, a raider
+## had none left 20 to 40 s after its shield fell (controls and vision, 28 Dec).
+const STAFF_AIM := ["hull", "armor", "thruster", "shield"]
+## A field post has two roof guns, not six: against a frigate they do pick guns.
+const POST_AIM := ["laser", "cannon", "rocket", "thruster", "shield"]
 
 
 ## The one test for "is this a base" (specs/bases-plan.md): how it was made,

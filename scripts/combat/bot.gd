@@ -137,8 +137,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
 		if (ship.design.get("base", false) or looks_again(target)) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
-			# The Outpost's staff take another part with every volley: on one part
-			# until it broke, a raider had no gun left a minute after its shield fell.
+			# The Outpost's staff take another part with every volley, so the
+			# damage spreads over the raider's hull.
 			if not _open_to(ship, target, ship.target_module) or (ship.design.get("base", false) and not FieldPost.is_post(ship)):
 				ship.target_module = -1
 		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
@@ -564,8 +564,10 @@ const STAFF_LOOK := 5.0
 ## front of it. Staff who picked any part shot for minutes at a stern engine
 ## through the whole hull, and the raider left unhurt (1 raid in 5).
 static func _staff_part(base: Node, target: Node) -> int:
-	if not FieldPost.is_post(base) or str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+	if not FieldPost.is_post(base):
 		return _open_part(base, target, Outpost.STAFF_AIM)
+	if str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+		return _open_part(base, target, Outpost.POST_AIM)
 	var part := _open_part(base, target, FieldPost.STAFF_AIM)
 	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
 
