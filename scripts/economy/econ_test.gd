@@ -220,6 +220,16 @@ func _home_checks() -> void:
 	b.battle_left = 5.0
 	var raided := h.is_home(71) or h.is_home(73)
 	b.battle_left = 0.0
+	# The quick mending is for calm (vision, 28 Dec): in a fight it is the dock's one arm.
+	var quick := []
+	for f in [[5.0, 0.0], [0.0, 5.0], [0.0, 0.0]]:
+		s.battle_left = f[0]
+		b.battle_left = f[1]
+		s.set_module_hp(0, s.max_hp[0] * 0.5)
+		econ._dock_repair(s, b, 0.5)
+		quick.append(s.hp[0] > s.max_hp[0] * 0.5 + 1.0)
+	s.set_module_hp(0, s.max_hp[0])
+	_check(quick == [false, false, true], "the dock mends every part at once in calm, not while ship or base is in a fight %s" % [quick])
 	_check(not in_fight and not out and not raided and h.is_home(72), "nobody is home in a fight, out flying, or while the base is attacked")
 	# Prices: always a loss, and an Exchange is always better.
 	m.scrip[0] = 1000.0
@@ -1761,6 +1771,12 @@ func _trade_test() -> void:
 				var offer: Dictionary = m._new_quest(k, econ.time)
 				if offer.kind == "deliver" and m.buy_price(k, offer.item) > 0.0:
 					counter.append(offer.text)
+		var opening := 0
+		for n in 20:
+			st.erase("opened")
+			var first: Dictionary = m._new_quest(0, econ.time)
+			opening += int(first.kind == "deliver" and first.n == Merchants.DELIVERIES[0])
+		_check(opening == 20, "an Exchange opens with a small delivery (%d of 20)" % opening)
 		m.add_scrip(0, 1000.0)
 		_check(counter.is_empty() and m.buy(s, want, 10) == 0.0, "no Exchange sells what its own contracts ask for (%s)" % [counter])
 		m.add_scrip(0, -1000.0)

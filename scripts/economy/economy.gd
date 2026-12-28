@@ -759,7 +759,12 @@ func _refine(b: Node, delta: float) -> void:
 
 ## Docked ships get destroyed and ghost parts rebuilt from the base's storage
 ## at the printing rate (20 value per second), damaged parts patched for free.
-func _dock_repair(s: Node, _b: Node, delta: float) -> void:
+## Not in a fight: then the dock's one arm is all (MatchRules._step_repairs, one
+## part at a time), and lost parts wait. A Vanguard at half was whole after 13 s
+## in the middle of a raid (measured and changed 28 Dec 2026, vision).
+func _dock_repair(s: Node, b: Node, delta: float) -> void:
+	if s.battle_left > 0.0 or b.battle_left > 0.0:
+		return
 	for i in s.types.size():
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)

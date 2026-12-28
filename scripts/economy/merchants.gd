@@ -227,8 +227,13 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	var st: Dictionary = stations[k]
 	var id := _next_quest_id
 	_next_quest_id += 1
-	if _rng.randf() < 0.6:
-		var n: float = DELIVERIES[_rng.randi_range(0, DELIVERIES.size() - 1)]
+	# Each Exchange opens with the small delivery: a second person who reads the
+	# board in the first minute finds something to load (in two galaxies of six
+	# there was nothing, 28 Dec 2026).
+	var opens: bool = not st.has("opened")
+	st["opened"] = true
+	if _rng.randf() < 0.6 or opens:
+		var n: float = DELIVERIES[0 if opens else _rng.randi_range(0, DELIVERIES.size() - 1)]
 		var reward := roundf(n * _base_value(st.want) * 2.2)
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
 			"text": "Deliver %d %s here" % [int(n), Items.label(st.want)]}
