@@ -176,8 +176,8 @@ const VANGUARD := {
 		0: [
 			". . . TbLp# # # LpTb. . . ",
 			". . . + + # # # + + . . . ",
-			". . # h h # Sf+ h h # . . ",
-			". ~ h h # # + + h h h # . ",
+			". . h h # # Sf+ h h # . . ",
+			". ~ h # # # + + h h h # . ",
 			"D h h R + # + + h @ + h D ",
 			"# h h + + Wt+ + h + + h # ",
 			"# h m h h + + + 9 h i h # ",
@@ -452,8 +452,8 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and a heavy laser below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
-	"facings": {"-1,-1,-4": "front", "-5,1,-1": "front", "3,1,-1": "front"},
+	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and two lasers below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-1,-1,-3": "front", "-5,1,-1": "front", "1,-1,-3": "front", "3,1,-1": "front"},
 	"more_doors": [[-4, 0, -2, 0], [-1, 0, -3, 0]],
 	"layers": {
 		1: [
@@ -491,9 +491,9 @@ const CITADEL := {
 		-1: [
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". . . . . w2+ . . . . . . ",
-			". . . . . + + . . . . . . ",
-			". . . . . + + . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . L2. L2. . . . . ",
+			". . . . . + . + . . . . . ",
 			". . . . # # # # # . . . . ",
 			". . . . # # # # # . . . . ",
 			". . . . # # # # # . . . . ",
