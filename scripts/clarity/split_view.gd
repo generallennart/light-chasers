@@ -1833,7 +1833,7 @@ func _simple_marks(font: Font) -> void:
 				# before the target's words, never in them (vision, 24 Dec).
 				if me_p != null:
 					lock_line = line_before(me_p, p - (p - me_p).normalized() * r, Clarity.target_label_rect.grow(4.0) if told else Rect2())
-					_dash_line(lock_line[0], lock_line[1], Color(TARGET_COL, 0.6), 2.0)
+					_line_behind(lock_line[0], lock_line[1], Color(TARGET_COL, 0.6), 2.0)
 				Clarity.target_at = p
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
@@ -1906,7 +1906,7 @@ func _simple_marks(font: Font) -> void:
 					_fire_words(font, lp + Vector2(tm + rm, 0), head, fsz)
 				Clarity.name_dist(self, font, lp + Vector2(hw, 0), txt, col, fsz)
 			if is_t and me_p != null:
-				_dash_line(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
+				_line_behind(me_p, p - dir * 26.0, Color(TARGET_COL, 0.45), 2.0)
 	_last_seen(font)
 
 
@@ -2438,6 +2438,13 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	_you_at = [lr, Rect2(back - Vector2(10, 10), Vector2(20, 20)).expand(tip)]
 
 
+## The line to your target stops at words on the screen as at a panel: words are
+## a panel for this rule, plate or not (vision, 28 Dec).
+func _line_behind(a: Vector2, b: Vector2, col: Color, w: float) -> void:
+	for piece: PackedVector2Array in Clarity.behind_words(PackedVector2Array([a, b])):
+		_dash_line(piece[0], piece[piece.size() - 1], col, w)
+
+
 func _dash_line(a: Vector2, b: Vector2, col: Color, w: float) -> void:
 	var len := a.distance_to(b)
 	if len < 1.0:
@@ -2557,7 +2564,7 @@ func _also_firing(font: Font, text: String) -> void:
 	var plate := Rect2(Vector2(16.0, top), sz)
 	for k in 27:   # under the globe first, then level with it to its right
 		var r := Rect2(Vector2(16.0, top + 14.0 * k) if k < 14 else Vector2(ball.end.x + 10.0, top - 14.0 * (k - 13)), sz)
-		if not Clarity.under_hud_but(r, also_rect) and not Clarity.own_ship_rect.intersects(r) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(r)):
+		if not Clarity.under_hud_but(r, also_rect) and not Clarity.own_ship_rect.intersects(r) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.grow(10.0).intersects(r)):
 			plate = r
 			break
 	also_rect = plate

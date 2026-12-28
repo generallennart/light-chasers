@@ -75,6 +75,9 @@ func _run() -> void:
 		await _wait(1.5)
 		if _dir != "":
 			await _view.still("%s/window_%d.png" % [_dir, k])
+		for q: Rect2 in [ctl._pilot_hud._row_back, ctl._split.also_rect, ctl._volley_bar.get_global_rect()]:
+			if Clarity.card_windows.any(func(c: Rect2) -> bool: return c.grow(8.0).intersects(q)):
+				_bad.append("the target window touches the words at %s" % q)
 		if Clarity.card_windows.any(func(c: Rect2) -> bool: return c.has_point(_spot)):
 			_bad.append("the target window stays over its target")
 	print("BEHIND GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
