@@ -1316,7 +1316,8 @@ func phase_core(secs: float) -> void:
 				if now_s() - last_log > 10.0:
 					last_log = now_s()
 					var v: int = mr.vault_index(b)
-					qa("core_attack", {"d": roundi(d), "aim": roundi(aim), "fired": fired, "base_hp": _hp_frac(b),
+					var seen: Vector3 = b.global_basis.orthonormalized().inverse() * b.global_position.direction_to(ship().global_position)
+					qa("core_attack", {"up": roundi(rad_to_deg(asin(seen.y))), "round": roundi(rad_to_deg(atan2(seen.x, -seen.z))), "d": roundi(d), "aim": roundi(aim), "fired": fired, "base_hp": _hp_frac(b),
 						"vault_hp": snappedf(b.hp[v], 1.0) if v >= 0 else -1, "locked": ctl().pilot_locked(), "ship_hp": _hp_frac(ship())})
 			"dropped":
 				if ctl().pilot_locked():
@@ -1405,6 +1406,8 @@ func core_ship(name: String) -> void:
 		var pts := plan_route(gx.jump_point(es, gx.system(es).links[0]), eb.global_position)
 		var from: Vector3 = pts[pts.size() - 2] if pts.size() > 1 else gx.jump_point(es, gx.system(es).links[0])
 		var out: Vector3 = (from - eb.global_position).normalized()
+		if _qa_opt("side", "") == "behind":   # from its back, 30 degrees up
+			out = eb.global_basis.orthonormalized() * Vector3(0, 0.5, 0.866)
 		var nid: int = arena.spawn_design(my_team, name, eb.global_position + out * (eb.radius + 1000.0), atan2(out.x, out.z), 0, DesignLib.get_design(name), es)
 		await wait(1.0)
 		stock_ship(arena.ships[nid])
