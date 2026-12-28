@@ -3830,6 +3830,7 @@ func segment_hazard(a: Vector3, b: Vector3, margin := 300.0, in_sys := -1) -> Di
 ## (GalaxyGen.clear_way). The way is kept on the ship and refreshed when the
 ## goal moves or after WAY_KEEP seconds.
 const WAY_KEEP := 15.0
+const CLOSE_WAY := 15000.0   # m to the goal within which the fine search helps out
 var _way_free := {}   # sys id -> route grid
 var _way_free_t := {}
 
@@ -3841,8 +3842,10 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 	var R := Gen.radius_of(sd)
 	var a: Vector3 = ship.global_position - sd.offset
 	var b: Vector3 = dest - sd.offset
-	if a.distance_to(b) < R * 0.08 or b.length() > R * 1.1:
+	if b.length() > R * 1.1:
 		return dest
+	if a.distance_to(b) < R * 0.08:
+		return sd.offset + _way_close(ship, sd, a, b)
 	if not _way_free.has(sd.id) or (sd.get("turns", false) and arena._time - float(_way_free_t.get(sd.id, -99.0)) > 15.0):
 		_way_free[sd.id] = Gen.fly_free(sd)   # (a dust arm turns: look again)
 		_way_free_t[sd.id] = arena._time
@@ -3869,8 +3872,29 @@ func way_round(ship: Node, dest: Vector3) -> Vector3:
 			if on != Vector3.INF:
 				return sd.offset + Vector3(on.x, a.y, on.z)
 	if w.pts.size() <= 1:
-		return dest
+		return sd.offset + _way_close(ship, sd, a, b) if a.distance_to(b) < CLOSE_WAY else dest   # what the coarse grid did not see
 	return sd.offset + Vector3(w.pts[0].x, a.y, w.pts[0].z)
+
+
+## The last kilometres (DustWay): the kept corners, or `dest` with no dust between.
+const CLOSE_TURN := 500.0    # m to a corner that counts as passed
+const CLOSE_AGAIN := 2.0     # s
+const CLOSE_LOOK := 1.0      # s between two looks along the straight way
+func _way_close(ship: Node, sd: Dictionary, a: Vector3, b: Vector3) -> Vector3:
+	var now: float = arena._time
+	var w: Dictionary = ship.get_meta("way_close", {})
+	var t: float = phenomena.clock() if phenomena else 0.0
+	# A goal that moves (a carrier to escort) is searched for anew every other second.
+	if w.is_empty() or int(w.sys) != int(sd.id) or now - float(w.t) > (CLOSE_AGAIN if (w.to as Vector3).distance_to(b) > CLOSE_TURN else WAY_KEEP):
+		w = {"sys": int(sd.id), "to": b, "t": now, "look": -99.0, "pts": []}
+		if DustWay.has_dust(sd) and DustWay.on_line(sd, a, b, t):
+			w.pts = DustWay.corners(sd, a, b, t)
+		ship.set_meta("way_close", w)
+	if w.pts.size() > 1 and now - float(w.look) > CLOSE_LOOK:
+		w.look = now
+		while w.pts.size() > 1 and (Vector2(w.pts[0].x - a.x, w.pts[0].z - a.z).length() < CLOSE_TURN or not DustWay.on_line(sd, a, w.pts[1], t)):
+			w.pts.remove_at(0)
+	return b if w.pts.size() <= 1 else Vector3(w.pts[0])
 
 
 func safe_detour(a: Vector3, b: Vector3, margin := 400.0, in_sys := -1) -> Vector3:
