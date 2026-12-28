@@ -44,6 +44,11 @@ func _go() -> void:
 	arena.last_input[9801] = arena._time - SeatSwap.AWAY
 	await _wait(0.8)
 	await _still("3_away")
+	arena.last_input[9801] = arena._time
+	arena.stun_person(9801, 5.0)
+	await _wait(0.8)
+	await _still("3_stunned")
+	arena.crew[9801].erase("stun")
 	# I sit, Dan asks me.
 	arena.last_input[9801] = arena._time
 	arena._put_on_foot(9801, s.ship_id, at)

@@ -2,25 +2,29 @@ name: Ionizer
 const: IONIZER
 category: Offensive
 size: M
-note: Breaker of enemy shields: a gunner's ion pulser and Laser S on top, the pilot's EMP and one Laser S below. Job: strip enemy shields, then burn through. A small medbay. Weakness: a ram breaks its bow, slow to kill, and it has no shield of its own.
+note: Breaker of enemy shields: a gunner's ion pulser and heavy laser on top, the pilot's EMP and one Laser S below. Job: strip enemy shields, then burn through. Weakness: a ram breaks its bow, slow to kill, no shield of its own. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing 0,1,0: front
 deck 1:
 . . . . . . . 
 . . . . . . . 
-. . I1. . . . 
 . . . . . . . 
-. . . L1. . . 
-. . . L1. . . 
+. . . . . . . 
+. . . . . . . 
+. . I1w1w1. . 
+. . . w1w1. . 
+. . . w1w1. . 
 . . . . . . . 
 . . . . . . . 
 . . . . . . . 
 deck 0:
-. . Lp# Ep. . 
-. TbLp# h Tb. 
-. Tbh H h Tb. 
-TrR R h h h Tl
-TrR R h h h Tl
-~ QaQah h h i 
-h QaQah B B m 
-T . . J . . T 
+. Ep. . . Lp. 
+. h . . . Lp. 
+. h # # # h . 
+Tbh . # . h Tb
+Tbh # H # h Tb
+h h h h h h h 
+TrR R h QaQaTl
+TrR R h QaQaTl
+~ h h h B B h 
+T i m J . . T 
 T . . . . . T 
