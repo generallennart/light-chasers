@@ -4,7 +4,7 @@ extends RefCounted
 ## where it goes (vision 24 Dec, specs/crew-line-plan.md; a whole match as crew
 ## said neither). It stands on the ship bar over the ship's name, in a match with
 ## bases only. One state at a time, the first that is true:
-##   jump, fight, dock, ready, mine, goal (only while a bot flies), here.
+##   jump, fight, dock, ready, docked, mine, goal (only while a bot flies), here.
 ## Under a person it says only what is certain, never what they may intend.
 ## The host looks twice a second and tells the people aboard their own side's
 ## ship; the words are made on each screen.
@@ -84,6 +84,7 @@ static func state(arena: Node, s: Node) -> Array:
 			return ["dock", share if runs[0] else -1, runs[1], runs[2], short]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
+		return ["docked"]   # as long as the dock holds it: home pay runs, the yard is open (it read "IN CORNIMOR")
 	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
 	if shop >= 0:
 		return ["shop", shop]
@@ -203,6 +204,8 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
 		"ready":
 			return ["DOCKED · ready", false]
+		"docked":
+			return ["DOCKED", false]
 		"mine":
 			var room := ""
 			if Storage.current != null:
