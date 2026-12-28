@@ -176,7 +176,7 @@ const VANGUARD := {
 		0: [
 			". . . TbLp# # # LpTb. . . ",
 			". . . + + # # # + + . . . ",
-			". . h h h h h h Sf+ # . . ",
+			". . h h h h # h Sf+ # . . ",
 			". ~ h h h h h h + + h # . ",
 			"D h h R + h h h + + h h D ",
 			"# h h + + Wt+ + @ + h h # ",
@@ -479,7 +479,7 @@ const CITADEL := {
 			"D h h + + + h h h h h h D ",
 			"# h h + + + Sf+ h i # h # ",
 			"Sl+ h R + # + + h R + Sr+ ",
-			"+ + h + + # + + h + + + + ",
+			"+ + h + + h + + h + + + + ",
 			"+ + h h h h h h h h h + + ",
 			"# 5 + m Wt+ + h h h i h # ",
 			"# + + h + + + h h h h h # ",
