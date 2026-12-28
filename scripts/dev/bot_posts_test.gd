@@ -3,6 +3,8 @@ extends Node
 ##   --offline --galaxy --economy --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test
 ## Ends with "BOT POSTS TEST PASSED" or "... FAILED: why".
 
+const Bot := preload("res://scripts/combat/bot.gd")
+
 var arena: Node
 var rules: Node
 var g: Node
@@ -130,6 +132,15 @@ func _run() -> void:
 		return _fail("at the gathering place and it does not go in: %s, %s" % [str(_goals()), bp.raids])
 	post.shield_hp = 0.0
 	g.place(big, sys, at + Vector3(1500, 100, 0))
+	# It does not go on shooting at a part that something else stands in front of.
+	await _wait(60.0, func(): return big.target_id == post.ship_id and big.target_module >= 0)
+	var shut := range(post.types.size()).filter(func(i): return post.hp[i] > 0.0 and Defs.family(post.types[i]) in ["laser", "cannon", "reactor", "shield"] and not Bot._open_to(big, post, i))
+	if not shut.is_empty():
+		big.target_module = shut[0]
+		await _wait(Bot.STAFF_LOOK + 1.0, func(): return Hulk.is_wreck(post) or not big.alive or big.target_module != shut[0])
+		if big.alive and post.hp[shut[0]] > 0.0 and big.target_module == shut[0] and not Bot._open_to(big, post, shut[0]):
+			return _fail("the frigate shoots at a part it can't reach (%s)" % post.types[shut[0]])
+	print("bot posts: %d parts of the post are out of the frigate's reach" % shut.size())
 	if not await _wait(400.0, func(): return Hulk.is_wreck(post) or not big.alive):
 		return _fail("400 s and the post still shoots, goals %s, %.0f m away" % [str(_goals()), big.global_position.distance_to(at)])
 	if not big.alive:
