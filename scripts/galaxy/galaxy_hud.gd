@@ -298,7 +298,6 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 	var there: bool = at != null and view.grow(-24.0).has_point(at)
 	if Clarity.informed or big and there:
 		_waypoint(vs, b.global_position, name, col, 0.0, true)
-		Clarity.name_said(name, b.global_position)
 		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
 	if not there:
 		return Rect2()
@@ -388,6 +387,8 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var area := Rect2(left, top, view.end.x - margin - left, view.end.y - margin - 70.0 - top)
 	if area.size.x < 50.0 or area.size.y < 50.0:
 		return
+	# Stands named with its distance: a lesson's marker says neither again.
+	Clarity.name_said(label + (" · JUMP GATE" if label.ends_with(" · gate") else ""), pos)
 	if not cam.is_position_behind(pos):
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
 		# Under a window the spot cannot be seen: then the arrow at the edge.
