@@ -1728,7 +1728,7 @@ static func torn_core(seed: int) -> MeshInstance3D:
 	for i in A:
 		for j in B:
 			var a := i * (B + 1) + j
-			for q in [a, a + 1, a + B + 1, a + 1, a + B + 2, a + B + 1]:
+			for q in [a, a + B + 1, a + 1, a + 1, a + B + 1, a + B + 2]:   # (wound the other way it showed its far side from within)
 				st.add_index(q)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
@@ -1781,7 +1781,7 @@ static func half_world(f: Dictionary, half: int) -> MeshInstance3D:
 	for i in rows:
 		for j in cols:
 			var a := i * (cols + 1) + j
-			for q in [a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1]:
+			for q in [a, a + cols + 1, a + 1, a + 1, a + cols + 1, a + cols + 2]:
 				st.add_index(q)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()

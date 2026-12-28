@@ -136,6 +136,7 @@ Each region kind has ONE world label (outside it, `NAME · effect`), the SAME wo
 | radiation zone | `RADIATION · drains shields, then hurts crew` | RADIATION | - |
 | solid belt | `ASTEROID BELT · mining fields, crowded flying` | ASTEROID BELT | - |
 | shards | `SHATTERED BELT · dense Ferrite, tight lanes` | SHATTERED BELT | - |
+| broken planet (shattered belt systems) | `BROKEN PLANET · Ferrite, cruise crawls, between its halves is faster` | BROKEN PLANET | PhenomenaArt.belt_line, feature belt with `split` |
 | disc rock ring (protoplanetary outer ring, disc_ring) | `ROCK RING · boulders, cruise crawls, openings are faster` | ROCK RING | PhenomenaArt.belt_line (one source for label + map; true as built: cruise by the band's width inside, BeltField.crawl_at, nobody hurt, so never "solid") |
 | feeding hole burning disc (burn_ring, disc_ring + burn) | `BURNING DISC · burns you, cruise crawls, streams are clear`; plate inside the same (Phenomena.burn_ring_at) | BURNING DISC | PhenomenaArt.belt_line |
 | radiation belt round a world | `RADIATION BELT · drains shields, then hurts crew`; the plate inside adds what is left: `RADIATION BELT · drains shields (74 % left), then hurts crew`, with none `RADIATION BELT · no shields, it hurts your crew` | RADIATION BELT | PhenomenaArt.RAD_BELT_LINE / body_warn.rad_belt_line |

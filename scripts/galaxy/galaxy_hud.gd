@@ -2311,6 +2311,9 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
 		if str(f.kind) in ["belt", "burn_ring"]:
 			name = PhenomenaArt.belt_name(f)
+			if f.has("split"):   # by its two halves, not round the star
+				c = to_map.call(f.split.at)
+				rr = 12.0
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
