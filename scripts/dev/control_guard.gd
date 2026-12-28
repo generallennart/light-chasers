@@ -44,7 +44,7 @@ func _ready() -> void:
 	await _wait(1.5)
 	var guns: Array = ControlLinks.guns_at(me, "control")
 	print("guns ", guns.map(func(i): return [ControlLinks.gun_name(me, i), me.types[i], me.cell_pos(i)]), " control_guns ", me.control_guns)
-	_check(guns.size() == 4 and me.control_guns, "four guns are linked to the seat")
+	_check(guns.size() == 5 and me.control_guns, "all five guns of the Vanguard are linked to the seat")
 	var first: int = ctl.eye_gun(me, "control")
 	_check(first >= 0 and me.cell_pos(first).y >= guns.map(func(i): return me.cell_pos(i).y).max(), "the view is from the highest gun")
 	_check(ctl._camera.global_position.distance_to(me.global_transform * me.cell_pos(first)) < 8.0, "the eye sits over that gun")
