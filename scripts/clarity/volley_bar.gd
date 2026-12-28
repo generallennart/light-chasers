@@ -638,9 +638,13 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
-	var no_cp: bool = linked and guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
+	var no_cp: bool = guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
 	if linked and (no_cp or not ship.control_guns):
 		head = "%s OFF: %s" % ["GUNS" if ship.control_guns else "CONTROL ROOM", HelmLines.short_of(ship, _first_off(ship, guns))]   # the ship bar's words; the line below has the cure
+	elif no_cp and offs.is_empty() and dead.is_empty() and guns.any(func(gi): return ship.hp[gi] > 0.0):
+		# Any seat: switched off for want of crew is no charge to wait for (28 Dec:
+		# a lone pilot read CHARGING 0 % for good).
+		head = "%s OFF: %s" % ["GUN" if guns.size() == 1 else "GUNS", HelmLines.short_of(ship, _first_off(ship, guns))]
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's

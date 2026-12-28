@@ -105,6 +105,10 @@ static func _way_out(arena: Node, p: Dictionary, left: float) -> void:
 	if foe == null:
 		_start_search()
 		return   # nobody to land on in sight: "MISSES, no enemy in sight"
+	if str(said[0]) == "TOO FAR":   # more way than fuel: nothing to look for
+		_start_search()
+		lost = true
+		return
 	var eyes := seen.bind(p.team)
 	# Your hand and the way to the host take their time: reckon from where it is then.
 	p = p.duplicate()

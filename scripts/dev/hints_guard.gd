@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2012,6 +2012,25 @@ func _too_far() -> String:
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out
+
+
+## The pilot's own guns switched off for want of crew: the bar says that, never a
+## charge that will not come (CHARGING 0 % for good, 28 Dec).
+func _guns_off() -> String:
+	var was: int = await _board("Vanguard")
+	await _wait(1.0)
+	_hold = func() -> void:
+		for i in _me.types.size():
+			if _me.seat_of[i] == "helm" and Defs.MODULES[_me.types[i]].has("weapon"):
+				_me.online[i] = 0
+	await _wait(3.0)
+	var bar: Control = _ctl._volley_bar
+	await _snap("guns_off")
+	print("[hints] pilot's guns off: '%s'" % bar.head_now)
+	var out := "" if bar.head_now == "GUNS OFF: TOO FEW CREW" else "the pilot's guns are off and the bar reads '%s'" % bar.head_now
+	_hold = Callable()
 	await _leave(was)
 	return out
 
