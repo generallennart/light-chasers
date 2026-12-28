@@ -704,16 +704,48 @@ func _let_out_checks(s: Node) -> void:
 	var says: String = Pir.nest_words(pir.nests()[0])
 	pir._info.erase(s.ship_id)
 	var alone: String = Pir.nest_words(pir.nests()[0])
-	econ.wrecks.erase(econ.on_ship_destroyed(nest, false))
+	var nest_wreck: int = econ.on_ship_destroyed(nest, false)
+	var scrap: Dictionary = econ.wrecks[nest_wreck].pool
+	_check(absf(scrap.get("ferrite", 0.0) - Pir.NEST_SCRAP.ferrite) < 1.0 and absf(scrap.get("volatiles", 0.0) - Pir.NEST_SCRAP.volatiles) < 1.0,
+		"a nest's wreck is worth what it always was, dear guns or not %s" % scrap)
+	econ.wrecks.erase(nest_wreck)
 	got = fresh.call()
 	var bare: String = Pir.nest_words(pir.nests()[0])
 	nest.alive = false
-	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "No guards." and pir.nests().is_empty(),
+	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "Heavy guns to the front. No guards." and pir.nests().is_empty(),
 		"the map's line is true or absent: '%s' '%s' '%s'" % [says, alone, bare])
 	_check(hold.keys().all(func(k2): return absf(got.get(k2, 0.0) - hold[k2]) < 0.01) and got.pieces <= 16, "the nest dies: all of it drifts out, in %d pieces" % got.pieces)
 	arena.ships.erase(nest.ship_id)
 	nest.queue_free()
 	pir.free()
+
+
+## TAKE A SHIP at the yard: seven ships and four rows hid the one just paid for (QA, 28 Dec).
+func _take_checks(base: Node) -> void:
+	var made := []
+	for kind in ["Mosquito", "Mosquito", "Dart", "Ranger", "Vanguard", "Vanguard"]:
+		made.append(arena.spawn_design(0, kind, base.global_position + Vector3(0, 5000, 200.0 * made.size()), 0.0))
+	Net.players[78] = "Mara"
+	arena.crew[78] = {"team": 0, "ship": made[5], "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0}
+	var rows: Array = preload("res://scripts/economy/shipyard_panel.gd").take_rows(arena, 0, 0, [made[0], made[1]])
+	var at := func(id: int) -> int:
+		for k in rows.size():
+			if id in rows[k].ids:
+				return k
+		return -1
+	var spares: Dictionary = rows[at.call(made[0])]
+	_check(at.call(made[5]) == 0 and rows[0].text.ends_with("with Mara") and rows[0].seat != "helm",
+		"a seat beside somebody stands first at the yard")
+	_check(at.call(made[4]) < at.call(made[3]) and at.call(made[3]) < at.call(made[2]) and at.call(made[2]) < at.call(made[0])
+		and spares.ids.has(made[1]) and spares.parked and made.slice(0, 5).all(func(id): return at.call(id) >= 0),
+		"every ship to take is listed, the dearest first, spares last and in one row (%s)" % [rows.map(func(q): return "%s x%d" % [q.text, q.ids.size()])])
+	arena.crew.erase(78)
+	Net.players.erase(78)
+	for id in made:
+		var s = arena.ships[id]
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
 
 
 func _crew_drone_checks() -> void:
@@ -1844,6 +1876,7 @@ func _econ_test() -> void:
 			if c.dead <= 0.0 and (c.walk != 0 or c.ship != 0):
 				var base = arena.ships.get(c.walk)
 				_check(base != null and econ.is_base(base), "a player who lost their ship respawns inside the base")
+				_take_checks(base)
 				# They pick a spare (G: the player's choice, not automatic).
 				var spare: int = econ.spare_for(0)
 				arena._put_in_seat(77, spare, "helm")

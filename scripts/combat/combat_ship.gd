@@ -586,6 +586,8 @@ func _build_visuals() -> void:
 		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
+		if NestGuns.wants(design, types[i]):
+			part.barrel.add_child(NestGuns.tubes())
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
@@ -2968,7 +2970,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if Economy.current:
 			var pool := {}
 			for j in g:
-				EconDefs.add_to(pool, EconDefs.part_cost(types[j]))
+				EconDefs.add_to(pool, EconDefs.scrap_of(self, j))
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))

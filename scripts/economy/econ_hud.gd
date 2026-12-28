@@ -98,15 +98,24 @@ func _trade_panel_shot(path: String) -> void:
 		return
 	var s = e.arena.ships.get(me.get("ship", 0))
 	if s:
-		s.global_position = e.merchants.stations[0].pos + Vector3(120, 0, 0)
-		s.velocity = Vector3.ZERO
+		var st: Dictionary = e.merchants.stations[0]
+		s = e.arena.ships[e.arena.spawn_design(s.team, "Prospector", st.pos + Vector3(120, 30, 0), 0.0, 0, {}, int(st.get("sys", 0)))]
+		e.arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, "helm")
+		e.arena._sync_crew(e.arena.crew)
 		Storage.current.put(s, "ferrite_ore", 30)
 	await get_tree().create_timer(1.5).timeout
 	_panel.visible = true
-	_refresh_panel()
-	await get_tree().create_timer(1.5).timeout
-	get_viewport().get_texture().get_image().save_png(path)
-	print("trade panel shot: ", path)
+	# Something to sell and no Scrip, then money and an empty hold, then a full one.
+	for n in 3:
+		if s and n > 0:
+			e.merchants.add_scrip(s.team, 60.0 if n == 1 else 500.0)
+			Storage.current.store(s.ship_id).clear()
+		if s and n == 2:
+			Storage.current.put(s, "ferrite_ore", 1e6)
+		_refresh_panel()
+		await get_tree().create_timer(1.5).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%d.png" % [path.trim_suffix(".png"), n + 1])
+	print("trade panel shots: ", path)
 	get_tree().quit(0)
 
 
@@ -258,6 +267,18 @@ func _yard_shots(prefix: String) -> void:
 	if "--yard-crew" in OS.get_cmdline_user_args():   # the crewmate row needs a ship with guns
 		var id: int = e.arena.spawn_design(int(me.team), "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))
 		e.arena._put_in_seat(1, id, "helm")
+		await get_tree().create_timer(1.0).timeout
+	if "--yard-ships" in OS.get_cmdline_user_args():   # more ships than TAKE A SHIP has rows for
+		for kind: String in ["Dart", "Mosquito", "Gleaner", "Dart", "Mosquito", "Ranger", "Pathfinder", "Vanguard"]:
+			var sid: int = e.arena.spawn_design(int(me.team), kind, yard.global_position + Vector3(randf_range(-300, 300), yard.radius + 200.0, 0), 0.0, 0, {}, e.sys_of(yard))
+			if kind in ["Dart", "Mosquito"]:
+				e.parked[sid] = true
+			if kind == "Vanguard":
+				Net.players[77] = "Mara"
+				e.arena.crew[77] = e.arena.crew[1].duplicate(true)
+				e.arena.crew[77].ship = sid
+				e.arena.crew[77].seat = "helm"
+				e.arena.crew[77].walk = 0
 		await get_tree().create_timer(1.0).timeout
 	var design := "Wayfarer"
 	_yard.open()
@@ -588,7 +609,7 @@ func _process(delta: float) -> void:
 	Clarity.modal_rect = modal
 	if _panel.visible:
 		_panel_clock += delta
-		if _panel_clock > 0.5:
+		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
 			_panel_clock = 0.0
 			_refresh_panel()
 
@@ -639,19 +660,16 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			c.custom_minimum_size = Vector2(70, 0)
 			grid.add_child(c)
-		var sb := Button.new()
-		sb.text = "Sell all"
-		sb.disabled = have < 1.0
 		var k1: String = kind
-		sb.pressed.connect(func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh())
-		grid.add_child(sb)
-		var step: float = Items.per_hand(kind) * 2.0
-		var bb := Button.new()
-		bb.text = ("Buy %d" % int(step)) if bp > 0.0 else "  -  "
-		bb.disabled = bp <= 0.0 or scrip < bp
-		var k2: String = kind
-		bb.pressed.connect(func(): econ().request_trade.rpc_id(1, k2, step, true); _later_refresh())
-		grid.add_child(bb)
+		grid.add_child(_deal("Sell all", "" if have >= 1.0 else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
+		if bp <= 0.0:
+			grid.add_child(Control.new())   # "not sold" stands in the column before
+			continue
+		# As much as one press really brings: what the Scrip pays and the hold takes.
+		var room: float = Storage.current.room_for(s, kind, held) if Storage.current else 0.0
+		var step: float = minf(Items.per_hand(kind) * 2.0, minf(floorf(scrip / bp + 0.0001), floorf(room)))
+		grid.add_child(_deal("Buy %d" % int(step), "" if step >= 1.0 else "too little Scrip" if scrip < bp else "no room aboard",
+			func(): econ().request_trade.rpc_id(1, k1, step, true); _later_refresh()))
 	_list.add_child(grid)
 	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
 	var now: float = view.snap.get("t", 0.0)
@@ -670,6 +688,37 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 		var txt := "No open contracts right now. " if st[5].is_empty() else ""
 		txt += "Next contract posted in about %d:%02d." % [int(wait) / 60, int(wait) % 60] if wait > 0.5 else "A new contract is posted any moment."
 		_list.add_child(_wrap_label(txt, DIM, 13))
+
+
+## One deal at the Exchange. A frame means that it works now: then it is a button
+## like the shipyard's, brighter under the pointer. Else `why` not, in bare words
+## (specs/newcomer-screen-plan5.md, 3).
+func _deal(words: String, why: String, press: Callable) -> Control:
+	if why != "":
+		var l := Label.new()
+		l.text = why
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = DEAL
+		l.add_theme_color_override("font_color", DIM)
+		l.add_theme_font_size_override("font_size", 13)
+		return l
+	var b := Button.new()
+	b.text = words
+	b.custom_minimum_size = DEAL
+	b.focus_mode = Control.FOCUS_NONE
+	for look in [["normal", Color(0.16, 0.36, 0.5, 0.95)], ["hover", Color(0.24, 0.48, 0.64, 1.0)], ["pressed", Color(0.1, 0.26, 0.38, 1.0)]]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = look[1]
+		box.border_color = Color("9fd8ff")
+		box.set_border_width_all(1)
+		box.set_content_margin_all(3.0)
+		b.add_theme_stylebox_override(look[0], box)
+	b.pressed.connect(press)
+	return b
+
+
+const DEAL := Vector2(112, 29)   # words and button alike, or the rows would jump under the pointer
 
 
 func _later_refresh() -> void:
@@ -1148,8 +1197,6 @@ func _draw() -> void:
 		shop = false
 		if not snap.get("lost_income", {}).has(team):
 			waits = ""
-		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "" and not _slow_jump(docked):
-			waits = fuel_words(0, 0)
 		mine_e = []
 		rows = 1
 	if not income.is_empty():
@@ -1171,10 +1218,14 @@ func _draw() -> void:
 	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
 	Clarity.store_frame = Engine.get_process_frames()
 	Clarity.top_reserved = 12.0 + rows * 19.0
+	# Amber only while there is something to do about it now (vision, 28 Dec: two
+	# amber lines stood there from the first second and nothing was wrong). A full
+	# store is a loss only once income goes to waste.
+	var lost: bool = snap.get("lost_income", {}).has(team)
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
 	var fill := "%d of %d %sfull" % [sq_used, int(cap), "squares " if Clarity.informed and xe < x + 260.0 else ""]
-	xe += _text(Vector2(xe, y), fill, WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
+	xe += _text(Vector2(xe, y), fill, WARN if lost else DIM, 13) + 14.0
 	xe = maxf(xe, x + 336.0)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if not income.is_empty():
@@ -1191,7 +1242,8 @@ func _draw() -> void:
 		_text(Vector2(xe, y), "Y shipyard", DIM, 13)
 	if waits != "":
 		y += 19
-		_text(Vector2(x, y), waits, WARN, 13)
+		_text(Vector2(x, y), waits, WARN if lost else DIM, 13)
+		inks_now["waits"] = lost
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
@@ -1202,7 +1254,7 @@ func _draw() -> void:
 			var rooms := hold_rooms(Storage.current.squares(ship, Storage.current.view(sid)))
 			_text(Vector2(x, y), "SHIP CARGO", DIM, 14)
 			var xw := _hold(Vector2(x + 96, y - 12), rooms)
-			_text(Vector2(xw + 8.0, y), free_rooms_words(rooms), WARN if rooms.all(func(r): return r.kind != "") else DIM, 13)
+			_text(Vector2(xw + 8.0, y), free_rooms_words(rooms), TEXT if rooms.all(func(r): return r.kind != "") else DIM, 13)
 		else:
 			_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
 		y += 19
@@ -1210,16 +1262,19 @@ func _draw() -> void:
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
+		var loading: Array = Economy.load_words(e[13] if e.size() > 13 else []) if is_docked else []
 		if e.size() > 12:
 			# Spare rounds in the hold. Amber only for a gun kind that could have
 			# spares and has none (vision 23 Dec); a miner's hold is for ore.
 			var kinds: Array = Array(s.types).map(func(t): return Supply.ammo_kind(t)) if s else []
 			var want: Dictionary = econ().spares_for(s) if s else {}
 			for r in [[11, "shell", "shells"], [12, "rocket", "missiles"]]:
-				if e[r[0]] >= 1.0:
+				if e[r[0]] >= 1.0 and not loading.is_empty():
+					continue   # the bill below counts them
+				elif e[r[0]] >= 1.0:
 					xs += _text(Vector2(xs, y), "%d spare %s" % [int(e[r[0]]), r[2]], DIM, 13) + 14
 				elif float(want.get(r[1], 0.0)) >= 1.0:
-					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN, 13) + 14
+					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN if is_docked else DIM, 13) + 14
 				elif r[1] in kinds:
 					xs += _text(Vector2(xs, y), "no spare %s%s" % [r[2], ": hold kept for ore" if "mining" in s.types else ""], DIM, 13) + 14
 		if armed:
@@ -1228,7 +1283,9 @@ func _draw() -> void:
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
 			if jumps > 0 or not _slow_jump(s):
-				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
+				var at_gate: bool = jumps <= 0 and s != null and _at_gate(s)
+				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), WARN if at_gate else DIM, 13) + 14
+				inks_now["fuel"] = at_gate
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		shop_shown = shop
@@ -1237,7 +1294,7 @@ func _draw() -> void:
 			y += 19
 		if is_docked:
 			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
-			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
+			var words: Array = loading
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
 				for m in words[1]:
@@ -1262,6 +1319,15 @@ func _draw() -> void:
 	if bool(Net.settings.get("tutorial", false)) and (tut == null or tut.free_play) and not map_open:
 		_draw_guidance(snap, me, sid, mine_e, is_docked)
 	_draw_jobs_and_notices(snap, team)
+
+
+var inks_now := {}   # guard: line -> it is amber
+
+
+## Near enough to a gate to jump there next: now the missing fuel costs a minute.
+func _at_gate(s: Node) -> bool:
+	var g = econ().arena.galaxy
+	return float(g.nearest_jump(s.global_position, g.ship_system(s))[1]) <= 3000.0
 
 
 var brief := false   # the plate is down to its first line (guard)
@@ -1378,6 +1444,11 @@ func _draw_notices() -> void:
 		for n in _notices:
 			econ().arena.controller._show_notice(str(n[0]))
 		_notices = []
+	elif not _notices.is_empty() and econ().arena.controller.plates.core_out:
+		# While a Core is out small news waits, with what waits for the big plate.
+		for n in _notices.filter(func(m): return TopPlates.rank_of(str(m[0])) == TopPlates.NEWS):
+			econ().arena.controller._show_notice(str(n[0]))
+			_notices.erase(n)
 	# They queue at the top, under your own plate and the big notice, never in
 	# the middle of the view, where you steer (vision 24 Dec).
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
@@ -1407,17 +1478,24 @@ func _draw_notices() -> void:
 		# Under the big notice, which steps aside for a target window; so do they.
 		var big := Clarity.notice_now()
 		var mid := big.get_center().x - global_position.x if big.size.x > 0.0 else vw * 0.5
-		for w: Rect2 in Clarity.card_windows:
-			if w.position.y < global_position.y + ny + 60.0 and w.get_center().x > vw * 0.5:
+		for w: Rect2 in Clarity.all_blocks():   # target windows, and on foot your ship's own
+			if not w in _notice_rects and w.position.y < global_position.y + ny + 60.0 and w.end.y > global_position.y + ny - 19.0 \
+					and w.position.x > vw * 0.6 and w.get_center().x > vw * 0.5:
 				mid = minf(mid, w.position.x - global_position.x - 18.0 - tw * 0.5)
 		var x := mid - tw * 0.5
+		if modal.has_area():   # the one strip above it has the store bar at its left
+			for b: Rect2 in Clarity.all_blocks():
+				if not b in _notice_rects and b.position.y < modal.position.y and b.get_center().x < vw * 0.5 and not b.intersects(modal) and b.end.x + 16.0 + tw + 16.0 < vw:
+					mid = maxf(mid, b.end.x + 24.0 - global_position.x + tw * 0.5)
+			x = mid - tw * 0.5
 		var box := Rect2(global_position + Vector2(x - 8.0, ny - 19.0), Vector2(tw + 16.0, 24.0 * lines.size() + 2.0))
 		var mine: Rect2 = _notice_rects[ni] if ni < _notice_rects.size() else Rect2()
 		for _i in 40:
 			if not Clarity.under_hud_but(box, mine) and not Clarity.notice_now().intersects(box):
 				break
 			box.position.y += 8.0
-		if box.intersects(modal):
+		# Behind a panel, or in the middle of the view: it waits for room.
+		if box.intersects(modal) or box.end.y > get_viewport_rect().size.y * 0.36:
 			for w in _notices.slice(ni):
 				w[1] += get_process_delta_time()
 			break

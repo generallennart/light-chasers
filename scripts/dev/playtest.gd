@@ -917,7 +917,7 @@ func keys_jump() -> void:
 ## that cannot boost shows the greyed reason (and it lights when pressed).
 func keys_arena() -> void:
 	var s = ship()
-	caption("In a fight: SHIFT = boost, SPACE = jump clear of the fight (2 km)")
+	caption("In a fight: SHIFT = boost, SPACE = emergency jump (2 km)")
 	await wait(3.0)
 	caption("SHIFT held: BOOSTING")
 	key(KEY_W, true)

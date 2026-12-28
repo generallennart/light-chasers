@@ -346,10 +346,12 @@ func _fade_window(delta: float) -> void:
 	if not is_instance_valid(_win_ship):
 		_win_ship = null
 	var want: Node = cards[0] if not cards.is_empty() else null
-	if Clarity.sheet_bare or Clarity.map_open:   # an open map and its notes stand there
+	# The Exchange's page and the yard never lie half on it: whole or not at all.
+	var paged: bool = Clarity.modal_rect.has_area() and Clarity.modal_rect.intersects(_card_last)
+	if Clarity.sheet_bare or Clarity.map_open or paged:   # an open map and its notes stand there
 		_win_ship = null
 		want = null
-	if Clarity.map_open:
+	if Clarity.map_open or paged:
 		cards = []
 		_win_a = 0.0
 	elif _gone_ship() != null and not Clarity.sheet_bare and (mine.cloak_lock > 0 or want == null):
@@ -492,6 +494,8 @@ func _pick_cards() -> void:
 			continue   # a watcher's window is the pilot's target and nothing else (vision, 28 Dec)
 		elif controller._fx.shooters.has(id):
 			score -= 10000.0
+		elif Sides.is_trader(s):
+			score += 100000.0   # the window shows any foe before a trader
 		elif d > CARD_RANGE:
 			continue
 		scored.append([score, id])
@@ -1253,6 +1257,8 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		# on a bright star or nebula it is the dark ground the red name needs
 		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
 		# white, its heavier bracket and the word TARGET, not plate strength.
+		if ship != null:
+			_tie(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), plate, col)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 		if tm > 0.0:
 			TeamSign.before(self, at, size, ship.team)
@@ -1274,6 +1280,26 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 				NearEnd.before(self, at, size, ship, ship.team == mine.team)
 				break
 	return false
+
+
+## A name that found its room only a step away from its bracket gets the thin line
+## that places have (vision, 28 Dec: "Outpost" stood under another ship's name).
+const TIE_FROM := 24.0
+var ties := []                 # guard: [mark, plate] of each such line, this frame
+func _tie(mark: Rect2, plate: Rect2, col: Color) -> void:
+	var l := tie_line(mark, plate)
+	if l.is_empty():
+		return
+	draw_line(l[0], l[1], Color(0, 0, 0, 0.75), 3.0)
+	draw_line(l[0], l[1], Color(col, 0.8), 1.2)
+	ties.append([mark, plate])
+
+
+## [at the mark, at the plate], or [] while the name still stands at its mark.
+static func tie_line(mark: Rect2, plate: Rect2) -> Array:
+	var to := mark.get_center().clamp(plate.position, plate.end)
+	var from := to.clamp(mark.position, mark.end)
+	return [] if from.distance_to(to) <= TIE_FROM else [from, to]
 
 
 var _target_box := Rect2()     # your target's bracket (with its bar on Tab), this frame
@@ -1496,6 +1522,9 @@ func plate_free(r: Rect2) -> bool:
 ## arrow slides along its edge and round the corner (then a little inward) until arrow and name
 ## are both clear; with no room the arrow stays and the name is dropped
 ## (never a pile of text).
+const EDGE_APART := 16.0       # px between two such pairs, or nobody knows whose arrow it is (vision, 28 Dec)
+var _edge_placed: Array[Rect2] = []
+
 func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named: bool) -> Array:
 	var side := dir.orthogonal()
 	var back := 36.0 if is_t else 24.0
@@ -1521,7 +1550,7 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 				if q.intersects(ar):
 					hit = true
 					break
-			if hit:
+			if hit or _edge_placed.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(ar)):
 				continue
 			if not named:
 				return [a, Vector2.ZERO, false]
@@ -1530,8 +1559,10 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 			behind.x = clampf(behind.x, _rects[0].position.x + 44.0, _rects[0].end.x - tw - 44.0)
 			for lp: Vector2 in [behind, a + Vector2(20.0, fsz * 0.4), a + Vector2(-20.0 - tw, fsz * 0.4), a + Vector2(-tw / 2.0, -22.0)]:
 				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
-				if plate_free(pr) and not pr.intersects(ar) and not pr.intersects(Clarity.own_ship_rect):
+				if plate_free(pr) and not pr.intersects(ar) and not pr.intersects(Clarity.own_ship_rect) \
+						and not _edge_placed.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(pr)):
 					_names_placed.append(ar)   # the arrow is taken ground too
+					_edge_placed.append_array([ar, pr])
 					return [a, lp, true]
 	return [p, Vector2.ZERO, false]
 
@@ -1597,9 +1628,23 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 	Clarity.add_mark(box.grow(4.0))
 
 
+## A trader has no corners: when its name found no place beside it, a thin line
+## leads from the name to the ship.
+func _thread(p: Vector2, plate: Rect2, col: Color) -> void:
+	var from := p.clamp(plate.position, plate.end)
+	if from.distance_to(p) < 34.0:
+		return
+	var to := p - (p - from).normalized() * 12.0
+	draw_line(from, to, Color(0, 0, 0, 0.7), 3.0)
+	draw_line(from, to, Color(col, 0.7), 1.2)
+
+
+var aimed_trader := 0   # Sides: its name shows in any fight
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
 	_names_placed.clear()
+	_edge_placed.clear()
+	ties.clear()
 	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters := _attackers()
@@ -1622,11 +1667,13 @@ func _simple_marks(font: Font) -> void:
 	var pack_team := {}
 	var off_dirs := {}
 	var sides := []
+	var others_here := []
 	for id in order:
 		var o = arena.ships[id]
 		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
-			if o.team in [0, 1, 2, 3] and not o.team in sides:
+			if (o.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(o.team)) and not o.team in sides:
 				sides.append(o.team)
+			others_here.append(o)
 			var oe := _screen_or_edge(o.global_position, 28.0)
 			if oe[1]:
 				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * o.radius * 0.8)
@@ -1641,6 +1688,7 @@ func _simple_marks(font: Font) -> void:
 				pack_team[id] = o.team
 				pack_far[id] = o.global_position.distance_to(mine.global_position)
 	TeamSign.see(sides if controller.watched() == null else [0, 1])   # a watcher belongs to nobody: always the signs
+	aimed_trader = Sides.aimed_trader(mine.global_position, controller.pilot_heading() if controller.my().get("seat", "") == "helm" else (aim_point - mine.global_position if aim_point != null else -_cams[0].global_basis.z), others_here)
 	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
 	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
@@ -1672,6 +1720,8 @@ func _simple_marks(font: Font) -> void:
 		if off_pack and off_pack.ids[0] != id:
 			continue   # the nearest of them holds the arrow
 		var is_t: bool = s == locked
+		if Sides.steps_back(s, mine.target_id, aimed_trader):
+			continue
 		var dead: bool = not s.alive
 		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
 			continue
@@ -1710,7 +1760,7 @@ func _simple_marks(font: Font) -> void:
 			for cx in [-1, 1]:
 				for cy in [-1, 1]:
 					var corner: Vector2 = p + Vector2(cx * r, cy * r)
-					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
+					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)) or Sides.is_trader(s) and not is_t:   # no threat, no corners
 						continue
 					shown += int(not PaneMask.hides(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk))))   # behind a panel it tells nothing
 					corners_drawn.append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))
@@ -1734,7 +1784,7 @@ func _simple_marks(font: Font) -> void:
 				if Clarity.informed:
 					_target_box.end.y = maxf(_target_box.end.y, p.y + r + 16.0)   # its health bar
 				_target_corners = corners_drawn.slice(-shown) if shown > 0 else []
-				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), far, hot]
+				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), Sides.titled(s), far, hot]
 				var tm := TeamSign.ROOM if s.alive and TeamSign.named(s.team) else 0.0
 				if s.alive and hot == "" and _holders[1].visible and not Clarity.informed:
 					tt = "%s  %s" % [Clarity.target_word(s), far]   # the window beside it has the name
@@ -1868,7 +1918,8 @@ func _simple_marks(font: Font) -> void:
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			elif not Clarity.named_by_core(s):
-				_mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s)
+				if _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s) and Sides.is_trader(s):
+					_thread(p, _names_placed.back(), col)
 			if not dead:
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
@@ -2022,10 +2073,30 @@ func _title_sign(s: Node) -> float:
 
 var base_said := ""         # guard: what the window says a base takes
 var base_rect := Rect2()    # ... and where the window's lowest line stands
+var facing_said := ""       # guard: which of a base's guns bear on us
+var facing_rect := Rect2()
+var _facing_at := 0.0       # looked up four times a second, not every frame
+var _facing_of := 0
 
 
 static func _label_box(font: Font, at: Vector2, words: String, fs: int) -> Rect2:
 	return Rect2(at.x, at.y - fs, font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, fs + 4.0)
+
+
+## Over a base's lowest line: which of its guns bear on us from here, so that a
+## pilot can choose a side before he is in reach (vision 28 Dec). Nothing for
+## ships: they turn, and reading them is the pilot's skill.
+func _guns_facing(font: Font, s: Node) -> void:
+	if not base_said.begins_with("Takes"):
+		facing_said = ""
+		return
+	var now := Time.get_ticks_msec() * 0.001
+	if facing_said == "" or _facing_of != s.ship_id or now >= _facing_at:
+		_facing_at = now + 0.25
+		_facing_of = s.ship_id
+		facing_said = Gunnery.facing_words(s, mine)
+	facing_rect = _label_box(font, base_rect.position + Vector2(0, -8.0), facing_said, 14)
+	_label(font, facing_rect.position + Vector2(0, facing_rect.size.y - 4.0), facing_said, Color(1, 1, 1, 0.9), 14)
 
 
 ## The target window (SIMPLE): name, distance and hull; the live picture
@@ -2038,7 +2109,7 @@ func _simple_card(font: Font) -> void:
 	_lock_a = move_toward(_lock_a, float(locked), get_process_delta_time() / WINDOW_FADE)
 	_card_frame(hr, _lock_a, _win_a)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
-	var title := "%s%s   %s%s" % [Clarity.target_word(s) + "  " if locked else "", s.mark_title(), Clarity.metres(s.global_position.distance_to(mine.global_position)), ("   hull %d %%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
+	var title := "%s%s   %s%s" % [Clarity.target_word(s) + "  " if locked else "", Sides.titled(s), Clarity.metres(s.global_position.distance_to(mine.global_position)), ("   hull %d %%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
 	# the class word goes first, then the type shrinks; the distance stays.
 	var tfs := 18
@@ -2066,6 +2137,7 @@ func _simple_card(font: Font) -> void:
 			rfs -= 1
 		base_rect = _label_box(font, hr.position + Vector2(12, hr.size.y - (30.0 if not locked and Clarity.informed else 12.0)), roof, rfs)
 		_label(font, base_rect.position + Vector2(0, base_rect.size.y - 4.0), roof, Color(1, 1, 1, 0.9), rfs)
+	_guns_facing(font, s)
 	var off := OffMarks.status(s)
 	_off_lines = 1
 	if s.cloak == Cloak.FADING and s.team != mine.team:
@@ -2233,7 +2305,7 @@ func _card(c: int, font: Font) -> void:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
 	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
-	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", s.mark_title()]
+	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", Sides.titled(s)]
 	var tm := _title_sign(s)
 	if tm > 0.0:
 		TeamSign.draw(self, hr.position + Vector2(20, 17), TeamSign.LEAST, s.team)
@@ -2551,7 +2623,7 @@ func _shooters(font: Font) -> void:
 			continue   # BATTLE view: its card says it
 		fire_listed.append(id)
 		# In nebula murk you get the name, not where it hides.
-		who.append([s.mark_name(), side_word(_cams[0].global_transform.affine_inverse() * s.global_position) if Clarity.in_sight(mine, s) else ""])
+		who.append([Sides.named(s), side_word(_cams[0].global_transform.affine_inverse() * s.global_position) if Clarity.in_sight(mine, s) else ""])
 	if "--shot-also-firing" in OS.get_cmdline_user_args():
 		who.append(["Mosquito", "behind"])   # dev still
 	if not who.is_empty():
