@@ -592,6 +592,29 @@ func _run() -> void:
 		tg = BaseBot._share_fire(op, tg, arena)
 		shot_at[tg.ship_id] = true
 	_check(shot_at.size() == 2, "the Outpost shares its fire between two raiders (%d shot at)" % shot_at.size())
+	# Somebody at home: the staff call ship and part as with nobody there, until
+	# that person does; then ship and mark stay, and all shoot at them.
+	arena.crew[991] = {"team": 0, "ship": op_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	var think := func() -> void:
+		for k in 3:
+			op.set_meta("staff_turn", -100000)
+			op.set_meta("staff_look", -100000)
+			BaseBot.think(op, "helm", arena)
+	op.target_id = 0
+	op.target_module = -1
+	think.call()
+	_check(op.target_module >= 0, "with a person at one gun the Outpost's staff still call a part to shoot at")
+	var helm := range(raider.types.size()).filter(func(i): return Defs.family(raider.types[i]) in ["helm", "bridge", "command"])[0] as int
+	op.target_id = raider.ship_id
+	op.target_module = helm
+	BaseBot.person_called(op)
+	think.call()
+	_check(op.target_id == raider.ship_id and op.target_module == helm, "what a person at the Outpost marks stays marked (%d part %d, marked %d part %d)" % [op.target_id, op.target_module, raider.ship_id, helm])
+	op.target_module = -1
+	BaseBot.person_called(op)
+	think.call()
+	_check(op.target_id == raider.ship_id and op.target_module >= 0, "the ship a person picked stays picked, the staff call its parts")
+	arena.crew.erase(991)
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
