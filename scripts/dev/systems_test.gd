@@ -1447,8 +1447,10 @@ func _looks_guard() -> void:
 	var raw := []   # a key's name in a lesson's text that no key answers to
 	for f in DirAccess.get_files_at("res://scripts/tutorial"):
 		if f.ends_with(".gd"):
-			for m in RegEx.create_from_string("\\{([A-Z_]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
+			for m in RegEx.create_from_string("\\{([A-Z_ ]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
 				var k := m.get_string(1)
+				if k == "SLIDE" and f in ["glance_sheet.gd", "tutorial.gd"]:
+					continue   # the sheets write the two keys in themselves
 				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
 					raw.append("%s in %s" % [k, f])
 	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])
