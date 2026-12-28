@@ -86,6 +86,7 @@ func _draw() -> void:
 		_find_edge_packs(cam, my_ship, order)
 	else:
 		edge_pack.packs.clear()
+	var aimed := Sides.aimed_trader(cam.global_position, -cam.global_basis.z, order.map(func(q: Array) -> Node: return arena.ships[q[1]]))
 	for o in order:
 		var id: int = o[1]
 		var s = arena.ships[id]
@@ -127,6 +128,8 @@ func _draw() -> void:
 		var off_pack := edge_pack.of(id)
 		if off_pack and off_pack.ids[0] != id:
 			continue   # the nearest of them holds the arrow
+		if Sides.steps_back(s, locked, aimed):
+			continue
 		if id != locked and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
@@ -135,7 +138,7 @@ func _draw() -> void:
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s == Clarity.my_ship(arena, controller.my()):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
 		if id == locked:
-			label = "%s  %s  %s%s" % [Clarity.target_word(s), s.mark_title(), Clarity.metres(shown), CloakWords.plate(s)]
+			label = "%s  %s  %s%s" % [Clarity.target_word(s), Sides.titled(s), Clarity.metres(shown), CloakWords.plate(s)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
@@ -439,6 +442,8 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
 		draw_polyline(dia, col, 2.0)
+	elif team == Sides.TRADER and not locked:
+		pass   # no threat, no corners
 	elif friendly and not locked:
 		# Rounded corners, same footprint as the square brackets.
 		var k := r * 0.4

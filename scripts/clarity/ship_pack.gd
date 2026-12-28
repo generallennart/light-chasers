@@ -119,5 +119,5 @@ static func head(p: Dictionary) -> String:
 ## May this ship stand in a pack? Your target, a ship nearly lost, a cloak, a
 ## base and a post keep their own words; with Tab everybody has a name.
 static func may(s: Node, mine: Node, locked: Node) -> bool:
-	return s.alive and s.team != mine.team and s != locked and not Clarity.informed and not NearEnd.weak(s) \
+	return s.alive and s.team != mine.team and not Sides.is_trader(s) and s != locked and not Clarity.informed and not NearEnd.weak(s) \
 		and CloakWords.plate(s) == "" and not FieldPost.is_post(s) and not MatchRules.is_base(s)

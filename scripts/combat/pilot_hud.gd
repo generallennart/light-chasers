@@ -818,13 +818,14 @@ func _left_end() -> float:
 	return out
 
 
+const WINDOW_GAP := 10.0   # px a key row keeps from the target's window (vision, 28 Dec: they touched)
 func _row_free(r: Rect2) -> bool:
 	if _row_bar.has_area() and is_equal_approx(r.position.y, _row_bar.position.y + controller._volley_bar.ROW_Y):
 		return r.position.x > _left_end()   # its own free line in the weapon bar
 	if Clarity.under_hud_row(r, _row_back):
 		return false
 	for c: Rect2 in Clarity.card_windows:
-		if c.intersects(r):
+		if c.grow(WINDOW_GAP).intersects(r):
 			return false
 	var sr: Rect2 = Clarity.own_ship_rect
 	if sr.size.x <= 0.0:
@@ -1073,7 +1074,6 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			if w[0] == shift:
 				w[1] = str(w[1]).get_slice(" (", 0)
 				_plates[shift] = [out_there, false]
-	row_words = ", ".join((whites + greys).map(func(e): return str(e[1])))
 	shift_words = ""
 	for e in whites + greys:
 		if e[0] == shift:
@@ -1142,7 +1142,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				FirstTime.mark("jump")
 				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
-			var fighting: bool = ShipSystems.in_fight(ship, arena)
+			var fighting: bool = ShipSystems.in_fight(ship, arena) or ship.shift_boost   # one row, one fight: SHIFT's words still said so (vision, 28 Dec)
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
@@ -1150,6 +1150,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
 			elif not fighting and now - _space_flash >= 4.0 and arena.economy and (ship.forward_dry() or arena.economy.docked_base(ship) != null or arena.crew_line.size() > 1 and arena.crew_line[1][0] == "shop"):
 				pass   # at your own dock nobody flees, nor at an Exchange (vision, 24 Dec), and with dry thrusters one order stands; the key itself still answers
+			elif not fighting and now - _space_flash >= 4.0 and not Clarity.informed and not controller.in_lesson() and not controller._body_warn.harmed():
+				pass   # calm flight: with TAB, with the key, in a fight or where something hurts you (vision, 25 Dec)
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
@@ -1195,6 +1197,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		for gi in greys:
 			if place.call(gi[0]) == at:
 				row.append([gi[0], gi[1], gcol])
+	row_words = ", ".join(row.map(func(e): return str(e[1])))
 	if not row.is_empty():
 		_keycaps(cx, y, row, white, true)
 	_plates.clear()   # the travel row's alone

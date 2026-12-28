@@ -233,11 +233,15 @@ func _ready() -> void:
 	_markers.arena = arena
 	_markers.controller = self
 	layer.add_child(_markers)
+	for marks: CanvasItem in [bw, hit_words, _markers]:
+		PaneMask.put_on(marks)
+	RenderingServer.frame_pre_draw.connect(_lay_mask)
 	layer.move_child(_markers, 0)
 	_split = preload("res://scripts/clarity/split_view.gd").new()
 	_split.arena = arena
 	_split.controller = self
 	layer.add_child(_split)
+	PaneMask.put_on(_split, false)
 	layer.move_child(_split, 0)
 	var rh := preload("res://scripts/clarity/range_hud.gd").new()
 	rh.arena = arena
@@ -736,7 +740,7 @@ func _lock_target() -> void:
 			var s = arena.ships[id]
 			if Hulk.boardable(s, me.team) and s.visible and arena.same_space(s, arena.ships[on_ship]) and not _own_wreck_waits(arena.ships[on_ship], s):
 				list.append([s.global_position.distance_to(arena.ships[on_ship].global_position), id])
-		list.sort()
+		Sides.foes_first(list, arena.ships)
 		if list.is_empty():
 			return
 		var cur: int = arena.ships[on_ship].target_id
@@ -753,6 +757,8 @@ func _lock_target() -> void:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
+			if Sides.is_trader(s):
+				d = minf(d, 0.94 + (d - 0.94) * 0.01)   # only with no foe near the cross
 			if d > best_dot:
 				best_dot = d
 				best = id
@@ -773,7 +779,7 @@ func nearest_lockable() -> int:
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
-			var d: float = s.global_position.distance_squared_to(from.global_position)
+			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.is_trader(s) else 0.0)
 			if d < best_d:
 				best_d = d
 				best = id
@@ -3002,10 +3008,10 @@ func near_hull(at: Vector3, only: Node = null) -> bool:
 func _side_name(ship: Node, me: Dictionary) -> String:
 	if ship == null:
 		return ""
-	var side := "pirate" if int(ship.team) >= 4 else str(Clarity.TEAM_NAMES[int(ship.team) % 4])
+	var side := Sides.word(int(ship.team))
 	if int(ship.team) == int(me.get("team", -1)):
 		side = "ally"
-	return "%s %s" % [side, ship.mark_title()]   # four Vanguards: say which
+	return ("%s %s" % [side, ship.mark_title()]).strip_edges()   # four Vanguards: say which
 
 
 ## USE at a door: when nothing else in reach takes USE and a door of your
@@ -3858,6 +3864,8 @@ func _eye_step() -> void:
 		var d: Vector3 = ship.global_basis.inverse() * ControlLinks.dir_of(ship, best, _room_eye, aim, eye_reach(ship, _turret_pos(ship, "control")))
 		_aim_yaw = atan2(-d.x, -d.z)
 		_aim_pitch = clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3)
+	if not fresh and not _headless:
+		Sfx.ui("view_moves", Sfx.level("view_moves") + 4.0)   # ui() takes 4 off
 	_room_eye = best
 	_room_eye_ship = ship.ship_id
 	_room_eye_t = Defs.game_time()
@@ -4677,7 +4685,7 @@ func _kc_draw_ring() -> void:
 	_kc_ring.draw_arc(p, r, 0.0, TAU, 48, Color(0, 0, 0, 0.9), 7.0, true)
 	_kc_ring.draw_arc(p, r, 0.0, TAU, 48, Clarity.ACT, 3.0, true)
 	var f := ThemeDB.fallback_font
-	var t := "KILLED YOU: " + str(arena.ships[id].mark_name())
+	var t := "KILLED YOU: " + Sides.named(arena.ships[id])
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	var at := Vector2(clampf(p.x - w * 0.5, 12.0, vs.x - w - 12.0), p.y + r + 24.0 if p.y + r + 40.0 < vs.y - 150.0 else p.y - r - 12.0)
 	_kc_ring.draw_rect(Rect2(at + Vector2(-6, -17), Vector2(w + 12.0, 24.0)), Color(0.02, 0.03, 0.06, 0.86))
@@ -5006,7 +5014,7 @@ static func hook_bites(ship: Node) -> String:
 ## Hook and tractor: what a click does with them, under the weapon bar. It lay
 ## across the middle of the fight (vision, 24 Dec). While the saw turns only
 ## what holds is told.
-static func tool_line(ship: Node, seat: String) -> String:
+static func tool_line(ship: Node, seat: String, offer := true) -> String:
 	var out := []
 	# Q and E fly the ship up and down in the pilot's seat: they work the line
 	# only at a gun (systems.gd), so only there they are offered.
@@ -5020,7 +5028,7 @@ static func tool_line(ship: Node, seat: String) -> String:
 			out.append("HOOK HOLDS%s, %d m line%s   [CLICK] let go" % [" SOMEBODY" if man else "", int(ship.hook_len), "" if pilot or man else "   [E] reel in   [Q] pay out"])
 		elif w == "tractor" and ship.tractor_on != "":
 			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [ship.tractor_on.to_upper(), "" if pilot else "   [Q] push"])
-		elif idle:
+		elif idle and offer:
 			out.append("[CLICK] grab with the tractor, 300 m" if w == "tractor" else "[CLICK] fire the hook, 260 m" + hook_bites(ship))
 	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):
 		# The keys work both at once: one line that still can be read.
@@ -5055,7 +5063,7 @@ func tool_words(ship: Node, seat: String) -> String:
 	var hooks: bool = range(ship.types.size()).any(func(i): return ship.types[i] == "hook" and ship.seat_of[i] == seat and ship.hp[i] > 0.0)
 	var meal: String = Grinder.meal_words(ship, arena) if seat == "helm" or hooks else ""
 	if meal == "":
-		var line: String = tool_line(ship, seat)
+		var line: String = tool_line(ship, seat, not (seat == "helm" and _volley_bar and _volley_bar.nose_off))
 		return line if line != "" else _probe_words(ship, seat)
 	return meal + ("   [CLICK] let go of the hook" if hooks and ship.hook_on != "" else "")
 
@@ -5343,7 +5351,7 @@ func _pilot_next_target() -> void:
 		var s = arena.ships[id]
 		if s.team != ship.team and s.alive and s.visible and arena.same_space(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
-	list.sort()
+	Sides.foes_first(list, arena.ships)
 	if list.is_empty():
 		return
 	var idx := 0
@@ -5387,6 +5395,8 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		var score: float = -ang - to.length() / 100.0
 		if not s.alive:
 			score -= WRECK_PICK   # a wreck never takes the lock from a living enemy nearby
+		elif Sides.is_trader(s):
+			score -= Sides.TRADER_PICK   # nor does a trader
 		if score > best_score:
 			best_score = score
 			best = id
@@ -5924,6 +5934,12 @@ func _publish_hud_blocks() -> void:
 	# (tutorial ring) keep out of them; their own part labels still draw.
 	# (_split writes them again once it has laid them out for this frame).
 	Clarity.card_windows = _split.windows() if _split != null else ([] as Array[Rect2])
+
+
+## What the marks in the world pass behind, as the panels stand in this very frame.
+func _lay_mask() -> void:
+	if is_inside_tree():
+		PaneMask.lay(Clarity.hud_blocks, Clarity.card_windows, _globe.get_global_rect() if _globe != null and _globe.is_visible_in_tree() else Rect2())
 
 
 ## Mouse motion on the free-flight stick. The mouse moves a virtual point

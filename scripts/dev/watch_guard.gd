@@ -3,7 +3,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## mine breaks. First the last picture with the cause, then the view of a ship of
 ## a team still in, whose eyes are said at the top, Q and E over all teams.
 ## Needs a display (xvfb):
-##   --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --watch-guard[=DIR]
+##   --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue --watch-guard[=DIR]
 
 var ctl: Node
 var rules: Node
@@ -84,11 +84,43 @@ func _until_real(what: Callable, secs: float) -> void:
 
 func _physics_process(_d: float) -> void:
 	for s in _at:
+		if _at[s][0] == null:   # a place in space: [null, where, system]
+			s.system = _at[s][2]
+			s.global_position = _at[s][1]
+			s.velocity = Vector3.ZERO
+			continue
 		var b: Node = _at[s][0]
 		if is_instance_valid(s) and is_instance_valid(b):
 			s.system = b.system
 			s.global_position = b.global_position + _at[s][1]
 			s.velocity = Vector3.ZERO
+
+
+## Nothing on a watcher's screen says you or your, but YOUR TEAM IS OUT (vision).
+var _you := {}
+var _ships := false   # a label in space that would say it was there
+var _read_t := 0.0
+
+func _process(d: float) -> void:
+	_read_t += d
+	if _read_t < 0.2 or ctl == null or not ctl.watching.on() or ctl.watching.reading() or rules.winner >= 0:
+		return
+	_read_t = 0.0
+	var words: Array = arena.galaxy._flat_labels.map(func(f: Array) -> String: return str(f[0]))
+	_ships = _ships or words.any(func(t: String) -> bool: return " ships" in t)
+	words += ctl._body_warn.fog_said + [ctl._body_warn.body_said, ctl.watching.said, ctl.watching.keys_said] + Array(hud.core_drawn)
+	var stack: Array = [ctl]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is CanvasItem and not n.visible:
+			continue
+		if (n is Label or n is RichTextLabel) and n.is_visible_in_tree() and n.modulate.a > 0.05:
+			words.append(n.text)
+		stack.append_array(n.get_children())
+	for t in words:
+		for w: String in str(t).replace(":", " ").replace(",", " ").split(" "):
+			if w.to_lower() in ["you", "your", "yours"] and not str(t).begins_with("YOUR TEAM IS OUT"):
+				_you[str(t)] = true
 
 
 func _no(what: String) -> void:
@@ -127,7 +159,7 @@ func _run() -> void:
 	var r1 := _spawn(1, "Vanguard")
 	var r2 := _spawn(1, "Ranger")
 	var y1 := _spawn(2, "Vanguard")
-	_at = {_me: [red, Vector3(0, 60, 1500)], r1: [red, Vector3(300, 60, 1100)], y1: [red, Vector3(-300, 200, 500)], r2: [yel, Vector3(0, 100, 800)]}
+	_at = {_me: [red, Vector3(0, 60, 1500)], r1: [red, Vector3(300, 60, 1100)], y1: [red, Vector3(120, 120, 850)], r2: [yel, Vector3(0, 100, 800)]}
 	await _game(4.0)
 	await _pic("0_before")
 	rules.cores[0].state = "captured"
@@ -234,6 +266,25 @@ func _run() -> void:
 	if arena.galaxy.view_system != arena.galaxy.ship_system(r2):
 		_no("after a jump the view shows system %d, the ship is in %d" % [arena.galaxy.view_system, arena.galaxy.ship_system(r2)])
 	await _pic("a_jumped")
+	# In a dark nebula: the line is about that ship.
+	var ph: Node = arena.galaxy.phenomena
+	var dark := {}
+	for sy: Dictionary in arena.galaxy.data.systems:
+		for f: Dictionary in sy.features:
+			if dark.is_empty() and str(f.kind) == "nebula_dark":
+				var p: Vector3 = arena.galaxy.to_world(int(sy.id), GalaxyGen.feature_pos(f, ph.clock()))
+				if ph.nebula_at(p, int(sy.id)) == "nebula_dark":
+					dark = {"sys": int(sy.id), "at": p}
+	if dark.is_empty():
+		_no("no dark nebula in this galaxy")
+	else:
+		_at[r2] = [null, dark.at, dark.sys]
+		await _game(2.5)
+		if ctl._body_warn.fog_said.filter(func(t: String) -> bool: return t.begins_with("DARK NEBULA · it sees only ")).is_empty():
+			_no("in a dark nebula a watcher reads %s" % [ctl._body_warn.fog_said])
+		await _pic("a_nebula")
+		_at[r2] = [red, Vector3(200, 100, 1200)]
+		await _game(1.5)
 	# The map as that team has it.
 	for m: int in [1, 2]:
 		hud.map_mode = m
@@ -269,6 +320,10 @@ func _run() -> void:
 	if hud.end_said.is_empty() or hud.end_said[0] != "YOUR TEAM IS OUT" or not "RED WINS" in str(hud.end_said):
 		_no("the end page says %s" % [hud.end_said])
 	await _pic("d_end")
+	if not _you.is_empty():
+		_no("a watcher is spoken to: %s" % [_you.keys()])
+	if not _ships:
+		_no("no label in space was read")
 	print("WATCH GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)
 

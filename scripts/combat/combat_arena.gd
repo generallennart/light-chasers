@@ -702,6 +702,14 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/shape_guard.gd").new()
 		mg.arena = self
 		add_child(mg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--behind-guard")):
+		var bg: Node = load("res://scripts/dev/behind_guard.gd").new()
+		bg.arena = self
+		add_child(bg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--sides-guard")):
+		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
+		sg.arena = self
+		add_child(sg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
@@ -2045,6 +2053,7 @@ func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
 	if _drone_hp[key] <= 0.0:
+		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)))   # as one on its feet
 		drone_down(s, seat, by)
 
 
@@ -3587,6 +3596,7 @@ func eva_step_out() -> void:
 	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
+	board_heard.rpc("step_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)
 	eva_start(peer, s.global_transform * (s.interior.transform * at) if s.interior else s.global_transform * at, s.velocity, s)
 
 
@@ -3648,8 +3658,7 @@ func eva_enter_as(peer: int) -> void:
 	if w.hatch and w.ship.team == e.team:
 		crew[peer]["hatch_at"] = [w.ship.ship_id, w.key, _time]   # airlock cycle in
 	_put_on_foot(peer, w.ship.ship_id, land)
-	if w.hatch:
-		board_heard.rpc("eva_in", w.ship.ship_id, land, peer, 0.0)
+	board_heard.rpc("eva_in" if w.hatch else "step_in", w.ship.ship_id, land, peer, 0.0)
 	log_event("eva_in", {"peer": peer, "ship": w.ship.display_name(), "hatch": w.hatch})
 	if not Hulk.ours(w.ship, e.team):
 		# An enemy came in by hand: the hatch is left open (the room vents
@@ -5279,7 +5288,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos)
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id
@@ -6455,7 +6464,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const BOARD_NEAR := {"eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
+const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6477,7 +6487,7 @@ func board_heard(snd: String, ship_id: int, local: Vector3, peer: int, delay: fl
 		var reach: float = BOARD_NEAR.get(snd, INF)
 		if d < reach:
 			Sfx.through_hull(snd, pos, d, s, db if is_inf(reach) else db + linear_to_db(maxf(1.0 - smoothstep(reach * 0.4, reach, d), 0.001)))
-	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
+	elif not snd in ABOARD_ONLY and in_view_system(galaxy.ship_system(s) if galaxy else -1):
 		var p := _play_near(snd, pos, 0.04, s, BOOST_HEAR, db)
 		if p:
 			p.max_db += db   # the close-up cap must not hide the step
@@ -12569,7 +12579,7 @@ func _run_crew_test() -> void:
 		fails.append("a wreck's seconds stand still on the plate")
 	tp = TopPlates.new()
 	tp.hush = true
-	tp.say("Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
+	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")

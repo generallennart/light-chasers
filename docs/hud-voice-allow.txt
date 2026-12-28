@@ -26,3 +26,4 @@ RED IS OUT: RED CORE broke in your vault
 YOUR TEAM IS OUT: YOUR CORE broke in RED's vault
 WATCHING RED: Dana's Vanguard 1
 FREE TO TAKE: BLUE's ships stand without crew
+DUST CLOUD · slows ships, grit hurts	the watcher's words are put in by the code (body_warn.told_place)

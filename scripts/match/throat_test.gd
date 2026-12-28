@@ -67,7 +67,7 @@ func run(r: Node) -> void:
 	_check(not OutDrones._in_reach(arena, me, foe), "the fighting drone gives it up")
 	_check(int(_missile(near).target) == 0, "the homing missile flies on straight")
 	_check(not Bot.sees(me, foe, arena), "a bot's guns let go")
-	_check(galaxy.lock_lost_words(me, foe) == "LOCK LOST: %s went through a throat" % foe.mark_name(), "seen: '%s'" % galaxy.lock_lost_words(me, foe))
+	_check(galaxy.lock_lost_words(me, foe) == "LOCK LOST: %s went through a throat" % Sides.named(foe), "seen: '%s'" % galaxy.lock_lost_words(me, foe))
 	# What anybody orders from here on is refused as well.
 	me.target_id = foe.ship_id
 	galaxy._drop_far_locks()
@@ -75,7 +75,7 @@ func run(r: Node) -> void:
 
 	# 3. The same, too far off in the fog to see the mouth.
 	me.global_position = mouth + inward * (float(ths[via].r) + Phenomena.EMISSION_SIGHT + 300.0)
-	_check(galaxy.lock_lost_words(me, foe) == "LOCK LOST: %s is out of sight" % foe.mark_name(), "unseen: '%s'" % galaxy.lock_lost_words(me, foe))
+	_check(galaxy.lock_lost_words(me, foe) == "LOCK LOST: %s is out of sight" % Sides.named(foe), "unseen: '%s'" % galaxy.lock_lost_words(me, foe))
 
 	# 4. You go through it yourself.
 	galaxy.throat_last.clear()

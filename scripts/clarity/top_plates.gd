@@ -59,7 +59,9 @@ static func rank_of(text: String) -> int:
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" pinged: "):
 		return REPLY
-	var word := text.get_slice(" ", 0).trim_suffix(":")
+	# The team before a ship's name is no call of its own: "RED Ranger is CLOAKED".
+	var first := 1 if text.get_slice(" ", 0) in Clarity.TEAM_NAMES else 0
+	var word := text.get_slice(" ", first).trim_suffix(":")
 	return OWN if word == word.to_upper() or ["at your base", "your Core", "your Outpost"].any(func(w): return text.contains(w)) else REPLY
 
 

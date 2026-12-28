@@ -271,6 +271,7 @@ const TEAM_NAMES := ["BLUE", "RED", "YELLOW", "GREY"]
 
 ## NPCs (team 4 and up, pirates are 8): dark hull, mint glow, outside the team set.
 const NPC_HULL := Color("1f2b27")   # near-black hull: "not a team" in any vision
+const TRADER_GLOW := Color("d8d4c8")   # the merchant's own tone on the map; unarmed, so not the pirates' mint
 const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-checked)
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
@@ -579,6 +580,17 @@ static func under_hud(r: Rect2) -> bool:
 ## A mark in the world may pass behind a panel, never over one (vision, 25 Dec).
 ## The pieces of a filled shape, or of a line, that no panel or window covers.
 static func behind_panels(shape: PackedVector2Array, line := false) -> Array[PackedVector2Array]:
+	return _outside(shape, all_blocks(), line)
+
+
+## The same for a line and words that are no panel: key rows, news, who fires.
+static func behind_words(line: PackedVector2Array) -> Array[PackedVector2Array]:
+	var words := _extra_prev.duplicate() if Engine.get_process_frames() - _extra_prev_frame <= 2 else ([] as Array[Rect2])
+	words.append_array(extra_blocks())
+	return _outside(line, words, true)
+
+
+static func _outside(shape: PackedVector2Array, blocks: Array[Rect2], line: bool) -> Array[PackedVector2Array]:
 	var left: Array[PackedVector2Array] = [shape]
 	var lo := shape[0]
 	var hi := shape[0]
@@ -586,7 +598,7 @@ static func behind_panels(shape: PackedVector2Array, line := false) -> Array[Pac
 		lo = lo.min(q)
 		hi = hi.max(q)
 	var box := Rect2(lo, hi - lo).grow(2.0)
-	for b in all_blocks():
+	for b in blocks:
 		if not b.intersects(box):
 			continue
 		var pane := PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), b.end, Vector2(b.position.x, b.end.y)])
@@ -716,6 +728,8 @@ static func hull(team: int) -> Color:
 	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team == Sides.TRADER:
+		return TRADER_GLOW
 	if team >= 4:
 		return NPC_GLOW
 	return TEAM_GLOW[posmod(team + _shift(), 4)] if team >= 0 else Color("c3c8d0")

@@ -31,7 +31,7 @@ static func window(s: Node) -> String:
 
 
 static func last(s: Node, ago: float) -> String:
-	return "LAST SEEN · %s, %d s ago" % [s.mark_name(), floori(ago)]
+	return "LAST SEEN · %s, %d s ago" % [Sides.named(s), floori(ago)]
 
 
 ## The one who cloaks: [key works now, words, is he seen]. [] = no generator aboard.
@@ -54,7 +54,7 @@ static func seen_by(s: Node, arena: Node) -> String:
 		return ""
 	var o = arena.ships.get(s.cloak_by)
 	if o != null:
-		return "SEEN by %s, %s" % [o.mark_name(), Clarity.metres(s.global_position.distance_to(o.global_position))]
+		return "SEEN by %s, %s" % [Sides.named(o), Clarity.metres(s.global_position.distance_to(o.global_position))]
 	return "SEEN by somebody outside" if s.cloak_by == Cloak.BY_SUIT else "SEEN by somebody aboard"
 
 
@@ -93,7 +93,7 @@ static func edge(ci: CanvasItem, p: Vector2, dir: Vector2) -> void:
 static func no_lock(ship: Node, arena: Node) -> String:
 	var last = arena.ships.get(ship.cloak_lock)
 	if last != null and Cloak.hides(last, ship.team):
-		return "%s is CLOAKED: nothing to lock on to" % last.mark_name()
+		return "%s is CLOAKED: nothing to lock on to" % Sides.named(last)
 	# The lock takes whoever is in sight, also behind you: so nobody is, and how
 	# far you see is why (QA round 58: 600 m in tangled space).
 	var far := " · you see only %s here" % Clarity.metres(Clarity.fog_limit) if Clarity.fog_limit < Clarity.SIGHT_RADIUS else ""

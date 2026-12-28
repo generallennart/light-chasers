@@ -659,7 +659,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 		txt = ahead
 		tw = aw
 		tp = _beside
-	elif not behind and area.has_point(p) and not Clarity.under_hud(spot.grow(-14.0) if col == WarheadWarn.COL else spot):   # it moves: a ring half on a plate beats an arrow
+	elif not behind and area.has_point(p) and not _covered(spot.grow(-14.0) if col == WarheadWarn.COL else spot):   # it moves: a ring half on a plate beats an arrow
 		if edge_only:
 			return Rect2()
 		if not off_marks or not Clarity.under_marks(Rect2(p - Vector2(20, 20), Vector2(40, 40)), _way_own):
@@ -720,7 +720,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 			for way: Vector2 in ([Vector2.UP, Vector2.DOWN] if p.y > hides.get_center().y else [Vector2.DOWN, Vector2.UP]):
 				var cand := Vector2(p.x, hides.end.y + 18.0 if way == Vector2.UP else hides.position.y - 18.0)
 				var two := _arrow_rects(cand, way, tw)
-				if not two.any(func(q): return Clarity.under_hud(q) or q.intersects(own) or Clarity.under_marks(q, _way_own)):
+				if not two.any(func(q): return _covered(q) or q.intersects(own) or Clarity.under_marks(q, _way_own)):
 					over = cand
 					dir = way
 					way_dir = way
@@ -731,7 +731,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 			var two := _arrow_rects(cand, dir, tw)
 			var lr: Rect2 = two[0]
 			var ar: Rect2 = two[1]
-			if not Rect2(Vector2.ZERO, size).grow(-8.0).encloses(lr) or Clarity.under_hud(lr) or Clarity.under_hud(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
+			if not Rect2(Vector2.ZERO, size).grow(-8.0).encloses(lr) or _covered(lr) or _covered(ar) or lr.intersects(Clarity.own_ship_rect) or ar.intersects(Clarity.own_ship_rect):
 				return false
 			if off_marks and (Clarity.under_marks(lr, _way_own) or Clarity.under_marks(ar, _way_own)):
 				return false
@@ -819,7 +819,7 @@ func _beside_ship(p: Vector2, own: Rect2, tw: float, off_marks: bool) -> bool:
 	var above := Vector2(own.get_center().x - tw * 0.5, keep.position.y - 14.0)
 	for c: Vector2 in ([left, right, above] if p.x < own.get_center().x else [right, left, above]):
 		var r := Rect2(c + Vector2(-6, -16), Vector2(tw + 12.0, 22.0))
-		if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not Clarity.under_hud(r) and not (off_marks and Clarity.under_marks(r, _way_own)):
+		if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not _covered(r) and not (off_marks and Clarity.under_marks(r, _way_own)):
 			_beside = c
 			return true
 	return false
@@ -836,10 +836,15 @@ func _words_clear(tp: Vector2, tw: float, p: Vector2, off_marks := false) -> Vec
 			var r := Rect2(q + Vector2(-6, -16), Vector2(tw + 12, 22))
 			if off_marks and Clarity.target_label_on() and Clarity.target_label_rect.grow_individual(48.0, 0.0, 48.0, 0.0).intersects(r):
 				continue   # beside the target's name it reads as one line with it (vision, 24 Dec)
-			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not Clarity.under_hud(r) and not r.intersects(Clarity.own_ship_rect) \
+			if Rect2(Vector2.ZERO, size).grow(-8.0).encloses(r) and not r.grow(1.0).intersects(Rect2(p - Vector2(20, 20), Vector2(40, 40))) and not (off_marks and Clarity.under_marks(r, _way_own)) and not _covered(r) and not r.intersects(Clarity.own_ship_rect) \
 					and not (ring.has_area() and ring.intersects(r)):
 				return q
 	return tp
+
+
+## A way mark tells of a danger: neither a panel nor the target window may cut it.
+static func _covered(r: Rect2) -> bool:
+	return Clarity.under_hud(r) or Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(r))
 
 
 ## The stellar wind's push, on your ship (variety: inside a Wolf-Rayet shell
@@ -1149,6 +1154,7 @@ func _draw_fog() -> void:
 
 
 var fog_said: Array = []   # guard: the lines last drawn
+var body_said := ""
 
 func _watches() -> bool:
 	return controller.watching != null and controller.watching.on()
@@ -1163,6 +1169,25 @@ static func told(line: String) -> String:
 	for w: Array in [["YOU ARE IN IT", "RIGHT IN IT"], ["you see ", "it sees "], ["see you ", "see it "], ["sees you", "sees it"], [" you ", " it "]]:
 		line = line.replace(w[0], w[1])
 	return line.trim_suffix(" you") + (" it" if line.ends_with(" you") else "")
+
+## A label out in space for a watcher: nobody can slow or burn them, so it speaks
+## of ships (vision, 28 Dec): "DUST CLOUD · slows ships, grit hurts".
+static func told_place(line: String) -> String:
+	if _you == null:
+		_you = RegEx.create_from_string("\\byou\\b")
+	return _you.sub(line, "ships", true)
+
+static var _you: RegEx
+
+
+## The label as it reads now; its own words come back with the next match.
+static func tell_place(l: Label3D, other: bool) -> void:
+	if other and " you" in l.text:
+		l.set_meta("to_you", l.text)
+		l.text = told_place(l.text)
+	elif not other and l.has_meta("to_you"):
+		l.text = l.get_meta("to_you")
+		l.remove_meta("to_you")
 
 const ORDERS := ["   SLOW DOWN", "   TURN AWAY", " · nothing out here", ", cruise past", " · get behind", " · safe here", ": jump out"]
 
@@ -1234,6 +1259,13 @@ func _top_place(box: Rect2, own: Rect2, calm := false) -> Rect2:
 ## fight (vision, 24 Dec); "" = nothing that near. A blast more than 10 s off is
 ## a line at STANDS.
 const NOW_S := 10.0
+## Something hurts the ship here, or is about to, and has its plate. A cloud that
+## only slows or hides you does not count.
+func harmed() -> bool:
+	return _in_heat or _in_storm or _burn_line != "" or _strange_line != "" or not _w.is_empty() \
+		or _region in ["ion_storm", "radiation", "strangelet", "jet_lobe"] or SweepWarn.active or ShadeWay.active and not ShadeWay.safe
+
+
 func now_words() -> String:
 	if Clarity.map_open or Clarity.walking:
 		return ""
@@ -1288,6 +1320,7 @@ func _draw() -> void:
 		text += "   SLOW DOWN" if _w.get("land", false) else "   TURN AWAY" + ("  (no way back past it)" if _w.kind == "BLACK HOLE" else "")
 	if _watches():
 		text = told(text)
+	body_said = text
 	var fs := 16 if lvl > 0 else 14
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := size.y * 0.13
