@@ -967,7 +967,7 @@ func _draw() -> void:
 				# In a window only where your guns do reach it: below an Outpost it
 				# stood in empty space and read as misplaced (vision, 28 Dec).
 				if i > 0:
-					if not _nose_meets(nose, reach * tan(mine.pilot_scatter())):
+					if not _nose_meets():
 						continue
 					window_ring = true
 				# Dark first: on a white star the pale ring was gone (vision).
@@ -1082,19 +1082,11 @@ func _tile_px(i: int, ship: Node) -> float:
 const NEAR_BREAK := 0.3
 
 
-## Does the pilot's ring, `wide` metres around `nose`, touch the target, or the
-## place where it will be when the shots arrive?
-func _nose_meets(nose: Vector3, wide: float) -> bool:
-	var speed: float = controller._markers._seat_speed(mine, "helm")
-	var way: Vector3 = (target.velocity - mine.velocity) * (nose.distance_to(mine.global_position) / speed) if speed > 0.0 else Vector3.ZERO
-	var line: Vector3 = -mine.global_basis.z
-	for k in target.types.size():
-		if target.ghost[k]:
-			continue
-		var off: Vector3 = target.global_transform * target.cell_pos(k) - mine.global_position
-		for at: Vector3 in [off, off + way]:
-			if at.dot(line) > 0.0 and at.cross(line).length() < wide + target.CELL:
-				return true
+## Would one of the pilot's guns hit the target now?
+func _nose_meets() -> bool:
+	for g in mine.types.size():
+		if mine.seat_of[g] == "helm" and mine.hp[g] > 0.0 and not Gunnery.weapon_of(mine, g).is_empty() and Gunnery.on_target(mine, g, target, -mine.global_basis.z):
+			return true
 	return false
 
 
@@ -2443,6 +2435,9 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		var dir := (want - m).normalized()
 		if seat == "helm":
 			dir = Gunnery.fire_dir(mine, g, dir)   # pilot guns fire along their mount
+		if not Gunnery.on_target(mine, g, s, dir):
+			continue
+		dir = Gunnery.shot_dir(mine, g, dir)
 		# The weapons thread's prediction: arc, own parts in the way, shields,
 		# rocks, allies; the straight line at the gun's full range.
 		var ph: Dictionary = ShipSystems.predict_hit(mine, g, dir)
@@ -2452,7 +2447,7 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		# Near a black hole the line bends exactly as the shot will (vision:
 		# what you see is what the shot does), sampled from the same function.
 		var bent: PackedVector3Array = _bent_path(m, dir, m.distance_to(hit_at))
-		var meets := func(q: Vector3) -> bool: return q.distance_to(s.global_position) < s.radius * 1.2
+		var meets := func(q: Vector3) -> bool: return q.distance_to(s.global_position) < s.radius * 1.2   # a bent shot: by its path
 		if not bent.is_empty():
 			if not range(1, bent.size()).any(func(k: int) -> bool: return meets.call(Geometry3D.get_closest_point_to_segment(s.global_position, bent[k - 1], bent[k]))):
 				continue
@@ -2473,8 +2468,6 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 				draw_arc(prev, 5.0, 0, TAU, 12, colb, 2.0)
 			continue
 		var past: Vector3 = Geometry3D.get_closest_point_to_segment(s.global_position, m, m + dir * maxf(m.distance_to(hit_at), m.distance_to(s.global_position)))
-		if not meets.call(past):
-			continue
 		# A near miss ends beside the target, not far behind it.
 		var lands: bool = m.distance_to(hit_at) <= m.distance_to(past) + s.radius * 1.2
 		var friendly: bool = bool(ph.ally) and bears

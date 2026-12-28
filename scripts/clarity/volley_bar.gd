@@ -220,10 +220,10 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 
 
 const OFF_AFTER := 0.3    # s the nose is off before the bar says so
-const OFF_SLACK := 2.0    # deg past the target's edge that still count as on it
-const OFF_KEEP := 3.0     # deg less once it is said, so that it never flickers
+const OFF_KEEP := 0.02    # rad less once it is said, so that it never flickers
 var _off_s := 0.0
 var no_shot := false      # the line says NO SHOT: tiles and the click key say it too
+var click_hits := false   # a click now sends a loaded gun's shot at something it hits (Gunnery.on_target); the ready tick asks it
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
 
 
@@ -244,11 +244,18 @@ func _seat_short(ship: Node, st: String, t: Node) -> bool:
 
 ## Does this fixed pilot gun, fired now, miss the target's whole width?
 func _passes_by(ship: Node, g: int, t: Node, said: bool) -> bool:
-	if t == null or not t.alive or Gunnery.gun_dir(ship, g) != Gunnery.DIRS.front or Gunnery.weapon_of(ship, g).has("homing"):
+	if t == null or not t.alive or t.system != ship.system or Gunnery.gun_dir(ship, g) != Gunnery.DIRS.front:
 		return false
-	var to: Vector3 = t.global_position - ship.global_transform * ship.cell_pos(g)
-	var edge := rad_to_deg(atan2(t.radius, maxf(to.length(), 1.0))) + OFF_SLACK - (OFF_KEEP if said else 0.0)
-	return rad_to_deg((-ship.global_basis.z).angle_to(to)) > edge
+	return not Gunnery.on_target(ship, g, t, -ship.global_basis.z, OFF_KEEP if said else 0.0)
+
+
+## Would one of these pilot guns hit another enemy in its reach?
+func _on_another(ship: Node, guns: Array, t: Node) -> bool:
+	for id in arena.ships:
+		var o: Node = arena.ships[id]
+		if o != t and o != ship and o.alive and o.team != ship.team and not Cloak.hides(o, ship.team) and guns.any(func(g: int) -> bool: return Gunnery.click_hits(ship, g, o, -ship.global_basis.z)):
+			return true
+	return false
 
 
 ## The word on a tile whose gun cannot hit your target now; "" = the head has it.
@@ -385,6 +392,7 @@ func _draw() -> void:
 	head_now = ""
 	head_rect = Rect2()
 	signs_now = 0
+	click_hits = false
 	tiles_now.clear()
 	note_rect = Rect2()
 	note_now = ""
@@ -447,9 +455,11 @@ func _draw() -> void:
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
-	# The pilot's fixed guns fire along the nose: with a side shown they pass the
-	# locked target by, whatever their charge (vision, 25 Dec).
-	var off_it := guns.filter(func(g): return ship.hp[g] > 0.0 and _passes_by(ship, g, t, was_off)) if seat == "helm" and controller.pilot_locked() else []
+	# The pilot's fixed guns fire along the nose: with a side shown, or flying free,
+	# they pass the target by, whatever their charge (vision, 25 and 28 Dec).
+	var off_it := guns.filter(func(g): return ship.hp[g] > 0.0 and _passes_by(ship, g, t, was_off)) if seat == "helm" else []
+	if not off_it.is_empty() and not controller.pilot_locked() and _on_another(ship, off_it, t):
+		off_it = []   # flying free the nose is on somebody else: that click hits
 	_off_s = _off_s + get_process_delta_time() if not off_it.is_empty() else 0.0
 	nose_off = _off_s > OFF_AFTER
 	if nose_off:
@@ -650,6 +660,7 @@ func _draw() -> void:
 	# promise of a hit (vision, QA r11: "CLICK TO FIRE" before the lock).
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
+	click_hits = ready and not quiet and not no_arc and not off_aim and (ahead or shoots.any(func(gi: int) -> bool: return not why.has(gi) and not short.has(gi)))
 	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	var no_cp: bool = guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
 	if linked and (no_cp or not ship.control_guns):
@@ -683,7 +694,7 @@ func _draw() -> void:
 	elif far:
 		head = "OUT OF RANGE: %s, reach %s" % ["%s %s" % [t.design.get("name", ""), Clarity.metres(t_dist)], Clarity.metres(reach * EDGE)]   # named: it may not be the ship you look at; the reach at which this line goes away, so it never reads "555 m, reach 560 m"
 	elif nose_off:
-		head = nose_line(controller.pilot_face())
+		head = nose_line(controller.pilot_face() if controller.pilot_locked() else Vector3.ZERO)   # R turns only a locked ship
 	# A seat whose only gun is a beam array or a Halberd says what the click does.
 	if arrays.size() == guns.size() and dry.is_empty() and offs.is_empty():
 		var ah := array_head(ship, guns[0], ready)

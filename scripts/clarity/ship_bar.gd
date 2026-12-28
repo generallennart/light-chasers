@@ -2308,6 +2308,41 @@ func _supply_count(g: Dictionary, what: String) -> Array:
 	return out
 
 
+## What a fallen control room takes with it, and what the enemy finds behind it
+## (vision, 28 Dec: a note, no plate). Doors: only with no other such room standing.
+static func fallen_room(s: Node) -> Array[String]:
+	var out: Array[String] = []
+	var rooms := range(s.types.size()).filter(func(i: int) -> bool: return "doors" in Defs.MODULES[s.types[i]].get("controls", []))
+	if rooms.is_empty() or not rooms.any(func(i: int) -> bool: return s.hp[i] <= 0.0):
+		return out
+	if rooms.all(func(i: int) -> bool: return s.hp[i] <= 0.0):
+		out.append("Doors can no longer be locked from afar")
+	for i: int in rooms:
+		if s.hp[i] <= 0.0 and brain_behind(s, i):
+			out.append("The %s is next behind it" % Clarity.brain_word(s).to_lower())
+			break
+	return out
+
+
+## Going aft from part i, is the first part that still stands the cockpit?
+static func brain_behind(s: Node, i: int) -> bool:
+	var at := {}
+	var stern := -999
+	for k in s.types.size():
+		for c: Vector3i in s.cells_of(k):
+			stern = maxi(stern, c.z)
+			if s.hp[k] > 0.0:
+				at[c] = k
+	for c: Vector3i in s.cells_of(i):
+		for z in range(c.z + 1, stern + 1):
+			var k: int = at.get(Vector3i(c.x, c.y, z), -1)
+			if k >= 0:
+				if Defs.family(s.types[k]) in Defs.BRAINS or s.types[k] in Defs.BRAINS:
+					return true
+				break
+	return false
+
+
 func _sys_lines(g: Dictionary) -> Array:
 	var out := []   # [text, colour]
 	var n: int = g.parts.size()
@@ -2395,6 +2430,9 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if g.get("key", "") == "control":
+		for l in fallen_room(_ship):
+			out.append([l, WARN if l.begins_with("The") else Color(1, 1, 1, 0.8)])
 	if int(g.get("probes", 0)) > 0:
 		out.append(["ENEMY PROBE on it: go there, hold %s to tear it off" % fix, WARN])
 	if g.get("hot", false):

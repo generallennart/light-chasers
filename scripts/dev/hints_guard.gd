@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _room_gone, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2924,6 +2924,113 @@ func _side_shown() -> String:
 	arena.crew.erase(900 + foe.ship_id)
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
+	await _wait(0.5)
+	return out
+
+
+## A fallen control room's note: what is gone, and that the cockpit is next only
+## where it is (any ship; here a Citadel whose rooms are moved about).
+func _room_gone() -> String:
+	var s: Node = await _foe("Citadel", _me.global_position + Vector3(0, 900, 0))
+	var Bar := preload("res://scripts/clarity/ship_bar.gd")
+	s.cells = s.cells.duplicate()
+	s.sizes = s.sizes.duplicate()
+	var rooms := []
+	var brain := -1
+	for i in s.types.size():
+		if "doors" in Defs.MODULES[s.types[i]].get("controls", []):
+			rooms.append(i)
+		elif brain < 0 and s.types[i] in Defs.BRAINS:
+			brain = i
+	var out := ""
+	if rooms.is_empty() or brain < 0:
+		out = "the Citadel has %d control rooms and cockpit %d" % [rooms.size(), brain]
+	else:
+		var r: int = rooms[0]
+		var far := Vector3i(60, 0, 0)   # beside the ship, where nothing else stands
+		s.cells[brain] = far
+		s.cells[r] = far + Vector3i(0, 0, -s.sizes[r].z - 1)
+		var wall := -1
+		for i in s.types.size():
+			if s.sizes[i] == Vector3i.ONE and i != r and i != brain:
+				wall = i
+				break
+		var words := func() -> String: return " / ".join(Bar.fallen_room(s))
+		var gone := "Doors can no longer be locked from afar"
+		var next := "The %s is next behind it" % Clarity.brain_word(s).to_lower()
+		if words.call() != "":
+			out = "with the room standing the note says '%s'" % words.call()
+		for q: int in rooms:
+			s.hp[q] = 0.0
+		if out == "" and words.call() != gone + " / " + next:
+			out = "the cockpit behind the fallen room reads '%s'" % words.call()
+		s.cells[r] = far + Vector3i(0, 0, s.sizes[brain].z + 1)
+		if out == "" and words.call() != gone:
+			out = "the cockpit in front of the fallen room reads '%s'" % words.call()
+		s.cells[r] = far + Vector3i(0, 0, -s.sizes[r].z - 1)
+		s.cells[wall] = far + Vector3i(0, 0, -1)   # a plate between them, all across
+		s.sizes[wall] = Vector3i(s.sizes[r].x, s.sizes[r].y, 1)
+		if out == "" and words.call() != gone:
+			out = "with a part between room and cockpit it reads '%s'" % words.call()
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+	await _wait(0.3)
+	return out
+
+
+## Flying free with a target the bar, the window's lines and the shots themselves
+## say the same (vision, 28 Dec: CLICK TO FIRE over a window without a line). The
+## nose goes round from the target to behind it and a volley is fired at each place.
+func _one_word() -> String:
+	var was: Vector3 = _me.global_position
+	var at: Vector3 = was + Vector3(0, 5000, 0)   # out of reach of the Outpost's own guns
+	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -320))
+	foe.shield_max = 0.0
+	foe.shield_hp = 0.0
+	var turn := [0.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis(Vector3.UP, turn[0]), at)
+		_me.target_id = foe.ship_id
+		foe.velocity = Vector3.ZERO
+		foe.ang_velocity = Vector3.ZERO
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -320))
+	var bar: Control = _ctl._volley_bar
+	var out := ""
+	var said := {}
+	for deg: float in [0.0, 6.0, 25.0, 90.0, 180.0, 0.0]:
+		turn[0] = deg_to_rad(deg)
+		_ctl._set_heading_from(_me)
+		var full := false
+		for _k in 60:   # loaded, and the word has settled
+			await _wait(0.2)
+			full = _ctl.seat_charge(_me, "helm") >= 1.0
+			if full and _k > 5:
+				break
+		var ready: bool = bar.head_now.begins_with("VOLLEY READY")
+		var lines: int = _ctl._split.aim_drawn.size()
+		await _snap("one_word_%d" % roundi(deg))
+		var word: String = bar.head_now
+		var clicks: bool = bar.click_hits
+		foe.fires.clear()   # what burns on in it is no hit
+		foe.breaches.clear()
+		await _wait(1.0)
+		foe.last_hit = -100.0
+		_ctl._volley += 1
+		await _wait(6.0)   # its slowest bolt is there or past
+		var hit: bool = foe.last_hit > 0.0
+		print("[hints] nose %d deg off: '%s', %d lines, click_hits %s, the volley hit %s" % [roundi(deg), word, lines, clicks, hit])
+		said[deg] = hit
+		if out == "" and (not full or ready != (lines > 0) or ready != clicks or ready != hit):
+			out = "nose %d degrees off the target: loaded %s, the bar says ready %s, the window has %d lines, the volley hit %s" % [roundi(deg), full, ready, lines, hit]
+	if out == "" and (not said[0.0] or said[90.0]):
+		out = "the volleys hit %s: the test proves nothing" % said
+	_me.target_id = 0
+	_hold = Callable()
+	_me.global_position = was
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	await _wait(0.5)
 	return out
 
