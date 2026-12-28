@@ -1084,6 +1084,8 @@ const NEAR_BREAK := 0.3
 
 ## Would one of the pilot's guns hit the target now?
 func _nose_meets() -> bool:
+	if target == null:   # the window stands on a ship that blows up
+		return false
 	for g in mine.types.size():
 		if mine.seat_of[g] == "helm" and mine.hp[g] > 0.0 and not Gunnery.weapon_of(mine, g).is_empty() and Gunnery.on_target(mine, g, target, -mine.global_basis.z):
 			return true

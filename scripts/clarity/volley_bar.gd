@@ -59,6 +59,8 @@ func _ship() -> Node:
 const SLIDE := 120.0   # px per second
 const GUN_LIFT := 28.0   # at a gun: room for its key row below the crew's volleys
 var _lift := 0.0
+const DOWN_AFTER := 0.4   # s
+var _down_t := 0.0
 var _was_shown := false
 
 
@@ -90,7 +92,12 @@ func _process(delta: float) -> void:
 	if not _was_shown:
 		_lift = lift
 	_was_shown = true
-	_lift = move_toward(_lift, lift, SLIDE * delta)
+	# Down again a moment later: in the frame your target dies its corners, its
+	# plate and this title change already, and the bar's white edges jumped with
+	# them (art measured 4 % of the picture in one frame, 28 Dec).
+	_down_t = _down_t + delta if lift < _lift else 0.0
+	if lift > _lift or _down_t >= DOWN_AFTER:
+		_lift = move_toward(_lift, lift, SLIDE * delta)
 	position = Vector2(cx - W / 2.0, vs.y - _lift - size.y)
 	queue_redraw()
 

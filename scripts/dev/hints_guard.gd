@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5038,4 +5038,71 @@ func _one_order() -> String:
 				out = "%s, broken %s, reads %s" % [g.name, broken, lines]
 	_tab(false)
 	await _leave(was)
+	return out
+
+
+## The first system that breaks in a fight draws the jump key bright for 4 s, and
+## never while the jump would be refused (vision, 28 Dec, specs/first-break-plan.md).
+## The bar stays where it is in the frame the target dies.
+func _bright_key() -> String:
+	var ph: Control = _ctl._pilot_hud
+	var fb: FirstBreak = _ctl.first_break
+	var out := ""
+	for refused in [false, true]:
+		var was: int = await _board("Vanguard")
+		var s: Node = _me
+		var at: Vector3 = s.global_position
+		var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -350))
+		foe.set_meta("tutorial_safe", true)
+		_hold = func() -> void:
+			s.velocity = Vector3.ZERO
+			s.global_position = at
+			s.global_basis = Basis.IDENTITY
+			if is_instance_valid(foe):
+				foe.velocity = Vector3.ZERO
+				foe.global_position = at + Vector3(0, 0, -350)
+				foe.inputs = {}
+			for i in s.types.size():
+				if refused and Defs.MODULES[s.types[i]].has("jump"):
+					s.hp[i] = 0.0
+		arena.lock_target(s.ship_id, foe.ship_id)
+		await _wait(3.0)
+		if ph.bright_key != "":
+			out = "the jump key is bright before anything broke"
+		for i in s.types.size():
+			if Defs.family(s.types[i]) == "shield":
+				s.set_module_hp(i, 0.0)
+		var lit := 0.0
+		var said := ""
+		for _k in 30:
+			await _wait(0.2)
+			if ph.bright_key != "":
+				lit += 0.2
+				if said == "" and lit > 1.0:
+					said = PilotHud.space_words
+					await _snap("bright_key")
+			elif refused and _k == 5:
+				await _snap("bright_key_refused")
+		print("[hints] jump refused %s: key bright %.1f s, '%s', line '%s', can leave %s" % [refused, lit, PilotHud.space_words, fb.line, FirstBreak.can_leave(s, arena)])
+		if out == "" and refused and lit > 0.0:
+			out = "the jump is refused and its key was bright for %.1f s" % lit
+		elif out == "" and not refused and (lit < 3.0 or lit > 5.0 or not said.begins_with("emergency jump")):
+			out = "the shield broke and the jump key was bright for %.1f s: '%s'" % [lit, said]
+		if not refused:
+			var bar: Control = _ctl._volley_bar
+			var y: float = bar.position.y
+			arena.ships.erase(foe.ship_id)
+			foe.queue_free()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			print("[hints] target gone: the bar went %.1f px" % (bar.position.y - y))
+			if out == "" and absf(bar.position.y - y) > 0.1:
+				out = "in the frame the target goes the bar moves by %.1f px" % (bar.position.y - y)
+			await _wait(2.0)
+			if out == "" and absf(bar.position.y - y) < 0.1:
+				print("[hints] (the bar has one height with and without a target here)")
+		else:
+			arena.ships.erase(foe.ship_id)
+			foe.queue_free()
+		await _leave(was)
 	return out

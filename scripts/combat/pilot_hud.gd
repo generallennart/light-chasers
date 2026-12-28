@@ -667,8 +667,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			draw_rect(r, Color(0.05, 0.07, 0.12, 0.85 * fa))
 			var kc: Color = items[k][2] if items[k].size() > 2 else col
 			draw_rect(r, Color(kc, 0.9 * fa), false, 3.5 if items[k].size() > 3 else 1.5)   # heavy frame: this key waits for you
+			if big and items[k][0] == bright_key:   # the look of a gun that is ready
+				draw_rect(r, READY_KEY)
 			draw_line(r.position + Vector2(2, r.size.y + 1), r.end + Vector2(-2, 1), Color(kc, 0.5 * fa), 2.0)
-		Clarity.key_string(self, _font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0], fs - 1, items[k][2] if items[k].size() > 2 else col)
+		Clarity.key_string(self, _font, Vector2(x + (kw - _font.get_string_size(items[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x) / 2.0, y), items[k][0], fs - 1, Color.BLACK if big and kw > 0.0 and items[k][0] == bright_key else items[k][2] if items[k].size() > 2 else col)
 		if str(items[k][1]).find("\n") >= 0:   # wrapped: two smaller lines beside the key
 			var ls: PackedStringArray = str(items[k][1]).split("\n")
 			var wc: Color = Color(items[k][2], 0.85 * fa) if items[k].size() > 2 else Color(1, 1, 1, 0.85 * fa)
@@ -992,7 +994,9 @@ var _jump_at := -10.0
 ## The SHIFT entry's words this frame (guards read it).
 static var row_words := ""   # guard: all words of the row
 static var shift_words := ""
+const READY_KEY: Color = preload("res://scripts/clarity/volley_bar.gd").READY
 static var space_words := ""
+var bright_key := ""   # the key drawn bright this frame (FirstBreak), "" = none
 var _shift_flash := -10.0
 var _space_flash := -10.0
 var _force_charge := "--shot-jump-charge" in OS.get_cmdline_user_args()
@@ -1115,6 +1119,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# Somebody on the hull: said, never blocked (vision, 23 Dec).
 	var out_there := Outside.out_words(arena, ship)
 	_plates.clear()
+	bright_key = ""
 	plates_drawn.clear()
 	if out_there != "":
 		for w in whites:
@@ -1204,6 +1209,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
 				whites.append(["HOLD " + space, "emergency jump%s (%d s%s)" % [where, int(ShipSystems.emergency_secs(ship, arena)), ", can be stopped" if fighting else ""]])
+				if controller.first_break.key_bright(ship, arena, controller._plate_t):
+					bright_key = whites[-1][0]   # the first system broke: from now on leaving is worth a thought
 			else:
 				# The lone-hole refusal is the real reason when it applies.
 				var why: String = "every lane leads into a lone black hole" if _ejump_why.find("lone black hole") >= 0 else _jump_why
