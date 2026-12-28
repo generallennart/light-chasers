@@ -20,7 +20,16 @@ const NATIVE := {"mining": Vector3i(1, 1, 2), "mines": Vector3i(1, 1, 2), "halbe
 	# multi-cell rooms (builder-3d sizes): one model spans the whole footprint
 	"reactor": Vector3i(2, 1, 2), "reactor_l": Vector3i(3, 1, 3), "thruster": Vector3i(1, 1, 2), "thruster_l": Vector3i(2, 1, 2),
 	"shield": Vector3i(1, 1, 2), "shield_l": Vector3i(2, 1, 2), "cloak": Vector3i(2, 1, 2), "medbay": Vector3i(2, 1, 2),
-	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2), "strange_seeder": Vector3i(2, 1, 2), "strange_launcher": Vector3i(2, 1, 3)}
+	"pod": Vector3i(1, 1, 2), "deep_scanner": Vector3i(1, 1, 2), "strange_seeder": Vector3i(2, 1, 2), "strange_launcher": Vector3i(2, 1, 3),
+	"hook": Vector3i(1, 1, 2), "booster": Vector3i(1, 1, 2), "drones_guard": Vector3i(2, 1, 2), "drones_fight": Vector3i(2, 1, 2), "drones_watch": Vector3i(2, 1, 2), "fabricator": Vector3i(2, 1, 2), "mender": Vector3i(4, 1, 2)}
+## Open machines on a low plate: their edges are never cut (PartBevel).
+const OPEN := ["hook", "o2", "extinguisher", "hatch", "booster", "booster_s", "drones_guard", "drones_fight", "drones_watch", "fabricator", "mender"]
+## What a ship is FOR stands on a plate in the team's paint, so it is the first
+## thing one sees of a ship: every weapon, shields, and the one big machine.
+## Rooms and engines stay bare.
+const PADS := ["laser", "laser_lite", "laser_rapid", "laser_m", "laser_l", "cannon", "cannon_lite", "cannon_m", "cannon_l",
+	"rocket", "rocket_lite", "rocket_m", "rocket_l", "pd", "pd_l", "ion", "emp", "stunner", "firebomb", "breachbomb", "halberd",
+	"ward", "shield", "shield_l", "cloak", "teleporter", "teleporter_l", "jump_l", "strange_seeder", "hook", "tractor", "prism", "probe2", "mender"]
 const GUNNERY := "res://scripts/combat/gunnery.gd"
 const GUN_SCALE := 1.3
 const GUN_FAMILIES := ["laser", "cannon", "rocket", "pd"]
@@ -82,7 +91,7 @@ static func meshes(type: String) -> Dictionary:
 		var bm := BoxMesh.new()
 		bm.size = Vector3.ONE * 0.94
 		out.body = bm
-	if HullSkin.sloped:
+	if HullSkin.sloped and not type in OPEN:
 		PartBevel.slope(type, path.get_file().get_basename(), out)
 	_cache[type] = out
 	return out
@@ -502,7 +511,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 		var bp := ThrusterPlume.new()
 		bp.team = team
 		bp.booster = true
-		bp.position = Vector3(0, 0, nat.z * 0.5 + 0.1)
+		bp.position = Vector3(0, 0.12, nat.z * 0.5 + 0.1)   # BOOST_Y in make_parts.py
 		holder.add_child(bp)
 		out["plume"] = bp
 	if ms.wreck:
@@ -517,6 +526,15 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 
 ## Switch a part made by make_part() between whole and wrecked (charred stub
 ## with a blown-out bite; stays visible so everyone sees what was lost).
+## Another material on a part's plates (PADS); a charred wreck keeps its look.
+static func paint_pad(part: Dictionary, m: Material) -> void:
+	var body: MeshInstance3D = part.body
+	if body.has_meta("hulk_was"):
+		body.set_meta("hulk_was", m)
+	else:
+		body.material_override = m
+
+
 static func set_wrecked(part: Dictionary, wrecked: bool) -> void:
 	if part.wreck == null:
 		return

@@ -102,10 +102,18 @@ func _ready() -> void:
 
 ## Every bar has its gun's number and its weapon, in the same order whatever happens,
 ## the eye stands on the view's one, and the target part's words cross no bracket.
+var _order: Array = []
 func _bars(guns: Array, eye: int) -> void:
 	var t: Dictionary = ctl._volley_bar.tiles_now
 	print("    ", t.values())
-	var good: bool = t.keys() == guns
+	var order: Array = t.keys()
+	var same := order.duplicate()
+	same.sort()
+	var good: bool = same == guns and (_order.is_empty() or order == _order)
+	_order = order
+	for k in range(1, order.size()):   # a gunner's guns stand side by side, under one number
+		var st: String = me.seat_of[order[k]]
+		good = good and (st == me.seat_of[order[k - 1]] or not order.slice(0, k).any(func(i): return me.seat_of[i] == st))
 	for g in guns:
 		var want := "%s %s" % [str(me.seat_of[g]).to_upper().replace("GUN", "GUN "), Clarity.part_name(me.types[g]).to_upper()]
 		good = good and str(t.get(g, "")).begins_with(want) and str(t.get(g, "")).contains("<view>") == (g == eye)

@@ -182,7 +182,8 @@ func _draw_goals(vs: Vector2) -> void:
 		var main_text: String = _goals[0].text if not _goals.is_empty() else ""
 		if main_text.get_slice(":", 0) != _last_main.get_slice(":", 0):
 			_banner_until = now + BANNER_WAIT if main_text != "" else 0.0
-			_banner_text = main_text
+			# The news of it has said this already ("YOU HAVE THE RED CORE: bring it ...").
+			_banner_text = "" if ["CARRY ", "ESCORT THE ", "HOLD THE ", "STOP THE THIEF", "RETAKE YOUR CORE from"].any(func(w): return main_text.begins_with(w)) else main_text
 		_last_main = main_text
 	if _goals.is_empty():
 		return
@@ -207,6 +208,10 @@ func _draw_goals(vs: Vector2) -> void:
 	# Waypoint in space for the main goal.
 	if g0.pos != null and map_mode == 0:
 		way_said = str(g0.get("mark", ""))
+		var held: Dictionary = rules.cores_for(_my_team()).get(int(g0.core), {})
+		if str(held.get("state", "")) == "captured":
+			Clarity.core_base = int(held.get("base", 0))
+			Clarity.core_base_frame = Engine.get_process_frames()
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:
@@ -214,9 +219,23 @@ func _draw_goals(vs: Vector2) -> void:
 			# (its position here means nothing in this system).
 			var path: Array = galaxy.route(here, there)
 			if not path.is_empty():
-				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s · gate" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col)
+				_waypoint(vs, galaxy.jump_point(here, path[0]), "%s via %s · gate" % [str(g0.get("mark", g0.kind.to_upper())), galaxy.system(path[0]).name], g0.col, 0.0, false, int(g0.core))
 		else:
-			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col)
+			_waypoint(vs, g0.pos, str(g0.get("mark", g0.kind.to_upper())), g0.col, 0.0, false, int(g0.core), str(g0.who))
+
+
+## The words of a way mark on their plate. A Core's: its own sign and its name in
+## its own colour, who has it in white like the distance (vision, 25 Dec).
+func _way_text(tr: Rect2, text: String, own: String, col: Color, core: int, sign_w: float) -> void:
+	if sign_w > 0.0:
+		TeamSign.draw(self, Vector2(tr.position.x + 2.0 + TeamSign.SIDE * 0.5, tr.get_center().y), TeamSign.LEAST, core)
+	var at := Vector2(tr.position.x + 6.0 + sign_w, tr.position.y + 15.0)
+	if own == "":
+		Clarity.name_dist(self, _font, at, text, col, 14, 3, 0.7)
+		return
+	draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.7))
+	draw_string(_font, at, own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	draw_string(_font, at + Vector2(_font.get_string_size(own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 0), text.substr(own.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 
 
 ## Your own Outpost carries its name (vision, 24 Dec): small in calm flight, as
@@ -321,7 +340,7 @@ static func _way_steps() -> Array[Vector2]:
 
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
-func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false) -> void:
+func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false, core := -1, who := "") -> void:
 	# The world is drawn by the split view's own camera when it is on; the
 	# root viewport camera then sits unused at the origin.
 	var split: Control = arena.controller._split if arena.controller and arena.controller._split_on() else null
@@ -333,24 +352,37 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var from: Vector3 = s.global_position if s else cam.global_position
 	var dist := from.distance_to(pos)
 	# The way through a gate: the number is the gate's distance, not home's.
-	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
+		text = label + " · " + who   # your target's own words have the distance
+	var sign_w: float = 0.0 if TeamSign.points(core).is_empty() else TeamSign.SIDE + 4.0
 	var margin := 40.0
 	# Keep clear of the left HUD column (globe, goals, ship card) and the
 	# key strip at the bottom.
-	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 else margin)
-	var top := maxf(view.position.y + margin, Clarity.top_reserved + margin)
+	var left := maxf(view.position.x + margin, 400.0 if vs.x > 1000.0 and not Clarity.walking else margin)
+	var top := maxf(view.position.y + margin, 0.0 if Clarity.walking else Clarity.top_reserved + margin)
 	var area := Rect2(left, top, view.end.x - margin - left, view.end.y - margin - 70.0 - top)
 	if area.size.x < 50.0 or area.size.y < 50.0:
 		return
 	if not cam.is_position_behind(pos):
 		var p: Vector2 = split._project(0, pos) if split else cam.unproject_position(pos)
-		if area.has_point(p):
+		# Under a window the spot cannot be seen: then the arrow at the edge.
+		var spot := Rect2(p - Vector2(16, 16), Vector2(32, 32))
+		if area.has_point(p) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(spot)):
 			var d := 9.0
 			# The goal wins its spot (vision, Core clip): text on a plate, kept
 			# off the reticle, and claimed as a mark so world labels yield.
-			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + sign_w
 			var tp := p + Vector2(0, 30 + nudge)
 			var tr := Rect2(tp.x - tw * 0.5 - 6.0, tp.y - 15.0, tw + 12.0, 21.0)
+			if nudge == 0.0:
+				# Below, above, beside: where they lie neither on your own ship nor on a panel.
+				for to: Vector2 in [Vector2(0, 30), Vector2(0, -21), Vector2(tw * 0.5 + 26.0, 5), Vector2(-tw * 0.5 - 26.0, 5)]:
+					var at := Rect2(p.x + to.x - tw * 0.5 - 6.0, p.y + to.y - 15.0, tw + 12.0, 21.0)
+					if view.grow(-4.0).encloses(at) and not at.intersects(Clarity.own_ship_now()) and not Clarity.under_hud(at) and not Clarity.card_windows.any(func(w: Rect2) -> bool: return w.intersects(at)):
+						tp = p + to
+						tr = at
+						break
 			# Off the pilot's stick ring (it sits on the nose, often right on
 			# the goal): drop the words under the ring, with a short leader.
 			var ring: Rect2 = Clarity.stick_ring
@@ -358,11 +390,19 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 				tp.y = ring.end.y + 24.0
 				tr.position.y = tp.y - 15.0
 				draw_line(p + Vector2(0, 14), Vector2(p.x, tr.position.y), Color(col, 0.6), 1.2)
-			draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
-			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color(col, 0.85))
-			draw_arc(p, 14.0, 0, TAU, 24, Color(0, 0, 0, 0.8), 3.5)
-			draw_arc(p, 14.0, 0, TAU, 24, col, 1.5)
-			_text_c(tp, text, 14, col, true)
+			for piece in Clarity.behind_panels(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)])):
+				draw_colored_polygon(piece, Color(col, 0.85))
+			var ring_pts := PackedVector2Array()
+			for i in 25:
+				ring_pts.append(p + Vector2.from_angle(TAU * i / 24.0) * 14.0)
+			var arcs := Clarity.behind_panels(ring_pts, true)
+			for arc in arcs:
+				draw_polyline(arc, Color(0, 0, 0, 0.8), 3.5)
+			for arc in arcs:
+				draw_polyline(arc, col, 1.5)
+			if not Clarity.under_hud(tr):
+				draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
+				_way_text(tr, text, label if who != "" else "", col, core, sign_w)
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -380,7 +420,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var ty: float = (area.size.y * 0.5) / maxf(absf(dir.y), 0.001)
 	var e0 := c + dir * minf(tx, ty)
 	var side := dir.orthogonal()
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + sign_w
 	# The arrow and its words are ONE piece (vision, QA r15: the words had
 	# stepped above the weapon bar while the arrow stayed under its corner).
 	# Together they step inward, away from the edge, until the whole piece
@@ -401,19 +441,24 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	# without an arrow). One that may wait (`quiet`) waits.
 	var found := false
 	var spots := _way_steps()   # nearest to the edge spot first
+	if Clarity.walking:
+		# On foot the middle of the picture is the room: along the edge only.
+		spots = []
+		for q: Vector2 in Clarity.edge_slots(area, e0):
+			spots.append(q)
 	for tries in spots.size() * 2 + (0 if quiet else 1):
 		var sp: Vector2 = spots[tries % spots.size()]
 		if quiet and sp.x > QUIET_IN:
 			continue   # it belongs to the edge: it waits rather than stand in the picture
-		e = e0 + step * sp.x + along * sp.y
+		e = sp if Clarity.walking else e0 + step * sp.x + along * sp.y
 		if not area.grow(1.0).has_point(e) and tries < 2 * spots.size():
 			continue
 		# Words inside the screen, clear of the arrow, on a plate (vision, Core
 		# clip: "CORE via X 36.5 km" ran off the right edge under the arrow).
 		# Right beside the arrow in every direction: the way out of a box is its
 		# nearer side (they stood 80 px above a slanted one).
-		var gone := minf((tw * 0.5 + 6.0) / maxf(absf(dir.x), 0.001), 10.5 / maxf(absf(dir.y), 0.001))
-		tp = e - dir * (16.0 + gone) + Vector2(0, 4.5 + nudge)
+		var gone := minf((tw * 0.5 + 6.0 + 14.0) / maxf(absf(dir.x), 0.001), (10.5 + 14.0) / maxf(absf(dir.y), 0.001))   # 14: the arrow's own half
+		tp = e - dir * gone + Vector2(0, 4.5 + nudge)
 		tp.x = clampf(tp.x, area.position.x + tw * 0.5 + 6.0, area.end.x - tw * 0.5 - 6.0)
 		# Never over the screen's edge (end of a match, 25 Dec: the thief's way
 		# home had half its letters).
@@ -439,7 +484,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
-	_text_c(tp, text, 14, col, true)
+	_way_text(tr, text, label if who != "" else "", col, core, sign_w)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	if _way_mine.size() > 24:   # a few arrows, a few frames
@@ -591,6 +636,10 @@ func _draw_status(vs: Vector2) -> void:
 	if goal:   # the notice with the same words goes meanwhile (_step_goal)
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
+	if rules.out.has(team) and rules.winner == -2:
+		var ship := _my_ship()
+		core_drawn.append(CoreWords.out_line(rules.teams, rules.out, ship != null and ship.alive))
+		y += _core_chip(Vector2(Clarity.under_globe_x, y), core_drawn[-1], Clarity.glow(team), true, team)
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
 		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team else "YOUR"
@@ -619,8 +668,10 @@ func _draw_status(vs: Vector2) -> void:
 					if c.state == "vault" and rules.get("survey") and rules.survey.sees_core(team, int(t)):
 						txt = "%s CORE: in its vault in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"broken":
-				txt = "%s CORE broke" % tn
-		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0:
+				txt = "" if int(t) == team else "%s CORE broke" % tn   # your own: the line above says what it means
+		if map_mode != 0 and c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team != int(t):
+			txt += " · on every map"
+		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0 and not CoreWords.on_plate(int(t)):
 			var clock := "   breaks in %d:%02d" % [int(c.countdown) / 60, int(c.countdown) % 60]
 			txt = txt.replace("\n", clock + "\n") if "\n" in txt else txt + clock
 		if txt != "":
@@ -665,8 +716,6 @@ func _draw_status(vs: Vector2) -> void:
 		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
-	if rules.out.has(team) and rules.winner == -2:
-		_text_c(Vector2(vs.x * 0.5, y + 10), "YOUR TEAM IS OUT: %s. Watching the rest." % rules.out[team], 18, Color(1, 0.8, 0.6))
 	_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
@@ -729,6 +778,12 @@ func _ml_flush() -> void:
 		# A gate's name may cross a belt (it stays by its ring), and a region's
 		# own word lies on it (off < 0); every other name keeps off.
 		var e: Array = _ml_q[k]
+		if e.size() > 7:
+			var c := _beam_spot(e[7], e[2], e[8])
+			if c != Vector2.INF:
+				_ml_log.append([e[2], _ml_used[-1], -1.0, e[0]])
+				_text_l(c, e[2], e[3], e[4])
+				continue
 		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0, e[6])
 	_ml_q.clear()
 	_ml_first = 0
@@ -737,7 +792,7 @@ func _ml_flush() -> void:
 func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false, low := false) -> void:
 	var c := _ml_spot(anchor, off, t, size, must, off_belt, low)
 	if c != Vector2.INF:
-		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0])
+		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0, anchor])
 		_text_l(c, t, size, col)
 		# A word that found its room only a step away is tied to its mark, or it
 		# names whatever lies beside it (LANDING SITE stood over an ore rock).
@@ -971,6 +1026,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_beam_at.clear()
 	_you_at = Vector2.INF
 	note_marks.clear()
+	_region_notes.clear()
+	_sweeps.clear()
+	_you_box = Rect2()
 	_note_sys = sys_id
 	var size := minf(vs.x, vs.y) * 0.82
 	var centre := vs * 0.5 + Vector2(0, 20)
@@ -1046,6 +1104,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		# pull round, so the safe side keeps moving.
 		var holes := centres.all(func(cp): return str((cp[1] as Dictionary).get("kind", "")) == "hole")
 		_ml(centre + Vector2(0, sr * 0.7), 4.0, binary_word(holes), 12, Color(t.star, 0.85))
+		_region_notes[binary_word(holes)] = SystemTypes.PLACES["holes" if holes else "suns"].line
 	if Gen.GIANT_RAD.has(str(sys.type)):
 		# A blue giant's radiation zone at its true size (the region).
 		var rz := Gen.giant_zone(sys) * scale
@@ -1092,6 +1151,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				var hh := sqrt(maxf(0.0, rr * rr - o.x * o.x)) * 0.8
 				draw_line(c + o + Vector2(-hh * 0.4, hh), c + o + Vector2(hh * 0.4, -hh), Color(mc, 0.35), 1.0)
 			_ml(c, rr + 4, "METEOR FIELD", 12, mc)
+			_region_notes["METEOR FIELD"] = SystemTypes.feature_note("meteor_field")
+			if rr < 60.0:
+				_note(c, "METEOR FIELD", SystemTypes.feature_note("meteor_field"), mc)
 			if rr < 60.0:   # a small field is a mark: no name runs into it
 				_ml_used.append(Rect2(c - Vector2(rr + 4, rr + 4), Vector2(rr + 4, rr + 4) * 2.0))
 		if sys.has("tangle"):
@@ -1119,6 +1181,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
 			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
+			var shop: Array = galaxy.shop_known(team, sys_id)
+			_note(to_map.call(sys.station), "MERCHANT" if shop.is_empty() else str(shop[0]).to_upper(), shop_words(shop), Color("d8d4c8"), false)
 		_draw_finds(sys_id, to_map)
 		_draw_sites(sys, to_map)
 	else:
@@ -1133,7 +1197,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_text_c(Vector2(centre.x, uy), ul, 12, Color(0.8, 0.82, 0.9))
 		var uw := _font.get_string_size(ul, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		_ml_used.append(Rect2(centre.x - uw * 0.5 - 4.0, uy - 16.0, uw + 8.0, 22.0))
-	if known and map_mode == 1 and not note_marks.is_empty():   # how to point, once there is something to point at
+	if known and map_mode == 1:   # how to point
 		var pl := "hold TAB and point at a mark for its notes"
 		var plw := _font.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		var plr := Rect2(centre.x - plw * 0.5 - 4.0, frame.end.y - 22.0, plw + 8.0, 20.0)
@@ -1148,6 +1212,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 				draw_arc(sp2, 7.0, 0, TAU, 20, Color(0, 0, 0, 0.8), 4.0)
 				draw_arc(sp2, 7.0, 0, TAU, 20, ClearWay.COL, 2.0)
 				_ml(sp2, 10.0, "SHADE", 12, ClearWay.COL)
+				_region_notes["SHADE"] = SystemTypes.PLACES.shade.line
 		else:
 			_draw_clear_way(sys_id, sys, to_map, scale, frame, centres)
 	_draw_post_rings(sys_id, team, to_map, scale, frame)
@@ -1161,6 +1226,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		_ml_used.append(Rect2(p - Vector2(9, 9), Vector2(18, 18)))
 		_ml_rings_at.append(Rect2(p - Vector2(8, 8), Vector2(16, 16)))
 		_ml_gate(p, 11, "> %s" % galaxy.system(to).name, 12, Color("9fd8ff"))
+		_note(p, "GATE TO %s" % str(galaxy.system(to).name).to_upper(), gate_words(sys, to, team), Color("9fd8ff"))
 	if area.size.x <= 0.0 and galaxy.type_known(team, sys_id):
 		_draw_info_card(sys_id, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	if map_only.size() > 2:
@@ -1170,51 +1236,169 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_draw_wrecks(sys_id, team, to_map)
 	_ml_flush()
 	if map_mode == 1:
+		_note_names(sys_id, team, known)
 		_note_plate(frame)
 
 
 # --- Notes of the mark you point at (economy's plan, passed by vision 25 Dec) ----------
-# Nests and ore fields, only for who points at them, only in a system the team
-# has scouted. No list and no other mark: nothing tells people where to go.
+# Only for who points at them. No list and no other mark: nothing tells people
+# where to go. Every mark has one (specs/map-notes-plan.md): gates and landing
+# sites always, the rest once the team has scouted the system; a note says
+# nothing the long card (CTRL) does not, and both take their words from
+# SystemTypes and Galaxy's last_seen.
 
 const Pir := preload("res://scripts/match/pirates.gd")
 const NOTE_REACH := 16.0    # px round a mark that count as pointing at it
-var note_marks: Array = []  # [[place on the screen, name, words, colour], ...]: marks you can point at
+var note_marks: Array = []  # [[place on the screen, name, words, colour, lasting = no "as last seen", area of a printed name], ...]
+var _region_notes := {}     # printed name -> its note: a region answers at its name only
+var _you_box := Rect2()     # YOU and its ring: no plate lies on them
 var system_marks: Array = []   # guard: [[place, system], ...] on the galaxy map
 var card_of := -1           # guard: whose card stands beside it
 var note_said := ""         # guard: the words on the plate, "" = none
+const SAME_SPOT := 8.0
+var note_names: Array = []  # guard: the names on the plate
 var note_old := false       # no ship of yours is there: the plate says so
 var _note_sys := -1         # the system on the map
 const AS_LAST_SEEN := "as last seen"
 var note_box := Rect2()     # guard: where it stands
 
 
+func _note(p: Vector2, name: String, words: String, col: Color, lasting := true, area := Rect2()) -> void:
+	note_marks.append([p, name, words, col, lasting, area])
+
+
+## The way through a gate: how far, and what the other side's own card says of it.
+func gate_words(sys: Dictionary, to: int, team: int) -> String:
+	if galaxy.is_lone_hole(to):
+		return SystemTypes.LONE_HOLE_LINE
+	var far := ""
+	for l in galaxy.data.lanes:
+		if (l[0] == sys.id and l[1] == to) or (l[1] == sys.id and l[0] == to):
+			far = "%.1f ly" % l[2]
+	if not galaxy.type_known(team, to):
+		return far + ". What lies there is not known yet"
+	return "%s. %s, hostility %d" % [far, galaxy.notes(to, team).type_name, _level_of(to, team)]
+
+
+## shop = Galaxy.shop_known()
+static func shop_words(shop: Array) -> String:
+	if shop.is_empty():
+		return "not visited: what it buys and sells is unknown"
+	return "Pays well for %s, sells %s cheap. %s." % [Items.label(shop[1]), Items.label(shop[2]),
+		"No contracts" if shop[3] == 0 else "%d contract%s" % [shop[3], "" if shop[3] == 1 else "s"]]
+
+
+## Once every name has its place: a region answers at its printed name, and a
+## mark's own name answers like the mark.
+func _note_names(sys_id: int, team: int, known: bool) -> void:
+	for h: Array in galaxy.notes(sys_id, team).get("hazards", []):   # what its star does, as the card has it
+		var word: String = {"Heat band": "HEAT", "Accretion disc": "DISC", SystemTypes.EFFECTS.jets.name: SweepWarn.NAME.jet}.get(h[0], str(h[0]).to_upper())
+		var first := str(h[1]).get_slice(". ", 0)
+		if not _region_notes.has(word):
+			_region_notes[word] = first if first.ends_with(".") else first + "."
+	var marks := note_marks.duplicate()
+	for l: Array in _ml_log:
+		var words: String = _region_notes.get(l[0], "")
+		if words != "":
+			_note((l[1] as Rect2).get_center(), l[0], words, Color(0.85, 0.87, 0.98), true, l[1])
+			continue
+		for m: Array in marks:
+			if (l[3] as Vector2).distance_to(m[0]) < 6.0:
+				_note(m[0], m[1], m[2], m[3], m.size() > 4 and m[4], l[1])
+				break
+
+
+## A beam that turns answers along its whole line as well as at its name, and
+## for a few seconds more while you keep still: it has moved on before you have
+## read a word. Its plate stands where you point.
+var _sweeps: Array = []   # [[name, points of the beam], ...]
+var _sweep_at := [Vector2.INF, "", -9.0]   # where you pointed, at what, when
+var _sweep_box := Rect2()
+func _swept(best: Array, at: Vector2) -> Array:
+	var now := Time.get_ticks_msec() / 1000.0
+	var word := str(best[1]) if not best.is_empty() and _sweeps.any(func(s): return s[0] == best[1]) else ""
+	if best.is_empty():
+		for s: Array in _sweeps:
+			for k in (s[1] as PackedVector2Array).size() - 1:
+				if at.distance_to(Geometry2D.get_closest_point_to_segment(at, s[1][k], s[1][k + 1])) < 9.0:
+					word = s[0]
+		if word == "" and now - _sweep_at[2] < 5.0 and at.distance_to(_sweep_at[0]) < 6.0:
+			word = _sweep_at[1]
+		elif word != "":
+			_sweep_at[2] = now
+	elif word != "":
+		_sweep_at[2] = now
+	if word == "" or not _region_notes.has(word):
+		if best.is_empty():
+			_sweep_box = Rect2()
+		return []
+	if at.distance_to(_sweep_at[0]) >= 6.0 or _sweep_at[1] != word:
+		_sweep_at = [at, word, now]
+		_sweep_box = Rect2()
+	# At its name the name is framed: a ring would lie across the word.
+	var framed: bool = best.size() > 5 and best[1] == word and (best[5] as Rect2).has_point(at)
+	return [_sweep_at[0], word, _region_notes[word], SWEEP_COL, true, best[5] if framed else Rect2()]
+
+
 func _note_plate(frame: Rect2) -> void:
 	note_said = ""
+	note_names.clear()
 	note_old = false
 	note_box = Rect2()
 	var at := pointer()
 	var best: Array = []
-	for m: Array in note_marks:
-		if at.distance_to(m[0]) <= NOTE_REACH and (best.is_empty() or at.distance_to(m[0]) < at.distance_to(best[0])):
+	var least := INF
+	for m: Array in note_marks:   # a mark before a name, the nearer before the farther
+		var d := at.distance_to(m[0])
+		if m.size() > 5 and (m[5] as Rect2).has_area():
+			d = NOTE_REACH if (m[5] as Rect2).grow(2.0).has_point(at) else INF
+		if d <= NOTE_REACH and d < least:
+			least = d
 			best = m
+	var turns := _swept(best, at)
+	if not turns.is_empty():
+		best = turns
 	if best.is_empty():
 		return
 	note_said = best[2]
-	note_old = not note_said.begins_with("not visited") and not galaxy.watched(_my_team(), _note_sys)
-	draw_arc(best[0], 14.0, 0, TAU, 32, Color.WHITE, 1.5, true)
-	var lines: Array = [[best[1], best[3]]]
-	for l: String in wrap_words(_font, note_said, 14, 260.0):
-		lines.append([l, Color.WHITE])
-	if note_old:
-		lines.append([AS_LAST_SEEN, Color(0.75, 0.8, 0.9)])
+	# What it explains stays free: the mark in its ring, or a region's name in its frame.
+	var is_mark: bool = best.size() < 6 or not _region_notes.has(best[1]) or not (best[5] as Rect2).has_area()
+	var own := Rect2(best[0] - Vector2(16.0, 16.0), Vector2(32.0, 32.0))
+	if is_mark:
+		draw_arc(best[0], 14.0, 0, TAU, 32, Color.WHITE, 1.5, true)
+	else:
+		own = (best[5] as Rect2).grow(3.0)
+		draw_rect(own, Color.WHITE, false, 1.5)
+	# Two things on one spot (a cache in an ore field): nobody can point at one of
+	# them, so the plate names both.
+	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and m[1] != best[1] and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
+		and (m[0] as Vector2).distance_to(best[0]) < SAME_SPOT)
+	var lines: Array = []
+	var away: bool = not galaxy.watched(_my_team(), _note_sys)
+	note_old = false
+	for m: Array in both:
+		lines.append([m[1], m[3]])
+		for l: String in wrap_words(_font, m[2], 14, 260.0):
+			lines.append([l, Color.WHITE])
+		note_names.append(m[1])
+		# Each says it for itself: once at the foot it read as the last one's only (vision, 28 Dec).
+		if away and not (m.size() > 4 and m[4]) and not str(m[2]).contains("not visited"):
+			note_old = true
+			lines.append([AS_LAST_SEEN, Color(0.75, 0.8, 0.9)])
 	var w := 0.0
 	for l: Array in lines:
 		w = maxf(w, _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
-	note_box = _note_spot(best[0], Vector2(w + 20.0, lines.size() * 19.0 + 12.0), frame)
-	var near: Vector2 = (best[0] as Vector2).clamp(note_box.position, note_box.end)
-	if near.distance_to(best[0]) > 24.0:   # not right beside it: a line says whose notes these are
-		draw_line((best[0] as Vector2).move_toward(near, 14.0), near, Color(1, 1, 1, 0.7), 1.0, true)
+	if turns.is_empty() or not _sweep_box.has_area():
+		note_box = _note_spot(own, Vector2(w + 20.0, lines.size() * 19.0 + 12.0), frame)
+		_sweep_box = note_box
+	else:
+		note_box = _sweep_box   # it stays while the names round it move on
+	var from := own.get_center().clamp(note_box.position, note_box.end).clamp(own.position, own.end)
+	var near := from.clamp(note_box.position, note_box.end)
+	if near.distance_to(from) > 8.0:   # not right beside it: a line says whose notes these are
+		if is_mark:
+			from = (best[0] as Vector2).move_toward(near, 14.0)
+		draw_line(from, near, Color(1, 1, 1, 0.7), 1.0, true)
 	draw_rect(note_box, Color(0.02, 0.03, 0.06))
 	draw_rect(note_box, Color(1, 1, 1, 0.7), false, 1.0)
 	for k in lines.size():
@@ -1225,15 +1409,17 @@ func _note_plate(frame: Rect2) -> void:
 ## that covers no name or mark. With none within NOTE_FAR it covers a mark
 ## rather than a name.
 const NOTE_FAR := 70.0
-func _note_spot(p: Vector2, size: Vector2, frame: Rect2) -> Rect2:
+func _note_spot(own: Rect2, size: Vector2, frame: Rect2) -> Rect2:
+	var p := own.get_center()
 	var inner := frame.grow(-4.0)
-	var own := Rect2(p - Vector2(16.0, 16.0), Vector2(32.0, 32.0))   # the ring round the mark
 	var spots: Array = []   # [gap to the mark, place]
-	for x in range(int(-NOTE_FAR - size.x), int(NOTE_FAR) + 1, 6):
-		for y in range(int(-NOTE_FAR - size.y), int(NOTE_FAR) + 1, 6):
+	var half := own.size * 0.5 - Vector2(16.0, 16.0)   # a name is wider than a mark
+	for x in range(int(-NOTE_FAR - size.x - half.x), int(NOTE_FAR + half.x) + 1, 6):
+		for y in range(int(-NOTE_FAR - size.y - half.y), int(NOTE_FAR + half.y) + 1, 6):
 			var box := Rect2(p + Vector2(x, y), size)
-			if inner.encloses(box) and not box.intersects(own):
-				spots.append([p.distance_to(p.clamp(box.position, box.end)), box])
+			if inner.encloses(box) and not box.intersects(own) and not box.intersects(_you_box):
+				var q := p.clamp(box.position, box.end)
+				spots.append([q.distance_to(q.clamp(own.position, own.end)), box])
 	spots.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var spot := Rect2(p + Vector2(20.0, -16.0), size)
 	var least := INF
@@ -1321,15 +1507,14 @@ static func finds_for(k: Array, sys_id: int, list: Array) -> Array:
 
 
 func _draw_finds(sys_id: int, to_map: Callable) -> void:
-	if arena.get("economy") == null or arena.economy.view == null:
-		return
-	for f in finds_for(galaxy.known.get(_my_team(), []), sys_id, arena.economy.view.snap.get("finds", [])):
+	for f in finds_for(galaxy.known.get(_my_team(), []), sys_id, galaxy.finds_known(_my_team(), sys_id)):   # as your team last saw them
 		var local: Vector3 = galaxy.local_of(f[1])
 		var p: Vector2 = to_map.call(local)
 		_find_mark(p, f[0])
 		_height_tick(p, local.y, FIND_COL)
 		_ml_used.append(Rect2(p - Vector2(10, 9), Vector2(20, 18)))
 		_ml(p, 11, FIND_WORDS[f[0]], 12, FIND_COL)
+		_note(p, FIND_WORDS[f[0]], SystemTypes.PLACES[f[0]].line, FIND_COL, false)
 
 
 ## Where a base can stand on a world (LandingSites): an arrow down onto level
@@ -1340,6 +1525,7 @@ func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
 		LandingSites.draw_sign(self, p)
 		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
 		_ml(p + Vector2(0, -5), 11, LandingSites.WORD, 12, LandingSites.COL)
+		_note(p + Vector2(0, -5), LandingSites.WORD, SystemTypes.PLACES.landing.line, LandingSites.COL)
 
 
 func _find_mark(p: Vector2, kind: String) -> void:
@@ -1809,13 +1995,42 @@ func _draw_info_card(sys_id: int, at: Vector2, vs: Vector2) -> void:
 
 ## The system card's lines ([text, size, colour]) as `team` sees them: one
 ## source for the card and its guard test (no enemy home shows before a visit).
+func _level_of(sys_id: int, team: int) -> int:
+	var ph = galaxy.get("phenomena")
+	return 5 if galaxy.is_lone_hole(sys_id) or (ph and ph.seed_progress(galaxy.system(sys_id)) >= 1.0) else int(galaxy.notes(sys_id, team).level)
+
+
+## The long card's lines for what stands on the system map: the same words as
+## the notes there. [[name, words], ...], like things counted.
+func place_lines(sys_id: int, team: int) -> Array:
+	var sys: Dictionary = galaxy.system(sys_id)
+	var old := "" if galaxy.watched(team, sys_id) else ", " + AS_LAST_SEEN
+	var rows: Array = []
+	if galaxy.is_known(team, sys_id):
+		if sys.get("merchant", false) and sys.has("station"):
+			var shop: Array = galaxy.shop_known(team, sys_id)
+			rows.append(["Merchant" if shop.is_empty() else str(shop[0]), shop_words(shop), "" if shop.is_empty() else old])
+		for n: Array in galaxy.nests_known(team, sys_id):
+			if n.size() >= 3:
+				rows.append(["Pirate nest", Pir.nest_words(n), old])
+		for f in finds_for(galaxy.known.get(team, []), sys_id, galaxy.finds_known(team, sys_id)):
+			rows.append([SystemTypes.PLACES[f[0]].name, SystemTypes.PLACES[f[0]].line, old])
+	for si in LandingSites.all(sys):
+		rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
+	var out: Array = []
+	for r: Array in rows:
+		if not out.any(func(o): return o == r):
+			out.append(r)
+	return out.map(func(o): return [str(o[0]) + (" x%d" % rows.count(o) if rows.count(o) > 1 else "") + o[2], o[1]])
+
+
 func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var inf: Dictionary = galaxy.notes(sys_id, my_t)
 	if inf.is_empty():
 		return []
 	var lines: Array = []    # [text, size, colour]
 	var ph0 = galaxy.get("phenomena")
-	var lvl: int = 5 if galaxy.is_lone_hole(sys_id) or (ph0 and ph0.seed_progress(galaxy.system(sys_id)) >= 1.0) else int(inf.level)
+	var lvl := _level_of(sys_id, my_t)
 	var gc := _level_col(lvl)
 	var sysd: Dictionary = galaxy.system(sys_id)
 	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
@@ -1849,7 +2064,7 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 		var sp: float = ph.seed_progress(sysd)
 		lines.append(["Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
-		lines.append(["DO NOT JUMP HERE: nothing escapes its pull and no jump opens inside.", 13, _level_col(5)])
+		lines.append([SystemTypes.LONE_HOLE_LINE, 13, _level_col(5)])
 	if not seen:
 		lines.append(["Minerals: tends to hold %s" % _mat_names(inf.common), 13, Color(0.85, 0.88, 0.95)])
 	else:
@@ -1899,6 +2114,8 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 			lines.append(["• %s: %s" % [h[0], h[1]], 13, Color(1.0, 0.82, 0.65)])
 		for f in (inf.features if seen else []):
 			lines.append(["• %s: %s" % [f[0], f[1]], 13, Color(0.8, 0.85, 1.0)])
+		for p in place_lines(sys_id, my_t):
+			lines.append(["• %s: %s" % [p[0], p[1]], 13, Color(0.8, 0.85, 1.0)])
 		if not seen:
 			lines.append(["• Finds, traders, pirates: not scouted (visit it)", 13, Color(0.8, 0.85, 1.0)])
 		for r in (inf.rare_matter if seen else []):
@@ -1978,9 +2195,10 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 				pts.append(to_map.call(ph.jet_dirs(sys, fr)[k] * R * fr))
 			draw_polyline(pts, Color(SWEEP_COL, 0.95), 3.0)
 			_ml_keep_line(pts)
+			_sweeps.append([SweepWarn.NAME.jet, pts])
 			var tip: Vector2 = pts[8]
 			_sweep_head(tip, to_map.call(PhenomenaArt.jet_dir_at(sys, ph.clock() + 6.0, 0.8, k) * R * 0.8))
-			_ml(tip, 8.0, SweepWarn.NAME.jet, 12, Color(SWEEP_COL, 0.95), true)
+			_ml_beam(pts, SweepWarn.NAME.jet, Color(SWEEP_COL, 0.95))
 	elif sys.type == "pulsar":
 		var a0: float = TAU * fmod(ph.clock() / Phenomena.PULSAR_PERIOD, 1.0)
 		var at := func(ang: float, fr: float) -> Vector2: return to_map.call(Vector3(cos(ang), 0, sin(ang)) * R * fr)
@@ -1990,13 +2208,45 @@ func _draw_sweeps(sys: Dictionary, to_map: Callable, centre: Vector2, r: float, 
 			draw_colored_polygon(PackedVector2Array([centre, at.call(a - fan, 1.0), at.call(a + fan, 1.0)]), Color(SWEEP_COL, 0.6))
 			draw_line(centre, at.call(a, 1.0), Color(SWEEP_COL, 0.95), 2.0)
 			_ml_keep_line(PackedVector2Array([centre, at.call(a, 1.0)]))
+			_sweeps.append([SweepWarn.NAME.pulsar, PackedVector2Array([centre, at.call(a, 1.0)])])
 			# Where it will be in the next 6 s: the arc ahead of it.
 			var arc := PackedVector2Array()
 			for n in 13:
 				arc.append(at.call(a + TAU * 6.0 / Phenomena.PULSAR_PERIOD * n / 12.0, 0.8))
 			draw_polyline(arc, Color(SWEEP_COL, 0.8), 1.5)
 			_sweep_head(arc[11], arc[12], 0.0)
-		_ml(at.call(a0, 0.55), 8.0, SweepWarn.NAME.pulsar, 12, Color(SWEEP_COL, 0.95), true)
+		_ml_beam(PackedVector2Array([centre, at.call(a0, 1.0)]), SweepWarn.NAME.pulsar, Color(SWEEP_COL, 0.95))
+
+
+## A beam's name goes on its line: its box touches it, clear of every mark and
+## name, or it reads as the name of the world beside it (vision, 28 Dec).
+var _beam_at := {}      # name + beam -> [how far out, side]: it keeps its place while the beam turns
+func _ml_beam(pts: PackedVector2Array, t: String, col: Color) -> void:
+	_ml_q.append([pts[pts.size() - 1], 8.0, t, 12, col, true, false, pts, "%s%d" % [t, _sweeps.size()]])
+
+
+func _beam_spot(pts: PackedVector2Array, t: String, key: String) -> Vector2:
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var half := Vector2(w * 0.5 + 2.0, 7.5)
+	var others: Array = _ml_used.filter(func(u: Rect2) -> bool: return not u in _ml_beam_at)
+	var tries: Array = [_beam_at[key]] if _beam_at.has(key) else []
+	for gap: float in [12.0, 3.0]:   # well clear of the others, else just free
+		for fr: float in [0.6, 0.7, 0.5, 0.8, 0.4, 0.88, 0.3]:
+			for side: float in [1.0, -1.0]:
+				tries.append([fr, side, gap])
+	for k in tries.size():
+		var x: float = tries[k][0] * (pts.size() - 1)
+		var i := mini(int(x), pts.size() - 2)
+		var n := (pts[i + 1] - pts[i]).orthogonal().normalized() * float(tries[k][1])
+		var c := pts[i].lerp(pts[i + 1], x - i) + n * (absf(n.x) * half.x + absf(n.y) * half.y + 5.0)
+		var r := Rect2(c - half, half * 2.0)
+		var wide := r.grow(3.0 if k == 0 and _beam_at.has(key) else tries[k][2])
+		if _ml_frame.encloses(r) and not others.any(func(u: Rect2) -> bool: return u.intersects(wide)) and not _ml_beam_at.any(func(u: Rect2) -> bool: return u.intersects(r)):
+			_beam_at[key] = tries[k]
+			_ml_used.append(r)
+			return Vector2(c.x - w * 0.5, c.y + 4.5)
+	_beam_at.erase(key)
+	return Vector2.INF
 
 
 ## No name lies across a beam's line (vision 23 Dec).
@@ -2234,6 +2484,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type), big.get("shell", false))
 				if word == "":
 					word = nm.to_upper()
+				if known:   # from afar the card is silent about it, too
+					_region_notes[word] = SystemTypes.feature_note(str(f.kind))
 				# Centred on its deepest spot, so the word lies on the band.
 				var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), -ww * 0.5, word, 12, Color(0.85, 0.87, 0.98, 0.9))
@@ -2267,6 +2519,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_circle(c, rr, Color(MagField.COL, 0.12))
 				draw_arc(c, rr, 0, TAU, 96, Color(MagField.COL, 0.8), 1.5)
 				# Under its own rim: inside, the name stood at whatever small ring lay there.
+				if known:
+					_region_notes[MagField.WORD] = SystemTypes.feature_note("mag_field")
 				_ml(c, rr + 2.0, MagField.WORD, 12, Color(MagField.COL.lerp(Color.WHITE, 0.4), 0.95), true, true)
 				continue
 			"charged_belt":
@@ -2276,6 +2530,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_arc(c, qo, 0, TAU, 72, Color(0.55, 0.88, 1.0, 0.7), 1.0)
 				draw_arc(c, qi, 0, TAU, 72, Color(0.55, 0.88, 1.0, 0.45), 1.0)
 				var cw := "CHARGED BELT"
+				if known:
+					_region_notes[cw] = SystemTypes.feature_note("charged_belt")
 				_ml(c + Vector2(0, (qi + qo) * 0.5), -_font.get_string_size(cw, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5, cw, 12, Color(0.8, 0.94, 1.0, 0.95))
 				continue
 			GiantAsteroid.KIND:   # its own outline: two lumps
@@ -2302,6 +2558,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
 		if str(f.kind) in ["belt", "burn_ring"]:
 			name = PhenomenaArt.belt_name(f)
+		if known:
+			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
@@ -2328,6 +2586,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var dest: String = "far side" if w.a == w.b else galaxy.system(int(w[end[2]])).name
 				var label := ("wormhole forming (%d s)" % int(float(w.open) - now)) if forming else "wormhole > " + dest
 				_ml(c2, 10, label.to_upper(), 12, wc)
+				_note(c2, "WORMHOLE TO %s" % dest.to_upper(), "Open all match." if w.get("kind", "") == "permanent" else SystemTypes.feature_note("wormhole"), Color(0.9, 0.85, 1.0))
 
 
 # --- Galaxy map -----------------------------------------------------------------
@@ -2513,6 +2772,16 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 
 # --- End of match --------------------------------------------------------------
 
+var end_said: Array = []   # guard: the end page's words above the table
+
+static func end_title(winner: int, mine: int, is_out: bool) -> String:
+	if winner < 0:
+		return "DRAW"
+	if is_out:
+		return "YOUR TEAM IS OUT"
+	return "YOUR TEAM WINS" if winner == mine else "%s WINS" % Clarity.TEAM_NAMES[winner % 4]
+
+
 func show_end() -> void:
 	if _end:
 		return
@@ -2540,11 +2809,26 @@ func show_end() -> void:
 	_end.add_child(box)
 	var title := Label.new()
 	var w: int = rules.winner
-	title.text = "DRAW" if w < 0 else "%s WINS" % Clarity.TEAM_NAMES[w % 4]
+	var mine: int = int(_me().get("team", -1))   # -1: a watcher
+	var is_out: bool = rules.out.has(mine)
+	title.text = end_title(w, mine, is_out)
+	end_said = [title.text]
 	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color.WHITE if w < 0 else Clarity.glow(w))
+	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.glow(w))   # about you: white, the frame has the colour
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	if w >= 0:
+		# Why, and for a team that is out who won.
+		var why: Array = [CoreWords.cause(mine, str(rules.out[mine]), mine), "%s WINS" % Clarity.TEAM_NAMES[w % 4]] if is_out else rules.out.keys().map(func(t: int) -> String: return CoreWords.cause(t, str(rules.out[t]), mine))
+		for k in why.size():
+			var l := Label.new()
+			l.text = why[k]
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.add_theme_font_size_override("font_size", 28 if is_out and k == 1 else 20)
+			if is_out and k == 1:
+				l.add_theme_color_override("font_color", Clarity.glow(w))
+			box.add_child(l)
+			end_said.append(l.text)
 	var sub := Label.new()
 	sub.text = "Match time %d:%02d" % [int(rules.clock) / 60, int(rules.clock) % 60]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2559,7 +2843,7 @@ func show_end() -> void:
 		grid.add_child(l)
 	for t in rules.teams:
 		var st: Dictionary = rules.stats.get(t, {})
-		var row := [Clarity.TEAM_NAMES[t % 4] + (" (out: %s)" % rules.out[t] if rules.out.has(t) else ""),
+		var row := [Clarity.TEAM_NAMES[t % 4] + (" (out)" if rules.out.has(t) else ""),
 			st.get("ships_lost", 0), st.get("value_lost", 0), st.get("cores_taken", 0), st.get("cores_delivered", 0),
 			galaxy.survey_data.get(t, 0)]
 		for k in row.size():
@@ -2629,6 +2913,8 @@ func _next_step(team: int) -> String:
 			return ""   # the Core's own line has the clock (vision, 24 Dec: 4:56 stood twice)
 		if c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team == team:
 			return "" if c.get("from", 0) != 0 else "bring your Core home to its vault"
+		if c.state == "carried":
+			return ""   # its line, its mark and the notice say who has it
 		return "your Core is out of its vault: get it back"
 	return ""
 
@@ -2668,6 +2954,7 @@ func _you_spot(p: Vector2, r: float, tw: float) -> Rect2:
 	_ml_used.append(best.grow(2.0))
 	_ml_used.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
 	_ml_rings_at.append_array([best, _ml_used[-1]])
+	_you_box = best.merge(_ml_used[-1])
 	return best
 
 
