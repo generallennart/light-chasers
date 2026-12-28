@@ -5925,6 +5925,29 @@ func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
 	return Vector3(q.x / zt, q.y / zt, -log(zt))
 
 
+## The aim ring in free flight (vision, 28 Dec, specs/aim-ring-plan.md): its middle
+## keeps to this share of the half picture, up and down.
+const RING_MID := 0.6
+const RING_SOFT := 0.09   # radians before that in which the view begins to follow
+const RING_ROOM := 60.0   # px from the edge for a whole ring, while the view still comes after a hard pull
+
+## Angle of the ring over the middle of the picture, from the one it would have with
+## the view following half way.
+static func ring_height(a: float, fov: float) -> float:
+	var from := atan(RING_MID * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
+	return a if absf(a) <= from else signf(a) * (from + RING_SOFT * (1.0 - exp((from - absf(a)) / RING_SOFT)))
+
+
+## The view b, tilted as far as it needs for the whole ring to be in it.
+func _ring_whole(b: Basis, fwd: Vector3) -> Basis:
+	var q := b.inverse() * fwd
+	if q.z > -0.05:   # a turn about: it swings round by itself
+		return b
+	var most := atan((1.0 - RING_ROOM / (get_viewport().get_visible_rect().size.y * 0.5)) * tan(deg_to_rad(pilot_fov(70.0)) * 0.5))
+	var at := atan2(q.y, -q.z)
+	return b if absf(at) <= most else (b * Basis(Vector3.RIGHT, at - signf(at) * most)).orthonormalized()
+
+
 func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
@@ -5953,12 +5976,13 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 			flat = -_pilot_xform.basis.z
 			flat.y = 0.0
 		# Yaw follows the nose; pitch follows only half of it, so climbing
-		# and diving show without the horizon swinging.
-		var pitch := asin(clampf(fwd.y, -1.0, 1.0)) * 0.5
-		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, pitch - 0.16)
+		# and diving show without the horizon swinging. Where that would take
+		# the aim ring out of the middle of the picture, it follows fully.
+		var nose := asin(clampf(fwd.y, -1.0, 1.0))
+		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, nose - ring_height(nose * 0.5 + 0.16, pilot_fov(70.0)))
 		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
 		var kb := clampf(delta * 5.0, 0.0, 1.0) if not snap else 1.0
-		_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), want.origin)
+		_pilot_xform = Transform3D(_ring_whole(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), fwd), want.origin)
 		# Position always exactly behind (no lag sideways), only the turn eases.
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform

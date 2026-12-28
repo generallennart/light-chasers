@@ -255,6 +255,8 @@ func _run() -> void:
 			await stance()
 		"loop":
 			await loop()
+		"ring":
+			await ring()
 		"views":
 			await click(MOUSE_BUTTON_RIGHT)
 			key(KEY_D, true)
@@ -755,6 +757,61 @@ func stance() -> void:
 
 
 ## Free roll: U, then pull the mouse back steadily. Does the ship loop?
+## Guard for the aim ring (vision 28 Dec, specs/aim-ring-plan.md): hard pulls up and
+## down in free flight; the whole ring stays in the picture, steadily in its middle.
+func ring() -> void:
+	var s = ship()
+	var out := {"cut": 0, "worst": 0.0, "steady_worst": 0.0, "frames": 0, "nose_up": 0.0, "nose_down": 0.0, "view_faster_deg_s": 0.0}
+	var rows := []
+	var half := get_viewport().get_visible_rect().size.y * 0.5
+	var last := Vector2.INF
+	var calm := 0.0
+	for leg: float in [1.0, -1.0, 1.0]:
+		var t := 0.0
+		var held := 0.0
+		while t < 9.0 and held < 1.6:   # to nearly straight up or down, then a rest there
+			var nose := rad_to_deg(asin(clampf(-Smooth.xf(s).basis.z.y, -1.0, 1.0)))
+			var there: bool = nose * leg > (75.0 if leg > 0.0 else 70.0)
+			held += get_process_delta_time() if there or held > 0.0 else 0.0
+			if held <= 0.0:
+				var e := InputEventMouseMotion.new()
+				e.relative = Vector2(0, -14.0 * leg)
+				Input.parse_input_event(e)
+			elif ctl().stick != Vector2.ZERO:
+				ctl().stick_drag(-ctl().stick * ctl().STICK_PX)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var dt := get_process_delta_time()
+			t += dt
+			var cam: Camera3D = ctl()._split._cams[0] if ctl()._split_on() else ctl()._camera
+			var fwd: Vector3 = -Smooth.xf(s).basis.z
+			var q: Vector3 = cam.global_basis.inverse() * fwd
+			var y := q.y / maxf(-q.z, 0.01) / tan(deg_to_rad(cam.fov) * 0.5)
+			nose = rad_to_deg(asin(clampf(fwd.y, -1.0, 1.0)))
+			var view := rad_to_deg(asin(clampf(-cam.global_basis.z.y, -1.0, 1.0)))
+			out.frames += 1
+			out.nose_up = maxf(out.nose_up, nose)
+			out.nose_down = minf(out.nose_down, nose)
+			out.worst = maxf(out.worst, absf(y))
+			if absf(y) * half + 54.0 > half:
+				out.cut += 1
+			var now := Vector2(nose, view)
+			calm = calm + dt if last != Vector2.INF and absf(nose - last.x) < 2.0 * dt else 0.0
+			if calm > 0.8:
+				out.steady_worst = maxf(out.steady_worst, absf(y))
+			if last != Vector2.INF:
+				out.view_faster_deg_s = maxf(out.view_faster_deg_s, (absf(view - last.y) - absf(nose - last.x)) / maxf(dt, 0.001))
+			last = now
+			if out.frames % 6 == 0:
+				rows.append([roundi(nose), roundi(view), snappedf(y, 0.01)])
+		await shot("ring_%s" % ("up" if leg > 0.0 else "down"))
+	for k: String in ["worst", "steady_worst", "nose_up", "nose_down", "view_faster_deg_s"]:
+		out[k] = snappedf(out[k], 0.01)
+	print("[playtest] ring nose, view, ring height: ", rows)
+	out["pass"] = out.cut == 0 and out.steady_worst < 0.62 and out.nose_up > 60.0 and out.nose_down < -60.0
+	report("ring", out)
+
+
 func loop() -> void:
 	var s = ship()
 	await tap(KEY_U)
