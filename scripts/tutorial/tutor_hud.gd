@@ -681,11 +681,14 @@ func _draw_marker() -> void:
 		var box := edge_words(at, dir, size)
 		# Keep the words off HUD panels (ship map, supply strip...) and off the
 		# arrow itself: behind it, else above, below or beside it.
-		for off: Vector2 in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(size.x * 0.5 + 34.0, 0), Vector2(-size.x * 0.5 - 34.0, 0)]:
-			var tr := Rect2(box.position + off, size)
-			if not _blocked(tr, Rect2()) and rect.encloses(tr) and not tr.intersects(arrow):
-				box = tr
-				break
+		var placed := false
+		for strict: bool in [true, false]:
+			for off: Vector2 in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(size.x * 0.5 + 34.0, 0), Vector2(-size.x * 0.5 - 34.0, 0),
+					Vector2(size.x * 0.5 + 72.0, 0), Vector2(-size.x * 0.5 - 72.0, 0)]:
+				var tr := Rect2(box.position + off, size)
+				if not placed and not _blocked(tr, Rect2()) and rect.encloses(tr) and not tr.intersects(arrow) and not (strict and _on_aim(tr)):
+					box = tr
+					placed = true
 		words_at = box
 		words_off = arrow
 		_words_frame = Engine.get_process_frames()
@@ -730,7 +733,7 @@ func _words(lines: Array, s: Vector2, r: float, tip: Vector2, skip: Rect2, stars
 	var free := func(k: int, strict: bool) -> bool:
 		var b := Rect2(spots[k], size)
 		return get_viewport_rect().encloses(b) and not _blocked(b, skip) \
-			and not (strict and (Clarity.own_ship_rect.intersects(b) or stars.any(func(d: Rect2) -> bool: return Galaxy.disc_hits(d, b))))
+			and not (strict and (_on_aim(b) or stars.any(func(d: Rect2) -> bool: return Galaxy.disc_hits(d, b))))
 	var k := -1
 	for strict: bool in [true, false]:   # it stays where it is as long as it can, so it does not hop
 		for n: int in [_spot, 0, 1, 2, 3]:
@@ -745,6 +748,11 @@ func _words(lines: Array, s: Vector2, r: float, tip: Vector2, skip: Rect2, stars
 	for i in lines.size():
 		var lw := f.get_string_size(lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, lines[i][1]).x + 8.0
 		_say(Rect2(box.position + Vector2((size.x - lw) * 0.5, 22.0 * i), Vector2(lw, 24)), lines[i][0], lines[i][1], lines[i][2])
+
+
+## On your own ship, or on the ring where you aim.
+func _on_aim(r: Rect2) -> bool:
+	return Clarity.own_ship_rect.intersects(r) or Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(r)
 
 
 func _say(box: Rect2, words: String, fs: int, col: Color) -> void:
@@ -867,10 +875,19 @@ func _blocked(r: Rect2, skip: Rect2) -> bool:
 ## ("Practice hull 190 m" and HULL lay on each other, QA r84).
 func _named_there(s: Vector2) -> bool:
 	# The rock before a miner's nose stands named with its distance (econ_hud).
-	if Engine.get_process_frames() - int(EconHud.rock_named[1]) <= 2 and _where is Vector3 and (EconHud.rock_named[0] as Vector3).distance_to(_where) < 5.0:
+	# Or the one just before or behind it: two rocks on one spot of the screen
+	# would stand there as one rock with two distances.
+	var cam := get_viewport().get_camera_3d()
+	if cam and Engine.get_process_frames() - int(EconHud.rock_named[1]) <= 2 and _where is Vector3 and one_spot(EconHud.rock_named[0], _where, cam.global_position):
+		return true
+	if _where is Vector3 and Clarity.is_named(_label, _where):
 		return true
 	return _label != "" and _plates_now().any(func(n: Array) -> bool:
 		return (n[1] as Rect2).grow(90.0).has_point(s) and str(n[0]).to_lower().contains(_label.to_lower()))
+
+
+static func one_spot(a: Vector3, b: Vector3, eye: Vector3) -> bool:
+	return a.distance_to(b) < 5.0 or (a - eye).angle_to(b - eye) < deg_to_rad(4.0)
 
 
 func _plates_now() -> Array:

@@ -298,6 +298,7 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 	var there: bool = at != null and view.grow(-24.0).has_point(at)
 	if Clarity.informed or big and there:
 		_waypoint(vs, b.global_position, name, col, 0.0, true)
+		Clarity.name_said(name, b.global_position)
 		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
 	if not there:
 		return Rect2()
@@ -321,6 +322,7 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
 			Clarity.add_mark(r)
 			_own_last[b.ship_id] = r
+			Clarity.name_said(name, b.global_position)
 			return r
 	return Rect2()
 
