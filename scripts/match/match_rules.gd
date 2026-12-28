@@ -1501,7 +1501,7 @@ func _step_reveals() -> void:
 		if clock >= _next_reveal.get(t, 0.0):
 			_next_reveal[t] = clock + REVEAL_EVERY
 			revealed_until[t] = clock + REVEAL_FOR
-			_announce_all("REVEALED", "%s ships are revealed for %d s" % [Clarity.TEAM_NAMES[t % 4], int(REVEAL_FOR)])
+			_announce_all("%s SHIPS REVEALED for %d s" % [Clarity.TEAM_NAMES[t % 4], int(REVEAL_FOR)], "")
 		if clock < revealed_until.get(t, 0.0):
 			var list := []
 			for id in arena.ships:
@@ -1719,6 +1719,7 @@ static func own_words(text: String, team: int) -> String:
 	for r: Array in [["A %s boarder", "Your boarder"], ["The %s ", "Your "], ["the %s ", "your "], ["%s's ", "your "], ["aboard %s ", "aboard your "],
 			["%s IS ", "YOUR TEAM IS "], ["%s is out", "Your team is out"], ["%s took", "Your team took"], ["%s has ", "Your team has "]]:
 		text = text.replace(r[0] % n, r[1])
+	text = text.replace("%s SHIPS " % n, "YOUR SHIPS ")
 	return text.replace("%s " % n, "Your ")
 
 

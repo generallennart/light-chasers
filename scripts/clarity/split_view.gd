@@ -1228,6 +1228,8 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		# on a bright star or nebula it is the dark ground the red name needs
 		# (vision r11b: 0.42 went mid-grey there). The target stands apart by
 		# white, its heavier bracket and the word TARGET, not plate strength.
+		if ship != null:
+			_tie(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), plate, col)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
 		if tm > 0.0:
 			TeamSign.before(self, at, size, ship.team)
@@ -1249,6 +1251,20 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 				NearEnd.before(self, at, size, ship, ship.team == mine.team)
 				break
 	return false
+
+
+## A name that found its room only a step away from its bracket gets the thin line
+## that places have (vision, 28 Dec: "Outpost" stood under another ship's name).
+const TIE_FROM := 24.0
+var ties := []                 # guard: [mark, plate] of each such line, this frame
+func _tie(mark: Rect2, plate: Rect2, col: Color) -> void:
+	var to := mark.get_center().clamp(plate.position, plate.end)
+	var from := to.clamp(mark.position, mark.end)
+	if from.distance_to(to) <= TIE_FROM:
+		return
+	draw_line(from, to, Color(0, 0, 0, 0.75), 3.0)
+	draw_line(from, to, Color(col, 0.8), 1.2)
+	ties.append([mark, plate])
 
 
 var _target_box := Rect2()     # your target's bracket (with its bar on Tab), this frame
@@ -1469,6 +1485,9 @@ func plate_free(r: Rect2) -> bool:
 ## arrow slides along its edge and round the corner (then a little inward) until arrow and name
 ## are both clear; with no room the arrow stays and the name is dropped
 ## (never a pile of text).
+const EDGE_APART := 16.0       # px between two such pairs, or nobody knows whose arrow it is (vision, 28 Dec)
+var _edge_placed: Array[Rect2] = []
+
 func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named: bool) -> Array:
 	var side := dir.orthogonal()
 	var back := 36.0 if is_t else 24.0
@@ -1494,7 +1513,7 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 				if q.intersects(ar):
 					hit = true
 					break
-			if hit:
+			if hit or _edge_placed.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(ar)):
 				continue
 			if not named:
 				return [a, Vector2.ZERO, false]
@@ -1503,8 +1522,10 @@ func edge_spot(p: Vector2, dir: Vector2, tw: float, fsz: int, is_t: bool, named:
 			behind.x = clampf(behind.x, _rects[0].position.x + 44.0, _rects[0].end.x - tw - 44.0)
 			for lp: Vector2 in [behind, a + Vector2(20.0, fsz * 0.4), a + Vector2(-20.0 - tw, fsz * 0.4), a + Vector2(-tw / 2.0, -22.0)]:
 				var pr := Rect2(lp + Vector2(-5, -fsz - 1), Vector2(tw + 10, fsz + 8))
-				if plate_free(pr) and not pr.intersects(ar) and not pr.intersects(Clarity.own_ship_rect):
+				if plate_free(pr) and not pr.intersects(ar) and not pr.intersects(Clarity.own_ship_rect) \
+						and not _edge_placed.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(pr)):
 					_names_placed.append(ar)   # the arrow is taken ground too
+					_edge_placed.append_array([ar, pr])
 					return [a, lp, true]
 	return [p, Vector2.ZERO, false]
 
@@ -1573,6 +1594,8 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
 	_names_placed.clear()
+	_edge_placed.clear()
+	ties.clear()
 	var now_s := Time.get_ticks_msec() / 1000.0
 	var locked = arena.ships.get(mine.target_id)
 	var shooters := _attackers()

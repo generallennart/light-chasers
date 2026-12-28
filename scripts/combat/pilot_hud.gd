@@ -1108,7 +1108,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		if ship.jump_charge > 0.0:
 			whites.append([space, "cancel the jump"])
 		elif size_why == "":
-			whites.append([space, "jump clear of the fight (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # vision r14: says what the key is for
+			whites.append([space, "emergency jump (%d km)" % int(Defs.JUMP_FAKE_DISTANCE / 1000.0)])   # one wording for one key (vision, 28 Dec)
 		elif now - _space_flash < 4.0:
 			# This ship cannot jump at all (no drive, or too big for it): no
 			# line about a thing the player does not have (vision 19 Dec, a

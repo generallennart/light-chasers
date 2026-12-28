@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -204,6 +204,8 @@ func _clear_of_marks() -> String:
 	var mark := [Rect2(w * 0.5 - 70.0, 40.0, 140.0, 130.0)]
 	_hold = func() -> void: Clarity.add_sight(mark[0])
 	await _wait(0.3)
+	_ctl.plates.now = {}   # what is yours stands before small news
+	_ctl.plates.waiting.clear()
 	_ctl._show_notice(NEWS)
 	await _wait(0.5)
 	var beside: bool = _ctl.plates.now.get("text", "") == NEWS and _ctl.notice_now() != "" and not Clarity.notice_rect.intersects(mark[0])
@@ -355,6 +357,88 @@ func _docked() -> String:
 	if out == "" and not ph.space_words.ends_with("can be stopped)"):
 		out = "in a fight the row says '%s'" % ph.space_words
 	_me.set_meta("foe_hit_t", -100.0)
+	_hold = Callable()
+	return out
+
+
+## While a Core is out no survey, find or contract stands at the top; home again
+## they are told. At the dock with nothing wrong no line is amber (vision, 28 Dec).
+func _core_quiet() -> String:
+	var spot: Vector3 = _me.global_position
+	var base: Node = arena.match_rules.home_base(int(_me.team))
+	var place := [base.global_position + Vector3(0, base.radius + 60.0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	await _wait(6.0)
+	var eh: Control = arena.economy.view.hud
+	var out := ""
+	if arena.economy.docked_base(_me) == null or Clarity.fight_now:
+		out = "not docked in peace, nothing tested"
+	elif eh.inks_now.values().any(func(on): return on):
+		out = "docked, nothing wrong, and a line is amber: %s" % [eh.inks_now]
+	await _snap("calm_dock")
+	var rules: Node = arena.match_rules
+	var foe: int = 1 - int(_me.team)
+	var was: Dictionary = rules.cores[foe].duplicate(true)
+	rules.cores[foe].merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
+	await _wait(0.5)
+	var small := ["SCOUTING: Survey of Kaniqu complete (+40 Survey Data)", "CONTRACT DONE: 40 Ferrite"]
+	_ctl._show_notice(small[0])
+	eh.notice(small[1])
+	for k in 8:
+		await _wait(0.5)
+		if out == "" and (_ctl.notice_now() in small or not Clarity.side_notices.is_empty()):
+			out = "their Core is with us, and the screen says '%s' and %s beside it" % [_ctl.notice_now(), Clarity.side_notices]
+	await _snap("core_quiet")
+	_ctl._show_notice("GUN 1 BROKEN")
+	await _wait(0.4)
+	if out == "" and _ctl.notice_now() != "GUN 1 BROKEN":
+		out = "a Core is out, and your own ship's news does not stand: '%s'" % _ctl.notice_now()
+	rules.cores[foe] = was
+	var told := false
+	for k in 30:
+		await _wait(0.4)
+		told = told or _ctl.notice_now() in small
+	if out == "" and not told:
+		out = "the Core is home again, and what waited is never told: %s" % [_ctl.plates.waiting]
+	place[0] = spot
+	await _wait(1.0)
+	_hold = Callable()
+	return out
+
+
+## Gates lie off the plane: at one no word of the plane's limit; the same height
+## far from every gate has it.
+func _at_gate() -> String:
+	var spot: Vector3 = _me.global_position
+	var g: Node = arena.galaxy
+	var sys: int = g.ship_system(_me)
+	var gate: Vector3 = g.jump_point(sys, g.system(sys).links[0])
+	var warn: Control = _ctl._body_warn
+	var lim: float = warn.plane_limit(g, sys)
+	var off: float = gate.y - g.to_world(sys, Vector3.ZERO).y
+	var place := [gate + Vector3(300, 0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	await _wait(1.5)
+	await _snap("at_gate")
+	var at: String = warn._plane_near
+	var out := ""
+	if absf(off) < lim * 0.76:
+		place[0] = gate + Vector3(300, signf(off) * lim * 0.8 - off, 0)
+		await _wait(1.0)
+		at += warn._plane_near
+	if at != "":
+		out = "at a gate, %d m off the plane of %d, the screen warns: '%s'" % [off, lim, at]
+	var mid: Vector3 = g.to_world(sys, Vector3.ZERO)
+	place[0] = mid + (gate - mid) * Vector3(0.6, 0, 0.6) + Vector3(0, lim * 0.85, 0)
+	await _wait(1.5)
+	if out == "" and warn._plane_near == "":
+		out = "near the plane's limit, no gate about, and nothing says so"
+	place[0] = spot
+	await _wait(1.0)
 	_hold = Callable()
 	return out
 

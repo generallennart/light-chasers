@@ -192,7 +192,7 @@ func _places(mine: int) -> String:
 	await _wait(0.4)
 	await _snap("core_news")
 	bad = _seen("Core news", [mine, foe])
-	ctl._show_notice("REVEALED: RED ships are revealed for 10 s")
+	ctl._show_notice("RED SHIPS REVEALED for 10 s")
 	await _wait(0.4)
 	await _snap("core_notice")
 	for b: Rect2 in Clarity.card_windows + [Clarity.core_line_rect]:

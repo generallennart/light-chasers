@@ -274,8 +274,10 @@ static func on_corner(r: Rect2, bracket: Rect2) -> bool:
 
 ## Is this ground at the edge taken: by a panel, another arrow or its words,
 ## for words also by a beam or a cable?
+const EDGE_APART := 14.0   # px between two arrows with their names, or nobody knows whose is whose (vision, 28 Dec)
+
 func _edge_taken(r: Rect2, words: bool) -> bool:
-	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.intersects(r))
+	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(r))
 
 
 ## Which far enemies share an arrow at the edge (ShipPack.find_edge).
@@ -386,7 +388,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 					spot = at
 				# Arrow and words find a place together: a name three rows from
 				# its arrow belonged to nobody (raid from a gun, 25 Dec).
-				for lp: Vector2 in [at + Vector2(16, -high * 0.5), at + Vector2(-16.0 - w, -high * 0.5), at + Vector2(-w * 0.5, -16.0 - high), at + Vector2(-w * 0.5, 16)]:
+				# First behind its arrow, toward the middle: there it can be no other's.
+				var places := [at + Vector2(16, -high * 0.5), at + Vector2(-16.0 - w, -high * 0.5), at + Vector2(-w * 0.5, -16.0 - high), at + Vector2(-w * 0.5, 16)]
+				var first: int = (1 if dir.x > 0.0 else 0) if absf(dir.x) > absf(dir.y) else (2 if dir.y > 0.0 else 3)
+				places.push_front(places.pop_at(first))
+				for lp: Vector2 in places:
 					var room := Rect2(lp, Vector2(w, high))
 					if Rect2(Vector2.ZERO, size).grow(-6.0).encloses(room) and not _edge_taken(room, true):
 						box = room

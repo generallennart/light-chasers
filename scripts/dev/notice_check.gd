@@ -50,6 +50,8 @@ static func run(guard: Node, me: Node, places: Array) -> String:
 ## panel: it stands clear above it or waits (vision, 24 Dec).
 static func _panel_open(guard: Node, small: Control) -> String:
 	small._notices.clear()
+	guard.arena.controller.plates.now = {}   # the big line would take the one strip above the panel
+	guard.arena.controller._notice.modulate.a = 0.0
 	small._panel.visible = true
 	small._refresh_panel()
 	for k in 2:

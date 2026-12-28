@@ -1003,6 +1003,7 @@ func _step_notice(delta: float) -> void:
 		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
+	plates.core_out = _core_out()
 	plates.busy = _incoming != null and _incoming.text != ""
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
@@ -1035,6 +1036,14 @@ func _step_notice(delta: float) -> void:
 
 
 var _core_said := ""
+
+## A Core you know of is out of its vault.
+func _core_out() -> bool:
+	var rules = arena.get("match_rules")
+	if rules == null or rules.winner != -2 or in_lesson() or _my().is_empty():
+		return false
+	return rules.cores_for(int(_my().get("team", -1))).values().any(func(c): return str(c.state) in ["dropped", "carried", "captured", "on_foot"])
+
 
 ## The last seconds of a Core of yours or one you hold run on the big plate.
 func _core_clock() -> void:
