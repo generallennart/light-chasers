@@ -228,7 +228,7 @@ const COURSES := [
 		"blurb": "A short whole match, one goal after another, to its win. Best after FLYING, TRAVEL, MINING and THE VAULT.",
 		"done": "You played a whole match and won it. Next: a real one, with friends or alone.",
 		"acts": [{"id": "drill_first", "title": "FIRST MATCH", "script": "res://scripts/tutorial/drill_first.gd"}],
-		"length": "15 min"},
+		"length": "20 min"},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
 		"done": "You can aim a turret, fire, lock a target and lead it. Next: BEAMS.",
