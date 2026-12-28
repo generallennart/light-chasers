@@ -568,6 +568,8 @@ func _draw_compass(vs: Vector2) -> void:
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return
+	if Clarity.walking and Engine.get_process_frames() - Clarity.tab_info_frame <= 2:   # a plate as under the lines below: a lit room swallowed both bare lines
+		draw_rect(Rect2(hp.x - 6.0, hp.y - 36.0, Clarity.tab_info_rect.size.x + 4.0, 43.0), Color(0.02, 0.03, 0.06, 0.82))
 	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
 	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
@@ -787,38 +789,86 @@ func _ml_gate(anchor: Vector2, off: float, t: String, size: int, col: Color) -> 
 	_ml_first += 1
 
 
+## Who gives way where the map is full (specs/map-names-plan.md, vision 28 Dec):
+## gates, then bases and ships (they stand before the names go down), then what kills
+## or hurts, then what you can fetch, then what a region is. The last two stay away
+## when no place breathes; their marks stand and answer when they are pointed at.
+const HURTS := 3
+const FETCH := 4
+const REGION := 5
+const CALM_KINDS := ["nebula_emission", "nebula_dark", "nebula_ion", "soot", "dust", "dark_knot", "boson_cloud", "belt", "rings", "lagrange", "rogue_planet"]
+const FETCH_KINDS := ["derelict", "dyson_plates", "giant_asteroid"]
+const TWICE := 60.0        # px: the same word nearer than this stands once
+const BREATH := [3.0, 2.0] # px of air round a name's box, sideways and up (its box has 2 px of its own: 7 px between two words)
+var _ml_rank := {"PIRATE NEST": FETCH, "MERCHANT": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
+var _ml_alts := {}         # a region's word -> other parts of it where the word may lie
+var _ml_names: Array[Rect2] = []
+var _ml_away: Array = []   # [words, anchor, rank]: named only when pointed at
+
+static func rank_of_kind(kind: String) -> int:
+	return REGION if kind in CALM_KINDS else FETCH if kind in FETCH_KINDS else HURTS
+
+
 func _ml_flush() -> void:
 	_ml_marks = _ml_used.duplicate()
+	var order: Array = []
 	for k in _ml_q.size():
-		# A gate's name may cross a belt (it stays by its ring), and a region's
-		# own word lies on it (off < 0); every other name keeps off.
 		var e: Array = _ml_q[k]
+		var rank: int = 1 if k < _ml_first else int(_ml_rank.get(e[2], HURTS))
+		# The nearer to you first, in steps, so nobody changes places as you fly.
+		var far: float = 0.0 if e.size() > 7 or _you_at == Vector2.INF else floorf((e[0] as Vector2).distance_to(_you_at) / 40.0) + 1.0
+		order.append([rank, far, k])
+	order.sort()
+	for o: Array in order:
+		var e: Array = _ml_q[o[2]]
+		var rank: int = o[0]
+		if rank >= HURTS and _ml_log.any(func(l: Array) -> bool: return l[0] == e[2] and (l[3] as Vector2).distance_to(e[0]) < TWICE):
+			continue
 		if e.size() > 7:
 			var c := _beam_spot(e[7], e[2], e[8])
 			if c != Vector2.INF:
-				_ml_log.append([e[2], _ml_used[-1], -1.0, e[0]])
+				_ml_log.append([e[2], _ml_used[-1], -1.0, e[0], rank])
+				_ml_names.append(_ml_used[-1])
 				_text_l(c, e[2], e[3], e[4])
 				continue
-		_ml_place(e[0], e[1], e[2], e[3], e[4], e[5], k >= _ml_first and float(e[1]) >= 0.0, e[6])
+		# A gate's name may cross a belt (it stays by its ring), and a region's
+		# own word lies on it (off < 0); every other name keeps off.
+		var said := false
+		for at: Vector2 in [e[0]] + (_ml_alts.get(e[2], []) if float(e[1]) < 0.0 else []):
+			said = _ml_place(at, e[1], e[2], e[3], e[4], e[5], rank > 1 and float(e[1]) >= 0.0, e[6], rank)
+			if said:
+				break
+		if not said:
+			_ml_away.append([e[2], e[0], rank])
 	_ml_q.clear()
 	_ml_first = 0
 
 
-func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false, low := false) -> void:
-	var c := _ml_spot(anchor, off, t, size, must, off_belt, low)
-	if c != Vector2.INF:
-		_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0, anchor])
-		_text_l(c, t, size, col)
-		# A word that found its room only a step away is tied to its mark, or it
-		# names whatever lies beside it (LANDING SITE stood over an ore rock).
-		var box: Rect2 = _ml_used[-1]
-		var near := anchor.clamp(box.position, box.end)
-		var gap := anchor.distance_to(near)
-		if off >= 0.0 and gap > off + 14.0:
-			var from := anchor + (near - anchor) * ((off + 2.0) / gap)
-			draw_line(from, near, Color(col, col.a * 0.7), 1.0)
-			for k in ceili(from.distance_to(near) / 6.0):   # and no later name across the line
-				_ml_used.append(Rect2(from.move_toward(near, k * 6.0) - Vector2(2, 2), Vector2(4, 4)))
+func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, must := true, off_belt := false, low := false, rank := 2) -> bool:
+	var c := _ml_spot(anchor, off, t, size, must, off_belt, low, rank)
+	if c == Vector2.INF:
+		return false
+	_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0, anchor, rank])
+	_ml_names.append(_ml_used[-1])
+	_text_l(c, t, size, col)
+	# A word that found its room only a step away is tied to its mark, or it
+	# names whatever lies beside it (LANDING SITE stood over an ore rock).
+	var box: Rect2 = _ml_used[-1]
+	var near := anchor.clamp(box.position, box.end)
+	var gap := anchor.distance_to(near)
+	if off >= 0.0 and gap > off + 14.0:
+		var from := anchor + (near - anchor) * ((off + 2.0) / gap)
+		draw_line(from, near, Color(col, col.a * 0.7), 1.0)
+		for k in ceili(from.distance_to(near) / 6.0):   # and no later name across the line
+			_ml_used.append(Rect2(from.move_toward(near, k * 6.0) - Vector2(2, 2), Vector2(4, 4)))
+	return true
+
+
+## Has this name's box air round it: from every other name, and from every mark but its own?
+func _ml_breathes(r: Rect2, anchor: Vector2) -> bool:
+	var air := r.grow_individual(BREATH[0], BREATH[1], BREATH[0], BREATH[1])
+	return not _ml_names.any(func(u: Rect2) -> bool: return u.intersects(air)) \
+		and not _ml_used.any(func(u: Rect2) -> bool: return u.intersects(air) and not u.grow(4.0).has_point(anchor))
 
 
 ## How much of r (px²) lies on a rock belt as the map draws it.
@@ -840,19 +890,20 @@ func _on_belt(r: Rect2) -> float:
 ## Where a map word goes (and takes its room): the first free place round its
 ## anchor and inside the map, else INF, or for a `must` word a step farther
 ## out, then the place that covers least.
-func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false, low := false) -> Vector2:
+func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off_belt := false, low := false, rank := 2) -> Vector2:
+	var may_go := rank >= FETCH   # it stays away rather than crowd: a place that breathes near its mark, or none
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	# low: a ring's word goes under it first, where it reads as the ring's own
 	# (beside it ION STORM lay on a nebula, under that one's name).
 	var cands: Array = [anchor + Vector2(-w * 0.5, off + size), anchor + Vector2(-w * 0.5, -off - 2.0)] if low else []
-	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0] if must else [0.0]):
+	for far in ([0.0, size + 4.0, 2.0 * size + 8.0, 3.0 * size + 12.0, 4.0 * size + 16.0].slice(0, 3 if may_go else 5) if must else [0.0]):
 		var o: float = off + far
 		cands.append_array([anchor + Vector2(o, 4), anchor + Vector2(-o - w, 4), anchor + Vector2(-w * 0.5, o + size), anchor + Vector2(-w * 0.5, -o - 2.0),
 			anchor + Vector2(off, 4 + size + 2 + far), anchor + Vector2(off, 4 - size - 2 - far), anchor + Vector2(-off - w, 4 + size + 2 + far), anchor + Vector2(-off - w, 4 - size - 2 - far),
 			anchor + Vector2(-w * 0.75, o + size), anchor + Vector2(-w * 0.25, o + size), anchor + Vector2(-w * 0.75, -o - 2.0), anchor + Vector2(-w * 0.25, -o - 2.0)])
 	# Then all the way round, nearest first: between those places there may be
 	# a free one (a rogue planet's name at the rim shaved a belt by 5 px²).
-	for step in (10 if must else 0):
+	for step in ((3 if may_go else 10) if must else 0):
 		for k in 24 if step < 6 else 48:   # the far ones denser: a name shaved a belt by 14 px² (24 Dec)
 			var d := Vector2.from_angle(TAU * k / 24.0)
 			var half := Vector2(w * 0.5 + 2.0, size * 0.5 + 1.5)
@@ -864,6 +915,7 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 			cands.append(c)
 	var best := Vector2.INF
 	var least := INF
+	var tight := Vector2.INF    # free, but with no air round it
 	var beside := Vector2.INF   # free, but nearer to another mark than to its own: the least so wins
 	var most := INF
 	for c: Vector2 in cands:
@@ -883,14 +935,22 @@ func _ml_spot(anchor: Vector2, off: float, t: String, size: int, must: bool, off
 					most = amiss
 					beside = c
 				continue
+			if not _ml_breathes(r, anchor):
+				if tight == Vector2.INF:
+					tight = c
+				continue
 			_ml_used.append(r)
 			return c
 		if bad < least:
 			least = bad
 			best = c
-	if beside != Vector2.INF:
+	if may_go:
+		return Vector2.INF
+	if tight != Vector2.INF:
+		best = tight
+	elif beside != Vector2.INF:
 		best = beside
-	if must:
+	if must or tight != Vector2.INF:
 		_ml_used.append(Rect2(best.x - 2.0, best.y - size, w + 4.0, size + 3.0))
 		return best
 	return Vector2.INF
@@ -1036,6 +1096,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	_ml_q.clear()
 	_ml_first = 0
 	_ml_log.clear()
+	_ml_names.clear()
+	_ml_away.clear()
+	_ml_alts.clear()
 	_ml_rings_at.clear()
 	_ml_band.clear()
 	_ml_beam_at.clear()
@@ -1311,6 +1374,9 @@ func _note_names(sys_id: int, team: int, known: bool) -> void:
 		var first := str(h[1]).get_slice(". ", 0)
 		if not _region_notes.has(word):
 			_region_notes[word] = first if first.ends_with(".") else first + "."
+	for a: Array in _ml_away:   # no room for its name: the spot itself answers
+		if _region_notes.get(a[0], "") != "" and note_marks.all(func(m): return m[1] != a[0] or a[1].distance_to(m[0]) > 6.0):
+			_note(a[1], a[0], _region_notes[a[0]], Color(0.85, 0.87, 0.98))
 	var marks := note_marks.duplicate()
 	for l: Array in _ml_log:
 		var words: String = _region_notes.get(l[0], "")
@@ -1664,6 +1730,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			draw_rect(Rect2(p + Vector2(20 + tm, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
 			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 			_ml_used.append(Rect2(p.x + 21.0 + tm, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
+			_ml_names.append(_ml_used[-1])
 			if not mine and s.count_alive("vault") > 0:
 				# The place, never what is inside it (the Core may be elsewhere).
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
@@ -1671,6 +1738,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				draw_rect(Rect2(p + Vector2(20 + tm, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
 				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
 				_ml_used.append(Rect2(p.x + 21.0 + tm, p.y + 2.0, vw + 4.0, 15.0))
+				_ml_names.append(_ml_used[-1])
 			continue
 		var f: Vector3 = -s.global_basis.z
 		var dir := Vector2(f.x, f.z).normalized()
@@ -2309,6 +2377,38 @@ func _cloud_mask(sys: Dictionary) -> Array:
 ## The centre of the drawn map cell of `kind` nearest `near` (system-local),
 ## so a map label sits on its region, never in a hole or a shell's core.
 var _anchor_cache := {}
+## Other places well inside a region, apart from each other: where its word may lie
+## when its deepest spot is taken.
+var _parts_cache := {}
+func _region_parts(sys: Dictionary, kind: String) -> Array:
+	var ck := "%d:%s" % [int(sys.id), kind]
+	if _parts_cache.has(ck):
+		return _parts_cache[ck]
+	var mk: Array = _cloud_mask(sys)
+	var k: int = (mk[1] as Array).find(kind)
+	var m: PackedInt32Array = mk[0]
+	var G := CLOUD_MAP_GRID
+	var R := Gen.radius_of(sys)
+	var cells: Array = []
+	for iz in range(3, G - 3):
+		for ix in range(4, G - 4):
+			if k < 0 or m[iz * G + ix] != k:
+				continue
+			var deep := 0
+			for dz in range(-3, 4):
+				for dx in range(-4, 5):
+					deep += int(m[(iz + dz) * G + ix + dx] == k)
+			if deep >= 40:   # of 63: the word lies on it
+				cells.append([-deep, Vector3((ix + 0.5) / float(G) * 2.0 - 1.0, 0.0, (iz + 0.5) / float(G) * 2.0 - 1.0) * R * 1.1])
+	cells.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var out: Array = []
+	for c: Array in cells:
+		if out.size() < 12 and out.all(func(q: Vector3) -> bool: return q.distance_to(c[1]) > R * 0.12):
+			out.append(c[1])
+	_parts_cache[ck] = out
+	return out
+
+
 func _region_anchor(sys: Dictionary, kind: String, near: Vector3) -> Vector3:
 	var ck := "%d:%s:%d:%d" % [int(sys.id), kind, roundi(near.x), roundi(near.z)]
 	if _anchor_cache.has(ck):
@@ -2503,6 +2603,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 					_region_notes[word] = SystemTypes.feature_note(str(f.kind))
 				# Centred on its deepest spot, so the word lies on the band.
 				var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				_ml_rank[word] = rank_of_kind(str(f.kind))
+				_ml_alts[word] = _region_parts(sys, str(f.kind)).map(func(q: Vector3) -> Vector2: return to_map.call(q))
 				_ml(to_map.call(_region_anchor(sys, str(f.kind), big.pos)), -ww * 0.5, word, 12, Color(0.85, 0.87, 0.98, 0.9))
 			continue
 		if not known and str(f.kind) != "companion":
@@ -2575,6 +2677,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 			name = PhenomenaArt.belt_name(f)
 		if known:
 			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
+		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
 		if not seen.has(name):
 			seen[name] = true
 			# (A string's radius is half its length: the word belongs on the line.)
@@ -2652,7 +2755,37 @@ static func inside_x(x: float, w: float, ends: Vector2) -> float:
 
 func _text_map(p: Vector2, text: String, size: int, col: Color) -> void:
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	_text_c(Vector2(inside_x(p.x, w, _map_x), p.y), text, size, col)
+	var at := Vector2(inside_x(p.x, w, _map_x), p.y)
+	_text_c(at, text, size, col)
+	_gm_words.append(Rect2(at.x - w * 0.5, at.y - size, w, size + 3.0))
+
+
+var _gm_words: Array[Rect2] = []   # words and marks of the galaxy map, this frame
+var gm_far: Array = []             # guard: [distance, its box] as printed
+
+## How far it is along each lane: on its line, as near its middle as nothing
+## else stands, or not at all (the gate's own note has it, too).
+func _lane_words(pos: Callable) -> void:
+	gm_far.clear()
+	for l in galaxy.data.lanes:
+		var a: Vector2 = pos.call(galaxy.system(l[0]))
+		var b: Vector2 = pos.call(galaxy.system(l[1]))
+		var t := "%.1f ly" % l[2]
+		var half := Vector2(_font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x * 0.5 + 2.0, 7.5)
+		var n := (b - a).orthogonal().normalized()
+		if n.y > 0.0:
+			n = -n
+		var beside := absf(n.x) * half.x + absf(n.y) * half.y + 3.0
+		for k in 26:
+			var fr := 0.5 + 0.05 * ceili((k / 2) * 0.5) * (1 if (k / 2) % 2 == 0 else -1)
+			var c := a.lerp(b, fr) + n * beside * (1.0 if k % 2 == 0 else -1.0)
+			var r := Rect2(c - half, half * 2.0)
+			if c.x - half.x < _map_x.x or c.x + half.x > _map_x.y or _gm_words.any(func(u: Rect2) -> bool: return u.grow(4.0).intersects(r)):
+				continue
+			_text_c(c + Vector2(0, 4.5), t, 12, Color(0.6, 0.8, 1.0, 0.8))
+			_gm_words.append(r)
+			gm_far.append([t, r])
+			break
 
 
 func _draw_galaxy_map(vs: Vector2) -> void:
@@ -2682,7 +2815,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var a: Vector2 = pos.call(galaxy.system(l[0]))
 		var b: Vector2 = pos.call(galaxy.system(l[1]))
 		draw_line(a, b, Color(0.6, 0.8, 1.0, 0.5), 2.0)
-		_text_c((a + b) * 0.5 + Vector2(0, -4), "%.1f ly" % l[2], 12, Color(0.6, 0.8, 1.0, 0.8))
+	_gm_words.clear()
 	var contacts: Array = galaxy.contacts.get(team, [])
 	var mouse := pointer()
 	var card_sys: int = galaxy.view_system
@@ -2700,8 +2833,20 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
 		if s.id == galaxy.view_system:
 			_you_mark(p, 26.0)
-		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var tk: bool = galaxy.type_known(team, s.id)
+		# One ground under all of a system's words: a lane's line stops at them.
+		var says: Array = [[s.name, 15], [galaxy.type_name(s.id, team), 12]]
+		for l in wrap_words(_font, str(galaxy.notes(s.id, team).get("tldr", "")), 12, 150.0) if tk else []:
+			says.append([l, 12])
+		if s.has("cool") and not galaxy.visited(team, s.id):
+			says.append(["SOMETHING UNUSUAL", 12])
+		var top := p.y + 32.0
+		for l: Array in says:   # each line as wide as its words, none between them left out
+			var wide: float = _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x
+			var tall := 20.0 if l[1] == 15 else 14.5
+			draw_rect(Rect2(inside_x(p.x, wide, _map_x) - wide * 0.5 - 4.0, top, wide + 8.0, tall + 1.0), Color(0.02, 0.03, 0.06))
+			top += tall
+		_text_map(p + Vector2(0, 47), s.name, 15, Color(0.9, 0.92, 1.0))
 		var low := 77.0
 		_text_map(p + Vector2(0, 63), galaxy.type_name(s.id, team), 12, Color(0.7, 0.75, 0.85))
 		if tk:
@@ -2758,6 +2903,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				skull(self, at, 9.0)
 			draw_string(_font, at + Vector2(16, 5), "%d" % seen[st], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 			row += 1
+		_gm_words.append(Rect2(p - Vector2(30, 30), Vector2(60, 60)))
+		if s.homes.size() + int(not seen.is_empty()) > 0:
+			_gm_words.append(Rect2(p - Vector2(68, 30), Vector2(40, 60)))
+	_lane_words(pos)
 	for h in arena.ships.values():
 		if h.alive and h.team == team and h.get_meta("post_hit", false):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))

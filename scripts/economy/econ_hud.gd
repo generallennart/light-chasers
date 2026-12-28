@@ -1148,8 +1148,6 @@ func _draw() -> void:
 		shop = false
 		if not snap.get("lost_income", {}).has(team):
 			waits = ""
-		if docked != null and mine_e.size() > 9 and econ().arena.get("galaxy") != null and Economy.fuel_jumps(mine_e[9], mine_e[3], Galaxy.jump_volatiles(docked)) <= 0 and waits == "" and not _slow_jump(docked):
-			waits = fuel_words(0, 0)
 		mine_e = []
 		rows = 1
 	if not income.is_empty():
@@ -1171,10 +1169,14 @@ func _draw() -> void:
 	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
 	Clarity.store_frame = Engine.get_process_frames()
 	Clarity.top_reserved = 12.0 + rows * 19.0
+	# Amber only while there is something to do about it now (vision, 28 Dec: two
+	# amber lines stood there from the first second and nothing was wrong). A full
+	# store is a loss only once income goes to waste.
+	var lost: bool = snap.get("lost_income", {}).has(team)
 	# Raw goods in the store push the words after them on (24 Dec: one lay over the other).
 	var xe := maxf(x + 250.0, _row(x, y, "TEAM STORE", ref, raw))
 	var fill := "%d of %d %sfull" % [sq_used, int(cap), "squares " if Clarity.informed and xe < x + 260.0 else ""]
-	xe += _text(Vector2(xe, y), fill, WARN if sq_used >= cap and cap > 0 else DIM, 13) + 14.0
+	xe += _text(Vector2(xe, y), fill, WARN if lost else DIM, 13) + 14.0
 	xe = maxf(xe, x + 336.0)
 	var scrip: float = float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0))
 	if not income.is_empty():
@@ -1191,7 +1193,8 @@ func _draw() -> void:
 		_text(Vector2(xe, y), "Y shipyard", DIM, 13)
 	if waits != "":
 		y += 19
-		_text(Vector2(x, y), waits, WARN, 13)
+		_text(Vector2(x, y), waits, WARN if lost else DIM, 13)
+		inks_now["waits"] = lost
 	# My ship's cargo, magazines and miners.
 	if not mine_e.is_empty():
 		var e: Array = mine_e
@@ -1202,7 +1205,7 @@ func _draw() -> void:
 			var rooms := hold_rooms(Storage.current.squares(ship, Storage.current.view(sid)))
 			_text(Vector2(x, y), "SHIP CARGO", DIM, 14)
 			var xw := _hold(Vector2(x + 96, y - 12), rooms)
-			_text(Vector2(xw + 8.0, y), free_rooms_words(rooms), WARN if rooms.all(func(r): return r.kind != "") else DIM, 13)
+			_text(Vector2(xw + 8.0, y), free_rooms_words(rooms), TEXT if rooms.all(func(r): return r.kind != "") else DIM, 13)
 		else:
 			_row(x, y, "SHIP CARGO", {"ferrite": e[2], "volatiles": e[3]}, {"ferrite": e[0], "volatiles": e[1]})
 		y += 19
@@ -1210,16 +1213,19 @@ func _draw() -> void:
 		if e[6] > 0:
 			xs += _text(Vector2(xs, y), "AMMO %d/%d" % [e[5], e[6]], WARN if e[5] == 0 else DIM, 13) + 14
 		var s = econ().arena.ships.get(sid)
+		var loading: Array = Economy.load_words(e[13] if e.size() > 13 else []) if is_docked else []
 		if e.size() > 12:
 			# Spare rounds in the hold. Amber only for a gun kind that could have
 			# spares and has none (vision 23 Dec); a miner's hold is for ore.
 			var kinds: Array = Array(s.types).map(func(t): return Supply.ammo_kind(t)) if s else []
 			var want: Dictionary = econ().spares_for(s) if s else {}
 			for r in [[11, "shell", "shells"], [12, "rocket", "missiles"]]:
-				if e[r[0]] >= 1.0:
+				if e[r[0]] >= 1.0 and not loading.is_empty():
+					continue   # the bill below counts them
+				elif e[r[0]] >= 1.0:
 					xs += _text(Vector2(xs, y), "%d spare %s" % [int(e[r[0]]), r[2]], DIM, 13) + 14
 				elif float(want.get(r[1], 0.0)) >= 1.0:
-					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN, 13) + 14
+					xs += _text(Vector2(xs, y), "NO SPARE %s" % r[2].to_upper(), WARN if is_docked else DIM, 13) + 14
 				elif r[1] in kinds:
 					xs += _text(Vector2(xs, y), "no spare %s%s" % [r[2], ": hold kept for ore" if "mining" in s.types else ""], DIM, 13) + 14
 		if armed:
@@ -1228,7 +1234,9 @@ func _draw() -> void:
 		if econ().arena.get("galaxy") != null and e.size() > 9:
 			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
 			if jumps > 0 or not _slow_jump(s):
-				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), DIM if jumps > 0 else WARN, 13) + 14
+				var at_gate: bool = jumps <= 0 and s != null and _at_gate(s)
+				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), WARN if at_gate else DIM, 13) + 14
+				inks_now["fuel"] = at_gate
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		shop_shown = shop
@@ -1237,7 +1245,7 @@ func _draw() -> void:
 			y += 19
 		if is_docked:
 			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
-			var words: Array = Economy.load_words(e[13] if e.size() > 13 else [])
+			var words: Array = loading
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
 				for m in words[1]:
@@ -1262,6 +1270,15 @@ func _draw() -> void:
 	if bool(Net.settings.get("tutorial", false)) and (tut == null or tut.free_play) and not map_open:
 		_draw_guidance(snap, me, sid, mine_e, is_docked)
 	_draw_jobs_and_notices(snap, team)
+
+
+var inks_now := {}   # guard: line -> it is amber
+
+
+## Near enough to a gate to jump there next: now the missing fuel costs a minute.
+func _at_gate(s: Node) -> bool:
+	var g = econ().arena.galaxy
+	return float(g.nearest_jump(s.global_position, g.ship_system(s))[1]) <= 3000.0
 
 
 var brief := false   # the plate is down to its first line (guard)
@@ -1378,6 +1395,11 @@ func _draw_notices() -> void:
 		for n in _notices:
 			econ().arena.controller._show_notice(str(n[0]))
 		_notices = []
+	elif not _notices.is_empty() and econ().arena.controller.plates.core_out:
+		# While a Core is out small news waits, with what waits for the big plate.
+		for n in _notices.filter(func(m): return TopPlates.rank_of(str(m[0])) == TopPlates.NEWS):
+			econ().arena.controller._show_notice(str(n[0]))
+			_notices.erase(n)
 	# They queue at the top, under your own plate and the big notice, never in
 	# the middle of the view, where you steer (vision 24 Dec).
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
@@ -1407,17 +1429,24 @@ func _draw_notices() -> void:
 		# Under the big notice, which steps aside for a target window; so do they.
 		var big := Clarity.notice_now()
 		var mid := big.get_center().x - global_position.x if big.size.x > 0.0 else vw * 0.5
-		for w: Rect2 in Clarity.card_windows:
-			if w.position.y < global_position.y + ny + 60.0 and w.get_center().x > vw * 0.5:
+		for w: Rect2 in Clarity.all_blocks():   # target windows, and on foot your ship's own
+			if not w in _notice_rects and w.position.y < global_position.y + ny + 60.0 and w.end.y > global_position.y + ny - 19.0 \
+					and w.position.x > vw * 0.6 and w.get_center().x > vw * 0.5:
 				mid = minf(mid, w.position.x - global_position.x - 18.0 - tw * 0.5)
 		var x := mid - tw * 0.5
+		if modal.has_area():   # the one strip above it has the store bar at its left
+			for b: Rect2 in Clarity.all_blocks():
+				if not b in _notice_rects and b.position.y < modal.position.y and b.get_center().x < vw * 0.5 and not b.intersects(modal) and b.end.x + 16.0 + tw + 16.0 < vw:
+					mid = maxf(mid, b.end.x + 24.0 - global_position.x + tw * 0.5)
+			x = mid - tw * 0.5
 		var box := Rect2(global_position + Vector2(x - 8.0, ny - 19.0), Vector2(tw + 16.0, 24.0 * lines.size() + 2.0))
 		var mine: Rect2 = _notice_rects[ni] if ni < _notice_rects.size() else Rect2()
 		for _i in 40:
 			if not Clarity.under_hud_but(box, mine) and not Clarity.notice_now().intersects(box):
 				break
 			box.position.y += 8.0
-		if box.intersects(modal):
+		# Behind a panel, or in the middle of the view: it waits for room.
+		if box.intersects(modal) or box.end.y > get_viewport_rect().size.y * 0.36:
 			for w in _notices.slice(ni):
 				w[1] += get_process_delta_time()
 			break

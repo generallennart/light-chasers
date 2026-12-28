@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -204,6 +204,8 @@ func _clear_of_marks() -> String:
 	var mark := [Rect2(w * 0.5 - 70.0, 40.0, 140.0, 130.0)]
 	_hold = func() -> void: Clarity.add_sight(mark[0])
 	await _wait(0.3)
+	_ctl.plates.now = {}   # what is yours stands before small news
+	_ctl.plates.waiting.clear()
 	_ctl._show_notice(NEWS)
 	await _wait(0.5)
 	var beside: bool = _ctl.plates.now.get("text", "") == NEWS and _ctl.notice_now() != "" and not Clarity.notice_rect.intersects(mark[0])
@@ -355,6 +357,119 @@ func _docked() -> String:
 	if out == "" and not ph.space_words.ends_with("can be stopped)"):
 		out = "in a fight the row says '%s'" % ph.space_words
 	_me.set_meta("foe_hit_t", -100.0)
+	_hold = Callable()
+	return out
+
+
+## While a Core is out no survey, find or contract stands at the top; home again
+## they are told. At the dock with nothing wrong no line is amber (vision, 28 Dec).
+func _core_quiet() -> String:
+	var spot: Vector3 = _me.global_position
+	var base: Node = arena.match_rules.home_base(int(_me.team))
+	var place := [base.global_position + Vector3(0, base.radius + 60.0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	await _wait(6.0)
+	var eh: Control = arena.economy.view.hud
+	var out := ""
+	if arena.economy.docked_base(_me) == null or Clarity.fight_now:
+		out = "not docked in peace, nothing tested"
+	elif eh.inks_now.values().any(func(on): return on):
+		out = "docked, nothing wrong, and a line is amber: %s" % [eh.inks_now]
+	await _snap("calm_dock")
+	var rules: Node = arena.match_rules
+	var foe: int = 1 - int(_me.team)
+	var was: Dictionary = rules.cores[foe].duplicate(true)
+	rules.cores[foe].merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
+	await _wait(0.5)
+	var small := ["SCOUTING: Survey of Kaniqu complete (+40 Survey Data)", "CONTRACT DONE: 40 Ferrite"]
+	_ctl._show_notice(small[0])
+	eh.notice(small[1])
+	for k in 8:
+		await _wait(0.5)
+		if out == "" and (_ctl.notice_now() in small or not Clarity.side_notices.is_empty()):
+			out = "their Core is with us, and the screen says '%s' and %s beside it" % [_ctl.notice_now(), Clarity.side_notices]
+	await _snap("core_quiet")
+	_ctl._show_notice("GUN 1 BROKEN")
+	await _wait(0.4)
+	if out == "" and _ctl.notice_now() != "GUN 1 BROKEN":
+		out = "a Core is out, and your own ship's news does not stand: '%s'" % _ctl.notice_now()
+	rules.cores[foe] = was
+	var told := false
+	for k in 30:
+		await _wait(0.4)
+		told = told or _ctl.notice_now() in small
+	if out == "" and not told:
+		out = "the Core is home again, and what waited is never told: %s" % [_ctl.plates.waiting]
+	place[0] = spot
+	await _wait(1.0)
+	_hold = Callable()
+	return out
+
+
+## Gates lie off the plane: at one no word of the plane's limit; the same height
+## far from every gate has it.
+func _at_gate() -> String:
+	var spot: Vector3 = _me.global_position
+	var g: Node = arena.galaxy
+	var sys: int = g.ship_system(_me)
+	var gate: Vector3 = g.jump_point(sys, g.system(sys).links[0])
+	var warn: Control = _ctl._body_warn
+	var lim: float = warn.plane_limit(g, sys)
+	var off: float = gate.y - g.to_world(sys, Vector3.ZERO).y
+	var place := [gate + Vector3(300, 0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	await _wait(1.5)
+	await _snap("at_gate")
+	var at: String = warn._plane_near
+	var out := ""
+	if absf(off) < lim * 0.76:
+		place[0] = gate + Vector3(300, signf(off) * lim * 0.8 - off, 0)
+		await _wait(1.0)
+		at += warn._plane_near
+	if at != "":
+		out = "at a gate, %d m off the plane of %d, the screen warns: '%s'" % [off, lim, at]
+	var mid: Vector3 = g.to_world(sys, Vector3.ZERO)
+	place[0] = mid + (gate - mid) * Vector3(0.6, 0, 0.6) + Vector3(0, lim * 0.85, 0)
+	await _wait(1.5)
+	if out == "" and warn._plane_near == "":
+		out = "near the plane's limit, no gate about, and nothing says so"
+	place[0] = spot
+	await _wait(1.0)
+	_hold = Callable()
+	return out
+
+
+## On foot at your own dock with TAB the store bar is seven rows high: the ship's
+## card stands under the title and the two bars, not in them (28 Dec).
+func _foot_tab() -> String:
+	var spot: Vector3 = _me.global_position
+	var base: Node = arena.match_rules.home_base(int(_me.team))
+	var place := [base.global_position + Vector3(0, base.radius + 60.0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = place[0]
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(_me, ShipInterior.seat_tile(_me, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	_tab(true)
+	await _wait(1.5)
+	await _snap("foot_tab")
+	var card: Rect2 = _ctl.own_panel.get_global_rect()
+	var title: Rect2 = Clarity.top_plate
+	var out := ""
+	if not _ctl.own_panel.is_visible_in_tree() or not title.has_area():
+		out = "on foot with TAB no ship's card (%s) or no title (%s)" % [card, title]
+	elif card.intersects(title):
+		out = "on foot with TAB the ship's card %s lies in the title and its bars %s" % [card, title]
+	_tab(false)
+	place[0] = spot
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
 	_hold = Callable()
 	return out
 
@@ -942,7 +1057,11 @@ func _store() -> String:
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -420))
 	foe.set_meta("tutorial_safe", true)
 	_me.set_meta("tutorial_safe", true)
+	var drives: Array = range(_me.types.size()).filter(func(i: int) -> bool: return Defs.MODULES[_me.types[i]].has("jump"))
+	var dead := [false]
 	_hold = func() -> void:
+		for i: int in (drives if dead[0] else []):   # (the dock mends it at once)
+			_me.hp[i] = 0.0
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = at
@@ -961,10 +1080,16 @@ func _store() -> String:
 		Input.parse_input_event(e)
 		await _wait(0.6)
 		for text: String in ["BOARDERS IN THE CHEAP CANNON", "JUMP DRIVE BROKEN: you cannot jump, go there and hold R"]:
+			var drive: bool = text.begins_with("JUMP")   # really broken: the row under the plate must know it (vision, 28 Dec)
+			dead[0] = drive
+			await _wait(1.0 if drive else 0.0)
 			_ctl.plates.now = {}
 			_ctl._show_notice(text)
 			_ctl._shot_incoming = true
 			await _wait(0.5)
+			var row: String = _ctl._pilot_hud.space_words
+			if drive and row != "no jump: drive broken" or not drive and not row.begins_with("emergency jump"):
+				return "'%s' stands, and SPACE says '%s'" % [text, row]
 			await _snap("store_%s%s" % ["tab_" if tab else "", text.get_slice(" ", 0).to_lower()])
 			var where := "at the base%s" % (", with Tab" if tab else "")
 			if Engine.get_process_frames() - Clarity.store_frame > 6 or not Clarity.fight_now:
@@ -979,8 +1104,28 @@ func _store() -> String:
 				return "%s: the store plate is %s, cut down: %s" % [where, Clarity.store_plate, arena.economy.view.hud.brief]
 			if Clarity.incoming_now.intersects(Clarity.store_plate):
 				return "%s INCOMING %s lies on the store %s" % [where, Clarity.incoming_now, Clarity.store_plate]
+			if drive:
+				dead[0] = false
+				for i: int in drives:
+					_me.hp[i] = _me.max_hp[i]
 			_ctl.plates.now = {}
 			await _wait(0.2)
+	# Whole but switched off: no hand is sent to mend it.
+	var held: Callable = _hold
+	_hold = func() -> void:
+		held.call()
+		for i: int in drives:
+			_me.ion_t[i] = 6.0
+			_me.ion_emp[i] = 1
+	await _wait(1.2)
+	await _snap("store_drive_off")
+	var off_row: String = _ctl._pilot_hud.space_words
+	_hold = held
+	for i: int in drives:
+		_me.ion_t[i] = 0.0
+		_me.ion_emp[i] = 0
+	if not off_row.begins_with("no jump: drive off by "):
+		return "the drive is switched off, and SPACE says '%s'" % off_row
 	var up := InputEventKey.new()
 	up.keycode = KEY_TAB
 	up.physical_keycode = KEY_TAB
@@ -2122,6 +2267,36 @@ const EconHudS := preload("res://scripts/economy/econ_hud.gd")
 ## The row's two keys speak of one fight: seconds after it SHIFT still boosts, and
 ## then the emergency jump stands beside it (vision, 28 Dec).
 func _one_fight() -> String:
+	var bad := await _one_row()
+	return bad if bad != "" else _own_names()
+
+
+## A name far from its bracket has a line to it, and two arrows at the edge with
+## their names never stand so close that one could be the other's (vision, 28 Dec).
+func _own_names() -> String:
+	var sv: Control = _ctl._split
+	var mark := Rect2(400, 300, 40, 40)
+	if not sv.tie_line(mark, Rect2(400, 270, 90, 20)).is_empty() or sv.tie_line(mark, Rect2(400, 200, 90, 20)).size() != 2:
+		return "a name's line to its bracket: near %s, far %s" % [sv.tie_line(mark, Rect2(400, 270, 90, 20)), sv.tie_line(mark, Rect2(400, 200, 90, 20))]
+	sv._names_placed.clear()
+	sv._edge_placed.clear()
+	var view: Rect2 = sv._rects[0]
+	var at := Vector2(view.end.x - 28.0, view.get_center().y)
+	for k in 3:   # three ships behind the same edge
+		sv.edge_spot(at + Vector2(0, k * 6.0), Vector2.RIGHT, 110.0, 14, false, true)
+	var p: Array = sv._edge_placed.duplicate()
+	sv._names_placed.clear()
+	sv._edge_placed.clear()
+	if p.size() < 4:
+		return "three ships behind one edge, and %d arrows have a name" % (p.size() / 2)
+	for i in p.size():
+		for k in i:
+			if i / 2 != k / 2 and (p[i] as Rect2).grow(sv.EDGE_APART).intersects(p[k]):
+				return "two arrows at the edge stand together: %s and %s" % [p[i], p[k]]
+	return ""
+
+
+func _one_row() -> String:
 	_me.set_meta("foe_hit_t", -100.0)
 	await _wait(3.0)
 	var ph: Control = _ctl._pilot_hud
@@ -2227,6 +2402,8 @@ func _marks() -> String:
 				if gh._ml_beam_at.all(func(u): return near.call(u) > 6.0) and out == "":
 					out = "%s: the name %s is off its beam" % [g.system(k).name, l[0]]
 			points.append([(l[1] as Rect2).get_center(), "", l[0]])
+		if out == "":
+			out = _crowded(gh, g.system(k).name)
 		for p: Array in points:
 			if out != "":
 				break
@@ -2273,6 +2450,10 @@ func _marks() -> String:
 			await _snap("mark_wrong")
 			break
 	print("  marks: ", told)
+	print("  names: ", named)
+	if out == "":
+		out = await _far()
+		gh.map_mode = 1
 	_stands_at = -1.0
 	# Somebody else empties a find and does a contract while we are away.
 	var spot := -1
@@ -2290,6 +2471,49 @@ func _marks() -> String:
 	g.last_seen.erase(team)
 	await _wait(0.4)
 	return out
+
+
+## The galaxy map: no distance lies on a system's words.
+func _far() -> String:
+	var gh: Control = arena.match_rules._hud
+	var out := ""
+	var was: int = gh.map_mode
+	gh.shot_sys = -1
+	gh.map_mode = 2
+	await _wait(0.5)
+	await _snap("galaxy_map")
+	if gh.gm_far.is_empty():
+		out = "the galaxy map prints no distance"
+	for i in gh.gm_far.size():
+		var box: Rect2 = gh.gm_far[i][1]
+		if gh._gm_words.filter(func(u: Rect2) -> bool: return u != box and u.intersects(box)).size() > 0:
+			out = "galaxy map: %s lies on other words" % gh.gm_far[i][0]
+	gh.map_mode = was
+	return out
+
+
+## Names keep air between them, what hurts is always named, what has no name on the
+## map answers when it is pointed at (the points of _marks hold it), and no word
+## stands twice in one place (specs/map-names-plan.md).
+var named := {}   # rank -> names printed, and "away" -> names that stayed away
+func _crowded(gh: Control, where: String) -> String:
+	for i in gh._ml_log.size():
+		var a: Array = gh._ml_log[i]
+		named[a[4]] = int(named.get(a[4], 0)) + 1
+		for k in i:
+			var b: Array = gh._ml_log[k]
+			var air: Rect2 = (a[1] as Rect2).grow_individual(gh.BREATH[0], gh.BREATH[1], gh.BREATH[0], gh.BREATH[1])
+			if air.intersects(b[1]):
+				if maxi(a[4], b[4]) >= gh.FETCH or (a[1] as Rect2).intersects(b[1]):
+					return "%s: no air between %s and %s" % [where, a[0], b[0]]
+				named["tight"] = str(named.get("tight", "")) + " %s|%s" % [a[0], b[0]]
+			if a[0] == b[0] and (a[3] as Vector2).distance_to(b[3]) < gh.TWICE:
+				return "%s: %s stands twice in one place" % [where, a[0]]
+	for a: Array in gh._ml_away:
+		named["away"] = str(named.get("away", "")) + " " + str(a[0])
+		if a[2] < gh.FETCH:
+			return "%s: %s hurts and is not named" % [where, a[0]]
+	return ""
 
 
 func _emptied(gh: Control, spot: int, team: int) -> String:
@@ -2311,7 +2535,8 @@ func _emptied(gh: Control, spot: int, team: int) -> String:
 	var board := func() -> String: return "" if shop.is_empty() else gh.shop_words(g.shop_known(team, int(shop.sys)))
 	var said: String = board.call()
 	if not shop.is_empty():
-		shop.quests = shop.quests.slice(1) if not shop.quests.is_empty() else [{"id": 9001, "kind": "deliver", "item": "ferrite", "n": 1.0, "reward": 1.0, "until": 1.0e9, "text": "x"}]
+		# (Fewer than two would be filled up again at once.)
+		shop.quests = shop.quests.slice(1) if shop.quests.size() > 2 else shop.quests + [{"id": 9001, "kind": "deliver", "item": "ferrite", "n": 1.0, "reward": 1.0, "until": 1.0e9, "text": "x"}]
 		await _wait(0.5)
 		if board.call() != said:
 			return "a contract is gone while nobody of ours was there, and the board says '%s'" % board.call()

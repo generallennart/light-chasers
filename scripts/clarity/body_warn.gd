@@ -367,7 +367,7 @@ func _fog() -> void:
 				fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.ZERO
 				_edge_home = ms.global_position + fwd * h
 				_edge_home.y = g.to_world(sid, Vector3.ZERO).y
-		elif plane and float(e[0]) > g.EDGE_WARN * NEAR_SHARE:
+		elif plane and float(e[0]) > g.EDGE_WARN * (NEAR_GATE_SHARE if g.nearest_jump(ms.global_position, sid)[1] < GATE_NEAR else NEAR_SHARE):
 			# Nearing it: the height against the limit, before the turn-back line.
 			var h := _height(g, sid, ms)
 			var lim := plane_limit(g, sid)
@@ -495,6 +495,10 @@ static func charged_line(ship: Node) -> String:
 
 ## From this share of the plane's limit the plate shows the height against it.
 const NEAR_SHARE := 0.75
+## Gates lie 3 to 5 degrees off the plane: who flies to one is where he should be,
+## no word of the limit before this share of it (vision, 28 Dec).
+const NEAR_GATE_SHARE := 0.9
+const GATE_NEAR := 3000.0
 
 
 ## Height above (+) or below (-) the system's plane.
@@ -1131,6 +1135,8 @@ func _draw_fog() -> void:
 	if Clarity.target_label_on() and not Clarity.fight_now:   # in a fight the name steps off it
 		keep.append(Clarity.target_label_rect)
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
+	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
+		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)
 	_fog_last = box
 	Clarity.add_block(box)   # the body line steps below it
 	draw_rect(box, Color(0, 0, 0, 0.72))

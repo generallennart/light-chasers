@@ -50,6 +50,8 @@ static func run(guard: Node, me: Node, places: Array) -> String:
 ## panel: it stands clear above it or waits (vision, 24 Dec).
 static func _panel_open(guard: Node, small: Control) -> String:
 	small._notices.clear()
+	guard.arena.controller.plates.now = {}   # the big line would take the one strip above the panel
+	guard.arena.controller._notice.modulate.a = 0.0
 	small._panel.visible = true
 	small._refresh_panel()
 	for k in 2:
@@ -64,6 +66,13 @@ static func _panel_open(guard: Node, small: Control) -> String:
 		bad = "the same find twice is told in %d lines" % small._notices.size()
 	elif Clarity.side_notices.is_empty() or not over.is_empty():
 		bad = "a panel is open, and the news stands at %s" % [Clarity.side_notices]
+	# The big line on how to win: whole above the window, or gone while it is open.
+	small._notices.clear()
+	guard.arena.controller._show_notice(Objectives.WIN)
+	await guard._wait(0.5)
+	await guard._snap("notices_panel_goal")
+	if Clarity.notice_now().intersects(Clarity.modal_rect):
+		bad = "the open window cuts the big line in half: %s on %s" % [Clarity.notice_now(), Clarity.modal_rect]
 	small._panel.visible = false
 	await guard._wait(0.2)
 	return bad

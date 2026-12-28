@@ -90,7 +90,7 @@ const PILOT_LINE := "PILOT GUNS DO NOT CUT ORE"
 static func pilot_line(s: Node) -> String:
 	for i in s.types.size():
 		if cuts(s, i) and s.is_online(i):
-			return "%s: somebody at %s does" % [PILOT_LINE, ControlLinks.gun_name(s, i)]
+			return "%s: somebody at %s does" % [PILOT_LINE, str(s.seat_of[i]).to_upper().replace("GUN", "GUN ")]   # the seat, not the gun
 	return PILOT_LINE
 
 
