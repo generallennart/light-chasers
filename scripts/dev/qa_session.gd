@@ -7129,7 +7129,7 @@ func _all_plates() -> Array:
 
 ## Floating outside: flies to the nearest way in with the suit's keys (W A S D,
 ## up, down), brakes in time, presses USE at the hatch or hole.
-func _eva_home(limit: float) -> void:
+func _eva_home(limit: float, only: Node = null) -> void:
 	var t0 := now_s()
 	var keys := [KEY_W, KEY_S, KEY_A, KEY_D, Keybinds.key("ladder_up"), Keybinds.key("ladder_down")]
 	var last := INF
@@ -7139,6 +7139,8 @@ func _eva_home(limit: float) -> void:
 		if p == null:
 			continue
 		var ways: Array = Eva.entries(arena, me().get("team", -1), p, 400.0, arena.my_outside_system())
+		if only != null:
+			ways = ways.filter(func(w): return w.ship == only)
 		if ways.is_empty():
 			continue
 		var to: Vector3 = ways[0].pos - p
@@ -8382,3 +8384,387 @@ func scene_match() -> void:
 	qa("match_end", {"min": snappedf(now_s() / 60.0, 0.1), "out": str(mr.out), "mine_out": mr.out.has(team), "first": _m_first, "raids": raids, "deaths": stats.deaths, "spent": _m_spent, "words": _key_words()})
 	RenderingServer.render_loop_enabled = true
 	await shot("match_end")
+
+
+## My team is out: ten minutes as a watcher (--galaxy --economy --teams=4).
+## --qa-out-at=600: the match runs that long first, my ship parked at home.
+## Q and E like a person: on when nothing has happened for a while. A line every
+## 5 s (what the watched ship does), a still every 30 s and at everything new.
+## --qa-do=jump|capture|map|end|free stages one thing at once.
+func scene_watch() -> void:
+	var rules = arena.match_rules
+	var team: int = me().team
+	var do := _qa_opt("do", "")
+	var out_at := float(_qa_opt("out-at", "30"))
+	qa("watch", {"team": team, "teams": arena.team_count()})
+	if "--qa-rich" in OS.get_cmdline_user_args():   # as if it were minute 20: warships, and nobody waits with patrols
+		Net.settings["bot_patrol_minute"] = 0.0
+		BotBoard.FIRST = 0.0
+		for tm in arena.team_count():
+			var hb = _base_of(tm)
+			for g in ["Ranger", "Ranger", "Vanguard"]:
+				var gid: int = arena.spawn_design(tm, g, hb.global_position + Vector3(0, 0, hb.radius + 300.0).rotated(Vector3.UP, randf() * TAU), 0.0, 0, DesignLib.get_design(g), hb.system)
+				arena.economy.parked.erase(gid)
+				stock_ship(arena.ships[gid])
+	while now_s() < out_at and rules.winner == -2:
+		await wait(5.0)
+	if ship() != null:
+		var f: Node = ship()
+		if "--qa-near" in OS.get_cmdline_user_args():   # out in space, not at the dock
+			f.global_position += Vector3(0, 900, 0)
+	await wait(1.0)
+	var by: int = (team + 1) % arena.team_count()
+	var bodies: Array = arena.ships.values().filter(func(o): return o.alive and o.team == team).map(func(o): return o.ship_id)
+	rules._eliminate(team, "Core broke in %s's vault" % Clarity.TEAM_NAMES[by])
+	var w = ctl().watching
+	var t0 := now_s()
+	await wait(0.6)
+	await shot("w_out_0")
+	await wait(3.0)
+	await shot("w_out_3")
+	qa("watch_out", {"on": w.on(), "seat": me().get("seat", ""), "ship": me().get("ship", 0), "walk": me().get("walk", 0)})
+	while ctl().watched() == null and now_s() - t0 < 20.0:
+		await get_tree().physics_frame
+	qa("watch_first", {"after": snappedf(now_s() - t0, 0.1), "said": w.said, "ship": ctl().watched().display_name() if ctl().watched() != null else "none"})
+	await wait(1.0)
+	await shot("w_first")
+	if do != "":
+		await call("_watch_" + do, w)
+		return
+	if "--qa-two-out" in OS.get_cmdline_user_args():
+		_watch_second(rules, team)
+	var last_line := -9.0
+	var last_shot := now_s()
+	var win_on := false
+	var win_t := now_s()
+	var blinks := []
+	var last_new := now_s()
+	var last_id := 0
+	var hist := {"fight": 0.0, "moving": 0.0, "still": 0.0, "dark": 0.0}
+	var dull := 0.0
+	var worst_dull := 0.0
+	var words := {}
+	while now_s() - t0 < 600.0 and rules.winner == -2:
+		var b0 := now_s()
+		await get_tree().physics_frame
+		var dt := now_s() - b0
+		var s = ctl().watched()
+		var kind := "dark"
+		if s != null:
+			kind = "fight" if ShipSystems.in_fight(s, arena) else ("moving" if s.velocity.length() > 8.0 else "still")
+		hist[kind] += dt
+		dull = dull + dt if kind in ["still", "dark"] else 0.0
+		worst_dull = maxf(worst_dull, dull)
+		var tv: bool = ctl()._target_view != null and ctl()._target_view.is_visible_in_tree()
+		if tv != win_on:
+			win_on = tv
+			blinks.append(snappedf(now_s() - win_t, 0.1))
+			win_t = now_s()
+		if s != null and s.ship_id != last_id:
+			last_id = s.ship_id
+			last_new = now_s()
+			qa("watch_ship", {"at": roundi(now_s() - t0), "said": w.said, "kind": kind, "eyes": arena.eyes(multiplayer.get_unique_id())})
+		if now_s() - last_line > 5.0:
+			last_line = now_s()
+			var tx: Array = _screen_words()
+			for q in tx:
+				if not words.has(q):
+					words[q] = roundi(now_s() - t0)
+			qa("watch_5s", {"at": roundi(now_s() - t0), "said": w.said, "kind": kind, "speed": roundi(s.velocity.length()) if s != null else -1, "hull": snappedf(s.health_fraction(), 0.01) if s != null else -1.0,
+				"foes": arena.ships.values().filter(func(e): return s != null and e.alive and e.team != s.team and e.team != 9 and e.global_position.distance_to(s.global_position) < 2000.0).size()})
+		if now_s() - last_shot > 30.0 or kind == "fight" and now_s() - last_shot > 12.0:
+			last_shot = now_s()
+			await shot("w_%d_%s" % [roundi(now_s() - t0), kind])
+		if kind != "fight" and now_s() - last_new > 20.0:   # a person looks on
+			last_new = now_s()
+			await tap(KEY_E if randf() < 0.75 else KEY_Q)
+			await wait(0.8)
+	qa("watch_end", {"secs": roundi(now_s() - t0), "time": hist, "longest_dull": roundi(worst_dull), "window_changes": blinks.size(), "window_shorter_than_2s": blinks.filter(func(q): return q < 2.0).size(), "window_spells": blinks.slice(0, 80), "words": words.keys(), "winner": rules.winner,
+		"mine_left": bodies.filter(func(i): return arena.ships.has(i) and arena.ships[i].alive and arena.ships[i].team == team).size(), "mine": bodies.size()})
+	await shot("w_end")
+
+
+## Every label text on the screen (what is drawn by hand is not in it).
+func _screen_words() -> Array:
+	var out := []
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Label and n.is_visible_in_tree() and n.modulate.a > 0.1 and str(n.text) != "":
+			out.append(str(n.text).replace("\n", " / ").left(110))
+		stack.append_array(n.get_children())
+	return out
+
+
+## E till the watched ship is a ship (no base) that a test can use.
+func _watch_a_ship() -> Node:
+	for k in 12:
+		var s = ctl().watched()
+		if s != null and not MatchRules.is_base(s):
+			return s
+		await tap(KEY_E)
+		await wait(1.5)
+	return ctl().watched()
+
+
+func _watch_map(_w) -> void:
+	await _watch_a_ship()
+	await tap(KEY_M)
+	await wait(1.0)
+	await shot("map")
+	key(KEY_CTRL, true)
+	await wait(1.0)
+	await shot("map_ctrl")
+	key(KEY_CTRL, false)
+	await tap(KEY_E)
+	await wait(1.5)
+	await shot("map_after_e")
+	await tap(KEY_M)
+	await wait(1.0)
+	await shot("map_closed")
+	for k in [KEY_T, KEY_Y, KEY_F, KEY_G, KEY_R, KEY_J, KEY_K, KEY_B, KEY_N, KEY_H, KEY_V, KEY_X, KEY_C, KEY_P, KEY_L, KEY_U, KEY_I, KEY_O, KEY_SPACE]:   # keys of the game do nothing here
+		var before := _screen_words()
+		await tap(k)
+		await wait(0.5)
+		var after := _screen_words()
+		var fresh: Array = after.filter(func(q): return not q in before)
+		qa("watch_key", {"key": OS.get_keycode_string(k), "new_words": fresh.slice(0, 4), "body": [me().get("ship", 0), me().get("walk", 0)], "yard": _yard_panel() != null})
+		if _yard_panel() != null or not fresh.is_empty():
+			await shot("key_%s" % OS.get_keycode_string(k))
+			await tap(k)
+			await wait(0.4)
+	await tap(KEY_TAB)
+	await wait(0.4)
+	await click(MOUSE_BUTTON_LEFT)
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(0.5)
+	await shot("after_keys")
+
+
+func _watch_jump(w) -> void:
+	var s = await _watch_a_ship()
+	var gx = arena.galaxy
+	var here: int = gx.ship_system(s)
+	var to: int = gx.system(here).links[0]
+	s.global_position = gx.jump_point(here, to) + Vector3(0, 0, 200)
+	s.velocity = Vector3.ZERO
+	await wait(1.0)
+	await shot("jump_before")
+	var t0 := now_s()
+	var said := {}
+	while now_s() - t0 < 60.0 and is_instance_valid(s) and s.alive:
+		if gx.ship_system(s) == here:
+			var no: String = gx.begin_jump(s, to)
+			if no != "":
+				said["jump: " + no] = snappedf(now_s() - t0, 0.1)
+		await wait(0.5)
+		said[w.said] = snappedf(now_s() - t0, 0.1)
+		if gx.ship_system(s) != here:
+			break
+	qa("watch_jump", {"jumped": is_instance_valid(s) and gx.ship_system(s) != here, "secs": snappedf(now_s() - t0, 0.1), "said": said})
+	for k in 5:
+		await shot("jump_%d" % k)
+		await wait(0.7)
+	qa("watch_jump", {"now": w.said, "watched": ctl().watched() == s, "cam_from_ship": roundi(ctl()._camera.global_position.distance_to(s.global_position)) if is_instance_valid(s) else -1})
+
+
+func _watch_capture(w) -> void:
+	var s = await _watch_a_ship()
+	var other: int = [0, 1, 2, 3].filter(func(t): return t != s.team and t != int(me().team) and t < arena.team_count())[0]
+	qa("watch_capture", {"before": w.said, "to": other})
+	await shot("cap_before")
+	arena.economy.capture(s, other)
+	for k in 8:
+		await wait(0.9)
+		qa("watch_capture", {"at": snappedf(k * 0.9 + 0.9, 0.1), "said": w.said, "ship_team": s.team})
+		await shot("cap_%d" % k)
+	# and one that dies while I look at it
+	var d = await _watch_a_ship()
+	qa("watch_die", {"before": w.said})
+	d.damage_module(d.types.find("helm"), 99999.0, 0.0, arena)
+	for i in d.types.size():
+		if is_instance_valid(d) and d.alive:
+			d.damage_module(i, 99999.0, 0.0, arena)
+	for k in 8:
+		await wait(0.9)
+		qa("watch_die", {"at": snappedf(k * 0.9 + 0.9, 0.1), "said": w.said})
+		await shot("die_%d" % k)
+
+
+func _watch_end(w) -> void:
+	await _watch_a_ship()
+	var rules = arena.match_rules
+	var left: Array = range(arena.team_count()).filter(func(t): return not rules.out.has(t))
+	while left.size() > 1:
+		var t: int = left.pop_back()
+		rules._eliminate(t, "Core broke in %s's vault" % Clarity.TEAM_NAMES[left[0]])
+		await wait(1.5)
+		await shot("end_%s_out" % Clarity.TEAM_NAMES[t])
+		await wait(5.0)
+		await shot("end_%s_out_later" % Clarity.TEAM_NAMES[t])
+		qa("watch_endstep", {"out": t, "said": w.said, "winner": rules.winner, "words": _screen_words()})
+	for k in 5:
+		await wait(2.0)
+		await shot("end_page_%d" % k)
+	qa("watch_endstep", {"said": w.said, "winner": rules.winner, "words": _screen_words()})
+
+
+## The ships of a team that is out, for one still in: what do they look like?
+func _watch_free(w) -> void:
+	await wait(8.0)
+	var mine: Array = arena.ships.values().filter(func(o): return o.alive and o.team == int(me().team) and not MatchRules.is_base(o))
+	var s = await _watch_a_ship()
+	qa("watch_free", {"left": mine.map(func(o): return "%s v %d seats %s" % [o.display_name(), roundi(o.velocity.length()), str(arena.drone_seats(o))])})
+	if mine.is_empty():
+		return
+	s.global_position = mine[0].global_position + Vector3(0, 0, 350)
+	s.velocity = Vector3.ZERO
+	s.look_at(mine[0].global_position)
+	await wait(2.0)
+	await shot("free_far")
+	s.global_position = mine[0].global_position + Vector3(0, 0, 120)
+	await wait(2.0)
+	await shot("free_near")
+
+
+## Can a watcher still use the yard (Y): take a ship, print, open the builder?
+func _watch_yard(w) -> void:
+	await _watch_a_ship()
+	await tap(KEY_Y)
+	await wait(0.6)
+	qa("watch_yard", {"open": _yard_panel() != null})
+	if _yard_panel() == null:
+		return
+	var n0: int = arena.economy.prints.size()
+	var c := await _click_yard_rect(38.0)
+	await wait(1.0)
+	qa("watch_yard", {"print_click": c, "prints_before": n0, "prints_after": arena.economy.prints.size()})
+	await shot("yard_print")
+	if _yard_panel() == null:
+		await tap(KEY_Y)
+		await wait(0.6)
+	c = await _click_yard_rect(26.0)
+	await wait(1.5)
+	qa("watch_yard", {"take_click": c, "ship": me().get("ship", 0), "seat": me().get("seat", ""), "said": w.said, "on": w.on()})
+	await shot("yard_take")
+	if _yard_panel() != null:
+		await tap(KEY_Y)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	key(KEY_W, true)
+	await wait(6.0)
+	key(KEY_W, false)
+	qa("watch_yard", {"flies": roundi(ship().velocity.length()) if ship() != null else -1})
+	await shot("yard_flies")
+
+
+## I am still in, RED is out (--teams=4): fly to one of its ships, board it by
+## hand and take it. --qa-gap=400: how far off I start. What does the screen say?
+func scene_takefree() -> void:
+	var team: int = me().team
+	var rules = arena.match_rules
+	var red: int = (team + 1) % arena.team_count()
+	await wait(20.0)
+	rules._eliminate(red, "Core broke in %s's vault" % Clarity.TEAM_NAMES[team])
+	await wait(1.0)
+	await shot("t_news")
+	await wait(5.5)
+	await shot("t_free_news")
+	var prize: Node = null
+	for o in arena.ships.values():
+		if o.alive and o.team == red and not MatchRules.is_base(o) and o.get("stowed") != true and (prize == null or o.health_fraction() > prize.health_fraction()):
+			prize = o
+	if prize == null:
+		qa("take", {"none": true})
+		return
+	var gap := float(_qa_opt("gap", "300"))
+	var sys: int = arena.galaxy.ship_system(prize)
+	var dir := Vector3(0, 0.2, 1).normalized()
+	var id: int = arena.spawn_design(team, _qa_opt("ship", "Ranger"), prize.global_position + dir * gap, 0.0, 0, DesignLib.get_design(_qa_opt("ship", "Ranger")), sys)
+	await wait(0.5)
+	arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.5)
+	var s = ship()
+	var t0 := now_s()
+	qa("take", {"prize": prize.display_name(), "drifts": roundi(prize.velocity.length()), "seats": arena.drone_seats(prize), "gap": roundi(gap), "base_near": arena.ships.values().filter(func(b): return MatchRules.is_base(b) and b.team == red).map(func(b): return roundi(b.global_position.distance_to(prize.global_position)))})
+	await shot("t_far")
+	while now_s() - t0 < 120.0 and ship() == s and s.global_position.distance_to(prize.global_position) > s.radius + prize.radius + 25.0:
+		await get_tree().physics_frame
+		await tick("take")
+		var d := steer_to(prize.global_position)
+		var top := clampf((d - 40.0) * 0.12, 5.0, 40.0)
+		var v: float = s.velocity.length()
+		key(KEY_W, v < top and nose_error_to(prize.global_position) < 30.0)
+		key(KEY_S, v > top * 1.3)
+	key(KEY_W, false)
+	key(KEY_S, true)
+	while now_s() - t0 < 140.0 and ship() == s and s.velocity.length() > 1.5:
+		await get_tree().physics_frame
+	key(KEY_S, false)
+	qa("take", {"beside": roundi(s.global_position.distance_to(prize.global_position)), "secs": roundi(now_s() - t0)})
+	await shot("t_beside")
+	await tap(Keybinds.key("man"))
+	await wait(1.0)
+	var hatch = null
+	for k in s.doors:
+		if Interior.is_hatch(k) and Interior.walkable(s, Vector3i(k.x, k.y, k.z)):
+			hatch = k
+	if hatch == null or not await walk_to(Vector3i(hatch.x, hatch.y, hatch.z), 30.0, "to_hatch"):
+		qa("take", {"why": "no way to my hatch"})
+		return
+	await tap(Keybinds.key("use"))
+	await wait(0.6)
+	qa("take", {"outside": me().get("eva", false), "secs": roundi(now_s() - t0)})
+	await shot("t_outside")
+	await _eva_home(80.0, prize)
+	await wait(0.5)
+	qa("take", {"aboard": walk_ship().display_name() if walk_ship() != null else "nowhere", "secs": roundi(now_s() - t0), "words": _screen_words()})
+	await shot("t_aboard")
+	if walk_ship() != prize:
+		return
+	var helm := Interior.seat_tile(prize, "helm")
+	await walk_to(helm, 60.0, "to_cockpit")
+	await wait(0.4)
+	await shot("t_cockpit")
+	await tap(Keybinds.key("man"))
+	await wait(1.0)
+	await shot("t_taking")
+	var t1 := now_s()
+	while now_s() - t1 < 40.0 and prize.team != team:
+		await get_tree().physics_frame
+	qa("take", {"mine": prize.team == team, "hold": snappedf(now_s() - t1, 0.1), "secs": roundi(now_s() - t0), "name": prize.display_name(), "me": [me().get("ship", 0), me().get("walk", 0), me().get("seat", "")]})
+	await wait(1.0)
+	await shot("t_mine")
+	if ship() == null:
+		await go_sit("helm")
+	key(KEY_W, true)
+	await wait(5.0)
+	key(KEY_W, false)
+	qa("take", {"flies": roundi(ship().velocity.length()) if ship() != null else -1, "ship": ship().display_name() if ship() != null else "none", "value": EconDefs.design_value(prize.design)})
+	await shot("t_flies")
+
+
+## The team I watch goes out too, two minutes later: its last ship under my eyes.
+func _watch_second(rules: Node, team: int) -> void:
+	await wait(120.0)
+	var s = ctl().watched()
+	if s == null or rules.winner != -2:
+		return
+	var t: int = s.team
+	qa("watch_second", {"goes_out": Clarity.TEAM_NAMES[t], "said": ctl().watching.said})
+	for id in arena.ships.keys():   # nothing left: ships, then the Outpost, the one I look at last
+		var o = arena.ships.get(id)
+		if o != null and is_instance_valid(o) and o.alive and o.team == t and o != s:
+			o.damage_module(maxi(o.types.find("helm"), 0), 99999.0, 0.0, arena)
+			for i in o.types.size():
+				if is_instance_valid(o) and o.alive:
+					o.damage_module(i, 99999.0, 0.0, arena)
+	await wait(4.0)
+	await shot("w_second_last")
+	for i in s.types.size():
+		if is_instance_valid(s) and s.alive:
+			s.damage_module(i, 99999.0, 0.0, arena)
+	for k in 8:
+		await wait(1.2)
+		qa("watch_second", {"at": k, "said": ctl().watching.said, "out": rules.out.keys(), "eyes": arena.eyes(multiplayer.get_unique_id())})
+		await shot("w_second_%d" % k)
