@@ -796,7 +796,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				continue
 			if econ and econ.can_put_down(peer, s, i) and _takes(s, i, t, holding):
 				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
-					return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR"}
+					return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR (%d of %d on this ship)" % [FabGear.plates(s) + 1, FabGear.MAX_PLATES]}
 				return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
 			# More of the same kind fits in the arms (G answer 9).
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
@@ -834,6 +834,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		if near_i >= 0:
 			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s needs one. Step closer and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
 		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
+	if holding == FabGear.PLATE and FabGear.plates(s) >= FabGear.MAX_PLATES:
+		return {"do": "", "module": -1, "hold": false, "text": "This ship has its %d Neutronium plates: keep this one until one breaks" % FabGear.MAX_PLATES}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}

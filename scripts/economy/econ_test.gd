@@ -343,6 +343,27 @@ func _fab_gear_checks() -> void:
 	var on: bool = st.put_down(901, s, i)
 	_check(on and not reach.is_empty() and s.max_hp[i] == hp0 * 2.0 and s.hp[i] == hp0 * 2.0 and not FabGear.takes(s, i, "plate"), "a plate is bolted on from inside and doubles the block (%s)" % words)
 	var sent: Array = FabGear.pack(s)
+	# Four plates to a ship: the fifth is refused in words and stays in the hands,
+	# until one breaks.
+	var more: Array = armour.filter(func(k): return k != i)
+	for k in more:
+		FabGear.fit(s, k)
+	var full: int = FabGear.plates(s)
+	c.item = {"kind": "plate", "n": 1}
+	var no: Dictionary = I.use_action(s, I.tile_center(I.tiles(s).keys().filter(func(t: Vector3i): return I.walkable(s, t))[0]), c, arena.crew, 901)
+	var kept: bool = not st.put_down(901, s, more[-1]) and not st.item_of(901).is_empty()
+	var worn: int = s.get_meta("plates").keys()[-1]
+	var worn_hp: float = s.hp[worn]
+	s.hp[worn] = 0.0
+	FabGear.step(s)
+	_check(full == FabGear.MAX_PLATES and no.get("do", "-") == "" and str(no.text).contains("has its 4") and kept and FabGear.plates(s) == full - 1 and FabGear.takes(s, more[-1], "plate"),
+		"the fifth plate is refused and kept ('%s'), a broken one makes room" % no.get("text", ""))
+	s.hp[worn] = minf(worn_hp, s.max_hp[worn])
+	for k in s.get_meta("plates").keys():
+		if k != i:
+			FabGear._set_plate(s, k, false)
+			s.hp[k] = minf(s.hp[k], s.max_hp[k])
+	c.item = {}
 	# Dense shells: 4 into a full magazine, the shells they push out go to the hold.
 	var g: int = range(s.types.size()).filter(func(k): return Supply.ammo_kind(s.types[k]) == "shell")[0]
 	var cap := int(Supply.capacity(s.types[g]))
