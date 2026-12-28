@@ -1623,6 +1623,22 @@ func simulate(delta: float, arena: Node) -> void:
 
 ## Pilot lock: the range the ship holds to its target (W/S change it).
 var hold_range := 0.0
+## W and S while locked are the pilot's own way: ahead is ahead, back is back
+## (art + vision, 28 Dec: W flew a Vanguard backwards at 9 m/s, because the way of
+## a faster enemy was matched whole). How much of the enemy's speed along the line
+## between the ships (`its`, + = towards me) is NOT matched; `push` is my wish on
+## the same line (+ = back), `room` the metres left to touching distance.
+static func _own_way(its: float, push: float, room: float, accel: float) -> float:
+	if its * push >= 0.0:
+		return 0.0   # it goes the way I push: S before one that comes, W after one that flees
+	if push > 0.0:
+		return its   # S: its flight does not pull me along
+	# W: it comes on top of my own speed. In the last stretch, from where both speeds
+	# could still be braked away, only as much as leaves me standing at worst.
+	var brake := (its - push) * (its - push) / (2.0 * maxf(accel, 0.1))
+	return maxf(its * clampf(room / maxf(brake, 1.0) - 1.0, 0.0, 1.0), its + push)
+
+
 ## True once the pilot chose the distance by hand (W/S while locked).
 var hold_set := false
 
@@ -2044,6 +2060,8 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			var t_vel: Vector3 = t.velocity
 			if absf(move.z) <= 0.1 and hold_yields(dist):
 				t_vel -= f.z * maxf(t_vel.dot(f.z), 0.0)   # don't match its approach
+			elif absf(move.z) > 0.1:
+				t_vel -= f.z * _own_way(t_vel.dot(f.z), radial, dist - min_range, accel)
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
 			v_want = _rock_avoid(arena, top, v_want)
 			_thrust_toward(v_want, delta, accel)
