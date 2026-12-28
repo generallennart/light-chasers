@@ -535,12 +535,27 @@ func _home_shots(prefix: String) -> void:
 	_yard.category = "Allrounder"
 	_yard.selected = "Wayfarer"
 	_yard._user_picked = true
-	for st in [["full", 1.1, 340.0, 600.0], ["rest", 0.85, 640.0, 600.0], ["market", 0.7, 3000.0, 90.0], ["scrip", 0.7, 120.0, 600.0], ["broke", 0.7, 0.0, 600.0]]:
+	for st in [] if "--home-frame" in OS.get_cmdline_user_args() else [["full", 1.1, 340.0, 600.0], ["rest", 0.85, 640.0, 600.0], ["market", 0.7, 3000.0, 90.0], ["scrip", 0.7, 120.0, 600.0], ["broke", 0.7, 0.0, 600.0]]:
 		e.set_materials(yard, {"ferrite": cost.ferrite * st[1], "volatiles": cost.volatiles * st[1]})
 		e.merchants.scrip[team] = st[2]
 		e.home.can_sell[team] = st[3]
 		await get_tree().create_timer(0.8).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, st[0]])
+	# A frame that stands still for want of Volatiles: with money, with little, with none.
+	e.set_materials(yard, {"ferrite": 900.0, "volatiles": 60.0})
+	e.order_print(team, "Vanguard", multiplayer.get_unique_id())
+	e.order_print(team, "Wayfarer", multiplayer.get_unique_id())
+	for i in 15:
+		e._step_prints(1.0)   # the clock is slow on a machine without a graphics card
+	for q in [["frame", 3000.0], ["frame_some", 90.0], ["frame_poor", 0.0]]:
+		e.set_materials(yard, {"ferrite": 3000.0, "volatiles": 0.0})
+		for i in 200:
+			e._step_prints(1.0)
+		e.merchants.scrip[team] = q[1]
+		e.home.can_sell[team] = 600.0
+		await get_tree().create_timer(0.3).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, q[0]])
+	e.prints.clear()
 	_yard.visible = false
 	var me: int = multiplayer.get_unique_id()
 	e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
@@ -1452,7 +1467,8 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 			continue
 		elif j[6] and str(j[10] if j.size() > 10 else "") != "":
 			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
-			label = "Printing %s  %d %%: waiting for %s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.label(j[10])]
+			var gap := float(j[12].get(j[10], 0.0)) if j.size() > 12 else 0.0
+			label = "Printing %s  %d %%  ·  waits for %s%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.num(gap) + " " if gap > 0.0 else "", Items.label(j[10])]
 		elif j[6]:
 			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:

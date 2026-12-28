@@ -799,42 +799,97 @@ func _draw_queue(r: Rect2, team: int) -> void:
 	_t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
 	var jobs: Array = hud.view.snap.get("jobs", [])
 	var y := r.position.y + 24
-	var any := false
+	var shown := 0
+	var hidden := 0
+	var before := ""   # the first frame that lacks something: what is bought goes there
 	for k in jobs.size():
 		var j: Array = jobs[k]
 		if j[0] != team or j[3]:
 			continue
-		if y + 34 > r.end.y:
-			break
-		any = true
+		# A frame the store cannot finish gets a second line: what it lacks, and
+		# there the button that buys it (QA 28 Dec: a Ranger stood still for 20
+		# minutes with 3,000 Scrip in the purse).
+		var lack: Dictionary = j[12] if j.size() > 12 and not j[8] and econ().yard_of(team) != null else {}
+		var high := 30.0 if lack.is_empty() else 54.0
+		if hidden > 0 or y + high > r.end.y + 2.0:
+			hidden += 1
+			continue
+		shown += 1
 		var done := 1.0 - float(j[4]) / maxf(float(j[5]), 0.01)
-		var row := Rect2(r.position.x, y, r.size.x, 30)
+		var row := Rect2(r.position.x, y, r.size.x, high)
 		draw_rect(row, Color(1, 1, 1, 0.04))
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
 		if econ().yard_of(team) == null:
 			txt = "%s  ·  waits for a working yard" % j[1]
 		elif not j[6]:
-			txt = "%s  ·  waiting for materials" % j[1]
+			txt = "%s  ·  waiting for materials" % j[1] if lack.is_empty() else "%s  ·  not begun" % j[1]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
-			var room := row.size.x - 150.0 - 24.0
+			var room := row.size.x - QUEUE_BUTTON - 24.0
 			if econ().yard_of(team) != null and j[6]:
 				txt = "%s  ·  %d %%" % [j[1], int(done * 100.0)]
 			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 				txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
-		var bw := 150.0
-		var b := Rect2(row.end.x - bw - 4, row.position.y + 3, bw, row.size.y - 6)
+		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
 		if not j[6]:
 			_button(b, "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
 		elif j[9] and not j[8]:
 			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
-		y += 34
-	if not any:
+		if not lack.is_empty():
+			_draw_lack(Rect2(row.position.x, row.position.y + 27, row.size.x, 27), team, idx, str(j[1]), lack, str(j[10]), before)
+			before = before if before != "" else str(j[1])
+		y += high + 4.0
+	if shown == 0:
 		_t(Vector2(r.position.x, y + 16), "Nothing printing. Pick a ship and press PRINT.", DIM, 13)
+	if hidden > 0:
+		var more := "%d more" % hidden
+		_t(Vector2(r.end.x - _font.get_string_size(more, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, r.position.y + 14), more, TEXT, 12)
+
+
+const QUEUE_BUTTON := 150.0
+
+## "waits for 180 Volatiles" (it stands still) or "lacks" (it will), with the
+## button for as much of it as purse, market and store allow, else why not.
+func _draw_lack(r: Rect2, team: int, idx: int, design: String, lack: Dictionary, short: String, before: String) -> void:
+	var home := _home(team)
+	var bases: Array = econ().team_bases(team)
+	var market: bool = not home.is_empty() and float(home[0]) > 0.0 and not bases.is_empty()
+	# What stands at the end of the line: the button, or why there is none.
+	var can := {}
+	var label := ""
+	var wide := 0.0
+	if before != "":
+		can = {"units": {}, "why": "%s comes first" % before}
+	elif market:
+		var st := Storage.current
+		can = HomeMarket.to_be_had(lack, short, _scrip(team), float(home[2]), func(m): return st.room_for(bases[0], m))
+		if not can.units.is_empty():
+			var first: String = can.units.keys()[0]
+			var what: String = "%s %s" % [Items.num(can.units[first]), Items.label(first)] if can.units.size() == 1 else "BOTH" if can.units.keys().all(func(m): return can.units[m] >= lack[m]) else "SOME"
+			label = "BUY %s: %s Scrip" % [what, Items.num(ceilf(can.scrip))]
+			wide = maxf(QUEUE_BUTTON, _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0)
+	var why: String = can.get("why", "")
+	if why != "":
+		wide = _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
+	# Amber only while something can be done about it right here (vision 28 Dec).
+	var col := WARN if short != "" and market else TEXT
+	var x := r.position.x + 10 + _t(r.position + Vector2(10, 17), "waits for" if short != "" else "lacks", col, 13) + 8
+	for m: String in lack:
+		_icon(Vector2(x + 6, r.position.y + 12), m, 11)
+		var words := Items.num(lack[m])
+		var named := words + " " + Items.label(m)
+		# The name beside the icon where the line has room for it: the button says it too.
+		if lack.size() == 1 and x + 26.0 + _font.get_string_size(named, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x < r.end.x - wide:
+			words = named
+		x += 16 + _t(Vector2(x + 16, r.position.y + 17), words, col, 13) + 10
+	if label != "":
+		_button(Rect2(r.end.x - wide - 4, r.position.y + 1, wide, 23), label, func(): econ().request_frame_rest.rpc_id(1, idx, design))
+	elif why != "":
+		_t(Vector2(r.end.x - wide - 4, r.position.y + 17), why, DIM, 12)
 
 
 func _button(b: Rect2, label: String, f: Callable) -> void:
