@@ -2003,7 +2003,7 @@ func _bare_ship() -> String:
 	var g = arena.galaxy
 	var comet := Node3D.new()
 	arena.add_child(comet)
-	var l := PhenomenaArt.label("COMET · the core kills on touch, the tail hides you", Vector3(0, 20, 0), Color(0.85, 0.92, 1.0))
+	var l := PhenomenaArt.label("COMET · the head kills on touch, the tail hides you", Vector3(0, 20, 0), Color(0.85, 0.92, 1.0))
 	l.add_to_group("world_labels")
 	comet.add_child(l)
 	_me.set_meta("tutorial_safe", true)
