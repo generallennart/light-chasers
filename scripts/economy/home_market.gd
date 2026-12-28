@@ -18,7 +18,7 @@ extends RefCounted
 ## Host-authoritative; clients read the snapshot ("home").
 
 const TEAM_PER_MIN := 110.0     # Scrip per team
-const HOME_PER_MIN := 15.0      # Scrip per person at home; at 20 a team that never leaves home ends level with one that flies (vision 24 Dec)
+const HOME_PER_MIN := 25.0      # Scrip per person at home: about half of what a flyer brings in (vision 28 Dec, measured again since nobody mines by themselves)
 const HOME_AFTER := 10.0        # seconds at home before it counts
 const BUY_AT := 1.5             # the base charges 150 % of value...
 const SELL_AT := 0.5            # ...and pays 50 %

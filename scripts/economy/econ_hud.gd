@@ -650,11 +650,13 @@ func _draw_kit_line(line: Array) -> void:
 	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + cw + (8.0 if todo else 0.0)
 	var at := Vector2((get_viewport_rect().size.x - w) * 0.5, 70)
 	var box := Rect2(at.x - 10, at.y - 19, w + 20, 28)
-	# Right under the big notice while one stands there.
-	var said := Clarity.notice_now()
-	if said.intersects(box):
-		at.y += said.end.y + 6.0 - box.position.y
-		box.position.y = said.end.y + 6.0
+	# Right under the big notice and the YOU plate while they stand there.
+	var over := [Clarity.notice_now(), Clarity.you_now()]
+	over.sort_custom(func(a, b): return a.position.y < b.position.y)
+	for said: Rect2 in over:
+		if said.intersects(box):
+			at.y += said.end.y + 6.0 - box.position.y
+			box.position.y = said.end.y + 6.0
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
 	if _kit_held > 0.0:
 		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
