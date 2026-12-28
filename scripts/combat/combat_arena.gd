@@ -345,6 +345,11 @@ func _ready() -> void:
 			hs.arena = self
 			hs.dir = a.trim_prefix("--hole-shots=")
 			add_child(hs)
+		if a.begins_with("--nest-shots="):
+			var ns: Node = load("res://scripts/dev/nest_shots.gd").new()
+			ns.arena = self
+			ns.dir = a.trim_prefix("--nest-shots=")
+			add_child(ns)
 		if a.begins_with("--control-guard"):
 			var cg: Node = load("res://scripts/dev/control_guard.gd").new()
 			cg.arena = self
