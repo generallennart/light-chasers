@@ -97,6 +97,7 @@ func _process(delta: float) -> void:
 ## detonate") sits where every other ship has its weapons (vision 19 Dec).
 var shows := false
 var strip := false   # the crew's volleys stand under the tiles
+const GUN_NOTE_Y := -30.0   # over the head line
 const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where a saw ship's key row stands, under the tiles
 var head_now := ""   # guard: the line over the bar
@@ -793,7 +794,10 @@ func _draw() -> void:
 			note = ""
 	elif not note.begins_with("OFF:"):
 		_off_told = ""   # nothing off any more: the next one is news
-	if note != "" and note_dy == ROW_LIFT:
+	if note != "" and note == HelmLines.goes_off(ship):
+		# One row; at a gun over the bar: under it is your own hull (vision, 28 Dec).
+		_tool_row(note, GUN_NOTE_Y if Clarity.gun_pov and Clarity.at_gun else 91.0 + note_dy, ink)
+	elif note != "" and note_dy == ROW_LIFT:
 		_tool_row(note, 91.0 + note_dy, ink)   # one line's room only
 	elif note != "":
 		note_now = note

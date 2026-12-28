@@ -70,6 +70,9 @@ func _go() -> void:
 	Net.players[MARA] = "Mara"
 	arena.crew[MARA] = {"team": _s.team, "ship": 0, "seat": "", "walk": _s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	await _case("pilot_shot", "shot", "MARA · shoot off point defence", true)
+	_s.target_id = 0   # not your target: it says whose
+	await _case("pilot_other", "shot", "MARA · shoot off point defence, on RED Vanguard", true)
+	_s.target_id = _foe.ship_id
 	await _case("pilot_shield", "shield", "MARA · get round the shield", false)
 	await _case("pilot_far", "far", "MARA · fly nearer", false)
 	await _case("pilot_free", "", "", false)
