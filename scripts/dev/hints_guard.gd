@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _room_gone, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2928,6 +2928,58 @@ func _side_shown() -> String:
 	return out
 
 
+## Alarms come on top of the ship bar: nothing that stood there moves, not when they
+## come, not when one goes (vision, 28 Dec: 3.1 % of the picture in one frame).
+func _bar_still() -> String:
+	var bar: Control = _ctl.ship_bar
+	var stands := func(alarms: bool) -> Dictionary:
+		var out := {}
+		for r in bar._rects:
+			if (r.size() > 3) == alarms:
+				var who: String = str(bar._sys[r[2]].key) if r[1] == "sys" else "%s %d" % [r[1], r[2]]
+				out[who] = Rect2(bar.global_position + (r[0] as Rect2).position * bar._scale, (r[0] as Rect2).size * bar._scale)
+		out["keys" if not alarms else "none"] = Rect2(bar.global_position + Vector2(0, bar._top * bar._scale), Vector2.ONE) if not alarms else Rect2()
+		return out
+	await _wait(1.0)
+	var calm: Dictionary = stands.call(false)
+	var hurt := []
+	var kinds := {}
+	for g: Dictionary in bar._sys:   # one part of every kind that has only an icon while all is well, and two with a row
+		if not g.parts.is_empty() and (not bar._is_main(g) or g.key in ["shield", "medbay"]):
+			hurt.append(g.parts[0])
+			kinds[g.parts[0]] = g.key
+	await _snap("bar_calm")
+	var out := ""
+	var top := 0
+	var before: Dictionary = {}
+	for i: int in hurt + [-1]:
+		if i >= 0:
+			_me.set_module_hp(i, 0.0)
+		else:
+			_me.set_module_hp(hurt[0], _me.max_hp[hurt[0]])   # mended: its row goes, the others stay
+		await _wait(0.8)
+		var now: Dictionary = stands.call(false)
+		for k in calm:
+			if out == "" and now.has(k) and (now[k] as Rect2).position.distance_to(calm[k].position) > 0.6:
+				out = "after %s broke '%s' moved from %s to %s" % [kinds.get(i, "nothing"), k, calm[k].position, now[k].position]
+			if out == "" and not now.has(k):
+				out = "after %s broke '%s' has left the bar" % [kinds.get(i, "nothing"), k]
+		var al: Dictionary = stands.call(true)
+		for k in before:
+			if out == "" and al.has(k) and k != "none" and (al[k] as Rect2).position.distance_to(before[k].position) > 0.6:
+				out = "the alarm '%s' moved from %s to %s" % [k, before[k].position, al[k].position]
+		before = al
+		top = maxi(top, al.size() - 1)
+	await _snap("bar_alarms")
+	for i: int in hurt:
+		_me.set_module_hp(i, _me.max_hp[i])
+	await _wait(0.5)
+	print("[hints] the ship bar under %d alarms at once, %d parts broken in turn" % [top, hurt.size()])
+	if out == "" and top < 2:
+		out = "only %d alarms came" % top
+	return out
+
+
 ## A fallen control room's note: what is gone, and that the cockpit is next only
 ## where it is (any ship; here a Citadel whose rooms are moved about).
 func _room_gone() -> String:
@@ -3018,7 +3070,9 @@ func _one_word() -> String:
 		await _wait(1.0)
 		foe.last_hit = -100.0
 		_ctl._volley += 1
-		await _wait(6.0)   # its slowest bolt is there or past
+		var fired := Defs.game_time()
+		while Defs.game_time() - fired < 6.0:   # its slowest bolt is there or past, on a slow machine too
+			await _wait(0.1)
 		var hit: bool = foe.last_hit > 0.0
 		print("[hints] nose %d deg off: '%s', %d lines, click_hits %s, the volley hit %s" % [roundi(deg), word, lines, clicks, hit])
 		said[deg] = hit

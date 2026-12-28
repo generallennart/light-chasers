@@ -974,8 +974,11 @@ static func room_line(runs: int, idle: int) -> String:
 ## Four and more empty gun stations without any trouble: "GUNS 2 TO 5: NO ONE".
 func _folded(rows: Array) -> Array:
 	var quiet := rows.filter(func(g): return g.has("empty") and g.word == "" and int(g.state) <= 1)
-	if quiet.size() < FOLD:
+	if quiet.is_empty() or rows.filter(func(g): return g.has("empty")).size() < FOLD:
 		return rows
+	for g: Dictionary in rows:
+		if g.has("empty") and not g in quiet:
+			g["risen"] = true   # its trouble stands with the alarms, the rows stay as they are
 	var one: Dictionary = quiet[0].duplicate()
 	one["fold"] = quiet.map(func(g): return g.name)
 	one.name = "GUNS " + numbers(one.fold)
@@ -1032,7 +1035,7 @@ static func station_words(line: Dictionary, clone: bool) -> String:
 
 
 func _is_core(g: Dictionary) -> bool:
-	return g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun")
+	return not g.has("risen") and (g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun"))
 
 
 func _row_tag(g: Dictionary) -> String:
@@ -1093,8 +1096,13 @@ func _layout_in(vs: Vector2) -> void:
 	_ask = _ask_rows()
 	_line_chips = false
 	_more = 0
+	_tight = false
 	var room := bar_room(vs, _scale)
+	_alarm_places()
 	var h := _place(0)
+	if h > room:
+		_tight = true
+		h = _place(0)
 	if h > room and _crew.size() + _bots.size() + _drones.size() > 0:
 		_line_chips = true
 		var none := _place(-1)
@@ -1102,6 +1110,46 @@ func _layout_in(vs: Vector2) -> void:
 	_base = Vector2(BAR_W, h)
 	size = _base * _scale
 	position = Vector2(16.0, vs.y - size.y - 12.0)
+
+
+## What already stands never moves for an alarm (vision, 28 Dec: the whole bar went
+## up, 3.1 % of the picture in one frame). The bar stands on the screen's lower edge,
+## so alarms come on top of it, two to a line, and each keeps its place while it
+## lasts. The system's small icon stays in its line too. Only where the bar would
+## reach the globe that way (_tight) all rows stand packed, alarms after the others.
+var _tight := false
+var _places := {}        # key -> its place among the alarms, from below
+var _places_of := 0      # the ship they belong to
+var _wide := {}          # core rows that once needed the whole width keep it
+var _top := PAD          # where the bar's own first line starts, under the alarms
+
+func _alarm_places() -> void:
+	if _places_of != _ship.get_instance_id():
+		_places_of = _ship.get_instance_id()
+		_places.clear()
+		_wide.clear()
+	var now := {}
+	for g: Dictionary in _sys:
+		if _is_main(g) and not _is_core(g):
+			now[g.key] = _row_need(g) > SYS_W or bool(g.get("clone", false))
+	for k in _places.keys():
+		if not now.has(k):
+			_places.erase(k)
+	var taken := {}
+	for k in _places:
+		taken[_places[k]] = true
+		if now[k]:
+			taken[_places[k] + 1] = true
+	for k in now:
+		if _places.has(k):
+			continue
+		var at := 0
+		while taken.has(at) or now[k] and (at % 2 == 1 or taken.has(at + 1)):
+			at += 1
+		_places[k] = at
+		taken[at] = true
+		if now[k]:
+			taken[at + 1] = true
 
 
 ## Height the bar may take, in its own pixels.
@@ -1157,6 +1205,18 @@ func _place(line_rows: int) -> float:
 	_rects = []
 	var full := BAR_W - PAD * 2.0
 	var y := PAD
+	if _foot != "":
+		y += 16.0 * _foot.split("\n").size()
+	var lines := 0
+	for k in _places if not _tight else []:
+		lines = maxi(lines, _places[k] / 2 + 1)
+	for i in _sys.size():
+		if not _tight and _places.has(_sys[i].key) and _is_main(_sys[i]) and not _is_core(_sys[i]):
+			var at: int = _places[_sys[i].key]
+			var need: bool = _row_need(_sys[i]) > SYS_W or bool(_sys[i].get("clone", false))
+			_rects.append([Rect2(PAD + (at % 2) * (SYS_W + GAP), y + (lines - 1 - at / 2) * (SYS_H + GAP), full if need else SYS_W, SYS_H), "sys", i, "alarm"])
+	y += lines * (SYS_H + GAP)
+	_top = y
 	# The keys that are always yours here, as caps on the bar's top line
 	# (they were a floating seat line mid-left; vision batch 3 B).
 	if not _keys.is_empty():
@@ -1236,15 +1296,18 @@ func _place(line_rows: int) -> float:
 			if _is_core(_sys[i]):
 				order.append(i)
 		for i in _sys.size():
-			if not _is_core(_sys[i]):
-				if _is_main(_sys[i]):
-					order.append(i)   # promoted by trouble: after the fixed rows, so those never move
-				else:
-					minis.append(i)
+			if _is_core(_sys[i]):
+				continue
+			if _tight and _is_main(_sys[i]):
+				order.append(i)
+			elif not _is_main(_sys[i]) or not _sys[i].has("door") and not _sys[i].has("risen") and str(_sys[i].get("icon", "")) != "":
+				minis.append(i)
 		for i in order:
 			var g: Dictionary = _sys[i]
 			# A clone cockpit has two things to say on one line, always.
-			var wide: bool = _row_need(g) > SYS_W or bool(g.get("clone", false))
+			var wide: bool = _row_need(g) > SYS_W or bool(g.get("clone", false)) or _wide.has(g.key)
+			if wide:
+				_wide[g.key] = true
 			if open and (wide or x + SYS_W > BAR_W - PAD + 1.0):
 				x = PAD
 				y += SYS_H + GAP
@@ -1268,8 +1331,6 @@ func _place(line_rows: int) -> float:
 			x += MINI + GAP
 		if not minis.is_empty():
 			y += MINI + GAP
-	if _foot != "":
-		y += 16.0 * _foot.split("\n").size()
 	return y + PAD - GAP
 
 
@@ -1307,7 +1368,7 @@ func _needs_hands() -> bool:
 func _draw_keys() -> void:
 	var f := ThemeDB.fallback_font
 	var x := PAD
-	var y := PAD
+	var y := _top
 	for kc in _keys:
 		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0)
 		var cr := Rect2(x, y, cw, 14.0)
@@ -1501,7 +1562,7 @@ func _draw() -> void:
 	for r in _rects:
 		if r[1] != "sys" and crew_y < 0.0:
 			crew_y = (r[0] as Rect2).position.y
-		if r[1] == "sys" and sys_y < 0.0:
+		if r[1] == "sys" and sys_y < 0.0 and r.size() == 3:
 			sys_y = (r[0] as Rect2).position.y
 	var f := ThemeDB.fallback_font
 	if crew_y >= 0.0:
@@ -1546,7 +1607,7 @@ func _draw() -> void:
 	# A new trouble: one soft pulse of its row, once (a pale ring that opens
 	# and fades over the neighbours; small and slow, it passes the flash check).
 	for r in _rects:
-		if str(r[1]) == "sys":
+		if str(r[1]) == "sys" and (r[0] as Rect2).size.x >= SYS_W:
 			var g: Dictionary = _sys[r[2]]
 			var age: float = now - float(_since.get(g.key, -100.0))
 			if age < 1.4 and int(g.state) >= 2:
@@ -1558,7 +1619,7 @@ func _draw() -> void:
 	# A dense shell came through whole armour: said on the room that took it, over
 	# its name for a moment. Its icon and what is left of it stay readable.
 	for r in _rects:
-		if str(r[1]) == "sys" and FabGear.shows_through(_ship, _sys[r[2]].parts):
+		if str(r[1]) == "sys" and (r[0] as Rect2).size.x >= SYS_W and FabGear.shows_through(_ship, _sys[r[2]].parts):
 			var rr: Rect2 = r[0]
 			var tw := f.get_string_size(FabGear.THROUGH, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			var tag := Rect2(rr.position.x + 26.0, rr.position.y + 1.0, tw + 8.0, 15.0)
@@ -1572,7 +1633,7 @@ func _draw() -> void:
 		for k in fl.size():
 			# A thing to do has its key in a cap (vision, 24 Dec).
 			var fx := PAD
-			var fy: float = _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)
+			var fy: float = PAD + 11.0 + 16.0 * k
 			for r: Array in controller.cap_runs(fl[k]):
 				var rw := ThemeDB.fallback_font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 				if r[1]:

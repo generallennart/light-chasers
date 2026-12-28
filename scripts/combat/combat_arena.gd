@@ -11091,7 +11091,7 @@ func _guard_respawn_hud(fails: Array) -> void:
 			var globe_end: float = 12.0 + Clarity.top_reserved + minf(300.0 * bar._scale / 1.15, vs.y * 0.34)
 			if bar.position.y < globe_end + 4.0:
 				fails.append("ship bar, %d aboard: reaches the globe at %s (%d over %d)" % [people, vs, bar.position.y, globe_end])
-			var named: int = bar._rects.filter(func(r): return r[1] == "sys").size()
+			var named: int = bar._rects.filter(func(r): return r[1] == "sys" and r[0].size.x >= bar.SYS_W).size()
 			var crew_n: int = bar._rects.filter(func(r): return r[1] == "crew").size()
 			if named != 16 or crew_n + bar._more != people or (people <= 10 and bar._more > 0):
 				fails.append("ship bar, %d aboard at %s: %d rows, %d chips, %d left out" % [people, vs, named, crew_n, bar._more])
