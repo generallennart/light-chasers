@@ -251,8 +251,8 @@ func _survey_target(own: int) -> int:
 
 
 static func _has_scanner(s: Node) -> bool:
-	for i in s.types.size():
-		if s.hp[i] > 0.0 and int(Defs.MODULES.get(s.types[i], {}).get("scan_tier", 0)) > 0:
+	for i in s.parts_of("scan"):
+		if s.hp[i] > 0.0:
 			return true
 	return false
 

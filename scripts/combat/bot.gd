@@ -421,7 +421,7 @@ static func _aim_part(ship: Node, seat: String, weapon: String, target: Node, ar
 ## can bear (friendly fire is full, G).
 static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 	var any := false
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] != seat or ship.hp[i] <= 0.0 or not Defs.MODULES[ship.types[i]].has("weapon"):
 			continue
 		var dir: Vector3 = Gunnery.fire_dir(ship, i, aim)
@@ -454,7 +454,7 @@ static func _best_side(ship: Node) -> Vector3:
 	if ship.has_meta(key) and Engine.get_physics_frames() - int(ship.get_meta(key + "_f", 0)) < 120:
 		return ship.get_meta(key)
 	var score := {}
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
 			continue
@@ -489,7 +489,7 @@ static var broadside_in_reach: bool = not "--bot-no-broadside" in OS.get_cmdline
 ## dist; ZERO when nothing reaches yet.
 static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
 	var score := {}
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or not Defs.WEAPONS.has(md.weapon):
 			continue
@@ -694,7 +694,7 @@ static func _target(ship: Node, arena: Node):
 
 
 static func _weapon_for(ship: Node, seat: String) -> String:
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Defs.MODULES[ship.types[i]].weapon
 	return "laser"

@@ -289,6 +289,10 @@ static func ward_left(s: Node, i: int) -> float:
 
 static func pack_ion(s: Node) -> void:
 	var b := PackedByteArray()
+	if s.ion_t.count(0.0) == s.ion_t.size():   # nothing is off: the usual case
+		if not s.ion_bytes.is_empty():
+			s.ion_bytes = b
+		return
 	b.resize(s.ion_t.size())
 	var any := false
 	for i in s.ion_t.size():
