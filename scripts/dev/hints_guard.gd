@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -3588,6 +3588,46 @@ func _plates() -> String:
 	return ""
 
 
+## A hurt part's name beside your own ship says what is wrong there, one word,
+## the ship bar's own and its first (vision, 28 Dec).
+func _hurt_word() -> String:
+	_hold = Callable()
+	var was: Node = _me
+	# A shuttle: on a bigger ship the parts are too small for names.
+	var id: int = arena.spawn_ship_at(int(_me.team), "Dart", DesignLib.get_design("Dart"), _me.global_position + Vector3(0, 900, 0), 0.0, int(_me.system))
+	await _wait(0.5)
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(id)
+	_me.set_meta("tutorial_safe", true)
+	var foe: Node = await _foe("Bomber", _me.global_position + Vector3(0, 0, -200))
+	foe.set_meta("bots_gone", true)
+	var core: int = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]
+	var other: int = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "thruster")[0]
+	var at: Vector3i = _me.cells[core]
+	var bad := ""
+	for e: Array in [["damaged", false, false, ""], ["burning", true, false, " · FIRE"], ["holed", false, true, " · BREACH"], ["both", true, true, " · FIRE"], ["shot", false, false, " · BROKEN"]]:
+		var part: int = other if e[0] == "shot" else core
+		_hold = func() -> void:
+			_me.fires = {at: 1.0} if e[1] else {}
+			_me.breaches = {at: 0.0} if e[2] else {}
+			_me.hp[core] = _me.max_hp[core] * (0.6 if part == core else 1.0)
+			_me.hp[other] = 0.0 if part == other else _me.max_hp[other]
+		await _wait(1.0)
+		var want: String = Clarity.part_name(_me.types[part]).to_upper() + str(e[3])
+		var there: Array = _ctl._split.own_labels.keys()
+		await _snap("hurt_" + str(e[0]))
+		if bad == "" and not want in there:
+			bad = "%s, and beside the ship stands %s, not '%s'" % [e[0], there, want]
+	_hold = Callable()
+	_me = was
+	arena._put_in_seat(1, was.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	arena.ships[id].set_meta("bots_gone", true)
+	await _wait(0.5)
+	return bad
+
+
 ## An Outpost under fire tells its own team, once, and not in the same breath as
 ## news of the Core. Nobody else hears of it.
 func _outpost() -> String:
@@ -3616,7 +3656,11 @@ func _outpost() -> String:
 	if not await heard.call(null, 3.0):
 		return "our Outpost is hit, and nobody says so"
 	var words: String = _ctl._notice.text
-	if words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
+	var far: float = _me.global_position.distance_to(own.global_position)
+	if arena.same_system(_me, own):
+		if not words.begins_with("YOUR OUTPOST UNDER ATTACK: here, ") or absf(float(words.get_slice("here, ", 1).replace(",", "")) - far) > 30.0:
+			return "our Outpost is hit, %d m from us, and the plate reads '%s'" % [far, words]
+	elif words != "YOUR OUTPOST UNDER ATTACK: in %s" % arena.galaxy.system(int(own.system)).name:
 		return "our Outpost is hit, and the plate reads '%s'" % words
 	if Sfx.news_last != "base_blow":
 		return "our Outpost is hit, and the last news sound is '%s'" % Sfx.news_last

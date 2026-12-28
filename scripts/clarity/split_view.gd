@@ -1160,6 +1160,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				var pl := Clarity.part_name(ship.types[m]).to_upper()
 				if Clarity.informed:
 					pl += " %d %%" % roundi(frac * 100)
+				if i == 0:
+					pl += _own_trouble(ship, m)
 				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12, i == 0)
 			if frac >= NEAR_BREAK:
 				continue
@@ -1170,7 +1172,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor" and ship.types[m] != "spikes":
-				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13, i == 0)
+				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper() + (_own_trouble(ship, m) if i == 0 else ""), c, 13, i == 0)
 		else:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
@@ -1429,6 +1431,13 @@ var own_labels := {}   # guard: words beside your own ship this frame -> rect
 
 
 ## A part label that is skipped when it would overlap one already drawn.
+## " · FIRE" behind the name of a part of your own ship, in the ship bar's word.
+func _own_trouble(ship: Node, m: int) -> String:
+	var bar = controller.get("ship_bar") if controller != null else null
+	var word: String = bar.part_word(ship, m) if bar != null else ""
+	return " · " + word if word != "" else ""
+
+
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int, beside := false) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var own := Clarity.own_ship_now()

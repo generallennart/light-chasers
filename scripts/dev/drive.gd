@@ -312,6 +312,8 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"hit_home":   # a foe hits our Outpost
+			ShipSystems.mark_foe_hit(_arena().match_rules.home_base(0), 1)
 		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship
 			var s := _who(_arena(), "me")
 			var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)

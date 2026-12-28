@@ -3998,6 +3998,19 @@ func steer_pod(dir: Vector3) -> void:
 
 
 
+## A base or post of a team is hit: each of its people reads where. In the same
+## system "here, 180 m" (vision, 28 Dec: "in Senniri" stood there while you were
+## in Senniri), no side, for the words stand still while the ship turns.
+func _warn_base(b: Node, who: String, away: String) -> void:
+	for q in crew:
+		var c: Dictionary = crew[q]
+		if c.team != b.team:
+			continue
+		var s: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var near: bool = s != null and s != b and same_system(s, b)
+		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else away, func(p): return p == q)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do
