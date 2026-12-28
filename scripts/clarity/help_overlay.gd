@@ -142,9 +142,11 @@ func _draw() -> void:
 	var show := {}
 	for k: String in spots:
 		show[k] = spots[k][0]
+	if role in ["walk", "board"] and controller.walk_hud:
+		show["title"] = controller.walk_hud.title_plate
 	_dim(vs, show.values())
 	# The picture sheet for this job (vision 19 Dec: sheets open from F1).
-	var gc := GlanceSheet.course_by_id(str(GlanceSheet.ROLE_SHEET.get(role, "match")))
+	var gc := GlanceSheet.course_by_id(GlanceSheet.id_for(controller))
 	var line := "" if gc.is_empty() else "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
 	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
 	var calls := {}
@@ -223,7 +225,13 @@ static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, pla
 			elif b.position.y < 60.0:
 				hi = minf(hi, b.position.x - 8.0)
 		var px := clampf(vs.x / 2.0 - plate.x / 2.0, lo, maxf(lo, hi - plate.x))
-		out["plate"] = Rect2(Vector2(px, 14.0), plate)
+		var py := 14.0
+		if lo + plate.x > hi:   # no room beside a long title: under it
+			px = clampf(vs.x / 2.0 - plate.x / 2.0, 8.0, maxf(8.0, vs.x - 8.0 - plate.x))
+			for b: Rect2 in show.values():
+				if b.position.y < 60.0 and b.intersects(Rect2(px, 0, plate.x, py + plate.y)):
+					py = maxf(py, b.end.y + 8.0)
+		out["plate"] = Rect2(Vector2(px, py), plate)
 		taken.append(out.plate)
 	for k: String in calls:
 		var at: Vector2 = calls[k][0]

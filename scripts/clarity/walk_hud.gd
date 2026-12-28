@@ -197,6 +197,7 @@ func _draw_all() -> void:
 	var plate := Rect2(x - 8.0, y - 4.0, pw + 16.0, 26.0 + (40.0 if stack0 else 20.0) + 8.0 + helm_drawn.size() * HELM_H)
 	draw_style_box(_plate_box(), plate)
 	_plate_end = plate.end.y
+	title_plate = plate
 	Clarity.add_block(plate)
 	Clarity.top_plate = plate
 	Clarity.top_plate_frame = Engine.get_process_frames()
@@ -1144,6 +1145,7 @@ func _text(p: Vector2, s: String, sz: int, col: Color) -> void:
 
 var _plate_sb: StyleBoxFlat
 var _plate_end := 0.0
+var title_plate := Rect2()   # where you are, with health and air: the F1 help stays off it
 func _plate_box() -> StyleBoxFlat:
 	if _plate_sb == null:
 		_plate_sb = StyleBoxFlat.new()
