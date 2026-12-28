@@ -453,6 +453,8 @@ func _go() -> void:
 			await _wreck()
 		"yours":
 			await _yours()
+		"aboard":
+			await _on_foot()
 		"sides":
 			await _sides()
 		"people":
@@ -715,6 +717,46 @@ func _wreck() -> void:
 		await _wait(8.0)
 
 
+## On foot: where a fire and a hole are, a part that works again, one that is gone.
+func _on_foot() -> void:
+	arena._put_on_foot(1, _s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm")))
+	arena.crew[901] = {"team": _s.team, "ship": _s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}   # or an empty helm turns everything off
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(2.0)
+	var tiles: Array = _s.cells.filter(func(t): return ShipInterior.walkable(_s, t) and Ear.node.to_local(_s.to_global(ShipInterior.tile_center(t))).length() < 16.0)
+	var side := func(t: Vector3i) -> float:
+		var l: Vector3 = Ear.node.to_local(_s.to_global(ShipInterior.tile_center(t)))
+		return l.x / l.length()
+	tiles.sort_custom(func(a, b): return side.call(a) < side.call(b))
+	for what in ["fires", "breaches"]:
+		for t in [tiles[0], tiles[-1], tiles[tiles.size() / 2]]:
+			var l: Vector3 = Ear.node.to_local(_s.to_global(ShipInterior.tile_center(t)))
+			_say("%s in the %s, %.0f m away, %.0f degrees to the right" % [what, Clarity.part_name(_s.types[_s.cells.find(t)]), l.length(), rad_to_deg(atan2(l.x, -l.z))])
+			for k in 60:
+				_s.set(what, {t: 0.8 if what == "fires" else 0.1})   # held: nobody mends, nothing spreads
+				await _wait(0.05)
+			_s.set(what, {})
+			await _wait(1.5)
+	var gen: int = _s.types.find("shield")
+	_say("the %s breaks: %.0f %%" % [Clarity.part_name(_s.types[gen]), 0.0])
+	_s.set_module_hp.rpc(gen, 0.0)
+	await _wait(3.0)
+	_say("it is mended: works %s" % _s.is_online(gen))
+	_s.set_module_hp.rpc(gen, _s.max_hp[gen] * 0.6)
+	await _wait(3.0)
+	_say("works %s" % _s.is_online(gen))
+	var guns: Array = range(_s.types.size()).filter(func(i): return Defs.MODULES[_s.types[i]].has("weapon") and _s.is_online(i))
+	for row in [["is hit and blown off", guns[0], true], ["drifts away with its section", guns[1], false]]:
+		var i: int = row[1]
+		if row[2]:
+			arena._impact(_s.to_global(_s.cell_pos(i)), arena.IMPACT_HULL, 9999, 1 - int(_s.team), "", _s.ship_id, i, 100.0, true, "cannon")
+			_s._destroy_part.rpc(i)
+		else:
+			_s._break_away.rpc(PackedInt32Array([i]), -1, Vector3.UP * 3.0, Vector3.ZERO)
+		_say("%s %s: gone %s" % [Clarity.part_name(_s.types[i]), row[0], _s.part_gone(i)])
+		await _wait(3.0)
+
+
 ## Your own volley lands, near and far, on the hull and on the shield.
 func _yours() -> void:
 	var foe := _spawn(1 - int(_s.team), _s.global_position - _s.global_basis.z * 500.0)
@@ -725,7 +767,8 @@ func _yours() -> void:
 		foe.global_position = _s.global_position - _s.global_basis.z * far
 		await _wait(0.3)
 		for row in [["laser", "laser", arena.IMPACT_HULL], ["cannon", "cannon", arena.IMPACT_HULL], ["missile", "rocket", arena.IMPACT_HULL], ["shield", "laser", arena.IMPACT_SHIELD]]:
-			_say("your volley of three lands at %d m: %s" % [far, row[0]])
+			assert(Defs.WEAPONS.has(row[1]))   # a name the game does not know rings as a shell
+			_say("your volley of three lands at %d m on the %s: %s, rings %s" % [far, "shield" if row[2] == arena.IMPACT_SHIELD else "hull", Clarity.part_name(row[1]), "hit_shield" if row[2] == arena.IMPACT_SHIELD else Sfx.hit_sound(row[1])])
 			for k in 3:
 				arena._impact(foe.to_global(foe.cell_pos(i)), row[2], _s.ship_id, _s.team, "helm", foe.ship_id, i, 25.0, false, row[1])
 				await _wait(0.08)

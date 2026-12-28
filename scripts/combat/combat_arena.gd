@@ -6217,6 +6217,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			if broke:
 				Sfx.blast_under(weapon, pos, inside)
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
+			if broke and ok_part and inside >= 0.0:
+				hs.set_meta("heard_break", [module, Defs.game_time()])
 			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
 				if weapon == "halberd":
 					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
@@ -6498,6 +6500,7 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_reactor")
 	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
+	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
 	if me.shield_max <= 0.0 or not me.shield_up():
 		_shield_gone = me.shield_max > 0.0
@@ -6508,6 +6511,35 @@ func _ship_alerts() -> void:
 			Sfx.ui("shield_back", Sfx.level("shield_back") + 4.0)   # ui() takes 4 off
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
+
+
+## A part that stood at 0 % works again: heard from it by whoever is on foot aboard
+## (letting go of the tool too early sounds like being done), at a seat only for a gun
+## of that seat (vision, 28 Dec). Not for one blown off and built anew, nor when only
+## the power comes and goes.
+var _broken := {}          # part of the ship you are aboard -> true
+var _broken_ship := 0
+var _works_told := -100.0
+const WORKS_GAP := 1.0     # s
+
+func _works_again(s: Node, seat: String) -> void:
+	if _broken_ship != s.ship_id:
+		_broken_ship = s.ship_id
+		_broken.clear()
+	for i in s.types.size():
+		if s.ghost[i]:
+			_broken.erase(i)
+		elif s.hp[i] <= 0.0:
+			if Sfx.break_sound(s.types[i]) not in ["break_hull", "break_armor", "break_storage"]:   # they do nothing that could stop
+				_broken[i] = true
+		elif _broken.has(i) and s.is_online(i):
+			_broken.erase(i)
+			if seat != "" and not (Defs.MODULES[s.types[i]].has("weapon") and ControlLinks.gun_seat(s, i, s.control_guns) == seat):
+				continue
+			if Defs.game_time() - _works_told > WORKS_GAP:
+				_works_told = Defs.game_time()
+				var at: Vector3 = s.to_global(s.cell_pos(i))
+				Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(s.ship_id, at)), s)
 
 
 ## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
