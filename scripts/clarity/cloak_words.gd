@@ -53,8 +53,8 @@ static func seen_by(s: Node, arena: Node) -> String:
 	if s.cloak != Cloak.HIDDEN or s.cloak_seen == 0:
 		return ""
 	var o = arena.ships.get(s.cloak_by)
-	if o != null:
-		return "SEEN by %s, %s" % [Sides.named(o), Clarity.metres(s.global_position.distance_to(o.global_position))]
+	if o != null:   # one your own team does not see is not given away
+		return "" if Cloak.hides(o, s.team) else SeenWords.by(s, o)
 	return "SEEN by somebody outside" if s.cloak_by == Cloak.BY_SUIT else "SEEN by somebody aboard"
 
 

@@ -710,6 +710,10 @@ func _ready() -> void:
 		var sg: Node = load("res://scripts/dev/sides_guard.gd").new()
 		sg.arena = self
 		add_child(sg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--seen-guard")):
+		var eg: Node = load("res://scripts/dev/seen_guard.gd").new()
+		eg.arena = self
+		add_child(eg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
