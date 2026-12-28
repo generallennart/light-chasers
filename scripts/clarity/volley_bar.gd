@@ -141,9 +141,11 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 
 ## One gun of the control room's row, always in the same two lines: its number
 ## and what holds it back, its weapon under them. A second gun of the same gunner
-## (twin) is joined to the first and leaves the number out. The gun you look from has the eye.
+## (twin) is joined to the first and says only which one it is: "GUN 2 LOW", "TOP".
+## The gun you look from has the eye.
 func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: int, field: bool, eye: bool, pale: bool, twin: bool) -> String:
-	var num := str(SEAT_NAMES.get(ship.seat_of[g], "GUN"))
+	var num := ControlLinks.gun_num(ship, g)
+	var said := num.trim_prefix(str(SEAT_NAMES.get(ship.seat_of[g], "GUN")) + " ") if twin else num
 	var nm := Clarity.part_name(ship.types[g]).to_upper()
 	var word := ""
 	if ship.hp[g] <= 0.0:
@@ -160,16 +162,18 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 		word = "NO ARC" if why == "arc" else ("TOO SLOW" if why == "slow" else "BLOCKED")
 	var ink := Color(0.04, 0.05, 0.08) if pale else Color(1, 1, 1, 0.95 if ship.hp[g] > 0.0 else 0.55)
 	var fs := 12
-	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 10.0:
+	while fs > 9 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - (32.0 if eye else 10.0):
 		fs -= 1
-	if not twin:   # two tiles both called GUN 2 read as two stations (vision, 25 Dec)
-		_tile_word(num, r.position + Vector2(5, 12), 11, ink, pale)
+	var ns := 11   # "GUN 2 RIGHT" and "NO BATTERY" share a line
+	while ns > 9 and _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, ns).x + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, mini(ns, 10)).x > r.size.x - 16.0:
+		ns -= 1
+	_tile_word(said, r.position + Vector2(5, 12), ns, ink, pale)
 	_tile_word(nm, r.position + Vector2(5, 26), fs, ink, pale)
 	if word != "":
-		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), 10, ink, pale)
+		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, mini(ns, 10)).x
+		_tile_word(word, Vector2(r.end.x - ww - 5.0, r.position.y + 12.0), mini(ns, 10), ink, pale)
 	if eye:
-		var c := r.position + Vector2(5.0 + (8.0 if twin else _font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 13.0), 8.0)
+		var c := r.end - Vector2(13.0, 8.0)
 		for up in [-1.0, 1.0]:
 			draw_polyline(PackedVector2Array([c + Vector2(-8, 0), c + Vector2(-3, 4.5 * up), c + Vector2(3, 4.5 * up), c + Vector2(8, 0)]), ink, 1.5, true)
 		draw_circle(c, 2.2, ink)
