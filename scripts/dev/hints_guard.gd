@@ -4979,11 +4979,11 @@ func _calm_seat() -> String:
 		arena.crew[DANA].ship = s.ship_id
 		sit.call(gun, "helm")
 		hud.calm._since = CalmSeat.AFTER + 5.0
-		var foe: Node = await _foe("Ranger", s.global_position + Vector3(0, 0, -500))
+		var foe: Node = await _foe("Ranger", s.global_position + Vector3(0, 0, -250))   # (a dark nebula hides it past 300 m)
 		foe.set_meta("tutorial_safe", true)
 		await _wait(1.0)
 		if hud.calm.idle:
-			out = "an enemy 500 m off, and I am free for the yard"
+			out = "an enemy 250 m off, and I am free for the yard"
 		foe.queue_free()
 		arena.ships.erase(foe.ship_id)
 	econ.prints.clear()
