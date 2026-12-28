@@ -1506,6 +1506,18 @@ func _run() -> void:
 	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
 	b.set_view_mine(true)
 	_check(not b._meshes[gone].visible and b._plans[gone].visible, "aboard, only the edges of the lost part show where to rebuild")
+	b.lost_at[gone] = Defs.game_time() - b.LOST_MARK - 0.1
+	b._show_plan(gone)
+	_check(not b._plans[gone].visible, "after %d s the hole speaks for itself" % int(b.LOST_MARK))
+	Clarity.informed = true
+	b._show_plan(gone)
+	_check(b._plans[gone].visible, "Tab shows again where it was")
+	Clarity.informed = false
+	ArtFx._note_blast(b, ArtFx.chain_time(b.types.size()), Vector3(4, 0, 0))
+	var blast := ArtFx.blast_of(b.ship_id)
+	_check(is_equal_approx(ArtFx.burn_secs(blast), ArtFx.chain_time(b.types.size())) and ArtFx.blast_place(blast).distance_to(b.global_position) < 0.5, "a ship that blows up can be looked at until its blast")
+	ArtFx._blasts.erase(b.ship_id)
+	_check(ArtFx.blast_of(b.ship_id).is_empty(), "and no longer")
 	b.set_view_mine(false)
 	_check(not b._plans[gone].visible, "off that ship again, the edges are gone")
 	b.set_view_mine(true)

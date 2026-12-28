@@ -1373,7 +1373,7 @@ func lock_clip() -> void:
 
 ## The camera after a kill (vision 2026-12-23: calm, never a swing). The locked
 ## target dies while you hold D (circling) for 2 s more. Cases:
-##   rest    nobody steers: 3.5 s on the wreck, then a slow way back;
+##   rest    nobody steers: 3.5 s on the wreck (longer until a big ship's blast is over), then a slow way back;
 ##   steer   A pressed afresh 1 s after the kill: the wreck view ends at once;
 ##   relock  right click on the next enemy: the same;
 ##   fire    another enemy's shot is on its way to you: the same.
@@ -1494,7 +1494,7 @@ func _kill_case(how: String) -> bool:
 	var shot_at: Node = null
 	var was_dt := get_process_delta_time()
 	var nose0 := nose
-	while t < 9.0:
+	while t < 11.0:
 		await get_tree().process_frame
 		var dt := was_dt   # (this signal comes before the frame: what moved, moved in the last one)
 		was_dt = get_process_delta_time()
@@ -1548,7 +1548,8 @@ func _kill_case(how: String) -> bool:
 		why.append("the key row does not say let go of D")
 	if ctl().waiting_keys(["move_left", "move_right"]) != "" if ctl().has_method("waiting_keys") else true:
 		why.append("D still waits after it was let go")
-	var due := 3.5 if how == "rest" else 1.0
+	var blast := ArtFx.blast_of(ctl()._kill_id)   # the view stays until a big ship's great blast is over
+	var due := 1.0 if how != "rest" else (3.5 if blast.is_empty() else maxf(3.5, ArtFx.burn_secs(blast) + ctl().BLAST_LOOK_FOE))
 	if left_at < due - 0.1 or left_at > due + 0.6:
 		why.append("wreck view ended at %.1f s, not %.1f" % [left_at, due])
 	if ctl().get("_back") == true:

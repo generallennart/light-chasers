@@ -50,7 +50,9 @@ func set_team(t: int) -> void:
 		fresh.free()
 
 
-const CRUISE_BURN := 0.6   # of a full flame at the ship's own full speed
+const CRUISE_BURN := 0.7   # of a full flame at the ship's own full speed
+const CRUISE_LONG := 1.4   # times as long as an idle one then
+const BOOST_LONG := 2.2
 
 ## m/s the ship's own thrusters take it to, as it was built.
 static func top_speed(ship: Node) -> float:
@@ -77,7 +79,8 @@ func _process(delta: float) -> void:
 	# moving with dark engines read as sliding, not flying). Measured against
 	# what this ship can do: 6 m/s is all a frigate has (vision, 28 Dec).
 	var top := top_speed(_ship)
-	var want := clampf(acc.dot(push) / (top * Defs.DAMPING), 0.0, 1.0) * 0.45 + clampf(vel.dot(push) / top, 0.0, 1.0) * CRUISE_BURN + 0.12
+	var ahead := clampf(vel.dot(push) / top, 0.0, 1.0)
+	var want := clampf(acc.dot(push) / (top * Defs.DAMPING), 0.0, 1.0) * 0.45 + ahead * CRUISE_BURN + 0.12
 	var boosting: bool = _ship.get("boosting") == true
 	var rest: float = float(_ship.get("boost_rest")) if _ship.get("boost_rest") != null else 0.0
 	_t += delta
@@ -94,8 +97,10 @@ func _process(delta: float) -> void:
 			_tint0 = _mat.get_shader_parameter("tint")
 		_mat.set_shader_parameter("tint", _tint0)
 	_mesh.visible = _throttle > 0.02
-	var k := 1.9 if boosting and (booster or _boosts()) else 1.0
+	# From behind a flame is seen along its length: a longer one is what shows.
+	var k := BOOST_LONG if boosting and (booster or _boosts()) else lerpf(1.0, CRUISE_LONG, ahead)
 	_mesh.scale = _mesh.scale.lerp(Vector3(0.7 * (1.0 + (k - 1.0) * 0.3), 1.6 * k, 0.7 * (1.0 + (k - 1.0) * 0.3)), clampf(delta * 6.0, 0.0, 1.0))
+	_mesh.position.z = _mesh.scale.y * 0.5   # its root stays at the nozzle, however long it is
 
 
 ## Resting boosters (boost_rest 1 = just used .. 0 = ready): the nozzle
