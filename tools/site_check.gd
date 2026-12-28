@@ -21,7 +21,7 @@ func _init() -> void:
 	var none := 0            # galaxies without a site outside
 	var ms := 0
 	for seed in range(from, from + n):
-		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3}
+		var settings := {"teams": 2 + seed % 3, "systems": 3 + seed % 3, "landing_sites": false}
 		var plain := Gen.generate(seed, settings, 6)
 		settings["landing_sites"] = true
 		var t0 := Time.get_ticks_msec()

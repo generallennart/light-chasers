@@ -1,8 +1,8 @@
 class_name LandingSites
 ## Landing sites: marked places on solid worlds where a FIELD POST can stand
 ## (specs/base-sites-plan.md, vision 24 Dec). A post in open space has a bare
-## end; on the ground nobody comes from below. Off unless settings.landing_sites
-## (or --landing-sites), like the FIELD POST itself.
+## end; on the ground nobody comes from below. There while there are FIELD POSTS;
+## settings.landing_sites = false or --off=landing_sites takes them away alone.
 ##
 ## s.sites = [{pos: the spot on the ground, up, world: index into s.planets,
 ## team: whose home site it is (-1 outside), best: the one two teams want}].
@@ -34,7 +34,7 @@ const NEVER_TYPE := ["lone_bh", "devourer", "merging_bh", "binary_bh", "strange"
 
 
 static func wanted(settings: Dictionary) -> bool:
-	return bool(settings.get("landing_sites", false)) or "--landing-sites" in OS.get_cmdline_user_args()
+	return bool(settings.get("landing_sites", settings.get("field_posts", true)))
 
 
 static func add(g: Dictionary) -> void:

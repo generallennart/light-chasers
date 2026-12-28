@@ -12,7 +12,9 @@ extends RefCounted
 ##   Strange matter: a base never uses it unasked, the IN tray holds one load
 ##   only, a raised shield must hold it as in the storage (Phenomena._contain),
 ##   and a room lost with any inside leaves a strangelet cloud.
-## OFF unless --fabricator or the match setting "fabricator" (until seen played).
+## On since v0.21 (G 28 Dec 2026); --off=fabricator or the match setting
+## "fabricator" = false switches it off. It makes no antimatter warheads, those
+## are sold at a dock only (vision), unless the setting "fabricator_warhead" is on.
 ##
 ## State, host-authoritative, on the ship as meta "fabs": {module: job}, job =
 ##   {"kind": rare matter it works on, "rare": n, "ferrite": n (IN tray),
@@ -46,12 +48,12 @@ const LOST_LINE := 10.0
 
 
 static func on() -> bool:
-	return "--fabricator" in OS.get_cmdline_user_args() or bool(Net.settings.get("fabricator", false))
+	return bool(Net.settings.get("fabricator", true))
 
 
 ## Can the machine use this matter in this match?
 static func uses(kind: String) -> bool:
-	return RECIPES.has(kind) and (kind != WarheadDock.MATTER or WarheadDock.on())
+	return RECIPES.has(kind) and (kind != WarheadDock.MATTER or (WarheadDock.on() and bool(Net.settings.get("fabricator_warhead", false))))
 
 
 static func recipe(kind: String, seed := false) -> Dictionary:
@@ -328,7 +330,7 @@ const NO_SHIELD := "NO SHIELD UP: strange matter eats your ship until one is"
 ## waiting: the other use, and what a hit costs, BEFORE anything is loaded.
 static func strange_lines(s: Node, i: int, holding := "") -> Array:
 	var j := state(s, i)
-	if is_fab(s, i) and has_power(s, i) and WarheadDock.on() and (j.get("kind", "") == WarheadDock.MATTER or j.get("kind", "") == "" and holding == WarheadDock.MATTER):
+	if is_fab(s, i) and has_power(s, i) and uses(WarheadDock.MATTER) and (j.get("kind", "") == WarheadDock.MATTER or j.get("kind", "") == "" and holding == WarheadDock.MATTER):
 		var big := range(s.types.size()).filter(func(k): return s.types[k] == Warhead.LAUNCHER and s.hp[k] > 0.0)
 		var no_way: Array = [WarheadDock.ROOF.replace("this launcher", "this ship's launcher")] if not big.is_empty() and big.all(func(k): return Warhead.roofed(s, k)) else []
 		return [WarheadDock.CARD, WarheadDock.CARD2, WarheadDock.DANGER] + no_way

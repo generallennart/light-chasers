@@ -2,7 +2,7 @@ extends Node
 ## Guard: the way down to a landing site (vision 24 Dec). TURN AWAY is silent
 ## over a site at a fair speed, too fast it says SLOW DOWN, and away from the
 ## site it still says TURN AWAY. Needs a screen (the words are drawn):
-## xvfb-run godot --path . -- --offline --galaxy --seed=5 --systems=3 --landing-sites \
+## xvfb-run godot --path . -- --offline --galaxy --seed=5 --systems=3 \
 ##   --pirates=0 --no-bot-teams --site-guard [--site-shots=PREFIX]
 
 var rules: Node

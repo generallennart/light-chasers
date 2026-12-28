@@ -1,6 +1,6 @@
 extends Node
 ## Guard for bot teams and field posts (scripts/match/bot_posts.gd):
-##   --offline --galaxy --economy --spectate --pirates=0 --seed=3 --field-posts --bot-posts-test
+##   --offline --galaxy --economy --spectate --pirates=0 --seed=3 --bot-posts-test
 ## Ends with "BOT POSTS TEST PASSED" or "... FAILED: why".
 
 const Bot := preload("res://scripts/combat/bot.gd")
@@ -62,7 +62,7 @@ func _run() -> void:
 	await get_tree().physics_frame
 	var bp: BotPosts = rules.bot_posts
 	if bp == null:
-		return _fail("no bot_posts in a match with --field-posts")
+		return _fail("no bot_posts in a match")
 	var at: Vector3 = home.global_position + Vector3(14000, 600, 0)
 	for k in 200:
 		at = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (12000.0 + 100.0 * k)
