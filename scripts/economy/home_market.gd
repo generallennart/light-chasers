@@ -12,7 +12,8 @@ extends RefCounted
 ## asks EXCHANGE_MAX of value at most and pays between
 ## EXCHANGE_MIN and EXCHANGE_PAYS_MAX.
 ##
-## Off unless Net.settings.passive_money or --passive-money, and only in
+## On since v0.21 (G 28 Dec 2026); Net.settings.passive_money = false or
+## --off=passive_money switch it off. Only in
 ## matches with Exchanges (the Scrip purse lives in Merchants).
 ## Host-authoritative; clients read the snapshot ("home").
 
@@ -39,7 +40,7 @@ var _greeted := {}              # peer -> true
 
 
 static func switched_on() -> bool:
-	return bool(Net.settings.get("passive_money", false)) or "--passive-money" in OS.get_cmdline_user_args()
+	return bool(Net.settings.get("passive_money", true))
 
 
 func _init(the_econ: Node) -> void:

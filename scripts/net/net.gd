@@ -72,6 +72,9 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--race=") and Skill.RACES.has(a.trim_prefix("--race=")):
 			race = a.trim_prefix("--race=")
+		if a.begins_with("--off="):   # dev: a match without these (passive_money,...); the host's word reaches every client
+			for k in a.trim_prefix("--off=").split(",", false):
+				settings[k] = false
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
