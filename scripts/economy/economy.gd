@@ -586,7 +586,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
 			continue
-		var give: float = minf(st[k] - float(s.get_meta("take_along", {}).get(k, 0.0)), budget)
+		var give: float = minf(st[k] - _along(s, k), budget)
 		if Items.is_ore(k) and b.count_alive("refinery") > 0:
 			# Keep a few squares free for the refinery's output, or a base
 			# packed with ore stalls: no square left for what it refines.
@@ -1952,7 +1952,12 @@ const SPILL_AFTER := 0.5   # s after the bay's own breaking it knocks along the 
 
 ## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
 func has_fuel(s: Node, n: float) -> bool:
-	return fuel_jumps(jumps_left.get(s.ship_id, 0), refined(s.ship_id, "volatiles"), n) > 0
+	return fuel_jumps(jumps_left.get(s.ship_id, 0), refined(s.ship_id, "volatiles") - _along(s, "volatiles"), n) > 0
+
+
+## Goods aboard for a delivery contract: neither the dock nor the drive takes them.
+static func _along(s: Node, kind: String) -> float:
+	return float(s.get_meta("take_along", {}).get(kind, 0.0))
 
 
 ## Jumps a ship has fuel for: the free ones in its tanks, then n Volatiles each.
@@ -1966,7 +1971,7 @@ func take_fuel(s: Node, n: float) -> bool:
 	if jumps_left.get(s.ship_id, 0) > 0:
 		jumps_left[s.ship_id] -= 1
 		return true
-	return ship_pay(s.ship_id, {"volatiles": n})
+	return has_fuel(s, n) and ship_pay(s.ship_id, {"volatiles": n})
 
 
 ## Pirate loot is its wreck (normal salvage). Scrip bounties come with Scrip.

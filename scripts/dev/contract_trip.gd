@@ -10,6 +10,7 @@ extends Node
 ## Goods from home count what the home market asks for them (1.5 of value).
 
 const HANDS := 12.0
+const DOCKING := 20.0
 const LIMIT := 900.0
 const SHIP := "Wayfarer"
 
@@ -24,7 +25,7 @@ var busy := 0.0
 var home_sys := 0
 var paid := 0.0        # Scrip spent on goods
 var job := {}          # {go, do, q, k}
-var stay := 0.0
+var aim := Vector3.ZERO
 var pressed := -99.0
 var log_: Array = []
 var seen := {}         # contract id -> kind
@@ -50,6 +51,8 @@ func _start() -> void:
 	for k in econ.merchants.stations.size():
 		var st: Dictionary = econ.merchants.stations[k]
 		_say("%s: %d jumps, wants %s" % [st.name, 0 if int(st.sys) == home_sys else g.route(home_sys, int(st.sys)).size(), st.want])
+	if econ.merchants.stations.is_empty():
+		_end("no Exchange in this galaxy")
 	econ.jumps_left[s.ship_id] = EconDefs.START_JUMPS
 	for id in arena.ships.keys():   # the team's other ships stay out of it
 		if arena.ships[id] != s and not econ.is_base(arena.ships[id]) and arena.ships[id].team < 8:
@@ -62,8 +65,8 @@ func _base() -> Node:
 
 func _end(why: String) -> void:
 	var got: float = done.get("won", 0.0)
-	print("CONTRACT END seed %d: %s | %.1f min, won %d, goods cost %d, net %.1f a min | %s | offers %s | jumps %d" % [int(g.data.seed), why, t / 60.0,
-		roundi(got), roundi(paid), (got - paid) / maxf(1.0, t / 60.0), done, seen.values().reduce(func(a, x): a[x] = a.get(x, 0) + 1; return a, {}), done.get("jumps", 0)])
+	print("CONTRACT END seed %d: %s | %.1f min, won %d, goods cost %d, net %.1f a min (%.1f with the goods at their value) | %s | offers %s | jumps %d" % [int(g.data.seed), why, t / 60.0,
+		roundi(got), roundi(paid), (got - paid) / maxf(1.0, t / 60.0), (got - paid / 1.5) / maxf(1.0, t / 60.0), done, seen.values().reduce(func(a, x): a[x] = a.get(x, 0) + 1; return a, {}), done.get("jumps", 0)])
 	set_physics_process(false)
 	get_tree().quit()
 
@@ -89,7 +92,7 @@ func _choose() -> Dictionary:
 			var time := 0.0
 			var gain := 0.0
 			var go := ""
-			if q.kind == "survey":
+			if q.kind == "survey" and int(q.sys) != home_sys:
 				time = _fly_s(here, int(q.sys)) + 40.0
 				gain = q.reward
 				go = "survey"
@@ -120,7 +123,7 @@ func _physics_process(delta: float) -> void:
 		return
 	t += delta
 	if int(t / 60.0) != int((t - delta) / 60.0) and "--contract-talk" in OS.get_cmdline_user_args():
-		_say("   system %d, %.0f m/s, %s, %s" % [g.ship_system(s), s.velocity.length(), job.get("do", "-"), econ.store().store(s.ship_id)])
+		_say("   system %d, %.0f m/s, %s, %s, %.1f km to go, heading for %.1f km" % [g.ship_system(s), s.velocity.length(), job.get("do", "-"), econ.store().store(s.ship_id), aim.distance_to(s.global_position) / 1000.0, g.way_round(s, aim).distance_to(s.global_position) / 1000.0])
 	if t > LIMIT:
 		_end("time")
 		return
@@ -159,7 +162,7 @@ func _helm(delta: float) -> Dictionary:
 		if job.is_empty():
 			# Nothing worth it: a person goes home and earns there.
 			done["idle_s"] = done.get("idle_s", 0.0) + delta
-			return _to(home_sys, _base().global_position, _base().radius + 60.0)
+			return _to(home_sys, _base().global_position + Vector3(0, _base().radius + 60.0, 0), 20.0)
 		_say("takes: %s (%s)" % [job.q.text, job.do])
 	var q: Dictionary = job.q
 	if not _alive_q(q):
@@ -185,10 +188,10 @@ func _helm(delta: float) -> Dictionary:
 				_say("no room: %s" % econ.store().store(s.ship_id))
 				job = {}
 			return _hold()
-		return _to(home_sys, b.global_position, b.radius + 60.0)
+		return _to(home_sys, b.global_position + Vector3(0, b.radius + 60.0, 0), 20.0)
 	var st: Dictionary = econ.merchants.stations[job.k]
 	job["near"] = g.ship_system(s) == int(st.sys) and s.global_position.distance_to(st.pos) < 320.0
-	return _to(int(st.sys), st.pos, 200.0)
+	return _to(int(st.sys), st.pos + Vector3(0, 190, 0), 20.0)   # over it: haulers stand level with it
 
 
 func _to(to: int, spot: Vector3, stop: float) -> Dictionary:
@@ -206,5 +209,16 @@ func _to(to: int, spot: Vector3, stop: float) -> Dictionary:
 				dep[0]["jump"] = s._jump_seen + 1
 				pressed = t
 			return dep[0]
+		aim = gate
 		return FarmBot.steer(s, arena, gate, 200.0)
+	aim = spot
+	# The last kilometre the bot swings to and fro; a person lets go of cruise and
+	# is there in DOCKING s.
+	if s.global_position.distance_to(spot) < 40.0:
+		return _hold()
+	if s.global_position.distance_to(spot) < 1200.0 and stop < 1000.0:
+		s.global_position = spot
+		s.velocity = Vector3.ZERO
+		busy = DOCKING
+		return _hold()
 	return FarmBot.steer(s, arena, spot, stop)

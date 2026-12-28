@@ -34,6 +34,7 @@ const QUEST_LIFE := 480.0          # seconds a contract stays open
 const QUEST_GAP := 90.0            # seconds before a new contract replaces a done one
 const BOUNTY_PER_PIRATE := 120.0
 const BOUNTY_RANGE := 1500.0       # nearest team ship this close gets the credit
+const DELIVERIES := [90.0, 135.0]   # a trip there and back is six minutes: 45 paid less than standing at home (bench, 28 Dec)
 const SURVEY_SHARE := 0.25         # share of new contracts that are surveys
 const SURVEY_TIME := 20.0          # seconds a scanner ship must stay in the system
 const SURVEY_NO_SCANNER := 0.5     # progress rate for a ship without a scanner
@@ -227,7 +228,7 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	var id := _next_quest_id
 	_next_quest_id += 1
 	if _rng.randf() < 0.6:
-		var n: float = [45.0, 90.0, 135.0][_rng.randi_range(0, 2)]
+		var n: float = DELIVERIES[_rng.randi_range(0, DELIVERIES.size() - 1)]
 		var reward := roundf(n * _base_value(st.want) * 2.2)
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
 			"text": "Deliver %d %s here" % [int(n), Items.label(st.want)]}
