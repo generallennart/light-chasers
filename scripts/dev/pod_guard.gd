@@ -138,9 +138,19 @@ func _case(n: String, dist: float, up: bool, off: Vector2, head: String, happens
 		_press("use", false)
 	_check(arena.crew[1].has("pod"), "%s: the pod did not leave" % n)
 	await _wait(0.7)
+	if n == "round":
+		await _round()
+		return
 	if arena.crew[1].has("pod"):
+		for k in 15:   # the search for a way takes a moment, long at few pictures a second
+			if happens == "" or PodSight.lost or PodSight.steer != null or not arena.crew[1].has("pod"):
+				break
+			await _wait(0.1)
 		print("[pod] %s in flight: %s" % [n, PodSight.said])
-		_check(str(PodSight.said[0]).left(5) == head.left(5), "%s: in flight it says %s" % [n, PodSight.said])
+		if happens != "":
+			_check(PodSight.lost or PodSight.steer != null, "%s: in flight a warning without an order, %s" % [n, PodSight.said])
+		_check(str(PodSight.said[0]).left(5) == head.left(5) or n == "misses", "%s: in flight it says %s" % [n, PodSight.said])
+		_check(not ctl._cross.visible, "%s: a second aim in flight" % n)
 		await _shot(n + "_flight")
 	var t := 0.0
 	while arena.crew[1].has("pod") and t < 9.0:
@@ -210,6 +220,7 @@ func _go() -> void:
 	await _case("scanned", 200.0, false, Vector2.ZERO, "LANDS IN THE ", "", true)
 	_s.types[hull] = "hull"
 	await _case("shield", 200.0, true, Vector2.ZERO, "SHIELD THERE", "pod_shield")
+	await _case("round", 260.0, true, Vector2.ZERO, "SHIELD THERE", "aboard")
 	_guns = true
 	await _case("guns", 200.0, false, Vector2.ZERO, "POINT DEFENCE THERE", "pod_shot")
 	_guns = false
@@ -226,6 +237,24 @@ func _press(action: String, down: bool) -> void:
 	ev.keycode = Keybinds.key(action)
 	ev.pressed = down
 	Input.parse_input_event(ev)
+
+
+## A shield ahead: whoever follows the arrow gets aboard.
+func _round() -> void:
+	print("[pod] round: ", PodSight.said)
+	_check(PodSight.steer != null and str(PodSight.said[1]).begins_with("steer along"), "round: a shield ahead, and no way round it: %s" % [PodSight.said])
+	await _shot("round_flight")
+	var t := 0.0
+	while arena.crew[1].has("pod") and t < 9.0:
+		_shields(true)
+		if PodSight.steer != null:
+			var pod: Node3D = arena.pod_node(1)
+			var d: Vector3 = (PodSight.steer - pod.global_position).normalized()
+			ctl._aim_yaw = atan2(-d.x, -d.z)
+			ctl._aim_pitch = asin(clampf(d.y, -1.0, 1.0))
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	_check(int(arena.crew[1].get("walk", 0)) == _foe.ship_id, "round: followed the arrow and ended '%s', last %s" % [arena.crew[1].get("cause", ""), PodSight.said])
 
 
 ## Both rows of the window's line stand there whole, the window inside the picture.

@@ -60,8 +60,107 @@ static func in_flight(arena: Node, home: Node, p: Dictionary, left: float) -> vo
 	var now := Time.get_ticks_msec() / 1000.0
 	if now < _fly_next and not course.is_empty():
 		return
+	if now - _fly_next > 1.0:
+		_start_search()   # a new flight
 	_fly_next = now + 0.05
 	_tell(arena, p, left, home)
+	_way_out(arena, p, left)
+
+
+## In flight a warning carries its order (vision, 28 Dec): the way that still gets you
+## aboard, or plainly that none does. Found by flying it in thought: out to one side for
+## a while, then in again. Too short a while ends as the straight way does, too long a
+## one passes the ship, so the right one is found by halving.
+const LOST := Color("aeb6c2")   # nothing saves you any more: no amber, there is no order
+const LONGEST := 4.5            # s out to a side
+const EDGE := 0.1
+const LAG := 0.08               # s from what you see to what the pod does, and one picture more
+const TRIES := 3                # ways flown in thought at one look
+static var steer = null         # where to look now to get aboard, a point in space; null = no such way
+static var lost := false
+static var _side := 0           # the side looked at, 0-3
+static var _short := 0.0        # s known to be too short on it, and too long
+static var _long := LONGEST
+static var _misses := 0         # sides in a row with no way
+static var _keep := -1.0        # s still to fly out to _side: the way found, -1 = none
+static var _side_dir := Vector3.ZERO
+static var _was := 0.0          # game time of the last look
+
+static func _start_search() -> void:
+	steer = null
+	lost = false
+	_side = 0
+	_short = 0.0
+	_long = LONGEST
+	_misses = 0
+	_keep = -1.0
+
+
+static func _way_out(arena: Node, p: Dictionary, left: float) -> void:
+	var gone: float = clampf(Defs.game_time() - _was, 0.0, 1.0)
+	_was = Defs.game_time()
+	if str(course.end) == "hull" and _keep < 0.0:
+		_start_search()
+		return
+	if foe == null:
+		_start_search()
+		return   # nobody to land on in sight: "MISSES, no enemy in sight"
+	var eyes := seen.bind(p.team)
+	# Your hand and the way to the host take their time: reckon from where it is then.
+	p = p.duplicate()
+	var lag := LAG + 1.0 / clampf(Engine.get_frames_per_second(), 5.0, 120.0)
+	PodFlight.step(arena, p, lag, eyes)
+	left -= lag
+	var straight := PodFlight.course(arena, p, left, eyes, [Vector3.FORWARD, 0.0], foe)
+	if str(straight.end) == "hull":   # just look at it
+		_start_search()
+		if str(course.end) != "hull":
+			steer = foe.global_position
+			said = [words(course, foe, p, left, false)[0], "look at " + Sides.named(foe)]
+		return
+	var head: String = words(straight if str(course.end) in ["fuel", "hull"] else course, foe, p, left, false)[0]
+	if _keep >= 0.0:
+		_keep = maxf(0.0, _keep - gone)
+		_short = maxf(0.0, _keep - 0.4)
+		_long = _keep + 0.4
+		if str(PodFlight.course(arena, p, left, eyes, [_side_dir, _keep], foe).end) != "hull":
+			_keep = -1.0   # flown a little otherwise: look again, near it first
+			_misses = 0
+	if _keep < 0.0:
+		var ways := PodFlight.sides(p, foe)
+		for n in TRIES:
+			var secs := (_short + _long) * 0.5
+			var c := PodFlight.course(arena, p, left, eyes, [ways[_side], secs], foe)
+			if str(c.end) == "hull":
+				_keep = secs
+				_side_dir = ways[_side]
+				_misses = 0
+				lost = false
+				break
+			if str(c.end) == "fuel":
+				_long = secs
+			else:
+				_short = secs
+			if _long - _short < 0.06:
+				_side = (_side + 1) % 4
+				_short = 0.0
+				_long = LONGEST
+				_misses += 1
+		if _misses >= 5:   # all four, and the one begun near the old way
+			lost = true
+	if _keep > EDGE:   # to the middle of what lands: at its edges a hand that is late fails
+		var sooner: bool = str(PodFlight.course(arena, p, left, eyes, [_side_dir, _keep - EDGE], foe).end) == "hull"
+		var later: bool = str(PodFlight.course(arena, p, left, eyes, [_side_dir, _keep + EDGE], foe).end) == "hull"
+		if sooner != later:
+			_keep += EDGE * 0.5 if later else -EDGE * 0.5
+	if _keep >= 0.0:
+		steer = p.pos + _side_dir * 200.0 if _keep > 0.05 else foe.global_position
+		said = [head, "steer along the arrow, round it"]
+	elif lost:
+		steer = null
+		said = [head, "no way aboard any more"]
+	else:   # still looking; a course past it is no use in any case
+		steer = foe.global_position if str(course.end) == "fuel" else null
 
 
 static func _tell(arena: Node, p: Dictionary, left: float, home: Node) -> void:
@@ -113,7 +212,7 @@ static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 	if course.is_empty():
 		return
 	var good: bool = course.end == "hull"
-	var col := GOOD if good else BAD
+	var col := GOOD if good else LOST if lost and not on else BAD
 	var way: PackedVector3Array = course.way
 	for i in range(1, way.size(), 2):
 		if not cam.is_position_behind(way[i]):
@@ -127,10 +226,11 @@ static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 			else:
 				c.draw_line(p - Vector2(11, 11), p + Vector2(11, 11), ink[0], ink[1])
 				c.draw_line(p + Vector2(11, -11), p + Vector2(-11, 11), ink[0], ink[1])
-	if good or foe == null or not is_instance_valid(foe) or said[0] != "MISSES":
+	var there = steer if not on else foe.global_position if foe != null and is_instance_valid(foe) and said[0] == "MISSES" else null
+	if good or there == null:
 		return
-	var at := cam.unproject_position(foe.global_position)
-	var behind := cam.is_position_behind(foe.global_position)
+	var at := cam.unproject_position(there)
+	var behind := cam.is_position_behind(there)
 	var mid := sz * 0.5
 	var d := ((mid - at) if behind else (at - mid)).normalized()
 	if d == Vector2.ZERO:
@@ -152,7 +252,7 @@ static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 static func plate(c: Control, x: float, y: float, fs: int) -> Rect2:
 	var f := ThemeDB.fallback_font
 	var good: bool = course.get("end", "") == "hull"
-	var col := Color.WHITE if good else BAD
+	var col := Color.WHITE if good else LOST if lost else BAD
 	var a: String = said[0]
 	var b: String = "  ·  " + said[1]
 	var aw := f.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

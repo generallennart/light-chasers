@@ -54,13 +54,19 @@ static func step(arena: Node, p: Dictionary, delta: float, seen := Callable()) -
 
 ## The whole way from p on, `left` s of fuel: the last step's answer or {end: "fuel" | "shot"},
 ## with way = the points on it. p stays as it is.
-static func course(arena: Node, p: Dictionary, left: float, seen := Callable()) -> Dictionary:
+## `by` = [direction, s]: steered that way for so long and then at foe, instead of
+## the look it has now.
+static func course(arena: Node, p: Dictionary, left: float, seen := Callable(), by := [], foe: Node = null) -> Dictionary:
 	var q := p.duplicate()
 	var way := PackedVector3Array([q.pos])
 	var out := {}
 	var guns := _guns(arena, p, seen)
 	var armour: float = p.get("hp", Defs.POD_HP)
+	var gone := 0.0
 	while left > 0.0 and out.is_empty():
+		if not by.is_empty():
+			q.want = by[0] if gone < by[1] else (foe.global_position - q.pos).normalized()
+			gone += STEP
 		out = step(arena, q, minf(STEP, left), seen)
 		if out.is_empty():
 			for g: Dictionary in guns:
@@ -76,6 +82,14 @@ static func course(arena: Node, p: Dictionary, left: float, seen := Callable()) 
 		out = {"end": "fuel", "at": q.pos}
 	out["way"] = way
 	return out
+
+
+## The four ways out to a side of the line to `foe`, for course(by).
+static func sides(p: Dictionary, foe: Node) -> Array:
+	var ahead: Vector3 = (foe.global_position - p.pos).normalized()
+	var up: Vector3 = foe.global_basis.y.normalized()
+	var side := ahead.cross(up if absf(ahead.dot(up)) < 0.98 else foe.global_basis.x.normalized()).normalized()
+	return [side, -side, side.cross(ahead), ahead.cross(side)]
 
 
 ## The point defence that works on the ships you see: it shoots every pod in reach

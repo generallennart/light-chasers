@@ -225,6 +225,10 @@ func _ready() -> void:
 			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
 			add_child(pg)
+		if a == "--pod-bench":
+			var pb: Node = load("res://scripts/dev/pod_bench.gd").new()
+			pb.arena = self
+			add_child(pb)
 		if a.begins_with("--board-shots="):
 			var bs: Node = load("res://scripts/dev/board_shots.gd").new()
 			bs.arena = self
