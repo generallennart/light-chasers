@@ -345,7 +345,7 @@ const WEAPONS := {
 	# opened. At 5 a bolt nobody left hurt, at 16 three corvettes lost two.
 	"laser_base": {"type": Dmg.LASER, "damage": 12.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 1.0, "splash": 0.0,
-		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
+		"battery": 4, "arc": 105.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
 	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
 	# them together get through a frigate's shield; at 27 a bolt they killed
 	# every lone frigate, at 20 they broke its guns before the vault opened.
