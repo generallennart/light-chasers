@@ -426,8 +426,8 @@ func _collect() -> void:
 		if g.key == "helm" and not foreign and HelmLines.row(s) != "" and (g.word in ["", "NO PILOT"] or str(g.word).begins_with("LOW ")):
 			g["auto"] = HelmLines.row(s)   # its time is that battery's
 			g["word"] = ""
-		if g.key == "mining" and g.word == "" and not foreign and not s.helm_manned and not g.parts.any(func(i): return ControlLinks.mining_manned(s, i, arena)):
-			g["word"] = "NO PILOT"   # who flies runs them, or somebody in a control room (no automation)
+		if g.key == "mining" and g.word == "" and not foreign and not g.parts.any(func(i): return ControlLinks.mining_manned(s, i, arena)):
+			g["word"] = "NO ONE" if s.helm_manned else "NO PILOT"   # who flies, if they stand near the cockpit, runs them, or somebody in a control room (no automation)
 			g["state"] = maxi(int(g.state), 1)
 		if g.has("bay") and g.word == "" and not s.has_power():
 			g["word"] = "NO POWER"
@@ -1281,7 +1281,7 @@ func _key_row() -> Array:
 	var seat: String = me.get("seat", "")
 	if seat != "" and me.get("walk", 0) == 0:
 		# One F: what is on fire or broken gives it its words (clutter plan, 17, 18).
-		out.append([Keybinds.fmt("{man}").to_upper(), "stand up and fix" if _needs_hands() else "stand up"])
+		out.append([Keybinds.fmt("{man}").to_upper(), "give it" if me.has("asked") else "stand up and fix" if _needs_hands() else "stand up"])   # one key, one meaning: a friend asked
 		if seat != "helm" and seat != "control":
 			out.append(["Z", "window" if Clarity.gun_pov else "gun view"])
 		if seat == "control" and _ship.has_method("control_manned") and _ship.control_manned("doors"):

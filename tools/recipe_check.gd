@@ -15,6 +15,15 @@ func _print_of(s: Dictionary) -> int:
 	return hash(var_to_str(c))
 
 
+## The rolled and hand-made worlds. A landing site's own world comes after them:
+## each home's moon is a fixture like its Outpost, the same for every team, and
+## stays when a player takes the worlds away.
+func _worlds(s: Dictionary) -> Array:
+	if not s.has("world_ids"):
+		return s.planets
+	return s.planets.slice(0, s.world_ids.size() + s.get("places", {}).get("more_worlds", []).size())
+
+
 ## Damaged and hostile recipes are refused with a reason, never crash.
 func _refuses() -> int:
 	var good := Gen.to_recipe(Gen.generate(3, {"systems": 4}, 6))
@@ -105,7 +114,7 @@ func _hands() -> int:
 		var r := Gen.to_recipe(g)
 		var i := -1
 		for s in g.systems:
-			if s.homes.is_empty() and not s.has("tangle") and not s.planets.is_empty():
+			if s.homes.is_empty() and not s.has("tangle") and not _worlds(s).is_empty():
 				i = int(s.id)
 		if i < 0:
 			continue
@@ -137,7 +146,7 @@ func _hands() -> int:
 			"world": flat.call(h.planets[0][0]).distance_to(Vector2(0.3, -0.4)) < 0.002 and absf(float(h.planets[0][1]) / float(s.planets[0][1]) - 1.5) < 0.01,
 			"ore": h.pockets.is_empty() or flat.call(h.pockets[0].pos).distance_to(Vector2(-0.5, 0.5)) < 0.002,
 			"nest": h.nests.size() == 1 and flat.call(h.nests[0]).distance_to(Vector2(0.1, 0.6)) < 0.002,
-			"new world": flat.call(h.planets[-1][0]).distance_to(Vector2(0.6, 0.1)) < 0.002 and h.planets[-1][3] == "gas" and h.planets.size() == s.planets.size() + 1,
+			"new world": flat.call(_worlds(h)[-1][0]).distance_to(Vector2(0.6, 0.1)) < 0.002 and _worlds(h)[-1][3] == "gas" and _worlds(h).size() == _worlds(s).size() + 1,
 			"new ore": flat.call(h.pockets[-1].pos).distance_to(Vector2(-0.2, -0.7)) < 0.002 and h.pockets.size() >= s.pockets.size(),
 			"rocks belong to a field": h.rocks.all(func(x): return int(x[5]) < 0 or (int(x[5]) < h.pockets.size())),
 			"exchange": h.has("station") and flat.call(h.station).distance_to(Vector2(-0.6, 0.1)) < 0.002,
@@ -158,8 +167,8 @@ func _hands() -> int:
 		for x in n.systems:
 			if x.has("tangle"):
 				continue
-			if not x.planets.is_empty() or x.features.any(func(f): return int(f.get("planet", -1)) >= 0) or x.has("station_planet"):
-				print("FAIL emptied %d %s: %d worlds" % [k, x.type, x.planets.size()]); bad += 1
+			if not _worlds(x).is_empty() or x.features.any(func(f): return int(f.get("planet", -1)) >= 0) or x.has("station_planet"):
+				print("FAIL emptied %d %s: %d worlds" % [k, x.type, _worlds(x).size()]); bad += 1
 			if x.has("cool_extra"):
 				continue   # an added cool thing may bring its own ore (Dyson plates)
 			if not x.pockets.is_empty() or x.rocks.any(func(q): return int(q[5]) >= 0):

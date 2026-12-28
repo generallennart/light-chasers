@@ -384,7 +384,7 @@ const COURSES := [
 				["UNFOLD IT", "Slow down, hold {kit} for 1 s, then stay within 100 m for 60 s. Until then it can't shoot back.", "unfold"],
 				["USE IT", "Dock to unload, rearm and mend. {Y} there adds guns, a shield, storage or a medbay.", "use"],
 				["LANDING SITE", "Marked ground on a moon or world. Unfold on it as anywhere. The ground covers one end of the post, so nobody can attack from below.", "site"],
-				["TAKE ONE", "It has guns of its own; a frigate breaks it. Once it is silent, go aboard and rebuild its reactor: alone a minute and a half, two people half that. Then stay 20 s. Or shoot it apart. A lost post pays nothing back.", "take"],
+				["TAKE ONE", "It has guns of its own; a frigate breaks it. Once it is silent, go aboard and rebuild its reactor: alone two minutes, two people half that. Then stay 20 s. Or shoot it apart. A lost post pays nothing back.", "take"],
 			]}},
 	{"id": "thresher", "title": "THRESHER", "needs": ["grinder"], "whole": true, "prefix": 4,
 		"blurb": "A ship that eats wrecks: how to feed it, what it cannot do, and how to get off its hook.",

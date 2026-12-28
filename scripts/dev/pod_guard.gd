@@ -11,6 +11,7 @@ var _bay := -1
 var _spot := Vector3.ZERO
 var _off := Vector3(0, 0, -200)   # the foe from my ship
 var _bad: Array = []
+var _fly := Vector3.ZERO   # the foe flies on, m/s
 var _empty := false    # nobody at my helm
 var _guns := false     # the foe has its point defence
 var _hidden := false   # the foe is cloaked
@@ -27,6 +28,7 @@ func _ready() -> void:
 
 func _physics_process(_d: float) -> void:
 	if _foe != null and is_instance_valid(_foe):
+		_off += _fly * _d
 		_foe.global_position = _s.global_position + _off
 		_foe.helm_empty_for = 0.0   # somebody flies it
 		_s.helm_empty_for = Defs.CP_HOLD_SECONDS + 1.0 if _empty else 0.0
@@ -37,7 +39,7 @@ func _physics_process(_d: float) -> void:
 			_foe.cloak = Cloak.HIDDEN
 			_foe.cloak_t = 10.0
 			_foe.cloak_seen = 0
-		_foe.velocity = Vector3.ZERO
+		_foe.velocity = _fly
 		_s.velocity = Vector3.ZERO
 
 
@@ -147,6 +149,7 @@ func _case(n: String, dist: float, up: bool, off: Vector2, head: String, happens
 				break
 			await _wait(0.1)
 		print("[pod] %s in flight: %s" % [n, PodSight.said])
+		_check(n != "far" or PodSight.lost, "far: amber in flight, and nothing is left to do")
 		if happens != "":
 			_check(PodSight.lost or PodSight.steer != null, "%s: in flight a warning without an order, %s" % [n, PodSight.said])
 		_check(str(PodSight.said[0]).left(5) == head.left(5) or n == "misses", "%s: in flight it says %s" % [n, PodSight.said])
@@ -166,6 +169,24 @@ func _case(n: String, dist: float, up: bool, off: Vector2, head: String, happens
 			_check(got == room, "%s: on the way to the %s, landed in the %s" % [n, room, got])
 	else:
 		_check(str(c.get("cause", "")) == happens, "%s: it said %s and the end was '%s'" % [n, said, c.get("cause", "")])
+
+
+## No word goes before it could be read: only what breaks the pod comes at once.
+var _word := ""
+var _word_at := 0.0
+var _hops := 0
+func _process(_d: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var w: String = PodSight.said[0]
+	if w == "":
+		_word = ""
+	if w == _word:
+		return
+	if _word != "" and not w in PodSight.AT_ONCE and now - _word_at < PodSight.STEADY - 0.02:
+		_hops += 1
+		print("[pod] '%s' gave way to '%s' after %.2f s" % [_word, w, now - _word_at])
+	_word = w
+	_word_at = now
 
 
 func _go() -> void:
@@ -221,12 +242,16 @@ func _go() -> void:
 	_s.types[hull] = "hull"
 	await _case("shield", 200.0, true, Vector2.ZERO, "SHIELD THERE", "pod_shield")
 	await _case("round", 260.0, true, Vector2.ZERO, "SHIELD THERE", "aboard")
+	await _moving("crossing", Vector3(-150, 0, -230), Vector3(40, 0, 0))
+	await _moving("coming", Vector3(40, 0, -420), Vector3(0, 0, 30))
+	await _flees()
 	_guns = true
 	await _case("guns", 200.0, false, Vector2.ZERO, "POINT DEFENCE THERE", "pod_shot")
 	_guns = false
 	await _case("rock", 200.0, false, Vector2(0.9, 0.1), "ROCK IN THE WAY", "pod_rock")
 	await _case("misses", 200.0, false, Vector2(-0.9, 0.6), "MISSES", "pod_missed")
 	await _case("far", 700.0, false, Vector2.ZERO, "TOO FAR", "pod_missed")
+	_check(_hops == 0, "%d words went before they could be read" % _hops)
 	print("POD GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)
 
@@ -255,6 +280,68 @@ func _round() -> void:
 		await get_tree().process_frame
 		t += get_process_delta_time()
 	_check(int(arena.crew[1].get("walk", 0)) == _foe.ship_id, "round: followed the arrow and ended '%s', last %s" % [arena.crew[1].get("cause", ""), PodSight.said])
+
+
+## An enemy that flies on: first you look right at it, then where the arrow leads. When
+## the sight says that you land there, you fire, and you do.
+func _moving(n: String, from: Vector3, fly: Vector3) -> void:
+	_off = from
+	await _at_pod()
+	_off = from
+	_fly = fly
+	for k in 4:
+		_shields(false)
+		_look_at_foe()
+		await _wait(0.1)
+	print("[pod] %s, right at it: %s" % [n, PodSight.said])
+	if _dir != "":
+		await _still(n)
+	for k in 12:
+		_shields(false)
+		var p := PodFlight.start(arena, _s, _bay, PodSight.aim(ctl, _s))
+		_look_to(PodFlight.meet(p, _foe))
+		await _wait(0.12)
+		if not PodSight.deadly():
+			_press("use", true)
+			await get_tree().process_frame
+			_press("use", false)
+			await _wait(0.1)
+		if arena.crew[1].has("pod"):
+			break
+	print("[pod] %s, fired: %s" % [n, PodSight.said])
+	_check(arena.crew[1].has("pod"), "%s: looked where the arrow leads and it never said that it lands: %s" % [n, PodSight.said])
+	await _wait(0.5)
+	if _dir != "":
+		await _still(n + "_flight")
+	var t := 0.0
+	while arena.crew[1].has("pod") and t < 9.0:
+		_shields(false)
+		await _wait(0.1)
+		t += 0.1
+	_check(int(arena.crew[1].get("walk", 0)) == _foe.ship_id, "%s: it promised to land and '%s', last %s" % [n, arena.crew[1].get("cause", ""), PodSight.said])
+	_fly = Vector3.ZERO
+
+
+func _look_to(at: Vector3) -> void:
+	for k in 2:
+		var from: Vector3 = PodFlight.start(arena, _s, _bay, PodSight.aim(ctl, _s)).pos
+		var to: Vector3 = _s.global_basis.inverse() * (at - from).normalized()
+		ctl._walk_yaw = atan2(-to.x, -to.z)
+		ctl._look_pitch = asin(clampf(to.y, -1.0, 1.0))
+
+
+## It flies away faster than the pod can catch it up.
+func _flees() -> void:
+	_off = Vector3(0, 0, -200)
+	await _at_pod()
+	_fly = Vector3(0, 0, -50)
+	for k in 5:
+		_shields(false)
+		_look_at_foe()
+		await _wait(0.1)
+	print("[pod] flees: ", PodSight.said)
+	_check(str(PodSight.said[0]) == "TOO FAR" and str(PodSight.said[1]).ends_with("flies away"), "flees: the sight says %s" % [PodSight.said])
+	_fly = Vector3.ZERO
 
 
 ## Both rows of the window's line stand there whole, the window inside the picture.

@@ -5,6 +5,7 @@ class_name PodSight
 ## who is in there is never said (vision, 28 Dec).
 
 const EVERY := 0.1     # s between two looks at the way
+const AHEAD := 0.12    # radians between the ship and where to look, from which it is said
 const HOLD := 1.0      # s the key is held to fire a pod that would kill you
 const GOOD := Color("8ccbff")
 const BAD := Clarity.AMBER
@@ -34,6 +35,33 @@ static func deadly() -> bool:
 	return on and str(course.get("end", "")) != "hull"
 
 
+## Against a small ship the foreseen way ends now on it, now just beside it: a new word
+## stands only after STEADY of the same answer, what breaks the pod at once. The word
+## you fired on goes with you into the flight (controls flew it, 28 Dec).
+const STEADY := 0.3
+const AT_ONCE := ["SHIELD THERE", "POINT DEFENCE THERE", "ROCK IN THE WAY"]
+static var lands := false       # what the line says: it lands
+static var _told := ["", ""]    # the line as it stands
+static var _told_at := -9.0
+static var _new := ""           # the word that wants to stand, and since when
+static var _new_since := 0.0
+
+static func _settle() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var fresh := now - _told_at > 1.0   # you came to the pod only now
+	_told_at = now
+	if not fresh and said[0] != _told[0] and not said[0] in AT_ONCE:
+		if said[0] != _new:
+			_new = said[0]
+			_new_since = now
+		if now - _new_since < STEADY:
+			said = _told.duplicate()
+			return
+	_new = ""
+	_told = said.duplicate()
+	lands = str(course.end) == "hull"
+
+
 ## The look itself: the camera on foot always looks down into the rooms.
 static func aim(ctl: Node, home: Node) -> Vector3:
 	return (home.global_basis.orthonormalized() * Basis.from_euler(Vector3(ctl._look_pitch, ctl._walk_yaw, 0.0)) * Vector3.FORWARD).normalized()
@@ -52,6 +80,7 @@ static func at_pod(arena: Node, ctl: Node, home: Node, bay: int) -> void:
 	on = true
 	_next = now + EVERY
 	_tell(arena, p, Defs.POD_FUEL_TIME, home)
+	_settle()
 
 
 static var _fly_next := 0.0
@@ -65,6 +94,7 @@ static func in_flight(arena: Node, home: Node, p: Dictionary, left: float) -> vo
 	_fly_next = now + 0.05
 	_tell(arena, p, left, home)
 	_way_out(arena, p, left)
+	_settle()
 
 
 ## In flight a warning carries its order (vision, 28 Dec): the way that still gets you
@@ -105,6 +135,10 @@ static func _way_out(arena: Node, p: Dictionary, left: float) -> void:
 	if foe == null:
 		_start_search()
 		return   # nobody to land on in sight: "MISSES, no enemy in sight"
+	if str(said[0]) == "TOO FAR":   # more way than fuel: nothing to look for
+		_start_search()
+		lost = true
+		return
 	var eyes := seen.bind(p.team)
 	# Your hand and the way to the host take their time: reckon from where it is then.
 	p = p.duplicate()
@@ -115,8 +149,8 @@ static func _way_out(arena: Node, p: Dictionary, left: float) -> void:
 	if str(straight.end) == "hull":   # just look at it
 		_start_search()
 		if str(course.end) != "hull":
-			steer = foe.global_position
-			said = [words(course, foe, p, left, false)[0], "look at " + Sides.named(foe)]
+			steer = PodFlight.meet(p, foe)
+			said = [words(course, foe, p, left, false)[0], _look(p, foe)]
 		return
 	var head: String = words(straight if str(course.end) in ["fuel", "hull"] else course, foe, p, left, false)[0]
 	if _keep >= 0.0:
@@ -154,13 +188,13 @@ static func _way_out(arena: Node, p: Dictionary, left: float) -> void:
 		if sooner != later:
 			_keep += EDGE * 0.5 if later else -EDGE * 0.5
 	if _keep >= 0.0:
-		steer = p.pos + _side_dir * 200.0 if _keep > 0.05 else foe.global_position
+		steer = p.pos + _side_dir * 200.0 if _keep > 0.05 else PodFlight.meet(p, foe)
 		said = [head, "steer along the arrow, round it"]
 	elif lost:
 		steer = null
 		said = [head, "no way aboard any more"]
 	else:   # still looking; a course past it is no use in any case
-		steer = foe.global_position if str(course.end) == "fuel" else null
+		steer = PodFlight.meet(p, foe) if str(course.end) == "fuel" else null
 
 
 static func _tell(arena: Node, p: Dictionary, left: float, home: Node) -> void:
@@ -188,6 +222,14 @@ static func scans(home: Node, t: Node) -> bool:
 	return home != null and t != null and t.alive and home.target_id == t.ship_id and home.scan_tier() > 0 and t.global_position.distance_to(home.global_position) <= Defs.SCAN_RANGE
 
 
+## "look at RED Ranger", or ahead of it while it flies across: the arrow shows where.
+static var _ahead_at := Vector3.ZERO   # there, a point in space
+static func _look(p: Dictionary, t: Node) -> String:
+	_ahead_at = PodFlight.meet(p, t)
+	var apart: float = (_ahead_at - p.pos).angle_to(t.global_position - p.pos)
+	return ("look ahead of " if apart > AHEAD else "look at ") + Sides.named(t)
+
+
 static func words(c: Dictionary, t: Node, p: Dictionary, left: float, scanned: bool) -> Array:
 	match str(c.end):
 		"hull":
@@ -203,7 +245,9 @@ static func words(c: Dictionary, t: Node, p: Dictionary, left: float, scanned: b
 	var far: float = t.global_position.distance_to(p.pos) - t.radius
 	if far > left * Defs.POD_SPEED:
 		return ["TOO FAR", "%s, the pod flies %s" % [Clarity.metres(far), Clarity.metres(left * Defs.POD_SPEED)]]
-	return ["MISSES", "look at " + Sides.named(t)]
+	if far + left * t.velocity.dot((t.global_position - p.pos).normalized()) > left * Defs.POD_SPEED:
+		return ["TOO FAR", "%s flies away" % Sides.named(t)]
+	return ["MISSES", _look(p, t)]
 
 
 ## The dotted way, its end and, off the picture, the arrow toward the ship. c = the
@@ -211,14 +255,14 @@ static func words(c: Dictionary, t: Node, p: Dictionary, left: float, scanned: b
 static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 	if course.is_empty():
 		return
-	var good: bool = course.end == "hull"
+	var good := lands
 	var col := GOOD if good else LOST if lost and not on else BAD
 	var way: PackedVector3Array = course.way
 	for i in range(1, way.size(), 2):
 		if not cam.is_position_behind(way[i]):
 			c.draw_circle(cam.unproject_position(way[i]), 3.2, Color(0, 0, 0, 0.7))
 			c.draw_circle(cam.unproject_position(way[i]), 2.0, col)
-	if course.end != "fuel" and not cam.is_position_behind(course.at):
+	if course.end != "fuel" and good == (course.end == "hull") and not cam.is_position_behind(course.at):
 		var p := cam.unproject_position(course.at)
 		for ink: Array in [[Color.BLACK, 6.0], [Color.WHITE if good else col, 2.5]]:
 			if good:
@@ -226,7 +270,7 @@ static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 			else:
 				c.draw_line(p - Vector2(11, 11), p + Vector2(11, 11), ink[0], ink[1])
 				c.draw_line(p + Vector2(11, -11), p + Vector2(-11, 11), ink[0], ink[1])
-	var there = steer if not on else foe.global_position if foe != null and is_instance_valid(foe) and said[0] == "MISSES" else null
+	var there = steer if not on else _ahead_at if foe != null and is_instance_valid(foe) and said[0] == "MISSES" else null
 	if good or there == null:
 		return
 	var at := cam.unproject_position(there)
@@ -251,7 +295,7 @@ static func draw(c: Control, cam: Camera3D, sz: Vector2) -> void:
 ## The line on its plate, middle at x, top at y.
 static func plate(c: Control, x: float, y: float, fs: int) -> Rect2:
 	var f := ThemeDB.fallback_font
-	var good: bool = course.get("end", "") == "hull"
+	var good := lands
 	var col := Color.WHITE if good else LOST if lost else BAD
 	var a: String = said[0]
 	var b: String = "  ·  " + said[1]

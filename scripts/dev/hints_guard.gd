@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1662,6 +1662,80 @@ func _key_row() -> String:
 	return out if out != "" or seen > 9 else "only %d ships looked at" % seen
 
 
+## News over the sunlit side of a moon (vision, 28 Dec): it reads on every frame
+## it stands, and it leaves too quickly to be a grey line on a grey world.
+func _news_bright() -> String:
+	var was: int = await _board("Ranger")
+	var sy: Dictionary = arena.galaxy.system(int(_me.system))
+	var bodies: Array = sy.planets.filter(func(p): return GalaxyGen.ST.PLANETS[p[3]].solid)
+	if bodies.is_empty():
+		return "no solid world to look at"
+	bodies.sort_custom(func(a, b): return int(a[3] in ["moon", "ice"]) > int(b[3] in ["moon", "ice"]))
+	var body: Array = bodies[0]
+	var sun: Vector3 = -(body[0] as Vector3).normalized()
+	var side: Vector3 = sun.cross(Vector3.UP).normalized()
+	var at: Vector3 = sy.offset + body[0] + (sun + side * 0.35).normalized() * float(body[1]) * 1.6
+	var look := Transform3D(Basis.looking_at(sy.offset + body[0] - at, Vector3.UP), at)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_transform = look
+	await _wait(4.0)
+	var line := "YOUR Mosquito IS A WRECK: go aboard and shut its power core down, or lose it"
+	_ctl.plates.now = {}
+	_ctl._show_notice(line)
+	await _wait(0.5)
+	var note: Control = _ctl._notice
+	var out := ""
+	if _ctl.notice_now() == "" or not "IS A WRECK" in note.text:
+		out = "the news does not stand: '%s'" % note.text
+	var full: Array = await _reads(note.get_global_rect())
+	await _snap("news_bright")
+	_ctl.plates.now.until = _ctl._plate_t
+	var t := 0.0
+	while _ctl.plates.now.get("text", "") == line and t < 3.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	t = 0.0
+	while note.modulate.a > 0.05 and _ctl.plates.now.is_empty() and t < 3.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	print("[hints] news over a %s: world %.2f, backing %.2f, contrast %.1f, gone in %.2f s" % [body[3], full[0], full[1], full[2], t])
+	if out == "" and full[0] < 0.1:
+		out = "the world behind the news is dark (%.2f): nothing tested" % full[0]
+	elif out == "" and full[2] < 9.0:
+		out = "the news over a bright world has a contrast of %.1f" % full[2]
+	elif out == "" and t > 0.35:
+		out = "the news leaves as a grey line for %.2f s" % t
+	await _leave(was)
+	return out
+
+
+## [light of the world beside a plate, of its backing, contrast of its words]
+func _reads(r: Rect2) -> Array:
+	_view.on = false
+	_view._set_all()
+	for i in 2:
+		await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	_view.on = true
+	var k := float(img.get_width()) / get_viewport().get_visible_rect().size.x
+	var light := func(x: float, y: float) -> float:
+		var c := img.get_pixel(clampi(int(x * k), 0, img.get_width() - 1), clampi(int(y * k), 0, img.get_height() - 1)).srgb_to_linear()
+		return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+	var beside: Array = []
+	var inside: Array = []
+	for i in 200:
+		var x: float = r.position.x + r.size.x * (i + 0.5) / 200.0
+		beside.append(light.call(x, r.end.y + 6.0))
+		for j in 8:
+			inside.append(light.call(x, r.position.y + r.size.y * (j + 0.5) / 8.0))
+	beside.sort()
+	inside.sort()
+	var back: float = inside[int(inside.size() * 0.4)]
+	var words: float = inside[int(inside.size() * 0.98)]
+	return [beside[100], back, (words + 0.05) / (back + 0.05)]
+
+
 ## Loaded and nobody to shoot: the weapon bar goes quiet with its head line, and
 ## both are back together, with the click that fires at the latest.
 func _calm_tile() -> String:
@@ -2016,6 +2090,25 @@ func _too_far() -> String:
 	return out
 
 
+## The pilot's own guns switched off for want of crew: the bar says that, never a
+## charge that will not come (CHARGING 0 % for good, 28 Dec).
+func _guns_off() -> String:
+	var was: int = await _board("Vanguard")
+	await _wait(1.0)
+	_hold = func() -> void:
+		for i in _me.types.size():
+			if _me.seat_of[i] == "helm" and Defs.MODULES[_me.types[i]].has("weapon"):
+				_me.online[i] = 0
+	await _wait(3.0)
+	var bar: Control = _ctl._volley_bar
+	await _snap("guns_off")
+	print("[hints] pilot's guns off: '%s'" % bar.head_now)
+	var out := "" if bar.head_now == "GUNS OFF: TOO FEW CREW" else "the pilot's guns are off and the bar reads '%s'" % bar.head_now
+	_hold = Callable()
+	await _leave(was)
+	return out
+
+
 ## Locked on and flown into the enemy (a ram, 28 Dec): your own ship is never off
 ## your own screen, however he passes you, and never fills it either.
 func _ram_view() -> String:
@@ -2039,6 +2132,8 @@ func _ram_view() -> String:
 	var widest := 0.0
 	var gone := 0
 	var under := 0   # ... with the target window on it
+	var row := 0
+	var longest := 0   # pictures in a row: a single one nobody sees (GitHub, 28 Dec)
 	var seen := 0
 	var secs := 0.0
 	while secs < 14.0 and out == "":
@@ -2062,16 +2157,21 @@ func _ram_view() -> String:
 		worst = maxf(worst, minf(off, 99.0))
 		if _ctl._split._holders[1].visible and _ctl._split._rects[1].intersects(Clarity.own_ship_rect):
 			under += 1
+			row += 1
+			longest = maxi(longest, row)
+			print("[hints] ram: window %s on own ship %s at %.1f s, %.2f s since the last picture" % [_ctl._split._rects[1], Clarity.own_ship_rect, secs, get_process_delta_time()])
 			if under == 1:
 				await _snap("ram_under")
+		else:
+			row = 0
 		widest = maxf(widest, float(_me.radius) / (maxf(z, 0.1) * tn))
 		if int(secs) != int(secs - dt):
 			await _snap("ram_%04.1f" % secs)
 	print("[hints] ram: own ship farthest out %.2f of the half picture, biggest %.2f of its height, off it in %d of %d pictures, under the target window in %d" % [worst, widest, gone, seen, under])
 	if out == "" and gone > 0:
 		out = "your own ship is off the picture in %d of %d frames as the enemy passes you" % [gone, seen]
-	if out == "" and under > 0:
-		out = "the target window lies on your own ship in %d of %d frames" % [under, seen]
+	if out == "" and longest > 1:
+		out = "the target window lies on your own ship in %d of %d frames, %d in a row" % [under, seen, longest]
 	if _ctl.pilot_locked():
 		await _right_click()
 	_hold = Callable()

@@ -623,9 +623,9 @@ func _process(delta: float) -> void:
 			var r := _rscroll.get_global_rect()
 			var top := r.end.y - 24.0
 			# Grow up over the row the edge would cut, so the sheet ends on
-			# a whole row.
-			for c in _right_box.get_children():
-				if c is Control and c.visible:
+			# a whole row; the parts under ON THIS SHIP wrap into rows of their own.
+			for c in _right_box.get_children().filter(func(k): return k != _sys_flow) + _sys_flow.get_children():
+				if c is Control and c.is_visible_in_tree():
 					var cr: Rect2 = c.get_global_rect()
 					if cr.position.y < top and cr.end.y > top and top - cr.position.y < 60.0:
 						top = cr.position.y - 2.0
@@ -8164,6 +8164,30 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# One column before the bridge with two plates fewer than the others is named.
+	var thin := DesignLib.get_design("Vanguard").duplicate(true)
+	var at_bridge: Array = thin.cells.filter(func(c): return c[0] in Defs.BRAINS)[0]
+	var plates: Array = thin.cells.filter(func(c): return DesignLib.is_plate(c[0]) and c[1] == at_bridge[1] and c[2] == 0 and c[3] < at_bridge[3])
+	thin.cells.erase(plates[0])
+	var hint: Array = DesignLib.check(thin).issues.filter(func(it): return it.kind == "thin_column")
+	if hint.size() != 1 or not hint[0].text.contains("The left one has 1") or DesignLib.check(DesignLib.get_design("Vanguard")).issues.any(func(it): return it.kind == "thin_column"):
+		fails.append("THIN COLUMN: %s" % [hint])
+	# A nose is no plate: with noses in place of its plates a bridge lies open.
+	var noses := DesignLib.get_design("Siege Barge").duplicate(true)
+	for c in noses.cells:
+		if c[0] == "armor":
+			c[0] = "nose"
+	var open_front: Array = DesignLib.check(noses).issues.filter(func(it): return it.kind == "open_line")
+	if open_front.size() != 1 or not open_front[0].text.contains("too thin to count"):
+		fails.append("noses in front of a bridge: %s" % [open_front])
+	# A mining laser the pilot cannot reach: said, and not on a ship that can mine.
+	for far in [0, 9]:
+		var miner := DesignLib.get_design("Prospector").duplicate(true)
+		for c in miner.cells:
+			if Defs.family(c[0]) == "mining":
+				c[1] += far * signi(c[1])
+		if ("NOBODY CAN MINE" in DesignLib.check(miner).issues.map(func(it): return it.tag)) != (far > 0):
+			fails.append("NOBODY CAN MINE with the mining lasers %d cells off" % far)
 	# No room for spare rounds: said from corvette up, gone with a 2nd room,
 	# and on none of our own ships.
 	for n in DesignLib.names():
@@ -8171,6 +8195,16 @@ func _selftest_run3(fails: Array) -> void:
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
 	fails.append_array(PresetAudit.faults())
 	# The range line and the pilot guns' number (vision 23 Dec).
+	for n in Designs.ALL:   # names on the ruler never run into each other, on no ship of ours
+		var font := ThemeDB.fallback_font
+		var types: Array = DesignLib.get_design(n).cells.map(func(c): return c[0])
+		var said := RangeLine.place(font, RangeLine.others(types, "laser").map(func(o): return [o[0], 16.0 + minf(o[1], 1000.0) * 0.47]), 10.0, Vector2(74.0, 135.0), 510.0)
+		if said.size() != RangeLine.others(types, "laser").size():
+			fails.append("range line of %s: marks share a name: %s" % [n, said])
+		for i in said.size():
+			if said[i][1] < (144.0 if said[i][3] == 0 else 9.0) or said[i][2] > 511.0 or range(i).any(func(j): return said[j][3] == said[i][3] and said[i][1] < said[j][2] + RangeLine.APART - 0.5):
+				fails.append("range line of %s: names touch or share a mark: %s" % [n, said])
+				break
 	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
 		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
 	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:
@@ -8277,7 +8311,7 @@ func _fit_spots_test(fails: Array) -> void:
 ## trace, any cell of a gun stands for it, and the bars mark what was.
 func _change_test(fails: Array) -> void:
 	var keep := [_state(), tool, seat, rot, facing, mirror]
-	_load("Frame M")
+	_load("Ranger")
 	mirror = true
 	rot = 0
 	_set_facing("")
@@ -8287,7 +8321,7 @@ func _change_test(fails: Array) -> void:
 		if cells[a][0] == "laser":
 			gun = a
 	if gun == null:
-		fails.append("Frame M has no Laser S to swap")
+		fails.append("Ranger has no Laser S to swap")
 		return
 	var said := {}
 	for t in ["laser_rapid", "laser_lite", "cannon_lite", "laser"]:
@@ -8744,6 +8778,17 @@ func _selftest_handplay(fails: Array) -> void:
 			var room := _rscroll.get_global_rect().end.x - _rscroll.get_v_scroll_bar().size.x
 			if _crew_label.get_global_rect().end.x > room - 4.0 or _crew_label.get_global_rect().position.x < _class_badge.get_global_rect().end.x or not _crew_label.is_visible_in_tree():
 				fails.append("%s: '%s' at %s runs out of the panel (%d)" % [n, _crew_label.text, _crew_label.get_global_rect(), room])
+	# The bar MORE BELOW never lies across a row of ON THIS SHIP (vision, 28 Dec).
+	for n in ["Reclaimer", "Citadel", "Vanguard", "Siege Barge"]:
+		_load(n)
+		for k in 3:
+			await get_tree().process_frame
+		var bar := _more_below.global_position.y
+		for chip: Control in _sys_flow.get_children():
+			var cr := chip.get_global_rect()
+			if _more_below.visible and cr.position.y < bar - 1.0 and cr.end.y > bar + 1.0:
+				fails.append("%s: MORE BELOW cuts a row of ON THIS SHIP (%s, bar at %d)" % [n, cr, bar])
+				break
 	_load("Dart")
 	await get_tree().process_frame
 	# The ship list: every ship, on the screen, off the button; a click

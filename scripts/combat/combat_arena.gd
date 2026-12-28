@@ -226,7 +226,7 @@ func _ready() -> void:
 			acs.arena = self
 			add_child(acs)
 		if a.begins_with("--pod-guard"):
-			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
+			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
 			add_child(pg)
 		if a == "--pod-bench":
@@ -1855,6 +1855,9 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	# The host's choice for a galaxy match (elsewhere the dev flag --together).
+	if Net.settings.get("together", false) and (match_rules != null or "--together" in OS.get_cmdline_user_args()):
+		team = 0
 	var old := _old_place(peer)
 	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
 		team = old.team
@@ -2566,7 +2569,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		ships[ship_id].set_meta("flew", peer)   # whose ship it is, once it is a wreck (Hulk.whose)
 	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
-		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
+		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]), 0)
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
@@ -2771,13 +2774,17 @@ func person_stun(peer: int) -> float:
 
 
 func stun_person(peer: int, secs: float) -> void:
-	if Skill.race(crew[peer]).has("steady"):
-		return   # Slug
+	if Skill.race(crew[peer]).has("steady"):   # Slug: only their own screen says so (vision, 28 Dec)
+		if _time - float(_shrugged.get(peer, -INF)) > 1.0:   # one blast may reach them twice
+			_small_to(peer, Skill.STEADY_LINE)
+		_shrugged[peer] = _time
+		return
 	crew[peer]["stun"] = maxf(person_stun(peer), secs)
 	_crew_dirty = true
 
 
 var _crew_dirty := false
+var _shrugged := {}   # peer -> when a stun last passed them by
 
 
 func _step_stuns(delta: float) -> void:
@@ -3408,7 +3415,7 @@ func switch_shells() -> void:
 			if Fabricator.is_fab(w, i) and Interior.in_reach(w, avatar_pos[_sender()][1], i):
 				var j := Fabricator.state(w, i)
 				if Fabricator.switch(w, i):
-					_shells_switched.rpc(w.ship_id, FabGear.pack(w))
+					_shells_switched.rpc(w.ship_id, FabGear.pack(w), _sender())
 				elif j.get("kind", "") == Fabricator.STRANGE:
 					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
 				return
@@ -3417,19 +3424,18 @@ func switch_shells() -> void:
 	if economy and economy.war.press(s, c.seat, _sender()):
 		return
 	FabGear.switch_seat(s, c.seat)
-	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
+	_shells_switched.rpc(s.ship_id, FabGear.pack(s), _sender())
 
 
 @rpc("authority", "call_local", "reliable")
-func _shells_switched(ship_id: int, gear: Array) -> void:
+func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	var s = ships.get(ship_id)
 	if s == null:
 		return
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
-	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
-	if ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]:
-		Sfx.ui("click")
+	if by == multiplayer.get_unique_id():
+		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 
 ## Lockdown: LOCKS every door, or opens them all if they are all locked
@@ -5081,6 +5087,20 @@ func _notice(text: String) -> void:
 		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
 
 
+## The small white line under the news: nothing you must act on.
+@rpc("authority", "reliable")
+func _small(text: String) -> void:
+	if controller:
+		controller.plates.aside = {"text": text, "until": controller._plate_t + TopPlates.ASIDE_STAY}
+
+
+func _small_to(peer: int, text: String) -> void:
+	if peer == multiplayer.get_unique_id():
+		_small(text)
+	elif multiplayer.get_peers().has(peer):
+		_small.rpc_id(peer, text)
+
+
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
 	if peer == multiplayer.get_unique_id():
 		_tile_notice(title, note)
@@ -6487,8 +6507,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
-const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock", "kit_aboard", "plate_bolt", "warhead_load"]   # not from another ship beside it
+const BOARD_NEAR := {"plate_bolt": 25.0, "step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6624,9 +6644,18 @@ func news_to(team: int, snd: String, times := 1) -> void:
 				_team_news.rpc_id(q, snd, times)
 
 
+## News of a base while you fight: [dB more (over the danger floor of -19), how far the
+## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
+## is the Core's house (vision 28 Dec).
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
-	Sfx.news_beat(snd)
+	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
+	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
+	if fight:
+		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
+		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
 	if times > 1:
 		await get_tree().create_timer(0.9).timeout
 		Sfx.news_beat(snd, 3.0)
@@ -9957,6 +9986,10 @@ func _crew_test_races(fails: Array) -> void:
 				ShipSystems._stun_near(s, ShipSystems._c(s, i))
 		if s.stun.has(seat) == (r == "slug") or (person_stun(1) > 0.0) == (r == "slug"):
 			fails.append("race: a stun on a %s at the %s: %s, the person %.1f s" % [r, seat, s.stun, person_stun(1)])
+		if controller and (controller.plates.aside.get("text", "") == Skill.STEADY_LINE) != (r == "slug"):
+			fails.append("race: a stun on a %s, the small line says %s" % [r, controller.plates.aside])
+		if controller:
+			controller.plates.aside = {}
 		c.erase("stun")
 	s.stun = {}
 	# Slug: its ship knows the room of an enemy aboard another ship, not more.
@@ -10548,6 +10581,12 @@ func _crew_test_capture(fails: Array) -> void:
 	var ht := Interior.seat_tile(cs, "helm")
 	_put_on_foot(1, cid, Interior.tile_center(ht))
 	# Hand guns by ear: full in your room, 12 dB down at the part farthest from you.
+	# Heard from the stern: a cockpit amidships has nothing that far away.
+	var stern: Vector3i = cs.cells[0]
+	for c: Vector3i in cs.cells:
+		if c.y == 0 and c.z > stern.z:
+			stern = c
+	_put_on_foot(1, cid, Interior.tile_center(Interior.nearest_walkable(cs, stern)))
 	var ear := _ear_in(cs)
 	var falls := [0.0, 0.0]
 	for i in cs.types.size():
@@ -10555,6 +10594,7 @@ func _crew_test_capture(fails: Array) -> void:
 	falls[0] = Sfx.hull_db(_hand_reach(cs, ear + Vector3(0, 0, 3)))
 	if falls[0] < -0.5 or falls[1] > -11.5:
 		fails.append("hand guns by ear: %.1f dB in your room, %.1f at the far end (want 0 and -12)" % falls)
+	_put_on_foot(1, cid, Interior.tile_center(ht))
 	_update_bots_gone(cs)
 	request_sit()
 	if _captures.has(1):

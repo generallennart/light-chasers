@@ -1000,7 +1000,7 @@ func _wreck_lesson() -> void:
 	await _frames(2)
 	var gone: Array = drill.before_cockpit(t)
 	var kinds: Array = gone.map(func(i): return Defs.family(t.types[i]))
-	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
+	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser", "control"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
 	if not gone.is_empty():
 		_check(_before_the_cockpit(t, drill, 1.0) != [], "TAKE A WRECK: the check sees what stands before the cockpit")
 	drill.open_nose(t)
@@ -1143,7 +1143,7 @@ func _nobody_sits() -> void:
 
 ## A probe that lands on armour of any shape goes on to the nearest system.
 func _probe_on_armour() -> void:
-	var pr: Array = await _pair("Hacker", "Siege Barge", 120.0)
+	var pr: Array = await _pair("Hacker", "Citadel", 120.0)
 	var b: Node = pr[1]
 	var seen := {}
 	for i in b.types.size():
@@ -1537,7 +1537,7 @@ func _looks_guard() -> void:
 		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
 	var post = arena.ships[arena.spawn_design(1, FieldPost.NAME, Vector3(0, 90000, 0), 0.0, 0, FieldPost.design())]
 	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS)
-	_check(ps[5].contains("alone a minute and a half") and absf(alone - 90.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes a minute and a half (%d s)" % int(alone))
+	_check(ps[5].contains("alone two minutes") and absf(alone - 120.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes two minutes (%d s)" % int(alone))
 	arena.ships.erase(post.ship_id)
 	post.queue_free()
 	var earn := GlanceSheet.done_words(GlanceSheet.course_by_id("mining"))
