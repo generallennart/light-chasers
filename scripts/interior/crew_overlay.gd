@@ -1196,6 +1196,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				continue
 			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
+			if st == "control" and ControlLinks.guns_at(s, st).is_empty():
+				d += 500.0   # it locks doors and fires nothing: a gun nobody sits at goes before it
 			if d < best_d:
 				best_d = d
 				pick = i

@@ -65,7 +65,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -821,6 +821,28 @@ func _true_ways() -> String:
 	if bad == "" and (seen < 10 or stairs < 2):
 		bad = "only %d arrows, %d of them to a ladder" % [seen, stairs]
 	print("true ways: %d arrows, %d to a ladder" % [seen, stairs])
+	return bad
+
+
+## Somebody flies and a gun stands empty: from the control room's own door the
+## arrow leads to the gun, not to the seat that only locks doors (two people on
+## one ship, 28 Dec: the one who woke in the medbay was sent there in a fight).
+func _free_gun() -> String:
+	var chair := ShipInterior.seat_part(_me, "control")
+	if chair < 0 or not ControlLinks.guns_at(_me, "control").is_empty():
+		return "this ship has no control room without guns: the case is not tested"
+	arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var near: Array = ShipInterior.tiles(_me).keys().filter(func(t): return t.y == _me.cells[chair].y and ShipInterior.walkable(_me, t) and ShipInterior.can_stand(_me, ShipInterior.tile_center(t)))
+	near.sort_custom(func(a, b): return (a - _me.cells[chair]).length_squared() < (b - _me.cells[chair]).length_squared())
+	var bad := ""
+	for t: Vector3i in near.filter(func(q): return not ShipInterior.in_reach(_me, ShipInterior.tile_center(q), chair)).slice(0, 3):
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.5)
+		if not over.job_said.begins_with("TO GUN"):
+			bad = "a gun stands empty and at %s the arrow says '%s'" % [t, over.job_said]
+	await _snap("free_gun")
+	arena.crew.erase(89)
 	return bad
 
 

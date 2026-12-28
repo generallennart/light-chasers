@@ -1851,6 +1851,8 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	if Net.settings.get("together", false):   # dev, --together: all people on one team
+		team = 0
 	var old := _old_place(peer)
 	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
 		team = old.team
