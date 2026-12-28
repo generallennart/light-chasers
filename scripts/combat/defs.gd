@@ -353,10 +353,10 @@ const WEAPONS := {
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# The same on the Outpost, where they hit harder: a frigate that opens the vault
-	# leaves hurt (vision, 28 Dec; at 9 a bolt it left with 95 % of its
-	# hull, at 54 a Vanguard in the bench with 34 %).
-	"laser_roof": {"type": Dmg.LASER, "damage": 44.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.35, "splash": 0.0,
+	# leaves hurt. Flown by people, 28 Dec: at 9 a bolt it left with 95 % of its
+	# hull, at 44 with 79 %, but a Vanguard with two people aboard was lost.
+	"laser_roof": {"type": Dmg.LASER, "damage": 30.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.4, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
