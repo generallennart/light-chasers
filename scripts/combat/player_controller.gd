@@ -5926,16 +5926,25 @@ func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
 
 
 ## The aim ring in free flight (vision, 28 Dec, specs/aim-ring-plan.md): its middle
-## keeps to this share of the half picture, up and down.
-const RING_MID := 0.6
+## keeps to a share of the half picture, up and down.
+## Upward the whole ring (RING_R, its outer edge) stays under the row of warnings
+## at the top (body_warn: 13 % of the picture down, one plate under a news line).
+const RING_R := 54.0      # px
+const RING_ROW := 26.0    # px, that row's lower edge below its 13 %
 const RING_LOW := 0.47    # downward: between your ship and the weapon bar
 const RING_SOFT := 0.09   # radians before that in which the view begins to follow
 const RING_ROOM := 60.0   # px from the edge for a whole ring, while the view still comes after a hard pull
 
+## The highest the middle of the ring may stand, as a share of the half picture,
+## with this much air between the ring and the row.
+static func ring_top(tall: float, air: float) -> float:
+	return 1.0 - (tall * 0.13 + RING_ROW + RING_R + air) / (tall * 0.5)
+
+
 ## Angle of the ring over the middle of the picture, from the one it would have with
 ## the view following half way.
-static func ring_height(a: float, fov: float) -> float:
-	var from := atan((RING_MID if a > 0.0 else RING_LOW) * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
+static func ring_height(a: float, fov: float, tall: float) -> float:
+	var from := atan((ring_top(tall, 8.0) if a > 0.0 else RING_LOW) * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
 	return a if absf(a) <= from else signf(a) * (from + RING_SOFT * (1.0 - exp((from - absf(a)) / RING_SOFT)))
 
 
@@ -5944,8 +5953,9 @@ func _ring_whole(b: Basis, fwd: Vector3) -> Basis:
 	var q := b.inverse() * fwd
 	if q.z > -0.05:   # a turn about: it swings round by itself
 		return b
-	var most := atan((1.0 - RING_ROOM / (get_viewport().get_visible_rect().size.y * 0.5)) * tan(deg_to_rad(pilot_fov(70.0)) * 0.5))
+	var tall := get_viewport().get_visible_rect().size.y
 	var at := atan2(q.y, -q.z)
+	var most := atan((ring_top(tall, 0.0) if at > 0.0 else 1.0 - RING_ROOM / (tall * 0.5)) * tan(deg_to_rad(pilot_fov(70.0)) * 0.5))
 	return b if absf(at) <= most else (b * Basis(Vector3.RIGHT, at - signf(at) * most)).orthonormalized()
 
 
@@ -5980,7 +5990,7 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 		# and diving show without the horizon swinging. Where that would take
 		# the aim ring out of the middle of the picture, it follows fully.
 		var nose := asin(clampf(fwd.y, -1.0, 1.0))
-		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, nose - ring_height(nose * 0.5 + 0.16, pilot_fov(70.0)))
+		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, nose - ring_height(nose * 0.5 + 0.16, pilot_fov(70.0), get_viewport().get_visible_rect().size.y))
 		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
 		var kb := clampf(delta * 5.0, 0.0, 1.0) if not snap else 1.0
 		_pilot_xform = Transform3D(_ring_whole(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), fwd), want.origin)

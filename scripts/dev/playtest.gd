@@ -763,7 +763,7 @@ func stance() -> void:
 ## down in free flight; the whole ring stays in the picture, steadily in its middle.
 func ring() -> void:
 	var s = ship()
-	var out := {"cut": 0, "worst": 0.0, "steady_worst": 0.0, "frames": 0, "nose_up": 0.0, "nose_down": 0.0, "view_faster_deg_s": 0.0}
+	var out := {"cut": 0, "worst": 0.0, "steady_worst": 0.0, "frames": 0, "on_row": 0, "nose_up": 0.0, "nose_down": 0.0, "view_faster_deg_s": 0.0}
 	var rows := []
 	var half := get_viewport().get_visible_rect().size.y * 0.5
 	var last := Vector2.INF
@@ -797,6 +797,8 @@ func ring() -> void:
 			out.worst = maxf(out.worst, absf(y))
 			if absf(y) * half + 54.0 > half:
 				out.cut += 1
+			if half - y * half - 54.0 < half * 0.26 + 24.0:   # the row of warnings at the top (body_warn)
+				out.on_row += 1
 			var now := Vector2(nose, view)
 			calm = calm + dt if last != Vector2.INF and absf(nose - last.x) < 2.0 * dt else 0.0
 			if calm > 0.8:
@@ -810,7 +812,7 @@ func ring() -> void:
 	for k: String in ["worst", "steady_worst", "nose_up", "nose_down", "view_faster_deg_s"]:
 		out[k] = snappedf(out[k], 0.01)
 	print("[playtest] ring nose, view, ring height: ", rows)
-	out["pass"] = out.cut == 0 and out.steady_worst < 0.62 and out.nose_up > 60.0 and out.nose_down < -60.0
+	out["pass"] = out.cut == 0 and out.on_row == 0 and out.steady_worst < 0.62 and out.nose_up > 60.0 and out.nose_down < -60.0
 	report("ring", out)
 
 
@@ -868,6 +870,7 @@ func ring_clip() -> void:
 			e.relative = Vector2(0, clampf((-pull - ctl().stick.y) * ctl().STICK_PX, -12.0, 12.0))
 			Input.parse_input_event(e)
 			ctl().stick.x = 0.0
+		await shot("clip_%d" % roundi(leg[0]))
 	key(KEY_W, false)
 	print("[playtest] CLIP TO %d" % Engine.get_frames_drawn())
 
