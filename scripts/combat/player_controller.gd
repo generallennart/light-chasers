@@ -1556,6 +1556,16 @@ func _lay_notice() -> void:
 		var cl: Rect2 = Clarity.core_line_rect.grow(4.0)
 		if cl.intersects(Rect2(lo, _notice.offset_top, maxf(1.0, hi - lo), 2.0 * nfs + 12.0)) and cl.end.y < nvs.y * 0.5:
 			_notice.offset_top = cl.end.y + 6.0
+	# A window that opens leaves it whole above itself, or it waits: never half
+	# (vision, 28 Dec: the Exchange cut the line on how to win).
+	var shut_out := false
+	if _notice.text != "" and Clarity.modal_rect.has_area():
+		var over := notice_over(Clarity.modal_rect, Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
+		shut_out = not over.has_area()
+		if not shut_out:
+			_notice.offset_top = over.position.y
+			lo = over.position.x
+			hi = over.end.x
 	# Under an open map a notice shows through as ghost words: it waits.
 	_notice.visible = not Clarity.map_open
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
@@ -1564,7 +1574,7 @@ func _lay_notice() -> void:
 	if _notice.text != "" and _notice.visible:
 		var words := _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - extra), nfs)
 		var plate_rect := Rect2(lo, _notice.offset_top, hi - lo, words.y + 12.0)
-		_notice_waits = sights.any(func(b: Rect2) -> bool: return b.intersects(plate_rect))
+		_notice_waits = shut_out or sights.any(func(b: Rect2) -> bool: return b.intersects(plate_rect))
 		_notice.visible = not _notice_waits
 	if _notice.text != "" and _notice.visible and _notice.modulate.a > 0.05:
 		# As tall as its lines really are: the YOU plate stood on the second
@@ -4253,6 +4263,29 @@ static func notice_span(top: float, line_h: float, words_w: float, view_w: float
 		if span.y - span.x >= words_w:
 			break
 	return span
+
+
+## Where a notice stands whole while a window is open: where it was, or in the
+## strip above the window beside the store bar. No area = nowhere, it waits.
+static func notice_over(window: Rect2, was: Rect2, font: Font, fs: int, text: String, extra: float, blocks: Array[Rect2], view_w: float) -> Rect2:
+	var tall := func(w: float) -> float:
+		return font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, w - extra), fs).y + 22.0
+	was.size.y = tall.call(was.size.x)
+	if not was.intersects(window):
+		return was
+	var words: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	for w: float in [words + extra, words * 0.58 + extra]:   # one line, or two of about the same length
+		var h: float = tall.call(w)
+		if 14.0 + h > window.position.y:
+			continue
+		var x := 16.0
+		for b in blocks:
+			if b.position.y < 14.0 + h and b.get_center().x < view_w * 0.5:
+				x = maxf(x, b.end.x + 16.0)
+		var box := Rect2(maxf(x, minf(window.get_center().x - w * 0.5, view_w - 16.0 - w)), 14.0, w, h)
+		if box.end.x <= view_w - 16.0 and not blocks.any(func(b: Rect2) -> bool: return b.intersects(box)):
+			return box
+	return Rect2()
 
 
 ## The notice's top, moved below `block` when it would touch it.
