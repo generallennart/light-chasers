@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -497,6 +497,30 @@ func _foot_tab() -> String:
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.5)
+	_hold = Callable()
+	return out
+
+
+## The heading said with TAB is where the picture looks.
+func _heading() -> String:
+	var at: Vector3 = _me.global_position
+	var yaw := [0.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis(Vector3.UP, -deg_to_rad(yaw[0])), at)
+	var out := ""
+	for d: float in [130.0, 250.0]:
+		yaw[0] = d
+		await _wait(2.5)
+		_tab(true)
+		await _wait(0.6)
+		var says: float = arena.match_rules._hud.heading_now
+		await _snap("heading_%d" % int(d))
+		_tab(false)
+		print("[hints] flying %d degrees, the heading reads %.0f" % [int(d), fposmod(says, 360.0)])
+		if absf(wrapf(says - d, -180.0, 180.0)) > 8.0:
+			out = "flying %d degrees, the heading reads %.0f" % [int(d), fposmod(says, 360.0)]
 	_hold = Callable()
 	return out
 
