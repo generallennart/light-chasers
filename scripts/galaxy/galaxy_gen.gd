@@ -6053,6 +6053,10 @@ static func _pace_belts(s: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	var free := clear_way_free(s)
 	var pace := 1.0
+	var slow := 1.0
+	# What one way through a band really takes: the crawl grows with the system,
+	# so in the small ones of a map with five it is far more than 45 s.
+	var once := BeltField.BELT_CRUISE_W / (BeltField.BELT_CRUISE * 820.0 * maxf(1.0, radius_of(s) / BeltField.RING_CRAWL_REF))
 	for i in gates.size():
 		for j in range(i + 1, gates.size()):
 			# Slantwise it is longer in the rock than straight through (4.0 clear ways
@@ -6074,8 +6078,19 @@ static func _pace_belts(s: Dictionary) -> void:
 			# A clear way takes a Dart 38 s at least, round a flare star 31 s.
 			# Cruise is half as fast round a white hole: a band took 65 s there, and 4.8 clear ways both.
 			pace = maxf(pace, (100.0 if s.type == RockRing.TYPE else 45.0) * n / maxf(30.0, 2.9 * maxf(31.0 if s.type == "flare" else 38.0, far / 5800.0) - 32.0 - gas))
+			# An orange dwarf took 4 to 5 clear ways in such a map (flown 28 Dec: a
+			# clear way of 220 km takes 33 s, one of 320 km 43 s; straight takes 50 s
+			# beside the rock and the gas).
+			var round_s := maxf(33.0, 33.0 + (far - 220000.0) / 10000.0)
+			slow = maxf(slow, once * n / maxf(30.0, 2.8 * round_s - 50.0 - gas))
 	for f in belts:
 		f["pace"] = minf(pace, 3.0)
+		if s.type == "rich":
+			f["pace"] = clampf(slow, float(f.pace), 8.0)
+			# (Past 5 the boulders themselves hold a ship back: there the belt
+			# is a little narrower instead, 3.3 to 3.4 clear ways before.)
+			if slow > 5.0:
+				f.radius = lerpf(float(f.radius), float(f.inner), clampf((slow - 5.0) * 0.06, 0.0, 0.18))
 
 
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
