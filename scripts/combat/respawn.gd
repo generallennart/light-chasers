@@ -450,7 +450,8 @@ static func _people(arena: Node, s: Node) -> Array:
 # --- Changing ships (specs/change-ship-plan.md, vision 28 Dec) ----------------
 ## Not out of a fight, not into one, and CHANGE_COOL s between two changes; the
 ## end of a fight starts them too. Every seat of the ship you are aboard, your
-## Outpost, hatches and pods stay free: those are ways you walk.
+## Outpost, hatches and pods stay free: those are ways you walk. So do lessons and
+## the Test lab.
 ## In crew[peer] while alive: "hold" (s until the next change), "fights" (ships
 ## of your team in a fight; OUTSIDE = you yourself, where no ship of yours holds you).
 
@@ -487,7 +488,7 @@ static func aboard(arena: Node, peer: int) -> Node:
 static func change(arena: Node, peer: int, s: Node) -> Dictionary:
 	var c: Dictionary = arena.crew.get(peer, {})
 	var from: Node = null if c.is_empty() else aboard(arena, peer)
-	if arena.tutorial or c.is_empty() or s == from or is_base(s):
+	if arena.tutorial or Net.settings.has("lab_seat") or c.is_empty() or s == from or is_base(s):
 		return {"st": "ready", "eta": 0.0}
 	var fights: Array = c.get("fights", [])
 	var home: bool = from != null and is_base(from) and from.team == c.team
