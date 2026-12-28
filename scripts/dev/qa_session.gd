@@ -7810,3 +7810,465 @@ func scene_dead() -> void:
 		await wait(0.4 if k < 2 else 1.5)
 		qa("dead", {"dead": me().get("dead", 0.0), "ship": me().get("ship", 0), "empty_words": ctl()._target_view.is_visible_in_tree() and ctl()._target_view._empty.visible})
 		await shot("dead")
+
+
+# --- A whole match by hand (--qa-scene=match --galaxy --economy --qa-secs=5400) ----
+# One person against a bot team, every key pressed, nobody else aboard: mine,
+# bring it home, print a warship, raid, defend. A line a minute (match_min) says
+# what the time went into. --qa-want=Ranger,Ranger,Vanguard: what to print, in order.
+
+var _m_spent := {}
+var _m_what := ""
+var _m_since := 0.0
+var _m_next := 0.0
+var _m_first := {}
+
+
+func _m_do(what: String) -> void:
+	var t := now_s()
+	if _m_what != "":
+		_m_spent[_m_what] = float(_m_spent.get(_m_what, 0.0)) + t - _m_since
+	_m_what = what
+	_m_since = t
+
+
+func _m_once(what: String, more := {}) -> void:
+	if _m_first.has(what):
+		return
+	_m_first[what] = roundi(now_s())
+	qa("match_first", {"what": what, "min": snappedf(now_s() / 60.0, 0.1), "more": more})
+
+
+func _m_line() -> void:
+	if now_s() < _m_next:
+		return
+	_m_next = now_s() + 60.0
+	var ec = arena.economy
+	var mr = arena.match_rules
+	var fleets := {}
+	for id in arena.ships:
+		var o = arena.ships[id]
+		if is_instance_valid(o) and o.alive and o.team < 8:
+			var k := "t%d" % o.team
+			if not fleets.has(k):
+				fleets[k] = []
+			fleets[k].append("%s%s %.2f" % ["*" if o == mine_now() else "", o.display_name(), o.health_fraction()])
+	var bank := {}
+	for t in arena.team_count():
+		bank["t%d" % t] = EconDefs.value_of(ec.team_refined(t))
+	_m_do(_m_what)
+	var sp := {}
+	for k in _m_spent:
+		sp[k] = roundi(_m_spent[k])
+	var h := mine_now()
+	qa("match_min", {"min": roundi(now_s() / 60.0), "doing": _m_what, "ship": h.display_name() if h != null else "none", "sys": arena.galaxy.ship_system(h) if h != null else -1, "hp": roundi(float(me().get("hp", 0.0))),
+		"bank": bank, "fleets": fleets, "cores": mr.cores.keys().map(func(t): return mr.cores[t].state), "spent": sp, "deaths": stats.deaths, "cells": stats.cells_delivered, "repairs": stats.repairs})
+
+
+## One physics frame of the match: the minute's line, the running sums.
+func _m_tick() -> void:
+	await get_tree().physics_frame
+	await tick("match")
+	_m_line()
+
+
+## Enemies that can hurt me here and are near: the ones a person sees on the scopes.
+func _m_threats(r: float) -> Array:
+	var h := mine_now()
+	if h == null:
+		return []
+	return arena.ships.values().filter(func(e): return is_instance_valid(e) and e.alive and e.team != me().get("team", 0) and e.team != 9 and not MatchRules.is_base(e) \
+		and e.global_position.distance_to(h.global_position) < r and arena.galaxy.ship_system(e) == arena.galaxy.ship_system(h) \
+		and range(e.types.size()).any(func(i): return e.hp[i] > 0.0 and Defs.MODULES[e.types[i]].has("weapon")))
+
+
+func _m_armed(s: Node) -> bool:
+	return s != null and range(s.types.size()).any(func(i): return s.hp[i] > 0.0 and s.seat_of[i] == "helm" and Defs.MODULES[s.types[i]].has("weapon"))
+
+
+## To a place in this system with the real keys, and stand still there.
+func _m_go(p: Vector3, stop: float, secs: float) -> bool:
+	var t0 := now_s()
+	while now_s() - t0 < secs and ship() != null and alive_on_ship():
+		await _m_tick()
+		var s = ship()
+		if s == null:
+			break
+		if ctl().pilot_locked():
+			await click(MOUSE_BUTTON_RIGHT)
+			await wait(0.3)
+			continue
+		var d: float = s.global_position.distance_to(p)
+		if d < stop:
+			break
+		if _thrusters_empty(s):
+			cruise_off()
+			key(KEY_W, false)
+			key(KEY_S, false)
+			_m_once("thrusters empty on the way")
+			await phase_crew(30.0)
+			await go_sit("helm")
+			continue
+		if not _m_threats(1400.0).is_empty() and _m_armed(s):
+			break
+		if d > stop + 2500.0:
+			cruise_toward(p)
+			continue
+		cruise_off()
+		steer_to(p)
+		var v: float = s.velocity.length()
+		var top := clampf((d - stop) * 0.25, 8.0, 120.0)
+		key(KEY_W, v < top and nose_error_to(p) < 40.0)
+		key(KEY_S, v > top * 1.3)
+	cruise_off()
+	key(KEY_W, false)
+	key(KEY_S, false)
+	return ship() != null and ship().global_position.distance_to(p) < stop * 1.3
+
+
+func _m_goods(s: Node) -> float:
+	var st: Dictionary = arena.economy.store().store(s.ship_id)
+	var n := 0.0
+	for k in st:
+		if Items.is_ore(k) or str(k) in ["ferrite", "volatiles"]:
+			n += float(st[k])
+	return n
+
+
+## Out to a rock, cut till the hold is full or the rock is gone.
+func _m_mine(secs: float) -> void:
+	var ec = arena.economy
+	var s = ship()
+	if s == null:
+		return
+	var sys: int = arena.galaxy.ship_system(s)
+	var home = _base_of(me().get("team", 0))
+	var pick := -1
+	var best := INF
+	for i in ec.rock_info.size():
+		if not ec.asteroids.minable(i) or int(ec.rock_info[i].get("system", -1)) != sys or float(ec.rock_info[i].amount) < 60.0:
+			continue
+		var c: Vector3 = arena.rocks[i][0]
+		var d: float = s.global_position.distance_to(c) + home.global_position.distance_to(c)
+		if d < best:
+			best = d
+			pick = i
+	if pick < 0:
+		qa("match_mine", {"none": true})
+		await wait(5.0)
+		return
+	_m_do("way to the rock")
+	var rp: Vector3 = arena.rocks[pick][0]
+	var r0: float = arena.rocks[pick][1]
+	var there := await _m_go(rp, r0 + 45.0 + s.radius, 240.0)
+	if not there or ship() == null:
+		return
+	_m_do("cutting")
+	if ec.mining_off.has(s.ship_id):
+		await tap(KEY_N)
+	var t0 := now_s()
+	var goods0 := _m_goods(s)
+	var last_gain := now_s()
+	var last := goods0
+	while now_s() - t0 < secs and ship() == s and s.alive and float(ec.rock_info[pick].amount) > 0.0:
+		await _m_tick()
+		if ship() == null:
+			break
+		if not _m_threats(1400.0).is_empty():
+			break
+		var g := _m_goods(s)
+		if g > last + 0.5:
+			last = g
+			last_gain = now_s()
+		if ec.store().room_for(s, Items.ore(str(ec.rock_info[pick].material))) < 1.0:
+			_m_once("hold full")
+			break
+		if _jobs(s).any(func(j): return j[1] == 2) or _jobs(s).size() >= 3 or now_s() - last_gain > 25.0 and s.types.has("mining") and _m_dry(s):
+			_m_do("carrying")
+			crew_urgent = false
+			await phase_crew(30.0)
+			await go_sit("helm")
+			_m_do("cutting")
+			last_gain = now_s()
+			continue
+		if now_s() - last_gain > 60.0:
+			qa("match_mine", {"stuck": true, "gap": roundi(s.global_position.distance_to(rp) - arena.rocks[pick][1]), "nose": roundi(nose_error_to(rp)), "off": ec.mining_off.has(s.ship_id), "words": _key_words()})
+			issue("mining: no ore for 60 s in front of a rock")
+			break
+		# keep the nose on it and creep up to what is left of it and to the chunks
+		var goal := rp
+		var near := 90.0
+		for it in ec.drift.items.values():
+			var gap: float = it.pos.distance_to(s.global_position)
+			if gap < near and ec.store().room_for(s, it.kind) > 0.0:
+				near = gap
+				goal = it.pos
+		steer_to(goal)
+		var d: float = s.global_position.distance_to(goal)
+		var v: float = s.velocity.length()
+		var want := 9.0 if goal != rp else (8.0 if d > arena.rocks[pick][1] + 45.0 + s.radius else 0.0)
+		key(KEY_W, v < want and nose_error_to(goal) < 30.0)
+		key(KEY_S, v > want + 4.0)
+	key(KEY_W, false)
+	key(KEY_S, false)
+	if is_instance_valid(s) and s.alive:
+		qa("match_mine", {"secs": roundi(now_s() - t0), "got": roundi(_m_goods(s) - goods0), "aboard": roundi(_m_goods(s)), "rock_left": roundi(ec.rock_info[pick].amount), "from_home": roundi(home.global_position.distance_to(rp))})
+
+
+func _m_dry(s: Node) -> bool:
+	return range(s.types.size()).any(func(i): return s.types[i] == "mining" and s.store_max[i] > 0.0 and s.store[i] <= 0.01) or not s.has_power()
+
+
+## Home, and wait till the dock has done its work.
+func _m_dock() -> void:
+	var home = _base_of(me().get("team", 0))
+	var s = ship()
+	if s == null or home == null:
+		return
+	_m_do("way home")
+	if arena.galaxy.ship_system(s) != home.system:
+		goal_override = home.system
+		travel_only = true
+		await phase_travel(400.0)
+		travel_only = false
+		goal_override = -1
+		return
+	await _m_go(home.global_position, home.radius + 80.0, 300.0)
+	if ship() == null or arena.economy.docked_base(ship()) == null:
+		return
+	_m_do("at the dock")
+	var t0 := now_s()
+	while now_s() - t0 < 60.0 and ship() == s and (_m_goods(s) > 1.0 or s.health_fraction() < 0.97 and now_s() - t0 < 45.0):
+		await _m_tick()
+	_m_once("first load home", {"bank": EconDefs.value_of(arena.economy.team_refined(me().team))})
+	if ship() != null and _jobs(ship()).size() > 0:
+		crew_urgent = false
+		await phase_crew(30.0)
+		await go_sit("helm")
+
+
+## At the dock: Y, the card, PRINT. Then take the ship once it is done.
+func _m_yard(design: String) -> bool:
+	_m_do("shipyard")
+	await tap(KEY_Y)
+	await wait(1.0)
+	var p := _yard_panel()
+	if p == null:
+		issue("Y at the dock opens no shipyard")
+		return false
+	for cat in p.CATEGORY_ORDER:
+		if design in p._designs(cat):
+			p.category = cat
+			p.selected = design
+			p._user_picked = true
+	await wait(0.5)
+	await shot("match_yard")
+	var fa := Time.get_ticks_msec()
+	await frames(10)
+	qa("yard_cost", {"ms_a_picture": (Time.get_ticks_msec() - fa) / 10.0})
+	var c := await _click_yard_rect(38.0)
+	qa("match_print", {"design": design, "clicked": c, "quote": arena.economy.quote(me().team, design).value, "bank": arena.economy.team_refined(me().team)})
+	await wait(0.6)
+	await tap(KEY_Y)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	return c != ""
+
+
+func _yard_panel() -> Node:
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Control and n.is_visible_in_tree() and "_hits" in n and str(n.get_script().resource_path).ends_with("shipyard_panel.gd"):
+			return n
+		stack.append_array(n.get_children())
+	return null
+
+
+## Y and the TAKE row of one ship by its place in the list.
+func _m_take(id: int) -> bool:
+	await tap(KEY_Y)
+	await wait(1.0)
+	var p := _yard_panel()
+	var rows: Array = p._hits.filter(func(h): return is_equal_approx(h[0].size.y, 26.0)) if p != null else []
+	rows.sort_custom(func(a, b): return a[0].position.y < b[0].position.y)
+	var ids: Array = arena.ships.keys()
+	ids.sort()
+	ids = ids.filter(func(q): return arena.ships[q].alive and arena.ships[q].team == me().team and not arena.economy.is_base(arena.ships[q]) and me().get("ship", 0) != q and arena.ships[q].seats().any(func(st): return not arena.seat_taken(q, st)))
+	var k: int = ids.find(id)
+	var ok := false
+	if k >= 0 and rows.size() >= ids.size():
+		await _click_at(p, rows[rows.size() - ids.size() + k][0])
+		await wait(0.8)
+		ok = int(me().get("ship", 0)) == id
+	qa("match_take", {"id": id, "row": k, "rows": rows.size(), "ships": ids.size(), "ok": ok, "seat": me().get("seat", "")})
+	if _yard_panel() != null:
+		await tap(KEY_Y)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	return ok
+
+
+func _click_at(n: Control, rc: Rect2) -> void:
+	var at: Vector2 = n.get_global_transform_with_canvas() * rc.get_center()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Input.warp_mouse(at)
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.position = at
+	e.global_position = at
+	e.pressed = true
+	Input.parse_input_event(e)
+	await frames(2)
+	var u := e.duplicate()
+	u.pressed = false
+	Input.parse_input_event(u)
+
+
+func _m_fight(secs: float) -> void:
+	_m_do("fight")
+	var foes := _m_threats(1800.0)
+	if foes.is_empty():
+		return
+	_first_foes = foes.map(func(e): return e.ship_id)
+	var had := qa_secs
+	qa_secs = secs
+	await scene_alone()
+	qa_secs = had
+	_first_foes = []
+	crew_urgent = false
+
+
+func scene_match() -> void:
+	if DisplayServer.get_name().begins_with("head"):
+		get_window().size = Vector2i(1280, 720)
+		await frames(3)
+	qa("window", {"win": str(get_window().size), "view": str(get_viewport().get_visible_rect().size)})
+	var gx = arena.galaxy
+	var ec = arena.economy
+	var mr = arena.match_rules
+	var team: int = me().team
+	var want := Array(_qa_opt("want", "Ranger,Ranger,Vanguard").split(","))
+	var n := 0
+	var raids := 0
+	qa("match", {"team": team, "ship": ship().display_name(), "home": _base_of(team).system, "teams": arena.team_count(), "bank": ec.team_refined(team), "my_ships": arena.ships.values().filter(func(o): return o.team == team).map(func(o): return "%s%s" % [o.display_name(), " parked" if ec.is_parked(o.ship_id) else ""]),
+		"foes": arena.ships.values().filter(func(o): return o.team != team and o.team < 8).map(func(o): return "%d %s" % [o.team, o.display_name()]), "race": str(me().get("race", ""))})
+	while now_s() < qa_secs and not mr.out.has(team) and int(mr.winner) == -2:
+		await _m_tick()
+		if me().get("eva", false) and float(me().get("dead", 0.0)) <= 0.0:
+			_m_do("outside")
+			await _eva_home(60.0)
+			continue
+		var on_base: bool = walk_ship() != null and walk_ship().design.get("base", false)
+		if not alive_on_ship() or on_base or ship() == null and walk_ship() == null:
+			_m_do("dead or without a ship")
+			if not alive_on_ship():
+				stats.deaths += 1
+				qa("match_dead", {"min": snappedf(now_s() / 60.0, 0.1), "cause": str(me().get("cause", "")), "by": "%s / %s" % [me().get("ended", ""), me().get("ended_part", "")]})
+				await shot("dead")
+				var d0 := now_s()
+				while not alive_on_ship() and now_s() - d0 < 180.0 and not mr.out.has(team):
+					await _m_tick()
+				qa("match_back", {"after": roundi(now_s() - d0), "on": walk_ship().display_name() if walk_ship() != null else (ship().display_name() if ship() != null else "nothing")})
+				continue
+			if not await wait_respawn(200.0):
+				issue("match: no ship within 200 s after a death")
+			else:
+				qa("match_ship", {"min": snappedf(now_s() / 60.0, 0.1), "ship": ship().display_name()})
+			continue
+		if ship() == null or me().get("seat", "") != "helm":
+			if not await go_sit("helm"):
+				await phase_crew(8.0)
+			continue
+		var s = ship()
+		var near := _m_threats(1500.0)
+		if not near.is_empty() and _m_armed(s):
+			qa("match_fight", {"min": snappedf(now_s() / 60.0, 0.1), "me": s.display_name(), "foes": near.map(func(e): return "%d %s" % [e.team, e.display_name()])})
+			_m_once("first fight", {"foes": near.size()})
+			await _m_fight(200.0)
+			qa("match_fight_end", {"min": snappedf(now_s() / 60.0, 0.1), "up": is_instance_valid(s) and s.alive, "me": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0})
+			if is_instance_valid(s) and s.alive and walk_ship() == null and ship() != null and _jobs(s).size() > 0:
+				_m_do("carrying")
+				await phase_crew(45.0)
+			continue
+		if not near.is_empty():
+			_m_once("chased while mining", {"foes": near.map(func(e): return e.display_name())})
+		if _jobs(s).size() >= 3 or _jobs(s).any(func(j): return j[1] == 2):
+			_m_do("carrying")
+			crew_urgent = false
+			await phase_crew(40.0)
+			await go_sit("helm")
+			continue
+		var miner: bool = s.types.has("mining")
+		var docked: bool = ec.docked_base(s) != null
+		var mine_ships: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == team and not ec.is_base(o) and o != s and not arena.seat_taken(o.ship_id, "helm"))
+		var warship := func(o): return _m_armed(o) and EconDefs.design_value(o.design) >= 900.0
+		var war: Array = mine_ships.filter(func(o): return warship.call(o) and o.health_fraction() > 0.6)
+		var miners: Array = mine_ships.filter(func(o): return o.types.has("mining"))
+		var busy: bool = not ec.prints.filter(func(j): return j.team == team).is_empty()
+		if not miner and not warship.call(s) or not miner and s.health_fraction() < 0.6:   # home, to get something better
+			if not docked:
+				await _m_dock()
+				if ship() == s and ec.docked_base(s) == null and s.health_fraction() < 0.6:
+					await wait(1.0)
+				continue
+			if not war.is_empty():
+				_m_do("shipyard")
+				await _m_take(war[0].ship_id)
+				continue
+			if not miners.is_empty():
+				_m_do("shipyard")
+				if await _m_take(miners[0].ship_id):
+					_m_once("first miner", {"ship": miners[0].display_name()})
+				continue
+			if not busy:
+				if not await _m_yard(_qa_opt("miner", "Gleaner")):
+					await wait(5.0)
+				continue
+			_m_do("waiting for a print")
+			await wait(1.0)
+			_m_line()
+			continue
+		if miner:
+			if docked and _m_goods(s) < 5.0:
+				if not war.is_empty():
+					war.sort_custom(func(a, b): return EconDefs.design_value(a.design) > EconDefs.design_value(b.design))
+					_m_do("shipyard")
+					if await _m_take(war[0].ship_id):
+						_m_once("first warship", {"ship": war[0].display_name()})
+						await wait(2.0)
+						await phase_crew(20.0)
+						await go_sit("helm")
+						continue
+				if not busy and ec.quote(team, want[mini(n, want.size() - 1)]).ok:
+					var w: String = want[mini(n, want.size() - 1)]
+					if await _m_yard(w):
+						_m_once("first print", {"what": w})
+						n += 1
+			if _m_goods(s) > 5.0 and (ec.store().room_for(s, Items.ore("ferrite")) < 20.0 or not near.is_empty() or s.health_fraction() < 0.7):
+				await _m_dock()
+				continue
+			var had := _m_goods(s)
+			await _m_mine(420.0)
+			if ship() == s and _m_goods(s) > 5.0:
+				await _m_dock()
+			elif ship() == s and _m_goods(s) <= had:
+				await wait(1.0)
+			continue
+		# In a warship: mend and fill up at the dock, then raid.
+		if docked and s.health_fraction() < 0.9 and now_s() - float(s.get_meta("qa_mend", now_s())) < 60.0:
+			_m_do("at the dock")
+			if not s.has_meta("qa_mend"):
+				s.set_meta("qa_mend", now_s())
+			await wait(3.0)
+			_m_line()
+			continue
+		s.remove_meta("qa_mend")
+		raids += 1
+		_m_do("raid")
+		_m_once("first raid leaves", {"ship": s.display_name()})
+		qa("match_raid", {"n": raids, "min": snappedf(now_s() / 60.0, 0.1), "ship": s.display_name()})
+		await phase_core(minf(600.0, qa_secs - now_s()))
+		_m_line()
+	_m_do("")
+	qa("match_end", {"min": snappedf(now_s() / 60.0, 0.1), "out": str(mr.out), "mine_out": mr.out.has(team), "first": _m_first, "raids": raids, "deaths": stats.deaths, "spent": _m_spent, "words": _key_words()})
+	RenderingServer.render_loop_enabled = true
+	await shot("match_end")
