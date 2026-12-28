@@ -720,10 +720,10 @@ func _report(t: float) -> void:
 					var bs: Dictionary = rules._bot_state[id]
 					var g = arena.galaxy
 					var tg = arena.ships.get(s.target_id)
-					print("  [raid] T%d %s sys %d -> %d dist %d v %d jump_note '%s' target %s thr %d" % [team, s.design.get("name", "?"),
+					print("  [raid] T%d %s sys %d -> %d dist %d v %d jump_note '%s' target %s thr %d stuck '%s'" % [team, s.design.get("name", "?"),
 						g.ship_system(s), int(bs.get("sys", -1)), int(s.global_position.distance_to(bs.dest)), int(s.velocity.length()),
 						str(s.get("jump_note")), (tg.design.get("name", "?") + " " + str(int(tg.global_position.distance_to(s.global_position))) + "m") if tg else "-",
-						s.count_alive("thruster")])
+						s.count_alive("thruster"), ShipSystems.can_jump_size(s)])
 				if FarmBot.wants(s, econ):
 					var fs: String = s.get_meta("farm_state", "?")
 					farm[fs] = farm.get(fs, 0) + 1
@@ -753,6 +753,10 @@ func _report(t: float) -> void:
 		if rules != null and rules.has_method("_armed_value"):
 			classes["armed"] = int(rules._armed_value(team))
 			classes["spares"] = rules.spares.keys().filter(func(k): return arena.ships.has(k) and arena.ships[k].team == team).size()
+		if OS.get_cmdline_user_args().has("--soak-debug") and rules != null and rules._raids.has(team):
+			var ot = arena.ships.get(int(rules._raids[team].base))
+			if ot != null and ot.alive:
+				print("  [raid] T%d waits for %d of worth to raid T%d, has %d: %s" % [team, int(rules._raid_need(team, ot.team)), ot.team, int(rules._armed_value(team)), rules._raids[team]])
 		var note: String = econ.get_meta("team_bot_note", {}).get(team, "")
 		if note != "":
 			classes["bot"] = note
