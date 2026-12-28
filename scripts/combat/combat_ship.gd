@@ -579,6 +579,8 @@ func _build_visuals() -> void:
 		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
+		if NestGuns.wants(design, types[i]):
+			part.barrel.add_child(NestGuns.tubes())
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
