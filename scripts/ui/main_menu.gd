@@ -1141,6 +1141,8 @@ func _handle_command_line() -> void:
 				o.set_pressed_no_signal(false)
 		elif a == "--test-mode":
 			Net.settings.mode = "test"
+		elif a == "--together":
+			Net.settings["together"] = true
 		elif a.begins_with("--teams="):
 			Net.settings.teams = clampi(int(a.trim_prefix("--teams=")), 2, 4)
 		elif a.begins_with("--base-haul="):
