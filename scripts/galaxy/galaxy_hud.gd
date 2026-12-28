@@ -326,9 +326,10 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 	for y: float in [-9.0, -33.0, 15.0, -57.0]:
 		spots.append(Vector2(side, y))
 		spots.append(Vector2(-side, y))
+	var wins := _windows()
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
@@ -614,7 +615,7 @@ func _draw_compass(vs: Vector2) -> void:
 		x0 = Clarity.top_plate.end.x + 12.0
 		cx = x0 + w * 0.5
 	# Beside a target window, never under its edge (with TAB it is wide).
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
 			w = win.position.x - 8.0 - x0
 			cx = x0 + w * 0.5
@@ -1089,10 +1090,20 @@ func _under_globe_room() -> float:
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
 	# Nor over a target picture, which grows with Tab.
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.x > global_position.x + Clarity.under_globe_x + 200.0 and not Clarity.walking:
 			right = minf(right, win.position.x - global_position.x)
 	return right - Clarity.under_globe_x - 14.0
+
+
+## The target windows, the one of a gun seat too, which is no card (28 Dec: with
+## TAB at a gun the line on how to win ran across it, and the compass under it).
+func _windows() -> Array[Rect2]:
+	var out: Array[Rect2] = Clarity.card_windows.duplicate()
+	var seat_win: Control = arena.controller._target_view if arena.controller != null else null
+	if seat_win != null and seat_win.is_visible_in_tree() and seat_win.modulate.a > 0.05:
+		out.append(seat_win.get_global_rect())
+	return out
 
 
 ## Where an open map (system or galaxy) begins on a screen this big.

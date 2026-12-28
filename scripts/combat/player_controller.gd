@@ -1050,9 +1050,11 @@ func _step_notice(delta: float) -> void:
 		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
+	plates.tab = Clarity.informed
 	plates.core_out = _core_out()
 	plates.busy = _incoming != null and _incoming.text != ""
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
+	var news: bool = plates.now.get("rank", -1) == TopPlates.NEWS
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if WreckWarn.active:
@@ -1065,7 +1067,7 @@ func _step_notice(delta: float) -> void:
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
+		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)) or (news and plates.tab):
 			_notice.modulate.a = 0.0
 	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
 		_stand_notice()

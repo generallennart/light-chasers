@@ -1566,7 +1566,7 @@ func plate_free(r: Rect2) -> bool:
 	if not Rect2(Vector2.ZERO, get_viewport_rect().size).grow(-4.0).encloses(r):
 		return false
 	var g := r.grow(4.0)
-	if Clarity.under_hud(g) or preload("res://scripts/combat/markers.gd").on_incoming(r):   # INCOMING lay on a close target's name (QA r32)
+	if Clarity.under_hud(g) or preload("res://scripts/combat/markers.gd").on_incoming(r) or Clarity.notice_now().intersects(g):   # INCOMING lay on a close target's name (QA r32), small news with TAB too
 		return false
 	for c: Rect2 in Clarity.card_windows:
 		if c.intersects(g):

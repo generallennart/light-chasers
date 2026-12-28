@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1912,6 +1912,87 @@ func _gate_named() -> String:
 
 
 ## At a gun nothing from space is written over the target window.
+func _gun_tab() -> String:
+	var was: int = await _board("Vanguard")
+	arena._put_in_seat(1, _me.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -400))
+	foe.set_meta("tutorial_safe", true)
+	_me.target_id = foe.ship_id
+	Net.players[900] = "Mara"   # with somebody at the helm: NOBODY FLIES stands before the goal
+	arena.crew[900] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	_tab(true)
+	await _wait(2.0)
+	await _snap("gun_tab")
+	var gh: Control = arena.match_rules._hud
+	var win: Rect2 = _ctl._target_view.get_global_rect()
+	var out := ""
+	if not _ctl._target_view.is_visible_in_tree():
+		out = "no target window at the gun with TAB"
+	elif gh.global_position.x + Clarity.under_globe_x + gh._under_globe_room() > win.position.x or not gh.chips_now.is_empty() and Clarity.core_line_rect.intersects(win):
+		# (in a fight the line may wait for INCOMING: its room is what counts)
+		out = "the line on how to win has %.0f px from %.0f, and the gun's target window begins at %.0f" % [gh._under_globe_room(), Clarity.under_globe_x, win.position.x]
+	elif gh.compass_box.intersects(win):
+		out = "the compass %s runs under the gun's target window %s" % [gh.compass_box, win]
+	_tab(false)
+	arena.crew.erase(900)
+	Net.players.erase(900)
+	_me.target_id = 0
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out
+
+
+## Small news and TAB: with TAB held no news stands on the ships, one that stood
+## steps back, and it is there again when the key is let go. No name lies on a
+## target window.
+func _news_names() -> String:
+	var foes: Array = []
+	for k in 2:
+		var f: Node = await _foe(["Dart", "Mosquito"][k], _me.global_position + _me.global_basis * Vector3(-330 - 60 * k, 60, -760))
+		f.set_meta("tutorial_safe", true)
+		foes.append(f)
+	var news := "SCOUTING: Survey of Vetal complete (+40 Survey Data)"
+	var out := ""
+	_ctl.goal_read = 99.0
+	_ctl.alone_said[_me.ship_id] = true
+	_ctl.plates.waiting.clear()
+	_ctl.plates.now = {}
+	_ctl._show_notice(news)
+	await _wait(0.5)
+	if _ctl.plates.now.get("text", "") != news:
+		out = "in calm flight the news does not stand: %s" % [_ctl.plates.now]
+	_tab(true)
+	await _wait(1.0)
+	var both := 0
+	for k in 20:
+		await RenderingServer.frame_post_draw
+		if out == "" and _ctl._notice.modulate.a > 0.05 and _ctl._notice.visible and "Survey" in _ctl._notice.text:
+			out = "with TAB held the news stands at %s" % Clarity.notice_now()
+		var boxes: Array = []
+		for id in _ctl._split.names_said:
+			if int(_ctl._split.names_said[id][2]) >= Engine.get_process_frames() - 1:
+				boxes.append(_ctl._split.names_said[id])
+		both += int(boxes.size() >= 2)
+		for said: Array in boxes + arena.match_rules._hud.ore_said.values():
+			for w: Rect2 in arena.match_rules._hud._windows():
+				if out == "" and w.intersects(said[1]):
+					out = "'%s' lies on the target window %s" % [said[0], w]
+	await _snap("news_names")
+	if out == "" and both < 15:
+		out = "with TAB the names of both ships stand in %d of 20 pictures" % both
+	_tab(false)
+	await _wait(0.6)
+	if out == "" and _ctl.plates.now.get("text", "") != news:
+		out = "TAB let go, and the news does not come back: %s" % [_ctl.plates.now]
+	for f in foes:
+		arena.ships.erase(f.ship_id)
+		f.queue_free()
+	await _wait(0.5)
+	return out
+
+
 func _gun_window() -> String:
 	var was: int = await _board("Vanguard")
 	arena._put_in_seat(1, _me.ship_id, "gun1")

@@ -29,6 +29,9 @@ var core_out := false
 ## Any plate at NOW: a hint about the settings (HINT) waits for as long as it takes, and
 ## one that stands goes at once (vision, 24 Dec: it stood over a warhead).
 var busy := false
+## Tab is held: the screen is full of what was asked for, small news waits, and one
+## that stands steps back for so long (28 Dec: a survey's line lay on two ships).
+var tab := false
 ## An answer to a key never waits and is never dropped (vision, 24 Dec): with a
 ## danger or something worse at the top it stands at the key row. {text, until}
 var aside := {}
@@ -161,7 +164,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		else:
 			waiting.append(e)
 		return false
-	if blocked or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
+	if blocked or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -266,6 +269,9 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 		now = {}
 	if now.get("rank", -1) == NEWS and core_out:   # it stood when the theft came
 		now = {}
+	if now.get("rank", -1) == NEWS and tab:
+		waiting.append({"text": now.text, "rank": NEWS, "t0": t, "left": maxf(now.until - t, LEAST)})
+		now = {}
 	if now.get("rank", -1) == HINT and (hush or busy or fight):
 		waiting.append({"text": now.text, "rank": HINT, "t0": t, "left": STAY})
 		now = {}
@@ -280,7 +286,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	for i in waiting.size():
 		if clock_stands() and waiting[i].rank > BOARD:
 			continue
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
 	if best >= 0 and (now.is_empty() or now.has("clock") or now.rank != ENDS and t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
