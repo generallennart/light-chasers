@@ -312,6 +312,18 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"foe_at":   # foe_at X Y METRES: the nearest enemy stands there in the picture (1280 x 720)
+			var a := _arena()
+			var s := _who(a, "me")
+			var foes: Array = a.ships.values().filter(func(q): return q.alive and q.team != s.team and q.system == s.system and not q.design.get("base", false))
+			if foes.is_empty():
+				print("[drive] no enemy here")
+				return
+			foes.sort_custom(func(q, o): return q.global_position.distance_to(s.global_position) < o.global_position.distance_to(s.global_position))
+			for _k in 20:   # it stays there for the next still
+				foes[0].global_position = get_viewport().get_camera_3d().project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				foes[0].velocity = Vector3.ZERO
+				await get_tree().process_frame
 		"hit_home":   # a foe hits our Outpost
 			ShipSystems.mark_foe_hit(_arena().match_rules.home_base(0), 1)
 		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship

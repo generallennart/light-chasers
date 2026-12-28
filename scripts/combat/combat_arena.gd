@@ -1678,6 +1678,13 @@ func _guard_hud_audit(fails: Array) -> void:
 	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
 		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
 			fails.append("gun view: a small target's name lies on its bracket")
+	# Low in the picture at a gun: ship bar, weapon bar and key row round it (28 Dec).
+	var low := [Rect2(16, 408, 276, 312), Rect2(472, 584, 334, 56), Rect2(439, 642, 402, 30)]
+	for at_low: Array in [[Vector2(407, 693), 20.0], [Vector2(369, 672), 40.0]]:
+		if Marks.name_spots(at_low[0], at_low[1], Vector2(at_low[1], at_low[1]), 137.0, true).all(func(q: Vector2) -> bool:
+				var nr := Rect2(q + Vector2(0, -18), Vector2(137, 26))
+				return nr.end.y > 716.0 or low.any(func(b: Rect2) -> bool: return b.intersects(nr))):
+			fails.append("gun view: a foe low at %s has no room for its name" % at_low[0])
 	Clarity.fight_now = true
 	if not preload("res://scripts/economy/econ_hud.gd").print_hushed(false) or preload("res://scripts/economy/econ_hud.gd").print_hushed(true):
 		fails.append("a print's progress stays in a fight, or goes from the open yard")
