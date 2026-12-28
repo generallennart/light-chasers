@@ -1747,7 +1747,7 @@ func _bot_navigate(s: Node, _delta: float) -> void:
 	var fighting: bool = target != null and target.alive and target.global_position.distance_to(s.global_position) < Bot.ENGAGE_RANGE * 1.6 and Bot.sees(s, target, arena)
 	fighting = fighting or s.has_meta("bench_apart")   # the raid bench: this pilot faces a silent post like a person does
 	# An escort stays with its carrier: no siege on the way, no chase out of sight.
-	if fighting and st.goal == "escort" and (is_base(target) or _off_carrier(s, st) > ESCORT_LOOSE or st.has("takes")):
+	if fighting and st.goal == "escort" and (is_base(target) or (_off_carrier(s, st) > ESCORT_LOOSE and not st.get("pest", false)) or st.has("takes")):
 		fighting = false
 	# On the way with a Core or to one a beam or line of its own would only
 	# anchor it: a raider towed the whole Outpost behind it at 2 m/s.
@@ -2050,6 +2050,15 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 			s.target_id = foe.ship_id
 			s.target_module = -1
 		return st
+	# Who keeps the escort itself from cruising is its next target: two Rangers
+	# crept after a carrier for eight minutes with their guns on the Outpost and
+	# one Dart at their heels (28 Dec). Out of the Outpost's reach it turns and
+	# fights it: at the same speed nobody shakes off anybody.
+	var pest := _blocks(s)
+	if pest and s.target_id != pest.ship_id and not arena._has_human(s.ship_id) and not _pest_free:
+		s.target_id = pest.ship_id
+		s.target_module = -1
+	st["pest"] = pest != null and not _pest_free and not _under_guns(s)
 	var path: Array = galaxy.route(there, int(way.sys))
 	if here != there:
 		if here in path:
@@ -2061,15 +2070,24 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 	st["pace"] = ahead > -ESCORT_BEHIND
 	if ahead > ESCORT_AHEAD_CRUISE and int(c.cruise_state) != 2 and not _escorts_wait:
 		return st   # far ahead of one that crawls: back to it (vision 25 Dec; one waited 57 km off)
-	if ahead > (ESCORT_AHEAD_CRUISE if int(c.cruise_state) == 2 else ESCORT_AHEAD):
-		st.dest = s.global_position
+	if ahead > (ESCORT_AHEAD_CRUISE if int(c.cruise_state) == 2 else ESCORT_AHEAD) and (_pest_free or not _under_guns(s)):
+		st.dest = s.global_position   # never beside an enemy Outpost: it could not cruise when its carrier does
 	else:
 		st.dest = way.dest + (_beside(s) if path.is_empty() else Vector3.ZERO)
 		st.sys = way.sys
 	return st
 
 
-## The nearest enemy ship so close to a Core carrier that it cannot cruise.
+static var _pest_free := "--escorts-pestered" in OS.get_cmdline_user_args()   # shows what it was before
+
+## An enemy Outpost is so close that this ship cannot cruise.
+func _under_guns(s: Node) -> bool:
+	return galaxy.contacts.get(s.team, []).any(func(id):
+		var e = arena.ships.get(id)
+		return e != null and e.alive and is_base(e) and e.team != s.team and arena.same_system(e, s) and e.global_position.distance_to(s.global_position) < Galaxy.CRUISE_BLOCK_RANGE)
+
+
+## The nearest enemy ship so close to this one (a Core carrier, an escort) that it cannot cruise.
 func _blocks(c: Node) -> Node:
 	var foe = null
 	var near: float = Galaxy.CRUISE_BLOCK_RANGE
