@@ -163,7 +163,7 @@ func _home_checks() -> void:
 	s.battle_left = 0.0
 	s.global_position += Vector3(0, 0, 1000)   # flying about the home system is not home (vision, 28 Dec)
 	var out := h.is_home(72)
-	s.global_position -= Vector3(0, 0, 3000)
+	s.global_position -= Vector3(0, 0, 1000)
 	b.battle_left = 5.0
 	var raided := h.is_home(71) or h.is_home(73)
 	b.battle_left = 0.0
